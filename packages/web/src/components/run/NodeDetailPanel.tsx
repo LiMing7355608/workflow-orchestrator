@@ -32,7 +32,7 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { CollapsibleText } from '../ui/CollapsibleText';
 import { NodeTimeline } from './NodeTimeline';
-
+import { NodeSubDAG } from './NodeSubDAG';
 /**
  * 节点详情大面板。
  *
@@ -204,7 +204,7 @@ function PanelSurface({
           entered ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0',
         )}
       >
-        <header className="shrink-0 border-b border-line px-5 pb-3.5 pt-4">
+                <header className="shrink-0 border-b border-line px-5 pb-3 pt-4">
           <div className="flex items-center gap-2">
             <span
               className={cn(
@@ -218,15 +218,8 @@ function PanelSurface({
             <Badge tone={statusMeta.tone} dot>
               {statusMeta.label}
             </Badge>
-            {/*
-              失败原因顶到标题下方：用户点开一个红节点，第一个问题就是
-              「为什么」。只在时间线里留着等于让他自己往下翻。
-            */}
             {node.failureReason ? (
-              <span
-                title={node.failureReason}
-                className="min-w-0 truncate text-[11px] text-danger"
-              >
+              <span title={node.failureReason} className="min-w-0 truncate text-[11px] text-danger">
                 {node.failureReason}
               </span>
             ) : null}
@@ -240,98 +233,87 @@ function PanelSurface({
               <X className="h-4 w-4" strokeWidth={1.8} />
             </button>
           </div>
-
           <h2
             id={titleId}
             className="mt-1.5 line-clamp-2 text-[17px] font-medium leading-6 text-ink [overflow-wrap:anywhere]"
           >
             {node.title}
           </h2>
-          <details className="mt-2 rounded-lg border border-line bg-subtle/25 px-2.5 py-1.5">
-            <summary className="cursor-pointer text-xs font-medium text-ink">任务要求与产物</summary>
-            <div className="workspace-scroll mt-1 max-h-[min(32dvh,240px)] pr-2" role="region" aria-label="节点任务说明" tabIndex={0}>
+        </header>
+
+        <div className="flex-1 overflow-y-auto workspace-scroll min-h-0">
+          <div className="px-5 pt-3 pb-2 space-y-3">
+            <details className="rounded-lg border border-line bg-subtle/25 px-2.5 py-1.5">
+              <summary className="cursor-pointer text-xs font-medium text-ink">任务要求与产物</summary>
+              <div className="mt-1 pr-2" role="region" aria-label="节点任务说明" tabIndex={0}>
                 <CollapsibleText
                   text={node.description}
                   lines={3}
                   threshold={60}
                   className="mt-0.5 text-[12px] leading-5 text-muted"
                 />
-
-                {/* 元信息压成一行：这是速览，主体是下面那条时间线 */}
                 <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-muted">
-                  <AgentChip
-                    agentId={node.agentId}
-                    label={node.agent}
-                    textClassName="text-ink"
-                    iconClassName="h-3.5 w-3.5"
-                  />
+                  <AgentChip agentId={node.agentId} label={node.agent} textClassName="text-ink" iconClassName="h-3.5 w-3.5" />
                   <MetaItem label="耗时" value={formatDuration(node.durationMs)} />
                   <MetaItem label="尝试" value={`${node.attempts} 次`} />
                   <MetaItem label="上游依赖" value={`${node.dependsOn.length} 个`} />
                   <MetaItem label="文件" value={`${node.files.length} 个`} />
                 </div>
-
                 <div className="mt-2"><NodeTimes node={node} /></div>
-                {(node.delivery || node.deliverables?.length || node.acceptance?.length) && <details className="mt-2 rounded-lg border border-line bg-subtle/25 px-2.5 py-1.5">
-                  <summary className="cursor-pointer text-xs font-semibold text-ink">产物与验收</summary>
-                  <div className="mt-2">
-                    <TaskBreakdown task={node} runId={run.id} description={false}
-                      dependencies={new Map(dependencies.map((item) => [item.id, item.title]))} onSelectNode={onSelectNode} />
-                  </div>
-                </details>}
-
+                {(node.delivery || node.deliverables?.length || node.acceptance?.length) && (
+                  <details className="mt-2 rounded-lg border border-line bg-subtle/25 px-2.5 py-1.5">
+                    <summary className="cursor-pointer text-xs font-semibold text-ink">产物与验收</summary>
+                    <div className="mt-2">
+                      <TaskBreakdown task={node} runId={run.id} description={false}
+                        dependencies={new Map(dependencies.map((item) => [item.id, item.title]))} onSelectNode={onSelectNode} />
+                    </div>
+                  </details>
+                )}
                 {dependencies.length > 0 ? (
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {dependencies.map((dependency) => (
                       <button
                         key={dependency.id}
                         type="button"
-                        // 原地替换内容而不是叠一层浮层：依赖链常常要看两三跳，
-                        // 一层层叠加会把人困在退不出来的栈里
                         onClick={() => onSelectNode(dependency.id)}
                         className="inline-flex max-w-[240px] items-center gap-1 rounded border border-line bg-subtle/40 px-1.5 py-0.5 text-[10px] text-muted transition-colors hover:border-line-strong hover:text-ink"
                       >
-                        <GitBranch
-                          className="h-2.5 w-2.5 shrink-0 text-passive"
-                          strokeWidth={1.8}
-                        />
+                        <GitBranch className="h-2.5 w-2.5 shrink-0 text-passive" strokeWidth={1.8} />
                         <span className="truncate">{dependency.title}</span>
                       </button>
                     ))}
                   </div>
                 ) : null}
-            </div>
-          </details>
-        </header>
+              </div>
+            </details>
 
-        <section className="flex min-h-0 flex-1 flex-col px-3 pb-2 pt-2 sm:px-5">
-          <div className="flex shrink-0 items-center gap-2 px-1 text-xs font-medium text-ink">
-            <ScrollText className="size-4 text-accent" />
-            节点记录
-            <span className="text-muted">{nodeEvents.length} 条事件</span>
+            <NodeSubDAG node={node} runId={run.id} onRunChanged={onRunChanged} />
+
+            <section className="flex flex-col">
+              <div className="flex shrink-0 items-center gap-2 px-1 text-xs font-medium text-ink mb-2">
+                <ScrollText className="size-4 text-accent" />
+                节点记录
+                <span className="text-muted">{nodeEvents.length} 条事件</span>
+              </div>
+              <NodeTimeline key={node.id} runId={run.id} node={node} events={nodeEvents} variant="roomy" />
+            </section>
           </div>
-          <NodeTimeline key={node.id} runId={run.id} node={node} events={nodeEvents} variant="roomy" />
-        </section>
+        </div>
+
         {node.status === 'waiting_approval' ? (
-          <footer className="shrink-0 border-t border-line">
-            <ApprovalActions
-              runId={run.id}
-              node={node}
-              onDone={onRunChanged}
-            />
+          <footer className="shrink-0 border-t border-line bg-surface z-10">
+            <ApprovalActions runId={run.id} node={node} onDone={onRunChanged} />
           </footer>
         ) : null}
 
+        <footer className="shrink-0 border-t border-line bg-surface z-10 px-5 py-2">
+          <NodeActions runId={run.id} nodeId={node.id} status={displayNodeStatus(node)} onDone={onRunChanged} />
+        </footer>
+        
+
         {/* 节点级动作常驻在审批区之下：审批是此刻唯一阻塞运行的那件事，
             视觉上先给它；这一行是通用控制，安静一点正好。 */}
-        <footer className="shrink-0 border-t border-line px-5 py-2">
-          <NodeActions
-            runId={run.id}
-            nodeId={node.id}
-            status={displayNodeStatus(node)}
-            onDone={onRunChanged}
-          />
-        </footer>
+        
       </div>
     </div>
   );
