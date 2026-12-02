@@ -16,8 +16,8 @@ export function NodeSubDAG({ node, runId, onRunChanged }: { node: any, runId: st
   const isWaitingApproval = status === 'waiting_approval';
   const isRunning = status === 'running' || status === 'retry';
   
-  const fileCount = node.files?.length || 0;
-  const attemptCount = node.attempts || 1;
+  const fileCount = node?.files?.length || 0;
+  const attemptCount = node?.attempts || 1;
 
   // 真实的审批动作触发
   async function handleDecision(decision: 'approve' | 'reject' | 'handoff') {
