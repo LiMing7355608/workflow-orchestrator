@@ -4,7 +4,7 @@ import { decideApproval } from '../../lib/api'; // 🚨 引入你队友写的真
 
 export function NodeSubDAG({ node, runId, onRunChanged }: { node: any, runId: string, onRunChanged?: () => void }) {
   if (!node) return null;
-
+  const safeNode = node as any;
   const [busy, setBusy] = useState<'approve' | 'reject' | 'handoff' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
