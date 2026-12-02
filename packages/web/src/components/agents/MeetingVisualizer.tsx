@@ -47,14 +47,14 @@ export function MeetingVisualizer({
     // 🚨 核心逻辑：只有当真实的数据条数【变多】时，才说明有人刚刚发了新言
     if (currentLength > prevLengthRef.current) {
       // 精准截取这一次新增加的人（绝对不可能包含上一轮最后一个人）
-      const newRecords = validSpeakers.slice(prevLengthRef.current);
+      const newRecords = validSpeakers.slice(prevLengthRef.current || 0);
 
       // 更新长度记录，防止底层重复渲染触发
       prevLengthRef.current = currentLength;
 
       if (newRecords.length > 0) {
         let currentIndex = 0;
-        setCurrentActive(newRecords[0].lane);
+        setCurrentActive(newRecords[0]?.lane || null);
 
         const timer = setInterval(() => {
           currentIndex++;

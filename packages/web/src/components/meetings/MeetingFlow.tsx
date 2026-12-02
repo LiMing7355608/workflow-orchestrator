@@ -44,7 +44,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
   roles={room.roles.map(r => r.name)} 
   intervals={intervals} 
   hasHost={!!room.host} 
-  speaker={speaker}
+  speaker={speaker as string | null}
   onSpeaker={onSpeaker}
 />
     <div className="activity-board">
