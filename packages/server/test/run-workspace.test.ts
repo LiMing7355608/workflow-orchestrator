@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -96,7 +96,7 @@ async function createFixture(
   mode: 'git' | 'temp' = 'git',
   targetDir?: string,
 ): Promise<Fixture> {
-  const root = await mkdtemp(join(tmpdir(), 'orchestrator-workspace-'));
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'orchestrator-workspace-'));
   tempDirs.push(root);
 
   process.env.AGENT_RUNNER = 'mock';
@@ -384,7 +384,7 @@ describe('POST /api/runs：目标目录的解析与校验', () => {
   });
 
   it('不传目录且服务未配置默认值：400 workspace_required，绝不猜一个目录', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'orchestrator-required-'));
+    const root = await mkdtemp(join(await realpath(tmpdir()), 'orchestrator-required-'));
     tempDirs.push(root);
     delete process.env.AGENT_TARGET_DIR;
     process.env.AGENT_RUNNER = 'mock';
@@ -414,7 +414,7 @@ describe('POST /api/runs：目标目录的解析与校验', () => {
 
   it('不传目录：回落到 AGENT_TARGET_DIR，/api/runtime 把同一个默认值给前端', async () => {
     // 默认目录在 buildApp 那一刻定下，所以必须先把目标仓库准备好
-    const staging = await mkdtemp(join(tmpdir(), 'orchestrator-target-'));
+    const staging = await mkdtemp(join(await realpath(tmpdir()), 'orchestrator-target-'));
     tempDirs.push(staging);
     const target = await createRepo(staging);
 
