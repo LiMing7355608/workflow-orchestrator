@@ -93,7 +93,7 @@ export function MeetingVisualizer({
       nodes.forEach((node) => {
         const rect = node.getBoundingClientRect();
         const isLeft = node.getAttribute('data-side') === 'left';
-        const nodeName = node.getAttribute('data-agent'); 
+        const nodeName = node?.getAttribute('data-agent');
         const nodeX = isLeft ? rect.right - containerRect.left : rect.left - containerRect.left;
         const nodeY = rect.top + rect.height / 2 - containerRect.top;
         
