@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { AgentAvailability, AgentProfile } from '@orchestrator/core';
 import { silentLog, type LogSink } from './log.js';
@@ -57,6 +59,17 @@ async function locateBinary(bin: string): Promise<string | undefined> {
     }
   } catch {
     // Finder 启动的桌面应用通常只继承系统 PATH。
+  }
+
+  if (process.platform === 'darwin' && bin === 'opencode') {
+    for (const candidate of [join(homedir(), '.opencode/bin/opencode'), '/opt/homebrew/bin/opencode', '/usr/local/bin/opencode']) {
+      try {
+        await access(candidate, constants.X_OK);
+        return candidate;
+      } catch {
+        // Try the next supported installation location.
+      }
+    }
   }
 
   if (process.platform === 'darwin' && bin === 'codex') {
