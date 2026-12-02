@@ -7,6 +7,7 @@ import { AgentLogo } from '../agents/AgentLogo';
 import { modelLabel } from '../agents/AgentModelField';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
+import { MeetingVisualizer } from '../agents/MeetingVisualizer';
 
 export type MeetingSpeaker = 'host' | `role:${string}`;
 
@@ -39,6 +40,13 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
           : currentHost ? '主持人处理中' : room.report && !room.reportStale ? '已交付方案' : '等待下一步'}
       </span>
     </header>
+    <MeetingVisualizer 
+  roles={room.roles.map(r => r.name)} 
+  intervals={intervals} 
+  hasHost={!!room.host} 
+  speaker={speaker}
+  onSpeaker={onSpeaker}
+/>
     <div className="activity-board">
       <div className="activity-board-grid">
         <section className="relative min-w-0 space-y-2" aria-label="会议角色">

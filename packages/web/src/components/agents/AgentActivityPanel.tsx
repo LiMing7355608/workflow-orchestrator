@@ -9,6 +9,7 @@ import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { modelLabel } from './AgentModelField';
 import { AgentLogo } from './AgentLogo';
+import { MeetingVisualizer } from './MeetingVisualizer';
 
 const roles: Record<AgentInterval['role'], string> = {
   spec: '规格访谈', plan: 'PM 分解', check: '草案核对', amend: '调整编排',
@@ -193,6 +194,7 @@ export function ActiveFlow({ entries, picked, onPick, output, reports = [], titl
   const secondLinkActive = review.some((entry) => entry.status === 'running');
 
   if (!flowTitle && !entries.length) return <p className="rounded-lg border border-dashed border-line p-4 text-xs text-muted">暂无 Agent 调用记录。</p>;
+  {meeting && <MeetingVisualizer intervals={entries} />}
   return <section aria-label="实时调用拓扑" className="activity-board">
     <div className="activity-board-grid">
       <section className="relative min-w-0 space-y-2" aria-label={meeting ? '与会 Agent' : '执行 Agent'}>
