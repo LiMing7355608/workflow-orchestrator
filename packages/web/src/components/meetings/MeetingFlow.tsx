@@ -41,11 +41,11 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
       </span>
     </header>
     <MeetingVisualizer 
-  roles={room.roles.map(r => r.name)} 
-  intervals={intervals} 
-  hasHost={!!room.host} 
-  speaker={speaker as string | null}
-  onSpeaker={onSpeaker}
+  roles={room.roles.map(r => r.name) as any} 
+  intervals={intervals as any} 
+  hasHost={!!room.host as any} 
+  speaker={speaker as any}
+  onSpeaker={onSpeaker as any}
 />
     <div className="activity-board">
       <div className="activity-board-grid">
