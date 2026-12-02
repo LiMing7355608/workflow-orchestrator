@@ -674,7 +674,11 @@ function handleOpencodeLine(line: string): AgentEvent[] {
         readString(part, 'tool', 'name') ?? readString(record, 'tool', 'name') ?? 'tool';
       // state.output 是工具真实返回（可能整份文件），不展开；
       // state.title 只有一句话，留着帮助看懂这次调用在干什么
-      const title = readString(asRecord(part?.state), 'title');
+      const state = asRecord(part?.state);
+      if (readString(state, 'status') === 'error') {
+        return [{ kind: 'error', text: readString(state, 'error') ?? 'OpenCode tool failed' }];
+      }
+      const title = readString(state, 'title');
       return [{ kind: 'tool', toolName, text: title }];
     }
 

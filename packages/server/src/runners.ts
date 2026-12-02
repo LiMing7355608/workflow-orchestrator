@@ -14,6 +14,7 @@ import {
   extractCurrentDagFromPrompt,
   type Dag,
 } from '@orchestrator/planner';
+import { createParser } from '@orchestrator/core';
 import { resolveExecutable } from './probe.js';
 import { isPidAlive, killProcessTree } from './process-tree.js';
 import { silentLog, type LogSink } from './log.js';
@@ -226,6 +227,15 @@ export class SpawnAgentRunner implements AgentRunner {
       let output = '';
       let timedOut = false;
       let settled = false;
+      let protocolError: string | undefined;
+      let hasText = false;
+      const parser = request.agentId === 'opencode' ? createParser('opencode-json') : undefined;
+      const observe = (events: ReturnType<NonNullable<typeof parser>['push']>) => {
+        for (const event of events) {
+          if (event.kind === 'error') protocolError = event.text;
+          if (event.kind === 'text' && event.text?.trim()) hasText = true;
+        }
+      };
 
       const child = spawn(resolved.command, args, {
         cwd: request.cwd,
@@ -306,12 +316,15 @@ export class SpawnAgentRunner implements AgentRunner {
 
       const timer = setTimeout(() => {
         timedOut = true;
-        child.kill('SIGKILL');
+        void killProcessTree(child.pid, { force: true, log: this.log });
       }, request.timeoutMs);
 
+      child.stdout?.setEncoding('utf8');
+      child.stderr?.setEncoding('utf8');
       child.stdout?.on('data', (data: Buffer) => {
         const text = data.toString('utf8');
         output += text;
+        if (parser) observe(parser.push(text));
         onChunk(text);
       });
       child.stderr?.on('data', (data: Buffer) => {
@@ -330,11 +343,13 @@ export class SpawnAgentRunner implements AgentRunner {
       });
 
       child.on('close', (code) => {
+        if (parser) observe(parser.finish());
+        const failure = protocolError ?? (parser && !hasText ? 'OpenCode 未返回有效文本，请检查模型配置与认证。' : undefined);
         // 被取消的执行一律不算成功，哪怕 CLI 收到 SIGTERM 后自己以 0 退出：
         // 一次被中途掐断的运行没有产出可信结果，让它冒充成功会污染下游审查。
         const cancelled = entry.cancelled && !timedOut;
         finish({
-          ok: !timedOut && !cancelled && code === 0,
+          ok: !timedOut && !cancelled && code === 0 && !failure,
           exitCode: code,
           output,
           timedOut,
@@ -344,7 +359,7 @@ export class SpawnAgentRunner implements AgentRunner {
             : cancelled
               ? 'cancelled'
               : code === 0
-                ? undefined
+                ? failure
                 : `exit code ${code ?? 'unknown'}`,
         });
       });
