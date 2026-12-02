@@ -334,7 +334,7 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
     logo: '/logos/opencode.svg',
     launch: {
       bin: 'opencode',
-      args: ['run', '{prompt}', '--format', 'json'],
+      args: ['run', '{prompt}', '--format', 'json', '--dir', '{workdir}'],
       stdin: false,
       parser: 'opencode-json',
       modelArgs: ['-m', '{model}'],
@@ -342,7 +342,7 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
     capabilities: { streaming: true, structured: false, resume: true, tools: true },
     availability: 'installed',
     enabled: true,
-    // v2 只剩 --auto；完整放行靠配置文件里的 permission: "allow"。
+    // OpenCode 1.19.6 supports --auto; explicitly denied permissions remain denied.
     permissionArgs: {
       default: [],
       'accept-edits': [],
@@ -350,17 +350,9 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
       'bypass-permissions': ['--auto'],
     },
     session: { derive: 'hooked', resumeArgs: ['--session', '{session}'] },
-    configFiles: [
-      {
-        envVar: 'OPENCODE_CONFIG',
-        template: '{"agent":{"orchestrator":{"permission":"allow"}}}',
-        description:
-          'v2 移除了 --model / --agent / --dangerously-skip-permissions，模型与审批覆盖只能走配置文件',
-      },
-    ],
     windowsShim: 'bypass',
     source: 'opencode run --format json（NDJSON，官方文档）',
-    note: '输出是 NDJSON：step_start / text / tool_use / step_finish / error。模型不走命令行，要写配置文件。',
+    note: 'OpenCode 1.19.6：模型使用 provider/model，支持 NDJSON、原生会话恢复；自动授权仍遵循用户配置中的 deny。',
     timeoutMs: 300_000,
   },
   {
