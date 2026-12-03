@@ -64,7 +64,7 @@ export function MeetingVisualizer({
             clearInterval(timer);
           } else {
             // 亮下一个
-            setCurrentActive(newRecords[currentIndex].lane || null);
+            setCurrentActive(newRecords[currentIndex]?.lane || null);
           }
         }, 1500); // 1.5秒换一个人
 
