@@ -40,12 +40,12 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
           : currentHost ? '主持人处理中' : room.report && !room.reportStale ? '已交付方案' : '等待下一步'}
       </span>
     </header>
-   <MeetingVisualizer 
-  roles={[]} 
-  intervals={entries || []} 
-  hasHost={false} 
-  speaker={null}
-  onSpeaker={() => {}}
+     <MeetingVisualizer 
+  roles={room.roles.map(r => r.name)} 
+  intervals={intervals} 
+  hasHost={!!room.host} 
+  speaker={speaker} 
+  onSpeaker={(voice) => onSpeaker(voice as MeetingSpeaker)} 
 />
     <div className="activity-board">
       <div className="activity-board-grid">
