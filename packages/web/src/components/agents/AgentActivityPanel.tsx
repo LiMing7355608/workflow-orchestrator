@@ -194,7 +194,24 @@ export function ActiveFlow({ entries, picked, onPick, output, reports = [], titl
   const secondLinkActive = review.some((entry) => entry.status === 'running');
 
   if (!flowTitle && !entries.length) return <p className="rounded-lg border border-dashed border-line p-4 text-xs text-muted">暂无 Agent 调用记录。</p>;
-  {meeting && <MeetingVisualizer intervals={entries} />}
+  {meeting && (
+  <MeetingVisualizer 
+    // 1. 动态提取角色：从 entries 里把所有的 role 名字提取出来，去重。如果没数据就传 ['主持人']
+    roles={Array.from(new Set(entries.map(e => e.role))).filter(r => r !== 'plan' && r !== 'check')} 
+    // 2. 传入真实的发言记录
+    intervals={entries} 
+    // 3. 会议模式有主持人
+    hasHost={true} 
+    // 4. 当前被选中的角色
+    speaker={picked ? `role:${entries.find(e => e.id === picked)?.lane}` : null} 
+    // 5. 处理点击事件
+    onSpeaker={(voice) => {
+       // 把 role:xxx 转回 id 传给 onPick
+       const target = entries.find(e => `role:${e.lane}` === voice);
+       if (target) onPick(target.id);
+    }} 
+  />
+)}
   return <section aria-label="实时调用拓扑" className="activity-board">
     <div className="activity-board-grid">
       <section className="relative min-w-0 space-y-2" aria-label={meeting ? '与会 Agent' : '执行 Agent'}>
