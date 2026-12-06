@@ -17,7 +17,7 @@
 
 | 阶段 | 命令 | 结果 | 用时 | 日志文件 |
 | --- | --- | --- | --- | --- |
-| 依赖安装 | pnpm install | 通过/失败 |  | install.log |
+| 依赖安装 | pnpm install | 通过/失败 |  | —（安装输出不强制留存） |
 | 类型检查 | pnpm typecheck | 通过/失败 |  | 01-typecheck.log |
 | 构建 | pnpm build | 通过/失败 |  | 02-build.log |
 | 单元测试 | pnpm test | 通过/失败 |  | 03-unit.log |
