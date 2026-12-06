@@ -1,0 +1,42 @@
+
+> workflow-orchestrator@0.1.0 typecheck D:\homework\软件工程\workflow-orchestrator-test
+> pnpm -r typecheck
+
+Scope: 6 of 7 workspace projects
+packages/core typecheck$ tsc --noEmit
+tests typecheck$ tsc --noEmit
+apps/desktop typecheck$ tsc --noEmit
+packages/web typecheck$ tsc --noEmit
+tests typecheck: Done
+apps/desktop typecheck: Done
+packages/core typecheck: Done
+packages/web typecheck: Done
+packages/planner typecheck$ tsc --noEmit
+packages/planner typecheck: src/amend.ts(5,8): error TS2307: Cannot find module '@orchestrator/core' or its corresponding type declarations.
+packages/planner typecheck: src/amend.ts(338,8): error TS7006: Parameter 'chunk' implicitly has an 'any' type.
+packages/planner typecheck: src/generate.ts(10,8): error TS2307: Cannot find module '@orchestrator/core' or its corresponding type declarations.
+packages/planner typecheck: src/generate.ts(450,8): error TS7006: Parameter 'chunk' implicitly has an 'any' type.
+packages/planner typecheck: src/schema.ts(1,37): error TS2307: Cannot find module '@orchestrator/core' or its corresponding type declarations.
+packages/planner typecheck: src/validate.ts(5,8): error TS2307: Cannot find module '@orchestrator/core' or its corresponding type declarations.
+packages/planner typecheck: test/amend.test.ts(5,63): error TS2307: Cannot find module '@orchestrator/core' or its corresponding type declarations.
+packages/planner typecheck: test/amend.test.ts(98,19): error TS7006: Parameter 'runId' implicitly has an 'any' type.
+packages/planner typecheck: test/amend.test.ts(98,26): error TS7006: Parameter 'nodeId' implicitly has an 'any' type.
+packages/planner typecheck: test/amend.test.ts(120,19): error TS7006: Parameter 'request' implicitly has an 'any' type.
+packages/planner typecheck: test/amend.test.ts(120,28): error TS7006: Parameter 'onChunk' implicitly has an 'any' type.
+packages/planner typecheck: test/generate.test.ts(2,63): error TS2307: Cannot find module '@orchestrator/core' or its corresponding type declarations.
+packages/planner typecheck: test/generate.test.ts(42,19): error TS7006: Parameter 'runId' implicitly has an 'any' type.
+packages/planner typecheck: test/generate.test.ts(42,26): error TS7006: Parameter 'nodeId' implicitly has an 'any' type.
+packages/planner typecheck: test/generate.test.ts(55,19): error TS7006: Parameter '_request' implicitly has an 'any' type.
+packages/planner typecheck: test/generate.test.ts(55,29): error TS7006: Parameter 'onChunk' implicitly has an 'any' type.
+packages/planner typecheck: test/generate.test.ts(211,23): error TS7006: Parameter 'runId' implicitly has an 'any' type.
+packages/planner typecheck: test/generate.test.ts(211,30): error TS7006: Parameter 'nodeId' implicitly has an 'any' type.
+packages/planner typecheck: test/generate.test.ts(236,19): error TS7006: Parameter 'request' implicitly has an 'any' type.
+packages/planner typecheck: test/generate.test.ts(236,28): error TS7006: Parameter 'onChunk' implicitly has an 'any' type.
+packages/planner typecheck: test/generate.test.ts(257,15): error TS7006: Parameter 'request' implicitly has an 'any' type.
+packages/planner typecheck: test/generate.test.ts(257,24): error TS7006: Parameter 'onChunk' implicitly has an 'any' type.
+packages/planner typecheck: test/validate.test.ts(2,35): error TS2307: Cannot find module '@orchestrator/core' or its corresponding type declarations.
+packages/planner typecheck: Failed
+D:\homework\软件工程\workflow-orchestrator-test\packages\planner:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @orchestrator/planner@0.1.0 typecheck: `tsc --noEmit`
+Exit status 2
+ ELIFECYCLE  Command failed with exit code 2.

@@ -1,0 +1,74 @@
+
+> workflow-orchestrator@0.1.0 build D:\homework\软件工程\workflow-orchestrator-test
+> pnpm -r build
+
+Scope: 6 of 7 workspace projects
+packages/core build$ tsup src/index.ts src/event-log.ts --format esm --dts --clean
+apps/desktop build$ node ../../node_modules/tsup/dist/cli-default.js src/main.ts src/preload.ts --format cjs --clean --external electron --external electron/*
+packages/web build$ tsc --noEmit && vite build
+apps/desktop build: [34mCLI[39m Building entry: src/main.ts, src/preload.ts
+packages/core build: [34mCLI[39m Building entry: src/event-log.ts, src/index.ts
+packages/core build: [34mCLI[39m Using tsconfig: tsconfig.json
+packages/core build: [34mCLI[39m tsup v8.5.1
+apps/desktop build: [34mCLI[39m Using tsconfig: tsconfig.json
+apps/desktop build: [34mCLI[39m tsup v8.5.1
+apps/desktop build: [34mCLI[39m Target: es2022
+apps/desktop build: [34mCLI[39m Cleaning output folder
+apps/desktop build: [34mCJS[39m Build start
+packages/core build: [34mCLI[39m Target: es2022
+packages/core build: [34mCLI[39m Cleaning output folder
+packages/core build: [34mESM[39m Build start
+apps/desktop build: [32mCJS[39m [1mdist\main.js    [22m[32m7.66 KB[39m
+apps/desktop build: [32mCJS[39m [1mdist\preload.js [22m[32m1.18 KB[39m
+apps/desktop build: [32mCJS[39m ⚡️ Build success in 159ms
+packages/core build: [32mESM[39m [1mdist\event-log.js [22m[32m750.00 B[39m
+packages/core build: [32mESM[39m [1mdist\index.js     [22m[32m92.68 KB[39m
+packages/core build: [32mESM[39m ⚡️ Build success in 165ms
+apps/desktop build: Done
+packages/core build: [34mDTS[39m Build start
+packages/core build: [32mDTS[39m ⚡️ Build success in 3570ms
+packages/core build: [32mDTS[39m [1mdist\event-log.d.ts      [22m[32m298.00 B[39m
+packages/core build: [32mDTS[39m [1mdist\index.d.ts          [22m[32m16.48 KB[39m
+packages/core build: [32mDTS[39m [1mdist\types-BUJu735a.d.ts [22m[32m25.44 KB[39m
+packages/core build: Done
+packages/web build: [36mvite v6.4.6 [32mbuilding for production...[36m[39m
+packages/web build: transforming...
+packages/web build: [32m✓[39m 1950 modules transformed.
+packages/web build: rendering chunks...
+packages/web build: computing gzip size...
+packages/web build: [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.56 kB[22m[1m[22m[2m │ gzip:   0.40 kB[22m
+packages/web build: [2mdist/[22m[35massets/index-BHsdlfV_.css  [39m[1m[2m 79.75 kB[22m[1m[22m[2m │ gzip:  14.56 kB[22m
+packages/web build: [2mdist/[22m[36massets/index-CLG4IoL8.js   [39m[1m[33m865.11 kB[39m[22m[2m │ gzip: 266.81 kB[22m
+packages/web build: [33m
+packages/web build: (!) Some chunks are larger than 500 kB after minification. Consider:
+packages/web build: - Using dynamic import() to code-split the application
+packages/web build: - Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+packages/web build: - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
+packages/web build: [32m✓ built in 44.23s[39m
+packages/web build: Done
+packages/planner build$ tsup src/index.ts --format esm --dts --clean
+packages/planner build: [34mCLI[39m Building entry: src/index.ts
+packages/planner build: [34mCLI[39m Using tsconfig: tsconfig.json
+packages/planner build: [34mCLI[39m tsup v8.5.1
+packages/planner build: [34mCLI[39m Target: es2022
+packages/planner build: [34mCLI[39m Cleaning output folder
+packages/planner build: [34mESM[39m Build start
+packages/planner build: [32mESM[39m [1mdist\index.js [22m[32m37.70 KB[39m
+packages/planner build: [32mESM[39m ⚡️ Build success in 61ms
+packages/planner build: [34mDTS[39m Build start
+packages/planner build: [32mDTS[39m ⚡️ Build success in 1380ms
+packages/planner build: [32mDTS[39m [1mdist\index.d.ts [22m[32m14.63 KB[39m
+packages/planner build: Done
+packages/server build$ tsup src/main.ts --format esm --dts --clean
+packages/server build: [34mCLI[39m Building entry: src/main.ts
+packages/server build: [34mCLI[39m Using tsconfig: tsconfig.json
+packages/server build: [34mCLI[39m tsup v8.5.1
+packages/server build: [34mCLI[39m Target: es2022
+packages/server build: [34mCLI[39m Cleaning output folder
+packages/server build: [34mESM[39m Build start
+packages/server build: [32mESM[39m [1mdist\main.js [22m[32m370.33 KB[39m
+packages/server build: [32mESM[39m ⚡️ Build success in 166ms
+packages/server build: [34mDTS[39m Build start
+packages/server build: [32mDTS[39m ⚡️ Build success in 18624ms
+packages/server build: [32mDTS[39m [1mdist\main.d.ts [22m[32m13.00 B[39m
+packages/server build: Done
