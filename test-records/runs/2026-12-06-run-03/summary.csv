@@ -1,0 +1,5 @@
+"stage","command","exit","seconds","log"
+"01-build","pnpm build","0","60.8","01-build.log"
+"02-typecheck","pnpm typecheck","0","21.1","02-typecheck.log"
+"03-unit","pnpm test","1","52.6","03-unit.log"
+"04-e2e","pnpm test:e2e","0","10.2","04-e2e.log"

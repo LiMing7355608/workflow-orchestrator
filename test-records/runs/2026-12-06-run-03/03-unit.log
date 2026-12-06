@@ -1,0 +1,359 @@
+
+> workflow-orchestrator@0.1.0 test D:\homework\软件工程\workflow-orchestrator-test
+> pnpm -r test
+
+Scope: 6 of 7 workspace projects
+packages/core test$ vitest run
+packages/web test$ vitest run --passWithNoTests
+tests test$ vitest run --passWithNoTests
+packages/core test: [1m[46m RUN [49m[22m [36mv3.2.7 [39m[90mD:/homework/软件工程/workflow-orchestrator-test/packages/core[39m
+tests test: [1m[46m RUN [49m[22m [36mv3.2.7 [39m[90mD:/homework/软件工程/workflow-orchestrator-test/tests[39m
+packages/web test: [1m[46m RUN [49m[22m [36mv3.2.7 [39m[90mD:/homework/软件工程/workflow-orchestrator-test/packages/web[39m
+packages/core test:  [32m✓[39m test/parsers.test.ts [2m([22m[2m44 tests[22m[2m)[22m[32m 51[2mms[22m[39m
+packages/core test:  [32m✓[39m test/review-feedback.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+packages/core test:  [32m✓[39m test/session.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 38[2mms[22m[39m
+packages/core test:  [32m✓[39m test/interrupt.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 23[2mms[22m[39m
+packages/core test:  [32m✓[39m test/stop.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 31[2mms[22m[39m
+packages/core test:  [32m✓[39m test/agent-argv.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 24[2mms[22m[39m
+packages/core test:  [32m✓[39m test/workspace-dispatch.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 54[2mms[22m[39m
+packages/core test:  [32m✓[39m test/run-node.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 32[2mms[22m[39m
+packages/core test:  [32m✓[39m test/artifact.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 33[2mms[22m[39m
+packages/core test:  [32m✓[39m test/orchestrator.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 46[2mms[22m[39m
+packages/core test:  [32m✓[39m test/derive.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 33[2mms[22m[39m
+packages/core test:  [32m✓[39m test/merge.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 60[2mms[22m[39m
+packages/core test:  [32m✓[39m test/node-conversation.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 59[2mms[22m[39m
+packages/core test:  [32m✓[39m test/amend.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 56[2mms[22m[39m
+packages/web test:  [32m✓[39m test/agent-output.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+packages/web test:  [32m✓[39m test/dag-layout.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+packages/web test:  [32m✓[39m test/format.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 52[2mms[22m[39m
+packages/web test:  [32m✓[39m test/board.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+packages/web test: [2m Test Files [22m [1m[32m4 passed[39m[22m[90m (4)[39m
+packages/web test: [2m      Tests [22m [1m[32m29 passed[39m[22m[90m (29)[39m
+packages/web test: [2m   Start at [22m 21:33:37
+packages/web test: [2m   Duration [22m 3.39s[2m (transform 481ms, setup 0ms, collect 770ms, tests 94ms, environment 2ms, prepare 2.74s)[22m
+packages/core test:  [32m✓[39m test/conversation.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 39[2mms[22m[39m
+packages/web test: Done
+packages/core test:  [32m✓[39m test/legacy-text.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+packages/core test:  [32m✓[39m test/agent-event-relay.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 9[2mms[22m[39m
+packages/core test:  [32m✓[39m test/reset-slice.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+packages/core test: [2m Test Files [22m [1m[32m18 passed[39m[22m[90m (18)[39m
+packages/core test: [2m      Tests [22m [1m[32m184 passed[39m[22m[90m (184)[39m
+packages/core test: [2m   Start at [22m 21:33:36
+packages/core test: [2m   Duration [22m 4.90s[2m (transform 9.10s, setup 0ms, collect 18.54s, tests 626ms, environment 8ms, prepare 15.10s)[22m
+packages/core test: Done
+tests test:  [32m✓[39m test/run-lifecycle.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 4466[2mms[22m[39m
+tests test:    [33m[2m✓[22m[39m 端到端主链路[2m > [22m创建 → 拆解冻结 → 节点执行 → 全部完成 [33m 2481[2mms[22m[39m
+tests test:    [33m[2m✓[22m[39m 端到端主链路[2m > [22m审批门禁：未决策前挡住下游，批准后才推进到完成 [33m 1023[2mms[22m[39m
+tests test:    [33m[2m✓[22m[39m 端到端主链路[2m > [22m接口契约：运行不存在 404、非审批节点 404、非法决策 400、重复决策 409 [33m 961[2mms[22m[39m
+tests test: [2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+tests test: [2m      Tests [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+tests test: [2m   Start at [22m 21:33:36
+tests test: [2m   Duration [22m 10.98s[2m (transform 1.07s, setup 0ms, collect 4.01s, tests 4.47s, environment 1ms, prepare 678ms)[22m
+tests test: Done
+packages/planner test$ vitest run
+packages/planner test: [1m[46m RUN [49m[22m [36mv3.2.7 [39m[90mD:/homework/软件工程/workflow-orchestrator-test/packages/planner[39m
+packages/planner test:  [32m✓[39m test/validate.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 17[2mms[22m[39m
+packages/planner test:  [32m✓[39m test/generate.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 28[2mms[22m[39m
+packages/planner test:  [32m✓[39m test/amend.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 92[2mms[22m[39m
+packages/planner test: [2m Test Files [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+packages/planner test: [2m      Tests [22m [1m[32m32 passed[39m[22m[90m (32)[39m
+packages/planner test: [2m   Start at [22m 21:33:48
+packages/planner test: [2m   Duration [22m 1.55s[2m (transform 549ms, setup 0ms, collect 1.54s, tests 137ms, environment 1ms, prepare 1.05s)[22m
+packages/planner test: Done
+packages/server test$ vitest run
+packages/server test: [1m[46m RUN [49m[22m [36mv3.2.7 [39m[90mD:/homework/软件工程/workflow-orchestrator-test/packages/server[39m
+packages/server test:  [32m✓[39m test/journal-file.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 1040[2mms[22m[39m
+packages/server test:  [32m✓[39m test/model-providers.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 1628[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m 接入两种模型接口，密钥只用于同一服务，模型选择随请求生效 [33m 1626[2mms[22m[39m
+packages/server test:  [32m✓[39m test/static-web.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 1410[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m 生产静态服务仅对页面导航回送 SPA 入口 [33m 1407[2mms[22m[39m
+packages/server test:  [32m✓[39m test/prompt-injection.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 2741[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m 人类补充要求进入提示词[2m > [22m旧版本保存的节点留言仍进入执行提示词 [33m 1980[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m 人类补充要求进入提示词[2m > [22m没有留言时这一段完全不出现，不留空标题 [33m 758[2mms[22m[39m
+packages/server test:  [32m✓[39m test/process-registry.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 223[2mms[22m[39m
+packages/server test:  [32m✓[39m test/locks.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 383[2mms[22m[39m
+packages/server test:  [32m✓[39m test/run-interrupt.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 4248[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m 强制停止之后，被打断的节点是可恢复的中断[2m > [22m节点落 interruptedAt 而不是 failureReason [33m 1906[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m 强制停止之后，被打断的节点是可恢复的中断[2m > [22m继续之后该节点被重新派发并跑到完成 [33m 2338[2mms[22m[39m
+packages/server test:  [32m✓[39m test/node-queries.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 4432[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m GET /api/runs/:id/nodes/:nodeId/artifact[2m > [22m运行不存在时 404，而不是返回空 diff 假装成功 [33m 1076[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m GET /api/runs/:id/nodes/:nodeId/artifact[2m > [22m节点不存在时同样 404 [33m 665[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m GET /api/runs/:id/nodes/:nodeId/artifact[2m > [22m节点真的写过产物时返回 diff 原文与统计量 [33m 570[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m GET /api/runs/:id/nodes/:nodeId/artifact[2m > [22m文件列表从 diff 头推出来，多个文件都算上 [33m 1027[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m GET /api/runs/:id/nodes/:nodeId/events[2m > [22m只返回该节点的事件 [33m 920[2mms[22m[39m
+packages/server test:  [32m✓[39m test/native-sessions.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 44[2mms[22m[39m
+packages/server test:  [32m✓[39m test/run-stop.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 4679[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/stop[2m > [22m运行不存在时 404 [33m 668[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/stop[2m > [22m停止后返回实际终止数量与派生状态，运行随即变成 paused [33m 610[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/stop[2m > [22m重复停止是幂等的，不会报错也不会改变结论 [33m 749[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/stop[2m > [22m待人工审批的运行停止后是 paused，而不是继续显示「待你处理」 [33m 986[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/resume[2m > [22m停止之后再继续，状态回到 running [33m 1098[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/resume[2m > [22m运行不存在时 404 [33m 566[2mms[22m[39m
+packages/server test:  [32m✓[39m test/amend-diff.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 29[2mms[22m[39m
+packages/server test:  [32m✓[39m test/session-id.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+packages/server test:  [32m✓[39m test/resume.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 34[2mms[22m[39m
+packages/server test:  [32m✓[39m test/concurrency.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+packages/server test:  [32m✓[39m test/codex-prompt.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+packages/server test:  [32m✓[39m test/routing.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+packages/server test:  [32m✓[39m test/messages.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 7542[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/messages[2m > [22m运行不存在时 404 [33m 1849[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/messages[2m > [22m没有可用 Agent 时 422，并说清是指令没落成图 [33m 653[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/messages[2m > [22m指令落成改动：发出 dag.amended，节点事实随之变化 [33m 2280[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/messages[2m > [22m改动落在已开始的节点上时被拒，并给出可读理由 [33m 1688[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/messages[2m > [22mbody 不合法时 400，不会把空指令当成改图请求 [33m 1069[2mms[22m[39m
+packages/server test:  [32m✓[39m test/acp-tool-diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+packages/server test: {"level":40,"time":1796564046523,"pid":43184,"hostname":"WIN-R8C1TJ2J06S","recovered":1,"msg":"启动自愈：收敛了上次遗留的运行中节点"}
+packages/server test: {"level":40,"time":1796564046528,"pid":43184,"hostname":"WIN-R8C1TJ2J06S","pausedRuns":1,"msg":"启动自愈：把未完成的运行标为暂停"}
+packages/server test: {"level":30,"time":1796564046595,"pid":43184,"hostname":"WIN-R8C1TJ2J06S","reqId":"req-1","req":{"method":"GET","url":"/api/health","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+packages/server test: {"level":30,"time":1796564046603,"pid":43184,"hostname":"WIN-R8C1TJ2J06S","reqId":"req-1","res":{"statusCode":200},"responseTime":8.084199999999328,"msg":"request completed"}
+packages/server test:  [32m✓[39m test/meetings.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 10394[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m 分配和修改角色，保留并行调用与人工发言，重启后可读取方案 [33m 6835[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m 重新进入页面或重启后可恢复规格，关联会议与其主持决议后交给 PM [33m 3556[2mms[22m[39m
+packages/server test:  [32m✓[39m test/messages-conversation.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 11045[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m 对话落库：说过的每句话都留在事实里[2m > [22m改图成功：用户消息与编排器回复都落盘，并出现在 conversation 里 [33m 2644[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m 对话落库：说过的每句话都留在事实里[2m > [22m同一运行并发两句：两条都落库，且都基于最新图算 diff [33m 3068[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m 对话落库：说过的每句话都留在事实里[2m > [22m改图失败：用户消息仍然落库，失败原因成为编排器的回复 [33m 1129[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m 拆解进行中插话：打断并重来[2m > [22m还没有图（上次拆解失败）：这句话是重拆，而不是去改一张空图 [33m 1776[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m 拆解进行中插话：打断并重来[2m > [22mabort 当前拆解、按新要求重拆，且不会同时跑两个规划 [33m 2421[2mms[22m[39m
+packages/server test: {"level":40,"time":1796564048238,"pid":43184,"hostname":"WIN-R8C1TJ2J06S","recovered":1,"msg":"启动自愈：收敛了上次遗留的运行中节点"}
+packages/server test: {"level":40,"time":1796564048241,"pid":43184,"hostname":"WIN-R8C1TJ2J06S","pausedRuns":1,"msg":"启动自愈：把未完成的运行标为暂停"}
+packages/server test:  [31m❯[39m test/run-planning.test.ts [2m([22m[2m5 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 14310[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs：立即返回，图随后由事件推出来[2m > [22m响应回来时图还没冻结，之后 plan.started 与冻结事件依次落盘 [33m 3890[2mms[22m[39m
+packages/server test: [31m   [31m×[31m POST /api/runs：立即返回，图随后由事件推出来[2m > [22m停止拆解会阻止任务图冻结，继续会重新拆解原运行[39m[33m 5066[2mms[22m[39m
+packages/server test: [31m     → Test timed out in 5000ms.
+packages/server test: If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs：立即返回，图随后由事件推出来[2m > [22m审批转交后仍阻塞下游，并在接收人批准后推进 [33m 1883[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs：立即返回，图随后由事件推出来[2m > [22m拆解失败：plan.failed 落盘，运行派生为 failed 且不留未处理的 rejection [33m 1415[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs：立即返回，图随后由事件推出来[2m > [22m客户端自带 DAG 时仍然同步冻结，不经过拆解 [33m 2054[2mms[22m[39m
+packages/server test: {"level":30,"time":1796564051114,"pid":43184,"hostname":"WIN-R8C1TJ2J06S","reqId":"req-1","req":{"method":"GET","url":"/api/health","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+packages/server test: {"level":30,"time":1796564051116,"pid":43184,"hostname":"WIN-R8C1TJ2J06S","reqId":"req-1","res":{"statusCode":200},"responseTime":1.4557999999997264,"msg":"request completed"}
+packages/server test:  [31m❯[39m test/boot-recovery.test.ts [2m([22m[2m3 tests[22m[2m | [22m[31m3 failed[39m[2m)[22m[33m 15140[2mms[22m[39m
+packages/server test: [31m   [31m×[31m 启动自愈[2m > [22m把没有进程在跑的运行中节点收敛成可恢复的中断[39m[33m 5037[2mms[22m[39m
+packages/server test: [31m     → Test timed out in 5000ms.
+packages/server test: If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".[39m
+packages/server test: [31m   [31m×[31m 启动自愈[2m > [22m重启两次不会把同一次中断记两遍[39m[33m 5082[2mms[22m[39m
+packages/server test: [31m     → Test timed out in 5000ms.
+packages/server test: If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".[39m
+packages/server test: [31m   [31m×[31m 启动自愈[2m > [22m拆解中途被重启：收敛成失败，不给一个续不上的「继续」[39m[33m 5017[2mms[22m[39m
+packages/server test: [31m     → Test timed out in 5000ms.
+packages/server test: If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".[39m
+packages/server test:  [32m✓[39m test/node-control.test.ts [2m([22m[2m12 tests[22m[2m)[22m[33m 15898[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/nodes/:nodeId/run[2m > [22m运行或节点不存在时分别 404 [33m 1822[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/nodes/:nodeId/run[2m > [22m节点不存在时 404 node_not_found [33m 1016[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/nodes/:nodeId/run[2m > [22m单跑一个节点并同步返回它已完成 [33m 1496[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/nodes/:nodeId/run[2m > [22m不检查依赖：上游没跑也能单跑下游 [33m 1660[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/nodes/:nodeId/run[2m > [22m同一节点正在跑时再发一次，409 node_running [33m 2169[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/nodes/:nodeId/stop[2m > [22m运行或节点不存在时分别 404 [33m 1439[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/nodes/:nodeId/stop[2m > [22m没有进程在跑时 cancelled 为 false，不编造终止数量 [33m 640[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/nodes/:nodeId/stop[2m > [22m停掉正在跑的节点：确认终止，节点落成可恢复的中断 [33m 888[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/nodes/:nodeId/reset[2m > [22m运行或节点不存在时分别 404 [33m 1469[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/nodes/:nodeId/reset[2m > [22m重置已完成的节点后它回到可运行状态，且能再跑一次 [33m 1391[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/nodes/:nodeId/reset[2m > [22m重置上游会把已跑完的下游一并作废，并在响应里报出数量 [33m 1217[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs/:id/nodes/:nodeId/reset[2m > [22m节点正在跑时 409，不会把重新开始的事实抹掉 [33m 685[2mms[22m[39m
+packages/server test:  [31m❯[39m test/workspace-merge.test.ts [2m([22m[2m4 tests[22m[2m | [22m[31m3 failed[39m[2m)[22m[33m 20467[2mms[22m[39m
+packages/server test: [31m   [31m×[31m GitWorktreeWorkspace.merge（真实 git）[2m > [22m下游读取已发布的实现，审查 diff 与合并保留 Agent 自己提交的文件[39m[33m 6183[2mms[22m[39m
+packages/server test: [31m     → Test timed out in 5000ms.
+packages/server test: If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".[39m
+packages/server test: [31m   [31m×[31m GitWorktreeWorkspace.merge（真实 git）[2m > [22m两个节点改同一个文件时返回冲突，并保守地回滚现场[39m[33m 6185[2mms[22m[39m
+packages/server test: [31m     → Test timed out in 5000ms.
+packages/server test: If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".[39m
+packages/server test: [31m   [31m×[31m GitWorktreeWorkspace.merge（真实 git）[2m > [22m两个节点改不同文件时合并成功，merged 如实列出两个节点[39m[33m 5449[2mms[22m[39m
+packages/server test: [31m     → Test timed out in 5000ms.
+packages/server test: If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".[39m
+packages/server test:    [33m[2m✓[22m[39m GitWorktreeWorkspace.merge（真实 git）[2m > [22m节点分支不存在时返回结构化失败，而不是抛异常 [33m 2647[2mms[22m[39m
+packages/server test:  [32m✓[39m test/project-workflow.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 24437[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m 项目级运行与规格访谈[2m > [22m删除正在处理的访谈会取消当前轮，等待退出后移除聊天 [33m 1413[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m 项目级运行与规格访谈[2m > [22m跟踪访谈和真实执行区间、确认后才分解，并按项目存储和删除产物 [33m 23021[2mms[22m[39m
+packages/server test: {"level":30,"time":1796564062062,"pid":43492,"hostname":"WIN-R8C1TJ2J06S","reqId":"req-1","req":{"method":"POST","url":"/api/runs","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+packages/server test: {"level":30,"time":1796564062064,"pid":43492,"hostname":"WIN-R8C1TJ2J06S","reqId":"req-1","res":{"statusCode":400},"responseTime":1.4527000000016415,"msg":"request completed"}
+packages/server test:  [31m❯[39m test/run-workspace.test.ts [2m([22m[2m8 tests[22m[2m | [22m[31m6 failed[39m[2m)[22m[33m 30460[2mms[22m[39m
+packages/server test:    [33m[2m✓[22m[39m POST /api/runs：目标目录的解析与校验[2m > [22m拒绝无效的显式任务图时不创建目标目录 [33m 1506[2mms[22m[39m
+packages/server test: [31m   [31m×[31m POST /api/runs：目标目录的解析与校验[2m > [22m目录不存在：自动创建并 git init，而不是让用户先去手动建[39m[33m 5019[2mms[22m[39m
+packages/server test: [31m     → expected 'C:\Users\Administrator\AppData\Local\…' to be 'C:\Users\ADMINI~1\AppData\Local\Temp\…' // Object.is equality[39m
+packages/server test: [31m   [31m×[31m POST /api/runs：目标目录的解析与校验[2m > [22m已存在但不是 git 的目录：就地初始化，不卡住用户[39m[33m 1646[2mms[22m[39m
+packages/server test: [31m     → expected false to be true // Object.is equality[39m
+packages/server test: [31m   [31m×[31m POST /api/runs：目标目录的解析与校验[2m > [22m已存在的普通目录：就地 git init，run 记下这个目录[39m[33m 4970[2mms[22m[39m
+packages/server test: [31m     → expected false to be true // Object.is equality[39m
+packages/server test: [31m   [31m×[31m POST /api/runs：目标目录的解析与校验[2m > [22m合法 git 目录：201，/api/runs/:id 读得回 workspaceRoot，且节点真的在那个仓库里跑[39m[33m 12320[2mms[22m[39m
+packages/server test: [31m     → expected 'C:\Users\Administrator\AppData\Local\…' to be 'C:\Users\ADMINI~1\AppData\Local\Temp\…' // Object.is equality[39m
+packages/server test: [31m     → Hook timed out in 10000ms.
+packages/server test: If this is a long-running hook, pass a timeout value as the last argument or configure it globally with "hookTimeout".[39m
+packages/server test:    [32m✓[39m POST /api/runs：目标目录的解析与校验[2m > [22m不传目录且服务未配置默认值：400 workspace_required，绝不猜一个目录[32m 87[2mms[22m[39m
+packages/server test: [31m   [31m×[31m POST /api/runs：目标目录的解析与校验[2m > [22m不传目录：回落到 AGENT_TARGET_DIR，/api/runtime 把同一个默认值给前端[39m[33m 2149[2mms[22m[39m
+packages/server test: [31m     → expected 'C:\Users\Administrator\AppData\Local\…' to be 'C:\Users\ADMINI~1\AppData\Local\Temp\…' // Object.is equality[39m
+packages/server test: [31m   [31m×[31m POST /api/runs：目标目录的解析与校验[2m > [22m相对路径被归一化成绝对路径再落进事实[39m[33m 2760[2mms[22m[39m
+packages/server test: [31m     → expected 'C:\Users\Administrator\AppData\Local\…' to be 'C:\Users\ADMINI~1\AppData\Local\Temp\…' // Object.is equality[39m
+packages/server test: [31m⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 13 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+packages/server test: [41m[1m FAIL [22m[49m test/boot-recovery.test.ts[2m > [22m启动自愈[2m > [22m把没有进程在跑的运行中节点收敛成可恢复的中断
+packages/server test: [31m[1mError[22m: Test timed out in 5000ms.
+packages/server test: If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".[39m
+packages/server test: [36m [2m❯[22m test/boot-recovery.test.ts:[2m72:3[22m[39m
+packages/server test:     [90m 70| [39m
+packages/server test:     [90m 71| [39m[34mdescribe[39m([32m'启动自愈'[39m[33m,[39m () [33m=>[39m {
+packages/server test:     [90m 72| [39m  [34mit[39m([32m'把没有进程在跑的运行中节点收敛成可恢复的中断'[39m[33m,[39m [35masync[39m () [33m=>[39m {
+packages/server test:     [90m   | [39m  [31m^[39m
+packages/server test:     [90m 73| [39m    [35mconst[39m logPath [33m=[39m [35mawait[39m [34mtempLogPath[39m()[33m;[39m
+packages/server test:     [90m 74| [39m    [35mawait[39m [34mseedStaleRun[39m(logPath)[33m;[39m
+packages/server test: [31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/14]⎯[22m[39m
+packages/server test: [41m[1m FAIL [22m[49m test/boot-recovery.test.ts[2m > [22m启动自愈[2m > [22m重启两次不会把同一次中断记两遍
+packages/server test: [31m[1mError[22m: Test timed out in 5000ms.
+packages/server test: If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".[39m
+packages/server test: [36m [2m❯[22m test/boot-recovery.test.ts:[2m92:3[22m[39m
+packages/server test:     [90m 90| [39m  })[33m;[39m
+packages/server test:     [90m 91| [39m
+packages/server test:     [90m 92| [39m  [34mit[39m([32m'重启两次不会把同一次中断记两遍'[39m[33m,[39m [35masync[39m () [33m=>[39m {
+packages/server test:     [90m   | [39m  [31m^[39m
+packages/server test:     [90m 93| [39m    [35mconst[39m logPath [33m=[39m [35mawait[39m [34mtempLogPath[39m()[33m;[39m
+packages/server test:     [90m 94| [39m    [35mawait[39m [34mseedStaleRun[39m(logPath)[33m;[39m
+packages/server test: [31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/14]⎯[22m[39m
+packages/server test: [41m[1m FAIL [22m[49m test/boot-recovery.test.ts[2m > [22m启动自愈[2m > [22m拆解中途被重启：收敛成失败，不给一个续不上的「继续」
+packages/server test: [31m[1mError[22m: Test timed out in 5000ms.
+packages/server test: If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".[39m
+packages/server test: [36m [2m❯[22m test/boot-recovery.test.ts:[2m112:3[22m[39m
+packages/server test:     [90m110| [39m   * 标成「已暂停」，后者会给出一个续不出任何东西的「继续」按钮。
+packages/server test:     [90m111| [39m   */[39m
+packages/server test:     [90m112| [39m  [34mit[39m([32m'拆解中途被重启：收敛成失败，不给一个续不上的「继续」'[39m[33m,[39m [35masync[39m () [33m=>[39m {
+packages/server test:     [90m   | [39m  [31m^[39m
+packages/server test:     [90m113| [39m    [35mconst[39m logPath [33m=[39m [35mawait[39m [34mtempLogPath[39m()[33m;[39m
+packages/server test:     [90m114| [39m    [35mconst[39m runId [33m=[39m [32m'run-planning-boot'[39m[33m;[39m
+packages/server test: [31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/14]⎯[22m[39m
+packages/server test: [41m[1m FAIL [22m[49m test/run-planning.test.ts[2m > [22mPOST /api/runs：立即返回，图随后由事件推出来[2m > [22m停止拆解会阻止任务图冻结，继续会重新拆解原运行
+packages/server test: [31m[1mError[22m: Test timed out in 5000ms.
+packages/server test: If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".[39m
+packages/server test: [36m [2m❯[22m test/run-planning.test.ts:[2m245:3[22m[39m
+packages/server test:     [90m243| [39m  })[33m;[39m
+packages/server test:     [90m244| [39m
+packages/server test:     [90m245| [39m  [34mit[39m([32m'停止拆解会阻止任务图冻结，继续会重新拆解原运行'[39m[33m,[39m [35masync[39m () [33m=>[39m {
+packages/server test:     [90m   | [39m  [31m^[39m
+packages/server test:     [90m246| [39m    [35mconst[39m { app[33m,[39m store } [33m=[39m [35mawait[39m [34mcreateFixture[39m()[33m;[39m
+packages/server test:     [90m247| [39m    [35mtry[39m {
+packages/server test: [31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/14]⎯[22m[39m
+packages/server test: [41m[1m FAIL [22m[49m test/run-workspace.test.ts[2m > [22mPOST /api/runs：目标目录的解析与校验[2m > [22m目录不存在：自动创建并 git init，而不是让用户先去手动建
+packages/server test: [31m[1mAssertionError[22m: expected 'C:\Users\Administrator\AppData\Local\…' to be 'C:\Users\ADMINI~1\AppData\Local\Temp\…' // Object.is equality[39m
+packages/server test: Expected: [32m"C:\Users\A[7mDMINI~1[27m\AppData\Local\Temp\orchestrator-workspace-koOePE\brand-new-project"[39m
+packages/server test: Received: [31m"C:\Users\A[7mdministrator[27m\AppData\Local\Temp\orchestrator-workspace-koOePE\brand-new-project"[39m
+packages/server test: [36m [2m❯[22m test/run-workspace.test.ts:[2m264:55[22m[39m
+packages/server test:     [90m262| [39m
+packages/server test:     [90m263| [39m    [35mconst[39m runId [33m=[39m (response[33m.[39m[34mjson[39m() [35mas[39m { id[33m:[39m string })[33m.[39mid[33m;[39m
+packages/server test:     [90m264| [39m    [34mexpect[39m(store[33m.[39msnapshot[33m.[39mruns[runId][33m?.[39mworkspaceRoot)[33m.[39m[34mtoBe[39m(missing)[33m;[39m
+packages/server test:     [90m   | [39m                                                      [31m^[39m
+packages/server test:     [90m265| [39m
+packages/server test:     [90m266| [39m    [35mawait[39m app[33m.[39m[34mclose[39m()[33m;[39m
+packages/server test: [31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/14]⎯[22m[39m
+packages/server test: [41m[1m FAIL [22m[49m test/run-workspace.test.ts[2m > [22mPOST /api/runs：目标目录的解析与校验[2m > [22m已存在但不是 git 的目录：就地初始化，不卡住用户
+packages/server test: [31m[1mAssertionError[22m: expected false to be true // Object.is equality[39m
+packages/server test: [32m- Expected[39m
+packages/server test: [31m+ Received[39m
+packages/server test: [32m- true[39m
+packages/server test: [31m+ false[39m
+packages/server test: [36m [2m❯[22m test/run-workspace.test.ts:[2m285:45[22m[39m
+packages/server test:     [90m283| [39m    [90m// git init 可逆（删掉 .git 就回到原样），卡住流程不可逆。[39m
+packages/server test:     [90m284| [39m    [34mexpect[39m(response[33m.[39mstatusCode)[33m.[39m[34mtoBe[39m([34m201[39m)[33m;[39m
+packages/server test:     [90m285| [39m    [34mexpect[39m([34mexistsSync[39m([34mjoin[39m(plain[33m,[39m [32m'.git'[39m)))[33m.[39m[34mtoBe[39m([35mtrue[39m)[33m;[39m
+packages/server test:     [90m   | [39m                                            [31m^[39m
+packages/server test:     [90m286| [39m
+packages/server test:     [90m287| [39m    [35mconst[39m runId [33m=[39m (response[33m.[39m[34mjson[39m() [35mas[39m { id[33m:[39m string })[33m.[39mid[33m;[39m
+packages/server test: [31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/14]⎯[22m[39m
+packages/server test: [41m[1m FAIL [22m[49m test/run-workspace.test.ts[2m > [22mPOST /api/runs：目标目录的解析与校验[2m > [22m已存在的普通目录：就地 git init，run 记下这个目录
+packages/server test: [31m[1mAssertionError[22m: expected false to be true // Object.is equality[39m
+packages/server test: [32m- Expected[39m
+packages/server test: [31m+ Received[39m
+packages/server test: [32m- true[39m
+packages/server test: [31m+ false[39m
+packages/server test: [36m [2m❯[22m test/run-workspace.test.ts:[2m306:45[22m[39m
+packages/server test:     [90m304| [39m
+packages/server test:     [90m305| [39m    [34mexpect[39m(response[33m.[39mstatusCode)[33m.[39m[34mtoBe[39m([34m201[39m)[33m;[39m
+packages/server test:     [90m306| [39m    [34mexpect[39m([34mexistsSync[39m([34mjoin[39m(plain[33m,[39m [32m'.git'[39m)))[33m.[39m[34mtoBe[39m([35mtrue[39m)[33m;[39m
+packages/server test:     [90m   | [39m                                            [31m^[39m
+packages/server test:     [90m307| [39m    [35mconst[39m runId [33m=[39m (response[33m.[39m[34mjson[39m() [35mas[39m { id[33m:[39m string })[33m.[39mid[33m;[39m
+packages/server test:     [90m308| [39m    [34mexpect[39m(store[33m.[39msnapshot[33m.[39mruns[runId][33m?.[39mworkspaceRoot)[33m.[39m[34mtoBe[39m(plain)[33m;[39m
+packages/server test: [31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/14]⎯[22m[39m
+packages/server test: [41m[1m FAIL [22m[49m test/run-workspace.test.ts[2m > [22mPOST /api/runs：目标目录的解析与校验[2m > [22m合法 git 目录：201，/api/runs/:id 读得回 workspaceRoot，且节点真的在那个仓库里跑
+packages/server test: [31m[1mAssertionError[22m: expected 'C:\Users\Administrator\AppData\Local\…' to be 'C:\Users\ADMINI~1\AppData\Local\Temp\…' // Object.is equality[39m
+packages/server test: Expected: [32m"C:\Users\A[7mDMINI~1[27m\AppData\Local\Temp\orchestrator-workspace-wEz5Xy\repo"[39m
+packages/server test: Received: [31m"C:\Users\A[7mdministrator[27m\AppData\Local\Temp\orchestrator-workspace-wEz5Xy\repo"[39m
+packages/server test: [36m [2m❯[22m test/run-workspace.test.ts:[2m326:35[22m[39m
+packages/server test:     [90m324| [39m    [34mexpect[39m(response[33m.[39mstatusCode)[33m.[39m[34mtoBe[39m([34m201[39m)[33m;[39m
+packages/server test:     [90m325| [39m    const created = response.json() as { id: string; workspaceRoot: st…
+packages/server test:     [90m326| [39m    [34mexpect[39m(created[33m.[39mworkspaceRoot)[33m.[39m[34mtoBe[39m(target)[33m;[39m
+packages/server test:     [90m   | [39m                                  [31m^[39m
+packages/server test:     [90m327| [39m
+packages/server test:     [90m328| [39m    const detail = await app.inject({ method: 'GET', url: `/api/runs/$…
+packages/server test: [31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/14]⎯[22m[39m
+packages/server test: [41m[1m FAIL [22m[49m test/run-workspace.test.ts[2m > [22mPOST /api/runs：目标目录的解析与校验[2m > [22m合法 git 目录：201，/api/runs/:id 读得回 workspaceRoot，且节点真的在那个仓库里跑
+packages/server test: [31m[1mError[22m: Hook timed out in 10000ms.
+packages/server test: If this is a long-running hook, pass a timeout value as the last argument or configure it globally with "hookTimeout".[39m
+packages/server test: [36m [2m❯[22m test/run-workspace.test.ts:[2m182:1[22m[39m
+packages/server test:     [90m180| [39m}
+packages/server test:     [90m181| [39m
+packages/server test:     [90m182| [39m[34mafterEach[39m([35masync[39m () [33m=>[39m {
+packages/server test:     [90m   | [39m[31m^[39m
+packages/server test:     [90m183| [39m  [35mconst[39m restore [33m=[39m (key[33m:[39m string[33m,[39m value[33m:[39m string [33m|[39m undefined)[33m:[39m [35mvoid[39m [33m=>[39m {
+packages/server test:     [90m184| [39m    [35mif[39m (value [33m===[39m undefined) {
+packages/server test: [31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/14]⎯[22m[39m
+packages/server test: [41m[1m FAIL [22m[49m test/run-workspace.test.ts[2m > [22mPOST /api/runs：目标目录的解析与校验[2m > [22m不传目录：回落到 AGENT_TARGET_DIR，/api/runtime 把同一个默认值给前端
+packages/server test: [31m[1mAssertionError[22m: expected 'C:\Users\Administrator\AppData\Local\…' to be 'C:\Users\ADMINI~1\AppData\Local\Temp\…' // Object.is equality[39m
+packages/server test: Expected: [32m"C:\Users\A[7mDMINI~1[27m\AppData\Local\Temp\orchestrator-target-VmN3k2\repo"[39m
+packages/server test: Received: [31m"C:\Users\A[7mdministrator[27m\AppData\Local\Temp\orchestrator-target-VmN3k2\repo"[39m
+packages/server test: [36m [2m❯[22m test/run-workspace.test.ts:[2m435:74[22m[39m
+packages/server test:     [90m433| [39m
+packages/server test:     [90m434| [39m    [34mexpect[39m(response[33m.[39mstatusCode)[33m.[39m[34mtoBe[39m([34m201[39m)[33m;[39m
+packages/server test:     [90m435| [39m    expect((response.json() as { workspaceRoot: string }).workspaceRoo…
+packages/server test:     [90m   | [39m                                                                         [31m^[39m
+packages/server test:     [90m436| [39m      [34mresolve[39m(target)[33m,[39m
+packages/server test:     [90m437| [39m    )[33m;[39m
+packages/server test: [31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/14]⎯[22m[39m
+packages/server test: [41m[1m FAIL [22m[49m test/run-workspace.test.ts[2m > [22mPOST /api/runs：目标目录的解析与校验[2m > [22m相对路径被归一化成绝对路径再落进事实
+packages/server test: [31m[1mAssertionError[22m: expected 'C:\Users\Administrator\AppData\Local\…' to be 'C:\Users\ADMINI~1\AppData\Local\Temp\…' // Object.is equality[39m
+packages/server test: Expected: [32m"C:\Users\A[7mDMINI~1[27m\AppData\Local\Temp\orchestrator-workspace-mJBPOs\repo"[39m
+packages/server test: Received: [31m"C:\Users\A[7mdministrator[27m\AppData\Local\Temp\orchestrator-workspace-mJBPOs\repo"[39m
+packages/server test: [36m [2m❯[22m test/run-workspace.test.ts:[2m456:32[22m[39m
+packages/server test:     [90m454| [39m    [34mexpect[39m(response[33m.[39mstatusCode)[33m.[39m[34mtoBe[39m([34m201[39m)[33m;[39m
+packages/server test:     [90m455| [39m    [35mconst[39m body [33m=[39m response[33m.[39m[34mjson[39m() [35mas[39m { workspaceRoot[33m:[39m string }[33m;[39m
+packages/server test:     [90m456| [39m    [34mexpect[39m(body[33m.[39mworkspaceRoot)[33m.[39m[34mtoBe[39m([34mresolve[39m(target))[33m;[39m
+packages/server test:     [90m   | [39m                               [31m^[39m
+packages/server test:     [90m457| [39m
+packages/server test:     [90m458| [39m    [35mawait[39m [34msettle[39m()[33m;[39m
+packages/server test: [31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/14]⎯[22m[39m
+packages/server test: [41m[1m FAIL [22m[49m test/workspace-merge.test.ts[2m > [22mGitWorktreeWorkspace.merge（真实 git）[2m > [22m下游读取已发布的实现，审查 diff 与合并保留 Agent 自己提交的文件
+packages/server test: [31m[1mError[22m: Test timed out in 5000ms.
+packages/server test: If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".[39m
+packages/server test: [36m [2m❯[22m test/workspace-merge.test.ts:[2m78:3[22m[39m
+packages/server test:     [90m 76| [39m
+packages/server test:     [90m 77| [39m[34mdescribe[39m([32m'GitWorktreeWorkspace.merge（真实 git）'[39m[33m,[39m () [33m=>[39m {
+packages/server test:     [90m 78| [39m  [34mit[39m([32m'下游读取已发布的实现，审查 diff 与合并保留 Agent 自己提交的文件'[39m[33m,[39m [35masync[39m () [33m=>[39m {
+packages/server test:     [90m   | [39m  [31m^[39m
+packages/server test:     [90m 79| [39m    [35mconst[39m { root[33m,[39m workspace[33m,[39m worktreeRoot } [33m=[39m [35mawait[39m [34mcreateRepo[39m()[33m;[39m
+packages/server test:     [90m 80| [39m    [35mconst[39m runId [33m=[39m [32m'run-with-dependencies'[39m[33m;[39m
+packages/server test: [31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/14]⎯[22m[39m
+packages/server test: [41m[1m FAIL [22m[49m test/workspace-merge.test.ts[2m > [22mGitWorktreeWorkspace.merge（真实 git）[2m > [22m两个节点改同一个文件时返回冲突，并保守地回滚现场
+packages/server test: [31m[1mError[22m: Test timed out in 5000ms.
+packages/server test: If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".[39m
+packages/server test: [36m [2m❯[22m test/workspace-merge.test.ts:[2m102:3[22m[39m
+packages/server test:     [90m100| [39m  })[33m;[39m
+packages/server test:     [90m101| [39m
+packages/server test:     [90m102| [39m  [34mit[39m([32m'两个节点改同一个文件时返回冲突，并保守地回滚现场'[39m[33m,[39m [35masync[39m () [33m=>[39m {
+packages/server test:     [90m   | [39m  [31m^[39m
+packages/server test:     [90m103| [39m    [35mconst[39m { worktreeRoot[33m,[39m workspace } [33m=[39m [35mawait[39m [34mcreateRepo[39m()[33m;[39m
+packages/server test:     [90m104| [39m    [35mconst[39m runId [33m=[39m [32m'run-conflict'[39m[33m;[39m
+packages/server test: [31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/14]⎯[22m[39m
+packages/server test: [41m[1m FAIL [22m[49m test/workspace-merge.test.ts[2m > [22mGitWorktreeWorkspace.merge（真实 git）[2m > [22m两个节点改不同文件时合并成功，merged 如实列出两个节点
+packages/server test: [31m[1mError[22m: Test timed out in 5000ms.
+packages/server test: If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".[39m
+packages/server test: [36m [2m❯[22m test/workspace-merge.test.ts:[2m137:3[22m[39m
+packages/server test:     [90m135| [39m  })[33m;[39m
+packages/server test:     [90m136| [39m
+packages/server test:     [90m137| [39m  [34mit[39m([32m'两个节点改不同文件时合并成功，merged 如实列出两个节点'[39m[33m,[39m [35masync[39m () [33m=>[39m {
+packages/server test:     [90m   | [39m  [31m^[39m
+packages/server test:     [90m138| [39m    [35mconst[39m { root[33m,[39m worktreeRoot[33m,[39m workspace } [33m=[39m [35mawait[39m [34mcreateRepo[39m()[33m;[39m
+packages/server test:     [90m139| [39m    [35mconst[39m runId [33m=[39m [32m'run-clean'[39m[33m;[39m
+packages/server test: [31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/14]⎯[22m[39m
+packages/server test: [2m Test Files [22m [1m[31m4 failed[39m[22m[2m | [22m[1m[32m22 passed[39m[22m[90m (26)[39m
+packages/server test: [2m      Tests [22m [1m[31m13 failed[39m[22m[2m | [22m[1m[32m124 passed[39m[22m[90m (137)[39m
+packages/server test: [2m   Start at [22m 21:33:51
+packages/server test: [2m   Duration [22m 35.84s[2m (transform 2.72s, setup 0ms, collect 61.40s, tests 170.66s, environment 21ms, prepare 13.79s)[22m
+packages/server test: Failed
+D:\homework\软件工程\workflow-orchestrator-test\packages\server:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @orchestrator/server@0.1.0 test: `vitest run`
+Exit status 1
+ ELIFECYCLE  Test failed. See above for more details.
