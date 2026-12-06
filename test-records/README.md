@@ -21,11 +21,11 @@ git merge --ff-only origin/main
 # 1. 安装 / 校正依赖
 pnpm install
 
-# 2. 类型检查
-pnpm typecheck
-
-# 3. 全量构建
+# 2. 全量构建（必须先于类型检查：跨包解析的是 dist 里的类型声明）
 pnpm build
+
+# 3. 类型检查
+pnpm typecheck
 
 # 4. 单元测试（递归 core / planner / server / web 各包）
 pnpm test
