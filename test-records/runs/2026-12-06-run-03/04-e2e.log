@@ -1,0 +1,21 @@
+
+> workflow-orchestrator@0.1.0 test:e2e D:\homework\软件工程\workflow-orchestrator-test
+> pnpm --filter @orchestrator/e2e test
+
+
+> @orchestrator/e2e@0.1.0 test D:\homework\软件工程\workflow-orchestrator-test\tests
+> vitest run --passWithNoTests
+
+
+[1m[46m RUN [49m[22m [36mv3.2.7 [39m[90mD:/homework/软件工程/workflow-orchestrator-test/tests[39m
+
+ [32m✓[39m test/run-lifecycle.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 4583[2mms[22m[39m
+   [33m[2m✓[22m[39m 端到端主链路[2m > [22m创建 → 拆解冻结 → 节点执行 → 全部完成 [33m 2423[2mms[22m[39m
+   [33m[2m✓[22m[39m 端到端主链路[2m > [22m审批门禁：未决策前挡住下游，批准后才推进到完成 [33m 1040[2mms[22m[39m
+   [33m[2m✓[22m[39m 端到端主链路[2m > [22m接口契约：运行不存在 404、非审批节点 404、非法决策 400、重复决策 409 [33m 1118[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+[2m   Start at [22m 21:34:29
+[2m   Duration [22m 7.99s[2m (transform 598ms, setup 0ms, collect 2.45s, tests 4.58s, environment 0ms, prepare 304ms)[22m
+

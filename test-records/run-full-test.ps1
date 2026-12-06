@@ -13,9 +13,11 @@ Set-Location $repoRoot
 $runDir = Join-Path $recordsDir (Join-Path "runs" $RunName)
 New-Item -ItemType Directory -Force -Path $runDir | Out-Null
 
+# 顺序不能颠倒：跨包解析的是 dist 里的类型声明，必须先 build 再 typecheck。
+# run-01 就是因为先 typecheck 而报出 23 个「找不到 @orchestrator/core」的假错误。
 $stages = @(
-    @{ name = "01-typecheck"; command = "pnpm typecheck" },
-    @{ name = "02-build";     command = "pnpm build" },
+    @{ name = "01-build";     command = "pnpm build" },
+    @{ name = "02-typecheck"; command = "pnpm typecheck" },
     @{ name = "03-unit";      command = "pnpm test" },
     @{ name = "04-e2e";       command = "pnpm test:e2e" }
 )
