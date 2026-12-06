@@ -1,0 +1,17 @@
+﻿
+> workflow-orchestrator@0.1.0 typecheck D:\homework\软件工程\workflow-orchestrator-test
+> pnpm -r typecheck
+
+Scope: 6 of 7 workspace projects
+apps/desktop typecheck$ tsc --noEmit
+tests typecheck$ tsc --noEmit
+packages/core typecheck$ tsc --noEmit
+packages/web typecheck$ tsc --noEmit
+tests typecheck: Done
+apps/desktop typecheck: Done
+packages/core typecheck: Done
+packages/web typecheck: Done
+packages/planner typecheck$ tsc --noEmit
+packages/planner typecheck: Done
+packages/server typecheck$ tsc --noEmit
+packages/server typecheck: Done
