@@ -19,7 +19,7 @@
 
 | 阶段 | 命令 | 结果 | 用时 | 日志文件 |
 | --- | --- | --- | --- | --- |
-| 依赖安装 | pnpm install | 通过（Electron 经镜像补装） | — | ../../../install.log |
+| 依赖安装 | pnpm install | 通过（Electron 经镜像补装） | — | —（安装输出未留存） |
 | 类型检查 | pnpm typecheck | 首次失败，构建后通过 | 15.8s | 01-typecheck.log、01-typecheck-after-build.log |
 | 构建 | pnpm build | 通过 | 79.1s | 02-build.log |
 | 单元测试 | pnpm test | 失败 | 45.1s | 03-unit.log |
