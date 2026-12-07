@@ -1,5 +1,5 @@
 import { ArrowUpRight, ChevronDown, Radio, RefreshCw, Search, Settings2 } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AgentCard } from '../components/agents/AgentCard';
 import { AgentLogo } from '../components/agents/AgentLogo';
@@ -8,7 +8,7 @@ import { ModelProviderPanel } from '../components/agents/ModelProviderPanel';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { seedAgents } from '../data/agents';
-import { fetchAgentActivity, fetchAgents, probeAgents } from '../lib/api';
+import { checkAgent, fetchAgentActivity, fetchAgents, probeAgents, setAgentEnabled } from '../lib/api';
 import { cn } from '../lib/cn';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
 import { usePageTitle } from '../lib/use-page-title';
@@ -58,7 +58,7 @@ function WorkingAgents() {
 export function AgentsPage() {
   usePageTitle('Agent 管理');
   const { data: profiles, source, reload } = useApiResource(fetchAgents, seedAgents);
-  const [overrides, setOverrides] = useState<Record<string, boolean>>({});
+  const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
   const [probing, setProbing] = useState(false);
   const [probeError, setProbeError] = useState('');
@@ -67,13 +67,32 @@ export function AgentsPage() {
   const filtered = profiles.filter((agent) => [agent.label, agent.launch.bin, agent.vendor].some((word) => word.toLowerCase().includes(keyword)))
     .sort((a, b) => Number(a.availability === 'missing') - Number(b.availability === 'missing'));
 
-  async function probe() {
+  const probe = useCallback(async () => {
     setProbing(true);
     setProbeError('');
     try {
       if (!await probeAgents()) { setProbeError('未能完成探测，请重试。'); return; }
       reload();
     } finally { setProbing(false); }
+  }, [reload]);
+
+  useEffect(() => {
+    if (source === 'live') void probe();
+  }, [source, probe]);
+
+  async function toggleAgent(id: string, enabled: boolean) {
+    setSaving(true);
+    setProbeError('');
+    try {
+      await setAgentEnabled(id, enabled);
+      await reload();
+    } catch (error) { setProbeError((error as Error).message); }
+    finally { setSaving(false); }
+  }
+
+  async function checkConnection(id: string) {
+    try { await checkAgent(id); }
+    finally { await reload(); }
   }
 
   return <div className="mx-auto max-w-[1030px] space-y-4 px-4 py-6 sm:px-6 sm:py-7">
@@ -99,8 +118,9 @@ export function AgentsPage() {
         </div>
         {probeError && <p role="alert" className="text-xs text-danger">{probeError}</p>}
         <div className="grid gap-2 lg:grid-cols-2">
-          {filtered.map((agent) => <AgentCard key={agent.id} profile={{ ...agent, enabled: overrides[agent.id] ?? agent.enabled }}
-            onToggle={(id, enabled) => setOverrides((previous) => ({ ...previous, [id]: enabled }))} />)}
+          {filtered.map((agent) => <AgentCard key={agent.id} profile={agent}
+            toggleDisabled={source !== 'live' || saving} onToggle={(id, enabled) => void toggleAgent(id, enabled)}
+            onCheck={source === 'live' ? checkConnection : undefined} />)}
         </div>
         {!filtered.length && <p className="text-xs text-muted">没有匹配的客户端。</p>}
       </div>}

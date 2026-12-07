@@ -15,6 +15,7 @@ interface TextTurn {
   prompt: string;
   model?: string;
   signal?: AbortSignal;
+  timeoutMs?: number;
   onText?: (text: string) => void;
   onEvents?: (events: AgentEvent[]) => void;
 }
@@ -43,7 +44,7 @@ export async function runTextTurn(runner: AgentRunner, agent: AgentProfile, turn
   const result = await runner.run({
     runId: turn.runId, nodeId: turn.nodeId, agentId: agent.id, bin: agent.launch.bin,
     argv, cwd: turn.cwd, policy, model: turn.model, reasoningEffort: 'low', signal: turn.signal,
-    stdin: agent.launch.stdin ? turn.prompt : undefined, timeoutMs: Math.min(agent.timeoutMs, 180_000),
+    stdin: agent.launch.stdin ? turn.prompt : undefined, timeoutMs: Math.min(agent.timeoutMs, turn.timeoutMs ?? 180_000),
   }, (chunk) => collect(parser.push(chunk)));
   collect(parser.finish());
   turn.signal?.throwIfAborted();

@@ -377,6 +377,19 @@ describe('thinking 在各平台的映射', () => {
  * ------------------------------------------------------------------ */
 
 describe('json-result', () => {
+  it('reads the final result in the CodeBuddy CLI JSON event array', () => {
+    const output = JSON.stringify([
+      { type: 'message', message: { role: 'user', content: 'do not show this as the answer' } },
+      { type: 'result', result: 'WORKFLOW_OK', is_error: false },
+    ]);
+    expect(parseAll('json-result', output)).toEqual([{ kind: 'result', text: 'WORKFLOW_OK' }]);
+  });
+
+  it('reports a CodeBuddy error result as an error event', () => {
+    const output = JSON.stringify([{ type: 'result', result: 'login expired', is_error: true }]);
+    expect(parseAll('json-result', output)).toEqual([{ kind: 'error', text: 'login expired' }]);
+  });
+
   it('整段 JSON 在 finish 时才解析出结果、用量与会话', () => {
     const doc = JSON.stringify(
       {

@@ -42,6 +42,7 @@ Workflow Orchestrator 是第二组开发的通用、可定制软件工程工作�
 - **运行监控**位于单次运行的「Agent 监控」页，按执行 Agent、编排器、审查与交付展示，卡片显示选用的模型。点击卡片或时间条可打开对应对话。流式片段合并为完整消息，任务图和核对结果先显示摘要。长规格和右侧「协作黑板」支持展开和滚动。
 - **协作黑板**用于查看和发布项目决定。实现和审查 Agent 在开始执行时取得最近的共享消息和自己的续跑摘要，可以用 `BLACKBOARD:` 在最终答复中分享决定、问题或结果。续跑摘要按运行、Agent 工具和节点分开。
 - **Agent 管理**汇总进行中的任务和工作中的 Agent 数量。在「客户端与接口设置」可探测本机客户端，也可通过服务地址和 API 密钥接入 OpenAI 兼容或 Anthropic Messages 接口，用于规格访谈、会议、任务拆解和文本审查。新建运行会按角色和客户端记住所选模型。
+- Windows 桌面版可以检测 OpenCode Desktop 内置的 CLI。腾讯客户端在「Agent 管理」显示为 **CodeBuddy CLI**，安装 `@tencent-ai/codebuddy-code` 后用 `codebuddy` 的 `/login` 登录。「仅安装」表示已发现 CLI，点击「测试调用」收到模型回复后会显示「可直接调用」。进入管理页或点击「重新探测」会读取当前版本。版本变化后可重新测试。启用开关会应用到新建运行和会议的 Agent 选择。 [OpenCode CLI 文档](https://opencode.ai/docs/cli/commands/) · [CodeBuddy CLI 安装](https://www.codebuddy.cn/docs/cli/installation)
 - **运行记录**可单独删除规格访谈聊天，也可删除运行及其产物。删除时会同步清理编排器记录的受支持本地 CLI 会话。运行中的任务需要先停止，访谈可以在删除时取消当前轮。
 
 新建运行的数据位于目标工程的 `.workflow-orchestrator/`。目录由 Git 本地忽略规则排除。

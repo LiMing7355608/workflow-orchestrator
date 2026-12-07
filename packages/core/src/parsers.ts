@@ -843,7 +843,10 @@ function createJsonResultParser(): AgentOutputParser {
         return [];
       }
 
-      const record = asRecord(extractJsonDocument(raw));
+      const document = extractJsonDocument(raw);
+      const record = Array.isArray(document)
+        ? document.map(asRecord).filter((item) => item?.type === 'result').at(-1)
+        : asRecord(document);
       if (!record) {
         // 不是 JSON，或者顶层不是对象：退回纯文本，一个字符都不丢
         return [textEvent(raw)];
@@ -854,7 +857,9 @@ function createJsonResultParser(): AgentOutputParser {
       const value =
         readString(record, 'result', 'text', 'content', 'message', 'output', 'response') ??
         readString(nested, 'text', 'content', 'message', 'output');
-      if (value) {
+      if (record.is_error === true) {
+        events.push({ kind: 'error', text: value ?? 'CLI 调用失败' });
+      } else if (value) {
         events.push({ kind: 'result', text: value });
       }
 
