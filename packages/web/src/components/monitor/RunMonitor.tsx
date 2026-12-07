@@ -8,7 +8,7 @@ import { MonitorAgents } from './MonitorAgents';
 import { MonitorConnections } from './MonitorConnections';
 import { MonitorCoordinator } from './MonitorCoordinator';
 import { MonitorDeliveries } from './MonitorDeliveries';
-import { MonitorTimeline } from './MonitorTimeline';
+import { MonitorTimeline, useMonitorClock } from './MonitorTimeline';
 import { buildAgents, buildTasks, type MonitorAgent, type MonitorTask } from './monitor-data';
 import './monitor.css';
 
@@ -30,15 +30,18 @@ export function RunMonitor({ run, onCall, onNode, onPlan, onEvents, onDialogue, 
   const [draft, setDraft] = useState<PlanDraftView | null>(null);
   const [picked, setPicked] = useState<AgentInterval>();
   const [selected, setSelected] = useState<string>();
+  const [focused, setFocused] = useState<string>();
   const topology = useRef<HTMLDivElement>(null);
   const calls = data?.intervals ?? noCalls;
   const tasks = useMemo(() => buildTasks(run, draft), [run, draft]);
   const agents = useMemo(() => buildAgents(tasks, calls), [tasks, calls]);
+  const coordinationCalls = tasks.length === 0 ? calls.filter((call) =>
+    call.role === 'plan' || call.role === 'check' || call.role === 'amend' || call.role === 'spec').slice(0, 6) : noCalls;
   const current = calls.filter((call) => call.status === 'running').length;
   const working = new Set(calls.filter((call) => call.status === 'running').map((call) => call.agentId)).size;
   const clockRunning = current > 0 || tasks.some((task) =>
     task.state === 'running' || task.node?.status === 'waiting_approval');
-  const [now, setNow] = useState(Date.now);
+  const now = useMonitorClock(clockRunning);
   const draftRevision = run.planDraft?.revision;
 
   useEffect(() => {
@@ -51,13 +54,6 @@ export function RunMonitor({ run, onCall, onNode, onPlan, onEvents, onDialogue, 
     });
     return () => controller.abort();
   }, [run.id, draftRevision]);
-
-  useEffect(() => {
-    if (!clockRunning) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [clockRunning]);
 
   function openCall(call: AgentInterval) {
     setPicked(call);
@@ -94,10 +90,18 @@ export function RunMonitor({ run, onCall, onNode, onPlan, onEvents, onDialogue, 
         <button type="button" onClick={onContext} aria-haspopup="dialog"><PanelRightOpen aria-hidden="true" />运行概览</button>
       </div>
     </header>
-    <div ref={topology} className="monitor-topology">
-      <MonitorConnections topology={topology} selected={selected} />
-      <MonitorAgents agents={agents} selected={selected} now={now} onOpen={openAgent} />
-      <MonitorCoordinator run={run} tasks={tasks} calls={calls} onTask={openTask} onCall={openCall} />
+    <div ref={topology} className="monitor-topology"
+      onPointerOver={(event) => setFocused((event.target as Element).closest<HTMLElement>('[data-flow-row]')?.dataset.flowRow)}
+      onPointerLeave={() => setFocused(undefined)}>
+      <MonitorConnections topology={topology} selected={selected} focused={focused} />
+      <MonitorAgents agents={agents} coordinationCalls={coordinationCalls} selected={selected} now={now}
+        onOpen={openAgent} onTask={openTask} onCall={openCall} />
+      <MonitorCoordinator run={run} tasks={tasks} calls={calls} coordinationCalls={coordinationCalls} onTask={openTask} onCall={openCall}
+        onDelivery={(kind) => {
+          const target = topology.current?.querySelector<HTMLElement>('[data-delivery-port="' + kind + '"]');
+          target?.scrollIntoView({ block: 'nearest' });
+          target?.focus({ preventScroll: true });
+        }} />
       <MonitorDeliveries run={run} board={board} onNode={onNode} onEvents={onEvents} />
     </div>
     <MonitorTimeline agents={agents} nodes={run.nodes} now={now} picked={picked?.id} onCall={openCall} onNode={onNode} />

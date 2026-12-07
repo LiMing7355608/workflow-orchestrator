@@ -39,9 +39,10 @@ export function MonitorDeliveries({ run, board, onNode, onEvents }: {
   return <section className="monitor-deliveries" aria-label="产物与报告">
     <header className="monitor-section-heading"><h3><Folder aria-hidden="true" />产物与报告</h3></header>
     <div className="monitor-delivery-grid">
-      <section className="monitor-surface monitor-output" data-delivery-port="files"
+      <section className="monitor-surface monitor-output" data-delivery-port="files" data-brand="blue" tabIndex={-1} aria-label="产物"
         data-state={deliveryState === 'pending' && files.length > 0 ? 'completed' : deliveryState}>
-        <header className="monitor-delivery-heading">
+        <header className="monitor-delivery-heading" data-flow-row="files">
+          <span className="monitor-port monitor-port-target" data-flow-end="files" aria-hidden="true" />
           <h4><Folder aria-hidden="true" />产物</h4>
           <span>{board?.hasOutput && fileCount === 0 && !integrated ? 'ZIP' : fileCount + ' 个文件'}</span>
         </header>
@@ -78,9 +79,11 @@ export function MonitorDeliveries({ run, board, onNode, onEvents }: {
           <Download aria-hidden="true" />下载集成 ZIP
         </a>}
       </section>
-      <section className="monitor-surface monitor-reports" data-delivery-port="reports"
-        data-state={failures.length || run.planFailure ? 'failed' : reports.length || highlights.length ? 'completed' : 'pending'}>
-        <header className="monitor-delivery-heading">
+      <section className="monitor-surface monitor-reports" data-delivery-port="reports" data-brand="teal" tabIndex={-1} aria-label="任务报告"
+        data-state={failures.length || run.planFailure ? 'failed' : run.nodes.some((node) => node.type === 'review' && node.status === 'running') ? 'running' :
+          reports.length || highlights.length ? 'completed' : 'pending'}>
+        <header className="monitor-delivery-heading" data-flow-row="reports">
+          <span className="monitor-port monitor-port-target" data-flow-end="reports" aria-hidden="true" />
           <h4><FileText aria-hidden="true" />任务报告</h4>
           <MonitorStatus state={deliveryState} label={deliveryState === 'completed' ? '已交付' :
             deliveryState === 'running' ? '交付中' : deliveryState === 'failed' ? '交付失败' : '待交付'} />

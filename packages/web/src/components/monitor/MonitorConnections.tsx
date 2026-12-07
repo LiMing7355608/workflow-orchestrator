@@ -3,25 +3,30 @@ import type { MonitorState } from './monitor-data';
 
 interface LinkPath {
   id: string;
+  agent?: string;
   path: string;
-  x: number;
-  y: number;
-  end: number;
-  target: number;
   brand: string;
   state: MonitorState;
 }
 
-export function MonitorConnections({ topology, selected }: {
+function visiblePort(port: HTMLElement) {
+  const scroll = port.closest('.monitor-agent-list, .monitor-task-list');
+  if (!scroll) return true;
+  const viewport = scroll.getBoundingClientRect();
+  const rect = port.getBoundingClientRect();
+  return rect.top >= viewport.top && rect.bottom <= viewport.bottom;
+}
+
+export function MonitorConnections({ topology, selected, focused }: {
   topology: RefObject<HTMLDivElement>;
   selected?: string;
+  focused?: string;
 }) {
   const [paths, setPaths] = useState<LinkPath[]>([]);
 
   useEffect(() => {
     const root = topology.current;
-    const center = root?.querySelector<HTMLElement>('[data-coordinator-port]');
-    if (!root || !center) return;
+    if (!root) return;
     let frame = 0;
 
     function schedule() {
@@ -30,71 +35,64 @@ export function MonitorConnections({ topology, selected }: {
     }
 
     function measure() {
-      if (!root || !center) return;
+      if (!root) return;
       const origin = root.getBoundingClientRect();
-      const hub = center.getBoundingClientRect();
-      const list = root.querySelector('.monitor-agent-list')?.getBoundingClientRect();
+      const ends = new Map([...root.querySelectorAll<HTMLElement>('[data-flow-end]')]
+        .map((port) => [port.dataset.flowEnd, port]));
       const next: LinkPath[] = [];
 
-      function add(id: string, from: DOMRect, to: DOMRect, yFrom: number, yTo: number, brand: string, state: MonitorState) {
-        const x = from.right - origin.left + 3;
-        const end = to.left - origin.left - 4;
-        if (end - x < 12) return;
-        const y = yFrom - origin.top;
-        const target = yTo - origin.top;
-        const bend = (end - x) * 0.52;
+      for (const start of root.querySelectorAll<HTMLElement>('[data-flow-start]')) {
+        const id = start.dataset.flowStart!;
+        const end = ends.get(id);
+        if (!end || !visiblePort(start) || !visiblePort(end)) continue;
+        const source = start.getBoundingClientRect();
+        const target = end.getBoundingClientRect();
+        const x = source.left + source.width / 2 - origin.left;
+        const y = source.top + source.height / 2 - origin.top;
+        const toX = target.left + target.width / 2 - origin.left;
+        const toY = target.top + target.height / 2 - origin.top;
+        const span = toX - x;
+        const outlet = start.classList.contains('monitor-outlet-port');
+        const sourcePanel = start.closest(outlet ? '.monitor-coordinator' : '.monitor-agent-card');
+        const targetPanel = end.closest(outlet ? '[data-delivery-port]' : '.monitor-coordinator');
+        if (!sourcePanel || !targetPanel || targetPanel.getBoundingClientRect().left < sourcePanel.getBoundingClientRect().right ||
+          span < 14) continue;
+        const bend = span * 0.63;
+        const sourceRow = start.closest<HTMLElement>('[data-flow-row]');
+        const targetState = end.closest<HTMLElement>('[data-state]')?.dataset.state;
+        const state = (targetState === 'failed' || outlet ? targetState : sourceRow?.dataset.state) ?? 'pending';
         next.push({
-          id, x, y, end, target, brand, state,
+          id, agent: start.closest<HTMLElement>('[data-agent-port]')?.dataset.agentPort,
+          brand: sourceRow?.dataset.brand ?? 'blue', state: state as MonitorState,
           path: 'M' + x + ' ' + y + ' C' + (x + bend) + ' ' + y + ' ' +
-            (end - bend) + ' ' + target + ' ' + end + ' ' + target,
+            (toX - bend) + ' ' + toY + ' ' + toX + ' ' + toY,
         });
       }
-
-      const visible = [...root.querySelectorAll<HTMLElement>('[data-agent-port]')].map((element) => ({
-        element, rect: element.getBoundingClientRect(),
-      })).filter(({ rect }) => !list || (rect.top + rect.bottom) / 2 > list.top && (rect.top + rect.bottom) / 2 < list.bottom);
-      visible.forEach(({ element, rect }, index) => {
-        const track = hub.top + 58 + (index + 1) * Math.max(32, hub.height - 88) / (visible.length + 1);
-        add(element.dataset.agentPort!, rect, hub, (rect.top + rect.bottom) / 2, track,
-          element.dataset.brand ?? 'blue', (element.dataset.state ?? 'pending') as MonitorState);
-      });
-
-      for (const element of root.querySelectorAll<HTMLElement>('[data-delivery-port]')) {
-        const target = element.getBoundingClientRect();
-        const to = (target.top + target.bottom) / 2;
-        const from = Math.min(hub.bottom - 18, Math.max(hub.top + 36, to));
-        add(element.dataset.deliveryPort!, hub, target, from, to,
-          element.dataset.deliveryPort === 'files' ? 'blue' : 'teal',
-          (element.dataset.state ?? 'pending') as MonitorState);
-      }
-
       setPaths((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
     }
 
-    const observer = new ResizeObserver(schedule);
+    const resize = new ResizeObserver(schedule);
     const changes = new MutationObserver(schedule);
-    observer.observe(root);
+    resize.observe(root);
     for (const section of root.querySelectorAll(':scope > section')) {
-      observer.observe(section);
+      resize.observe(section);
       changes.observe(section, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state'] });
     }
     root.addEventListener('scroll', schedule, true);
     schedule();
     return () => {
       cancelAnimationFrame(frame);
-      observer.disconnect();
+      resize.disconnect();
       changes.disconnect();
       root.removeEventListener('scroll', schedule, true);
     };
   }, [topology]);
 
   return <svg className="monitor-connections" aria-hidden="true">
-    {paths.map((link) => <g key={link.id} data-brand={link.brand} data-state={link.state}
-      data-selected={link.id === selected} className="monitor-connection">
-      <path d={link.path} className="monitor-link-base" />
-      <path d={'M' + link.end + ' ' + link.target + ' l-5 -2.5 v5 Z'} fill="currentColor" />
-      <circle cx={link.x} cy={link.y} r="2.2" />
-      {link.state === 'running' && <path d={link.path} pathLength={100} className="monitor-link-motion" />}
+    {paths.map((link) => <g key={link.id} data-link={link.id} data-brand={link.brand} data-state={link.state}
+      data-selected={link.id === focused || Boolean(selected && link.agent === selected)}
+      data-dimmed={Boolean(focused && link.id !== focused)} className="monitor-connection">
+      <path d={link.path} className={link.state === 'running' ? 'monitor-link-base monitor-link-motion' : 'monitor-link-base'} />
     </g>)}
   </svg>;
 }

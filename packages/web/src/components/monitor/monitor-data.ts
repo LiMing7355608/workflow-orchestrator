@@ -90,6 +90,8 @@ export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null)
 
 export function buildAgents(tasks: MonitorTask[], calls: AgentInterval[]): MonitorAgent[] {
   const groups = new Map<string, { tasks: MonitorTask[]; calls: AgentInterval[] }>();
+  const positions = new Map(tasks.map((task, index) => [task.id, index]));
+  const order = (agent: MonitorAgent) => positions.get(agent.tasks[Math.floor(agent.tasks.length / 2)]?.id ?? '') ?? tasks.length;
   function group(id: string) {
     const existing = groups.get(id);
     if (existing) return existing;
@@ -118,7 +120,7 @@ export function buildAgents(tasks: MonitorTask[], calls: AgentInterval[]): Monit
       state: active ? 'running' : dispatching ? 'pending' : currentTask?.state ?? currentCall?.status ?? 'pending',
       stageLabel: dispatching ? '调度中' : undefined,
     };
-  }).sort((a, b) => priority[a.state] - priority[b.state] || a.label.localeCompare(b.label));
+  }).sort((a, b) => order(a) - order(b) || priority[a.state] - priority[b.state] || a.label.localeCompare(b.label));
 }
 
 export function deliveryNodes(nodes: WorkflowNode[]) {

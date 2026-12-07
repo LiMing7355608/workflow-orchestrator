@@ -12,6 +12,60 @@ function prompt(request: AgentRunRequest) {
   return request.stdin ?? request.argv.find((arg) => arg.startsWith('WORKFLOW_')) ?? '';
 }
 
+it('达到支持票门槛后仍等待人工处理阻断异议，补充约束后重新复核并交付', async () => {
+  vi.stubEnv('AGENT_RUNNER', 'mock');
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'workflow-meeting-converge-')));
+  const mock = new MockAgentRunner();
+  const runner: AgentRunner = {
+    async run(request, onChunk) {
+      const input = prompt(request);
+      if (input.startsWith('WORKFLOW_MEETING_REVIEW_JSON')) {
+        const context = JSON.parse(input.split('\n').at(-1)!);
+        if (context.role.name === '验收审查' && !context.instructions.length) {
+          const output = JSON.stringify({
+            proposalId: context.proposal.id, stance: 'object', reasoning: '恢复流程缺少验收标准。',
+            evidenceIds: ['agenda'], blockers: ['确认恢复流程的验收标准'], gaps: [], resolvedIds: [],
+          });
+          return { ok: true, exitCode: 0, output };
+        }
+      }
+      return mock.run(request, onChunk);
+    },
+  };
+  let ctx: AppContext | undefined;
+  try {
+    ctx = await buildApp({ logPath: join(directory, 'runtime', 'events.jsonl'), logger: false, runner });
+    const { app } = ctx;
+    const created = await app.inject({ method: 'POST', url: '/api/meetings', payload: {
+      title: '预约助手研讨', agenda: '定义预约流程和离线恢复验收标准', workspaceRoot: directory,
+      mode: 'manual', rounds: 1, roundControl: 'host', host: { agentId: 'codex' },
+      roles: ['产品', '工程', '验收审查'].map((name) => ({ name, responsibility: name + '的核对', prompt: '', agentId: 'codex' })),
+    } });
+    expect(created.statusCode).toBe(201);
+    const url = '/api/meetings/' + created.json().id;
+    const post = (path: string, payload?: object) => app.inject({ method: 'POST', url: url + path, payload });
+    const read = async () => (await app.inject(url)).json();
+    expect((await post('/discuss')).statusCode).toBe(200);
+    await vi.waitFor(async () => expect((await read()).status).toBe('paused'), { timeout: 6000 });
+    const waiting = await read();
+    expect(waiting.report).toBeUndefined();
+    expect(waiting.reviewRounds[0].decision).toMatchObject({ outcome: 'needs_human', support: 2, required: 2,
+      objections: [{ role: '验收审查', text: '确认恢复流程的验收标准' }] });
+    expect((await post('/note', { text: '刷新后能恢复到上次确认的预约状态' })).statusCode).toBe(200);
+    expect((await post('/discuss')).statusCode).toBe(200);
+    await vi.waitFor(async () => expect((await read()).status).toBe('complete'), { timeout: 6000 });
+    const finished = await read();
+    expect(finished.reviewRounds[1].proposal.id).not.toBe(waiting.reviewRounds[0].proposal.id);
+    expect(finished.reviewRounds[1].decision).toMatchObject({ outcome: 'converged', support: 3, objections: [] });
+    expect(finished.reportOutcome).toBe('converged');
+    expect(finished.report).toContain('刷新后能恢复到上次确认的预约状态');
+    expect(finished.report).toContain('本轮复核记录');
+  } finally {
+    await ctx?.app.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 18000);
+
 it('分配和修改角色，保留并行调用与人工发言，重启后可读取方案', async () => {
   vi.stubEnv('AGENT_RUNNER', 'mock');
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'workflow-meeting-')));
@@ -178,8 +232,10 @@ it('重新进入页面或重启后可恢复规格，关联会议与其主持决�
     expect((await post(roomUrl + '/discuss')).statusCode).toBe(200);
     await vi.waitFor(async () => expect((await read(roomUrl)).status).toBe('complete'), { timeout: 5000 });
     const room = await read(roomUrl);
-    expect(room.round).toBe(1);
-    expect(room.messages.map((entry: { kind: string }) => entry.kind)).toEqual(['agent', 'host']);
+    expect(room.round).toBe(2);
+    expect(room.reviewRounds.map((round: { decision: { outcome: string } }) => round.decision.outcome))
+      .toEqual(['continue', 'converged']);
+    expect(room.messages.map((entry: { kind: string }) => entry.kind)).toEqual(['agent', 'host', 'agent', 'host']);
 
     expect((await post(specUrl + '/adopt-meeting', { meetingId: room.id, revision: first.revision })).statusCode).toBe(200);
     await vi.waitFor(async () => expect((await read(specUrl)).status).toBe('ready'));

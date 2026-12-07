@@ -76,7 +76,7 @@ export function MeetingEditor({ agents, initial, prefill, directory, fixedDirect
       <label className={labelStyle}><span>轮次控制</span>
         <select value={settings.roundControl ?? 'manual'} className={inputStyle}
           onChange={(event) => change({ roundControl: event.target.value as 'manual' | 'host' })}>
-          <option value="manual">由人工设定</option><option value="host">主持人判断收敛</option>
+          <option value="manual">固定轮次</option><option value="host">按复核结果收敛</option>
         </select>
       </label>
       <label className={labelStyle}><span>{settings.roundControl === 'host' ? '轮次上限' : '每次轮数'}</span>

@@ -54,6 +54,8 @@ export interface AgentInterval {
   role: 'spec' | 'plan' | 'check' | 'amend' | 'implement' | 'review' | 'meeting' | 'dialogue';
   roleScope?: RunRole;
   lane?: string;
+  round?: number;
+  speakerKind?: 'host' | 'member';
   model?: string;
   progress?: string;
   title: string;
@@ -125,6 +127,30 @@ export interface MeetingSummary {
   updatedAt: string;
   round: number;
 }
+export interface MeetingEvidence {
+  id: string;
+  kind: 'agenda' | 'human' | 'agent' | 'host';
+  label: string;
+  excerpt: string;
+}
+export interface MeetingReviewRound {
+  number: number;
+  revision: number;
+  humanNoteId?: string;
+  phase: 'opinions' | 'proposal' | 'review' | 'decided';
+  members: string[];
+  evidence: MeetingEvidence[];
+  proposal?: { id: string; text: string; evidenceIds: string[]; question?: string };
+  votes: Array<{
+    role: string; proposalId: string; stance: 'support' | 'object' | 'abstain';
+    reasoning: string; evidenceIds: string[]; blockers: string[]; gaps: string[]; resolvedIds: string[];
+  }>;
+  decision?: {
+    outcome: 'converged' | 'continue' | 'needs_human' | 'unresolved';
+    reason: string; support: number; required: number; missing: string[]; gaps: string[];
+    objections: Array<{ id: string; role: string; text: string }>;
+  };
+}
 export interface MeetingView extends MeetingSettings, MeetingSummary {
   workspaceRoot: string;
   sourceSpecId?: string;
@@ -142,6 +168,8 @@ export interface MeetingView extends MeetingSettings, MeetingSummary {
   }>;
   report?: string;
   reportStale?: boolean;
+  reviewRounds?: MeetingReviewRound[];
+  reportOutcome?: 'converged' | 'unresolved';
   error?: string;
 }
 export type AgentPreferenceRole = 'design' | 'plan' | 'implement' | 'review';

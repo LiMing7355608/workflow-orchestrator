@@ -1,5 +1,5 @@
 import { Clock3, Maximize2, Minus, Plus } from 'lucide-react';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { formatClock, formatDateTime, formatDuration } from '../../lib/format';
 import type { AgentInterval } from '../../types/operations';
@@ -82,9 +82,20 @@ function timelineLanes(agents: MonitorAgent[], nodes: WorkflowNode[], now: numbe
   return lanes;
 }
 
-export function MonitorTimeline({ agents, nodes, now, picked, onCall, onNode }: {
-  agents: MonitorAgent[]; nodes: WorkflowNode[]; now: number; picked?: string;
-  onCall: (call: AgentInterval) => void; onNode: (id: string) => void;
+export function useMonitorClock(running: boolean) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!running) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [running]);
+  return now;
+}
+
+export function MonitorTimeline({ agents, nodes = [], now, picked, onCall, onNode }: {
+  agents: MonitorAgent[]; nodes?: WorkflowNode[]; now: number; picked?: string;
+  onCall: (call: AgentInterval) => void; onNode?: (id: string) => void;
 }) {
   const [range, setRange] = useState<'recent' | 'all'>('recent');
   const [zoom, setZoom] = useState(1);
@@ -171,7 +182,7 @@ export function MonitorTimeline({ agents, nodes, now, picked, onCall, onNode }: 
                   onClick={() => {
                     setHover(undefined);
                     if (span.call) onCall(span.call);
-                    else if (span.nodeId) onNode(span.nodeId);
+                    else if (span.nodeId) onNode?.(span.nodeId);
                   }}>
                   {span.width >= 9 && <span>{span.title}</span>}
                 </button>)}

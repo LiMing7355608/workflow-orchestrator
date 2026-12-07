@@ -1,21 +1,25 @@
-import { ArrowDownRight, FileText, MessageCircle, UsersRound, Waypoints } from 'lucide-react';
-import { formatClock } from '../../lib/format';
+import { ArrowDownRight, ArrowUpRight, Download, FileText, FolderOutput, UsersRound, Waypoints } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { formatClock, formatDuration } from '../../lib/format';
 import type { AgentProfile } from '../../types/agent';
 import type { AgentInterval, MeetingView } from '../../types/operations';
-import { ActivityTimeline } from '../agents/ActivityTimeline';
 import { AgentLogo } from '../agents/AgentLogo';
 import { modelLabel } from '../agents/AgentModelField';
-import { Button } from '../ui/Button';
-import { Card } from '../ui/Card';
-import { MeetingVisualizer } from '../agents/MeetingVisualizer';
+import { MonitorConnections } from '../monitor/MonitorConnections';
+import { MonitorOutlets } from '../monitor/MonitorOutlets';
+import { MonitorStatus } from '../monitor/MonitorStatus';
+import { MonitorTimeline, useMonitorClock } from '../monitor/MonitorTimeline';
+import { brandOf, type MonitorAgent } from '../monitor/monitor-data';
+import '../monitor/monitor.css';
 
 export type MeetingSpeaker = 'host' | `role:${string}`;
+export const isMeetingHost = (turn: AgentInterval) => turn.speakerKind ? turn.speakerKind === 'host' : turn.lane === '主持人';
 
 const stateLabels: Record<AgentInterval['status'], string> = {
-  running: '发言中', completed: '已返回', interrupted: '已暂停', failed: '调用失败',
+  running: '进行中', completed: '已返回', interrupted: '已暂停', failed: '调用失败',
 };
 
-export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpeaker, onTurn, onDelivery }: {
+export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpeaker, onTurn, onDelivery, onReview }: {
   room: MeetingView;
   catalogue: AgentProfile[];
   intervals: AgentInterval[];
@@ -24,86 +28,156 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
   onSpeaker: (voice: MeetingSpeaker) => void;
   onTurn: (id: string) => void;
   onDelivery: () => void;
+  onReview: () => void;
 }) {
+  const topology = useRef<HTMLDivElement>(null);
+  const [focused, setFocused] = useState<string>();
+  const live = intervals.filter((turn) => turn.status === 'running');
+  const now = useMonitorClock(live.length > 0);
   const host = catalogue.find((agent) => agent.id === room.host.agentId);
+  const hostLabel = host?.label ?? room.host.agentId;
   const hostModel = room.host.model ?? host?.defaultModel;
-  const currentHost = intervals.find((turn) => turn.lane === '主持人' && turn.status === 'running');
-  const active = intervals.filter((turn) => turn.lane !== '主持人' && turn.status === 'running');
+  const hostCalls = intervals.filter(isMeetingHost);
+  const latestHost = hostCalls.find((turn) => turn.status === 'running') ?? hostCalls[0];
+  const round = room.reviewRounds?.at(-1);
+  const roundTurns = (calls: AgentInterval[]) => calls.filter((turn) => !round || turn.round === round.number).slice(0, 3).reverse();
+  const roles = room.roles.map((role) => {
+    const profile = catalogue.find((agent) => agent.id === role.agentId);
+    const calls = intervals.filter((turn) => !isMeetingHost(turn) && turn.lane === role.name);
+    const current = roundTurns(calls);
+    const latest = current.at(-1);
+    return { role, calls, current, latest, profile, brand: brandOf(role.agentId), model: latest?.model ?? role.model ?? profile?.defaultModel };
+  });
+  const lanes: MonitorAgent[] = [
+    ...roles.map(({ role, calls, latest, brand, model }) => ({
+      id: 'role:' + role.name, label: role.name, brand, model, tasks: [], calls,
+      state: latest?.status ?? 'pending' as const,
+    })),
+    { id: 'host', label: '主持人', brand: brandOf(room.host.agentId), model: hostModel,
+      tasks: [], calls: hostCalls, state: latestHost?.status ?? 'pending' },
+  ];
   const selected = intervals.find((turn) => turn.id === picked);
-  const summarizing = currentHost?.title === '汇总会议方案';
+  const runningSummary = latestHost?.status === 'running' && latestHost.title === '汇总会议方案';
+  const reportState = runningSummary ? 'running' : room.reportStale ? 'waiting' : room.report ? 'completed' : 'pending';
+  const decision = round?.decision;
+  const reviewState = room.status === 'running' && round?.phase === 'review' ? 'running' :
+    decision?.outcome === 'needs_human' || decision?.outcome === 'unresolved' ? 'waiting' : decision ? 'completed' : 'pending';
 
-  return <Card className="min-w-0 space-y-4 p-4 sm:p-5">
-    <header className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="flex items-center gap-2 text-sm font-semibold text-ink"><Waypoints className="size-4 text-accent" />会议编排</h2>
-      <span className="text-xs text-muted">{room.round ? '第 ' + room.round + ' 轮 · ' : ''}
-        {room.status === 'organizing' ? '正在分配角色' : active.length ? active.length + ' 个角色发言中'
-          : currentHost ? '主持人处理中' : room.report && !room.reportStale ? '已交付方案' : '等待下一步'}
-      </span>
-    </header>
-     <MeetingVisualizer 
-  roles={room.roles.map(r => r.name)} 
-  intervals={intervals} 
-  hasHost={!!room.host} 
-  speaker={speaker} 
-  onSpeaker={(voice) => onSpeaker(voice as MeetingSpeaker)} 
-/>
-    <div className="activity-board">
-      <div className="activity-board-grid">
-        <section className="relative min-w-0 space-y-2" aria-label="会议角色">
-          <h3 className="flex h-5 items-center gap-1.5 text-xs font-semibold text-muted"><UsersRound className="size-3.5" />会议角色</h3>
-          {!room.roles.length && <p className="rounded-lg border border-dashed border-line p-3 text-xs text-muted">等待分配角色。</p>}
-          {room.roles.map((role) => {
-            const agent = catalogue.find((item) => item.id === role.agentId);
-            const model = role.model ?? agent?.defaultModel;
-            const latest = intervals.find((turn) => turn.lane === role.name && turn.agentId === role.agentId);
-            const voice: MeetingSpeaker = `role:${role.name}`;
-            return <button key={role.name} type="button" className="activity-member flex w-full min-w-0 items-start gap-2 rounded-lg border px-2.5 py-2 text-left"
-              aria-label={'查看' + role.name + '的发言'} aria-pressed={speaker === voice} data-state={latest?.status} onClick={() => onSpeaker(voice)}>
-              <AgentLogo src={agent?.logo} label={agent?.label ?? role.name} className="size-7 shrink-0 rounded-md" />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs font-semibold text-ink" title={role.name}>{role.name}</span>
-                <span className="block truncate text-[10px] text-muted" title={role.responsibility}>{role.responsibility}</span>
-                <span className="block truncate text-[10px] font-medium text-accent" title={model}>{model ? modelLabel(model) : agent?.label ?? role.agentId}</span>
-              </span>
-              <span className="activity-state shrink-0 text-[10px]" data-state={latest?.status}>{latest ? stateLabels[latest.status] : '待发言'}</span>
-            </button>;
-          })}
-          <span className="activity-connector" aria-hidden="true" data-live={active.length > 0} />
-        </section>
-        <section className="relative min-w-0 space-y-2" aria-label="主持与收敛">
-          <h3 className="flex h-5 items-center gap-1.5 text-xs font-semibold text-accent"><Waypoints className="size-3.5" />主持与收敛</h3>
-          <div className="space-y-2 rounded-xl border border-accent/25 bg-accent-soft/25 px-3 py-2.5">
-            <div className="flex min-w-0 items-center gap-2">
-              <AgentLogo src={host?.logo} label={host?.label ?? '主持人'} className="size-7 shrink-0 rounded-md" />
-              <div className="min-w-0">
-                <p className="truncate text-xs font-semibold text-ink" title={host?.label ?? room.host.agentId}>{host?.label ?? room.host.agentId}</p>
-                {hostModel && <p className="truncate text-[10px] text-accent" title={hostModel}>{modelLabel(hostModel)}</p>}
-              </div>
-            </div>
-            <p className="text-[11px] leading-5 text-muted">{currentHost?.title ?? (room.roundControl === 'host' ? '根据讨论决定继续、提问或汇总' : '按设定轮次组织并汇总')}</p>
-            <Button size="sm" variant="secondary" aria-pressed={speaker === 'host'} onClick={() => onSpeaker('host')}>
-              <MessageCircle className="size-3.5" />主持人发言
-            </Button>
-          </div>
-          <span className="activity-connector" aria-hidden="true" data-live={summarizing} />
-        </section>
-        <section className="min-w-0 space-y-2" aria-label="方案交付">
-          <h3 className="flex h-5 items-center gap-1.5 text-xs font-semibold text-muted"><FileText className="size-3.5" />方案交付</h3>
-          <div className="space-y-2 rounded-xl border border-line bg-subtle/35 px-3 py-2.5">
-            <p className="text-xs font-semibold text-ink">{room.report ? 'solution.md' : '会议方案'}</p>
-            <p className="text-[11px] text-muted">{room.reportStale ? '有新发言，待重新汇总'
-              : room.report ? '已生成并保存到目标目录' : summarizing ? '正在汇总共识与风险' : '等待主持人汇总'}</p>
-            <Button size="sm" variant="secondary" onClick={onDelivery}><ArrowDownRight className="size-3.5" />查看交付</Button>
-          </div>
-        </section>
+  return <section className="run-monitor meeting-monitor" aria-label="会议编排">
+    <header className="monitor-header">
+      <div>
+        <h2><Waypoints aria-hidden="true" />会议编排</h2>
+        <p className="monitor-live"><span data-live={live.length > 0} aria-hidden="true" />
+          {room.round ? '第 ' + room.round + ' 轮 · ' : ''}{live.length ? live.length + ' 项调用进行中' :
+            room.status === 'paused' ? '等待人工决定或继续' : room.report ? '方案已落盘' : '待讨论'}
+        </p>
       </div>
+    </header>
+    <div ref={topology} className="monitor-topology"
+      onPointerOver={(event) => setFocused((event.target as Element).closest<HTMLElement>('[data-flow-row]')?.dataset.flowRow)}
+      onPointerLeave={() => setFocused(undefined)}>
+      <MonitorConnections topology={topology} selected={speaker ?? undefined} focused={focused} />
+      <section className="monitor-agents" aria-label="会议角色">
+        <header className="monitor-section-heading"><h3><UsersRound aria-hidden="true" />执行角色</h3><span>{roles.length} 位</span></header>
+        <div className="monitor-agent-list" role="region" tabIndex={0} aria-label="角色与本轮调用">
+          {roles.map(({ role, current, latest, profile, model, brand }) => {
+            const voice = `role:${role.name}` as const;
+            return <article className="monitor-agent-card" key={role.name} data-brand={brand} data-agent-port={voice}
+              data-selected={speaker === voice} data-state={latest?.status ?? 'pending'}>
+              <button className="monitor-agent-top" type="button" onClick={() => onSpeaker(voice)} aria-label={'查看' + role.name + '的发言'}>
+                <AgentLogo src={profile?.logo} label={profile?.label ?? role.name} className="monitor-logo" />
+                <span className="monitor-agent-identity">
+                  <strong title={role.name}>{role.name}</strong>
+                  <span title={role.responsibility}>{profile?.label ?? role.agentId}{model && ' · ' + modelLabel(model)}</span>
+                </span>
+                <ArrowUpRight className="monitor-agent-open" aria-hidden="true" />
+              </button>
+              <div className="monitor-agent-jobs">
+                {current.map((turn) => <button key={turn.id} type="button" className="monitor-agent-job-row"
+                  data-flow-row={'meeting:' + turn.id} data-state={turn.status} data-brand={brand} onClick={() => onTurn(turn.id)} title={turn.title}>
+                  <span className="monitor-agent-job-name">{turn.title}</span><MonitorStatus state={turn.status} label={stateLabels[turn.status]} />
+                  <span className="monitor-port monitor-port-source" data-flow-start={'meeting:' + turn.id} aria-hidden="true" />
+                </button>)}
+                {!current.length && <p className="monitor-empty">{role.responsibility}</p>}
+              </div>
+            </article>;
+          })}
+          {roles.length === 0 && <p className="monitor-empty">等待分配角色</p>}
+        </div>
+      </section>
+
+      <section className="monitor-center" aria-label="主持与调度">
+        <header className="monitor-section-heading"><h3><Waypoints aria-hidden="true" />主持与调度</h3></header>
+        <div className="monitor-surface monitor-coordinator">
+          <div className="monitor-coordinator-head">
+            <button type="button" className="monitor-coordinator-open" onClick={() => onSpeaker('host')} aria-label="主持人发言">
+              <span className="monitor-coordinator-identity" data-brand={brandOf(room.host.agentId)}>
+                <AgentLogo src={host?.logo} label={hostLabel} className="monitor-logo" />
+                <span><strong>{hostLabel}</strong><span>{hostModel ? modelLabel(hostModel) : '主持人'}</span></span>
+              </span>
+              <ArrowUpRight aria-hidden="true" />
+            </button>
+            {latestHost?.status === 'running' && <MonitorStatus state="running" />}
+          </div>
+          <div className="monitor-objective">
+            <p className="monitor-muted">会议议题</p><h4 title={room.agenda}>{room.agenda}</h4>
+          </div>
+          <header className="monitor-task-heading"><h4>发言与复核</h4></header>
+          <div className="monitor-task-list" role="region" tabIndex={0} aria-label="会议调用">
+            {roles.flatMap(({ role, brand, current }) => current.map((turn) => <button key={turn.id} type="button" className="monitor-task"
+              data-state={turn.status} data-brand={brand} data-flow-row={'meeting:' + turn.id} onClick={() => onTurn(turn.id)}>
+              <span className="monitor-port monitor-port-target" data-flow-end={'meeting:' + turn.id} aria-hidden="true" />
+              <span className="monitor-task-description"><strong title={turn.title}>{turn.title}</strong>
+                <span className="monitor-task-owner">{role.name}</span></span>
+              <MonitorStatus state={turn.status} label={stateLabels[turn.status]} />
+            </button>))}
+            {roundTurns(hostCalls).map((turn) => <button key={turn.id} type="button" className="monitor-task"
+              data-state={turn.status} onClick={() => onTurn(turn.id)}><span className="monitor-port monitor-port-target" aria-hidden="true" />
+              <span className="monitor-task-description"><strong title={turn.title}>{turn.title}</strong><span className="monitor-task-owner">主持人</span></span>
+              <MonitorStatus state={turn.status} label={stateLabels[turn.status]} />
+            </button>)}
+            {!roles.some(({ current }) => current.length) && !roundTurns(hostCalls).length && <p className="monitor-empty">等待成员发言</p>}
+          </div>
+          <MonitorOutlets filesLabel="方案文件" reportsLabel="复核报告" onOpen={(kind) => kind === 'files' ? onDelivery() : onReview()} />
+        </div>
+      </section>
+
+      <section className="monitor-deliveries" aria-label="方案与复核报告">
+        <header className="monitor-section-heading"><h3><FolderOutput aria-hidden="true" />方案与报告</h3></header>
+        <div className="monitor-delivery-grid">
+          <section className="monitor-surface monitor-output" data-delivery-port="files" data-brand="blue" data-state={reportState}>
+            <header className="monitor-delivery-heading" data-flow-row="files">
+              <span className="monitor-port monitor-port-target" data-flow-end="files" aria-hidden="true" />
+              <h4><FileText aria-hidden="true" />方案文件</h4>
+              <MonitorStatus state={reportState} label={reportState === 'completed' ? '已落盘' : reportState === 'waiting' ? '待更新' : undefined} />
+            </header>
+            {room.report ? <div className="monitor-file-switch">
+              <button type="button" onClick={onDelivery}><span className="font-semibold text-accent">阅读 solution.md</span></button>
+              <a href={'/api/meetings/' + encodeURIComponent(room.id) + '/report'} aria-label="下载会议方案" className="p-1 text-accent"><Download className="size-3.5" /></a>
+            </div> : <p className="monitor-empty">{runningSummary ? '正在整理方案' : '等待汇总'}</p>}
+          </section>
+          <section className="monitor-surface monitor-reports" data-delivery-port="reports" data-brand="teal" data-state={reviewState}>
+            <header className="monitor-delivery-heading" data-flow-row="reports">
+              <span className="monitor-port monitor-port-target" data-flow-end="reports" aria-hidden="true" />
+              <h4><FileText aria-hidden="true" />复核报告</h4>
+              <MonitorStatus state={reviewState} label={reviewState === 'waiting' ? '有待决事项' : undefined} />
+            </header>
+            {decision ? <button type="button" className="monitor-log" onClick={onReview}>
+              <span>{decision.reason}</span>
+              <span className="flex items-center gap-1 text-accent"><ArrowDownRight className="size-3.5" />
+                {decision.support} 票支持 · 门槛 {decision.required} 票
+              </span>
+            </button> : <p className="monitor-empty">{reviewState === 'running' ? '角色正在独立复核' : '等待复核结果'}</p>}
+          </section>
+        </div>
+      </section>
     </div>
-    <ActivityTimeline intervals={intervals} picked={picked} onPick={onTurn} />
-    {selected && <p className="flex flex-wrap gap-2 rounded-lg border border-line px-3 py-2 text-[11px] text-muted">
-      <span className="font-medium text-ink">{selected.title}</span>
-      <time dateTime={selected.startedAt}>{formatClock(selected.startedAt)}</time>
+    <MonitorTimeline agents={lanes} now={now} picked={picked ?? undefined} onCall={(turn) => onTurn(turn.id)} />
+    {selected && <p className="mt-2 flex flex-wrap gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-[11px] text-muted">
+      <span className="font-medium text-ink">{selected.title}</span><time dateTime={selected.startedAt}>{formatClock(selected.startedAt)}</time>
       <span>{stateLabels[selected.status]}</span>
+      {selected.finishedAt && <span>{formatDuration(Date.parse(selected.finishedAt) - Date.parse(selected.startedAt))}</span>}
       {selected.progress && <span className="break-words">{selected.progress}</span>}
     </p>}
-  </Card>;
+  </section>;
 }
