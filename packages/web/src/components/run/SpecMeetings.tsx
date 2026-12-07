@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { adoptMeeting, fetchMeetings } from '../../lib/api';
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
 import type { InterviewView } from '../../types/operations';
+import { DeleteMeetingButton } from '../meetings/DeleteMeetingButton';
 import { Button, buttonStyles } from '../ui/Button';
 
 export function SpecMeetings({ session, onAdopt }: { session: InterviewView; onAdopt: (session: InterviewView) => void }) {
@@ -34,6 +35,7 @@ export function SpecMeetings({ session, onAdopt }: { session: InterviewView; onA
         </Link>
         {room.status === 'complete' && <Button size="sm" variant="secondary" disabled={pending || session.status === 'thinking'}
           onClick={() => void adopt(room.id)}>{included ? '采纳更新方案' : '纳入当前规格'}</Button>}
+        <DeleteMeetingButton room={room} onDeleted={reload} onError={setError} disabled={pending} />
       </div>;
     })}
     {error && <p role="alert" className="text-xs text-danger">{error}</p>}

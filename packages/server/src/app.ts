@@ -1927,7 +1927,16 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if (!run) {
       return reply.code(404).send({ error: 'run_not_found' });
     }
-    return deriveRunDetail(run, runEvents(run.id), resolveAgent);
+    const planner = run.plannerAgentId ? findAgent(run.plannerAgentId, catalog) : undefined;
+    return {
+      ...deriveRunDetail(run, runEvents(run.id), resolveAgent),
+      ...(run.plannerAgentId && { coordinator: {
+        agentId: run.plannerAgentId,
+        agentLabel: planner?.label ?? run.plannerAgentId,
+        agentLogo: planner?.logo,
+        model: run.roleModels?.plan ?? planner?.defaultModel,
+      } }),
+    };
   });
 
   app.get<{ Params: { id: string } }>(

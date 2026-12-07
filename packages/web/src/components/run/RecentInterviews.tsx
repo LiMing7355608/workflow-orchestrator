@@ -33,7 +33,7 @@ export function RecentInterviews({ currentId, limit, includeLinked }: { currentI
       <time className="hidden text-muted sm:inline" dateTime={entry.updatedAt}>{formatDateTime(entry.updatedAt)}</time>
       <ArrowUpRight className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
       </Link>
-      <DeleteInterviewButton id={entry.id} title={entry.title} iconOnly onError={setError} onDeleted={(message) => {
+      <DeleteInterviewButton id={entry.id} title={entry.title} onError={setError} onDeleted={(message) => {
         setRemoved((previous) => [...previous, entry.id]);
         setNotice(message || '访谈已删除。');
         reload();

@@ -203,6 +203,7 @@ export function deriveNodeView(
     ...(node.deliverables ? { deliverables: node.deliverables } : {}),
     ...(node.acceptance ? { acceptance: node.acceptance } : {}),
     ...(node.delivery ? { delivery: node.delivery } : {}),
+    ...(node.action ? { action: node.action } : {}),
     ...(node.startedAt ? { startedAt: node.startedAt } : {}),
     ...(node.finishedAt ? { finishedAt: node.finishedAt } : {}),
     attempts: node.attempts,

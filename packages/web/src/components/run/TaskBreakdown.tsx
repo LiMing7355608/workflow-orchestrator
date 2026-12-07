@@ -1,4 +1,5 @@
 import { Clock3, Download, FileCheck2, Files, GitBranch } from 'lucide-react';
+import { nodeFileHref } from '../../lib/api';
 import { formatClock, formatDateTime, formatFileSize } from '../../lib/format';
 import type { SavedTaskFiles, TaskDeliverable, WorkflowNode } from '../../types/workflow';
 
@@ -47,11 +48,8 @@ export function TaskBreakdown({
   const declared = task.deliverables ?? [];
   const inputs = task.dependsOn.filter((id) => dependencies.has(id));
   const additional = delivery?.files.filter((file) => !declared.some((item) => item.path === file.path)) ?? [];
-  const download = (path: string) => '/api/runs/' + encodeURIComponent(runId) + '/nodes/' + encodeURIComponent(task.id) + '/file?' +
-    new URLSearchParams({ path, revision: delivery?.revision ?? '' }).toString();
-
   function fileLink(path: string, bytes: number) {
-    return <a href={download(path)} title={'下载 ' + path} className="inline-flex min-w-0 items-baseline gap-1.5 rounded text-accent hover:underline">
+    return <a href={nodeFileHref(runId, task.id, path, delivery?.revision ?? '')} title={'下载 ' + path} className="inline-flex min-w-0 items-baseline gap-1.5 rounded text-accent hover:underline">
       <Download aria-hidden="true" className="size-3 shrink-0 self-center" />
       <span className="break-all font-mono">{path}</span><span className="shrink-0 text-[10px] text-muted">{formatFileSize(bytes)}</span>
     </a>;

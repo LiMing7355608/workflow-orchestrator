@@ -137,6 +137,7 @@ export interface AgentProfile {
   windowsShim?: 'bypass' | 'keep';
   version?: string;
   verifiedAt?: string;
+  cliModelCatalog?: 'opencode' | 'codebuddy';
   source?: string;
   note?: string;
   timeoutMs: number;
@@ -330,6 +331,7 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
   },
   {
     id: 'opencode',
+    cliModelCatalog: 'opencode',
     label: 'OpenCode',
     vendor: 'SST',
     logo: '/logos/opencode.svg',
@@ -394,6 +396,7 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
   },
   {
     id: 'workbuddy',
+    cliModelCatalog: 'codebuddy',
     label: 'CodeBuddy CLI',
     vendor: '腾讯',
     logo: '/logos/workbuddy.svg',

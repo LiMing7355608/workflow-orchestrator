@@ -19,12 +19,13 @@ export function modelLabel(value: string) {
   return value;
 }
 
-export function AgentModelField({ agent, value, onChange, disabled = false, label = '模型' }: {
+export function AgentModelField({ agent, value, onChange, disabled = false, label = '模型', workspaceRoot }: {
   agent?: AgentProfile;
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
   label?: string;
+  workspaceRoot?: string;
 }) {
   const id = useId();
   const anchor = useRef<HTMLDivElement>(null);
@@ -35,7 +36,9 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState('');
   const available = canSelectModel(agent);
-  const discovers = agent?.transport === 'acp' || agent?.transport === 'codex-app-server' || agent?.transport === 'http-model';
+  const discovers = Boolean(agent?.cliModelCatalog) ||
+    agent?.transport === 'acp' || agent?.transport === 'codex-app-server' || agent?.transport === 'http-model';
+  const catalogRoot = agent?.cliModelCatalog === 'opencode' ? workspaceRoot?.trim() : undefined;
   const defaultModel = directory?.defaultModel ?? agent?.defaultModel;
   const defaultLabel = defaultModel ? '默认 · ' + modelLabel(defaultModel) : '客户端默认模型';
   const selected = directory?.models.find((model) => model.id === value);
@@ -51,7 +54,7 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
     setFailure('');
     setLoading(false);
     return () => { generation.current += 1; };
-  }, [agent?.id]);
+  }, [agent?.id, catalogRoot]);
 
   useEffect(() => {
     if (!open) return;
@@ -62,13 +65,13 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
     return () => document.removeEventListener('pointerdown', close);
   }, [open]);
 
-  async function refresh() {
+  async function refresh(force = false) {
     if (!agent || !discovers) return;
     const request = ++generation.current;
     setLoading(true);
     setFailure('');
     try {
-      const next = await fetchAgentModels(agent.id, true);
+      const next = await fetchAgentModels(agent.id, force, catalogRoot);
       if (request === generation.current) setDirectory(next);
     } catch (error) {
       if (request === generation.current) setFailure((error as Error).message);
@@ -101,7 +104,7 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (query.trim()) choose(matching[0]?.id ?? query.trim()); } }}
           className="h-8 w-full min-w-0 rounded-md border border-line bg-subtle/40 px-2 text-xs text-ink" />
-        {discovers && <button type="button" aria-label="刷新模型列表" title="刷新模型列表" disabled={loading} onClick={() => void refresh()}
+        {discovers && <button type="button" aria-label="刷新模型列表" title="刷新模型列表" disabled={loading} onClick={() => void refresh(true)}
           className="grid size-8 shrink-0 place-items-center rounded-md text-muted hover:bg-subtle hover:text-accent">
           <RefreshCw className={cn('size-3.5', loading && 'animate-spin motion-reduce:animate-none')} />
         </button>}

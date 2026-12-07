@@ -1,7 +1,7 @@
-import { AlertTriangle, GitBranch, Loader2, MessageSquare } from 'lucide-react';
+import { AlertTriangle, GitBranch, Loader2, MessageSquare, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { AgentActivityPanel } from '../components/agents/AgentActivityPanel';
+import { RunMonitor } from '../components/monitor/RunMonitor';
 import { EventStream } from '../components/run/EventStream';
 import { NodeDetailPanel } from '../components/run/NodeDetailPanel';
 import { NodeInspector } from '../components/run/NodeInspector';
@@ -85,6 +85,8 @@ export function RunDetailPage() {
   const [dialogueScope, setDialogueScope] = useState<RunRole>();
   const [orchestratorOpen, setOrchestratorOpen] = useState(false);
   const [draftLogOpen, setDraftLogOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
+  const contextDialog = useRef<HTMLDialogElement>(null);
 
   usePageTitle(run?.title ?? '运行详情');
 
@@ -215,13 +217,18 @@ export function RunDetailPage() {
         eventCount={run.events.length}
       />
 
-      <div className="run-columns">
+      <div className={visibleView === 'monitor' ? 'run-columns run-columns-monitor' : 'run-columns'}>
         <div className="run-main">
           {visibleView === 'monitor' ? (
-            <div className="workspace-scroll h-full min-h-0 p-3 outline-offset-[-2px] sm:p-4"
+            <div className="workspace-scroll run-monitor-scroll h-full min-h-0 outline-offset-[-2px]"
               tabIndex={0} role="region" aria-label="Agent 监控滚动区域">
-              <AgentActivityPanel key={run.id} runId={run.id} title={run.title} onOpen={openActivity}
-                idleLabel={run.planDraft && run.status === 'waiting_for_boss' ? '待人工确认草案' : undefined} />
+              <RunMonitor key={run.id} run={run} onCall={openActivity} onNode={selectNode}
+                onPlan={() => { setDraftLogOpen(false); setParams({ view: 'plan' }, { replace: true }); }}
+                onEvents={() => { setDraftLogOpen(true); setParams({ view: 'events' }, { replace: true }); }}
+                onDialogue={() => openPlanner()} onContext={() => {
+                  contextDialog.current?.showModal();
+                  setContextOpen(true);
+                }} />
             </div>
           ) : run.planDraft && visibleView === 'plan' ? (
             <PlanReviewPanel key={run.planDraft.revision} runId={run.id} revision={run.planDraft.revision}
@@ -270,7 +277,7 @@ export function RunDetailPage() {
           )}
         </div>
 
-        <aside className="run-side bg-surface" aria-label="运行侧栏">
+        {visibleView !== 'monitor' && <aside className="run-side bg-surface" aria-label="运行侧栏">
           {/*
             「和编排器对话」是这一列里最先被看到的东西：说一句、看图上变了什么，
             是这个页面最主要的工作节奏。做成常驻按钮而不是切换页签，是因为切换
@@ -296,8 +303,21 @@ export function RunDetailPage() {
             <RunBlackboard key={run.id} runId={run.id} />
             <NodeInspector run={run} node={selectedNode} onSelectNode={selectNode} />
           </div>
-        </aside>
+        </aside>}
       </div>
+      <dialog ref={contextDialog} className="monitor-context" aria-label="运行概览与协作黑板"
+        onClose={() => setContextOpen(false)}>
+        <header><h2>运行概览</h2><Button variant="ghost" size="icon" aria-label="关闭运行概览" onClick={() => contextDialog.current?.close()}>
+          <X className="size-4" />
+        </Button></header>
+        {contextOpen && <div className="monitor-context-body">
+          <RunBlackboard key={run.id} runId={run.id} />
+          <NodeInspector run={run} node={selectedNode} onSelectNode={(nodeId) => {
+            contextDialog.current?.close();
+            selectNode(nodeId);
+          }} />
+        </div>}
+      </dialog>
 
       {/* 挂在页面根节点之下、由 createPortal 送进 body：
           父级的 overflow-hidden 与 340px 列宽都不会裁剪它 */}

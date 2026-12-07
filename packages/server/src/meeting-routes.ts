@@ -30,6 +30,11 @@ export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, 
       const room = meetings.get(request.params.id);
       return { ...room, linkedRunId: linkedRun(room) };
     }));
+  app.delete<{ Params: { id: string } }>('/api/meetings/:id', (request, reply) =>
+    respond(reply, async () => {
+      await meetings.remove(request.params.id);
+      return { ok: true };
+    }));
   app.post<{ Params: { id: string } }>('/api/meetings/:id/settings', (request, reply) => {
     const input = updateMeetingSchema.safeParse(request.body);
     if (!input.success) return reply.code(400).send({ message: '请检查会议议题和成员设置。' });

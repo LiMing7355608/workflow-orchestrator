@@ -124,6 +124,7 @@ export const seedAgents: AgentProfile[] = [
   },
   {
     id: 'opencode',
+    cliModelCatalog: 'opencode',
     label: 'OpenCode',
     vendor: 'SST',
     logo: '/logos/opencode.svg',
@@ -187,6 +188,7 @@ export const seedAgents: AgentProfile[] = [
   },
   {
     id: 'workbuddy',
+    cliModelCatalog: 'codebuddy',
     label: 'CodeBuddy CLI',
     vendor: '腾讯',
     logo: '/logos/workbuddy.svg',
