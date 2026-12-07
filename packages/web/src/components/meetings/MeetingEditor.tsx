@@ -9,8 +9,8 @@ import { Button } from '../ui/Button';
 export const inputStyle = 'w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-xs text-ink placeholder:text-passive';
 const labelStyle = 'block space-y-1.5 text-xs font-medium text-muted';
 
-function ActorFields({ agents, value, onChange, host = false }: {
-  agents: AgentProfile[]; value: MeetingActor; onChange: (actor: MeetingActor) => void; host?: boolean;
+function ActorFields({ agents, value, onChange, workspaceRoot, host = false }: {
+  agents: AgentProfile[]; value: MeetingActor; onChange: (actor: MeetingActor) => void; workspaceRoot: string; host?: boolean;
 }) {
   const agentId = value.agentId || agents[0]?.id || '';
   return <div className="grid gap-3 sm:grid-cols-2">
@@ -23,7 +23,7 @@ function ActorFields({ agents, value, onChange, host = false }: {
       </select>
     </label>
     <AgentModelField agent={agents.find((agent) => agent.id === agentId)} value={value.model ?? ''}
-      onChange={(model) => onChange({ agentId, model: model.trim() || undefined })} label={host ? '主持模型' : '成员模型'} />
+      onChange={(model) => onChange({ agentId, model: model.trim() || undefined })} label={host ? '主持模型' : '成员模型'} workspaceRoot={workspaceRoot} />
   </div>;
 }
 
@@ -76,7 +76,7 @@ export function MeetingEditor({ agents, initial, prefill, directory, fixedDirect
       <label className={labelStyle}><span>轮次控制</span>
         <select value={settings.roundControl ?? 'manual'} className={inputStyle}
           onChange={(event) => change({ roundControl: event.target.value as 'manual' | 'host' })}>
-          <option value="manual">由人工设定</option><option value="host">主持人判断收敛</option>
+          <option value="manual">固定轮次</option><option value="host">按复核结果收敛</option>
         </select>
       </label>
       <label className={labelStyle}><span>{settings.roundControl === 'host' ? '轮次上限' : '每次轮数'}</span>
@@ -103,7 +103,7 @@ export function MeetingEditor({ agents, initial, prefill, directory, fixedDirect
           {mode === 'manual' ? '手动安排成员' : '主持模型托管分配'}
         </label>)}
       </div>
-      <ActorFields agents={agents} value={settings.host} onChange={(host) => change({ host })} host />
+      <ActorFields agents={agents} value={settings.host} onChange={(host) => change({ host })} workspaceRoot={folder} host />
     </fieldset>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-sm font-semibold text-ink">成员角色</h3>
@@ -124,7 +124,7 @@ export function MeetingEditor({ agents, initial, prefill, directory, fixedDirect
           change({ roles: settings.roles.filter((_, at) => at !== index) });
         }}><Trash2 className="size-3.5" />移除角色</Button>
       </div>
-      <ActorFields agents={agents} value={role} onChange={(actor) => updateRole(index, { ...actor, model: actor.model })} />
+      <ActorFields agents={agents} value={role} workspaceRoot={folder} onChange={(actor) => updateRole(index, { ...actor, model: actor.model })} />
       <label className={labelStyle}><span>角色提示词（可选）</span>
         <textarea className={inputStyle} value={role.prompt} rows={2} maxLength={4000} onChange={(event) => updateRole(index, { prompt: event.target.value })}
           placeholder="说明如何分析、发现风险和向其他成员提问。" />

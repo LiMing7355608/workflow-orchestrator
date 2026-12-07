@@ -604,6 +604,7 @@ export interface NodeView {
   title: string;
   description: string;
   type: NodeType;
+  action?: 'merge';
   status: NodeStatus;
   /** 平台名，由 agentId 查目录得到 */
   agent: string;

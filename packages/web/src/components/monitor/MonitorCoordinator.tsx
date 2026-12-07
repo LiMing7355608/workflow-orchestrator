@@ -1,0 +1,98 @@
+import { ArrowUpRight, GitBranch, Waypoints } from 'lucide-react';
+import { useState } from 'react';
+import type { AgentInterval } from '../../types/operations';
+import type { WorkflowRunDetail } from '../../types/workflow';
+import { AgentLogo } from '../agents/AgentLogo';
+import { modelLabel } from '../agents/AgentModelField';
+import { brandOf, callRoles, type MonitorTask } from './monitor-data';
+import { MonitorStatus } from './MonitorStatus';
+import { MonitorOutlets } from './MonitorOutlets';
+
+export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTask, onCall, onDelivery }: {
+  run: WorkflowRunDetail; tasks: MonitorTask[]; calls: AgentInterval[]; coordinationCalls: AgentInterval[];
+  onTask: (task: MonitorTask) => void; onCall: (call: AgentInterval) => void; onDelivery: (kind: 'files' | 'reports') => void;
+}) {
+  const [filter, setFilter] = useState('all');
+  const planning = calls.filter((call) => call.role === 'plan' || call.role === 'amend');
+  const latest = planning.find((call) => call.status === 'running') ?? planning[0];
+  const coordinator = latest ?? run.coordinator;
+  const model = coordinator?.model && modelLabel(coordinator.model);
+  const taskNames = new Map(tasks.map((task) => [task.id, task.title]));
+  const shown = filter === 'all' ? tasks : tasks.filter((task) => task.state === filter);
+  const done = run.nodes.filter((node) => node.status === 'completed').length;
+  const failed = run.nodes.filter((node) => node.status === 'failed').length;
+  const identity = <span className="monitor-coordinator-identity" data-brand={brandOf(coordinator?.agentId ?? 'codex')}>
+    {coordinator ? <AgentLogo src={coordinator.agentLogo} label={coordinator.agentLabel} className="monitor-logo" /> :
+      <span className="monitor-logo monitor-coordinator-symbol"><Waypoints aria-hidden="true" /></span>}
+    <span><strong>{coordinator?.agentLabel ?? '工作流编排器'}</strong>
+      {model && <span title={model}>{model}</span>}
+    </span>
+  </span>;
+
+  return <section className="monitor-center" aria-label="编排调度">
+    <header className="monitor-section-heading">
+      <h3><Waypoints aria-hidden="true" />编排调度</h3>
+    </header>
+    <div className="monitor-surface monitor-coordinator" data-coordinator-port>
+      <div className="monitor-coordinator-head">
+        {latest ? <button type="button" className="monitor-coordinator-open" onClick={() => onCall(latest)} aria-label="查看主 Agent 对话">
+          {identity}<ArrowUpRight aria-hidden="true" />
+        </button> : identity}
+        {latest?.status === 'running' && <MonitorStatus state="running" />}
+      </div>
+      <div className="monitor-objective">
+        <p className="monitor-muted">当前总体任务</p>
+        <h4 title={run.title}>{run.title}</h4>
+        {run.summary && run.summary !== run.title && <p className="monitor-objective-summary" title={run.summary}>{run.summary}</p>}
+        {run.planFailure && <p className="monitor-objective-failure" title={run.planFailure.message}>{run.planFailure.message}</p>}
+      </div>
+      <header className="monitor-task-heading">
+        <h4>{run.nodes.length === 0 && run.planDraft ? '任务草案' : '子任务'}{tasks.length > 0 && <span>{tasks.length}</span>}</h4>
+        {tasks.length > 6 && <select aria-label="筛选子任务" value={filter} onChange={(event) => setFilter(event.target.value)}>
+          <option value="all">全部状态</option><option value="running">运行中</option><option value="failed">失败</option>
+          <option value="waiting">等待中</option><option value="pending">待执行</option><option value="completed">已完成</option>
+          <option value="interrupted">已停止</option>
+        </select>}
+      </header>
+      <div className="monitor-task-list" tabIndex={shown.length > 5 ? 0 : undefined}>
+        {shown.map((task) => {
+          const names = task.dependencies.map((id) => taskNames.get(id) ?? id);
+          const flow = 'task:' + task.id;
+          return <button type="button" className="monitor-task" data-state={task.state} data-brand={brandOf(task.agentId ?? task.type)}
+            data-flow-row={flow}
+            key={task.id} onClick={() => onTask(task)} aria-label={(task.node ? '查看任务日志 · ' : '查看拆解草案 · ') + task.title}>
+            <span className="monitor-port monitor-port-target" data-flow-end={task.agentId ? flow : undefined} aria-hidden="true" />
+            <span className="monitor-task-description">
+              <strong title={task.title}>{task.title}</strong>
+              <span className="monitor-task-meta">
+                <span className="monitor-task-owner" title={task.type + ' · ' + task.agentLabel}>
+                  <i aria-hidden="true" />{task.type} · {task.agentLabel}
+                </span>
+                {names.length > 0 && <span className="monitor-task-dependencies" title={'依赖 ' + names.join('、')}>
+                  <GitBranch aria-hidden="true" /><span>依赖 {names.join('、')}</span>
+                </span>}
+              </span>
+            </span>
+            <MonitorStatus state={task.state} label={task.statusLabel} />
+          </button>;
+        })}
+        {tasks.length > 0 && shown.length === 0 && <p className="monitor-empty">没有符合条件的子任务</p>}
+        {tasks.length === 0 && coordinationCalls.map((call) => <button type="button" className="monitor-task" data-state={call.status} data-flow-row={'call:' + call.id}
+          data-brand={brandOf(call.agentId)} key={call.id} onClick={() => onCall(call)} aria-label={'查看调用日志 · ' + call.title}>
+          <span className="monitor-port monitor-port-target" data-flow-end={'call:' + call.id} aria-hidden="true" />
+          <span className="monitor-task-description">
+            <strong>{call.title}</strong><span className="monitor-task-owner">{callRoles[call.role]} · {call.agentLabel}</span>
+          </span>
+          <MonitorStatus state={call.status} label={call.status === 'completed' ? '已返回' : undefined} />
+        </button>)}
+        {tasks.length === 0 && coordinationCalls.length === 0 && <p className="monitor-empty">等待生成任务图</p>}
+      </div>
+      <MonitorOutlets onOpen={onDelivery} />
+      <div className="monitor-totals">
+        <div><span>任务进度</span><strong>{run.nodes.length ? done + ' / ' + run.nodes.length : '—'}</strong></div>
+        {run.nodes.length > 0 && <progress aria-label="已完成任务" max={run.nodes.length} value={done} />}
+        {failed > 0 && <p>{failed} 项失败</p>}
+      </div>
+    </div>
+  </section>;
+}

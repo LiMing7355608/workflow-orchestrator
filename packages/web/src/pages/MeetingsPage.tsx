@@ -2,8 +2,10 @@ import { ArrowLeft, ArrowUpRight, MessageCircle, Pause, Play, Plus, Settings2, U
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { modelLabel } from '../components/agents/AgentModelField';
+import { DeleteMeetingButton } from '../components/meetings/DeleteMeetingButton';
 import { MeetingEditor, inputStyle } from '../components/meetings/MeetingEditor';
-import { MeetingFlow, type MeetingSpeaker } from '../components/meetings/MeetingFlow';
+import { isMeetingHost, MeetingFlow, type MeetingSpeaker } from '../components/meetings/MeetingFlow';
+import { MeetingReview } from '../components/meetings/MeetingReview';
 import { MeetingRunProgress } from '../components/meetings/MeetingRunProgress';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -63,6 +65,7 @@ function MeetingIndex({ agents, sourceSpecId, canBrowse, directory }: {
   const [creating, setCreating] = useState(Boolean(sourceSpecId));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [deleteError, setDeleteError] = useState('');
   const navigate = useNavigate();
 
   async function create(settings: MeetingSettings, workspaceRoot: string) {
@@ -95,12 +98,19 @@ function MeetingIndex({ agents, sourceSpecId, canBrowse, directory }: {
         prefill={spec ? meetingBrief(spec) : undefined} busy={busy} onSave={create} onCancel={() => setCreating(false)} />
     </Card>}
     <Card className="divide-y divide-line" aria-label="会议记录">
+      {deleteError && <p role="alert" className="px-4 py-2 text-xs text-danger">{deleteError}</p>}
       {!meetings.length && <p className="p-4 text-sm text-muted">{loading ? '正在读取会议…' : '这里还没有会议记录。'}</p>}
-      {meetings.map((room) => <Link key={room.id} to={'/meetings/' + room.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-subtle/50">
-        <span className="flex min-w-0 items-center gap-2 break-words text-sm font-medium text-ink"><UsersRound className="size-4 shrink-0 text-accent" />{room.title}</span>
-        <span className="flex flex-wrap gap-3 text-[11px] text-muted">{statuses[room.status]}{room.round > 0 && ' · 第 ' + room.round + ' 轮'}
-          <time dateTime={room.updatedAt}>{new Date(room.updatedAt).toLocaleString('zh-CN')}</time></span>
-      </Link>)}
+      {meetings.map((room) => <div key={room.id} className="flex items-center gap-1 pr-2">
+        <Link to={'/meetings/' + room.id} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-subtle/50">
+          <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-ink"><UsersRound className="size-4 shrink-0 text-accent" />
+            <span className="[overflow-wrap:anywhere]">{room.title}</span>
+          </span>
+          <span className="flex flex-wrap gap-3 text-[11px] text-muted">{statuses[room.status]}{room.round > 0 && ' · 第 ' + room.round + ' 轮'}
+            <time dateTime={room.updatedAt}>{new Date(room.updatedAt).toLocaleString('zh-CN')}</time>
+          </span>
+        </Link>
+        <DeleteMeetingButton room={room} onDeleted={reload} onError={setDeleteError} />
+      </div>)}
     </Card>
   </>;
 }
@@ -108,11 +118,13 @@ function MeetingIndex({ agents, sourceSpecId, canBrowse, directory }: {
 type Action = 'organize' | 'discuss' | 'summarize' | 'pause';
 
 function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
+  const navigate = useNavigate();
   const { data: room, source, loading, reload } = useApiResource(() => fetchMeeting(id), null);
   useLiveRefresh(source === 'live', reload, { runId: id, refreshIntervalMs: 300 });
   const [picked, setPicked] = useState<string | null>(null);
   const [speaker, setSpeaker] = useState<MeetingSpeaker | null>(null);
   const discussionRef = useRef<HTMLDivElement>(null);
+  const reviewRef = useRef<HTMLDivElement>(null);
   const deliveryRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -121,7 +133,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
   const intervals = room?.turns.map((turn) => ({ ...turn,
     agentLabel: agents.find((agent) => agent.id === turn.agentId)?.label ?? turn.agentId,
   })).reverse() ?? [];
-  const active = intervals.filter((turn) => turn.status === 'running');
+  const active = intervals.filter((turn) => turn.status === 'running' && !isMeetingHost(turn));
   useEffect(() => {
     if (!inProgress) return;
     const timer = window.setInterval(reload, 2500);
@@ -158,7 +170,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
         <h1 className="break-words text-2xl font-semibold text-ink">{room.title}</h1>
-        <p className="mt-1 text-xs text-muted">{statuses[room.status]} · {room.roles.length} 位成员 · {room.roundControl === 'host' ? '主持人判断收敛' : '人工设定轮次'}
+        <p className="mt-1 text-xs text-muted">{statuses[room.status]} · {room.roles.length} 位成员 · {room.roundControl === 'host' ? '按复核结果收敛' : '人工设定轮次'}
           {room.round > 0 && ' · 第 ' + room.round + ' 轮'}</p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -173,6 +185,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
             <Play className="size-4" />{room.round ? '继续讨论' : '开始讨论'}
           </Button>
         </>}
+        <DeleteMeetingButton room={room} onDeleted={() => navigate('/meetings', { replace: true })} onError={setError} disabled={busy} />
       </div>
     </header>
     {(error || room.error) && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-danger">{error || room.error}</p>}
@@ -181,12 +194,22 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
       <MeetingEditor agents={agents} initial={room} directory={room.workspaceRoot} canBrowse={false} busy={busy} onSave={save}
         onCancel={() => { setError(''); setEditing(null); }} />
     </Card>}
+    <div ref={reviewRef} tabIndex={-1}><MeetingReview room={room} onIntervene={() => {
+      setSpeaker(null);
+      discussionRef.current?.scrollIntoView({ block: 'nearest' });
+      discussionRef.current?.querySelector('textarea')?.focus({ preventScroll: true });
+    }} /></div>
     <MeetingFlow room={room} catalogue={agents} intervals={intervals} speaker={speaker} picked={picked}
       onSpeaker={(voice) => { setPicked(null); selectSpeaker(voice); }}
       onTurn={(turnId) => {
         setPicked(turnId);
         const turn = intervals.find((item) => item.id === turnId);
-        if (turn?.lane) selectSpeaker(turn.lane === '主持人' ? 'host' : `role:${turn.lane}`);
+        if (turn?.lane) selectSpeaker(isMeetingHost(turn) ? 'host' : `role:${turn.lane}`);
+      }}
+      onReview={() => {
+        const target = room.reviewRounds?.length ? reviewRef.current : discussionRef.current;
+        target?.scrollIntoView({ block: 'start' });
+        target?.focus({ preventScroll: true });
       }}
       onDelivery={() => { deliveryRef.current?.scrollIntoView({ block: 'nearest' }); deliveryRef.current?.focus({ preventScroll: true }); }} />
     <div className="meeting-room-grid">
@@ -200,10 +223,13 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-ink">会议方案</h2>
             {!inProgress && (!room.report || room.reportStale) && room.messages.some((entry) => entry.kind === 'agent') &&
-              <Button size="sm" variant="secondary" disabled={busy || editing !== null} onClick={() => void action('summarize')}>汇总现有发言</Button>}
+              <Button size="sm" variant="secondary" disabled={busy || editing !== null} onClick={() => void action('summarize')}>
+                {room.reviewRounds?.at(-1)?.decision?.outcome === 'needs_human' ? '生成待确认方案' : '汇总现有发言'}
+              </Button>}
           </div>
           {room.report ? <>
             {room.reportStale && <p className="text-xs text-warning">有新发言或成员调整，可重新汇总后再采纳。</p>}
+            {room.reportOutcome === 'unresolved' && <p className="text-xs text-amber-800">阶段方案 · 请核对待决事项后再采纳。</p>}
             <MarkdownDocument title="会议方案 Markdown" text={room.report} filename="solution.md" downloadHref={reportUrl} />
             <div className="flex flex-wrap gap-2">
               {room.status === 'complete' && !room.reportStale && !room.linkedRunId &&

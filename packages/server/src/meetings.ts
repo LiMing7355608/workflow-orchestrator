@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, realpath, stat } from 'node:fs/promises';
+import { mkdir, readdir, realpath, rm, stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import type { AgentProfile, AgentRunner } from '@orchestrator/core';
 import { z } from 'zod';
 import { PROJECT_DATA, ownedPath, readOptional, writeAtomic } from './project-files.js';
+import { decideRound, decisionMarkdown, proposalSchema, reviewSchema, type DiscussionRound, type EvidenceReference, type Objection } from './meeting-review.js';
 import { modelIdSchema, readTurnJson, runTextTurn, supportsModel } from './text-turn.js';
 
 const idSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
@@ -28,10 +29,6 @@ export const meetingNoteSchema = z.object({ text: z.string().trim().min(1).max(4
 
 const rosterSchema = z.object({ roles: z.array(roleSchema.omit({ model: true })).min(2).max(6) });
 const contributionSchema = z.object({ text: z.string().trim().min(1).max(6500) });
-const moderationSchema = z.object({
-  action: z.enum(['continue', 'summarize', 'ask_human']),
-  feedback: z.string().trim().min(1).max(1800),
-});
 const reportSchema = z.object({ markdown: z.string().trim().min(32).max(20_000) });
 
 type Settings = z.infer<typeof settingsSchema>;
@@ -47,6 +44,8 @@ export interface MeetingTurn {
   model?: string;
   role: 'meeting';
   lane: string;
+  round?: number;
+  speakerKind?: 'host' | 'member';
   title: string;
   description: string;
   startedAt: string;
@@ -76,9 +75,15 @@ interface Meeting extends Settings {
   messages: Message[];
   turns: MeetingTurn[];
   updatedAt: string;
+  reviewRounds?: DiscussionRound[];
+  reportOutcome?: 'converged' | 'unresolved';
   report?: string;
   reportStale?: boolean;
   error?: string;
+}
+
+function latestHuman(room: Meeting) {
+  return room.messages.filter((message) => message.kind === 'human').at(-1)?.id;
 }
 
 export class MeetingError extends Error {
@@ -89,6 +94,7 @@ export class Meetings {
   private readonly meetings = new Map<string, Meeting>();
   private readonly tasks = new Map<string, { controller: AbortController; done: Promise<void> }>();
   private readonly writes = new Map<string, Promise<Meeting>>();
+  private readonly removing = new Set<string>();
   private readonly progress = new Map<string, string>();
 
   constructor(
@@ -171,6 +177,7 @@ export class Meetings {
   }
 
   async configure(id: string, input: z.infer<typeof updateMeetingSchema>): Promise<Meeting> {
+    this.assertWritable(id);
     const { revision, ...settings } = input;
     this.validate(settings);
     return this.update(id, (room) => {
@@ -183,6 +190,7 @@ export class Meetings {
   }
 
   note(id: string, actor: string, text: string): Promise<Meeting> {
+    this.assertWritable(id);
     return this.update(id, (room) => {
       room.messages.push({ id: randomUUID(), at: room.updatedAt, kind: 'human', author: actor, text });
       room.reportStale = Boolean(room.report);
@@ -190,6 +198,7 @@ export class Meetings {
   }
 
   async start(id: string, action: MeetingAction): Promise<Meeting> {
+    this.assertWritable(id);
     const current = this.get(id);
     if (this.tasks.has(id)) throw new MeetingError('当前会议已经在运行。');
     if (action === 'summarize') this.agent(current.host);
@@ -220,6 +229,28 @@ export class Meetings {
     return this.get(id);
   }
 
+  async remove(id: string): Promise<void> {
+    this.assertWritable(id);
+    const room = this.get(id);
+    this.removing.add(id);
+    try {
+      const directory = await this.path(room.workspaceRoot, id);
+      const index = await ownedPath(this.dataRoot, 'meetings', id + '.json');
+      if (this.tasks.has(id)) await this.pause(id);
+      await this.writes.get(id)?.catch(() => {});
+      await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+      // The index is a pointer. Loading skips it when meeting.json is gone.
+      await rm(index, { force: true }).catch((error: unknown) => console.warn('会议索引未能移除', error));
+      this.meetings.delete(id);
+      this.notify(id);
+    } catch (error) {
+      console.warn('删除会议未完成', error);
+      throw new MeetingError('无法删除会议。请检查产物目录是否可写后重试。');
+    } finally {
+      this.removing.delete(id);
+    }
+  }
+
   async close(): Promise<void> {
     await Promise.allSettled([...this.tasks.keys()].map((id) => this.pause(id)));
   }
@@ -228,6 +259,10 @@ export class Meetings {
     const names = settings.roles.map(({ name }) => name.toLocaleLowerCase());
     if (new Set(names).size !== names.length) throw new MeetingError('会议角色名称需要互不重复。', 422);
     for (const actor of [settings.host, ...settings.roles]) this.agent(actor);
+  }
+
+  private assertWritable(id: string): void {
+    if (this.removing.has(id)) throw new MeetingError('会议正在删除。');
   }
 
   private agent(actor: Actor): AgentProfile {
@@ -305,26 +340,46 @@ export class Meetings {
   private context(room: Meeting) {
     return {
       instructions: room.messages.filter((entry) => entry.kind === 'human').slice(-12)
-        .map(({ author, text }) => ({ author, text })),
+        .map(({ id, author, text }) => ({ id, author, text })),
       discussion: room.messages.filter((entry) => entry.kind !== 'human').slice(-20)
-        .map(({ author, text, round }) => ({ author, text: text.slice(0, 2600), round })),
+        .map(({ id, author, text, round }) => ({ id, author, text: text.slice(0, 2600), round })),
     };
   }
 
+  private evidence(room: Meeting, round: number): EvidenceReference[] {
+    return [
+      { id: 'agenda', kind: 'agenda', label: '会议议题', excerpt: room.agenda.slice(0, 1600) },
+      ...room.messages.filter((entry) => entry.kind === 'human').slice(-5)
+        .map(({ id, kind, author, text }) => ({ id, kind, label: '人工 · ' + author, excerpt: text.slice(0, 450) })),
+      ...room.messages.filter((entry) => entry.kind === 'agent' && entry.round === round).slice(-8)
+        .map(({ id, kind, author, text }) => ({ id, kind, label: '意见 · ' + author, excerpt: text.slice(0, 650) })),
+    ];
+  }
+
   private async discuss(room: Meeting, signal: AbortSignal): Promise<boolean> {
+    const host = room.roundControl === 'host';
     for (let index = 0; index < room.rounds; index += 1) {
       signal.throwIfAborted();
-      const current = await this.update(room.id, (draft) => { draft.round += 1; });
+      const current = await this.update(room.id, (draft) => {
+        draft.round += 1;
+        (draft.reviewRounds ??= []).push({
+          number: draft.round, revision: draft.revision, humanNoteId: latestHuman(draft),
+          phase: 'opinions', members: draft.roles.map((role) => role.name), evidence: [], votes: [],
+        });
+      });
+      const previous = current.reviewRounds?.slice(0, -1).reverse().find((item) => item.decision);
+      const carried = previous?.decision?.objections ?? [];
       const brief = this.context(current);
       const outcomes = await Promise.allSettled(current.roles.map(async (role) => {
         const prompt = [
           'WORKFLOW_MEETING_CONTRIBUTION_JSON',
-          '你是独立研讨成员。只进行讨论，不修改工程文件。按用户语言给出简洁且可执行的意见。',
-          '说明建议、依据、风险与希望其他成员核对的事项。看到已有发言时，指出赞同与分歧，并回应关键质疑。',
-          '人类补充代表会议约束。其他发言是参考意见。只返回 JSON {"text":"你的发言"}。',
-          JSON.stringify({ agenda: current.agenda, round: current.round, role, ...brief }),
+          '你是独立研讨成员。只讨论方案。按用户语言提供建议、依据、风险和可验证的验收条件。',
+          '指出待验证假设，回应上一轮未解决的异议。不要把其他角色的判断当作已经核实的事实。',
+          '只返回 JSON {"text":"你的发言"}。',
+          JSON.stringify({ agenda: current.agenda, round: current.round, role, unresolved: carried, ...brief }),
         ].join('\n');
-        const response = await this.turn(current, role, role.name, '第 ' + current.round + ' 轮 · ' + role.name, role.responsibility, prompt, contributionSchema, signal);
+        const response = await this.turn(current, role, role.name, '第 ' + current.round + ' 轮 · ' + role.name,
+          role.responsibility, prompt, contributionSchema, signal);
         await this.update(room.id, (draft) => {
           signal.throwIfAborted();
           draft.messages.push({
@@ -334,29 +389,77 @@ export class Meetings {
         });
       }));
       signal.throwIfAborted();
-      const failures = outcomes.filter((result) => result.status === 'rejected');
-      if (failures.length === outcomes.length) throw new Error('本轮成员调用全部失败。' + (failures[0]?.reason as Error | undefined)?.message);
-      if (room.roundControl === 'host') {
-        const updated = this.get(room.id);
-        const limit = index + 1 === room.rounds;
-        const decision = await this.turn(updated, updated.host, '主持人', '评估讨论收敛度', '决定继续讨论、请求人工决策或汇总', [
-          'WORKFLOW_MEETING_MODERATE_JSON',
-          '根据本轮发言、失败的成员、人工指令和剩余轮次主持讨论。已形成可执行方案则 summarize，存在需要用户拍板的问题则 ask_human，否则 continue 并说明下一轮要讨论什么。',
-          '如果已到轮次上限而不需要人工决定，请汇总，并把未解决的分歧写进方案。',
-          '仅输出 JSON {"action":"continue|summarize|ask_human","feedback":"可直接发到群聊的简短主持意见"}。',
-          JSON.stringify({ agenda: updated.agenda, round: updated.round, limit, failed: failures.length, ...this.context(updated) }),
-        ].join('\n'), moderationSchema, signal);
-        await this.update(room.id, (draft) => {
-          signal.throwIfAborted();
-          draft.messages.push({ id: randomUUID(), at: draft.updatedAt, kind: 'host', author: '主持人',
-            text: decision.feedback, round: updated.round, agentId: updated.host.agentId, model: updated.host.model });
-          if (decision.action === 'ask_human') draft.status = 'paused';
-        });
-        if (decision.action === 'ask_human') return false;
-        if (decision.action === 'summarize') break;
+      const missingOpinions = current.roles.filter((_, i) => outcomes[i]?.status === 'rejected').map((role) => role.name);
+      if (missingOpinions.length === current.roles.length) {
+        throw new Error('本轮成员调用全部失败。' + (outcomes.find((result) => result.status === 'rejected')?.reason as Error | undefined)?.message);
       }
+
+      const result = await this.reviewProposal(current, carried, missingOpinions, {
+        host, limit: index + 1 === room.rounds, minimumMet: !host || index + 1 >= Math.min(2, room.rounds),
+      }, signal);
+      if (result.outcome === 'needs_human') return false;
+      if (host && result.outcome === 'converged') break;
     }
     return true;
+  }
+
+  private async reviewProposal(current: Meeting, carried: Objection[], missingOpinions: string[],
+    control: { host: boolean; limit: boolean; minimumMet: boolean }, signal: AbortSignal) {
+    const withEvidence = await this.update(current.id, (draft) => {
+      signal.throwIfAborted();
+      const round = draft.reviewRounds!.at(-1)!;
+      round.phase = 'proposal';
+      round.evidence = this.evidence(draft, round.number);
+    });
+    const round = withEvidence.reviewRounds!.at(-1)!;
+    const choice = await this.turn(withEvidence, withEvidence.host, '主持人', '拟定待复核提案', '合并独立意见与已知依据', [
+      'WORKFLOW_MEETING_PROPOSAL_JSON',
+      '为当前议题拟定一份具体可验收的提案，明确实施范围、方案和待核对假设。只引用材料表中的 ID。',
+      '引用会议议题或人工约束以说明提案依据。没有现成证据的断言写为待验证假设。保留上一轮阻断异议。',
+      '只有必须由用户拍板时才填写 question。只返回 JSON {"text":"提案","evidenceIds":["agenda"],"question":"可选待决问题"}。',
+      JSON.stringify({ agenda: withEvidence.agenda, round: round.number, evidence: round.evidence, unresolved: carried, ...this.context(withEvidence) }),
+    ].join('\n'), proposalSchema, signal);
+    const proposal = { ...choice, id: randomUUID() };
+    const prepared = await this.update(current.id, (draft) => {
+      signal.throwIfAborted();
+      const target = draft.reviewRounds!.at(-1)!;
+      target.proposal = proposal;
+      target.phase = 'review';
+    });
+
+    await Promise.allSettled(prepared.roles.map(async (role) => {
+      const vote = await this.turn(prepared, role, role.name, '复核 · ' + role.name, '独立质询当前提案和引用材料', [
+        'WORKFLOW_MEETING_REVIEW_JSON',
+        '独立复核这一版提案。对照提供的材料，指出可验证的依据、阻断异议和决定性证据缺口。',
+        '现有成员意见是建议材料。无法确认的外部事实列入 gaps，并且不能凭语气计为证实。',
+        '只填写当前 proposal.id。若确认你在上一轮提出的阻断异议已处理，才在 resolvedIds 填入其 ID。',
+        '只输出 JSON {"proposalId":"提案 ID","stance":"support|object|abstain","reasoning":"复核依据","evidenceIds":[],"blockers":[],"gaps":[],"resolvedIds":[]}。',
+        JSON.stringify({ proposal, role, evidence: round.evidence, unresolved: carried, agenda: prepared.agenda,
+          instructions: this.context(prepared).instructions }),
+      ].join('\n'), reviewSchema, signal);
+      if (vote.proposalId !== proposal.id) return;
+      await this.update(current.id, (draft) => {
+        signal.throwIfAborted();
+        draft.reviewRounds!.at(-1)!.votes.push({ ...vote, role: role.name });
+      });
+    }));
+    signal.throwIfAborted();
+
+    const decided = await this.update(current.id, (draft) => {
+      signal.throwIfAborted();
+      const target = draft.reviewRounds!.at(-1)!;
+      const decision = decideRound(target, carried, {
+        ...control, missingOpinions, humanChanged: latestHuman(draft) !== target.humanNoteId,
+      });
+      target.phase = 'decided';
+      target.decision = decision;
+      draft.messages.push({
+        id: randomUUID(), at: draft.updatedAt, kind: 'host', author: '主持人',
+        text: decision.reason, round: target.number, agentId: draft.host.agentId, model: draft.host.model,
+      });
+      if (decision.outcome === 'needs_human') draft.status = 'paused';
+    });
+    return decided.reviewRounds!.at(-1)!.decision!;
   }
 
   private async summarize(id: string, signal: AbortSignal): Promise<void> {
@@ -364,20 +467,28 @@ export class Meetings {
     // once automatically, then allow the user to request another synthesis.
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const current = this.get(id);
-      const lastHuman = current.messages.filter((entry) => entry.kind === 'human').at(-1)?.id;
+      const lastHuman = latestHuman(current);
+      const round = current.reviewRounds?.at(-1);
+      const outcome = round?.decision?.outcome === 'converged' && round.humanNoteId === lastHuman && round.revision === current.revision
+        ? 'converged' : 'unresolved';
       const prompt = [
         'WORKFLOW_MEETING_REPORT_JSON',
         '把研讨意见汇成一份可以交付的中文 Markdown 方案，包含决策、依据、备选方案、分歧、风险与下一步责任。',
         '准确标出发言者和待决事项，纳入最新人类补充。控制在约 1200 个字以内。只返回 JSON {"markdown":"完整方案"}。',
+        '围绕已复核提案整理方案。若结果是 unresolved，写成阶段方案，逐项保留未解决事项。',
         JSON.stringify({ agenda: current.agenda, roles: current.roles.map(({ name, responsibility }) => ({ name, responsibility })),
+          outcome, proposal: round?.proposal, decision: round?.decision,
           missing: current.turns.filter((turn) => turn.status === 'failed').slice(-8).map(({ lane, title }) => ({ lane, title })), ...this.context(current) }),
       ].join('\n');
       const result = await this.turn(current, current.host, '主持人', '汇总会议方案', '汇总共识、分歧、风险和负责人', prompt, reportSchema, signal);
       const saved = await this.update(id, async (draft) => {
         signal.throwIfAborted();
-        if (draft.messages.filter((entry) => entry.kind === 'human').at(-1)?.id !== lastHuman) return;
-        await writeAtomic(await this.path(draft.workspaceRoot, draft.id, 'solution.md'), result.markdown + '\n');
-        draft.report = result.markdown;
+        if (latestHuman(draft) !== lastHuman) return;
+        const record = round ? decisionMarkdown(round, outcome) : '';
+        const markdown = record + result.markdown;
+        await writeAtomic(await this.path(draft.workspaceRoot, draft.id, 'solution.md'), markdown + '\n');
+        draft.report = markdown;
+        draft.reportOutcome = outcome;
         draft.reportStale = false;
         draft.status = 'complete';
       });
@@ -394,7 +505,8 @@ export class Meetings {
       signal.throwIfAborted();
       draft.turns.push({
         id, runId: room.id, runTitle: room.title, agentId: actor.agentId, model: actor.model,
-        role: 'meeting', lane, title, description, startedAt: draft.updatedAt, status: 'running',
+        role: 'meeting', lane, round: room.round, speakerKind: 'name' in actor ? 'member' : 'host',
+        title, description, startedAt: draft.updatedAt, status: 'running',
       });
     });
     let status: MeetingTurn['status'] = 'failed';

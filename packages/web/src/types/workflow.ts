@@ -94,6 +94,7 @@ export interface WorkflowNode {
   title: string;
   description: string;
   type: NodeType;
+  action?: 'merge';
   status: NodeStatus;
   /** 执行者名称。有 agentId 时以 Agent 目录里的平台名为准 */
   agent: string;
@@ -160,6 +161,7 @@ export interface WorkflowEvent {
 }
 
 export interface WorkflowRunDetail extends WorkflowRunSummary {
+  coordinator?: { agentId: string; agentLabel: string; agentLogo?: string; model?: string };
   nodes: WorkflowNode[];
   edges: WorkflowEdge[];
   events: WorkflowEvent[];
