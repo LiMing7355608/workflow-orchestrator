@@ -1,18 +1,22 @@
-import { ArrowUpRight, ChevronDown, Radio, RefreshCw, Search, Settings2 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { ArrowUpRight, Radio, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AgentCard } from '../components/agents/AgentCard';
 import { AgentLogo } from '../components/agents/AgentLogo';
 import { modelLabel } from '../components/agents/AgentModelField';
+import { ReasoningBadge } from '../components/agents/ReasoningBadge';
 import { ModelProviderPanel } from '../components/agents/ModelProviderPanel';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { Notice, PageHeading, SearchControl, WorkspaceTabs } from '../components/ui/Workspace';
 import { seedAgents } from '../data/agents';
 import { checkAgent, fetchAgentActivity, fetchAgents, probeAgents, setAgentEnabled } from '../lib/api';
 import { cn } from '../lib/cn';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
 import { usePageTitle } from '../lib/use-page-title';
 import type { AgentInterval } from '../types/operations';
+
+const tabs = [{ id: 'activity', label: '进行中的工作' }, { id: 'catalogue', label: '客户端与接口设置' }] as const;
 
 function activityLink(entry: AgentInterval): string {
   const id = encodeURIComponent(entry.runId);
@@ -45,6 +49,7 @@ function WorkingAgents() {
           <div className="hidden min-w-0 max-w-[32%] shrink-0 text-right sm:block">
             <p className="truncate text-[11px] font-medium text-muted" title={entry.agentLabel}>{entry.agentLabel}</p>
             {entry.model && <p className="truncate text-[10px] text-muted">{modelLabel(entry.model)}</p>}
+            <ReasoningBadge value={entry.reasoning} />
           </div>
           <ArrowUpRight className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
         </Link>
@@ -62,7 +67,8 @@ export function AgentsPage() {
   const [query, setQuery] = useState('');
   const [probing, setProbing] = useState(false);
   const [probeError, setProbeError] = useState('');
-  const [configured, setConfigured] = useState(false);
+  const [view, setView] = useState<(typeof tabs)[number]['id']>('activity');
+  const panel = useId();
   const keyword = query.trim().toLowerCase();
   const filtered = profiles.filter((agent) => [agent.label, agent.launch.bin, agent.vendor].some((word) => word.toLowerCase().includes(keyword)))
     .sort((a, b) => Number(a.availability === 'missing') - Number(b.availability === 'missing'));
@@ -95,35 +101,28 @@ export function AgentsPage() {
     finally { await reload(); }
   }
 
-  return <div className="mx-auto max-w-[1030px] space-y-4 px-4 py-6 sm:px-6 sm:py-7">
-    <header><h1 className="text-[26px] font-semibold tracking-tight text-ink">Agent 管理</h1></header>
-    <WorkingAgents />
+  return <div className="studio-page max-w-[1260px] space-y-4">
+    <PageHeading title="Agent 管理" detail="查看正在执行的工作，管理本机客户端与模型接口。" />
     <Card className="overflow-hidden">
-      <button type="button" className="flex w-full items-center gap-2.5 px-4 py-3 text-left text-xs font-semibold text-ink hover:bg-subtle/40 sm:px-5"
-        aria-expanded={configured} onClick={() => setConfigured(!configured)}>
-        <Settings2 className="size-4 text-muted" />客户端与接口设置
-        <ChevronDown className={cn('ml-auto size-4 text-muted', configured && 'rotate-180')} />
-      </button>
-      {configured && <div className="space-y-3 border-t border-line bg-subtle/25 p-3 sm:p-4">
+      <WorkspaceTabs items={tabs} active={view} onChange={setView} label="Agent 管理视图" panel={panel} />
+      <div id={panel} role="tabpanel" aria-labelledby={`${panel}-${view}`} className="space-y-3 bg-subtle/30 p-3 sm:p-4">
+      {view === 'activity' ? <WorkingAgents /> : <>
         <ModelProviderPanel onChanged={reload} />
         <div className="flex flex-wrap items-center gap-2">
-          <label className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted" />
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索客户端" aria-label="搜索客户端"
-              className="h-8 w-full rounded-lg border border-line bg-surface pl-8 pr-3 text-xs text-ink" />
-          </label>
+          <SearchControl label="搜索客户端" value={query} onChange={setQuery} />
           <Button variant="secondary" size="sm" disabled={probing || source !== 'live'} onClick={() => void probe()}>
             <RefreshCw className={cn('size-3.5', probing && 'animate-spin motion-reduce:animate-none')} />{probing ? '探测中' : '重新探测'}
           </Button>
         </div>
-        {probeError && <p role="alert" className="text-xs text-danger">{probeError}</p>}
+        {probeError && <Notice tone="error">{probeError}</Notice>}
         <div className="grid gap-2 lg:grid-cols-2">
           {filtered.map((agent) => <AgentCard key={agent.id} profile={agent}
             toggleDisabled={source !== 'live' || saving} onToggle={(id, enabled) => void toggleAgent(id, enabled)}
             onCheck={source === 'live' ? checkConnection : undefined} />)}
         </div>
         {!filtered.length && <p className="text-xs text-muted">没有匹配的客户端。</p>}
-      </div>}
+      </>}
+      </div>
     </Card>
   </div>;
 }

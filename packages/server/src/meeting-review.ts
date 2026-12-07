@@ -1,25 +1,25 @@
 import { z } from 'zod';
 
-const evidenceIds = z.array(z.string().trim().min(1).max(128)).max(8);
+const evidenceIds = z.array(z.string().trim().min(1).max(128)).max(24);
 export const proposalSchema = z.object({
-  text: z.string().trim().min(8).max(2400),
+  text: z.string().trim().min(8).max(12_000),
   evidenceIds,
-  question: z.string().trim().max(800).optional(),
+  question: z.string().trim().max(800).nullish().transform((value) => value || undefined),
 });
 export const reviewSchema = z.object({
   proposalId: z.string().trim().min(1).max(128),
   stance: z.enum(['support', 'object', 'abstain']),
-  reasoning: z.string().trim().min(1).max(1100),
+  reasoning: z.string().trim().min(1).max(3600),
   evidenceIds,
-  blockers: z.array(z.string().trim().min(1).max(400)).max(4),
-  gaps: z.array(z.string().trim().min(1).max(400)).max(4),
+  blockers: z.array(z.string().trim().min(1).max(800)).max(16),
+  gaps: z.array(z.string().trim().min(1).max(800)).max(16),
   resolvedIds: evidenceIds,
 });
 
 export const moderatorSchema = z.object({
   action: z.enum(['converge', 'iterate', 'ask_human', 'stop_budget']),
   reason: z.string().trim().min(1).max(1000),
-  nextFocus: z.string().trim().min(1).max(1000).optional(),
+  nextFocus: z.string().trim().max(1000).nullish().transform((value) => value || undefined),
 }).refine((choice) => choice.action !== 'iterate' || Boolean(choice.nextFocus));
 
 export const defaultMeetingBudget = { maxCalls: 42, maxMinutes: 12 };

@@ -15,7 +15,9 @@ export const providerInput = z.object({
 
 export type ProviderInput = z.infer<typeof providerInput>;
 interface Provider extends ProviderInput { id: string }
-export interface ModelOption { id: string; name: string; group?: string }
+export interface ReasoningLevel { id: string; label: string }
+export interface ModelReasoning { levels: ReasoningLevel[]; defaultId?: string }
+export interface ModelOption { id: string; name: string; group?: string; reasoning?: ModelReasoning }
 export interface ModelDirectory {
   models: ModelOption[];
   defaultModel?: string;

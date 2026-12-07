@@ -125,7 +125,7 @@ export interface AgentProfile {
 }
 
 export interface ModelDirectory {
-  models: Array<{ id: string; name: string; group?: string }>;
+  models: Array<{ id: string; name: string; group?: string; reasoning?: { levels: Array<{ id: string; label: string }>; defaultId?: string } }>;
   defaultModel?: string;
   source: string;
   checkedAt: string;

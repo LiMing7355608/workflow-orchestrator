@@ -1,0 +1,110 @@
+import { ArrowUpRight, FileCheck2, ListChecks, UsersRound } from 'lucide-react';
+import type { AgentProfile } from '../../types/agent';
+import type { AgentInterval, MeetingRole, MeetingView } from '../../types/operations';
+import { AgentLogo } from '../agents/AgentLogo';
+import { modelLabel } from '../agents/AgentModelField';
+import { ReasoningBadge } from '../agents/ReasoningBadge';
+import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { MarkdownText } from '../ui/MarkdownDocument';
+import { PanelHeading } from '../ui/Workspace';
+import { isMeetingHost, type MeetingSpeaker } from './MeetingFlow';
+
+const turnStatus = {
+  running: { label: '工作中', tone: 'blue' }, completed: { label: '已返回', tone: 'green' },
+  failed: { label: '待处理', tone: 'red' }, interrupted: { label: '已中断', tone: 'amber' },
+} as const;
+
+export function MeetingMembers({ room, agents, intervals, selected, onSelect }: {
+  room: MeetingView; agents: AgentProfile[]; intervals: AgentInterval[]; selected: MeetingSpeaker | null;
+  onSelect: (speaker: MeetingSpeaker | null) => void;
+}) {
+  const host: MeetingRole = { ...room.host, name: '主持人', responsibility: '整理提案、主持复核和交付', prompt: '' };
+  return <Card className="meeting-side divide-y divide-line" aria-label="成员与工作状态">
+    <div className="px-3 py-3"><PanelHeading title={<span className="flex items-center gap-2"><UsersRound className="size-4 text-accent" />成员</span>}
+      detail={`${room.roles.length} 位角色 · ${intervals.filter((turn) => turn.status === 'running').length} 项进行中`} /></div>
+    <div className="meeting-roster-list p-2">
+      {[host, ...room.roles].map((role, index) => {
+        const voice: MeetingSpeaker = index === 0 ? 'host' : `role:${role.name}`;
+        const call = intervals.find((entry) => index === 0 ? isMeetingHost(entry) : !isMeetingHost(entry) && entry.lane === role.name);
+        const profile = agents.find(({ id }) => id === role.agentId);
+        const model = call?.model ?? role.model ?? profile?.defaultModel;
+        const state = call ? turnStatus[call.status] : undefined;
+        return <div key={voice} className="meeting-member" data-selected={selected === voice}>
+          <button type="button" className="meeting-member-button" aria-pressed={selected === voice} onClick={() => onSelect(selected === voice ? null : voice)}>
+            <AgentLogo src={profile?.logo} label={role.name} className="size-7 shrink-0 rounded-lg bg-subtle" />
+            <span className="min-w-0 flex-1">
+              <strong className="block truncate text-xs text-ink" title={role.name}>{role.name}</strong>
+              <span className="block truncate text-[11px] text-muted" title={profile?.label ?? role.agentId}>
+                {profile?.label ?? (role.agentId || '待分配客户端')}
+              </span>
+            </span>
+            {state && <span className="sr-only">{state.label}</span>}
+            <span className="meeting-member-dot" data-status={call?.status ?? 'idle'} aria-hidden="true" />
+          </button>
+          <div className="space-y-1.5 px-2.5 pb-2">
+            {model && <p className="truncate text-[10px] text-muted" title={model}>{modelLabel(model)}</p>}
+            {call?.reasoning && <ReasoningBadge value={call.reasoning} />}
+            <details className="text-[11px] leading-5 text-muted">
+              <summary className="cursor-pointer truncate" title={call?.title ?? role.responsibility}>{call?.title ?? role.responsibility}</summary>
+              {role.positioning && <p className="mt-1 [overflow-wrap:anywhere]">{role.positioning}</p>}
+              <p className="mt-1 [overflow-wrap:anywhere]">{role.responsibility}</p>
+              {role.prompt && <p className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{role.prompt}</p>}
+              {call?.reasoning?.reason && <p className="mt-1 [overflow-wrap:anywhere]">升档申请 · {call.reasoning.reason}</p>}
+              {call?.error && <p className="mt-1 [overflow-wrap:anywhere] text-danger">{call.error}</p>}
+            </details>
+          </div>
+        </div>;
+      })}
+    </div>
+  </Card>;
+}
+
+export function MeetingBriefPanel({ room, onReview, onDelivery }: { room: MeetingView; onReview: () => void; onDelivery: () => void }) {
+  const round = room.reviewRounds?.at(-1);
+  const decision = round?.decision;
+  const budget = room.discussionBudget;
+  const pending = [round?.proposal?.question, ...(decision?.objections.map(({ text }) => text) ?? []), ...(decision?.gaps ?? [])].filter(Boolean);
+  return <Card className="meeting-side divide-y divide-line" aria-label="议题、证据与决策">
+    <section className="p-3">
+      <PanelHeading title={<span className="flex items-center gap-2"><ListChecks className="size-4 text-accent" />当前议题</span>} />
+      <details className="studio-disclosure mt-2">
+        <summary className="cursor-pointer [overflow-wrap:anywhere]">{room.agenda.split('\n')[0]?.slice(0, 96)}{room.agenda.length > 96 && '…'}</summary>
+        <div className="mt-2"><MarkdownText text={room.agenda} /></div>
+        <p className="mt-2 break-all text-[11px] text-muted" title={room.workspaceRoot}>{room.workspaceRoot}</p>
+      </details>
+    </section>
+    <section className="space-y-2 p-3">
+      <PanelHeading title="证据与分歧" />
+      {round?.evidence.length ? <details className="studio-disclosure">
+        <summary className="cursor-pointer">本轮引用材料 <span className="text-muted">{round.evidence.length} 项</span></summary>
+        <ul className="mt-2 max-h-56 divide-y divide-line overflow-auto overscroll-contain">
+          {round.evidence.map((item) => <li key={item.id} className="py-2 [overflow-wrap:anywhere]">
+            <p className="font-medium">{item.label}</p><p className="mt-1 text-muted">{item.excerpt}</p>
+          </li>)}
+        </ul>
+      </details> : <p className="text-xs text-muted">本轮材料会随发言更新。</p>}
+      {pending.length > 0 && <details className="studio-disclosure" open>
+        <summary className="cursor-pointer text-warning">待核对 {pending.length} 项</summary>
+        <ul className="mt-1 list-disc space-y-1 pl-4 text-muted">
+          {[...new Set(pending)].map((item) => <li key={item} className="[overflow-wrap:anywhere]">{item}</li>)}
+        </ul>
+      </details>}
+    </section>
+    <section className="space-y-2 p-3">
+      <PanelHeading title={<span className="flex items-center gap-2"><FileCheck2 className="size-4 text-accent" />决策与交付</span>} />
+      {decision && <>
+        <Badge tone={decision.outcome === 'converged' ? 'green' : decision.outcome === 'continue' ? 'blue' : 'amber'}>
+          {decision.outcome === 'converged' ? '达到共识' : decision.outcome === 'continue' ? '继续迭代' : '有待决事项'}
+        </Badge>
+        <p className="text-xs leading-5 text-muted [overflow-wrap:anywhere]">{decision.reason}</p>
+      </>}
+      {budget && <p className="text-xs tabular-nums text-muted">本次已用 {budget.calls} / {budget.maxCalls} 次调用</p>}
+      <div className="studio-actions">
+        {round && <Button size="sm" variant="ghost" onClick={onReview}>查看复核<ArrowUpRight className="size-3.5" /></Button>}
+        {room.report && <Button size="sm" variant="secondary" onClick={onDelivery}>阅读方案<ArrowUpRight className="size-3.5" /></Button>}
+      </div>
+    </section>
+  </Card>;
+}

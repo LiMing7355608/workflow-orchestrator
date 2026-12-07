@@ -330,6 +330,7 @@ export async function amendDag(
         bin: agent.launch.bin,
         argv,
         stdin: agent.launch.stdin ? prompt : undefined,
+        prompt,
         cwd,
         timeoutMs: agent.timeoutMs,
         signal: options.signal,

@@ -34,7 +34,7 @@ export function Topbar() {
   const actor = useIdentity((state) => state.actor);
 
   return (
-    <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line bg-canvas px-6 max-[900px]:px-4">
+    <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 border-b border-line bg-surface px-6 max-[900px]:px-4">
       <div className="flex min-w-0 items-center gap-2 text-[12px]">
         <span className="text-passive">SE Workflow</span>
         <ChevronRight className="h-3.5 w-3.5 text-passive" strokeWidth={1.8} />

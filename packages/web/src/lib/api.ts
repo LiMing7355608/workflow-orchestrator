@@ -34,8 +34,8 @@ async function operation<T>(path: string, method: 'GET' | 'POST' | 'DELETE', bod
   return data;
 }
 
-export function startInterview(idea: string, workspaceRoot: string, agentId: string, model?: string) {
-  return operation<InterviewView>('/api/specs', 'POST', { idea, workspaceRoot, agentId, model });
+export function startInterview(idea: string, workspaceRoot: string, agentId: string, model?: string, reasoning?: string) {
+  return operation<InterviewView>('/api/specs', 'POST', { idea, workspaceRoot, agentId, model, reasoning });
 }
 
 export function fetchInterviews(includeLinked = false) {
@@ -147,10 +147,11 @@ export function fetchAgentActivity(runId?: string, activeOnly = false) {
   return requestJson<ActivityView>('/api/agents/activity?' + params);
 }
 
-export function fetchAgentModels(id: string, refresh = false, workspaceRoot?: string) {
+export function fetchAgentModels(id: string, refresh = false, workspaceRoot?: string, model?: string) {
   const params = new URLSearchParams();
   if (refresh) params.set('refresh', 'true');
   if (workspaceRoot) params.set('workspaceRoot', workspaceRoot);
+  if (model) params.set('model', model);
   return operation<ModelDirectory>('/api/agents/' + encodeURIComponent(id) + '/models' + (params.size ? '?' + params : ''), 'GET');
 }
 
@@ -232,6 +233,7 @@ export interface CreateRunInput {
   /** 覆盖 DAG 里的审查节点 Agent */
   reviewAgentId?: string;
   roleModels?: { plan?: string; implement?: string; review?: string };
+  roleReasoning?: { plan?: string; implement?: string; review?: string };
   /**
    * 这次运行允许同时跑几个节点。
    *
