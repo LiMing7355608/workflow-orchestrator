@@ -24,7 +24,7 @@ export function MeetingMembers({ room, agents, intervals, selected, onSelect }: 
   return <Card className="meeting-side divide-y divide-line" aria-label="成员与工作状态">
     <div className="px-3 py-3"><PanelHeading title={<span className="flex items-center gap-2"><UsersRound className="size-4 text-accent" />成员</span>}
       detail={`${room.roles.length} 位角色 · ${intervals.filter((turn) => turn.status === 'running').length} 项进行中`} /></div>
-    <div className="meeting-roster-list p-2">
+    <div className="meeting-roster-list p-2" role="region" aria-label="角色列表" tabIndex={0}>
       {[host, ...room.roles].map((role, index) => {
         const voice: MeetingSpeaker = index === 0 ? 'host' : `role:${role.name}`;
         const call = intervals.find((entry) => index === 0 ? isMeetingHost(entry) : !isMeetingHost(entry) && entry.lane === role.name);
@@ -85,9 +85,9 @@ export function MeetingBriefPanel({ room, onReview, onDelivery }: { room: Meetin
           </li>)}
         </ul>
       </details> : <p className="text-xs text-muted">本轮材料会随发言更新。</p>}
-      {pending.length > 0 && <details className="studio-disclosure" open>
+      {pending.length > 0 && <details className="studio-disclosure" open={pending.length < 4}>
         <summary className="cursor-pointer text-warning">待核对 {pending.length} 项</summary>
-        <ul className="mt-1 list-disc space-y-1 pl-4 text-muted">
+        <ul className="mt-1 max-h-56 list-disc space-y-1 overflow-auto overscroll-contain pl-4 text-muted">
           {[...new Set(pending)].map((item) => <li key={item} className="[overflow-wrap:anywhere]">{item}</li>)}
         </ul>
       </details>}
@@ -98,7 +98,10 @@ export function MeetingBriefPanel({ room, onReview, onDelivery }: { room: Meetin
         <Badge tone={decision.outcome === 'converged' ? 'green' : decision.outcome === 'continue' ? 'blue' : 'amber'}>
           {decision.outcome === 'converged' ? '达到共识' : decision.outcome === 'continue' ? '继续迭代' : '有待决事项'}
         </Badge>
-        <p className="text-xs leading-5 text-muted [overflow-wrap:anywhere]">{decision.reason}</p>
+        {decision.reason.length > 150 ? <details className="studio-disclosure">
+          <summary className="cursor-pointer">主持判断</summary>
+          <p className="mt-2 max-h-48 overflow-auto overscroll-contain text-xs leading-5 text-muted [overflow-wrap:anywhere]">{decision.reason}</p>
+        </details> : <p className="text-xs leading-5 text-muted [overflow-wrap:anywhere]">{decision.reason}</p>}
       </>}
       {budget && <p className="text-xs tabular-nums text-muted">本次已用 {budget.calls} / {budget.maxCalls} 次调用</p>}
       <div className="studio-actions">

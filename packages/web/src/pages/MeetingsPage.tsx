@@ -220,7 +220,12 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
         <DeleteMeetingButton room={room} onDeleted={() => navigate('/meetings', { replace: true })} onError={setError} disabled={busy} />
     </>} />
     {(error || room.error) && <Notice tone="error">{error || room.error}</Notice>}
-    {room.status === 'paused' && room.discussionBudget?.stopReason && <Notice tone="warning">{room.discussionBudget.stopReason}</Notice>}
+    {room.status === 'paused' && room.discussionBudget?.stopReason && <Notice tone="warning">
+      {room.discussionBudget.stopReason.length <= 150 ? room.discussionBudget.stopReason : <details>
+        <summary className="cursor-pointer font-medium">讨论已暂停 · 查看主持判断</summary>
+        <p className="mt-2 max-h-40 overflow-auto overscroll-contain text-ink">{room.discussionBudget.stopReason}</p>
+      </details>}
+    </Notice>}
     {saved && <div className="studio-toast"><Notice tone="success">会议配置已保存。</Notice></div>}
     {editingRevision !== undefined && <Card className="space-y-4 p-4">
       <div>
