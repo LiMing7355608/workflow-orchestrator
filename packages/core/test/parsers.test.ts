@@ -382,7 +382,7 @@ describe('json-result', () => {
       { type: 'message', message: { role: 'user', content: 'do not show this as the answer' } },
       { type: 'result', result: 'WORKFLOW_OK', is_error: false },
     ]);
-    expect(parseAll('json-result', output)).toEqual([{ kind: 'result', text: 'WORKFLOW_OK' }]);
+    expect(parseAll('json-result', 'CLI startup diagnostic\n' + output)).toEqual([{ kind: 'result', text: 'WORKFLOW_OK' }]);
   });
 
   it('reports a CodeBuddy error result as an error event', () => {

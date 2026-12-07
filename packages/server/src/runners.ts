@@ -319,7 +319,7 @@ export class SpawnAgentRunner implements AgentRunner {
       child.stderr?.on('data', (text: string) => {
         output += text;
         if (request.agentId === 'workbuddy') errors = (errors + text).slice(-4096);
-        onChunk(text);
+        else onChunk(text);
       });
 
       child.on('error', (error) => {
