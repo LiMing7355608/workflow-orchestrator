@@ -1,6 +1,6 @@
-import { Check, ChevronDown, CircleHelp, FileText, MessageSquare, Scale, ShieldCheck } from 'lucide-react';
-import { useState } from 'react';
-import type { MeetingReviewRound, MeetingView } from '../../types/operations';
+import { Check, ChevronDown, CircleHelp, Clock3, FileText, MessageSquare, Scale, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import type { MeetingBudget, MeetingReviewRound, MeetingView } from '../../types/operations';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
@@ -29,8 +29,10 @@ export function MeetingReview({ room, onIntervene }: { room: MeetingView; onInte
   const round = all.find((item) => String(item.number) === selected) ?? latest;
   const current = round === latest;
   const running = current && room.status === 'running';
-  const phaseIndex = round ? phases.findIndex((phase) => phase.id === round.phase) : -1;
+  const phaseIndex = round?.phase === 'moderating' ? phases.length - 1 : phases.findIndex((phase) => phase.id === round?.phase);
   const decision = round?.decision;
+  const budget = room.roundControl === 'host' ? room.discussionBudget : undefined;
+  const notice = current && room.status === 'paused' ? budget?.stopReason ?? (decision?.outcome === 'needs_human' ? decision.reason : undefined) : undefined;
   const updated = Boolean(round && (round.revision !== room.revision ||
     round.humanNoteId !== room.messages.filter((entry) => entry.kind === 'human').at(-1)?.id));
   if (!latest && room.report) return null;
@@ -63,11 +65,23 @@ export function MeetingReview({ room, onIntervene }: { room: MeetingView; onInte
         </li>;
       })}
     </ol>
+    {budget && <BudgetUsage budget={budget} />}
     {round && <div className="space-y-3 p-4">
-      {current && room.status === 'paused' && decision?.outcome === 'needs_human' && <div
-        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
-        <span className="flex flex-1 items-center gap-1.5 text-xs text-amber-900"><CircleHelp className="size-4 shrink-0" />{decision.reason}</span>
-        <Button variant="secondary" size="sm" onClick={onIntervene}>补充决策</Button>
+      {(decision || notice) && <div className={notice ? 'space-y-2 rounded-xl border border-amber-200 bg-amber-50/65 p-3' :
+        'space-y-2 rounded-xl border border-[#e5eaf1] bg-[#f8fafc] p-3'}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+            {notice ? <CircleHelp className="size-3.5 text-amber-700" /> : <Scale className="size-3.5 text-accent" />}
+            {notice ? '讨论已暂停' : decision?.moderation ? '主持判断' : '本轮判定'}
+          </h3>
+          {notice && <Button variant="secondary" size="sm" onClick={onIntervene}>补充决策</Button>}
+        </div>
+        <p className={reasonStyle}>{notice ?? decision?.reason}</p>
+        {decision?.nextFocus && <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-ink">
+          <strong className="mr-2 font-medium text-accent">下轮重点</strong>{decision.nextFocus}
+        </p>}
+        {decision?.moderation && !(notice ?? decision.reason).includes(decision.moderation.reason) &&
+          <details className={reasonStyle}><summary className="cursor-pointer">主持模型的建议</summary>{decision.moderation.reason}</details>}
       </div>}
       {round.proposal && <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         <article className="min-w-0 rounded-xl border border-[#e5eaf1] bg-[#f8fafc] p-3">
@@ -101,6 +115,22 @@ export function MeetingReview({ room, onIntervene }: { room: MeetingView; onInte
         </details>}
     </div>}
   </Card>;
+}
+
+function BudgetUsage({ budget }: { budget: MeetingBudget }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (budget.finishedAt) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [budget.startedAt, budget.finishedAt]);
+  const seconds = Math.max(0, Math.floor(((budget.finishedAt ? Date.parse(budget.finishedAt) : now) - Date.parse(budget.startedAt)) / 1000));
+  return <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-[#e5eaf1] px-4 py-2 text-xs tabular-nums text-muted">
+    <span className="flex items-center gap-1.5 font-medium text-ink"><Clock3 className="size-3.5 text-accent" />讨论预算</span>
+    <span>{budget.calls} / {budget.maxCalls} 次调用</span>
+    <span>{Math.floor(seconds / 60)} 分 {seconds % 60} 秒 / {budget.maxMinutes} 分钟</span>
+  </div>;
 }
 
 function ReviewVotes({ round }: { round: MeetingReviewRound }) {
