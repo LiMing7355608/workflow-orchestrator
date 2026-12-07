@@ -1,0 +1,194 @@
+import { Clock3, Maximize2, Minus, Plus } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { formatClock, formatDateTime, formatDuration } from '../../lib/format';
+import type { AgentInterval } from '../../types/operations';
+import type { WorkflowNode } from '../../types/workflow';
+import { modelLabel } from '../agents/AgentModelField';
+import { brandOf, monitorStatus, type MonitorAgent, type MonitorState } from './monitor-data';
+
+interface Span {
+  id: string;
+  title: string;
+  state: MonitorState;
+  start: number;
+  end: number;
+  current?: boolean;
+  detail?: string;
+  model?: string;
+  call?: AgentInterval;
+  nodeId?: string;
+}
+
+interface Plotted extends Span {
+  left: number;
+  width: number;
+}
+
+const steps = [2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 43200, 86400, 172800, 604800];
+const spanLabel = (span: Span) => span.state === 'completed' ? '已返回' : span.state === 'waiting' ? '等待审批' : monitorStatus[span.state];
+
+function pack(plotted: Plotted[]) {
+  const tracks: Plotted[][] = [];
+  for (const span of [...plotted].sort((a, b) => a.left - b.left)) {
+    const track = tracks.find((current) => {
+      const previous = current.at(-1)!;
+      return previous.left + previous.width <= span.left;
+    });
+    if (track) track.push(span);
+    else tracks.push([span]);
+  }
+  return tracks;
+}
+
+function tooltipTime(value: number) {
+  const time = new Date(value).toISOString();
+  return formatDateTime(time) + ' · ' + formatClock(time);
+}
+
+function timelineLanes(agents: MonitorAgent[], nodes: WorkflowNode[], now: number) {
+  const lanes = agents.map((agent) => ({
+    id: agent.id, label: agent.label, model: agent.model, brand: agent.brand, state: agent.state,
+    spans: agent.calls.map<Span>((call) => ({
+      id: call.id, title: call.title, state: call.status, current: call.status === 'running', call,
+      start: Date.parse(call.startedAt), end: call.finishedAt ? Date.parse(call.finishedAt) : now,
+      model: call.model, detail: call.status === 'failed' ? call.progress : undefined,
+    })),
+  }));
+  const byAgent = new Map(lanes.map((lane) => [lane.id, lane]));
+  const approvals = nodes.filter((node) => node.type === 'approval' && node.startedAt && (node.finishedAt || node.status === 'waiting_approval'));
+  if (approvals.length > 0) {
+    lanes.push({
+      id: 'approval', label: '人工审批', model: undefined, brand: brandOf('approval'),
+      state: approvals.some((node) => node.status === 'waiting_approval') ? 'waiting' : 'completed',
+      spans: approvals.map((node) => ({
+        id: 'wait-' + node.id, title: node.title, state: 'waiting' as const, nodeId: node.id,
+        start: Date.parse(node.startedAt!), end: node.finishedAt ? Date.parse(node.finishedAt) : now,
+        current: node.status === 'waiting_approval',
+      })),
+    });
+  }
+  for (const node of nodes) {
+    if (node.status !== 'failed' || !node.finishedAt || !node.agentId) continue;
+    const lane = byAgent.get(node.agentId);
+    const at = Date.parse(node.finishedAt);
+    if (!lane || lane.spans.some((span) => span.call?.nodeId === node.id && span.state === 'failed' &&
+      Math.abs(span.end - at) < 1000)) continue;
+    lane.spans.push({
+      id: 'failure-' + node.id, title: node.title, state: 'failed', nodeId: node.id,
+      start: at, end: at, detail: node.failureReason,
+    });
+  }
+  return lanes;
+}
+
+export function MonitorTimeline({ agents, nodes, now, picked, onCall, onNode }: {
+  agents: MonitorAgent[]; nodes: WorkflowNode[]; now: number; picked?: string;
+  onCall: (call: AgentInterval) => void; onNode: (id: string) => void;
+}) {
+  const [range, setRange] = useState<'recent' | 'all'>('recent');
+  const [zoom, setZoom] = useState(1);
+  const [hover, setHover] = useState<{ span: Span; x: number; y: number; above: boolean }>();
+  const scroll = useRef<HTMLDivElement>(null);
+  const tooltipId = useId();
+  const lanes = timelineLanes(agents, nodes, now);
+  const spans = lanes.flatMap((lane) => lane.spans).filter(({ start, end }) => Number.isFinite(start) && Number.isFinite(end));
+  const current = spans.some((span) => span.current);
+  const last = spans.length ? Math.max(...spans.map((span) => span.end)) : now;
+  const earliest = Math.min(last - 15_000, ...spans.map((span) => span.start));
+  const visibleStart = range === 'recent' ? Math.max(earliest, last - 900_000) : earliest;
+  const step = (steps.find((value) => value * 1000 >= (last - visibleStart) / 6) ??
+    Math.ceil((last - visibleStart) / 518_400_000) * 86_400) * 1000;
+  const start = Math.floor(visibleStart / step) * step;
+  const end = Math.ceil((last + step / 8) / step) * step;
+  const scale = (at: number) => (at - start) / (end - start) * 100;
+  const ticks = Array.from({ length: Math.round((end - start) / step) + 1 }, (_, index) => start + index * step);
+  const dateTicks = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+
+  function inspect(span: Span, element: HTMLButtonElement) {
+    const rect = element.getBoundingClientRect();
+    const above = rect.top > 200;
+    const x = Math.max(145, Math.min(window.innerWidth - 145, rect.left + rect.width / 2));
+    setHover({ span, x, y: above ? rect.top - 9 : rect.bottom + 9, above });
+  }
+
+  return <section className="monitor-surface monitor-timeline" aria-label="多 Agent 时间轴">
+    <header className="monitor-timeline-heading">
+      <h3><Clock3 aria-hidden="true" />多 Agent 时间轴</h3>
+      {spans.length > 0 && <div className="monitor-timeline-actions">
+        <div className="monitor-legend" aria-label="时间轴图例">
+          <span><i className="monitor-legend-call" />调用</span><span><i className="monitor-legend-wait" />等待</span>
+          <span><i className="monitor-legend-failure" />失败</span>
+        </div>
+        <select aria-label="时间图谱范围" value={range} onChange={(event) => {
+          setHover(undefined);
+          setRange(event.target.value === 'all' ? 'all' : 'recent');
+        }}>
+          <option value="recent">最近 15 分钟</option><option value="all">完整时间范围</option>
+        </select>
+        <div className="monitor-timeline-zoom" aria-label="时间轴缩放">
+          <button type="button" title="缩小时间轴" aria-label="缩小时间轴" disabled={zoom === 1} onClick={() => setZoom((value) => Math.max(1, value - .5))}><Minus /></button>
+          <button type="button" title="放大时间轴" aria-label="放大时间轴" disabled={zoom === 3} onClick={() => setZoom((value) => Math.min(3, value + .5))}><Plus /></button>
+          <button type="button" title="定位最新时间" aria-label="定位最新时间"
+            onClick={() => scroll.current?.scrollTo({ left: scroll.current.scrollWidth, behavior: 'instant' })}><Maximize2 /></button>
+        </div>
+      </div>}
+    </header>
+    {spans.length > 0 ? <div ref={scroll} className="monitor-chart-scroll" tabIndex={0} role="region" aria-label="调用时间泳道"
+      onScroll={() => setHover(undefined)}>
+      <div className="monitor-chart" style={{ minWidth: (156 + 620 * zoom) + 'px' }}>
+        <div className="monitor-chart-row monitor-time-scale">
+          <span className="monitor-lane-caption">成员 · 时间</span>
+          <div className="monitor-track">
+            {ticks.map((tick, index) => <time key={tick} dateTime={new Date(tick).toISOString()}
+              data-edge={index === 0 ? 'start' : index === ticks.length - 1 ? 'end' : 'none'} style={{ left: scale(tick) + '%' }}>
+              {end - start >= 86_400_000 ? dateTicks.format(tick) : formatClock(new Date(tick).toISOString())}
+            </time>)}
+          </div>
+        </div>
+        {lanes.map((lane) => {
+          const plotted = lane.spans.filter((span) => Number.isFinite(span.start) && span.end >= start).map((span) => {
+            const left = Math.max(0, scale(span.start));
+            return { ...span, left, width: Math.min(100 - left, Math.max(.85, scale(span.end) - left)) };
+          });
+          return <div className="monitor-chart-row" key={lane.id} data-brand={lane.brand}>
+            <div className="monitor-lane-label">
+              <strong title={lane.label}><i />{lane.label}</strong>
+              <span title={lane.model ?? monitorStatus[lane.state]}>{lane.model ? modelLabel(lane.model) : monitorStatus[lane.state]}</span>
+            </div>
+            <div className="monitor-track monitor-track-body">
+              {ticks.map((tick) => <i className="monitor-tick-line" key={tick} style={{ left: scale(tick) + '%' }} />)}
+              {current && <i className="monitor-now-line" title="当前时间" style={{ left: scale(now) + '%' }} />}
+              {!plotted.length && <p className="monitor-no-span">此范围暂无调用</p>}
+              {pack(plotted).map((track, index) => <div className="monitor-track-row" key={index}>
+                {track.map((span) => <button type="button" key={span.id} className="monitor-span" data-state={span.state}
+                  data-instant={span.end === span.start} aria-pressed={span.id === picked}
+                  aria-label={span.title + ' · ' + spanLabel(span) + ' · ' + formatDuration(Math.max(0, span.end - span.start))}
+                  aria-describedby={hover?.span.id === span.id ? tooltipId : undefined}
+                  style={{ left: span.left + '%', width: span.width + '%' }}
+                  onPointerEnter={(event) => inspect(span, event.currentTarget)} onPointerLeave={() => setHover(undefined)}
+                  onFocus={(event) => inspect(span, event.currentTarget)} onBlur={() => setHover(undefined)}
+                  onClick={() => {
+                    setHover(undefined);
+                    if (span.call) onCall(span.call);
+                    else if (span.nodeId) onNode(span.nodeId);
+                  }}>
+                  {span.width >= 9 && <span>{span.title}</span>}
+                </button>)}
+              </div>)}
+            </div>
+          </div>;
+        })}
+      </div>
+    </div> : <p className="monitor-empty">Agent 开始执行后显示时间记录</p>}
+    {hover && createPortal(<div id={tooltipId} role="tooltip" className="monitor-tooltip" data-above={hover.above}
+      style={{ left: hover.x, top: hover.y }}>
+      <strong>{hover.span.title}</strong>
+      <span>{spanLabel(hover.span)} · {formatDuration(Math.max(0, hover.span.end - hover.span.start))}
+        {hover.span.model && ' · ' + modelLabel(hover.span.model)}</span>
+      <span>开始 {tooltipTime(hover.span.start)}</span>
+      {!hover.span.current && <span>结束 {tooltipTime(hover.span.end)}</span>}
+      {hover.span.detail && <p>{hover.span.detail}</p>}
+    </div>, document.body)}
+  </section>;
+}

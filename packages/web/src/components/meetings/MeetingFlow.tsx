@@ -2,7 +2,7 @@ import { ArrowDownRight, FileText, MessageCircle, UsersRound, Waypoints } from '
 import { formatClock } from '../../lib/format';
 import type { AgentProfile } from '../../types/agent';
 import type { AgentInterval, MeetingView } from '../../types/operations';
-import { ActivityTimeline } from '../agents/AgentActivityPanel';
+import { ActivityTimeline } from '../agents/ActivityTimeline';
 import { AgentLogo } from '../agents/AgentLogo';
 import { modelLabel } from '../agents/AgentModelField';
 import { Button } from '../ui/Button';

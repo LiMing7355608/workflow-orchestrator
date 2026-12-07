@@ -79,6 +79,11 @@ export function fetchBlackboard(id: string) {
   return requestJson<BlackboardView>('/api/runs/' + encodeURIComponent(id) + '/blackboard');
 }
 
+export function nodeFileHref(runId: string, nodeId: string, path: string, revision: string) {
+  return '/api/runs/' + encodeURIComponent(runId) + '/nodes/' + encodeURIComponent(nodeId) + '/file?' +
+    new URLSearchParams({ path, revision });
+}
+
 export function postBlackboard(id: string, text: string) {
   return operation<BlackboardView['entries'][number]>('/api/runs/' + encodeURIComponent(id) + '/blackboard', 'POST', { text });
 }
