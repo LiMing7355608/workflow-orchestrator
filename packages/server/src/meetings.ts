@@ -327,6 +327,11 @@ export class Meetings {
     const budget = action === 'discuss' && room.roundControl === 'host' ? room.discussionBudget : undefined;
     const deadline = budget && AbortSignal.timeout(Math.max(0, Date.parse(budget.startedAt) + budget.maxMinutes * 60_000 - Date.now()));
     const signal = deadline ? AbortSignal.any([userSignal, deadline]) : userSignal;
+    const stopAtDeadline = () => {
+      // CLI runners also need a process cancellation request when the signal aborts.
+      if (!userSignal.aborted) void this.runner.cancel?.({ runId: room.id }).catch((error: unknown) => console.warn('会议到期取消失败', error));
+    };
+    deadline?.addEventListener('abort', stopAtDeadline, { once: true });
     try {
       if (action === 'organize') { await this.organize(room, signal); return; }
       if (action === 'discuss' && !await this.discuss(room, signal)) return;
@@ -337,6 +342,8 @@ export class Meetings {
         draft.error = signal.aborted ? undefined : (error as Error).message.slice(0, 1200);
         finishBudget(draft, deadline?.aborted && !userSignal.aborted ? '本次讨论已用完时间预算。可以继续讨论或生成待确认方案。' : undefined);
       }).catch((failure: unknown) => console.warn('无法保存会议状态', failure));
+    } finally {
+      deadline?.removeEventListener('abort', stopAtDeadline);
     }
   }
 

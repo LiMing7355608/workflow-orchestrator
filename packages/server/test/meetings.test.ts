@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AgentRunRequest, AgentRunner } from '@orchestrator/core';
+import type { AgentRunRequest, AgentRunResult, AgentRunner } from '@orchestrator/core';
 import { afterEach, expect, it, vi } from 'vitest';
 import { buildApp, type AppContext } from '../src/app.js';
 import { MockAgentRunner } from '../src/runners.js';
@@ -124,6 +124,50 @@ it('主持选择继续时把改进目标带进下一轮，直到不足以完成�
     await rm(directory, { recursive: true, force: true });
   }
 }, 16_000);
+
+it('到达时间预算时请求终止会议 CLI，并保存中断状态', async () => {
+  vi.stubEnv('AGENT_RUNNER', 'mock');
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'workflow-meeting-deadline-')));
+  const timeout = new AbortController();
+  const pending: Array<(result: AgentRunResult) => void> = [];
+  const cancel = vi.fn(async () => {
+    const count = pending.length;
+    for (const resolve of pending.splice(0)) resolve({ ok: false, output: '', exitCode: null, cancelled: true });
+    return count;
+  });
+  const runner: AgentRunner = {
+    run: () => new Promise((resolve) => pending.push(resolve)),
+    cancel,
+  };
+  let ctx: AppContext | undefined;
+  const deadlineSpy = vi.spyOn(AbortSignal, 'timeout');
+  try {
+    ctx = await buildApp({ logPath: join(directory, 'runtime', 'events.jsonl'), logger: false, runner });
+    const { app } = ctx;
+    const host = { agentId: 'codex' };
+    const created = await app.inject({ method: 'POST', url: '/api/meetings', payload: {
+      title: '会议到期取消', agenda: '检查本轮预算保护', workspaceRoot: directory, mode: 'manual', roundControl: 'host', host,
+      roles: ['产品', '工程'].map((name) => ({ ...host, name, responsibility: name + '复核', prompt: '' })),
+    } });
+    expect(created.statusCode).toBe(201);
+    const id = created.json().id;
+    const url = '/api/meetings/' + id;
+    const read = async () => (await app.inject(url)).json();
+    deadlineSpy.mockReturnValueOnce(timeout.signal);
+    expect((await app.inject({ method: 'POST', url: url + '/discuss' })).statusCode).toBe(200);
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    timeout.abort();
+    await vi.waitFor(async () => expect((await read()).status).toBe('paused'));
+    expect(cancel).toHaveBeenCalledWith({ runId: id });
+    const room = await read();
+    expect(room.turns.map((turn: { status: string }) => turn.status)).toEqual(['interrupted', 'interrupted']);
+    expect(room.discussionBudget).toMatchObject({ calls: 2, stopReason: expect.stringContaining('时间预算') });
+  } finally {
+    deadlineSpy.mockRestore();
+    await ctx?.app.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 it('分配和修改角色，保留并行调用与人工发言，重启后可读取方案', async () => {
   vi.stubEnv('AGENT_RUNNER', 'mock');
