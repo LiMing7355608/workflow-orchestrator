@@ -224,6 +224,7 @@ export class SpawnAgentRunner implements AgentRunner {
 
     return new Promise<AgentRunResult>((resolvePromise) => {
       let output = '';
+      let errors = '';
       let timedOut = false;
       let settled = false;
 
@@ -306,18 +307,19 @@ export class SpawnAgentRunner implements AgentRunner {
 
       const timer = setTimeout(() => {
         timedOut = true;
-        child.kill('SIGKILL');
+        void killProcessTree(child.pid, { force: true, log: this.log });
       }, request.timeoutMs);
 
-      child.stdout?.on('data', (data: Buffer) => {
-        const text = data.toString('utf8');
+      child.stdout?.setEncoding('utf8');
+      child.stderr?.setEncoding('utf8');
+      child.stdout?.on('data', (text: string) => {
         output += text;
         onChunk(text);
       });
-      child.stderr?.on('data', (data: Buffer) => {
-        const text = data.toString('utf8');
+      child.stderr?.on('data', (text: string) => {
         output += text;
-        onChunk(text);
+        if (request.agentId === 'workbuddy') errors = (errors + text).slice(-4096);
+        else onChunk(text);
       });
 
       child.on('error', (error) => {
@@ -333,8 +335,9 @@ export class SpawnAgentRunner implements AgentRunner {
         // 被取消的执行一律不算成功，哪怕 CLI 收到 SIGTERM 后自己以 0 退出：
         // 一次被中途掐断的运行没有产出可信结果，让它冒充成功会污染下游审查。
         const cancelled = entry.cancelled && !timedOut;
+        const needsLogin = request.agentId === 'workbuddy' && /authentication required\..*\/login/i.test(errors);
         finish({
-          ok: !timedOut && !cancelled && code === 0,
+          ok: !timedOut && !cancelled && code === 0 && !needsLogin,
           exitCode: code,
           output,
           timedOut,
@@ -343,9 +346,9 @@ export class SpawnAgentRunner implements AgentRunner {
             ? 'timeout'
             : cancelled
               ? 'cancelled'
-              : code === 0
-                ? undefined
-                : `exit code ${code ?? 'unknown'}`,
+              : needsLogin
+                ? 'CodeBuddy CLI 需要登录。请在终端打开 codebuddy 并输入 /login。'
+                : code === 0 ? undefined : `exit code ${code ?? 'unknown'}`,
         });
       });
 

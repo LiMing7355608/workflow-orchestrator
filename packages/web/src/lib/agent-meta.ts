@@ -16,12 +16,12 @@ export interface AvailabilityMeta {
 export const availabilityMeta: Record<AgentAvailability, AvailabilityMeta> = {
   ready: {
     label: '可直接调用',
-    description: '已安装，参数在本机实测跑通',
+    description: '当前版本最近一次测试调用收到了模型回复',
     tone: 'green',
   },
   installed: {
     label: '仅安装',
-    description: '已安装，但参数按官方文档编写、尚未实测',
+    description: '已找到客户端，可通过测试调用验证模型回复',
     tone: 'amber',
   },
   missing: {

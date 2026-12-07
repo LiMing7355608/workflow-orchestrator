@@ -352,6 +352,14 @@ export function fetchAgents(): Promise<AgentProfile[] | null> {
   return requestJson<AgentProfile[]>('/api/agents');
 }
 
+export function setAgentEnabled(id: string, enabled: boolean) {
+  return operation<AgentProfile[]>('/api/agents/' + encodeURIComponent(id) + '/enabled', 'POST', { enabled });
+}
+
+export function checkAgent(id: string) {
+  return operation<AgentProfile[]>('/api/agents/' + encodeURIComponent(id) + '/check', 'POST');
+}
+
 export function probeAgents(): Promise<AgentProfile[] | null> {
   return requestJson<AgentProfile[]>('/api/agents/probe', { method: 'POST' });
 }

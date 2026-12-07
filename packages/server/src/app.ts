@@ -447,15 +447,35 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const workspaceMode = process.env.AGENT_WORKSPACE ?? 'git';
   const modelProviders = new ModelProviders(dirname(resolve(options.logPath)));
   await modelProviders.load();
+  const agentSettingsFile = () => ownedPath(dirname(resolve(options.logPath)), 'agent-settings.json');
+  const agentSettingsSchema = z.object({
+    enabled: z.record(z.boolean()).default({}),
+    verified: z.record(z.object({ at: z.string(), version: z.string().nullable() })).default({}),
+  });
+  type AgentSettings = z.infer<typeof agentSettingsSchema>;
+  const savedAgentSettings = await readOptional(await agentSettingsFile());
+  let agentSettings: AgentSettings = { enabled: {}, verified: {} };
+  if (savedAgentSettings) {
+    try { agentSettings = agentSettingsSchema.parse(JSON.parse(savedAgentSettings)); }
+    catch { log.warn('无法读取 Agent 设置，使用预设值'); }
+  }
   const loadCatalog = (): Promise<AgentProfile[]> =>
     runnerMode === 'mock' && !options.catalog
       ? Promise.resolve(baseline.map((agent) => ({ ...agent, availability: 'ready' })))
       : probeCatalog(baseline, log);
   let builtinCatalog = await loadCatalog();
-  let catalog = [...builtinCatalog, ...modelProviders.profiles()];
-  registerModelRoutes(app, modelProviders, dirname(resolve(options.logPath)), () => catalog, () => {
-    catalog = [...builtinCatalog, ...modelProviders.profiles()];
-  });
+  let catalog: AgentProfile[] = [];
+  function refreshCatalog() {
+    catalog = [...builtinCatalog, ...modelProviders.profiles()].map((agent) => {
+      const enabled = Object.hasOwn(agentSettings.enabled, agent.id) ? agentSettings.enabled[agent.id]! : agent.enabled;
+      if (runnerMode === 'mock' || agent.transport === 'http-model' || agent.availability === 'missing') return { ...agent, enabled };
+      const saved = agentSettings.verified[agent.id];
+      const verifiedAt = saved && saved.version === (agent.version ?? null) ? saved.at : undefined;
+      return { ...agent, enabled, verifiedAt, availability: verifiedAt ? 'ready' : 'installed' };
+    });
+  }
+  refreshCatalog();
+  registerModelRoutes(app, modelProviders, dirname(resolve(options.logPath)), () => catalog, refreshCatalog);
 
   const resolveAgent = (agentId: string | undefined): string | undefined =>
     findAgent(agentId, catalog)?.label;
@@ -1513,6 +1533,69 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
    * ---------------------------------------------------------------- */
 
   app.get('/api/agents', async () => catalog);
+  let agentSettingsWrites: Promise<unknown> = Promise.resolve();
+  function saveAgentSettings(update: (previous: AgentSettings) => AgentSettings) {
+    const write = agentSettingsWrites.catch(() => {}).then(async () => {
+      const next = update(agentSettings);
+      await writeAtomic(await agentSettingsFile(), JSON.stringify(next) + '\n');
+      agentSettings = next;
+      refreshCatalog();
+    });
+    agentSettingsWrites = write;
+    return write;
+  }
+  app.post<{ Params: { id: string } }>('/api/agents/:id/enabled', async (request, reply) => {
+    const { id } = request.params;
+    const parsed = z.object({ enabled: z.boolean() }).safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ message: 'Agent 启用设置无效。' });
+    if (!findAgent(id, catalog)) return reply.code(404).send({ message: '未找到 Agent。' });
+    await saveAgentSettings((previous) => ({
+      ...previous, enabled: { ...previous.enabled, [id]: parsed.data.enabled },
+    }));
+    return catalog;
+  });
+  const checkingAgents = new Set<string>();
+  app.post<{ Params: { id: string } }>('/api/agents/:id/check', async (request, reply) => {
+    const { id } = request.params;
+    const agent = findAgent(id, catalog);
+    if (!agent || agent.availability === 'missing' || agent.transport === 'http-model') {
+      return reply.code(422).send({ message: '请先安装并探测这个客户端。' });
+    }
+    if (runnerMode === 'mock') return reply.code(409).send({ message: '请在真实模式下测试调用。' });
+    if (checkingAgents.has(id)) return reply.code(409).send({ message: '这个客户端正在测试。' });
+    checkingAgents.add(id);
+    const runId = 'cli-check-' + randomUUID();
+    const nodeId = 'reply';
+    const scratch = new TempDirWorkspace(dirname(resolve(options.logPath)));
+    const marker = 'WORKFLOW_OK';
+    let received = false;
+    let failure = '';
+    try {
+      try {
+        const cwd = await scratch.prepare(runId, nodeId);
+        await runTextTurn(baseRunner, agent, {
+          runId, nodeId, cwd, timeoutMs: 45000, model: agent.defaultModel,
+          prompt: 'Reply with WORKFLOW_OK and nothing else. Do not use tools.',
+          onText: (text) => { if (text.trim().replace(/[`"']/g, '') === marker) received = true; },
+        });
+        if (!received) failure = '已启动客户端，但没有收到预期的模型回复。';
+      } catch (error) {
+        failure = error instanceof Error ? error.message.slice(0, 350) : '客户端调用失败。';
+      } finally {
+        await scratch.removeRun(runId);
+      }
+      await saveAgentSettings((previous) => {
+        const verified = { ...previous.verified };
+        if (failure) delete verified[id];
+        else verified[id] = { at: now(), version: agent.version ?? null };
+        return { ...previous, verified };
+      });
+      if (failure) return reply.code(422).send({ message: failure });
+      return catalog;
+    } finally {
+      checkingAgents.delete(id);
+    }
+  });
 
   const preferenceRole = z.enum(['design', 'plan', 'implement', 'review']);
   const preferenceChange = z.object({
@@ -1698,7 +1781,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   app.post('/api/agents/probe', async () => {
     // 始终基于基线重新探测：拿上一次探测结果当输入会把 ready 磨成 installed
     builtinCatalog = await loadCatalog();
-    catalog = [...builtinCatalog, ...modelProviders.profiles()];
+    refreshCatalog();
     return catalog;
   });
 
