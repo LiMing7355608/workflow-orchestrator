@@ -130,6 +130,8 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const inProgress = room?.status === 'running' || room?.status === 'organizing';
+  const rosterReview = Boolean(room?.rosterNeedsReview && !inProgress && editing === null);
+  const editingRevision = editing ?? (rosterReview ? room?.revision : undefined);
   const intervals = room?.turns.map((turn) => ({ ...turn,
     agentLabel: agents.find((agent) => agent.id === turn.agentId)?.label ?? turn.agentId,
   })).reverse() ?? [];
@@ -149,10 +151,10 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
   }
 
   async function save(settings: MeetingSettings) {
-    if (editing === null) return;
+    if (editingRevision === undefined) return;
     setBusy(true);
     setError('');
-    try { await updateMeeting(id, { ...settings, revision: editing }); setEditing(null); }
+    try { await updateMeeting(id, { ...settings, revision: editingRevision }); setEditing(null); }
     catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); reload(); }
   }
@@ -170,7 +172,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
         <h1 className="break-words text-2xl font-semibold text-ink">{room.title}</h1>
-        <p className="mt-1 text-xs text-muted">{statuses[room.status]} · {room.roles.length} 位成员 · {room.roundControl === 'host' ? '按复核结果收敛' : '人工设定轮次'}
+        <p className="mt-1 text-xs text-muted">{rosterReview ? '待确认成员' : statuses[room.status]} · {room.roles.length} 位成员 · {room.roundControl === 'host' ? '主持模型自主收敛' : '固定轮次'}
           {room.round > 0 && ' · 第 ' + room.round + ' 轮'}</p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -181,18 +183,21 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
           {room.mode === 'auto' && <Button variant="secondary" disabled={busy || editing !== null} onClick={() => void action('organize')}>
             <UsersRound className="size-4" />{room.roles.length ? '重新分配角色' : '自动分配角色'}
           </Button>}
-          <Button disabled={busy || editing !== null || !room.roles.length} onClick={() => void action('discuss')}>
+          {!rosterReview && <Button disabled={busy || editing !== null || !room.roles.length} onClick={() => void action('discuss')}>
             <Play className="size-4" />{room.round ? '继续讨论' : '开始讨论'}
-          </Button>
+          </Button>}
         </>}
         <DeleteMeetingButton room={room} onDeleted={() => navigate('/meetings', { replace: true })} onError={setError} disabled={busy} />
       </div>
     </header>
     {(error || room.error) && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-danger">{error || room.error}</p>}
-    {editing !== null && <Card className="space-y-4 p-4">
-      <h2 className="text-sm font-semibold text-ink">会议设置</h2>
-      <MeetingEditor agents={agents} initial={room} directory={room.workspaceRoot} canBrowse={false} busy={busy} onSave={save}
-        onCancel={() => { setError(''); setEditing(null); }} />
+    {editingRevision !== undefined && <Card className="space-y-4 p-4">
+      <div>
+        <h2 className="text-sm font-semibold text-ink">{rosterReview ? '确认成员与模型' : '会议设置'}</h2>
+        {rosterReview && <p className="mt-1 text-xs text-muted">主持模型已拟定角色定位、职责和人格提示词。请为每个角色选择 CLI 或接口及其模型。</p>}
+      </div>
+      <MeetingEditor key={`${editingRevision}-${rosterReview}`} agents={agents} initial={room} directory={room.workspaceRoot} canBrowse={false}
+        rosterOnly={rosterReview} busy={busy} onSave={save} onCancel={rosterReview ? undefined : () => { setError(''); setEditing(null); }} />
     </Card>}
     <div ref={reviewRef} tabIndex={-1}><MeetingReview room={room} onIntervene={() => {
       setSpeaker(null);
@@ -249,8 +254,9 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
             {[{ ...room.host, name: '主持人', responsibility: '组织讨论并汇总决议', prompt: '' }, ...room.roles].map((role) =>
               <div key={role.name} className="min-w-0 rounded-lg border border-line px-2.5 py-2">
                 <p className="break-words text-xs font-semibold text-ink">{role.name}</p>
-                <p className="break-words text-[11px] text-muted">{agents.find((agent) => agent.id === role.agentId)?.label ?? role.agentId}
-                  {' · ' + (role.model ? modelLabel(role.model) : '默认模型')}</p>
+                <p className="break-words text-[11px] text-muted">{agents.find((agent) => agent.id === role.agentId)?.label ?? (role.agentId || '待分配客户端')}
+                  {role.agentId && ' · ' + (role.model ? modelLabel(role.model) : '默认模型')}</p>
+                {role.positioning && <p className="mt-1 break-words text-xs text-muted">{role.positioning}</p>}
                 <p className="mt-1 break-words text-xs text-ink">{role.responsibility}</p>
                 {role.prompt && <details className="mt-1 text-[11px] text-muted"><summary className="cursor-pointer">角色提示词</summary>
                   <p className="mt-1 whitespace-pre-wrap break-words">{role.prompt}</p></details>}

@@ -16,6 +16,23 @@ export const reviewSchema = z.object({
   resolvedIds: evidenceIds,
 });
 
+export const moderatorSchema = z.object({
+  action: z.enum(['converge', 'iterate', 'ask_human', 'stop_budget']),
+  reason: z.string().trim().min(1).max(1000),
+  nextFocus: z.string().trim().min(1).max(1000).optional(),
+}).refine((choice) => choice.action !== 'iterate' || Boolean(choice.nextFocus));
+
+export const defaultMeetingBudget = { maxCalls: 42, maxMinutes: 12 };
+
+export interface DiscussionBudget {
+  maxCalls: number;
+  maxMinutes: number;
+  calls: number;
+  startedAt: string;
+  finishedAt?: string;
+  stopReason?: string;
+}
+
 export interface EvidenceReference {
   id: string;
   kind: 'agenda' | 'human' | 'agent' | 'host';
@@ -25,6 +42,7 @@ export interface EvidenceReference {
 
 export type Proposal = z.infer<typeof proposalSchema> & { id: string };
 export type ReviewVote = z.infer<typeof reviewSchema> & { role: string };
+export type Moderation = z.infer<typeof moderatorSchema>;
 export interface Objection {
   id: string;
   role: string;
@@ -38,12 +56,14 @@ export interface DiscussionDecision {
   missing: string[];
   gaps: string[];
   objections: Objection[];
+  moderation?: Moderation;
+  nextFocus?: string;
 }
 export interface DiscussionRound {
   number: number;
   revision: number;
   humanNoteId?: string;
-  phase: 'opinions' | 'proposal' | 'review' | 'decided';
+  phase: 'opinions' | 'proposal' | 'review' | 'moderating' | 'decided';
   members: string[];
   evidence: EvidenceReference[];
   proposal?: Proposal;
@@ -53,9 +73,7 @@ export interface DiscussionRound {
 
 export function decideRound(round: DiscussionRound, carried: Objection[], controls: {
   missingOpinions: string[];
-  host: boolean;
   limit: boolean;
-  minimumMet: boolean;
   humanChanged: boolean;
 }): DiscussionDecision {
   const proposal = round.proposal!;
@@ -92,7 +110,7 @@ export function decideRound(round: DiscussionRound, carried: Objection[], contro
   const support = [...votes.values()].filter((vote) => vote.stance === 'support').length;
   const required = Math.max(1, Math.ceil(round.members.length * 2 / 3));
   const passed = support >= required && !missing.length && !gaps.length && !objections.length &&
-    !proposal.question && !controls.humanChanged && controls.minimumMet;
+    !proposal.question && !controls.humanChanged;
   const reasons = [
     proposal.question,
     controls.humanChanged ? '本轮收到新的人工约束，需要按最新要求重审。' : undefined,
@@ -100,15 +118,33 @@ export function decideRound(round: DiscussionRound, carried: Objection[], contro
     missing.length ? missing.length + ' 个角色缺少有效发言或复核。' : undefined,
     gaps.length ? gaps.length + ' 项证据缺口待核对。' : undefined,
     objections.length ? objections.length + ' 项阻断异议待解决。' : undefined,
-    !controls.minimumMet ? '需要完成最少复核轮次。' : undefined,
   ].filter(Boolean);
-  const outcome = passed ? 'converged' :
-    controls.host && (Boolean(proposal.question) || controls.limit) ? 'needs_human' :
-      controls.limit ? 'unresolved' : 'continue';
   return {
-    outcome, reason: passed ? '本轮提案已满足支持门槛，阻断异议与决定性证据缺口均已处理。' : reasons.join(' '),
+    outcome: passed ? 'converged' : controls.limit ? 'unresolved' : 'continue',
+    reason: passed ? '本轮提案已满足支持门槛，阻断异议与决定性证据缺口均已处理。' : reasons.join(' '),
     support, required, missing, gaps: [...new Set(gaps)], objections,
   };
+}
+
+export function applyModeration(assessment: DiscussionDecision, choice: Moderation | undefined, options: {
+  nextRoundAffordable: boolean;
+  humanChanged: boolean;
+}): DiscussionDecision {
+  const decision = { ...assessment, moderation: choice };
+  if (options.humanChanged || choice?.action === 'iterate') {
+    const nextFocus = options.humanChanged ? '纳入最新人工约束并重新复核提案。' : choice?.nextFocus;
+    const reason = options.humanChanged ? '本轮收到新的人工约束，需要重审。' : choice!.reason;
+    return options.nextRoundAffordable
+      ? { ...decision, outcome: 'continue', reason, nextFocus }
+      : { ...decision, outcome: 'needs_human', reason: '剩余调用预算不足以复核完整的一轮。' + reason, nextFocus };
+  }
+  if (!choice) return { ...decision, outcome: 'needs_human', reason: '主持模型未返回有效判断。可以继续讨论或生成待确认方案。' };
+  if (choice.action === 'converge') {
+    return assessment.outcome === 'converged'
+      ? { ...decision, reason: choice.reason }
+      : { ...decision, outcome: 'needs_human', reason: '主持模型建议收敛。复核仍有待处理项。' + assessment.reason };
+  }
+  return { ...decision, outcome: 'needs_human', reason: choice.reason, nextFocus: choice.nextFocus };
 }
 
 export function decisionMarkdown(round: DiscussionRound, outcome: 'converged' | 'unresolved') {
@@ -124,6 +160,8 @@ export function decisionMarkdown(round: DiscussionRound, outcome: 'converged' | 
     '', '## 本轮复核记录', '',
     '- 轮次与提案编号 · 第 ' + round.number + ' 轮 / ' + choice.id,
     '- 角色支持票 · ' + decision.support + ' / ' + decision.required + '（门槛）',
+    ...(decision.moderation ? ['- 主持判断 · ' + decision.moderation.reason] : []),
+    ...(decision.nextFocus ? ['- 下轮重点 · ' + decision.nextFocus] : []),
     ...sources.map((source) => '- 提案依据 · ' + source),
     ...decision.missing.map((role) => '- 缺席复核 · ' + role),
     ...decision.gaps.map((gap) => '- 证据缺口 · ' + gap),

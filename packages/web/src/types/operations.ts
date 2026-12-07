@@ -110,7 +110,14 @@ export interface PlanDraftView {
 }
 
 export interface MeetingActor { agentId: string; model?: string }
-export interface MeetingRole extends MeetingActor { name: string; responsibility: string; prompt: string }
+export interface MeetingRole extends MeetingActor { name: string; positioning?: string; responsibility: string; prompt: string }
+export interface MeetingBudgetLimits { maxCalls: number; maxMinutes: number }
+export interface MeetingBudget extends MeetingBudgetLimits {
+  calls: number;
+  startedAt: string;
+  finishedAt?: string;
+  stopReason?: string;
+}
 export interface MeetingSettings {
   title: string;
   agenda: string;
@@ -119,6 +126,7 @@ export interface MeetingSettings {
   roles: MeetingRole[];
   rounds: number;
   roundControl?: 'manual' | 'host';
+  budget?: MeetingBudgetLimits;
 }
 export interface MeetingSummary {
   id: string;
@@ -137,7 +145,7 @@ export interface MeetingReviewRound {
   number: number;
   revision: number;
   humanNoteId?: string;
-  phase: 'opinions' | 'proposal' | 'review' | 'decided';
+  phase: 'opinions' | 'proposal' | 'review' | 'moderating' | 'decided';
   members: string[];
   evidence: MeetingEvidence[];
   proposal?: { id: string; text: string; evidenceIds: string[]; question?: string };
@@ -149,10 +157,14 @@ export interface MeetingReviewRound {
     outcome: 'converged' | 'continue' | 'needs_human' | 'unresolved';
     reason: string; support: number; required: number; missing: string[]; gaps: string[];
     objections: Array<{ id: string; role: string; text: string }>;
+    moderation?: { action: 'converge' | 'iterate' | 'ask_human' | 'stop_budget'; reason: string; nextFocus?: string };
+    nextFocus?: string;
   };
 }
 export interface MeetingView extends MeetingSettings, MeetingSummary {
   workspaceRoot: string;
+  rosterNeedsReview?: boolean;
+  discussionBudget?: MeetingBudget;
   sourceSpecId?: string;
   linkedRunId?: string;
   revision: number;

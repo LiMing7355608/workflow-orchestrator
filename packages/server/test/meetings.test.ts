@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AgentRunRequest, AgentRunner } from '@orchestrator/core';
+import type { AgentRunRequest, AgentRunResult, AgentRunner } from '@orchestrator/core';
 import { afterEach, expect, it, vi } from 'vitest';
 import { buildApp, type AppContext } from '../src/app.js';
 import { MockAgentRunner } from '../src/runners.js';
@@ -29,6 +29,9 @@ it('达到支持票门槛后仍等待人工处理阻断异议，补充约束后�
           return { ok: true, exitCode: 0, output };
         }
       }
+      if (input.startsWith('WORKFLOW_MEETING_MODERATE_JSON')) {
+        return { ok: true, exitCode: 0, output: JSON.stringify({ action: 'converge', reason: '成员支持提案。' }) };
+      }
       return mock.run(request, onChunk);
     },
   };
@@ -38,7 +41,7 @@ it('达到支持票门槛后仍等待人工处理阻断异议，补充约束后�
     const { app } = ctx;
     const created = await app.inject({ method: 'POST', url: '/api/meetings', payload: {
       title: '预约助手研讨', agenda: '定义预约流程和离线恢复验收标准', workspaceRoot: directory,
-      mode: 'manual', rounds: 1, roundControl: 'host', host: { agentId: 'codex' },
+      mode: 'manual', roundControl: 'host', host: { agentId: 'codex' },
       roles: ['产品', '工程', '验收审查'].map((name) => ({ name, responsibility: name + '的核对', prompt: '', agentId: 'codex' })),
     } });
     expect(created.statusCode).toBe(201);
@@ -50,6 +53,7 @@ it('达到支持票门槛后仍等待人工处理阻断异议，补充约束后�
     const waiting = await read();
     expect(waiting.report).toBeUndefined();
     expect(waiting.reviewRounds[0].decision).toMatchObject({ outcome: 'needs_human', support: 2, required: 2,
+      moderation: { action: 'converge' },
       objections: [{ role: '验收审查', text: '确认恢复流程的验收标准' }] });
     expect((await post('/note', { text: '刷新后能恢复到上次确认的预约状态' })).statusCode).toBe(200);
     expect((await post('/discuss')).statusCode).toBe(200);
@@ -65,6 +69,105 @@ it('达到支持票门槛后仍等待人工处理阻断异议，补充约束后�
     await rm(directory, { recursive: true, force: true });
   }
 }, 18000);
+
+it('主持选择继续时把改进目标带进下一轮，直到不足以完成一次复核和汇总', async () => {
+  vi.stubEnv('AGENT_RUNNER', 'mock');
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'workflow-meeting-budget-')));
+  const mock = new MockAgentRunner();
+  const prompts: string[] = [];
+  const nextFocus = '补齐表单离线时的状态转换与验收示例。';
+  const runner: AgentRunner = {
+    async run(request, onChunk) {
+      const input = prompt(request);
+      prompts.push(input);
+      if (input.startsWith('WORKFLOW_MEETING_MODERATE_JSON')) {
+        const output = JSON.stringify({ action: 'iterate', reason: '需要补齐离线状态顺序。', nextFocus });
+        return { ok: true, exitCode: 0, output };
+      }
+      return mock.run(request, onChunk);
+    },
+  };
+  let ctx: AppContext | undefined;
+  try {
+    ctx = await buildApp({ logPath: join(directory, 'runtime', 'events.jsonl'), logger: false, runner });
+    const { app } = ctx;
+    const host = { agentId: 'codex', model: 'meeting-shared-model' };
+    const created = await app.inject({ method: 'POST', url: '/api/meetings', payload: {
+      title: '离线表单评审', agenda: '确定离线表单的交付和验收', workspaceRoot: directory,
+      mode: 'manual', rounds: 1, roundControl: 'host', host, budget: { maxCalls: 19, maxMinutes: 3 },
+      roles: ['产品', '工程'].map((name) => ({ ...host, name, responsibility: name + '复核', prompt: '' })),
+    } });
+    expect(created.statusCode).toBe(201);
+    const url = '/api/meetings/' + created.json().id;
+    const read = async () => (await app.inject(url)).json();
+    expect((await app.inject({ method: 'POST', url: url + '/discuss' })).statusCode).toBe(200);
+    await vi.waitFor(async () => expect((await read()).status).toBe('paused'), { timeout: 9000 });
+    const stopped = await read();
+    expect(stopped.round).toBe(3);
+    expect(stopped.discussionBudget).toMatchObject({ calls: 18, maxCalls: 19, finishedAt: expect.any(String),
+      stopReason: expect.stringContaining('剩余调用预算不足') });
+    expect(stopped.reviewRounds.map((item: { decision: unknown }) => item.decision)).toEqual([
+      expect.objectContaining({ outcome: 'continue', nextFocus }), expect.objectContaining({ outcome: 'continue', nextFocus }),
+      expect.objectContaining({ outcome: 'needs_human', nextFocus, moderation: expect.objectContaining({ action: 'iterate' }) }),
+    ]);
+    const receivedFocus = prompts.filter((input) => input.startsWith('WORKFLOW_MEETING_CONTRIBUTION_JSON') && input.includes(nextFocus));
+    expect(receivedFocus).toHaveLength(4);
+    const finalModeration = prompts.filter((input) => input.startsWith('WORKFLOW_MEETING_MODERATE_JSON')).at(-1)!;
+    expect(JSON.parse(finalModeration.split('\n').at(-1)!).budget)
+      .toMatchObject({ callsIncludingThisDecision: 18, remainingCallsAfterDecision: 1, nextRoundCalls: 6, reportCalls: 1 });
+    expect(stopped.report).toBeUndefined();
+    expect((await app.inject({ method: 'POST', url: url + '/summarize' })).statusCode).toBe(200);
+    await vi.waitFor(async () => expect((await read()).reportOutcome).toBe('unresolved'), { timeout: 4000 });
+    expect((await read()).report).toContain(nextFocus);
+  } finally {
+    await ctx?.app.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 16_000);
+
+it('到达时间预算时请求终止会议 CLI，并保存中断状态', async () => {
+  vi.stubEnv('AGENT_RUNNER', 'mock');
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'workflow-meeting-deadline-')));
+  const timeout = new AbortController();
+  const pending: Array<(result: AgentRunResult) => void> = [];
+  const cancel = vi.fn(async () => {
+    const count = pending.length;
+    for (const resolve of pending.splice(0)) resolve({ ok: false, output: '', exitCode: null, cancelled: true });
+    return count;
+  });
+  const runner: AgentRunner = {
+    run: () => new Promise((resolve) => pending.push(resolve)),
+    cancel,
+  };
+  let ctx: AppContext | undefined;
+  const deadlineSpy = vi.spyOn(AbortSignal, 'timeout');
+  try {
+    ctx = await buildApp({ logPath: join(directory, 'runtime', 'events.jsonl'), logger: false, runner });
+    const { app } = ctx;
+    const host = { agentId: 'codex' };
+    const created = await app.inject({ method: 'POST', url: '/api/meetings', payload: {
+      title: '会议到期取消', agenda: '检查本轮预算保护', workspaceRoot: directory, mode: 'manual', roundControl: 'host', host,
+      roles: ['产品', '工程'].map((name) => ({ ...host, name, responsibility: name + '复核', prompt: '' })),
+    } });
+    expect(created.statusCode).toBe(201);
+    const id = created.json().id;
+    const url = '/api/meetings/' + id;
+    const read = async () => (await app.inject(url)).json();
+    deadlineSpy.mockReturnValueOnce(timeout.signal);
+    expect((await app.inject({ method: 'POST', url: url + '/discuss' })).statusCode).toBe(200);
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    timeout.abort();
+    await vi.waitFor(async () => expect((await read()).status).toBe('paused'));
+    expect(cancel).toHaveBeenCalledWith({ runId: id });
+    const room = await read();
+    expect(room.turns.map((turn: { status: string }) => turn.status)).toEqual(['interrupted', 'interrupted']);
+    expect(room.discussionBudget).toMatchObject({ calls: 2, stopReason: expect.stringContaining('时间预算') });
+  } finally {
+    deadlineSpy.mockRestore();
+    await ctx?.app.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 it('分配和修改角色，保留并行调用与人工发言，重启后可读取方案', async () => {
   vi.stubEnv('AGENT_RUNNER', 'mock');
@@ -99,9 +202,15 @@ it('分配和修改角色，保留并行调用与人工发言，重启后可读�
     expect((await post('/organize')).statusCode).toBe(200);
     await vi.waitFor(async () => expect((await read()).roles).toHaveLength(2));
     const organized = await read();
+    expect(organized.rosterNeedsReview).toBe(true);
+    expect(organized.roles).toEqual(Array(2).fill(expect.objectContaining({ agentId: '', positioning: expect.any(String), prompt: expect.any(String) })));
+    expect(organized.roles.every((role: { model?: string }) => role.model === undefined)).toBe(true);
+    expect((await post('/discuss')).statusCode).toBe(409);
     const roles = organized.roles.map((role: { name: string }, index: number) => ({ ...role, ...settings.host, prompt: index === 0 ? '核对验收：' + role.name : '' }));
-    const updated = { ...settings, mode: 'manual', roles, revision: organized.revision };
-    expect((await post('/settings', updated)).statusCode).toBe(200);
+    const updated = { ...settings, roles, revision: organized.revision };
+    const configured = await post('/settings', updated);
+    expect(configured.statusCode).toBe(200);
+    expect(configured.json()).toMatchObject({ mode: 'auto', roles, rosterNeedsReview: false });
     expect((await post('/settings', updated)).statusCode).toBe(409);
     expect((await post('/discuss')).statusCode).toBe(200);
     await vi.waitFor(async () => {
@@ -114,8 +223,10 @@ it('分配和修改角色，保留并行调用与人工发言，重启后可读�
     const room = await read();
     expect(room.report).toContain('增加人工验收用例');
     expect(room.messages.filter((message: { kind: string }) => message.kind === 'agent')).toHaveLength(4);
-    expect(requests.filter((item) => prompt(item).startsWith('WORKFLOW_MEETING_CONTRIBUTION_JSON')).map((item) => item.model))
-      .toEqual(Array(4).fill(settings.host.model));
+    const contributions = requests.filter((item) => prompt(item).startsWith('WORKFLOW_MEETING_CONTRIBUTION_JSON'));
+    expect(contributions.map((item) => item.model)).toEqual(Array(4).fill(settings.host.model));
+    expect(new Set(contributions.map((item) => item.cwd)).size).toBe(4);
+    expect(new Set(contributions.map((item) => item.nodeId)).size).toBe(4);
     expect(requests.some((item) => prompt(item).includes('"round":2'))).toBe(true);
     expect(Buffer.from((await app.inject(url + '/report')).rawPayload).toString('utf8')).toBe(room.report + '\n');
     expect(await readFile(join(directory, '.workflow-orchestrator', 'meetings', id, 'solution.md'), 'utf8')).toBe(room.report + '\n');
@@ -232,10 +343,11 @@ it('重新进入页面或重启后可恢复规格，关联会议与其主持决�
     expect((await post(roomUrl + '/discuss')).statusCode).toBe(200);
     await vi.waitFor(async () => expect((await read(roomUrl)).status).toBe('complete'), { timeout: 5000 });
     const room = await read(roomUrl);
-    expect(room.round).toBe(2);
+    expect(room.round).toBe(1);
     expect(room.reviewRounds.map((round: { decision: { outcome: string } }) => round.decision.outcome))
-      .toEqual(['continue', 'converged']);
-    expect(room.messages.map((entry: { kind: string }) => entry.kind)).toEqual(['agent', 'host', 'agent', 'host']);
+      .toEqual(['converged']);
+    expect(room.discussionBudget).toMatchObject({ calls: 5, maxCalls: 42, finishedAt: expect.any(String) });
+    expect(room.messages.map((entry: { kind: string }) => entry.kind)).toEqual(['agent', 'host']);
 
     expect((await post(specUrl + '/adopt-meeting', { meetingId: room.id, revision: first.revision })).statusCode).toBe(200);
     await vi.waitFor(async () => expect((await read(specUrl)).status).toBe('ready'));
