@@ -801,7 +801,7 @@ function handleDshLine(line: string): AgentEvent[] {
  * 取出整段文档里的 JSON 对象。
  *
  * 有的 CLI 会把它包进 ```json 代码块，或者在 JSON 前后加一句人话，
- * 所以先直解析，再试代码块，最后退回「首个 { 到最后一个 }」的切片。
+ * 先直解析和代码块，再从诊断文字中提取 JSON 事件数组或单个对象。
  */
 function extractJsonDocument(raw: string): unknown {
   const direct = tryParseJson(raw.trim());
@@ -816,6 +816,13 @@ function extractJsonDocument(raw: string): unknown {
     if (parsed !== undefined) {
       return parsed;
     }
+  }
+
+  const arrayStart = /\[\s*\{/.exec(raw)?.index;
+  const arrayEnd = raw.lastIndexOf(']');
+  if (arrayStart !== undefined && arrayEnd > arrayStart) {
+    const parsed = tryParseJson(raw.slice(arrayStart, arrayEnd + 1));
+    if (Array.isArray(parsed)) return parsed;
   }
 
   const start = raw.indexOf('{');
@@ -843,7 +850,10 @@ function createJsonResultParser(): AgentOutputParser {
         return [];
       }
 
-      const record = asRecord(extractJsonDocument(raw));
+      const document = extractJsonDocument(raw);
+      const record = Array.isArray(document)
+        ? document.map(asRecord).filter((item) => item?.type === 'result').at(-1)
+        : asRecord(document);
       if (!record) {
         // 不是 JSON，或者顶层不是对象：退回纯文本，一个字符都不丢
         return [textEvent(raw)];
@@ -854,7 +864,9 @@ function createJsonResultParser(): AgentOutputParser {
       const value =
         readString(record, 'result', 'text', 'content', 'message', 'output', 'response') ??
         readString(nested, 'text', 'content', 'message', 'output');
-      if (value) {
+      if (record.is_error === true) {
+        events.push({ kind: 'error', text: value ?? 'CLI 调用失败' });
+      } else if (value) {
         events.push({ kind: 'result', text: value });
       }
 

@@ -115,6 +115,7 @@ export interface AgentProfile {
   windowsShim?: 'bypass' | 'keep';
   /** 探测到的版本号 */
   version?: string;
+  verifiedAt?: string;
   /** 参数出处：官方文档或本地源码路径，换版本后据此复核 */
   source?: string;
   /** 给使用者的提示：权限模式、易错点 */

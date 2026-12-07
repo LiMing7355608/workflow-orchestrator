@@ -1,4 +1,4 @@
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, FlaskConical } from 'lucide-react';
 import { useState } from 'react';
 import { formatCommand } from '../../data/agents';
 import {
@@ -11,8 +11,10 @@ import {
   sessionDeriveMeta,
 } from '../../lib/agent-meta';
 import { cn } from '../../lib/cn';
+import { formatDateTime } from '../../lib/format';
 import type { AgentProfile } from '../../types/agent';
 import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Toggle } from '../ui/Toggle';
 import { AgentLogo } from './AgentLogo';
@@ -20,6 +22,8 @@ import { AgentLogo } from './AgentLogo';
 interface AgentCardProps {
   profile: AgentProfile;
   onToggle: (id: string, enabled: boolean) => void;
+  toggleDisabled?: boolean;
+  onCheck?: (id: string) => Promise<void>;
 }
 
 function formatTimeout(ms: number): string {
@@ -27,8 +31,10 @@ function formatTimeout(ms: number): string {
   return minutes >= 1 ? `超时 ${minutes} 分钟` : `超时 ${Math.round(ms / 1000)} 秒`;
 }
 
-export function AgentCard({ profile, onToggle }: AgentCardProps) {
+export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentCardProps) {
   const [copied, setCopied] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState('');
   const availability = availabilityMeta[profile.availability];
   const session = sessionDeriveMeta[profile.session.derive];
   const command = formatCommand(profile);
@@ -41,6 +47,15 @@ export function AgentCard({ profile, onToggle }: AgentCardProps) {
     } catch {
       setCopied(false);
     }
+  }
+
+  async function testConnection() {
+    if (!onCheck) return;
+    setChecking(true);
+    setCheckError('');
+    try { await onCheck(profile.id); }
+    catch (error) { setCheckError((error as Error).message); }
+    finally { setChecking(false); }
   }
 
   return (
@@ -64,7 +79,7 @@ export function AgentCard({ profile, onToggle }: AgentCardProps) {
             <h3 className="truncate text-[13px] font-semibold text-ink">
               {profile.label}
             </h3>
-            <Badge tone={availability.tone} dot>
+            <Badge tone={availability.tone} dot title={availability.description}>
               {availability.label}
             </Badge>
           </div>
@@ -72,12 +87,14 @@ export function AgentCard({ profile, onToggle }: AgentCardProps) {
             {profile.vendor}
             <span aria-hidden="true"> · </span>
             {parserLabels[profile.launch.parser]}
-            {profile.version ? ` · v${profile.version}` : ''}
+            {profile.version ? ` · v${profile.version}`
+              : profile.availability !== 'missing' && profile.transport !== 'http-model' ? ' · 版本待识别' : ''}
           </p>
         </div>
 
         <Toggle
           checked={profile.enabled}
+          disabled={toggleDisabled}
           onChange={(next) => onToggle(profile.id, next)}
           label={`${profile.enabled ? '停用' : '启用'} ${profile.label}`}
         />
@@ -174,6 +191,19 @@ export function AgentCard({ profile, onToggle }: AgentCardProps) {
           {profile.note}
         </p>
       ) : null}
+
+      {onCheck && profile.availability !== 'missing' && profile.transport !== 'http-model' && (
+        <div className="flex flex-wrap items-center justify-between gap-1 px-4 py-2.5">
+          <span className="text-[10px] text-muted">
+            {profile.verifiedAt ? <time dateTime={profile.verifiedAt}>最近验证 {formatDateTime(profile.verifiedAt)}</time>
+              : availability.description}
+          </span>
+          <Button type="button" size="sm" variant="secondary" disabled={checking} onClick={() => void testConnection()}>
+            <FlaskConical className="size-3.5" />{checking ? '测试中…' : '测试调用'}
+          </Button>
+          {checkError && <p role="alert" className="basis-full break-words text-[11px] text-danger">{checkError}</p>}
+        </div>
+      )}
 
       <div className="mt-auto flex items-center justify-between gap-3 border-t border-line px-4 py-2.5">
         <span

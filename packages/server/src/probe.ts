@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
-import { access } from 'node:fs/promises';
+import { access, readdir, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { AgentAvailability, AgentProfile } from '@orchestrator/core';
 import { silentLog, type LogSink } from './log.js';
@@ -44,6 +46,40 @@ function pickBestCandidate(paths: string[]): string | undefined {
   return ranked[0];
 }
 
+interface WindowsAgentLocations {
+  roaming?: string;
+  local?: string;
+  userHome: string;
+  arch: string;
+}
+
+export async function findWindowsAgentCli(bin: string, locations: WindowsAgentLocations): Promise<string | undefined> {
+  if (bin !== 'opencode' && bin !== 'codebuddy') return undefined;
+  const { roaming, local, userHome, arch } = locations;
+  const directories = [
+    roaming && join(roaming, 'npm'),
+    join(userHome, '.local', 'bin'),
+    local && join(local, 'Microsoft', 'WinGet', 'Links'),
+  ].filter((item): item is string => Boolean(item));
+  for (const directory of directories) {
+    for (const extension of EXECUTABLE_PRIORITY) {
+      const candidate = join(directory, bin + extension);
+      if ((await stat(candidate).catch(() => undefined))?.isFile()) return candidate;
+    }
+  }
+
+  if (bin !== 'opencode' || !roaming) return undefined;
+  const desktopCli = join(roaming, 'ai.opencode.desktop', 'cli');
+  const versions = (await readdir(desktopCli, { withFileTypes: true }).catch(() => []))
+    .filter((entry) => entry.isDirectory() && /^\d+\.\d+\.\d+/.test(entry.name) && entry.name.endsWith('-' + arch))
+    .sort((left, right) => right.name.localeCompare(left.name, 'en', { numeric: true }));
+  for (const version of versions) {
+    const candidate = join(desktopCli, version.name, 'opencode-cli.exe');
+    if ((await stat(candidate).catch(() => undefined))?.isFile()) return candidate;
+  }
+  return undefined;
+}
+
 async function locateBinary(bin: string): Promise<string | undefined> {
   const tool = process.platform === 'win32' ? 'where' : 'which';
   try {
@@ -56,7 +92,16 @@ async function locateBinary(bin: string): Promise<string | undefined> {
       return candidate;
     }
   } catch {
-    // Finder 启动的桌面应用通常只继承系统 PATH。
+    // 桌面应用可能继承了安装 CLI 之前的 PATH。
+  }
+
+  if (process.platform === 'win32') {
+    return findWindowsAgentCli(bin, {
+      roaming: process.env.APPDATA,
+      local: process.env.LOCALAPPDATA,
+      userHome: homedir(),
+      arch: process.arch,
+    });
   }
 
   if (process.platform === 'darwin' && bin === 'codex') {
@@ -202,7 +247,7 @@ export function mergeProbe(
   return {
     ...profile,
     availability,
-    version: probe.version ?? profile.version,
+    version: probe.version,
   };
 }
 

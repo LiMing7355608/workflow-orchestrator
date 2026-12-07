@@ -136,6 +136,7 @@ export interface AgentProfile {
   configFiles?: AgentConfigFile[];
   windowsShim?: 'bypass' | 'keep';
   version?: string;
+  verifiedAt?: string;
   source?: string;
   note?: string;
   timeoutMs: number;
@@ -268,7 +269,7 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
     session: { derive: 'hooked', resumeArgs: [] },
     windowsShim: 'bypass',
     version: '0.2.0-rc.2',
-    source: '本机实测：dsh --profile acp，2.9 秒产出回答（2026-11-17）',
+    source: 'DeepSeek Harness ACP（dsh --profile acp）',
     /**
      * 不写 `modelArgs`：这里的 argv 同时是启动命令，塞 `--model {model}` 等于
      * 递给 agent 一个它未必认识的参数。模型选择走 ACP 的
@@ -342,7 +343,6 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
     capabilities: { streaming: true, structured: false, resume: true, tools: true },
     availability: 'installed',
     enabled: true,
-    // v2 只剩 --auto；完整放行靠配置文件里的 permission: "allow"。
     permissionArgs: {
       default: [],
       'accept-edits': [],
@@ -350,17 +350,9 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
       'bypass-permissions': ['--auto'],
     },
     session: { derive: 'hooked', resumeArgs: ['--session', '{session}'] },
-    configFiles: [
-      {
-        envVar: 'OPENCODE_CONFIG',
-        template: '{"agent":{"orchestrator":{"permission":"allow"}}}',
-        description:
-          'v2 移除了 --model / --agent / --dangerously-skip-permissions，模型与审批覆盖只能走配置文件',
-      },
-    ],
     windowsShim: 'bypass',
     source: 'opencode run --format json（NDJSON，官方文档）',
-    note: '输出是 NDJSON：step_start / text / tool_use / step_finish / error。模型不走命令行，要写配置文件。',
+    note: '支持 Windows 桌面内置 CLI。模型用 provider/model ID，凭据由 OpenCode 管理。',
     timeoutMs: 300_000,
   },
   {
@@ -402,7 +394,7 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
   },
   {
     id: 'workbuddy',
-    label: 'WorkBuddy',
+    label: 'CodeBuddy CLI',
     vendor: '腾讯',
     logo: '/logos/workbuddy.svg',
     launch: {
@@ -414,7 +406,7 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
     },
     capabilities: { streaming: false, structured: true, resume: false, tools: true },
     availability: 'missing',
-    enabled: false,
+    enabled: true,
     permissionArgs: {
       default: [],
       'accept-edits': ['--dangerously-skip-permissions'],
@@ -423,7 +415,7 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
     },
     session: { derive: 'none', resumeArgs: [] },
     source: 'npm @tencent-ai/codebuddy-code',
-    note: '可执行文件名是 codebuddy，不是 workbuddy。没有中间权限档，只有显式跳过确认。',
+    note: '使用 WorkBuddy Code 的 codebuddy 命令。安装后在终端用 /login 登录。',
     timeoutMs: 300_000,
   },
   {
