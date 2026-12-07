@@ -60,7 +60,8 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
   const runningSummary = latestHost?.status === 'running' && latestHost.title === '汇总会议方案';
   const reportState = runningSummary ? 'running' : room.reportStale ? 'waiting' : room.report ? 'completed' : 'pending';
   const decision = round?.decision;
-  const reviewState = room.status === 'running' && round?.phase === 'review' ? 'running' :
+  const moderating = room.status === 'running' && round?.phase === 'moderating';
+  const reviewState = moderating || room.status === 'running' && round?.phase === 'review' ? 'running' :
     decision?.outcome === 'needs_human' || decision?.outcome === 'unresolved' ? 'waiting' : decision ? 'completed' : 'pending';
 
   return <section className="run-monitor meeting-monitor" aria-label="会议编排">
@@ -88,7 +89,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
                 <AgentLogo src={profile?.logo} label={profile?.label ?? role.name} className="monitor-logo" />
                 <span className="monitor-agent-identity">
                   <strong title={role.name}>{role.name}</strong>
-                  <span title={role.responsibility}>{profile?.label ?? role.agentId}{model && ' · ' + modelLabel(model)}</span>
+                  <span title={role.positioning ?? role.responsibility}>{profile?.label ?? (role.agentId || '待分配客户端')}{model && ' · ' + modelLabel(model)}</span>
                 </span>
                 <ArrowUpRight className="monitor-agent-open" aria-hidden="true" />
               </button>
@@ -167,7 +168,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
               <span className="flex items-center gap-1 text-accent"><ArrowDownRight className="size-3.5" />
                 {decision.support} 票支持 · 门槛 {decision.required} 票
               </span>
-            </button> : <p className="monitor-empty">{reviewState === 'running' ? '角色正在独立复核' : '等待复核结果'}</p>}
+            </button> : <p className="monitor-empty">{moderating ? '主持模型正在评估共识与预算' : reviewState === 'running' ? '角色正在独立复核' : '等待复核结果'}</p>}
           </section>
         </div>
       </section>

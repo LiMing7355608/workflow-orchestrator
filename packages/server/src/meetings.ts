@@ -4,13 +4,15 @@ import { isAbsolute } from 'node:path';
 import type { AgentProfile, AgentRunner } from '@orchestrator/core';
 import { z } from 'zod';
 import { PROJECT_DATA, ownedPath, readOptional, writeAtomic } from './project-files.js';
-import { decideRound, decisionMarkdown, proposalSchema, reviewSchema, type DiscussionRound, type EvidenceReference, type Objection } from './meeting-review.js';
+import { applyModeration, decideRound, decisionMarkdown, defaultMeetingBudget, moderatorSchema, proposalSchema, reviewSchema,
+  type DiscussionBudget, type DiscussionRound, type EvidenceReference, type Moderation, type Objection } from './meeting-review.js';
 import { modelIdSchema, readTurnJson, runTextTurn, supportsModel } from './text-turn.js';
 
 const idSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
 const actorSchema = z.object({ agentId: idSchema, model: modelIdSchema.optional() });
 const roleSchema = actorSchema.extend({
   name: z.string().trim().min(1).max(60),
+  positioning: z.string().trim().min(1).max(180).optional(),
   responsibility: z.string().trim().min(1).max(240),
   prompt: z.string().trim().max(4000),
 });
@@ -20,14 +22,17 @@ const settingsSchema = z.object({
   mode: z.enum(['manual', 'auto']),
   host: actorSchema,
   roles: z.array(roleSchema).max(8),
-  rounds: z.number().int().min(1).max(4),
+  rounds: z.number().int().min(1).max(4).default(2),
   roundControl: z.enum(['manual', 'host']).default('manual'),
+  budget: z.object({ maxCalls: z.number().int().min(19).max(120), maxMinutes: z.number().int().min(1).max(60) }).optional(),
 });
 export const createMeetingSchema = settingsSchema.extend({ workspaceRoot: z.string().trim().refine(isAbsolute), sourceSpecId: idSchema.optional() });
 export const updateMeetingSchema = settingsSchema.extend({ revision: z.number().int().nonnegative() });
 export const meetingNoteSchema = z.object({ text: z.string().trim().min(1).max(4000) });
 
-const rosterSchema = z.object({ roles: z.array(roleSchema.omit({ model: true })).min(2).max(6) });
+const rosterRoleSchema = roleSchema.omit({ agentId: true, model: true }).required({ positioning: true })
+  .extend({ prompt: z.string().trim().min(1).max(4000) });
+const rosterSchema = z.object({ roles: z.array(rosterRoleSchema).min(2).max(6) });
 const contributionSchema = z.object({ text: z.string().trim().min(1).max(6500) });
 const reportSchema = z.object({ markdown: z.string().trim().min(32).max(20_000) });
 
@@ -75,6 +80,8 @@ interface Meeting extends Settings {
   messages: Message[];
   turns: MeetingTurn[];
   updatedAt: string;
+  rosterNeedsReview?: boolean;
+  discussionBudget?: DiscussionBudget;
   reviewRounds?: DiscussionRound[];
   reportOutcome?: 'converged' | 'unresolved';
   report?: string;
@@ -84,6 +91,19 @@ interface Meeting extends Settings {
 
 function latestHuman(room: Meeting) {
   return room.messages.filter((message) => message.kind === 'human').at(-1)?.id;
+}
+
+function finishBudget(room: Meeting, stopReason?: string) {
+  const budget = room.discussionBudget;
+  if (budget && !budget.finishedAt) {
+    budget.finishedAt = room.updatedAt;
+    budget.stopReason = stopReason;
+  }
+}
+
+function validateRoleNames(roles: Array<{ name: string }>) {
+  const names = roles.map(({ name }) => name.toLocaleLowerCase());
+  if (new Set(names).size !== names.length) throw new MeetingError('会议角色名称需要互不重复。', 422);
 }
 
 export class MeetingError extends Error {
@@ -122,6 +142,7 @@ export class Meetings {
           await this.update(id, (draft) => {
             draft.status = 'paused';
             draft.error = '上一次讨论被应用重启中断。可以继续新一轮。';
+            finishBudget(draft);
             for (const turn of draft.turns) {
               if (turn.status === 'running') {
                 turn.status = 'interrupted';
@@ -185,6 +206,7 @@ export class Meetings {
       if (room.revision !== revision) throw new MeetingError('会议设置已更新，请刷新后再保存。');
       Object.assign(room, settings);
       room.revision += 1;
+      room.rosterNeedsReview = false;
       room.reportStale = Boolean(room.report);
     });
   }
@@ -201,8 +223,9 @@ export class Meetings {
     this.assertWritable(id);
     const current = this.get(id);
     if (this.tasks.has(id)) throw new MeetingError('当前会议已经在运行。');
-    if (action === 'summarize') this.agent(current.host);
-    else this.validate(current);
+    if (action === 'discuss' && current.rosterNeedsReview) throw new MeetingError('请先为每个角色选择客户端和模型，然后确认成员配置。');
+    if (action === 'discuss') this.validate(current);
+    else this.agent(current.host);
     if (action === 'organize' && current.mode !== 'auto') throw new MeetingError('请先保存为托管模式。');
     if (action === 'discuss' && current.roles.length === 0) throw new MeetingError('请先添加或自动分配至少一位成员。');
     if (action === 'summarize' && !current.messages.some((message) => message.kind === 'agent')) {
@@ -214,6 +237,9 @@ export class Meetings {
       if (draft.revision !== current.revision) throw new MeetingError('会议设置已更新，请重试。');
       draft.status = action === 'organize' ? 'organizing' : 'running';
       draft.error = undefined;
+      if (action === 'discuss' && draft.roundControl === 'host') draft.discussionBudget = {
+        ...(draft.budget ?? defaultMeetingBudget), calls: 0, startedAt: draft.updatedAt,
+      };
       if (action !== 'organize') draft.reportStale = Boolean(draft.report);
     });
     task.done = initialized.then((room) => this.execute(room, action, task.controller.signal), () => {}).finally(() => this.tasks.delete(id));
@@ -256,8 +282,7 @@ export class Meetings {
   }
 
   private validate(settings: Settings): void {
-    const names = settings.roles.map(({ name }) => name.toLocaleLowerCase());
-    if (new Set(names).size !== names.length) throw new MeetingError('会议角色名称需要互不重复。', 422);
+    validateRoleNames(settings.roles);
     for (const actor of [settings.host, ...settings.roles]) this.agent(actor);
   }
 
@@ -298,7 +323,10 @@ export class Meetings {
     return next;
   }
 
-  private async execute(room: Meeting, action: MeetingAction, signal: AbortSignal): Promise<void> {
+  private async execute(room: Meeting, action: MeetingAction, userSignal: AbortSignal): Promise<void> {
+    const budget = action === 'discuss' && room.roundControl === 'host' ? room.discussionBudget : undefined;
+    const deadline = budget && AbortSignal.timeout(Math.max(0, Date.parse(budget.startedAt) + budget.maxMinutes * 60_000 - Date.now()));
+    const signal = deadline ? AbortSignal.any([userSignal, deadline]) : userSignal;
     try {
       if (action === 'organize') { await this.organize(room, signal); return; }
       if (action === 'discuss' && !await this.discuss(room, signal)) return;
@@ -307,31 +335,26 @@ export class Meetings {
       await this.update(room.id, (draft) => {
         draft.status = signal.aborted ? 'paused' : 'failed';
         draft.error = signal.aborted ? undefined : (error as Error).message.slice(0, 1200);
+        finishBudget(draft, deadline?.aborted && !userSignal.aborted ? '本次讨论已用完时间预算。可以继续讨论或生成待确认方案。' : undefined);
       }).catch((failure: unknown) => console.warn('无法保存会议状态', failure));
     }
   }
 
   private async organize(room: Meeting, signal: AbortSignal): Promise<void> {
-    const enabled = this.catalog().filter((agent) => agent.enabled && agent.availability !== 'missing');
-    const ready = enabled.filter((agent) => agent.availability === 'ready');
-    const agents = ready.length ? ready : enabled;
     const prompt = [
       'WORKFLOW_MEETING_ROSTER_JSON',
-      '根据议题组织 2 到 6 位职责不同的讨论成员。只使用可用 Agent ID。同一个 Agent 可以承担多个角色。',
-      '请为每人填写姓名或角色名称、具体职责和角色提示词。职责之间要能互补和质询。',
-      '只输出 JSON：{"roles":[{"name":"角色","responsibility":"职责","prompt":"角色提示词","agentId":"agent id"}]}。',
-      JSON.stringify({ topic: room.agenda, agents: agents.map(({ id, label }) => ({ id, label })), input: this.context(room) }),
+      '根据议题组织 2 到 6 位职责不同的讨论成员。为每位成员给出角色定位、负责事项和人格提示词。',
+      '提示词需体现角色观察视角、分析方式、工作边界及复核标准。成员之间要能互补和质询。',
+      '客户端与模型由用户配置。只输出 JSON：{"roles":[{"name":"角色名称","positioning":"角色定位","responsibility":"负责事项","prompt":"人格提示词"}]}。',
+      JSON.stringify({ topic: room.agenda, previousRoles: room.roles.map(({ name, responsibility }) => ({ name, responsibility })), input: this.context(room) }),
     ].join('\n');
     const roster = await this.turn(room, room.host, '主持人', '组织会议角色', '按议题分配讨论成员和职责', prompt, rosterSchema, signal);
-    if (roster.roles.some((role) => !agents.some((agent) => agent.id === role.agentId))) {
-      throw new MeetingError('主持 Agent 返回了候选列表之外的 Agent，请重试或手动分配。', 422);
-    }
-    const roles = roster.roles.map((role) => role.agentId === room.host.agentId ? { ...role, model: room.host.model } : role);
-    this.validate({ ...room, roles });
+    validateRoleNames(roster.roles);
     await this.update(room.id, (draft) => {
       signal.throwIfAborted();
-      draft.roles = roles;
+      draft.roles = roster.roles.map((role) => ({ ...role, agentId: '' }));
       draft.revision += 1;
+      draft.rosterNeedsReview = true;
       draft.status = 'draft';
       draft.reportStale = Boolean(draft.report);
     });
@@ -357,8 +380,8 @@ export class Meetings {
   }
 
   private async discuss(room: Meeting, signal: AbortSignal): Promise<boolean> {
-    const host = room.roundControl === 'host';
-    for (let index = 0; index < room.rounds; index += 1) {
+    const automatic = room.roundControl === 'host';
+    for (let index = 0; automatic || index < room.rounds; index += 1) {
       signal.throwIfAborted();
       const current = await this.update(room.id, (draft) => {
         draft.round += 1;
@@ -369,14 +392,16 @@ export class Meetings {
       });
       const previous = current.reviewRounds?.slice(0, -1).reverse().find((item) => item.decision);
       const carried = previous?.decision?.objections ?? [];
+      const nextFocus = previous?.decision?.nextFocus;
       const brief = this.context(current);
       const outcomes = await Promise.allSettled(current.roles.map(async (role) => {
         const prompt = [
           'WORKFLOW_MEETING_CONTRIBUTION_JSON',
           '你是独立研讨成员。只讨论方案。按用户语言提供建议、依据、风险和可验证的验收条件。',
           '指出待验证假设，回应上一轮未解决的异议。不要把其他角色的判断当作已经核实的事实。',
+          '有 nextFocus 时，优先提供该项可核对的新依据或修改建议。',
           '只返回 JSON {"text":"你的发言"}。',
-          JSON.stringify({ agenda: current.agenda, round: current.round, role, unresolved: carried, ...brief }),
+          JSON.stringify({ agenda: current.agenda, round: current.round, role, unresolved: carried, nextFocus, ...brief }),
         ].join('\n');
         const response = await this.turn(current, role, role.name, '第 ' + current.round + ' 轮 · ' + role.name,
           role.responsibility, prompt, contributionSchema, signal);
@@ -394,17 +419,16 @@ export class Meetings {
         throw new Error('本轮成员调用全部失败。' + (outcomes.find((result) => result.status === 'rejected')?.reason as Error | undefined)?.message);
       }
 
-      const result = await this.reviewProposal(current, carried, missingOpinions, {
-        host, limit: index + 1 === room.rounds, minimumMet: !host || index + 1 >= Math.min(2, room.rounds),
-      }, signal);
+      const result = await this.reviewProposal(current, previous, missingOpinions, !automatic && index + 1 === room.rounds, signal);
       if (result.outcome === 'needs_human') return false;
-      if (host && result.outcome === 'converged') break;
+      if (automatic && result.outcome === 'converged') break;
     }
     return true;
   }
 
-  private async reviewProposal(current: Meeting, carried: Objection[], missingOpinions: string[],
-    control: { host: boolean; limit: boolean; minimumMet: boolean }, signal: AbortSignal) {
+  private async reviewProposal(current: Meeting, previous: DiscussionRound | undefined, missingOpinions: string[],
+    limit: boolean, signal: AbortSignal) {
+    const carried = previous?.decision?.objections ?? [];
     const withEvidence = await this.update(current.id, (draft) => {
       signal.throwIfAborted();
       const round = draft.reviewRounds!.at(-1)!;
@@ -416,8 +440,10 @@ export class Meetings {
       'WORKFLOW_MEETING_PROPOSAL_JSON',
       '为当前议题拟定一份具体可验收的提案，明确实施范围、方案和待核对假设。只引用材料表中的 ID。',
       '引用会议议题或人工约束以说明提案依据。没有现成证据的断言写为待验证假设。保留上一轮阻断异议。',
+      '有 nextFocus 时，明确相对上一版落实了哪些修改、还有哪些验证待完成。',
       '只有必须由用户拍板时才填写 question。只返回 JSON {"text":"提案","evidenceIds":["agenda"],"question":"可选待决问题"}。',
-      JSON.stringify({ agenda: withEvidence.agenda, round: round.number, evidence: round.evidence, unresolved: carried, ...this.context(withEvidence) }),
+      JSON.stringify({ agenda: withEvidence.agenda, round: round.number, evidence: round.evidence, unresolved: carried,
+        nextFocus: previous?.decision?.nextFocus, previousProposal: previous?.proposal?.text, ...this.context(withEvidence) }),
     ].join('\n'), proposalSchema, signal);
     const proposal = { ...choice, id: randomUUID() };
     const prepared = await this.update(current.id, (draft) => {
@@ -445,27 +471,75 @@ export class Meetings {
     }));
     signal.throwIfAborted();
 
+    const nextRoundCalls = current.roles.length * 2 + 2;
+    const moderation = current.roundControl === 'host'
+      ? await this.moderateRound(current.id, previous, carried, missingOpinions, nextRoundCalls, signal)
+      : undefined;
     const decided = await this.update(current.id, (draft) => {
       signal.throwIfAborted();
       const target = draft.reviewRounds!.at(-1)!;
-      const decision = decideRound(target, carried, {
-        ...control, missingOpinions, humanChanged: latestHuman(draft) !== target.humanNoteId,
-      });
+      const humanChanged = latestHuman(draft) !== target.humanNoteId;
+      const assessment = decideRound(target, carried, { limit, missingOpinions, humanChanged });
+      const budget = draft.discussionBudget;
+      const decision = current.roundControl === 'host' && budget ? applyModeration(assessment, moderation, {
+        // Leave one call available for the final report after the next review.
+        nextRoundAffordable: budget.maxCalls - budget.calls >= nextRoundCalls + 1,
+        humanChanged,
+      }) : assessment;
       target.phase = 'decided';
       target.decision = decision;
       draft.messages.push({
         id: randomUUID(), at: draft.updatedAt, kind: 'host', author: '主持人',
         text: decision.reason, round: target.number, agentId: draft.host.agentId, model: draft.host.model,
       });
-      if (decision.outcome === 'needs_human') draft.status = 'paused';
+      if (decision.outcome === 'needs_human') {
+        draft.status = 'paused';
+        finishBudget(draft, decision.reason);
+      }
     });
     return decided.reviewRounds!.at(-1)!.decision!;
+  }
+
+  private async moderateRound(id: string, previous: DiscussionRound | undefined, carried: Objection[], missingOpinions: string[],
+    nextRoundCalls: number, signal: AbortSignal): Promise<Moderation | undefined> {
+    const current = await this.update(id, (draft) => {
+      signal.throwIfAborted();
+      draft.reviewRounds!.at(-1)!.phase = 'moderating';
+    });
+    const round = current.reviewRounds!.at(-1)!;
+    const assessment = decideRound(round, carried, { missingOpinions, limit: false, humanChanged: latestHuman(current) !== round.humanNoteId });
+    const budget = current.discussionBudget!;
+    const prompt = [
+      'WORKFLOW_MEETING_MODERATE_JSON',
+      '你是会议主持。根据提案、独立复核与人工约束，判断共识是否足以交付，以及再讨论一轮的收益是否值得用掉预算。',
+      '选择 converge 表示当前方案可交付，允许首轮收敛。只有 assessment.outcome 为 converged 才可选择。',
+      '选择 iterate 时必须给出具体 nextFocus，说明下一轮要修改或验证什么。比较上一轮结果，避免重复讨论同一观点。',
+      '选择 ask_human 时在 reason 中写出需要用户回答的具体问题；收益不足、调用或时间预算紧张时选择 stop_budget。',
+      '相同 CLI 和模型所扮演的是不同角色，不能视为不同模型之间的交叉验证。预算使用调用次数和实际时间。',
+      '只返回 JSON {"action":"converge|iterate|ask_human|stop_budget","reason":"依据和预算判断","nextFocus":"可选，迭代时必填"}。',
+      JSON.stringify({ agenda: current.agenda, round: round.number, proposal: round.proposal, votes: round.votes,
+        evidence: round.evidence, assessment, instructions: this.context(current).instructions,
+        members: current.roles.map(({ name, agentId, model }) => ({ name, agentId, model })),
+        previous: previous && { proposal: previous.proposal?.text, decision: previous.decision }, budget: {
+          callsIncludingThisDecision: budget.calls + 1, maxCalls: budget.maxCalls,
+          remainingCallsAfterDecision: budget.maxCalls - budget.calls - 1, nextRoundCalls, reportCalls: 1,
+          secondsRemaining: Math.max(0, Math.floor((Date.parse(budget.startedAt) + budget.maxMinutes * 60_000 - Date.now()) / 1000)),
+        } }),
+    ].join('\n');
+    try {
+      return await this.turn(current, current.host, '主持人', '主持判断与预算评估', '判断收敛、迭代收益与待人工决策', prompt, moderatorSchema, signal);
+    } catch {
+      signal.throwIfAborted();
+      return undefined;
+    }
   }
 
   private async summarize(id: string, signal: AbortSignal): Promise<void> {
     // A human contribution arriving during synthesis stays in order. Refresh
     // once automatically, then allow the user to request another synthesis.
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    const budget = this.get(id).discussionBudget;
+    const automatic = Boolean(budget && !budget.finishedAt);
+    for (let attempt = 0; attempt < (automatic ? 1 : 2); attempt += 1) {
       const current = this.get(id);
       const lastHuman = latestHuman(current);
       const round = current.reviewRounds?.at(-1);
@@ -491,8 +565,16 @@ export class Meetings {
         draft.reportOutcome = outcome;
         draft.reportStale = false;
         draft.status = 'complete';
+        finishBudget(draft);
       });
       if (saved.status === 'complete') return;
+    }
+    if (automatic) {
+      await this.update(id, (draft) => {
+        draft.status = 'paused';
+        finishBudget(draft, '汇总期间收到新的人工约束。可以继续讨论或生成待确认方案。');
+      });
+      return;
     }
     throw new Error('总结期间收到了新的补充，可以继续讨论并重新汇总。');
   }
@@ -503,6 +585,11 @@ export class Meetings {
     const id = 'turn-' + randomUUID();
     await this.update(room.id, (draft) => {
       signal.throwIfAborted();
+      const budget = draft.discussionBudget;
+      if (budget && !budget.finishedAt) {
+        if (budget.calls >= budget.maxCalls) throw new Error('已用完本次讨论的模型调用预算。');
+        budget.calls += 1;
+      }
       draft.turns.push({
         id, runId: room.id, runTitle: room.title, agentId: actor.agentId, model: actor.model,
         role: 'meeting', lane, round: room.round, speakerKind: 'name' in actor ? 'member' : 'host',

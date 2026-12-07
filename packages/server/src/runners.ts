@@ -616,15 +616,15 @@ export class MockAgentRunner implements AgentRunner {
       await delay(480);
       if (slot.cancelled || request.signal?.aborted) return this.cancelledResult('');
       const input = JSON.parse(discussionPrompt.split('\n').at(-1)!) as {
-        agents?: Array<{ id: string }>;
         agenda?: string;
         role?: { name: string };
         instructions?: Array<{ text: string }>;
         proposal?: { id: string };
         unresolved?: Array<{ id: string; role: string }>;
+        assessment?: { outcome: string; reason: string };
       };
-      const roles = [{ name: '产品负责人', responsibility: '核对产品范围和验收', prompt: '写出用户流程、预期结果和优先级。' },
-        { name: '工程评审', responsibility: '核对依赖和实施风险', prompt: '挑战技术假设，说明验证方式。' }];
+      const roles = [{ name: '产品负责人', positioning: '代表首期用户，聚焦可验收的产品价值。', responsibility: '核对产品范围和验收', prompt: '写出用户流程、预期结果和优先级。' },
+        { name: '工程评审', positioning: '从实现和维护角度判断交付风险。', responsibility: '核对依赖和实施风险', prompt: '挑战技术假设，说明验证方式。' }];
       const latestNote = input.instructions?.at(-1)?.text;
       const report = '# 会议方案（回放）\n\n## 会议议题\n' + input.agenda +
         '\n\n## 决策\n先约定用户流程和验收步骤，再确定实施顺序。' +
@@ -632,7 +632,7 @@ export class MockAgentRunner implements AgentRunner {
       const response = marker === 'WORKFLOW_PLAN_CHECK_JSON'
         ? { summary: '核对依赖、任务范围和交付顺序的回放结果。', findings: [] }
         : marker === 'WORKFLOW_MEETING_ROSTER_JSON'
-          ? { roles: roles.map((role, index) => ({ ...role, agentId: input.agents?.[index]?.id ?? input.agents?.[0]?.id })) }
+          ? { roles }
           : marker === 'WORKFLOW_MEETING_CONTRIBUTION_JSON'
             ? { text: input.role?.name + '建议明确产品验收与风险。' + (latestNote ? '人工补充：' + latestNote : '') }
             : marker === 'WORKFLOW_MEETING_PROPOSAL_JSON'
@@ -641,7 +641,9 @@ export class MockAgentRunner implements AgentRunner {
                 ? { proposalId: input.proposal?.id, stance: 'support', reasoning: '提案范围和验收步骤符合议题。',
                   evidenceIds: ['agenda'], blockers: [], gaps: [],
                   resolvedIds: input.unresolved?.filter((item) => item.role === input.role?.name).map((item) => item.id).slice(0, 8) ?? [] }
-                : { markdown: report };
+                : marker === 'WORKFLOW_MEETING_MODERATE_JSON'
+                  ? { action: input.assessment?.outcome === 'converged' ? 'converge' : 'ask_human', reason: input.assessment?.reason }
+                  : { markdown: report };
       const output = JSON.stringify(response);
       onChunk(output + '\n');
       return { ok: true, exitCode: 0, output };
