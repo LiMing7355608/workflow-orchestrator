@@ -1,9 +1,11 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, realpath, stat } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
 import type { AgentProfile } from '@orchestrator/core';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { listProviderModels, ModelProviders, ProviderError, providerInput, type ModelDirectory } from './model-providers.js';
 import { ownedPath } from './project-files.js';
+import { listCliModels } from './cli-models.js';
 import { listAcpModels } from './runners/acp.js';
 import { listCodexModels } from './runners/codex.js';
 
@@ -26,15 +28,16 @@ export function registerModelRoutes(app: FastifyInstance, providers: ModelProvid
     }
   }
 
-  async function modelList(agent: AgentProfile): Promise<ModelDirectory> {
+  async function modelList(agent: AgentProfile, workspace?: string): Promise<ModelDirectory> {
     if (agent.transport === 'http-model') {
       const provider = providers.get(agent.id);
       if (!provider) throw new ProviderError('未找到模型接口。', 404);
       return listProviderModels(provider);
     }
-    if (agent.transport === 'acp' || agent.transport === 'codex-app-server') {
-      const cwd = await ownedPath(dataRoot, 'model-catalog');
-      await mkdir(cwd, { recursive: true });
+    if (agent.cliModelCatalog || agent.transport === 'acp' || agent.transport === 'codex-app-server') {
+      const cwd = workspace ?? await ownedPath(dataRoot, 'model-catalog');
+      if (!workspace) await mkdir(cwd, { recursive: true });
+      if (agent.cliModelCatalog) return listCliModels(agent, cwd);
       return agent.transport === 'acp' ? listAcpModels(agent, cwd) : listCodexModels(agent.launch.bin, cwd);
     }
     return { models: [], checkedAt: new Date().toISOString(), source: '本地客户端',
@@ -72,21 +75,30 @@ export function registerModelRoutes(app: FastifyInstance, providers: ModelProvid
     const sameService = previous?.baseUrl === input.baseUrl && previous.protocol === input.protocol;
     return listProviderModels({ ...input, apiKey: input.apiKey ?? (sameService ? previous.apiKey : undefined) });
   }));
-  app.get<{ Params: { id: string }; Querystring: { refresh?: string } }>('/api/agents/:id/models',
+  app.get<{ Params: { id: string }; Querystring: { refresh?: string; workspaceRoot?: string } }>('/api/agents/:id/models',
     (request, reply) => respond(reply, async () => {
       const agent = catalog().find(({ id }) => id === request.params.id);
       if (!agent || !agent.enabled || agent.availability === 'missing') throw new ProviderError('所选 Agent 当前不可用。', 404);
+      const requestedRoot = request.query.workspaceRoot?.trim();
+      let workspace: string | undefined;
+      if (agent.cliModelCatalog === 'opencode' && requestedRoot && isAbsolute(requestedRoot)) {
+        const actual = await realpath(requestedRoot).catch(() => undefined);
+        if (actual && (await stat(actual).catch(() => undefined))?.isDirectory()) workspace = actual;
+      }
+      const key = JSON.stringify([agent.id, agent.version, workspace]);
+      const now = Date.now();
+      for (const [cachedKey, entry] of cache) if (now - entry.time >= 30_000) cache.delete(cachedKey);
       const version = revision;
-      const previous = cache.get(agent.id);
-      if (request.query.refresh !== 'true' && previous && Date.now() - previous.time < 30_000) return previous.directory;
-      const current = requests.get(agent.id);
+      const previous = cache.get(key);
+      if (request.query.refresh !== 'true' && previous) return previous.directory;
+      const current = requests.get(key);
       if (current) return current;
-      const task = modelList(agent).then((directory) => {
-        if (version === revision) cache.set(agent.id, { time: Date.now(), directory });
+      const task = modelList(agent, workspace).then((directory) => {
+        if (version === revision) cache.set(key, { time: Date.now(), directory });
         return directory;
       });
-      requests.set(agent.id, task);
+      requests.set(key, task);
       try { return await task; }
-      finally { if (requests.get(agent.id) === task) requests.delete(agent.id); }
+      finally { if (requests.get(key) === task) requests.delete(key); }
     }));
 }

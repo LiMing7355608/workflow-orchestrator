@@ -146,6 +146,7 @@ function AgentSelect({
   agents,
   model,
   onModelChange,
+  workspaceRoot,
 }: {
   label: string;
   hint: string;
@@ -154,6 +155,7 @@ function AgentSelect({
   agents: AgentProfile[];
   model: string;
   onModelChange: (value: string) => void;
+  workspaceRoot: string;
 }) {
   const agent = agents.find((entry) => entry.id === value);
   return (
@@ -174,7 +176,8 @@ function AgentSelect({
         ))}
       </select>
     </Field>
-    {canSelectModel(agent) && <AgentModelField agent={agent} value={model} onChange={onModelChange} label={label + '模型'} />}
+    {canSelectModel(agent) && <AgentModelField agent={agent} value={model} onChange={onModelChange}
+      label={label + '模型'} workspaceRoot={workspaceRoot} />}
     </div>
   );
 }
@@ -638,7 +641,7 @@ export function NewRunPage() {
                 </select>
               </label>
               <AgentModelField agent={designer} value={designModel} onChange={(model) => choose('design', designerId, model)}
-                disabled={interviewBusy} label="规格模型" />
+                disabled={interviewBusy} label="规格模型" workspaceRoot={trimmedWorkspaceRoot} />
             </div>}
             onStart={() => void beginInterview()}
             onAnswer={answerInterview}
@@ -749,6 +752,7 @@ export function NewRunPage() {
                 model={plannerModel}
                 onModelChange={(model) => choose('plan', plannerAgentId, model)}
                 agents={usableAgents}
+                workspaceRoot={trimmedWorkspaceRoot}
               />
               <AgentSelect
                 label="实现"
@@ -758,6 +762,7 @@ export function NewRunPage() {
                 model={implementModel}
                 onModelChange={(model) => choose('implement', implementAgentId, model)}
                 agents={implementers}
+                workspaceRoot={trimmedWorkspaceRoot}
               />
               <AgentSelect
                 label="审查"
@@ -767,6 +772,7 @@ export function NewRunPage() {
                 model={reviewModel}
                 onModelChange={(model) => choose('review', reviewAgentId, model)}
                 agents={usableAgents}
+                workspaceRoot={trimmedWorkspaceRoot}
               />
               {preferenceError && <p role="status" className="text-[11px] text-warning">{preferenceError}</p>}
             </div>

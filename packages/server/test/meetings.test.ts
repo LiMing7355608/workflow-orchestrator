@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentRunRequest, AgentRunner } from '@orchestrator/core';
@@ -76,12 +76,59 @@ it('分配和修改角色，保留并行调用与人工发言，重启后可读�
     const recovered = (await ctx.app.inject(url)).json();
     expect(recovered).toMatchObject({ id, status: 'complete', round: 2, reportStale: false });
     expect(recovered.report).toContain('第二个验收用例');
+    expect((await ctx.app.inject({ method: 'DELETE', url })).statusCode).toBe(200);
+    expect((await ctx.app.inject(url)).statusCode).toBe(404);
+    await expect(stat(join(directory, '.workflow-orchestrator', 'meetings', id))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(stat(join(directory, 'runtime', 'meetings', id + '.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await ctx.app.close();
+    ctx = await buildApp({ logPath, logger: false, runner });
+    expect((await ctx.app.inject('/api/meetings')).json()).toEqual([]);
   } finally {
     releaseFirstRound();
     await ctx?.app.close();
     await rm(directory, { recursive: true, force: true });
   }
 }, 15_000);
+
+it('删除讨论中的会议会取消调用并保留同目录的项目文件', async () => {
+  vi.stubEnv('AGENT_RUNNER', 'mock');
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'workflow-meeting-remove-')));
+  const sourceFile = join(directory, 'project.txt');
+  let started = false;
+  let aborted = false;
+  const runner: AgentRunner = {
+    async run(request) {
+      started = true;
+      const signal = request.signal!;
+      if (!signal.aborted) await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+      aborted = signal.aborted;
+      return { ok: false, exitCode: null, output: '', error: 'cancelled' };
+    },
+  };
+  let ctx: AppContext | undefined;
+  try {
+    await writeFile(sourceFile, '项目文件');
+    ctx = await buildApp({ logPath: join(directory, 'runtime', 'events.jsonl'), logger: false, runner });
+    const { app } = ctx;
+    const created = await app.inject({ method: 'POST', url: '/api/meetings', payload: {
+      title: '待删除的会议', agenda: '核对范围', workspaceRoot: directory, mode: 'manual', rounds: 1,
+      host: { agentId: 'codex' },
+      roles: [{ name: '产品经理', responsibility: '核对验收条件', prompt: '', agentId: 'codex' }],
+    } });
+    expect(created.statusCode).toBe(201);
+    const url = '/api/meetings/' + created.json().id;
+    expect((await app.inject({ method: 'POST', url: url + '/discuss' })).statusCode).toBe(200);
+    await vi.waitFor(() => expect(started).toBe(true));
+    expect((await app.inject({ method: 'DELETE', url })).statusCode).toBe(200);
+    expect(aborted).toBe(true);
+    expect((await app.inject(url)).statusCode).toBe(404);
+    expect((await app.inject('/api/agents/activity')).json().intervals).toEqual([]);
+    expect(await readFile(sourceFile, 'utf8')).toBe('项目文件');
+  } finally {
+    await ctx?.app.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 it('重新进入页面或重启后可恢复规格，关联会议与其主持决议后交给 PM', async () => {
   vi.stubEnv('AGENT_RUNNER', 'mock');

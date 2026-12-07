@@ -12,10 +12,9 @@ export function cleanupNotice(cleanup?: SessionCleanup): string {
   ].filter(Boolean).join('，');
 }
 
-export function DeleteInterviewButton({ id, title, iconOnly, onDeleted, onError, disabled }: {
+export function DeleteInterviewButton({ id, title, onDeleted, onError, disabled }: {
   id: string;
   title: string;
-  iconOnly?: boolean;
   disabled?: boolean;
   onDeleted: (notice: string) => void;
   onError: (message: string) => void;
@@ -36,6 +35,6 @@ export function DeleteInterviewButton({ id, title, iconOnly, onDeleted, onError,
   }
   return <Button size="sm" variant="ghost" disabled={deleting || disabled} onClick={() => void remove()}
     title="删除访谈" aria-label="删除访谈" className="shrink-0 text-muted hover:text-danger">
-    <Trash2 className="size-3.5" />{!iconOnly && (deleting ? '正在删除…' : '删除访谈')}
+    <Trash2 className="size-3.5" />{deleting ? '正在删除…' : '删除访谈'}
   </Button>;
 }

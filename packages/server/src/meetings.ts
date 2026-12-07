@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, realpath, stat } from 'node:fs/promises';
+import { mkdir, readdir, realpath, rm, stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import type { AgentProfile, AgentRunner } from '@orchestrator/core';
 import { z } from 'zod';
@@ -89,6 +89,7 @@ export class Meetings {
   private readonly meetings = new Map<string, Meeting>();
   private readonly tasks = new Map<string, { controller: AbortController; done: Promise<void> }>();
   private readonly writes = new Map<string, Promise<Meeting>>();
+  private readonly removing = new Set<string>();
   private readonly progress = new Map<string, string>();
 
   constructor(
@@ -171,6 +172,7 @@ export class Meetings {
   }
 
   async configure(id: string, input: z.infer<typeof updateMeetingSchema>): Promise<Meeting> {
+    this.assertWritable(id);
     const { revision, ...settings } = input;
     this.validate(settings);
     return this.update(id, (room) => {
@@ -183,6 +185,7 @@ export class Meetings {
   }
 
   note(id: string, actor: string, text: string): Promise<Meeting> {
+    this.assertWritable(id);
     return this.update(id, (room) => {
       room.messages.push({ id: randomUUID(), at: room.updatedAt, kind: 'human', author: actor, text });
       room.reportStale = Boolean(room.report);
@@ -190,6 +193,7 @@ export class Meetings {
   }
 
   async start(id: string, action: MeetingAction): Promise<Meeting> {
+    this.assertWritable(id);
     const current = this.get(id);
     if (this.tasks.has(id)) throw new MeetingError('当前会议已经在运行。');
     if (action === 'summarize') this.agent(current.host);
@@ -220,6 +224,28 @@ export class Meetings {
     return this.get(id);
   }
 
+  async remove(id: string): Promise<void> {
+    this.assertWritable(id);
+    const room = this.get(id);
+    this.removing.add(id);
+    try {
+      const directory = await this.path(room.workspaceRoot, id);
+      const index = await ownedPath(this.dataRoot, 'meetings', id + '.json');
+      if (this.tasks.has(id)) await this.pause(id);
+      await this.writes.get(id)?.catch(() => {});
+      await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+      // The index is a pointer. Loading skips it when meeting.json is gone.
+      await rm(index, { force: true }).catch((error: unknown) => console.warn('会议索引未能移除', error));
+      this.meetings.delete(id);
+      this.notify(id);
+    } catch (error) {
+      console.warn('删除会议未完成', error);
+      throw new MeetingError('无法删除会议。请检查产物目录是否可写后重试。');
+    } finally {
+      this.removing.delete(id);
+    }
+  }
+
   async close(): Promise<void> {
     await Promise.allSettled([...this.tasks.keys()].map((id) => this.pause(id)));
   }
@@ -228,6 +254,10 @@ export class Meetings {
     const names = settings.roles.map(({ name }) => name.toLocaleLowerCase());
     if (new Set(names).size !== names.length) throw new MeetingError('会议角色名称需要互不重复。', 422);
     for (const actor of [settings.host, ...settings.roles]) this.agent(actor);
+  }
+
+  private assertWritable(id: string): void {
+    if (this.removing.has(id)) throw new MeetingError('会议正在删除。');
   }
 
   private agent(actor: Actor): AgentProfile {

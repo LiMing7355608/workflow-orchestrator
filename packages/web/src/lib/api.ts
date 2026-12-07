@@ -115,6 +115,10 @@ export function fetchMeeting(id: string, signal?: AbortSignal) {
   return requestJson<MeetingView>('/api/meetings/' + encodeURIComponent(id), { signal });
 }
 
+export function deleteMeeting(id: string) {
+  return operation<{ ok: boolean }>('/api/meetings/' + encodeURIComponent(id), 'DELETE');
+}
+
 export function createMeeting(settings: MeetingSettings & { workspaceRoot: string; sourceSpecId?: string }) {
   return operation<MeetingView>('/api/meetings', 'POST', settings);
 }
@@ -138,8 +142,11 @@ export function fetchAgentActivity(runId?: string, activeOnly = false) {
   return requestJson<ActivityView>('/api/agents/activity?' + params);
 }
 
-export function fetchAgentModels(id: string, refresh = false) {
-  return operation<ModelDirectory>('/api/agents/' + encodeURIComponent(id) + '/models' + (refresh ? '?refresh=true' : ''), 'GET');
+export function fetchAgentModels(id: string, refresh = false, workspaceRoot?: string) {
+  const params = new URLSearchParams();
+  if (refresh) params.set('refresh', 'true');
+  if (workspaceRoot) params.set('workspaceRoot', workspaceRoot);
+  return operation<ModelDirectory>('/api/agents/' + encodeURIComponent(id) + '/models' + (params.size ? '?' + params : ''), 'GET');
 }
 
 export function fetchModelProviders() {
