@@ -27,13 +27,13 @@ export function MonitorDeliveries({ run, board, onNode, onEvents }: {
   const chosen = useIntegrated && integrated ? [integrated] : tasks;
   const fileCount = chosen.reduce((count, node) => count + (node.delivery?.fileCount ?? 0), 0);
   const files = chosen.flatMap((node) => node.delivery?.files.map((file) => ({
-    ...file, nodeId: node.id, revision: node.delivery!.revision, at: node.finishedAt, task: node.title,
+    ...file, nodeId: node.id, delivery: node.delivery!, at: node.finishedAt, task: node.title,
   })) ?? []);
   const reports = (board?.entries ?? []).filter((entry) => entry.source === 'agent').slice(-5).reverse();
   const failures = run.nodes.filter((node) => node.status === 'failed');
   const highlights = run.events.filter((event) => event.type === 'review' || event.type === 'approval').slice(-3).reverse();
   const deliveryActive = run.nodes.some((node) => node.action === 'merge' && node.status === 'running');
-  const deliveryState = board?.hasOutput ? 'completed' : deliveryActive ? 'running' :
+  const deliveryState = board?.resultDirectory || board?.hasOutput ? 'completed' : deliveryActive ? 'running' :
     run.nodes.some((node) => node.action === 'merge' && node.status === 'failed') ? 'failed' : 'pending';
 
   return <section className="monitor-deliveries" aria-label="产物与报告">
@@ -50,14 +50,19 @@ export function MonitorDeliveries({ run, board, onNode, onEvents }: {
           <button type="button" aria-pressed={useIntegrated} onClick={() => setFileScope('integrated')}>集成交付</button>
           <button type="button" aria-pressed={!useIntegrated} onClick={() => setFileScope('task')}>节点文件</button>
         </div>}
+        {(board?.resultDirectory || board?.deliveryDirectory) && <p className="monitor-file-limit select-all break-all"
+          title="本地保存目录">{useIntegrated ? board.resultDirectory ?? board.deliveryDirectory : board.deliveryDirectory}</p>}
         <ul className="monitor-files" tabIndex={files.length > 3 ? 0 : undefined}>
           {files.map((file) => {
             const { name, extension, Icon } = fileKind(file.path);
-            const delimiter = board?.directory?.includes('\\') ? '\\' : '/';
-            const base = useIntegrated ? ['output', file.revision] : ['deliveries', file.nodeId, file.revision];
-            const path = board?.directory ? [board.directory, ...base, ...file.path.split('/')].join(delimiter) : file.path;
+            const projectStorage = file.delivery.storage === 'project';
+            const directory = projectStorage ? board?.deliveryDirectory : board?.directory;
+            const delimiter = directory?.includes('\\') ? '\\' : '/';
+            const base = useIntegrated ? [projectStorage ? 'result' : 'output', file.delivery.revision] :
+              [projectStorage ? 'tasks' : 'deliveries', file.nodeId, file.delivery.revision];
+            const path = directory ? [directory, ...base, ...file.path.split('/')].join(delimiter) : file.path;
             return <li key={file.nodeId + '/' + file.path}>
-              <a className="monitor-file" href={nodeFileHref(run.id, file.nodeId, file.path, file.revision)}
+              <a className="monitor-file" href={nodeFileHref(run.id, file.nodeId, file.path, file.delivery.revision)}
                 title={[path, file.task, file.at ? formatDateTime(file.at) + ' ' + formatClock(file.at) : undefined].filter(Boolean).join('\n')}>
                 <span className="monitor-file-icon"><Icon aria-hidden="true" /></span>
                 <span className="monitor-file-info">
@@ -74,7 +79,7 @@ export function MonitorDeliveries({ run, board, onNode, onEvents }: {
           })}
         </ul>
         {files.length === 0 && <p className="monitor-empty">{board?.hasOutput ? '可下载集成交付包' : '等待落盘文件'}</p>}
-        {fileCount > files.length && <p className="monitor-file-limit">列出 {files.length} 个，完整文件见交付包</p>}
+        {fileCount > files.length && <p className="monitor-file-limit">列出 {files.length} 个，其余文件可在本地目录查看</p>}
         {board?.hasOutput && <a className="monitor-archive" href={'/api/runs/' + encodeURIComponent(run.id) + '/output'}>
           <Download aria-hidden="true" />下载集成 ZIP
         </a>}
@@ -94,6 +99,7 @@ export function MonitorDeliveries({ run, board, onNode, onEvents }: {
           </button>}
           {failures.map((node) => <button type="button" className="monitor-error" key={node.id} onClick={() => onNode(node.id)}>
             <strong>{node.title}</strong><span>{node.failureReason || '查看执行日志'}</span>
+            {node.recovery && <span>已保留 {node.recovery.fileCount} 个待验收文件</span>}
           </button>)}
           {reports.map((entry) => <details className="monitor-report" key={entry.id}>
             <summary><span><strong title={entry.author}>{entry.author}</strong>

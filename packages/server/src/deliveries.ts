@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { isWorkspaceFilePath, type SavedTaskFiles, type TaskDeliverable } from '@orchestrator/core';
 import { extract } from 'tar';
-import { isMissing, projectRunPath, writeAtomic } from './project-files.js';
+import { isMissing, projectOutputPath, projectRunPath, writeAtomic } from './project-files.js';
 
 const git = promisify(execFile);
 const FILES_SHOWN = 100;
@@ -56,8 +56,9 @@ export async function saveTaskDelivery(input: {
   cwd: string;
   commit?: string;
   deliverables: TaskDeliverable[];
-}): Promise<SavedTaskFiles> {
-  const { root, runId, nodeId, cwd, commit, deliverables } = input;
+  recovery?: boolean;
+}): Promise<SavedTaskFiles | undefined> {
+  const { root, runId, nodeId, cwd, commit, deliverables, recovery } = input;
   if (commit && !/^[a-f0-9]{40,64}$/i.test(commit)) throw new Error('交付提交编号无效。');
   if (deliverables.some(({ path }) => !isWorkspaceFilePath(path))) throw new Error('无效的交付文件路径。');
 
@@ -73,13 +74,14 @@ export async function saveTaskDelivery(input: {
   }
 
   const revision = randomUUID();
-  const target = await projectRunPath(root, runId, 'deliveries', nodeId, revision);
-  const stage = await projectRunPath(root, runId, 'deliveries', nodeId, revision + '.tmp');
-  await mkdir(stage, { recursive: true });
+  const bucket = recovery ? 'recovery' : 'tasks';
+  const target = await projectOutputPath(root, runId, bucket, nodeId, revision);
+  const stage = await projectOutputPath(root, runId, bucket, nodeId, revision + '.tmp');
   try {
     const files: SavedTaskFiles['files'] = [];
     const removed: string[] = [];
     for (const item of deliverables) {
+      if (recovery && item.kind === 'remove') continue;
       const source = await checkedEntry(cwd, item.path);
       if (item.kind === 'remove') {
         if (source || targets.has(item.path)) throw new Error('应删除的文件仍在工程内。' + item.path);
@@ -87,6 +89,7 @@ export async function saveTaskDelivery(input: {
         continue;
       }
       if (!source?.regular || commit && targets.get(item.path) !== true) {
+        if (recovery) continue;
         throw new Error('未找到已写入的交付文件。' + item.path);
       }
       const out = join(stage, ...item.path.split('/'));
@@ -95,11 +98,12 @@ export async function saveTaskDelivery(input: {
       else await copyFile(source.path, out);
       files.push({ path: item.path, bytes: (await lstat(out)).size });
     }
+    if (!files.length && recovery) return undefined;
+    await mkdir(stage, { recursive: true });
     await rename(stage, target);
-    return { revision, files, fileCount: files.length, removed };
-  } catch (error) {
-    await rm(stage, { recursive: true, force: true });
-    throw error;
+    return { revision, storage: 'project', files, fileCount: files.length, removed };
+  } finally {
+    await rm(stage, { recursive: true, force: true }).catch(() => {});
   }
 }
 
@@ -123,16 +127,14 @@ async function listFiles(root: string): Promise<Pick<SavedTaskFiles, 'files' | '
 
 export async function saveIntegratedDelivery(
   root: string, runId: string, commit: string, planned: Iterable<TaskDeliverable>,
+  onArchiveError?: (error: unknown) => void,
 ): Promise<SavedTaskFiles> {
   if (!/^[a-f0-9]{40,64}$/i.test(commit)) throw new Error('无法确定集成提交。');
   const revision = randomUUID();
-  const outputDir = await projectRunPath(root, runId, 'output');
-  const target = await projectRunPath(root, runId, 'output', revision);
-  const stage = await projectRunPath(root, runId, 'output', revision + '.tmp');
+  const target = await projectOutputPath(root, runId, 'result', revision);
+  const stage = await projectOutputPath(root, runId, 'result', revision + '.tmp');
   const generatedZip = await projectRunPath(root, runId, revision + '.zip.tmp');
-  const versionedZip = await projectRunPath(root, runId, 'output', revision + '.zip');
   const tar = await projectRunPath(root, runId, revision + '.tar.tmp');
-  const zip = await projectRunPath(root, runId, 'output.zip');
   await mkdir(stage, { recursive: true });
   const opts = { cwd: root, windowsHide: true, timeout: 120_000 };
   try {
@@ -150,20 +152,28 @@ export async function saveIntegratedDelivery(
       }
     }
     const listing = await listFiles(stage);
-    await git('git', ['archive', '--format=zip', '-o', generatedZip, commit], opts);
     await rename(stage, target);
-    await rename(generatedZip, versionedZip);
-    const alias = await projectRunPath(root, runId, revision + '.alias.tmp');
     try {
-      await copyFile(versionedZip, alias);
-      await rename(alias, zip);
-    } finally {
-      await rm(alias, { force: true });
+      const outputDir = await projectRunPath(root, runId, 'output');
+      await mkdir(outputDir, { recursive: true });
+      const versionedZip = await projectRunPath(root, runId, 'output', revision + '.zip');
+      const zip = await projectRunPath(root, runId, 'output.zip');
+      await git('git', ['archive', '--format=zip', '-o', generatedZip, commit], opts);
+      await rename(generatedZip, versionedZip);
+      const alias = await projectRunPath(root, runId, revision + '.alias.tmp');
+      try {
+        await copyFile(versionedZip, alias);
+        await rename(alias, zip);
+      } finally {
+        await rm(alias, { force: true });
+      }
+      await writeAtomic(join(outputDir, 'current.json'), JSON.stringify({ revision, commit, ...listing }, null, 2) + '\n');
+    } catch (error) {
+      onArchiveError?.(error);
     }
-    await writeAtomic(join(outputDir, 'current.json'), JSON.stringify({ revision, commit, ...listing }, null, 2) + '\n');
-    return { revision, ...listing, removed: [] };
+    return { revision, storage: 'project', ...listing, removed: [] };
   } finally {
-    await Promise.all([
+    await Promise.allSettled([
       rm(stage, { recursive: true, force: true }),
       rm(generatedZip, { force: true }),
       rm(tar, { force: true }),
@@ -171,13 +181,21 @@ export async function saveIntegratedDelivery(
   }
 }
 
+export function deliveryDirectory(root: string, runId: string, nodeId: string, delivery: SavedTaskFiles,
+  kind: 'task' | 'integrated' | 'recovery'): Promise<string> {
+  if (delivery.storage === 'project') {
+    return kind === 'integrated' ? projectOutputPath(root, runId, 'result', delivery.revision) :
+      projectOutputPath(root, runId, kind === 'recovery' ? 'recovery' : 'tasks', nodeId, delivery.revision);
+  }
+  return kind === 'integrated' ? projectRunPath(root, runId, 'output', delivery.revision) :
+    projectRunPath(root, runId, 'deliveries', nodeId, delivery.revision);
+}
+
 export async function deliveryFile(
   root: string, runId: string, nodeId: string, path: string, delivery: SavedTaskFiles, integrated: boolean,
 ): Promise<string | undefined> {
   if (!isWorkspaceFilePath(path)) return undefined;
-  const directory = integrated
-    ? await projectRunPath(root, runId, 'output', delivery.revision)
-    : await projectRunPath(root, runId, 'deliveries', nodeId, delivery.revision);
+  const directory = await deliveryDirectory(root, runId, nodeId, delivery, integrated ? 'integrated' : 'task');
   const file = await checkedEntry(directory, path);
   return file?.regular ? file.path : undefined;
 }

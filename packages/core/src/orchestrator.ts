@@ -70,6 +70,7 @@ export interface AdvanceDeps {
    */
   loadArtifact?: (runId: string, nodeId: string) => Promise<string | undefined>;
   saveTaskFiles?: (run: RunFacts, node: NodeFacts, cwd: string, commit?: string) => Promise<SavedTaskFiles | undefined>;
+  saveRecoveryFiles?: (run: RunFacts, node: NodeFacts, cwd: string) => Promise<SavedTaskFiles | undefined>;
   exportDelivery?: (run: RunFacts, node: NodeFacts, result: Extract<MergeResult, { ok: true }>) => Promise<SavedTaskFiles | undefined>;
   memory?: {
     context(runId: string, nodeId: string, agentId: string): Promise<string | undefined>;
@@ -907,6 +908,17 @@ async function executeNode(
   // 解析器与事件转发在启动前后建好，Agent 一开口就能按结构入流。
   const parser = createParser(agent.launch.parser);
   const relay = createAgentEventRelay(deps, { runId, nodeId: node.id, agentId: agent.id });
+  const timeoutMode = node.type === 'implement' && agent.cliModelCatalog === 'opencode' ? 'idle' as const : undefined;
+
+  async function saveRecovery() {
+    if (node.type !== 'implement') return;
+    try {
+      const delivery = await deps.saveRecoveryFiles?.(run!, node, cwd);
+      if (delivery) await deps.emit({ type: 'node.recovery.saved', at: deps.now(), runId, nodeId: node.id, delivery });
+    } catch (error) {
+      deps.log?.('未完成文件保存失败', error);
+    }
+  }
 
   let reviewOutput = '';
   let memoryText = '';
@@ -939,6 +951,7 @@ async function executeNode(
       prompt,
       cwd,
       timeoutMs: agent.timeoutMs,
+      timeoutMode,
       policy,
       // CLI 那条路已经从 argv 里拿到了（`--resume <id>`）；这个字段是给
       // 走 SDK / 走协议的执行器用的——它们的会话是协议对象，不看 argv。
@@ -971,6 +984,7 @@ async function executeNode(
     deps.log?.('保存协作记忆失败', error);
   });
   if (!result.ok) {
+    await saveRecovery();
     // 被用户停下 ≠ 执行失败，两者必须落成不同的事件。
     //
     // 执行层给出的 `cancelled` 说的是「这个进程是人让我停的」，不是「这件事做砸了」。
@@ -1011,7 +1025,8 @@ async function executeNode(
       // 超时与普通非零退出必须分开措辞：前者是 Agent 自己没跑完，
       // 后者是它跑完了但报错，用户看到的下一步动作完全不同。
       reason: result.timedOut
-        ? `Agent 超时（${Math.round(agent.timeoutMs / 1000)} 秒）`
+        ? timeoutMode === 'idle' ? `Agent 连续 ${Math.round(agent.timeoutMs / 1000)} 秒未输出执行进度` :
+          `Agent 超时（${Math.round(agent.timeoutMs / 1000)} 秒）`
         : result.error ?? `退出码 ${result.exitCode ?? '未知'}`,
     });
     if (node.type !== 'implement' || !workspace.publish) {
@@ -1061,6 +1076,7 @@ async function executeNode(
       }
       await captureArtifact(runId, node.id, workspace, deps);
     } catch (error) {
+      await saveRecovery();
       await deps.emit({
         type: 'node.failed', at: deps.now(), runId, nodeId: node.id,
         reason: `节点产物保存失败：${(error as Error).message}`,

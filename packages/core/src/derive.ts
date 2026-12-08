@@ -203,6 +203,7 @@ export function deriveNodeView(
     ...(node.deliverables ? { deliverables: node.deliverables } : {}),
     ...(node.acceptance ? { acceptance: node.acceptance } : {}),
     ...(node.delivery ? { delivery: node.delivery } : {}),
+    ...(node.recovery && !node.delivery ? { recovery: node.recovery } : {}),
     ...(node.action ? { action: node.action } : {}),
     ...(node.startedAt ? { startedAt: node.startedAt } : {}),
     ...(node.finishedAt ? { finishedAt: node.finishedAt } : {}),
@@ -306,6 +307,7 @@ function eventKind(event: OrchestratorEvent): EventKind {
       return 'approval';
     case 'node.started':
     case 'node.completed':
+    case 'node.recovery.saved':
     case 'node.failed':
     case 'node.reset':
     case 'node.artifact':
@@ -383,6 +385,8 @@ function eventMessage(run: RunFacts, event: OrchestratorEvent): string {
       return `${nodeTitleOf(run, event.nodeId)} 开始执行`;
     case 'node.completed':
       return `${nodeTitleOf(run, event.nodeId)} 完成`;
+    case 'node.recovery.saved':
+      return `${nodeTitleOf(run, event.nodeId)} 保存了 ${event.delivery.fileCount} 个待验收文件`;
     case 'node.failed':
       return `${nodeTitleOf(run, event.nodeId)} 失败：${event.reason}`;
     case 'node.reset':

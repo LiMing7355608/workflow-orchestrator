@@ -18,16 +18,17 @@ import {
   useState,
   type DragEvent,
 } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AgentModelField, canSelectModel } from '../components/agents/AgentModelField';
 import { ReasoningBadge } from '../components/agents/ReasoningBadge';
-import { PageHeading } from '../components/ui/Workspace';
+import { Notice, PageHeading } from '../components/ui/Workspace';
 import { RecentInterviews } from '../components/run/RecentInterviews';
 import { SpecMeetings } from '../components/run/SpecMeetings';
 import { SpecInterviewPanel } from '../components/run/SpecInterviewPanel';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
+import { MarkdownText } from '../components/ui/MarkdownDocument';
 import { Segmented } from '../components/ui/Segmented';
 import { createRun, fetchAgents, fetchMeeting, fetchInterview, fetchRuntime, pickDirectory, startInterview, submitInterviewAnswer } from '../lib/api';
 import { cn } from '../lib/cn';
@@ -36,7 +37,7 @@ import { useApiResource } from '../lib/use-api';
 import { usePageTitle } from '../lib/use-page-title';
 import { useNewRunAgentStore } from '../lib/new-run-agent-store';
 import type { AgentProfile } from '../types/agent';
-import type { AgentPreferenceRole, InterviewView } from '../types/operations';
+import type { AgentPreferenceRole, InterviewView, MeetingView } from '../types/operations';
 
 type Granularity = 'coarse' | 'medium' | 'fine';
 /**
@@ -195,7 +196,8 @@ export function NewRunPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [interviewNotice, setInterviewNotice] = useState('');
-  const [mode, setMode] = useState<'interview' | 'direct'>('interview');
+  const [inputMode, setMode] = useState<'interview' | 'direct'>('interview');
+  const [meetingLoad, setMeetingLoad] = useState<{ id: string; room: MeetingView | null }>();
   const [interview, setInterview] = useState<InterviewView | null>(null);
   const [interviewBusy, setInterviewBusy] = useState(false);
   const mounted = useRef(false);
@@ -210,6 +212,10 @@ export function NewRunPage() {
   const interviewRoot = params.get('project');
   const navigate = useNavigate();
   const fromMeeting = params.get('meeting');
+  const mode = fromMeeting ? 'direct' : inputMode;
+  const loadedMeeting = meetingLoad?.id === fromMeeting ? meetingLoad?.room : undefined;
+  const meeting = loadedMeeting?.runHandoff && loadedMeeting.report ? loadedMeeting : undefined;
+  const trial = meeting?.runHandoff === 'trial';
   const [granularity, setGranularity] = useState<Granularity>('medium');
   const [parallelism, setParallelism] = useState<Parallelism>('4');
   const [reviewRounds, setReviewRounds] = useState<ReviewRounds>('2');
@@ -236,10 +242,13 @@ export function NewRunPage() {
     if (!fromMeeting) return;
     const controller = new AbortController();
     void fetchMeeting(fromMeeting, controller.signal).then((room) => {
-      if (!room?.report || !room.canHandoff || controller.signal.aborted) return;
-      setMode('direct');
-      setText((previous) => previous || room.report || '');
-      setWorkspaceRoot(room.workspaceRoot);
+      if (controller.signal.aborted) return;
+      setMeetingLoad({ id: fromMeeting, room });
+      setSubmitError(null);
+      if (room?.runHandoff && room.report) {
+        setText('');
+        setWorkspaceRoot(room.workspaceRoot);
+      }
     });
     return () => controller.abort();
   }, [fromMeeting]);
@@ -388,7 +397,8 @@ export function NewRunPage() {
   }
 
   const finalSpec = mode === 'interview' && interview?.id === interviewId && interview.status === 'ready' ? interview.spec : undefined;
-  const canSubmit = Boolean((mode === 'direct' ? text.trim() : finalSpec) && runtime && plannerAgentId && implementAgentId && reviewAgentId);
+  const specification = fromMeeting ? meeting?.report : mode === 'direct' ? text.trim() : finalSpec;
+  const canSubmit = Boolean(specification && runtime && plannerAgentId && implementAgentId && reviewAgentId);
 
   /**
    * 目标目录的就地校验结果。
@@ -451,8 +461,9 @@ export function NewRunPage() {
     setSubmitting(true);
     setSubmitError(null);
 
-    const goal = text.trim();
-    const title = (finalSpec || text).trim().split('\n')[0]?.replace(/^#+\s+/, '').slice(0, 48) || '未命名运行';
+    const goal = text.trim() || meeting?.report || '';
+    const title = meeting ? meeting.title + (trial ? ' · 试运行' : '') :
+      (finalSpec || text).trim().split('\n')[0]?.replace(/^#+\s+/, '').slice(0, 48) || '未命名运行';
 
     const outcome = await createRun({
       title,
@@ -460,8 +471,10 @@ export function NewRunPage() {
       // 目录必须随创建请求带走：运行一旦建好，目标仓库就是它的事实了
       workspaceRoot: finalSpec ? interview!.workspaceRoot : trimmedWorkspaceRoot,
       specId: finalSpec ? interview!.id : undefined,
-      sourceMeetingId: mode === 'direct' && fromMeeting ? fromMeeting : undefined,
-      reviewPlan,
+      sourceMeetingId: meeting?.id,
+      sourceMeetingRound: meeting?.focused?.number,
+      sourceMeetingTrial: trial || undefined,
+      reviewPlan: trial || reviewPlan,
       requireDeliverables: true,
       specSettings: { granularity, reviewRounds: Number(reviewRounds) },
       // 并行度是这次运行的属性，不是服务的属性
@@ -513,10 +526,10 @@ export function NewRunPage() {
           <div className="flex items-center gap-2 border-b border-line px-5 py-3">
             <Sparkles className="h-4 w-4 text-accent" strokeWidth={1.8} />
             <span className="text-[12px] font-medium text-ink">
-              描述你的产品与本期目标
+              {fromMeeting ? '会议设计规格' : '描述你的产品与本期目标'}
             </span>
             <div className="ml-auto">
-              <Segmented
+              {fromMeeting ? <Link className="text-xs text-accent hover:underline" to={'/meetings/' + encodeURIComponent(fromMeeting) + '?tab=review'}>返回会议方案</Link> : <Segmented
                 ariaLabel="规格输入方式"
                 value={mode}
                 onChange={setMode}
@@ -524,21 +537,34 @@ export function NewRunPage() {
                   { value: 'interview', label: '需求访谈' },
                   { value: 'direct', label: '直接使用规格' },
                 ]}
-              />
+              />}
             </div>
           </div>
 
           <div className="p-5">
+            {fromMeeting && <div className="mb-4 space-y-3">
+              {loadedMeeting === undefined ? <Notice tone="loading">正在读取会议规格…</Notice> :
+                meeting?.report ? <>
+                  <p className="text-sm font-semibold text-ink">{meeting.title}</p>
+                  {trial && <Notice tone="warning">当前计划含待确认条件。PM 会先拆解可验证的实验，确认任务草案后再派发。</Notice>}
+                  <div className="workspace-scroll max-h-[min(52dvh,420px)] overflow-auto rounded-lg border border-line p-3"
+                    role="region" aria-label="已带入的会议规格" tabIndex={0}>
+                    <MarkdownText text={meeting.report} />
+                  </div>
+                  <p className="text-xs text-muted">可补充本次实验的范围和验收要求。</p>
+                </> : <Notice tone="warning">暂时无法使用会议规格。请返回会议查看最新的完整计划书。</Notice>}
+            </div>}
             <textarea
               value={text}
-              readOnly={mode === 'interview' && Boolean(interviewId)}
+              readOnly={mode === 'interview' && Boolean(interviewId) || Boolean(fromMeeting && !meeting)}
               onChange={(event) => {
                 setText(event.target.value);
                 setSubmitError(null);
               }}
-              placeholder={mode === 'interview' ? '例如：我想做一个让室友记账的小工具。' : '粘贴已确认的功能、约束和验收条件。'}
-              aria-label="产品设计规格"
-              className={cn('w-full resize-y border-0 bg-transparent p-0 text-[13px] leading-6 text-ink placeholder:text-passive focus:outline-none', mode === 'interview' ? 'min-h-[110px]' : 'min-h-[230px]')}
+              placeholder={fromMeeting ? '例如只验证离线录入和数据保存。' : mode === 'interview' ? '例如：我想做一个让室友记账的小工具。' : '粘贴已确认的功能、约束和验收条件。'}
+              aria-label={fromMeeting ? '实验补充要求' : '产品设计规格'}
+              className={cn('w-full resize-y border-0 bg-transparent p-0 text-[13px] leading-6 text-ink placeholder:text-passive focus:outline-none',
+                fromMeeting ? 'min-h-[80px]' : mode === 'interview' ? 'min-h-[110px]' : 'min-h-[230px]')}
             />
 
             {attachments.length > 0 ? (
@@ -824,7 +850,7 @@ export function NewRunPage() {
             </div>
 
             <label className="flex items-start gap-2 rounded-lg border border-line bg-surface mt-3 px-3 py-2.5 text-[12px] text-ink">
-              <input className="mt-0.5 size-3.5 accent-accent" type="checkbox" checked={reviewPlan} onChange={(event) => setReviewPlan(event.target.checked)} />
+              <input className="mt-0.5 size-3.5 accent-accent" type="checkbox" checked={trial || reviewPlan} disabled={trial} onChange={(event) => setReviewPlan(event.target.checked)} />
               <span><strong className="font-medium">先核对任务草案</strong><span className="mt-0.5 block text-[10px] text-muted">交叉核对后，由你确认是否派发。</span></span>
             </label>
             {(mode === 'direct' || finalSpec) && <Button
@@ -832,7 +858,7 @@ export function NewRunPage() {
               disabled={!canSubmit || submitting || interviewBusy || Boolean(workspaceRootError)}
               onClick={() => void handleSubmit()}
             >
-              {submitting ? '正在创建…' : finalSpec ? '确认规格并开始拆解' : '开始拆解'}
+              {submitting ? '正在创建…' : trial ? '开始试运行任务拆解' : (finalSpec || meeting) ? '确认规格并开始拆解' : '开始拆解'}
               <ArrowRight className="h-4 w-4" strokeWidth={1.8} />
             </Button>}
 
