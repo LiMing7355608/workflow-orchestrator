@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { questionsSchema } from './meeting-adjudication.js';
 
 const evidenceIds = z.array(z.string().trim().min(1).max(128)).max(24);
 export const proposalSchema = z.object({
@@ -18,9 +19,13 @@ export const reviewSchema = z.object({
 
 export const moderatorSchema = z.object({
   action: z.enum(['converge', 'iterate', 'ask_human', 'stop_budget']),
-  reason: z.string().trim().min(1).max(1000),
+  reason: z.string().trim().min(1).max(4500),
   nextFocus: z.string().trim().max(1000).nullish().transform((value) => value || undefined),
-}).refine((choice) => choice.action !== 'iterate' || Boolean(choice.nextFocus));
+  questions: z.preprocess((value) => {
+    const parsed = questionsSchema.safeParse(value);
+    return parsed.success ? parsed.data : undefined;
+  }, questionsSchema.optional()),
+}).refine((choice) => choice.action !== 'iterate' || Boolean(choice.nextFocus), { path: ['nextFocus'] });
 
 export const defaultMeetingBudget = { maxCalls: 42, maxMinutes: 12 };
 

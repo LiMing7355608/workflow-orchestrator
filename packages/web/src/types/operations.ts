@@ -68,6 +68,8 @@ export interface AgentInterval {
   model?: string;
   reasoning?: ReasoningReceipt;
   error?: string;
+  diagnostic?: { kind: 'format' | 'connection' | 'http' | 'truncated' | 'timeout' | 'response'; requestId?: string; status?: number };
+  attempts?: number;
   progress?: string;
   title: string;
   description: string;
@@ -147,12 +149,26 @@ export interface MeetingSummary {
   round: number;
   reportOutcome?: 'converged' | 'unresolved';
   reportStale?: boolean;
+  hasProposal?: boolean;
+  needsAdjudication?: boolean;
 }
 export interface MeetingEvidence {
   id: string;
   kind: 'agenda' | 'human' | 'agent' | 'host';
   label: string;
   excerpt: string;
+}
+export interface AdjudicationAnswer {
+  questionId: string;
+  text: string;
+}
+export interface MeetingAdjudication {
+  id: string;
+  round: number;
+  createdAt: string;
+  reason: string;
+  questions: Array<{ id: string; title: string; question: string; context?: string; recommendation?: string; evidenceIds: string[] }>;
+  reply?: { actor: string; at: string; answers: AdjudicationAnswer[] };
 }
 export interface MeetingReviewRound {
   number: number;
@@ -194,6 +210,7 @@ export interface MeetingView extends MeetingSettings, MeetingSummary {
   report?: string;
   reportStale?: boolean;
   reviewRounds?: MeetingReviewRound[];
+  adjudications?: MeetingAdjudication[];
   reportOutcome?: 'converged' | 'unresolved';
   error?: string;
 }

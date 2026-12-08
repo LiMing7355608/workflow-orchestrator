@@ -5,9 +5,10 @@ import { AgentCard } from '../components/agents/AgentCard';
 import { AgentLogo } from '../components/agents/AgentLogo';
 import { modelLabel } from '../components/agents/AgentModelField';
 import { ReasoningBadge } from '../components/agents/ReasoningBadge';
-import { ModelProviderPanel } from '../components/agents/ModelProviderPanel';
-import { Button } from '../components/ui/Button';
+import { Badge } from '../components/ui/Badge';
+import { Button, buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { EmptyState } from '../components/ui/EmptyState';
 import { Notice, PageHeading, SearchControl, WorkspaceTabs } from '../components/ui/Workspace';
 import { seedAgents } from '../data/agents';
 import { checkAgent, fetchAgentActivity, fetchAgents, probeAgents, setAgentEnabled } from '../lib/api';
@@ -16,7 +17,7 @@ import { useApiResource, useLiveRefresh } from '../lib/use-api';
 import { usePageTitle } from '../lib/use-page-title';
 import type { AgentInterval } from '../types/operations';
 
-const tabs = [{ id: 'activity', label: '进行中的工作' }, { id: 'catalogue', label: '客户端与接口设置' }] as const;
+const tabs = [{ id: 'activity', label: '进行中的工作' }, { id: 'catalogue', label: '客户端' }] as const;
 
 function activityLink(entry: AgentInterval): string {
   const id = encodeURIComponent(entry.runId);
@@ -33,10 +34,9 @@ function WorkingAgents() {
   return <Card className="overflow-hidden">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
       <h2 className="flex items-center gap-2 text-sm font-semibold text-ink"><Radio className="size-4 text-accent" />正在运行的任务</h2>
-      {data && <span className="inline-flex items-center gap-1.5 rounded-full bg-subtle px-2.5 py-1 text-[11px] tabular-nums text-muted">
-        {entries.length > 0 && <span className="size-1.5 rounded-full bg-success" />}
+      {data && <Badge dot={entries.length > 0} tone={entries.length > 0 ? 'green' : 'neutral'}>
         {agents} 个 Agent 工作中 · {entries.length} 项任务{data.mode === 'mock' && ' · 回放'}
-      </span>}
+      </Badge>}
     </div>
     {entries.length ? <ul className="divide-y divide-line">
       {entries.map((entry) => <li key={entry.id}>
@@ -54,14 +54,14 @@ function WorkingAgents() {
           <ArrowUpRight className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
         </Link>
       </li>)}
-    </ul> : <p className="px-4 py-6 text-sm text-muted sm:px-5">
-      {loading && !data ? '正在读取…' : data ? '当前没有正在运行的任务。' : '暂时无法读取运行状态。'}
-    </p>}
+    </ul> : loading && !data ? <div className="p-3"><Notice tone="loading">正在读取活动…</Notice></div> :
+      <EmptyState icon={Radio} title={data ? '当前没有正在执行的工作' : '暂时无法读取运行状态'}
+        description={data ? '会议发言、规格访谈和开发任务开始后会显示在这里。' : '连接本地服务后即可查看。'} className="py-10" />}
   </Card>;
 }
 
 export function AgentsPage() {
-  usePageTitle('Agent 管理');
+  usePageTitle('Agent 工作台');
   const { data: profiles, source, reload } = useApiResource(fetchAgents, seedAgents);
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
@@ -102,12 +102,12 @@ export function AgentsPage() {
   }
 
   return <div className="studio-page max-w-[1260px] space-y-4">
-    <PageHeading title="Agent 管理" detail="查看正在执行的工作，管理本机客户端与模型接口。" />
+    <PageHeading title="Agent 工作台" detail="查看当前工作、思考档位和本机客户端。"
+      actions={<Link to="/settings" className={buttonStyles({ variant: 'secondary' })}>模型设置<ArrowUpRight className="size-3.5" aria-hidden="true" /></Link>} />
     <Card className="overflow-hidden">
       <WorkspaceTabs items={tabs} active={view} onChange={setView} label="Agent 管理视图" panel={panel} />
       <div id={panel} role="tabpanel" aria-labelledby={`${panel}-${view}`} className="space-y-3 bg-subtle/30 p-3 sm:p-4">
       {view === 'activity' ? <WorkingAgents /> : <>
-        <ModelProviderPanel onChanged={reload} />
         <div className="flex flex-wrap items-center gap-2">
           <SearchControl label="搜索客户端" value={query} onChange={setQuery} />
           <Button variant="secondary" size="sm" disabled={probing || source !== 'live'} onClick={() => void probe()}>

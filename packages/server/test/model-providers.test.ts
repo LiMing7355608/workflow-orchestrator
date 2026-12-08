@@ -74,3 +74,71 @@ it('接入两种模型接口，密钥只用于同一服务，模型选择随请�
     await rm(data, { recursive: true, force: true });
   }
 }, 15_000);
+
+it('完整读到 SSE 的 HTTP 结束，区分断流与输出截断，非流式设置生效', async () => {
+  const data = await mkdtemp(join(tmpdir(), 'workflow-provider-stream-'));
+  let naturalEnd = false;
+  let prematurelyClosed = false;
+  let lastBody: { stream: boolean; max_tokens?: number } | undefined;
+  const server = createServer(async (request, response) => {
+    const parts = [];
+    for await (const part of request) parts.push(part);
+    const body = JSON.parse(Buffer.concat(parts).toString('utf8')) as { model: string; stream: boolean; max_tokens?: number };
+    lastBody = body;
+    if (!body.stream) {
+      response.writeHead(200, { 'Content-Type': 'application/json', 'x-request-id': 'test-json-request' })
+        .end(JSON.stringify({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }] }));
+      return;
+    }
+    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'x-request-id': 'test-sse-request' });
+    response.write('data: {"choices":[{"delta":{"content":"OK"}}]}\n\n');
+    if (body.model === 'broken') { response.end(); return; }
+    if (body.model === 'limit') {
+      response.end('data: {"choices":[{"finish_reason":"length"}]}\n\ndata: [DONE]\n\n');
+      return;
+    }
+    response.on('close', () => { if (!response.writableEnded) prematurelyClosed = true; });
+    response.write('data: [DONE]\n\n');
+    setTimeout(() => {
+      naturalEnd = true;
+      response.end('data: {"choices":[],"usage":{"total_tokens":12}}\n\n');
+    }, 70);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Expected loopback address');
+  let context: AppContext | undefined;
+  try {
+    context = await buildApp({ logPath: join(data, 'events.jsonl'), logger: false, catalog: [] });
+    const input = { label: '本地接口', protocol: 'openai', baseUrl: 'http://127.0.0.1:' + address.port, model: 'full', timeoutSeconds: 330 };
+    const saved = await context.app.inject({ method: 'POST', url: '/api/model-providers', payload: input });
+    const id = saved.json()[0].id;
+    const providers = new ModelProviders(data);
+    await providers.load();
+    expect(providers.profiles()[0]?.timeoutMs).toBe(330_000);
+    const runner = new HttpModelRunner(providers);
+    const run = (model: string) => runner.run({ runId: 'meeting-1', nodeId: 'review-1', agentId: id, model,
+      bin: 'http-model', argv: [], cwd: data, policy: 'default', timeoutMs: 2000, stdin: '测试' }, () => {});
+    expect(await run('full')).toMatchObject({ ok: true, output: 'OK' });
+    expect(naturalEnd).toBe(true);
+    expect(prematurelyClosed).toBe(false);
+    expect(await run('broken')).toMatchObject({ ok: false, diagnostic: { kind: 'connection', requestId: 'test-sse-request' } });
+    expect(await run('limit')).toMatchObject({ ok: false, diagnostic: { kind: 'truncated', requestId: 'test-sse-request' } });
+    await context.app.inject({ method: 'POST', url: '/api/model-providers', payload: { ...input, id, streaming: false, maxOutputTokens: 512 } });
+    await providers.load();
+    expect(await run('full')).toMatchObject({ ok: true, output: 'OK' });
+    expect(lastBody).toMatchObject({ stream: false, max_tokens: 512 });
+    const check = await context.app.inject({ method: 'POST', url: '/api/model-providers/check', payload: { ...input, id, streaming: false } });
+    expect(check.statusCode).toBe(200);
+    expect(check.json()).toMatchObject({ model: 'full', requestId: 'test-json-request' });
+    expect(lastBody).toMatchObject({ stream: false, max_tokens: 256 });
+  } finally {
+    await context?.app.close();
+    server.closeAllConnections();
+    const closed = once(server, 'close');
+    server.close();
+    await closed;
+    await rm(data, { recursive: true, force: true });
+  }
+});

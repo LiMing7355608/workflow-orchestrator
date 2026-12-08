@@ -1,0 +1,24 @@
+import { Bot, Files, History, LayoutDashboard, SlidersHorizontal, UsersRound } from 'lucide-react';
+
+export const navigation = [
+  { label: '工作区', items: [
+    { to: '/', label: '工作台', short: '概览', icon: LayoutDashboard },
+    { to: '/agents', label: 'Agent 工作台', short: 'Agent', icon: Bot },
+    { to: '/meetings', label: '会议协作', short: '会议', icon: UsersRound },
+    { to: '/proposals', label: '方案中心', short: '方案', icon: Files },
+  ] },
+  { label: '管理', items: [
+    { to: '/runs', label: '运行记录', short: '记录', icon: History },
+    { to: '/settings', label: '模型设置', short: '设置', icon: SlidersHorizontal },
+  ] },
+];
+
+export function matchesNavigation(path: string, entry: string) {
+  return path === entry || entry !== '/' && path.startsWith(entry + '/');
+}
+
+export function routeLabel(path: string) {
+  if (path === '/new') return '新建运行';
+  if (path.startsWith('/runs/')) return '运行详情';
+  return navigation.flatMap(({ items }) => items).find(({ to }) => matchesNavigation(path, to))?.label ?? '页面未找到';
+}
