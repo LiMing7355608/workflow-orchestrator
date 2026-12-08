@@ -137,9 +137,6 @@ export interface MeetingSettings {
   mode: 'manual' | 'auto';
   host: MeetingActor;
   roles: MeetingRole[];
-  rounds: number;
-  roundControl?: 'manual' | 'host';
-  budget?: MeetingBudgetLimits;
 }
 export interface MeetingSummary {
   id: string;
@@ -151,6 +148,7 @@ export interface MeetingSummary {
   reportStale?: boolean;
   hasProposal?: boolean;
   needsAdjudication?: boolean;
+  canHandoff?: boolean;
 }
 export interface MeetingEvidence {
   id: string;
@@ -194,6 +192,8 @@ export interface MeetingView extends MeetingSettings, MeetingSummary {
   workspaceRoot: string;
   rosterNeedsReview?: boolean;
   discussionBudget?: MeetingBudget;
+  focused?: FocusedMeetingReview;
+  focusedHistory?: FocusedMeetingReview[];
   sourceSpecId?: string;
   linkedRunId?: string;
   revision: number;
@@ -213,6 +213,37 @@ export interface MeetingView extends MeetingSettings, MeetingSummary {
   adjudications?: MeetingAdjudication[];
   reportOutcome?: 'converged' | 'unresolved';
   error?: string;
+}
+
+export interface MeetingTask {
+  id: string;
+  title: string;
+  stage: string;
+  owner: string;
+  objective: string;
+  steps: string[];
+  dependsOn: string[];
+  artifacts: string[];
+  acceptance: Array<{ procedure: string; expected: string }>;
+  issueIds: string[];
+  state: 'ready' | 'conditional';
+}
+
+export interface FocusedMeetingReview {
+  number: number;
+  phase: 'independent' | 'issues' | 'revision' | 'verification' | 'delivered';
+  reviewers: string[];
+  reviews: Array<{ author: string; approach?: string }>;
+  evidence: MeetingEvidence[];
+  issues?: Array<{ id: string; title: string; question: string; impact: 'blocking' | 'material' | 'minor'; kind: 'design' | 'fact' | 'human';
+    input?: string; sources: Array<{ author: string; criterion: string }>;
+  }>;
+  investigations: Array<{ issueId: string; by: string; analysis: string; revision: string }>;
+  checks: Array<{ issueId: string; by: string; verdict: 'addressed' | 'open'; explanation: string; taskIds: string[] }>;
+  plan?: { summary: string; tasks: MeetingTask[] };
+  warnings: string[];
+  outcome?: 'converged' | 'unresolved';
+  openIssueIds?: string[];
 }
 export type AgentPreferenceRole = 'design' | 'plan' | 'implement' | 'review';
 

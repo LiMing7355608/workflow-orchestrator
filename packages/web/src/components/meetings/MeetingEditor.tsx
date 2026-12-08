@@ -8,7 +8,6 @@ import { Button } from '../ui/Button';
 
 export const inputStyle = 'studio-control w-full text-xs placeholder:text-passive';
 const labelStyle = 'block space-y-1.5 text-xs font-medium text-muted';
-const scheduleDefaults = { maxCalls: 42, maxMinutes: 12 };
 const actorLabels = { host: ['主持客户端', '主持模型'], member: ['执行客户端', '成员模型'], shared: ['共享客户端', '共享模型'] };
 
 function ActorFields({ agents, value, onChange, workspaceRoot, kind = 'member' }: {
@@ -47,7 +46,7 @@ export function MeetingEditor({ agents, initial, prefill, directory, fixedDirect
   rosterOnly?: boolean;
 }) {
   const [settings, setSettings] = useState<MeetingSettings>(initial ?? prefill ?? {
-    title: '', agenda: '', mode: 'manual', host: { agentId: '' }, roles: [], rounds: 2, roundControl: 'host',
+    title: '', agenda: '', mode: 'manual', host: { agentId: '' }, roles: [],
   });
   const [folder, setFolder] = useState(directory ?? '');
   const [browsing, setBrowsing] = useState(false);
@@ -57,8 +56,6 @@ export function MeetingEditor({ agents, initial, prefill, directory, fixedDirect
   const [sharedActor, setSharedActor] = useState<MeetingActor | null>(null);
   const host = { ...settings.host, agentId: settings.host.agentId || firstAgent };
   const shared = sharedActor ?? host;
-  const budget = settings.budget ?? scheduleDefaults;
-  const automatic = settings.roundControl === 'host';
   const assigned = settings.roles.filter((role) => role.agentId).length;
   const change = (patch: Partial<MeetingSettings>) => setSettings((current) => ({ ...current, ...patch }));
 
@@ -84,36 +81,10 @@ export function MeetingEditor({ agents, initial, prefill, directory, fixedDirect
 
   return <form onSubmit={save} className="space-y-4">
     {!rosterOnly && <>
-    <div className={automatic ? 'grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,170px)]' : 'grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,170px)_105px]'}>
-      <label className={labelStyle}><span>会议名称</span>
-        <input className={inputStyle} value={settings.title} onChange={(event) => change({ title: event.target.value })} required maxLength={100} placeholder="例如 校园活动报名方案评审" />
-      </label>
-      <label className={labelStyle}><span>讨论方式</span>
-        <select value={settings.roundControl ?? 'manual'} className={inputStyle}
-          onChange={(event) => change({ roundControl: event.target.value as 'manual' | 'host' })}>
-          <option value="host">主持模型自主收敛</option><option value="manual">固定轮次</option>
-        </select>
-      </label>
-      {!automatic && <label className={labelStyle}><span>每次轮数</span>
-        <select value={settings.rounds} className={inputStyle} onChange={(event) => change({ rounds: Number(event.target.value) })}>
-          {[1, 2, 3, 4].map((rounds) => <option key={rounds} value={rounds}>{rounds} 轮</option>)}
-        </select>
-      </label>}
-    </div>
-    {automatic && <details className="rounded-xl border border-line px-3 py-2.5">
-      <summary className="cursor-pointer text-xs font-medium text-ink">本次讨论预算 <span className="ml-2 font-normal text-muted">{budget.maxCalls} 次调用 · {budget.maxMinutes} 分钟</span></summary>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <label className={labelStyle}><span>调用次数上限</span>
-          <input className={inputStyle} type="number" min={19} max={120} value={budget.maxCalls}
-            onChange={(event) => change({ budget: { ...budget, maxCalls: Number(event.target.value) } })} />
-        </label>
-        <label className={labelStyle}><span>时间上限（分钟）</span>
-          <input className={inputStyle} type="number" min={1} max={60} value={budget.maxMinutes}
-            onChange={(event) => change({ budget: { ...budget, maxMinutes: Number(event.target.value) } })} />
-        </label>
-      </div>
-      <p className="mt-2 text-xs text-muted">预算覆盖本次讨论、复核、主持判断和自动汇总。手动继续时开启新预算。</p>
-    </details>}
+    <label className={labelStyle}><span>会议名称</span>
+      <input className={inputStyle} value={settings.title} onChange={(event) => change({ title: event.target.value })} required maxLength={100}
+        placeholder="例如 校园活动报名方案评审" />
+    </label>
     <label className={labelStyle}><span>议题与预期结果</span>
       <textarea className={inputStyle} value={settings.agenda} onChange={(event) => change({ agenda: event.target.value })} required rows={4} maxLength={8000}
         placeholder="需要讨论什么？希望最后得到哪些决策或方案？" />

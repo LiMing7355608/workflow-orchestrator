@@ -5,6 +5,7 @@ import type { ModelDirectory } from './model-providers.js';
 import { ProviderError } from './model-providers.js';
 import { resolveExecutable } from './probe.js';
 import { reasoningOptions } from './reasoning.js';
+import { listAcpModels } from './runners/acp.js';
 
 const execFileAsync = promisify(execFile);
 const validId = /^[a-zA-Z0-9][a-zA-Z0-9_.:/@#-]*$/;
@@ -45,7 +46,7 @@ export function parseOpenCodeCatalog(stdout: string): ModelDirectory['models'] {
   });
 }
 
-export async function listCliModels(agent: AgentProfile, cwd: string): Promise<ModelDirectory> {
+export async function listCliModels(agent: AgentProfile, cwd: string, selected?: string): Promise<ModelDirectory> {
   const kind = agent.cliModelCatalog!;
   const executable = await resolveExecutable(agent.launch.bin);
   if (!executable) throw new ProviderError('当前未找到客户端，请先重新探测。', 404);
@@ -55,6 +56,20 @@ export async function listCliModels(agent: AgentProfile, cwd: string): Promise<M
   let models: ModelDirectory['models'] = [];
   if (kind === 'opencode' && !/^v?1\./.test(agent.version ?? '')) {
     models = await execute(['api', 'model.list']).then(({ stdout }) => parseOpenCodeCatalog(stdout)).catch(() => []);
+  }
+  if (kind === 'codebuddy') {
+    const { stdout } = await execute(['--help']);
+    const flags = /^\s*--effort\s+[^\r\n]*\(([^)]*)\)/m.exec(stdout)?.[1]?.split(',').map((value) => value.trim());
+    if (flags?.length) {
+      const directory = await listAcpModels({ ...agent, launch: { ...agent.launch, args: ['--acp'] } }, cwd, selected).catch(() => undefined);
+      if (directory?.models.length) {
+        return { ...directory, source: 'CodeBuddy 会话模型与档位',
+          models: directory.models.map((model) => ({ ...model, reasoning: reasoningOptions(
+            model.reasoning?.levels.filter(({ id }) => flags.includes(id)).map(({ id }) => id) ?? [], model.reasoning?.defaultId,
+          ) })) };
+      }
+    }
+    models = parseCliModels(kind, stdout);
   }
   if (!models.length) {
     const { stdout } = await execute(kind === 'opencode' ? ['models'] : ['--help']);

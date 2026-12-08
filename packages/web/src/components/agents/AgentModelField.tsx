@@ -35,16 +35,19 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
   const [open, setOpen] = useState(false);
   const [above, setAbove] = useState(false);
   const [query, setQuery] = useState('');
-  const [directory, setDirectory] = useState<ModelDirectory>();
+  const [catalog, setCatalog] = useState<{ directory: ModelDirectory; forModel: string; agentId: string; root?: string }>();
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState('');
   const available = canSelectModel(agent);
   const discovers = Boolean(agent?.cliModelCatalog) ||
-    agent?.transport === 'acp' || agent?.transport === 'codex-app-server' || agent?.transport === 'http-model';
+    agent?.transport === 'acp' || agent?.transport === 'codex-app-server' || agent?.transport === 'claude-sdk' ||
+    agent?.transport === 'http-model';
   const catalogRoot = agent?.cliModelCatalog === 'opencode' ? workspaceRoot?.trim() : undefined;
+  const directory = catalog?.agentId === agent?.id && catalog?.root === catalogRoot ? catalog?.directory : undefined;
   const defaultModel = directory?.defaultModel ?? agent?.defaultModel;
   const defaultLabel = defaultModel ? '默认 · ' + modelLabel(defaultModel) : '客户端默认模型';
-  const selected = directory?.models.find((model) => model.id === value);
+  const modelId = catalog?.forModel === value ? directory?.selectedModel ?? value : value;
+  const selected = directory?.models.find((model) => model.id === modelId);
   const depths = (selected ?? directory?.models.find((model) => !value && model.id === defaultModel))?.reasoning?.levels ?? [];
   const filter = query.trim().toLocaleLowerCase();
   const matching = directory?.models.filter((model) =>
@@ -54,7 +57,7 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
   useEffect(() => {
     generation.current += 1;
     setOpen(false);
-    setDirectory(undefined);
+    setCatalog(undefined);
     setFailure('');
     setLoading(false);
     return () => { generation.current += 1; };
@@ -62,7 +65,7 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
 
   // Query capabilities as soon as a stored or newly selected model becomes current.
   useEffect(() => {
-    if (reasoning && agent && discovers && (value || agent.transport === 'acp' || agent.transport === 'codex-app-server')) void refresh();
+    if (reasoning && agent && discovers) void refresh();
   }, [agent?.id, catalogRoot, value, Boolean(reasoning)]);
 
   useEffect(() => {
@@ -80,8 +83,9 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
     setLoading(true);
     setFailure('');
     try {
-      const next = await fetchAgentModels(agent.id, force, catalogRoot, agent.transport === 'acp' ? value : undefined);
-      if (request === generation.current) setDirectory(next);
+      const next = await fetchAgentModels(agent.id, force, catalogRoot,
+        agent.transport === 'acp' || agent.cliModelCatalog === 'codebuddy' || agent.transport === 'claude-sdk' ? value : undefined);
+      if (request === generation.current) setCatalog({ directory: next, forModel: value, agentId: agent.id, root: catalogRoot });
     } catch (error) {
       if (request === generation.current) setFailure((error as Error).message);
     } finally {
@@ -165,8 +169,9 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
         <option value="">自动调度</option>
         {depths.map((option) => <option key={option.id} value={option.id}>{option.label} · {option.id}</option>)}
       </select>
-    </label> : value && <p className="text-[11px] text-muted" role="status">
-      {loading ? '正在读取模型的思考档位…' : '思考深度由客户端设置'}
+    </label> : <p className="text-[11px] text-muted" role="status">
+      {loading ? '正在读取模型档位…' : agent?.transport === 'http-model' ?
+        '这个模型未发布档位。可在模型设置中填写服务商支持的参数。' : '当前客户端或模型未公布可选档位，沿用原配置。'}
     </p>)}
   </div>;
 }
