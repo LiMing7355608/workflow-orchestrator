@@ -42,6 +42,7 @@ it('独立评审往返一次，关键争议只复验受影响任务，完整计�
   const prompts: AgentRunRequest[] = [];
   const concern = { title: '离线路径', question: '弱网刷新时星期筛选能否恢复？', impact: 'blocking',
     kind: 'design', criterion: '从断网环境重新打开后选择星期一并验证结果', evidenceIds: ['agenda', 'bad-evidence'] };
+  const minor = { ...concern, title: '验收环境记录', question: '验收记录是否写明浏览器版本？', impact: 'minor' };
   let malformed = true;
   const runner: AgentRunner = { async run(request, onChunk) {
     prompts.push(request);
@@ -55,7 +56,7 @@ it('独立评审往返一次，关键争议只复验受影响任务，完整计�
         malformed = false;
         return answer({ wrong: true });
       }
-      return answer({ approach: input.role.name + '独立给出离线设计。', findings: [concern] });
+      return answer({ approach: input.role.name + '独立给出离线设计。', findings: input.role.name === '验收' ? [concern, minor] : [concern] });
     }
     if (source.startsWith('WORKFLOW_MEETING_TRIAGE_JSON')) return answer({ groups: [{
       sourceIds: ['R1-1', 'R2-1', 'invented'], title: concern.title, question: concern.question, checker: '验收',
@@ -98,8 +99,9 @@ it('独立评审往返一次，关键争议只复验受影响任务，完整计�
     expect(room.turns.find((turn: { lane: string }) => turn.lane === '产品').attempts).toBe(2);
     expect(room.focused.issues[0].sources).toHaveLength(2);
     expect(room.focused.issues[0].sources[0].evidenceIds).toEqual(['agenda']);
-    expect(room.focused.openIssueIds).toEqual([]);
+    expect(room.focused.openIssueIds).toEqual(['I-R2-2']);
     expect(room.report).toContain('操作：断网后从本地打开，选择星期一 预期：显示数学且无网络请求');
+    expect(room.report).toContain('上游完成后可执行。 一般事项随验收核对。');
     expect(room.report).toContain('上游：T1 定义课程数据');
     expect((await app.inject(url + '/report')).body).toBe(room.report + '\n');
     expect((await app.inject(url + '/handoff')).json().plan.tasks).toHaveLength(2);

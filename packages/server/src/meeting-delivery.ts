@@ -168,6 +168,7 @@ export function deliveryMarkdown(title: string, agenda: string, review: FocusedR
   const usedEvidence = new Map(review.evidence.map((item) => [item.id, item.label]));
   const issues = review.issues ?? [];
   const unresolved = new Set(review.openIssueIds);
+  const gates = new Set(issues.filter((issue) => issue.impact !== 'minor' && unresolved.has(issue.id)).map(({ id }) => id));
   const checks = new Map(review.checks.map((item) => [item.issueId, item]));
   const sourceLabel = (source: Finding) => source.evidenceIds.map((id) => usedEvidence.get(id)).filter(Boolean).join('、');
   return [
@@ -185,7 +186,9 @@ export function deliveryMarkdown(title: string, agenda: string, review: FocusedR
       '### ' + task.id + ' · ' + task.title, '',
       '- 阶段与负责人：' + task.stage + ' · ' + task.owner,
       '- 上游：' + (task.dependsOn.map((id) => id + ' ' + titles.get(id)).join('、') || '可独立开始'),
-      '- 开始条件：' + (task.state === 'conditional' || task.issueIds.some((id) => unresolved.has(id)) ? '核对本任务关联的待决事项。' : '上游完成后可执行。'),
+      '- 开始条件：' + (task.state === 'conditional' || task.issueIds.some((id) => gates.has(id))
+        ? '先确认本任务关联的关键争议。'
+        : '上游完成后可执行。' + (task.issueIds.some((id) => unresolved.has(id)) ? ' 一般事项随验收核对。' : '')),
       '', task.objective, '', '**实现步骤**', '', list(task.steps), '', '**计划产物**', '', list(task.artifacts), '',
       '**验收步骤与预期结果**', '',
       ...task.acceptance.map((check, index) => (index + 1) + '. 操作：' + check.procedure + ' 预期：' + check.expected),

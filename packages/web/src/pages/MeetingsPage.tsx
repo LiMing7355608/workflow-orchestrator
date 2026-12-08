@@ -299,7 +299,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
             {room.reportStale && <p className="text-xs text-warning">已收到新材料，可以更新计划。</p>}
             {!room.focused && <p className="text-xs text-muted">历史摘要可继续查看。生成完整计划书后可发起 PM 交接。</p>}
             {room.reportOutcome === 'unresolved' && <p className="text-xs text-warning">有条件交付 · 请先核对待决事项与受影响任务。</p>}
-            {room.focused?.plan && <MeetingTaskPlan tasks={room.focused.plan.tasks} unconfirmed={room.focused.openIssueIds} />}
+            {room.focused?.plan && <MeetingTaskPlan tasks={room.focused.plan.tasks} review={room.focused} />}
             <MarkdownDocument title="开发计划书 Markdown" text={room.report} filename="solution.md" downloadHref={reportUrl} />
             <div className="flex flex-wrap gap-2">
               {room.canHandoff && !room.linkedRunId &&

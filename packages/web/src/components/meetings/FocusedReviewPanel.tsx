@@ -20,6 +20,7 @@ export function FocusedReviewPanel({ room, onAdjudicate }: { room: MeetingView; 
   const phase = stages.indexOf(review.phase);
   const unresolved = new Set(review.openIssueIds);
   const issues = review.issues ?? [];
+  const pendingCritical = issues.filter((issue) => unresolved.has(issue.id) && issue.impact !== 'minor').length;
   const reviewers = review.reviews.filter((item) => item.approach).length;
   return <Card className="overflow-hidden" aria-label="提案与复核">
     <div className="studio-panel-padded">
@@ -40,7 +41,7 @@ export function FocusedReviewPanel({ room, onAdjudicate }: { room: MeetingView; 
     <div className="studio-panel-padded space-y-3">
       {review.outcome && <div className="flex flex-wrap items-center gap-2">
         <Badge dot tone={review.outcome === 'converged' ? 'green' : 'amber'}>{review.outcome === 'converged' ? '可交接 PM' : '有条件交付'}</Badge>
-        <span className="text-xs text-muted">{unresolved.size} 项待确认 · {review.checks.length} 项差异复验</span>
+        <span className="text-xs text-muted">{pendingCritical} 项关键待确认 · {unresolved.size - pendingCritical} 项一般核对 · {review.checks.length} 项差异复验</span>
         {room.needsAdjudication && review === current && <Button variant="secondary" size="sm" onClick={onAdjudicate}>打开人工裁决</Button>}
       </div>}
       {review.warnings.map((warning) => <p key={warning} className="text-xs text-warning">{warning}</p>)}
@@ -69,15 +70,18 @@ export function FocusedReviewPanel({ room, onAdjudicate }: { room: MeetingView; 
   </Card>;
 }
 
-export function MeetingTaskPlan({ tasks, unconfirmed }: { tasks: MeetingTask[]; unconfirmed?: string[] }) {
+export function MeetingTaskPlan({ tasks, review }: { tasks: MeetingTask[]; review: FocusedMeetingReview }) {
   const [selected, setSelected] = useState<string>();
   const titles = new Map(tasks.map(({ id, title }) => [id, title]));
+  const open = new Set(review.openIssueIds);
+  const gates = new Set(review.issues?.filter(({ id, impact }) => impact !== 'minor' && open.has(id)).map(({ id }) => id));
   return <section aria-label="开发任务拆解" className="space-y-2 rounded-studio border border-line bg-surface p-3">
     <PanelHeading title={<span className="flex items-center gap-2"><GitBranch aria-hidden="true" className="size-4 text-accent" />开发任务与依赖</span>}
       detail={tasks.length + ' 项任务 · 展开查看实现步骤与验收'} />
     <div className="divide-y divide-line">
       {tasks.map((task) => {
-        const conditional = task.state === 'conditional' || task.issueIds.some((id) => unconfirmed?.includes(id));
+        const conditional = task.state === 'conditional' || task.issueIds.some((id) => gates.has(id));
+        const checkDuringAcceptance = !conditional && task.issueIds.some((id) => open.has(id));
         const expanded = selected === task.id;
         return <section key={task.id} className="min-w-0 py-2" id={'meeting-task-' + task.id}>
           <button type="button" aria-expanded={expanded} aria-controls={'meeting-task-body-' + task.id}
@@ -88,6 +92,7 @@ export function MeetingTaskPlan({ tasks, unconfirmed }: { tasks: MeetingTask[]; 
           </button>
           <div className="flex flex-wrap items-center gap-1 px-1 text-[11px] text-muted">
             <span>{task.owner}</span>
+            {checkDuringAcceptance && <span className="rounded-md bg-subtle px-1.5 py-0.5">随验收核对</span>}
             {task.dependsOn.map((id) => <button key={id} type="button" onClick={() => {
               setSelected(id);
               document.getElementById('meeting-task-' + id)?.scrollIntoView({ block: 'nearest' });
