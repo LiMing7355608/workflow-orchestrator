@@ -30,8 +30,10 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
 }) {
   const id = useId();
   const anchor = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const generation = useRef(0);
   const [open, setOpen] = useState(false);
+  const [above, setAbove] = useState(false);
   const [query, setQuery] = useState('');
   const [directory, setDirectory] = useState<ModelDirectory>();
   const [loading, setLoading] = useState(false);
@@ -90,44 +92,63 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
   function choose(model: string) {
     onChange(model);
     setOpen(false);
+    trigger.current?.focus();
   }
 
-  return <div ref={anchor} className="relative min-w-0 space-y-1.5" onKeyDown={(event) => {
-    if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); anchor.current?.querySelector('button')?.focus(); }
+  return <div ref={anchor} className="relative min-w-0 space-y-1.5" onBlur={(event) => {
+    if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+  }} onKeyDown={(event) => {
+    if (open && event.key === 'Escape') { event.stopPropagation(); setOpen(false); trigger.current?.focus(); }
   }}>
     <span id={id + '-label'} className="block text-xs font-medium text-muted">{label}</span>
-    <button type="button" aria-labelledby={id + '-label ' + id + '-choice'} aria-expanded={open}
+    <button ref={trigger} type="button" aria-labelledby={id + '-label ' + id + '-choice'} aria-expanded={open}
       aria-controls={id + '-choices'} disabled={!available || disabled}
-      className={cn('flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-line bg-surface px-2.5 text-left text-xs text-ink transition-colors hover:border-accent/40 disabled:bg-subtle disabled:text-muted',
+      className={cn('studio-control flex w-full min-w-0 items-center justify-between gap-2 text-left text-xs',
         open && 'border-accent/50 ring-2 ring-accent/10')}
-      onClick={() => { setOpen(!open); if (!open) { setQuery(''); void refresh(); } }}>
+      onClick={(event) => {
+        setOpen(!open);
+        if (open) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        setAbove(bounds.top > 230 && innerHeight - bounds.bottom < 300);
+        setQuery('');
+        void refresh();
+      }}>
       <span id={id + '-choice'} className="truncate">{selected?.name ?? (value ? modelLabel(value) : defaultLabel)}</span>
       <ChevronDown className={cn('size-4 shrink-0 text-muted', open && 'rotate-180')} />
     </button>
     {(!available || !discovers) && <p className="text-[11px] text-muted">{available ? '可填写客户端支持的模型 ID。' : '模型由所选客户端配置。'}</p>}
-    {open && <div id={id + '-choices'} className="absolute z-30 mt-1 w-full min-w-0 rounded-xl border border-line bg-surface p-2 shadow-lg">
+    {open && <div id={id + '-choices'} className="studio-popover" data-placement={above ? 'above' : 'below'}>
       <div className="flex gap-1.5">
         <input autoFocus aria-label="搜索或填写模型 ID" value={query} maxLength={512} placeholder="搜索或填写模型 ID"
           onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (query.trim()) choose(matching[0]?.id ?? query.trim()); } }}
-          className="h-8 w-full min-w-0 rounded-md border border-line bg-subtle/40 px-2 text-xs text-ink" />
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              if (query.trim()) choose(directory?.models.find((model) => model.id === query.trim() || model.name === query.trim())?.id ?? query.trim());
+            }
+            if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              anchor.current?.querySelector<HTMLButtonElement>('[data-model-option]')?.focus();
+            }
+          }}
+          className="studio-control studio-control-small w-full" />
         {discovers && <button type="button" aria-label="刷新模型列表" title="刷新模型列表" disabled={loading} onClick={() => void refresh(true)}
           className="grid size-8 shrink-0 place-items-center rounded-md text-muted hover:bg-subtle hover:text-accent">
           <RefreshCw className={cn('size-3.5', loading && 'animate-spin motion-reduce:animate-none')} />
         </button>}
       </div>
       <div className="mt-1 max-h-48 overflow-auto overscroll-contain">
-        {!filter && <button type="button" onClick={() => choose('')} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs text-muted hover:bg-subtle">
+        {!filter && <button type="button" data-model-option onClick={() => choose('')} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs text-muted hover:bg-subtle">
           <CircleHelp className="size-3.5 shrink-0" /><span className="truncate">{defaultLabel}</span>{!value && <Check className="ml-auto size-3.5 text-accent" />}
         </button>}
-        {matching.slice(0, 80).map((model) => <button key={model.id} type="button" onClick={() => choose(model.id)}
+        {matching.slice(0, 80).map((model) => <button key={model.id} type="button" data-model-option onClick={() => choose(model.id)}
           className={cn('flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-subtle', model.id === value && 'bg-accent-soft')}>
           <span className="min-w-0 flex-1"><span className="block truncate text-xs font-medium text-ink">{model.name}</span>
             {model.group && <span className="block truncate text-[10px] text-muted">{model.group}</span>}</span>
           {model.reasoning?.levels.length ? <span className="shrink-0 text-[10px] text-muted">{model.reasoning.levels.length} 档</span> : null}
           {model.id === value && <Check className="size-3.5 shrink-0 text-accent" />}
         </button>)}
-        {filter && !matching.some((model) => model.id === query.trim()) && <button type="button" onClick={() => choose(query.trim())}
+        {filter && !matching.some((model) => model.id === query.trim()) && <button type="button" data-model-option onClick={() => choose(query.trim())}
           className="w-full rounded-md px-2 py-2 text-left text-xs text-accent [overflow-wrap:anywhere] hover:bg-accent-soft">使用 ID {query.trim()}</button>}
       </div>
       {(loading || directory || failure) && <p role="status" className="mt-1 flex items-center gap-1 border-t border-line px-2 pt-1.5 text-[10px] leading-4 text-muted">

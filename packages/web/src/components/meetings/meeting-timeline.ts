@@ -3,7 +3,11 @@ import { isMeetingHost, type MeetingSpeaker } from './MeetingFlow';
 
 type TimelineEntry = MeetingView['messages'][number] & {
   speaker: MeetingSpeaker | null;
-  phase?: '提案' | '复核' | '已中断' | '调用失败';
+  phase?: '提案' | '复核' | '主持判断' | '人工裁决' | '已中断' | '回复格式' | '接口超时' | '连接中断' | '输出截断' | '接口错误' | '调用失败';
+  tone?: 'blue' | 'violet' | 'green' | 'red' | 'amber' | 'neutral';
+  stance?: '支持' | '有异议' | '暂不表态';
+  requestId?: string;
+  attempts?: number;
   reasoning?: ReasoningReceipt;
 }
 
@@ -12,27 +16,37 @@ export function meetingTimeline(room: MeetingView, turns: AgentInterval[]): Time
     const speaker = message.kind === 'human' ? null : message.kind === 'host' ? 'host' : `role:${message.author}` as const;
     const call = turns.find((turn) => turn.round === message.round && turn.finishedAt && turn.finishedAt <= message.at &&
       (speaker === 'host' ? isMeetingHost(turn) : Boolean(speaker) && !isMeetingHost(turn) && turn.lane === message.author));
-    return { ...message, speaker, model: message.model ?? call?.model, reasoning: call?.reasoning };
+    const phase = message.kind === 'host' ? '主持判断' : message.kind === 'human' && message.text.startsWith('### 人工裁决\n') ? '人工裁决' : undefined;
+    return { ...message, speaker, model: message.model ?? call?.model, reasoning: call?.reasoning,
+      phase, tone: phase === '主持判断' ? 'violet' : phase === '人工裁决' ? 'green' : undefined, attempts: call?.attempts };
   });
   for (const round of room.reviewRounds ?? []) {
     const proposal = round.proposal;
     const call = proposal && turns.find((turn) => turn.round === round.number && turn.title === '拟定待复核提案' && turn.status === 'completed' && turn.finishedAt);
     if (call?.finishedAt && proposal) entries.push({ id: proposal.id, at: call.finishedAt, kind: 'host', author: '主持人', speaker: 'host',
-      text: proposal.text, round: round.number, model: call.model, reasoning: call.reasoning, phase: '提案' });
+      text: proposal.text, round: round.number, model: call.model, reasoning: call.reasoning, phase: '提案', attempts: call.attempts });
     for (const vote of round.votes) {
       const review = turns.find((turn) => turn.round === round.number && turn.lane === vote.role && turn.title.startsWith('复核 · ') && turn.status === 'completed' && turn.finishedAt);
       if (!review?.finishedAt) continue;
-      const label = { support: '支持', object: '有异议', abstain: '暂不表态' }[vote.stance];
+      const label = ({ support: '支持', object: '有异议', abstain: '暂不表态' } as const)[vote.stance];
       entries.push({ id: review.id, at: review.finishedAt, kind: 'agent', author: vote.role, speaker: `role:${vote.role}`,
-        text: `**${label}** · ${vote.reasoning}`, round: round.number, model: review.model, reasoning: review.reasoning, phase: '复核' });
+        text: vote.reasoning, round: round.number, model: review.model, reasoning: review.reasoning,
+        phase: '复核', stance: label, attempts: review.attempts });
     }
   }
   for (const turn of turns) {
     if (!turn.finishedAt || !['failed', 'interrupted'].includes(turn.status)) continue;
     const host = isMeetingHost(turn);
     const name = turn.lane ?? turn.agentLabel;
+    const kind = turn.diagnostic?.kind ?? (/会议阶段的结果格式|会议结果的格式/.test(turn.error ?? '') ? 'format' :
+      /模型接口超时/.test(turn.error ?? '') ? 'timeout' : undefined);
+    const labels = { format: '回复格式', timeout: '接口超时', connection: '连接中断', truncated: '输出截断', http: '接口错误', response: '接口错误' } as const;
+    const interrupted = turn.status === 'interrupted';
     entries.push({ id: turn.id, at: turn.finishedAt, kind: host ? 'host' : 'agent', author: name, speaker: host ? 'host' : `role:${name}`,
-      text: turn.error ?? turn.title, round: turn.round, model: turn.model, reasoning: turn.reasoning, phase: turn.status === 'failed' ? '调用失败' : '已中断' });
+      text: turn.error ?? turn.title, round: turn.round, model: turn.model, reasoning: turn.reasoning,
+      phase: interrupted ? '已中断' : kind ? labels[kind] : '调用失败',
+      tone: interrupted ? 'neutral' : kind === 'format' || kind === 'timeout' || kind === 'truncated' ? 'amber' : 'red',
+      requestId: turn.diagnostic?.requestId, attempts: turn.attempts });
   }
   return entries.sort((left, right) => left.at.localeCompare(right.at));
 }

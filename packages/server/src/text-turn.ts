@@ -1,4 +1,4 @@
-import { buildAgentArgv, createParser, type AgentEvent, type AgentProfile, type AgentRunner } from '@orchestrator/core';
+import { buildAgentArgv, createParser, type AgentEvent, type AgentProfile, type AgentRunner, type AgentRunResult } from '@orchestrator/core';
 import { z } from 'zod';
 import { withReasoning } from './reasoning.js';
 
@@ -50,12 +50,21 @@ export async function runTextTurn(runner: AgentRunner, agent: AgentProfile, turn
   const result = await runner.run(withReasoning(agent, {
     runId: turn.runId, nodeId: turn.nodeId, agentId: agent.id, bin: agent.launch.bin,
     argv, cwd: turn.cwd, policy, model: turn.model, reasoningEffort: turn.reasoningEffort, sessionId: turn.sessionId, signal: turn.signal,
-    stdin: agent.launch.stdin ? turn.prompt : undefined, prompt: turn.prompt, timeoutMs: Math.min(agent.timeoutMs, turn.timeoutMs ?? 180_000),
+    stdin: agent.launch.stdin ? turn.prompt : undefined, prompt: turn.prompt,
+    timeoutMs: Math.min(agent.timeoutMs, turn.timeoutMs ?? (agent.transport === 'http-model' ? agent.timeoutMs : 180_000)),
   }, turn.reasoningEffort), (chunk) => collect(parser.push(chunk)));
   collect(parser.finish());
   turn.signal?.throwIfAborted();
-  if (!result.ok) throw new Error(result.error || 'Agent 调用未完成，请检查客户端并重试。');
-  return [final, text, result.output].filter(Boolean);
+  if (!result.ok) throw new TextTurnFailure(result);
+  return [...new Set([final, text, result.output].filter(Boolean))];
+}
+
+export class TextTurnFailure extends Error {
+  readonly diagnostic?: AgentRunResult['diagnostic'];
+  constructor(result: AgentRunResult) {
+    super(result.error || 'Agent 调用未完成，请检查客户端并重试。');
+    this.diagnostic = result.diagnostic ?? (result.timedOut ? { kind: 'timeout' } : undefined);
+  }
 }
 
 export class InvalidTurnOutput extends Error {}

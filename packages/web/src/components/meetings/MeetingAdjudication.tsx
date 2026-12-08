@@ -1,0 +1,131 @@
+import { ClipboardCheck, MessageSquarePlus, Scale } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { submitMeetingAdjudication } from '../../lib/api';
+import type { MeetingAdjudication as Batch, MeetingView } from '../../types/operations';
+import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { EmptyState } from '../ui/EmptyState';
+import { MarkdownText } from '../ui/MarkdownDocument';
+import { ReadableReply } from '../ui/ReadableReply';
+import { Notice, PanelHeading } from '../ui/Workspace';
+
+export function MeetingAdjudication({ room, busy, clarifying, onClarify, onSaved }: {
+  room: MeetingView; busy: boolean; clarifying: boolean; onClarify: () => void; onSaved: () => void;
+}) {
+  const batches = room.adjudications ?? [];
+  const pending = batches.slice().reverse().find((batch) => !batch.reply);
+  const history = batches.filter((batch) => batch.reply).reverse();
+  const review = room.reviewRounds?.slice().reverse().find((round) => round.decision?.outcome === 'needs_human');
+  const hasProposal = room.reviewRounds?.some((round) => round.proposal);
+  return <Card className="divide-y divide-line" aria-label="人工裁决">
+    <div className="studio-panel-padded">
+      <PanelHeading title={<span className="flex items-center gap-2"><Scale aria-hidden="true" className="size-4 text-accent" />人工裁决</span>}
+        detail={pending ? `第 ${pending.round} 轮 · ${pending.questions.length} 项需要你确认` : undefined}
+        actions={hasProposal && (!pending || pending.questions.every((question) => !question.recommendation)) &&
+          <Button variant="secondary" size="sm" disabled={busy} onClick={onClarify}>
+            <MessageSquarePlus aria-hidden="true" className="size-4" />{clarifying ? '主持人正在梳理…' : '请主持人梳理'}
+          </Button>} />
+    </div>
+    {pending ? <DecisionForm key={pending.id} batch={pending} room={room} busy={busy} onSaved={onSaved} /> :
+      room.needsAdjudication ? <div className="studio-panel-padded space-y-3">
+        <Notice tone="warning">请主持人把上一轮待决事项拆成问题，再逐项裁决。</Notice>
+        {review?.decision?.reason && <ReadableReply text={review.decision.reason} previewAt={380} action="查看主持判断" />}
+      </div> : !history.length && <EmptyState icon={ClipboardCheck} title="没有待裁决事项"
+        description={hasProposal ? '可以请主持人核对当前提案，并整理需要你决定的事项。' : '提案生成后，可在这里核对和回复待决问题。'}
+        className="py-8" />}
+    {history.length > 0 && <section className="studio-panel-padded space-y-2">
+      <PanelHeading title="裁决记录" />
+      {history.map((batch) => <details key={batch.id} className="studio-disclosure">
+        <summary className="cursor-pointer">
+          第 {batch.round} 轮 · {batch.questions.length} 项 · {batch.reply!.actor}
+          <time className="ml-2 text-muted" dateTime={batch.reply!.at}>{new Date(batch.reply!.at).toLocaleString('zh-CN')}</time>
+        </summary>
+        <dl className="mt-2 space-y-3">
+          {batch.questions.map((question) => <div key={question.id}>
+            <dt className="font-semibold">{question.title}</dt>
+            <dd className="mt-1"><MarkdownText text={batch.reply!.answers.find((answer) => answer.questionId === question.id)?.text ?? ''} /></dd>
+          </div>)}
+        </dl>
+      </details>)}
+    </section>}
+  </Card>;
+}
+
+function DecisionForm({ batch, room, busy, onSaved }: { batch: Batch; room: MeetingView; busy: boolean; onSaved: () => void }) {
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [error, setError] = useState('');
+  const [sending, setSending] = useState(false);
+  const evidence = room.reviewRounds?.find((round) => round.number === batch.round)?.evidence ?? [];
+  const remaining = batch.questions.filter((question) => !answers[question.id]?.trim()).length;
+
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (remaining || sending || busy) return;
+    setSending(true);
+    setError('');
+    try {
+      await submitMeetingAdjudication(room.id, batch.id, batch.questions.map(({ id }) => ({ questionId: id, text: answers[id]!.trim() })));
+      onSaved();
+    } catch (failure) { setError((failure as Error).message); }
+    finally { setSending(false); }
+  }
+
+  return <form onSubmit={(event) => void send(event)}>
+    <div className="studio-panel-padded">
+      <details className="studio-disclosure">
+        <summary className="cursor-pointer font-medium">主持判断与裁决背景</summary>
+        <div className="mt-2"><ReadableReply text={batch.reason} /></div>
+      </details>
+    </div>
+    <ol className="divide-y divide-line">
+      {batch.questions.map((question, index) => {
+        const field = 'adjudication-' + question.id;
+        const links = evidence.filter(({ id }) => question.evidenceIds.includes(id));
+        return <li className="decision-question studio-panel-padded" key={question.id}>
+          <div className="flex items-start gap-2.5">
+            <span className="decision-index" aria-hidden="true">{index + 1}</span>
+            <div className="min-w-0 space-y-1.5">
+              <h3 className="text-sm font-semibold text-ink [overflow-wrap:anywhere]">{question.title}</h3>
+              <MarkdownText text={question.question} />
+              {question.context && <MarkdownText text={question.context} className="decision-context" />}
+              {links.length > 0 && <details className="text-xs text-muted">
+                <summary className="cursor-pointer text-accent">查看依据 · {links.length} 项</summary>
+                <dl className="mt-1 space-y-2">
+                  {links.map((link) => <div key={link.id}><dt className="font-medium">{link.label}</dt>
+                    <dd className="mt-0.5 [overflow-wrap:anywhere]">{link.excerpt}</dd></div>)}
+                </dl>
+              </details>}
+            </div>
+          </div>
+          {question.recommendation && <aside className="decision-recommendation" aria-label={question.title + '的推荐回复'}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-accent">推荐回复</span>
+              <Button size="sm" variant="secondary" disabled={sending || busy} onClick={() => {
+                setAnswers((previous) => ({ ...previous, [question.id]: question.recommendation! }));
+                document.getElementById(field)?.focus();
+              }}>填入推荐</Button>
+            </div>
+            <MarkdownText text={question.recommendation} />
+          </aside>}
+          <label htmlFor={field} className="space-y-1 text-xs font-medium text-muted">
+            <span>你的裁决 · {question.title}</span>
+            <textarea className="studio-control w-full" id={field} value={answers[question.id] ?? ''} rows={3} required maxLength={1500}
+              placeholder="输入或修改回复" disabled={sending || busy}
+              onChange={(event) => {
+                const text = event.target.value;
+                setAnswers((previous) => ({ ...previous, [question.id]: text }));
+              }} />
+          </label>
+        </li>;
+      })}
+    </ol>
+    <footer className="studio-panel-padded space-y-2 border-t border-line">
+      {error && <Notice tone="error">{error}</Notice>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Badge tone={remaining ? 'amber' : 'green'} dot>{remaining ? `还有 ${remaining} 项待填写` : '已填写全部裁决'}</Badge>
+        <Button type="submit" disabled={remaining > 0 || sending || busy}>{sending ? '正在提交…' : '提交裁决'}</Button>
+      </div>
+    </footer>
+  </form>;
+}

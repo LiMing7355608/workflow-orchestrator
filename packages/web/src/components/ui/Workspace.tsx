@@ -37,7 +37,7 @@ export function Notice({ children, tone = 'info' }: { children: ReactNode; tone?
 }
 
 export function WorkspaceTabs<T extends string>({ items, active, onChange, label, panel }: {
-  items: ReadonlyArray<{ id: T; label: string }>; active: T; onChange: (id: T) => void; label: string; panel: string;
+  items: ReadonlyArray<{ id: T; label: string; indicator?: string }>; active: T; onChange: (id: T) => void; label: string; panel: string;
 }) {
   return <div className="studio-tabs" role="tablist" aria-label={label}>
     {items.map((item, index) => <button key={item.id} id={`${panel}-${item.id}`} type="button" role="tab"
@@ -49,7 +49,7 @@ export function WorkspaceTabs<T extends string>({ items, active, onChange, label
         event.preventDefault();
         onChange(items[next]!.id);
         document.getElementById(`${panel}-${items[next]!.id}`)?.focus();
-      }}>{item.label}</button>)}
+      }}>{item.label}{item.indicator && <><span className="studio-tab-indicator" aria-hidden="true" /><span className="sr-only">（{item.indicator}）</span></>}</button>)}
   </div>;
 }
 

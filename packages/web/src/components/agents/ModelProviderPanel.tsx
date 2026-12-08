@@ -1,24 +1,30 @@
-import { KeyRound, Link2, Loader2, Plus } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { KeyRound, Radio, Plus } from 'lucide-react';
+import { useId, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { discoverModelProvider, fetchModelProviders, removeModelProvider, saveModelProvider } from '../../lib/api';
+import { checkModelProvider, discoverModelProvider, fetchModelProviders, removeModelProvider, saveModelProvider } from '../../lib/api';
 import { useApiResource } from '../../lib/use-api';
 import type { ModelDirectory, ModelProvider, ModelProviderSettings } from '../../types/agent';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
+import { EmptyState } from '../ui/EmptyState';
+import { ConfirmDialog, Notice, PanelHeading } from '../ui/Workspace';
 
 const empty: ModelProviderSettings = { label: '', protocol: 'openai', baseUrl: '' };
-const field = 'min-h-9 w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-xs text-ink';
+const field = 'studio-control w-full text-xs';
 const label = 'block min-w-0 space-y-1.5 text-xs font-medium text-muted';
-const protocols = { openai: 'OpenAI 兼容', anthropic: 'Anthropic Messages' };
+const protocols = { openai: 'OpenAI Chat Completions', anthropic: 'Anthropic Messages' };
+type Action = 'read' | 'check' | 'save' | 'delete';
 
-export function ModelProviderPanel({ onChanged }: { onChanged: () => void }) {
-  const { data: profiles, source, reload } = useApiResource(fetchModelProviders, []);
+export function ModelProviderPanel() {
+  const { data: profiles, source, reload, loading } = useApiResource(fetchModelProviders, []);
   const [form, setForm] = useState<ModelProviderSettings>();
   const [directory, setDirectory] = useState<ModelDirectory>();
-  const [pending, setPending] = useState(false);
+  const [actionType, setActionType] = useState<Action>();
+  const pending = Boolean(actionType);
   const [error, setError] = useState('');
+  const [checked, setChecked] = useState<Awaited<ReturnType<typeof checkModelProvider>>>();
   const [deleting, setDeleting] = useState<string>();
+  const keyHint = useId();
   const original = profiles.find((item) => item.id === form?.id);
   const hasSavedKey = original?.hasKey && original.baseUrl === form?.baseUrl && original.protocol === form?.protocol;
 
@@ -29,12 +35,13 @@ export function ModelProviderPanel({ onChanged }: { onChanged: () => void }) {
     } else setForm({ ...empty });
     setDeleting(undefined);
     setDirectory(undefined);
+    setChecked(undefined);
     setError('');
   }
 
-  async function action(kind: 'read' | 'save' | 'delete', id?: string) {
+  async function action(kind: Action, id?: string) {
     if (pending || kind !== 'delete' && !form) return;
-    setPending(true);
+    setActionType(kind);
     setError('');
     try {
       if (kind === 'delete' && id) {
@@ -45,21 +52,26 @@ export function ModelProviderPanel({ onChanged }: { onChanged: () => void }) {
         if (!form.model?.trim()) throw new Error('请选择默认模型或填写模型 ID。');
         await saveModelProvider(form);
         setForm(undefined);
-      } else if (form) {
+      } else if (form && kind === 'read') {
         setDirectory(await discoverModelProvider(form));
+        return;
+      } else if (form && kind === 'check') {
+        setChecked(undefined);
+        setChecked(await checkModelProvider(form));
         return;
       }
       reload();
-      onChanged();
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
-      setPending(false);
+      setActionType(undefined);
     }
   }
 
   function patch(change: Partial<ModelProviderSettings>) {
     if (form) setForm({ ...form, ...change });
+    setChecked(undefined);
+    setError('');
     if ('baseUrl' in change || 'protocol' in change || 'apiKey' in change) setDirectory(undefined);
   }
 
@@ -69,28 +81,24 @@ export function ModelProviderPanel({ onChanged }: { onChanged: () => void }) {
   }
 
   return <Card className="space-y-3 p-4 sm:p-5">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-ink"><Link2 className="size-4 text-accent" />自定义模型接口</h2>
-        <p className="mt-1 text-xs text-muted">接入服务地址和 API 密钥，用于规格访谈、会议、任务拆解和文本审查。</p>
-      </div>
-      {!form && <Button type="button" variant="secondary" size="sm" onClick={() => edit()} disabled={source !== 'live'}>
+    <PanelHeading title="自定义模型接口" detail="用于规格访谈、会议、任务拆解和文本审查。"
+      actions={!form && <Button type="button" variant="secondary" size="sm" onClick={() => edit()} disabled={source !== 'live'}>
         <Plus className="size-4" />添加接口
-      </Button>}
-    </div>
+      </Button>} />
+    {loading && !profiles.length && <Notice tone="loading">正在读取模型接口…</Notice>}
+    {!loading && !form && !profiles.length && <EmptyState icon={Radio} title="还没有网页 API 接口"
+      description="添加服务商的 API 地址、密钥和模型 ID 后，可以发起短回复检查。" className="py-8" />}
     {profiles.map((profile) => <div key={profile.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-line px-3 py-2.5">
       <div className="min-w-0 flex-1">
         <p className="break-words text-xs font-semibold text-ink">{profile.label}<span className="ml-2 font-normal text-muted">{protocols[profile.protocol]}</span></p>
         <p className="mt-0.5 truncate text-[11px] text-muted" title={profile.baseUrl}>{profile.model} · {profile.baseUrl}</p>
       </div>
-      <Button variant="ghost" size="sm" disabled={pending} onClick={() => edit(profile)}>编辑</Button>
-      {deleting === profile.id ? <>
-        <Button size="sm" variant="secondary" className="text-danger" disabled={pending} onClick={() => void action('delete', profile.id)}>确认移除</Button>
-        <Button size="sm" variant="ghost" onClick={() => setDeleting(undefined)}>取消</Button>
-      </> : <Button variant="ghost" size="sm" disabled={pending} onClick={() => setDeleting(profile.id)}>移除</Button>}
+      <Button variant="ghost" size="sm" disabled={pending} aria-label={`编辑 ${profile.label}`} onClick={() => edit(profile)}>编辑</Button>
+      <Button variant="ghost" size="sm" disabled={pending} aria-label={`移除 ${profile.label}`} onClick={() => setDeleting(profile.id)}>移除</Button>
     </div>)}
     {form && <form onSubmit={save} className="space-y-3 rounded-xl border border-line bg-subtle/25 p-3 sm:p-4">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <fieldset disabled={pending} className="space-y-3">
+      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <label className={label}><span>显示名称</span><input className={field} value={form.label} required maxLength={60}
           placeholder="例如 公司模型网关" onChange={(event) => patch({ label: event.target.value })} /></label>
         <label className={label}><span>接口协议</span><select className={field} value={form.protocol} onChange={(event) =>
@@ -100,9 +108,10 @@ export function ModelProviderPanel({ onChanged }: { onChanged: () => void }) {
         <label className={label}><span>服务地址（Base URL）</span><input className={field} type="url" value={form.baseUrl} required
           placeholder="https://example.com/v1" onChange={(event) => patch({ baseUrl: event.target.value })} /></label>
         <label className={label}><span className="flex items-center gap-1"><KeyRound className="size-3" />API 密钥</span>
-          <input className={field} autoComplete="off" value={form.apiKey ?? ''} type="password"
+          <input className={field} autoComplete="off" value={form.apiKey ?? ''} type="password" aria-describedby={keyHint}
             placeholder={hasSavedKey ? '已保存，留空沿用' : '填写密钥，本机免鉴权服务可留空'}
-            onChange={(event) => patch({ apiKey: event.target.value || undefined })} /></label>
+            onChange={(event) => patch({ apiKey: event.target.value || undefined })} />
+          <span id={keyHint} className="block font-normal">更换服务地址或协议时，请重新填写密钥。</span></label>
         <label className={label}><span>默认模型 ID</span><input className={field} value={form.model ?? ''}
           placeholder="使用接口返回的模型 ID" onChange={(event) => patch({ model: event.target.value || undefined })} /></label>
         {directory?.models.length ? <label className={label}><span>接口返回 {directory.models.length} 个模型</span>
@@ -112,17 +121,43 @@ export function ModelProviderPanel({ onChanged }: { onChanged: () => void }) {
             {directory.models.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
           </select></label> : null}
       </div>
+      <details className="studio-disclosure">
+        <summary className="cursor-pointer font-medium">高级参数</summary>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label className={label}><span>单次时限（秒）</span><input className={field} type="number" min={30} max={900}
+            value={form.timeoutSeconds ?? ''} placeholder="240" onChange={(event) =>
+              patch({ timeoutSeconds: event.target.value ? event.target.valueAsNumber : undefined })} /></label>
+          <label className={label}><span>输出 Token 上限</span><input className={field} type="number" min={64} max={32768}
+            value={form.maxOutputTokens ?? ''} placeholder="沿用接口默认值" onChange={(event) =>
+              patch({ maxOutputTokens: event.target.value ? event.target.valueAsNumber : undefined })} /></label>
+          <label className="flex min-h-9 items-center gap-2">
+            <input type="checkbox" checked={form.streaming !== false} onChange={(event) => patch({ streaming: event.target.checked })} />
+            流式输出
+          </label>
+        </div>
+        <p className="mt-1 text-xs text-muted">主持会议的总时限仍会限制当前调用。</p>
+      </details>
+      </fieldset>
+      {checked && <Notice tone="success">已收到 {checked.model} 的回复 · {(checked.timeMs / 1000).toFixed(1)} 秒
+        {checked.requestId && <p className="[overflow-wrap:anywhere]">请求 ID {checked.requestId}</p>}</Notice>}
+      {error && <Notice tone="error">{error}</Notice>}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" variant="secondary" disabled={pending || !form.label.trim() || !form.baseUrl.trim()}
-          onClick={() => void action('read')}>{pending ? <Loader2 className="size-3.5 animate-spin" /> : null}读取模型</Button>
+          onClick={() => void action('read')}>{actionType === 'read' ? '正在读取…' : '读取模型'}</Button>
+        <Button type="button" size="sm" variant="secondary" disabled={pending || !form.model?.trim() || !form.label.trim() || !form.baseUrl.trim()}
+          onClick={() => void action('check')}>{actionType === 'check' ? '等待接口回复…' : '发送短回复检查'}</Button>
         {directory && !directory.models.length && <span className="text-xs text-muted">接口未列出模型，可手动填写。</span>}
         <div className="ml-auto flex flex-wrap gap-2">
           <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => { setForm(undefined); setError(''); }}>取消</Button>
-          <Button type="submit" size="sm" disabled={pending}>保存接口</Button>
+          <Button type="submit" size="sm" disabled={pending}>{actionType === 'save' ? '正在保存…' : '保存接口'}</Button>
         </div>
       </div>
     </form>}
-    {error && <p role="alert" className="text-xs text-danger">{error}</p>}
+    {!form && error && <Notice tone="error">{error}</Notice>}
+    <ConfirmDialog open={Boolean(deleting)} action="移除接口" busy={pending} title="移除模型接口"
+      onCancel={() => setDeleting(undefined)} onConfirm={() => void action('delete', deleting)}>
+      使用该接口的历史记录仍可读取。继续调用时需要选择可用的模型接口。
+    </ConfirmDialog>
     {!form && profiles.length > 0 && <div className="text-xs text-muted">在 <Link to="/new" className="font-medium text-accent hover:underline">新建运行</Link> 或会议里选择已添加的接口。</div>}
   </Card>;
 }

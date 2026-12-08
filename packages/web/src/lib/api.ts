@@ -29,8 +29,11 @@ async function operation<T>(path: string, method: 'GET' | 'POST' | 'DELETE', bod
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const data = await response.json().catch(() => null) as (T & { message?: string }) | null;
-  if (!response.ok || !data) throw new Error(data?.message ?? '操作失败，请检查本地服务后重试。');
+  const data = await response.json().catch(() => null) as (T & { message?: string; diagnostic?: { requestId?: string } }) | null;
+  if (!response.ok || !data) {
+    const message = data?.message ?? '操作失败，请检查本地服务后重试。';
+    throw new Error(data?.diagnostic?.requestId ? message + ' 请求 ID ' + data.diagnostic.requestId : message);
+  }
   return data;
 }
 
@@ -132,12 +135,20 @@ export function updateMeeting(id: string, settings: MeetingSettings & { revision
   return operation<MeetingView>('/api/meetings/' + encodeURIComponent(id) + '/settings', 'POST', settings);
 }
 
-export function meetingAction(id: string, action: 'organize' | 'discuss' | 'summarize' | 'pause') {
+export function meetingAction(id: string, action: 'organize' | 'discuss' | 'summarize' | 'pause' | 'clarify') {
   return operation<MeetingView>('/api/meetings/' + encodeURIComponent(id) + '/' + action, 'POST');
 }
 
 export function sendMeetingNote(id: string, text: string, interrupt = false) {
   return operation<MeetingView>('/api/meetings/' + encodeURIComponent(id) + (interrupt ? '/interrupt' : '/note'), 'POST', { text });
+}
+
+export function submitMeetingAdjudication(id: string, batchId: string, answers: import('../types/operations').AdjudicationAnswer[]) {
+  return operation<MeetingView>('/api/meetings/' + encodeURIComponent(id) + '/adjudicate', 'POST', { batchId, answers });
+}
+
+export function inviteMeetingMember(id: string, role: string, text: string) {
+  return operation<MeetingView>('/api/meetings/' + encodeURIComponent(id) + '/invite', 'POST', { role, text });
 }
 
 export function fetchAgentActivity(runId?: string, activeOnly = false) {
@@ -161,6 +172,10 @@ export function fetchModelProviders() {
 
 export function discoverModelProvider(settings: ModelProviderSettings) {
   return operation<ModelDirectory>('/api/model-providers/discover', 'POST', settings);
+}
+
+export function checkModelProvider(settings: ModelProviderSettings) {
+  return operation<{ model: string; timeMs: number; requestId?: string }>('/api/model-providers/check', 'POST', settings);
 }
 
 export function saveModelProvider(settings: ModelProviderSettings) {

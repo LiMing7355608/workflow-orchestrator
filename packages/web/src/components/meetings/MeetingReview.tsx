@@ -5,6 +5,7 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { MarkdownText } from '../ui/MarkdownDocument';
+import { ReadableReply } from '../ui/ReadableReply';
 
 const phases = [
   { id: 'opinions', title: '独立发言', Icon: MessageSquare },
@@ -39,11 +40,11 @@ export function MeetingReview({ room, onIntervene }: { room: MeetingView; onInte
     round.humanNoteId !== room.messages.filter((entry) => entry.kind === 'human').at(-1)?.id));
   if (!latest && room.report) return null;
 
-  return <Card className="overflow-hidden border-[#e5eaf1]" aria-label="提案与复核">
-    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5eaf1] px-4 py-3">
+  return <Card className="overflow-hidden" aria-label="提案与复核">
+    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
       <h2 className="flex items-center gap-2 text-sm font-semibold text-ink"><Scale className="size-4 text-accent" />提案与复核</h2>
       <div className="flex flex-wrap items-center gap-2">
-        {all.length > 1 && <select className="rounded-md border border-line bg-surface px-2 py-1 text-xs text-muted"
+        {all.length > 1 && <select className="studio-control studio-control-small"
           aria-label="查看复核轮次" value={selected} onChange={(event) => setSelected(event.target.value)}>
           <option value="">最新一轮</option>
           {all.map((item) => <option key={item.number} value={item.number}>第 {item.number} 轮</option>)}
@@ -54,52 +55,54 @@ export function MeetingReview({ room, onIntervene }: { room: MeetingView; onInte
         </Badge>}
       </div>
     </header>
-    <ol className="grid grid-cols-2 gap-px bg-[#e5eaf1] sm:grid-cols-4" aria-label="会议复核阶段">
+    <ol className="grid grid-cols-2 gap-px bg-line sm:grid-cols-4" aria-label="会议复核阶段">
       {phases.map(({ title, Icon, id }, index) => {
         const completed = phaseIndex > index || Boolean(decision);
         const active = phaseIndex === index && running && !decision;
         const Glyph = completed ? Check : Icon;
         return <li key={id} data-phase={id} data-step={completed ? 'done' : active ? 'active' : 'pending'}
           aria-current={active ? 'step' : undefined}
-          className={active ? 'flex items-center gap-1.5 bg-[#edf3ff] px-3 py-2.5 text-xs font-semibold text-accent' :
-            'flex items-center gap-1.5 bg-[#f8fafc] px-3 py-2.5 text-xs text-muted'}>
-          <Glyph className={completed ? 'size-3.5 text-emerald-700' : 'size-3.5'} aria-hidden="true" />{title}
+          className={active ? 'flex items-center gap-1.5 bg-accent-soft px-3 py-2.5 text-xs font-semibold text-accent' :
+            'flex items-center gap-1.5 bg-subtle px-3 py-2.5 text-xs text-muted'}>
+          <Glyph className={completed ? 'size-3.5 text-success' : 'size-3.5'} aria-hidden="true" />{title}
         </li>;
       })}
     </ol>
     {budget && <BudgetUsage budget={budget} />}
     {round && <div className="space-y-3 p-4">
-      {(decision || notice) && <div className={notice ? 'space-y-2 rounded-xl border border-amber-200 bg-amber-50/65 p-3' :
-        'space-y-2 rounded-xl border border-[#e5eaf1] bg-[#f8fafc] p-3'}>
+      {(decision || notice) && <div className={notice ? 'space-y-2 rounded-studio border border-warning/20 bg-warning-soft p-3' :
+        'space-y-2 rounded-studio border border-line bg-subtle p-3'}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-            {notice ? <CircleHelp className="size-3.5 text-amber-700" /> : <Scale className="size-3.5 text-accent" />}
+            {notice ? <CircleHelp className="size-3.5 text-warning" /> : <Scale className="size-3.5 text-accent" />}
             {notice ? '讨论已暂停' : decision?.moderation ? '主持判断' : '本轮判定'}
           </h3>
-          {notice && <Button variant="secondary" size="sm" onClick={onIntervene}>补充决策</Button>}
+          {notice && <Button variant="secondary" size="sm" onClick={onIntervene}>{room.needsAdjudication ? '打开人工裁决' : '补充决策'}</Button>}
         </div>
-        <p className={reasonStyle}>{notice ?? decision?.reason}</p>
+        <ReadableReply text={notice ?? decision?.reason ?? ''} previewAt={380} action="展开本轮判断" />
         {decision?.nextFocus && <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-ink">
           <strong className="mr-2 font-medium text-accent">下轮重点</strong>{decision.nextFocus}
         </p>}
         {decision?.moderation && !(notice ?? decision.reason).includes(decision.moderation.reason) &&
-          <details className={reasonStyle}><summary className="cursor-pointer">主持模型的建议</summary>{decision.moderation.reason}</details>}
+          <details className={reasonStyle}><summary className="cursor-pointer">主持模型的建议</summary>
+            <ReadableReply text={decision.moderation.reason} previewAt={380} />
+          </details>}
       </div>}
       {round.proposal && previous?.proposal && <details className="studio-disclosure">
         <summary className="cursor-pointer font-semibold text-accent">比较第 {previous.number} 轮与第 {round.number} 轮方案</summary>
         <div className="review-columns mt-2">
           {[previous, round].map((item) => <section key={item.number} className="min-w-0 rounded-lg border border-line bg-surface p-2.5">
-            <h3 className="mb-2 text-xs font-semibold text-ink">第 {item.number} 轮 · {item.decision?.support ?? 0} 票支持</h3>
+            <h3 className="mb-2 text-xs font-semibold text-ink">第 {item.number} 轮 · {item.decision ? item.decision.support + ' 票支持' : '复核待完成'}</h3>
             <div className="max-h-72 overflow-auto overscroll-contain" tabIndex={0}><MarkdownText text={item.proposal!.text} /></div>
           </section>)}
         </div>
       </details>}
       {round.proposal && <div className="review-columns">
-        <article className="min-w-0 rounded-xl border border-[#e5eaf1] bg-[#f8fafc] p-3">
+        <article className="min-w-0 rounded-studio border border-line bg-subtle/45 p-3">
           <h3 className="text-xs font-semibold text-ink">第 {round.number} 轮提案</h3>
-          <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-ink">{round.proposal.text}</p>
-          {round.proposal.question && <p className="mt-2 text-xs text-amber-800">{round.proposal.question}</p>}
-          {round.evidence.length > 0 && <details className="mt-3 border-t border-[#e5eaf1] pt-2">
+          <div className="mt-2"><ReadableReply text={round.proposal.text} action="阅读本轮提案" /></div>
+          {round.proposal.question && <p className="mt-2 text-xs text-warning">{round.proposal.question}</p>}
+          {round.evidence.length > 0 && <details className="mt-3 border-t border-line pt-2">
             <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-accent">
               查看本轮材料 <span className="text-muted">{round.evidence.length}</span><ChevronDown className="ml-auto size-3.5" />
             </summary>
@@ -137,7 +140,7 @@ function BudgetUsage({ budget }: { budget: MeetingBudget }) {
     return () => window.clearInterval(timer);
   }, [budget.startedAt, budget.finishedAt]);
   const seconds = Math.max(0, Math.floor(((budget.finishedAt ? Date.parse(budget.finishedAt) : now) - Date.parse(budget.startedAt)) / 1000));
-  return <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-[#e5eaf1] px-4 py-2 text-xs tabular-nums text-muted">
+  return <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line px-4 py-2 text-xs tabular-nums text-muted">
     <span className="flex items-center gap-1.5 font-medium text-ink"><Clock3 className="size-3.5 text-accent" />讨论预算</span>
     <span>{budget.calls} / {budget.maxCalls} 次调用</span>
     <span>{Math.floor(seconds / 60)} 分 {seconds % 60} 秒 / {budget.maxMinutes} 分钟</span>
@@ -147,7 +150,7 @@ function BudgetUsage({ budget }: { budget: MeetingBudget }) {
 function ReviewVotes({ round }: { round: MeetingReviewRound }) {
   const decision = round.decision;
   const ledger = new Map(round.evidence.map((entry) => [entry.id, entry.label]));
-  return <div className="min-w-0 rounded-xl border border-[#e5eaf1] p-3" aria-label="角色复核结果">
+  return <div className="min-w-0 rounded-studio border border-line p-3" aria-label="角色复核结果">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-xs font-semibold text-ink">角色复核</h3>
       {decision ? <span className="text-xs tabular-nums text-muted">{decision.support} 票支持 · 门槛 {decision.required} 票</span> :
@@ -165,7 +168,7 @@ function ReviewVotes({ round }: { round: MeetingReviewRound }) {
             <span className="break-words font-medium text-ink">{role}</span>
             <span className="flex shrink-0 items-center gap-1"><Badge tone={style.tone}>{style.label}</Badge><ChevronDown className="size-3.5 text-muted" /></span>
           </summary>
-          <p className={'mt-1.5 ' + reasonStyle}>{vote.reasoning}</p>
+          <div className="mt-1.5"><ReadableReply text={vote.reasoning} previewAt={500} /></div>
           {vote.evidenceIds.length > 0 && <p className="mt-1 break-words text-[11px] text-muted">
             引用 · {vote.evidenceIds.map((id) => ledger.get(id) ?? '待核对的材料').join('、')}
           </p>}

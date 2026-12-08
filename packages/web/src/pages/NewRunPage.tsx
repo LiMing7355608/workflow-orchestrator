@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -227,6 +228,7 @@ export function NewRunPage() {
    * 服务进程的启动目录与 AGENT_TARGET_DIR，前端一概不知道。
    */
   const [workspaceRoot, setWorkspaceRoot] = useState('');
+  const workspaceInput = useId();
   /** 原生目录选择框正在弹（它会阻塞到用户点确定或取消） */
   const [picking, setPicking] = useState(false);
 
@@ -234,7 +236,7 @@ export function NewRunPage() {
     if (!fromMeeting) return;
     const controller = new AbortController();
     void fetchMeeting(fromMeeting, controller.signal).then((room) => {
-      if (!room?.report || room.reportStale || controller.signal.aborted) return;
+      if (!room?.report || room.reportStale || room.needsAdjudication || controller.signal.aborted) return;
       setMode('direct');
       setText((previous) => previous || room.report || '');
       setWorkspaceRoot(room.workspaceRoot);
@@ -663,7 +665,7 @@ export function NewRunPage() {
             </p>
 
             <div className="mt-3">
-              <Field label="执行目录" hint="绝对路径">
+              <Field label="目标目录" hint="绝对路径" htmlFor={workspaceInput}>
                 <div className="flex gap-1.5">
                   <input
                     value={workspaceRoot}
@@ -673,7 +675,7 @@ export function NewRunPage() {
                       setSubmitError(null);
                     }}
                     placeholder="D:\projects\calculator"
-                    aria-label="目标目录"
+                    id={workspaceInput}
                     spellCheck={false}
                     autoComplete="off"
                     className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 font-mono text-[11px] text-ink transition-colors placeholder:text-passive focus:border-line-strong focus:outline-none focus:ring-2 focus:ring-accent/20"

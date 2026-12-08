@@ -12,6 +12,82 @@ function prompt(request: AgentRunRequest) {
   return request.stdin ?? request.argv.find((arg) => arg.startsWith('WORKFLOW_')) ?? '';
 }
 
+it('非 OpenCode 发言能纠正字段，人工裁决须逐项提交并进入下一轮复核', async () => {
+  vi.stubEnv('AGENT_RUNNER', 'mock');
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'workflow-adjudication-')));
+  const logPath = join(directory, 'runtime', 'events.jsonl');
+  const mock = new MockAgentRunner();
+  const output = (value: object): AgentRunResult => ({ ok: true, exitCode: 0, output: JSON.stringify(value) });
+  const opinion = '### 离线流程\n\n- 打开课表后可以按星期筛选。';
+  const questions = [
+    { title: '首发范围', question: '首版需要跨端吗？', context: '选择会影响打包方式。', recommendation: '先交付静态网页。', evidenceIds: ['agenda', 'made-up'] },
+    { title: '教师编辑权', question: '首版允许教师在线新增课程吗？', recommendation: null },
+  ];
+  const seen: string[] = [];
+  let firstOpinion = true;
+  const runner: AgentRunner = { async run(request, onChunk) {
+    const input = prompt(request);
+    seen.push(input);
+    if (input.startsWith('WORKFLOW_MEETING_CONTRIBUTION_JSON')) {
+      const { role, round, question } = JSON.parse(input.split('\n').at(-1)!);
+      if (question) return output({ text: '### 针对提问\n\n验收环境使用现有测试数据。' });
+      if (round === 1 && role.name === '产品') return output({ markdown: opinion });
+      if (round === 1 && firstOpinion) { firstOpinion = false; return output({ details: '缺少正文的格式' }); }
+      if (input.includes('上一条回复')) return output({ text: opinion });
+    }
+    if (input.startsWith('WORKFLOW_MEETING_MODERATE_JSON')) {
+      const { instructions } = JSON.parse(input.split('\n').at(-1)!);
+      return instructions.length ? output({ action: 'converge', reason: '裁决已纳入提案。' }) :
+        output({ action: 'ask_human', reason: '### 当前判断\n\n存在两项业务裁决。', questions });
+    }
+    return mock.run(request, onChunk);
+  } };
+  let ctx: AppContext | undefined;
+  try {
+    ctx = await buildApp({ logPath, logger: false, runner });
+    const host = { agentId: 'codex' };
+    const created = await ctx.app.inject({ method: 'POST', url: '/api/meetings', payload: {
+      title: '课表裁决', agenda: '选择交付范围和权限', workspaceRoot: directory, mode: 'manual', roundControl: 'host',
+      host, roles: ['产品', '验收'].map((name) => ({ ...host, name, responsibility: name, prompt: '' })),
+    } });
+    expect(created.statusCode).toBe(201);
+    const url = '/api/meetings/' + created.json().id;
+    const post = (path: string, payload?: object) => ctx!.app.inject({ method: 'POST', url: url + path, payload,
+      headers: { 'x-actor': encodeURIComponent('产品负责人') } });
+    const read = async () => (await ctx!.app.inject(url)).json();
+    expect((await post('/discuss')).statusCode).toBe(200);
+    await vi.waitFor(async () => expect((await read()).needsAdjudication).toBe(true), { timeout: 5000 });
+    const pending = await read();
+    expect(pending.messages.filter((entry: { text: string }) => entry.text === opinion)).toHaveLength(2);
+    expect(pending.turns).toContainEqual(expect.objectContaining({ lane: '验收', attempts: 2, status: 'completed' }));
+    expect(pending.discussionBudget.calls).toBe(7);
+    expect(seen.some((input) => input.includes('字段 text 缺失或类型不符。'))).toBe(true);
+    const batch = pending.adjudications[0];
+    expect(batch.questions.map((item: { evidenceIds: string[] }) => item.evidenceIds)).toEqual([['agenda'], []]);
+    expect((await post('/note', { text: '请稍候，我还在核对这些问题。' })).statusCode).toBe(200);
+    expect((await post('/discuss')).statusCode).toBe(409);
+    const first = { questionId: batch.questions[0].id, text: '先发布静态网页，不跨端。' };
+    const second = { questionId: batch.questions[1].id, text: '首版不开放编辑。' };
+    expect((await post('/adjudicate', { batchId: batch.id, answers: [first] })).statusCode).toBe(422);
+    expect((await post('/adjudicate', { batchId: batch.id, answers: [first, second] })).statusCode).toBe(200);
+    expect((await post('/adjudicate', { batchId: batch.id, answers: [first, second] })).statusCode).toBe(409);
+    await ctx.app.close();
+    ctx = await buildApp({ logPath, logger: false, runner });
+    const resolved = await read();
+    expect(resolved.needsAdjudication).toBe(false);
+    expect(resolved.adjudications[0].reply).toMatchObject({ actor: '产品负责人', answers: [first, second] });
+    expect((await post('/discuss')).statusCode).toBe(200);
+    await vi.waitFor(async () => expect((await read()).reportOutcome).toBe('converged'), { timeout: 5000 });
+    expect(seen.filter((input) => input.startsWith('WORKFLOW_MEETING_REVIEW_JSON')).at(-1)).toContain(second.text);
+    expect((await post('/invite', { role: '产品', text: '集成验证用什么数据？' })).statusCode).toBe(200);
+    await vi.waitFor(async () => expect((await read()).messages.at(-1).text).toContain('针对提问'));
+    expect(await read()).toMatchObject({ round: 2, reportStale: true });
+  } finally {
+    await ctx?.app.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 18_000);
+
 it('达到支持票门槛后仍等待人工处理阻断异议，补充约束后重新复核并交付', async () => {
   vi.stubEnv('AGENT_RUNNER', 'mock');
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'workflow-meeting-converge-')));

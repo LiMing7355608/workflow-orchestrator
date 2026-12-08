@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { modelLabel } from '../components/agents/AgentModelField';
 import { DeleteMeetingButton } from '../components/meetings/DeleteMeetingButton';
+import { MeetingAdjudication } from '../components/meetings/MeetingAdjudication';
 import { MeetingEditor, inputStyle } from '../components/meetings/MeetingEditor';
 import { isMeetingHost, MeetingFlow, type MeetingSpeaker } from '../components/meetings/MeetingFlow';
 import { MeetingReview } from '../components/meetings/MeetingReview';
@@ -14,8 +15,9 @@ import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { MarkdownDocument, MarkdownText } from '../components/ui/MarkdownDocument';
+import { ReadableReply } from '../components/ui/ReadableReply';
 import { Notice, PageHeading, PanelHeading, SearchControl, WorkspaceTabs } from '../components/ui/Workspace';
-import { createMeeting, fetchAgents, fetchInterview, fetchMeeting, fetchMeetings, fetchRuntime, meetingAction, sendMeetingNote, updateMeeting } from '../lib/api';
+import { createMeeting, fetchAgents, fetchInterview, fetchMeeting, fetchMeetings, fetchRuntime, inviteMeetingMember, meetingAction, sendMeetingNote, updateMeeting } from '../lib/api';
 import { cn } from '../lib/cn';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
 import { usePageTitle } from '../lib/use-page-title';
@@ -27,7 +29,7 @@ const statuses: Record<MeetingSummary['status'], string> = {
 };
 const formatTime = (at: string) => new Date(at).toLocaleTimeString('zh-CN', { hour12: false });
 const specLink = (id: string) => '/new?spec=' + id;
-const rooms = [{ id: 'discussion', label: '讨论时间线' }, { id: 'review', label: '方案与复核' }, { id: 'flow', label: '协作编排' }] as const;
+const rooms = [{ id: 'discussion', label: '讨论时间线' }, { id: 'review', label: '方案与复核' }, { id: 'adjudication', label: '人工裁决' }, { id: 'flow', label: '协作编排' }] as const;
 type RoomTab = (typeof rooms)[number]['id'];
 
 export function MeetingsPage() {
@@ -118,6 +120,7 @@ function MeetingIndex({ agents, sourceSpecId, canBrowse, directory }: {
             <span className="[overflow-wrap:anywhere]">{room.title}</span>
           </span>
           <span className="flex flex-wrap items-center gap-2 text-[11px] text-muted"><Badge dot tone={room.status === 'complete' ? 'green' : room.status === 'failed' ? 'red' : room.status === 'running' || room.status === 'organizing' ? 'blue' : 'neutral'}>{statuses[room.status]}</Badge>{room.round > 0 && '第 ' + room.round + ' 轮'}
+            {room.needsAdjudication && <Badge tone="amber">待裁决</Badge>}
             {room.reportStale ? <Badge tone="amber">方案待更新</Badge> : room.reportOutcome && <Badge tone={room.reportOutcome === 'converged' ? 'green' : 'amber'}>
               {room.reportOutcome === 'converged' ? '已收敛' : '阶段方案'}
             </Badge>}
@@ -130,7 +133,7 @@ function MeetingIndex({ agents, sourceSpecId, canBrowse, directory }: {
   </>;
 }
 
-type Action = 'organize' | 'discuss' | 'summarize' | 'pause';
+type Action = 'organize' | 'discuss' | 'summarize' | 'pause' | 'clarify';
 
 function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
   const navigate = useNavigate();
@@ -138,7 +141,18 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
   useLiveRefresh(source === 'live', reload, { runId: id, refreshIntervalMs: 300 });
   const [picked, setPicked] = useState<string | null>(null);
   const [speaker, setSpeaker] = useState<MeetingSpeaker | null>(null);
-  const [view, setView] = useState<RoomTab>('discussion');
+  const [query, setQuery] = useSearchParams();
+  const view: RoomTab = rooms.find(({ id: tab }) => tab === query.get('tab'))?.id ?? 'discussion';
+  const showDelivery = view === 'review' && query.get('section') === 'report';
+  function setView(next: RoomTab, delivery = false) {
+    setQuery((previous) => {
+      const params = new URLSearchParams(previous);
+      params.set('tab', next);
+      if (delivery) params.set('section', 'report');
+      else params.delete('section');
+      return params;
+    }, { replace: true });
+  }
   const panelId = useId();
   const discussionRef = useRef<HTMLDivElement>(null);
   const reviewRef = useRef<HTMLDivElement>(null);
@@ -150,9 +164,9 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
   const inProgress = room?.status === 'running' || room?.status === 'organizing';
   const rosterReview = Boolean(room?.rosterNeedsReview && !inProgress && editing === null);
   const editingRevision = editing ?? (rosterReview ? room?.revision : undefined);
-  const intervals = room?.turns.map((turn) => ({ ...turn,
+  const intervals = useMemo(() => room?.turns.map((turn) => ({ ...turn,
     agentLabel: agents.find((agent) => agent.id === turn.agentId)?.label ?? turn.agentId,
-  })).reverse() ?? [];
+  })).reverse() ?? [], [room?.turns, agents]);
   const active = intervals.filter((turn) => turn.status === 'running' && !isMeetingHost(turn));
   useEffect(() => {
     if (!inProgress) return;
@@ -164,6 +178,10 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
     const timer = window.setTimeout(() => setSaved(false), 2800);
     return () => window.clearTimeout(timer);
   }, [saved]);
+  const loaded = Boolean(room);
+  useEffect(() => {
+    if (loaded && showDelivery) deliveryRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [loaded, showDelivery]);
 
   async function action(kind: Action) {
     setBusy(true);
@@ -184,13 +202,15 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
 
   if (!room) return <Notice tone={loading ? 'loading' : 'error'}>{loading ? '正在读取会议…' : '无法读取这场会议。'}</Notice>;
   const reportUrl = '/api/meetings/' + id + '/report';
+  const tabs = rooms.map((tab) => tab.id === 'adjudication' && room.needsAdjudication ?
+    { ...tab, indicator: '待处理' } : tab);
   function selectSpeaker(voice: MeetingSpeaker | null) {
     setSpeaker(voice);
     setView('discussion');
     window.requestAnimationFrame(() => discussionRef.current?.scrollIntoView({ block: 'nearest' }));
   }
   function openReview(delivery = false) {
-    setView('review');
+    setView('review', delivery);
     window.requestAnimationFrame(() => {
       const target = delivery ? deliveryRef.current : reviewRef.current;
       target?.scrollIntoView({ block: 'nearest' });
@@ -205,6 +225,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
         {rosterReview ? '待确认成员' : statuses[room.status]}
       </Badge>
       {room.roles.length} 位成员 · {room.roundControl === 'host' ? '主持模型自主收敛' : '固定轮次'}{room.round > 0 && ' · 第 ' + room.round + ' 轮'}
+      {room.needsAdjudication && <Badge tone="amber">待人工裁决</Badge>}
     </span>} actions={<>
         {room.sourceSpecId && !room.linkedRunId && <Link to={specLink(room.sourceSpecId)}
           className={buttonStyles({ variant: 'secondary', size: 'sm' })}>返回规格访谈<ArrowUpRight className="size-3.5" /></Link>}
@@ -213,17 +234,18 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
           {room.mode === 'auto' && <Button variant="secondary" disabled={busy || editing !== null} onClick={() => void action('organize')}>
             <UsersRound className="size-4" />{room.roles.length ? '重新分配角色' : '自动分配角色'}
           </Button>}
-          {!rosterReview && <Button disabled={busy || editing !== null || !room.roles.length} onClick={() => void action('discuss')}>
+          {room.needsAdjudication ? <Button onClick={() => setView('adjudication')}>处理人工裁决</Button> :
+            !rosterReview && <Button disabled={busy || editing !== null || !room.roles.length} onClick={() => void action('discuss')}>
             <Play className="size-4" />{room.round ? '继续讨论' : '开始讨论'}
           </Button>}
         </>}
         <DeleteMeetingButton room={room} onDeleted={() => navigate('/meetings', { replace: true })} onError={setError} disabled={busy} />
     </>} />
     {(error || room.error) && <Notice tone="error">{error || room.error}</Notice>}
-    {room.status === 'paused' && room.discussionBudget?.stopReason && <Notice tone="warning">
+    {room.status === 'paused' && room.discussionBudget?.stopReason && !room.needsAdjudication && <Notice tone="warning">
       {room.discussionBudget.stopReason.length <= 150 ? room.discussionBudget.stopReason : <details>
         <summary className="cursor-pointer font-medium">讨论已暂停 · 查看主持判断</summary>
-        <p className="mt-2 max-h-40 overflow-auto overscroll-contain text-ink">{room.discussionBudget.stopReason}</p>
+        <div className="mt-2 max-h-40 overflow-auto overscroll-contain"><MarkdownText text={room.discussionBudget.stopReason} /></div>
       </details>}
     </Notice>}
     {saved && <div className="studio-toast"><Notice tone="success">会议配置已保存。</Notice></div>}
@@ -235,8 +257,8 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
       <MeetingEditor key={`${editingRevision}-${rosterReview}`} agents={agents} initial={room} directory={room.workspaceRoot} canBrowse={false}
         rosterOnly={rosterReview} busy={busy} onSave={save} onCancel={rosterReview ? undefined : () => { setError(''); setEditing(null); }} />
     </Card>}
-    <Card className="!bg-shell/60">
-      <WorkspaceTabs items={rooms} active={view} onChange={setView} label="会议工作区" panel={panelId} />
+    <Card className="meeting-shell">
+      <WorkspaceTabs items={tabs} active={view} onChange={setView} label="会议工作区" panel={panelId} />
       <div className="meeting-workspace" data-view={view} id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${view}`}>
         {view !== 'flow' && <div className="meeting-left"><MeetingMembers room={room} agents={agents} intervals={intervals} selected={speaker}
           onSelect={(voice) => { setPicked(null); selectSpeaker(voice); }} /></div>}
@@ -244,6 +266,11 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
           <div ref={discussionRef} hidden={view !== 'discussion'}>
             <MeetingChat room={room} intervals={intervals} inProgress={inProgress} active={active.map((turn) => turn.lane ?? turn.agentLabel)} reload={reload}
               visible={view === 'discussion'} speaker={speaker} onClearSpeaker={() => { setPicked(null); setSpeaker(null); }} />
+          </div>
+          <div hidden={view !== 'adjudication'}>
+            <MeetingAdjudication room={room} busy={busy || inProgress || editing !== null}
+              clarifying={intervals.some((turn) => turn.status === 'running' && turn.title === '整理人工裁决')}
+              onClarify={() => void action('clarify')} onSaved={() => { reload(); }} />
           </div>
           {view === 'flow' && <MeetingFlow room={room} catalogue={agents} intervals={intervals} speaker={speaker} picked={picked}
             onSpeaker={(voice) => { setPicked(null); selectSpeaker(voice); }}
@@ -254,6 +281,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
             }} onReview={() => openReview()} onDelivery={() => openReview(true)} />}
           {view === 'review' && <>
             <div ref={reviewRef} tabIndex={-1}><MeetingReview room={room} onIntervene={() => {
+              if (room.needsAdjudication) { setView('adjudication'); return; }
               selectSpeaker(null);
               window.requestAnimationFrame(() => discussionRef.current?.querySelector('textarea')?.focus({ preventScroll: true }));
             }} /></div>
@@ -271,7 +299,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
             {room.reportOutcome === 'unresolved' && <p className="text-xs text-amber-800">阶段方案 · 请核对待决事项后再采纳。</p>}
             <MarkdownDocument title="会议方案 Markdown" text={room.report} filename="solution.md" downloadHref={reportUrl} />
             <div className="flex flex-wrap gap-2">
-              {room.status === 'complete' && !room.reportStale && !room.linkedRunId &&
+              {room.status === 'complete' && !room.reportStale && !room.linkedRunId && !room.needsAdjudication &&
                 <Link to={room.sourceSpecId ? specLink(room.sourceSpecId) : '/new?meeting=' + id} className={buttonStyles({ size: 'sm' })}>
                   {room.sourceSpecId ? '回规格页采纳方案' : '用方案新建运行'}
                 </Link>}
@@ -282,7 +310,8 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
             {room.linkedRunId && <MeetingRunProgress key={room.linkedRunId} id={room.linkedRunId} />}
           </>}
         </div>
-        {view !== 'flow' && <div className="meeting-right"><MeetingBriefPanel room={room} onReview={() => openReview()} onDelivery={() => openReview(true)} /></div>}
+        {view !== 'flow' && <div className="meeting-right"><MeetingBriefPanel room={room} onReview={() => openReview()}
+          onDelivery={() => openReview(true)} onAdjudicate={() => setView('adjudication')} /></div>}
       </div>
     </Card>
   </>;
@@ -299,7 +328,8 @@ function MeetingChat({ room, intervals, inProgress, active, reload, visible, spe
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const name = speaker === 'host' ? '主持人' : speaker?.slice(5);
-  const all = meetingTimeline(room, intervals).filter((message) => !speaker || message.speaker === speaker);
+  const all = useMemo(() => meetingTimeline(room, intervals)
+    .filter((message) => !speaker || message.speaker === speaker), [room, intervals, speaker]);
   const messages = all.slice(-limit);
   useEffect(() => { follow.current = true; }, [speaker]);
   useEffect(() => {
@@ -307,11 +337,15 @@ function MeetingChat({ room, intervals, inProgress, active, reload, visible, spe
     if (visible && panel && follow.current) panel.scrollTop = panel.scrollHeight;
   }, [all.length, inProgress, speaker, visible]);
 
-  async function speak(interrupt: boolean) {
+  async function speak(interrupt: boolean, invite = false) {
     if (!note.trim() || sending) return;
     setSending(true);
     setError('');
-    try { await sendMeetingNote(room.id, note.trim(), interrupt); setNote(''); }
+    try {
+      if (invite && speaker?.startsWith('role:')) await inviteMeetingMember(room.id, speaker.slice(5), note.trim());
+      else await sendMeetingNote(room.id, note.trim(), interrupt);
+      setNote('');
+    }
     catch (failure) { setError((failure as Error).message); }
     finally { setSending(false); reload(); }
   }
@@ -331,23 +365,26 @@ function MeetingChat({ room, intervals, inProgress, active, reload, visible, spe
         const divider = message.round !== undefined && message.round !== previousRound;
         if (message.round !== undefined) previousRound = message.round;
         return <div key={message.id}>
-          {divider && <div className="mb-2 text-center text-[10px] text-muted">第 {message.round} 轮</div>}
+          {divider && <div className="meeting-round-divider">第 {message.round} 轮</div>}
           <div className={cn('flex items-start gap-2', message.kind === 'human' && 'flex-row-reverse')}>
             <div className={cn('grid size-7 shrink-0 place-items-center rounded-full text-[11px] font-semibold',
               message.kind === 'host' ? 'bg-review-soft text-review' : 'bg-accent-soft text-accent')} aria-hidden="true">{message.author.slice(0, 1)}</div>
-            <article className={cn('min-w-0 max-w-[85%] rounded-xl border border-line px-3 py-2.5',
-              message.kind === 'human' ? 'border-accent/20 bg-accent-soft/75' : message.kind === 'host' ? 'bg-review-soft/40' : 'bg-surface')}>
-              <header className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted">
+            <article className="meeting-message" data-author={message.kind}>
+              <header className="meeting-message-meta">
                 <span className="font-semibold text-ink">{message.author}</span>
-                {message.phase && <Badge tone={message.phase === '调用失败' ? 'red' : message.phase === '已中断' ? 'amber' : 'blue'}>{message.phase}</Badge>}
-                {message.model && <span className="break-all">{modelLabel(message.model)}</span>}
+                {message.phase && <Badge tone={message.tone ?? 'blue'}>{message.phase}</Badge>}
+                {message.stance && <Badge tone={message.stance === '支持' ? 'green' : message.stance === '有异议' ? 'amber' : 'neutral'}>{message.stance}</Badge>}
+                {message.model && <span className="truncate" title={message.model}>{modelLabel(message.model)}</span>}
                 <ReasoningBadge value={message.reasoning} />
                 <time dateTime={message.at}>{formatTime(message.at)}</time>
               </header>
-              {message.phase === '提案' && message.text.length > 380 ? <details className="studio-disclosure">
-                <summary className="cursor-pointer font-medium text-accent">展开本轮提案</summary>
-                <div className="mt-2"><MarkdownText text={message.text} /></div>
-              </details> : <MarkdownText text={message.text} />}
+              <ReadableReply text={message.text} previewAt={message.phase === '提案' || message.phase === '主持判断' ? 380 : 650}
+                action={message.phase === '提案' ? '展开本轮提案' : message.phase === '主持判断' ? '展开主持判断' : '阅读全文'} />
+              {Boolean(message.requestId || message.attempts) && <details className="mt-2 text-[11px] text-muted">
+                <summary className="cursor-pointer">调用明细</summary>
+                {message.attempts && <p>本阶段调用 {message.attempts} 次</p>}
+                {message.requestId && <p className="[overflow-wrap:anywhere]">请求 ID <code>{message.requestId}</code></p>}
+              </details>}
             </article>
           </div>
         </div>;
@@ -364,6 +401,9 @@ function MeetingChat({ room, intervals, inProgress, active, reload, visible, spe
         <Button type="submit" size="sm" disabled={!note.trim() || sending}>{sending ? '正在发送…' : '发送发言'}</Button>
         {inProgress && <Button type="button" size="sm" variant="secondary" disabled={!note.trim() || sending}
           onClick={() => void speak(true)}>打断并发送</Button>}
+        {speaker?.startsWith('role:') && !room.rosterNeedsReview &&
+          <Button type="button" size="sm" variant="secondary" disabled={!note.trim() || sending || inProgress}
+            onClick={() => void speak(false, true)}>请所选成员回应</Button>}
       </div>
     </form>
   </Card>;

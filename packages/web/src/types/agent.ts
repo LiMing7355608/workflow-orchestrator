@@ -138,6 +138,9 @@ export interface ModelProvider {
   protocol: 'openai' | 'anthropic';
   baseUrl: string;
   model?: string;
+  timeoutSeconds?: number;
+  maxOutputTokens?: number;
+  streaming?: boolean;
   hasKey: boolean;
 }
 

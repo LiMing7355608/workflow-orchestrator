@@ -8,14 +8,14 @@
   }
 }
 .run-monitor {
-  --monitor-canvas: #f5f7fa;
-  --monitor-surface: #fff;
-  --monitor-subtle: #f8fafc;
-  --monitor-ink: #172033;
-  --monitor-muted: #64748b;
-  --monitor-line: #e5eaf1;
-  --monitor-accent: #5278d9;
-  --monitor-shadow: 0 1px 2px #25395c08, 0 5px 16px #25395c06;
+  --monitor-canvas: var(--color-canvas);
+  --monitor-surface: var(--color-surface);
+  --monitor-subtle: var(--color-panel-highlight);
+  --monitor-ink: var(--color-ink);
+  --monitor-muted: var(--color-muted);
+  --monitor-line: var(--color-line);
+  --monitor-accent: var(--color-accent);
+  --monitor-shadow: var(--shadow-panel);
   container-type: inline-size;
   color: var(--monitor-ink);
   min-width: 0;
@@ -222,7 +222,7 @@
 .monitor-connection[data-dimmed='true'] { opacity: .32; }
 .monitor-link-base { fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-dasharray: 2 4; }
 .monitor-connection:is([data-state='running'], [data-selected='true']) .monitor-link-base { stroke-width: 2.1; }
-.monitor-link-motion { animation: monitor-dash-flow 1.65s linear infinite; }
+.monitor-link-motion { animation: monitor-dash-flow var(--motion-flow) linear infinite; }
 @keyframes monitor-dash-flow { to { stroke-dashoffset: -12; } }
 @container (min-width: 650px) {
   .monitor-topology { grid-template-columns: minmax(0, .85fr) minmax(0, 1.35fr); gap: 1.5rem; }

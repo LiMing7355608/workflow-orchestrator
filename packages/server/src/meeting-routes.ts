@@ -1,6 +1,7 @@
 import { realpath } from 'node:fs/promises';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { createMeetingSchema, MeetingError, meetingNoteSchema, updateMeetingSchema, type Meetings } from './meetings.js';
+import { createMeetingSchema, MeetingError, meetingInviteSchema, meetingNoteSchema, updateMeetingSchema, type Meetings } from './meetings.js';
+import { adjudicationReplySchema } from './meeting-adjudication.js';
 
 export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, actor: (headers: FastifyRequest['headers']) => string, specRoot: (id: string) => string | undefined,
   linkedRun: (room: ReturnType<Meetings['get']>) => string | undefined) {
@@ -53,7 +54,17 @@ export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, 
       return meetings.pause(request.params.id);
     });
   });
-  for (const action of ['organize', 'discuss', 'summarize'] as const) {
+  app.post<{ Params: { id: string } }>('/api/meetings/:id/adjudicate', (request, reply) => {
+    const input = adjudicationReplySchema.safeParse(request.body);
+    if (!input.success) return reply.code(400).send({ message: '请提交完整的裁决回复。' });
+    return respond(reply, () => meetings.adjudicate(request.params.id, actor(request.headers), input.data));
+  });
+  app.post<{ Params: { id: string } }>('/api/meetings/:id/invite', (request, reply) => {
+    const input = meetingInviteSchema.safeParse(request.body);
+    if (!input.success) return reply.code(400).send({ message: '请选择成员并填写定向提问。' });
+    return respond(reply, () => meetings.start(request.params.id, 'invite', { ...input.data, actor: actor(request.headers) }));
+  });
+  for (const action of ['organize', 'discuss', 'summarize', 'clarify'] as const) {
     app.post<{ Params: { id: string } }>(`/api/meetings/:id/${action}`, (request, reply) =>
       respond(reply, () => meetings.start(request.params.id, action)));
   }
