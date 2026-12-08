@@ -353,6 +353,7 @@ export class SpawnAgentRunner implements AgentRunner {
       });
 
       if (request.stdin !== undefined) {
+        child.stdin?.on('error', () => { /* A CLI can close its input while an interrupted turn is draining. */ });
         child.stdin?.write(request.stdin);
       }
       child.stdin?.end();

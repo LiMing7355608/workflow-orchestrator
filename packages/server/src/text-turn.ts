@@ -1,5 +1,6 @@
 import { buildAgentArgv, createParser, type AgentEvent, type AgentProfile, type AgentRunner } from '@orchestrator/core';
 import { z } from 'zod';
+import { withReasoning } from './reasoning.js';
 
 export const modelIdSchema = z.string().trim().min(1).max(512).refine((id) => !/[\x00-\x1f\x7f]/.test(id), '模型选择含有无效字符。');
 
@@ -14,6 +15,9 @@ interface TextTurn {
   cwd: string;
   prompt: string;
   model?: string;
+  reasoningEffort?: string;
+  sessionId?: string;
+  sessionTitle?: string;
   signal?: AbortSignal;
   timeoutMs?: number;
   onText?: (text: string) => void;
@@ -27,7 +31,9 @@ export async function runTextTurn(runner: AgentRunner, agent: AgentProfile, turn
   const argv = buildAgentArgv(agent, {
     prompt: turn.prompt, workdir: turn.cwd, policy,
     model: agent.transport === 'acp' || agent.transport === 'http-model' ? undefined : turn.model,
+    session: turn.sessionId, resume: Boolean(turn.sessionId),
   });
+  if (agent.cliModelCatalog === 'opencode' && !turn.sessionId && turn.sessionTitle) argv.push('--title', turn.sessionTitle);
   let text = '';
   let final = '';
   function collect(events: AgentEvent[]) {
@@ -41,31 +47,59 @@ export async function runTextTurn(runner: AgentRunner, agent: AgentProfile, turn
       }
     }
   }
-  const result = await runner.run({
+  const result = await runner.run(withReasoning(agent, {
     runId: turn.runId, nodeId: turn.nodeId, agentId: agent.id, bin: agent.launch.bin,
-    argv, cwd: turn.cwd, policy, model: turn.model, reasoningEffort: 'low', signal: turn.signal,
-    stdin: agent.launch.stdin ? turn.prompt : undefined, timeoutMs: Math.min(agent.timeoutMs, turn.timeoutMs ?? 180_000),
-  }, (chunk) => collect(parser.push(chunk)));
+    argv, cwd: turn.cwd, policy, model: turn.model, reasoningEffort: turn.reasoningEffort, sessionId: turn.sessionId, signal: turn.signal,
+    stdin: agent.launch.stdin ? turn.prompt : undefined, prompt: turn.prompt, timeoutMs: Math.min(agent.timeoutMs, turn.timeoutMs ?? 180_000),
+  }, turn.reasoningEffort), (chunk) => collect(parser.push(chunk)));
   collect(parser.finish());
   turn.signal?.throwIfAborted();
   if (!result.ok) throw new Error(result.error || 'Agent 调用未完成，请检查客户端并重试。');
   return [final, text, result.output].filter(Boolean);
 }
 
-export function readTurnJson<T>(texts: string[], schema: z.ZodType<T>, error: string): T {
+export class InvalidTurnOutput extends Error {}
+
+function* jsonObjects(text: string): Generator<string> {
+  let start = -1;
+  let depth = 0;
+  let inString = false;
+  let escape = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (depth === 0) {
+      if (char === '{') { start = i; depth = 1; }
+      continue;
+    }
+    if (inString) {
+      if (escape) escape = false;
+      else if (char === '\\') escape = true;
+      else if (char === '"') inString = false;
+    } else if (char === '"') inString = true;
+    else if (char === '{') depth += 1;
+    else if (char === '}' && --depth === 0) yield text.slice(start, i + 1);
+  }
+}
+
+export function readTurnJson<T>(texts: string[], schema: z.ZodType<T, z.ZodTypeDef, unknown>, error: string): T {
+  let issue: z.ZodIssue | undefined;
+  const checked = new Set<string>();
   for (const value of texts) {
-    const first = value.indexOf('{');
-    const last = value.lastIndexOf('}');
-    if (first < 0 || last <= first) continue;
-    const fenced = value.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1];
-    for (const json of [value.slice(first, last + 1), fenced].filter((candidate): candidate is string => Boolean(candidate))) {
+    // A native response can include more than one complete JSON object and arbitrary prose around it.
+    for (const json of jsonObjects(value.slice(-160_000))) {
+      if (checked.has(json)) continue;
+      checked.add(json);
       try {
         const parsed = schema.safeParse(JSON.parse(json));
         if (parsed.success) return parsed.data;
+        issue ??= parsed.error.issues[0];
       } catch {
         // A plain JSON answer can contain fenced Markdown of its own.
       }
     }
   }
-  throw new Error(error);
+  const field = issue?.path.join('.') || '回复';
+  const detail = issue?.code === 'too_big' ? `字段 ${field} 超出允许长度（${issue.maximum}）。` :
+    issue?.code === 'invalid_type' ? `字段 ${field} 缺失或类型不符。` : issue ? `字段 ${field} 未通过校验。` : '';
+  throw new InvalidTurnOutput(error + (detail ? ' ' + detail : ''));
 }

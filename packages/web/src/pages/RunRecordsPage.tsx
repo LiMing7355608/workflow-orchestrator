@@ -1,6 +1,6 @@
 import { RecentInterviews } from '../components/run/RecentInterviews';
 import { cleanupNotice } from '../components/run/DeleteInterviewButton';
-import { Boxes, Clock, Plus, Search, SearchX } from 'lucide-react';
+import { Boxes, Clock, Plus, SearchX } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { RunRecordRow } from '../components/runs/RunRecordRow';
@@ -8,6 +8,7 @@ import { Button, buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Segmented } from '../components/ui/Segmented';
+import { ConfirmDialog, Notice, PageHeading, SearchControl } from '../components/ui/Workspace';
 import { seedRuns } from '../data/seed';
 import { deleteRun, fetchRuns } from '../lib/api';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
@@ -50,6 +51,7 @@ export function RunRecordsPage() {
   const [status, setStatus] = useState<StatusFilter>('all');
   const [sort, setSort] = useState<SortKey>('updated');
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<WorkflowRunSummary | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteNotice, setDeleteNotice] = useState('');
 
@@ -57,7 +59,7 @@ export function RunRecordsPage() {
   useLiveRefresh(source === 'live', reload);
 
   async function remove(run: WorkflowRunSummary) {
-    if (deleting || !window.confirm('删除「' + run.title + '」的运行记录、工作区、协作记忆和产物，并同步其 CLI 会话？已经合入项目正式分支的文件会保留。')) return;
+    if (deleting) return;
     setDeleting(run.id);
     setDeleteError(null);
     setDeleteNotice('');
@@ -69,6 +71,7 @@ export function RunRecordsPage() {
       setDeleteError(error instanceof Error ? error.message : '删除运行失败。');
     } finally {
       setDeleting(null);
+      setConfirmDelete(null);
     }
   }
 
@@ -135,41 +138,13 @@ export function RunRecordsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-[1180px] px-6 py-7 max-[900px]:px-4">
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="mt-2 text-[28px] font-semibold tracking-[-0.025em] text-ink max-[700px]:text-[24px]">
-            运行记录
-          </h1>
-          <p className="mt-1.5 text-[13px] text-muted">
-            查看所有设计规格的分解、编排与执行历史。
-          </p>
-        </div>
-
-        <Link
-          to="/new"
-          className={buttonStyles({ className: 'max-[700px]:hidden' })}
-        >
-          <Plus className="h-4 w-4" strokeWidth={2} />
-          新建运行
-        </Link>
-      </div>
+    <div className="studio-page max-w-[1260px]">
+      <PageHeading title="运行记录" detail="查阅设计规格、任务图与执行历史。"
+        actions={<Link to="/new" className={buttonStyles()}><Plus className="size-4" />新建运行</Link>} />
 
       <Card className="mt-6 p-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-[240px] max-[700px]:w-full">
-            <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-passive"
-              strokeWidth={1.8}
-            />
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="搜索运行"
-              aria-label="搜索运行"
-              className="h-8 w-full rounded-lg border border-line bg-surface pl-8 pr-3 text-[12px] text-ink placeholder:text-passive transition-colors focus:border-line-strong focus:outline-none focus:ring-2 focus:ring-accent/20"
-            />
-          </div>
+          <SearchControl label="搜索运行" value={query} onChange={setQuery} />
 
           <div className="max-w-full overflow-x-auto">
             <Segmented
@@ -188,7 +163,7 @@ export function RunRecordsPage() {
               id="run-sort"
               value={sort}
               onChange={(event) => setSort(event.target.value as SortKey)}
-              className="h-8 rounded-lg border border-line bg-surface px-2.5 text-[11px] text-ink transition-colors focus:border-line-strong focus:outline-none focus:ring-2 focus:ring-accent/20"
+              className="studio-control studio-control-small"
             >
               {(Object.keys(sortLabels) as SortKey[]).map((key) => (
                 <option key={key} value={key}>
@@ -200,7 +175,7 @@ export function RunRecordsPage() {
         </div>
       </Card>
 
-      {deleteNotice && <p role="status" className="mt-3 text-xs text-muted">{deleteNotice}</p>}
+      {deleteNotice && <div className="mt-3"><Notice tone="success">{deleteNotice}</Notice></div>}
       <div className="mt-4 empty:hidden"><RecentInterviews includeLinked /></div>
       <div className="mt-3 flex items-center justify-between text-[11px] text-muted">
         <span>共 {filteredRuns.length} 个运行</span>
@@ -209,7 +184,7 @@ export function RunRecordsPage() {
         </span>
       </div>
 
-      {deleteError && <p role="alert" className="mt-2 text-[12px] text-danger">{deleteError}</p>}
+      {deleteError && <div className="mt-2"><Notice tone="error">{deleteError}</Notice></div>}
       <Card className="mt-2 overflow-hidden">
         <div className="grid grid-cols-[minmax(0,1fr)_96px_96px_150px_64px_88px_20px] items-center gap-4 border-b border-line bg-subtle/30 py-2 pl-5 pr-14 text-[10px] text-passive max-[1100px]:grid-cols-[minmax(0,1fr)_96px_150px_64px_88px_20px] max-[900px]:hidden">
           <span>运行</span>
@@ -236,7 +211,7 @@ export function RunRecordsPage() {
               </div>
               <div className="divide-y divide-line">
                 {group.runs.map((run) => (
-                  <RunRecordRow key={run.id} run={run} deleting={Boolean(deleting)} onDelete={source === 'live' ? () => void remove(run) : undefined} />
+                  <RunRecordRow key={run.id} run={run} deleting={Boolean(deleting)} onDelete={source === 'live' ? () => setConfirmDelete(run) : undefined} />
                 ))}
               </div>
             </div>
@@ -254,6 +229,10 @@ export function RunRecordsPage() {
           />
         )}
       </Card>
+      <ConfirmDialog open={Boolean(confirmDelete)} title="删除运行" action="删除运行" busy={Boolean(deleting)}
+        onCancel={() => setConfirmDelete(null)} onConfirm={() => { if (confirmDelete) void remove(confirmDelete); }}>
+        将删除「{confirmDelete?.title}」的记录、独立工作区、协作记忆与产物，并同步清理可删除的 CLI 会话。已合入正式分支的代码会保留。
+      </ConfirmDialog>
     </div>
   );
 }

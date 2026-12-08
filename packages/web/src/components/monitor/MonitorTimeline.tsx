@@ -5,6 +5,7 @@ import { formatClock, formatDateTime, formatDuration } from '../../lib/format';
 import type { AgentInterval } from '../../types/operations';
 import type { WorkflowNode } from '../../types/workflow';
 import { modelLabel } from '../agents/AgentModelField';
+import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { brandOf, monitorStatus, type MonitorAgent, type MonitorState } from './monitor-data';
 
 interface Span {
@@ -52,7 +53,7 @@ function timelineLanes(agents: MonitorAgent[], nodes: WorkflowNode[], now: numbe
     spans: agent.calls.map<Span>((call) => ({
       id: call.id, title: call.title, state: call.status, current: call.status === 'running', call,
       start: Date.parse(call.startedAt), end: call.finishedAt ? Date.parse(call.finishedAt) : now,
-      model: call.model, detail: call.status === 'failed' ? call.progress : undefined,
+      model: call.model, detail: call.status === 'failed' ? call.error ?? call.progress : undefined,
     })),
   }));
   const byAgent = new Map(lanes.map((lane) => [lane.id, lane]));
@@ -197,6 +198,7 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, onCall, onNod
       <strong>{hover.span.title}</strong>
       <span>{spanLabel(hover.span)} · {formatDuration(Math.max(0, hover.span.end - hover.span.start))}
         {hover.span.model && ' · ' + modelLabel(hover.span.model)}</span>
+      <ReasoningBadge value={hover.span.call?.reasoning} />
       <span>开始 {tooltipTime(hover.span.start)}</span>
       {!hover.span.current && <span>结束 {tooltipTime(hover.span.end)}</span>}
       {hover.span.detail && <p>{hover.span.detail}</p>}

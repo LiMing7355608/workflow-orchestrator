@@ -20,6 +20,7 @@ export type {
   DagAmendment,
   EdgeView,
   EventType,
+  ReasoningReceipt,
   EventView,
   NodeFacts,
   NodeStatus,

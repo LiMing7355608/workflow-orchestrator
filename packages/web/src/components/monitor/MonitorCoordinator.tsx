@@ -4,6 +4,7 @@ import type { AgentInterval } from '../../types/operations';
 import type { WorkflowRunDetail } from '../../types/workflow';
 import { AgentLogo } from '../agents/AgentLogo';
 import { modelLabel } from '../agents/AgentModelField';
+import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { brandOf, callRoles, type MonitorTask } from './monitor-data';
 import { MonitorStatus } from './MonitorStatus';
 import { MonitorOutlets } from './MonitorOutlets';
@@ -26,6 +27,7 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
       <span className="monitor-logo monitor-coordinator-symbol"><Waypoints aria-hidden="true" /></span>}
     <span><strong>{coordinator?.agentLabel ?? '工作流编排器'}</strong>
       {model && <span title={model}>{model}</span>}
+      <ReasoningBadge value={latest?.reasoning} />
     </span>
   </span>;
 

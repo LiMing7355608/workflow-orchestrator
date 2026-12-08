@@ -7,11 +7,14 @@ export function AppShell() {
   const isRunDetail = /^\/runs\/[^/]+\/?$/.test(pathname);
 
   return (
-    <div className="min-h-screen bg-canvas">
+    <div className="studio-shell min-h-screen bg-canvas">
+      <a href="#workspace-content" className="sr-only z-50 rounded-lg bg-surface p-2 text-accent focus:not-sr-only focus:fixed focus:left-4 focus:top-4">跳到主要内容</a>
       <Sidebar />
-      <div className="pl-[232px] max-[1100px]:pl-[68px]">
+      <div className="studio-shell-body">
         {isRunDetail ? null : <Topbar />}
         <main
+          id="workspace-content"
+          tabIndex={-1}
           className={
             isRunDetail
               ? 'min-h-screen'

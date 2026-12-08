@@ -337,8 +337,8 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
     logo: '/logos/opencode.svg',
     launch: {
       bin: 'opencode',
-      args: ['run', '{prompt}', '--format', 'json'],
-      stdin: false,
+      args: ['run', '--format', 'json'],
+      stdin: true,
       parser: 'opencode-json',
       modelArgs: ['-m', '{model}'],
     },

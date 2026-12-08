@@ -936,6 +936,7 @@ async function executeNode(
       bin: agent.launch.bin,
       argv,
       stdin: agent.launch.stdin ? prompt : undefined,
+      prompt,
       cwd,
       timeoutMs: agent.timeoutMs,
       policy,

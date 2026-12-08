@@ -4,6 +4,7 @@ import type { AgentProfile } from '@orchestrator/core';
 import type { ModelDirectory } from './model-providers.js';
 import { ProviderError } from './model-providers.js';
 import { resolveExecutable } from './probe.js';
+import { reasoningOptions } from './reasoning.js';
 
 const execFileAsync = promisify(execFile);
 const validId = /^[a-zA-Z0-9][a-zA-Z0-9_.:/@#-]*$/;
@@ -27,15 +28,38 @@ export function parseCliModels(kind: NonNullable<AgentProfile['cliModelCatalog']
   });
 }
 
+interface OpenCodeVariant { id?: unknown; settings?: Record<string, unknown> }
+interface OpenCodeModel { id?: unknown; providerID?: unknown; name?: unknown; enabled?: boolean; variants?: OpenCodeVariant[] }
+
+export function parseOpenCodeCatalog(stdout: string): ModelDirectory['models'] {
+  const body = JSON.parse(stdout) as { data?: OpenCodeModel[] };
+  if (!Array.isArray(body.data)) return [];
+  return body.data.flatMap((entry) => {
+    if (!entry || entry.enabled === false || typeof entry.id !== 'string' || typeof entry.providerID !== 'string') return [];
+    const id = entry.providerID + '/' + entry.id;
+    if (id.length > 512 || !validId.test(id)) return [];
+    const variants = Array.isArray(entry.variants) ? entry.variants : [];
+    const levels = variants.filter((variant) => variant?.settings &&
+      Object.keys(variant.settings).some((key) => /reasoning|thinking|effort|budgetTokens/i.test(key))).map((variant) => variant.id);
+    return [{ id, group: entry.providerID, name: typeof entry.name === 'string' ? entry.name : entry.id, reasoning: reasoningOptions(levels) }];
+  });
+}
+
 export async function listCliModels(agent: AgentProfile, cwd: string): Promise<ModelDirectory> {
   const kind = agent.cliModelCatalog!;
   const executable = await resolveExecutable(agent.launch.bin);
   if (!executable) throw new ProviderError('当前未找到客户端，请先重新探测。', 404);
-  const flags = kind === 'opencode' ? ['models'] : ['--help'];
-  const { stdout } = await execFileAsync(executable.command, [...executable.prefixArgs, ...flags], {
+  const execute = (flags: string[]) => execFileAsync(executable.command, [...executable.prefixArgs, ...flags], {
     cwd, timeout: 12_000, windowsHide: true, maxBuffer: 4 * 1024 * 1024,
   });
-  const models = parseCliModels(kind, stdout);
+  let models: ModelDirectory['models'] = [];
+  if (kind === 'opencode' && !/^v?1\./.test(agent.version ?? '')) {
+    models = await execute(['api', 'model.list']).then(({ stdout }) => parseOpenCodeCatalog(stdout)).catch(() => []);
+  }
+  if (!models.length) {
+    const { stdout } = await execute(kind === 'opencode' ? ['models'] : ['--help']);
+    models = parseCliModels(kind, stdout);
+  }
   const source = kind === 'opencode' ? 'OpenCode 本机模型目录' : 'CodeBuddy CLI 支持的模型';
   return {
     models, source, checkedAt: new Date().toISOString(),

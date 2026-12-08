@@ -43,7 +43,7 @@ export function Sidebar() {
   }
 
   return (
-    <aside className="fixed inset-y-0 left-0 z-30 flex w-[232px] flex-col border-r border-line bg-shell max-[1100px]:w-[68px]">
+    <aside className="studio-sidebar fixed inset-y-0 left-0 z-30 flex flex-col border-r border-line bg-shell">
       <div className="flex h-14 items-center px-4">
         <Link
           to="/"
@@ -92,8 +92,8 @@ export function Sidebar() {
               className={cn(
                 'group flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] transition-colors duration-150 max-[1100px]:justify-center max-[1100px]:px-0',
                 active
-                  ? 'bg-subtle font-medium text-ink'
-                  : 'text-muted hover:bg-subtle/70 hover:text-ink',
+                  ? 'bg-accent-soft font-semibold text-accent'
+                  : 'text-muted hover:bg-surface/70 hover:text-ink',
               )}
             >
               <Icon

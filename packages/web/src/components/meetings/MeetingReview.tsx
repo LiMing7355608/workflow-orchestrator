@@ -4,6 +4,7 @@ import type { MeetingBudget, MeetingReviewRound, MeetingView } from '../../types
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
+import { MarkdownText } from '../ui/MarkdownDocument';
 
 const phases = [
   { id: 'opinions', title: '独立发言', Icon: MessageSquare },
@@ -27,6 +28,7 @@ export function MeetingReview({ room, onIntervene }: { room: MeetingView; onInte
   const all = room.reviewRounds ?? [];
   const latest = all.at(-1);
   const round = all.find((item) => String(item.number) === selected) ?? latest;
+  const previous = round && all.filter((item) => item.number < round.number && item.proposal).at(-1);
   const current = round === latest;
   const running = current && room.status === 'running';
   const phaseIndex = round?.phase === 'moderating' ? phases.length - 1 : phases.findIndex((phase) => phase.id === round?.phase);
@@ -83,7 +85,16 @@ export function MeetingReview({ room, onIntervene }: { room: MeetingView; onInte
         {decision?.moderation && !(notice ?? decision.reason).includes(decision.moderation.reason) &&
           <details className={reasonStyle}><summary className="cursor-pointer">主持模型的建议</summary>{decision.moderation.reason}</details>}
       </div>}
-      {round.proposal && <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+      {round.proposal && previous?.proposal && <details className="studio-disclosure">
+        <summary className="cursor-pointer font-semibold text-accent">比较第 {previous.number} 轮与第 {round.number} 轮方案</summary>
+        <div className="review-columns mt-2">
+          {[previous, round].map((item) => <section key={item.number} className="min-w-0 rounded-lg border border-line bg-surface p-2.5">
+            <h3 className="mb-2 text-xs font-semibold text-ink">第 {item.number} 轮 · {item.decision?.support ?? 0} 票支持</h3>
+            <div className="max-h-72 overflow-auto overscroll-contain" tabIndex={0}><MarkdownText text={item.proposal!.text} /></div>
+          </section>)}
+        </div>
+      </details>}
+      {round.proposal && <div className="review-columns">
         <article className="min-w-0 rounded-xl border border-[#e5eaf1] bg-[#f8fafc] p-3">
           <h3 className="text-xs font-semibold text-ink">第 {round.number} 轮提案</h3>
           <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-ink">{round.proposal.text}</p>

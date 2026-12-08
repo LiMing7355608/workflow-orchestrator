@@ -6,7 +6,7 @@ import type { MeetingActor, MeetingRole, MeetingSettings } from '../../types/ope
 import { AgentModelField } from '../agents/AgentModelField';
 import { Button } from '../ui/Button';
 
-export const inputStyle = 'w-full min-w-0 rounded-lg border border-line bg-surface px-2.5 py-2 text-xs text-ink placeholder:text-passive';
+export const inputStyle = 'studio-control w-full text-xs placeholder:text-passive';
 const labelStyle = 'block space-y-1.5 text-xs font-medium text-muted';
 const scheduleDefaults = { maxCalls: 42, maxMinutes: 12 };
 const actorLabels = { host: ['主持客户端', '主持模型'], member: ['执行客户端', '成员模型'], shared: ['共享客户端', '共享模型'] };
@@ -26,7 +26,8 @@ function ActorFields({ agents, value, onChange, workspaceRoot, kind = 'member' }
       </select>
     </label>
     {agentId ? <AgentModelField agent={agents.find((agent) => agent.id === agentId)} value={value.model ?? ''}
-      onChange={(model) => onChange({ agentId, model: model.trim() || undefined })} label={modelLabel} workspaceRoot={workspaceRoot} /> :
+      onChange={(model) => onChange({ agentId, model: model.trim() || undefined, reasoning: undefined })} label={modelLabel} workspaceRoot={workspaceRoot}
+      reasoning={{ value: value.reasoning, onChange: (reasoning) => onChange({ ...value, agentId, reasoning }) }} /> :
       <div className={labelStyle}><span>{modelLabel}</span>
         <p className="flex h-9 items-center rounded-lg border border-line bg-subtle px-2.5 text-xs font-normal">先选客户端</p>
       </div>}
@@ -150,7 +151,7 @@ export function MeetingEditor({ agents, initial, prefill, directory, fixedDirect
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-muted">每个角色保留独立提示词、发言和复核。</p>
           <Button type="button" size="sm" variant="secondary" disabled={!shared.agentId}
-            onClick={() => change({ roles: settings.roles.map((role) => ({ ...role, ...shared, model: shared.model })) })}>应用到全部角色</Button>
+            onClick={() => change({ roles: settings.roles.map((role) => ({ ...role, agentId: shared.agentId, model: shared.model, reasoning: shared.reasoning })) })}>应用到全部角色</Button>
         </div>
       </div>
     </details>}
@@ -172,7 +173,7 @@ export function MeetingEditor({ agents, initial, prefill, directory, fixedDirect
         <textarea className={inputStyle} value={role.prompt} rows={2} maxLength={4000} onChange={(event) => updateRole(index, { prompt: event.target.value })}
           placeholder="说明如何分析、发现风险和向其他成员提问。" />
       </label>
-      <ActorFields agents={agents} value={role} workspaceRoot={folder} onChange={(actor) => updateRole(index, { ...actor, model: actor.model })} />
+      <ActorFields agents={agents} value={role} workspaceRoot={folder} onChange={(actor) => updateRole(index, { ...actor, model: actor.model, reasoning: actor.reasoning })} />
     </fieldset>)}
     </div>}
     {error && <p className="text-xs text-danger" role="alert">{error}</p>}
