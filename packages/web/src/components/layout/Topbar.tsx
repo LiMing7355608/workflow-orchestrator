@@ -1,47 +1,30 @@
-import { ChevronRight, Database } from 'lucide-react';
-import { useLocation } from 'react-router-dom';
+import { ChevronRight, Database, Plus } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
 import { useDataSource } from '../../lib/data-source';
 import { useIdentity } from '../../lib/identity-store';
 import { Avatar } from '../ui/Avatar';
 import { Badge } from '../ui/Badge';
-
-function getPageTitle(pathname: string): string {
-  if (pathname === '/') {
-    return '工作台';
-  }
-  if (pathname === '/new') {
-    return '新建运行';
-  }
-  if (pathname === '/runs') {
-    return '运行记录';
-  }
-  if (pathname.startsWith('/runs/')) {
-    return '运行详情';
-  }
-  if (pathname === '/agents') {
-    return 'Agent 管理';
-  }
-  if (pathname === '/meetings' || pathname.startsWith('/meetings/')) {
-    return '会议协作';
-  }
-  return '页面未找到';
-}
+import { buttonStyles } from '../ui/Button';
+import { routeLabel } from './navigation';
 
 export function Topbar() {
   const location = useLocation();
-  const title = getPageTitle(location.pathname);
+  const title = routeLabel(location.pathname);
   const live = useDataSource((state) => state.live);
   const actor = useIdentity((state) => state.actor);
 
   return (
-    <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 border-b border-line bg-surface px-6 max-[900px]:px-4">
+    <header className="studio-topbar">
       <div className="flex min-w-0 items-center gap-2 text-[12px]">
-        <span className="text-passive">SE Workflow</span>
-        <ChevronRight className="h-3.5 w-3.5 text-passive" strokeWidth={1.8} />
+        <span className="studio-topbar-brand text-passive">SE Workflow</span>
+        <ChevronRight className="studio-topbar-brand h-3.5 w-3.5 text-passive" strokeWidth={1.8} aria-hidden="true" />
         <span className="truncate font-medium text-ink">{title}</span>
       </div>
 
       <div className="flex items-center gap-3">
+        <Link to="/new" className={buttonStyles({ size: 'sm', variant: 'secondary', className: 'studio-mobile-create' })}>
+          <Plus className="size-3.5" aria-hidden="true" />新建运行
+        </Link>
         <Badge
           tone={live ? 'green' : 'neutral'}
           dot
@@ -57,7 +40,7 @@ export function Topbar() {
         >
           {actor}
         </span>
-        <Avatar label={actor.slice(0, 1)} size="sm" />
+        <span title={actor}><Avatar label={actor.slice(0, 1)} size="sm" /></span>
       </div>
     </header>
   );

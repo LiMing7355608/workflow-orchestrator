@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path';
 import type { AgentProfile } from '@orchestrator/core';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { listProviderModels, ModelProviders, ProviderError, providerInput, type ModelDirectory } from './model-providers.js';
+import { listProviderModels, ModelProviders, ProviderError, providerInput, testProviderReply, type ModelDirectory } from './model-providers.js';
 import { ownedPath } from './project-files.js';
 import { listCliModels } from './cli-models.js';
 import { listAcpModels } from './runners/acp.js';
@@ -23,7 +23,7 @@ export function registerModelRoutes(app: FastifyInstance, providers: ModelProvid
     try {
       return await action();
     } catch (error) {
-      if (error instanceof ProviderError) return reply.code(error.status).send({ message: error.message });
+      if (error instanceof ProviderError) return reply.code(error.status).send({ message: error.message, diagnostic: error.diagnostic });
       return reply.code(502).send({ message: '暂时无法读取模型接口，请检查客户端登录、版本或网络。也可以填写模型 ID。' });
     }
   }
@@ -71,9 +71,13 @@ export function registerModelRoutes(app: FastifyInstance, providers: ModelProvid
     const parsed = writeModel.safeParse(request.body);
     if (!parsed.success) throw new ProviderError('请先检查模型接口配置。', 400);
     const { id, ...input } = parsed.data;
-    const previous = id ? providers.get(id) : undefined;
-    const sameService = previous?.baseUrl === input.baseUrl && previous.protocol === input.protocol;
-    return listProviderModels({ ...input, apiKey: input.apiKey ?? (sameService ? previous.apiKey : undefined) });
+    return listProviderModels(providers.withStoredKey(id, input));
+  }));
+  app.post('/api/model-providers/check', (request, reply) => respond(reply, () => {
+    const parsed = writeModel.safeParse(request.body);
+    if (!parsed.success) throw new ProviderError('请检查接口配置及所选模型。', 400);
+    const { id, ...input } = parsed.data;
+    return testProviderReply(providers.withStoredKey(id, input));
   }));
   async function getDirectory(agent: AgentProfile, requestedRoot?: string, refresh = false, requestedModel?: string) {
       let workspace: string | undefined;

@@ -644,7 +644,10 @@ export class MockAgentRunner implements AgentRunner {
                   resolvedIds: input.unresolved?.filter((item) => item.role === input.role?.name).map((item) => item.id).slice(0, 8) ?? [] }
                 : marker === 'WORKFLOW_MEETING_MODERATE_JSON'
                   ? { action: input.assessment?.outcome === 'converged' ? 'converge' : 'ask_human', reason: input.assessment?.reason }
-                  : { markdown: report };
+                  : marker === 'WORKFLOW_MEETING_ADJUDICATE_JSON'
+                    ? { questions: [{ title: '交付范围', question: '请确认本次交付应包含哪些内容？',
+                      context: '这个决定会更新后续提案与验收范围。', recommendation: '先完成议题中已经约定的范围。', evidenceIds: ['agenda'] }] }
+                    : { markdown: report };
       const output = JSON.stringify(response);
       onChunk(output + '\n');
       return { ok: true, exitCode: 0, output };

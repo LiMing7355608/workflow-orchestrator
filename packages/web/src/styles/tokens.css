@@ -1,0 +1,68 @@
+@theme {
+  --color-canvas: #f4f6fa;
+  --color-shell: #eef2f7;
+  --color-surface: #ffffff;
+  --color-subtle: #f0f3f8;
+  --color-line: #dfe5ed;
+  --color-line-strong: #c3cddb;
+
+  --color-ink: #172338;
+  --color-muted: #53657d;
+  --color-passive: #62748c;
+
+  --color-primary: #234e9a;
+  --color-primary-hover: #193e80;
+  --color-accent: #285ab3;
+  --color-accent-soft: #eaf1ff;
+  --radius-studio: 12px;
+  --spacing-studio: 1rem;
+  --radius-sm: .375rem;
+  --radius-md: .5rem;
+  --color-panel-highlight: #f5f8fe;
+  --breakpoint-phone: 40rem;
+  --breakpoint-room: 65.625rem;
+  --breakpoint-rail: 68.75rem;
+
+  --color-success: #15803d;
+  --color-success-soft: #f0fdf4;
+  --color-warning: #b45309;
+  --color-warning-soft: #fffbeb;
+  --color-danger: #b91c1c;
+  --color-danger-soft: #fef2f2;
+  --color-review: #6d28d9;
+  --color-review-soft: #f5f3ff;
+  --color-coral: #c2410c;
+  --color-coral-soft: #fff7ed;
+
+  --font-sans:
+    ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC',
+    sans-serif;
+  --font-mono:
+    'SFMono-Regular', 'Cascadia Code', 'Consolas', 'Liberation Mono',
+    monospace;
+}
+
+:root {
+  --line-width: 1px;
+  --gap-1: .25rem;
+  --gap-2: .5rem;
+  --gap-3: .75rem;
+  --gap-4: 1rem;
+  --gap-5: 1.5rem;
+  --gap-6: 2rem;
+  --text-ui-caption: .6875rem;
+  --text-ui-label: .75rem;
+  --text-ui-body: .8125rem;
+  --text-ui-heading: .9375rem;
+  --motion-fast: 140ms;
+  --motion-panel: 220ms;
+  --motion-flow: 3.6s;
+  --z-studio-header: 20;
+  --z-studio-navigation: 30;
+  --z-studio-popover: 35;
+  --z-studio-skip: 45;
+  --z-studio-toast: 50;
+  --shadow-panel: 0 1px 2px rgb(23 35 56 / 5%);
+  --shadow-overlay: 0 6px 20px rgb(23 35 56 / 10%);
+}

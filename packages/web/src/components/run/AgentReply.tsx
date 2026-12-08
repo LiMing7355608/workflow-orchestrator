@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { CollapsibleText } from '../ui/CollapsibleText';
+import { ReadableReply } from '../ui/ReadableReply';
 
 function inspectReply(text: string) {
   const source = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
@@ -20,8 +21,7 @@ function inspectReply(text: string) {
 export function AgentReply({ text, active = false }: { text: string; active?: boolean }) {
   const structure = useMemo(() => inspectReply(text), [text]);
   if (!text.trim()) return null;
-  if (!structure) return <CollapsibleText text={text} lines={4}
-    className="whitespace-pre-wrap text-xs leading-6 text-ink" />;
+  if (!structure) return <ReadableReply text={text} previewAt={520} />;
 
   return <div className="min-w-0 space-y-1.5">
     <p className="break-words text-xs font-semibold text-ink">

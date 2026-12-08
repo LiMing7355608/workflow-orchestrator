@@ -1756,6 +1756,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     handingOff.add(id);
     try {
       const room = meetings.get(input.data.meetingId);
+      if (room.needsAdjudication) return reply.code(409).send({ message: '请提交待处理的人工裁决，再采纳会议方案。' });
       if (room.workspaceRoot !== root || room.sourceSpecId !== id || room.status !== 'complete' || room.reportStale || !room.report) {
         return reply.code(422).send({ message: '请选择当前访谈关联的、已汇总的会议方案。' });
       }
@@ -2085,6 +2086,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if (body.data.sourceMeetingId) {
       try {
         const room = meetings.get(body.data.sourceMeetingId);
+        if (room.needsAdjudication) return reply.code(409).send({ message: '请提交待处理的人工裁决，再以方案启动运行。' });
         if (room.workspaceRoot !== workspaceRoot || room.status !== 'complete' || room.reportStale || !room.report) {
           return reply.code(422).send({ message: '请先确认同一项目目录下的会议方案。' });
         }

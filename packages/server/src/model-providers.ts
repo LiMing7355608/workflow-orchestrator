@@ -11,6 +11,9 @@ export const providerInput = z.object({
   baseUrl: z.string().trim().url().max(600),
   apiKey: z.string().trim().min(1).max(2048).regex(/^[\x21-\x7e]+$/).optional(),
   model: externalModelId.optional(),
+  timeoutSeconds: z.number().int().min(30).max(900).optional(),
+  maxOutputTokens: z.number().int().min(64).max(32768).optional(),
+  streaming: z.boolean().optional(),
 });
 
 export type ProviderInput = z.infer<typeof providerInput>;
@@ -26,8 +29,10 @@ export interface ModelDirectory {
   message?: string;
 }
 
+type Diagnostic = NonNullable<AgentRunResult['diagnostic']>;
+
 export class ProviderError extends Error {
-  constructor(message: string, readonly status = 422) { super(message); }
+  constructor(message: string, readonly status = 422, readonly diagnostic?: Diagnostic) { super(message); }
 }
 
 function normalize(input: ProviderInput): ProviderInput {
@@ -45,8 +50,13 @@ function publicProvider({ apiKey, ...provider }: Provider) {
   return { ...provider, hasKey: Boolean(apiKey) };
 }
 
-async function request(input: ProviderInput, path: string, signal: AbortSignal, body?: object) {
-  const headers = new Headers({ Accept: 'application/json' });
+function requestId(response: Response): string | undefined {
+  const value = response.headers.get('x-request-id') ?? response.headers.get('request-id');
+  return value && /^[A-Za-z0-9_.:-]{1,160}$/.test(value) ? value : undefined;
+}
+
+async function request(input: ProviderInput, path: string, signal: AbortSignal, body?: { stream: boolean; [key: string]: unknown }) {
+  const headers = new Headers({ Accept: body?.stream ? 'text/event-stream, application/json' : 'application/json' });
   if (body) headers.set('Content-Type', 'application/json');
   if (input.protocol === 'anthropic') {
     headers.set('anthropic-version', '2023-06-01');
@@ -58,14 +68,16 @@ async function request(input: ProviderInput, path: string, signal: AbortSignal, 
   try {
     response = await fetch(input.baseUrl + path, { method: body ? 'POST' : 'GET', headers,
       body: body ? JSON.stringify(body) : undefined, signal, redirect: 'error' });
-  } catch (error) {
+  } catch {
     signal.throwIfAborted();
-    throw new ProviderError('无法连接模型接口，请检查地址和网络。', 502);
+    throw new ProviderError('无法连接模型接口，请检查服务地址和网络。', 502, { kind: 'connection' });
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
-    throw new ProviderError('模型接口返回 HTTP ' + response.status + '。' +
-      (response.status === 401 || response.status === 403 ? '请检查密钥和模型权限。' : ''), 502);
+    const detail = response.status === 401 || response.status === 403 ? '请检查密钥和模型权限。' :
+      response.status === 429 ? '请检查额度和速率限制，稍后再试。' : '';
+    throw new ProviderError('模型接口返回 HTTP ' + response.status + '。' + detail, 502,
+      { kind: 'http', status: response.status, requestId: requestId(response) });
   }
   return response;
 }
@@ -129,15 +141,22 @@ export class ModelProviders {
   list() { return this.items.map(publicProvider); }
   get(id: string) { return this.items.find((item) => item.id === id); }
 
+  withStoredKey(id: string | undefined, input: ProviderInput): ProviderInput {
+    const config = normalize(input);
+    const previous = id ? this.get(id) : undefined;
+    const sameService = previous?.baseUrl === config.baseUrl && previous.protocol === config.protocol;
+    return { ...config, apiKey: config.apiKey ?? (sameService ? previous.apiKey : undefined) };
+  }
+
   profiles(): AgentProfile[] {
-    return this.items.map(({ id, label, model }) => ({
+    return this.items.map(({ id, label, model, timeoutSeconds, streaming }) => ({
       id, label, vendor: '自定义模型', logo: '', transport: 'http-model',
       defaultModel: model,
       launch: { bin: 'http-model', args: [], stdin: true, parser: 'plain' },
-      capabilities: { structured: true, tools: false, resume: false, streaming: true },
+      capabilities: { structured: true, tools: false, resume: false, streaming: streaming !== false },
       availability: 'ready', enabled: true, session: { derive: 'none', resumeArgs: [] },
       permissionArgs: { default: [], 'accept-edits': [], auto: [], 'bypass-permissions': [] },
-      timeoutMs: 180_000,
+      timeoutMs: (timeoutSeconds ?? 240) * 1000,
     }));
   }
 
@@ -175,7 +194,11 @@ function obj(value: unknown): Record<string, unknown> {
 
 function completion(value: unknown, protocol: ProviderInput['protocol'], stream: boolean): string {
   const data = obj(value);
-  if (data.error || data.type === 'error') throw new ProviderError('模型在生成回复时返回错误。', 502);
+  if (data.error || data.type === 'error') throw new ProviderError('模型在生成回复时返回错误。', 502, { kind: 'response' });
+  const first = obj(Array.isArray(data.choices) ? data.choices[0] : undefined);
+  if (first.finish_reason === 'length' || data.stop_reason === 'max_tokens' || obj(data.delta).stop_reason === 'max_tokens') {
+    throw new ProviderError('模型回复达到输出 Token 上限。请提高上限或缩短议题后再试。', 502, { kind: 'truncated' });
+  }
   if (protocol === 'anthropic') {
     if (stream) {
       const part = obj(data.delta);
@@ -187,14 +210,13 @@ function completion(value: unknown, protocol: ProviderInput['protocol'], stream:
       part?.type === 'text' && typeof part.text === 'string' ? part.text : '',
     ).join('');
   }
-  const first = obj(Array.isArray(data.choices) ? data.choices[0] : undefined);
   const item = obj(stream ? first.delta : first.message);
   return typeof item.content === 'string' ? item.content : '';
 }
 
-async function readReply(response: Response, provider: Provider, emit: (part: string) => void) {
+async function readReply(response: Response, protocol: ProviderInput['protocol'], emit: (part: string) => void) {
   if (!response.headers.get('content-type')?.includes('text/event-stream')) {
-    emit(completion(await readJson(response), provider.protocol, false));
+    emit(completion(await readJson(response), protocol, false));
     return;
   }
   if (!response.body) throw new ProviderError('模型接口没有返回流。', 502);
@@ -202,37 +224,82 @@ async function readReply(response: Response, provider: Provider, emit: (part: st
   const decoder = new TextDecoder();
   let pending = '';
   let data: string[] = [];
+  let eventLength = 0;
   let doneFrame = false;
+  let finishedChoice = false;
   function dispatch() {
     if (!data.length) return;
     const event = data.join('\n');
     data = [];
+    eventLength = 0;
     if (event === '[DONE]') { doneFrame = true; return; }
-    const frame: unknown = JSON.parse(event);
-    if (obj(frame).type === 'message_stop') doneFrame = true;
-    const text = completion(frame, provider.protocol, true);
+    let frame: unknown;
+    try { frame = JSON.parse(event); }
+    catch { throw new ProviderError('模型返回了无法读取的流式数据。', 502, { kind: 'response' }); }
+    const value = obj(frame);
+    if (value.type === 'message_stop') doneFrame = true;
+    const first = obj(Array.isArray(value.choices) ? value.choices[0] : undefined);
+    if (first.finish_reason === 'stop') finishedChoice = true;
+    const text = completion(frame, protocol, true);
     if (text) emit(text);
   }
   function line(value: string) {
-    if (value.startsWith('data:')) data.push(value.slice(5).trimStart());
+    if (value.startsWith('data:')) {
+      eventLength += value.length;
+      if (eventLength > 1024 * 1024) throw new ProviderError('模型返回了过长的流式数据块。', 502, { kind: 'response' });
+      data.push(value.slice(5).trimStart());
+    }
     else if (!value) dispatch();
   }
   try {
-    while (!doneFrame) {
+    // Drain the HTTP response through EOF. Some gateways send the final
+    // marker before flushing usage/accounting and report early cancellation.
+    for (;;) {
       const { value, done } = await reader.read();
       pending += done ? decoder.decode() : decoder.decode(value, { stream: true });
       if (pending.length > 1024 * 1024) throw new ProviderError('模型返回了过长的流式数据块。', 502);
       let next: number;
-      while (!doneFrame && (next = pending.indexOf('\n')) >= 0) {
+      while ((next = pending.indexOf('\n')) >= 0) {
         line(pending.slice(0, next).replace(/\r$/, ''));
         pending = pending.slice(next + 1);
       }
       if (done) { if (pending) line(pending.replace(/\r$/, '')); dispatch(); break; }
     }
-    if (!doneFrame) throw new ProviderError('模型回复在结束前断开，请重试。', 502);
-  } finally {
+    if (!doneFrame && !finishedChoice) throw new ProviderError('模型回复未收到结束标记。可检查网络或尝试关闭流式输出。', 502, { kind: 'connection' });
+  } catch (error) {
     await reader.cancel().catch(() => {});
+    throw error;
+  } finally {
     reader.releaseLock();
+  }
+}
+
+function requestCompletion(provider: ProviderInput, model: string, prompt: string, signal: AbortSignal, cap = provider.maxOutputTokens) {
+  const anthropic = provider.protocol === 'anthropic';
+  return request(provider, anthropic ? '/messages' : '/chat/completions', signal, {
+    model, messages: [{ role: 'user', content: prompt }], stream: provider.streaming !== false,
+    ...(cap || anthropic ? { max_tokens: cap ?? 8192 } : {}),
+  });
+}
+
+export async function testProviderReply(provider: ProviderInput) {
+  if (!provider.model) throw new ProviderError('请先选择要测试的模型。');
+  // Use a bounded public prompt and a fixed, separate timeout for a user-requested check.
+  const started = Date.now();
+  const signal = AbortSignal.timeout(45_000);
+  try {
+    const response = await requestCompletion(provider, provider.model, '请直接回复 OK。', signal, 256);
+    let output = '';
+    await readReply(response, provider.protocol, (text) => {
+      if (output.length + text.length > 2048) throw new ProviderError('试运行回复超出预期长度。');
+      output += text;
+    });
+    if (!output.trim()) throw new ProviderError('试运行未收到可读正文。', 502);
+    return { model: provider.model, timeMs: Date.now() - started, requestId: requestId(response) };
+  } catch (error) {
+    if (signal.aborted) throw new ProviderError('短回复检查在 45 秒后超时。', 504);
+    if (error instanceof ProviderError) throw error;
+    throw new ProviderError('短回复连接中断。可检查网络或尝试关闭流式输出。', 502, { kind: 'connection' });
   }
 }
 
@@ -252,14 +319,11 @@ export class HttpModelRunner implements AgentRunner {
     const key = activeKey(job.runId, job.nodeId);
     this.active.set(key, { abort, settled });
     let output = '';
+    let upstreamRequestId: string | undefined;
     try {
-      const prompt = job.stdin ?? '';
-      const messages = [{ role: 'user', content: prompt }];
-      const isAnthropic = provider.protocol === 'anthropic';
-      const response = await request(provider, isAnthropic ? '/messages' : '/chat/completions', signal, {
-        model, messages, stream: true, ...(isAnthropic ? { max_tokens: 8192 } : {}),
-      });
-      await readReply(response, provider, (part) => {
+      const response = await requestCompletion(provider, model, job.stdin ?? job.prompt ?? '', signal);
+      upstreamRequestId = requestId(response);
+      await readReply(response, provider.protocol, (part) => {
         if (output.length + part.length > 280_000) throw new ProviderError('模型答复过长，请缩小议题后重试。');
         output += part;
         onChunk(part);
@@ -268,8 +332,13 @@ export class HttpModelRunner implements AgentRunner {
       return output.trim() ? { ok: true, exitCode: 0, output } : { ok: false, exitCode: 1, output, error: '模型没有返回正文。' };
     } catch (error) {
       const cancelled = abort.signal.aborted || Boolean(job.signal?.aborted);
-      return { ok: false, exitCode: null, output, cancelled, timedOut: timeout.aborted && !cancelled,
-        error: error instanceof ProviderError ? error.message : timeout.aborted ? '模型接口超时。' : cancelled ? '已中断。' : '模型回复读取失败。' };
+      const timedOut = timeout.aborted && !cancelled;
+      const diagnostic: Diagnostic | undefined = cancelled ? undefined : timedOut ? { kind: 'timeout' } :
+        error instanceof ProviderError ? error.diagnostic ?? { kind: 'response' } : { kind: 'connection' };
+      return { ok: false, exitCode: null, output, cancelled, timedOut,
+        diagnostic: diagnostic && { ...diagnostic, requestId: diagnostic.requestId ?? upstreamRequestId },
+        error: cancelled ? '已中断。' : timedOut ? `模型接口在 ${Math.round(job.timeoutMs / 1000)} 秒后超时。可在模型设置调整单次时限。` :
+          error instanceof ProviderError ? error.message : '模型回复连接中断。可检查网络或尝试关闭流式输出。' };
     } finally {
       if (this.active.get(key)?.abort === abort) this.active.delete(key);
       settle();

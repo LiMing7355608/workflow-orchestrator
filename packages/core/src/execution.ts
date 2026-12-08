@@ -49,6 +49,7 @@ export interface AgentRunResult {
   /** 汇总后的输出，用于审查裁决解析与失败原因 */
   output: string;
   error?: string;
+  diagnostic?: { kind: 'connection' | 'http' | 'truncated' | 'timeout' | 'response'; requestId?: string; status?: number };
   /** 是否因为超时被终止 */
   timedOut?: boolean;
   /**
