@@ -480,9 +480,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const modelDirectory = registerModelRoutes(app, modelProviders, dirname(resolve(options.logPath)), () => catalog, refreshCatalog);
   const resolveReasoning: ResolveReasoning = async (agent, model, workspace) => {
     if (runnerMode !== 'real' || options.runner ||
-        !(agent.cliModelCatalog === 'opencode' || agent.transport === 'codex-app-server' || agent.transport === 'acp')) return undefined;
+        !(agent.cliModelCatalog || agent.transport === 'codex-app-server' || agent.transport === 'acp' ||
+          agent.transport === 'claude-sdk' || agent.transport === 'http-model')) return undefined;
     const directory = await modelDirectory(agent, workspace, false, model).catch(() => undefined);
-    return directory?.models.find(({ id }) => id === (model ?? directory.defaultModel));
+    return directory?.models.find(({ id }) => id === (directory.selectedModel ?? model ?? directory.defaultModel));
   };
 
   const resolveAgent = (agentId: string | undefined): string | undefined =>
@@ -1757,10 +1758,11 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     try {
       const room = meetings.get(input.data.meetingId);
       if (room.needsAdjudication) return reply.code(409).send({ message: '请提交待处理的人工裁决，再采纳会议方案。' });
-      if (room.workspaceRoot !== root || room.sourceSpecId !== id || room.status !== 'complete' || room.reportStale || !room.report) {
+      if (room.workspaceRoot !== root || room.sourceSpecId !== id || !room.canHandoff || !room.report) {
         return reply.code(422).send({ message: '请选择当前访谈关联的、已汇总的会议方案。' });
       }
-      const session = await interviews.adopt(root, id, input.data.revision, { id: room.id, title: room.title, report: room.report, at: room.updatedAt });
+      const session = await interviews.adopt(root, id, input.data.revision, { id: room.id, title: room.title,
+        report: room.report, at: room.updatedAt, review: room.focused });
       return session ?? reply.code(404).send({ message: '访谈已移走。' });
     } catch (error) {
       if (error instanceof InterviewConflict) return reply.code(409).send({ message: error.message });
@@ -2083,13 +2085,15 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         (models?.review && (!reviewer || !supportsModel(reviewer)))) {
       return reply.code(422).send({ message: '有角色的客户端不支持所选模型，请检查执行 Agent 设置。' });
     }
+    let meetingSource: ReturnType<Meetings['get']> | undefined;
     if (body.data.sourceMeetingId) {
       try {
         const room = meetings.get(body.data.sourceMeetingId);
         if (room.needsAdjudication) return reply.code(409).send({ message: '请提交待处理的人工裁决，再以方案启动运行。' });
-        if (room.workspaceRoot !== workspaceRoot || room.status !== 'complete' || room.reportStale || !room.report) {
-          return reply.code(422).send({ message: '请先确认同一项目目录下的会议方案。' });
+        if (room.workspaceRoot !== workspaceRoot || !room.canHandoff || !room.report) {
+          return reply.code(422).send({ message: '请先确认同项目下具备交接条件的开发计划书。' });
         }
+        meetingSource = room;
       } catch (error) {
         if (error instanceof MeetingError) return reply.code(error.code).send({ message: error.message });
         throw error;
@@ -2116,7 +2120,19 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (body.data.specId && (spec?.status !== 'ready' || !spec.spec)) {
         return reply.code(409).send({ message: '请先完成访谈并确认规格。' });
       }
-      const specification = spec?.spec ?? body.data.goal;
+      const meetingReport = meetingSource?.report?.trim();
+      const userGoal = body.data.goal.trim();
+      const originalSpec = spec?.spec ?? (meetingReport ? [
+        meetingReport,
+        ...(userGoal === meetingReport ? [] : ['## 本次运行的人工补充', userGoal]),
+      ].join('\n\n') : userGoal);
+      const adoptedPlans = new Map(spec?.meetings?.map((entry) => [entry.id, entry]));
+      if (meetingSource && meetingReport) adoptedPlans.set(meetingSource.id, { id: meetingSource.id, title: meetingSource.title,
+        report: meetingReport, at: meetingSource.updatedAt, review: meetingSource.focused });
+      const supportingPlans = [...adoptedPlans.values()].filter((entry) => !originalSpec.includes(entry.report.trim()));
+      const specification = [originalSpec, ...supportingPlans.map((entry) =>
+        '## 已采纳会议的开发计划 · ' + entry.title + '\n\n当前已确认规格优先，使用附录中的任务依赖与验收细则。\n\n' + entry.report,
+      )].join('\n\n');
       const settings = body.data.specSettings;
       const granularity = settings ? { coarse: '粗', medium: '中', fine: '细' }[settings.granularity] : undefined;
       const goal = settings
@@ -2154,6 +2170,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       await ownedPath(workspaceRoot, PROJECT_DATA, 'worktrees');
       await store.registerProjectRun(runId, workspaceRoot);
       await writeAtomic(await projectRunPath(workspaceRoot, runId, 'spec.md'), specification.trim() + '\n');
+      const handoffs = [...adoptedPlans.values()].flatMap(({ id, title, at, review }) =>
+        review?.plan ? [{ meetingId: id, title, checkedAt: at, review }] : []);
+      if (handoffs.length) {
+        const handoff = JSON.stringify({ meetings: handoffs }, null, 2) + '\n';
+        await writeAtomic(await projectRunPath(workspaceRoot, runId, 'meeting-handoff.json'), handoff);
+      }
       if (submittedDag) await writePlan(runId, submittedDag);
       await store.emit({ type: 'run.created', at, runId, run });
       if (submittedDag) {

@@ -54,7 +54,7 @@ interface WindowsAgentLocations {
 }
 
 export async function findWindowsAgentCli(bin: string, locations: WindowsAgentLocations): Promise<string | undefined> {
-  if (bin !== 'opencode' && bin !== 'codebuddy') return undefined;
+  if (bin !== 'opencode' && bin !== 'codebuddy' && bin !== 'dsh') return undefined;
   const { roaming, local, userHome, arch } = locations;
   const directories = [
     roaming && join(roaming, 'npm'),

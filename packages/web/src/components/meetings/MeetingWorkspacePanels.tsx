@@ -10,6 +10,7 @@ import { Card } from '../ui/Card';
 import { MarkdownText } from '../ui/MarkdownDocument';
 import { PanelHeading } from '../ui/Workspace';
 import { ReadableReply } from '../ui/ReadableReply';
+import { phaseTitles } from './FocusedReviewPanel';
 import { isMeetingHost, type MeetingSpeaker } from './MeetingFlow';
 
 const turnStatus = {
@@ -19,7 +20,9 @@ const turnStatus = {
 
 function activityLabel(call: AgentInterval, host: boolean) {
   if (call.status !== 'running') return turnStatus[call.status].label;
-  if (call.title.startsWith('复核 · ')) return '复核中';
+  if (call.title.startsWith('复核 · ') || call.title.startsWith('差异复验')) return '复核中';
+  if (call.title.startsWith('独立评审')) return '独立评审中';
+  if (call.title.startsWith('关键争议核查')) return '核查争议中';
   if (call.title.startsWith('第 ') || call.title.startsWith('定向发言')) return '讨论中';
   return host ? '主持处理中' : '正在处理';
 }
@@ -78,8 +81,9 @@ export function MeetingBriefPanel({ room, onReview, onDelivery, onAdjudicate }: 
 }) {
   const round = room.reviewRounds?.at(-1);
   const decision = round?.decision;
-  const budget = room.discussionBudget;
-  const pending = [round?.proposal?.question, ...(decision?.objections.map(({ text }) => text) ?? []), ...(decision?.gaps ?? [])].filter(Boolean);
+  const evidence = room.focused?.evidence ?? round?.evidence ?? [];
+  const pending = room.focused ? room.focused.issues?.filter(({ id }) => room.focused?.openIssueIds?.includes(id)).map(({ title }) => title) ?? [] :
+    [round?.proposal?.question, ...(decision?.objections.map(({ text }) => text) ?? []), ...(decision?.gaps ?? [])].filter(Boolean);
   return <Card className="meeting-side workspace-scroll divide-y divide-line" aria-label="议题、证据与决策">
     <section className="p-3">
       <PanelHeading title={<span className="flex items-center gap-2"><ListChecks className="size-4 text-accent" />当前议题</span>} />
@@ -91,10 +95,10 @@ export function MeetingBriefPanel({ room, onReview, onDelivery, onAdjudicate }: 
     </section>
     <section className="space-y-2 p-3">
       <PanelHeading title="证据与分歧" />
-      {round?.evidence.length ? <details className="studio-disclosure">
-        <summary className="cursor-pointer">本轮引用材料 <span className="text-muted">{round.evidence.length} 项</span></summary>
+      {evidence.length ? <details className="studio-disclosure">
+        <summary className="cursor-pointer">引用材料 <span className="text-muted">{evidence.length} 项</span></summary>
         <ul className="mt-2 max-h-56 divide-y divide-line overflow-auto overscroll-contain">
-          {round.evidence.map((item) => <li key={item.id} className="py-2 [overflow-wrap:anywhere]">
+          {evidence.map((item) => <li key={item.id} className="py-2 [overflow-wrap:anywhere]">
             <p className="font-medium">{item.label}</p><p className="mt-1 text-muted">{item.excerpt}</p>
           </li>)}
         </ul>
@@ -108,16 +112,17 @@ export function MeetingBriefPanel({ room, onReview, onDelivery, onAdjudicate }: 
     </section>
     <section className="space-y-2 p-3">
       <PanelHeading title={<span className="flex items-center gap-2"><FileCheck2 className="size-4 text-accent" />决策与交付</span>} />
-      {decision && <>
+      {room.focused ? <Badge tone={room.focused.outcome === 'converged' ? 'green' : room.focused.outcome ? 'amber' : 'blue'}>
+        {room.focused.outcome === 'converged' ? '可交接 PM' : room.focused.outcome ? '有条件交付' : phaseTitles[room.focused.phase]}
+      </Badge> : decision && <>
         <Badge tone={decision.outcome === 'converged' ? 'green' : decision.outcome === 'continue' ? 'blue' : 'amber'}>
           {decision.outcome === 'converged' ? '达到共识' : decision.outcome === 'continue' ? '继续迭代' : '有待决事项'}
         </Badge>
         <ReadableReply text={decision.reason} previewAt={180} action="主持判断" />
       </>}
-      {budget && <p className="text-xs tabular-nums text-muted">本次已用 {budget.calls} / {budget.maxCalls} 次调用</p>}
       <div className="studio-actions">
         {room.needsAdjudication && <Button size="sm" variant="secondary" onClick={onAdjudicate}>打开人工裁决<ArrowUpRight className="size-3.5" /></Button>}
-        {round && <Button size="sm" variant="ghost" onClick={onReview}>查看复核<ArrowUpRight className="size-3.5" /></Button>}
+        {(round || room.focused) && <Button size="sm" variant="ghost" onClick={onReview}>查看复核<ArrowUpRight className="size-3.5" /></Button>}
         {room.report && <Button size="sm" variant="secondary" onClick={onDelivery}>阅读方案<ArrowUpRight className="size-3.5" /></Button>}
       </div>
     </section>

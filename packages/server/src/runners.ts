@@ -620,6 +620,7 @@ export class MockAgentRunner implements AgentRunner {
         agenda?: string;
         role?: { name: string };
         instructions?: Array<{ text: string }>;
+        evidence?: Array<{ kind: string; excerpt: string }>;
         proposal?: { id: string };
         unresolved?: Array<{ id: string; role: string }>;
         assessment?: { outcome: string; reason: string };
@@ -634,6 +635,24 @@ export class MockAgentRunner implements AgentRunner {
         ? { summary: '核对依赖、任务范围和交付顺序的回放结果。', findings: [] }
         : marker === 'WORKFLOW_MEETING_ROSTER_JSON'
           ? { roles }
+          : marker === 'WORKFLOW_MEETING_INDEPENDENT_JSON'
+            ? { approach: (input.role?.name ?? '评审') + '建议明确产品范围、交付顺序和验收条件。', findings: [] }
+          : marker === 'WORKFLOW_MEETING_DELIVERY_JSON'
+            ? {
+              summary: '先完成已确认范围，再通过可操作的验收步骤核对。' +
+                (input.evidence?.filter(({ kind }) => kind === 'human').at(-1)?.excerpt ?? ''),
+              scope: [input.agenda || '首期交付核心流程'], exclusions: ['延期的能力由负责人确认'],
+              userFlows: ['打开入口，执行主流程，查看结果或失败反馈。'],
+              architecture: ['先准备数据契约，再实现交互。将验收输入与预期结果逐项记录。'],
+              rollout: ['通过本地验收后生成试用包。回退时恢复前一交付。'],
+              tasks: [{
+                id: 'T1', title: '实现首期核心流程', stage: '核心功能', owner: '工程',
+                objective: '将当前议题落实为可演示的核心流程。',
+                steps: ['创建退出可恢复的入口。', '核对主流程和失败反馈。'],
+                artifacts: ['可执行原型与验收记录'], dependsOn: [], issueIds: [],
+                acceptance: [{ procedure: '打开原型执行主流程。', expected: '显示约定结果，并且可以查看失败反馈。' }],
+              }],
+            }
           : marker === 'WORKFLOW_MEETING_CONTRIBUTION_JSON'
             ? { text: input.role?.name + '建议明确产品验收与风险。' + (latestNote ? '人工补充：' + latestNote : '') }
             : marker === 'WORKFLOW_MEETING_PROPOSAL_JSON'

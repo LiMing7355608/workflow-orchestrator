@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { isMissing, ownedPath, PROJECT_DATA, projectRunPath, readOptional, writeAtomic } from './project-files.js';
 import { readTurnJson, runTextTurn } from './text-turn.js';
 import { chooseReasoning, offerReasoning, raiseReasoning, reasoningRequest, type ReasoningReceipt, type ResolveReasoning } from './reasoning.js';
+import type { FocusedReview } from './meeting-delivery.js';
 
 export const SPEC_INTERVIEW_MARKER = 'WORKFLOW_SPEC_INTERVIEW_JSON';
 
@@ -39,7 +40,7 @@ export interface SpecInterview {
   revisions?: string[];
   startedAt: string;
   updatedAt?: string;
-  meetings?: Array<{ id: string; title: string; report: string; at: string }>;
+  meetings?: Array<{ id: string; title: string; report: string; at: string; review?: FocusedReview }>;
   spec?: string;
   error?: string;
 }
@@ -80,7 +81,7 @@ function buildPrompt(session: SpecInterview): string {
     '纳入已采纳的会议方案，指出与用户已确认决定的冲突，请人确认尚未决定的内容。',
     JSON.stringify({
       idea: session.idea, rounds: session.rounds, previousSpec: session.spec, revisions: session.revisions,
-      meetingDecisions: session.meetings?.slice(-6).map((meeting) => ({ title: meeting.title, proposal: meeting.report.slice(0, 8000) })),
+      meetingDecisions: session.meetings?.slice(-6).map((meeting) => ({ title: meeting.title, proposal: meeting.report })),
     }),
   ].join('\n');
 }

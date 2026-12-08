@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { ModelOption, ModelReasoning, ReasoningLevel } from './model-providers.js';
 
 export const reasoningIdSchema = z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/);
-const labels: Record<string, string> = { minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '超高', max: '最高', none: '关闭', off: '关闭' };
+const labels: Record<string, string> = { minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '超高', max: '最高', none: '关闭', off: '关闭', on: '开启' };
 const order = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 export type { ReasoningReceipt } from '@orchestrator/core';
@@ -20,11 +20,12 @@ export function reasoningOptions(ids: unknown[], defaultId?: string): ModelReaso
 export function chooseReasoning(model: ModelOption | undefined, fixed: string | undefined, short: boolean) {
   const levels = model?.reasoning?.levels ?? [];
   const requested = levels.find(({ id }) => id === fixed);
-  const active = requested ?? levels[short ? 0 : Math.floor((levels.length - 1) / 2)];
-  const next = active && !requested ? levels[levels.indexOf(active) + 1] : undefined;
+  const candidates = levels.filter(({ id }) => id !== 'off' && id !== 'none');
+  const active = requested ?? (fixed ? undefined : candidates[short ? 0 : Math.floor((candidates.length - 1) / 2)]);
+  const next = active && !requested ? candidates[candidates.indexOf(active) + 1] : undefined;
   const receipt: ReasoningReceipt = active
     ? { level: active.id, label: active.label, mode: requested ? 'fixed' : 'automatic' }
-    : { label: '客户端默认', mode: 'default' };
+    : { label: '客户端默认', mode: 'default', ...(fixed ? { reason: '当前模型未确认所选档位 ' + fixed + '，沿用客户端默认。' } : {}) };
   return { receipt, next };
 }
 
@@ -53,6 +54,9 @@ export function offerReasoning(prompt: string, next: ReasoningLevel) {
 }
 
 export function withReasoning(profile: AgentProfile, request: AgentRunRequest, applied: string | undefined): AgentRunRequest {
+  if (applied && profile.cliModelCatalog === 'codebuddy') {
+    return { ...request, argv: [...request.argv, '--effort', applied], reasoningEffort: applied };
+  }
   if (!applied || profile.cliModelCatalog !== 'opencode' || !request.model) return { ...request, reasoningEffort: applied };
   const argv = [...request.argv];
   const modelFlag = argv.findIndex((arg, index) => index > 0 && (arg === '-m' || arg === '--model'));

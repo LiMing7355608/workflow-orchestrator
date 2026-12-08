@@ -76,4 +76,9 @@ export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, 
     return reply.header('Content-Disposition', 'attachment; filename="solution.md"')
       .type('text/markdown; charset=utf-8').send(room.report + '\n');
   }));
+  app.get<{ Params: { id: string } }>('/api/meetings/:id/handoff', (request, reply) => respond(reply, () => {
+    const room = meetings.get(request.params.id);
+    if (room.focused?.phase !== 'delivered') return reply.code(404).send({ message: '尚未保存开发计划书的结构化记录。' });
+    return reply.header('Content-Disposition', 'attachment; filename="handoff.json"').send(room.focused);
+  }));
 }

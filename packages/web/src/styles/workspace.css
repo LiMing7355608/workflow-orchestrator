@@ -41,6 +41,15 @@
   background: var(--color-surface); padding: var(--gap-2); box-shadow: var(--shadow-overlay);
 }
 .studio-popover[data-placement=above] { top: auto; bottom: calc(100% + var(--gap-1)); }
+.node-dependencies { container-type: inline-size; }
+.node-dependencies-flow { display: grid; gap: 1.6rem; }
+.node-dependencies-region { display: grid; gap: .4rem; align-content: start; min-width: 0; position: relative; }
+.node-dependencies-card { display: block; width: 100%; padding: .5rem .6rem; border: 1px solid var(--color-line); border-radius: var(--radius-md); font-size: var(--text-ui-label); text-align: left; }
+.node-dependencies-connector { position: absolute; inset-block-start: -1.3rem; inset-inline-start: .55rem; width: .9rem; height: .9rem; color: var(--color-accent); }
+@container (min-width: 430px) {
+  .node-dependencies-flow { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.7rem; }
+  .node-dependencies-connector { inset-block-start: 2rem; inset-inline-start: -1.3rem; transform: rotate(-90deg); }
+}
 .settings-help { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--gap-2) var(--gap-3); }
 .settings-help dt { color: var(--color-muted); }
 .settings-help dd { color: var(--color-ink); overflow-wrap: anywhere; }

@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { modelLabel } from '../components/agents/AgentModelField';
 import { DeleteMeetingButton } from '../components/meetings/DeleteMeetingButton';
+import { FocusedReviewPanel, MeetingTaskPlan, phaseTitles } from '../components/meetings/FocusedReviewPanel';
 import { MeetingAdjudication } from '../components/meetings/MeetingAdjudication';
 import { MeetingEditor, inputStyle } from '../components/meetings/MeetingEditor';
 import { isMeetingHost, MeetingFlow, type MeetingSpeaker } from '../components/meetings/MeetingFlow';
@@ -54,7 +55,7 @@ function meetingBrief(spec: InterviewView): MeetingSettings {
   const title = spec.idea.split('\n')[0]!.slice(0, 56) + ' · 规格讨论';
   const questions = spec.rounds.at(-1)?.questions.map((question) => '• ' + question.title + ' · ' + question.question).join('\n');
   const agenda = [spec.idea, questions && '待讨论的问题\n' + questions].filter(Boolean).join('\n\n').slice(0, 8000);
-  return { title, agenda, host: { agentId: spec.agentId, model: spec.model }, mode: 'auto', roundControl: 'host', roles: [], rounds: 2 };
+  return { title, agenda, host: { agentId: spec.agentId, model: spec.model }, mode: 'auto', roles: [] };
 }
 
 function MeetingIndex({ agents, sourceSpecId, canBrowse, directory }: {
@@ -122,7 +123,7 @@ function MeetingIndex({ agents, sourceSpecId, canBrowse, directory }: {
           <span className="flex flex-wrap items-center gap-2 text-[11px] text-muted"><Badge dot tone={room.status === 'complete' ? 'green' : room.status === 'failed' ? 'red' : room.status === 'running' || room.status === 'organizing' ? 'blue' : 'neutral'}>{statuses[room.status]}</Badge>{room.round > 0 && '第 ' + room.round + ' 轮'}
             {room.needsAdjudication && <Badge tone="amber">待裁决</Badge>}
             {room.reportStale ? <Badge tone="amber">方案待更新</Badge> : room.reportOutcome && <Badge tone={room.reportOutcome === 'converged' ? 'green' : 'amber'}>
-              {room.reportOutcome === 'converged' ? '已收敛' : '阶段方案'}
+              {room.reportOutcome === 'converged' ? '可交接' : '有条件交付'}
             </Badge>}
             <time dateTime={room.updatedAt}>{new Date(room.updatedAt).toLocaleString('zh-CN')}</time>
           </span>
@@ -224,7 +225,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
       <Badge dot tone={inProgress ? 'blue' : room.status === 'complete' ? 'green' : room.status === 'failed' ? 'red' : 'neutral'}>
         {rosterReview ? '待确认成员' : statuses[room.status]}
       </Badge>
-      {room.roles.length} 位成员 · {room.roundControl === 'host' ? '主持模型自主收敛' : '固定轮次'}{room.round > 0 && ' · 第 ' + room.round + ' 轮'}
+      {room.roles.length} 位成员 · {room.focused ? phaseTitles[room.focused.phase] : '独立评审与研判'}
       {room.needsAdjudication && <Badge tone="amber">待人工裁决</Badge>}
     </span>} actions={<>
         {room.sourceSpecId && !room.linkedRunId && <Link to={specLink(room.sourceSpecId)}
@@ -236,13 +237,13 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
           </Button>}
           {room.needsAdjudication ? <Button onClick={() => setView('adjudication')}>处理人工裁决</Button> :
             !rosterReview && <Button disabled={busy || editing !== null || !room.roles.length} onClick={() => void action('discuss')}>
-            <Play className="size-4" />{room.round ? '继续讨论' : '开始讨论'}
+            <Play className="size-4" />{room.status === 'paused' ? '继续研判' : room.round ? '重新研判' : '开始研判'}
           </Button>}
         </>}
         <DeleteMeetingButton room={room} onDeleted={() => navigate('/meetings', { replace: true })} onError={setError} disabled={busy} />
     </>} />
     {(error || room.error) && <Notice tone="error">{error || room.error}</Notice>}
-    {room.status === 'paused' && room.discussionBudget?.stopReason && !room.needsAdjudication && <Notice tone="warning">
+    {!room.focused && room.status === 'paused' && room.discussionBudget?.stopReason && !room.needsAdjudication && <Notice tone="warning">
       {room.discussionBudget.stopReason.length <= 150 ? room.discussionBudget.stopReason : <details>
         <summary className="cursor-pointer font-medium">讨论已暂停 · 查看主持判断</summary>
         <div className="mt-2 max-h-40 overflow-auto overscroll-contain"><MarkdownText text={room.discussionBudget.stopReason} /></div>
@@ -280,31 +281,35 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
               if (turn?.lane) selectSpeaker(isMeetingHost(turn) ? 'host' : `role:${turn.lane}`);
             }} onReview={() => openReview()} onDelivery={() => openReview(true)} />}
           {view === 'review' && <>
-            <div ref={reviewRef} tabIndex={-1}><MeetingReview room={room} onIntervene={() => {
+            <div ref={reviewRef} tabIndex={-1}>{room.focused ? <FocusedReviewPanel room={room} onAdjudicate={() => setView('adjudication')} /> : <MeetingReview room={room} onIntervene={() => {
               if (room.needsAdjudication) { setView('adjudication'); return; }
               selectSpeaker(null);
               window.requestAnimationFrame(() => discussionRef.current?.querySelector('textarea')?.focus({ preventScroll: true }));
-            }} /></div>
+            }} />}</div>
             <div ref={deliveryRef} tabIndex={-1} aria-label="会议方案交付">
         <Card className="space-y-3 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-ink">会议方案</h2>
-            {!inProgress && (!room.report || room.reportStale) && room.messages.some((entry) => entry.kind === 'agent') &&
+            <h2 className="text-sm font-semibold text-ink">开发计划书</h2>
+            {!inProgress && (!room.focused || !room.report || room.reportStale) && (room.report || room.messages.some((entry) => entry.kind === 'agent')) &&
               <Button size="sm" variant="secondary" disabled={busy || editing !== null} onClick={() => void action('summarize')}>
-                {room.reviewRounds?.at(-1)?.decision?.outcome === 'needs_human' ? '生成待确认方案' : '汇总现有发言'}
+                {room.reportStale ? '更新完整计划书' : '生成完整计划书'}
               </Button>}
           </div>
           {room.report ? <>
-            {room.reportStale && <p className="text-xs text-warning">有新发言或成员调整，可重新汇总后再采纳。</p>}
-            {room.reportOutcome === 'unresolved' && <p className="text-xs text-amber-800">阶段方案 · 请核对待决事项后再采纳。</p>}
-            <MarkdownDocument title="会议方案 Markdown" text={room.report} filename="solution.md" downloadHref={reportUrl} />
+            {room.reportStale && <p className="text-xs text-warning">已收到新材料，可以更新计划。</p>}
+            {!room.focused && <p className="text-xs text-muted">历史摘要可继续查看。生成完整计划书后可发起 PM 交接。</p>}
+            {room.reportOutcome === 'unresolved' && <p className="text-xs text-warning">有条件交付 · 请先核对待决事项与受影响任务。</p>}
+            {room.focused?.plan && <MeetingTaskPlan tasks={room.focused.plan.tasks} review={room.focused} />}
+            <MarkdownDocument title="开发计划书 Markdown" text={room.report} filename="solution.md" downloadHref={reportUrl} />
             <div className="flex flex-wrap gap-2">
-              {room.status === 'complete' && !room.reportStale && !room.linkedRunId && !room.needsAdjudication &&
+              {room.canHandoff && !room.linkedRunId &&
                 <Link to={room.sourceSpecId ? specLink(room.sourceSpecId) : '/new?meeting=' + id} className={buttonStyles({ size: 'sm' })}>
                   {room.sourceSpecId ? '回规格页采纳方案' : '用方案新建运行'}
                 </Link>}
+              {room.focused?.phase === 'delivered' && <a href={'/api/meetings/' + id + '/handoff'} download
+                className={buttonStyles({ variant: 'secondary', size: 'sm' })}>下载任务与决策记录</a>}
             </div>
-          </> : <p className="text-xs text-muted">主持人汇总成员意见后，方案会出现在这里。</p>}
+          </> : <p className="text-xs text-muted">研判结束后，这里会保存计划书和待确认事项。</p>}
         </Card>
         </div>
             {room.linkedRunId && <MeetingRunProgress key={room.linkedRunId} id={room.linkedRunId} />}

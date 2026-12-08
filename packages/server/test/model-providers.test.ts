@@ -16,6 +16,10 @@ it('接入两种模型接口，密钥只用于同一服务，模型选择随请�
       response.writeHead(401).end();
       return;
     }
+    if (request.method === 'GET' && request.url?.startsWith('/without-directory')) {
+      response.writeHead(404).end();
+      return;
+    }
     if (request.method === 'GET') {
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'local-latest' }] }));
       return;
@@ -23,7 +27,8 @@ it('接入两种模型接口，密钥只用于同一服务，模型选择随请�
     const parts = [];
     for await (const buffer of request) parts.push(buffer);
     const body = JSON.parse(Buffer.concat(parts).toString('utf8'));
-    const output = body.model + ' · ' + body.messages[0].content;
+    const suffix = body.reasoning_effort ?? (body.thinking?.type === 'disabled' ? 'off' : undefined) ?? body.output_config?.effort;
+    const output = body.model + ' · ' + body.messages[0].content + (suffix ? ' · ' + suffix : '');
     if (anthropic) {
       response.writeHead(200, { 'Content-Type': 'application/json' })
         .end(JSON.stringify({ content: [{ type: 'text', text: output }] }));
@@ -64,6 +69,18 @@ it('接入两种模型接口，密钥只用于同一服务，模型选择随请�
       expect(chunks.join('')).toBe(result.output);
       expect(await save({ id, label: '改地址', protocol, baseUrl: base + '/different', model: 'local-latest' })
         .then((res) => res.json().find((entry: { id: string }) => entry.id === id).hasKey)).toBe(false);
+    }
+    const { id } = (await save({ label: '无目录的网关', protocol: 'openai', baseUrl: base + '/without-directory/v1',
+      apiKey: 'local-fixture-key', model: 'fixed', reasoning: { format: 'deepseek', levels: ['off', 'high'] } })).json().at(-1);
+    expect((await api.inject('/api/agents/' + id + '/models')).json()).toMatchObject({ defaultModel: 'fixed', source: '已保存的模型设置',
+      models: [{ id: 'fixed', reasoning: { levels: [{ id: 'off' }, { id: 'high' }] } }] });
+    const providers = new ModelProviders(data);
+    await providers.load();
+    const runner = new HttpModelRunner(providers);
+    for (const reasoningEffort of ['off', 'high']) {
+      expect(await runner.run({ runId: 'spec-1', nodeId: 'turn-2', agentId: id, bin: 'http-model', argv: [],
+        cwd: data, policy: 'default', timeoutMs: 3000, stdin: '指定测试正文', reasoningEffort }, () => {}))
+        .toMatchObject({ ok: true, output: 'fixed · 指定测试正文 · ' + reasoningEffort });
     }
   } finally {
     await context?.app.close();
