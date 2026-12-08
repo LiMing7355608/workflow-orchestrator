@@ -749,7 +749,7 @@ export function NewRunPage() {
                 </p>
               ) : (
                 <p className="mt-1.5 text-[10px] leading-4 text-passive">
-                  规格与产物可在该目录的 .workflow-orchestrator 中查看。
+                  规格保存在 .workflow-orchestrator，交付文件自动保存到 workflow-output。
                 </p>
               )}
             </div>
