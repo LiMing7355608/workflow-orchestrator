@@ -22,7 +22,7 @@ function planFor(issues: Array<{ id: string; input?: string; kind: string }> = [
     tasks: [
       { id: 'T1', title: '定义课程数据', stage: '基础', owner: '产品', objective: '固定离线课程样例',
         steps: ['加入数学和英语样例'], dependsOn: [], artifacts: ['courses.json'],
-        acceptance: [{ procedure: '读取数据文件', expected: '包含两门课程及各自星期' }], issueIds: [] },
+        acceptance: [{ procedure: '读取数据文件', expected: '包含两门课程及各自星期' }] },
       { id: 'T2', title: '实现并复验星期筛选', stage: '交付', owner: '验收', objective: '断开网络仍可筛选',
         steps: ['按星期读取内置课程', '覆盖空结果与刷新恢复'], dependsOn: ['T1'], artifacts: ['index.html', '离线验收记录'],
         acceptance: [{ procedure: '断网后从本地打开，选择星期一', expected: '显示数学且无网络请求' }],
@@ -235,6 +235,44 @@ it('暂停并重启后从未完成的阶段继续，保留已完成的独立评�
     await rm(root, { recursive: true, force: true });
   }
 }, 12_000);
+
+it('计划书格式修复失败时先交付已知材料，重试只重新生成计划书', async () => {
+  vi.stubEnv('AGENT_RUNNER', 'mock');
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'workflow-plan-retry-')));
+  const calls: string[] = [];
+  let makingPlan = false;
+  const runner: AgentRunner = { async run(request) {
+    const marker = prompt(request).split('\n')[0]!;
+    calls.push(marker);
+    if (marker === 'WORKFLOW_MEETING_INDEPENDENT_JSON') return answer({ approach: '离线验收采用虚构课程。', findings: [] });
+    return answer(makingPlan ? planFor() : { summary: '遗漏了具体的计划任务。' });
+  } };
+  let ctx: AppContext | undefined;
+  try {
+    ctx = await buildApp({ logPath: join(root, 'runtime', 'events.jsonl'), logger: false, runner });
+    const agent = { agentId: 'codex' };
+    const made = await ctx.app.inject({ method: 'POST', url: '/api/meetings', payload: {
+      title: '离线课表', agenda: '确定本地筛选与验收', workspaceRoot: root, mode: 'manual', host: agent,
+      roles: [{ ...agent, name: '验收角色', responsibility: '定义操作与预期', prompt: '' }],
+    } });
+    expect(made.statusCode).toBe(201);
+    const url = '/api/meetings/' + made.json().id;
+    const start = () => ctx!.app.inject({ method: 'POST', url: url + '/discuss' });
+    const read = async () => (await ctx!.app.inject(url)).json();
+    expect((await start()).statusCode).toBe(200);
+    await vi.waitFor(async () => expect(await read()).toMatchObject({ status: 'complete', reportOutcome: 'unresolved', canHandoff: false }));
+    makingPlan = true;
+    expect((await start()).statusCode).toBe(200);
+    await vi.waitFor(async () => expect(await read()).toMatchObject({ status: 'complete', canHandoff: true, round: 2 }));
+    expect(calls).toEqual([
+      'WORKFLOW_MEETING_INDEPENDENT_JSON', 'WORKFLOW_MEETING_DELIVERY_JSON',
+      'WORKFLOW_MEETING_DELIVERY_JSON', 'WORKFLOW_MEETING_DELIVERY_JSON',
+    ]);
+  } finally {
+    await ctx?.app.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 10_000);
 
 it('分配和修改角色，保留并行调用与人工发言，重启后可读取方案', async () => {
   vi.stubEnv('AGENT_RUNNER', 'mock');

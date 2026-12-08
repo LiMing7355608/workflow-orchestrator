@@ -43,13 +43,15 @@ export const verificationResponse = z.object({
 });
 
 const checkSchema = z.object({ procedure: text(1100), expected: text(1100) });
+const taskIssueIds = z.union([ids, text(140)]).nullish()
+  .transform((value) => typeof value === 'string' ? [value] : value ?? []);
 const taskSchema = z.object({
   id: z.string().trim().regex(/^[A-Za-z][A-Za-z0-9_-]{0,39}$/),
   title: text(130), stage: text(100), owner: text(100),
   objective: text(1600), steps: items(12, 1300).min(1),
   dependsOn: ids, artifacts: items(10, 500).min(1),
   acceptance: z.array(checkSchema).min(1).max(8),
-  issueIds: ids, state: z.enum(['ready', 'conditional']).default('ready'),
+  issueIds: taskIssueIds, state: z.enum(['ready', 'conditional']).default('ready'),
 });
 export const deliveryPlan = z.object({
   summary: text(5500),

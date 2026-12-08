@@ -450,8 +450,10 @@ export class Meetings {
     const remaining = before?.plan && room.roles.length > 1 && before.issues?.some((issue) =>
       issue.impact !== 'minor' && (issue.kind === 'design' || issue.kind === 'human' && issue.input) &&
       !before.investigated.includes(issue.id));
+    const resumeDelivery = before?.issues && !before.plan && before.reviews.length > 0 &&
+      before.reviews.every(({ approach }) => Boolean(approach));
     const reuse = delivered && before?.revision === room.revision &&
-      (accepted.size > 0 || Boolean(remaining && before.humanNoteId === noteId));
+      (accepted.size > 0 || Boolean((remaining || resumeDelivery) && before.humanNoteId === noteId));
     const prepared = await this.update(room.id, (draft) => {
       signal.throwIfAborted();
       if (resume) return;

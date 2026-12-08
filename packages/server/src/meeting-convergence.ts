@@ -122,7 +122,7 @@ export async function runFocusedMeeting<T extends Participant>(io: FocusedMeetin
       '根据议题、独立意见和争议核查，写出可单独阅读、按步骤执行和验收的完整开发计划。展开全部关键设计内容，把版本缩写、短代号和“沿用上版”改为实际内容。',
       '说明首期范围、明确移出的功能、角色及主流程、数据和接口边界、异常处理、发布与回退。将实现拆为约 4–12 个可调度任务，简单项目可以更少。',
       '每个任务给出真实目标、上游任务ID、可操作实现步骤、计划文件或验收证据、可复验操作与预期。任务 ID 唯一，依赖必须存在且无环。',
-      '涉及仍待确认事实或裁决的任务标 conditional，issueIds 只用本次提供的 ID。事实、设计方案与尚未通过的实测要写清楚。有人裁决后，沿用未受影响任务的 ID 和条款。历史提案属于参考材料。',
+      '涉及仍待确认事实或裁决的任务标 conditional。每项任务用 issueIds 数组关联它处理、核对或依赖的争议。引用本次提供的真实 ID，无关联则填空数组。事实、设计方案和实测待验项要写清楚。有人裁决后保留未受影响任务的 ID 和条款。',
       '只输出 JSON {"summary":"取舍和目标","scope":["具体范围"],"exclusions":[],"userFlows":["流程及异常"],"architecture":["模块或接口及实现方法"],"rollout":["发布、回退、风险"],"tasks":[{"id":"T1","title":"具体任务","stage":"里程碑","owner":"角色","objective":"目标","steps":["细化步骤"],"dependsOn":[],"artifacts":["可检查的计划产物"],"acceptance":[{"procedure":"如何复验","expected":"观察到什么"}],"issueIds":[],"state":"ready|conditional"}]}。',
     ], { ...material, independent: review.reviews, issues: review.issues, investigations: review.investigations,
       pastProposals: io.archive, priorPlan: io.previous?.plan }, deliveryPlan);
