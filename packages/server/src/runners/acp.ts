@@ -137,6 +137,7 @@
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import type { AgentProfile } from '@orchestrator/core';
 import type { ModelDirectory } from '../model-providers.js';
+import { reasoningOptions } from '../reasoning.js';
 import { Readable, Writable } from 'node:stream';
 import {
   client as createClientApp,
@@ -1065,14 +1066,13 @@ export class AcpRunner implements AgentRunner {
       const config = await this.applyModel(agent, opened, { request, argv });
       if (request.reasoningEffort) {
         const effort = config?.find((item) => item.category === 'thought_level');
-        if (effort?.type === 'select' && effort.currentValue !== request.reasoningEffort) {
-          const low = effort.options.flatMap((item) => 'group' in item ? item.options : [item])
-            .find((item) => item.value === request.reasoningEffort);
-          if (low) {
-            await agent.request(methods.agent.session.setConfigOption, {
-              sessionId: opened.sessionId, configId: effort.id, value: low.value,
-            }).catch((error: unknown) => this.log.debug('ACP 保持客户端推理设置', { runId: request.runId, error }));
-          }
+        const supported = effort?.type === 'select' && effort.options.flatMap((item) => 'group' in item ? item.options : [item])
+          .some((item) => item.value === request.reasoningEffort);
+        if (!effort || !supported) throw new Error('当前 ACP 模型没有发布所选的思考深度。');
+        if (effort.currentValue !== request.reasoningEffort) {
+          await agent.request(methods.agent.session.setConfigOption, {
+            sessionId: opened.sessionId, configId: effort.id, value: request.reasoningEffort,
+          });
         }
       }
 
@@ -1419,7 +1419,7 @@ function stopReasonFailure(reason: StopReason): string {
   }
 }
 
-export async function listAcpModels(profile: AgentProfile, cwd: string): Promise<ModelDirectory> {
+export async function listAcpModels(profile: AgentProfile, cwd: string, selectedModel?: string): Promise<ModelDirectory> {
   const executable = await resolveExecutable(profile.launch.bin);
   if (!executable) throw new Error('找不到 ACP 客户端。');
   const child = spawn(executable.command, [...executable.prefixArgs, ...profile.launch.args], {
@@ -1442,11 +1442,21 @@ export async function listAcpModels(profile: AgentProfile, cwd: string): Promise
     });
     const opened = await agent.request(methods.agent.session.new, { cwd, mcpServers: [] });
     const option = opened.configOptions?.find((item) => item.category === 'model' || item.id === 'model');
-    const models = option?.type === 'select' ? option.options.flatMap((item) => 'group' in item
+    const models: ModelDirectory['models'] = option?.type === 'select' ? option.options.flatMap((item) => 'group' in item
       ? item.options.map((model) => ({ id: model.value, name: model.name, group: item.name }))
       : [{ id: item.value, name: item.name }]) : [];
+    const defaultModel = option?.type === 'select' ? option.currentValue : undefined;
+    const selected = models.find(({ id }) => id === (selectedModel ?? defaultModel));
+    if (selected && option?.type === 'select') {
+      const configuration = selected.id === defaultModel ? opened.configOptions : (await agent.request(methods.agent.session.setConfigOption, {
+        sessionId: opened.sessionId, configId: option.id, value: selected.id,
+      })).configOptions;
+      const effort = configuration?.find((item) => item.category === 'thought_level');
+      if (effort?.type === 'select') selected.reasoning = reasoningOptions(effort.options.flatMap((item) =>
+        'group' in item ? item.options.map((level) => level.value) : [item.value]), effort.currentValue);
+    }
     return {
-      models, defaultModel: option?.type === 'select' ? option.currentValue : undefined,
+      models, defaultModel,
       source: 'ACP 会话配置', checkedAt: new Date().toISOString(),
       message: models.length ? undefined : '客户端没有发布可选模型。可以沿用客户端默认配置。',
     };

@@ -28,7 +28,7 @@ export function registerModelRoutes(app: FastifyInstance, providers: ModelProvid
     }
   }
 
-  async function modelList(agent: AgentProfile, workspace?: string): Promise<ModelDirectory> {
+  async function modelList(agent: AgentProfile, workspace?: string, selected?: string): Promise<ModelDirectory> {
     if (agent.transport === 'http-model') {
       const provider = providers.get(agent.id);
       if (!provider) throw new ProviderError('未找到模型接口。', 404);
@@ -38,7 +38,7 @@ export function registerModelRoutes(app: FastifyInstance, providers: ModelProvid
       const cwd = workspace ?? await ownedPath(dataRoot, 'model-catalog');
       if (!workspace) await mkdir(cwd, { recursive: true });
       if (agent.cliModelCatalog) return listCliModels(agent, cwd);
-      return agent.transport === 'acp' ? listAcpModels(agent, cwd) : listCodexModels(agent.launch.bin, cwd);
+      return agent.transport === 'acp' ? listAcpModels(agent, cwd, selected) : listCodexModels(agent.launch.bin, cwd);
     }
     return { models: [], checkedAt: new Date().toISOString(), source: '本地客户端',
       message: '当前客户端未提供可读取的模型列表。' };
@@ -75,30 +75,35 @@ export function registerModelRoutes(app: FastifyInstance, providers: ModelProvid
     const sameService = previous?.baseUrl === input.baseUrl && previous.protocol === input.protocol;
     return listProviderModels({ ...input, apiKey: input.apiKey ?? (sameService ? previous.apiKey : undefined) });
   }));
-  app.get<{ Params: { id: string }; Querystring: { refresh?: string; workspaceRoot?: string } }>('/api/agents/:id/models',
-    (request, reply) => respond(reply, async () => {
-      const agent = catalog().find(({ id }) => id === request.params.id);
-      if (!agent || !agent.enabled || agent.availability === 'missing') throw new ProviderError('所选 Agent 当前不可用。', 404);
-      const requestedRoot = request.query.workspaceRoot?.trim();
+  async function getDirectory(agent: AgentProfile, requestedRoot?: string, refresh = false, requestedModel?: string) {
       let workspace: string | undefined;
       if (agent.cliModelCatalog === 'opencode' && requestedRoot && isAbsolute(requestedRoot)) {
         const actual = await realpath(requestedRoot).catch(() => undefined);
         if (actual && (await stat(actual).catch(() => undefined))?.isDirectory()) workspace = actual;
       }
-      const key = JSON.stringify([agent.id, agent.version, workspace]);
+      const selected = agent.transport === 'acp' ? requestedModel?.slice(0, 512) : undefined;
+      const key = JSON.stringify([agent.id, agent.version, workspace, selected]);
       const now = Date.now();
-      for (const [cachedKey, entry] of cache) if (now - entry.time >= 30_000) cache.delete(cachedKey);
+      for (const [cachedKey, entry] of cache) if (now - entry.time >= 120_000) cache.delete(cachedKey);
       const version = revision;
       const previous = cache.get(key);
-      if (request.query.refresh !== 'true' && previous) return previous.directory;
+      if (!refresh && previous) return previous.directory;
       const current = requests.get(key);
       if (current) return current;
-      const task = modelList(agent, workspace).then((directory) => {
+      const task = modelList(agent, workspace, selected).then((directory) => {
         if (version === revision) cache.set(key, { time: Date.now(), directory });
         return directory;
       });
       requests.set(key, task);
       try { return await task; }
       finally { if (requests.get(key) === task) requests.delete(key); }
+  }
+
+  app.get<{ Params: { id: string }; Querystring: { refresh?: string; workspaceRoot?: string; model?: string } }>('/api/agents/:id/models',
+    (request, reply) => respond(reply, () => {
+      const agent = catalog().find(({ id }) => id === request.params.id);
+      if (!agent || !agent.enabled || agent.availability === 'missing') throw new ProviderError('所选 Agent 当前不可用。', 404);
+      return getDirectory(agent, request.query.workspaceRoot?.trim(), request.query.refresh === 'true', request.query.model);
     }));
+  return getDirectory;
 }

@@ -12,6 +12,7 @@ export interface InterviewView {
   idea: string;
   agentId: string;
   model?: string;
+  lastReasoning?: ReasoningReceipt;
   revision: number;
   status: 'thinking' | 'question' | 'ready' | 'error';
   rounds: Array<{ questions: InterviewQuestion[]; answer?: string }>;
@@ -43,6 +44,14 @@ export interface BlackboardView {
   }>;
 }
 
+export interface ReasoningReceipt {
+  level?: string;
+  label: string;
+  mode: 'default' | 'automatic' | 'fixed' | 'raised';
+  previous?: string;
+  reason?: string;
+}
+
 export interface AgentInterval {
   id: string;
   runId: string;
@@ -57,6 +66,8 @@ export interface AgentInterval {
   round?: number;
   speakerKind?: 'host' | 'member';
   model?: string;
+  reasoning?: ReasoningReceipt;
+  error?: string;
   progress?: string;
   title: string;
   description: string;
@@ -109,7 +120,7 @@ export interface PlanDraftView {
   };
 }
 
-export interface MeetingActor { agentId: string; model?: string }
+export interface MeetingActor { agentId: string; model?: string; reasoning?: string }
 export interface MeetingRole extends MeetingActor { name: string; positioning?: string; responsibility: string; prompt: string }
 export interface MeetingBudgetLimits { maxCalls: number; maxMinutes: number }
 export interface MeetingBudget extends MeetingBudgetLimits {
@@ -134,6 +145,8 @@ export interface MeetingSummary {
   status: 'draft' | 'organizing' | 'running' | 'paused' | 'failed' | 'complete';
   updatedAt: string;
   round: number;
+  reportOutcome?: 'converged' | 'unresolved';
+  reportStale?: boolean;
 }
 export interface MeetingEvidence {
   id: string;

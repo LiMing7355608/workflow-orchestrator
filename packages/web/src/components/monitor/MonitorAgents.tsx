@@ -2,6 +2,7 @@ import { ArrowUpRight, Clock3, UsersRound } from 'lucide-react';
 import type { AgentInterval } from '../../types/operations';
 import { AgentLogo } from '../agents/AgentLogo';
 import { modelLabel } from '../agents/AgentModelField';
+import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { formatDuration } from '../../lib/format';
 import type { MonitorAgent, MonitorTask } from './monitor-data';
 import { MonitorStatus } from './MonitorStatus';
@@ -42,6 +43,7 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onOpen
             <span className="monitor-agent-identity">
               <strong title={agent.label}>{agent.label}</strong>
               <span title={model}>{model || (currentCall ? '模型未记录' : '等待模型调用')}</span>
+              <ReasoningBadge value={currentCall?.reasoning} />
             </span>
             <MonitorStatus state={state} label={agent.stageLabel} />
             <ArrowUpRight className="monitor-agent-open" aria-hidden="true" />

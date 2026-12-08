@@ -1,7 +1,6 @@
 import {
   ArrowRight,
   Bot,
-  ChevronRight,
   FileText,
   FolderOpen,
   ImagePlus,
@@ -18,8 +17,10 @@ import {
   useState,
   type DragEvent,
 } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AgentModelField, canSelectModel } from '../components/agents/AgentModelField';
+import { ReasoningBadge } from '../components/agents/ReasoningBadge';
+import { PageHeading } from '../components/ui/Workspace';
 import { RecentInterviews } from '../components/run/RecentInterviews';
 import { SpecMeetings } from '../components/run/SpecMeetings';
 import { SpecInterviewPanel } from '../components/run/SpecInterviewPanel';
@@ -147,6 +148,7 @@ function AgentSelect({
   model,
   onModelChange,
   workspaceRoot,
+  reasoning,
 }: {
   label: string;
   hint: string;
@@ -156,6 +158,7 @@ function AgentSelect({
   model: string;
   onModelChange: (value: string) => void;
   workspaceRoot: string;
+  reasoning?: { value?: string; onChange: (value?: string) => void };
 }) {
   const agent = agents.find((entry) => entry.id === value);
   return (
@@ -177,7 +180,7 @@ function AgentSelect({
       </select>
     </Field>
     {canSelectModel(agent) && <AgentModelField agent={agent} value={model} onChange={onModelChange}
-      label={label + '模型'} workspaceRoot={workspaceRoot} />}
+      label={label + '模型'} workspaceRoot={workspaceRoot} reasoning={reasoning} />}
     </div>
   );
 }
@@ -210,6 +213,12 @@ export function NewRunPage() {
   const [parallelism, setParallelism] = useState<Parallelism>('4');
   const [reviewRounds, setReviewRounds] = useState<ReviewRounds>('2');
   const [reviewPlan, setReviewPlan] = useState(true);
+  const [reasoningChoices, setReasoningChoices] = useState<Record<string, string | undefined>>({});
+
+  function effort(role: 'design' | 'plan' | 'implement' | 'review', agent: string, model: string) {
+    const key = JSON.stringify([role, agent, model]);
+    return { value: reasoningChoices[key], onChange: (value?: string) => setReasoningChoices((current) => ({ ...current, [key]: value })) };
+  }
 
   /**
    * 目标目录：Agent 干活的地方，成果会落在这里。
@@ -405,7 +414,8 @@ export function NewRunPage() {
     setInterviewBusy(true);
     setSubmitError(null);
     try {
-      const session = await startInterview(text.trim(), trimmedWorkspaceRoot, designerId, designModel.trim() || undefined);
+      const session = await startInterview(text.trim(), trimmedWorkspaceRoot, designerId, designModel.trim() || undefined,
+        effort('design', designerId, designModel).value);
       if (!mounted.current) return;
       setInterview(session);
       setWorkspaceRoot(session.workspaceRoot);
@@ -458,6 +468,8 @@ export function NewRunPage() {
       implementAgentId: implementAgentId || undefined,
       reviewAgentId: reviewAgentId || undefined,
       roleModels: { plan: plannerModel || undefined, implement: implementModel || undefined, review: reviewModel || undefined },
+      roleReasoning: { plan: effort('plan', plannerAgentId, plannerModel).value,
+        implement: effort('implement', implementAgentId, implementModel).value, review: effort('review', reviewAgentId, reviewModel).value },
     });
     setSubmitting(false);
 
@@ -487,23 +499,9 @@ export function NewRunPage() {
   }
 
   return (
-    <div className="mx-auto max-w-[1180px] px-6 py-7 max-[900px]:px-4">
-      <div className="flex items-center gap-1.5 text-[11px] text-muted">
-        <Link to="/" className="transition-colors hover:text-ink">
-          工作台
-        </Link>
-        <ChevronRight className="h-3 w-3 text-passive" strokeWidth={1.8} />
-        <span>新建运行</span>
-      </div>
-
-      <div className="mt-3">
-        <h1 className="text-[26px] font-semibold tracking-[-0.02em] text-ink">
-          新建运行
-        </h1>
-        <p className="mt-1.5 text-[13px] text-muted">
-          从一个产品想法开始访谈，或提交现成规格交给 PM Agent 拆解。
-        </p>
-      </div>
+    <div className="studio-page max-w-[1260px]">
+      <PageHeading title="新建运行" detail="从产品想法开始访谈，或把现有规格交给 PM Agent。" />
+      {interview?.lastReasoning && <div className="mb-2"><ReasoningBadge value={interview.lastReasoning} /></div>}
 
       {!interviewId && <div className="mt-4 empty:hidden"><RecentInterviews limit={4} /></div>}
       {interviewNotice && <p role="status" className="mt-3 text-xs text-muted">{interviewNotice}</p>}
@@ -641,6 +639,7 @@ export function NewRunPage() {
                 </select>
               </label>
               <AgentModelField agent={designer} value={designModel} onChange={(model) => choose('design', designerId, model)}
+                reasoning={effort('design', designerId, designModel)}
                 disabled={interviewBusy} label="规格模型" workspaceRoot={trimmedWorkspaceRoot} />
             </div>}
             onStart={() => void beginInterview()}
@@ -750,6 +749,7 @@ export function NewRunPage() {
                 value={plannerAgentId}
                 onChange={(agentId) => choose('plan', agentId)}
                 model={plannerModel}
+                reasoning={effort('plan', plannerAgentId, plannerModel)}
                 onModelChange={(model) => choose('plan', plannerAgentId, model)}
                 agents={usableAgents}
                 workspaceRoot={trimmedWorkspaceRoot}
@@ -760,6 +760,7 @@ export function NewRunPage() {
                 value={implementAgentId}
                 onChange={(agentId) => choose('implement', agentId)}
                 model={implementModel}
+                reasoning={effort('implement', implementAgentId, implementModel)}
                 onModelChange={(model) => choose('implement', implementAgentId, model)}
                 agents={implementers}
                 workspaceRoot={trimmedWorkspaceRoot}
@@ -770,6 +771,7 @@ export function NewRunPage() {
                 value={reviewAgentId}
                 onChange={(agentId) => choose('review', agentId)}
                 model={reviewModel}
+                reasoning={effort('review', reviewAgentId, reviewModel)}
                 onModelChange={(model) => choose('review', reviewAgentId, model)}
                 agents={usableAgents}
                 workspaceRoot={trimmedWorkspaceRoot}

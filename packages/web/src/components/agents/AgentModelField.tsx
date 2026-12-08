@@ -19,13 +19,14 @@ export function modelLabel(value: string) {
   return value;
 }
 
-export function AgentModelField({ agent, value, onChange, disabled = false, label = '模型', workspaceRoot }: {
+export function AgentModelField({ agent, value, onChange, disabled = false, label = '模型', workspaceRoot, reasoning }: {
   agent?: AgentProfile;
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
   label?: string;
   workspaceRoot?: string;
+  reasoning?: { value?: string; onChange: (value?: string) => void };
 }) {
   const id = useId();
   const anchor = useRef<HTMLDivElement>(null);
@@ -42,6 +43,7 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
   const defaultModel = directory?.defaultModel ?? agent?.defaultModel;
   const defaultLabel = defaultModel ? '默认 · ' + modelLabel(defaultModel) : '客户端默认模型';
   const selected = directory?.models.find((model) => model.id === value);
+  const depths = (selected ?? directory?.models.find((model) => !value && model.id === defaultModel))?.reasoning?.levels ?? [];
   const filter = query.trim().toLocaleLowerCase();
   const matching = directory?.models.filter((model) =>
     [model.name, modelLabel(model.id), model.group].some((word) => word?.toLocaleLowerCase().includes(filter)),
@@ -55,6 +57,11 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
     setLoading(false);
     return () => { generation.current += 1; };
   }, [agent?.id, catalogRoot]);
+
+  // Query capabilities as soon as a stored or newly selected model becomes current.
+  useEffect(() => {
+    if (reasoning && agent && discovers && (value || agent.transport === 'acp' || agent.transport === 'codex-app-server')) void refresh();
+  }, [agent?.id, catalogRoot, value, Boolean(reasoning)]);
 
   useEffect(() => {
     if (!open) return;
@@ -71,7 +78,7 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
     setLoading(true);
     setFailure('');
     try {
-      const next = await fetchAgentModels(agent.id, force, catalogRoot);
+      const next = await fetchAgentModels(agent.id, force, catalogRoot, agent.transport === 'acp' ? value : undefined);
       if (request === generation.current) setDirectory(next);
     } catch (error) {
       if (request === generation.current) setFailure((error as Error).message);
@@ -117,6 +124,7 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
           className={cn('flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-subtle', model.id === value && 'bg-accent-soft')}>
           <span className="min-w-0 flex-1"><span className="block truncate text-xs font-medium text-ink">{model.name}</span>
             {model.group && <span className="block truncate text-[10px] text-muted">{model.group}</span>}</span>
+          {model.reasoning?.levels.length ? <span className="shrink-0 text-[10px] text-muted">{model.reasoning.levels.length} 档</span> : null}
           {model.id === value && <Check className="size-3.5 shrink-0 text-accent" />}
         </button>)}
         {filter && !matching.some((model) => model.id === query.trim()) && <button type="button" onClick={() => choose(query.trim())}
@@ -128,5 +136,16 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
             new Date(directory.checkedAt).toLocaleTimeString('zh-CN'))}
       </p>}
     </div>}
+    {reasoning && (depths.length > 0 ? <label className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg bg-subtle px-2.5 py-1.5">
+      <span className="text-xs font-medium text-muted">思考深度</span>
+      <select aria-label={label + '思考深度'} className="studio-control studio-control-small max-w-full" disabled={disabled}
+        value={depths.some(({ id }) => id === reasoning.value) ? reasoning.value : ''}
+        onChange={(event) => reasoning.onChange(event.target.value || undefined)}>
+        <option value="">自动调度</option>
+        {depths.map((option) => <option key={option.id} value={option.id}>{option.label} · {option.id}</option>)}
+      </select>
+    </label> : value && <p className="text-[11px] text-muted" role="status">
+      {loading ? '正在读取模型的思考档位…' : '思考深度由客户端设置'}
+    </p>)}
   </div>;
 }

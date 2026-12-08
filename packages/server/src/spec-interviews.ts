@@ -5,6 +5,7 @@ import { type AgentProfile, type AgentRunner, type WorkspacePort } from '@orches
 import { z } from 'zod';
 import { isMissing, ownedPath, PROJECT_DATA, projectRunPath, readOptional, writeAtomic } from './project-files.js';
 import { readTurnJson, runTextTurn } from './text-turn.js';
+import { chooseReasoning, offerReasoning, raiseReasoning, reasoningRequest, type ReasoningReceipt, type ResolveReasoning } from './reasoning.js';
 
 export const SPEC_INTERVIEW_MARKER = 'WORKFLOW_SPEC_INTERVIEW_JSON';
 
@@ -29,6 +30,8 @@ export interface SpecInterview {
   idea: string;
   agentId: string;
   model?: string;
+  reasoning?: string;
+  lastReasoning?: ReasoningReceipt;
   nativeSessionIds?: string[];
   revision: number;
   status: 'thinking' | 'question' | 'ready' | 'error';
@@ -47,6 +50,7 @@ export interface SpecActivity {
   runTitle: string;
   agentId: string;
   model?: string;
+  reasoning?: ReasoningReceipt;
   progress?: string;
   role: 'spec';
   title: string;
@@ -94,6 +98,7 @@ export class SpecInterviews {
     private readonly agentFor: (id: string) => AgentProfile | undefined,
     private readonly notify: (id: string) => void,
     private readonly dataRoot: string,
+    private readonly resolveReasoning: ResolveReasoning = async () => undefined,
   ) {}
 
   async load(): Promise<void> {
@@ -215,7 +220,7 @@ export class SpecInterviews {
     return session;
   }
 
-  async start(root: string, idea: string, agentId: string, model?: string): Promise<SpecInterview> {
+  async start(root: string, idea: string, agentId: string, model?: string, reasoning?: string): Promise<SpecInterview> {
     const id = 'run-' + randomUUID();
     return this.schedule({
       id,
@@ -223,6 +228,7 @@ export class SpecInterviews {
       idea,
       agentId,
       model,
+      reasoning,
       revision: 0,
       status: 'thinking',
       rounds: [],
@@ -321,12 +327,29 @@ export class SpecInterviews {
       if (!agent?.enabled || agent.availability === 'missing') throw new Error('所选设计 Agent 当前不可用。');
       const cwd = await workspace.prepare(id, nodeId);
       signal.throwIfAborted();
-      const responses = await runTextTurn(this.runner, agent, {
-        runId: id, nodeId, cwd, prompt: buildPrompt(session), model: session.model, signal,
+      const model = await this.resolveReasoning(agent, session.model, workspaceRoot);
+      const depth = chooseReasoning(model, session.reasoning, !session.rounds.length);
+      const prompt = buildPrompt(session);
+      let nativeSession: string | undefined;
+      interval.reasoning = depth.receipt;
+      interval.model = session.model ?? model?.id;
+      this.notify(id);
+      const invoke = (input: string, resume?: string) => runTextTurn(this.runner, agent, {
+        runId: id, nodeId, cwd, prompt: input, model: interval.model, signal, sessionId: resume, reasoningEffort: interval.reasoning?.level,
         onEvents(events) {
-          for (const event of events) if (event.kind === 'session' && event.sessionId) nativeSessionIds.add(event.sessionId);
+          for (const event of events) if (event.kind === 'session' && event.sessionId) {
+            nativeSession = event.sessionId;
+            nativeSessionIds.add(event.sessionId);
+          }
         },
       });
+      const first = await invoke(depth.next ? offerReasoning(prompt, depth.next) : prompt);
+      const upgrade = depth.next && reasoningRequest(first);
+      if (upgrade && depth.next) {
+        interval.reasoning = raiseReasoning(depth.receipt, depth.next, upgrade.reason);
+        this.notify(id);
+      }
+      const responses = upgrade ? await invoke(prompt, agent.capabilities.resume ? nativeSession : undefined) : first;
       const turn = readTurnJson(responses, decision, '设计 Agent 未返回有效的一轮问题或设计规格，请重试。');
       if (turn.status === 'ready') {
         if (!session.rounds.some((round) => round.answer) && !session.meetings?.length) {
@@ -342,6 +365,7 @@ export class SpecInterviews {
     try {
       await workspace.release(id, nodeId).catch(() => {});
       next.nativeSessionIds = [...nativeSessionIds];
+      next.lastReasoning = interval.reasoning ?? session.lastReasoning;
       await this.save(next);
     } catch (error) {
       interval.status = 'failed';

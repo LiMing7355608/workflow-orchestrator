@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readdir, realpath, rm, stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import type { AgentProfile, AgentRunner } from '@orchestrator/core';
@@ -6,10 +6,11 @@ import { z } from 'zod';
 import { PROJECT_DATA, ownedPath, readOptional, writeAtomic } from './project-files.js';
 import { applyModeration, decideRound, decisionMarkdown, defaultMeetingBudget, moderatorSchema, proposalSchema, reviewSchema,
   type DiscussionBudget, type DiscussionRound, type EvidenceReference, type Moderation, type Objection } from './meeting-review.js';
-import { modelIdSchema, readTurnJson, runTextTurn, supportsModel } from './text-turn.js';
+import { chooseReasoning, offerReasoning, raiseReasoning, reasoningIdSchema, reasoningRequest, type ReasoningReceipt, type ResolveReasoning } from './reasoning.js';
+import { InvalidTurnOutput, modelIdSchema, readTurnJson, runTextTurn, supportsModel } from './text-turn.js';
 
 const idSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
-const actorSchema = z.object({ agentId: idSchema, model: modelIdSchema.optional() });
+const actorSchema = z.object({ agentId: idSchema, model: modelIdSchema.optional(), reasoning: reasoningIdSchema.optional() });
 const roleSchema = actorSchema.extend({
   name: z.string().trim().min(1).max(60),
   positioning: z.string().trim().min(1).max(180).optional(),
@@ -30,7 +31,7 @@ export const createMeetingSchema = settingsSchema.extend({ workspaceRoot: z.stri
 export const updateMeetingSchema = settingsSchema.extend({ revision: z.number().int().nonnegative() });
 export const meetingNoteSchema = z.object({ text: z.string().trim().min(1).max(4000) });
 
-const rosterRoleSchema = roleSchema.omit({ agentId: true, model: true }).required({ positioning: true })
+const rosterRoleSchema = roleSchema.omit({ agentId: true, model: true, reasoning: true }).required({ positioning: true })
   .extend({ prompt: z.string().trim().min(1).max(4000) });
 const rosterSchema = z.object({ roles: z.array(rosterRoleSchema).min(2).max(6) });
 const contributionSchema = z.object({ text: z.string().trim().min(1).max(6500) });
@@ -47,6 +48,9 @@ export interface MeetingTurn {
   runTitle: string;
   agentId: string;
   model?: string;
+  sessionId?: string;
+  error?: string;
+  reasoning?: ReasoningReceipt;
   role: 'meeting';
   lane: string;
   round?: number;
@@ -122,6 +126,7 @@ export class Meetings {
     private readonly runner: AgentRunner,
     private readonly catalog: () => AgentProfile[],
     private readonly notify: (id: string) => void,
+    private readonly resolveReasoning: ResolveReasoning = async () => undefined,
   ) {}
 
   async load(): Promise<void> {
@@ -159,7 +164,7 @@ export class Meetings {
 
   list(specId?: string) {
     return [...this.meetings.values()].filter((room) => !specId || room.sourceSpecId === specId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .map(({ id, title, status, updatedAt, round }) => ({ id, title, status, updatedAt, round }));
+      .map(({ id, title, status, updatedAt, round, reportOutcome, reportStale }) => ({ id, title, status, updatedAt, round, reportOutcome, reportStale }));
   }
 
   get(id: string): Meeting {
@@ -445,7 +450,7 @@ export class Meetings {
     const round = withEvidence.reviewRounds!.at(-1)!;
     const choice = await this.turn(withEvidence, withEvidence.host, '主持人', '拟定待复核提案', '合并独立意见与已知依据', [
       'WORKFLOW_MEETING_PROPOSAL_JSON',
-      '为当前议题拟定一份具体可验收的提案，明确实施范围、方案和待核对假设。只引用材料表中的 ID。',
+      '为当前议题拟定一份具体可验收的提案，明确实施范围、方案和待核对假设。只引用材料表中的 ID。提案正文尽量控制在 3000 字以内。',
       '引用会议议题或人工约束以说明提案依据。没有现成证据的断言写为待验证假设。保留上一轮阻断异议。',
       '有 nextFocus 时，明确相对上一版落实了哪些修改、还有哪些验证待完成。',
       '只有必须由用户拍板时才填写 question。只返回 JSON {"text":"提案","evidenceIds":["agenda"],"question":"可选待决问题"}。',
@@ -587,9 +592,22 @@ export class Meetings {
   }
 
   private async turn<T>(room: Meeting, actor: Actor, lane: string, title: string, description: string, prompt: string,
-    schema: z.ZodType<T>, signal: AbortSignal): Promise<T> {
+    schema: z.ZodType<T, z.ZodTypeDef, unknown>, signal: AbortSignal): Promise<T> {
     signal.throwIfAborted();
     const id = 'turn-' + randomUUID();
+    const profile = this.agent(actor);
+    const speakerKind = 'name' in actor ? 'member' : 'host';
+    const sharedSession = profile.cliModelCatalog === 'opencode';
+    const sessionScope = [speakerKind, lane, actor.agentId, actor.model];
+    const sessionLane = createHash('sha256').update(JSON.stringify(sessionScope)).digest('hex').slice(0, 24);
+    const previous = sharedSession ? this.get(room.id).turns.slice().reverse().find((entry) => entry.sessionId &&
+      entry.speakerKind === speakerKind && entry.lane === lane && entry.agentId === actor.agentId && entry.model === actor.model) : undefined;
+    let sessionId = previous?.sessionId;
+    let error: string | undefined;
+    const model = await this.resolveReasoning(profile, actor.model ?? profile.defaultModel, room.workspaceRoot);
+    const depth = chooseReasoning(model, actor.reasoning, title.startsWith('第 ') || title === '组织会议角色');
+    let reasoning = depth.receipt;
+    const selectedModel = actor.model ?? model?.id;
     await this.update(room.id, (draft) => {
       signal.throwIfAborted();
       const budget = draft.discussionBudget;
@@ -599,17 +617,24 @@ export class Meetings {
       }
       draft.turns.push({
         id, runId: room.id, runTitle: room.title, agentId: actor.agentId, model: actor.model,
-        role: 'meeting', lane, round: room.round, speakerKind: 'name' in actor ? 'member' : 'host',
-        title, description, startedAt: draft.updatedAt, status: 'running',
+        role: 'meeting', lane, round: room.round, speakerKind,
+        title, description, reasoning, startedAt: draft.updatedAt, status: 'running',
       });
     });
     let status: MeetingTurn['status'] = 'failed';
     let lastUpdate = 0;
     try {
-      const cwd = await this.path(room.workspaceRoot, room.id, 'turns', id);
+      const cwd = sharedSession
+        ? await this.path(room.workspaceRoot, room.id, 'agents', sessionLane)
+        : await this.path(room.workspaceRoot, room.id, 'turns', id);
       await mkdir(cwd, { recursive: true });
-      const responses = await runTextTurn(this.runner, this.agent(actor), {
-        runId: room.id, nodeId: id, prompt, model: actor.model, cwd, signal,
+      const request = (text: string) => runTextTurn(this.runner, profile, {
+        runId: room.id, nodeId: id, prompt: text, model: selectedModel, reasoningEffort: reasoning.level, cwd, signal, sessionId,
+        sessionTitle: room.title + ' · ' + lane,
+        onEvents: (events) => {
+          if (!sharedSession) return;
+          for (const event of events) if (event.kind === 'session' && event.sessionId) sessionId = event.sessionId;
+        },
         onText: (text) => {
           if (Date.now() - lastUpdate < 550) return;
           this.progress.set(id, text.slice(-300));
@@ -617,16 +642,56 @@ export class Meetings {
           this.notify(room.id);
         },
       });
-      const result = readTurnJson(responses, schema, '未收到符合格式的会议发言，请重试。');
+      const parse = (responses: string[]) => readTurnJson(responses, schema,
+        responses.length ? '已收到回复，会议阶段的结果格式需要修正。' : '客户端未返回可读的会议回复。');
+      const first = await request(depth.next ? offerReasoning(prompt, depth.next) : prompt);
+      let result: T;
+      try {
+        result = parse(first);
+      } catch (failure) {
+        const upgrade = depth.next && reasoningRequest(first);
+        const repair = failure instanceof InvalidTurnOutput && sharedSession && sessionId && first.length > 0;
+        if ((!upgrade && !repair) || !await this.reserveFollowUp(room.id, id, signal)) throw failure;
+        if (upgrade && depth.next) {
+          reasoning = raiseReasoning(reasoning, depth.next, upgrade.reason);
+          await this.update(room.id, (draft) => { draft.turns.find((entry) => entry.id === id)!.reasoning = reasoning; });
+        }
+        const instruction = upgrade ? '升档申请已通过。完成当前任务后，返回该阶段要求的 JSON。' :
+          `上一条回复已收到。校验发现 ${(failure as Error).message}。按本轮字段要求整理同一份结果，仅返回一个完整 JSON 对象。`;
+        const split = prompt.indexOf('\n');
+        const followUp = prompt.slice(0, split + 1) + instruction + '\n' + prompt.slice(split + 1);
+        result = parse(await request(followUp));
+      }
       status = 'completed';
       return result;
+    } catch (failure) {
+      error = (failure as Error).message.slice(0, 900);
+      throw failure;
     } finally {
       this.progress.delete(id);
       await this.update(room.id, (draft) => {
         const entry = draft.turns.find((item) => item.id === id)!;
         entry.status = signal.aborted ? 'interrupted' : status;
+        entry.sessionId = sessionId;
+        entry.error = signal.aborted ? undefined : error;
         entry.finishedAt = draft.updatedAt;
       });
     }
+  }
+
+  private async reserveFollowUp(id: string, turnId: string, signal: AbortSignal): Promise<boolean> {
+    let reserved = false;
+    await this.update(id, (draft) => {
+      signal.throwIfAborted();
+      const budget = draft.discussionBudget;
+      if (!budget || budget.finishedAt) { reserved = true; return; }
+      const turn = draft.turns.find((entry) => entry.id === turnId)!;
+      const started = draft.turns.filter((entry) => entry.round === turn.round && entry.startedAt >= budget.startedAt).length;
+      const required = Math.max(0, draft.roles.length * 2 + 3 - started);
+      if (budget.maxCalls - budget.calls <= required) return;
+      budget.calls += 1;
+      reserved = true;
+    });
+    return reserved;
   }
 }

@@ -18,6 +18,8 @@ export interface AgentRunRequest {
   argv: string[];
   /** 走 stdin 的提示词；Agent 从命令行读提示词时为 undefined */
   stdin?: string;
+  /** Original prompt before transport-specific argument formatting. */
+  prompt?: string;
   /** 节点独占的工作目录 */
   cwd: string;
   timeoutMs: number;
@@ -25,8 +27,8 @@ export interface AgentRunRequest {
   policy: PermissionPolicy;
   /** Explicit model selection for transports that negotiate it outside argv. */
   model?: string;
-  /** Optional for short structured turns on clients that expose an effort selector. */
-  reasoningEffort?: 'low';
+  /** The provider's advertised reasoning option for this model. */
+  reasoningEffort?: string;
   /**
    * 要接着哪个会话继续跑。
    *

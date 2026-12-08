@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { createParser, type AgentProfile, type AgentRunner, type OrchestratorEvent, type RunFacts, type RunRole } from '@orchestrator/core';
+import { buildAgentArgv, createParser, type AgentEvent, type AgentProfile, type AgentRunRequest, type AgentRunner, type OrchestratorEvent, type RunFacts, type RunRole } from '@orchestrator/core';
+import { chooseReasoning, offerReasoning, raiseReasoning, reasoningRequest, withReasoning, type ReasoningReceipt, type ResolveReasoning } from './reasoning.js';
 
 export interface AgentInterval {
   id: string;
@@ -11,6 +12,7 @@ export interface AgentInterval {
   roleScope?: RunRole;
   lane?: string;
   model?: string;
+  reasoning?: ReasoningReceipt;
   progress?: string;
   title: string;
   description: string;
@@ -44,6 +46,7 @@ export class AgentActivity {
   constructor(
     private readonly getRun: (id: string) => RunFacts | undefined,
     private readonly notify: (id: string) => void,
+    private readonly persistReasoning?: (interval: AgentInterval) => Promise<unknown>,
   ) {}
 
   get entries(): AgentInterval[] {
@@ -56,33 +59,47 @@ export class AgentActivity {
     }
   }
 
-  observe(runner: AgentRunner, getAgent: (id: string) => AgentProfile | undefined): AgentRunner {
+  observe(runner: AgentRunner, getAgent: (id: string) => AgentProfile | undefined, resolveReasoning: ResolveReasoning): AgentRunner {
     return {
       cancel: runner.cancel?.bind(runner),
       run: async (request, onChunk) => {
         const run = this.getRun(request.runId);
         if (!run) return runner.run(request, onChunk);
         const agent = getAgent(request.agentId);
+        const details = describe(run, request.nodeId);
+        const role = details.role === 'implement' ? 'implement' : ['review', 'check'].includes(details.role) ? 'review' : 'plan';
+        const configuredId = role === 'implement' ? run.implementAgentId : role === 'review' ? run.reviewAgentId : run.plannerAgentId;
+        const configured = request.agentId === configuredId ? run.roleReasoning?.[role] : undefined;
+        const model = agent && await resolveReasoning(agent, request.model ?? agent.defaultModel, run.workspaceRoot);
+        request.signal?.throwIfAborted();
+        const depth = chooseReasoning(model, configured, details.role === 'dialogue');
+        if (!request.model && model?.id) request = { ...request, model: model.id };
         const interval: AgentInterval = {
           id: randomUUID(), runId: run.id, runTitle: run.title, agentId: request.agentId,
-          model: request.model ?? agent?.defaultModel,
-          ...describe(run, request.nodeId), startedAt: new Date().toISOString(), status: 'running',
+          model: request.model ?? agent?.defaultModel, reasoning: depth.receipt,
+          ...details, startedAt: new Date().toISOString(), status: 'running',
         };
         this.intervals.set(interval.id, interval);
         this.notify(run.id);
-        const parser = agent ? createParser(agent.launch.parser) : undefined;
         let lastNotice = 0;
         try {
-          const result = await runner.run(request, (chunk) => {
-            onChunk(chunk);
-            for (const event of parser?.push(chunk) ?? []) {
+          if (interval.reasoning?.level) await this.persistReasoning?.(interval);
+          let sessionId = request.sessionId;
+          let usedTool = false;
+          let text = '';
+          let final = '';
+          const consume = (events: AgentEvent[]) => {
+            for (const event of events) {
               if (event.kind === 'session') interval.progress = '已建立会话，等待输出';
+              if (event.kind === 'session' && event.sessionId) sessionId = event.sessionId;
               if (event.kind === 'tool') {
+                usedTool = true;
                 const name = event.toolName ?? '';
                 interval.progress = /^[\p{L}\p{N}_./:-]{1,40}$/u.test(name) ? '正在调用 ' + name : '正在执行工具操作';
               }
               if (event.kind === 'error' && event.text?.trim()) interval.progress = event.text.trim().slice(0, 150);
               if (event.kind === 'text' && event.text?.trim()) {
+                text = (text + event.text).slice(-4000);
                 const output = event.text.trim().replace(/\s+/g, ' ');
                 if (interval.role === 'plan' || interval.role === 'check' || interval.role === 'amend') {
                   interval.progress = '正在返回任务与核对结果';
@@ -90,13 +107,55 @@ export class AgentActivity {
                   interval.progress = output.slice(-180);
                 }
               }
-              if (event.kind === 'result') interval.progress = '已收到回复，正在校验输出';
+              if (event.kind === 'result') {
+                final = event.text ?? '';
+                interval.progress = '已收到回复，正在校验输出';
+              }
             }
             if (interval.progress && Date.now() - lastNotice >= 600) {
               lastNotice = Date.now();
               this.notify(run.id);
             }
-          });
+          };
+          const invoke = async (input: AgentRunRequest) => {
+            const parser = agent ? createParser(agent.launch.parser) : undefined;
+            const result = await runner.run(agent ? withReasoning(agent, input, interval.reasoning?.level) : input, (chunk) => {
+              onChunk(chunk);
+              if (parser) consume(parser.push(chunk));
+            });
+            if (parser) consume(parser.finish());
+            return result;
+          };
+          const started = Date.now();
+          const prompt = request.prompt;
+          const upgrade = agent?.capabilities.resume && prompt ? depth.next : undefined;
+          const offered = upgrade && prompt ? offerReasoning(prompt, upgrade) : undefined;
+          let result = await invoke(offered ? {
+            ...request, stdin: request.stdin !== undefined ? offered : undefined,
+            argv: request.argv.map((argument) => argument === prompt ? offered : argument),
+          } : request);
+          const ask = upgrade && result.ok && reasoningRequest([final, text, result.output]);
+          if (ask && upgrade && agent && prompt) {
+            const timeoutMs = request.timeoutMs - (Date.now() - started);
+            if (usedTool || !sessionId || timeoutMs < 1000 || request.signal?.aborted) {
+              result = { ...result, ok: false, error: '收到升档申请，当前调用无法继续。' };
+            } else {
+              interval.reasoning = raiseReasoning(depth.receipt, upgrade, ask.reason);
+              interval.progress = '已按申请提升思考深度';
+              this.notify(run.id);
+              await this.persistReasoning?.(interval);
+              const resumed = prompt + '\n本次升档申请已通过。请完成原任务并按要求返回结果。';
+              const argv = buildAgentArgv(agent, {
+                prompt: resumed, model: request.model, workdir: request.cwd, policy: request.policy, session: sessionId, resume: true,
+              });
+              text = '';
+              final = '';
+              result = await invoke({ ...request, argv, sessionId, timeoutMs, prompt: resumed, stdin: agent.launch.stdin ? resumed : undefined });
+              if (result.ok && reasoningRequest([final, text, result.output])) {
+                result = { ...result, ok: false, error: '本次调用已提升一次思考深度，请核对任务条件。' };
+              }
+            }
+          }
           interval.status = result.cancelled ? 'interrupted' : result.ok ? 'completed' : 'failed';
           return result;
         } catch (error) {
@@ -137,6 +196,15 @@ export class AgentActivity {
     }
     for (const event of events) {
       switch (event.type) {
+        case 'agent.output': {
+          if (!event.reasoning) break;
+          const interval = (event.nodeId ? open.get(event.nodeId) : undefined) ?? open.get('');
+          if (interval?.agentId === event.agentId) {
+            interval.reasoning = event.reasoning;
+            interval.model = event.model ?? interval.model;
+          }
+          break;
+        }
         case 'plan.started': start('', event.at, event.agentId); break;
         case 'plan.checking':
           finish('', event.at, 'completed');

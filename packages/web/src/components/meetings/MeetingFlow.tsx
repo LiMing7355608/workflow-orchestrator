@@ -5,6 +5,7 @@ import type { AgentProfile } from '../../types/agent';
 import type { AgentInterval, MeetingView } from '../../types/operations';
 import { AgentLogo } from '../agents/AgentLogo';
 import { modelLabel } from '../agents/AgentModelField';
+import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { MonitorConnections } from '../monitor/MonitorConnections';
 import { MonitorOutlets } from '../monitor/MonitorOutlets';
 import { MonitorStatus } from '../monitor/MonitorStatus';
@@ -90,6 +91,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
                 <span className="monitor-agent-identity">
                   <strong title={role.name}>{role.name}</strong>
                   <span title={role.positioning ?? role.responsibility}>{profile?.label ?? (role.agentId || '待分配客户端')}{model && ' · ' + modelLabel(model)}</span>
+                  <ReasoningBadge value={latest?.reasoning} />
                 </span>
                 <ArrowUpRight className="monitor-agent-open" aria-hidden="true" />
               </button>
@@ -114,7 +116,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
             <button type="button" className="monitor-coordinator-open" onClick={() => onSpeaker('host')} aria-label="主持人发言">
               <span className="monitor-coordinator-identity" data-brand={brandOf(room.host.agentId)}>
                 <AgentLogo src={host?.logo} label={hostLabel} className="monitor-logo" />
-                <span><strong>{hostLabel}</strong><span>{hostModel ? modelLabel(hostModel) : '主持人'}</span></span>
+                <span><strong>{hostLabel}</strong><span>{hostModel ? modelLabel(hostModel) : '主持人'}</span><ReasoningBadge value={latestHost?.reasoning} /></span>
               </span>
               <ArrowUpRight aria-hidden="true" />
             </button>
@@ -178,7 +180,8 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
       <span className="font-medium text-ink">{selected.title}</span><time dateTime={selected.startedAt}>{formatClock(selected.startedAt)}</time>
       <span>{stateLabels[selected.status]}</span>
       {selected.finishedAt && <span>{formatDuration(Date.parse(selected.finishedAt) - Date.parse(selected.startedAt))}</span>}
-      {selected.progress && <span className="break-words">{selected.progress}</span>}
+      <ReasoningBadge value={selected.reasoning} />
+      {(selected.error || selected.progress) && <span className="break-words">{selected.error || selected.progress}</span>}
     </p>}
   </section>;
 }

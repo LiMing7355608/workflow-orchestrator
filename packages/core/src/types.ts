@@ -139,6 +139,7 @@ export interface RunFacts {
   implementAgentId?: string;
   reviewAgentId?: string;
   roleModels?: { plan?: string; implement?: string; review?: string };
+  roleReasoning?: { plan?: string; implement?: string; review?: string };
   /**
    * 通过对话下发的图改动，累计追加。
    *
@@ -294,6 +295,14 @@ export interface BaseEvent {
 }
 
 export type RunRole = 'product' | 'engineering' | 'review';
+
+export interface ReasoningReceipt {
+  level?: string;
+  label: string;
+  mode: 'default' | 'automatic' | 'fixed' | 'raised';
+  previous?: string;
+  reason?: string;
+}
 
 export type OrchestratorEvent =
   | (BaseEvent & { type: 'run.created'; run: RunFacts })
@@ -498,6 +507,8 @@ export type OrchestratorEvent =
        * 因此它只能是可选的——加必填字段等于让历史事件全部变成非法数据。
        */
       kind?: AgentEventKind;
+      reasoning?: ReasoningReceipt;
+      model?: string;
       /** kind 为 tool 时的工具名，事件流要显示成「调用工具 X」 */
       toolName?: string;
     })

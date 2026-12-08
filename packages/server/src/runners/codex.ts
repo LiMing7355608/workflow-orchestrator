@@ -28,6 +28,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import type { ModelDirectory, ModelOption } from '../model-providers.js';
+import { reasoningOptions } from '../reasoning.js';
 import type { Readable, Writable } from 'node:stream';
 import { JsonRpcLineTransport, JsonRpcResponseError } from '@deepseek-ai/dsh-sdk-protocol';
 import { createParser } from '@orchestrator/core';
@@ -496,7 +497,10 @@ export class CodexAppServerWire {
         const model = asObject(entry);
         const id = model?.model ?? model?.id;
         if (typeof id !== 'string' || model?.hidden === true) continue;
-        models.set(id, { id, name: typeof model?.displayName === 'string' ? model.displayName : id });
+        const supported = Array.isArray(model?.supportedReasoningEfforts) ? model.supportedReasoningEfforts : [];
+        models.set(id, { id, name: typeof model?.displayName === 'string' ? model.displayName : id,
+          reasoning: reasoningOptions(supported.map((entry) => asObject(entry)?.reasoningEffort),
+            typeof model?.defaultReasoningEffort === 'string' ? model.defaultReasoningEffort : undefined) });
         if (model?.isDefault === true) defaultModel = id;
       }
       if (typeof result.nextCursor !== 'string' || !result.nextCursor || result.nextCursor === cursor) break;
@@ -623,7 +627,7 @@ export class CodexAppServerWire {
    * 返回而不是抛：turn 失败是**执行结果**（要落成 node.failed 的原因），
    * 而协议失败（非法帧、传输断开）是另一回事，继续抛。
    */
-  async runTurn(prompt: string, signal: AbortSignal): Promise<CodexTurnOutcome> {
+  async runTurn(prompt: string, signal: AbortSignal, effort?: string): Promise<CodexTurnOutcome> {
     const completion = deferred<JsonObject>();
     this.completion = completion;
     const threadId = this.threadId as string;
@@ -635,6 +639,7 @@ export class CodexAppServerWire {
           {
             threadId,
             input: [{ type: 'text', text: prompt, text_elements: [] }],
+            ...(effort ? { effort } : {}),
           },
           signal,
           'turn-start',
@@ -1497,7 +1502,7 @@ export class CodexAppServerRunner implements AgentRunner {
       stage = 'thread-start';
       await wire.startThread(request.cwd, slot.controller.signal);
       stage = 'turn-start';
-      turn = await wire.runTurn(prompt, slot.controller.signal);
+      turn = await wire.runTurn(prompt, slot.controller.signal, request.reasoningEffort);
       // 尾行兜底：正常收尾时不该还有残留，但异常中断后剩下的半行必须冲掉
       collect(parser.finish());
     } catch (error) {

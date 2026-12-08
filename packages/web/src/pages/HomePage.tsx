@@ -12,27 +12,11 @@ import { RunOverview } from '../components/home/RunOverview';
 import { StatCard } from '../components/home/StatCard';
 import { buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { PageHeading, PanelHeading } from '../components/ui/Workspace';
 import { seedRuns } from '../data/seed';
 import { fetchRuns } from '../lib/api';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
 import { usePageTitle } from '../lib/use-page-title';
-
-function SectionHeading({
-  title,
-  description,
-}: {
-  title: string;
-  description: string;
-}) {
-  return (
-    <div>
-      <h2 className="text-[15px] font-medium tracking-[-0.01em] text-ink">
-        {title}
-      </h2>
-      <p className="mt-1 text-[11px] text-muted">{description}</p>
-    </div>
-  );
-}
 
 export function HomePage() {
   usePageTitle('工作台');
@@ -56,31 +40,11 @@ export function HomePage() {
     .slice(0, 3);
 
   return (
-    <div className="mx-auto max-w-[1180px] px-6 py-7 max-[900px]:px-4">
-      <section className="flex items-end justify-between gap-6">
-        <div>
-          <div className="flex items-center gap-2 text-[11px] text-muted">
-            <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-            SE Workflow Studio
-          </div>
-          <h1 className="mt-2 text-[28px] font-semibold tracking-[-0.025em] text-ink max-[700px]:text-[24px]">
-            工作台
-          </h1>
-          <p className="mt-1.5 max-w-[620px] text-[13px] leading-5 text-muted">
-            输入设计规格，由 PM Agent 拆解任务，编排器生成可执行的任务图。
-          </p>
-        </div>
-
-        <Link
-          to="/new"
-          className={buttonStyles({ className: 'max-[700px]:hidden' })}
-        >
-          <Plus className="h-4 w-4" strokeWidth={2} />
-          新建运行
-        </Link>
-      </section>
-
-      <PipelineStrip className="mt-6" />
+    <div className="studio-page max-w-[1260px]">
+      <PageHeading title="工作台" detail="跟踪工作流进度和待处理事项。" actions={<>
+        <Link to="/meetings" className={buttonStyles({ variant: 'secondary' })}>会议协作</Link>
+        <Link to="/new" className={buttonStyles()}><Plus className="size-4" />新建运行</Link>
+      </>} />
 
       <section
         className="mt-4 grid grid-cols-3 gap-3 max-[900px]:grid-cols-1"
@@ -112,9 +76,9 @@ export function HomePage() {
       <section className="mt-8 grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] items-start gap-3 max-[950px]:grid-cols-1">
         <div>
           <div className="flex items-end justify-between gap-4">
-            <SectionHeading
+            <PanelHeading
               title="最近运行"
-              description="最近更新的 3 个运行。"
+              detail="按最近更新时间排列"
             />
             <Link
               to="/runs"
@@ -133,13 +97,17 @@ export function HomePage() {
         </div>
 
         <div>
-          <SectionHeading
+          <PanelHeading
             title="运行概览"
-            description="按状态统计当前运行。"
+            detail="按状态统计"
           />
           <RunOverview runs={runs} className="mt-3" />
         </div>
       </section>
+      <details className="studio-disclosure mt-5">
+        <summary className="cursor-pointer font-medium">工作流阶段</summary>
+        <PipelineStrip className="mt-3" />
+      </details>
     </div>
   );
 }

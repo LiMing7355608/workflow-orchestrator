@@ -53,6 +53,7 @@ import { registerModelRoutes } from './model-routes.js';
 import { registerMeetingRoutes } from './meeting-routes.js';
 import { MeetingError, Meetings } from './meetings.js';
 import { AgentActivity } from './agent-activity.js';
+import { reasoningIdSchema, type ResolveReasoning } from './reasoning.js';
 import { cleanNativeSessions, type NativeSession } from './native-sessions.js';
 import { buildAmendInstruction, buildAmendmentReply, dagFromFacts, diffDag } from './amend.js';
 import type { LockHandle } from './locks.js';
@@ -156,6 +157,7 @@ const createRunBodySchema = z.object({
     implement: modelIdSchema.optional(),
     review: modelIdSchema.optional(),
   }).optional(),
+  roleReasoning: z.object({ plan: reasoningIdSchema.optional(), implement: reasoningIdSchema.optional(), review: reasoningIdSchema.optional() }).optional(),
   /**
    * 这次运行在哪儿干活：目标仓库的绝对路径。
    *
@@ -475,7 +477,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     });
   }
   refreshCatalog();
-  registerModelRoutes(app, modelProviders, dirname(resolve(options.logPath)), () => catalog, refreshCatalog);
+  const modelDirectory = registerModelRoutes(app, modelProviders, dirname(resolve(options.logPath)), () => catalog, refreshCatalog);
+  const resolveReasoning: ResolveReasoning = async (agent, model, workspace) => {
+    if (runnerMode !== 'real' || options.runner ||
+        !(agent.cliModelCatalog === 'opencode' || agent.transport === 'codex-app-server' || agent.transport === 'acp')) return undefined;
+    const directory = await modelDirectory(agent, workspace, false, model).catch(() => undefined);
+    return directory?.models.find(({ id }) => id === (model ?? directory.defaultModel));
+  };
 
   const resolveAgent = (agentId: string | undefined): string | undefined =>
     findAgent(agentId, catalog)?.label;
@@ -539,10 +547,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const activity = new AgentActivity(
     (id) => store.snapshot.runs[id],
     (runId) => store.bus.publish({ type: 'agent.activity', runId, at: now() }),
+    (interval) => store.emit({ type: 'agent.output', at: now(), runId: interval.runId, nodeId: interval.nodeId,
+      agentId: interval.agentId, kind: 'usage', model: interval.model, reasoning: interval.reasoning,
+      chunk: '思考深度 · ' + interval.reasoning?.label + (interval.reasoning?.reason ? ' · ' + interval.reasoning.reason : '') }),
   );
-  const runner = activity.observe(baseRunner, (id) => findAgent(id, catalog));
+  const runner = activity.observe(baseRunner, (id) => findAgent(id, catalog), resolveReasoning);
   const meetings = new Meetings(dirname(resolve(options.logPath)), baseRunner, () => catalog,
-    (runId) => store.bus.publish({ type: 'meeting.updated', runId, at: now() }));
+    (runId) => store.bus.publish({ type: 'meeting.updated', runId, at: now() }), resolveReasoning);
   await meetings.load();
   app.addHook('onClose', () => meetings.close());
 
@@ -641,6 +652,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     (id) => findAgent(id, catalog),
     (runId) => store.bus.publish({ type: 'spec.updated', runId, at: now() }),
     dirname(resolve(options.logPath)),
+    resolveReasoning,
   );
   await interviews.load();
   const knownProjects = new Set(Object.values(store.snapshot.runs).map((run) => run.workspaceRoot).filter(Boolean));
@@ -1652,6 +1664,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     idea: z.string().trim().min(1).max(16_000),
     agentId: z.string().min(1).optional(),
     model: modelIdSchema.optional(),
+    reasoning: reasoningIdSchema.optional(),
   });
   const specAnswer = z.object({
     workspaceRoot: specRoot,
@@ -1672,7 +1685,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if (body.data.model && !supportsModel(agent)) {
       return reply.code(422).send({ message: '该设计 Agent 使用客户端默认模型。' });
     }
-    return reply.code(201).send(await interviews.start(checked.root, body.data.idea, agent.id, body.data.model ?? agent.defaultModel));
+    return reply.code(201).send(await interviews.start(checked.root, body.data.idea, agent.id, body.data.model ?? agent.defaultModel, body.data.reasoning));
   });
 
   app.get<{ Querystring: { includeLinked?: string } }>('/api/specs', async (request) => {
@@ -2130,6 +2143,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           implement: models?.implement ?? implementer?.defaultModel,
           review: models?.review ?? reviewer?.defaultModel,
         },
+        roleReasoning: body.data.roleReasoning,
         stage: submittedDag ? 'decompose' : 'orchestrate',
         createdAt: at,
         nodeOrder: nodes.map((node) => node.id),
