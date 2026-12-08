@@ -34,7 +34,7 @@ export function SpecMeetings({ session, onAdopt }: { session: InterviewView; onA
           <span className="truncate">{room.title}</span><ExternalLink className="size-3 shrink-0" />
         </Link>
         {room.needsAdjudication && <Link className="text-xs text-warning underline" to={'/meetings/' + room.id + '?tab=adjudication'}>待裁决</Link>}
-        {room.status === 'complete' && !room.reportStale && !room.needsAdjudication && <Button size="sm" variant="secondary" disabled={pending || session.status === 'thinking'}
+        {room.canHandoff && <Button size="sm" variant="secondary" disabled={pending || session.status === 'thinking'}
           onClick={() => void adopt(room.id)}>{included ? '采纳更新方案' : '纳入当前规格'}</Button>}
         <DeleteMeetingButton room={room} onDeleted={reload} onError={setError} disabled={pending} />
       </div>;

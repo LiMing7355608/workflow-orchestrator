@@ -236,7 +236,7 @@ export function NewRunPage() {
     if (!fromMeeting) return;
     const controller = new AbortController();
     void fetchMeeting(fromMeeting, controller.signal).then((room) => {
-      if (!room?.report || room.reportStale || room.needsAdjudication || controller.signal.aborted) return;
+      if (!room?.report || !room.canHandoff || controller.signal.aborted) return;
       setMode('direct');
       setText((previous) => previous || room.report || '');
       setWorkspaceRoot(room.workspaceRoot);

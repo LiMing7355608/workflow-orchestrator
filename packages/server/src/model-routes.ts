@@ -8,6 +8,7 @@ import { ownedPath } from './project-files.js';
 import { listCliModels } from './cli-models.js';
 import { listAcpModels } from './runners/acp.js';
 import { listCodexModels } from './runners/codex.js';
+import { listClaudeModels } from './runners/claude-sdk.js';
 
 const profileId = z.string().regex(/^provider-[a-f0-9-]{36}$/);
 const writeModel = providerInput.extend({ id: profileId.optional() });
@@ -34,10 +35,11 @@ export function registerModelRoutes(app: FastifyInstance, providers: ModelProvid
       if (!provider) throw new ProviderError('未找到模型接口。', 404);
       return listProviderModels(provider);
     }
-    if (agent.cliModelCatalog || agent.transport === 'acp' || agent.transport === 'codex-app-server') {
+    if (agent.cliModelCatalog || agent.transport === 'acp' || agent.transport === 'codex-app-server' || agent.transport === 'claude-sdk') {
       const cwd = workspace ?? await ownedPath(dataRoot, 'model-catalog');
       if (!workspace) await mkdir(cwd, { recursive: true });
-      if (agent.cliModelCatalog) return listCliModels(agent, cwd);
+      if (agent.cliModelCatalog) return listCliModels(agent, cwd, selected);
+      if (agent.transport === 'claude-sdk') return listClaudeModels(cwd, selected);
       return agent.transport === 'acp' ? listAcpModels(agent, cwd, selected) : listCodexModels(agent.launch.bin, cwd);
     }
     return { models: [], checkedAt: new Date().toISOString(), source: '本地客户端',
@@ -85,7 +87,8 @@ export function registerModelRoutes(app: FastifyInstance, providers: ModelProvid
         const actual = await realpath(requestedRoot).catch(() => undefined);
         if (actual && (await stat(actual).catch(() => undefined))?.isDirectory()) workspace = actual;
       }
-      const selected = agent.transport === 'acp' ? requestedModel?.slice(0, 512) : undefined;
+      const selected = agent.transport === 'acp' || agent.cliModelCatalog === 'codebuddy' ||
+        agent.transport === 'claude-sdk' ? requestedModel?.slice(0, 512) : undefined;
       const key = JSON.stringify([agent.id, agent.version, workspace, selected]);
       const now = Date.now();
       for (const [cachedKey, entry] of cache) if (now - entry.time >= 120_000) cache.delete(cachedKey);

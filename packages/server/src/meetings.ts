@@ -4,11 +4,12 @@ import { isAbsolute } from 'node:path';
 import type { AgentProfile, AgentRunner, AgentRunResult } from '@orchestrator/core';
 import { z } from 'zod';
 import { PROJECT_DATA, ownedPath, readOptional, writeAtomic } from './project-files.js';
-import { applyModeration, decideRound, decisionMarkdown, defaultMeetingBudget, moderatorSchema, proposalSchema, reviewSchema,
-  type DiscussionBudget, type DiscussionRound, type EvidenceReference, type Moderation, type Objection } from './meeting-review.js';
+import type { DiscussionBudget, DiscussionRound, EvidenceReference } from './meeting-review.js';
+import { deliveryMarkdown, type FocusedReview } from './meeting-delivery.js';
+import { runFocusedMeeting } from './meeting-convergence.js';
 import { chooseReasoning, offerReasoning, raiseReasoning, reasoningIdSchema, reasoningRequest, type ReasoningReceipt, type ResolveReasoning } from './reasoning.js';
 import { InvalidTurnOutput, modelIdSchema, readTurnJson, runTextTurn, supportsModel, TextTurnFailure } from './text-turn.js';
-import { adjudicationSchema, prepareAdjudication, type Adjudication, type adjudicationReplySchema } from './meeting-adjudication.js';
+import { adjudicationSchema, prepareAdjudication, prepareIssueAdjudication, type Adjudication, type adjudicationReplySchema } from './meeting-adjudication.js';
 import { contributionSchema, readContribution } from './meeting-reply.js';
 
 const idSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
@@ -25,9 +26,6 @@ const settingsSchema = z.object({
   mode: z.enum(['manual', 'auto']),
   host: actorSchema,
   roles: z.array(roleSchema).max(8),
-  rounds: z.number().int().min(1).max(4).default(2),
-  roundControl: z.enum(['manual', 'host']).default('manual'),
-  budget: z.object({ maxCalls: z.number().int().min(19).max(120), maxMinutes: z.number().int().min(1).max(60) }).optional(),
 });
 export const createMeetingSchema = settingsSchema.extend({ workspaceRoot: z.string().trim().refine(isAbsolute), sourceSpecId: idSchema.optional() });
 export const updateMeetingSchema = settingsSchema.extend({ revision: z.number().int().nonnegative() });
@@ -37,7 +35,6 @@ export const meetingInviteSchema = meetingNoteSchema.extend({ role: z.string().t
 const rosterRoleSchema = roleSchema.omit({ agentId: true, model: true, reasoning: true }).required({ positioning: true })
   .extend({ prompt: z.string().trim().min(1).max(4000) });
 const rosterSchema = z.object({ roles: z.array(rosterRoleSchema).min(2).max(6) });
-const reportSchema = z.object({ markdown: z.string().trim().min(32).max(20_000) });
 
 type Settings = z.infer<typeof settingsSchema>;
 type Actor = z.infer<typeof actorSchema>;
@@ -91,6 +88,8 @@ interface Meeting extends Settings {
   updatedAt: string;
   rosterNeedsReview?: boolean;
   discussionBudget?: DiscussionBudget;
+  focused?: FocusedReview;
+  focusedHistory?: FocusedReview[];
   reviewRounds?: DiscussionRound[];
   adjudications?: Adjudication[];
   reportOutcome?: 'converged' | 'unresolved';
@@ -111,6 +110,12 @@ function unresolvedQuestion(room: Meeting) {
   const humanNoteId = latestHuman(room);
   return room.reviewRounds?.slice().reverse().find((round) => round.humanNoteId === humanNoteId && round.decision?.outcome === 'needs_human' &&
     round.decision.moderation?.action === 'ask_human');
+}
+
+function canHandoff(room: Meeting) {
+  return Boolean(room.report && !room.reportStale && room.status === 'complete' && room.focused?.plan &&
+    room.focused.phase === 'delivered' && room.focused.outcome === 'converged' &&
+    !pendingAdjudication(room) && !unresolvedQuestion(room));
 }
 
 function finishBudget(room: Meeting, stopReason?: string) {
@@ -183,15 +188,15 @@ export class Meetings {
       .map((room) => {
         const { id, title, status, updatedAt, round, reportOutcome, reportStale } = room;
         return { id, title, status, updatedAt, round, reportOutcome, reportStale,
-          hasProposal: Boolean(room.reviewRounds?.some((item) => item.proposal)),
-          needsAdjudication: Boolean(pendingAdjudication(room) || unresolvedQuestion(room)) };
+          hasProposal: Boolean(room.focused || room.reviewRounds?.some((item) => item.proposal)),
+          needsAdjudication: Boolean(pendingAdjudication(room) || unresolvedQuestion(room)), canHandoff: canHandoff(room) };
       });
   }
 
-  get(id: string): Meeting & { needsAdjudication: boolean } {
+  get(id: string): Meeting & { needsAdjudication: boolean; canHandoff: boolean } {
     const room = this.meetings.get(id);
     if (!room) throw new MeetingError('未找到该会议。', 404);
-    return { ...room, needsAdjudication: Boolean(pendingAdjudication(room) || unresolvedQuestion(room)),
+    return { ...room, canHandoff: canHandoff(room), needsAdjudication: Boolean(pendingAdjudication(room) || unresolvedQuestion(room)),
       turns: room.turns.map((turn) => ({ ...turn, progress: this.progress.get(turn.id) })) };
   }
 
@@ -280,11 +285,11 @@ export class Meetings {
       this.agent(role);
     }
     if (action === 'discuss' && current.rosterNeedsReview) throw new MeetingError('请先为每个角色选择客户端和模型，然后确认成员配置。');
-    if (action === 'discuss') this.validate(current);
+    if (action === 'discuss' || action === 'summarize') this.validate(current);
     else if (action !== 'invite' && action !== 'clarify') this.agent(current.host);
     if (action === 'organize' && current.mode !== 'auto') throw new MeetingError('请先保存为托管模式。');
     if (action === 'discuss' && current.roles.length === 0) throw new MeetingError('请先添加或自动分配至少一位成员。');
-    if (action === 'summarize' && !current.messages.some((message) => message.kind === 'agent')) {
+    if (action === 'summarize' && !current.report && !current.messages.some((message) => message.kind === 'agent')) {
       throw new MeetingError('至少需要一条成员发言才可汇总。');
     }
     const task = { controller: new AbortController(), done: Promise.resolve() };
@@ -293,9 +298,7 @@ export class Meetings {
       if (draft.revision !== current.revision) throw new MeetingError('会议设置已更新，请重试。');
       draft.status = action === 'organize' ? 'organizing' : 'running';
       draft.error = undefined;
-      if (action === 'discuss' && draft.roundControl === 'host') draft.discussionBudget = {
-        ...(draft.budget ?? defaultMeetingBudget), calls: 0, startedAt: draft.updatedAt,
-      };
+      if (action === 'discuss' || action === 'summarize') finishBudget(draft);
       if (action === 'discuss' || action === 'summarize') draft.reportStale = Boolean(draft.report);
       if (invitation) {
         const legacy = !pendingAdjudication(draft) && unresolvedQuestion(draft);
@@ -387,28 +390,18 @@ export class Meetings {
   }
 
   private async execute(room: Meeting, action: MeetingAction, userSignal: AbortSignal, invitation?: Invitation): Promise<void> {
-    const budget = action === 'discuss' && room.roundControl === 'host' ? room.discussionBudget : undefined;
-    const deadline = budget && AbortSignal.timeout(Math.max(0, Date.parse(budget.startedAt) + budget.maxMinutes * 60_000 - Date.now()));
-    const signal = deadline ? AbortSignal.any([userSignal, deadline]) : userSignal;
-    const stopAtDeadline = () => {
-      // CLI runners also need a process cancellation request when the signal aborts.
-      if (!userSignal.aborted) void this.runner.cancel?.({ runId: room.id }).catch((error: unknown) => console.warn('会议到期取消失败', error));
-    };
-    deadline?.addEventListener('abort', stopAtDeadline, { once: true });
+    const signal = userSignal;
     try {
       if (action === 'organize') { await this.organize(room, signal); return; }
       if (action === 'clarify') { await this.clarify(room, signal); return; }
       if (action === 'invite' && invitation) { await this.invite(room, invitation, signal); return; }
-      if (action === 'discuss' && !await this.discuss(room, signal)) return;
-      await this.summarize(room.id, signal);
+      await this.focus(room, signal);
     } catch (error) {
       await this.update(room.id, (draft) => {
         draft.status = signal.aborted || action === 'clarify' || action === 'invite' ? 'paused' : 'failed';
         draft.error = signal.aborted ? undefined : (error as Error).message.slice(0, 1200);
-        finishBudget(draft, deadline?.aborted && !userSignal.aborted ? '本次讨论已用完时间预算。可以继续讨论或生成待确认方案。' : undefined);
+        finishBudget(draft);
       }).catch((failure: unknown) => console.warn('无法保存会议状态', failure));
-    } finally {
-      deadline?.removeEventListener('abort', stopAtDeadline);
     }
   }
 
@@ -441,173 +434,108 @@ export class Meetings {
     };
   }
 
-  private evidence(room: Meeting, round: number): EvidenceReference[] {
-    return [
-      { id: 'agenda', kind: 'agenda', label: '会议议题', excerpt: room.agenda.slice(0, 1600) },
-      ...room.messages.filter((entry) => entry.kind === 'human').slice(-5)
-        .map(({ id, kind, author, text }) => ({ id, kind, label: '人工 · ' + author, excerpt: text.slice(0, 450) })),
-      ...room.messages.filter((entry) => entry.kind === 'agent' && entry.round === round).slice(-8)
-        .map(({ id, kind, author, text }) => ({ id, kind, label: '意见 · ' + author, excerpt: text.slice(0, 650) })),
-    ];
-  }
-
-  private async discuss(room: Meeting, signal: AbortSignal): Promise<boolean> {
-    const automatic = room.roundControl === 'host';
-    for (let index = 0; automatic || index < room.rounds; index += 1) {
+  private async focus(room: Meeting, signal: AbortSignal): Promise<void> {
+    const before = room.focused;
+    const noteId = latestHuman(room);
+    const delivered = before?.phase === 'delivered';
+    const resume = before && !delivered && before.revision === room.revision && before.humanNoteId === noteId;
+    const accepted = new Map<string, string>();
+    for (const batch of room.adjudications ?? []) {
+      if (!batch.reply || batch.round !== before?.number) continue;
+      for (const question of batch.questions) {
+        const answer = batch.reply.answers.find(({ questionId }) => questionId === question.id);
+        if (answer) for (const source of question.sourceIds ?? []) accepted.set(source, answer.text);
+      }
+    }
+    const remaining = before?.plan && room.roles.length > 1 && before.issues?.some((issue) =>
+      issue.impact !== 'minor' && (issue.kind === 'design' || issue.kind === 'human' && issue.input) &&
+      !before.investigated.includes(issue.id));
+    const resumeDelivery = before?.issues && !before.plan && before.reviews.length > 0 &&
+      before.reviews.every(({ approach }) => Boolean(approach));
+    const reuse = delivered && before?.revision === room.revision &&
+      (accepted.size > 0 || Boolean((remaining || resumeDelivery) && before.humanNoteId === noteId));
+    const prepared = await this.update(room.id, (draft) => {
       signal.throwIfAborted();
-      const current = await this.update(room.id, (draft) => {
-        draft.round += 1;
-        (draft.reviewRounds ??= []).push({
-          number: draft.round, revision: draft.revision, humanNoteId: latestHuman(draft),
-          phase: 'opinions', members: draft.roles.map((role) => role.name), evidence: [], votes: [],
+      if (resume) return;
+      if (delivered && before) (draft.focusedHistory ??= []).push(before);
+      draft.round += 1;
+      draft.focused = {
+        number: draft.round, revision: draft.revision, humanNoteId: noteId,
+        phase: reuse ? 'issues' : 'independent', evidence: this.evidence(draft),
+        reviewers: draft.roles.map(({ name }) => name),
+        reviews: reuse ? before!.reviews : [], investigated: [], investigations: [], verified: [], checks: [], warnings: [],
+      };
+      if (reuse) {
+        draft.focused.issues = before!.issues?.map((issue) => {
+          const sources = issue.sources.filter((source) => source.kind === 'human');
+          const values = sources.map(({ id }) => accepted.get(id));
+          return values.length && values.every(Boolean) ? { ...issue, input: [...new Set(values)].join('\n\n') } : issue;
         });
-      });
-      const previous = current.reviewRounds?.slice(0, -1).reverse().find((item) => item.decision);
-      const carried = previous?.decision?.objections ?? [];
-      const nextFocus = previous?.decision?.nextFocus;
-      const brief = this.context(current);
-      const outcomes = await Promise.allSettled(current.roles.map(async (role) => {
-        const prompt = [
-          'WORKFLOW_MEETING_CONTRIBUTION_JSON',
-          '你是独立研讨成员。只讨论方案。按用户语言提供建议、依据、风险和可验证的验收条件。',
-          '指出待验证假设，回应上一轮未解决的异议。不要把其他角色的判断当作已经核实的事实。',
-          '有 nextFocus 时，优先提供该项可核对的新依据或修改建议。',
-          '只返回 JSON {"text":"中文 Markdown 正文"}。正文使用短段落，按需用 ### 建议、### 核对依据、### 风险与验收 分节。列表每项换行，避免把若干不同观点挤成一段。',
-          JSON.stringify({ agenda: current.agenda, round: current.round, role, unresolved: carried, nextFocus, ...brief }),
-        ].join('\n');
-        const response = await this.turn(current, role, role.name, '第 ' + current.round + ' 轮 · ' + role.name,
-          role.responsibility, prompt, contributionSchema, signal, readContribution);
+        const unaffected = new Set(draft.focused.issues?.filter((issue) =>
+          !issue.sources.some(({ id }) => accepted.has(id))).map(({ id }) => id));
+        draft.focused.investigated = before!.investigated.filter((id) => unaffected.has(id));
+        draft.focused.investigations = before!.investigations.filter(({ issueId }) => unaffected.has(issueId));
+      }
+    });
+    const checkpoint = prepared.focused!;
+    const decision = await runFocusedMeeting({
+      agenda: prepared.agenda, roles: prepared.roles, evidence: checkpoint.evidence, known: accepted, signal,
+      archive: !before ? [
+        ...(room.reviewRounds ?? []).flatMap((item) => item.proposal ? [{ label: '历史提案 ' + item.number, text: item.proposal.text }] : []).slice(-4),
+        ...(room.report ? [{ label: '早期会议报告', text: room.report }] : []),
+        ...room.messages.filter((item) => item.kind !== 'human').slice(-8).map((item) => ({ label: item.author, text: item.text })),
+      ] : undefined,
+      previous: reuse ? before : undefined,
+      get: () => this.get(room.id).focused!,
+      save: async (mutate, note) => {
         await this.update(room.id, (draft) => {
           signal.throwIfAborted();
-          draft.messages.push({
-            id: randomUUID(), at: draft.updatedAt, kind: 'agent', author: role.name, text: response.text,
-            agentId: role.agentId, model: role.model, round: current.round,
-          });
+          mutate(draft.focused!);
+          if (note) {
+            const actor = note.author === 'host' ? draft.host : note.author;
+            draft.messages.push({ id: randomUUID(), at: draft.updatedAt, kind: note.author === 'host' ? 'host' : 'agent',
+              author: note.author === 'host' ? '主持人' : note.author.name, agentId: actor.agentId,
+              model: actor.model, text: note.text, round: checkpoint.number });
+          }
         });
-      }));
+      },
+      call: (speaker, title, description, prompt, schema, cold) => this.turn(prepared,
+        speaker === 'host' ? prepared.host : speaker, speaker === 'host' ? '主持人' : speaker.name,
+        title, description, prompt, schema, signal, undefined, cold),
+    });
+    await this.update(room.id, async (draft) => {
       signal.throwIfAborted();
-      const missingOpinions = current.roles.filter((_, i) => outcomes[i]?.status === 'rejected').map((role) => role.name);
-      if (missingOpinions.length === current.roles.length) {
-        throw new Error('本轮成员调用全部失败。' + (outcomes.find((result) => result.status === 'rejected')?.reason as Error | undefined)?.message);
+      const review = draft.focused!;
+      Object.assign(review, decision, { phase: 'delivered' });
+      const newerInput = latestHuman(draft) !== review.humanNoteId;
+      if (newerInput) {
+        review.outcome = 'unresolved';
+        review.warnings.push('本次研判期间收到新的人工输入。下一次处理会采用新约束。');
       }
-
-      const result = await this.reviewProposal(current, previous, missingOpinions, !automatic && index + 1 === room.rounds, signal);
-      if (result.outcome === 'needs_human') return false;
-      if (automatic && result.outcome === 'converged') break;
-    }
-    return true;
+      if (!pendingAdjudication(draft) && !unresolvedQuestion(draft)) {
+        const batch = prepareIssueAdjudication(review, draft.updatedAt);
+        if (batch) (draft.adjudications ??= []).push(batch);
+      }
+      const report = deliveryMarkdown(draft.title, draft.agenda, review);
+      await writeAtomic(await this.path(draft.workspaceRoot, draft.id, 'solution.md'), report);
+      await writeAtomic(await this.path(draft.workspaceRoot, draft.id, 'handoff.json'), JSON.stringify(review, null, 2) + '\n');
+      draft.report = report.trimEnd();
+      draft.reportOutcome = review.outcome;
+      draft.reportStale = newerInput;
+      draft.status = 'complete';
+      draft.messages.push({ id: randomUUID(), at: draft.updatedAt, kind: 'host', author: '主持人',
+        text: review.outcome === 'converged' ? '开发计划书已交付。可查看任务依赖、验收步骤和对应复验记录。' :
+          '已保存有条件交付的计划书。请核对未决事项、受影响任务及其开始条件。',
+        agentId: draft.host.agentId, model: draft.host.model, round: review.number });
+    });
   }
 
-  private async reviewProposal(current: Meeting, previous: DiscussionRound | undefined, missingOpinions: string[],
-    limit: boolean, signal: AbortSignal) {
-    const carried = previous?.decision?.objections ?? [];
-    const withEvidence = await this.update(current.id, (draft) => {
-      signal.throwIfAborted();
-      const round = draft.reviewRounds!.at(-1)!;
-      round.phase = 'proposal';
-      round.evidence = this.evidence(draft, round.number);
-    });
-    const round = withEvidence.reviewRounds!.at(-1)!;
-    const choice = await this.turn(withEvidence, withEvidence.host, '主持人', '拟定待复核提案', '合并独立意见与已知依据', [
-      'WORKFLOW_MEETING_PROPOSAL_JSON',
-      '为当前议题拟定一份具体可验收的提案，明确实施范围、方案和待核对假设。只引用材料表中的 ID。提案正文尽量控制在 3000 字以内。',
-      '正文使用 Markdown 标题、短段落和列表。引用会议议题或人工约束作为依据。没有证据的断言写为待验证假设。保留上一轮阻断异议。',
-      '有 nextFocus 时，明确相对上一版落实了哪些修改、还有哪些验证待完成。',
-      '只有必须由用户拍板时才填写 question。只返回 JSON {"text":"提案","evidenceIds":["agenda"],"question":"可选待决问题"}。',
-      JSON.stringify({ agenda: withEvidence.agenda, round: round.number, evidence: round.evidence, unresolved: carried,
-        nextFocus: previous?.decision?.nextFocus, previousProposal: previous?.proposal?.text, ...this.context(withEvidence) }),
-    ].join('\n'), proposalSchema, signal);
-    const proposal = { ...choice, id: randomUUID() };
-    const prepared = await this.update(current.id, (draft) => {
-      signal.throwIfAborted();
-      const target = draft.reviewRounds!.at(-1)!;
-      target.proposal = proposal;
-      target.phase = 'review';
-    });
-
-    await Promise.allSettled(prepared.roles.map(async (role) => {
-      const vote = await this.turn(prepared, role, role.name, '复核 · ' + role.name, '独立质询当前提案和引用材料', [
-        'WORKFLOW_MEETING_REVIEW_JSON',
-        '独立复核这一版提案。对照提供的材料，指出可验证的依据、阻断异议和决定性证据缺口。',
-        '现有成员意见是建议材料。无法确认的外部事实列入 gaps，并且不能凭语气计为证实。',
-        '只填写当前 proposal.id。若确认你在上一轮提出的阻断异议已处理，才在 resolvedIds 填入其 ID。',
-        '只输出 JSON {"proposalId":"提案 ID","stance":"support|object|abstain","reasoning":"Markdown 复核依据（按结论、依据和影响分段）","evidenceIds":[],"blockers":[],"gaps":[],"resolvedIds":[]}。',
-        JSON.stringify({ proposal, role, evidence: round.evidence, unresolved: carried, agenda: prepared.agenda,
-          instructions: this.context(prepared).instructions }),
-      ].join('\n'), reviewSchema.refine((entry) => entry.proposalId === proposal.id, { path: ['proposalId'] }), signal);
-      await this.update(current.id, (draft) => {
-        signal.throwIfAborted();
-        draft.reviewRounds!.at(-1)!.votes.push({ ...vote, role: role.name });
-      });
-    }));
-    signal.throwIfAborted();
-
-    const nextRoundCalls = current.roles.length * 2 + 2;
-    const moderation = current.roundControl === 'host'
-      ? await this.moderateRound(current.id, previous, carried, missingOpinions, nextRoundCalls, signal)
-      : undefined;
-    const decided = await this.update(current.id, (draft) => {
-      signal.throwIfAborted();
-      const target = draft.reviewRounds!.at(-1)!;
-      const humanChanged = latestHuman(draft) !== target.humanNoteId;
-      const assessment = decideRound(target, carried, { limit, missingOpinions, humanChanged });
-      const budget = draft.discussionBudget;
-      const decision = current.roundControl === 'host' && budget ? applyModeration(assessment, moderation, {
-        // Leave one call available for the final report after the next review.
-        nextRoundAffordable: budget.maxCalls - budget.calls >= nextRoundCalls + 1,
-        humanChanged,
-      }) : target.proposal?.question && !humanChanged ? { ...assessment, outcome: 'needs_human' as const } : assessment;
-      target.phase = 'decided';
-      target.decision = decision;
-      draft.messages.push({
-        id: randomUUID(), at: draft.updatedAt, kind: 'host', author: '主持人',
-        text: decision.reason, round: target.number, agentId: draft.host.agentId, model: draft.host.model,
-      });
-      if (decision.outcome === 'needs_human') {
-        draft.status = 'paused';
-        finishBudget(draft, decision.reason);
-        if (moderation?.action === 'ask_human' || target.proposal?.question && !humanChanged) {
-          (draft.adjudications ??= []).push(prepareAdjudication(target, draft.updatedAt, moderation?.questions));
-        }
-      }
-    });
-    return decided.reviewRounds!.at(-1)!.decision!;
-  }
-
-  private async moderateRound(id: string, previous: DiscussionRound | undefined, carried: Objection[], missingOpinions: string[],
-    nextRoundCalls: number, signal: AbortSignal): Promise<Moderation | undefined> {
-    const current = await this.update(id, (draft) => {
-      signal.throwIfAborted();
-      draft.reviewRounds!.at(-1)!.phase = 'moderating';
-    });
-    const round = current.reviewRounds!.at(-1)!;
-    const assessment = decideRound(round, carried, { missingOpinions, limit: false, humanChanged: latestHuman(current) !== round.humanNoteId });
-    const budget = current.discussionBudget!;
-    const prompt = [
-      'WORKFLOW_MEETING_MODERATE_JSON',
-      '你是会议主持。根据提案、独立复核与人工约束，判断共识是否足以交付，以及再讨论一轮的收益是否值得用掉预算。',
-      '选择 converge 表示当前方案可交付，允许首轮收敛。只有 assessment.outcome 为 converged 才可选择。',
-      '选择 iterate 时必须给出具体 nextFocus，说明下一轮要修改或验证什么。比较上一轮结果，避免重复讨论同一观点。',
-      'reason 用短段落和 Markdown 小标题交代判断与预算。选择 ask_human 时将具体问题放进 questions，每题独立成项。先核对提供的材料，只向用户询问无法自行确定的决策或事实。对依赖未答问题的事项留到以后，不猜测答案。',
-      '每个问题提供简明标题、问题、为什么需要用户确认、可编辑的推荐回复。推荐只能基于已知约束；未知业务事实保留为空。收益不足、调用或时间预算紧张时选择 stop_budget。',
-      '相同 CLI 和模型所扮演的是不同角色，不能视为不同模型之间的交叉验证。预算使用调用次数和实际时间。',
-      '只返回 JSON {"action":"converge|iterate|ask_human|stop_budget","reason":"依据和预算判断","nextFocus":"迭代时必填","questions":[{"title":"待决事项","question":"具体问题","context":"背景和影响","recommendation":"建议回复或 null","evidenceIds":["agenda"]}]}。仅人工裁决时提供 questions。',
-      JSON.stringify({ agenda: current.agenda, round: round.number, proposal: round.proposal,
-        votes: round.votes.map(({ role, stance, reasoning, evidenceIds }) => ({ role, stance, reasoning: reasoning.slice(0, 900), evidenceIds })),
-        evidence: round.evidence, assessment, instructions: this.context(current).instructions,
-        members: current.roles.map(({ name, agentId, model }) => ({ name, agentId, model })),
-        previous: previous && { proposal: previous.proposal?.text, decision: previous.decision }, budget: {
-          callsIncludingThisDecision: budget.calls + 1, maxCalls: budget.maxCalls,
-          remainingCallsAfterDecision: budget.maxCalls - budget.calls - 1, nextRoundCalls, reportCalls: 1,
-          secondsRemaining: Math.max(0, Math.floor((Date.parse(budget.startedAt) + budget.maxMinutes * 60_000 - Date.now()) / 1000)),
-        } }),
-    ].join('\n');
-    try {
-      return await this.turn(current, current.host, '主持人', '主持判断与预算评估', '判断收敛、迭代收益与待人工决策', prompt, moderatorSchema, signal);
-    } catch {
-      signal.throwIfAborted();
-      return undefined;
-    }
+  private evidence(room: Meeting): EvidenceReference[] {
+    return [
+      { id: 'agenda', kind: 'agenda', label: '会议议题', excerpt: room.agenda },
+      ...room.messages.filter((entry) => entry.kind === 'human').slice(-12)
+        .map(({ id, kind, author, text }) => ({ id, kind, label: '人工 · ' + author, excerpt: text })),
+    ];
   }
 
   private async clarify(room: Meeting, signal: AbortSignal) {
@@ -657,54 +585,9 @@ export class Meetings {
     });
   }
 
-  private async summarize(id: string, signal: AbortSignal): Promise<void> {
-    // A human contribution arriving during synthesis stays in order. Refresh
-    // once automatically, then allow the user to request another synthesis.
-    const budget = this.get(id).discussionBudget;
-    const automatic = Boolean(budget && !budget.finishedAt);
-    for (let attempt = 0; attempt < (automatic ? 1 : 2); attempt += 1) {
-      const current = this.get(id);
-      const lastHuman = latestHuman(current);
-      const round = current.reviewRounds?.at(-1);
-      const outcome = !current.needsAdjudication && round?.decision?.outcome === 'converged' && round.humanNoteId === lastHuman && round.revision === current.revision
-        ? 'converged' : 'unresolved';
-      const prompt = [
-        'WORKFLOW_MEETING_REPORT_JSON',
-        '把研讨意见汇成一份可以交付的中文 Markdown 方案，包含决策、依据、备选方案、分歧、风险与下一步责任。',
-        '准确标出发言者和待决事项，纳入最新人类补充。控制在约 1200 个字以内。只返回 JSON {"markdown":"完整方案"}。',
-        '围绕已复核提案整理方案。若结果是 unresolved，写成阶段方案，逐项保留未解决事项。',
-        JSON.stringify({ agenda: current.agenda, roles: current.roles.map(({ name, responsibility }) => ({ name, responsibility })),
-          outcome, proposal: round?.proposal, decision: round?.decision,
-          missing: current.turns.filter((turn) => turn.status === 'failed').slice(-8).map(({ lane, title }) => ({ lane, title })), ...this.context(current) }),
-      ].join('\n');
-      const result = await this.turn(current, current.host, '主持人', '汇总会议方案', '汇总共识、分歧、风险和负责人', prompt, reportSchema, signal);
-      const saved = await this.update(id, async (draft) => {
-        signal.throwIfAborted();
-        if (latestHuman(draft) !== lastHuman) return;
-        const record = round ? decisionMarkdown(round, outcome) : '';
-        const markdown = record + result.markdown;
-        await writeAtomic(await this.path(draft.workspaceRoot, draft.id, 'solution.md'), markdown + '\n');
-        draft.report = markdown;
-        draft.reportOutcome = outcome;
-        draft.reportStale = false;
-        draft.status = 'complete';
-        finishBudget(draft);
-      });
-      if (saved.status === 'complete') return;
-    }
-    if (automatic) {
-      await this.update(id, (draft) => {
-        draft.status = 'paused';
-        finishBudget(draft, '汇总期间收到新的人工约束。可以继续讨论或生成待确认方案。');
-      });
-      return;
-    }
-    throw new Error('总结期间收到了新的补充，可以继续讨论并重新汇总。');
-  }
-
   private async turn<T>(room: Meeting, actor: Actor, lane: string, title: string, description: string, prompt: string,
     schema: z.ZodType<T, z.ZodTypeDef, unknown>, signal: AbortSignal,
-    read?: (responses: string[], diagnostic: string) => T): Promise<T> {
+    read?: (responses: string[], diagnostic: string) => T, cold = false): Promise<T> {
     signal.throwIfAborted();
     const id = 'turn-' + randomUUID();
     const profile = this.agent(actor);
@@ -712,24 +595,19 @@ export class Meetings {
     const sharedSession = profile.cliModelCatalog === 'opencode';
     const model = await this.resolveReasoning(profile, actor.model ?? profile.defaultModel, room.workspaceRoot);
     const selectedModel = actor.model ?? model?.id ?? profile.defaultModel;
-    const sessionScope = [speakerKind, lane, actor.agentId, actor.model];
+    const sessionScope = [speakerKind, lane, actor.agentId, actor.model, ...(cold ? ['independent', room.round] : [])];
     const sessionLane = createHash('sha256').update(JSON.stringify(sessionScope)).digest('hex').slice(0, 24);
-    const previous = sharedSession ? this.get(room.id).turns.slice().reverse().find((entry) => entry.sessionId &&
+    const previous = sharedSession && !cold ? this.get(room.id).turns.slice().reverse().find((entry) => entry.sessionId && !entry.title.startsWith('独立评审 · ') &&
       entry.speakerKind === speakerKind && entry.lane === lane && entry.agentId === actor.agentId &&
       (entry.model === selectedModel || entry.model === actor.model)) : undefined;
     let sessionId = previous?.sessionId;
     let error: string | undefined;
     let diagnostic: MeetingTurn['diagnostic'];
     let attempts = 1;
-    const depth = chooseReasoning(model, actor.reasoning, title.startsWith('第 ') || title === '组织会议角色');
+    const depth = chooseReasoning(model, actor.reasoning, cold || title === '组织会议角色');
     let reasoning = depth.receipt;
     await this.update(room.id, (draft) => {
       signal.throwIfAborted();
-      const budget = draft.discussionBudget;
-      if (budget && !budget.finishedAt) {
-        if (budget.calls >= budget.maxCalls) throw new Error('已用完本次讨论的模型调用预算。');
-        budget.calls += 1;
-      }
       draft.turns.push({
         id, runId: room.id, runTitle: room.title, agentId: actor.agentId, model: selectedModel,
         role: 'meeting', lane, round: room.round || undefined, speakerKind,
@@ -744,7 +622,7 @@ export class Meetings {
         : await this.path(room.workspaceRoot, room.id, 'turns', id);
       await mkdir(cwd, { recursive: true });
       const request = (text: string) => runTextTurn(this.runner, profile, {
-        runId: room.id, nodeId: id, prompt: text, model: selectedModel, reasoningEffort: reasoning.level, cwd, signal, sessionId,
+        runId: room.id, nodeId: id, prompt: text, model: selectedModel, reasoningEffort: reasoning.level, cwd, signal, sessionId, timeoutMs: profile.timeoutMs,
         sessionTitle: room.title + ' · ' + lane,
         onEvents: (events) => {
           if (!sharedSession) return;
@@ -768,7 +646,8 @@ export class Meetings {
       } catch (failure) {
         const upgrade = depth.next && reasoningRequest(first);
         const repair = failure instanceof InvalidTurnOutput && first.some((entry) => entry.trim());
-        if ((!upgrade && !repair) || !await this.reserveFollowUp(room.id, id, signal)) throw failure;
+        if (!upgrade && !repair) throw failure;
+        signal.throwIfAborted();
         attempts += 1;
         if (upgrade && depth.next) {
           reasoning = raiseReasoning(reasoning, depth.next, upgrade.reason);
@@ -801,21 +680,5 @@ export class Meetings {
         entry.finishedAt = draft.updatedAt;
       });
     }
-  }
-
-  private async reserveFollowUp(id: string, turnId: string, signal: AbortSignal): Promise<boolean> {
-    let reserved = false;
-    await this.update(id, (draft) => {
-      signal.throwIfAborted();
-      const budget = draft.discussionBudget;
-      if (!budget || budget.finishedAt) { reserved = true; return; }
-      const turn = draft.turns.find((entry) => entry.id === turnId)!;
-      const started = draft.turns.filter((entry) => entry.round === turn.round && entry.startedAt >= budget.startedAt).length;
-      const required = Math.max(0, draft.roles.length * 2 + 3 - started);
-      if (budget.maxCalls - budget.calls <= required) return;
-      budget.calls += 1;
-      reserved = true;
-    });
-    return reserved;
   }
 }

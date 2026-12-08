@@ -23,6 +23,7 @@ export function ModelProviderPanel() {
   const pending = Boolean(actionType);
   const [error, setError] = useState('');
   const [checked, setChecked] = useState<Awaited<ReturnType<typeof checkModelProvider>>>();
+  const [levels, setLevels] = useState('');
   const [deleting, setDeleting] = useState<string>();
   const keyHint = useId();
   const original = profiles.find((item) => item.id === form?.id);
@@ -33,6 +34,7 @@ export function ModelProviderPanel() {
       const { hasKey: _hasKey, ...settings } = profile;
       setForm(settings);
     } else setForm({ ...empty });
+    setLevels(profile?.reasoning?.levels.join(', ') ?? '');
     setDeleting(undefined);
     setDirectory(undefined);
     setChecked(undefined);
@@ -44,20 +46,23 @@ export function ModelProviderPanel() {
     setActionType(kind);
     setError('');
     try {
+      const settings = form && { ...form, reasoning: form.reasoning ? { ...form.reasoning,
+        levels: [...new Set(levels.split(/[\s,，]+/).filter(Boolean))] } : undefined };
       if (kind === 'delete' && id) {
         await removeModelProvider(id);
         if (form?.id === id) setForm(undefined);
         setDeleting(undefined);
-      } else if (kind === 'save' && form) {
-        if (!form.model?.trim()) throw new Error('请选择默认模型或填写模型 ID。');
-        await saveModelProvider(form);
+      } else if (kind === 'save' && settings) {
+        if (!settings.model?.trim()) throw new Error('请选择默认模型或填写模型 ID。');
+        if (settings.reasoning && !settings.reasoning.levels.length) throw new Error('请填写服务商支持的思考档位。');
+        await saveModelProvider(settings);
         setForm(undefined);
-      } else if (form && kind === 'read') {
-        setDirectory(await discoverModelProvider(form));
+      } else if (settings && kind === 'read') {
+        setDirectory(await discoverModelProvider(settings));
         return;
-      } else if (form && kind === 'check') {
+      } else if (settings && kind === 'check') {
         setChecked(undefined);
-        setChecked(await checkModelProvider(form));
+        setChecked(await checkModelProvider(settings));
         return;
       }
       reload();
@@ -102,7 +107,7 @@ export function ModelProviderPanel() {
         <label className={label}><span>显示名称</span><input className={field} value={form.label} required maxLength={60}
           placeholder="例如 公司模型网关" onChange={(event) => patch({ label: event.target.value })} /></label>
         <label className={label}><span>接口协议</span><select className={field} value={form.protocol} onChange={(event) =>
-          patch({ protocol: event.target.value as ModelProviderSettings['protocol'] })}>
+          patch({ protocol: event.target.value as ModelProviderSettings['protocol'], reasoning: undefined })}>
           <option value="openai">{protocols.openai}</option><option value="anthropic">{protocols.anthropic}</option>
         </select></label>
         <label className={label}><span>服务地址（Base URL）</span><input className={field} type="url" value={form.baseUrl} required
@@ -134,8 +139,24 @@ export function ModelProviderPanel() {
             <input type="checkbox" checked={form.streaming !== false} onChange={(event) => patch({ streaming: event.target.checked })} />
             流式输出
           </label>
+          <label className={label}><span>默认模型的思考参数格式</span>
+            <select className={field} value={form.reasoning?.format ?? ''} onChange={(event) => {
+              const value = event.target.value as NonNullable<ModelProviderSettings['reasoning']>['format'] | '';
+              patch({ reasoning: value ? { format: value, levels: [] } : undefined });
+              setLevels(value === 'toggle' ? 'off, on' : value === 'deepseek' ? 'off, low, high, max' : value ? 'low, medium, high' : '');
+            }}>
+              <option value="">读取服务商目录</option>
+              {form.protocol === 'openai' && <option value="openai">OpenAI reasoning_effort</option>}
+              <option value="deepseek">DeepSeek thinking + effort</option>
+              {form.protocol === 'anthropic' && <option value="anthropic">Anthropic output_config.effort</option>}
+              {form.protocol === 'openai' && <option value="toggle">网关 enable_thinking 开关</option>}
+            </select>
+          </label>
+          {form.reasoning && <label className={label}><span>服务商支持的档位 ID</span>
+            <input className={field} value={levels} placeholder="例如 low, high, max" onChange={(event) => setLevels(event.target.value)} />
+          </label>}
         </div>
-        <p className="mt-1 text-xs text-muted">主持会议的总时限仍会限制当前调用。</p>
+        <p className="mt-1 text-xs text-muted">档位配置只应用于当前默认模型。请按服务商文档填写。单次时限用于接口异常保护。</p>
       </details>
       </fieldset>
       {checked && <Notice tone="success">已收到 {checked.model} 的回复 · {(checked.timeMs / 1000).toFixed(1)} 秒

@@ -287,7 +287,7 @@ function PanelSurface({
               </div>
             </details>
 
-            <NodeSubDAG node={node} runId={run.id} onRunChanged={onRunChanged} />
+            <NodeSubDAG node={node} run={run} onSelectNode={onSelectNode} />
 
             <section className="flex flex-col">
               <div className="flex shrink-0 items-center gap-2 px-1 text-xs font-medium text-ink mb-2">

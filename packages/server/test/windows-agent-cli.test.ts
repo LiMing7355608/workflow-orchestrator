@@ -39,4 +39,6 @@ it('finds CodeBuddy in the user npm directory after the desktop process inherits
   expect(await findWindowsAgentCli('codebuddy', target)).toBeUndefined();
   const expected = await file(join(target.roaming, 'npm', 'codebuddy.cmd'));
   expect(await findWindowsAgentCli('codebuddy', target)).toBe(expected);
+  const deepseek = await file(join(target.roaming, 'npm', 'dsh.cmd'));
+  expect(await findWindowsAgentCli('dsh', target)).toBe(deepseek);
 });

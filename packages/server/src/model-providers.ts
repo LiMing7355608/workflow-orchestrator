@@ -3,6 +3,7 @@ import type { AgentCancelRequest, AgentProfile, AgentRunner, AgentRunRequest, Ag
 import { z } from 'zod';
 import { ownedPath, readOptional, writeAtomic } from './project-files.js';
 import { activeKey, belongsToRun } from './runner-key.js';
+import { reasoningIdSchema, reasoningOptions } from './reasoning.js';
 
 export const externalModelId = z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,255}$/, '请输入服务商提供的模型 ID。');
 export const providerInput = z.object({
@@ -14,6 +15,10 @@ export const providerInput = z.object({
   timeoutSeconds: z.number().int().min(30).max(900).optional(),
   maxOutputTokens: z.number().int().min(64).max(32768).optional(),
   streaming: z.boolean().optional(),
+  reasoning: z.object({
+    format: z.enum(['openai', 'deepseek', 'anthropic', 'toggle']),
+    levels: z.array(reasoningIdSchema).min(1).max(12),
+  }).optional(),
 });
 
 export type ProviderInput = z.infer<typeof providerInput>;
@@ -24,6 +29,7 @@ export interface ModelOption { id: string; name: string; group?: string; reasoni
 export interface ModelDirectory {
   models: ModelOption[];
   defaultModel?: string;
+  selectedModel?: string;
   source: string;
   checkedAt: string;
   message?: string;
@@ -43,6 +49,13 @@ function normalize(input: ProviderInput): ProviderInput {
   }
   url.pathname = url.pathname.replace(/\/(?:chat\/completions|messages|models)\/?$/, '').replace(/\/+$/, '');
   if (!url.pathname || url.pathname === '/') url.pathname = '/v1';
+  if (input.reasoning && (input.reasoning.format === 'anthropic' && input.protocol !== 'anthropic' ||
+    ['openai', 'toggle'].includes(input.reasoning.format) && input.protocol !== 'openai')) {
+    throw new ProviderError('思考档位的请求格式需与接口协议一致。');
+  }
+  if (input.reasoning?.format === 'toggle' && input.reasoning.levels.some((level) => level !== 'on' && level !== 'off')) {
+    throw new ProviderError('开关型推理接口只接受开启和关闭。');
+  }
   return { ...input, baseUrl: url.toString().replace(/\/$/, '') };
 }
 
@@ -107,25 +120,54 @@ async function readJson(response: Response, limit = 4 * 1024 * 1024): Promise<un
 }
 
 const modelResponse = z.object({
-  data: z.array(z.object({ id: z.string(), display_name: z.string().optional() })),
+  data: z.array(z.object({ id: z.string(), display_name: z.string().optional(), name: z.string().optional(),
+    effort: z.object({ supported_levels: z.array(z.string()).optional(), default_level: z.string().optional() }).nullish(),
+    supported_reasoning_efforts: z.array(z.string()).nullish(),
+    capabilities: z.record(z.unknown()).nullish(),
+  })),
   has_more: z.boolean().optional(), last_id: z.string().nullable().optional(),
 });
+
+function officialDeepSeek(provider: ProviderInput) {
+  return new URL(provider.baseUrl).hostname === 'api.deepseek.com';
+}
+
+function suppliedReasoning(provider: ProviderInput, model: string) {
+  return model === provider.model && provider.reasoning;
+}
 
 export async function listProviderModels(input: ProviderInput): Promise<ModelDirectory> {
   const provider = normalize(input);
   const signal = AbortSignal.timeout(12_000);
   const items = new Map<string, ModelOption>();
-  let cursor = '';
-  for (let page = 0; page < 10; page++) {
-    const path = '/models' + (cursor ? '?after_id=' + encodeURIComponent(cursor) : '');
-    const data = modelResponse.parse(await readJson(await request(provider, path, signal)));
-    for (const model of data.data) {
-      if (externalModelId.safeParse(model.id).success) items.set(model.id, { id: model.id, name: model.display_name ?? model.id });
+  let message: string | undefined;
+  try {
+    let cursor = '';
+    for (let page = 0; page < 10; page++) {
+      const path = '/models' + (cursor ? '?after_id=' + encodeURIComponent(cursor) : '');
+      const data = modelResponse.parse(await readJson(await request(provider, path, signal)));
+      for (const model of data.data) {
+        if (!externalModelId.safeParse(model.id).success) continue;
+        const configured = suppliedReasoning(provider, model.id);
+        const advertised = model.effort?.supported_levels ?? model.supported_reasoning_efforts ??
+          Object.entries(obj(model.capabilities?.effort)).filter(([, value]) => obj(value).supported === true).map(([key]) => key);
+        const levels = officialDeepSeek(provider) && model.effort?.supported_levels?.length ? ['off', ...advertised] : advertised;
+        const reasoning = reasoningOptions(configured ? configured.levels : levels, model.effort?.default_level);
+        items.set(model.id, { id: model.id, name: model.display_name ?? model.name ?? model.id,
+          ...(reasoning ? { reasoning } : {}) });
+      }
+      if (provider.protocol !== 'anthropic' || !data.has_more || !data.last_id || data.last_id === cursor) break;
+      cursor = data.last_id;
     }
-    if (provider.protocol !== 'anthropic' || !data.has_more || !data.last_id || data.last_id === cursor) break;
-    cursor = data.last_id;
+  } catch (error) {
+    if (!provider.model || !provider.reasoning) throw error;
+    message = '服务商模型目录暂不可用，已读取此模型配置的思考档位。';
   }
-  return { models: [...items.values()], defaultModel: input.model, source: '服务商模型列表', checkedAt: new Date().toISOString() };
+  if (provider.model && provider.reasoning && !items.has(provider.model)) {
+    items.set(provider.model, { id: provider.model, name: provider.model, reasoning: reasoningOptions(provider.reasoning.levels) });
+  }
+  return { models: [...items.values()], defaultModel: input.model, source: message ? '已保存的模型设置' : '服务商模型列表',
+    checkedAt: new Date().toISOString(), message };
 }
 
 export class ModelProviders {
@@ -274,11 +316,31 @@ async function readReply(response: Response, protocol: ProviderInput['protocol']
   }
 }
 
-function requestCompletion(provider: ProviderInput, model: string, prompt: string, signal: AbortSignal, cap = provider.maxOutputTokens) {
+function reasoningPayload(provider: ProviderInput, model: string, effort?: string): Record<string, unknown> {
+  if (!effort) return {};
+  const configured = suppliedReasoning(provider, model);
+  const format = configured ? configured.format : officialDeepSeek(provider) ? 'deepseek' : provider.protocol;
+  if (configured && !configured.levels.includes(effort)) {
+    throw new ProviderError('此模型的接口设置未启用所选思考档位。', 422, { kind: 'response' });
+  }
+  const off = effort === 'off' || effort === 'none';
+  if (format === 'toggle') return { enable_thinking: !off };
+  if (format === 'deepseek') {
+    const thinking = { type: off ? 'disabled' : 'enabled' };
+    return off ? { thinking } : provider.protocol === 'anthropic' ? { thinking, output_config: { effort } } :
+      { thinking, reasoning_effort: effort };
+  }
+  if (format === 'anthropic') return off ? { thinking: { type: 'disabled' } } : { output_config: { effort } };
+  return { reasoning_effort: off ? 'none' : effort };
+}
+
+function requestCompletion(provider: ProviderInput, model: string, prompt: string, signal: AbortSignal, cap = provider.maxOutputTokens,
+  effort?: string) {
   const anthropic = provider.protocol === 'anthropic';
   return request(provider, anthropic ? '/messages' : '/chat/completions', signal, {
     model, messages: [{ role: 'user', content: prompt }], stream: provider.streaming !== false,
     ...(cap || anthropic ? { max_tokens: cap ?? 8192 } : {}),
+    ...reasoningPayload(provider, model, effort),
   });
 }
 
@@ -321,7 +383,7 @@ export class HttpModelRunner implements AgentRunner {
     let output = '';
     let upstreamRequestId: string | undefined;
     try {
-      const response = await requestCompletion(provider, model, job.stdin ?? job.prompt ?? '', signal);
+      const response = await requestCompletion(provider, model, job.stdin ?? job.prompt ?? '', signal, undefined, job.reasoningEffort);
       upstreamRequestId = requestId(response);
       await readReply(response, provider.protocol, (part) => {
         if (output.length + part.length > 280_000) throw new ProviderError('模型答复过长，请缩小议题后重试。');

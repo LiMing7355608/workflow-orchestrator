@@ -1070,9 +1070,13 @@ export class AcpRunner implements AgentRunner {
           .some((item) => item.value === request.reasoningEffort);
         if (!effort || !supported) throw new Error('当前 ACP 模型没有发布所选的思考深度。');
         if (effort.currentValue !== request.reasoningEffort) {
-          await agent.request(methods.agent.session.setConfigOption, {
+          const changed = await agent.request(methods.agent.session.setConfigOption, {
             sessionId: opened.sessionId, configId: effort.id, value: request.reasoningEffort,
           });
+          const applied = changed.configOptions.find((option) => option.id === effort.id);
+          if (applied?.type !== 'select' || applied.currentValue !== request.reasoningEffort) {
+            throw new Error('ACP 客户端未确认所选思考深度。');
+          }
         }
       }
 
@@ -1299,10 +1303,7 @@ export class AcpRunner implements AgentRunner {
     }
 
     const choices = option.options.flatMap((item) => 'group' in item ? item.options : [item]);
-    const matchesName = (name: string) => name.toLowerCase() === wanted.toLowerCase();
-    const selected = choices.find((item) => item.value === wanted)
-      ?? choices.find((item) => matchesName(item.name) && item.value === option.currentValue)
-      ?? choices.find((item) => matchesName(item.name));
+    const selected = matchAcpModel(choices, wanted, option.currentValue);
     if (!selected) {
       if (request.model) {
         throw new Error('客户端未提供模型 ' + wanted + '。可选模型：' + choices.map((item) => item.name).join('、'));
@@ -1419,6 +1420,24 @@ function stopReasonFailure(reason: StopReason): string {
   }
 }
 
+function modelIdentity(value: string): string[] {
+  if (value.startsWith('[')) {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (Array.isArray(parsed) && parsed.length === 2 && parsed.every((part) => typeof part === 'string')) return parsed;
+    } catch { /* The option can also be a literal identifier. */ }
+  }
+  return [value];
+}
+
+function matchAcpModel<T extends { value: string; name: string }>(choices: T[], wanted: string, current: string) {
+  const alias = wanted.toLowerCase();
+  const provider = modelIdentity(current).length === 2 ? modelIdentity(current)[0] : undefined;
+  const matches = choices.filter((item) => item.name.toLowerCase() === alias || modelIdentity(item.value).at(-1)?.toLowerCase() === alias);
+  return choices.find((item) => item.value === wanted) ?? matches.find((item) => item.value === current) ??
+    matches.find((item) => provider && modelIdentity(item.value)[0] === provider) ?? matches[0];
+}
+
 export async function listAcpModels(profile: AgentProfile, cwd: string, selectedModel?: string): Promise<ModelDirectory> {
   const executable = await resolveExecutable(profile.launch.bin);
   if (!executable) throw new Error('找不到 ACP 客户端。');
@@ -1446,7 +1465,9 @@ export async function listAcpModels(profile: AgentProfile, cwd: string, selected
       ? item.options.map((model) => ({ id: model.value, name: model.name, group: item.name }))
       : [{ id: item.value, name: item.name }]) : [];
     const defaultModel = option?.type === 'select' ? option.currentValue : undefined;
-    const selected = models.find(({ id }) => id === (selectedModel ?? defaultModel));
+    const wanted = selectedModel ?? defaultModel;
+    const selection = wanted ? matchAcpModel(models.map((item) => ({ ...item, value: item.id })), wanted, defaultModel ?? '') : undefined;
+    const selected = models.find(({ id }) => id === selection?.id);
     if (selected && option?.type === 'select') {
       const configuration = selected.id === defaultModel ? opened.configOptions : (await agent.request(methods.agent.session.setConfigOption, {
         sessionId: opened.sessionId, configId: option.id, value: selected.id,
@@ -1456,7 +1477,7 @@ export async function listAcpModels(profile: AgentProfile, cwd: string, selected
         'group' in item ? item.options.map((level) => level.value) : [item.value]), effort.currentValue);
     }
     return {
-      models, defaultModel,
+      models, defaultModel, selectedModel: selected?.id,
       source: 'ACP 会话配置', checkedAt: new Date().toISOString(),
       message: models.length ? undefined : '客户端没有发布可选模型。可以沿用客户端默认配置。',
     };

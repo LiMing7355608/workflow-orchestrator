@@ -1,0 +1,176 @@
+import type { z } from 'zod';
+import {
+  decisionFor, deliveryPlan, groupIssues, independentReview, investigationResponse, triageResponse, verificationResponse,
+  type DecisionIssue, type FocusedReview,
+} from './meeting-delivery.js';
+import type { EvidenceReference } from './meeting-review.js';
+
+type Participant = { name: string; responsibility: string; prompt: string; agentId: string; model?: string };
+type DisplayNote = { author: Participant | 'host'; text: string };
+interface FocusedMeeting<T extends Participant> {
+  agenda: string;
+  roles: T[];
+  evidence: EvidenceReference[];
+  known: ReadonlyMap<string, string>;
+  archive?: Array<{ label: string; text: string }>;
+  previous?: FocusedReview;
+  signal: AbortSignal;
+  get(): FocusedReview;
+  save(mutate: (review: FocusedReview) => void, note?: DisplayNote): Promise<void>;
+  call<O>(speaker: T | 'host', title: string, description: string, prompt: string, schema: z.ZodType<O, z.ZodTypeDef, unknown>, cold?: boolean): Promise<O>;
+}
+
+const keyIssues = 4;
+
+function chooseReviewer<T extends Participant>(issue: DecisionIssue, roles: T[], previous?: string) {
+  const origins = new Set(issue.sources.map(({ author }) => author));
+  const independent = roles.filter(({ name }) => !origins.has(name));
+  const pool = independent.length ? independent : roles.length > 1 ? roles : [];
+  return pool.find(({ name }) => name !== previous && name === issue.checker) ??
+    pool.find(({ name }) => name !== previous) ?? pool[0];
+}
+
+function partition<T extends Participant>(roles: T[], issues: DecisionIssue[], review: FocusedReview, verify: boolean): Map<T, DecisionIssue[]> {
+  const batches = new Map<T, DecisionIssue[]>();
+  const done = verify ? review.verified : review.investigated;
+  for (const issue of issues) {
+    if (done.includes(issue.id)) continue;
+    const investigated = review.investigations.find(({ issueId }) => issueId === issue.id);
+    const role = chooseReviewer(issue, roles, verify ? investigated?.by : undefined);
+    if (!role) continue;
+    const selected = batches.get(role) ?? [];
+    selected.push(issue);
+    batches.set(role, selected);
+  }
+  return batches;
+}
+
+export async function runFocusedMeeting<T extends Participant>(io: FocusedMeeting<T>) {
+  const { agenda, roles, evidence, signal } = io;
+  const evidenceIds = new Set(evidence.map(({ id }) => id));
+  const material = { agenda, evidence };
+  async function tryCall<O>(speaker: T | 'host', title: string, desc: string, lines: string[], context: object,
+    schema: z.ZodType<O, z.ZodTypeDef, unknown>, cold = false) {
+    try {
+      return await io.call(speaker, title, desc, [...lines, JSON.stringify(context)].join('\n'), schema, cold);
+    } catch {
+      signal.throwIfAborted();
+      // The calling port records diagnostics. A missing answer stays visible in the decision.
+      return undefined;
+    }
+  }
+
+  if (io.get().phase === 'independent') {
+    const completed = new Set(io.get().reviews.map(({ author }) => author));
+    await Promise.all(roles.filter(({ name }) => !completed.has(name)).map(async (role) => {
+      const result = await tryCall(role, '独立评审 · ' + role.name, role.responsibility, [
+        'WORKFLOW_MEETING_INDEPENDENT_JSON',
+        '独立设计和评审给定议题。你只看到用户材料。用简短 Markdown 给出首选方案和验收方向。',
+        '列出真正改变架构、范围或验收的发现。每个发现只问一个问题；能确定的直接给方案。',
+        'impact 分 blocking（阻断交付）、material（影响主要设计与验收）、minor（轻微）。',
+        'kind 分 design（可通过设计推导核对）、fact（需外部证据）、human（只有用户能确认）。criterion 写明怎样复验。',
+        '只输出 JSON {"approach":"完整的独立建议","findings":[{"title":"短标题","question":"具体的不确定性","impact":"material","kind":"design","criterion":"可核验的条件","evidenceIds":["agenda"]}]}。',
+      ], { ...material, role }, independentReview, true);
+      const position = roles.indexOf(role) + 1;
+      const findings = (result?.findings ?? []).map((item, n) => ({ ...item, author: role.name,
+        id: 'R' + position + '-' + (n + 1), evidenceIds: item.evidenceIds.filter((id) => evidenceIds.has(id)) }));
+      await io.save((review) => {
+        review.reviews.push({ author: role.name, approach: result?.approach, findings });
+      }, result && { author: role, text: result.approach });
+    }));
+    await io.save((review) => { review.phase = 'issues'; });
+  }
+
+  if (io.get().phase === 'issues') {
+    if (!io.get().issues) {
+      const reviews = io.get().reviews;
+      const findings = reviews.flatMap((item) => item.findings);
+      const result = findings.length ? await tryCall('host', '归并关键争议', '寻找影响交付的根本不确定性', [
+        'WORKFLOW_MEETING_TRIAGE_JSON',
+        '把指向同一根本疑问的发现合并。不同问题分开。优先提交会改变实现、约束或验收的争议。',
+        '对每组照抄对应 sourceIds；不要凭空增添材料。checker 选最适合且有别于原作者的在场角色；recommendation 仅对待人工选择给推荐，可填 null。',
+        '只输出 JSON {"groups":[{"sourceIds":["R1-1"],"title":"争议名称","question":"统一的可核验问题","checker":"角色名或 null","recommendation":"建议回复或 null"}]}。',
+      ], { ...material, findings, roles: roles.map(({ name, responsibility }) => ({ name, responsibility })) }, triageResponse) : undefined;
+      await io.save((review) => {
+        review.issues = groupIssues(findings, result?.groups ?? [], io.known);
+        if (findings.length && !result) review.warnings.push('主持未返回争议归并，按照独立评审原始问题保留。');
+      });
+    }
+    const review = io.get();
+    const target = (review.issues ?? []).filter((issue) => issue.impact !== 'minor' && (issue.kind !== 'human' || issue.input) &&
+      !review.investigated.includes(issue.id)).slice(0, keyIssues);
+    await Promise.all([...partition(roles, target, review, false)].map(async ([role, issues]) => {
+      const result = await tryCall(role, '关键争议核查 · ' + role.name, '只核对分配给本角色的争议', [
+        'WORKFLOW_MEETING_INVESTIGATE_JSON',
+        '逐项核对指定议题，使用真实材料，给出可证伪的判断、信息缺口和应如何修改。外部事实缺材料时明确写出缺口。',
+        '只输出 JSON {"findings":[{"issueId":"给出的争议 ID","analysis":"证据和局限","revision":"可操作的修改","evidenceIds":["agenda"]}]}。',
+      ], { ...material, role, issues }, investigationResponse);
+      const verified = (result?.findings ?? []).filter(({ issueId }) => issues.some(({ id }) => id === issueId));
+      await io.save((state) => {
+        state.investigated.push(...issues.map(({ id }) => id));
+        state.investigations.push(...verified.map((item) => ({ ...item, by: role.name, evidenceIds: item.evidenceIds.filter((id) => evidenceIds.has(id)) })));
+      }, verified.length ? { author: role, text: verified.map((item) => '### ' + item.issueId + ' · ' +
+        issues.find(({ id }) => id === item.issueId)!.title + '\n\n' + item.analysis + '\n\n**建议修订** ' + item.revision).join('\n\n') } : undefined);
+    }));
+    await io.save((checkpoint) => { checkpoint.phase = 'revision'; });
+  }
+
+  if (io.get().phase === 'revision') {
+    const review = io.get();
+    const result = await tryCall('host', '修订完整开发计划', '整理执行依赖、验收步骤与待决条件', [
+      'WORKFLOW_MEETING_DELIVERY_JSON',
+      '根据议题、独立意见和争议核查，写出可单独阅读、按步骤执行和验收的完整开发计划。展开全部关键设计内容，把版本缩写、短代号和“沿用上版”改为实际内容。',
+      '说明首期范围、明确移出的功能、角色及主流程、数据和接口边界、异常处理、发布与回退。将实现拆为约 4–12 个可调度任务，简单项目可以更少。',
+      '每个任务给出真实目标、上游任务ID、可操作实现步骤、计划文件或验收证据、可复验操作与预期。任务 ID 唯一，依赖必须存在且无环。',
+      '涉及仍待确认事实或裁决的任务标 conditional。每项任务用 issueIds 数组关联它处理、核对或依赖的争议。引用本次提供的真实 ID，无关联则填空数组。事实、设计方案和实测待验项要写清楚。有人裁决后保留未受影响任务的 ID 和条款。',
+      '只输出 JSON {"summary":"取舍和目标","scope":["具体范围"],"exclusions":[],"userFlows":["流程及异常"],"architecture":["模块或接口及实现方法"],"rollout":["发布、回退、风险"],"tasks":[{"id":"T1","title":"具体任务","stage":"里程碑","owner":"角色","objective":"目标","steps":["细化步骤"],"dependsOn":[],"artifacts":["可检查的计划产物"],"acceptance":[{"procedure":"如何复验","expected":"观察到什么"}],"issueIds":[],"state":"ready|conditional"}]}。',
+    ], { ...material, independent: review.reviews, issues: review.issues, investigations: review.investigations,
+      pastProposals: io.archive, priorPlan: io.previous?.plan }, deliveryPlan);
+    await io.save((checkpoint) => {
+      const validIds = new Set(checkpoint.issues?.map(({ id }) => id));
+      checkpoint.plan = result && { ...result, tasks: result.tasks.map((item) => ({
+        ...item, issueIds: item.issueIds.filter((id) => validIds.has(id)),
+      })) };
+      if (checkpoint.plan && io.previous?.plan) {
+        const oldTasks = new Map(io.previous.plan.tasks.map((task) => [task.id, task]));
+        const currentTasks = new Map(checkpoint.plan.tasks.map((task) => [task.id, task]));
+        const currentIssues = new Map(checkpoint.issues?.map((issue) => [issue.id, issue.input]));
+        const oldIssues = new Map(io.previous.issues?.map((issue) => [issue.id, issue.input]));
+        for (const check of io.previous.checks) {
+          if (check.verdict !== 'addressed' || !currentIssues.has(check.issueId) || currentIssues.get(check.issueId) !== oldIssues.get(check.issueId) ||
+            !check.taskIds.length || !check.taskIds.every((id) => currentTasks.has(id) &&
+              JSON.stringify(currentTasks.get(id)) === JSON.stringify(oldTasks.get(id)))) continue;
+          checkpoint.verified.push(check.issueId);
+          checkpoint.checks.push(check);
+        }
+      }
+      checkpoint.phase = 'verification';
+      if (!result) checkpoint.warnings.push('主持未返回通过任务依赖与验收校验的完整计划，已保存本次材料和待办。');
+    });
+  }
+
+  const candidate = io.get();
+  const affected = (candidate.issues ?? []).filter((issue) => issue.impact !== 'minor' &&
+    (issue.kind === 'design' || issue.kind === 'human' && issue.input) && candidate.investigations.some(({ issueId }) => issueId === issue.id));
+  const tasks = candidate.plan?.tasks ?? [];
+  if (tasks.length) await Promise.all([...partition(roles, affected, candidate, true)].map(async ([role, issues]) => {
+    const allowed = new Set(issues.map(({ id }) => id));
+    const revised = tasks.filter((task) => task.issueIds.some((id) => allowed.has(id)));
+    if (!revised.length) {
+      await io.save((state) => { state.verified.push(...allowed); });
+      return;
+    }
+    const result = await tryCall(role, '差异复验 · ' + role.name, '只检查修改过的任务与验收条款', [
+      'WORKFLOW_MEETING_VERIFY_JSON',
+      '逐项检查当前修改是否满足争议的验收口径。只核对提供的任务和证据。能按明确步骤验证才标 addressed；仍有疑问标 open 并说明原因。',
+      '这里检查方案是否覆盖，不要声称实现已完成或试验已通过。',
+      '只输出 JSON {"checks":[{"issueId":"争议 ID","verdict":"addressed|open","taskIds":["任务 ID"],"explanation":"依据与复验方式"}]}。',
+    ], { ...material, role, issues, revised }, verificationResponse);
+    const checks = (result?.checks ?? []).filter(({ issueId }) => allowed.has(issueId));
+    await io.save((state) => {
+      state.verified.push(...allowed);
+      state.checks.push(...checks.map((item) => ({ ...item, by: role.name })));
+    });
+  }));
+  return decisionFor(io.get());
+}

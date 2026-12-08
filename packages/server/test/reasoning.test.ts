@@ -33,7 +33,7 @@ it('保留真实思考档位，接收长提案、空待决问题及正文周围�
     gaps, blockers: [], evidenceIds: ['agenda'], resolvedIds: [] }).gaps).toEqual(gaps);
 });
 
-it('保持主持和成员各自会话，根据申请升档并在预算里记入实际调用', async () => {
+it('独立角色使用隔离会话，主持原会话接受有理由的升档请求', async () => {
   const root = await mkdtemp(join(tmpdir(), 'workflow-reasoning-meeting-'));
   const requests: AgentRunRequest[] = [];
   const runner: AgentRunner = {
@@ -45,15 +45,17 @@ it('保持主持和成员各自会话，根据申请升档并在预算里记入�
         case 'WORKFLOW_MEETING_ROSTER_JSON': return reply(request, onChunk, { roles: ['产品', '工程'].map((name) => ({
           name, positioning: '负责验收', responsibility: '核对离线条件', prompt: '从本角色的角度核对边界。',
         })) });
-        case 'WORKFLOW_MEETING_CONTRIBUTION_JSON': return reply(request, onChunk, { text: '约定离线验收条件。' });
-        case 'WORKFLOW_MEETING_PROPOSAL_JSON': return reply(request, onChunk, request.reasoningEffort === 'high'
+        case 'WORKFLOW_MEETING_INDEPENDENT_JSON': return reply(request, onChunk, { approach: '独立核对离线验收。', findings: [] });
+        case 'WORKFLOW_MEETING_DELIVERY_JSON': return reply(request, onChunk, request.reasoningEffort === 'high'
           ? { reasoningRequest: { reason: '需要复核离线和刷新两项条件之间有没有矛盾。' } }
-          : { text: '首期页面可离线打开，刷新并重新核对验收结果。'.repeat(210), evidenceIds: ['agenda'], question: null });
-        case 'WORKFLOW_MEETING_REVIEW_JSON': return reply(request, onChunk, {
-          proposalId: input.proposal.id, stance: 'support', reasoning: '验收与人工议题一致。', evidenceIds: ['agenda'], blockers: [], gaps: [], resolvedIds: [],
-        });
-        case 'WORKFLOW_MEETING_MODERATE_JSON': return reply(request, onChunk, { action: 'converge', reason: '两位成员均已独立复核。' });
-        default: return reply(request, onChunk, { markdown: '# 离线验收方案\n\n成员已核对页面离线打开、刷新和展示的条件，按议题执行。' });
+          : { summary: '首期页面可离线打开。'.repeat(280), scope: ['星期筛选'], exclusions: [],
+            userFlows: ['打开后选择星期。'], architecture: ['从内置课程读取并本地筛选。'],
+            rollout: ['用示例数据执行验收。'], tasks: [{
+              id: 'T1', title: '离线筛选', stage: '实现', owner: '工程', objective: '支持断网和刷新',
+              steps: ['以静态资源读取课程'], dependsOn: [], artifacts: ['index.html'], issueIds: [],
+              acceptance: [{ procedure: '关闭网络后打开页面', expected: '可选择星期' }],
+            }] });
+        default: throw new Error('unexpected prompt ' + input.role?.name);
       }
     },
   };
@@ -72,16 +74,16 @@ it('保持主持和成员各自会话，根据申请升档并在预算里记入�
     await meetings.start(id, 'discuss');
     await vi.waitFor(() => expect(meetings.get(id).status).toBe('complete'));
     const room = meetings.get(id);
-    const proposals = requests.filter((request) => request.stdin?.startsWith('WORKFLOW_MEETING_PROPOSAL_JSON'));
+    const proposals = requests.filter((request) => request.stdin?.startsWith('WORKFLOW_MEETING_DELIVERY_JSON'));
     expect(proposals.map((request) => request.reasoningEffort)).toEqual(['high', 'max']);
     expect(proposals.map((request) => request.argv.at(request.argv.indexOf('-m') + 1))).toEqual(['opencode/sample#high', 'opencode/sample#max']);
     const hostTurns = room.turns.filter((turn) => turn.speakerKind === 'host');
     expect(new Set(hostTurns.map((turn) => turn.sessionId)).size).toBe(1);
     expect(new Set(room.turns.map((turn) => turn.sessionId)).size).toBe(3);
     expect(proposals[1]!.sessionId).toBe(hostTurns[0]!.sessionId);
-    expect(room.discussionBudget?.calls).toBe(8);
-    expect(hostTurns.find((turn) => turn.title === '拟定待复核提案')?.reasoning).toMatchObject({ mode: 'raised', previous: '高', level: 'max' });
-    expect(room.reviewRounds?.[0]?.proposal?.text.length).toBeGreaterThan(2400);
+    expect(room.discussionBudget).toBeUndefined();
+    expect(hostTurns.find((turn) => turn.title === '修订完整开发计划')?.reasoning).toMatchObject({ mode: 'raised', previous: '高', level: 'max' });
+    expect(room.focused?.plan?.summary.length).toBeGreaterThan(2400);
   } finally {
     await meetings.close();
     await rm(root, { recursive: true, force: true });

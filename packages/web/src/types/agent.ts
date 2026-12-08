@@ -127,6 +127,7 @@ export interface AgentProfile {
 export interface ModelDirectory {
   models: Array<{ id: string; name: string; group?: string; reasoning?: { levels: Array<{ id: string; label: string }>; defaultId?: string } }>;
   defaultModel?: string;
+  selectedModel?: string;
   source: string;
   checkedAt: string;
   message?: string;
@@ -141,6 +142,7 @@ export interface ModelProvider {
   timeoutSeconds?: number;
   maxOutputTokens?: number;
   streaming?: boolean;
+  reasoning?: { format: 'openai' | 'deepseek' | 'anthropic' | 'toggle'; levels: string[] };
   hasKey: boolean;
 }
 

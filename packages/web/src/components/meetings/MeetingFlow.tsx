@@ -11,6 +11,7 @@ import { MonitorOutlets } from '../monitor/MonitorOutlets';
 import { MonitorStatus } from '../monitor/MonitorStatus';
 import { MonitorTimeline, useMonitorClock } from '../monitor/MonitorTimeline';
 import { brandOf, type MonitorAgent } from '../monitor/monitor-data';
+import { phaseTitles } from './FocusedReviewPanel';
 import '../monitor/monitor.css';
 
 export type MeetingSpeaker = 'host' | `role:${string}`;
@@ -41,7 +42,9 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
   const hostCalls = intervals.filter(isMeetingHost);
   const latestHost = hostCalls.find((turn) => turn.status === 'running') ?? hostCalls[0];
   const round = room.reviewRounds?.at(-1);
-  const roundTurns = (calls: AgentInterval[]) => calls.filter((turn) => !round || turn.round === round.number).slice(0, 3).reverse();
+  const review = room.focused;
+  const currentRound = review?.number ?? round?.number;
+  const roundTurns = (calls: AgentInterval[]) => calls.filter((turn) => !currentRound || turn.round === currentRound).slice(0, 3).reverse();
   const roles = room.roles.map((role) => {
     const profile = catalogue.find((agent) => agent.id === role.agentId);
     const calls = intervals.filter((turn) => !isMeetingHost(turn) && turn.lane === role.name);
@@ -58,11 +61,14 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
       tasks: [], calls: hostCalls, state: latestHost?.status ?? 'pending' },
   ];
   const selected = intervals.find((turn) => turn.id === picked);
-  const runningSummary = latestHost?.status === 'running' && latestHost.title === '汇总会议方案';
+  const runningSummary = room.status === 'running' && (review?.phase === 'revision' ||
+    latestHost?.status === 'running' && latestHost.title === '汇总会议方案');
   const reportState = runningSummary ? 'running' : room.reportStale ? 'waiting' : room.report ? 'completed' : 'pending';
   const decision = round?.decision;
   const moderating = room.status === 'running' && round?.phase === 'moderating';
-  const reviewState = moderating || room.status === 'running' && round?.phase === 'review' ? 'running' :
+  const reviewState = review ? review.outcome === 'unresolved' ? 'waiting' : review.outcome ? 'completed' :
+    room.status === 'running' ? 'running' : 'pending' :
+    moderating || room.status === 'running' && round?.phase === 'review' ? 'running' :
     decision?.outcome === 'needs_human' || decision?.outcome === 'unresolved' ? 'waiting' : decision ? 'completed' : 'pending';
 
   return <section className="run-monitor meeting-monitor" aria-label="会议编排">
@@ -70,7 +76,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
       <div>
         <h2><Waypoints aria-hidden="true" />会议编排</h2>
         <p className="monitor-live"><span data-live={live.length > 0} aria-hidden="true" />
-          {room.round ? '第 ' + room.round + ' 轮 · ' : ''}{live.length ? live.length + ' 项调用进行中' :
+          {review ? phaseTitles[review.phase] + ' · ' : room.round ? '第 ' + room.round + ' 轮 · ' : ''}{live.length ? live.length + ' 项调用进行中' :
             room.status === 'paused' ? '等待人工决定或继续' : room.report ? '方案已落盘' : '待讨论'}
         </p>
       </div>
@@ -165,7 +171,12 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
               <h4><FileText aria-hidden="true" />复核报告</h4>
               <MonitorStatus state={reviewState} label={reviewState === 'waiting' ? '有待决事项' : undefined} />
             </header>
-            {decision ? <button type="button" className="monitor-log" onClick={onReview}>
+            {review ? <button type="button" className="monitor-log" onClick={onReview}>
+              <span>{review.outcome === 'converged' ? '已达到交接条件' : review.outcome ? '查看有条件交付与待确认事项' : phaseTitles[review.phase]}</span>
+              <span className="flex items-center gap-1 text-accent"><ArrowDownRight className="size-3.5" />
+                {review.openIssueIds?.length ?? review.issues?.length ?? 0} 项待确认 · {review.checks.length} 项差异复验
+              </span>
+            </button> : decision ? <button type="button" className="monitor-log" onClick={onReview}>
               <span>{decision.reason}</span>
               <span className="flex items-center gap-1 text-accent"><ArrowDownRight className="size-3.5" />
                 {decision.support} 票支持 · 门槛 {decision.required} 票

@@ -51,9 +51,40 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk';
 import { silentLog, type LogSink } from '../log.js';
 import { activeKey, belongsToRun } from '../runner-key.js';
+import type { ModelDirectory } from '../model-providers.js';
+import { reasoningOptions } from '../reasoning.js';
 
 /** SDK 运行时面。用 type-only 的 `typeof import` 表达，不引入任何运行时代码。 */
 type SdkModule = typeof import('@anthropic-ai/claude-agent-sdk');
+
+export async function listClaudeModels(cwd: string, selected?: string): Promise<ModelDirectory> {
+  const sdk = await import('@anthropic-ai/claude-agent-sdk');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12_000);
+  // Keep the input channel open for discovery without sending a model prompt.
+  const prompt = (async function* () {
+    if (controller.signal.aborted) return;
+    await new Promise<void>((done) => controller.signal.addEventListener('abort', () => done(), { once: true }));
+  })();
+  let session: Query | undefined;
+  try {
+    session = sdk.query({ prompt, options: { cwd, abortController: controller, permissionMode: 'plan', persistSession: false } });
+    const descriptors = await session.supportedModels();
+    const defaultModel = descriptors.find((model) => model.value === 'default')?.resolvedModel;
+    const resolved = descriptors.find((model) => model.value === selected) ??
+      (selected ? descriptors.find((model) => model.resolvedModel === selected) : undefined);
+    const models = descriptors.flatMap((model) => {
+      const id = model.value === 'default' ? model.resolvedModel : model.value;
+      return id ? [{ id, name: model.displayName, reasoning: reasoningOptions(model.supportedEffortLevels ?? []) }] : [];
+    });
+    return { models, defaultModel, selectedModel: resolved?.value === 'default' ? defaultModel : resolved?.value,
+      source: 'Claude Code SDK 模型能力', checkedAt: new Date().toISOString() };
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+    session?.close();
+  }
+}
 
 /**
  * `abortController.abort()` 之后还愿意等多久，来确认这一次 run 真的结算了。
@@ -637,6 +668,8 @@ export class ClaudeSdkRunner implements AgentRunner {
       // 那是运维现场的事，不归编排器替它选。
       options.model = model;
     }
+    const effort = request.reasoningEffort;
+    if (effort === 'low' || effort === 'medium' || effort === 'high' || effort === 'xhigh' || effort === 'max') options.effort = effort;
     if (allowed !== undefined) {
       const tools = allowed
         .split(',')
