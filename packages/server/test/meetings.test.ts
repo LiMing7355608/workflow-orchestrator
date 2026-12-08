@@ -124,6 +124,7 @@ it('独立评审往返一次，关键争议只复验受影响任务，完整计�
 }, 16_000);
 
 it('先落盘有条件计划，裁决后只追踪受影响争议且保留早期记录', async () => {
+  vi.stubEnv('AGENT_RUNNER', 'mock');
   const root = await realpath(await mkdtemp(join(tmpdir(), 'workflow-conditional-')));
   const called: string[] = [];
   const runner: AgentRunner = { async run(request) {
@@ -156,6 +157,7 @@ it('先落盘有条件计划，裁决后只追踪受影响争议且保留早期�
       title: '课表待裁决', agenda: '决定数据与离线验收', workspaceRoot: root, mode: 'manual', host: agent,
       roles: ['产品', '验收'].map((name) => ({ ...agent, name, responsibility: name, prompt: '' })),
     } });
+    expect(made.statusCode).toBe(201);
     const url = '/api/meetings/' + made.json().id;
     const read = async () => (await app.inject(url)).json();
     const post = (path: string, payload?: object) => app.inject({ method: 'POST', url: url + path, payload });
