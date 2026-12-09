@@ -1,8 +1,10 @@
+import { EventEmitter, on } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { DEFAULT_AGENT_PROFILES, type AgentRunRequest, type AgentRunner, type RunFacts } from '@orchestrator/core';
-import { expect, it, vi } from 'vitest';
+import { setImmediate } from 'node:timers/promises';
+import { expect, it } from 'vitest';
 import { AgentActivity } from '../src/agent-activity.js';
 import { parseOpenCodeCatalog } from '../src/cli-models.js';
 import { createMeetingSchema, Meetings, updateMeetingSchema } from '../src/meetings.js';
@@ -59,20 +61,47 @@ it('独立角色使用隔离会话，主持原会话接受有理由的升档请�
       }
     },
   };
-  const meetings = new Meetings(join(root, 'data'), runner, () => [profile], () => {}, async () => model);
+  const updates = new EventEmitter();
+  const meetings = new Meetings(join(root, 'data'), runner, () => [profile],
+    (id) => updates.emit('change', id), async () => model);
+  async function startAndWait(id: string, action: 'organize' | 'discuss') {
+    // Subscribe before starting: the mock runner may finish before start() returns.
+    const changes = on(updates, 'change', { signal: AbortSignal.timeout(6000) });
+    try {
+      await meetings.start(id, action);
+      for await (const [changedId] of changes) {
+        if (changedId !== id) continue;
+        const room = meetings.get(id);
+        if (room.status === 'failed' || room.status === 'paused') {
+          throw new Error(`Meeting ${action} stopped (${room.status}): ${room.error ?? 'no error detail'}`);
+        }
+        if (action === 'organize' ? room.rosterNeedsReview : room.status === 'complete') {
+          // The persisted state is published before the task's finally handler releases it.
+          await setImmediate();
+          return;
+        }
+      }
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new Error(`Timed out waiting for meeting ${action}; last status: ${meetings.get(id).status}`, { cause: error });
+      }
+      throw error;
+    } finally {
+      await changes.return?.();
+    }
+  }
   try {
     await meetings.load();
     const host = { agentId: profile.id, model: model!.id };
     const settings = { title: '共用模型分角色', agenda: '核对离线验收', mode: 'auto', roundControl: 'host', host, roles: [] };
     const { id } = await meetings.create(createMeetingSchema.parse({ ...settings, workspaceRoot: root }));
-    await meetings.start(id, 'organize');
-    await vi.waitFor(() => expect(meetings.get(id).rosterNeedsReview).toBe(true));
+    await startAndWait(id, 'organize');
     const organized = meetings.get(id);
     await meetings.configure(id, updateMeetingSchema.parse({ ...settings, revision: organized.revision,
       roles: organized.roles.map((role) => ({ ...role, ...host })),
     }));
-    await meetings.start(id, 'discuss');
-    await vi.waitFor(() => expect(meetings.get(id).status).toBe('complete'));
+    await startAndWait(id, 'discuss');
+    expect(meetings.get(id).status).toBe('complete');
     const room = meetings.get(id);
     const proposals = requests.filter((request) => request.stdin?.startsWith('WORKFLOW_MEETING_DELIVERY_JSON'));
     expect(proposals.map((request) => request.reasoningEffort)).toEqual(['high', 'max']);
@@ -88,7 +117,7 @@ it('独立角色使用隔离会话，主持原会话接受有理由的升档请�
     await meetings.close();
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 15_000);
 
 it('在执行工作区同一会话内升档一次，并显示过程档位', async () => {
   const node = { id: 'build', type: 'implement', title: '实现', description: '交付离线页' };
