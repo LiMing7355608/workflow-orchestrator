@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { WORKFLOW_OUTPUT } from '@orchestrator/core';
 
 export const PROJECT_DATA = '.workflow-orchestrator';
 
@@ -47,6 +48,11 @@ export async function ownedPath(root: string, ...parts: string[]): Promise<strin
 export async function projectRunPath(root: string, runId: string, ...parts: string[]): Promise<string> {
   assertRunId(runId);
   return ownedPath(root, PROJECT_DATA, 'runs', runId, ...parts);
+}
+
+export async function projectOutputPath(root: string, runId: string, ...parts: string[]): Promise<string> {
+  assertRunId(runId);
+  return ownedPath(root, WORKFLOW_OUTPUT, runId, ...parts);
 }
 
 export async function readOptional(path: string): Promise<string | undefined> {

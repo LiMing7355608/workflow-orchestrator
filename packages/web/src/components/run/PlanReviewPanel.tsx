@@ -257,9 +257,7 @@ export function RunPlanPanel({ run, live, onSelectNode }: { run: WorkflowRunDeta
   const integration = run.nodes.filter((node) => node.type === 'route' && node.delivery)
     .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))[0];
   const [copyNotice, setCopyNotice] = useState('');
-  const separator = board?.directory?.includes('\\') ? '\\' : '/';
-  const outputDirectory = integration?.delivery && board?.directory
-    ? [board.directory, 'output', integration.delivery.revision].join(separator) : undefined;
+  const outputDirectory = board?.resultDirectory ?? board?.deliveryDirectory;
   async function copyDirectory() {
     if (!outputDirectory) return;
     try {
@@ -275,8 +273,11 @@ export function RunPlanPanel({ run, live, onSelectNode }: { run: WorkflowRunDeta
       {(board?.directory || board?.hasOutput) && <PlanFiles runId={run.id} directory={board?.directory} archive={board?.hasOutput} />}
       {outputDirectory && <div className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/65 px-3.5 py-2.5 text-xs">
         <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 font-semibold text-emerald-800"><ArrowDown className="size-3.5" />交付目录 · {integration?.delivery?.fileCount} 个文件</p>
+          <p className="flex items-center gap-1.5 font-semibold text-emerald-800"><ArrowDown className="size-3.5" />
+            {board?.resultDirectory ? '成品目录 · ' + (integration?.delivery?.fileCount ?? 0) + ' 个文件' : '本次运行的文件目录'}
+          </p>
           <p className="mt-1 select-all break-all font-mono text-[10px] text-emerald-900">{outputDirectory}</p>
+          {!board?.resultDirectory && <p className="mt-1 text-emerald-800">已完成的节点文件保存在 tasks，待验收的暂存文件保存在 recovery。</p>}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <span className="text-[10px] text-emerald-800" role="status">{copyNotice}</span>

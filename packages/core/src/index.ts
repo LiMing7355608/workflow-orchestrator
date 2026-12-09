@@ -42,7 +42,7 @@ export type {
 } from './types.js';
 
 export { boardLaneOrder } from './types.js';
-export { isWorkspaceFilePath } from './workspace-file.js';
+export { isWorkspaceFilePath, WORKFLOW_OUTPUT } from './workspace-file.js';
 
 export {
   deriveBoard,

@@ -218,6 +218,9 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
       target?.focus({ preventScroll: true });
     });
   }
+  const runHandoff = room.runHandoff && <Link to={'/new?meeting=' + encodeURIComponent(id)} className={buttonStyles({ size: 'sm' })}>
+    {room.runHandoff === 'trial' ? '用当前规格试运行' : '用方案新建运行'}<ArrowUpRight className="size-3.5" />
+  </Link>;
   return <>
     <PageHeading title={room.title} eyebrow={<Link className="inline-flex items-center gap-1.5 font-medium text-muted hover:text-accent" to="/meetings">
       <ArrowLeft className="size-3.5" />会议协作
@@ -228,6 +231,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
       {room.roles.length} 位成员 · {room.focused ? phaseTitles[room.focused.phase] : '独立评审与研判'}
       {room.needsAdjudication && <Badge tone="amber">待人工裁决</Badge>}
     </span>} actions={<>
+        {runHandoff}
         {room.sourceSpecId && !room.linkedRunId && <Link to={specLink(room.sourceSpecId)}
           className={buttonStyles({ variant: 'secondary', size: 'sm' })}>返回规格访谈<ArrowUpRight className="size-3.5" /></Link>}
         {inProgress ? <Button variant="secondary" disabled={busy} onClick={() => void action('pause')}><Pause className="size-4" />暂停讨论</Button> : <>
@@ -290,6 +294,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
         <Card className="space-y-3 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-ink">开发计划书</h2>
+            {runHandoff}
             {!inProgress && (!room.focused || !room.report || room.reportStale) && (room.report || room.messages.some((entry) => entry.kind === 'agent')) &&
               <Button size="sm" variant="secondary" disabled={busy || editing !== null} onClick={() => void action('summarize')}>
                 {room.reportStale ? '更新完整计划书' : '生成完整计划书'}
@@ -302,10 +307,6 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
             {room.focused?.plan && <MeetingTaskPlan tasks={room.focused.plan.tasks} review={room.focused} />}
             <MarkdownDocument title="开发计划书 Markdown" text={room.report} filename="solution.md" downloadHref={reportUrl} />
             <div className="flex flex-wrap gap-2">
-              {room.canHandoff && !room.linkedRunId &&
-                <Link to={room.sourceSpecId ? specLink(room.sourceSpecId) : '/new?meeting=' + id} className={buttonStyles({ size: 'sm' })}>
-                  {room.sourceSpecId ? '回规格页采纳方案' : '用方案新建运行'}
-                </Link>}
               {room.focused?.phase === 'delivered' && <a href={'/api/meetings/' + id + '/handoff'} download
                 className={buttonStyles({ variant: 'secondary', size: 'sm' })}>下载任务与决策记录</a>}
             </div>

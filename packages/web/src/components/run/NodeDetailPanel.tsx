@@ -260,7 +260,7 @@ function PanelSurface({
                   <MetaItem label="文件" value={`${node.files.length} 个`} />
                 </div>
                 <div className="mt-2"><NodeTimes node={node} /></div>
-                {(node.delivery || node.deliverables?.length || node.acceptance?.length) && (
+                {(node.delivery || node.recovery || node.deliverables?.length || node.acceptance?.length) && (
                   <details className="mt-2 rounded-lg border border-line bg-subtle/25 px-2.5 py-1.5">
                     <summary className="cursor-pointer text-xs font-semibold text-ink">产物与验收</summary>
                     <div className="mt-2">

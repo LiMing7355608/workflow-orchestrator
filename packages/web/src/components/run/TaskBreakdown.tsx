@@ -32,6 +32,7 @@ interface TaskPlanInfo {
   deliverables?: TaskDeliverable[];
   acceptance?: string[];
   delivery?: SavedTaskFiles;
+  recovery?: SavedTaskFiles;
 }
 
 export function TaskBreakdown({
@@ -78,6 +79,13 @@ export function TaskBreakdown({
     {Boolean(task.acceptance?.length) && <div>
       <p className="mb-1 flex items-center gap-1.5 font-semibold text-ink"><FileCheck2 className="size-3.5 text-emerald-700" />验收条件</p>
       <ul className="list-disc space-y-0.5 pl-5 text-muted">{task.acceptance?.map((item, index) => <li key={index}>{item}</li>)}</ul>
+    </div>}
+    {task.recovery && <div className="rounded-lg border border-warning/20 bg-warning-soft px-2.5 py-2">
+      <p className="font-semibold text-warning">已保留 {task.recovery.fileCount} 个待验收文件</p>
+      <p className="text-muted">文件位于本次运行文件目录的 <code>recovery/{task.id}/{task.recovery.revision}</code> 下。</p>
+      <ul className="break-all font-mono text-ink">
+        {task.recovery.files.map(({ path, bytes }) => <li key={path}>{path} · {formatFileSize(bytes)}</li>)}
+      </ul>
     </div>}
     {inputs.length > 0 && <div className="flex flex-wrap items-center gap-1.5 text-muted">
       <GitBranch className="size-3.5 shrink-0" />依赖

@@ -112,10 +112,11 @@ function unresolvedQuestion(room: Meeting) {
     round.decision.moderation?.action === 'ask_human');
 }
 
-function canHandoff(room: Meeting) {
-  return Boolean(room.report && !room.reportStale && room.status === 'complete' && room.focused?.plan &&
-    room.focused.phase === 'delivered' && room.focused.outcome === 'converged' &&
-    !pendingAdjudication(room) && !unresolvedQuestion(room));
+function runHandoffFor(room: Meeting): 'confirmed' | 'trial' | undefined {
+  if (!room.report || room.reportStale || room.status !== 'complete' || !room.focused?.plan ||
+      room.focused.phase !== 'delivered') return undefined;
+  return room.focused.outcome === 'converged' && !pendingAdjudication(room) && !unresolvedQuestion(room)
+    ? 'confirmed' : 'trial';
 }
 
 function finishBudget(room: Meeting, stopReason?: string) {
@@ -187,16 +188,19 @@ export class Meetings {
     return [...this.meetings.values()].filter((room) => !specId || room.sourceSpecId === specId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .map((room) => {
         const { id, title, status, updatedAt, round, reportOutcome, reportStale } = room;
+        const runHandoff = runHandoffFor(room);
         return { id, title, status, updatedAt, round, reportOutcome, reportStale,
           hasProposal: Boolean(room.focused || room.reviewRounds?.some((item) => item.proposal)),
-          needsAdjudication: Boolean(pendingAdjudication(room) || unresolvedQuestion(room)), canHandoff: canHandoff(room) };
+          needsAdjudication: Boolean(pendingAdjudication(room) || unresolvedQuestion(room)),
+          runHandoff, canHandoff: runHandoff === 'confirmed' };
       });
   }
 
-  get(id: string): Meeting & { needsAdjudication: boolean; canHandoff: boolean } {
+  get(id: string): Meeting & { needsAdjudication: boolean; canHandoff: boolean; runHandoff?: 'confirmed' | 'trial' } {
     const room = this.meetings.get(id);
     if (!room) throw new MeetingError('未找到该会议。', 404);
-    return { ...room, canHandoff: canHandoff(room), needsAdjudication: Boolean(pendingAdjudication(room) || unresolvedQuestion(room)),
+    const runHandoff = runHandoffFor(room);
+    return { ...room, runHandoff, canHandoff: runHandoff === 'confirmed', needsAdjudication: Boolean(pendingAdjudication(room) || unresolvedQuestion(room)),
       turns: room.turns.map((turn) => ({ ...turn, progress: this.progress.get(turn.id) })) };
   }
 

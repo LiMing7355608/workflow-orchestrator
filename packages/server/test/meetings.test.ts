@@ -129,8 +129,14 @@ it('先落盘有条件计划，裁决后只追踪受影响争议且保留早期�
   vi.stubEnv('AGENT_RUNNER', 'mock');
   const root = await realpath(await mkdtemp(join(tmpdir(), 'workflow-conditional-')));
   const called: string[] = [];
-  const runner: AgentRunner = { async run(request) {
+  const replay = new MockAgentRunner(true);
+  let trialPrompt = '';
+  const runner: AgentRunner = { async run(request, onChunk) {
     const source = prompt(request);
+    if (!source.startsWith('WORKFLOW_MEETING_')) {
+      if (source.includes('PLANNER_OUTPUT_JSON')) trialPrompt = source;
+      return replay.run(request, onChunk);
+    }
     const marker = source.split('\n')[0]!;
     called.push(marker);
     const input = JSON.parse(source.split('\n').at(-1)!);
@@ -166,10 +172,30 @@ it('先落盘有条件计划，裁决后只追踪受影响争议且保留早期�
     await post('/discuss');
     await vi.waitFor(async () => expect((await read()).status).toBe('complete'));
     const waiting = await read();
-    expect(waiting).toMatchObject({ needsAdjudication: true, canHandoff: false, reportOutcome: 'unresolved' });
+    expect(waiting).toMatchObject({ needsAdjudication: true, canHandoff: false, reportOutcome: 'unresolved', runHandoff: 'trial' });
     expect(waiting.report).toContain('有条件交付');
     expect(waiting.report).toContain('模拟课程');
     expect(called).toHaveLength(4);
+    const experiment = join(root, 'experiment');
+    const createTrial = (payload: object) => app.inject({ method: 'POST', url: '/api/runs', payload: {
+      title: '用会议规格做离线实验', goal: '只跑离线筛选实验', workspaceRoot: experiment,
+      sourceMeetingId: waiting.id, sourceMeetingRound: waiting.round, plannerAgentId: 'codex', ...payload,
+    } });
+    expect((await createTrial({})).statusCode).toBe(409);
+    expect((await createTrial({ sourceMeetingTrial: true, sourceMeetingRound: waiting.round + 1 })).statusCode).toBe(409);
+    const trialRun = await createTrial({ sourceMeetingTrial: true, reviewPlan: false });
+    expect(trialRun.statusCode, trialRun.body).toBe(201);
+    const trialId = trialRun.json().id;
+    await vi.waitFor(async () => expect((await app.inject('/api/runs/' + trialId + '/plan-review')).statusCode).toBe(200),
+      { timeout: 7000 });
+    expect(ctx.store.snapshot.runs[trialId]).toMatchObject({ reviewPlan: true, sourceMeetingId: waiting.id });
+    expect(ctx.store.snapshot.runs[trialId]?.frozenAt).toBeUndefined();
+    expect(trialPrompt).toContain('本次试运行范围');
+    expect(trialPrompt).toContain(experiment);
+    expect(trialPrompt).toContain('只跑离线筛选实验');
+    expect(trialPrompt).toContain(waiting.report);
+    const provenance = join(experiment, '.workflow-orchestrator', 'runs', trialId, 'meeting-handoff.json');
+    expect(JSON.parse(await readFile(provenance, 'utf8'))).toMatchObject({ mode: 'trial', meetings: [{ meetingId: waiting.id }] });
     expect((await post('/discuss')).statusCode).toBe(409);
     await post('/note', { text: '正在查材料，稍后答复。' });
     expect((await post('/discuss')).statusCode).toBe(409);

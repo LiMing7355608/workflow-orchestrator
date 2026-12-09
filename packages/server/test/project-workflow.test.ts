@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentRunner } from '@orchestrator/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp, type AppContext } from '../src/app.js';
 import { RunStore } from '../src/store.js';
+import { saveIntegratedDelivery } from '../src/deliveries.js';
 
 const apps: AppContext[] = [];
 const dirs: string[] = [];
@@ -262,7 +263,11 @@ describe('项目级运行与规格访谈', () => {
     expect((await app.inject(entry + '&path=..%2Foriginal.txt')).statusCode).toBe(404);
     expect((await app.inject(entry.replace(implementation.revision, 'stale') + '&path=index.html')).statusCode).toBe(404);
     const integrated = store.snapshot.runs[runId]!.nodes.integrate!.delivery!;
-    expect(await readFile(join(projectRun, 'output', integrated.revision, 'index.html'), 'utf8')).toContain('<title>公告</title>');
+    const visible = join(root, 'workflow-output', runId);
+    expect(await readFile(join(visible, 'tasks', 'implement', implementation.revision, 'index.html'), 'utf8')).toContain('<title>公告</title>');
+    const result = join(visible, 'result', integrated.revision);
+    expect(await readFile(join(result, 'index.html'), 'utf8')).toContain('<title>公告</title>');
+    expect((await app.inject(runUrl + '/blackboard')).json()).toMatchObject({ deliveryDirectory: visible, resultDirectory: result });
     expect((await app.inject('/api/runs/' + runId + '/plan-files/plan.json')).json().nodes[0].deliverables[0].path).toBe('index.html');
     const delivery = await app.inject('/api/runs/' + runId + '/output');
     expect(delivery.statusCode).toBe(200);
@@ -276,8 +281,73 @@ describe('项目级运行与规格访谈', () => {
     }, { timeout: 5000, interval: 35 });
     expect(await readFile(join(root, 'original.txt'), 'utf8')).toBe('属于用户的原文件');
     expect(await readdir(projectRun).catch(() => null)).toBeNull();
+    expect(await readdir(visible).catch(() => null)).toBeNull();
     expect(git(root, 'branch', '--list', 'run/' + runId)).toBe('');
     expect((await RunStore.open(logPath)).snapshot.runs[runId]).toBeUndefined();
     expect((await app.inject('/api/runs/' + runId)).statusCode).toBe(404);
   }, 45_000);
+
+  it('恢复失败节点已写出的文件，续跑从原工作区补齐剩余交付', async () => {
+    vi.stubEnv('AGENT_RUNNER', 'mock');
+    vi.stubEnv('AGENT_WORKSPACE', 'git');
+    vi.stubEnv('AGENT_WORKTREE_DIR', undefined);
+    const root = await temp();
+    const data = await temp();
+    let attempts = 0;
+    const runner: AgentRunner = { async run(request) {
+      expect(request.timeoutMode).toBe('idle');
+      const page = join(request.cwd, 'index.html');
+      if (++attempts === 1) {
+        await writeFile(page, '离线公告原型');
+        await writeFile(join(request.cwd, 'local.db'), '临时数据');
+        return { ok: false, exitCode: null, output: '', timedOut: true };
+      }
+      expect(await readFile(page, 'utf8')).toBe('离线公告原型');
+      await writeFile(join(request.cwd, 'TEST.md'), '检查离线打开');
+      return { ok: true, exitCode: 0, output: '已完成' };
+    } };
+    const ctx = await buildApp({ logPath: join(data, 'events.jsonl'), logger: false, runner });
+    apps.push(ctx);
+    const { app } = ctx;
+    const started = await app.inject({ method: 'POST', url: '/api/runs', payload: {
+      title: '公告恢复验证', goal: '核对节点产物', workspaceRoot: root, dag: {
+        title: '公告恢复验证', nodes: [{
+          id: 'implement', type: 'implement', title: '离线公告', agentId: 'opencode', files: ['index.html', 'TEST.md'],
+          deliverables: [{ path: 'index.html' }, { path: 'TEST.md' }], acceptance: ['核对离线打开'],
+        }],
+      },
+    } });
+    expect(started.statusCode, started.body).toBe(201);
+    const url = '/api/runs/' + started.json().id;
+    const read = async () => (await app.inject(url)).json().nodes[0];
+    await vi.waitFor(async () => expect(await read()).toMatchObject({ status: 'failed', failureReason: 'Agent 连续 300 秒未输出执行进度',
+      recovery: { storage: 'project', fileCount: 1 } }), { timeout: 7000 });
+    const source = await read();
+    const saved = join(root, 'workflow-output', started.json().id, 'recovery', 'implement', source.recovery.revision);
+    expect(await readdir(saved)).toEqual(['index.html']);
+    expect(await readFile(join(saved, 'index.html'), 'utf8')).toBe('离线公告原型');
+    await vi.waitFor(async () => expect((await app.inject({ method: 'POST', url: url + '/retry-failed' })).statusCode).toBe(200));
+    await vi.waitFor(async () => expect(await read()).toMatchObject({ status: 'completed', delivery: { storage: 'project', fileCount: 2 } }),
+      { timeout: 7000 });
+    const done = await read();
+    const files = join(root, 'workflow-output', started.json().id, 'tasks', 'implement', done.delivery.revision);
+    expect((await readdir(files)).sort()).toEqual(['TEST.md', 'index.html']);
+    expect(await readFile(join(files, 'TEST.md'), 'utf8')).toBe('检查离线打开');
+  }, 20_000);
+
+  it('ZIP 目录暂不可写时仍保留可直接打开的成品', async () => {
+    const root = await temp();
+    git(root, 'init', '-q');
+    await writeFile(join(root, 'index.html'), '<title>本地交付</title>');
+    git(root, 'add', 'index.html');
+    git(root, 'commit', '-qm', 'deliver');
+    const pending = join(root, '.workflow-orchestrator', 'runs', 'run-local');
+    await mkdir(pending, { recursive: true });
+    await writeFile(join(pending, 'output'), '模拟 ZIP 目录不可用');
+    const report = vi.fn();
+    const delivery = await saveIntegratedDelivery(root, 'run-local', git(root, 'rev-parse', 'HEAD'), [{ path: 'index.html' }], report);
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(await readFile(join(root, 'workflow-output', 'run-local', 'result', delivery.revision, 'index.html'), 'utf8'))
+      .toBe('<title>本地交付</title>');
+  });
 });

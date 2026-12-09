@@ -158,6 +158,7 @@ export interface TaskDeliverable {
 
 export interface SavedTaskFiles {
   revision: string;
+  storage?: 'project';
   files: Array<{ path: string; bytes: number }>;
   fileCount: number;
   removed: string[];
@@ -175,6 +176,7 @@ export interface NodeFacts {
   deliverables?: TaskDeliverable[];
   acceptance?: string[];
   delivery?: SavedTaskFiles;
+  recovery?: SavedTaskFiles;
   /** 执行该节点的 Agent；审批与路由节点为空 */
   agentId?: string;
   /** 人类审批人与编排器节点使用的展示名 */
@@ -365,6 +367,7 @@ export type OrchestratorEvent =
   | (BaseEvent & { type: 'run.completed' })
   | (BaseEvent & { type: 'node.started'; nodeId: string })
   | (BaseEvent & { type: 'node.completed'; nodeId: string; delivery?: SavedTaskFiles })
+  | (BaseEvent & { type: 'node.recovery.saved'; nodeId: string; delivery: SavedTaskFiles })
   | (BaseEvent & { type: 'node.failed'; nodeId: string; reason: string })
   | (BaseEvent & {
       /**
@@ -625,6 +628,7 @@ export interface NodeView {
   deliverables?: TaskDeliverable[];
   acceptance?: string[];
   delivery?: SavedTaskFiles;
+  recovery?: SavedTaskFiles;
   startedAt?: string;
   finishedAt?: string;
   attempts: number;
