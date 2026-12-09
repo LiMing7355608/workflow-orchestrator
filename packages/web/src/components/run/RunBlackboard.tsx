@@ -40,7 +40,7 @@ export function RunBlackboard({ runId }: { runId: string }) {
         {data.hasOutput && (
           <a className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline" href={'/api/runs/' + encodeURIComponent(runId) + '/output'}>
             <Download className="h-3.5 w-3.5" />
-            下载集成产物
+            下载集成 ZIP
           </a>
         )}
         <ul className="space-y-1.5" aria-label="共享消息">

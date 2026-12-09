@@ -33,6 +33,8 @@ export interface InterviewSummary {
 
 export interface BlackboardView {
   directory: string | null;
+  deliveryDirectory?: string | null;
+  resultDirectory?: string | null;
   hasOutput: boolean;
   entries: Array<{
     id: string;
@@ -149,6 +151,7 @@ export interface MeetingSummary {
   hasProposal?: boolean;
   needsAdjudication?: boolean;
   canHandoff?: boolean;
+  runHandoff?: 'confirmed' | 'trial';
 }
 export interface MeetingEvidence {
   id: string;

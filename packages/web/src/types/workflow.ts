@@ -84,6 +84,7 @@ export interface TaskDeliverable {
 
 export interface SavedTaskFiles {
   revision: string;
+  storage?: 'project';
   files: Array<{ path: string; bytes: number }>;
   fileCount: number;
   removed: string[];
@@ -105,6 +106,7 @@ export interface WorkflowNode {
   deliverables?: TaskDeliverable[];
   acceptance?: string[];
   delivery?: SavedTaskFiles;
+  recovery?: SavedTaskFiles;
   startedAt?: string;
   finishedAt?: string;
   attempts: number;

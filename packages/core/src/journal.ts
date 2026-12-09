@@ -302,6 +302,9 @@ export function reduce(
         node.interruptedAt = undefined;
       });
 
+    case 'node.recovery.saved':
+      return withNode(state, event.runId, event.nodeId, (node) => { node.recovery = event.delivery; });
+
     case 'node.failed':
       return withNode(state, event.runId, event.nodeId, (node) => {
         node.failureReason = event.reason;

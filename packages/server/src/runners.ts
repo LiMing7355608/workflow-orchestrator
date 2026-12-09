@@ -313,6 +313,7 @@ export class SpawnAgentRunner implements AgentRunner {
       child.stdout?.setEncoding('utf8');
       child.stderr?.setEncoding('utf8');
       child.stdout?.on('data', (text: string) => {
+        if (request.timeoutMode === 'idle' && !timedOut && text.trim()) timer.refresh();
         output += text;
         onChunk(text);
       });

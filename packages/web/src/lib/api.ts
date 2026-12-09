@@ -228,6 +228,8 @@ export interface CreateRunInput {
   goal: string;
   specId?: string;
   sourceMeetingId?: string;
+  sourceMeetingRound?: number;
+  sourceMeetingTrial?: boolean;
   reviewPlan?: boolean;
   requireDeliverables?: boolean;
   specSettings?: { granularity: 'coarse' | 'medium' | 'fine'; reviewRounds: number };

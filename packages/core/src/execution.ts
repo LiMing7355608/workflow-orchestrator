@@ -23,6 +23,8 @@ export interface AgentRunRequest {
   /** 节点独占的工作目录 */
   cwd: string;
   timeoutMs: number;
+  /** For streaming process runners, refresh the timeout on new stdout. */
+  timeoutMode?: 'idle';
   /** 权限档位。审查节点固定用 default，不追加任何提权参数 */
   policy: PermissionPolicy;
   /** Explicit model selection for transports that negotiate it outside argv. */
