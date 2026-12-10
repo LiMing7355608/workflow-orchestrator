@@ -9,6 +9,7 @@ import type {
 import { AgentChip } from '../agents/AgentChip';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { ReadableReply } from '../ui/ReadableReply';
 import { CollapsibleText } from '../ui/CollapsibleText';
 import { Progress } from '../ui/Progress';
 
@@ -250,12 +251,7 @@ function SelectedNodeSummary({
         再点一次。窄栏里默认两行，长任务书可以就地展开，不必开大面板。
       */}
       {node.description ? (
-        <CollapsibleText
-          text={node.description}
-          lines={2}
-          threshold={60}
-          className="mt-1.5 text-[11px] leading-4 text-muted"
-        />
+        <ReadableReply text={node.description} previewAt={Infinity} />
       ) : null}
 
       <Button

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_AGENT_PROFILES,
   advanceRun,
+  runNode,
   deriveEvents,
   deriveNodeStatus,
   reduce,
@@ -374,5 +375,80 @@ describe('没有 action 的 route 节点行为不变', () => {
       'run.completed',
     ]);
     expect(h.state().runs[RUN]?.completedAt).toBe(AT);
+  });
+});
+
+describe('集成失败的定点返工', () => {
+  const v1 = 'a'.repeat(40), v2 = 'b'.repeat(40), v3 = 'c'.repeat(40);
+  function fixture() {
+    const run = buildRun([
+      node({ id: 'stable', type: 'implement', finishedAt: AT, publishedCommit: v1 }),
+      node({ id: 'fix', type: 'implement', finishedAt: AT, publishedCommit: v2 }),
+      node({ id: 'review-fix', type: 'review', dependsOn: ['fix'], finishedAt: AT, verdict: 'approved' }),
+      node({ id: 'human', type: 'approval', dependsOn: ['review-fix'], finishedAt: AT }),
+      node({ id: 'gate', type: 'route', action: 'merge', dependsOn: ['stable', 'human'] }),
+    ]);
+    let succeeds = false;
+    const h = harness(run, { merge: ({ targetBranch }) => succeeds
+      ? { ok: true, branch: targetBranch, merged: ['stable', 'fix'] }
+      : { ok: false, branch: targetBranch, merged: ['stable'], failedNodeId: 'fix', conflicts: ['src/app.ts'], reason: 'conflict' } });
+    h.deps.eventsForRun = () => h.events;
+    const rerun = (id: string) => runNode(RUN, id, h.deps);
+    const finishPath = async (commit: string) => {
+      await h.deps.emit({ type: 'node.completed', runId: RUN, nodeId: 'fix', at: AT, publishedCommit: commit });
+      await h.deps.emit({ type: 'node.completed', runId: RUN, nodeId: 'review-fix', at: AT });
+      await h.deps.emit({ type: 'node.completed', runId: RUN, nodeId: 'human', at: AT });
+    };
+    return { ...h, rerun, finishPath, allow: () => { succeeds = true; } };
+  }
+
+  it('冲突只重开实际冲突实现和后继；失败事实不丢；修正后能交付', async () => {
+    const h = fixture();
+    await h.rerun('gate');
+    const facts = h.state().runs[RUN]!;
+    expect(facts.nodes.stable?.publishedCommit).toBe(v1);
+    for (const id of ['fix', 'review-fix', 'human', 'gate']) expect(facts.nodes[id]?.finishedAt).toBeUndefined();
+    expect(h.events.map((event) => event.type)).toEqual(expect.arrayContaining(['node.merge_conflict','node.failed','node.reset']));
+    expect(h.events.at(-1)).toMatchObject({ type: 'node.reset', nodeId: 'fix', reason: expect.stringContaining('src/app.ts') });
+    expect(h.events.at(-1)).toMatchObject({ reason: expect.stringContaining(v2) });
+    await h.finishPath(v3);
+    h.allow();
+    await h.rerun('gate');
+    expect(h.state().runs[RUN]?.nodes.gate?.finishedAt).toBe(AT);
+    expect(h.events.filter((e) => e.type === 'node.failed')).toHaveLength(1);
+  });
+
+  it('相同输入再次冲突停止；即使版本持续变化也最多自动回退两轮', async () => {
+    const h = fixture();
+    await h.rerun('gate');
+    await h.finishPath(v2);
+    await h.rerun('gate');
+    expect(h.state().runs[RUN]?.nodes.gate?.failureReason).toContain('冲突');
+    expect(h.events.filter((e) => e.type === 'node.reset')).toHaveLength(1);
+    await h.finishPath(v3);
+    await h.rerun('gate');
+    await h.finishPath('d'.repeat(40));
+    await h.rerun('gate');
+    expect(h.events.filter((e) => e.type === 'node.reset')).toHaveLength(2);
+    expect(h.state().runs[RUN]?.nodes.gate?.failureReason).toContain('冲突');
+  });
+
+  it('审批签收凭据过期，只重开过期审批，不重做实现或已通过的审查', async () => {
+    const run = { ...buildRun([
+      node({ id: 'fix', type: 'implement', finishedAt: AT, publishedCommit: v2 }),
+      node({ id: 'review', type: 'review', dependsOn: ['fix'], finishedAt: AT, verdict: 'approved',
+        verifiedInputs: [{ nodeId: 'fix', commit: v2 }] }),
+      node({ id: 'human', type: 'approval', dependsOn: ['review'], finishedAt: AT,
+        verifiedInputs: [{ nodeId: 'fix', commit: v1 }] }),
+      node({ id: 'gate', type: 'route', action: 'merge', dependsOn: ['human'] }),
+    ]), requireDeliverables: true };
+    const h = harness(run, { merge: () => ({ ok: true, branch: INTEGRATION, merged: ['fix'] }) });
+    h.deps.eventsForRun = () => h.events;
+    await advanceRun(RUN, h.deps);
+    expect(h.requests).toHaveLength(0);
+    const facts = h.state().runs[RUN]!;
+    expect(facts.nodes.fix?.publishedCommit).toBe(v2);
+    expect(facts.nodes.review?.verdict).toBe('approved');
+    expect(deriveNodeStatus(facts, facts.nodes.human!)).toBe('waiting_approval');
   });
 });

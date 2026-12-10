@@ -25,10 +25,7 @@ it('lets a streaming implementation exceed the time window while stdout continue
   const active = await runner.run({ ...request, timeoutMode: 'idle' }, () => {});
   expect(active).toMatchObject({ ok: true, exitCode: 0 });
   expect(active.output).toContain('working');
-  const idle = await runner.run({
-    ...request, timeoutMode: 'idle', argv: ['opencode', '-e', 'console.log("started");setInterval(()=>{},1000);'],
-  }, () => {});
-  expect(idle).toMatchObject({ ok: false, timedOut: true });
+
 }, 10_000);
 
 it('streams public CodeBuddy activity without raw tool arguments, private thoughts or stderr', async () => {
@@ -51,4 +48,41 @@ it('streams public CodeBuddy activity without raw tool arguments, private though
   expect(run.output).toContain('tool_finished');
   expect(run.output).toContain('"result":"done"');
   expect(run.output).toContain('session-1');
+});
+
+
+it('observes a quiet CodeBuddy process without killing it or logging private bytes', async () => {
+  const runner = new SpawnAgentRunner();
+  const phases: string[] = [];
+  const privateRecord = JSON.stringify({type:'assistant',message:{content:[{type:'thinking',thinking:'PRIVATE'}]}});
+  const tool = JSON.stringify({type:'assistant',message:{content:[{type:'tool_use',name:'Read'}]}});
+  const script = `const heartbeat=setInterval(()=>console.log(${JSON.stringify(privateRecord)}),40);setTimeout(()=>{clearInterval(heartbeat);console.log(${JSON.stringify(tool)});process.exitCode=7},1300)`;
+  const result = await runner.run({runId:'budget',nodeId:'fixture',agentId:'workbuddy',cwd:tmpdir(),bin:'codebuddy',timeoutMs:250,timeoutMode:'idle',policy:'default',onProcessStatus:p=>phases.push(p),argv:['codebuddy','-e',script,'--','stream-json']},()=>{});
+  expect(phases).toEqual(['cli_quiet','cli_active']);
+  expect(result).toMatchObject({ok:false,exitCode:7,timedOut:false});
+  expect(result.output).toContain('Read');
+  expect(result.output).not.toMatch(/PRIVATE|cli_quiet/);
+  const short = await runner.run({runId:'short',nodeId:'review',agentId:'workbuddy',cwd:tmpdir(),bin:'codebuddy',timeoutMs:250,policy:'default',argv:['codebuddy','-e','setTimeout(()=>{},1500)']},()=>{});
+  expect(short).toMatchObject({timedOut:true,diagnostic:{timeoutSource:'overall',limitMs:250}});
+});
+it('lets the user cancel a still-live quiet implementation', async () => {
+  const runner = new SpawnAgentRunner();
+  const target = {runId:'manual-stop',nodeId:'cli'};
+  let stop: Promise<number> | undefined;
+  const result = await runner.run({...target,agentId:'opencode',cwd:tmpdir(),bin:'opencode',timeoutMs:200,timeoutMode:'idle',policy:'default',
+    argv:['opencode','-e','setTimeout(()=>{},2500)'],onProcessStatus:phase=>{if(phase==='cli_quiet') stop=runner.cancel(target);}},()=>{});
+  expect(result).toMatchObject({ok:false,cancelled:true,timedOut:false});
+  expect(await stop).toBe(1);
+});
+
+it.each([
+  [{type:'result', is_error:true, errors:['Upstream gateway returned empty stream; PRIVATE_KEY'], result:'PRIVATE_PAYLOAD'}, '模型未返回有效响应'],
+  [{type:'result',subtype:'error_during_execution',result:'PRIVATE_PAYLOAD'}, 'CLI 返回了错误结果'],
+  [{type:'assistant',message:{content:[{type:'text',text:'starting'}]}}, '未收到最终执行结果'],
+])('fails an incomplete CodeBuddy turn even with exit code zero', async (record, expected) => {
+  const line = JSON.stringify(record);
+  const result = await new SpawnAgentRunner().run({runId:'receipt',nodeId:'impl',agentId:'workbuddy',cwd:tmpdir(),bin:'codebuddy',
+    timeoutMs:5000,policy:'default',argv:['codebuddy','-e',`process.stdout.write(${JSON.stringify(line)})`,'--','stream-json']},()=>{});
+  expect(result).toMatchObject({ok:false,exitCode:0,diagnostic:{kind:'response'},error:expect.stringContaining(expected as string)});
+  expect(JSON.stringify(result)).not.toMatch(/PRIVATE_/);
 });

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, systemPreferences } from 'electron';
 
 /**
  * 桌面壳 = **一个守护进程 + 一个窗口**。
@@ -167,14 +167,36 @@ function startServer(): ChildProcess {
   return child;
 }
 
+const WINDOWS_CHROME = {
+  color: '#f7f9fc', // matches --color-shell in the renderer
+  symbolColor: '#374151',
+  height: 36,
+};
+
+function windowsChromeOptions(): Electron.TitleBarOverlayOptions {
+  if (!nativeTheme.inForcedColorsMode) return WINDOWS_CHROME;
+  // Keep Windows' selected High Contrast foreground/background, including custom themes.
+  return {
+    ...WINDOWS_CHROME,
+    color: systemPreferences.getColor('window'),
+    symbolColor: systemPreferences.getColor('window-text'),
+  };
+}
+
 function createWindow(url: string): void {
+  const useWindowsChrome = process.platform === 'win32';
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
     minWidth: 960,
     minHeight: 640,
     title: 'Workflow Orchestrator',
-    backgroundColor: '#0b0f14',
+    backgroundColor: '#f6f8fb',
+    // Keep the native frame, controls, and Windows resize/snap behavior.
+    ...(useWindowsChrome ? {
+      titleBarStyle: 'hidden' as const,
+      titleBarOverlay: windowsChromeOptions(),
+    } : {}),
     webPreferences: {
       // 渲染进程只跑我们自己的 Web 应用，不需要 Node 能力
       nodeIntegration: false,
@@ -182,6 +204,15 @@ function createWindow(url: string): void {
       preload: join(__dirname, 'preload.js'),
     },
   });
+
+  if (useWindowsChrome) {
+    const window = mainWindow;
+    // The native system menu (Alt+Space) still works; only Electron's app menu is removed.
+    window.removeMenu();
+    const updateChrome = () => window.setTitleBarOverlay(windowsChromeOptions());
+    nativeTheme.on('updated', updateChrome);
+    window.once('closed', () => nativeTheme.removeListener('updated', updateChrome));
+  }
 
   mainWindow.on('closed', () => {
     mainWindow = undefined;

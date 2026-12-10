@@ -56,7 +56,7 @@ function withNode(
 }
 
 /** 找到某个节点的全部下游（传递闭包）。 */
-function downstreamIds(run: RunFacts, nodeId: string): string[] {
+export function downstreamIds(run: RunFacts, nodeId: string): string[] {
   const seen = new Set<string>();
   const queue = [nodeId];
   while (queue.length > 0) {

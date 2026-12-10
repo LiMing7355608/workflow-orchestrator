@@ -18,22 +18,25 @@ export function RunBoard({
   const columns = useMemo(() => deriveBoard(run), [run]);
 
   return (
-    <div className="workspace-scroll h-full overflow-x-auto p-4" role="region" aria-label="任务泳道滚动区域" tabIndex={0}>
-      <div className="grid min-w-[860px] grid-cols-4 gap-3">
+    <div className="run-board-surface workspace-scroll h-full p-3 sm:p-4" role="region" aria-label="任务泳道滚动区域" tabIndex={0}>
+      <header className="mb-3"><h2 className="text-base font-semibold tracking-tight text-ink">任务泳道</h2>
+        <p className="mt-0.5 text-xs text-muted">按当前环节查看实现任务；选择卡片，打开对应节点的记录。</p>
+      </header>
+      <div className="run-lanes">
         {columns.map((column) => (
           <section
             key={column.key}
-            className="flex min-h-[420px] flex-col rounded-xl border border-line bg-subtle/30"
+            className="run-lane flex flex-col" data-attention={column.key === 'needs_you' && column.cards.length > 0}
           >
             <div className="border-b border-line px-3 py-2.5">
               <div className="flex items-center gap-2">
                 <span
                   className={cn('h-1.5 w-1.5 rounded-full', column.dot)}
                 />
-                <h2 className="text-[11px] font-medium text-ink">
+                <h3 className="text-xs font-semibold text-ink">
                   {column.title}
-                </h2>
-                <span className="ml-auto text-[10px] tabular-nums text-passive">
+                </h3>
+                <span className="run-lane-count ml-auto">
                   {column.cards.length}
                 </span>
               </div>
@@ -66,7 +69,7 @@ export function RunBoard({
                 })
               ) : (
                 <div className="rounded-lg border border-dashed border-line px-3 py-6 text-center text-[10px] text-passive">
-                  暂无任务
+                  {column.key === 'needs_you' ? '暂无待你审批的任务' : '暂无此阶段任务'}
                 </div>
               )}
             </div>

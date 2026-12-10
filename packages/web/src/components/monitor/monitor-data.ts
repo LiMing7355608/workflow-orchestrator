@@ -123,6 +123,16 @@ export function buildAgents(tasks: MonitorTask[], calls: AgentInterval[]): Monit
   }).sort((a, b) => order(a) - order(b) || priority[a.state] - priority[b.state] || a.label.localeCompare(b.label));
 }
 
+export function summarizeMonitorFlow(run: WorkflowRunDetail) {
+  const total = run.nodes.length;
+  const done = run.nodes.filter((node) => node.status === 'completed').length;
+  const running = run.nodes.filter((node) => node.status === 'running').length;
+  const blocked = run.nodes.find((node) => node.status === 'waiting_approval')
+    ?? run.nodes.find((node) => node.status === 'failed');
+  const delivery = run.nodes.find((node) => node.action === 'merge' && node.status === 'completed' && node.delivery);
+  return { total, done, running, blocked, delivery };
+}
+
 export function deliveryNodes(nodes: WorkflowNode[]) {
   const saved = nodes.filter((node) => node.delivery);
   const integrated = saved.filter((node) => node.action === 'merge')

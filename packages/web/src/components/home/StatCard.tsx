@@ -1,4 +1,5 @@
-import type { LucideIcon } from 'lucide-react';
+import { ArrowUpRight, type LucideIcon } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { cn } from '../../lib/cn';
 import { Card } from '../ui/Card';
 
@@ -11,6 +12,7 @@ const toneStyles: Record<StatTone, string> = {
 };
 
 interface StatCardProps {
+  to: string;
   label: string;
   value: number;
   hint: string;
@@ -19,6 +21,7 @@ interface StatCardProps {
 }
 
 export function StatCard({
+  to,
   label,
   value,
   hint,
@@ -26,9 +29,10 @@ export function StatCard({
   tone = 'blue',
 }: StatCardProps) {
   return (
+    <Link to={to} className="entry-stat" aria-label={`查看${label}的运行，${value} 项`}>
     <Card className="p-4">
       <div className="flex items-center justify-between gap-3">
-        <span className="text-[11px] text-muted">{label}</span>
+        <span className="text-[11px] text-muted">{label}<ArrowUpRight className="entry-stat-arrow" aria-hidden="true" /></span>
         <span
           className={cn(
             'grid h-7 w-7 place-items-center rounded-md',
@@ -45,5 +49,6 @@ export function StatCard({
         <span className="pb-0.5 text-[11px] text-passive">{hint}</span>
       </div>
     </Card>
+    </Link>
   );
 }

@@ -17,6 +17,7 @@ import {
   createAgentEventRelay,
   deriveBoard,
   deriveEdges,
+  downstreamIds,
   deriveEvents,
   deriveNodeStatus,
   deriveRunDetail,
@@ -49,6 +50,7 @@ import {
   type Dag,
 } from '@orchestrator/planner';
 import { ArtifactStore } from './artifacts.js';
+import { archiveFilename } from './project-launch.js';
 import { attachment, deliveryDirectory, deliveryFile, saveIntegratedDelivery, saveTaskDelivery } from './deliveries.js';
 import { HttpModelRunner, ModelProviders } from './model-providers.js';
 import { registerModelRoutes } from './model-routes.js';
@@ -143,6 +145,7 @@ const createRunBodySchema = z.object({
   specId: runIdSchema.optional(),
   templateId: templateIdSchema.optional(),
   sourceMeetingId: runIdSchema.optional(),
+  iterateFrom: runIdSchema.optional(),
   sourceMeetingRound: z.number().int().positive().optional(),
   sourceMeetingTrial: z.boolean().optional(),
   reviewPlan: z.boolean().optional(),
@@ -447,6 +450,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const app = Fastify({ logger: resolveLogger(options.logger) });
   const deletingRuns = new Set<string>();
   const mutationCounts = new Map<string, number>();
+  const retrying = new Set<string>();
   // Lock the handler, not the HTTP connection. A disconnected browser must neither
   // release an active writer nor leave its lock behind after the writer finishes.
   app.addHook('onRoute', (route) => {
@@ -1011,7 +1015,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           for (const item of run.nodes[id]?.deliverables ?? []) planned.set(item.path, item);
         }
         return saveIntegratedDelivery(root, run.id, commit, planned.values(),
-          (error) => log.warn('普通文件已交付，ZIP 打包失败', { runId: run.id, error }));
+          (error) => log.warn('普通文件已交付，ZIP 打包失败', { runId: run.id, error }), run.title, run.iteration?.generation ?? 1);
       },
       runner,
       // 按运行取：同一个运行里所有节点共用一个目标仓库，不同运行之间不共用
@@ -1933,8 +1937,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const result = workspaceRoot && merge?.delivery
       ? await deliveryDirectory(workspaceRoot, id, merge.id, merge.delivery, 'integrated').catch(() => undefined) : undefined;
     const savedDirectory = (path?: string | null) => path && statSync(path, { throwIfNoEntry: false })?.isDirectory() ? path : null;
+    const hasOutput=Boolean(await runArchive(id));
     return { directory, deliveryDirectory: savedDirectory(visible), resultDirectory: savedDirectory(result),
-      hasOutput: Boolean(await runArchive(id)), entries: await memory.board(id) };
+      hasOutput, archiveStatus: hasOutput ? 'ready' : merge ? 'unavailable' : 'not-integrated', entries: await memory.board(id) };
   });
 
   app.post<{ Params: { id: string } }>('/api/runs/:id/blackboard', async (request, reply) => {
@@ -1968,10 +1973,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   app.get<{ Params: { id: string } }>('/api/runs/:id/output', async (request, reply) => {
     const { id } = request.params;
     const path = await runArchive(id);
-    if (!path) return reply.code(404).send({ error: 'output_not_found' });
+    if (!path) return reply.code(404).send({ error: 'output_not_found', message: integratedNode(id) ? '源文件已集成，但 ZIP 不可用；请查看本地成品目录。' : '尚未完成集成，没有最终交付包。' });
     return reply
       .type('application/zip')
-      .header('Content-Disposition', 'attachment; filename="' + id + '.zip"')
+      .header('Content-Disposition', attachment(archiveFilename(store.snapshot.runs[id]?.title || 'Project', integratedNode(id)?.delivery?.revision || id, store.snapshot.runs[id]?.iteration?.generation ?? 1)))
       .send(createReadStream(path));
   });
 
@@ -2163,6 +2168,19 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
 
   async function createRun(input: z.infer<typeof createRunBodySchema>, headers: FastifyRequest['headers'], reply: FastifyReply,
     early?: { room: ReturnType<Meetings['get']>; workspaceRoot: string }) {
+    const parent = input.iterateFrom ? store.snapshot.runs[input.iterateFrom] : undefined;
+    if (input.iterateFrom) {
+      if (!parent) return reply.code(404).send({ message: '找不到上一版运行。' });
+      if (input.specId || input.templateId || input.sourceMeetingId || input.dag !== undefined || input.workspaceRoot !== undefined ||
+          !input.goal.trim()) return reply.code(400).send({ message: '迭代必须填写新需求，且不能覆盖来源项目目录或混用其他规格。' });
+      if (workspaceMode !== 'git' || !store.projectWorkspace(parent.id) || !integratedNode(parent.id) ||
+          deriveRunDetail(parent, runEvents(parent.id), resolveAgent).status !== 'completed') {
+        return reply.code(409).send({ message: '只能从已完成且有 Git 集成交付的项目版本发起迭代。' });
+      }
+      Object.assign(input, { workspaceRoot: parent.workspaceRoot, reviewPlan: true, requireDeliverables: true,
+        plannerAgentId: parent.plannerAgentId, implementAgentId: parent.implementAgentId, reviewAgentId: parent.reviewAgentId,
+        roleModels: parent.roleModels, roleReasoning: parent.roleReasoning, concurrency: parent.concurrency });
+    }
     let templateDag: Dag | undefined;
     let strictTemplate = false;
     const templateId = input.templateId;
@@ -2281,7 +2299,18 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         '目标工程目录为 `' + workspaceRoot + '`。请把会议材料中的工程路径映射为当前项目的相对路径。',
         '生成的代码、数据库和实验结果均使用编排器为本次运行分配的工作区。',
       ].join('\n\n');
-      const specification = [...(movedFromMeeting ? [executionDirectory] : []), ...(trial ? [trialInstructions] : []),
+      let iteration: RunFacts['iteration'];
+      if (parent) {
+        const workspace = workspaceAt(workspaceRoot, true);
+        if (!(workspace instanceof GitWorktreeWorkspace)) return reply.code(409).send({ message: '版本迭代需要 Git 工作区。' });
+        try {
+          const baseCommit = await workspace.pinIterationBase(runId, parent.id);
+          iteration = { parentRunId: parent.id, baseCommit, generation: (parent.iteration?.generation ?? 1) + 1 };
+        } catch (error) {
+          return reply.code(409).send({ message: error instanceof Error ? error.message : '无法固定上一版交付' });
+        }
+      }
+      const specification = [...(iteration ? ['## 版本迭代', '基于上一运行 ' + iteration.parentRunId + ' 已交付的代码（' + iteration.baseCommit + '）。保留未要求变动的已有功能。', '## 本次人工要求'] : []), ...(movedFromMeeting ? [executionDirectory] : []), ...(trial ? [trialInstructions] : []),
         originalSpec, ...supportingPlans.map((entry) =>
         '## 已采纳会议的开发计划 · ' + entry.title + '\n\n当前已确认规格优先，使用附录中的任务依赖与验收细则。\n\n' + entry.report,
       )].join('\n\n');
@@ -2301,6 +2330,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         goal,
         workspaceRoot,
         sourceMeetingId: input.sourceMeetingId,
+        ...(iteration ? { iteration } : {}),
         ...(input.concurrency === undefined ? {} : { concurrency: input.concurrency }),
         specVersion: (submittedDag ?? templateDag)?.specVersion ?? 'v1.0',
         ...(reviewPlan ? { reviewPlan: true } : {}),
@@ -2400,8 +2430,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return reply.code(404).send({ error: 'run_not_found' });
       }
 
+      const options = z.object({ nodeId: z.string().min(1).optional() }).strict().safeParse(request.body ?? {});
+      if (!options.success) return reply.code(400).send({ error: 'invalid_retry_scope' });
+      const selected = options.data.nodeId;
+      if (selected && !Object.hasOwn(run.nodes, selected)) return reply.code(404).send({ error: 'node_not_found' });
       const failed = Object.values(run.nodes).filter(
-        (node) => node.failureReason !== undefined,
+        (node) => node.failureReason !== undefined && (!selected || node.id === selected),
       );
       if (failed.length === 0) {
         return reply.code(409).send({
@@ -2410,6 +2444,16 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         });
       }
 
+      const affected = new Set(failed.flatMap((node) => [node.id, ...downstreamIds(run, node.id)]));
+      if ([...affected].some((id) => resetHasWorker(run, id)) || advancing.has(runId) || retrying.has(runId)) {
+        return reply.code(409).send({ error: 'recovery_busy', message: '返工路径上仍有任务在处理，请稍后再试。' });
+      }
+      if (selected && !run.nodes[selected]!.dependsOn.every((id) =>
+        run.nodes[id] && deriveNodeStatus(run, run.nodes[id]!) === 'completed')) {
+        return reply.code(409).send({ error: 'dependencies_pending', message: '请先修复上游任务。' });
+      }
+      retrying.add(runId);
+      try {
       const finishedCount = (): number =>
         Object.values(store.snapshot.runs[runId]!.nodes).filter(
           (node) => node.finishedAt !== undefined,
@@ -2432,7 +2476,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const invalidatedNodes = Math.max(0, before - finishedCount());
 
       // 重置后立刻推进：用户点这个按钮的意思就是「接着跑」
-      void advance(runId);
+      if (selected) {
+        const outcome = await runNode(runId, selected, buildAdvanceDeps());
+        if (!outcome.ok) return reply.code(409).send({ error: 'retry_blocked', message: outcome.reason });
+      } else {
+        void advance(runId);
+      }
 
       return {
         ok: true,
@@ -2440,6 +2489,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         invalidatedNodes,
         run: deriveRunDetail(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent),
       };
+      } finally { retrying.delete(runId); }
     },
   );
 
@@ -2630,6 +2680,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return node?.startedAt !== undefined && node.finishedAt === undefined;
   };
 
+  const resetHasWorker = (run: RunFacts, id: string) => nodeInFlight.has(nodeInFlightKey(run.id, id)) ||
+    (run.nodes[id] !== undefined && deriveNodeStatus(run, run.nodes[id]!) === 'running');
   app.post<{ Params: { id: string; nodeId: string } }>(
     '/api/runs/:id/nodes/:nodeId/run',
     async (request, reply) => {
@@ -2769,7 +2821,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       // 正在跑的节点不能重置：清空事实之后那一次执行回来还要写
       // node.completed，会把刚重置出来的「可重跑」直接抹掉，
       // 用户看到的将是「点了重置，它却变成了已完成」。
-      if (nodeIsRunning(run, nodeId)) {
+      if ([nodeId, ...downstreamIds(run, nodeId)].some((id) => resetHasWorker(run, id))) {
         return reply.code(409).send({
           error: 'node_running',
           message: '节点正在执行，等它结束后再重置',

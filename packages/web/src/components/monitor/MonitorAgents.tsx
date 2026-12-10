@@ -11,10 +11,11 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onOpen
   agents: MonitorAgent[]; coordinationCalls: AgentInterval[]; selected?: string; now: number;
   onOpen: (agent: MonitorAgent) => void; onTask: (task: MonitorTask) => void; onCall: (call: AgentInterval) => void;
 }) {
+  const running = agents.filter((agent) => agent.state === 'running').length;
   return <section className="monitor-agents" aria-label="Agent 集群">
     <header className="monitor-section-heading">
       <h3><UsersRound aria-hidden="true" />Agent 集群</h3>
-      <span>{agents.length} 位</span>
+      <span className="monitor-fleet-count">{running > 0 && <b>{running} 位运行中</b>}共 {agents.length} 位</span>
     </header>
     <div className="monitor-agent-list" tabIndex={0} role="region" aria-label="Agent 与分派任务">
       {agents.map((agent) => {

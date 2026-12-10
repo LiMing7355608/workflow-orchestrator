@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import { ArrowUpRight, ChevronDown, Files } from 'lucide-react';
 import { cn } from '../../lib/cn';
@@ -17,13 +18,13 @@ export interface WorkflowNodeData extends Record<string, unknown> {
   node: WorkflowNode;
   compact: boolean;
   expanded: boolean;
-  onToggle: () => void;
-  onInspect: () => void;
+  onToggle: (id: string) => void;
+  onInspect: (id: string) => void;
 }
 
 export type WorkflowFlowNode = Node<WorkflowNodeData, 'workflow'>;
 
-export function WorkflowNodeCard({ data, selected }: NodeProps<WorkflowFlowNode>) {
+export const WorkflowNodeCard = memo(function WorkflowNodeCard({ data, selected }: NodeProps<WorkflowFlowNode>) {
   const { node, compact, expanded, onToggle, onInspect } = data;
   const typeMeta = nodeTypeMeta[node.type];
   const state = displayNodeStatus(node);
@@ -47,7 +48,7 @@ export function WorkflowNodeCard({ data, selected }: NodeProps<WorkflowFlowNode>
           <span className={cn('ml-auto inline-flex shrink-0 items-center gap-1 text-[10px]', statusMeta.text)}>
             <span className={cn('size-1.5 rounded-full motion-reduce:animate-none', statusMeta.dot)} />{statusMeta.label}
           </span>
-          <button type="button" onClick={(event) => { event.stopPropagation(); onToggle(); }}
+          <button type="button" onClick={(event) => { event.stopPropagation(); onToggle(node.id); }}
             aria-expanded={expanded} aria-label={expanded ? '收起 ' + node.title : '展开 ' + node.title}
             title={expanded ? '收起任务卡' : '展开任务卡'}
             className="nodrag nopan -mr-1 grid size-5 shrink-0 place-items-center rounded text-muted hover:bg-subtle hover:text-accent focus-visible:ring-1 focus-visible:ring-accent">
@@ -68,7 +69,7 @@ export function WorkflowNodeCard({ data, selected }: NodeProps<WorkflowFlowNode>
             <span className="truncate">{node.delivery ? '已落盘' : '计划交付'} · {paths[0]}</span>
             {paths.length > 1 && <span className="shrink-0">{paths.length} 项</span>}
           </p>}
-          <button type="button" onClick={(event) => { event.stopPropagation(); onInspect(); }}
+          <button type="button" onClick={(event) => { event.stopPropagation(); onInspect(node.id); }}
             className="nodrag nopan flex w-fit items-center gap-1 rounded px-1 text-[11px] font-medium text-accent hover:bg-accent-soft focus-visible:ring-1 focus-visible:ring-accent">
             <ArrowUpRight className="size-3" />查看详情和记录
           </button>
@@ -77,4 +78,4 @@ export function WorkflowNodeCard({ data, selected }: NodeProps<WorkflowFlowNode>
       <Handle type="source" position={Position.Bottom} className="!size-1.5 !border-0 !bg-line-strong" />
     </div>
   );
-}
+});

@@ -231,3 +231,22 @@ describe('runNode 单节点运行', () => {
     expect(missingRun.reason).toContain('运行不存在');
   });
 });
+
+it.each([
+  ['workbuddy', 'implement', 'idle'], ['opencode', 'implement', 'idle'],
+  ['workbuddy', 'review', undefined], ['claude', 'implement', undefined],
+] as const)('selects the correct timeout for %s / %s', async (agentId, type, expected) => {
+  const run = buildRun([node({id:'n',type,agentId})]);
+  const h = harness(run);
+  let called = false;
+  h.deps.runner = {run: async request => {
+    called = true;
+    if (expected) request.onProcessStatus?.('cli_quiet');
+    expect(request.timeoutMode).toBe(expected);
+    return {ok:false, exitCode:null, output:'', timedOut:true, diagnostic:{kind:'timeout',timeoutSource:'overall',limitMs:1_200_000}};
+  }};
+  await runNode(run.id,'n',h.deps);
+  expect(called).toBe(true);
+  if (expected) expect(h.events).toContainEqual(expect.objectContaining({type:'agent.output',kind:'status',chunk:expect.stringContaining('不会自动停止')}));
+  expect(h.events).toContainEqual(expect.objectContaining({type:'node.failed',reason:expect.stringContaining('1200')}));
+});

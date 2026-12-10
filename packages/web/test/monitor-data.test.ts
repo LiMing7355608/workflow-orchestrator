@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { buildAgents, buildTasks, deliveryNodes } from '../src/components/monitor/monitor-data';
+import { buildAgents, buildTasks, deliveryNodes, summarizeMonitorFlow } from '../src/components/monitor/monitor-data';
 import type { AgentInterval, PlanDraftView } from '../src/types/operations';
 import type { WorkflowNode, WorkflowRunDetail } from '../src/types/workflow';
 
@@ -14,6 +14,15 @@ const task: WorkflowNode = {
   id: 'deliver', title: '生成预约文件', type: 'implement', status: 'failed', description: '生成本地文件',
   agent: 'OpenCode', agentId: 'opencode', dependsOn: [], files: [], attempts: 1,
 };
+
+it('总览定位人工审批，并且只标识真正落盘的集成交付', () => {
+  const waiting: WorkflowNode = { ...task, id: 'approval', type: 'approval', status: 'waiting_approval' };
+  const merge: WorkflowNode = { ...task, id: 'merge', type: 'route', action: 'merge', status: 'completed' };
+  const current = { ...run, nodes: [task, waiting, merge] };
+  expect(summarizeMonitorFlow(current)).toMatchObject({ total: 3, done: 1, running: 0, blocked: waiting, delivery: undefined });
+  const delivery = { revision: 'r1', files: [{ path: 'index.html', bytes: 10 }], fileCount: 1, removed: [] };
+  expect(summarizeMonitorFlow({ ...run, nodes: [{ ...merge, delivery }] }).delivery?.id).toBe('merge');
+});
 
 it('以节点失败为准，即使其模型调用已返回', () => {
   const call: AgentInterval = {

@@ -1,0 +1,46 @@
+/* Shell navigation has one moving accent, never a whole-page transition.
+   The marker stays inside the selected link, including after a breakpoint change. */
+.studio-nav-item { position: relative; }
+.studio-nav-item[aria-current=page] { box-shadow: none; }
+.studio-nav-marker {
+  position: absolute; z-index: 1; pointer-events: none; visibility: hidden;
+  inset-inline-start: 0; inset-block-start: calc(50% - .55rem);
+  inline-size: 3px; block-size: 1.1rem; border-radius: 999px;
+  background: currentColor;
+}
+.studio-nav-item[aria-current=page] .studio-nav-marker { visibility: visible; }
+.studio-shell .studio-nav-item:focus-visible { outline-offset: -2px; }
+.studio-shell .studio-button:not(:disabled):not([aria-disabled=true]):active {
+  background-image: linear-gradient(rgb(0 0 0 / 4%), rgb(0 0 0 / 4%));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .studio-route-name { animation: studio-route-name-in var(--motion-fast) ease-out; }
+  @keyframes studio-route-name-in {
+    from { opacity: .65; transform: translateX(-3px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  .studio-shell .studio-button {
+    transition-property: color, background-color, border-color, translate;
+    transition-duration: var(--motion-fast);
+  }
+  .studio-shell .studio-button:not(:disabled):not([aria-disabled=true]):active {
+    translate: 0 1px;
+    transition-duration: 55ms;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-nav-marker { transform: none !important; }
+}
+@media (width < theme(--breakpoint-phone)) {
+  .studio-nav-marker {
+    inset-inline-start: calc(50% - .65rem); inset-block-start: 0;
+    inline-size: 1.3rem; block-size: 3px;
+  }
+  /* Keep keyboard targets clear of the persistent six-item bottom navigation. */
+  #workspace-content :focus-visible {
+    scroll-margin-block-end: calc(var(--studio-bottom-nav) + var(--gap-2));
+  }
+}
+@media (forced-colors: active) {
+  .studio-nav-marker { background: Highlight; forced-color-adjust: none; }
+}

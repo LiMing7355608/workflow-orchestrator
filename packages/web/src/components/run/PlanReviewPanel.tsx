@@ -1,4 +1,4 @@
-import { ArrowDown, BookOpen, Check, ChevronDown, Circle, CircleAlert, Copy, Download, Folder, Layers3, Loader2, MessageSquare, Pencil } from 'lucide-react';
+import { ArrowDown, BookOpen, Check, ChevronDown, Circle, CircleAlert, Copy, Download, Folder, Layers3, Loader2, MessageSquare, Pencil, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { confirmPlanDraft, fetchBlackboard, fetchPlanDraft } from '../../lib/api';
 import { cn } from '../../lib/cn';
@@ -10,6 +10,7 @@ import type { NodeType, SavedTaskFiles, TaskDeliverable, WorkflowNode, WorkflowR
 import { Button, buttonStyles } from '../ui/Button';
 import { MarkdownDocument } from '../ui/MarkdownDocument';
 import { PlanDraftEditor } from './PlanDraftEditor';
+import { filterTaskLayers } from './task-search';
 import { NodeTimes, TaskBreakdown } from './TaskBreakdown';
 
 interface PlanTask {
@@ -106,6 +107,8 @@ function TaskPlan({
   onDetails?: (id: string) => void;
 }) {
   const groups = useMemo(() => groupByDependency(tasks), [tasks]);
+  const [query, setQuery] = useState('');
+  const matches = useMemo(() => filterTaskLayers(groups, query), [groups, query]);
   const labels = useMemo(() => new Map(tasks.map((task) => [task.id, task.title])), [tasks]);
   const actual = useMemo(() => new Map(liveNodes?.map((node) => [node.id, node])), [liveNodes]);
   const [opened, setOpened] = useState<Set<string>>(() => new Set());
@@ -131,7 +134,15 @@ function TaskPlan({
         <Button variant="ghost" size="sm" onClick={() => setOpened(new Set())}>收起详情</Button>
       </div>
     </div>
-    {groups.map((group, index) => {
+    <div className="flex flex-wrap items-center gap-2">
+      <label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-muted focus-within:border-accent">
+        <Search aria-hidden="true" className="size-3.5 shrink-0" />
+        <input type="search" aria-label="查找任务" placeholder="查找任务、负责人或文件路径" value={query} onChange={event => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent py-2 text-xs text-ink outline-none" />
+      </label>
+      {query.trim() && <Button size="sm" variant="ghost" onClick={() => setQuery('')}>清除筛选</Button>}
+    </div>
+    {query.trim() && <p role="status" className="text-xs text-muted">{matches.length ? '匹配 ' + matches.reduce((sum, layer) => sum + layer.tasks.length, 0) + ' 项任务，保留原依赖层级。' : '没有匹配的任务。试试任务名称、负责人或文件名。'}</p>}
+    {matches.map(({ tasks: group, index }) => {
       const shown = !collapsed.has(index);
       return <div key={index} className="overflow-hidden rounded-xl border border-line bg-surface">
         <button type="button" aria-expanded={shown} onClick={() => setCollapsed((current) => toggle(current, index))}
@@ -163,7 +174,7 @@ function TaskPlan({
                   <ChevronDown className={cn('size-3.5 text-muted transition-transform motion-reduce:transition-none', !expanded && '-rotate-90')} />
                 </span>
               </button>
-              {expanded && <div className="space-y-2.5 px-4 pb-3 pl-[54px]">
+              {expanded && <div className="run-plan-rail space-y-2.5">
                 {node && <NodeTimes node={node} />}
                 {node?.failureReason && <p className="break-words rounded bg-red-50 px-2 py-1.5 text-xs text-danger">{node.failureReason}</p>}
                 <TaskBreakdown task={task} runId={runId} dependencies={labels} onSelectNode={onDetails} />

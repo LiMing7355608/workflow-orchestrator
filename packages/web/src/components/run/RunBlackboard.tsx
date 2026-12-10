@@ -2,7 +2,7 @@ import { Download, MessagesSquare } from 'lucide-react';
 import { useState } from 'react';
 import { fetchBlackboard, postBlackboard } from '../../lib/api';
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
-import { CollapsibleText } from '../ui/CollapsibleText';
+import { ReadableReply } from '../ui/ReadableReply';
 import { Button } from '../ui/Button';
 
 export function RunBlackboard({ runId }: { runId: string }) {
@@ -51,7 +51,7 @@ export function RunBlackboard({ runId }: { runId: string }) {
                 {entry.nodeId && <span className="break-all font-mono text-[10px]">{entry.nodeId}</span>}
                 <time className="ml-auto text-passive" dateTime={entry.at}>{new Date(entry.at).toLocaleTimeString('zh-CN')}</time>
               </div>
-              <CollapsibleText text={entry.text} lines={3} threshold={72} className="mt-1 whitespace-pre-wrap break-words leading-4 text-ink" />
+              <ReadableReply text={entry.text} previewAt={Infinity} />
             </li>
           ))}
           {!data.entries.length && <li className="text-[11px] text-muted">尚无共享消息。</li>}

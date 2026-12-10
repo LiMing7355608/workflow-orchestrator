@@ -1,0 +1,82 @@
+.run-header {
+  container: run-header / inline-size;
+  --run-header-padding: clamp(.75rem, 2vw, 1.5rem);
+}
+
+.run-header-identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .5rem;
+  min-height: 3.15rem;
+  padding: .55rem var(--run-header-padding) .2rem;
+}
+
+.run-header-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--color-ink);
+  font-size: 1.065rem;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -.015em;
+}
+
+.run-header-actions {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+}
+
+.run-header-context {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: .875rem;
+  row-gap: .3rem;
+  min-height: 2rem;
+  padding: .05rem var(--run-header-padding) .55rem calc(var(--run-header-padding) + 2.5rem);
+  color: var(--color-muted);
+  font-size: .6875rem;
+}
+
+.run-header-stages {
+  flex: none;
+}
+
+.run-header-progress, .run-header-metadata {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  white-space: nowrap;
+}
+
+.run-header-progress {
+  padding-inline-start: .875rem;
+  border-inline-start: 1px solid var(--color-line);
+}
+
+.run-header-metadata { margin-inline-start: auto; }
+
+.run-header-notice {
+  padding: 0 var(--run-header-padding) .5rem calc(var(--run-header-padding) + 2.5rem);
+}
+
+@container run-header (max-width: 42rem) {
+  .run-header-metadata { flex-basis: 100%; margin-inline-start: 0; flex-wrap: wrap; }
+}
+
+@container run-header (max-width: 30rem) {
+  .run-header-identity { grid-template-columns: auto minmax(0, 1fr); }
+  .run-header-actions { grid-column: 2; }
+  .run-header-context { padding-block-start: .25rem; }
+}
+
+@container run-header (max-width: 24rem) {
+  .run-header-context { padding-inline-start: var(--run-header-padding); }
+  .run-header-stages { gap: .3rem; }
+  .run-header-progress { padding-inline-start: 0; border-inline-start: 0; }
+}

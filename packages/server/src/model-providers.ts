@@ -90,7 +90,7 @@ async function request(input: ProviderInput, path: string, signal: AbortSignal, 
     const detail = response.status === 401 || response.status === 403 ? '请检查密钥和模型权限。' :
       response.status === 429 ? '请检查额度和速率限制，稍后再试。' : '';
     throw new ProviderError('模型接口返回 HTTP ' + response.status + '。' + detail, 502,
-      { kind: 'http', status: response.status, requestId: requestId(response) });
+      { kind: 'http', status: response.status, requestId: requestId(response), ...([408, 504].includes(response.status) ? { timeoutSource: 'provider' as const } : {}) });
   }
   return response;
 }
@@ -395,7 +395,7 @@ export class HttpModelRunner implements AgentRunner {
     } catch (error) {
       const cancelled = abort.signal.aborted || Boolean(job.signal?.aborted);
       const timedOut = timeout.aborted && !cancelled;
-      const diagnostic: Diagnostic | undefined = cancelled ? undefined : timedOut ? { kind: 'timeout' } :
+      const diagnostic: Diagnostic | undefined = cancelled ? undefined : timedOut ? { kind: 'timeout', timeoutSource: 'overall', limitMs: job.timeoutMs } :
         error instanceof ProviderError ? error.diagnostic ?? { kind: 'response' } : { kind: 'connection' };
       return { ok: false, exitCode: null, output, cancelled, timedOut,
         diagnostic: diagnostic && { ...diagnostic, requestId: diagnostic.requestId ?? upstreamRequestId },

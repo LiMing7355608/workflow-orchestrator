@@ -1,4 +1,5 @@
 import { Clock3, Download, FileCheck2, Files, GitBranch } from 'lucide-react';
+import { ReadableReply } from '../ui/ReadableReply';
 import { nodeFileHref } from '../../lib/api';
 import { formatClock, formatDateTime, formatFileSize } from '../../lib/format';
 import type { SavedTaskFiles, TaskDeliverable, WorkflowNode } from '../../types/workflow';
@@ -57,17 +58,18 @@ export function TaskBreakdown({
   }
 
   return <div className="space-y-3 text-xs leading-5">
-    {description && task.description && <p className="whitespace-pre-wrap break-words text-muted">{task.description}</p>}
+    {description && task.description && <ReadableReply text={task.description} previewAt={Infinity} />}
     {(declared.length > 0 || additional.length > 0 || delivery) && <div>
       <p className="mb-1 flex items-center gap-1.5 font-semibold text-ink"><Files className="size-3.5 text-accent" />
-        {delivery ? '已落盘文件' : '计划交付'}
-        {delivery && <span className="font-normal text-muted">{delivery.fileCount} 个</span>}
+        {delivery ? '交付文件核对' : '计划交付'}
+        {delivery && <span className="font-normal text-muted">已落盘 {delivery.fileCount} 个</span>}
       </p>
       <ul className="space-y-1">
         {declared.map((item) => {
           const file = saved.get(item.path);
           return <li key={item.path} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             {file ? fileLink(file.path, file.bytes) : <code className="break-all text-ink">{item.path}</code>}
+            {delivery && !file && item.kind !== 'remove' && <span className="shrink-0 rounded bg-subtle px-1.5 text-[10px] text-muted">未列入当前落盘清单</span>}
             {item.kind === 'remove' && <span className="shrink-0 text-muted">{delivery?.removed.includes(item.path) ? '已删除' : '计划删除'}</span>}
             {item.description && <span className="text-muted">{item.description}</span>}
           </li>;
@@ -78,7 +80,7 @@ export function TaskBreakdown({
     </div>}
     {Boolean(task.acceptance?.length) && <div>
       <p className="mb-1 flex items-center gap-1.5 font-semibold text-ink"><FileCheck2 className="size-3.5 text-emerald-700" />验收条件</p>
-      <ul className="list-disc space-y-0.5 pl-5 text-muted">{task.acceptance?.map((item, index) => <li key={index}>{item}</li>)}</ul>
+      <ul className="list-disc space-y-0.5 pl-5 text-muted">{task.acceptance?.map((item, index) => <li key={index}><ReadableReply text={item} previewAt={Infinity} /></li>)}</ul>
     </div>}
     {task.recovery && <div className="rounded-lg border border-warning/20 bg-warning-soft px-2.5 py-2">
       <p className="font-semibold text-warning">已保留 {task.recovery.fileCount} 个待验收文件</p>

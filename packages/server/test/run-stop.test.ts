@@ -338,3 +338,35 @@ describe('角色与总控调用的独立生命周期', () => {
     }
   }, 12000);
 });
+describe('定点重试与回退保护', () => {
+  it('仅执行选定失败节点，保留失败历史，不调度无关就绪节点', async () => {
+    const { app, store, runId } = await createFixture({ seed: false });
+    try {
+      const run = buildRun(runId);
+      run.nodes['other'] = { ...run.nodes['impl-a']!, id: 'other', title: '无关就绪分支' };
+      run.nodeOrder.push('other');
+      await store.emit({ type: 'run.created', at: AT, runId, run });
+      await store.emit({ type: 'run.frozen', at: AT, runId });
+      await store.emit({ type: 'node.failed', at: AT, runId, nodeId: 'impl-a', reason: '首次失败记录' });
+      const response = await app.inject({ method: 'POST', url: '/api/runs/' + runId + '/retry-failed', payload: { nodeId: 'impl-a' } });
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json().resetNodes).toBe(1);
+      expect(store.snapshot.runs[runId]?.nodes.other?.startedAt).toBeUndefined();
+      const history = store.eventsForRun(runId);
+      expect(history.filter((event) => event.type === 'node.failed' && event.nodeId === 'impl-a')).toHaveLength(2);
+      expect(history.some((event) => event.type === 'node.reset' && event.nodeId === 'impl-a')).toBe(true);
+    } finally { await app.close(); }
+  });
+  it('下游有真实执行事实时拒绝清空该路径，不写入 reset 事件', async () => {
+    const { app, store, runId } = await createFixture({ seed: false });
+    try {
+      const run = buildRun(runId);
+      run.nodes['child'] = { ...run.nodes['impl-a']!, id: 'child', dependsOn: ['impl-a'], startedAt: AT };
+      run.nodeOrder.push('child');
+      await store.emit({ type: 'run.created', at: AT, runId, run });
+      const r = await app.inject({ method: 'POST', url: '/api/runs/' + runId + '/nodes/impl-a/reset', payload: {} });
+      expect(r.statusCode).toBe(409);
+      expect(store.eventsForRun(runId).some((e) => e.type === 'node.reset')).toBe(false);
+    } finally { await app.close(); }
+  });
+});

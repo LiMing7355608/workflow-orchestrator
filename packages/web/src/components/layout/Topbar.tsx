@@ -18,7 +18,7 @@ export function Topbar() {
       <div className="flex min-w-0 items-center gap-2 text-[12px]">
         <span className="studio-topbar-brand text-passive">SE Workflow</span>
         <ChevronRight className="studio-topbar-brand h-3.5 w-3.5 text-passive" strokeWidth={1.8} aria-hidden="true" />
-        <span className="truncate font-medium text-ink">{title}</span>
+        <span key={title} className="studio-route-name truncate font-medium text-ink">{title}</span>
       </div>
 
       <div className="flex items-center gap-3">

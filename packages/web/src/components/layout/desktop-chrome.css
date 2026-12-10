@@ -1,0 +1,83 @@
+/* Electron's environment variables are in CSS pixels, including with Windows display scaling.
+   The inset fallback only applies to the explicit Windows preload capability. */
+.studio-shell[data-window-chrome='windows'] {
+  --studio-titlebar-height: calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 36px));
+  padding-block-start: var(--studio-titlebar-height);
+}
+
+.studio-titlebar {
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--studio-titlebar-height);
+  overflow: hidden;
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-shell);
+  z-index: 60;
+  user-select: none;
+}
+
+.studio-titlebar-drag {
+  position: absolute;
+  top: env(titlebar-area-y, 0px);
+  left: env(titlebar-area-x, 0px);
+  width: env(titlebar-area-width, calc(100% - 150px));
+  height: env(titlebar-area-height, 36px);
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding-inline: .875rem;
+  color: var(--color-muted);
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .005em;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+.studio-shell[data-window-chrome='windows'] .studio-topbar {
+  top: var(--studio-titlebar-height);
+}
+
+.studio-shell[data-window-chrome='windows'] .studio-skip:focus {
+  top: calc(var(--studio-titlebar-height) + var(--gap-2));
+}
+
+.studio-shell[data-window-chrome='windows'] #workspace-content {
+  scroll-margin-block-start: calc(var(--studio-titlebar-height) + var(--studio-topbar) + var(--gap-2));
+}
+
+.studio-shell[data-window-chrome='windows'] .studio-topbar + #workspace-content {
+  min-height: calc(100dvh - var(--studio-titlebar-height) - var(--studio-topbar) - var(--studio-bottom-nav));
+}
+
+.studio-shell[data-window-chrome='windows'] #workspace-content:first-child {
+  min-height: calc(100dvh - var(--studio-titlebar-height) - var(--studio-bottom-nav));
+}
+
+.studio-shell[data-window-chrome='windows'] :is(.meeting-left, .meeting-right) {
+  top: calc(var(--studio-titlebar-height) + var(--studio-topbar) + var(--gap-2));
+}
+
+.studio-shell[data-window-chrome='windows'] .monitor-context {
+  inset-block-start: var(--studio-titlebar-height);
+  height: calc(100dvh - var(--studio-titlebar-height));
+}
+
+@media (width >= 40rem) {
+  .studio-shell[data-window-chrome='windows'] .studio-sidebar {
+    top: var(--studio-titlebar-height);
+  }
+}
+
+/* Mirror the run workspace's viewport-filled layout breakpoint. */
+@media (min-height: 470px) {
+  @container (min-width: 850px) {
+    .studio-shell[data-window-chrome='windows'] .run-surface {
+      height: calc(100dvh - var(--studio-titlebar-height));
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  .studio-titlebar { background: Canvas; color: CanvasText; }
+}

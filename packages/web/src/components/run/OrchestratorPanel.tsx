@@ -324,7 +324,7 @@ function PanelSurface({
         aria-hidden="true"
         onClick={onClose}
         className={cn(
-          'absolute inset-0 bg-ink/25 transition-opacity duration-150',
+          'absolute inset-0 bg-ink/25 transition-opacity duration-150 motion-reduce:transition-none',
           entered ? 'opacity-100' : 'opacity-0',
         )}
       />
@@ -344,7 +344,7 @@ function PanelSurface({
           boxShadow: '0 24px 64px -32px rgba(31, 35, 40, 0.45)',
         }}
         className={cn(
-          'relative flex flex-col overflow-hidden rounded-xl border border-line bg-surface outline-none transition-[opacity,transform] duration-150 ease-out',
+          'relative flex flex-col overflow-hidden rounded-xl border border-line bg-surface outline-none transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none motion-reduce:transform-none',
           entered ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0',
         )}
       >

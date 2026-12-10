@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { buildAgentArgv, createParser, type AgentEvent, type AgentProfile, type AgentRunRequest, type AgentRunner, type OrchestratorEvent, type RunFacts, type RunRole } from '@orchestrator/core';
+import { cliProcessStatusText, buildAgentArgv, createParser, type AgentEvent, type AgentProfile, type AgentRunRequest, type AgentRunner, type OrchestratorEvent, type RunFacts, type RunRole } from '@orchestrator/core';
 import { chooseReasoning, offerReasoning, raiseReasoning, reasoningRequest, withReasoning, type ReasoningReceipt, type ResolveReasoning } from './reasoning.js';
 
 export interface AgentInterval {
@@ -119,7 +119,12 @@ export class AgentActivity {
           };
           const invoke = async (input: AgentRunRequest) => {
             const parser = agent ? createParser(agent.launch.parser) : undefined;
-            const result = await runner.run(agent ? withReasoning(agent, input, interval.reasoning?.level) : input, (chunk) => {
+            const monitored: AgentRunRequest = { ...input, onProcessStatus: phase => {
+              interval.progress = cliProcessStatusText[phase];
+              this.notify(run.id);
+              input.onProcessStatus?.(phase);
+            }};
+            const result = await runner.run(agent ? withReasoning(agent, monitored, interval.reasoning?.level) : monitored, (chunk) => {
               onChunk(chunk);
               if (parser) consume(parser.push(chunk));
             });

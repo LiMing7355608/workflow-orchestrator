@@ -1,13 +1,16 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { copyFile, lstat, mkdir, readdir, rename, rm } from 'node:fs/promises';
+import { copyFile, link, lstat, mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { isWorkspaceFilePath, type SavedTaskFiles, type TaskDeliverable } from '@orchestrator/core';
 import { extract } from 'tar';
 import { isMissing, projectOutputPath, projectRunPath, writeAtomic } from './project-files.js';
+
+import { prepareLauncher, archiveFilename } from './project-launch.js';
+import { archiveSafePath, writeProjectZip } from './project-zip.js';
 
 const git = promisify(execFile);
 const FILES_SHOWN = 100;
@@ -127,7 +130,7 @@ async function listFiles(root: string): Promise<Pick<SavedTaskFiles, 'files' | '
 
 export async function saveIntegratedDelivery(
   root: string, runId: string, commit: string, planned: Iterable<TaskDeliverable>,
-  onArchiveError?: (error: unknown) => void,
+  onArchiveError?: (error: unknown) => void, projectTitle = basename(root), generation = 1,
 ): Promise<SavedTaskFiles> {
   if (!/^[a-f0-9]{40,64}$/i.test(commit)) throw new Error('无法确定集成提交。');
   const revision = randomUUID();
@@ -139,11 +142,16 @@ export async function saveIntegratedDelivery(
   const opts = { cwd: root, windowsHide: true, timeout: 120_000 };
   try {
     await git('git', ['archive', '--format=tar', '-o', tar, commit], opts);
+    const archiveNames = new Map<string,string>();
     await extract({
       cwd: stage, file: tar, strict: true,
-      filter: (path, entry) =>
-        isWorkspaceFilePath(path.replace(/\/$/, '')) &&
-        'type' in entry && (entry.type === 'File' || entry.type === 'Directory'),
+      filter: (path, entry) => {
+        const name=path.replace(/\/$/,'');
+        if (!archiveSafePath(name) || !('type' in entry) || !['File','Directory'].includes(entry.type)) return false;
+        const key=name.normalize('NFC').toLowerCase();
+        if (archiveNames.has(key) && archiveNames.get(key)!==name) throw new Error('交付文件名在 Windows 上冲突：'+name);
+        archiveNames.set(key,name);return true;
+      },
     });
     for (const item of planned) {
       const saved = await checkedEntry(stage, item.path);
@@ -152,14 +160,18 @@ export async function saveIntegratedDelivery(
       }
     }
     const listing = await listFiles(stage);
+    const fileName = archiveFilename(projectTitle, revision, generation);
+    const launcher = await prepareLauncher(stage, projectTitle, 'v'+generation+'-'+revision.replace(/-/g,'').slice(0,10));
     await rename(stage, target);
     try {
       const outputDir = await projectRunPath(root, runId, 'output');
       await mkdir(outputDir, { recursive: true });
       const versionedZip = await projectRunPath(root, runId, 'output', revision + '.zip');
       const zip = await projectRunPath(root, runId, 'output.zip');
-      await git('git', ['archive', '--format=zip', '-o', generatedZip, commit], opts);
+      await writeProjectZip(target, generatedZip);
       await rename(generatedZip, versionedZip);
+      const namedZip=join(await projectOutputPath(root,runId),fileName); // generated safe basename; exclusive creation below
+      await link(versionedZip,namedZip).catch(async () => { await copyFile(versionedZip,namedZip,1); });
       const alias = await projectRunPath(root, runId, revision + '.alias.tmp');
       try {
         await copyFile(versionedZip, alias);
@@ -167,7 +179,7 @@ export async function saveIntegratedDelivery(
       } finally {
         await rm(alias, { force: true });
       }
-      await writeAtomic(join(outputDir, 'current.json'), JSON.stringify({ revision, commit, ...listing }, null, 2) + '\n');
+      await writeAtomic(join(outputDir, 'current.json'), JSON.stringify({ revision, commit, filename: fileName, launcher, ...listing }, null, 2) + '\n');
     } catch (error) {
       onArchiveError?.(error);
     }

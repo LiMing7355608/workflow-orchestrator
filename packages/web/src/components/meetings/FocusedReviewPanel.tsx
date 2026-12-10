@@ -31,11 +31,10 @@ export function FocusedReviewPanel({ room, onAdjudicate }: { room: MeetingView; 
           {[...history].reverse().map((item) => <option key={item.number} value={item.number}>研判 {item.number}</option>)}
         </select>} />
     </div>
-    <ol className="grid grid-cols-2 gap-px border-y border-line bg-line sm:grid-cols-5" aria-label="会议研判阶段">
+    <ol className="meeting-phase-track" aria-label="会议研判阶段">
       {stages.map((item, index) => <li key={item} aria-current={index === phase ? 'step' : undefined}
-        className={index === phase ? 'flex min-w-0 items-center gap-1 bg-accent-soft px-2 py-2 text-xs font-semibold text-accent' :
-          'flex min-w-0 items-center gap-1 bg-surface px-2 py-2 text-xs text-muted'}>
-        {index < phase && <Check aria-hidden="true" className="size-3 shrink-0 text-success" />}{phaseTitles[item]}
+        data-past={index < phase}>
+        <span className="meeting-phase-mark" aria-hidden="true">{index < phase ? <Check size={12} /> : index + 1}</span>{phaseTitles[item]}
       </li>)}
     </ol>
     <div className="studio-panel-padded space-y-3">

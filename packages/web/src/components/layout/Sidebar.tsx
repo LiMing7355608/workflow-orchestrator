@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef } from 'react';
+import { moveNavigationMarker } from './nav-motion';
 import { Plus, Workflow } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { buttonStyles } from '../ui/Button';
@@ -6,6 +8,21 @@ import { matchesNavigation, navigation } from './navigation';
 
 export function Sidebar() {
   const { pathname } = useLocation();
+  const navRef = useRef<HTMLElement>(null);
+  const previousMarker = useRef<HTMLElement | null>(null);
+  const flight = useRef<Animation>();
+  const section = navigation.flatMap((group) => group.items).find(({ to }) => matchesNavigation(pathname, to))?.to;
+  useLayoutEffect(() => {
+    const marker = navRef.current?.querySelector<HTMLElement>('[aria-current="page"] .studio-nav-marker') ?? null;
+    const previousFlight = flight.current;
+    // Measure the previous in-flight location before cancelling, for fast successive clicks.
+    flight.current = moveNavigationMarker(previousMarker.current, marker,
+      document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    previousFlight?.cancel();
+    previousMarker.current = marker;
+  }, [section]);
+  useLayoutEffect(() => () => flight.current?.cancel(), []);
+
   return <aside className="studio-sidebar">
     <div className="studio-sidebar-header">
       <Link to="/" className="studio-brand" aria-label="Workflow Orchestrator 工作台">
@@ -17,11 +34,12 @@ export function Sidebar() {
         <span className="studio-nav-label">新建运行</span>
       </Link>
     </div>
-    <nav className="studio-nav" aria-label="主导航">
+    <nav ref={navRef} className="studio-nav" aria-label="主导航">
       {navigation.map((group) => <div key={group.label} className="studio-nav-group">
         <p className="studio-nav-caption">{group.label}</p>
         {group.items.map(({ to, label, short, icon: Icon }) => <Link key={to} to={to} title={label} aria-label={label}
           aria-current={matchesNavigation(pathname, to) ? 'page' : undefined} className="studio-nav-item">
+          <span className="studio-nav-marker" aria-hidden="true" />
           <Icon className="size-4 shrink-0" aria-hidden="true" strokeWidth={1.8} />
           <span className="studio-nav-label">{label}</span>
           <span className="studio-nav-short" aria-hidden="true">{short}</span>

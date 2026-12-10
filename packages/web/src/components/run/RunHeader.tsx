@@ -17,6 +17,7 @@ import { Button } from '../ui/Button';
 import { Progress } from '../ui/Progress';
 import { RunStatusBadge } from './RunStatusBadge';
 import { StageProgress } from './StageProgress';
+import './run-header.css';
 
 function progressTone(
   status: WorkflowRunDetail['status'],
@@ -138,77 +139,35 @@ export function RunHeader({
   }
 
   return (
-    <div className={cn('bg-surface', className)}>
-      {notice ? (
-        // 轻量提示：一行 Badge，不用 alert 打断操作，也不占版面
-        <div className="flex items-center gap-2 px-6 pt-2 max-[900px]:px-4">
-          <Badge tone={notice.tone} dot>
-            {notice.text}
-          </Badge>
-        </div>
-      ) : null}
-
-      <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 px-6 py-2.5 max-[900px]:px-4">
+    <div className={cn('run-header bg-surface', className)}>
+      <div className="run-header-identity">
         <Link
           to="/runs"
           aria-label="返回运行记录"
           title="返回运行记录"
-          className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-subtle hover:text-ink"
+          className="grid size-8 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-subtle hover:text-ink"
         >
-          <ArrowLeft className="h-4 w-4" strokeWidth={1.8} />
+          <ArrowLeft className="size-4" strokeWidth={1.8} aria-hidden="true" />
         </Link>
 
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <h1 className="truncate text-[16px] font-semibold tracking-[-0.015em] text-ink">
-            {run.title}
-          </h1>
-          <RunStatusBadge status={run.status} hasGraph={run.nodes.length > 0} />
-        </div>
+        <h1 className="run-header-title" title={run.title}>{run.title}</h1>
 
-        <div className="hidden items-center gap-3 text-[10px] text-passive min-[1200px]:flex">
-          <span className="inline-flex items-center gap-1">
-            <GitBranch className="h-3 w-3" strokeWidth={1.8} />
-            规格 {run.specVersion}
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <Boxes className="h-3 w-3" strokeWidth={1.8} />
-            {run.nodeCount} 节点
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <CalendarClock className="h-3 w-3" strokeWidth={1.8} />
-            {formatRelativeTime(run.updatedAt)}
-          </span>
-        </div>
-
-        <div className="ml-auto flex items-center gap-4 max-[1000px]:gap-2">
-          <StageProgress
-            compact
-            stage={run.stage}
+        <div className="run-header-actions">
+          <RunStatusBadge
             status={run.status}
-            className="max-[1000px]:hidden"
+            hasGraph={run.nodes.length > 0}
+            className="shrink-0 whitespace-nowrap"
           />
-
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] tabular-nums text-passive">
-              {run.progress}%
-            </span>
-            <Progress
-              value={run.progress}
-              tone={progressTone(run.status)}
-              label={`${run.title} 整体进度`}
-              className="w-[90px] max-[700px]:w-[60px]"
-            />
-          </div>
-
           {canStop ? (
             <Button
-              variant="danger"
+              variant="secondary"
               size="sm"
+              className="hover:border-danger/25 hover:bg-danger-soft text-danger"
               onClick={() => void handleStop()}
               disabled={pending !== null}
               title="终止正在执行的 Agent 并停止本轮推进"
             >
-              <Square className="h-3 w-3" strokeWidth={2.4} />
+              <Square className="size-3" strokeWidth={2} aria-hidden="true" />
               {pending === 'stop' ? '停止中…' : '停止'}
             </Button>
           ) : canResume ? (
@@ -222,12 +181,45 @@ export function RunHeader({
                   : '从中断处继续推进'
               }
             >
-              <Play className="h-3 w-3" strokeWidth={2.4} />
+              <Play className="size-3" strokeWidth={2} aria-hidden="true" />
               {pending === 'resume' ? '处理中…' : resumeLabel}
             </Button>
           ) : null}
         </div>
       </div>
+
+      <div className="run-header-context">
+        <StageProgress compact stage={run.stage} status={run.status} className="run-header-stages" />
+        <div className="run-header-progress">
+          <Progress
+            value={run.progress}
+            tone={progressTone(run.status)}
+            label="整体运行进度"
+            className="h-1 w-14"
+          />
+          <span className="min-w-[3ch] text-right tabular-nums">{run.progress}%</span>
+        </div>
+        <div className="run-header-metadata">
+          <span className="inline-flex items-center gap-1">
+            <GitBranch className="size-3" strokeWidth={1.8} aria-hidden="true" />
+            规格 {run.specVersion}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Boxes className="size-3" strokeWidth={1.8} aria-hidden="true" />
+            {run.nodeCount} 节点
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <CalendarClock className="size-3" strokeWidth={1.8} aria-hidden="true" />
+            {formatRelativeTime(run.updatedAt)}
+          </span>
+        </div>
+      </div>
+
+      {notice ? (
+        <div className="run-header-notice" role="status">
+          <Badge tone={notice.tone} dot>{notice.text}</Badge>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -15,7 +15,7 @@ import { createPortal } from 'react-dom';
 import {
   decideApproval,
   sendNodeMessage, nodeMessageStatus, stopNodeMessage,
-  resetNode,
+  resetNode, retryFailedNode,
   runNode,
   stopNode,
 } from '../../lib/api';
@@ -32,7 +32,7 @@ import type {
 import { AgentChip } from '../agents/AgentChip';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
-import { CollapsibleText } from '../ui/CollapsibleText';
+import { ReadableReply } from '../ui/ReadableReply';
 import { NodeTimeline } from './NodeTimeline';
 import { NodeSubDAG } from './NodeSubDAG';
 /**
@@ -182,7 +182,7 @@ function PanelSurface({
         aria-hidden="true"
         onClick={onClose}
         className={cn(
-          'absolute inset-0 bg-ink/25 transition-opacity duration-150',
+          'absolute inset-0 bg-ink/25 transition-opacity duration-150 motion-reduce:transition-none',
           entered ? 'opacity-100' : 'opacity-0',
         )}
       />
@@ -202,7 +202,7 @@ function PanelSurface({
           boxShadow: '0 24px 64px -32px rgba(31, 35, 40, 0.45)',
         }}
         className={cn(
-          'relative flex flex-col overflow-hidden rounded-xl border border-line bg-surface outline-none transition-[opacity,transform] duration-150 ease-out',
+          'relative flex flex-col overflow-hidden rounded-xl border border-line bg-surface outline-none transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none motion-reduce:transform-none',
           entered ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0',
         )}
       >
@@ -248,12 +248,7 @@ function PanelSurface({
             <details className="rounded-lg border border-line bg-subtle/25 px-2.5 py-1.5">
               <summary className="cursor-pointer text-xs font-medium text-ink">任务要求与产物</summary>
               <div className="mt-1 pr-2" role="region" aria-label="节点任务说明" tabIndex={0}>
-                <CollapsibleText
-                  text={node.description}
-                  lines={3}
-                  threshold={60}
-                  className="mt-0.5 text-[12px] leading-5 text-muted"
-                />
+                <ReadableReply text={node.description} previewAt={Infinity} />
                 <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-muted">
                   <AgentChip agentId={node.agentId} label={node.agent} textClassName="text-ink" iconClassName="h-3.5 w-3.5" />
                   <MetaItem label="耗时" value={formatDuration(node.durationMs)} />
@@ -451,6 +446,16 @@ function NodeActions({
   async function dispatch(action: NodeAction) {
     setBusy(action);
     setError(null);
+    if (action === 'run' && status === 'failed') {
+      try {
+        const result = await retryFailedNode(runId, nodeId);
+        const node = result.run.nodes.find((item) => item.id === nodeId);
+        if (node?.failureReason) setError('本次重试仍未通过：' + node.failureReason);
+        onDone?.();
+      } catch (error) { setError(error instanceof Error ? error.message : '定点重试未完成。'); }
+      finally { setBusy(null); }
+      return;
+    }
     const ok =
       action === 'run'
         ? await runNode(runId, nodeId)
@@ -472,11 +477,12 @@ function NodeActions({
         {canRun ? (
           <Button
             size="sm"
+            title={status === 'failed' ? '仅运行此节点；失效的下游需重新审查、审批，无关分支不会启动。' : undefined}
             onClick={() => void dispatch('run')}
             disabled={busy !== null}
           >
             <Play className="h-3 w-3" strokeWidth={1.8} />
-            {busy === 'run' ? '运行中…' : '运行此节点'}
+            {busy === 'run' ? '运行中…' : status === 'failed' ? '仅重试此节点' : '运行此节点'}
           </Button>
         ) : null}
 
