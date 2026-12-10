@@ -101,3 +101,21 @@ describe('会话参数拼装', () => {
     expect(argv.some((arg) => arg.includes('nodes'))).toBe(false);
   });
 });
+
+describe('OpenCode 工作目录', () => {
+  const opencode = DEFAULT_AGENT_PROFILES.find((agent) => agent.id === 'opencode')!;
+
+  it('将含空格的工作目录作为单个参数传给 OpenCode', () => {
+    expect(buildAgentArgv(opencode, {
+      workdir: '/projects/game workspace',
+      model: 'opencode/big-pickle',
+    })).toEqual([
+      'opencode', 'run', '--format', 'json', '--dir=/projects/game workspace',
+      '-m', 'opencode/big-pickle',
+    ]);
+  });
+
+  it('未指定工作目录时省略目录参数', () => {
+    expect(buildAgentArgv(opencode)).toEqual(['opencode', 'run', '--format', 'json']);
+  });
+});

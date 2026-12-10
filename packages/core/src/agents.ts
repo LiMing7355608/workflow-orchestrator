@@ -337,7 +337,8 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
     logo: '/logos/opencode.svg',
     launch: {
       bin: 'opencode',
-      args: ['run', '--format', 'json'],
+      // OpenCode can use the inherited PWD even when spawn sets cwd.
+      args: ['run', '--format', 'json', '--dir={workdir}'],
       stdin: true,
       parser: 'opencode-json',
       modelArgs: ['-m', '{model}'],
