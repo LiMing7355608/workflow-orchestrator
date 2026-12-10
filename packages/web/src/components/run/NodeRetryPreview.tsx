@@ -1,6 +1,6 @@
 import { ArrowRight, GitBranch, Play } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { fetchNodeRetryPreview, retryFailedNode, type NodeRetryPreview, type PullRetryGuard } from '../../lib/api';
+import { fetchNodeRetryPreview, confirmRetryWithReceipt, getRetryReceipt, getRetryReceipts, type NodeRetryReceipt, type NodeRetryPreview, type PullRetryGuard } from '../../lib/api';
 import { nodeStatusMeta } from '../../lib/workflow-meta';
 import { Button } from '../ui/Button';
 
@@ -30,6 +30,42 @@ export function RetryScopeSummary({ preview }: { preview: NodeRetryPreview }) {
       </div>;
     })}
   </div>;
+}
+
+const phaseLabel:Record<NodeRetryReceipt['state'],string>={accepted:'已登记',running:'处理中',succeeded:'节点已完成',failed:'未通过',unknown:'结果待核实'};
+const inMemoryKeys=new Map<string,{scope:string;id:string}>();
+function retryKey(key:string,scope:string){
+  let last=inMemoryKeys.get(key);
+  try{const raw=localStorage.getItem(key);if(raw)last=JSON.parse(raw);}catch{/* browser storage unavailable */}
+  if(last?.scope===scope && typeof last.id==='string')return last.id;
+  const next={scope,id:crypto.randomUUID()};
+  inMemoryKeys.set(key,next);try{localStorage.setItem(key,JSON.stringify(next));}catch{/* retain in-memory fallback */}
+  return next.id;
+}
+function forgetKey(key:string,id:string){
+  if(inMemoryKeys.get(key)?.id===id)inMemoryKeys.delete(key);
+  try{if(JSON.parse(localStorage.getItem(key)??'null')?.id===id)localStorage.removeItem(key);}catch{/* optional */}
+}
+
+export function NodeRetryReceiptHistory({runId,nodeId}:{runId:string;nodeId:string}){
+  const dialog=useRef<HTMLDialogElement>(null),title=useId(),request=useRef(0);
+  const [list,setList]=useState<NodeRetryReceipt[]|null>(null),[error,setError]=useState('');
+  useEffect(()=>{request.current++;setList(null);setError('');dialog.current?.close();},[runId,nodeId]);
+  async function refresh(){
+    const seq=++request.current;setList(null);setError('');
+    try{const page=await getRetryReceipts(runId,nodeId);if(seq===request.current)setList(page.receipts);}
+    catch(e){if(seq===request.current)setError(e instanceof Error?e.message:'读取失败');}
+  }
+  return <><Button size="sm" variant="secondary" aria-haspopup="dialog" onClick={()=>{dialog.current?.showModal();void refresh();}}>重跑回执</Button>
+    <dialog ref={dialog} className="studio-dialog !w-[min(33rem,calc(100%-1.75rem))]" aria-labelledby={title} data-node-retry-receipts>
+      <h2 id={title}>重跑回执</h2><p className="text-xs text-muted">最近 20 次人工确认。刷新只查记录，不会重跑节点。</p>
+      {error?<p role="alert">{error}</p>:list===null?<p role="status">正在读取…</p>:list.length===0?<p>暂无回执。早期版本的操作不会补记。</p>:
+        <ol className="max-h-72 space-y-2 overflow-auto">{list.map(r=><li key={r.requestId} className="rounded-xl bg-subtle p-3 text-xs">
+          <strong>{phaseLabel[r.state]}</strong> · <time dateTime={r.updatedAt}>{new Date(r.updatedAt).toLocaleString()}</time>
+          <p>{r.message}</p><small className="select-all text-muted">请求编号：{r.requestId}</small>
+        </li>)}</ol>}
+      <div className="studio-actions justify-end"><Button size="sm" variant="secondary" onClick={()=>void refresh()}>刷新回执</Button><Button size="sm" onClick={()=>dialog.current?.close()}>关闭</Button></div>
+    </dialog></>;
 }
 
 export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled, prGuard }: {
@@ -84,15 +120,23 @@ export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled, prGuar
     if (!preview?.allowed || loading || submitting) return;
     setSubmitting(true);
     setError(undefined);
+    const storageKey='wf:node-retry:'+JSON.stringify([runId,nodeId]);
+    const requestId=retryKey(storageKey,JSON.stringify([preview.token,prGuard?.url,prGuard?.headSha,prGuard?.signal]));
     try {
-      const response = await retryFailedNode(runId, nodeId, preview.token, prGuard);
-      const node = response.run.nodes.find((item) => item.id === nodeId);
-      if (node?.failureReason) setResultMessage('本次重跑仍未通过：' + node.failureReason);
+      const {receipt}=await confirmRetryWithReceipt(runId,nodeId,preview.token,requestId,prGuard);
+      setResultMessage(phaseLabel[receipt.state]+'：'+receipt.message);
+      if(receipt.state==='succeeded'||receipt.state==='failed')forgetKey(storageKey,requestId);
       dialogRef.current?.close();
       onDone?.();
     } catch (cause) {
       setPreview(null);
-      setError(cause instanceof Error ? cause.message : '定点重跑未完成，请刷新范围后再试。');
+      try{
+        const {receipt}=await getRetryReceipt(runId,nodeId,requestId);
+        setError(phaseLabel[receipt.state]+'：'+receipt.message+' 本次只查询回执，没有重新提交。');
+      }catch{
+        setError('暂时无法确认结果，请先查看节点的「重跑回执」。没有自动重试。请求编号：'+requestId+
+          (cause instanceof Error?'（'+cause.message+'）':''));
+      }
       onDone?.();
     } finally {
       setSubmitting(false);
@@ -103,7 +147,7 @@ export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled, prGuar
     <Button size="sm" aria-haspopup="dialog" onClick={open} disabled={disabled}>
       <GitBranch className="size-3.5" aria-hidden="true" />预览重跑
     </Button>
-    {resultMessage && <span className="text-xs text-danger" role="status">{resultMessage}</span>}
+    {resultMessage && <span className="text-xs text-muted" role="status">{resultMessage}</span>}
     <dialog ref={dialogRef} className="studio-dialog !w-[min(35rem,calc(100%-1.75rem))]" data-node-retry-preview
       aria-labelledby={headingId} aria-describedby={descId}
       onCancel={(event) => { event.preventDefault(); close(); }}>

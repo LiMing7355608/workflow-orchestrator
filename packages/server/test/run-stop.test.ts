@@ -254,6 +254,52 @@ describe('POST /api/runs/:id/resume', () => {
 });
 
 describe('角色与总控调用的独立生命周期', () => {
+  it('节点按绑定显示留言、对话和仅当前回复可停止；不会把原生 ID 交给前端', async () => {
+    vi.stubEnv('AGENT_RUNNER', 'mock');
+    vi.stubEnv('AGENT_WORKSPACE', 'temp');
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    let activeSignal: AbortSignal | undefined;
+    const { app, store, runId } = await createFixture({ seed: false, runner: {
+      async run({ signal }) {
+        activeSignal = signal;
+        entered();
+        await gate;
+        return { ok: true, output: 'late', exitCode: 0 };
+      },
+    } });
+    const run = buildRun(runId);
+    run.nodes['impl-a']!.agentId = 'codex';
+    const prefix = '/api/runs/' + runId + '/nodes/';
+    const url = prefix + 'impl-a/messages';
+    try {
+      await store.emit({ type: 'run.created', at: AT, runId, run });
+      const approval = (await app.inject(prefix + 'approval-a/messages/status')).json().capabilities;
+      expect(approval).toMatchObject({ mode: 'notes-only', nextExecutionNote: false, canStop: false, executionStream: false });
+      await store.emit({ type: 'agent.session', at: AT, runId, nodeId: 'impl-a', agentId: 'foreign-agent', sessionId: 'private-other-session' });
+      const unbound = (await app.inject(url + '/status')).json();
+      expect(unbound.capabilities).toMatchObject({ mode: 'dialogue', executionResume: 'none', canStop: false, nextExecutionNote: true });
+      const turn = app.inject({ method: 'POST', url, payload: { text: '核对结果', expectedAgentId: 'codex' } }).then(result => result);
+      await started;
+      const status = await app.inject(url + '/status');
+      const caps = status.json().capabilities;
+      expect(caps).toMatchObject({ canStop: true, canSteer: false });
+      expect(status.body).not.toContain('private-other-session');
+      const payload = { expectedAgentId: 'codex', turnId: caps.stopTurnId };
+      expect((await app.inject({ method: 'POST', url: url + '/stop', payload })).json().requested).toBe(true);
+      expect(activeSignal?.aborted).toBe(true);
+      expect((await app.inject({ method: 'POST', url: url + '/stop', payload })).json().requested).toBe(false);
+      finish();
+      expect((await turn).statusCode).toBe(200);
+      expect((await app.inject(url + '/status')).json()).toMatchObject({ pending: false, capabilities: { canStop: false, stopping: false } });
+      expect(store.eventsForRun(runId).some(event => event.type === 'node.message' && event.text === 'late')).toBe(false);
+    } finally {
+      finish();
+      await app.close();
+    }
+  }, 12000);
   it('断开浏览器不取消角色；停止指定角色后等实际退出再删除，不写入迟到的回复', async () => {
     vi.stubEnv('AGENT_RUNNER', 'mock');
     vi.stubEnv('AGENT_WORKSPACE', 'temp');
@@ -286,8 +332,16 @@ describe('角色与总控调用的独立生命周期', () => {
       expect((await app.inject({ method: 'POST', url: url + '/roles/review/stop' })).json().requested).toBe(false);
       expect((await app.inject({ method: 'POST', url: url + '/messages/stop' })).json().requested).toBe(false);
       expect(activeSignal?.aborted).toBe(false);
-      expect((await app.inject({ method: 'POST', url: url + '/roles/product/stop' })).json().requested).toBe(true);
+      const caps = (await app.inject(url + '/roles/product/messages')).json().capabilities;
+      expect(caps).toMatchObject({ mode: 'dialogue', replyDelivery: 'final', canStop: true, canSteer: false, executionResume: 'none' });
+      const stopUrl = url + '/roles/product/stop';
+      expect((await app.inject({ method: 'POST', url: stopUrl, payload: { turnId: 'stale-turn' } })).json().requested).toBe(false);
+      expect(activeSignal?.aborted).toBe(false);
+      const payload = { expectedAgentId: 'codex', turnId: caps.stopTurnId };
+      expect((await app.inject({ method: 'POST', url: stopUrl, payload })).json().requested).toBe(true);
       expect(activeSignal?.aborted).toBe(true);
+      expect((await app.inject({ method: 'POST', url: stopUrl, payload })).json().requested).toBe(false);
+      expect((await app.inject(url + '/roles/product/messages')).json().capabilities).toMatchObject({ canStop: false, stopping: true });
       await app.inject({ method: 'POST', url: url + '/stop' });
       const deleting = app.inject({ method: 'DELETE', url }).then((response) => response);
       await new Promise((resolve) => setTimeout(resolve, 80));

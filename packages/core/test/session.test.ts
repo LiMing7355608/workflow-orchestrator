@@ -28,6 +28,14 @@ function node(partial: Partial<NodeFacts> = {}): NodeFacts {
   };
 }
 
+it('never passes a captured native session to a different agent or to a disabled resume capability', () => {
+  const facts = node({ attempts: 1, nativeSessionAgentId: 'dsh-acp', nativeSessionId: 'provider-owned' });
+  expect(resolveSession(agentOf('claude'), facts).resumable).toBe(false);
+  const agent = agentOf('dsh-acp');
+  expect(resolveSession({...agent,capabilities:{...agent.capabilities,resume:false}}, facts).resumable).toBe(false);
+  expect(resolveSession(agent, {...facts,nativeSessionAgentId:undefined}).resumable).toBe(false);
+});
+
 describe('会话解析：续跑判定', () => {
   it("derive 为 none 的平台永远不续跑", () => {
     // workbuddy 的 profile 声明 derive: 'none'
@@ -56,7 +64,7 @@ describe('会话解析：续跑判定', () => {
   it('hooked 平台捕获到原生会话 id 时续跑', () => {
     const result = resolveSession(
       agentOf('dsh-acp'),
-      node({ attempts: 1, nativeSessionId: 'acp-session-7' }),
+      node({ attempts: 1, nativeSessionAgentId: 'dsh-acp', nativeSessionId: 'acp-session-7' }),
     );
 
     expect(result.resumable).toBe(true);

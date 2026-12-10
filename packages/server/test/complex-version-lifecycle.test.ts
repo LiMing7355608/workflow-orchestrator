@@ -125,13 +125,29 @@ it('parallel DAG → deterministic rejection/rework → active cancellation + se
       expect(view.diff).toContain('+<title>V1-FIXED</title>');
       expect(view.diff).not.toContain('DRAFT');
     };
-    await assertPageDiff();
+    const attemptUrl='/api/runs/'+first+'/nodes/page/attempts';
+    const historyCheck=async()=>{
+      const get=async(path:string)=>(await app!.app.inject(path)).json();
+      const history=await get(attemptUrl);
+      expect(history.attempts.map((a:{number:number;commit:string;scope:string})=>[a.number,a.commit,a.scope]))
+        .toEqual([[1,publishedPages[0],'published'],[2,publishedPages[1],'published']]);
+      expect(history.recovery.mode).toBe('fresh'); // fixture never emitted a native session
+      const one=await get(attemptUrl+'/1/diff'),two=await get(attemptUrl+'/2/diff');
+      expect(one.source).toBe('attempt'); expect(one.diff).toContain('+<title>DRAFT</title>');
+      expect(two.source).toBe('attempt'); expect(two.diff).toContain('+<title>V1-FIXED</title>');
+      const patch=await get(attemptUrl+'/compare?from=1&to=2');
+      expect(patch).toMatchObject({scope:'commit-to-commit',comparison:{baseCommit:publishedPages[0],commit:publishedPages[1]}});
+      expect(patch.diff).toContain('-<title>DRAFT</title>'); expect(patch.diff).toContain('+<title>V1-FIXED</title>');
+      expect((await app!.app.inject(attemptUrl+'/compare?from=2&to=1')).statusCode).toBe(400);
+      expect((await app!.app.inject(attemptUrl+'/3/diff')).statusCode).toBe(404);
+    };
+    await assertPageDiff(); await historyCheck();
     phase='stop during active work, reopen journal, resume, human gate';
     expect((await post('/api/runs/'+first+'/stop')).statusCode).toBe(200);
     expect(abortedPack).toBe(true);
     await wait(()=>expect(app!.store.eventsForRun(first).some(e=>e.type==='node.interrupted'&&e.nodeId==='pack')).toBe(true));
     await app.app.close();app=undefined;app=await boot();
-    await assertPageDiff();
+    await assertPageDiff(); await historyCheck();
     const replayed = (await app.app.inject('/api/runs/'+first)).json().nodes;
     expect(replayed.find((n:{ id:string })=>n.id==='page-check')).toMatchObject({reviewVerdict:'approved',dispatch:reviewedDispatch});
     expect(replayed.find((n:{ id:string })=>n.id==='pack')).not.toHaveProperty('dispatch');

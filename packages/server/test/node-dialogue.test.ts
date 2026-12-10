@@ -70,10 +70,12 @@ describe('节点对话', () => {
       const url = base + 'impl-account/messages';
       const pending = Promise.resolve(app.inject({ method: 'POST', url, payload: { text: '继续解释。' } }));
       await started;
-      expect((await app.inject(url + '/status')).json()).toEqual({ pending: true });
-      expect((await app.inject({ method: 'POST', url: url + '/stop' })).json()).toEqual({ ok: true, requested: true });
+      const status = (await app.inject(url + '/status')).json();
+      expect(status).toMatchObject({ pending: true, capabilities: { canStop: true, stopTurnId: expect.any(String) } });
+      expect((await app.inject({ method: 'POST', url: url + '/stop', payload: { turnId: 'expired-turn' } })).json()).toEqual({ ok: true, requested: false });
+      expect((await app.inject({ method: 'POST', url: url + '/stop', payload: { turnId: status.capabilities.stopTurnId } })).json()).toEqual({ ok: true, requested: true });
       expect((await pending).json().run.nodeConversations['impl-account'].at(-1).text).toContain('已停止');
-      expect((await app.inject(url + '/status')).json()).toEqual({ pending: false });
+      expect((await app.inject(url + '/status')).json()).toMatchObject({ pending: false, capabilities: { canStop: false } });
       const approvals = store.snapshot.approvals;
       const system = await app.inject({ method: 'POST', url: base + 'approval-contacts/messages', payload: { text: '为什么要审批？' } });
       expect(system.statusCode).toBe(200);

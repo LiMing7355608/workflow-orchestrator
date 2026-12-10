@@ -270,6 +270,8 @@ export interface NodeFacts {
    * 流式输出里，晚一步不落账就永久丢了。
    */
   nativeSessionId?: string;
+  /** Identity of the provider that emitted this native session ID. */
+  nativeSessionAgentId?: string;
   /**
    * 最近一次续跑时实际传给 CLI 的会话 id。
    *
@@ -718,6 +720,8 @@ export interface NodeView {
   artifactFiles?: string[];
   /** 原生会话 id，透出给前端展示与「从这一轮续跑」的入口 */
   nativeSessionId?: string;
+  /** Identity of the provider that emitted this native session ID. */
+  nativeSessionAgentId?: string;
   /** 已合并所在的集成分支；没合成功过或缺省 */
   mergedBranch?: string;
 }
