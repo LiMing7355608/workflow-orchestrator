@@ -84,7 +84,7 @@ function downstreamIds(run: RunFacts, nodeId: string): string[] {
  * 这一步是「回退不改变图结构」的关键——边集永远不动，
  * 只有事实被清空重新累积，因此 DAG 始终保持无环。
  */
-function resetNode(run: RunFacts, nodeId: string): string[] {
+function resetNode(run: RunFacts, nodeId: string, retryDelivery = false): string[] {
   const affected = [nodeId, ...downstreamIds(run, nodeId)].filter((id) => run.nodes[id]);
   for (const id of affected) {
     const node = run.nodes[id]!;
@@ -101,7 +101,8 @@ function resetNode(run: RunFacts, nodeId: string): string[] {
       delivery: undefined,
       publishedCommit: undefined,
       verifiedInputs: undefined,
-      mergedBranch: undefined,
+      mergedBranch: retryDelivery && id === nodeId ? node.mergedBranch : undefined,
+      mergeReceipt: retryDelivery && id === nodeId ? node.mergeReceipt : undefined,
       attempts: node.attempts + Number(id === nodeId),
     };
   }
@@ -109,10 +110,10 @@ function resetNode(run: RunFacts, nodeId: string): string[] {
   return affected;
 }
 
-function resetNodeState(state: ProjectState, runId: string, nodeId: string): ProjectState {
+function resetNodeState(state: ProjectState, runId: string, nodeId: string, retryDelivery = false): ProjectState {
   let affected: string[] = [];
   const next = withRun(state, runId, (run) => {
-    affected = resetNode(run, nodeId);
+    affected = resetNode(run, nodeId, retryDelivery);
   });
   return {
     ...next,
@@ -337,7 +338,7 @@ export function reduce(
       });
 
     case 'node.reset':
-      return resetNodeState(state, event.runId, event.nodeId);
+      return resetNodeState(state, event.runId, event.nodeId, event.retryDelivery);
 
     case 'dag.amended':
       // 图结构改动走独立事件，并在 facts 里留一条审计流水。
@@ -477,10 +478,11 @@ export function reduce(
       });
 
     case 'node.merged':
-      // 只记分支名。完成态由紧随其后的 node.completed 负责——
+      // 记录合并结果供交付重试使用。完成态由 node.completed 负责——
       // 合并成功与节点完成是两件事，虽然正常情况下它们成对出现。
       return withNode(state, event.runId, event.nodeId, (node) => {
         node.mergedBranch = event.branch;
+        node.mergeReceipt = { merged: event.merged, commit: event.commit };
       });
 
     case 'node.merge_conflict':

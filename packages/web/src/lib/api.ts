@@ -204,6 +204,7 @@ export function removeModelProvider(id: string) {
 async function requestJson<T>(
   path: string,
   init?: RequestInit,
+  acceptedStatus?: number,
 ): Promise<T | null> {
   try {
     // 用 Headers 而不是内联对象：把 init.headers 一并继承下来，
@@ -219,7 +220,7 @@ async function requestJson<T>(
     }
 
     const response = await fetch(`${API_BASE}${path}`, { ...init, headers });
-    if (!response.ok) {
+    if (!response.ok && response.status !== acceptedStatus) {
       return null;
     }
     return (await response.json()) as T;
@@ -236,6 +237,12 @@ export function fetchRunDetail(
   runId: string,
 ): Promise<WorkflowRunDetail | null> {
   return requestJson<WorkflowRunDetail>(`/api/runs/${encodeURIComponent(runId)}`);
+}
+
+export function fetchRunDetailState(runId: string) {
+  return requestJson<WorkflowRunDetail | { error: 'run_workspace_unavailable'; workspaceRoot: string }>(
+    `/api/runs/${encodeURIComponent(runId)}`, undefined, 409,
+  );
 }
 
 export interface WorkflowTemplateSummary {

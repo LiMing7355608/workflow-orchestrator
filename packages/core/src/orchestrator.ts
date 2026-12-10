@@ -659,6 +659,26 @@ function mergeCandidates(run: RunFacts, node: NodeFacts): string[] {
     .map((item) => item.id);
 }
 
+async function exportMergedDelivery(
+  run: RunFacts,
+  node: NodeFacts,
+  deps: AdvanceDeps,
+  result: Extract<MergeResult, { ok: true }>,
+): Promise<void> {
+  const runId = run.id;
+  let delivery: SavedTaskFiles | undefined;
+  try {
+    delivery = await deps.exportDelivery?.(run, node, result);
+  } catch (error) {
+    await deps.emit({
+      type: 'node.failed', at: deps.now(), runId, nodeId: node.id,
+      reason: `合并已完成，交付文件落盘失败：${(error as Error).message}。重试失败节点只会重新导出。`,
+    });
+    return;
+  }
+  await deps.emit({ type: 'node.completed', at: deps.now(), runId, nodeId: node.id, ...(delivery ? { delivery } : {}) });
+}
+
 /**
  * 执行一次合并动作。
  *
@@ -674,6 +694,10 @@ async function executeMerge(
   deps: AdvanceDeps,
   workspace: WorkspacePort,
 ): Promise<void> {
+  if (node.mergedBranch && node.mergeReceipt) {
+    await exportMergedDelivery(run, node, deps, { ok: true, branch: node.mergedBranch, ...node.mergeReceipt });
+    return;
+  }
   const targetBranch = integrationBranchOf(runId);
 
   const merge = workspace.merge?.bind(workspace);
@@ -745,18 +769,9 @@ async function executeMerge(
       nodeId: node.id,
       branch: result.branch,
       merged: result.merged,
+      ...(result.commit && { commit: result.commit }),
     });
-    let delivery: SavedTaskFiles | undefined;
-    try {
-      delivery = await deps.exportDelivery?.(run, node, result);
-    } catch (error) {
-      await deps.emit({
-        type: 'node.failed', at: deps.now(), runId, nodeId: node.id,
-        reason: `合并已完成，交付文件落盘失败：${(error as Error).message}`,
-      });
-      return;
-    }
-    await deps.emit({ type: 'node.completed', at: deps.now(), runId, nodeId: node.id, ...(delivery ? { delivery } : {}) });
+    await exportMergedDelivery(run, node, deps, result);
     return;
   }
 

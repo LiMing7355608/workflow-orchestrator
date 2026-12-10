@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentRunner } from '@orchestrator/core';
@@ -252,10 +252,24 @@ describe('项目级运行与规格访谈', () => {
       expect.objectContaining({ source: 'agent', nodeId: 'implement' }),
       expect.objectContaining({ source: 'agent', nodeId: 'review' }),
     ]));
+    const blockedResult = join(root, 'workflow-output', runId, 'result');
+    await writeFile(blockedResult, '暂时挡住最终交付目录');
     expect((await app.inject({ method: 'POST', url: '/api/runs/' + runId + '/nodes/accept/approval', payload: {
       decision: 'approve', actor: '学生',
     } })).statusCode).toBe(200);
+    await vi.waitFor(() => expect(store.snapshot.runs[runId]?.nodes.integrate?.failureReason)
+      .toContain('合并已完成，交付文件落盘失败'), { timeout: 15_000 });
+    const integrationBranch = 'run/' + runId;
+    const mergedCommit = git(root, 'rev-parse', integrationBranch);
+    expect(git(root, 'show', integrationBranch + ':index.html')).toContain('<title>公告</title>');
+    expect((await app.inject(runUrl + '/output')).statusCode).toBe(404);
+    await rm(blockedResult);
+    expect((await app.inject({ method: 'POST', url: runUrl + '/retry-failed' })).statusCode).toBe(200);
     await vi.waitFor(() => expect(store.snapshot.runs[runId]?.completedAt).toBeTruthy(), { timeout: 15_000, interval: 60 });
+    expect(git(root, 'rev-parse', integrationBranch)).toBe(mergedCommit);
+    expect(store.eventsForRun(runId).filter(({ type }) => type === 'node.merged')).toEqual([
+      expect.objectContaining({ commit: mergedCommit }),
+    ]);
     const implementation = store.snapshot.runs[runId]!.nodes.implement!.delivery!;
     expect(implementation.files[0]).toEqual(expect.objectContaining({ path: 'index.html' }));
     const entry = '/api/runs/' + runId + '/nodes/implement/file?revision=' + implementation.revision;
@@ -276,6 +290,21 @@ describe('项目级运行与规格访谈', () => {
 
     const reloaded = await RunStore.open(logPath);
     expect(reloaded.snapshot.runs[runId]?.workspaceRoot).toBe(root);
+    const movedRoot = root + '-moved';
+    await rename(root, movedRoot);
+    try {
+      const reopened = await buildApp({ logPath, logger: false });
+      apps.push(reopened);
+      const response = await reopened.app.inject(runUrl);
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({ error: 'run_workspace_unavailable', workspaceRoot: root });
+      expect(await readdir(join(movedRoot, '.workflow-orchestrator', 'runs', runId))).toContain('events.jsonl');
+      await reopened.app.close();
+      apps.pop();
+    } finally {
+      await rename(movedRoot, root);
+    }
+    expect((await RunStore.open(logPath)).snapshot.runs[runId]?.workspaceRoot).toBe(root);
     await vi.waitFor(async () => {
       expect((await app.inject({ method: 'DELETE', url: '/api/runs/' + runId })).statusCode).toBe(200);
     }, { timeout: 5000, interval: 35 });
