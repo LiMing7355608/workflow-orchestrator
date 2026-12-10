@@ -161,7 +161,8 @@ export class RunStore {
   }
 
   projectWorkspace(runId: string): string | undefined {
-    return this.locations.get(runId)?.workspaceRoot;
+    const location = this.locations.get(runId);
+    return location?.deleted ? undefined : location?.workspaceRoot;
   }
 
   async registerProjectRun(runId: string, workspaceRoot: string): Promise<void> {
