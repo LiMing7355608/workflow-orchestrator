@@ -1007,7 +1007,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       exportDelivery: async (run, _node, result) => {
         const root = store.projectWorkspace(run.id);
         if (!root) return undefined;
-        const commit = result.commit ?? (await execFileAsync('git', ['rev-parse', '--verify', `refs/heads/${result.branch}`], {
+        const commit = result.commit ?? (await execFileAsync('git', ['rev-parse', '--verify', `refs/orchestrator/integration/${run.id}/commit`], {
           cwd: root, windowsHide: true, timeout: 30_000,
         })).stdout.trim();
         const planned = new Map<string, NonNullable<NodeFacts['deliverables']>[number]>();
@@ -2001,6 +2001,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   app.get<{ Params: { id: string } }>('/api/runs/:id', async (request, reply) => {
     const run = store.snapshot.runs[request.params.id];
     if (!run) {
+      const workspaceRoot = store.projectWorkspace(request.params.id);
+      if (workspaceRoot) {
+        return reply.code(409).send({ error: 'run_workspace_unavailable', workspaceRoot });
+      }
       return reply.code(404).send({ error: 'run_not_found' });
     }
     const planner = run.plannerAgentId ? findAgent(run.plannerAgentId, catalog) : undefined;
@@ -2469,7 +2473,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           at: now(),
           runId,
           nodeId: node.id,
-          reason: '重试失败节点',
+          reason: node.mergeReceipt ? '重试交付导出' : '重试失败节点',
+          ...(node.mergeReceipt && { retryDelivery: true }),
         });
       }
 

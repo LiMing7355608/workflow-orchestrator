@@ -21,7 +21,7 @@ import { Button, buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { getRunDetail } from '../data/run-detail';
-import { fetchRunDetail, saveWorkflowTemplate, type WorkflowTemplateSummary } from '../lib/api';
+import { fetchRunDetailState, saveWorkflowTemplate, type WorkflowTemplateSummary } from '../lib/api';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
 import { usePageTitle } from '../lib/use-page-title';
 import type { AgentInterval, RunRole } from '../types/operations';
@@ -87,11 +87,13 @@ export function RunDetailPage() {
   const [params, setParams] = useSearchParams();
   const fallback = useMemo(() => getRunDetail(runId ?? '') ?? null, [runId]);
   const {
-    data: run,
+    data: runState,
     source,
     loading,
     reload,
-  } = useApiResource(() => fetchRunDetail(runId ?? ''), fallback);
+  } = useApiResource(() => fetchRunDetailState(runId ?? ''), fallback);
+  const unavailable = runState && 'error' in runState ? runState : null;
+  const run = runState && !('error' in runState) ? runState : null;
 
   /**
    * 图还没生出来。
@@ -199,8 +201,10 @@ export function RunDetailPage() {
           ) : (
             <EmptyState
               icon={GitBranch}
-              title="找不到这个运行"
-              description="它可能已经被删除，或者链接不完整。"
+              title={unavailable ? '无法读取运行的目标目录' : '找不到这个运行'}
+              description={unavailable
+                ? `该运行记录指向 ${unavailable.workspaceRoot}。请恢复原目录或其访问权限，然后重启服务。`
+                : '它可能已经被删除，或者链接不完整。'}
               action={
                 <Link
                   to="/runs"

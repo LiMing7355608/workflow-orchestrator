@@ -241,11 +241,10 @@ export interface NodeFacts {
   lastResumeSessionId?: string;
   /**
    * 成功合并后所在的集成分支名。
-   *
-   * 只记分支不记 commit：分支是后续操作的稳定锚点，而 commit 会被
-   * 后续合并在同一分支上不断前移，写进事实里第二天就是错的。
    */
   mergedBranch?: string;
+  /** 导出重试使用同一份合并结果，即使分支随后前移。 */
+  mergeReceipt?: { merged: string[]; commit?: string };
 }
 
 /**
@@ -395,7 +394,7 @@ export type OrchestratorEvent =
       /** 为什么被打断（例如「运行被用户停止」），仅用于界面与审计 */
       reason: string;
     })
-  | (BaseEvent & { type: 'node.reset'; nodeId: string; reason: string; integrationRecovery?: { gateId: string; fingerprint: string } })
+  | (BaseEvent & { type: 'node.reset'; nodeId: string; reason: string; retryDelivery?: boolean; integrationRecovery?: { gateId: string; fingerprint: string } })
   | (BaseEvent & {
       /**
        * 用户通过对话明确要求改图，改动已生效。
@@ -562,6 +561,7 @@ export type OrchestratorEvent =
       branch: string;
       /** 本次真的合进去的节点 id，顺序即合并顺序 */
       merged: string[];
+      commit?: string;
     })
   | (BaseEvent & {
       /**
