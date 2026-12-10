@@ -1,3 +1,4 @@
+import { nativeDeadline, nativeToolName } from './native-stream.js';
 /**
  * ClaudeSdkRunner：用官方 Agent SDK 驱动 Claude Code。
  *
@@ -253,54 +254,69 @@ function resolveResumeId(request: AgentRunRequest): string | undefined {
  * JSON 铺进时间线，冒充 Agent 说过的话。此处宁可丢一帧元信息，也不能污染
  * 「Agent 到底说了什么」这个唯一的事实。
  */
-function toWireLine(message: SDKMessage): string | undefined {
-  switch (message.type) {
-    case 'assistant':
-    case 'user':
-      return JSON.stringify(message);
-    case 'result':
-      return JSON.stringify(resultWire(message));
-    case 'system':
-      // system 是个大杂烩：init 与 status 带 session_id（要落 agent.session），
-      // hook_* / task_* / files_persisted 之类不带。不带的那一类如果照发，
-      // 解析器会因为「没有 session id」把它退化成一条正文——正是上面说的污染。
-      return systemSessionId(message) === undefined ? undefined : JSON.stringify(message);
-    default:
-      return undefined;
-  }
-}
-
-/**
- * 错误结果要补一个 `result` 字段。
- *
- * `SDKResultError` 没有 `result`，原因放在 `errors: string[]` 里。解析器只认
- * `result` / `text` / `output`，缺了它就退化成「整行原文」——错误文本会以
- * 一条 JSON 的形式出现在看板上。这里把 `errors` 拼成一句话补进去，
- * 让错误走正常通道：人读到的是原因，不是转义后的花括号。
- */
-function resultWire(message: SDKResultMessage): Record<string, unknown> {
-  if (message.subtype === 'success') {
-    return message as unknown as Record<string, unknown>;
-  }
-  return {
-    type: 'result',
-    subtype: message.subtype,
-    is_error: true,
-    result: message.errors.length > 0 ? message.errors.join('; ') : message.subtype,
-    session_id: message.session_id,
-    usage: message.usage,
+/** Partial messages contain private deltas and raw tool JSON alongside public text.
+ * Project an allow-list before serializing, not after publishing to observers. */
+export function claudePublicStream() {
+  let id: string | undefined;
+  const streamed = new Map<string, string>();
+  const tools = new Set<string>();
+  const wire = (content: unknown[]) => JSON.stringify({ type: 'assistant', message: { content } });
+  const tool = (value: { id: string; name: string }) => {
+    if (tools.has(value.id)) return [];
+    tools.add(value.id);
+    return [{ type: 'tool_use', name: nativeToolName(value.name) }];
+  };
+  return (message: SDKMessage): string | undefined => {
+    if ('parent_tool_use_id' in message && message.parent_tool_use_id != null) return;
+    if (message.type === 'stream_event') {
+      const event = message.event;
+      if (event.type === 'message_start') { id = event.message.id; return; }
+      if (event.type === 'content_block_start' && event.content_block.type === 'tool_use') {
+        const content = tool(event.content_block);
+        return content.length ? wire(content) : undefined;
+      }
+      if (id && event.type === 'content_block_delta' && event.delta.type === 'text_delta' && event.delta.text) {
+        const text = event.delta.text;
+        streamed.set(id, (streamed.get(id) ?? '') + text);
+        return wire([{ type: 'text', text }]);
+      }
+      return;
+    }
+    if (message.type === 'assistant') {
+      const content: unknown[] = [];
+      const messageId = message.message.id;
+      let seen = streamed.get(messageId) ?? '';
+      for (const block of message.message.content) {
+        if (block.type === 'tool_use') { content.push(...tool(block)); continue; }
+        if (block.type !== 'text' || !block.text) continue;
+        let text = block.text;
+        if (seen.startsWith(text)) { seen = seen.slice(text.length); continue; }
+        if (seen) { text = text.startsWith(seen) ? text.slice(seen.length) : ''; seen = ''; }
+        if (text) content.push({ type: 'text', text });
+      }
+      if (seen) streamed.set(messageId, seen); else streamed.delete(messageId);
+      return content.length ? wire(content) : undefined;
+    }
+    if (message.type === 'system') {
+      const sessionId = systemSessionId(message);
+      return sessionId ? JSON.stringify({ type: 'system', subtype: 'init', session_id: sessionId }) : undefined;
+    }
+    if (message.type === 'result') {
+      const failed = message.subtype !== 'success' || message.is_error;
+      const usage = message.usage;
+      return JSON.stringify({ type: 'result', session_id: message.session_id, is_error: failed,
+        result: failed ? 'Claude 调用未完成：' + message.subtype : message.subtype === 'success' ? message.result : '',
+        usage: { input_tokens: usage?.input_tokens, output_tokens: usage?.output_tokens,
+          cache_read_input_tokens: usage?.cache_read_input_tokens, cache_creation_input_tokens: usage?.cache_creation_input_tokens } });
+    }
+    return undefined;
   };
 }
-
 /** 从 result 消息里取「为什么失败」。成功型错误（is_error）也要能取出原因。 */
 function resultFailure(message: SDKResultMessage): string {
-  if (message.subtype === 'success') {
-    // 实测：模型/网关拒绝时，还是会给一条 subtype=success 但 is_error=true 的
-    // result，正文就是错误原文（本机那次是网关的 402）。所以这里先看正文。
-    const text = message.result.trim();
-    return text === '' ? 'Agent 报告出错但没有给出原因' : text;
-  }
-  return message.errors.length > 0 ? message.errors.join('; ') : `Agent 提前结束：${message.subtype}`;
+  const reason = message.subtype === 'success' ? message.result : message.errors.join(' ');
+  const code = /\b(?:HTTP\s+)?(401|402|403|404|408|429|500|502|503|504)\b/.exec(reason)?.[1];
+  return 'Claude 调用失败：' + (code ? 'HTTP ' + code : message.subtype);
 }
 
 /**
@@ -424,12 +440,12 @@ export class ClaudeSdkRunner implements AgentRunner {
     };
     request.signal?.addEventListener('abort', onExternalAbort);
 
-    const timer = setTimeout(() => {
+    const timer = nativeDeadline(request, () => {
       // 超时与取消必须分开：前者是 Agent 自己的问题，后者是人的决定，
       // 看板上要说的话完全不同（见 core 里 AgentRunResult 的注释）。
       slot.timedOut = true;
       abortQuietly(slot.controller, 'Agent 超时');
-    }, request.timeoutMs);
+    });
 
     // 用与上层同一份解析器算正文：这样 result.output 与时间线上看到的
     // 完全同源，不会出现「事件里有、裁决解析时却没有」这种两套真相。
@@ -443,7 +459,7 @@ export class ClaudeSdkRunner implements AgentRunner {
     const collect = (events: AgentEvent[]): void => {
       for (const event of events) {
         if (event.kind === 'text' && event.text) {
-          transcript = transcript === '' ? event.text : `${transcript}\n${event.text}`;
+          transcript += event.text;
         }
         if (event.kind === 'result' && event.text) {
           finalText = event.text;
@@ -478,9 +494,12 @@ export class ClaudeSdkRunner implements AgentRunner {
         const isLast = index === plan.length - 1;
         thrown = undefined;
         try {
+          const toWireLine = claudePublicStream();
           stream = sdk.query({ prompt, options: plan[index]! });
           for await (const message of stream) {
             receivedAny = true;
+            timer.ready(); timer.observe();
+            if (slot.cancelled || slot.timedOut) break;
             const line = toWireLine(message);
             if (line === undefined) {
               // 元信息帧：不进事件流，但在 debug 里留个痕迹，排查「少了一帧」时有据可查
@@ -543,7 +562,7 @@ export class ClaudeSdkRunner implements AgentRunner {
       // 走到这里的是 loadSdk 之类的、与单次尝试无关的失败
       thrown = errorText(error);
     } finally {
-      clearTimeout(timer);
+      timer.close();
       request.signal?.removeEventListener('abort', onExternalAbort);
       this.forget(key, slot);
       // 关掉会话是「释放 SDK 侧的传输与子进程」，与「这次 run 结算了」是两件事：
@@ -613,6 +632,7 @@ export class ClaudeSdkRunner implements AgentRunner {
     const options: Options = {
       // 每个 run 一个控制器：cancel 只停这一次执行，绝不波及同 run 的其它节点
       abortController: slot.controller,
+      includePartialMessages: true,
       cwd: request.cwd,
       permissionMode,
       // 这里**必须**留住会话记录（SDK 的缺省就是 true，所以不写这一项）。

@@ -1,0 +1,34 @@
+import { expect, it } from 'vitest';
+import { OpenCodePublicStream, TraeSimpleConsole, ZCodeDocument } from '../src/runners/spawn-public.js';
+import { CodeBuddyPublicStream } from '../src/runners/codebuddy.js';
+
+it('streams only public OpenCode text, names, usage and session for fragmented native JSONL',()=>{
+  const chunks:string[]=[];const p=new OpenCodePublicStream(s=>chunks.push(s));
+  for(const frame of [
+    {type:'step_start',sessionID:'s1'}, {type:'reasoning',part:{text:'PRIVATE'}},
+    {type:'text',part:{type:'reasoning',text:'PRIVATE'}}, {type:'tool_use',part:{tool:'read',state:{title:'PRIVATE',input:'PRIVATE',output:'PRIVATE'}}},
+    {type:'text',part:{type:'text',text:'hello'}},{type:'unknown',raw:'PRIVATE'},
+    {type:'step_finish',part:{reason:'stop',tokens:{input:10,output:3,confidential:'PRIVATE'}}},
+  ]) {const x=JSON.stringify(frame)+'\n';p.push(x.slice(0,3));p.push(x.slice(3));}
+  expect(chunks.join('')).not.toContain('PRIVATE');
+  expect(chunks.join('')).toContain('hello');expect(chunks.join('')).toContain('read');expect(chunks.join('')).toContain('s1');
+  expect(p.terminal).toEqual({ok:true});
+  p.push('{"type":"error","message":"PRIVATE"}');p.finish();
+  expect(p.terminal?.ok).toBe(false);expect(chunks.join('')).not.toContain('PRIVATE');
+});
+it('buffers Z Code final JSON without treating arbitrary JSON or raw text as an answer',()=>{
+  const chunks:string[]=[];const p=new ZCodeDocument(s=>chunks.push(s));
+  p.push('{"log":"PRIVATE",\n'); expect(chunks).toEqual([]); p.push('"result":"ready"}');p.finish();
+  expect(p.terminal?.ok).toBe(true);expect(chunks.join('')).toContain('ready');expect(chunks.join('')).not.toContain('PRIVATE');
+  const bad=new ZCodeDocument(()=>{throw Error('unexpected output');});bad.push('PRIVATE unknown');bad.finish();expect(bad.terminal?.ok).toBe(false);
+});
+it('extracts only the official Trae simple-console public final result and success flag',()=>{
+  const chunks:string[]=[];const p=new TraeSimpleConsole(s=>chunks.push(s));
+  p.push('thinking: PRIVATE\nTool input: PRIVATE\nExecution Summary\n│ Success │ ✅ Yes │\n╭── Final Result ──╮\n│ ready │\n╰────╯\nTrajectory saved to: PRIVATE\n');p.finish();
+  expect(chunks).toEqual(['ready\n']);expect(p.terminal).toEqual({ok:true});
+  const bad=new TraeSimpleConsole(()=>{});bad.push('Execution Summary\n│ Success │ ❌ No │');bad.finish();expect(bad.terminal?.ok).toBe(false);
+});
+it('uses the Qoder identity when an upstream turn fails and does not leak tool data',()=>{
+ const chunks:string[]=[];const p=new CodeBuddyPublicStream(s=>chunks.push(s),'Qoder');p.push('{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":"PRIVATE"}]}}\n{"type":"result","is_error":true,"result":"PRIVATE"}');p.finish();
+ expect(chunks.join('')).not.toContain('PRIVATE');expect(chunks.join('')).toContain('Read');expect(p.terminal).toMatchObject({ok:false,message:expect.stringContaining('Qoder')});
+});

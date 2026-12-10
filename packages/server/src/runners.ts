@@ -1,3 +1,5 @@
+import { OpenCodePublicStream, ZCodeDocument, TraeSimpleConsole } from './runners/spawn-public.js';
+import { HeadlessPublicStream } from './runners/headless-public.js';
 import { CodeBuddyPublicStream } from './runners/codebuddy.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -222,6 +224,8 @@ export class SpawnAgentRunner implements AgentRunner {
     }
 
     const args = [...resolved.prefixArgs, ...request.argv.slice(1)];
+    const trae = request.agentId === 'trae' && args.includes('run');
+    if (trae && !args.includes('--console-type')) args.push('--console-type','simple');
 
     return new Promise<AgentRunResult>((resolvePromise) => {
       let output = '';
@@ -234,17 +238,29 @@ export class SpawnAgentRunner implements AgentRunner {
         quiet = false;
         timer.refresh();
       };
-      const publicStream = request.agentId === 'workbuddy' && args.includes('stream-json')
-        ? new CodeBuddyPublicStream((line, progress) => { if (progress) progressSeen(); output += line; onChunk(line); }) : undefined;
+      const emitPublic = (line: string, progress: boolean) => { if (progress) progressSeen(); output += line; onChunk(line); };
+      const streamJson = args.includes('stream-json');
+      const fallback = trae || (request.agentId === 'zcode' && args.includes('--json'));
+      let reportedFallback = false;
+      const publicStream = (request.agentId === 'workbuddy' || request.agentId === 'qoder') && streamJson
+        ? new CodeBuddyPublicStream(emitPublic, request.agentId === 'qoder' ? 'Qoder' : 'CodeBuddy')
+        : (request.agentId === 'gemini' || request.agentId === 'qwen') && streamJson
+          ? new HeadlessPublicStream(request.agentId, emitPublic)
+        : request.agentId === 'opencode' && args.includes('--format') && args.includes('json')
+          ? new OpenCodePublicStream(emitPublic)
+        : trae ? new TraeSimpleConsole(emitPublic)
+        : fallback ? new ZCodeDocument(emitPublic) : undefined;
       let timedOut = false;
       let settled = false;
 
       const child = spawn(resolved.command, args, {
         cwd: request.cwd,
         windowsHide: true,
+        ...(trae ? { env: { ...process.env, NO_COLOR: '1', PYTHONUNBUFFERED: '1' } } : {}),
         stdio: ['pipe', 'pipe', 'pipe'],
       });
 
+      child.once('spawn', () => request.onProcessStatus?.('cli_started'));
       const registry = this.registry;
       const pid = child.pid;
 
@@ -335,13 +351,14 @@ export class SpawnAgentRunner implements AgentRunner {
       child.stderr?.setEncoding('utf8');
       child.stdout?.on('data', (text: string) => {
         if (idle && !publicStream && text.trim()) progressSeen();
+        if (fallback && text.trim() && !reportedFallback) { reportedFallback = true; request.onProcessStatus?.('cli_waiting_result'); }
         if (publicStream) publicStream.push(text);
         else { output += text; onChunk(text); }
       });
       child.stderr?.on('data', (text: string) => {
         if (!publicStream) output += text;
         if (request.agentId === 'workbuddy') errors = (errors + text).slice(-4096);
-        else onChunk(text);
+        else if (!publicStream) onChunk(text);
       });
 
       child.on('error', (error) => {
@@ -360,7 +377,7 @@ export class SpawnAgentRunner implements AgentRunner {
         const cancelled = entry.cancelled && !timedOut;
         const terminal = publicStream?.terminal;
         const cliFailure = terminal?.ok === false ? terminal.message
-          : publicStream && !terminal && code === 0 ? 'CodeBuddy：CLI 已退出，但未收到最终执行结果。' : undefined;
+          : publicStream && !terminal && code === 0 ? 'CLI 已退出，但未收到最终执行结果。' : undefined;
         const needsLogin = request.agentId === 'workbuddy' && /authentication required\..*\/login/i.test(errors);
         finish({
           ok: !timedOut && !cancelled && code === 0 && !needsLogin && !cliFailure,

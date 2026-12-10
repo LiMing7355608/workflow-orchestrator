@@ -1001,7 +1001,7 @@ async function executeNode(
   // 解析器与事件转发在启动前后建好，Agent 一开口就能按结构入流。
   const parser = createParser(agent.launch.parser);
   const relay = createAgentEventRelay(deps, { runId, nodeId: node.id, agentId: agent.id });
-  const timeoutMode = node.type === 'implement' && (agent.cliModelCatalog === 'opencode' || (agent.cliModelCatalog === 'codebuddy' && agent.launch.args.includes('stream-json'))) ? 'idle' as const : undefined;
+  const timeoutMode = node.type === 'implement' && agent.transport !== 'http-model' ? 'idle' as const : undefined;
 
   async function saveRecovery() {
     if (node.type !== 'implement') return;
