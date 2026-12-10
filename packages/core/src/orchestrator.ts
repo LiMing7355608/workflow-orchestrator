@@ -912,7 +912,7 @@ async function executeNode(
       at,
       runId,
       record: {
-        id: `ap-${node.id}-${Date.parse(at)}`,
+        id: `ap-${globalThis.crypto.randomUUID()}`,
         runId,
         nodeId: node.id,
         status: 'pending',
@@ -1196,7 +1196,7 @@ async function executeNode(
     if (!target || attempt > node.maxAttempts) {
       await deps.emit({
         type: 'review.escalated', at, runId, nodeId: node.id,
-        record: { id: `ap-${node.id}-${Date.parse(at)}`, runId, nodeId: node.id, status: 'pending', requestedAt: at, verifiedInputs: inputs },
+        record: { id: `ap-${globalThis.crypto.randomUUID()}`, runId, nodeId: node.id, status: 'pending', requestedAt: at, verifiedInputs: inputs },
       });
     }
     return;

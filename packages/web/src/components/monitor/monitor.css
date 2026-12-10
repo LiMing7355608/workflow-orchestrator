@@ -220,8 +220,11 @@
 .monitor-connection[data-state='running'], .monitor-connection[data-selected='true'] { --link-color: var(--brand, #5278d9); }
 .monitor-connection[data-state='failed'] { --link-color: #c86a7e; }
 .monitor-connection[data-dimmed='true'] { opacity: .32; }
-.monitor-link-base { fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-dasharray: 2 4; }
-.monitor-connection:is([data-state='running'], [data-selected='true']) .monitor-link-base { stroke-width: 2.1; }
+.monitor-link-base, .monitor-link-halo, .monitor-link-tracer { fill: none; stroke-linecap: round; }
+.monitor-link-base, .monitor-link-halo { stroke: currentColor; }
+.monitor-link-halo { stroke-width: 6; opacity: 0; transition: opacity 170ms ease; }
+.monitor-connection:is([data-state='running'], [data-selected='true']) .monitor-link-halo { opacity: .13; }
+.monitor-connection:is([data-state='running'], [data-selected='true']) .monitor-link-base { stroke-width: 2.15; }
 .monitor-link-motion { animation: monitor-dash-flow var(--motion-flow) linear infinite; }
 @keyframes monitor-dash-flow { to { stroke-dashoffset: -12; } }
 @container (min-width: 650px) {
@@ -343,8 +346,8 @@
 .monitor-link-base { stroke-dasharray: none; stroke-width: 1.5; }
 .monitor-connection[data-state='pending'] .monitor-link-base,
 .monitor-connection[data-state='waiting'] .monitor-link-base { stroke-dasharray: 2 5; }
-.monitor-connection[data-state='running'] .monitor-link-base { opacity: .48; }
-.monitor-link-tracer { fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 2.5; stroke-dasharray: 10 90; animation: monitor-route-signal 2.4s linear infinite; }
+.monitor-connection[data-state='running'] .monitor-link-base { opacity: .88; }
+.monitor-link-tracer { stroke: color-mix(in srgb, currentColor 18%, white); stroke-width: 1.25; stroke-dasharray: 11 89; animation: monitor-route-signal 2.65s linear infinite; }
 @keyframes monitor-route-signal { to { stroke-dashoffset: -100; } }
 .monitor-timeline-summary { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.1rem; padding: .5rem 1rem; font-size: .77rem; color: var(--muted, #506479); background: var(--surface-subtle, #f6f8fb); }
 .monitor-timeline-summary span { display: inline-flex; gap: .42rem; align-items: center; }
@@ -356,6 +359,7 @@
 .monitor-timeline :is(button,select):focus-visible { outline: 2px solid #376abb; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .monitor-link-tracer { animation: none; display: none; }
+  .monitor-connection, .monitor-link-halo { transition: none; }
   .monitor-connection[data-state='running'] .monitor-link-base { opacity: 1; }
 }
 @media (max-width: 740px) {

@@ -48,7 +48,7 @@ it('real Git + HTTP: a nonempty wrong answer and producer self-approval cannot r
   for(const id of ['review','approval','merge']){
     const denied=await post(url+'/nodes/'+id+'/run');expect(denied.statusCode).toBe(409);expect(denied.json().error).toBe(id==='merge'?'merge_dependencies_pending':'upstream_not_verified');
   }
-  expect((await post(url+'/nodes/approval/approval',{decision:'approve'})).statusCode).toBe(409);
+  expect((await post(url+'/nodes/approval/approval',{expectedApprovalId:'no-pending-request',decision:'approve'})).statusCode).toBe(409);
   expect((await view()).status).not.toBe('completed');
   n=220;
   const preview=async()=>(await ctx!.app.inject(url+'/nodes/calculate/retry-preview')).json();
@@ -75,7 +75,7 @@ it('real Git + HTTP: a nonempty wrong answer and producer self-approval cannot r
   expect((await view()).artifactExpectation).toEqual(policy.artifactExpectation);
   const accepted=await post(url+'/nodes/approval/run');
   expect(accepted.statusCode,accepted.body).toBe(200);
-  const promote=await post(url+'/nodes/approval/approval',{decision:'approve',actor:'owner'});
+  const promote=await post(url+'/nodes/approval/approval',{expectedApprovalId:(await view()).pendingApprovals[0].id,decision:'approve',actor:'owner'});
   expect(promote.statusCode,promote.body).toBe(200);
   // Replayed runs remain paused until the operator explicitly resumes the scheduler.
   if((await view()).status==='paused'){

@@ -577,6 +577,7 @@ export function stopRun(runId: string): Promise<StopRunResult | null> {
 }
 
 export interface ApprovalDecisionInput {
+  expectedApprovalId: string;
   decision: 'approve' | 'reject' | 'handoff';
   actor: string;
   reason?: string;
@@ -587,7 +588,7 @@ export async function decideApproval(
   runId: string,
   nodeId: string,
   input: ApprovalDecisionInput,
-): Promise<{ ok: true } | { ok: false; message: string }> {
+): Promise<{ ok: true } | { ok: false; message: string; stale?: boolean }> {
   const fallback = '审批没有提交，请检查后端连接。';
   try {
     const response = await fetch(
@@ -601,8 +602,9 @@ export async function decideApproval(
     if (response.ok) {
       return { ok: true };
     }
-    const body = await response.json() as { message?: string };
-    return { ok: false, message: body.message ?? fallback };
+    const body = await response.json() as { error?: string; message?: string };
+    const stale = response.status === 409 && ['approval_request_changed','no_pending_approval','approval_input_changed'].includes(body.error ?? '');
+    return { ok: false, stale, message: body.message ?? fallback };
   } catch {
     return { ok: false, message: fallback };
   }
@@ -651,17 +653,24 @@ export function resetNode(runId: string, nodeId: string): Promise<boolean> {
 
 /** 节点产物：diff 原文 + 统计量。统计量由后端按返回的 diff 现算。 */
 export type DiffVersion = { baseCommit: string; commit: string };
+export type DiffReviewTarget=DiffVersion&{attempt:number;agentId:string};
+export type CommentReviewInput=DiffVersion&{attempt:number;decision:'verify'|'reopen';evidenceKind:'manual'|'test';evidence:string;expectedReviewId:string|null};
+export type CommentReview=Omit<CommentReviewInput,'expectedReviewId'>&{id:string;at:string;reviewer:string;previousId:string|null};
 export interface DiffComment extends DiffVersion {
+  originAttempt?:number;reviews?:CommentReview[];reviewStatus?:'verified'|'reopened'|'stale';
   id: string; lineIndex: number; text: string; at: string; handedOffAt?: string;
   agentId: string; path: string; oldLine?: number; newLine?: number;
 }
 const diffCommentsUrl = (runId: string, nodeId: string) =>
   '/api/runs/' + encodeURIComponent(runId) + '/nodes/' + encodeURIComponent(nodeId) + '/diff-comments';
 export function fetchDiffComments(runId: string, nodeId: string) {
-  return operation<{ comments: DiffComment[] }>(diffCommentsUrl(runId, nodeId), 'GET');
+  return operation<{ comments: DiffComment[]; reviewTarget: DiffReviewTarget|null }>(diffCommentsUrl(runId, nodeId), 'GET');
 }
 export function addDiffComment(runId: string, nodeId: string, input: DiffVersion & { lineIndex: number; text: string }) {
   return operation<{ comment: DiffComment }>(diffCommentsUrl(runId, nodeId), 'POST', input);
+}
+export function reviewDiffComment(runId:string,nodeId:string,commentId:string,input:CommentReviewInput) {
+  return operation<{comment:DiffComment;reviewTarget:DiffReviewTarget}>(diffCommentsUrl(runId,nodeId)+'/'+encodeURIComponent(commentId)+'/review','POST',input);
 }
 export function handoffDiffComments(runId: string, nodeId: string, input: DiffVersion & { commentIds: string[] }) {
   return operation<{ ok: true; comments: DiffComment[] }>(diffCommentsUrl(runId, nodeId) + '/handoff', 'POST', input);

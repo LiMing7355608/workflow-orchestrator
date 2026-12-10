@@ -233,10 +233,11 @@ describe('端到端主链路', () => {
       expect(blockedView.nodes.find((node) => node.id === 'deliver')?.status).toBe('pending');
       expect(typesOf(context, runId)).toContain('approval.requested');
 
+      const expectedApprovalId=blocked.json().pendingApprovals[0].id;
       const decided = await context.app.inject({
         method: 'POST',
         url: `/api/runs/${runId}/nodes/gate/approval`,
-        payload: { decision: 'approve', actor: '端到端测试', reason: '产物符合预期' },
+        payload: { expectedApprovalId, decision: 'approve', actor: '端到端测试', reason: '产物符合预期' },
       });
       expect(decided.statusCode).toBe(200);
 
@@ -298,10 +299,11 @@ describe('端到端主链路', () => {
           : undefined;
       });
 
+      const expectedApprovalId=(await context.app.inject(`/api/runs/${runId}`)).json().pendingApprovals[0].id;
       const invalid = await context.app.inject({
         method: 'POST',
         url: `/api/runs/${runId}/nodes/gate/approval`,
-        payload: { decision: 'maybe', actor: '端到端测试' },
+        payload: { expectedApprovalId, decision: 'maybe', actor: '端到端测试' },
       });
       expect(invalid.statusCode).toBe(400);
       expect(invalid.json()).toMatchObject({ error: 'invalid_body' });
@@ -309,7 +311,7 @@ describe('端到端主链路', () => {
       const approved = await context.app.inject({
         method: 'POST',
         url: `/api/runs/${runId}/nodes/gate/approval`,
-        payload: { decision: 'approve', actor: '端到端测试' },
+        payload: { expectedApprovalId, decision: 'approve', actor: '端到端测试' },
       });
       expect(approved.statusCode).toBe(200);
 
@@ -317,7 +319,7 @@ describe('端到端主链路', () => {
       const repeated = await context.app.inject({
         method: 'POST',
         url: `/api/runs/${runId}/nodes/gate/approval`,
-        payload: { decision: 'approve', actor: '端到端测试' },
+        payload: { expectedApprovalId, decision: 'approve', actor: '端到端测试' },
       });
       expect(repeated.statusCode).toBe(409);
       expect(repeated.json()).toMatchObject({ error: 'no_pending_approval' });

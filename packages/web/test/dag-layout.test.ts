@@ -76,3 +76,15 @@ describe('DAG 层级布局', () => {
     expect(positions.get('b')).toBeDefined();
   });
 });
+
+it('tcs2: removes the diagonal X without inventing render → test or changing ranks',()=>{
+  const tasks=nodes('logic','render','shell','test','review');
+  const links=edges(['logic','shell'],['logic','test'],['render','shell'],['shell','review'],['test','review']);
+  const layout=layoutDag(tasks,links);
+  expect(layout.get('logic')?.x).toBe(layout.get('test')?.x);
+  expect(layout.get('render')?.x).toBe(layout.get('shell')?.x);
+  expect(layout.get('shell')!.y).toBe(layout.get('test')!.y);
+  expect(layout.get('review')!.y).toBeGreaterThan(layout.get('shell')!.y);
+  expect(layoutDag(tasks,[...links].reverse())).toEqual(layout);
+  expect(links.some(e=>e.source==='render'&&e.target==='test')).toBe(false);
+});

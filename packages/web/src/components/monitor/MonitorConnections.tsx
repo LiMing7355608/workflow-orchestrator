@@ -9,6 +9,14 @@ interface LinkPath {
   state: MonitorState;
 }
 
+// Cap both handles below half the gap so the curve cannot double back.
+export function monitorRoutePath(x: number, y: number, toX: number, toY: number) {
+  const span = toX - x;
+  const bend = Math.min(span * .48, Math.max(span * .34, Math.abs(toY - y) * .17));
+  const point = (a: number, b: number) => `${Math.round(a * 4) / 4} ${Math.round(b * 4) / 4}`;
+  return `M${point(x, y)} C${point(x + bend, y)} ${point(toX - bend, toY)} ${point(toX, toY)}`;
+}
+
 function visiblePort(port: HTMLElement, rect: DOMRect, bounds: (element: Element) => DOMRect) {
   const scroll = port.closest('.monitor-agent-list, .monitor-task-list');
   if (!scroll) return true;
@@ -65,15 +73,13 @@ export const MonitorConnections = memo(function MonitorConnections({ topology, s
         const targetPanel = end.closest(outlet ? '[data-delivery-port]' : '.monitor-coordinator');
         if (!sourcePanel || !targetPanel || bounds(targetPanel).left < bounds(sourcePanel).right ||
           span < 14) continue;
-        const bend = span * 0.63;
         const sourceRow = start.closest<HTMLElement>('[data-flow-row]');
         const targetState = end.closest<HTMLElement>('[data-state]')?.dataset.state;
         const state = (targetState === 'failed' || outlet ? targetState : sourceRow?.dataset.state) ?? 'pending';
         next.push({
           id, agent: start.closest<HTMLElement>('[data-agent-port]')?.dataset.agentPort,
           brand: sourceRow?.dataset.brand ?? 'blue', state: state as MonitorState,
-          path: 'M' + x + ' ' + y + ' C' + (x + bend) + ' ' + y + ' ' +
-            (toX - bend) + ' ' + toY + ' ' + toX + ' ' + toY,
+          path: monitorRoutePath(x, y, toX, toY),
         });
       }
       setPaths((previous) => previous.length === next.length && previous.every((old, index) => {
@@ -103,11 +109,13 @@ export const MonitorConnections = memo(function MonitorConnections({ topology, s
     };
   }, [topology]);
 
-  const active = new Set(paths.filter(({ state }) => state === 'running').slice(0, 8).map(({ id }) => id));
+  const active = new Set(paths.filter(({ state, id }) => state === 'running' && (!focused || id === focused))
+    .slice(0, 8).map(({ id }) => id));
   return <svg className="monitor-connections" aria-hidden="true">
     {paths.map((link) => <g key={link.id} data-link={link.id} data-brand={link.brand} data-state={link.state}
       data-selected={link.id === focused || Boolean(selected && link.agent === selected)}
       data-dimmed={Boolean(focused && link.id !== focused)} className="monitor-connection">
+      <path d={link.path} className="monitor-link-halo" />
       <path d={link.path} className="monitor-link-base" />
       {active.has(link.id) && <path d={link.path} pathLength={100} className="monitor-link-tracer" />}
     </g>)}

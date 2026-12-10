@@ -49,7 +49,13 @@ export interface BlackboardView {
   deliveryDirectory?: string | null;
   resultDirectory?: string | null;
   hasOutput: boolean;
-  archiveStatus?: 'ready' | 'unavailable' | 'not-integrated';
+  archiveStatus?: 'ready' | 'held' | 'unavailable' | 'not-integrated';
+  releaseGate?: {
+    status: 'disabled' | 'pending' | 'blocked' | 'failed' | 'stale' | 'passed';
+    eligible: boolean; message: string;
+    binding?: { commit: string; revision: string; zipSha256: string };
+    checkedAt?: string; browserSnapshotSha256?: string; checks?: string[];
+  };
   entries: Array<{
     id: string;
     at: string;

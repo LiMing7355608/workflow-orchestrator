@@ -212,6 +212,7 @@ export interface WorkflowEvent {
 }
 
 export interface WorkflowRunDetail extends WorkflowRunSummary {
+  pendingApprovals?: {id:string;nodeId:string;requestedAt:string;verifiedInputs?:{nodeId:string;commit:string}[];handedOffTo?:string}[];
   iteration?: { parentRunId: string; baseCommit: string; generation: number };
   coordinator?: { agentId: string; agentLabel: string; agentLogo?: string; model?: string };
   nodes: WorkflowNode[];

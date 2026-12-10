@@ -111,6 +111,7 @@ function PanelSurface({
   onSelectNode: (nodeId: string) => void;
   onRunChanged?: () => void;
 }) {
+  const [approvalNotice,setApprovalNotice] = useState<{nodeId:string;message:string}>();
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   // 入场淡入用：首帧透明、下一帧补上，靠 CSS transition 完成，不起动画库
@@ -338,9 +339,11 @@ function PanelSurface({
           </div>
         </div>
 
-        {node.status === 'waiting_approval' ? (
+        {approvalNotice?.nodeId===node.id && <p role="alert" className="border-t border-line px-5 py-2 text-xs text-warning">{approvalNotice.message}</p>}
+          {node.status === 'waiting_approval' ? (
           <footer className="shrink-0 border-t border-line bg-surface z-10">
-            <ApprovalActions runId={run.id} node={node} onDone={onRunChanged} />
+            <ApprovalActions key={run.id+':'+node.id} runId={run.id} node={node} approval={run.pendingApprovals?.find(a=>a.nodeId===node.id)}
+                notify={message=>setApprovalNotice(message?{nodeId:node.id,message}:undefined)} onDone={onRunChanged} />
           </footer>
         ) : null}
 
@@ -527,14 +530,17 @@ function NodeActions({
 
 /** 审批人。身份来自 zustand + localStorage，不再写死某个小组名。 */
 function ApprovalActions({
-  runId,
-  node,
-  onDone,
+  runId, node, approval, notify, onDone,
 }: {
   runId: string;
   node: WorkflowNode;
+  approval?: NonNullable<WorkflowRunDetail['pendingApprovals']>[number];
+  notify: (message:string)=>void;
   onDone?: () => void;
 }) {
+  const [shown, setShown] = useState(approval);
+  const [expired, setExpired] = useState(false);
+  const locked = !shown || shown.id !== approval?.id || expired;
   const actor = useIdentity((state) => state.actor);
   const setActor = useIdentity((state) => state.setActor);
   const [reason, setReason] = useState('');
@@ -545,10 +551,11 @@ function ApprovalActions({
   const [error, setError] = useState<string | null>(null);
 
   async function submit(decision: 'approve' | 'reject' | 'handoff') {
+    if (locked || !shown || busy) return;
     setBusy(decision);
     setError(null);
     const result = await decideApproval(runId, node.id, {
-      decision,
+      expectedApprovalId: shown.id, decision,
       actor,
       reason: reason.trim() || undefined,
       handoffTo: decision === 'handoff' ? handoffTo.trim() : undefined,
@@ -556,9 +563,11 @@ function ApprovalActions({
     setBusy(null);
     if (!result.ok) {
       // 后端没接上时不谎报成功
-      setError(result.message);
+      if(result.stale){setExpired(true);notify(result.message);onDone?.();}
+      else setError(result.message);
       return;
     }
+    notify('');
     setReason('');
     setHandoffTo('');
     onDone?.();
@@ -566,7 +575,14 @@ function ApprovalActions({
 
   return (
     <div className="px-5 py-3">
-      <div className="rounded-lg border border-warning/20 bg-warning-soft/70 p-3">
+      <div data-approval-request={shown?.id ?? ''} className="rounded-lg border border-warning/20 bg-warning-soft/70 p-3">
+        {locked && <p role="status" className="mb-2 text-xs text-warning">审批单已变化或暂不可用，不能提交旧决定。
+          {approval && approval.id!==shown?.id && <Button size="sm" variant="secondary" onClick={()=>{setShown(approval);setExpired(false);setReason('');setHandoffTo('');setError(null);notify('');}}>查看新审批单</Button>}
+        </p>}
+        {shown && <p className="mb-2 break-words text-xs text-muted">本轮请求：{new Date(shown.requestedAt).toLocaleString()} · <code title={shown.id}>{shown.id.slice(-8)}</code>
+          {shown.handedOffTo && <> · 转交给 {shown.handedOffTo}</>}
+          {!!shown.verifiedInputs?.length && <> · 输入版本 {shown.verifiedInputs.map(input=>input.nodeId+'@'+input.commit.slice(0,8)).join('、')}</>}
+        </p>}
         <div className="flex items-center gap-2 text-[11px] font-medium text-warning">
           <ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.8} />
           等待人工审批
@@ -611,7 +627,7 @@ function ApprovalActions({
           <Button
             size="sm"
             onClick={() => void submit('approve')}
-            disabled={busy !== null}
+            disabled={locked || busy !== null}
           >
             {busy === 'approve' ? '提交中' : '批准'}
           </Button>
@@ -619,7 +635,7 @@ function ApprovalActions({
             size="sm"
             variant="secondary"
             onClick={() => void submit('reject')}
-            disabled={busy !== null}
+            disabled={locked || busy !== null}
           >
             驳回
           </Button>
@@ -627,7 +643,7 @@ function ApprovalActions({
             size="sm"
             variant="ghost"
             onClick={() => void submit('handoff')}
-            disabled={busy !== null || !handoffTo.trim()}
+            disabled={locked || busy !== null || !handoffTo.trim()}
           >
             转交
           </Button>
