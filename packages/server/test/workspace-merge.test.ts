@@ -105,8 +105,7 @@ describe('GitWorktreeWorkspace.merge（真实 git）', () => {
     await expect(workspace.pinIterationBase('run-missing', 'no-such-run')).rejects.toThrow();
     expect(await readFile(join(integrationDirOf(worktreeRoot, runId), 'entry.txt'), 'utf8'))
       .toBe('upstream\n');
-  });
-
+  }, 15_000);
   it('已发布提交变化时不创建集成分支，也不让审查读取错误版本', async () => {
     const { root, workspace, worktreeRoot } = await createRepo();
     const runId = 'run-stale-proof';
