@@ -36,6 +36,7 @@ export interface BlackboardView {
   deliveryDirectory?: string | null;
   resultDirectory?: string | null;
   hasOutput: boolean;
+  archiveStatus?: 'ready' | 'unavailable' | 'not-integrated';
   entries: Array<{
     id: string;
     at: string;

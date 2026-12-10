@@ -82,8 +82,8 @@ export function MeetingBriefPanel({ room, onReview, onDelivery, onAdjudicate }: 
   const round = room.reviewRounds?.at(-1);
   const decision = round?.decision;
   const evidence = room.focused?.evidence ?? round?.evidence ?? [];
-  const pending = room.focused ? room.focused.issues?.filter(({ id }) => room.focused?.openIssueIds?.includes(id)).map(({ title }) => title) ?? [] :
-    [round?.proposal?.question, ...(decision?.objections.map(({ text }) => text) ?? []), ...(decision?.gaps ?? [])].filter(Boolean);
+  const pending = [...new Set(room.focused ? room.focused.issues?.filter(({ id }) => room.focused?.openIssueIds?.includes(id)).map(({ title }) => title) ?? [] :
+    [round?.proposal?.question, ...(decision?.objections.map(({ text }) => text) ?? []), ...(decision?.gaps ?? [])].filter(Boolean))];
   return <Card className="meeting-side workspace-scroll divide-y divide-line" aria-label="议题、证据与决策">
     <section className="p-3">
       <PanelHeading title={<span className="flex items-center gap-2"><ListChecks className="size-4 text-accent" />当前议题</span>} />
@@ -106,7 +106,7 @@ export function MeetingBriefPanel({ room, onReview, onDelivery, onAdjudicate }: 
       {pending.length > 0 && <details className="studio-disclosure" open={pending.length < 4}>
         <summary className="cursor-pointer text-warning">待核对 {pending.length} 项</summary>
         <ul className="mt-1 max-h-56 list-disc space-y-1 overflow-auto overscroll-contain pl-4 text-muted">
-          {[...new Set(pending)].map((item) => <li key={item} className="[overflow-wrap:anywhere]">{item}</li>)}
+          {pending.map((item) => <li key={item} className="[overflow-wrap:anywhere]">{item}</li>)}
         </ul>
       </details>}
     </section>

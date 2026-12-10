@@ -19,7 +19,7 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
   const coordinator = latest ?? run.coordinator;
   const model = coordinator?.model && modelLabel(coordinator.model);
   const taskNames = new Map(tasks.map((task) => [task.id, task.title]));
-  const shown = filter === 'all' ? tasks : tasks.filter((task) => task.state === filter);
+  const shown = tasks.length <= 6 || filter === 'all' ? tasks : tasks.filter((task) => task.state === filter);
   const done = run.nodes.filter((node) => node.status === 'completed').length;
   const failed = run.nodes.filter((node) => node.status === 'failed').length;
   const identity = <span className="monitor-coordinator-identity" data-brand={brandOf(coordinator?.agentId ?? 'codex')}>
@@ -78,7 +78,7 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
             <MonitorStatus state={task.state} label={task.statusLabel} />
           </button>;
         })}
-        {tasks.length > 0 && shown.length === 0 && <p className="monitor-empty">没有符合条件的子任务</p>}
+        {tasks.length > 0 && shown.length === 0 && <div className="monitor-empty">没有符合条件的子任务。<button type="button" className="monitor-inline-action" onClick={() => setFilter('all')}>显示全部</button></div>}
         {tasks.length === 0 && coordinationCalls.map((call) => <button type="button" className="monitor-task" data-state={call.status} data-flow-row={'call:' + call.id}
           data-brand={brandOf(call.agentId)} key={call.id} onClick={() => onCall(call)} aria-label={'查看调用日志 · ' + call.title}>
           <span className="monitor-port monitor-port-target" data-flow-end={'call:' + call.id} aria-hidden="true" />

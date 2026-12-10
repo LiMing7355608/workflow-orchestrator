@@ -1,10 +1,11 @@
-import { Clock3, Maximize2, Minus, Plus } from 'lucide-react';
+import { Clock3, GanttChart, List, MoveRight, Minus, Plus } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { formatClock, formatDateTime, formatDuration } from '../../lib/format';
 import type { AgentInterval } from '../../types/operations';
 import type { WorkflowNode } from '../../types/workflow';
 import { modelLabel } from '../agents/AgentModelField';
+import { MonitorStatus } from './MonitorStatus';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { brandOf, monitorStatus, type MonitorAgent, type MonitorState } from './monitor-data';
 
@@ -87,9 +88,11 @@ export function useMonitorClock(running: boolean) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!running) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
+    const tick = () => { if (!document.hidden) setNow(Date.now()); };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
   }, [running]);
   return now;
 }
@@ -100,6 +103,8 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, onCall, onNod
 }) {
   const [range, setRange] = useState<'recent' | 'all'>('recent');
   const [zoom, setZoom] = useState(1);
+  const [view, setView] = useState<'chart' | 'list'>('chart');
+  const [limit, setLimit] = useState(12);
   const [hover, setHover] = useState<{ span: Span; x: number; y: number; above: boolean }>();
   const scroll = useRef<HTMLDivElement>(null);
   const tooltipId = useId();
@@ -117,6 +122,18 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, onCall, onNod
   const ticks = Array.from({ length: Math.round((end - start) / step) + 1 }, (_, index) => start + index * step);
   const dateTicks = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
 
+  // Only materialize/sort the event list when the user chooses it; the chart keeps its original render path.
+  const events = view === 'list' ? lanes.flatMap((lane) => lane.spans
+    .filter((span) => Number.isFinite(span.start) && Number.isFinite(span.end) && span.end >= visibleStart)
+    .map((span) => ({ span, lane })))
+    .sort((a, b) => b.span.start - a.span.start || a.span.id.localeCompare(b.span.id)) : [];
+
+  function openSpan(span: Span) {
+    setHover(undefined);
+    if (span.call) onCall(span.call);
+    else if (span.nodeId) onNode?.(span.nodeId);
+  }
+
   function inspect(span: Span, element: HTMLButtonElement) {
     const rect = element.getBoundingClientRect();
     const above = rect.top > 200;
@@ -128,25 +145,41 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, onCall, onNod
     <header className="monitor-timeline-heading">
       <h3><Clock3 aria-hidden="true" />多 Agent 时间轴</h3>
       {spans.length > 0 && <div className="monitor-timeline-actions">
-        <div className="monitor-legend" aria-label="时间轴图例">
+        <div className="monitor-view-switch" role="group" aria-label="时间轴视图">
+          <button type="button" aria-pressed={view === 'chart'} onClick={() => { setHover(undefined); setView('chart'); }}><GanttChart aria-hidden="true" />泳道</button>
+          <button type="button" aria-pressed={view === 'list'} onClick={() => { setHover(undefined); setView('list'); }}><List aria-hidden="true" />列表</button>
+        </div>
+        {view === 'chart' && <div className="monitor-legend" aria-label="时间轴图例">
           <span><i className="monitor-legend-call" />调用</span><span><i className="monitor-legend-wait" />等待</span>
           <span><i className="monitor-legend-failure" />失败</span>
-        </div>
+        </div>}
         <select aria-label="时间图谱范围" value={range} onChange={(event) => {
           setHover(undefined);
+          setLimit(12);
           setRange(event.target.value === 'all' ? 'all' : 'recent');
         }}>
           <option value="recent">最近 15 分钟</option><option value="all">完整时间范围</option>
         </select>
-        <div className="monitor-timeline-zoom" aria-label="时间轴缩放">
+        {view === 'chart' && <div className="monitor-timeline-zoom" aria-label="时间轴缩放">
           <button type="button" title="缩小时间轴" aria-label="缩小时间轴" disabled={zoom === 1} onClick={() => setZoom((value) => Math.max(1, value - .5))}><Minus /></button>
           <button type="button" title="放大时间轴" aria-label="放大时间轴" disabled={zoom === 3} onClick={() => setZoom((value) => Math.min(3, value + .5))}><Plus /></button>
           <button type="button" title="定位最新时间" aria-label="定位最新时间"
-            onClick={() => scroll.current?.scrollTo({ left: scroll.current.scrollWidth, behavior: 'instant' })}><Maximize2 /></button>
-        </div>
+            onClick={() => scroll.current?.scrollTo({ left: scroll.current.scrollWidth, behavior: 'instant' })}><MoveRight /></button>
+        </div>}
       </div>}
     </header>
-    {spans.length > 0 ? <div ref={scroll} className="monitor-chart-scroll" tabIndex={0} role="region" aria-label="调用时间泳道"
+    {spans.length > 0 && view === 'list' && <div className="monitor-event-list" role="region" aria-label="按开始时间倒序排列的事件">
+      <p className="monitor-event-caption">按开始时间倒序 · {events.length} 条记录</p>
+      <ol>{events.slice(0, limit).map(({ span, lane }) => <li key={lane.id + ':' + span.id}>
+        <button type="button" className="monitor-event" onClick={() => openSpan(span)}>
+          <time dateTime={new Date(span.start).toISOString()} title={tooltipTime(span.start)}>{formatClock(new Date(span.start).toISOString())}</time>
+          <span className="monitor-event-info"><strong>{span.title}</strong><small>{lane.label} · {formatDuration(Math.max(0, span.end - span.start))}</small></span>
+          <MonitorStatus state={span.state} label={spanLabel(span)} />
+        </button>
+      </li>)}</ol>
+      {events.length > limit && <button type="button" className="monitor-more-events" onClick={() => setLimit((value) => value + 12)}>显示更多记录（还有 {events.length - limit} 条）</button>}
+    </div>}
+    {spans.length > 0 && view === 'chart' && <div ref={scroll} className="monitor-chart-scroll" tabIndex={0} role="region" aria-label="调用时间泳道"
       onScroll={() => setHover(undefined)}>
       <div className="monitor-chart" style={{ minWidth: (156 + 620 * zoom) + 'px' }}>
         <div className="monitor-chart-row monitor-time-scale">
@@ -180,11 +213,8 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, onCall, onNod
                   style={{ left: span.left + '%', width: span.width + '%' }}
                   onPointerEnter={(event) => inspect(span, event.currentTarget)} onPointerLeave={() => setHover(undefined)}
                   onFocus={(event) => inspect(span, event.currentTarget)} onBlur={() => setHover(undefined)}
-                  onClick={() => {
-                    setHover(undefined);
-                    if (span.call) onCall(span.call);
-                    else if (span.nodeId) onNode?.(span.nodeId);
-                  }}>
+                  onKeyDown={(event) => { if (event.key === 'Escape') setHover(undefined); }}
+                  onClick={() => openSpan(span)}>
                   {span.width >= 9 && <span>{span.title}</span>}
                 </button>)}
               </div>)}
@@ -192,7 +222,8 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, onCall, onNod
           </div>;
         })}
       </div>
-    </div> : <p className="monitor-empty">Agent 开始执行后显示时间记录</p>}
+    </div>}
+    {!spans.length && <p className="monitor-empty">Agent 开始执行后显示时间记录</p>}
     {hover && createPortal(<div id={tooltipId} role="tooltip" className="monitor-tooltip" data-above={hover.above}
       style={{ left: hover.x, top: hover.y }}>
       <strong>{hover.span.title}</strong>

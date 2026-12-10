@@ -67,11 +67,14 @@ export function EventStream({ events, nodes = [], onSelectNode, onOpenPlanner }:
 
   return <div className="flex h-full min-h-0 flex-col bg-canvas">
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-4 py-2.5">
+      <div className="w-full"><h2 className="text-sm font-semibold text-ink">事件流</h2><p className="mt-0.5 text-[11px] text-muted">按节点归组，最近有更新的记录排在前面。</p></div>
       <div className="max-w-full overflow-x-auto"><Segmented options={options} value={filter} onChange={setFilter} ariaLabel="按事件类型筛选" /></div>
       <span className="text-[11px] text-muted">{groups.length} 组 · {count} 条事件</span>
     </div>
     <div role="region" aria-label="事件流滚动区域" tabIndex={0} className="workspace-scroll min-h-0 flex-1 px-3 py-3 sm:px-4">
-      {!groups.length && <EmptyState icon={ScrollText} title="没有匹配的事件" description="调整事件类型筛选后再试。" />}
+      {!groups.length && <EmptyState icon={ScrollText} title={filter === 'all' ? '暂无可展示的事件' : '没有匹配的事件'}
+        description={filter === 'all' ? '收到阶段、审查或 Agent 消息后，会按来源显示在这里。' : '当前类型没有记录，其他类型可能有更新。'}
+        action={filter !== 'all' && <Button size="sm" variant="secondary" onClick={() => setFilter('all')}>查看全部事件</Button>} />}
       <div className="space-y-2">
         {groups.map(({ id, node, entries }) => {
           const latest = entries[0]!;

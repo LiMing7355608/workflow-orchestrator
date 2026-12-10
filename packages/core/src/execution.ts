@@ -8,6 +8,8 @@
 
 import type { PermissionPolicy } from './agents.js';
 
+export const cliProcessStatusText = { cli_quiet: 'CLI 进程仍在运行，暂未观察到新进展；不会自动停止。', cli_active: 'CLI 已恢复输出。' } as const;
+
 export interface AgentRunRequest {
   runId: string;
   nodeId: string;
@@ -23,8 +25,9 @@ export interface AgentRunRequest {
   /** 节点独占的工作目录 */
   cwd: string;
   timeoutMs: number;
-  /** For streaming process runners, refresh the timeout on new stdout. */
+  /** For long CLI tasks this is an observation interval, not a deadline. */
   timeoutMode?: 'idle';
+  onProcessStatus?: (phase: 'cli_quiet' | 'cli_active') => void;
   /** 权限档位。审查节点固定用 default，不追加任何提权参数 */
   policy: PermissionPolicy;
   /** Explicit model selection for transports that negotiate it outside argv. */
@@ -51,7 +54,7 @@ export interface AgentRunResult {
   /** 汇总后的输出，用于审查裁决解析与失败原因 */
   output: string;
   error?: string;
-  diagnostic?: { kind: 'connection' | 'http' | 'truncated' | 'timeout' | 'response'; requestId?: string; status?: number };
+  diagnostic?: { kind: 'connection' | 'http' | 'truncated' | 'timeout' | 'response'; requestId?: string; status?: number; timeoutSource?: 'overall' | 'inactivity' | 'provider'; limitMs?: number };
   /** 是否因为超时被终止 */
   timedOut?: boolean;
   /**
@@ -135,7 +138,7 @@ export interface MergeRequest {
  */
 export type MergeResult =
   | { ok: true; branch: string; merged: string[]; commit?: string }
-  | { ok: false; branch: string; conflicts: string[]; merged: string[]; reason: string };
+  | { ok: false; branch: string; conflicts: string[]; merged: string[]; reason: string; failedNodeId?: string };
 
 /**
  * 工作区端口：为节点准备独立工作目录。

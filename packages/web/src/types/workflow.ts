@@ -165,6 +165,7 @@ export interface WorkflowEvent {
 }
 
 export interface WorkflowRunDetail extends WorkflowRunSummary {
+  iteration?: { parentRunId: string; baseCommit: string; generation: number };
   coordinator?: { agentId: string; agentLabel: string; agentLogo?: string; model?: string };
   nodes: WorkflowNode[];
   edges: WorkflowEdge[];

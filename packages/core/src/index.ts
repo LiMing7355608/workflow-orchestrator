@@ -137,3 +137,7 @@ export type {
   NodeArtifact,
   WorkspacePort,
 } from './execution.js';
+
+export { cliProcessStatusText } from './execution.js';
+
+export { downstreamIds } from './journal.js';

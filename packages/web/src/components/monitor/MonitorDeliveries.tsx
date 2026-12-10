@@ -81,6 +81,7 @@ export function MonitorDeliveries({ run, board, onNode, onEvents }: {
         {files.length === 0 && <p className="monitor-empty">{board?.resultDirectory ? '已生成成品目录' :
           board?.hasOutput ? '可下载历史集成包' : '等待落盘文件'}</p>}
         {fileCount > files.length && <p className="monitor-file-limit">列出 {files.length} 个，其余文件可在本地目录查看</p>}
+        {board?.archiveStatus === 'unavailable' && <p className="monitor-empty">已集成源码，但 ZIP 不可用。请查看本地成品目录。</p>}
         {board?.hasOutput && <a className="monitor-archive" href={'/api/runs/' + encodeURIComponent(run.id) + '/output'}>
           <Download aria-hidden="true" />下载集成 ZIP
         </a>}

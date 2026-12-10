@@ -4,12 +4,13 @@ import { contextBridge, ipcRenderer } from 'electron';
  * 渲染进程能用到的东西，只有**明确列在这里**的这些。
  *
  * `contextIsolation: true` + 白名单式桥接，是为了让 Web 应用即使被注入了
- * 第三方脚本，也拿不到 Node 能力。当前只需要一件事：用系统对话框选目录
- * ——Web 版那套 PowerShell 弹窗在桌面版里既慢又难看。
+ * 第三方脚本，也拿不到 Node 能力。桥接只提供窗口样式标识及系统目录对话框。
  */
 const bridge = {
   /** 是否是桌面壳。前端据此决定「浏览…」按钮走哪个实现。 */
   isDesktop: true as const,
+  /** Renderer draws the draggable strip only when the native Windows overlay is enabled. */
+  windowChrome: process.platform === 'win32' ? 'windows-overlay' as const : 'native' as const,
 
   /**
    * 打开系统目录选择框。

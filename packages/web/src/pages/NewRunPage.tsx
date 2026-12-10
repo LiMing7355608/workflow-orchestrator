@@ -1,6 +1,9 @@
+import './entry-surfaces.css';
 import { composeRunGoal, readRunSpec } from '../lib/run-spec';
 import {
   ArrowRight,
+  Circle,
+  CircleCheck,
   Bot,
   FileText,
   FolderOpen,
@@ -444,6 +447,14 @@ export function NewRunPage() {
         ? '需要绝对路径，例如 D:\\projects\\calculator'
         : null;
 
+  const readyItems = [
+    { label: '规格', ready: Boolean(specification && !readingFiles), hint: readingFiles ? '附件正在读取。' : templateId ? '请选择可用的工作流模板。' : fromMeeting ? '需要一份可用的会议方案。' : mode === 'interview' ? '完成访谈并确认设计规格。' : '填写目标，或添加包含规格的文档。' },
+    { label: '目录', ready: !workspaceRootError, hint: workspaceRootError },
+    { label: '角色', ready: Boolean((templateId || plannerAgentId) && implementAgentId && reviewAgentId), hint: '在执行 Agent 中补齐本次需要的角色。' },
+    { label: '服务', ready: Boolean(runtime), hint: '等待本地编排服务连接。' },
+  ];
+  const firstUnready = readyItems.find((item) => !item.ready);
+
   function resetInterview() {
     setParams({}, { replace: true });
     setInterview(null);
@@ -547,7 +558,7 @@ export function NewRunPage() {
   return (
     <div className="studio-page max-w-[1260px]">
       <PageHeading title="新建运行" detail="从产品想法开始访谈，或把现有规格交给 PM Agent。" />
-      {!fromMeeting && !interviewId && <Card className="mb-4 p-4">
+      {!fromMeeting && !interviewId && <Card className="entry-template mb-4 p-4">
         <label className="block text-sm font-semibold text-ink">
           工作流模板
           <select value={templateId ?? ''} onChange={(event) => chooseTemplate(event.target.value)}
@@ -557,7 +568,7 @@ export function NewRunPage() {
             {templates.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.nodeCount} 个节点</option>)}
           </select>
         </label>
-        <p className="mt-2 text-xs text-muted">{template ? '只复用任务、依赖和验收条件。请为本次运行重新选目录、确认角色，再核对草案。'
+        <p className="entry-template-hint text-xs text-muted">{template ? '只复用任务、依赖和验收条件。请为本次运行重新选目录、确认角色，再核对草案。'
           : '可从已完成的运行详情另存模板，在这里开启下一次运行。'}</p>
       </Card>}
       <ol className="intake-route" aria-label="从规格到交付的流程">
@@ -753,6 +764,8 @@ export function NewRunPage() {
                     }}
                     placeholder="D:\projects\calculator"
                     id={workspaceInput}
+                    aria-invalid={Boolean(workspaceRootError)}
+                    aria-describedby={`${workspaceInput}-hint`}
                     spellCheck={false}
                     autoComplete="off"
                     className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 font-mono text-[11px] text-ink transition-colors placeholder:text-passive focus:border-line-strong focus:outline-none focus:ring-2 focus:ring-accent/20"
@@ -795,11 +808,11 @@ export function NewRunPage() {
                 </div>
               </Field>
               {workspaceRootError ? (
-                <p className="mt-1.5 text-[10px] leading-4 text-danger">
+                <p id={`${workspaceInput}-hint`} className="mt-1.5 text-[11px] leading-4 text-danger">
                   {workspaceRootError}
                 </p>
               ) : (
-                <p className="mt-1.5 text-[10px] leading-4 text-passive">
+                <p id={`${workspaceInput}-hint`} className="mt-1.5 text-[11px] leading-4 text-muted">
                   规格保存在 .workflow-orchestrator，交付文件自动保存到 workflow-output。
                 </p>
               )}
@@ -904,8 +917,17 @@ export function NewRunPage() {
               <input className="mt-0.5 size-3.5 accent-accent" type="checkbox" checked={Boolean(template) || trial || reviewPlan} disabled={Boolean(template) || trial} onChange={(event) => setReviewPlan(event.target.checked)} />
               <span><strong className="font-medium">先核对任务草案</strong><span className="mt-0.5 block text-[10px] text-muted">{template ? '确认新草案之前，不调用执行 Agent。' : '交叉核对后，由你确认是否派发。'}</span></span>
             </label>
+            <section className="entry-readiness" aria-label="启动前核对">
+              <div className="entry-ready-heading"><strong>启动前核对</strong><span>{readyItems.filter(item => item.ready).length} / {readyItems.length} 项就绪</span></div>
+              <ul>{readyItems.map(({ label, ready }) => <li key={label} data-ready={ready}>
+                {ready ? <CircleCheck aria-hidden="true" /> : <Circle aria-hidden="true" />}
+                {label}<span className="sr-only">{ready ? '已就绪' : '未就绪'}</span>
+              </li>)}</ul>
+              <p id={`${workspaceInput}-readiness`} role="status">{firstUnready?.hint ?? '配置已就绪，可以创建本次运行。'}</p>
+            </section>
             {(mode === 'direct' || finalSpec) && <Button
-              className="mt-4 w-full"
+              aria-describedby={`${workspaceInput}-readiness`}
+              className="mt-2 w-full"
               disabled={!canSubmit || submitting || interviewBusy || Boolean(workspaceRootError)}
               onClick={() => void handleSubmit()}
             >

@@ -1,5 +1,6 @@
-import { ArrowLeft, ArrowUpRight, FastForward, MessageCircle, Pause, Play, Plus, Settings2, UsersRound } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import '../components/meetings/meeting-workspace.css';
+import { ArrowDown, ArrowLeft, ArrowUpRight, FastForward, MessageCircle, Pause, Play, Plus, Settings2, UsersRound } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { modelLabel } from '../components/agents/AgentModelField';
 import { DeleteMeetingButton } from '../components/meetings/DeleteMeetingButton';
@@ -10,6 +11,7 @@ import { isMeetingHost, MeetingFlow, type MeetingSpeaker } from '../components/m
 import { MeetingReview } from '../components/meetings/MeetingReview';
 import { MeetingRunProgress } from '../components/meetings/MeetingRunProgress';
 import { MeetingBriefPanel, MeetingMembers } from '../components/meetings/MeetingWorkspacePanels';
+import { inMeetingQueue, meetingWindow, type MeetingQueue } from '../components/meetings/meeting-records';
 import { meetingTimeline } from '../components/meetings/meeting-timeline';
 import { ReasoningBadge } from '../components/agents/ReasoningBadge';
 import { Badge } from '../components/ui/Badge';
@@ -78,8 +80,16 @@ function MeetingIndex({ agents, sourceSpecId, canBrowse, directory }: {
   const [deleteError, setDeleteError] = useState('');
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
+  const [queue, setQueue] = useState<MeetingQueue>('all');
   const navigate = useNavigate();
-  const filtered = meetings.filter((room) => (!status || room.status === status) && room.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const candidates = meetings.filter((room) => (!status || room.status === status) && room.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+
+  const queueItems = [
+    { key: 'all', label: '全部会议', total: candidates.length },
+    { key: 'decision', label: '待人工裁决', total: candidates.filter((r) => inMeetingQueue(r, 'decision')).length },
+    { key: 'stale', label: '方案待更新', total: candidates.filter((r) => inMeetingQueue(r, 'stale')).length },
+  ] as const;
+  const filtered = candidates.filter((room) => inMeetingQueue(room, queue));
 
   async function create(settings: MeetingSettings, workspaceRoot: string) {
     setBusy(true);
@@ -112,6 +122,10 @@ function MeetingIndex({ agents, sourceSpecId, canBrowse, directory }: {
           {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
         <span className="ml-auto text-xs tabular-nums text-muted">{filtered.length} 场会议</span>
+      </div>
+      <div className="meeting-queue" role="group" aria-label="按待办筛选会议">
+        {queueItems.map((item) => <button key={item.key} type="button" aria-pressed={queue === item.key}
+          onClick={() => setQueue(item.key)}>{item.label}<span>{item.total}</span></button>)}
       </div>
       {deleteError && <Notice tone="error">{deleteError}</Notice>}
       {!filtered.length && <p className="p-5 text-sm text-muted">{loading ? '正在读取会议…' : meetings.length ? '没有符合筛选条件的会议。' : '这里还没有会议记录。'}</p>}
@@ -290,10 +304,17 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
     </Card>}
     <Card className="meeting-shell">
       <WorkspaceTabs items={tabs} active={view} onChange={setView} label="会议工作区" panel={panelId} />
+      {view !== 'flow' && <nav className="meeting-jumps" aria-label="会议面板快捷定位">
+        {[[ 'main', rooms.find((tab) => tab.id === view)?.label ], [ 'roster', '成员' ], [ 'brief', '议题与证据' ]].map(([target, label]) =>
+          <button key={target} type="button" onClick={() => {
+            const panel = document.getElementById(panelId + '-' + target);
+            panel?.focus({ preventScroll: true }); panel?.scrollIntoView({ block: 'nearest' });
+          }}>{label}</button>)}
+      </nav>}
       <div className="meeting-workspace" data-view={view} id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${view}`}>
-        {view !== 'flow' && <div className="meeting-left"><MeetingMembers room={room} agents={agents} intervals={intervals} selected={speaker}
+        {view !== 'flow' && <div className="meeting-left" id={panelId + '-roster'} tabIndex={-1} role="region" aria-label="会议成员"><MeetingMembers room={room} agents={agents} intervals={intervals} selected={speaker}
           onSelect={(voice) => { setPicked(null); selectSpeaker(voice); }} /></div>}
-        <div className="meeting-main space-y-3">
+        <div className="meeting-main space-y-3" id={panelId + '-main'} tabIndex={-1} role="region" aria-label={rooms.find((tab) => tab.id === view)?.label}>
           <div ref={discussionRef} hidden={view !== 'discussion'}>
             <MeetingChat room={room} intervals={intervals} inProgress={inProgress} active={active.map((turn) => turn.lane ?? turn.agentLabel)} reload={reload}
               visible={view === 'discussion'} speaker={speaker} onClearSpeaker={() => { setPicked(null); setSpeaker(null); }} />
@@ -346,7 +367,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
             {room.linkedRunId && <MeetingRunProgress key={room.linkedRunId} id={room.linkedRunId} />}
           </>}
         </div>
-        {view !== 'flow' && <div className="meeting-right"><MeetingBriefPanel room={room} onReview={() => openReview()}
+        {view !== 'flow' && <div className="meeting-right" id={panelId + '-brief'} tabIndex={-1} role="region" aria-label="议题与证据"><MeetingBriefPanel room={room} onReview={() => openReview()}
           onDelivery={() => openReview(true)} onAdjudicate={() => setView('adjudication')} /></div>}
       </div>
     </Card>
@@ -363,15 +384,28 @@ function MeetingChat({ room, intervals, inProgress, active, reload, visible, spe
   const [limit, setLimit] = useState(80);
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const [readingHistory, setReadingHistory] = useState(false);
+  const seen = useRef(0);
+  const prepend = useRef<{ height: number; top: number } | null>(null);
   const name = speaker === 'host' ? '主持人' : speaker?.slice(5);
   const all = useMemo(() => meetingTimeline(room, intervals)
     .filter((message) => !speaker || message.speaker === speaker), [room, intervals, speaker]);
-  const messages = all.slice(-limit);
-  useEffect(() => { follow.current = true; }, [speaker]);
-  useEffect(() => {
+  const windowed = meetingWindow(all.length, limit, readingHistory ? seen.current : null);
+  const messages = all.slice(windowed.start, windowed.end);
+  useLayoutEffect(() => {
+    follow.current = true; prepend.current = null; setReadingHistory(false); setLimit(80);
+  }, [speaker]);
+  useLayoutEffect(() => {
+    const view = scroll.current;
+    if (view && prepend.current && visible) {
+      view.scrollTop = prepend.current.top + view.scrollHeight - prepend.current.height;
+      prepend.current = null;
+    }
+  }, [limit, visible]);
+  useLayoutEffect(() => {
     const panel = scroll.current;
-    if (visible && panel && follow.current) panel.scrollTop = panel.scrollHeight;
-  }, [all.length, inProgress, speaker, visible]);
+    if (visible && panel && follow.current) { panel.scrollTop = panel.scrollHeight; seen.current = all.length; }
+  }, [all.length, inProgress, speaker, visible, readingHistory]);
 
   async function speak(interrupt: boolean, invite = false) {
     if (!note.trim() || sending) return;
@@ -393,10 +427,18 @@ function MeetingChat({ room, intervals, inProgress, active, reload, visible, spe
       actions={speaker && <Button size="sm" variant="ghost" onClick={onClearSpeaker}>查看群聊</Button>} /></div>
     <div ref={scroll} onScroll={() => {
       const view = scroll.current;
-      if (view) follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 80;
-    }} className="meeting-chat-feed" role="log" aria-label="会议发言" tabIndex={0}>
+      if (!view || !visible) return;
+      const atEnd = view.scrollHeight - view.scrollTop - view.clientHeight < 48;
+      if (follow.current) seen.current = all.length;
+      follow.current = atEnd;
+      if (atEnd) seen.current = all.length;
+      setReadingHistory(!atEnd);
+    }} className="meeting-chat-feed" role="log" aria-live={readingHistory || !visible ? 'off' : 'polite'} aria-label="会议发言" tabIndex={0}>
       {!messages.length && <p className="text-xs text-muted">{name ? '这个角色还没有发言。' : '讨论开始后，各成员的发言会出现在这里。'}</p>}
-      {all.length > limit && <Button size="sm" variant="secondary" onClick={() => { follow.current = false; setLimit(limit + 80); }}>查看更早的记录</Button>}
+      {windowed.start > 0 && <Button size="sm" variant="secondary" onClick={() => { const feed = scroll.current;
+        if (feed) prepend.current = { height: feed.scrollHeight, top: feed.scrollTop };
+        if (follow.current) seen.current = all.length;
+        follow.current = false; setReadingHistory(true); setLimit(limit + 80); }}>查看更早的记录</Button>}
       {messages.map((message) => {
         const divider = message.round !== undefined && message.round !== previousRound;
         if (message.round !== undefined) previousRound = message.round;
@@ -427,6 +469,14 @@ function MeetingChat({ room, intervals, inProgress, active, reload, visible, spe
       })}
       {inProgress && <p role="status" className="text-[11px] text-accent">{[...new Set(active)].join('、') || '主持人'} 正在处理…</p>}
     </div>
+    {readingHistory && <div className="meeting-follow-bar">
+      <span>正在查看历史记录</span>
+      <button type="button" onClick={() => {
+        const feed = scroll.current;
+        if (feed) { feed.scrollTop = feed.scrollHeight; feed.focus({ preventScroll: true }); }
+        follow.current = true; seen.current = all.length; setReadingHistory(false);
+      }}><ArrowDown size={14} aria-hidden="true" />{windowed.unread > 0 ? `查看 ${windowed.unread} 条新发言` : '回到最新发言'}</button>
+    </div>}
     <form onSubmit={(event) => { event.preventDefault(); void speak(false); }} className="space-y-2 border-t border-line p-3">
       <label className="block space-y-1 text-xs font-medium text-muted"><span>向群聊发言</span>
         <textarea className={inputStyle} value={note} onChange={(event) => setNote(event.target.value)} maxLength={4000}

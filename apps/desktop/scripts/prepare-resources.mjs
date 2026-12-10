@@ -37,7 +37,7 @@ function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
     cwd: options.cwd ?? repoRoot,
     stdio: options.capture ? 'pipe' : 'inherit',
-    shell: process.platform === 'win32',
+    shell: options.shell ?? (process.platform === 'win32'),
     encoding: 'utf8',
   });
   if (result.status !== 0) {
@@ -67,14 +67,15 @@ rmSync(staging, { recursive: true, force: true });
 mkdirSync(staging, { recursive: true });
 
 log('生成服务端生产依赖（pnpm deploy）…');
-run('pnpm', [
-  '--filter',
-  '@orchestrator/server',
-  'deploy',
-  staging,
-  '--prod',
-  '--legacy',
-]);
+// pnpm may be activated by Corepack without any pnpm executable on PATH.
+// npm_execpath is the package manager that launched this lifecycle script.
+const pnpmEntry = process.env.npm_execpath;
+const deployArgs = ['--filter', '@orchestrator/server', 'deploy', staging, '--prod', '--legacy'];
+if (pnpmEntry && /^pnpm\.(?:cjs|mjs|js)$/i.test(pnpmEntry.split(/[\\/]/).at(-1))) {
+  run(process.execPath, [pnpmEntry, ...deployArgs], { shell: false });
+} else {
+  run('pnpm', deployArgs);
+}
 
 const targetServer = join(resources, 'server');
 mkdirSync(targetServer, { recursive: true });

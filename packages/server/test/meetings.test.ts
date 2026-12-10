@@ -107,6 +107,14 @@ it('提前交接会停止讨论，交给 PM 并直接派发任务，重复请求
     const duplicate = await post('start-execution');
     expect(duplicate.statusCode).toBe(200);
     expect(duplicate.json().id).toBe(runId);
+    // The fixture only checks dispatch. Stop the mock run before reopening its
+    // journal so background Agent memory writes cannot race with teardown.
+    const stopped = await ctx.app.inject({ method: 'POST', url: '/api/runs/' + runId + '/stop' });
+    expect(stopped.statusCode).toBe(200);
+    await vi.waitFor(async () => {
+      const run = (await ctx!.app.inject('/api/runs/' + runId)).json();
+      expect(run.nodes.some((node: { status: string }) => node.status === 'running')).toBe(false);
+    }, { timeout: 5000 });
     await ctx.app.close();
     ctx = await buildApp({ logPath, logger: false, runner });
     const recovered = await post('start-execution');
@@ -115,7 +123,7 @@ it('提前交接会停止讨论，交给 PM 并直接派发任务，重复请求
     expect(planned).toHaveLength(1);
   } finally {
     await ctx?.app.close();
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
   }
 }, 15_000);
 
@@ -303,7 +311,7 @@ it('独立评审往返一次，关键争议只复验受影响任务，完整计�
     const get = async () => (await app.inject(url)).json();
     timeoutSpy.mockClear();
     await app.inject({ method: 'POST', url: url + '/discuss' });
-    await vi.waitFor(async () => expect((await get()).status).toBe('complete'));
+    await vi.waitFor(async () => expect((await get()).status).toBe('complete'), { timeout: 5000 });
     const room = await get();
     expect(timeoutSpy).not.toHaveBeenCalled();
     expect(room).toMatchObject({ canHandoff: true, reportOutcome: 'converged', round: 1 });
@@ -384,7 +392,7 @@ it('先落盘有条件计划，裁决后只追踪受影响争议且保留早期�
     const read = async () => (await app.inject(url)).json();
     const post = (path: string, payload?: object) => app.inject({ method: 'POST', url: url + path, payload });
     await post('/discuss');
-    await vi.waitFor(async () => expect((await read()).status).toBe('complete'));
+    await vi.waitFor(async () => expect((await read()).status).toBe('complete'), { timeout: 5000 });
     const waiting = await read();
     expect(waiting).toMatchObject({ needsAdjudication: true, canHandoff: false, reportOutcome: 'unresolved', runHandoff: 'trial' });
     expect(waiting.report).toContain('有条件交付');

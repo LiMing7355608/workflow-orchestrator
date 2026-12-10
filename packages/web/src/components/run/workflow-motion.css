@@ -1,0 +1,10 @@
+.workflow-canvas .workflow-dependency[data-state='interrupted'] { --edge: #687885; }
+.workflow-canvas .workflow-dependency[data-state='retry'] { --edge: #9d641f; }
+.workflow-canvas .workflow-dependency:is([data-state='interrupted'],[data-state='retry'],[data-state='waiting']) .workflow-dependency-base { stroke-dasharray: 7 3; }
+.workflow-canvas .workflow-dependency:is([data-state='failed'],[data-state='running']) .workflow-dependency-base { stroke-width: 2.6; }
+.workflow-canvas[data-motion='paused'] .workflow-dependency-pulse { display: none; }
+.workflow-canvas[data-motion='paused'] .workflow-node * { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .workflow-canvas .workflow-dependency-pulse { display: none; }
+  .workflow-canvas .workflow-node * { animation: none !important; transition-duration: 0s !important; }
+}

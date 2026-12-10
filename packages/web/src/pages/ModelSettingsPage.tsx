@@ -1,6 +1,7 @@
 import { ModelProviderPanel } from '../components/agents/ModelProviderPanel';
 import { PageHeading } from '../components/ui/Workspace';
 import { usePageTitle } from '../lib/use-page-title';
+import './tooling-surfaces.css';
 
 export function ModelSettingsPage() {
   usePageTitle('模型设置');
