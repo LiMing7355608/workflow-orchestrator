@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentRunner } from '@orchestrator/core';
@@ -366,7 +366,9 @@ describe('项目级运行与规格访谈', () => {
       recovery: { storage: 'project', fileCount: 1 } }), { timeout: 7000 });
     const source = await read();
     const saved = await projectOutputPath(root, started.json().id, 'recovery', 'implement', source.recovery.revision);
-    expect((await app.inject(url + '/blackboard')).json().nodeDirectories.implement.recovery).toBe(saved);
+    const reportedRecovery = (await app.inject(url + '/blackboard')).json().nodeDirectories.implement.recovery as string;
+    // Windows CI may supply a DOS short form for TEMP while the API returns its canonical path.
+    expect(await realpath(reportedRecovery)).toBe(await realpath(saved));
     expect(await readdir(saved)).toEqual(['index.html']);
     expect(await readFile(join(saved, 'index.html'), 'utf8')).toBe('离线公告原型');
     await vi.waitFor(async () => expect((await app.inject({ method: 'POST', url: url + '/retry-failed' })).statusCode).toBe(200));
