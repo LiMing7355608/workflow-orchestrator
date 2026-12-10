@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>单文件弹珠台</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f172a;
+      --panel: #111827;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #22d3ee;
+      --accent-2: #f59e0b;
+      --danger: #fb7185;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: radial-gradient(circle at top, #1e293b 0%, var(--bg) 55%);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    .app {
+      width: min(960px, 100%);
+      display: grid;
+      gap: 16px;
+    }
+    .panel {
+      background: rgba(17, 24, 39, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+    }
+    .header {
+      padding: 20px 24px 8px;
+    }
+    .header h1 {
+      margin: 0 0 8px;
+      font-size: clamp(1.8rem, 3vw, 2.6rem);
+    }
+    .header p {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+    .hud {
+      padding: 0 24px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 20px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .stat {
+      min-width: 140px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: #0b1220;
+      border: 1px solid var(--border);
+    }
+    .stat-label {
+      display: block;
+      color: var(--muted);
+      font-size: 0.85rem;
+      margin-bottom: 4px;
+    }
+    .stat-value {
+      font-size: 1.35rem;
+      font-weight: 700;
+    }
+    .help {
+      color: var(--muted);
+      line-height: 1.8;
+      max-width: 560px;
+    }
+    .help strong {
+      color: var(--text);
+    }
+    .stage-wrap {
+      position: relative;
+      padding: 16px;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: linear-gradient(180deg, #07111f 0%, #0b1d33 100%);
+    }
+    .overlay {
+      position: absolute;
+      inset: 16px;
+      display: grid;
+      place-items: center;
+      border-radius: 14px;
+      background: rgba(2, 6, 23, 0.66);
+      backdrop-filter: blur(3px);
+      text-align: center;
+      padding: 24px;
+    }
+    .overlay.hidden {
+      display: none;
+    }
+    .overlay-card {
+      width: min(420px, 100%);
+      padding: 28px 24px;
+      border-radius: 16px;
+      background: rgba(15, 23, 42, 0.98);
+      border: 1px solid var(--border);
+    }
+    .overlay-card h2 {
+      margin-top: 0;
+      margin-bottom: 12px;
+      font-size: 2rem;
+    }
+    .overlay-card p {
+      color: var(--muted);
+      line-height: 1.7;
+    }
+    .overlay-card button {
+      margin-top: 18px;
+      border: 0;
+      border-radius: 999px;
+      padding: 12px 20px;
+      background: var(--accent);
+      color: #082f49;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .overlay-card button:hover {
+      background: #67e8f9;
+    }
+    .hint {
+      margin-top: 10px;
+      color: var(--accent-2);
+      min-height: 1.5em;
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section class="panel">
+      <div class="header">
+        <h1>单文件弹珠台</h1>
+        <p>原创单关卡 Canvas 弹珠台。按住空格蓄力发球，左右方向键控制挡板，尽量打更多计分靶。</p>
+      </div>
+      <div class="hud">
+        <div class="stats">
+          <div class="stat">
+            <span class="stat-label">分数</span>
+            <span class="stat-value" id="scoreValue">0</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">剩余球数</span>
+            <span class="stat-value" id="ballsValue">3</span>
+          </div>
+        </div>
+        <div class="help">
+          <div><strong>键盘操作说明</strong></div>
+          <div>空格：按住蓄力，松开发球</div>
+          <div>← / →：左右移动挡板</div>
+          <div>R：游戏结束后可点击“再玩一次”重开</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel stage-wrap">
+      <canvas id="gameCanvas" width="900" height="620" aria-label="弹珠台游戏画布"></canvas>
+      <div class="overlay hidden" id="gameOverOverlay">
+        <div class="overlay-card">
+          <h2>游戏结束</h2>
+          <p>最终分数：<strong id="finalScore">0</strong></p>
+          <p>点击下方按钮重新开始本局。</p>
+          <button type="button" id="restartButton">再玩一次</button>
+        </div>
+      </div>
+      <div class="hint" id="hintText">按住空格蓄力，松开发球。</div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      const scoreValueEl = document.getElementById('scoreValue');
+      const ballsValueEl = document.getElementById('ballsValue');
+      const hintTextEl = document.getElementById('hintText');
+      const gameOverOverlayEl = document.getElementById('gameOverOverlay');
+      const finalScoreEl = document.getElementById('finalScore');
+      const restartButtonEl = document.getElementById('restartButton');
+
+      const state = {
+        score: 0,
+        balls: 3,
+        isRunning: true,
+        ballInPlay: false,
+        gameOver: false,
+        powerCharging: false,
+        power: 0,
+        lastTime: 0
+      };
+
+      const keys = {
+        left: false,
+        right: false
+      };
+
+      const ball = {
+        x: 450,
+        y: 540,
+        radius: 10,
+        vx: 0,
+        vy: 0
+      };
+
+      const paddle = {
+        x: 370,
+        y: 572,
+        width: 160,
+        height: 14,
+        speed: 520
+      };
+
+      const walls = [
+        { x: 20, y: 20, w: 860, h: 18 },
+        { x: 20, y: 20, w: 18, h: 470 },
+        { x: 862, y: 20, w: 18, h: 470 }
+      ];
+
+      const bumpers = [
+        { x: 180, y: 170, r: 34, score: 100, hitId: 'bumper-a', hit: false },
+        { x: 450, y: 120, r: 42, score: 150, hitId: 'bumper-b', hit: false },
+        { x: 720, y: 170, r: 34, score: 100, hitId: 'bumper-c', hit: false },
+        { x: 305, y: 300, r: 30, score: 80, hitId: 'bumper-d', hit: false },
+        { x: 595, y: 300, r: 30, score: 80, hitId: 'bumper-e', hit: false }
+      ];
+
+      const targets = [
+        { x: 120, y: 80, w: 90, h: 22, score: 50, hitId: 'target-1', hit: false },
+        { x: 690, y: 80, w: 90, h: 22, score: 50, hitId: 'target-2', hit: false },
+        { x: 405, y: 220, w: 90, h: 22, score: 120, hitId: 'target-3', hit: false }
+      ];
+
+      function updateHud() {
+        scoreValueEl.textContent = String(state.score);
+        ballsValueEl.textContent = String(state.balls);
+      }
+
+      function setHint(text) {
+        hintTextEl.textContent = text;
+      }
+
+      function resetBallPosition() {
+        ball.x = paddle.x + paddle.width / 2;
+        ball.y = paddle.y - ball.radius - 1;
+        ball.vx = 0;
+        ball.vy = 0;
+      }
+
+      function resetServeState() {
+        resetBallPosition();
+        state.ballInPlay = false;
+        state.powerCharging = false;
+        state.power = 0;
+      }
+
+      function resetBoardHits() {
+        bumpers.forEach(function (bumper) {
+          bumper.hit = false;
+        });
+        targets.forEach(function (target) {
+          target.hit = false;
+        });
+      }
+
+      function resetGame() {
+        state.score = 0;
+        state.balls = 3;
+        state.gameOver = false;
+        state.isRunning = true;
+        state.lastTime = 0;
+        paddle.x = 370;
+        resetBoardHits();
+        resetServeState();
+        gameOverOverlayEl.classList.add('hidden');
+        updateHud();
+        setHint('按住空格蓄力，松开发球。');
+      }
+
+      function loseBall() {
+        state.balls -= 1;
+        updateHud();
+        if (state.balls <= 0) {
+          state.gameOver = true;
+          state.ballInPlay = false;
+          state.powerCharging = false;
+          state.power = 0;
+          finalScoreEl.textContent = String(state.score);
+          gameOverOverlayEl.classList.remove('hidden');
+          setHint('游戏结束，可以点击“再玩一次”。');
+          return;
+        }
+        resetServeState();
+        setHint('球掉落了，按住空格重新发球。');
+      }
+
+      function addScore(amount, target) {
+        if (target.hit) return;
+        target.hit = true;
+        state.score += amount;
+        updateHud();
+      }
+
+      function clamp(value, min, max) {
+        return Math.max(min, Math.min(max, value));
+      }
+
+      function reflectBall(nx, ny) {
+        const length = Math.sqrt(nx * nx + ny * ny) || 1;
+        const unitX = nx / length;
+        const unitY = ny / length;
+        const speed = Math.max(260, Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy));
+        ball.vx = unitX * speed;
+        ball.vy = unitY * speed;
+      }
+
+      function circleRectCollision(circle, rect) {
+        const closestX = clamp(circle.x, rect.x, rect.x + rect.w);
+        const closestY = clamp(circle.y, rect.y, rect.y + rect.h);
+        const dx = circle.x - closestX;
+        const dy = circle.y - closestY;
+        const distanceSq = dx * dx + dy * dy;
+        if (distanceSq > circle.radius * circle.radius) {
+          return null;
+        }
+        const distance = Math.sqrt(distanceSq) || 0.0001;
+        return {
+          nx: dx / distance,
+          ny: dy / distance,
+          depth: circle.radius - distance
+        };
+      }
+
+      function launchBall() {
+        if (state.gameOver || state.ballInPlay) return;
+        const powerRatio = Math.min(state.power, 100) / 100;
+        const speed = 360 + powerRatio * 340;
+        ball.vx = (Math.random() * 120) - 60;
+        ball.vy = -speed;
+        state.ballInPlay = true;
+        state.powerCharging = false;
+        state.power = 0;
+        setHint('小心反弹，把球打向高分靶。');
+      }
+
+      function updatePaddle(dt) {
+        if (keys.left) paddle.x -= paddle.speed * dt;
+        if (keys.right) paddle.x += paddle.speed * dt;
+        paddle.x = clamp(paddle.x, 38, canvas.width - paddle.width - 38);
+      }
+
+      function updateBall(dt) {
+        if (!state.ballInPlay) {
+          resetBallPosition();
+          return;
+        }
+
+        ball.x += ball.vx * dt;
+        ball.y += ball.vy * dt;
+
+        walls.forEach(function (wall) {
+          const collision = circleRectCollision(ball, wall);
+          if (!collision) return;
+          ball.x += collision.nx * collision.depth;
+          ball.y += collision.ny * collision.depth;
+          reflectBall(collision.nx, collision.ny);
+        });
+
+        bumpers.forEach(function (bumper) {
+          const dx = ball.x - bumper.x;
+          const dy = ball.y - bumper.y;
+          const distance = Math.sqrt(dx * dx + dy * dy) || 0.0001;
+          const minDistance = ball.radius + bumper.r;
+          if (distance < minDistance) {
+            const nx = dx / distance;
+            const ny = dy / distance;
+            ball.x = bumper.x + nx * minDistance;
+            ball.y = bumper.y + ny * minDistance;
+            reflectBall(nx, ny);
+            addScore(bumper.score, bumper);
+          } else {
+            bumper.hit = false;
+          }
+        });
+
+        targets.forEach(function (target) {
+          const rect = { x: target.x, y: target.y, w: target.w, h: target.h };
+          const collision = circleRectCollision(ball, rect);
+          if (!collision) {
+            target.hit = false;
+            return;
+          }
+          ball.x += collision.nx * collision.depth;
+          ball.y += collision.ny * collision.depth;
+          reflectBall(collision.nx, collision.ny);
+          addScore(target.score, target);
+        });
+
+        const paddleRect = { x: paddle.x, y: paddle.y, w: paddle.width, h: paddle.height };
+        const paddleCollision = circleRectCollision(ball, paddleRect);
+        if (paddleCollision && ball.vy > 0) {
+          ball.y = paddle.y - ball.radius;
+          const hitOffset = (ball.x - (paddle.x + paddle.width / 2)) / (paddle.width / 2);
+          ball.vx = hitOffset * 320;
+          ball.vy = -Math.max(360, Math.abs(ball.vy));
+        }
+
+        if (ball.y - ball.radius > canvas.height) {
+          loseBall();
+        }
+      }
+
+      function drawBackground() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#07111f';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.18)';
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 8; i++) {
+          ctx.beginPath();
+          ctx.moveTo(40 + i * 110, 30);
+          ctx.lineTo(120 + i * 110, 500);
+          ctx.stroke();
+        }
+      }
+
+      function drawWalls() {
+        ctx.fillStyle = '#1d4ed8';
+        walls.forEach(function (wall) {
+          ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
+        });
+      }
+
+      function drawBumpers() {
+        bumpers.forEach(function (bumper) {
+          ctx.beginPath();
+          ctx.arc(bumper.x, bumper.y, bumper.r, 0, Math.PI * 2);
+          ctx.fillStyle = bumper.hit ? '#f59e0b' : '#22d3ee';
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = '#cffafe';
+          ctx.stroke();
+        });
+      }
+
+      function drawTargets() {
+        targets.forEach(function (target) {
+          ctx.fillStyle = target.hit ? '#64748b' : '#fb7185';
+          ctx.fillRect(target.x, target.y, target.w, target.h);
+          ctx.strokeStyle = '#fecdd3';
+          ctx.strokeRect(target.x, target.y, target.w, target.h);
+        });
+      }
+
+      function drawPaddle() {
+        ctx.fillStyle = '#4ade80';
+        ctx.fillRect(paddle.x, paddle.y, paddle.width, paddle.height);
+        ctx.fillStyle = '#bbf7d0';
+        ctx.fillRect(paddle.x + 8, paddle.y + 3, paddle.width - 16, 4);
+      }
+
+      function drawBall() {
+        ctx.beginPath();
+        ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fill();
+      }
+
+      function drawPower() {
+        if (!state.powerCharging && !state.ballInPlay && !state.gameOver) {
+          const barWidth = 180;
+          const x = 360;
+          const y = 540;
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.3)';
+          ctx.fillRect(x, y, barWidth, 10);
+          ctx.fillStyle = '#f59e0b';
+          ctx.fillRect(x, y, barWidth * (state.power / 100), 10);
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.strokeRect(x, y, barWidth, 10);
+        }
+      }
+
+      function draw() {
+        drawBackground();
+        drawWalls();
+        drawBumpers();
+        drawTargets();
+        drawPaddle();
+        drawBall();
+        drawPower();
+      }
+
+      function update(timestamp) {
+        if (!state.lastTime) state.lastTime = timestamp;
+        const dt = Math.min((timestamp - state.lastTime) / 1000, 0.033);
+        state.lastTime = timestamp;
+
+        if (!state.gameOver) {
+          updatePaddle(dt);
+          if (state.powerCharging && !state.ballInPlay) {
+            state.power = Math.min(100, state.power + dt * 90);
+          }
+          updateBall(dt);
+        }
+
+        draw();
+        requestAnimationFrame(update);
+      }
+
+      window.addEventListener('keydown', function (event) {
+        if (event.code === 'ArrowLeft') {
+          keys.left = true;
+          event.preventDefault();
+        }
+        if (event.code === 'ArrowRight') {
+          keys.right = true;
+          event.preventDefault();
+        }
+        if (event.code === 'Space') {
+          event.preventDefault();
+          if (!state.gameOver && !state.ballInPlay) {
+            state.powerCharging = true;
+          }
+        }
+      });
+
+      window.addEventListener('keyup', function (event) {
+        if (event.code === 'ArrowLeft') keys.left = false;
+        if (event.code === 'ArrowRight') keys.right = false;
+        if (event.code === 'Space') {
+          event.preventDefault();
+          if (!state.gameOver && !state.ballInPlay && state.powerCharging) {
+            launchBall();
+          }
+        }
+      });
+
+      restartButtonEl.addEventListener('click', resetGame);
+
+      resetGame();
+      requestAnimationFrame(update);
+    })();
+  </script>
+</body>
+</html>
