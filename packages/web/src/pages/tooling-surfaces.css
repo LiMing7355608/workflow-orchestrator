@@ -1,0 +1,29 @@
+/* Catalogues and forms: status is always text; motion reinforces the action. */
+.tooling-stat-grid,.tooling-steps { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr)); gap:.55rem; }
+.tooling-stat,.tooling-steps > li { min-width:0; border:1px solid var(--color-line); border-radius:.75rem; background:var(--color-surface); }
+.tooling-stat { padding:.75rem; text-align:left; display:grid; grid-template-columns:auto 1fr; align-items:center; column-gap:.55rem; row-gap:.2rem; }
+.tooling-stat-number { color:var(--color-accent); font-variant-numeric:tabular-nums; font-weight:650; font-size:1.32rem; line-height:1; display:grid; place-items:center; min-width:2rem; }
+.tooling-stat strong,.tooling-steps strong { color:var(--color-ink); font-size:.8rem; font-weight:630; }
+.tooling-stat small,.tooling-steps small { color:var(--color-muted); font-size:.69rem; line-height:1.45; }
+.tooling-stat small { grid-column:2; }
+.tooling-stat:is(:hover,[aria-pressed=true]) { border-color:var(--color-accent); background:var(--color-accent-soft); }
+.tooling-stat:focus-visible,.tooling-live-row:focus-visible,.tooling-client-details > summary:focus-visible { outline:2px solid var(--color-accent); outline-offset:2px; }
+.tooling-live-row { transition:background-color var(--motion-fast,140ms) ease; }
+.tooling-live-row:is(:hover,:focus-within) { background:var(--color-panel-highlight); }
+.tooling-live-row .tooling-arrow { transition:transform var(--motion-fast,140ms) ease-out; }
+.tooling-live-row:is(:hover,:focus-visible) .tooling-arrow { transform:translate(2px,-2px); }
+.tooling-client-details { margin:.15rem .75rem .5rem; padding:.55rem 0; border:1px solid var(--color-line); border-radius:.6rem; background:var(--color-panel-highlight); }
+.tooling-client-details > summary { padding:0 .75rem; font-size:.72rem; color:var(--color-ink); cursor:pointer; }
+.tooling-client-details[open] > summary { margin-bottom:.65rem; }
+.tooling-steps { list-style:none; margin-bottom:.2rem; }
+.tooling-steps > li { display:flex; align-items:center; gap:.5rem; padding:.55rem; }
+.tooling-steps > li > span { display:grid; place-items:center; width:1.6rem; height:1.6rem; flex:none; font-size:.68rem; color:var(--color-accent); background:var(--color-accent-soft); border-radius:.42rem; }
+.tooling-steps svg { width:.9rem; height:.9rem; }
+.tooling-steps strong,.tooling-steps small { display:block; }
+.tooling-reveal,.tooling-confirmation { animation:tooling-reveal var(--motion-fast,140ms) ease-out both; }
+@keyframes tooling-reveal { from { opacity:.5; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
+@media(prefers-reduced-motion:reduce) {
+  .tooling-live-row,.tooling-live-row .tooling-arrow { transition:none; }
+  .tooling-live-row:is(:hover,:focus-visible) .tooling-arrow { transform:none; }
+  .tooling-reveal,.tooling-confirmation { animation:none; }
+}

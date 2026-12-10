@@ -16,6 +16,8 @@ import { cn } from '../lib/cn';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
 import { usePageTitle } from '../lib/use-page-title';
 import type { AgentInterval } from '../types/operations';
+import type { AgentAvailability } from '../types/agent';
+import './tooling-surfaces.css';
 
 const tabs = [{ id: 'activity', label: '进行中的工作' }, { id: 'catalogue', label: '客户端' }] as const;
 
@@ -28,7 +30,7 @@ function activityLink(entry: AgentInterval): string {
 
 function WorkingAgents() {
   const { data, loading, source, reload } = useApiResource(() => fetchAgentActivity(undefined, true), null);
-  useLiveRefresh(source === 'live', reload, { refreshIntervalMs: 600 });
+  useLiveRefresh(source === 'live', reload, { refreshIntervalMs: 500, accepts: ({ raw }) => !raw?.type || raw.type === 'agent.activity' });
   const entries = data?.intervals ?? [];
   const agents = new Set(entries.map((entry) => entry.agentId)).size;
   return <Card className="overflow-hidden">
@@ -40,7 +42,7 @@ function WorkingAgents() {
     </div>
     {entries.length ? <ul className="divide-y divide-line">
       {entries.map((entry) => <li key={entry.id}>
-        <Link to={activityLink(entry)} className="flex min-w-0 items-center gap-2.5 px-4 py-2.5 hover:bg-subtle/45 sm:px-5">
+        <Link to={activityLink(entry)} className="tooling-live-row flex min-w-0 items-center gap-2.5 px-4 py-2.5 sm:px-5">
           <AgentLogo src={entry.agentLogo} label={entry.agentLabel} className="size-7 shrink-0" />
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs font-semibold text-ink" title={entry.title}>{entry.title}</p>
@@ -51,7 +53,7 @@ function WorkingAgents() {
             {entry.model && <p className="truncate text-[10px] text-muted">{modelLabel(entry.model)}</p>}
             <ReasoningBadge value={entry.reasoning} />
           </div>
-          <ArrowUpRight className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+          <ArrowUpRight className="tooling-arrow size-3.5 shrink-0 text-accent" aria-hidden="true" />
         </Link>
       </li>)}
     </ul> : loading && !data ? <div className="p-3"><Notice tone="loading">正在读取活动…</Notice></div> :
@@ -65,12 +67,19 @@ export function AgentsPage() {
   const { data: profiles, source, reload } = useApiResource(fetchAgents, seedAgents);
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
+  const [availability, setAvailability] = useState<AgentAvailability | ''>('');
   const [probing, setProbing] = useState(false);
   const [probeError, setProbeError] = useState('');
   const [view, setView] = useState<(typeof tabs)[number]['id']>('activity');
   const panel = useId();
   const keyword = query.trim().toLowerCase();
-  const filtered = profiles.filter((agent) => [agent.label, agent.launch.bin, agent.vendor].some((word) => word.toLowerCase().includes(keyword)))
+  const groups: Array<{id: AgentAvailability; title: string; detail: string}> = [
+    { id: 'ready', title: '已验证', detail: '当前版本收到过模型回复' },
+    { id: 'installed', title: '待验证', detail: '已安装，仍需测试调用' },
+    { id: 'missing', title: '未安装', detail: '本机未找到客户端' },
+  ];
+  const filtered = profiles.filter((agent) => (!availability || agent.availability === availability) &&
+    [agent.label, agent.launch.bin, agent.vendor].some((word) => word.toLowerCase().includes(keyword)))
     .sort((a, b) => Number(a.availability === 'missing') - Number(b.availability === 'missing'));
 
   const probe = useCallback(async () => {
@@ -108,6 +117,14 @@ export function AgentsPage() {
       <WorkspaceTabs items={tabs} active={view} onChange={setView} label="Agent 管理视图" panel={panel} />
       <div id={panel} role="tabpanel" aria-labelledby={`${panel}-${view}`} className="space-y-3 bg-subtle/30 p-3 sm:p-4">
       {view === 'activity' ? <WorkingAgents /> : <>
+        <section aria-label="客户端验证状态" className="tooling-stat-grid">
+          {groups.map((item) => <button type="button" key={item.id} className="tooling-stat"
+            aria-pressed={availability === item.id} onClick={() => setAvailability(availability === item.id ? '' : item.id)}>
+            <span className="tooling-stat-number">{profiles.filter((profile) => profile.availability === item.id).length}</span>
+            <strong>{item.title}</strong><small>{item.detail}</small>
+          </button>)}
+        </section>
+        {source !== 'live' && <Notice>当前显示示例客户端，不代表本机实际安装状态。</Notice>}
         <div className="flex flex-wrap items-center gap-2">
           <SearchControl label="搜索客户端" value={query} onChange={setQuery} />
           <Button variant="secondary" size="sm" disabled={probing || source !== 'live'} onClick={() => void probe()}>
@@ -120,7 +137,8 @@ export function AgentsPage() {
             toggleDisabled={source !== 'live' || saving} onToggle={(id, enabled) => void toggleAgent(id, enabled)}
             onCheck={source === 'live' ? checkConnection : undefined} />)}
         </div>
-        {!filtered.length && <p className="text-xs text-muted">没有匹配的客户端。</p>}
+        {!filtered.length && <EmptyState icon={Radio} title="没有匹配的客户端" description="试试调整搜索词或验证状态。"
+          action={<Button size="sm" variant="secondary" onClick={() => { setQuery(''); setAvailability(''); }}>清除筛选</Button>} />}
       </>}
       </div>
     </Card>

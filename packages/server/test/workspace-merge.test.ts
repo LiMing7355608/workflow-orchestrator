@@ -95,6 +95,14 @@ describe('GitWorktreeWorkspace.merge（真实 git）', () => {
     await expect(workspace.merge({ runId, targetBranch, nodeIds: ['commit', 'integration'] }))
       .resolves.toMatchObject({ ok: true });
     expect(await git(root, ['show', `${targetBranch}:module.txt`])).toBe('upstream\n');
+    const head = await git(root, ['rev-parse', 'HEAD']);
+    const commit = await workspace.pinIterationBase('run-next', runId);
+    expect(commit).toBe((await git(root, ['rev-parse', targetBranch])).trim());
+    const next = await workspace.prepare('run-next', 'implement', []);
+    expect(await readFile(join(next, 'entry.txt'), 'utf8')).toBe('upstream\n');
+    expect(await git(root, ['rev-parse', 'HEAD'])).toBe(head);
+    await expect(workspace.pinIterationBase('run-next', runId)).rejects.toThrow();
+    await expect(workspace.pinIterationBase('run-missing', 'no-such-run')).rejects.toThrow();
     expect(await readFile(join(integrationDirOf(worktreeRoot, runId), 'entry.txt'), 'utf8'))
       .toBe('upstream\n');
   });
@@ -146,6 +154,7 @@ describe('GitWorktreeWorkspace.merge（真实 git）', () => {
     // 第一个节点确实合进去了，冲突不能把既成事实抹掉
     expect(result.merged).toEqual(['impl-a']);
     expect(result.reason).toContain('impl-b');
+    expect(result.failedNodeId).toBe('impl-b');
 
     // 现场必须收干净：留着 MERGING 状态，下一次合并会直接报错
     const integration = integrationDirOf(worktreeRoot, runId);
@@ -202,6 +211,22 @@ describe('GitWorktreeWorkspace.merge（真实 git）', () => {
     expect(existsSync(join(root, '.worktrees'))).toBe(false);
   });
 
+  it('集成回退不覆盖用户原目录或集成工作区内的手工修改', async () => {
+    const { root, worktreeRoot, workspace } = await createRepo();
+    const runId = 'run-dirty-safety', request = { runId, targetBranch: 'run/' + runId, nodeIds: ['impl'] };
+    const dir = await workspace.prepare(runId, 'impl');
+    await writeFile(join(dir, 'result.txt'), 'first\n');
+    expect((await workspace.merge(request)).ok).toBe(true);
+    const integration = integrationDirOf(worktreeRoot, runId);
+    const before = await git(integration, ['rev-parse', 'HEAD']);
+    await writeFile(join(root, 'human.txt'), '个人未提交内容');
+    await writeFile(join(integration, 'result.txt'), '手工编辑尚未提交');
+    const again = await workspace.merge(request);
+    expect(again).toMatchObject({ ok: false, conflicts: [], merged: [] });
+    expect(await git(integration, ['rev-parse', 'HEAD'])).toBe(before);
+    expect(await readFile(join(integration, 'result.txt'), 'utf8')).toBe('手工编辑尚未提交');
+    expect(await readFile(join(root, 'human.txt'), 'utf8')).toBe('个人未提交内容');
+  });
   it('节点分支不存在时返回结构化失败，而不是抛异常', async () => {
     const { workspace } = await createRepo();
     const runId = 'run-ghost';

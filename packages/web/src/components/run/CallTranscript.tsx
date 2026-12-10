@@ -29,6 +29,9 @@ export function CallTranscript({ initial, run, onShowAll, allLabel = '编排器�
     (item.agent === call.agentLabel || item.agent === call.agentId) &&
     item.at >= call.startedAt && (!call.finishedAt || item.at <= call.finishedAt));
   const reply = replyFromOutput(output);
+  const emitted = compactOutput(output, 'message').filter(e => e.kind === 'text');
+  const final = output.filter(e => e.kind === 'result').at(-1)?.message;
+  const publicUpdates = final ? emitted.filter(e => e.message.trim() !== final.trim()) : [];
   const trace = compactOutput(output.filter((item) => item.kind === 'tool' || item.kind === 'status' || item.kind === 'error'), 'message');
   const visible = fullTrace ? trace : trace.slice(-24);
 
@@ -49,12 +52,16 @@ export function CallTranscript({ initial, run, onShowAll, allLabel = '编排器�
       <CollapsibleText text={call.role === 'plan' ? run.goal : call.description} lines={3}
         className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-muted" />
     </div>
+    {publicUpdates.length > 0 && <section aria-label="模型公开进展" className="space-y-2 rounded-xl border border-line p-3">
+      <h4 className="text-xs font-medium">模型公开进展</h4>
+      {publicUpdates.map(e => <div key={e.id}><time className="text-[10px] text-muted">{formatDateTime(e.at)}</time><AgentReply text={e.message} /></div>)}
+    </section>}
     {reply && <article className="rounded-xl border border-line px-3 py-2.5">
       <h4 className="flex items-center gap-1.5 text-xs font-medium text-ink"><FileText className="size-3.5 text-accent" />Agent 回复</h4>
       <div className="mt-2"><AgentReply text={reply} active={!call.finishedAt} /></div>
     </article>}
-    {trace.length > 0 && <details className="rounded-xl border border-line px-3 py-2.5">
-      <summary className="cursor-pointer text-xs font-medium text-ink">调用记录 · {trace.length} 条</summary>
+    {trace.length > 0 && <details open className="rounded-xl border border-line px-3 py-2.5">
+      <summary className="cursor-pointer text-xs font-medium text-ink">工具与运行状态 · {trace.length} 条</summary>
       <ul className="mt-2 divide-y divide-line">
         {visible.map((item) => <li key={item.id} className="py-1.5">
           <details>
@@ -67,6 +74,6 @@ export function CallTranscript({ initial, run, onShowAll, allLabel = '编排器�
       </ul>
       {trace.length > 24 && !fullTrace && <Button size="sm" variant="ghost" onClick={() => setFullTrace(true)}>显示更早记录</Button>}
     </details>}
-    {!output.length && <p className="py-2 text-xs text-muted">{call.finishedAt ? '这一时段没有已保存的 Agent 输出。' : (call.progress || '正在等 Agent 返回。')}</p>}
+    {!reply && !trace.length && <p className="py-2 text-xs text-muted">{call.finishedAt ? '本次调用没有上报公开进展或回复。不能从耗时还原模型的处理步骤。' : (call.progress || '正在等 Agent 返回。')}</p>}
   </section>;
 }

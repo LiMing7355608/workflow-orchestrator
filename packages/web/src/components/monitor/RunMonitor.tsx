@@ -1,4 +1,4 @@
-import { Activity, MessageSquare, PanelRightOpen } from 'lucide-react';
+import { Activity, ArrowRight, MessageSquare, PanelRightOpen } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchAgentActivity, fetchBlackboard, fetchPlanDraft } from '../../lib/api';
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
@@ -9,7 +9,7 @@ import { MonitorConnections } from './MonitorConnections';
 import { MonitorCoordinator } from './MonitorCoordinator';
 import { MonitorDeliveries } from './MonitorDeliveries';
 import { MonitorTimeline, useMonitorClock } from './MonitorTimeline';
-import { buildAgents, buildTasks, type MonitorAgent, type MonitorTask } from './monitor-data';
+import { buildAgents, buildTasks, summarizeMonitorFlow, type MonitorAgent, type MonitorTask } from './monitor-data';
 import './monitor.css';
 
 const noCalls: AgentInterval[] = [];
@@ -25,8 +25,11 @@ export function RunMonitor({ run, onCall, onNode, onPlan, onEvents, onDialogue, 
 }) {
   const { data, source, reload, loading } = useApiResource(() => fetchAgentActivity(run.id), null);
   const { data: board, reload: reloadBoard } = useApiResource(() => fetchBlackboard(run.id), null);
-  useLiveRefresh(source === 'live', reload, { runId: run.id, refreshIntervalMs: 150 });
-  useLiveRefresh(source === 'live', reloadBoard, { runId: run.id, refreshIntervalMs: 1100 });
+  useLiveRefresh(source === 'live', reload, { runId: run.id, refreshIntervalMs: 150,
+    accepts: ({ raw }) => !raw?.type || raw.type === 'agent.activity' });
+  useLiveRefresh(source === 'live', reloadBoard, { runId: run.id, refreshIntervalMs: 400,
+    accepts: ({ raw }) => !raw?.type || raw.type === 'blackboard.updated' ||
+      raw.type === 'node.completed' || raw.type === 'node.recovery.saved' || raw.type === 'node.merged' });
   const [draft, setDraft] = useState<PlanDraftView | null>(null);
   const [picked, setPicked] = useState<AgentInterval>();
   const [selected, setSelected] = useState<string>();
@@ -34,6 +37,7 @@ export function RunMonitor({ run, onCall, onNode, onPlan, onEvents, onDialogue, 
   const topology = useRef<HTMLDivElement>(null);
   const calls = data?.intervals ?? noCalls;
   const tasks = useMemo(() => buildTasks(run, draft), [run, draft]);
+  const flow = useMemo(() => summarizeMonitorFlow(run), [run]);
   const agents = useMemo(() => buildAgents(tasks, calls), [tasks, calls]);
   const coordinationCalls = tasks.length === 0 ? calls.filter((call) =>
     call.role === 'plan' || call.role === 'check' || call.role === 'amend' || call.role === 'spec').slice(0, 6) : noCalls;
@@ -90,6 +94,32 @@ export function RunMonitor({ run, onCall, onNode, onPlan, onEvents, onDialogue, 
         <button type="button" onClick={onContext} aria-haspopup="dialog"><PanelRightOpen aria-hidden="true" />运行概览</button>
       </div>
     </header>
+    <section className="monitor-flow" aria-label="运行进展">
+      <button type="button" className="monitor-flow-stop" onClick={onPlan}>
+        <span>01 · 任务方案</span>
+        <strong>{flow.total ? '任务图已确认' : run.planDraft ? '草案待确认' : run.planFailure ? '拆解未通过' : '等待任务图'}</strong>
+        <ArrowRight aria-hidden="true" />
+      </button>
+      <div className="monitor-flow-stop">
+        <span>02 · 执行进度</span>
+        <strong>{flow.total ? `${flow.done} / ${flow.total} 节点完成` : '尚未派发'}</strong>
+        {flow.total > 0 && <i className="monitor-flow-progress" role="progressbar" aria-label="已完成的任务节点"
+          aria-valuemin={0} aria-valuemax={flow.total} aria-valuenow={flow.done}>
+          <i style={{ transform: `scaleX(${flow.done / flow.total})` }} />
+        </i>}
+      </div>
+      <button type="button" className="monitor-flow-stop" onClick={() => flow.blocked ? onNode(flow.blocked.id) : onEvents()}>
+        <span>03 · 下一步</span>
+        <strong>{flow.blocked?.title ?? (flow.running ? `${flow.running} 个节点执行中` : '查看运行事件')}</strong>
+        {flow.blocked && <small>{flow.blocked.status === 'waiting_approval' ? '等待人工审批' : '需要处理失败'}</small>}
+        <ArrowRight aria-hidden="true" />
+      </button>
+      <button type="button" className="monitor-flow-stop" onClick={() => flow.delivery ? onNode(flow.delivery.id) : onPlan()}>
+        <span>04 · 交付</span>
+        <strong>{flow.delivery ? '成品已落盘' : '成品尚未落盘'}</strong>
+        <ArrowRight aria-hidden="true" />
+      </button>
+    </section>
     <div ref={topology} className="monitor-topology"
       onPointerOver={(event) => setFocused((event.target as Element).closest<HTMLElement>('[data-flow-row]')?.dataset.flowRow)}
       onPointerLeave={() => setFocused(undefined)}>

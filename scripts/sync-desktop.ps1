@@ -1,4 +1,4 @@
-﻿param(
+param(
   [Parameter(Mandatory)]
   [string] $Destination,
   [switch] $UseExistingBuild
@@ -33,8 +33,19 @@ if ($env:AGENT_DATA_DIR) {
 if (!$UseExistingBuild) {
   Push-Location -LiteralPath $repository
   try {
-    & pnpm desktop:make
-    if ($LASTEXITCODE -ne 0) { throw '桌面打包失败。' }
+    if (Get-Command pnpm -ErrorAction SilentlyContinue) {
+      & pnpm desktop:make
+      if ($LASTEXITCODE -ne 0) { throw '桌面打包失败。' }
+    } elseif (Get-Command corepack -ErrorAction SilentlyContinue) {
+      & corepack pnpm -r build
+      if ($LASTEXITCODE -ne 0) { throw '构建失败。' }
+      & corepack pnpm --filter @orchestrator/desktop prepare:resources
+      if ($LASTEXITCODE -ne 0) { throw '桌面运行依赖准备失败。' }
+      & node (Join-Path $repository 'apps/desktop/scripts/package.mjs')
+      if ($LASTEXITCODE -ne 0) { throw '桌面打包失败。' }
+    } else {
+      throw '找不到 pnpm 或 Corepack。请先准备 Node.js 与 pnpm。'
+    }
   } finally { Pop-Location }
 }
 

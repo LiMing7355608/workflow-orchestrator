@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { subscribeRunEvents } from './api';
+import { subscribeRunEvents, type RunEventPayload } from './api';
 import { useDataSource } from './data-source';
 
 export type DataSource = 'live' | 'seed';
@@ -66,10 +66,12 @@ export function useApiResource<T>(
 export function useLiveRefresh(
   enabled: boolean,
   onEvent: () => void,
-  options: { runId?: string; refreshIntervalMs?: number } = {},
+  options: { runId?: string; refreshIntervalMs?: number; accepts?: (payload: RunEventPayload) => boolean } = {},
 ): void {
   const callbackRef = useRef(onEvent);
   callbackRef.current = onEvent;
+  const acceptsRef = useRef(options.accepts);
+  acceptsRef.current = options.accepts;
   const { runId, refreshIntervalMs = 250 } = options;
 
   useEffect(() => {
@@ -79,7 +81,7 @@ export function useLiveRefresh(
 
     let timer: number | undefined;
     const unsubscribe = subscribeRunEvents((payload) => {
-      if (runId && payload.runId !== runId) {
+      if (!payload.reconnected && ((runId && payload.runId !== runId) || acceptsRef.current?.(payload) === false)) {
         return;
       }
       if (timer !== undefined) {

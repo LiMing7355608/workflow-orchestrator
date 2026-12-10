@@ -260,6 +260,16 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     return result.stdout.trim();
   }
 
+  /** Pin only the new run's baseline. Never checkout or mutate the user's HEAD or parent branch. */
+  async pinIterationBase(runId: string, parentId: string): Promise<string> {
+    for (const id of [runId, parentId]) if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(id)) throw new Error('无效运行编号');
+    if (runId === parentId) throw new Error('不能覆盖原运行');
+    const commit = await this.commitAt('refs/orchestrator/integration/' + parentId + '/commit');
+    if (!commit || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit)) throw new Error('找不到上一版已集成的 Git 提交，未创建迭代。');
+    await this.gitValue(['update-ref', this.baseRef(runId), commit, '']);
+    return commit;
+  }
+
   private async runBase(runId: string): Promise<string> {
     const ref = this.baseRef(runId);
     const existing = await this.commitAt(ref);
@@ -671,6 +681,7 @@ export class GitWorktreeWorkspace implements WorkspacePort {
         branch: targetBranch,
         conflicts,
         merged,
+        failedNodeId: nodeId,
         reason:
           conflicts.length > 0
             ? `合并 ${nodeBranch} 时冲突`

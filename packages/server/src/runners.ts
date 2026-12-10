@@ -226,8 +226,16 @@ export class SpawnAgentRunner implements AgentRunner {
     return new Promise<AgentRunResult>((resolvePromise) => {
       let output = '';
       let errors = '';
+      let quiet = false;
+      const idle = request.timeoutMode === 'idle';
+      const progressSeen = () => {
+        if (!idle || settled || entry.cancelled || child.exitCode !== null || child.signalCode !== null) return;
+        if (quiet) request.onProcessStatus?.('cli_active');
+        quiet = false;
+        timer.refresh();
+      };
       const publicStream = request.agentId === 'workbuddy' && args.includes('stream-json')
-        ? new CodeBuddyPublicStream((line) => { output += line; onChunk(line); }) : undefined;
+        ? new CodeBuddyPublicStream((line, progress) => { if (progress) progressSeen(); output += line; onChunk(line); }) : undefined;
       let timedOut = false;
       let settled = false;
 
@@ -308,7 +316,17 @@ export class SpawnAgentRunner implements AgentRunner {
         resolvePromise(result);
       };
 
+      // A silent but living implementation process is not a failed implementation.
+      // close/error and explicit cancellation are the authoritative lifecycle events.
       const timer = setTimeout(() => {
+        if (settled || entry.cancelled || child.exitCode !== null || child.signalCode !== null) return;
+        if (idle) {
+          if (child.pid !== undefined && isPidAlive(child.pid)) {
+            quiet = true;
+            request.onProcessStatus?.('cli_quiet');
+          }
+          return;
+        }
         timedOut = true;
         void killProcessTree(child.pid, { force: true, log: this.log });
       }, request.timeoutMs);
@@ -316,7 +334,7 @@ export class SpawnAgentRunner implements AgentRunner {
       child.stdout?.setEncoding('utf8');
       child.stderr?.setEncoding('utf8');
       child.stdout?.on('data', (text: string) => {
-        if (request.timeoutMode === 'idle' && !timedOut && text.trim()) timer.refresh();
+        if (idle && !publicStream && text.trim()) progressSeen();
         if (publicStream) publicStream.push(text);
         else { output += text; onChunk(text); }
       });
@@ -340,12 +358,16 @@ export class SpawnAgentRunner implements AgentRunner {
         // 被取消的执行一律不算成功，哪怕 CLI 收到 SIGTERM 后自己以 0 退出：
         // 一次被中途掐断的运行没有产出可信结果，让它冒充成功会污染下游审查。
         const cancelled = entry.cancelled && !timedOut;
+        const terminal = publicStream?.terminal;
+        const cliFailure = terminal?.ok === false ? terminal.message
+          : publicStream && !terminal && code === 0 ? 'CodeBuddy：CLI 已退出，但未收到最终执行结果。' : undefined;
         const needsLogin = request.agentId === 'workbuddy' && /authentication required\..*\/login/i.test(errors);
         finish({
-          ok: !timedOut && !cancelled && code === 0 && !needsLogin,
+          ok: !timedOut && !cancelled && code === 0 && !needsLogin && !cliFailure,
           exitCode: code,
           output,
           timedOut,
+          diagnostic: timedOut ? { kind: 'timeout', timeoutSource: 'overall', limitMs: request.timeoutMs } : !cancelled && cliFailure ? { kind: 'response' } : undefined,
           cancelled,
           error: timedOut
             ? 'timeout'
@@ -353,7 +375,7 @@ export class SpawnAgentRunner implements AgentRunner {
               ? 'cancelled'
               : needsLogin
                 ? 'CodeBuddy CLI 需要登录。请在终端打开 codebuddy 并输入 /login。'
-                : code === 0 ? undefined : `exit code ${code ?? 'unknown'}`,
+                : cliFailure ?? (code === 0 ? undefined : `exit code ${code ?? 'unknown'}`),
         });
       });
 

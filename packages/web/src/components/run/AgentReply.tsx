@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { CollapsibleText } from '../ui/CollapsibleText';
 import { ReadableReply } from '../ui/ReadableReply';
 
 function inspectReply(text: string) {
@@ -21,15 +20,14 @@ function inspectReply(text: string) {
 export function AgentReply({ text, active = false }: { text: string; active?: boolean }) {
   const structure = useMemo(() => inspectReply(text), [text]);
   if (!text.trim()) return null;
-  if (!structure) return <ReadableReply text={text} previewAt={520} />;
+  if (!structure) return <ReadableReply text={text} previewAt={Infinity} />;
 
   return <div className="min-w-0 space-y-1.5">
     <p className="break-words text-xs font-semibold text-ink">
       {active && structure.partial ? '正在生成结构化回复…' : structure.title}
       {structure.detail && <span className="ml-2 font-normal text-muted">{structure.detail}</span>}
     </p>
-    {structure.summary && <CollapsibleText text={structure.summary} lines={3}
-      className="whitespace-pre-wrap text-xs leading-5 text-muted" />}
+    {structure.summary && <ReadableReply text={structure.summary} previewAt={Infinity} />}
     <details className="text-[11px] text-accent">
       <summary className="cursor-pointer py-1">原始回复</summary>
       <pre className="workspace-scroll mt-1 max-h-64 whitespace-pre-wrap rounded-lg bg-subtle p-2.5 text-[11px] leading-5 text-ink [overflow-wrap:anywhere]"

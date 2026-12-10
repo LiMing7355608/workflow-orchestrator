@@ -2,7 +2,8 @@ import { RecentInterviews } from '../components/run/RecentInterviews';
 import { cleanupNotice } from '../components/run/DeleteInterviewButton';
 import { Boxes, Clock, Plus, SearchX } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import './entry-surfaces.css';
+import { Link, useSearchParams } from 'react-router-dom';
 import { RunRecordRow } from '../components/runs/RunRecordRow';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -32,7 +33,7 @@ function getDateGroup(iso: string): DateGroup {
     now.getMonth(),
     now.getDate(),
   ).getTime();
-  const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000;
+  const startOfYesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime();
   const time = new Date(iso).getTime();
 
   if (time >= startOfToday) {
@@ -48,7 +49,16 @@ export function RunRecordsPage() {
   usePageTitle('运行记录');
 
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState<StatusFilter>('all');
+  const [params, setParams] = useSearchParams();
+  const rawStatus = params.get('status');
+  const status: StatusFilter = rawStatus && ['draft','running','waiting_for_boss','completed','paused','failed'].includes(rawStatus) ? rawStatus as RunStatus : 'all';
+  function setStatus(next: StatusFilter) {
+    setParams((previous) => {
+      const nextParams = new URLSearchParams(previous);
+      if (next === 'all') nextParams.delete('status'); else nextParams.set('status', next);
+      return nextParams;
+    }, { replace: true });
+  }
   const [sort, setSort] = useState<SortKey>('updated');
   const [deleting, setDeleting] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<WorkflowRunSummary | null>(null);
@@ -89,13 +99,13 @@ export function RunRecordsPage() {
   );
 
   const statusOptions: Array<{ value: StatusFilter; label: string }> = [
-    { value: 'failed', label: '失败 ' + counts.failed },
     { value: 'all', label: `全部 ${counts.all}` },
     { value: 'draft', label: '草稿 ' + counts.draft },
     { value: 'running', label: `运行中 ${counts.running}` },
     { value: 'waiting_for_boss', label: `待你处理 ${counts.waiting}` },
     { value: 'completed', label: `已完成 ${counts.completed}` },
     { value: 'paused', label: `已暂停 ${counts.paused}` },
+    { value: 'failed', label: '失败 ' + counts.failed },
   ];
 
   const filteredRuns = useMemo(() => {
@@ -122,6 +132,7 @@ export function RunRecordsPage() {
   }, [runs, query, status, sort]);
 
   const groups = useMemo(() => {
+    if (sort !== 'updated') return filteredRuns.length ? [{ label: sortLabels[sort], runs: filteredRuns }] : [];
     const order: DateGroup[] = ['今天', '昨天', '更早'];
     return order
       .map((label) => ({
@@ -129,12 +140,12 @@ export function RunRecordsPage() {
         runs: filteredRuns.filter((run) => getDateGroup(run.updatedAt) === label),
       }))
       .filter((group) => group.runs.length > 0);
-  }, [filteredRuns]);
+  }, [filteredRuns, sort]);
+  const hasFilters = Boolean(query.trim()) || status !== 'all';
 
   function resetFilters() {
     setQuery('');
     setStatus('all');
-    setSort('updated');
   }
 
   return (
@@ -142,11 +153,11 @@ export function RunRecordsPage() {
       <PageHeading title="运行记录" detail="查阅设计规格、任务图与执行历史。"
         actions={<Link to="/new" className={buttonStyles()}><Plus className="size-4" />新建运行</Link>} />
 
-      <Card className="mt-6 p-3">
+      <Card className="entry-history-toolbar mt-6 p-3">
         <div className="flex flex-wrap items-center gap-2">
           <SearchControl label="搜索运行" value={query} onChange={setQuery} />
 
-          <div className="max-w-full overflow-x-auto">
+          <div className="entry-status-rail max-w-full overflow-x-auto">
             <Segmented
               options={statusOptions}
               value={status}
@@ -178,9 +189,9 @@ export function RunRecordsPage() {
       {deleteNotice && <div className="mt-3"><Notice tone="success">{deleteNotice}</Notice></div>}
       <div className="mt-4 empty:hidden"><RecentInterviews includeLinked /></div>
       <div className="mt-3 flex items-center justify-between text-[11px] text-muted">
-        <span>共 {filteredRuns.length} 个运行</span>
+        <span role="status">共 {filteredRuns.length} 个运行{hasFilters ? ` / 总计 ${runs.length}` : ''}</span>
         <span className="text-passive">
-          {filteredRuns.length === runs.length ? '全部记录' : '已筛选'}
+          {hasFilters ? <button type="button" className="entry-clear" onClick={resetFilters}>清除筛选</button> : '全部记录'}
         </span>
       </div>
 
@@ -219,12 +230,12 @@ export function RunRecordsPage() {
         ) : (
           <EmptyState
             icon={SearchX}
-            title="没有匹配的运行"
-            description="调整搜索关键词或状态筛选后再试。"
+            title={hasFilters ? "没有匹配的运行" : "还没有运行记录"}
+            description={hasFilters ? "调整搜索关键词或状态筛选后再试。" : "从一份规格新建运行，任务和执行进度会保存在这里。"}
             action={
-              <Button variant="secondary" size="sm" onClick={resetFilters}>
+              hasFilters ? <Button variant="secondary" size="sm" onClick={resetFilters}>
                 清除筛选
-              </Button>
+              </Button> : <Link to="/new" className={buttonStyles({ size: 'sm' })}>新建运行</Link>
             }
           />
         )}

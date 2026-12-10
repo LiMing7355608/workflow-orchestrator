@@ -879,6 +879,7 @@ export function deriveRunDetail(
 ): RunDetailView {
   return {
     ...deriveRunView(run),
+    ...(run.iteration ? { iteration: run.iteration } : {}),
     nodes: deriveNodes(run, resolve),
     edges: deriveEdges(run),
     events: deriveEvents(run, events, resolve),

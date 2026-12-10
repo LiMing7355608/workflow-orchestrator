@@ -6,6 +6,7 @@ import {
   Compass,
   Plus,
 } from 'lucide-react';
+import './entry-surfaces.css';
 import { Link } from 'react-router-dom';
 import { PipelineStrip } from '../components/home/PipelineStrip';
 import { RecentRunItem } from '../components/home/RecentRunItem';
@@ -50,7 +51,7 @@ export function HomePage() {
         <Link to="/new" className={buttonStyles()}><Plus className="size-4" />新建运行</Link>
       </>} />
 
-      <section className="desk-focus" aria-label="优先事项">
+      <section className="desk-focus entry-priority" aria-label="优先事项">
         <div className="desk-marker"><Compass aria-hidden="true" className="size-5" /></div>
         <div className="desk-copy">
           <p className="desk-kicker">{source === 'seed' ? '示例工作区' : '当前工作区'} · 优先事项</p>
@@ -62,24 +63,24 @@ export function HomePage() {
         </Link>
       </section>
       <section
-        className="mt-4 grid grid-cols-3 gap-3 max-[900px]:grid-cols-1"
+        className="entry-stat-grid mt-4 grid grid-cols-3 gap-3"
         aria-label="运行概览"
       >
-        <StatCard
+        <StatCard to="/runs?status=running"
           label="运行中"
           value={runningCount}
           hint="正在执行的编排"
           icon={Activity}
           tone="blue"
         />
-        <StatCard
+        <StatCard to="/runs?status=waiting_for_boss"
           label="待你处理"
           value={waitingCount}
           hint="等待人工决定"
           icon={Hand}
           tone="amber"
         />
-        <StatCard
+        <StatCard to="/runs?status=completed"
           label="已完成"
           value={completedCount}
           hint="已交付的编排"
