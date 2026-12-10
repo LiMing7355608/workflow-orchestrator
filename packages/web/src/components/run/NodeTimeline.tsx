@@ -27,6 +27,8 @@ import type {
   WorkflowEvent,
   WorkflowNode,
 } from '../../types/workflow';
+import { compactOutput } from '../../lib/agent-output';
+import { toolDuration } from './PublicRunOutput';
 import { AgentReply } from './AgentReply';
 import { AgentChip } from '../agents/AgentChip';
 
@@ -204,7 +206,7 @@ function buildTimeline(node: WorkflowNode, events: WorkflowEvent[]): TimelineIte
       continue;
     }
 
-    if (event.kind === 'thinking' && !event.message.trim()) {
+    if (event.kind === 'thinking') {
       // 空思考块一个字都没说，渲染出来只是一块空白缩进
       continue;
     }
@@ -702,7 +704,7 @@ export function NodeTimeline({
     // 直接依赖它会让运行详情每推一条事件就重发一次 diff 请求
   }, [runId, node.id, started]);
 
-  const items = useMemo(() => buildTimeline(node, events), [node, events]);
+  const items = useMemo(() => buildTimeline(node, compactOutput(events, 'message')), [node, events]);
 
   /**
    * 最后一条「有内容」的条目下标。
@@ -883,7 +885,7 @@ export function NodeTimeline({
             <TimelineRow key={item.key} at={item.at} tone="bg-review" density={density}>
               <details className={density.body}>
                 <summary className="cursor-pointer text-review">
-                  <Wrench aria-hidden="true" className="mr-1 inline size-3" />{name}
+                  <Wrench aria-hidden="true" className="mr-1 inline size-3" />{item.event.toolPhase === 'tool_completed' ? '工具已完成：' : item.event.toolPhase === 'tool_failed' ? '工具失败：' : item.event.toolPhase === 'tool_started' ? '工具开始：' : '工具调用：'}{name}{toolDuration(item.event) ? ' · '+toolDuration(item.event) : ''}
                 </summary>
                 <pre className="mt-1 whitespace-pre-wrap break-words rounded-md border border-line bg-subtle p-2 text-[11px] text-ink">
                   已收到工具调用事件：{name}
@@ -893,7 +895,7 @@ export function NodeTimeline({
           );
         }
 
-        if (item.kind === 'text') {
+        if (item.kind === 'text' || item.kind === 'summary') {
           return (
             <TimelineRow
               key={item.key}
@@ -901,7 +903,7 @@ export function NodeTimeline({
               tone="bg-passive"
               density={density}
             >
-              <div className="min-w-0"><p className="text-[11px] text-muted">模型公开输出</p><AgentReply text={item.event.message} /></div>
+              <div className="min-w-0"><p className="text-[11px] text-muted">{item.kind === 'summary' ? '模型公开摘要' : '模型公开输出'}</p><AgentReply text={item.event.message} /></div>
             </TimelineRow>
           );
         }

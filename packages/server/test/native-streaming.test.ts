@@ -62,6 +62,10 @@ it('Codex emits a live public delta, reconciles completed snapshots, ignores ano
     const turn=wire.runTurn('demo',signal); await started;
     emit('item/agentMessage/delta',{...scope,threadId:'wrong',itemId:'x',delta:secret});
     emit('item/reasoning/textDelta',{...scope,itemId:'r',delta:secret});
+    emit('item/reasoning/summaryTextDelta',{...scope,threadId:'wrong',itemId:'r',summaryIndex:0,delta:secret});
+    emit('item/reasoning/summaryTextDelta',{...scope,itemId:'r',summaryIndex:0,delta:'public summary'});
+    emit('item/started',{...scope,item:{id:'cmd1',type:'commandExecution',command:secret}});
+    emit('item/completed',{...scope,item:{id:'cmd1',type:'commandExecution',status:'failed',exitCode:1,aggregatedOutput:secret}});
     emit('item/agentMessage/delta',{...scope,itemId:'a',delta:'first'});
     await vi.waitFor(()=>expect(lines.some(line=>line.item?.text==='first')).toBe(true));
     expect(lines.some(line=>line.type==='turn.completed')).toBe(false);
@@ -72,6 +76,8 @@ it('Codex emits a live public delta, reconciles completed snapshots, ignores ano
     emit('turn/completed',{threadId:'th',turn:{id:'t',status:'completed',usage:{input_tokens:2,raw:secret}}});
     expect(await turn).toMatchObject({status:'completed',output:'first tail'});
     expect(lines.filter(line=>line.item?.type==='agent_message').map(line=>line.item.text)).toEqual(['first',' tail']);
+    expect(lines.filter(l=>l.type==='orchestrator.public_summary').map(l=>l.text)).toEqual(['public summary']);
+    expect(lines.filter(l=>l.toolCallId==='cmd1').map(l=>l.toolPhase)).toEqual(['tool_started','tool_failed']);
     expect(JSON.stringify(lines)).not.toContain(secret);
   }finally{input.end();output.end();}
 });

@@ -127,10 +127,24 @@ export function summarizeMonitorFlow(run: WorkflowRunDetail) {
   const total = run.nodes.length;
   const done = run.nodes.filter((node) => node.status === 'completed').length;
   const running = run.nodes.filter((node) => node.status === 'running').length;
-  const blocked = run.nodes.find((node) => node.status === 'waiting_approval')
-    ?? run.nodes.find((node) => node.status === 'failed');
+  // Count direct dependants actually waiting, not every possible descendant of a gate.
+  const waiters = new Map<string, number>();
+  for (const node of run.nodes) if (displayNodeStatus(node) === 'pending') {
+    for (const id of new Set(node.dependsOn)) waiters.set(id, (waiters.get(id) ?? 0) + 1);
+  }
+  const rank = { waiting_approval: 0, failed: 1, interrupted: 2 } as const;
+  const gates = run.nodes.flatMap((node) => {
+    const status = displayNodeStatus(node);
+    if (status !== 'waiting_approval' && status !== 'failed' && status !== 'interrupted') return [];
+    return [{ node, status, impact: waiters.get(node.id) ?? 0 }];
+  }).sort((a, b) => b.impact - a.impact || rank[a.status] - rank[b.status]);
+  const gate = gates[0];
+  const blocked = gate?.node;
+  const blockedReason = gate?.status === 'failed' ? blocked?.failureReason || '节点执行失败，查看任务日志'
+    : gate?.status === 'interrupted' ? '任务已停止，等待恢复'
+    : gate ? '等待人工审批' : undefined;
   const delivery = run.nodes.find((node) => node.action === 'merge' && node.status === 'completed' && node.delivery);
-  return { total, done, running, blocked, delivery };
+  return { total, done, running, blocked, blockedReason, blockedDependants: gate?.impact ?? 0, delivery };
 }
 
 export function deliveryNodes(nodes: WorkflowNode[]) {

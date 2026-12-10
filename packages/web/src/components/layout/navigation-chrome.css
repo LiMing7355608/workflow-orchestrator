@@ -1,0 +1,28 @@
+/* Sidebar controls, visual grouping and current session identity. The desktop
+   splitter still owns the rail width; mobile keeps six directly reachable links. */
+.studio-nav-group + .studio-nav-group { border-block-start:1px solid var(--color-line); padding-block-start:.85rem; }
+.studio-session-context { display:flex; align-items:center; justify-content:flex-end; gap:.85rem; min-width:0; }
+.studio-source-indicator,.studio-actor { display:inline-flex; align-items:center; gap:.36rem; color:var(--color-muted); font-size:.75rem; line-height:1.25; white-space:nowrap; }
+.studio-source-indicator { flex:none; }
+.studio-source-dot { width:.42rem; height:.42rem; border:1px solid currentColor; border-radius:50%; }
+.studio-source-indicator[data-live="true"] .studio-source-dot { background:var(--color-success); border-color:var(--color-success); }
+.studio-actor { min-width:0; max-width:10rem; padding-inline-start:.85rem; border-inline-start:1px solid var(--color-line); }
+.studio-actor > svg { flex:none; width:.92rem; height:.92rem; }
+
+.studio-project-mark { width:2rem; height:2rem; flex:none; }
+@media (max-width:39.99rem) {
+  .studio-nav-group + .studio-nav-group { border:0; padding:0; }
+  .studio-nav .studio-nav-item { min-height:2.8rem; gap:.12rem; }
+  .studio-nav .studio-nav-short { display:inline; font-size:.68rem; line-height:1.15; }
+  .studio-session-context { gap:.5rem; }
+  .studio-actor { max-width:6rem; padding-inline-start:.5rem; }
+}
+@media (max-width:25rem) {
+  .studio-session-context { gap:.35rem; }
+  .studio-actor { padding-inline-start:.35rem; max-width:4.1rem; }
+  .studio-actor svg { display:none; }
+  .studio-source-indicator,.studio-actor { font-size:.67rem; }
+}
+@media (forced-colors:active) {
+  .studio-source-indicator[data-live="true"] .studio-source-dot { background:CanvasText; border-color:CanvasText; }
+}

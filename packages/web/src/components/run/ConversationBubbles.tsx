@@ -124,7 +124,7 @@ function SystemEntry({
 }) {
   const tone = entry.tone ?? 'info';
   const [expanded, setExpanded] = useState(false);
-  const outputs = compactOutput(entry.outputs ?? [], 'text');
+  const outputs = compactOutput((entry.outputs ?? []).filter(e=>e.kind!=='thinking'), 'text');
   const hasOutputs = outputs.length > 0;
 
   return (

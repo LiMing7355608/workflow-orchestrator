@@ -28,6 +28,7 @@ import type { AgentParserId } from './agents.js';
  */
 export type AgentEventKind =
   | 'text'
+  | 'summary'
   | 'thinking'
   | 'status'
   | 'tool'
@@ -44,6 +45,8 @@ export interface AgentUsage {
 
 export interface AgentEvent {
   kind: AgentEventKind;
+  toolPhase?: 'tool_started' | 'tool_completed' | 'tool_failed';
+  toolCallId?: string;
   /** text / thinking / result / error 的正文；tool 事件里存入参摘要或工具描述 */
   text?: string;
   /** tool 事件的工具名 */
@@ -445,7 +448,10 @@ function handleClaudeLine(line: string): AgentEvent[] {
       if (blockType === 'tool_use') {
         // 工具入参不进事件流：一次 Read 就能塞进上万字符，会把其它事件全部淹掉。
         // 只记「调用了哪个工具」，原文仍在 stdout 汇总结果里。
-        events.push({ kind: 'tool', toolName: readString(item, 'name') ?? 'tool' });
+        const id=readString(item,'toolCallId');
+        events.push({ kind: 'tool', toolName: readString(item, 'name') ?? 'tool',
+          ...(item.toolPhase==='tool_started' ? {toolPhase:'tool_started' as const} : {}),
+          ...(id && /^[a-zA-Z0-9_.:/-]{1,128}$/.test(id) ? {toolCallId:id} : {}) });
         continue;
       }
       if (blockType === 'thinking' || blockType === 'redacted_thinking' || blockType === 'reasoning') {
@@ -518,6 +524,11 @@ function handleClaudeLine(line: string): AgentEvent[] {
 
   if (type === 'status') {
     // 进度信号不是内容：解析成 status，落不落事件由编排层按「有没有用量」决定
+    if ((record.phase==='tool_finished'||record.phase==='tool_failed') && typeof record.toolName==='string') {
+      const id=readString(record,'toolCallId');
+      return [{kind:'tool',toolName:/^[a-zA-Z0-9_.:/-]{1,128}$/.test(record.toolName)?record.toolName:'tool',
+        toolPhase:record.phase==='tool_failed'?'tool_failed':'tool_completed', ...(id && /^[a-zA-Z0-9_.:/-]{1,128}$/.test(id)?{toolCallId:id}:{})}];
+    }
     return [statusEvent(readString(record, 'phase', 'subtype'), record)];
   }
 
@@ -536,6 +547,15 @@ function handleCodexLine(line: string): AgentEvent[] {
 
   // 新版把类型放在扁平 `type` 上，老版塞在 `msg.type` 里。两套都认：
   // 一次 CLI 升级不该让整条链路退化成纯文本。
+  if (record.type === 'orchestrator.public_summary') {
+    return typeof record.text === 'string' && record.text ? [{ kind:'summary', text:record.text }] : [];
+  }
+  if (record.type === 'orchestrator.tool') {
+    const phase = record.toolPhase;
+    if (phase !== 'tool_started' && phase !== 'tool_completed' && phase !== 'tool_failed') return [];
+    const token = (v:unknown) => typeof v === 'string' && /^[\p{L}\p{N}_.:/-]{1,128}$/u.test(v) ? v : undefined;
+    return [{ kind:'tool', toolName:token(record.toolName) ?? 'tool', toolPhase:phase, toolCallId:token(record.toolCallId) }];
+  }
   const msg = asRecord(record.msg);
   const type = readString(msg, 'type') ?? readString(record, 'type');
   const sessionId = pickSessionId(record, msg);
@@ -689,7 +709,10 @@ function handleOpencodeLine(line: string): AgentEvent[] {
       // state.output 是工具真实返回（可能整份文件），不展开；
       // state.title 只有一句话，留着帮助看懂这次调用在干什么
       const title = readString(asRecord(part?.state), 'title');
-      return [{ kind: 'tool', toolName, text: title }];
+      const phase=part?.toolPhase, id=part?.toolCallId;
+      return [{ kind: 'tool', toolName, text: title,
+        ...(phase==='tool_started'||phase==='tool_completed'||phase==='tool_failed'?{toolPhase:phase}:{}),
+        ...(typeof id==='string' && /^[a-zA-Z0-9_.:/-]{1,128}$/.test(id)?{toolCallId:id}:{}) }];
     }
 
     case 'step_finish': {

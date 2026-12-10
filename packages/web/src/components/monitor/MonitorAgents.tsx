@@ -1,4 +1,4 @@
-import { ArrowUpRight, Clock3, UsersRound } from 'lucide-react';
+import { ArrowUpRight, Clock3, GanttChart, UsersRound } from 'lucide-react';
 import type { AgentInterval } from '../../types/operations';
 import { AgentLogo } from '../agents/AgentLogo';
 import { modelLabel } from '../agents/AgentModelField';
@@ -7,8 +7,9 @@ import { formatDuration } from '../../lib/format';
 import type { MonitorAgent, MonitorTask } from './monitor-data';
 import { MonitorStatus } from './MonitorStatus';
 
-export function MonitorAgents({ agents, coordinationCalls, selected, now, onOpen, onTask, onCall }: {
+export function MonitorAgents({ agents, coordinationCalls, selected, now, onTimeline, onOpen, onTask, onCall }: {
   agents: MonitorAgent[]; coordinationCalls: AgentInterval[]; selected?: string; now: number;
+  onTimeline?: (id: string) => void;
   onOpen: (agent: MonitorAgent) => void; onTask: (task: MonitorTask) => void; onCall: (call: AgentInterval) => void;
 }) {
   const running = agents.filter((agent) => agent.state === 'running').length;
@@ -49,6 +50,10 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onOpen
             <MonitorStatus state={state} label={agent.stageLabel} />
             <ArrowUpRight className="monitor-agent-open" aria-hidden="true" />
           </button>
+          {onTimeline && agent.calls.length > 0 && <button type="button" className="monitor-trace-link"
+            onClick={() => onTimeline(agent.id)} aria-label={'在时间轴中定位 ' + agent.label}>
+            <GanttChart aria-hidden="true" />定位时间轴 <span>{agent.calls.length} 次调用</span>
+          </button>}
           {(rows.length > 0 || coordination.length > 0) && <div className="monitor-agent-jobs">
             {[...rows, ...coordination].map((row) => {
               const start = row.call?.startedAt;

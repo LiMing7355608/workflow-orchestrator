@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { moveNavigationMarker } from './nav-motion';
-import { Plus, Workflow } from 'lucide-react';
+import { BrandMark } from './BrandMark';
+import { Plus } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { buttonStyles } from '../ui/Button';
 import { cn } from '../../lib/cn';
@@ -23,10 +24,10 @@ export function Sidebar() {
   }, [section]);
   useLayoutEffect(() => () => flight.current?.cancel(), []);
 
-  return <aside className="studio-sidebar">
+  return <aside id="studio-navigation" className="studio-sidebar">
     <div className="studio-sidebar-header">
       <Link to="/" className="studio-brand" aria-label="Workflow Orchestrator 工作台">
-        <span className="studio-brand-icon"><Workflow className="size-4" aria-hidden="true" strokeWidth={1.9} /></span>
+        <BrandMark className="studio-project-mark" />
         <span className="studio-nav-label min-w-0 truncate">Workflow Orchestrator</span>
       </Link>
       <Link to="/new" className={cn(buttonStyles(), 'studio-new-run')} title="新建运行" aria-label="新建运行" aria-current={pathname === '/new' ? 'page' : undefined}>
@@ -35,7 +36,7 @@ export function Sidebar() {
       </Link>
     </div>
     <nav ref={navRef} className="studio-nav" aria-label="主导航">
-      {navigation.map((group) => <div key={group.label} className="studio-nav-group">
+      {navigation.map((group) => <div key={group.label} role="group" aria-label={group.label} className="studio-nav-group">
         <p className="studio-nav-caption">{group.label}</p>
         {group.items.map(({ to, label, short, icon: Icon }) => <Link key={to} to={to} title={label} aria-label={label}
           aria-current={matchesNavigation(pathname, to) ? 'page' : undefined} className="studio-nav-item">

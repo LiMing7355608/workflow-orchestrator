@@ -1,3 +1,4 @@
+import { interviewSkill, makeSkillReceipt, type InterviewSkillReceipt } from './interview-skill.js';
 import { mkdir, readdir, realpath, rm } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -33,6 +34,7 @@ export interface SpecInterview {
   model?: string;
   reasoning?: string;
   lastReasoning?: ReasoningReceipt;
+  lastSkillReceipt?: InterviewSkillReceipt;
   nativeSessionIds?: string[];
   revision: number;
   status: 'thinking' | 'question' | 'ready' | 'error';
@@ -53,6 +55,7 @@ export interface SpecActivity {
   model?: string;
   reasoning?: ReasoningReceipt;
   progress?: string;
+  skillReceipt?: InterviewSkillReceipt;
   role: 'spec';
   title: string;
   description: string;
@@ -64,16 +67,10 @@ export interface SpecActivity {
 export class InterviewConflict extends Error {}
 
 function buildPrompt(session: SpecInterview): string {
-  // grill-me delegates to grilling upstream. Keep the interview contract
-  // provider-neutral so each existing CLI adapter can execute it.
-  // https://github.com/mattpocock/skills/tree/main/skills/productivity/grill-me
   return [
     SPEC_INTERVIEW_MARKER,
     '你负责通过访谈形成软件设计规格，最终交给 PM 拆任务。按用户语言回答。此阶段只调研、提问和写规格文本，不改代码。',
-    '按决策树逐轮确认。每轮只问前置条件已确定的当前分支，互相独立的问题可同轮提出。读取目标工程里能查证的信息，避免把现有事实当成需要用户决定的问题。',
-    '给每题附推荐答案及理由，问题尽量能用“同意建议”直接回答。等用户回答本轮，再重新判断下一轮。已回答的内容不要再问，下游问题留到相关范围明确以后。',
-    '优先收敛目标用户、关键场景、本期范围、约束和验收。第一轮必须提出问题。之后仅当核心决策已经得到用户明确答复时提交规格。',
-    '提交的 Markdown 规格需写清目标、范围、关键流程、技术或交付约束、可核对的验收条件。把未决定的可选事项明确标出。提交后仍需用户在界面确认。',
+    interviewSkill.instructions,
     '只在最终回复中返回一个 JSON 对象，不要添加前后说明。控制规格篇幅，两种格式任选其一。',
     '{"status":"question","questions":[{"title":"简明标题","question":"本轮想确认的一个决策","recommendation":"推荐项与理由"}]}',
     '{"status":"ready","spec":"完整的 Markdown 设计规格"}',
@@ -335,9 +332,23 @@ export class SpecInterviews {
       interval.reasoning = depth.receipt;
       interval.model = session.model ?? model?.id;
       this.notify(id);
-      const invoke = (input: string, resume?: string) => runTextTurn(this.runner, agent, {
+      const observedRunner: AgentRunner = { run: (request, onChunk) => {
+        // Record only after preflight, when this exact instruction document reaches the adapter.
+        if (request.prompt?.includes(interviewSkill.instructions)) {
+          const receipt = interval.skillReceipt ??= makeSkillReceipt(revision);
+          receipt.dispatchCount++;
+          interval.description = '已将内置需求访谈指引 v' + receipt.version + ' 送入本轮提示；不代表 CLI 调用了原生 Skill。';
+          this.notify(id);
+        }
+        return this.runner.run(request, onChunk);
+      }};
+      const invoke = (input: string, resume?: string) => runTextTurn(observedRunner, agent, {
         runId: id, nodeId, cwd, prompt: input, model: interval.model, signal, sessionId: resume, reasoningEffort: interval.reasoning?.level,
         onEvents(events) {
+          if (interval.skillReceipt) {
+            for (const event of events) if (event.kind === 'tool' && event.toolName?.toLowerCase() === 'skill')
+              interval.skillReceipt.nativeSkillToolEvents++;
+          }
           for (const event of events) if (event.kind === 'session' && event.sessionId) {
             nativeSession = event.sessionId;
             nativeSessionIds.add(event.sessionId);
@@ -367,6 +378,7 @@ export class SpecInterviews {
       await workspace.release(id, nodeId).catch(() => {});
       next.nativeSessionIds = [...nativeSessionIds];
       next.lastReasoning = interval.reasoning ?? session.lastReasoning;
+      if (interval.skillReceipt) next.lastSkillReceipt = interval.skillReceipt;
       await this.save(next);
     } catch (error) {
       interval.status = 'failed';

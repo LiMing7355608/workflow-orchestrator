@@ -1,3 +1,4 @@
+import { MeetingDecisionDesk } from '../components/meetings/MeetingDecisionDesk';
 import '../components/meetings/meeting-workspace.css';
 import { ArrowDown, ArrowLeft, ArrowUpRight, FastForward, MessageCircle, Pause, Play, Plus, Settings2, UsersRound } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -137,7 +138,7 @@ function MeetingIndex({ agents, sourceSpecId, canBrowse, directory }: {
           <span className="flex flex-wrap items-center gap-2 text-[11px] text-muted"><Badge dot tone={room.status === 'complete' ? 'green' : room.status === 'failed' ? 'red' : room.status === 'running' || room.status === 'organizing' ? 'blue' : 'neutral'}>{statuses[room.status]}</Badge>{room.round > 0 && '第 ' + room.round + ' 轮'}
             {room.needsAdjudication && <Badge tone="amber">待裁决</Badge>}
             {room.reportStale ? <Badge tone="amber">方案待更新</Badge> : room.reportOutcome && <Badge tone={room.reportOutcome === 'converged' ? 'green' : 'amber'}>
-              {room.reportOutcome === 'converged' ? '可交接' : '有条件交付'}
+              {room.reportOutcome === 'converged' ? '已达共识' : '仍有待决事项'}
             </Badge>}
             <time dateTime={room.updatedAt}>{new Date(room.updatedAt).toLocaleString('zh-CN')}</time>
           </span>
@@ -302,6 +303,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
       <MeetingEditor key={`${editingRevision}-${rosterReview}`} agents={agents} initial={room} directory={room.workspaceRoot} canBrowse={false}
         rosterOnly={rosterReview} busy={busy} onSave={save} onCancel={rosterReview ? undefined : () => { setError(''); setEditing(null); }} />
     </Card>}
+    {view === 'discussion' && editingRevision === undefined && <MeetingDecisionDesk room={room} onReview={() => setView('review')} onAdjudicate={() => setView('adjudication')} />}
     <Card className="meeting-shell">
       <WorkspaceTabs items={tabs} active={view} onChange={setView} label="会议工作区" panel={panelId} />
       {view !== 'flow' && <nav className="meeting-jumps" aria-label="会议面板快捷定位">

@@ -334,6 +334,15 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     }
 
     if (upstreamIds && previous !== base) {
+      // Older releases discarded node-base but kept the branch. Only move a clean
+      // worktree forward when ancestry proves it is safe; never guess a rebase point.
+      if (!previous && !(await this.gitRun(['merge-base', '--is-ancestor', base, 'HEAD'], dir)).ok) {
+        const forward = await this.gitRun(['merge-base', '--is-ancestor', 'HEAD', base], dir);
+        if (!forward.ok || await this.gitValue(['status', '--porcelain'], dir)) {
+          throw new Error('旧节点缺少基线，且存在分叉或未提交改动；已保留现场，请人工核对。');
+        }
+        await this.gitValue(['merge', '--ff-only', base], dir);
+      }
       const oldTree = previous && await this.commitAt(`${previous}^{tree}`);
       const newTree = await this.commitAt(`${base}^{tree}`);
       if (previous && oldTree !== newTree) {
@@ -493,8 +502,8 @@ export class GitWorktreeWorkspace implements WorkspacePort {
       await this.gitRun(['worktree', 'prune'], this.repoRoot);
     }
 
-    // 基线 ref 只是 prepare 的内部记账，留着没用；分支不动
-    await this.gitRun(['update-ref', '-d', this.baseRef(runId, nodeId)], this.repoRoot);
+    // Keep node-base for as long as its branch exists: a re-review must rebase onto
+    // the corrected implementation. removeRun cleans both owned references together.
 
     /**
      * 顺手收掉空的运行目录。

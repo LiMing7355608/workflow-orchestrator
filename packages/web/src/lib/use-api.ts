@@ -66,11 +66,12 @@ export function useApiResource<T>(
 export function useLiveRefresh(
   enabled: boolean,
   onEvent: () => void,
-  options: { runId?: string; refreshIntervalMs?: number; accepts?: (payload: RunEventPayload) => boolean } = {},
+  options: { runId?: string; refreshIntervalMs?: number; replayBacked?: boolean; accepts?: (payload: RunEventPayload) => boolean } = {},
 ): void {
   const callbackRef = useRef(onEvent);
   callbackRef.current = onEvent;
   const acceptsRef = useRef(options.accepts);
+  const replayBacked = options.replayBacked;
   acceptsRef.current = options.accepts;
   const { runId, refreshIntervalMs = 250 } = options;
 
@@ -81,7 +82,9 @@ export function useLiveRefresh(
 
     let timer: number | undefined;
     const unsubscribe = subscribeRunEvents((payload) => {
-      if (!payload.reconnected && ((runId && payload.runId !== runId) || acceptsRef.current?.(payload) === false)) {
+      if (payload.checkpoint || (replayBacked && (payload.reconnected || payload.reset))) return;
+      if (!acceptsRef.current && payload.raw?.type === 'agent.output') return;
+      if (!payload.reconnected && !payload.reset && ((runId && payload.runId !== runId) || acceptsRef.current?.(payload) === false)) {
         return;
       }
       if (timer !== undefined) {
@@ -99,5 +102,5 @@ export function useLiveRefresh(
       }
       unsubscribe();
     };
-  }, [enabled, runId, refreshIntervalMs]);
+  }, [enabled, runId, refreshIntervalMs, replayBacked]);
 }
