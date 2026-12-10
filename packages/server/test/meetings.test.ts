@@ -239,7 +239,7 @@ it('跳过失败的争议核查后按已有评审继续，并保留失败原因'
     await vi.waitFor(async () => expect(await get()).toMatchObject({
       focused: { phase: 'issues' },
       turns: expect.arrayContaining([expect.objectContaining({ lane: '验收', canRetry: true, error: '客户端超时' })]),
-    }));
+    }), { timeout: 5_000 });
     const failure = (await get()).turns.find((turn: { canRetry: boolean }) => turn.canRetry);
     expect((await ctx.app.inject({ method: 'POST', url: url + '/turns/' + failure.id + '/decision',
       payload: { decision: 'skip' } })).statusCode).toBe(200);

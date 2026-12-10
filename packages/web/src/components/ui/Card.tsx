@@ -7,7 +7,7 @@ export function Card({
 }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn('rounded-studio border border-line bg-surface', className)}
+      className={cn('studio-card rounded-studio border border-line bg-surface', className)}
       {...props}
     />
   );

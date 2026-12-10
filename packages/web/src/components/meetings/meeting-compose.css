@@ -1,0 +1,45 @@
+
+/* Meeting setup is a brief with a quiet setup rail, not a full-width settings sheet. */
+.meeting-compose-shell {
+  max-width: 67rem; margin-inline: auto; padding: clamp(1rem, 3vw, 2.1rem);
+  border-radius: 24px; border: 1px solid #e1eaf4; background: var(--color-surface);
+  box-shadow: 0 8px 32px #29435b0d;
+}
+.meeting-compose-intro { display: flex; gap: .9rem; align-items: center; margin: 0 0 1.35rem; }
+.meeting-compose-intro-mark { flex: none; display: grid; place-items: center; width: 2.9rem; height: 2.9rem; border-radius: 14px; color: #31649b; background: linear-gradient(145deg, #edf3ff, #def2ef); border: 1px solid #d3e3ef; }
+.meeting-compose-intro h2 { margin: 0 0 .2rem; font-size: clamp(1.2rem, 2vw, 1.6rem); line-height: 1.2; font-weight: 670; }
+.meeting-compose-intro p { color: var(--color-muted); font-size: .83rem; line-height: 1.55; }
+.meeting-compose { display: grid; gap: 1.1rem; }
+.meeting-compose-grid { display: grid; gap: clamp(.85rem, 2.5vw, 1.5rem); min-width: 0; grid-template-columns: minmax(0,1.52fr) minmax(0,1fr); }
+.meeting-compose-main, .meeting-compose-setup { display: grid; gap: .9rem; min-width: 0; align-content: start; }
+.meeting-compose .studio-control { border-color: #e0e8f1; border-radius: 11px; background: #f7faff; min-height: 2.38rem; }
+.meeting-compose .studio-control::placeholder { color: #697b92; }
+.meeting-compose .studio-control:focus { background: #fff; }
+.meeting-compose-agenda { min-height: 7rem; padding: .75rem; resize: vertical; }
+.meeting-compose-modes legend { margin-bottom: .4rem; }
+.meeting-compose-modes > div { display: grid; gap: .55rem; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.meeting-compose-mode { position: relative; display: flex; align-items: flex-start; gap: .55rem; min-width: 0; padding: .62rem; border-radius: 12px; border: 1px solid #dbe5ef; cursor: pointer; }
+.meeting-compose-mode > input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.meeting-compose-mode:has(input:focus-visible) { outline: 2px solid #3c68a0; outline-offset: 2px; }
+.meeting-compose-mode[data-selected=true] { background: linear-gradient(125deg, #e9f1ff, #f6fbff); color: #254d7f; border-color: #a8c4e6; box-shadow: inset 0 0 0 1px #bdd2eb; }
+.meeting-compose-mode strong, .meeting-compose-host strong { display: block; font-size: .79rem; font-weight: 650; }
+.meeting-compose-mode small, .meeting-compose-host small { display: block; color: var(--color-muted); font-size: .69rem; line-height: 1.43; margin-top: .17rem; overflow-wrap: anywhere; }
+.meeting-compose-setup { background: linear-gradient(142deg,#f0f6ff,#f6fafb 80%); border: 1px solid #e4edf6; border-radius: 17px; padding: .9rem; }
+.meeting-compose-path { display: flex; gap: .4rem; align-items: center; }
+.meeting-compose-path input { min-width: 0; }
+.meeting-compose-host { border-top: 1px solid #dbe5ef; padding-top: .55rem; }
+.meeting-compose-host summary { cursor: pointer; display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: .55rem; align-items: center; list-style: none; padding: .22rem; border-radius: 8px; }
+.meeting-compose-host summary::-webkit-details-marker { display: none; }
+.meeting-compose-host[open] summary > svg { transform: rotate(180deg); }
+.meeting-compose-host > div > div { grid-template-columns: minmax(0,1fr); }
+.meeting-compose-members { display: grid; gap: .7rem; }
+.meeting-compose-empty { display: flex; align-items: center; gap: .55rem; padding: .7rem .8rem; border-radius: 12px; background: #f6f9fd; color: var(--color-muted); font-size: .76rem; }
+.meeting-compose-role { min-width: 0; padding: .8rem; border: 0; border-radius: 14px; background: #f4f8fd; }
+.meeting-compose-role .studio-control { background: #fff; }
+.meeting-compose-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .55rem; border-top: 1px solid #e8eef5; padding-top: .85rem; }
+@media (max-width: 950px) { .meeting-compose-grid { grid-template-columns: minmax(0,1fr); } }
+@media (max-width: 390px) { .meeting-compose-modes > div { grid-template-columns: minmax(0,1fr); } }
+@media (forced-colors: active) {
+  .meeting-compose-mode, .meeting-compose-setup, .meeting-compose-shell { border-color: CanvasText; }
+  .meeting-compose-mode[data-selected=true] { outline: 2px solid Highlight; }
+}

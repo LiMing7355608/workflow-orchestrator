@@ -1,0 +1,42 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, it } from 'vitest';
+import { AgentAvatar, agentTone } from '../src/components/agents/AgentIdentity';
+import { MeetingMembers } from '../src/components/meetings/MeetingWorkspacePanels';
+import { MeetingFlow } from '../src/components/meetings/MeetingFlow';
+import { seedAgents } from '../src/data/agents';
+import type { AgentInterval, MeetingView } from '../src/types/operations';
+
+it('uses local client icons and a neutral fallback for unknown IDs', () => {
+  expect(agentTone('gemini')).not.toBe(agentTone('claude'));
+  expect(agentTone('constructor')).toBe('neutral');
+  const html = renderToStaticMarkup(<AgentAvatar agentId="gemini" label="Gemini CLI" />);
+  expect(html).toContain('/logos/gemini.svg');
+  expect(html).toContain('data-agent-tone="sky"');
+  expect(renderToStaticMarkup(<AgentAvatar agentId="custom" label="Custom" />)).not.toContain('<img');
+});
+
+it('shares branded meeting cards and attributes a recorded call to its actual client', () => {
+  const at = '2026-12-10T00:00:00.000Z';
+  const room: MeetingView = {
+    id: 'fixture', title: '决策会', status: 'draft', updatedAt: at, round: 1, agenda: '检查交付',
+    mode: 'manual', workspaceRoot: 'fixture', revision: 1, turns: [], messages: [],
+    host: { agentId: 'codex' }, roles: [{name:'复核员', responsibility:'核对测试', prompt:'', agentId:'claude'}],
+  };
+  const call: AgentInterval = {
+    id: 'call1', agentId: 'gemini', agentLabel:'Gemini CLI', model:'gemini-fixture', lane:'复核员', role:'review',
+    runId:'fixture', runTitle:'决策会', title:'复核', status:'completed', startedAt:at, finishedAt:at,
+  };
+  const common = { room, intervals: [call] };
+  const roster = renderToStaticMarkup(<MeetingMembers {...common} agents={seedAgents} selected={null} onSelect={()=>{}} />);
+  const topology = renderToStaticMarkup(<MeetingFlow {...common} catalogue={seedAgents} speaker={null} picked={null}
+    onSpeaker={()=>{}} onTurn={()=>{}} onDecision={async()=>{}} onDelivery={()=>{}} onReview={()=>{}} />);
+  for (const html of [roster, topology]) {
+    expect(html).toContain('agent-brand-surface');
+    expect(html).toContain('data-agent-tone="sky"');
+    expect(html).toContain('/logos/gemini.svg');
+    expect(html).toContain('/logos/codex.svg');
+    expect(html).not.toContain('/logos/claude.svg');
+    expect(html).toContain('gemini-fixture');
+  }
+});

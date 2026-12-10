@@ -1,3 +1,5 @@
+import { readExpectedField, expectationApplies, acceptanceCaseOwners } from './field-check.js';
+import { retryPreview } from './retry-preview.js';
 import { registerNodeDialogueRoutes } from './node-dialogue.js';
 import { randomUUID } from 'node:crypto';
 import { RunEventReplay } from './run-event-replay.js';
@@ -14,6 +16,7 @@ import { z } from 'zod';
 import {
   DEFAULT_AGENT_PROFILES,
   WORKFLOW_OUTPUT,
+  isWorkspaceFilePath, upstreamGateBlock,
   advanceRun,
   createAgentEventRelay,
   deriveBoard,
@@ -65,7 +68,8 @@ import type { LockHandle } from './locks.js';
 import type { LogFn, LogSink } from './log.js';
 import { resolveDataDir } from './paths.js';
 import { verifyPlan, type PlanDraft } from './plan-review.js';
-import { PROJECT_DATA, ownedPath, projectOutputPath, projectRunPath, readOptional, writeAtomic } from './project-files.js';
+import { preflightPlan } from './plan-preflight.js';
+import { initializeOutputName, PROJECT_DATA, ownedPath, projectOutputPath, projectRunPath, readOptional, writeAtomic } from './project-files.js';
 import { probeCatalog } from './probe.js';
 import type { ProcessRegistry } from './registry.js';
 import { MockAgentRunner } from './runners.js';
@@ -151,6 +155,15 @@ const createRunBodySchema = z.object({
   sourceMeetingTrial: z.boolean().optional(),
   reviewPlan: z.boolean().optional(),
   requireDeliverables: z.boolean().optional(),
+  artifactGate: z.literal('nonempty-files-v1').optional(),
+  acceptanceCases: z.array(z.object({
+    path: z.string().max(240).refine(p=>isWorkspaceFilePath(p) && /\.json$/i.test(p)),
+    field: z.string().trim().min(1).max(100),
+    equals: z.union([z.string().max(256),z.number().finite(),z.boolean(),z.null()]),
+    scenario: z.string().trim().min(1).max(200), blocking: z.boolean(),
+  }).strict()).max(8).optional(),
+  artifactExpectation: z.object({nodeId:runIdSchema,path:z.string().max(240).refine(isWorkspaceFilePath),
+    field:z.string().min(1).max(100),equals:z.union([z.string().max(256),z.number().finite(),z.boolean(),z.null()])}).strict().optional(),
   specSettings: z.object({
     granularity: z.enum(['coarse', 'medium', 'fine']),
     reviewRounds: z.number().int().min(1).max(3),
@@ -197,6 +210,7 @@ const runMessageBodySchema = z.object({
 
 const roleScopeSchema = z.enum(['product', 'engineering', 'review']);
 const roleMessageSchema = z.object({
+  expectedAgentId: z.string().min(1).max(160).optional(),
   text: z.string().trim().min(1).max(8000),
   actor: z.string().min(1).optional(),
 });
@@ -1013,15 +1027,16 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return {
       getRun: (id) => store.snapshot.runs[id],
       emit: (event) => store.emit(event),
+      readExpectedField,
       saveTaskFiles: async (run, node, cwd, commit) => {
         const root = store.projectWorkspace(run.id);
         if (!root || !node.deliverables?.length) return undefined;
-        return saveTaskDelivery({ root, runId: run.id, nodeId: node.id, cwd, commit, deliverables: node.deliverables });
+        return saveTaskDelivery({ root, runId: run.id, nodeId: node.id, nodeTitle: node.title, cwd, commit, deliverables: node.deliverables });
       },
       saveRecoveryFiles: async (run, node, cwd) => {
         const root = store.projectWorkspace(run.id);
         if (!root || !node.deliverables?.length) return undefined;
-        return saveTaskDelivery({ root, runId: run.id, nodeId: node.id, cwd, deliverables: node.deliverables, recovery: true });
+        return saveTaskDelivery({ root, runId: run.id, nodeId: node.id, nodeTitle: node.title, cwd, deliverables: node.deliverables, recovery: true });
       },
       exportDelivery: async (run, _node, result) => {
         const root = store.projectWorkspace(run.id);
@@ -1342,7 +1357,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   app.get<{ Params: { id: string } }>('/api/runs/:id/plan-review', async (request, reply) => {
     const run = store.snapshot.runs[request.params.id];
     const draft = run && await readPlanDraft(run);
-    return draft ?? reply.code(404).send({ message: '草案尚未就绪。' });
+    return draft && run ? {...draft,preflight:preflightPlan(draft.dag,run)} : reply.code(404).send({ message: '草案尚未就绪。' });
   });
 
   app.get<{ Params: { id: string; name: string } }>('/api/runs/:id/plan-files/:name', async (request, reply) => {
@@ -1408,7 +1423,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         }
         throw error;
       }
-      return updated;
+      return {...updated,preflight:preflightPlan(updated.dag,run)};
     } finally {
       planControls.delete(runId);
     }
@@ -1428,6 +1443,14 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const draft = await readPlanDraft(run);
       if (!draft) return reply.code(409).send({ message: '草案文件已更新，请刷新。' });
       const checked = safeParseDag(draft.dag);
+      const blockers=checked.success?preflightPlan(checked.data,run).issues.filter(issue=>issue.severity==='block'):[];
+      if(blockers.length)return reply.code(422).send({message:'请先修正草案体检中的阻断项：'+blockers[0]!.title,issues:blockers});
+      if (checked.success && !acceptanceCaseOwners(checked.data.nodes,run.acceptanceCases??[]))
+        return reply.code(422).send({message:'草案不能冻结：每个验收文件需要恰好一个声明交付它的实施节点。'});
+      if (checked.success && run.artifactExpectation && !expectationApplies(checked.data.nodes,run.artifactExpectation)) {
+        const e = run.artifactExpectation;
+        return reply.code(422).send({ message: '无法冻结草案：请保留实施节点「' + e.nodeId + '」及其验收文件「' + e.path + '」。' });
+      }
       if (!checked.success || !validateDag(checked.data, catalog, { requireDeliverables: run.requireDeliverables }).ok) {
         return reply.code(422).send({ message: '草案或 Agent 配置已变化，请重新核对。' });
       }
@@ -1445,7 +1468,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     isDeleting: (id) => deletingRuns.has(id),
     getDetails: (id) => deriveRunDetailWithIds(store.snapshot.runs[id]!, runEvents(id), resolveAgent),
   });
-  function roleDialogue(run: RunFacts, scope: RunRole) {
+  function roleDialogue(run: RunFacts, scope: RunRole, includeMessages = true) {
     const role = scope === 'product' ? 'plan' : scope === 'engineering' ? 'implement' : 'review';
     const configured = role === 'plan' ? run.plannerAgentId
       : role === 'implement' ? run.implementAgentId : run.reviewAgentId;
@@ -1453,7 +1476,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       : Object.values(run.nodes).find((node) => node.type === role && node.agentId)?.agentId;
     const agent = findAgent(configured ?? assigned ?? '', catalog);
     const model = (agent?.id === configured || role === 'plan' ? run.roleModels?.[role] : undefined) ?? agent?.defaultModel;
-    const messages = store.eventsForRun(run.id).filter(
+    const messages = (includeMessages ? store.eventsForRun(run.id) : []).filter(
       (event): event is Extract<OrchestratorEvent, { type: 'role.message' }> => event.type === 'role.message' && event.scope === scope,
     );
     const key = run.id + ':' + scope;
@@ -1468,11 +1491,31 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     };
   }
 
+  // Only expose address metadata here. A vendor name or historical call alone isn't a chat binding.
+  app.get<{ Params: { id: string; agentId: string } }>('/api/runs/:id/members/:agentId/channels', async (request, reply) => {
+    const {id, agentId} = request.params;
+    const run = store.snapshot.runs[id];
+    if (!run) return reply.code(404).send({ message: '没有找到这次运行。' });
+    const agent = findAgent(agentId, catalog);
+    const channels: Array<{ kind: 'node'|'role'; id: string; title: string; available: boolean }> = [];
+    for (const nodeId of run.nodeOrder) {
+      const n = run.nodes[nodeId];
+      if (n?.agentId === agentId && (n.type === 'implement' || n.type === 'review')) channels.push({
+        kind:'node', id:nodeId, title:n.title, available:Boolean(agent?.enabled && agent.availability !== 'missing'),
+      });
+    }
+    for (const scope of roleScopeSchema.options) {
+      const { agent: assigned, view } = roleDialogue(run, scope, false);
+      if (assigned?.id === agentId) channels.push({kind:'role',id:scope,title:roleLabels[scope],available:view.available});
+    }
+    return { agentId, channels };
+  });
+
   app.get<{ Params: { id: string; scope: string } }>('/api/runs/:id/roles/:scope/messages', async (request, reply) => {
     const run = store.snapshot.runs[request.params.id];
     const scope = roleScopeSchema.safeParse(request.params.scope);
     if (!run || !scope.success) return reply.code(404).send({ message: '未找到该运行或角色。' });
-    return roleDialogue(run, scope.data).view;
+    return roleDialogue(run, scope.data, (request.query as {view?:string})?.view !== 'binding').view;
   });
 
   app.post<{ Params: { id: string; scope: string } }>('/api/runs/:id/roles/:scope/stop', async (request, reply) => {
@@ -1491,6 +1534,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const body = roleMessageSchema.safeParse(request.body);
     if (!body.success) return reply.code(400).send({ message: '请输入 1 至 8000 个字符。' });
     const { key, agent, model, messages, view } = roleDialogue(run, scope.data);
+    if (body.data.expectedAgentId && body.data.expectedAgentId !== agent?.id) return reply.code(409).send({message:'成员绑定已改变，请重新打开对话。'});
     if (!agent || !view.available) return reply.code(409).send({ message: '该角色没有可用的 Agent。' });
     if (roleTurns.has(key) || deletingRuns.has(runId)) return reply.code(409).send({ message: '该角色正在回复，请稍后再发。' });
     const controller = new AbortController();
@@ -1553,7 +1597,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         }
       }
     }
-    return roleDialogue(run, scope.data).view;
+    return roleDialogue(run, scope.data, (request.query as {view?:string})?.view !== 'binding').view;
   });
 
   /** 发起一次拆解。已经在拆的直接复用：不排队，也不重复调 Agent。 */
@@ -1957,7 +2001,14 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       ? await deliveryDirectory(workspaceRoot, id, merge.id, merge.delivery, 'integrated').catch(() => undefined) : undefined;
     const savedDirectory = (path?: string | null) => path && statSync(path, { throwIfNoEntry: false })?.isDirectory() ? path : null;
     const hasOutput=Boolean(await runArchive(id));
-    return { directory, deliveryDirectory: savedDirectory(visible), resultDirectory: savedDirectory(result),
+    const nodeDirectories = Object.fromEntries(await Promise.all(Object.values(store.snapshot.runs[id]!.nodes)
+      .filter((node) => workspaceRoot && (node.delivery || node.recovery))
+      .map(async (node) => [node.id, {
+        ...(node.delivery && { task: await deliveryDirectory(workspaceRoot!, id, node.id, node.delivery,
+          node.action === 'merge' ? 'integrated' : 'task').catch(() => undefined) }),
+        ...(node.recovery && { recovery: await deliveryDirectory(workspaceRoot!, id, node.id, node.recovery, 'recovery').catch(() => undefined) }),
+      }])));
+    return { directory, nodeDirectories, deliveryDirectory: savedDirectory(visible), resultDirectory: savedDirectory(result),
       hasOutput, archiveStatus: hasOutput ? 'ready' : merge ? 'unavailable' : 'not-integrated', entries: await memory.board(id) };
   });
 
@@ -2191,6 +2242,16 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
 
   async function createRun(input: z.infer<typeof createRunBodySchema>, headers: FastifyRequest['headers'], reply: FastifyReply,
     early?: { room: ReturnType<Meetings['get']>; workspaceRoot: string }) {
+    if(input.artifactExpectation && (!input.artifactGate || (!input.dag && !input.templateId)))
+      return reply.code(422).send({error:'invalid_artifact_expectation',message:'字段验收须启用交付门禁，并选择已知任务图或模板。'});
+    if(input.acceptanceCases?.length){
+      if(workspaceMode!=='git')return reply.code(422).send({message:'验收用例卡需要 Git 工作区，以便读取已提交的产物。'});
+      if(input.iterateFrom || input.artifactExpectation) return reply.code(422).send({message:'不能混用旧字段验收或覆盖上一版已冻结的用例。'});
+      const keys=input.acceptanceCases.map(c=>JSON.stringify([c.path.toLowerCase(),c.field]));
+      if(new Set(keys).size!==keys.length)return reply.code(422).send({message:'同一个文件字段只能配置一个验收用例。'});
+      input.artifactGate='nonempty-files-v1';
+    }
+    if(input.artifactGate)input.requireDeliverables=true;
     const parent = input.iterateFrom ? store.snapshot.runs[input.iterateFrom] : undefined;
     if (input.iterateFrom) {
       if (!parent) return reply.code(404).send({ message: '找不到上一版运行。' });
@@ -2202,7 +2263,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       }
       Object.assign(input, { workspaceRoot: parent.workspaceRoot, reviewPlan: true, requireDeliverables: true,
         plannerAgentId: parent.plannerAgentId, implementAgentId: parent.implementAgentId, reviewAgentId: parent.reviewAgentId,
-        roleModels: parent.roleModels, roleReasoning: parent.roleReasoning, concurrency: parent.concurrency });
+        roleModels: parent.roleModels, roleReasoning: parent.roleReasoning, concurrency: parent.concurrency,
+        artifactGate: parent.artifactGate, artifactExpectation: parent.artifactExpectation, acceptanceCases: parent.acceptanceCases });
     }
     let templateDag: Dag | undefined;
     let strictTemplate = false;
@@ -2245,6 +2307,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       }
     }
 
+    if(!parent && input.artifactExpectation && !expectationApplies((submittedDag??templateDag)?.nodes??[],input.artifactExpectation))
+      return reply.code(422).send({error:'invalid_artifact_expectation',message:'固定验收必须指向图中实施节点的已声明交付文件。'});
     let meetingSource: ReturnType<Meetings['get']> | undefined;
     if (input.sourceMeetingId && !early) {
       try {
@@ -2263,7 +2327,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       }
     }
     const trial = meetingSource?.runHandoff === 'trial';
-    const reviewPlan = !submittedDag && (Boolean(templateDag) || trial || input.reviewPlan);
+    const cases=input.acceptanceCases??[];
+    if (cases.length && (submittedDag||templateDag) && !acceptanceCaseOwners((submittedDag??templateDag)!.nodes,cases))
+      return reply.code(422).send({message:'每个验收文件必须由唯一一个实施节点声明为非删除交付。'});
+    const reviewPlan = !submittedDag && (Boolean(templateDag) || trial || input.reviewPlan || cases.length>0);
     const checked = early ? { ok: true as const, root: early.workspaceRoot } : await checkWorkspaceRoot(input.workspaceRoot);
     if (!checked.ok) {
       return reply.code(400).send({ error: checked.code, message: checked.message });
@@ -2333,15 +2400,25 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           return reply.code(409).send({ message: error instanceof Error ? error.message : '无法固定上一版交付' });
         }
       }
+      const inheritedCheck = parent?.artifactExpectation;
+      const frozenCheckInstruction = inheritedCheck ? [
+        '## 上一版已冻结的回归验收',
+        '必须保留实施节点 ID ' + JSON.stringify(inheritedCheck.nodeId) + '，并把 ' + JSON.stringify(inheritedCheck.path) + ' 声明为该节点的非删除交付文件。',
+        '系统会检查该文件的顶层字段 ' + JSON.stringify(inheritedCheck.field) + ' 是否严格等于 ' + JSON.stringify(inheritedCheck.equals) + '。不要修改这项原有验收规则。',
+      ].join('\n') : '';
+      const caseInstruction=cases.length?['## 人工确认的验收用例',
+        '为每个 JSON 验收文件分配唯一一个实施节点，将文件声明为非删除交付，并生成来自实际业务结果的 JSON。不要修改或替代预期。',
+        ...cases.map(c=>JSON.stringify(c)),
+      ].join('\n'):'';
       const specification = [...(iteration ? ['## 版本迭代', '基于上一运行 ' + iteration.parentRunId + ' 已交付的代码（' + iteration.baseCommit + '）。保留未要求变动的已有功能。', '## 本次人工要求'] : []), ...(movedFromMeeting ? [executionDirectory] : []), ...(trial ? [trialInstructions] : []),
-        originalSpec, ...supportingPlans.map((entry) =>
+        originalSpec, ...(frozenCheckInstruction ? [frozenCheckInstruction] : []), ...(caseInstruction ? [caseInstruction] : []), ...supportingPlans.map((entry) =>
         '## 已采纳会议的开发计划 · ' + entry.title + '\n\n当前已确认规格优先，使用附录中的任务依赖与验收细则。\n\n' + entry.report,
       )].join('\n\n');
       const settings = input.specSettings;
       const granularity = settings ? { coarse: '粗', medium: '中', fine: '细' }[settings.granularity] : undefined;
       const goal = settings
         ? specification + '\n\n编排设置：分解粒度 ' + granularity + '，并行上限 ' +
-          (input.concurrency ?? 2) + '，审查轮次 ' + settings.reviewRounds + '。'
+          (input.concurrency ?? 2) + '，审查轮次建议 ' + settings.reviewRounds + '。'
         : specification;
       const title = input.title.trim() || submittedDag?.title || summarizeGoal(goal, '未命名运行');
       const at = now();
@@ -2356,6 +2433,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         ...(iteration ? { iteration } : {}),
         ...(input.concurrency === undefined ? {} : { concurrency: input.concurrency }),
         specVersion: (submittedDag ?? templateDag)?.specVersion ?? 'v1.0',
+        ...(input.artifactGate?{artifactGate:input.artifactGate}:{}),
+        ...(input.artifactExpectation?{artifactExpectation:input.artifactExpectation}:{}),
+        ...(cases.length?{acceptanceCases:cases}:{}),
         ...(reviewPlan ? { reviewPlan: true } : {}),
         ...((templateDag ? strictTemplate : input.requireDeliverables || reviewPlan) ? { requireDeliverables: true } : {}),
         plannerAgentId: input.plannerAgentId,
@@ -2374,6 +2454,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       };
       await ownedPath(workspaceRoot, PROJECT_DATA, 'worktrees');
       await store.registerProjectRun(runId, workspaceRoot);
+      await initializeOutputName(workspaceRoot, runId, title);
       await writeAtomic(await projectRunPath(workspaceRoot, runId, 'spec.md'), specification.trim() + '\n');
       const handoffs = [...adoptedPlans.values()].flatMap(({ id, title, at, review }) =>
         review?.plan ? [{ meetingId: id, title, checkedAt: at, review }] : []);
@@ -2444,6 +2525,14 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
    * 所以恢复动作是「把挂掉的节点重置回可调度状态，再推进一次」。重置会连带
    * 作废它们已经跑完的下游，这一点如实报给调用方，别让人以为只是重跑一个节点。
    */
+  const previewSelected=(run:RunFacts,id:string)=>retryPreview(store.snapshot,run,id,
+    advancing.has(run.id)||retrying.has(run.id)||[id,...downstreamIds(run,id)].some(n=>resetHasWorker(run,n)));
+  app.get<{Params:{id:string;nodeId:string}}>('/api/runs/:id/nodes/:nodeId/retry-preview',async (request,reply)=>{
+    const run=store.snapshot.runs[request.params.id];
+    if(!run) return reply.code(404).send({error:'run_not_found'});
+    if(!Object.hasOwn(run.nodes,request.params.nodeId)) return reply.code(404).send({error:'node_not_found'});
+    return previewSelected(run,request.params.nodeId);
+  });
   app.post<{ Params: { id: string } }>(
     '/api/runs/:id/retry-failed',
     async (request, reply) => {
@@ -2453,10 +2542,18 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return reply.code(404).send({ error: 'run_not_found' });
       }
 
-      const options = z.object({ nodeId: z.string().min(1).optional() }).strict().safeParse(request.body ?? {});
+      const options = z.object({ nodeId: z.string().min(1).optional(),previewToken:z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict().safeParse(request.body ?? {});
       if (!options.success) return reply.code(400).send({ error: 'invalid_retry_scope' });
       const selected = options.data.nodeId;
       if (selected && !Object.hasOwn(run.nodes, selected)) return reply.code(404).send({ error: 'node_not_found' });
+      if(options.data.previewToken && !selected)return reply.code(400).send({error:'invalid_retry_scope'});
+      if(selected){
+        const preview=previewSelected(run,selected);
+        if(options.data.previewToken && options.data.previewToken!==preview.token)
+          return reply.code(409).send({error:'retry_preview_stale',message:'运行已变化，请重新预览。'});
+        if(!preview.allowed)
+          return reply.code(409).send({error:'retry_blocked',message:preview.blockReason});
+      }
       const failed = Object.values(run.nodes).filter(
         (node) => node.failureReason !== undefined && (!selected || node.id === selected),
       );
@@ -2467,6 +2564,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         });
       }
 
+      if(!selected && failed.some(node=>previewSelected(run,node.id).protectDelivered))
+        return reply.code(409).send({error:'delivered_version_protected',message:'已交付的版本不能原地重跑，请新建迭代。'});
       const affected = new Set(failed.flatMap((node) => [node.id, ...downstreamIds(run, node.id)]));
       if ([...affected].some((id) => resetHasWorker(run, id)) || advancing.has(runId) || retrying.has(runId)) {
         return reply.code(409).send({ error: 'recovery_busy', message: '返工路径上仍有任务在处理，请稍后再试。' });
@@ -2732,7 +2831,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         // 走到这里只剩「互斥命中」一种可能（运行与节点已经在上面 404 过）。
         // 与 404 分开报，前端才能说「等一等」而不是「这个节点不存在」。
         return reply.code(409).send({
-          error: 'node_running',
+          error: result.code ?? 'node_running',
           message: result.reason ?? '该节点正在执行',
         });
       }
@@ -3177,8 +3276,21 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         const amendment: OrchestratorEvent = {
           type: 'dag.amended', at: now(), runId, actor, reason: text, changes: plan.applied,
         };
-        if (latest.requireDeliverables) {
+        if (latest.requireDeliverables || latest.artifactGate) {
           const candidate = reduce(store.snapshot, amendment).runs[runId]!;
+          if(latest.artifactExpectation && !expectationApplies(Object.values(candidate.nodes),latest.artifactExpectation)){
+            const message='修改会移除已固定验收的任务或文件，不能应用。';
+            await replyToConversation(runId,message);
+            return reply.code(422).send({message,reply:message,applied:[],rejected:plan.rejected});
+          }
+          const cases=latest.acceptanceCases??[];
+          const before=acceptanceCaseOwners(Object.values(latest.nodes),cases);
+          const after=acceptanceCaseOwners(Object.values(candidate.nodes),cases);
+          if(!after || JSON.stringify(before)!==JSON.stringify(after)){
+            const message='变更会移除、重复分配或更换冻结用例的交付节点，不能应用。';
+            await replyToConversation(runId,message);
+            return reply.code(422).send({message,reply:message,applied:[],rejected:plan.rejected});
+          }
           const verification = validateDag(dagFromFacts(candidate), catalog, { requireDeliverables: true });
           if (!verification.ok) {
             const message = verification.issues.map((issue) => issue.message).slice(0, 4).join('。');
@@ -3267,6 +3379,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return reply.code(409).send({ error: 'no_pending_approval', message: '当前节点没有可提交的审批' });
       }
       const { decision, reason } = body.data;
+      const blocked = upstreamGateBlock(run,node);
+      if(decision==='approve' && blocked)return reply.code(409).send({error:'upstream_not_verified',message:blocked});
       if (decision !== 'reject' && record.verifiedInputs?.some(({ nodeId: id, commit }) =>
         run.nodes[id]?.publishedCommit !== commit || !run.nodes[id]?.finishedAt || run.nodes[id]?.failureReason)) {
         return reply.code(409).send({ error: 'approval_input_changed', message: '审批所对应的产物版本已变化，请重置审批节点并核对新版本。' });

@@ -2,6 +2,7 @@ import { BookOpen, Code2, Download } from 'lucide-react';
 import { useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { readableWorkDocument } from '../../lib/readable-work-document';
 import { cn } from '../../lib/cn';
 import { Button, buttonStyles } from './Button';
 
@@ -48,7 +49,7 @@ export function MarkdownDocument({ text, title, filename, downloadHref }: {
     </header>
     <div className="workspace-scroll max-h-[min(60dvh,540px)] overflow-auto px-4 py-3" tabIndex={0}>
       {source ? <pre className="whitespace-pre-wrap text-xs leading-6 text-ink [overflow-wrap:anywhere]">{text}</pre>
-        : <MarkdownText text={text} />}
+        : <MarkdownText text={readableWorkDocument(text)} />}
     </div>
   </section>;
 }

@@ -96,6 +96,9 @@ function resetNode(run: RunFacts, nodeId: string, retryDelivery = false): string
       failureReason: undefined,
       interruptedAt: undefined,
       escalated: undefined,
+      handoff: undefined,
+      dispatch: undefined,
+      verification: undefined,
       artifactBytes: undefined,
       artifactFiles: undefined,
       delivery: undefined,
@@ -288,7 +291,11 @@ export function reduce(
       const next = withRun(state, event.runId, (run) => { run.completedAt = undefined; });
       return withNode(next, event.runId, event.nodeId, (node) => {
         node.startedAt = event.at;
+        node.dispatch = event.dispatch;
+        node.verdict = undefined;
+        node.verification = undefined;
         node.finishedAt = undefined;
+        node.handoff = event.handoff;
         node.delivery = undefined;
         node.publishedCommit = undefined;
         node.verifiedInputs = undefined;
@@ -302,7 +309,9 @@ export function reduce(
     case 'node.completed':
       return withNode(state, event.runId, event.nodeId, (node) => {
         node.finishedAt = event.at;
+        node.handoff = event.handoff;
         node.delivery = event.delivery;
+        node.verification = event.verification;
         node.publishedCommit = event.publishedCommit;
         node.failureReason = undefined;
         node.interruptedAt = undefined;
@@ -313,7 +322,9 @@ export function reduce(
 
     case 'node.failed':
       return withNode(state, event.runId, event.nodeId, (node) => {
+        if (event.beforeDispatch) { node.dispatch = undefined; node.verdict = undefined; }
         node.failureReason = event.reason;
+        node.verification = event.verification;
         node.startedAt = node.startedAt ?? event.at;
         node.finishedAt = event.at;
       });
@@ -334,6 +345,9 @@ export function reduce(
         node.startedAt = undefined;
         node.finishedAt = undefined;
         node.failureReason = undefined;
+        node.handoff = undefined;
+        node.dispatch = undefined;
+        node.verification = undefined;
         node.interruptedAt = event.at;
       });
 

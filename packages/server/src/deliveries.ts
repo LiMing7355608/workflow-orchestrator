@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { isWorkspaceFilePath, type SavedTaskFiles, type TaskDeliverable } from '@orchestrator/core';
 import { extract } from 'tar';
-import { isMissing, projectOutputPath, projectRunPath, writeAtomic } from './project-files.js';
+import { rememberOutputNode, isMissing, projectOutputPath, projectRunPath, writeAtomic } from './project-files.js';
 
 import { prepareLauncher, archiveFilename } from './project-launch.js';
 import { archiveSafePath, writeProjectZip } from './project-zip.js';
@@ -56,6 +56,7 @@ export async function saveTaskDelivery(input: {
   root: string;
   runId: string;
   nodeId: string;
+  nodeTitle?: string;
   cwd: string;
   commit?: string;
   deliverables: TaskDeliverable[];
@@ -77,6 +78,7 @@ export async function saveTaskDelivery(input: {
   }
 
   const revision = randomUUID();
+  await rememberOutputNode(root, runId, nodeId, input.nodeTitle ?? nodeId);
   const bucket = recovery ? 'recovery' : 'tasks';
   const target = await projectOutputPath(root, runId, bucket, nodeId, revision);
   const stage = await projectOutputPath(root, runId, bucket, nodeId, revision + '.tmp');

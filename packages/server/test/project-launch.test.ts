@@ -34,6 +34,35 @@ it.skipIf(!py)('preserves project paths and runs a trusted calculator from the e
   const result=execFileSync(process.platform==='win32'?process.env.ComSpec||'cmd.exe':py!,args,{cwd:extracted,encoding:'utf8',timeout:15000});
   expect(result).toContain('CALC: 42');
 });
+/** Controlled mutations exercise the launch path, not a model's self-reported test result. */
+it.skipIf(!py)('a black-box acceptance oracle distinguishes a runnable incorrect ZIP from a correct ZIP', async()=>{
+  const expectation='220';
+  const observed: Array<{ variant: string; exit: number | null; actual: string; verified: boolean }> = [];
+  for(const [variant, calculation] of [['intentionally-wrong','base + percent / 100'],['correct','base + base * percent / 100']] as const) {
+    const root=await temp(), out=await temp(), dest=join(out,'unpacked');
+    await mkdir(dest);
+    await writeFile(join(root,'calculator.py'),[
+      'from decimal import Decimal',
+      'base, percent = map(Decimal, input().split())',
+      'print('+calculation+')',
+    ].join('\n')+'\n');
+    const launcher=await prepareLauncher(root,'Calculator acceptance fixture','v1');
+    const zip=join(out,'calculator.zip');
+    await writeProjectZip(root,zip);
+    execFileSync(py!,['-m','zipfile','-e',zip,dest],{timeout:15000});
+    const run=spawnSync(process.platform==='win32' ? process.env.ComSpec||'cmd.exe' : py!,
+      process.platform==='win32' ? ['/d','/c',launcher.launch] : ['workflow-launch/launch.py'],
+      {cwd:dest,encoding:'utf8',timeout:15000,input:'200 10\n'});
+    const actual=(run.stdout??'').trim();
+    observed.push({variant,exit:run.status,actual,verified:run.status===0&&actual===expectation});
+  }
+  expect(observed).toEqual([
+    {variant:'intentionally-wrong',exit:0,actual:'200.1',verified:false},
+    {variant:'correct',exit:0,actual:'220',verified:true},
+  ]);
+  console.log('CALCULATOR_ACCEPTANCE_DEMO', {input:'200 + 10%',expectation,observed});
+}, 45000);
+
 const supportsFullstack=py && spawnSync(py,['-c','import fastapi, uvicorn'],{timeout:8000}).status===0;
 it.skipIf(!supportsFullstack)('serves a trusted extracted fixture via real local Vite and FastAPI over loopback without opening a browser',async()=>{
   const root=await temp(), out=await temp(), dest=join(out,'unpacked'); await mkdir(dest);

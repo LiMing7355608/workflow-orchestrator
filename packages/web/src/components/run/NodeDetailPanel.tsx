@@ -1,4 +1,5 @@
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
+import { AgentReply, ReplyScope } from './AgentReply';
 import { NodeTimes, TaskBreakdown } from './TaskBreakdown';
 import {
   GitBranch,
@@ -15,7 +16,7 @@ import { createPortal } from 'react-dom';
 import {
   decideApproval,
   sendNodeMessage, nodeMessageStatus, stopNodeMessage,
-  resetNode, retryFailedNode,
+  resetNode,
   runNode,
   stopNode,
 } from '../../lib/api';
@@ -33,8 +34,12 @@ import { AgentChip } from '../agents/AgentChip';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ReadableReply } from '../ui/ReadableReply';
+import { NodeDispatchCard } from './NodeDispatchCard';
+import { NodeHandoffCard } from './NodeHandoffCard';
+import { NodeArtifactEvidence } from './NodeArtifactEvidence';
 import { NodeTimeline } from './NodeTimeline';
 import { NodeSubDAG } from './NodeSubDAG';
+import { NodeRetryPreviewButton } from './NodeRetryPreview';
 /**
  * 节点详情大面板。
  *
@@ -81,13 +86,13 @@ export function NodeDetailPanel({
   // createPortal 在渲染期调用，副作用（锁滚动、抢焦点）全部落在面板自身，
   // 这样它们天然与「打开」同生命周期，不必手写 open 判断。
   return createPortal(
-    <PanelSurface
+    <ReplyScope run={run}><PanelSurface
       run={run}
       node={node}
       onClose={onClose}
       onSelectNode={onSelectNode}
       onRunChanged={onRunChanged}
-    />,
+    /></ReplyScope>,
     document.body,
   );
 }
@@ -127,6 +132,7 @@ function PanelSurface({
     document.body.style.overflow = 'hidden';
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || panelRef.current?.querySelector('dialog[open]')) return;
       if (event.key === 'Escape') {
         // 面板里可能还有正在输入的审批理由，Esc 只负责关面板，不往上冒
         event.stopPropagation();
@@ -202,7 +208,7 @@ function PanelSurface({
           boxShadow: '0 24px 64px -32px rgba(31, 35, 40, 0.45)',
         }}
         className={cn(
-          'relative flex flex-col overflow-hidden rounded-xl border border-line bg-surface outline-none transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none motion-reduce:transform-none',
+          'relative flex flex-col overflow-hidden rounded-2xl border border-line bg-surface outline-none transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none motion-reduce:transform-none',
           entered ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0',
         )}
       >
@@ -245,6 +251,13 @@ function PanelSurface({
 
         <div className="flex-1 overflow-y-auto workspace-scroll min-h-0">
           <div className="px-5 pt-3 pb-2 space-y-3">
+            {node.waitingOnWrite && <div className="rounded-xl border border-line bg-subtle px-3 py-2 text-xs text-muted">
+              等待写入范围释放：<button type="button" className="font-medium text-accent underline"
+                onClick={() => onSelectNode(node.waitingOnWrite!.nodeId)}>{node.waitingOnWrite.title}</button>
+            </div>}
+            <NodeDispatchCard node={node} />
+            <NodeArtifactEvidence node={node} gate={run.artifactGate} expectation={run.artifactExpectation} />
+            <NodeHandoffCard node={node} dependencies={dependencies} onSelectNode={onSelectNode} />
             <details className="rounded-lg border border-line bg-subtle/25 px-2.5 py-1.5">
               <summary className="cursor-pointer text-xs font-medium text-ink">任务要求与产物</summary>
               <div className="mt-1 pr-2" role="region" aria-label="节点任务说明" tabIndex={0}>
@@ -331,7 +344,7 @@ function PanelSurface({
         ) : null}
 
         <footer className="shrink-0 border-t border-line bg-surface z-10 px-5 py-2">
-          <NodeActions runId={run.id} nodeId={node.id} status={displayNodeStatus(node)} onDone={onRunChanged} />
+          <NodeActions key={node.id} runId={run.id} nodeId={node.id} status={displayNodeStatus(node)} onDone={onRunChanged} />
         </footer>
         
 
@@ -375,7 +388,7 @@ function NodeChat({ run, node, onDone }: { run: WorkflowRunDetail; node: Workflo
       try { await stopNodeMessage(run.id, node.id); } catch (failure) { setError((failure as Error).message); }
       finally { setStopping(false); state.reload(); onDone?.(); }
     }}>{stopping ? '停止中…' : '停止节点对话（不停止节点执行）'}</Button>}
-    {messages.slice(-24).map((m) => <p key={m.id} className="whitespace-pre-wrap"><b>{m.role === 'user' ? '你' : '节点'}：</b>{m.text}</p>)}
+    {messages.slice(-24).map((m) => <div key={m.id}><b>{m.role === 'user' ? '你' : '节点回复'}：</b>{m.role==='user'?<p className="whitespace-pre-wrap">{m.text}</p>:<AgentReply text={m.text}/>}</div>)}
     <form className="flex items-end gap-2" onSubmit={async (e) => {
       e.preventDefault(); if (busy || !draft.trim()) return;
       setPending(true); setError('');
@@ -440,22 +453,11 @@ function NodeActions({
     status === 'pending' ||
     status === 'ready' ||
     status === 'interrupted' ||
-    status === 'failed' ||
     status === 'retry';
 
   async function dispatch(action: NodeAction) {
     setBusy(action);
     setError(null);
-    if (action === 'run' && status === 'failed') {
-      try {
-        const result = await retryFailedNode(runId, nodeId);
-        const node = result.run.nodes.find((item) => item.id === nodeId);
-        if (node?.failureReason) setError('本次重试仍未通过：' + node.failureReason);
-        onDone?.();
-      } catch (error) { setError(error instanceof Error ? error.message : '定点重试未完成。'); }
-      finally { setBusy(null); }
-      return;
-    }
     const ok =
       action === 'run'
         ? await runNode(runId, nodeId)
@@ -474,15 +476,15 @@ function NodeActions({
   return (
     <div>
       <div className="flex items-center gap-1.5">
+        {status === 'failed' && <NodeRetryPreviewButton runId={runId} nodeId={nodeId} onDone={onDone} disabled={busy !== null} />}
         {canRun ? (
           <Button
             size="sm"
-            title={status === 'failed' ? '仅运行此节点；失效的下游需重新审查、审批，无关分支不会启动。' : undefined}
             onClick={() => void dispatch('run')}
             disabled={busy !== null}
           >
             <Play className="h-3 w-3" strokeWidth={1.8} />
-            {busy === 'run' ? '运行中…' : status === 'failed' ? '仅重试此节点' : '运行此节点'}
+            {busy === 'run' ? '运行中…' : '运行此节点'}
           </Button>
         ) : null}
 
@@ -499,7 +501,7 @@ function NodeActions({
           </Button>
         ) : null}
 
-        {running ? null : (
+        {running || status === 'failed' ? null : (
           <Button
             size="sm"
             variant="secondary"

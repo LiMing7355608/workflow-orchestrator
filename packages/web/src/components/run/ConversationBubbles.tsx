@@ -124,7 +124,7 @@ function SystemEntry({
 }) {
   const tone = entry.tone ?? 'info';
   const [expanded, setExpanded] = useState(false);
-  const outputs = compactOutput((entry.outputs ?? []).filter(e=>e.kind!=='thinking'), 'text');
+  const outputs = compactOutput((entry.outputs ?? []).filter(e=>!e.kind || ['text','result','summary','status','tool','error','usage'].includes(e.kind)), 'text');
   const hasOutputs = outputs.length > 0;
 
   return (
@@ -237,7 +237,7 @@ function PlanOutputs({
             key={output.id}
             className="whitespace-pre-wrap break-words text-[11px] leading-4 text-muted"
           >
-            {output.kind === 'text' || output.kind === 'result'
+            {!output.kind || output.kind === 'text' || output.kind === 'summary' || output.kind === 'result'
               ? <AgentReply text={output.text} />
               : output.text}
           </li>

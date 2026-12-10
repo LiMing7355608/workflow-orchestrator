@@ -1,0 +1,70 @@
+/* CLI identity is independent of running/error state. Keep tinted surfaces light. */
+[data-agent-tone] { --agent-h: 223; --agent-s: 19%; --agent-h2: 216; }
+[data-agent-tone=ocean] { --agent-h: 219; --agent-s: 80%; --agent-h2: 255; }
+[data-agent-tone=clay] { --agent-h: 24; --agent-s: 76%; --agent-h2: 7; }
+[data-agent-tone=gold] { --agent-h: 42; --agent-s: 85%; --agent-h2: 29; }
+[data-agent-tone=sky] { --agent-h: 208; --agent-s: 78%; --agent-h2: 275; }
+[data-agent-tone=violet] { --agent-h: 268; --agent-s: 64%; --agent-h2: 242; }
+[data-agent-tone=indigo] { --agent-h: 234; --agent-s: 74%; --agent-h2: 205; }
+[data-agent-tone=slate] { --agent-h: 231; --agent-s: 37%; --agent-h2: 271; }
+[data-agent-tone=green] { --agent-h: 140; --agent-s: 54%; --agent-h2: 164; }
+[data-agent-tone=mint] { --agent-h: 164; --agent-s: 58%; --agent-h2: 186; }
+.agent-brand-surface[data-agent-tone] {
+  background: linear-gradient(115deg, hsl(var(--agent-h) var(--agent-s) 94%), hsl(var(--agent-h2) var(--agent-s) 98%) 69%, #fff);
+}
+button.agent-brand-surface[data-agent-tone]:hover {
+  background: linear-gradient(115deg, hsl(var(--agent-h) var(--agent-s) 91%), hsl(var(--agent-h2) var(--agent-s) 97%) 72%, #fff);
+}
+.agent-brand-avatar[data-agent-tone] {
+  --agent-emblem-size: 2.125rem;
+  display: inline-grid; place-items: center; flex: none; padding: 0;
+  width: var(--agent-emblem-size); height: var(--agent-emblem-size); border-radius: 27%;
+  border: 1px solid hsl(var(--agent-h) var(--agent-s) 83% / .72);
+  background: linear-gradient(145deg, #fff, hsl(var(--agent-h) var(--agent-s) 91%));
+  color: hsl(var(--agent-h) var(--agent-s) 33%);
+  box-shadow: 0 1px 2px #1c335014, inset 0 1px #ffffffde;
+}
+.agent-brand-avatar .agent-brand-glyph { display: block; width: 65%; height: 65%; object-fit: contain; }
+.agent-brand-avatar span.agent-brand-glyph { display: grid; background: transparent; color: inherit; }
+.monitor-agent-top.agent-brand-surface { border-radius: 12px 12px 0 0; }
+.monitor-coordinator-head.agent-brand-surface { border-radius: 15px 15px 0 0; }
+.meeting-member.agent-brand-surface { border: 1px solid hsl(var(--agent-h) var(--agent-s) 85% / .8); }
+.meeting-member.agent-brand-surface[data-selected=true] { outline: 1px solid hsl(var(--agent-h) var(--agent-s) 57% / .6); }
+.meeting-member-button .agent-brand-avatar { --agent-emblem-size: 1.8rem; }
+@media (forced-colors: active) {
+  .agent-brand-surface[data-agent-tone], button.agent-brand-surface[data-agent-tone]:hover,
+  .agent-brand-avatar[data-agent-tone] { background: Canvas; color: CanvasText; border-color: CanvasText; box-shadow: none; }
+}
+
+.meeting-chat-avatar[data-agent-tone] { --agent-emblem-size: 1.75rem; }
+.meeting-chat-attribution { padding: .35rem .5rem; border-radius: 8px; }
+
+/* A quiet glass edge on light dashboards. Keep detailed text on near-white. */
+.monitor-agent-card:has(.agent-brand-surface), .monitor-coordinator:has(.agent-brand-surface) {
+  border-radius: 16px;
+  background: rgb(255 255 255 / 96%);
+  background-clip: padding-box;
+}
+.monitor-agent-top.agent-brand-surface,
+.monitor-coordinator-head.agent-brand-surface { border-radius: 15px 15px 0 0; }
+:is(.monitor-agent-top, .monitor-coordinator-head, .meeting-member, .chat-identity-header).agent-brand-surface[data-agent-tone] {
+  background-image: linear-gradient(115deg, hsl(var(--agent-h) var(--agent-s) 91% / .8), hsl(var(--agent-h2) var(--agent-s) 98% / .76) 72%, rgb(255 255 255 / .63));
+}
+@media (hover: hover) and (pointer: fine) {
+  .agent-brand-surface .monitor-agent-open, .agent-brand-surface .monitor-coordinator-open > svg {
+    opacity: .54;
+  }
+  .agent-brand-surface:is(:hover, :focus-within) .monitor-agent-open,
+  .agent-brand-surface:is(:hover, :focus-within) .monitor-coordinator-open > svg { opacity: 1; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .monitor-agent-card:has(.agent-brand-surface), .monitor-coordinator:has(.agent-brand-surface) { background: #fff; }
+  :is(.monitor-agent-top, .monitor-coordinator-head, .meeting-member, .chat-identity-header).agent-brand-surface[data-agent-tone] {
+    background: hsl(var(--agent-h) var(--agent-s) 96%);
+  }
+  .agent-brand-surface .monitor-agent-open, .agent-brand-surface .monitor-coordinator-open > svg { opacity: 1; }
+}
+@media (forced-colors: active) {
+  .monitor-agent-card:has(.agent-brand-surface), .monitor-coordinator:has(.agent-brand-surface),
+  :is(.monitor-agent-top, .monitor-coordinator-head, .meeting-member, .chat-identity-header).agent-brand-surface[data-agent-tone] { background: Canvas; }
+}

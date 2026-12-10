@@ -1,6 +1,7 @@
-import { ArrowUpRight, Clock3, GanttChart, UsersRound } from 'lucide-react';
+import { Clock3, GanttChart, MessageCircle, UsersRound } from 'lucide-react';
+import { useState } from 'react';
 import type { AgentInterval } from '../../types/operations';
-import { AgentLogo } from '../agents/AgentLogo';
+import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
 import { modelLabel } from '../agents/AgentModelField';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { formatDuration } from '../../lib/format';
@@ -12,14 +13,16 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onTime
   onTimeline?: (id: string) => void;
   onOpen: (agent: MonitorAgent) => void; onTask: (task: MonitorTask) => void; onCall: (call: AgentInterval) => void;
 }) {
+  const [limits, setLimits] = useState<Record<string, number>>({});
+  const [agentLimit, setAgentLimit] = useState(5);
   const running = agents.filter((agent) => agent.state === 'running').length;
   return <section className="monitor-agents" aria-label="Agent 集群">
     <header className="monitor-section-heading">
       <h3><UsersRound aria-hidden="true" />Agent 集群</h3>
       <span className="monitor-fleet-count">{running > 0 && <b>{running} 位运行中</b>}共 {agents.length} 位</span>
     </header>
-    <div className="monitor-agent-list" tabIndex={0} role="region" aria-label="Agent 与分派任务">
-      {agents.map((agent) => {
+    <div className="monitor-agent-list" role="region" aria-label="Agent 与分派任务">
+      {agents.slice(0,agentLimit).map((agent) => {
         const { currentCall, state } = agent;
         const model = agent.model && modelLabel(agent.model);
         const rows = agent.tasks.map((task) => {
@@ -38,24 +41,26 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onTime
             state: call.status, statusLabel: call.status === 'completed' ? '已返回' : undefined, call,
             onOpen: () => onCall(call),
           }));
+        const allRows = [...rows, ...coordination];
+        const rowLimit = limits[agent.id] ?? 3;
         return <article className="monitor-agent-card" data-agent-port={agent.id} data-brand={agent.brand}
           data-state={state} data-selected={selected === agent.id} key={agent.id}>
-          <button className="monitor-agent-top" type="button" onClick={() => onOpen(agent)} aria-label={'查看 ' + agent.label + ' 的调用记录'}>
-            <AgentLogo src={agent.logo} label={agent.label} className="monitor-logo" />
+          <button className="monitor-agent-top agent-brand-surface" data-agent-tone={agentTone(agent.id)} type="button" onClick={() => onOpen(agent)} aria-label={'与 ' + agent.label + ' 对话'} title={'与 ' + agent.label + ' 对话'}>
+            <AgentAvatar agentId={agent.id} src={agent.logo} label={agent.label} />
             <span className="monitor-agent-identity">
               <strong title={agent.label}>{agent.label}</strong>
               <span title={model}>{model || (currentCall ? '模型未记录' : '等待模型调用')}</span>
               <ReasoningBadge value={currentCall?.reasoning} />
             </span>
             <MonitorStatus state={state} label={agent.stageLabel} />
-            <ArrowUpRight className="monitor-agent-open" aria-hidden="true" />
+            <MessageCircle className="monitor-agent-open" aria-hidden="true" />
           </button>
           {onTimeline && agent.calls.length > 0 && <button type="button" className="monitor-trace-link"
             onClick={() => onTimeline(agent.id)} aria-label={'在时间轴中定位 ' + agent.label}>
             <GanttChart aria-hidden="true" />定位时间轴 <span>{agent.calls.length} 次调用</span>
           </button>}
           {(rows.length > 0 || coordination.length > 0) && <div className="monitor-agent-jobs">
-            {[...rows, ...coordination].map((row) => {
+            {allRows.slice(0,rowLimit).map((row) => {
               const start = row.call?.startedAt;
               const end = row.call?.finishedAt;
               const elapsed = start && (end || row.state === 'running')
@@ -70,9 +75,13 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onTime
                 <span className="monitor-port monitor-port-source" data-flow-start={row.id} aria-hidden="true" />
               </button>;
             })}
+            {allRows.length > rowLimit && <button type="button" className="monitor-reveal"
+              onClick={() => setLimits((current) => ({ ...current, [agent.id]: (current[agent.id] ?? 3) + 6 }))}>显示更多任务（{allRows.length - rowLimit}）</button>}
           </div>}
         </article>;
       })}
+      {agents.length > agentLimit && <button type="button" className="monitor-reveal"
+        onClick={() => setAgentLimit((visible) => visible + 5)}>显示更多成员（{agents.length - agentLimit}）</button>}
       {agents.length === 0 && <p className="monitor-empty">等待分派 Agent</p>}
     </div>
   </section>;

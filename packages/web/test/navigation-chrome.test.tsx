@@ -22,13 +22,14 @@ describe('application chrome', () => {
   });
 
   it('identifies source and actor without a pretend account menu or duplicate visible name', () => {
-    const render = (route:string) => renderToStaticMarkup(<StaticRouter location={route}><Topbar /></StaticRouter>);
+    const render = (route:string) => renderToStaticMarkup(<StaticRouter location={route}><Topbar openShortcuts={() => {}} /></StaticRouter>);
     fixture.live = false;
     const demo = render('/settings');
     expect(demo).toContain('演示数据');
     expect(demo.match(/>检测用审批人</g)).toHaveLength(1);
-    expect(demo).not.toContain('aria-haspopup');
-    expect(demo).not.toContain('<button');
+    expect(demo).toContain('aria-label="快速跳转" aria-haspopup="dialog"');
+    expect(demo.match(/<button/g)).toHaveLength(1);
+    expect(demo).toContain('<span class="studio-actor"');
     fixture.live = true;
     const live = render('/new');
     expect(live).toContain('实时数据');

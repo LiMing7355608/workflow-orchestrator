@@ -1,0 +1,6 @@
+/* Animate only the current running node, not its historical event rows. */
+@keyframes node-runtime-orbit { to { transform: rotate(360deg); } }
+[data-run-activity="active"] { transform-origin: center; animation: node-runtime-orbit 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  [data-run-activity="active"] { animation: none; }
+}

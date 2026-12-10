@@ -1,7 +1,7 @@
 import { ArrowUpRight, FileCheck2, ListChecks, UsersRound } from 'lucide-react';
 import type { AgentProfile } from '../../types/agent';
 import type { AgentInterval, MeetingRole, MeetingView } from '../../types/operations';
-import { AgentLogo } from '../agents/AgentLogo';
+import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
 import { modelLabel } from '../agents/AgentModelField';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { Badge } from '../ui/Badge';
@@ -45,13 +45,13 @@ export function MeetingMembers({ room, agents, intervals, selected, onSelect }: 
         const state = waiting ? { label: '等待裁决', tone: 'amber' as const } :
           call ? { ...turnStatus[call.status], label: activityLabel(call, index === 0) } :
             { label: role.agentId ? '待命' : '待配置', tone: 'neutral' as const };
-        return <div key={voice} className="meeting-member" data-selected={selected === voice}>
+        return <div key={voice} className="meeting-member agent-brand-surface" data-agent-tone={agentTone(call?.agentId ?? role.agentId)} data-selected={selected === voice}>
           <button type="button" className="meeting-member-button" aria-pressed={selected === voice} onClick={() => onSelect(selected === voice ? null : voice)}>
-            <AgentLogo src={profile?.logo} label={role.name} className="size-7 shrink-0 rounded-lg bg-subtle" />
+            <AgentAvatar agentId={call?.agentId ?? role.agentId} src={call?.agentLogo ?? (call && call.agentId !== role.agentId ? undefined : profile?.logo)} label={call?.agentLabel ?? profile?.label ?? role.name} />
             <span className="min-w-0 flex-1">
               <strong className="block truncate text-xs text-ink" title={role.name}>{role.name}</strong>
               <span className="block truncate text-[11px] text-muted" title={profile?.label ?? role.agentId}>
-                {profile?.label ?? (role.agentId || '待分配客户端')}
+                {call?.agentLabel ?? profile?.label ?? (role.agentId || '待分配客户端')}
               </span>
             </span>
             <span className="meeting-member-dot" data-status={call?.status ?? 'idle'} aria-hidden="true" />

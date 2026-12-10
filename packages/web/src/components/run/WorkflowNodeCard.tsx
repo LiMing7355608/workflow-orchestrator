@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, type CSSProperties } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import { ArrowUpRight, ChevronDown, Files } from 'lucide-react';
 import { cn } from '../../lib/cn';
@@ -9,10 +9,10 @@ import { AgentChip } from '../agents/AgentChip';
 import { NodeTimes } from './TaskBreakdown';
 
 export const NODE_WIDTH = 284;
-export const NODE_HEIGHT = 106;
+export const NODE_HEIGHT = 116;
 export const EXPANDED_HEIGHT = 218;
 export const COMPACT_WIDTH = 234;
-export const COMPACT_HEIGHT = 76;
+export const COMPACT_HEIGHT = 82;
 
 export interface WorkflowNodeData extends Record<string, unknown> {
   node: WorkflowNode;
@@ -35,27 +35,26 @@ export const WorkflowNodeCard = memo(function WorkflowNodeCard({ data, selected 
   const width = compact ? COMPACT_WIDTH : NODE_WIDTH;
 
   return (
-    <div data-state={state} className={cn('workflow-node relative overflow-hidden rounded-xl border bg-surface shadow-sm transition-colors',
+    <div data-state={state} data-selected={Boolean(selected)} data-expanded={expanded} data-node-type={node.type} className={cn('workflow-node relative overflow-hidden rounded-xl border bg-surface shadow-sm transition-colors',
       selected ? 'border-accent ring-2 ring-accent/20' : 'border-line hover:border-line-strong',
       state === 'running' && !selected && 'border-accent/55',
-    )} style={{ width, height }}>
+    )} style={{ width, height, '--step-tint': typeMeta.color } as CSSProperties}>
       <Handle type="target" position={Position.Top} className="!size-1.5 !border-0 !bg-line-strong" />
-      <span aria-hidden="true" className={cn('absolute inset-y-0 left-0 w-[3px]', typeMeta.dot)} />
       <div className="flex h-full min-w-0 flex-col gap-1 px-3 py-2">
         <div className="flex items-center gap-1.5">
-          <Icon className="size-3.5 shrink-0" style={{ color: typeMeta.color }} aria-hidden="true" />
+          <span className="workflow-step-glyph" aria-hidden="true"><Icon className="size-3.5" /></span>
           <span className="text-[10px] font-semibold text-muted">{typeMeta.label}</span>
-          <span className={cn('ml-auto inline-flex shrink-0 items-center gap-1 text-[10px]', statusMeta.text)}>
+          <span className={cn('workflow-step-status ml-auto inline-flex shrink-0 items-center gap-1 text-[10px]', statusMeta.text)}>
             <span className={cn('size-1.5 rounded-full motion-reduce:animate-none', statusMeta.dot)} />{statusMeta.label}
           </span>
           <button type="button" onClick={(event) => { event.stopPropagation(); onToggle(node.id); }}
             aria-expanded={expanded} aria-label={expanded ? '收起 ' + node.title : '展开 ' + node.title}
             title={expanded ? '收起任务卡' : '展开任务卡'}
-            className="nodrag nopan -mr-1 grid size-5 shrink-0 place-items-center rounded text-muted hover:bg-subtle hover:text-accent focus-visible:ring-1 focus-visible:ring-accent">
+            className="workflow-step-toggle nodrag nopan -mr-1 grid size-5 shrink-0 place-items-center rounded text-muted hover:bg-subtle hover:text-accent focus-visible:ring-1 focus-visible:ring-accent">
             <ChevronDown className={cn('size-3.5 transition-transform motion-reduce:transition-none', !expanded && '-rotate-90')} />
           </button>
         </div>
-        <p className={cn('break-words text-[13px] font-semibold leading-4 text-ink', compact && !expanded ? 'truncate' : 'line-clamp-2')}
+        <p className={cn('workflow-step-title break-words text-[13px] font-semibold leading-4 text-ink', compact && !expanded ? 'truncate' : 'line-clamp-2')}
           title={node.title}>{node.title}</p>
         {(!compact || expanded) && <div className="graph-secondary flex items-center justify-between gap-2 text-[10px] text-muted">
           <AgentChip agentId={node.agentId} label={node.type === 'route' ? '编排器' : node.agent} className="min-w-0" iconClassName="size-3" />

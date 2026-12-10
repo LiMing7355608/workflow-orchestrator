@@ -2,8 +2,10 @@ import { ArrowRight, Compass } from 'lucide-react';
 import { runCue } from '../../lib/run-focus';
 import type { WorkflowRunDetail } from '../../types/workflow';
 
-export function RunFocus({ run, onNode, onView }: {
-  run: WorkflowRunDetail; onNode: (id: string) => void;
+import { RunCompletionActions } from './VersionIteration';
+
+export function RunFocus({ run, showActions, onNode, onView }: {
+  run: WorkflowRunDetail; showActions?: boolean; onNode: (id: string) => void;
   onView: (view: 'events' | 'plan' | 'monitor') => void;
 }) {
   const cue = runCue(run);
@@ -14,5 +16,6 @@ export function RunFocus({ run, onNode, onView }: {
       if (cue.target === 'node') { if (cue.nodeId) onNode(cue.nodeId); }
       else onView(cue.target);
     }}>{cue.link}<ArrowRight className="size-3" aria-hidden="true" /></button>
+    {showActions && (run.status === 'completed' || run.iteration) && <RunCompletionActions key={run.id} run={run} />}
   </section>;
 }

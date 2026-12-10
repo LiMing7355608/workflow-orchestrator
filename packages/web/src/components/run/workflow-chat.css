@@ -1,0 +1,11 @@
+.workflow-chat-body{display:flex;position:relative;isolation:isolate;min-height:0;flex:1}
+.workflow-role-directory{width:clamp(11.5rem,22vw,15rem);flex:none;overflow-y:auto;overscroll-behavior:contain;padding:1rem .6rem;border-left:1px solid var(--color-line,#e2e8ef);background:var(--color-surface,#fff)}
+.workflow-role-directory button{width:100%;display:flex;align-items:center;gap:.6rem;padding:.65rem .55rem;text-align:left;border:1px solid transparent;border-radius:.75rem}
+.workflow-role-directory button[aria-pressed=true]{background:#edf4fc;border-color:#d0e1f3;color:#264d75}
+.workflow-role-directory button:hover{background:#f1f5f9}
+.workflow-role-directory button:focus-visible,.workflow-role-trigger:focus-visible{outline:2px solid #476e9c;outline-offset:-2px}
+.workflow-role-directory small{font-size:.68rem}
+.workflow-role-trigger,.workflow-role-scrim{display:none}
+@media(max-width:740px){.workflow-role-trigger{display:block;border:1px solid #d3dce7;border-radius:.5rem;background:#fff;padding:.35rem .5rem;font-size:.72rem}
+.workflow-role-directory{display:none;position:absolute;z-index:2;inset:0 0 0 auto;width:min(16rem,82%);box-shadow:-8px 0 24px #15263816}
+.workflow-role-directory[data-open=true]{display:block}.workflow-role-scrim{display:block;position:absolute;z-index:1;inset:0;background:#17263930}}

@@ -1,48 +1,44 @@
-import { useMemo, useState } from 'react';
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { customerReply, readableCopy } from '../../lib/customer-reply';
+import type { WorkflowRunDetail } from '../../types/workflow';
 import { ReadableReply } from '../ui/ReadableReply';
 
-function inspectReply(text: string) {
-  const source = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-  if (!source.startsWith('{')) return null;
-  try {
-    const value = JSON.parse(source) as Record<string, unknown>;
-    const title = typeof value.title === 'string' ? value.title : undefined;
-    const summary = typeof value.summary === 'string' ? value.summary : undefined;
-    const nodes = Array.isArray(value.nodes) ? value.nodes.length : undefined;
-    const findings = Array.isArray(value.findings) ? value.findings.length : undefined;
-    return { title: title || (nodes !== undefined ? '任务图' : findings !== undefined ? '核对结果' : '结构化回复'),
-      summary, detail: nodes !== undefined ? nodes + ' 个任务节点' : findings !== undefined ? findings + ' 项核对意见' : undefined };
-  } catch {
-    return { title: '结构化回复', summary: undefined, detail: undefined, partial: true };
-  }
+const NodeNames=createContext<ReadonlyMap<string,string>>(new Map());
+export function ReplyScope({run,children}:{run:WorkflowRunDetail;children:ReactNode}){
+  const names=useMemo(()=>{
+    const map=new Map(run.nodes.map(n=>[n.id,n.title]));
+    // During planning the confirmed DAG is still empty. A previously published plan
+    // can already supply task titles; never invent a name when neither source has it.
+    if(!map.size){
+      const saved=run.events.filter(e=>e.kind==='result' && e.message.includes('"nodes"')).slice(-4);
+      for(const e of saved)try{
+        const p=JSON.parse(e.message.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));const nodes=p?.nodes??p?.dag?.nodes;
+        if(Array.isArray(nodes)) for(const n of nodes)if(n && typeof n.id==='string' && typeof n.title==='string')map.set(n.id,n.title);
+      }catch{/* Incomplete streamed plan is not a title source. */}
+    }
+    return map;
+  },[run.nodes,run.events]);
+  return <NodeNames.Provider value={names}>{children}</NodeNames.Provider>;
 }
-
 export function AgentReply({ text, active = false }: { text: string; active?: boolean }) {
-  const structure = useMemo(() => inspectReply(text), [text]);
-  const [copy, setCopy] = useState<'idle' | 'done' | 'failed'>('idle');
-  if (!text.trim()) return null;
-  const copyText = async () => {
-    try { await navigator.clipboard.writeText(text); setCopy('done'); }
-    catch { setCopy('failed'); }
-  };
-  return <div className="min-w-0 rounded-lg border border-line bg-surface p-3">
-    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2 text-[11px] text-muted">
-      <span>{structure ? '结构化内容' : '回复正文'}</span>
-      <button type="button" onClick={copyText} className="rounded px-2 py-1 text-accent hover:bg-subtle focus-visible:outline">{'复制原文'}</button>
-      <span role="status">{copy === 'done' ? '已复制' : copy === 'failed' ? '无法访问剪贴板，请选中正文复制' : ''}</span>
-    </div>
-    {!structure ? <ReadableReply text={text} previewAt={900} action="展开完整回复" /> :
-
-  <div className="min-w-0 space-y-1.5">
-    <p className="break-words text-xs font-semibold text-ink">
-      {active && structure.partial ? '正在生成结构化回复…' : structure.title}
-      {structure.detail && <span className="ml-2 font-normal text-muted">{structure.detail}</span>}
-    </p>
-    {structure.summary && <ReadableReply text={structure.summary} previewAt={Infinity} />}
-    <details className="text-[11px] text-accent">
-      <summary className="cursor-pointer py-1">原始回复</summary>
-      <pre className="workspace-scroll mt-1 max-h-64 whitespace-pre-wrap rounded-lg bg-subtle p-2.5 text-[11px] leading-5 text-ink [overflow-wrap:anywhere]"
-        tabIndex={0}>{text}</pre>
-    </details>
-  </div>}</div>;
+  const doc=useMemo(()=>customerReply(text),[text]);const names=useContext(NodeNames);
+  const [copy,setCopy]=useState<'idle'|'done'|'failed'>('idle');
+  const nodeName=(id:string)=>names.get(id)||id;
+  if(!doc.structured && !doc.summary)return null;
+  if(doc.incomplete)return <p className="text-xs text-muted">{active?'正在接收结构化回复…':'这段结构化消息未完整保存，无法还原审查结论。'}</p>;
+  return <article aria-label={doc.title || '模型回复'} className="min-w-0 space-y-2 rounded-xl border border-line bg-surface px-3.5 py-3 text-sm">
+    {doc.title && <h4 className="font-semibold text-ink">{doc.title}{doc.verdict && ' · '+doc.verdict}</h4>}
+    {doc.summary && <ReadableReply text={doc.summary} previewAt={Infinity}/>}
+    {doc.sections.map((s,section)=><section key={section} aria-label={s.label} className="space-y-1">
+      <h5 className="font-semibold text-ink">{s.label}（{s.items.length}）</h5>
+      <ol className="space-y-2 border-l-2 border-line pl-3">{s.items.map((item,i)=><li key={i}>
+        <ReadableReply text={(i+1)+'. '+item.text} previewAt={Infinity}/>
+        {item.action && <div className="mt-1 text-xs"><b>建议：</b><ReadableReply text={item.action} previewAt={Infinity}/></div>}
+        {item.nodeIds.length>0 && <p className="mt-1 text-xs text-muted">涉及任务：{item.nodeIds.map(nodeName).join('、')}</p>}
+      </li>)}</ol></section>)}
+    <footer className="flex justify-end gap-2 text-[11px] text-muted">
+      <span role="status">{copy==='done'?'已复制':copy==='failed'?'请选中正文复制':''}</span>
+      <button type="button" className="text-accent" onClick={async()=>{try{await navigator.clipboard.writeText(readableCopy(doc,nodeName));setCopy('done');}catch{setCopy('failed');}}}>复制正文</button>
+    </footer>
+  </article>;
 }

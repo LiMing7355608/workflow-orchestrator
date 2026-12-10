@@ -1,44 +1,14 @@
 import { deriveNodeStatus } from './derive.js';
+import { selectCompatibleBatch, writeScopeConflict } from './write-scope.js';
 import type { NodeFacts, RunFacts } from './types.js';
 
 /** 默认并发上限。真实值由配置控制，避免一次拉起太多 Agent 进程。 */
 export const DEFAULT_CONCURRENCY = 3;
 
-/**
- * 把 glob 归一成可比较的路径前缀。
- *
- * `src/auth/**` → `src/auth`，`src/**\/*.ts` → `src`。
- * 这是并行安全的静态近似，不是完整的 glob 交集判定——
- * 真正的隔离由每个节点独占的 worktree 兜底。
- */
-function normalizePattern(pattern: string): string {
-  const trimmed = pattern.replace(/\\/g, '/').trim();
-  const wildcard = trimmed.search(/[*?[]/);
-  const prefix = wildcard === -1 ? trimmed : trimmed.slice(0, wildcard);
-  return prefix.replace(/\/+$/, '');
-}
-
-function sharesPrefix(a: string, b: string): boolean {
-  if (a === '' || b === '') {
-    // 空模式视为覆盖全仓，与任何范围冲突
-    return true;
-  }
-  return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
-}
-
-/** 两个节点的独占文件范围是否相交。相交的节点不允许同批并行。 */
+/** Conservative comparison of the declared scope of two implementation nodes. */
 export function filesConflict(left: string[], right: string[]): boolean {
-  if (left.length === 0 || right.length === 0) {
-    return false;
-  }
-  for (const a of left) {
-    for (const b of right) {
-      if (sharesPrefix(normalizePattern(a), normalizePattern(b))) {
-        return true;
-      }
-    }
-  }
-  return false;
+  return writeScopeConflict({ id: 'left', type: 'implement', files: left },
+    { id: 'right', type: 'implement', files: right });
 }
 
 /** 当前进入就绪集合的节点：依赖全部完成、自身尚未开始。 */
@@ -58,26 +28,9 @@ export function readyNodes(run: RunFacts): NodeFacts[] {
 export function pickBatch(
   run: RunFacts,
   concurrency: number = DEFAULT_CONCURRENCY,
+  active: readonly NodeFacts[] = [],
 ): NodeFacts[] {
-  const batch: NodeFacts[] = [];
-
-  for (const node of readyNodes(run)) {
-    if (batch.length >= concurrency) {
-      break;
-    }
-    const conflict = batch.some(
-      (picked) =>
-        picked.type === 'implement' &&
-        node.type === 'implement' &&
-        filesConflict(picked.files, node.files),
-    );
-    if (conflict) {
-      continue;
-    }
-    batch.push(node);
-  }
-
-  return batch;
+  return selectCompatibleBatch(readyNodes(run), active, concurrency);
 }
 
 /**

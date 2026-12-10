@@ -1,4 +1,4 @@
-import { Activity, ArrowRight, MessageSquare, PanelRightOpen } from 'lucide-react';
+import { Activity, ClipboardList, Code2, MessageSquare, PanelRightOpen, ShieldCheck } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchAgentActivity, fetchBlackboard, fetchPlanDraft } from '../../lib/api';
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
@@ -8,18 +8,27 @@ import { MonitorAgents } from './MonitorAgents';
 import { MonitorConnections } from './MonitorConnections';
 import { MonitorCoordinator } from './MonitorCoordinator';
 import { MonitorDeliveries } from './MonitorDeliveries';
+import { MonitorPhases } from './MonitorPhases';
 import { MonitorTimeline, useMonitorClock } from './MonitorTimeline';
-import { buildAgents, buildTasks, summarizeMonitorFlow, type MonitorAgent, type MonitorTask } from './monitor-data';
+import { buildAgents, buildTasks, type MonitorAgent, type MonitorTask } from './monitor-data';
 import './monitor.css';
+import './monitor-atlas.css';
+
+const roleEntries = [
+  { id: 'product', label: '产品经理', icon: ClipboardList },
+  { id: 'engineer', label: '工程师', icon: Code2 },
+  { id: 'reviewer', label: '审查员', icon: ShieldCheck },
+] as const;
+export type MonitorChatRole = (typeof roleEntries)[number]['id'];
 
 const noCalls: AgentInterval[] = [];
 
-import { PublicRunOutput } from '../run/PublicRunOutput';
-
-export function RunMonitor({ run, onCall, onNode, onPlan, onEvents, onDialogue, onContext }: {
+export function RunMonitor({ run, onCall, onNode, onMember, onRole, onPlan, onEvents, onDialogue, onContext }: {
   run: WorkflowRunDetail;
   onCall: (call: AgentInterval) => void;
   onNode: (id: string) => void;
+  onMember: (member: { id: string; label: string; preferredNodeId?: string }) => void;
+  onRole: (role: MonitorChatRole) => void;
   onPlan: () => void;
   onEvents: () => void;
   onDialogue: () => void;
@@ -41,7 +50,6 @@ export function RunMonitor({ run, onCall, onNode, onPlan, onEvents, onDialogue, 
   const topology = useRef<HTMLDivElement>(null);
   const calls = data?.intervals ?? noCalls;
   const tasks = useMemo(() => buildTasks(run, draft), [run, draft]);
-  const flow = useMemo(() => summarizeMonitorFlow(run), [run]);
   const agents = useMemo(() => buildAgents(tasks, calls), [tasks, calls]);
   const coordinationCalls = tasks.length === 0 ? calls.filter((call) =>
     call.role === 'plan' || call.role === 'check' || call.role === 'amend' || call.role === 'spec').slice(0, 6) : noCalls;
@@ -76,15 +84,14 @@ export function RunMonitor({ run, onCall, onNode, onPlan, onEvents, onDialogue, 
   }
 
   function openAgent(agent: MonitorAgent) {
-    if (agent.currentCall?.status === 'running') openCall(agent.currentCall);
-    else if (agent.currentTask?.state === 'failed') openTask(agent.currentTask);
-    else if (agent.currentCall) openCall(agent.currentCall);
-    else if (agent.currentTask) openTask(agent.currentTask);
+    setSelected(agent.id);
+    const nodeId = agent.currentTask?.node?.id ?? agent.currentCall?.nodeId;
+    onMember({ id: agent.id, label: agent.label, ...(nodeId ? { preferredNodeId: nodeId } : {}) });
   }
 
   const label = data?.mode === 'mock' ? '运行回放' : data ? '运行记录' : loading ? '正在连接' : '调用记录暂不可用';
 
-  return <div className="run-monitor">
+  return <div className="run-monitor monitor-atlas" data-monitor-skin="light">
     <header className="monitor-header">
       <div>
         <h2><Activity aria-hidden="true" />Agent 监控</h2>
@@ -94,40 +101,31 @@ export function RunMonitor({ run, onCall, onNode, onPlan, onEvents, onDialogue, 
         </p>
       </div>
       <div className="monitor-actions">
-        <button type="button" onClick={onDialogue} aria-haspopup="dialog"><MessageSquare aria-hidden="true" />总控与角色对话</button>
+        <button type="button" onClick={onDialogue} aria-haspopup="dialog"><MessageSquare aria-hidden="true" />总控对话</button>
         <button type="button" onClick={onContext} aria-haspopup="dialog"><PanelRightOpen aria-hidden="true" />运行概览</button>
+
       </div>
     </header>
-    <PublicRunOutput events={run.events} onHistory={onEvents} />
-    <section className="monitor-flow" aria-label="运行进展">
-      <button type="button" className="monitor-flow-stop" onClick={onPlan}>
-        <span>01 · 任务方案</span>
-        <strong>{flow.total ? '任务图已确认' : run.planDraft ? '草案待确认' : run.planFailure ? '拆解未通过' : '等待任务图'}</strong>
-        <ArrowRight aria-hidden="true" />
-      </button>
-      <div className="monitor-flow-stop">
-        <span>02 · 执行进度</span>
-        <strong>{flow.total ? `${flow.done} / ${flow.total} 节点完成` : '尚未派发'}</strong>
-        {flow.total > 0 && <i className="monitor-flow-progress" role="progressbar" aria-label="已完成的任务节点"
-          aria-valuemin={0} aria-valuemax={flow.total} aria-valuenow={flow.done}>
-          <i style={{ transform: `scaleX(${flow.done / flow.total})` }} />
-        </i>}
+    <div className="monitor-role-entry" aria-label="角色对话" role="group">
+      <span>角色对话</span>
+      {roleEntries.map(({ id, label, icon: Icon }) => <button type="button" key={id} data-monitor-role={id}
+        aria-label={'与' + label + '交流'} aria-haspopup="dialog" onClick={() => onRole(id)}>
+        <Icon aria-hidden="true" />{label}
+      </button>)}
+    </div>
+    <div className="monitor-map-caption">
+      <div><strong>协作拓扑</strong><small>成员、任务与交付</small></div>
+      <div className="monitor-map-legend" aria-label="连线图例">
+        <span><i data-mark="active" />活动</span><span><i data-mark="idle" />等待</span><span><i data-mark="issue" />失败</span>
       </div>
-      <button type="button" className="monitor-flow-stop" onClick={() => flow.blocked ? onNode(flow.blocked.id) : onEvents()}>
-        <span>03 · 下一步</span>
-        <strong>{flow.blocked?.title ?? (flow.running ? `${flow.running} 个节点执行中` : '查看运行事件')}</strong>
-        {flow.blocked && <small title={flow.blockedReason}>{flow.blockedReason}{flow.blockedDependants > 0 ? ' · ' + flow.blockedDependants + ' 个直接下游待执行' : ''}</small>}
-        <ArrowRight aria-hidden="true" />
-      </button>
-      <button type="button" className="monitor-flow-stop" onClick={() => flow.delivery ? onNode(flow.delivery.id) : onPlan()}>
-        <span>04 · 交付</span>
-        <strong>{flow.delivery ? '成品已落盘' : '成品尚未落盘'}</strong>
-        <ArrowRight aria-hidden="true" />
-      </button>
-    </section>
-    <div ref={topology} className="monitor-topology"
+    </div>
+    <MonitorDeliveries key={run.id} run={run} board={board} onNode={onNode} onEvents={onEvents} renderTopology={(delivery, openDelivery) => <div ref={topology} className="monitor-topology"
       onPointerOver={(event) => setFocused((event.target as Element).closest<HTMLElement>('[data-flow-row]')?.dataset.flowRow)}
-      onPointerLeave={() => setFocused(undefined)}>
+      onPointerLeave={() => setFocused(undefined)}
+      onFocusCapture={(event) => setFocused(event.target.closest<HTMLElement>('[data-flow-row]')?.dataset.flowRow)}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined);
+      }}>
       <MonitorConnections topology={topology} selected={selected} focused={focused} />
       <MonitorAgents agents={agents} coordinationCalls={coordinationCalls} selected={selected} now={now}
         onTimeline={(id) => {
@@ -136,16 +134,13 @@ export function RunMonitor({ run, onCall, onNode, onPlan, onEvents, onDialogue, 
           timeline.current?.focus({ preventScroll: true });
         }} onOpen={openAgent} onTask={openTask} onCall={openCall} />
       <MonitorCoordinator run={run} tasks={tasks} calls={calls} coordinationCalls={coordinationCalls} onTask={openTask} onCall={openCall}
-        onDelivery={(kind) => {
-          const target = topology.current?.querySelector<HTMLElement>('[data-delivery-port="' + kind + '"]');
-          target?.scrollIntoView({ block: 'nearest' });
-          target?.focus({ preventScroll: true });
-        }} />
-      <MonitorDeliveries run={run} board={board} onNode={onNode} onEvents={onEvents} />
-    </div>
+        onDelivery={openDelivery} />
+      {delivery}
+    </div>} />
     <div ref={timeline} tabIndex={-1} aria-label="成员调用追踪">
       <MonitorTimeline agents={agents} nodes={run.nodes} now={now} picked={picked?.id} focusAgent={timelineAgent}
         onFocusAgent={(id) => { setTimelineAgent(id); setSelected(id); }} onCall={openCall} onNode={onNode} />
     </div>
+    <MonitorPhases run={run} onPlan={onPlan} onNode={onNode} onEvents={onEvents} />
   </div>;
 }

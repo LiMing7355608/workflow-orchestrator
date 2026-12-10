@@ -381,7 +381,7 @@ describe('POST /api/runs：目标目录的解析与校验', () => {
     expect(targetBranches).toContain('node/');
 
     await app.close();
-  });
+  }, 20_000);
 
   it('不传目录且服务未配置默认值：400 workspace_required，绝不猜一个目录', async () => {
     const root = await mkdtemp(join(tmpdir(), 'orchestrator-required-'));

@@ -9,7 +9,7 @@ import { TempDirWorkspace } from './workspace.js';
 
 type Params = { id: string; nodeId: string };
 type Turn = { controller: AbortController; done: Promise<unknown>; runId: string };
-const bodySchema = z.object({ text: z.string().trim().min(1).max(8000), applyOnNextRun: z.boolean().optional() });
+const bodySchema = z.object({ expectedAgentId: z.string().min(1).max(160).optional(), text: z.string().trim().min(1).max(8000), applyOnNextRun: z.boolean().optional() });
 
 interface Options {
   store: RunStore;
@@ -50,6 +50,8 @@ export function registerNodeDialogueRoutes(app: FastifyInstance, options: Option
     if (!run || !node) return reply.code(404).send({ message: '没有找到该节点。' });
     const body = bodySchema.safeParse(request.body);
     if (!body.success) return reply.code(400).send({ message: '请输入 1 至 8000 个字符。' });
+    if (body.data.expectedAgentId && (body.data.expectedAgentId !== node.agentId || (node.type !== 'implement' && node.type !== 'review')))
+      return reply.code(409).send({message:'成员绑定已改变，请重新打开对话。'});
     const key = keyOf(request.params);
     if (turns.has(key) || options.isDeleting(runId)) {
       return reply.code(409).send({ message: '节点对话正在处理，请先停止当前回复或稍等。' });
@@ -66,6 +68,8 @@ export function registerNodeDialogueRoutes(app: FastifyInstance, options: Option
       event.type === 'node.message' && event.nodeId === nodeId
         ? [{ role: event.role, text: event.text.slice(0, 2000) }] : []).slice(-12);
     const agent = node.agentId && findAgent(node.agentId, options.getCatalog());
+    if (body.data.expectedAgentId && (!agent || !agent.enabled || agent.availability === 'missing'))
+      return reply.code(409).send({message:'该成员当前不可用。'});
     const role = node.type === 'implement' || node.type === 'review' ? node.type : undefined;
     const configured = role === 'implement' ? run.implementAgentId : run.reviewAgentId;
     const model = role && agent && supportsModel(agent)

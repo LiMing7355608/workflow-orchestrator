@@ -1,6 +1,8 @@
+import { AcceptanceComparison } from './AcceptanceComparison';
 import { analyzePlan } from './plan-analysis';
 import { ArrowDown, BookOpen, Check, ChevronDown, Circle, CircleAlert, Copy, Download, Folder, Layers3, Loader2, MessageSquare, Pencil, Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { PlanPreflight } from './PlanPreflight';
 import { confirmPlanDraft, fetchBlackboard, fetchPlanDraft } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import { formatClock, formatDateTime } from '../../lib/format';
@@ -85,11 +87,13 @@ function PlanFiles({ runId, draft, directory, archive }: { runId: string; draft?
 }
 
 function TaskPlan({
-  runId, tasks, liveNodes, onDetails,
+  runId, tasks, liveNodes, onDetails, directories, focusRequest,
 }: {
   runId: string; tasks: PlanTask[];
   liveNodes?: WorkflowNode[];
+  directories?: Record<string, {task?: string; recovery?: string}>;
   onDetails?: (id: string) => void;
+  focusRequest?: {id:string};
 }) {
   const plan = useMemo(() => analyzePlan(tasks), [tasks]);
   const groups = useMemo(() => plan.unresolved.length ? [...plan.layers, plan.unresolved] : plan.layers, [plan]);
@@ -100,6 +104,20 @@ function TaskPlan({
   const actual = useMemo(() => new Map(liveNodes?.map((node) => [node.id, node])), [liveNodes]);
   const [opened, setOpened] = useState<Set<string>>(() => new Set());
   const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
+  const focusId=useId();
+  const requestedId=focusRequest?.id;
+  useEffect(()=>{
+    if(requestedId===undefined)return;
+    setQuery('');
+    setCollapsed(new Set());
+    setOpened(previous=>new Set([...previous,requestedId]));
+    const frame=requestAnimationFrame(()=>{
+      const target=document.getElementById(focusId+requestedId);
+      target?.scrollIntoView({block:'center',behavior:'auto'});
+      target?.focus({preventScroll:true});
+    });
+    return()=>cancelAnimationFrame(frame);
+  },[focusId,focusRequest,requestedId]);
   const fileCount = tasks.reduce((sum, task) => sum + (task.deliverables?.filter((item) => item.kind !== 'remove').length ?? 0), 0);
   const finished = liveNodes?.filter((node) => node.status === 'completed').length;
 
@@ -152,7 +170,7 @@ function TaskPlan({
             const status = node && nodeStatusMeta[displayNodeStatus(node)];
             const expanded = opened.has(task.id);
             return <article key={task.id} className={cn(expanded && 'bg-accent-soft/15')}>
-              <button type="button" aria-expanded={expanded} onClick={() => setOpened((current) => toggle(current, task.id))}
+              <button id={focusId+task.id} data-plan-task={task.id} type="button" aria-expanded={expanded} onClick={() => setOpened((current) => toggle(current, task.id))}
                 className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-subtle/45">
                 <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg', meta.tile)}><meta.icon className="size-4" /></span>
                 <span className="min-w-0">
@@ -172,7 +190,7 @@ function TaskPlan({
               {expanded && <div className="run-plan-rail space-y-2.5">
                 {node && <NodeTimes node={node} />}
                 {node?.failureReason && <p className="break-words rounded bg-red-50 px-2 py-1.5 text-xs text-danger">{node.failureReason}</p>}
-                <TaskBreakdown task={task} runId={runId} dependencies={labels} onSelectNode={onDetails} />
+                <TaskBreakdown directories={directories?.[task.id]} task={task} runId={runId} dependencies={labels} onSelectNode={onDetails} />
                 {onDetails && <Button size="sm" variant="secondary" onClick={() => onDetails(task.id)}>打开节点记录</Button>}
               </div>}
             </article>;
@@ -183,8 +201,19 @@ function TaskPlan({
   </section>;
 }
 
-export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onCommit }: {
-  runId: string; revision: string; at: string; paused: boolean; onDiscuss: () => void; onCommit: () => void;
+function FrozenCases({cases}:{cases?:WorkflowRunDetail['acceptanceCases']}){
+  if(!cases?.length)return null;
+  return <details data-frozen-acceptance-cases className="rounded-xl border border-line bg-surface p-3">
+        <summary className="cursor-pointer text-sm font-semibold">已冻结的验收用例 · {cases.length}</summary>
+        <ul className="mt-2 space-y-1.5 text-xs">{cases.map(test=><li key={JSON.stringify([test.path,test.field])}
+          className="rounded-lg bg-subtle p-2 [overflow-wrap:anywhere]">
+          <strong>{test.scenario}</strong> · {test.blocking?'未通过时阻断':'仅记录'}<div className="text-muted">{test.path} · {test.field} = <code>{JSON.stringify(test.equals)}</code></div>
+        </li>)}</ul>
+      </details>;
+}
+
+export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onCommit, acceptanceCases }: {
+  acceptanceCases?:WorkflowRunDetail['acceptanceCases']; runId: string; revision: string; at: string; paused: boolean; onDiscuss: () => void; onCommit: () => void;
 }) {
   const { data, loading, reload } = useApiResource(() => fetchPlanDraft(runId), null);
   const { data: board } = useApiResource(() => fetchBlackboard(runId), null);
@@ -194,6 +223,8 @@ export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onComm
   const [error, setError] = useState('');
   const plan = data?.revision === revision ? data : null;
   const openIssues = plan?.verification.findings.filter((finding) => finding.severity === 'required').length ?? 0;
+  const blockers=Boolean(plan?.preflight?.issues.some(issue=>issue.severity==='block'));
+  const [focusRequest,setFocusRequest]=useState<{id:string}>();
 
   async function approve() {
     setBusy(true);
@@ -215,16 +246,18 @@ export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onComm
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" disabled={!plan || busy || paused || editing} onClick={() => setEditing(true)}><Pencil className="size-3.5" />临时编辑</Button>
             <Button variant="secondary" size="sm" disabled={saving} onClick={onDiscuss}><MessageSquare className="size-3.5" />补充或要求重拆</Button>
-            <Button size="sm" disabled={!plan || busy || paused || editing} onClick={() => void approve()}>{busy ? '正在提交…' : openIssues ? '带待核项确认并派发' : '确认草案并派发'}</Button>
+            <Button size="sm" disabled={!plan || busy || paused || editing || blockers} onClick={() => void approve()}>{blockers ? '需修正阻断项' : busy ? '正在提交…' : openIssues ? '带待核项确认并派发' : '确认草案并派发'}</Button>
           </div>
         </div>
         {(error || paused) && <p role="status" className={cn('text-xs', error ? 'text-danger' : 'text-muted')}>{error || '运行已暂停，继续后可以确认草案。'}</p>}
         {plan ? <>
+          <PlanPreflight plan={plan} onNode={id=>{setEditing(false);setFocusRequest({id});}} />
+          <FrozenCases cases={acceptanceCases} />
           <PlanFiles runId={runId} draft directory={board?.directory} />
           <Verification verification={plan.verification} tasks={plan.dag.nodes} />
           {editing ? <PlanDraftEditor key={plan.revision} runId={runId} plan={plan}
             onCancel={() => setEditing(false)} onSaving={setSaving} onSaved={() => { setEditing(false); onCommit(); reload(); }} />
-            : <TaskPlan runId={runId} tasks={plan.dag.nodes} />}
+            : <TaskPlan runId={runId} tasks={plan.dag.nodes} focusRequest={focusRequest} />}
         </> : <div className="py-6 text-xs text-muted">{loading ? '正在读取草案…' : <Button size="sm" variant="secondary" onClick={reload}>重读草案</Button>}</div>}
       </div>
     </div>
@@ -283,14 +316,16 @@ export function RunPlanPanel({ run, live, onSelectNode }: { run: WorkflowRunDeta
             {board?.resultDirectory ? '成品目录 · ' + (integration?.delivery?.fileCount ?? 0) + ' 个文件' : '本次运行的文件目录'}
           </p>
           <p className="mt-1 select-all break-all font-mono text-[10px] text-emerald-900">{outputDirectory}</p>
-          {!board?.resultDirectory && <p className="mt-1 text-emerald-800">已完成的节点文件保存在 tasks，待验收的暂存文件保存在 recovery。</p>}
+          {!board?.resultDirectory && <p className="mt-1 text-emerald-800">此目录按节点归档交付文件和恢复草稿。集成通过后会另外生成完整成品。</p>}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <span className="text-[10px] text-emerald-800" role="status">{copyNotice}</span>
           <Button size="sm" variant="secondary" onClick={() => void copyDirectory()}><Copy className="size-3.5" />复制路径</Button>
         </div>
       </div>}
-      <TaskPlan tasks={run.nodes} liveNodes={run.nodes} runId={run.id} onDetails={onSelectNode} />
+      <FrozenCases cases={run.acceptanceCases} />
+      {live && run.iteration && <AcceptanceComparison key={run.id} run={run} />}
+      <TaskPlan directories={board?.nodeDirectories} tasks={run.nodes} liveNodes={run.nodes} runId={run.id} onDetails={onSelectNode} />
     </div>
   </section>;
 }

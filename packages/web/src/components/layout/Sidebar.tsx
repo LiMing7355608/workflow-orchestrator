@@ -1,13 +1,13 @@
 import { useLayoutEffect, useRef } from 'react';
 import { moveNavigationMarker } from './nav-motion';
 import { BrandMark } from './BrandMark';
-import { Plus } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { buttonStyles } from '../ui/Button';
 import { cn } from '../../lib/cn';
 import { matchesNavigation, navigation } from './navigation';
 
-export function Sidebar() {
+export function Sidebar({ openShortcuts }: { openShortcuts: () => void }) {
   const { pathname } = useLocation();
   const navRef = useRef<HTMLElement>(null);
   const previousMarker = useRef<HTMLElement | null>(null);
@@ -34,6 +34,12 @@ export function Sidebar() {
         <Plus className="size-4" aria-hidden="true" />
         <span className="studio-nav-label">新建运行</span>
       </Link>
+      <button type="button" className="studio-quick-trigger" aria-haspopup="dialog" aria-label="快速跳转"
+        aria-keyshortcuts="Control+K Meta+K" title="快速跳转 (Ctrl+K)" onClick={openShortcuts}>
+        <Search className="size-4 shrink-0" aria-hidden="true" />
+        <span className="studio-nav-label">快速跳转</span>
+        <kbd aria-hidden="true">Ctrl K</kbd>
+      </button>
     </div>
     <nav ref={navRef} className="studio-nav" aria-label="主导航">
       {navigation.map((group) => <div key={group.label} role="group" aria-label={group.label} className="studio-nav-group">

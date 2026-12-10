@@ -132,6 +132,9 @@ export interface RunFacts {
    * 重新拆解（`plan.started`）会清掉它。
    */
   planFailure?: PlanFailure;
+  artifactGate?: 'nonempty-files-v1';
+  artifactExpectation?: ArtifactExpectation;
+  acceptanceCases?: AcceptanceCase[];
   reviewPlan?: boolean;
   requireDeliverables?: boolean;
   planCheckingAt?: string;
@@ -151,10 +154,32 @@ export interface RunFacts {
   amendments?: DagAmendment[];
 }
 
+export type FieldScalar = string | number | boolean | null;
+export interface ArtifactExpectation {nodeId:string;path:string;field:string;equals:FieldScalar}
+export interface AcceptanceCase {
+  path: string;
+  field: string;
+  equals: FieldScalar;
+  scenario: string;
+  blocking: boolean;
+}
+export interface ArtifactVerification {
+  rule:'nonempty-files-v1'; status:'passed'|'failed'|'unavailable'; at:string; commit?:string; revision?:string;
+  checks:Array<{path:string;status:'passed'|'failed'|'unavailable';reason:string;bytes?:number;field?:string;expected?:FieldScalar;actual?:FieldScalar;scenario?:string;blocking?:boolean}>;
+}
+
 export interface TaskDeliverable {
   path: string;
   description?: string;
   kind?: 'file' | 'remove';
+}
+
+/** Attempt-scoped handoff. Requirements are declarations, not proof of passing a test. */
+export interface NodeHandoff {
+  version: 1;
+  declared: { writeFiles: string[]; deliverables: TaskDeliverable[]; acceptance: string[] };
+  consumedInputs: PublishedInput[];
+  observed: { publishedCommit?: string; delivery?: SavedTaskFiles };
 }
 
 export interface PublishedInput { nodeId: string; commit: string }
@@ -168,6 +193,17 @@ export interface SavedTaskFiles {
 }
 
 /** 单个节点的持久事实。 */
+export interface NodeDispatch {
+  at: string;
+  trigger: 'automatic' | 'manual' | 'direct';
+  agentId: string;
+  agentLabel: string;
+  requestedModel?: string;
+  modelSource: 'role' | 'profile' | 'unspecified';
+  policy: 'default' | 'accept-edits';
+  resumed: boolean;
+}
+
 export interface NodeFacts {
   id: string;
   type: NodeType;
@@ -178,6 +214,9 @@ export interface NodeFacts {
   files: string[];
   deliverables?: TaskDeliverable[];
   acceptance?: string[];
+  verification?: ArtifactVerification;
+  handoff?: NodeHandoff;
+  dispatch?: NodeDispatch;
   delivery?: SavedTaskFiles;
   publishedCommit?: string;
   verifiedInputs?: PublishedInput[];
@@ -370,10 +409,10 @@ export type OrchestratorEvent =
   | (BaseEvent & { type: 'run.paused' })
   | (BaseEvent & { type: 'run.resumed' })
   | (BaseEvent & { type: 'run.completed' })
-  | (BaseEvent & { type: 'node.started'; nodeId: string })
-  | (BaseEvent & { type: 'node.completed'; nodeId: string; delivery?: SavedTaskFiles; publishedCommit?: string })
+  | (BaseEvent & { type: 'node.started'; nodeId: string; handoff?: NodeHandoff; dispatch?: NodeDispatch })
+  | (BaseEvent & { type: 'node.completed'; nodeId: string; verification?: ArtifactVerification; delivery?: SavedTaskFiles; publishedCommit?: string; handoff?: NodeHandoff })
   | (BaseEvent & { type: 'node.recovery.saved'; nodeId: string; delivery: SavedTaskFiles })
-  | (BaseEvent & { type: 'node.failed'; nodeId: string; reason: string })
+  | (BaseEvent & { type: 'node.failed'; nodeId: string; beforeDispatch?: boolean; verification?: ArtifactVerification; reason: string })
   | (BaseEvent & {
       /**
        * 节点被用户停下，不是失败。
@@ -524,6 +563,7 @@ export type OrchestratorEvent =
       toolName?: string;
       toolPhase?: ToolEventPhase;
       toolCallId?: string;
+      processPhase?: AgentProcessPhase;
     })
   | (BaseEvent & {
       /** 采集到 Agent 的原生会话 id。续跑要用，因此必须进事实而不是只走事件流。 */
@@ -581,6 +621,8 @@ export type OrchestratorEvent =
       reason: string;
     });
 
+export type AgentProcessPhase = 'cli_started' | 'cli_waiting_result' | 'cli_quiet' | 'cli_active';
+
 export type ToolEventPhase = 'tool_started' | 'tool_completed' | 'tool_failed';
 
 export type EventType = OrchestratorEvent['type'];
@@ -616,6 +658,9 @@ export interface RunView {
    * 会改；而「这个运行为什么没有图」是结构化的结论，界面要拿它渲染失败态。
    */
   planFailure?: PlanFailure;
+  artifactGate?: 'nonempty-files-v1';
+  artifactExpectation?: ArtifactExpectation;
+  acceptanceCases?: AcceptanceCase[];
   reviewPlan?: boolean;
   planCheckingAt?: string;
   planDraft?: { revision: string; at: string };
@@ -627,12 +672,14 @@ export interface RunView {
 }
 
 export interface NodeView {
+  reviewVerdict?: ReviewVerdict;
   id: string;
   title: string;
   description: string;
   type: NodeType;
   action?: 'merge';
   status: NodeStatus;
+  waitingOnWrite?: { nodeId: string; title: string };
   /** 平台名，由 agentId 查目录得到 */
   agent: string;
   agentId?: string;
@@ -640,6 +687,9 @@ export interface NodeView {
   files: string[];
   deliverables?: TaskDeliverable[];
   acceptance?: string[];
+  verification?: ArtifactVerification;
+  handoff?: NodeHandoff;
+  dispatch?: NodeDispatch;
   delivery?: SavedTaskFiles;
   publishedCommit?: string;
   verifiedInputs?: PublishedInput[];
@@ -701,6 +751,7 @@ export interface EventView {
   toolName?: string;
   toolPhase?: ToolEventPhase;
   toolCallId?: string;
+  processPhase?: AgentProcessPhase;
 }
 
 /**

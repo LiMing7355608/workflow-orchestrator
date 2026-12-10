@@ -111,13 +111,17 @@ export function editPlanDraft(id: string, revision: string, nodes: Array<{
 
 const roleMessagesUrl = (id: string, role: RunRole) => '/api/runs/' + encodeURIComponent(id) + '/roles/' + role + '/messages';
 
-export function fetchRoleMessages(id: string, role: RunRole) {
-  return requestJson<RoleDialogueView>(roleMessagesUrl(id, role));
+export function fetchRoleMessages(id: string, role: RunRole, bindingOnly = false) {
+  return requestJson<RoleDialogueView>(roleMessagesUrl(id, role) + (bindingOnly ? '?view=binding' : ''));
 }
 
 const nodeMessagesUrl = (id: string, nodeId: string) => `/api/runs/${encodeURIComponent(id)}/nodes/${encodeURIComponent(nodeId)}/messages`;
-export function sendNodeMessage(runId: string, nodeId: string, text: string, applyOnNextRun = false) {
-  return operation<unknown>(nodeMessagesUrl(runId, nodeId), 'POST', { text, applyOnNextRun });
+export type MemberChannel = {kind:'node';id:string;title:string;available:boolean} | {kind:'role';id:RunRole;title:string;available:boolean};
+export function fetchMemberChannels(id:string, agentId:string) {
+  return requestJson<{agentId:string;channels:MemberChannel[]}>('/api/runs/' + encodeURIComponent(id) + '/members/' + encodeURIComponent(agentId) + '/channels');
+}
+export function sendNodeMessage(runId: string, nodeId: string, text: string, applyOnNextRun = false, expectedAgentId?:string) {
+  return operation<unknown>(nodeMessagesUrl(runId, nodeId), 'POST', { text, applyOnNextRun, expectedAgentId });
 }
 export function nodeMessageStatus(id: string, nodeId: string) {
   return requestJson<{ pending: boolean }>(nodeMessagesUrl(id, nodeId) + '/status');
@@ -130,8 +134,8 @@ export function stopRoleTurn(id: string, role: RunRole) {
   return operation<unknown>(`/api/runs/${encodeURIComponent(id)}/roles/${role}/stop`, 'POST', {});
 }
 
-export function sendRoleMessage(id: string, role: RunRole, text: string) {
-  return operation<RoleDialogueView>(roleMessagesUrl(id, role), 'POST', { text });
+export function sendRoleMessage(id: string, role: RunRole, text: string, expectedAgentId?:string) {
+  return operation<RoleDialogueView>(roleMessagesUrl(id, role), 'POST', { text, expectedAgentId });
 }
 
 export function fetchMeetings(signal?: AbortSignal, specId?: string) {
@@ -279,6 +283,9 @@ export async function saveWorkflowTemplate(runId: string, name: string): Promise
 }
 
 export interface CreateRunInput {
+  artifactGate?: import('../types/workflow').ArtifactGate;
+  artifactExpectation?: import('../types/workflow').ArtifactExpectation;
+  acceptanceCases?: import('../types/workflow').AcceptanceCase[];
   templateId?: string;
   title: string;
   goal: string;
@@ -474,9 +481,21 @@ export function resumeRun(runId: string): Promise<unknown> {
  * 执行阶段卡死的运行不能靠「继续」恢复：没有就绪节点可调度。这个接口把
  * 失败的节点重置回可调度状态，再推进一次。
  */
-export function retryFailedNode(runId: string, nodeId: string) {
+export interface NodeRetryPreview {
+  nodeId: string;
+  token: string;
+  allowed: boolean;
+  blockReason?: string;
+  nodes: { id: string; title: string; status: WorkflowRunDetail['nodes'][number]['status']; effect: 'retry' | 'invalidate' | 'wait' | 'preserve' }[];
+}
+
+export function fetchNodeRetryPreview(runId: string, nodeId: string) {
+  return operation<NodeRetryPreview>(`/api/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/retry-preview`, 'GET');
+}
+
+export function retryFailedNode(runId: string, nodeId: string, previewToken: string) {
   return operation<{ ok: boolean; run: WorkflowRunDetail }>('/api/runs/' + encodeURIComponent(runId) + '/retry-failed',
-    'POST', { nodeId });
+    'POST', { nodeId, previewToken });
 }
 export function retryFailedNodes(runId: string): Promise<unknown> {
   return requestJson(`/api/runs/${encodeURIComponent(runId)}/retry-failed`, {

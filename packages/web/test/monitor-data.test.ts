@@ -1,3 +1,4 @@
+import { buildRunPhases } from '../src/components/monitor/run-phases';
 import { expect, it } from 'vitest';
 import { buildAgents, buildTasks, deliveryNodes, summarizeMonitorFlow } from '../src/components/monitor/monitor-data';
 import type { AgentInterval, PlanDraftView } from '../src/types/operations';
@@ -52,4 +53,21 @@ it('产物列表只使用实际保存的文件清单，区分节点文件和集�
   const saved: WorkflowNode = { ...task, status: 'completed', delivery };
   const merge: WorkflowNode = { ...saved, id: 'merge', type: 'route', action: 'merge' };
   expect(deliveryNodes([saved, merge])).toEqual({ integrated: merge, tasks: [saved] });
+});
+
+it('分别展示实现、审查所依据的提交、人工审批和真实交付', () => {
+  const impl: WorkflowNode = { ...task, status: 'completed', publishedCommit: 'new' };
+  const review: WorkflowNode = { ...task, id: 'review', type: 'review', status: 'completed',
+    verifiedInputs: [{ nodeId: impl.id, commit: 'old' }] };
+  const approval: WorkflowNode = { ...task, id: 'approval', type: 'approval', status: 'waiting_approval' };
+  const merge: WorkflowNode = { ...task, id: 'merge', type: 'route', action: 'merge', status: 'completed' };
+  expect(buildRunPhases({ ...run, nodes: [impl, review, approval, merge] })).toMatchObject([
+    { state: 'done' }, { state: 'done', status: '1 / 1 个实现已完成' },
+    { state: 'attention', status: '提交已变更 · 待复核', nodeId: 'review' }, { state: 'queued', status: '成品尚未落盘' },
+  ]);
+  const saved = { ...merge, delivery: { revision: 'r1', files: [], fileCount: 3, removed: [] } };
+  const current = { ...review, verifiedInputs: [{ nodeId: impl.id, commit: 'new' }] };
+  expect(buildRunPhases({ ...run, nodes: [impl, current, approval, saved] }).slice(2)).toMatchObject([
+    { state: 'attention', status: '等待人工审批' }, { state: 'done', status: '成品已落盘' },
+  ]);
 });

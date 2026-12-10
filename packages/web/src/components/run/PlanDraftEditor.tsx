@@ -1,3 +1,4 @@
+import { RoundedSelect } from '../ui/RoundedSelect';
 import { Background, Controls, MarkerType, Position, ReactFlow, useNodesState, type Connection, type Edge, type Node } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { Pencil, RotateCcw, Save, X } from 'lucide-react';
@@ -115,9 +116,9 @@ export function PlanDraftEditor({ runId, plan, onCancel, onSaved, onSaving }: {
       {selected && <div className="workspace-scroll max-h-[min(50dvh,500px)] space-y-3 border-line p-3.5 text-xs">
         <label className="block">
           <span className="font-medium">编辑节点</span>
-          <select value={selectedId} onChange={(event) => setSelectedId(event.target.value)} className="draft-editor-input">
+          <RoundedSelect value={selectedId} onChange={(event) => setSelectedId(event.target.value)} className="draft-editor-input">
             {tasks.map((task) => <option key={task.id} value={task.id}>{task.title || task.id}</option>)}
-          </select>
+          </RoundedSelect>
         </label>
         <p className="text-muted">{nodeTypeMeta[selected.type].label} · {selected.id}</p>
         <label className="block">
@@ -139,12 +140,12 @@ export function PlanDraftEditor({ runId, plan, onCancel, onSaved, onSaving }: {
                 onClick={() => update(selected.id, { dependsOn: selected.dependsOn.filter((item) => item !== id) })}><X className="size-3.5" /></button>
             </li>)}
           </ul>
-          <select aria-label="添加前置任务" value="" disabled={busy}
+          <RoundedSelect aria-label="添加前置任务" value="" disabled={busy}
             onChange={(event) => connect({ source: event.target.value, target: selected.id, sourceHandle: null, targetHandle: null })}
             className="draft-editor-input">
             <option value="">添加前置任务…</option>
             {tasks.filter((task) => canLink(task.id, selected.id)).map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
-          </select>
+          </RoundedSelect>
         </div>
       </div>}
     </div>

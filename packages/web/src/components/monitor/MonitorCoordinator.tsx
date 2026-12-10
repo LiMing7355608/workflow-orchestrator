@@ -1,8 +1,9 @@
+import { RoundedSelect } from '../ui/RoundedSelect';
 import { ArrowUpRight, GitBranch, Waypoints } from 'lucide-react';
 import { useState } from 'react';
 import type { AgentInterval } from '../../types/operations';
 import type { WorkflowRunDetail } from '../../types/workflow';
-import { AgentLogo } from '../agents/AgentLogo';
+import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
 import { modelLabel } from '../agents/AgentModelField';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { brandOf, callRoles, type MonitorTask } from './monitor-data';
@@ -14,6 +15,7 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
   onTask: (task: MonitorTask) => void; onCall: (call: AgentInterval) => void; onDelivery: (kind: 'files' | 'reports') => void;
 }) {
   const [filter, setFilter] = useState('all');
+  const [taskLimit, setTaskLimit] = useState(6);
   const planning = calls.filter((call) => call.role === 'plan' || call.role === 'amend');
   const latest = planning.find((call) => call.status === 'running') ?? planning[0];
   const coordinator = latest ?? run.coordinator;
@@ -23,7 +25,7 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
   const done = run.nodes.filter((node) => node.status === 'completed').length;
   const failed = run.nodes.filter((node) => node.status === 'failed').length;
   const identity = <span className="monitor-coordinator-identity" data-brand={brandOf(coordinator?.agentId ?? 'codex')}>
-    {coordinator ? <AgentLogo src={coordinator.agentLogo} label={coordinator.agentLabel} className="monitor-logo" /> :
+    {coordinator ? <AgentAvatar agentId={coordinator.agentId} src={coordinator.agentLogo} label={coordinator.agentLabel} /> :
       <span className="monitor-logo monitor-coordinator-symbol"><Waypoints aria-hidden="true" /></span>}
     <span><strong>{coordinator?.agentLabel ?? '工作流编排器'}</strong>
       {model && <span title={model}>{model}</span>}
@@ -36,7 +38,7 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
       <h3><Waypoints aria-hidden="true" />编排调度</h3>
     </header>
     <div className="monitor-surface monitor-coordinator" data-coordinator-port>
-      <div className="monitor-coordinator-head">
+      <div className="monitor-coordinator-head agent-brand-surface" data-agent-tone={agentTone(coordinator?.agentId)}>
         {latest ? <button type="button" className="monitor-coordinator-open" onClick={() => onCall(latest)} aria-label="查看主 Agent 对话">
           {identity}<ArrowUpRight aria-hidden="true" />
         </button> : identity}
@@ -50,14 +52,14 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
       </div>
       <header className="monitor-task-heading">
         <h4>{run.nodes.length === 0 && run.planDraft ? '任务草案' : '子任务'}{tasks.length > 0 && <span>{tasks.length}</span>}</h4>
-        {tasks.length > 6 && <select aria-label="筛选子任务" value={filter} onChange={(event) => setFilter(event.target.value)}>
+        {tasks.length > 6 && <RoundedSelect aria-label="筛选子任务" value={filter} onChange={(event) => { setFilter(event.target.value); setTaskLimit(6); }}>
           <option value="all">全部状态</option><option value="running">运行中</option><option value="failed">失败</option>
           <option value="waiting">等待中</option><option value="pending">待执行</option><option value="completed">已完成</option>
           <option value="interrupted">已停止</option>
-        </select>}
+        </RoundedSelect>}
       </header>
-      <div className="monitor-task-list" tabIndex={shown.length > 5 ? 0 : undefined}>
-        {shown.map((task) => {
+      <div className="monitor-task-list">
+        {shown.slice(0,taskLimit).map((task) => {
           const names = task.dependencies.map((id) => taskNames.get(id) ?? id);
           const flow = 'task:' + task.id;
           return <button type="button" className="monitor-task" data-state={task.state} data-brand={brandOf(task.agentId ?? task.type)}
@@ -78,6 +80,8 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
             <MonitorStatus state={task.state} label={task.statusLabel} />
           </button>;
         })}
+        {shown.length > taskLimit && <button type="button" className="monitor-reveal"
+          onClick={() => setTaskLimit((visible) => visible + 8)}>显示更多任务（{shown.length - taskLimit}）</button>}
         {tasks.length > 0 && shown.length === 0 && <div className="monitor-empty">没有符合条件的子任务。<button type="button" className="monitor-inline-action" onClick={() => setFilter('all')}>显示全部</button></div>}
         {tasks.length === 0 && coordinationCalls.map((call) => <button type="button" className="monitor-task" data-state={call.status} data-flow-row={'call:' + call.id}
           data-brand={brandOf(call.agentId)} key={call.id} onClick={() => onCall(call)} aria-label={'查看调用日志 · ' + call.title}>

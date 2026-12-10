@@ -1,0 +1,49 @@
+/* In Chromium 135+ ::picker(select) is a top-layer anchored popup. Only enhance
+   single-choice popup selects. Older browsers keep their native keyboard and touch picker. */
+select.studio-rounded-select {
+  min-width:0; max-width:100%; border-radius:.625rem;
+  cursor:pointer;
+}
+select.studio-rounded-select:disabled { cursor:not-allowed; }
+select.studio-rounded-select:focus-visible { outline:2px solid var(--color-accent); outline-offset:2px; }
+@supports (appearance:base-select) and selector(select::picker(select)) {
+  select.studio-rounded-select:not([multiple]):not([size]),
+  select.studio-rounded-select:not([multiple]):not([size])::picker(select) { appearance:base-select; }
+
+  select.studio-rounded-select:not([multiple]):not([size]) { align-items:center; gap:.6em; }
+  select.studio-rounded-select:open { border-color:var(--color-accent); }
+  select.studio-rounded-select::picker-icon {
+    color:var(--color-muted); margin-inline-start:auto; font-size:.8em; flex:none;
+  }
+  select.studio-rounded-select:open::picker-icon { rotate:180deg; }
+  select.studio-rounded-select::picker(select) {
+    box-sizing:border-box; margin-block:.25rem; padding:.25rem;
+    max-block-size:min(18rem,50dvh); max-inline-size:calc(100vw - 1rem);
+    overflow:auto; overscroll-behavior:contain;
+    border:1px solid var(--color-line-strong); border-radius:.8rem;
+    background:var(--color-surface); color:var(--color-ink);
+    box-shadow:0 8px 24px rgb(20 42 68 / 14%); font:inherit;
+  }
+  select.studio-rounded-select option {
+    display:flex; gap:.55em; align-items:center; padding:.4rem .55rem;
+    min-height:2rem; border-radius:.45rem; white-space:normal;
+    overflow-wrap:anywhere; line-height:1.4; color:var(--color-ink); cursor:pointer;
+  }
+  select.studio-rounded-select option:checked { background:var(--color-accent-soft); color:var(--color-accent); font-weight:600; }
+  select.studio-rounded-select option:not(:disabled):is(:hover,:focus-visible) { background:var(--color-subtle); }
+  select.studio-rounded-select option:focus-visible { outline:2px solid var(--color-accent); outline-offset:-2px; }
+  select.studio-rounded-select option::checkmark { order:1; margin-inline-start:auto; color:var(--color-accent); }
+  select.studio-rounded-select option:disabled { color:var(--color-muted); cursor:not-allowed; }
+  @media (prefers-reduced-motion:no-preference) {
+    select.studio-rounded-select::picker-icon { transition:rotate 120ms ease-out; }
+    select.studio-rounded-select:open::picker(select) { animation:studio-picker-enter 110ms ease-out; }
+    @keyframes studio-picker-enter { from { opacity:.5; } to { opacity:1; } }
+  }
+  @media (pointer:coarse) {
+    select.studio-rounded-select option { min-height:2.75rem; }
+  }
+  @media (forced-colors:active) {
+    select.studio-rounded-select::picker(select) { border-color:CanvasText; box-shadow:none; }
+    select.studio-rounded-select option:checked { color:HighlightText; background:Highlight; }
+  }
+}

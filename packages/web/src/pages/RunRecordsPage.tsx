@@ -1,3 +1,4 @@
+import { RoundedSelect } from '../components/ui/RoundedSelect';
 import { RecentInterviews } from '../components/run/RecentInterviews';
 import { cleanupNotice } from '../components/run/DeleteInterviewButton';
 import { Boxes, Clock, Plus, SearchX } from 'lucide-react';
@@ -170,7 +171,7 @@ export function RunRecordsPage() {
             <label htmlFor="run-sort" className="text-[10px] text-passive">
               排序
             </label>
-            <select
+            <RoundedSelect
               id="run-sort"
               value={sort}
               onChange={(event) => setSort(event.target.value as SortKey)}
@@ -181,7 +182,7 @@ export function RunRecordsPage() {
                   {sortLabels[key]}
                 </option>
               ))}
-            </select>
+            </RoundedSelect>
           </div>
         </div>
       </Card>

@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { formatClock, formatDuration } from '../../lib/format';
 import type { AgentProfile } from '../../types/agent';
 import type { AgentInterval, MeetingTurnDecision, MeetingView } from '../../types/operations';
-import { AgentLogo } from '../agents/AgentLogo';
+import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
 import { modelLabel } from '../agents/AgentModelField';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { MonitorConnections } from '../monitor/MonitorConnections';
@@ -44,9 +44,10 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
   const now = useMonitorClock(live.length > 0);
   const host = catalogue.find((agent) => agent.id === room.host.agentId);
   const hostLabel = host?.label ?? room.host.agentId;
-  const hostModel = room.host.model ?? host?.defaultModel;
+
   const hostCalls = intervals.filter(isMeetingHost);
   const latestHost = hostCalls.find((turn) => turn.status === 'running') ?? hostCalls[0];
+  const hostModel = latestHost?.model ?? room.host.model ?? host?.defaultModel;
   const round = room.reviewRounds?.at(-1);
   const review = room.focused;
   const currentRound = review?.number ?? round?.number;
@@ -124,11 +125,11 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
             const voice = `role:${role.name}` as const;
             return <article className="monitor-agent-card" key={role.name} data-brand={brand} data-agent-port={voice}
               data-selected={speaker === voice} data-state={latest?.status ?? 'pending'}>
-              <button className="monitor-agent-top" type="button" onClick={() => onSpeaker(voice)} aria-label={'查看' + role.name + '的发言'}>
-                <AgentLogo src={profile?.logo} label={profile?.label ?? role.name} className="monitor-logo" />
+              <button className="monitor-agent-top agent-brand-surface" data-agent-tone={agentTone(latest?.agentId ?? role.agentId)} type="button" onClick={() => onSpeaker(voice)} aria-label={'查看' + role.name + '的发言'}>
+                <AgentAvatar agentId={latest?.agentId ?? role.agentId} src={latest?.agentLogo ?? (latest && latest.agentId !== role.agentId ? undefined : profile?.logo)} label={latest?.agentLabel ?? profile?.label ?? role.name} />
                 <span className="monitor-agent-identity">
                   <strong title={role.name}>{role.name}</strong>
-                  <span title={role.positioning ?? role.responsibility}>{profile?.label ?? (role.agentId || '待分配客户端')}{model && ' · ' + modelLabel(model)}</span>
+                  <span title={role.positioning ?? role.responsibility}>{latest?.agentLabel ?? profile?.label ?? (role.agentId || '待分配客户端')}{model && ' · ' + modelLabel(model)}</span>
                   <ReasoningBadge value={latest?.reasoning} />
                 </span>
                 <ArrowUpRight className="monitor-agent-open" aria-hidden="true" />
@@ -153,11 +154,11 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
       <section className="monitor-center" aria-label="主持与调度">
         <header className="monitor-section-heading"><h3><Waypoints aria-hidden="true" />主持与调度</h3></header>
         <div className="monitor-surface monitor-coordinator">
-          <div className="monitor-coordinator-head">
+          <div className="monitor-coordinator-head agent-brand-surface" data-agent-tone={agentTone(latestHost?.agentId ?? room.host.agentId)}>
             <button type="button" className="monitor-coordinator-open" onClick={() => onSpeaker('host')} aria-label="主持人发言">
               <span className="monitor-coordinator-identity" data-brand={brandOf(room.host.agentId)}>
-                <AgentLogo src={host?.logo} label={hostLabel} className="monitor-logo" />
-                <span><strong>{hostLabel}</strong><span>{hostModel ? modelLabel(hostModel) : '主持人'}</span><ReasoningBadge value={latestHost?.reasoning} /></span>
+                <AgentAvatar agentId={latestHost?.agentId ?? room.host.agentId} src={latestHost?.agentLogo ?? (latestHost && latestHost.agentId !== room.host.agentId ? undefined : host?.logo)} label={latestHost?.agentLabel ?? hostLabel} />
+                <span><strong>{latestHost?.agentLabel ?? hostLabel}</strong><span>{hostModel ? modelLabel(hostModel) : '主持人'}</span><ReasoningBadge value={latestHost?.reasoning} /></span>
               </span>
               <ArrowUpRight aria-hidden="true" />
             </button>

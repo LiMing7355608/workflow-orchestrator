@@ -41,11 +41,28 @@ describe('entry surfaces', () => {
     expect(html('not-a-status')).toContain('还没有运行记录');
   });
 
+  it('prioritizes goal then required path with template and role configuration progressively disclosed',()=>{
+    const markup=(url:string)=>renderToStaticMarkup(<StaticRouter location={url}><NewRunPage/></StaticRouter>);
+    const plain=markup('/new');
+    expect(plain.indexOf('data-new-run-goal')).toBeLessThan(plain.indexOf('data-new-run-destination'));
+    expect(plain.indexOf('data-new-run-destination')).toBeLessThan(plain.indexOf('data-new-run-templates'));
+    expect(plain).toMatch(/<input[^>]*required[^>]*data-new-run-destination/);
+    for(const id of ['templates','models','settings'])expect(plain.match(new RegExp('<details[^>]*data-new-run-'+id+'[^>]*>'))?.[0]).not.toContain('open=""');
+    expect(markup('/new?template=missing')).toMatch(/<details[^>]*data-new-run-templates[^>]*open=""/);
+    expect(plain).toContain('当前角色分配');
+    expect(plain.match(/data-run-assignment=/g)).toHaveLength(3);
+    expect(plain.match(/agent-brand-avatar/g)).toHaveLength(3);
+    expect(plain).toContain('均衡拆解');
+    expect(plain).toMatch(/最多 .*2.* 个并行/);
+    expect(plain).toContain('审查轮次建议');
+    expect(plain).toContain('不是强制上限');
+  });
+
   it('shows a real prerequisite and does not claim an unavailable template is ready', () => {
     const intake = renderToStaticMarkup(<StaticRouter location="/new?template=missing"><NewRunPage /></StaticRouter>);
     expect(intake).toContain('启动前核对');
     expect(intake).toContain('请选择可用的工作流模板。');
-    expect(intake).toContain('aria-invalid="true"');
+    expect(intake).toMatch(/data-new-run-destination="" aria-invalid="false"/);
     expect(intake).not.toContain('配置已就绪，可以创建本次运行。');
   });
 });
