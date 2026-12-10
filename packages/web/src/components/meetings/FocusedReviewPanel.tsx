@@ -1,3 +1,4 @@
+import { RoundedSelect } from '../ui/RoundedSelect';
 import { ArrowRight, Check, FileCheck2, GitBranch } from 'lucide-react';
 import { useState } from 'react';
 import type { FocusedMeetingReview, MeetingTask, MeetingView } from '../../types/operations';
@@ -25,11 +26,11 @@ export function FocusedReviewPanel({ room, onAdjudicate }: { room: MeetingView; 
   return <Card className="overflow-hidden" aria-label="提案与复核">
     <div className="studio-panel-padded">
       <PanelHeading title="争议与决策" detail={reviewers + ' / ' + review.reviewers.length + ' 位角色已完成独立评审'}
-        actions={history.length > 0 && <select aria-label="研判记录" className="studio-control studio-control-small"
+        actions={history.length > 0 && <RoundedSelect aria-label="研判记录" className="studio-control studio-control-small"
           value={choice} onChange={(event) => setChoice(event.target.value)}>
           <option value="">当前研判</option>
           {[...history].reverse().map((item) => <option key={item.number} value={item.number}>研判 {item.number}</option>)}
-        </select>} />
+        </RoundedSelect>} />
     </div>
     <ol className="meeting-phase-track" aria-label="会议研判阶段">
       {stages.map((item, index) => <li key={item} aria-current={index === phase ? 'step' : undefined}

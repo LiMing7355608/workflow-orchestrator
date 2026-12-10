@@ -36,3 +36,16 @@ export const edgeMeta: Record<DependencyState, { color: string; label: string }>
   interrupted: { color: '#687885', label: '链路已中断' },
   retry: { color: '#9d641f', label: '下游待重试' },
 };
+
+// Display the incoming prerequisites, not an inferred scheduler state.
+export function prerequisitesFor(id: string, declared: readonly string[], edges: ReadonlyArray<Pick<WorkflowEdge, 'source' | 'target'>>, nodes: ReadonlyMap<string, Pick<WorkflowNode, 'status'>>) {
+  const ids = new Set([...declared, ...edges.filter(edge => edge.target === id).map(edge => edge.source)]);
+  let met = 0, stopped = 0, unknown = 0;
+  for (const key of ids) {
+    const upstream = nodes.get(key);
+    if (!upstream) unknown++;
+    else if (upstream.status === 'completed') met++;
+    else if (upstream.status === 'failed' || upstream.status === 'interrupted') stopped++;
+  }
+  return { total: ids.size, met, stopped, unknown };
+}

@@ -1,3 +1,4 @@
+import { RoundedSelect } from '../ui/RoundedSelect';
 import { providerPresets, settingsForPreset } from '../../lib/provider-presets';
 import { KeyRound, Radio, Plus, Check } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
@@ -131,10 +132,10 @@ export function ModelProviderPanel() {
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <label className={label}><span>显示名称</span><input className={field} value={form.label} required maxLength={60}
           placeholder="例如 公司模型网关" onChange={(event) => patch({ label: event.target.value })} /></label>
-        <label className={label}><span>接口协议</span><select className={field} value={form.protocol} onChange={(event) =>
+        <label className={label}><span>接口协议</span><RoundedSelect className={field} value={form.protocol} onChange={(event) =>
           patch({ protocol: event.target.value as ModelProviderSettings['protocol'], reasoning: undefined })}>
           <option value="openai">{protocols.openai}</option><option value="anthropic">{protocols.anthropic}</option>
-        </select></label>
+        </RoundedSelect></label>
         <label className={label}><span>服务地址（Base URL）</span><input className={field} type="url" value={form.baseUrl} required
           placeholder="https://example.com/v1" onChange={(event) => patch({ baseUrl: event.target.value })} /></label>
         <label className={label}><span className="flex items-center gap-1"><KeyRound className="size-3" />API 密钥</span>
@@ -145,11 +146,11 @@ export function ModelProviderPanel() {
         <label className={label}><span>默认模型 ID</span><input className={field} value={form.model ?? ''}
           placeholder="使用接口返回的模型 ID" onChange={(event) => patch({ model: event.target.value || undefined })} /></label>
         {directory?.models.length ? <label className={label}><span>接口返回 {directory.models.length} 个模型</span>
-          <select className={field} value={directory.models.some((entry) => entry.id === form.model) ? form.model : ''}
+          <RoundedSelect className={field} value={directory.models.some((entry) => entry.id === form.model) ? form.model : ''}
             onChange={(event) => patch({ model: event.target.value || undefined })}>
             <option value="">选择一个模型</option>
             {directory.models.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-          </select></label> : null}
+          </RoundedSelect></label> : null}
       </div>
       <details className="studio-disclosure">
         <summary className="cursor-pointer font-medium">高级参数</summary>
@@ -165,7 +166,7 @@ export function ModelProviderPanel() {
             流式输出
           </label>
           <label className={label}><span>默认模型的思考参数格式</span>
-            <select className={field} value={form.reasoning?.format ?? ''} onChange={(event) => {
+            <RoundedSelect className={field} value={form.reasoning?.format ?? ''} onChange={(event) => {
               const value = event.target.value as NonNullable<ModelProviderSettings['reasoning']>['format'] | '';
               patch({ reasoning: value ? { format: value, levels: [] } : undefined });
               setLevels(value === 'toggle' ? 'off, on' : value === 'deepseek' ? 'off, low, high, max' : value ? 'low, medium, high' : '');
@@ -175,7 +176,7 @@ export function ModelProviderPanel() {
               <option value="deepseek">DeepSeek thinking + effort</option>
               {form.protocol === 'anthropic' && <option value="anthropic">Anthropic output_config.effort</option>}
               {form.protocol === 'openai' && <option value="toggle">网关 enable_thinking 开关</option>}
-            </select>
+            </RoundedSelect>
           </label>
           {form.reasoning && <label className={label}><span>服务商支持的档位 ID</span>
             <input className={field} value={levels} placeholder="例如 low, high, max" onChange={(event) => setLevels(event.target.value)} />

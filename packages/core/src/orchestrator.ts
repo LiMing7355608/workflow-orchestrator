@@ -15,6 +15,9 @@ import {
 } from './parsers.js';
 import { DEFAULT_CONCURRENCY, isRunSettled, pendingHumanWork, pickBatch } from './scheduler.js';
 import { resolveSession } from './session.js';
+import { checkDelivery, upstreamGateBlock, type FieldReader } from './artifact-gate.js';
+import { freezeNodeHandoff } from './handoff.js';
+import { writeScopeConflict } from './write-scope.js';
 import type {
   NodeFacts,
   OrchestratorEvent,
@@ -72,6 +75,7 @@ export interface AdvanceDeps {
    * 读回某节点上次落盘的 diff 文本，供审查提示词使用
    */
   loadArtifact?: (runId: string, nodeId: string) => Promise<string | undefined>;
+  readExpectedField?:FieldReader;
   saveTaskFiles?: (run: RunFacts, node: NodeFacts, cwd: string, commit?: string) => Promise<SavedTaskFiles | undefined>;
   saveRecoveryFiles?: (run: RunFacts, node: NodeFacts, cwd: string) => Promise<SavedTaskFiles | undefined>;
   exportDelivery?: (run: RunFacts, node: NodeFacts, result: Extract<MergeResult, { ok: true }>) => Promise<SavedTaskFiles | undefined>;
@@ -372,7 +376,7 @@ async function buildPrompt(
   if (upstream.length > 0) {
     lines.push('', '## 上游产出');
     for (const item of upstream) {
-      lines.push(`- ${item.title}（${item.id}）`);
+      lines.push(`- ${item.title}（${item.id}）` + (item.publishedCommit ? ` · 已发布提交 ${item.publishedCommit}` : ''));
     }
   }
 
@@ -620,7 +624,7 @@ export function createAgentEventRelay(
   // This channel is out-of-band: provider JSON cannot impersonate process observations.
   const processStatus = (phase: keyof typeof cliProcessStatusText) => {
     drain();
-    dispatch({ type: 'agent.output', at: deps.now(), runId, nodeId, agentId, kind: 'status', chunk: cliProcessStatusText[phase] });
+    dispatch({ type: 'agent.output', at: deps.now(), runId, nodeId, agentId, kind: 'status', chunk: cliProcessStatusText[phase], processPhase: phase });
   };
   return { forward, flush, processStatus };
 }
@@ -869,6 +873,7 @@ async function executeNode(
   runId: string,
   node: NodeFacts,
   deps: AdvanceDeps,
+  trigger: 'automatic' | 'manual' | 'direct',
 ): Promise<NodeOutcome> {
   // 中止后不再开始任何新节点：连审批记录都不补。
   //
@@ -892,6 +897,11 @@ async function executeNode(
    * 取一次而不是每次调用都取：这一轮执行里 prepare / capture / release
    * 必须是同一个实例，否则产物会被采集到另一个目录上。
    */
+  const blocked=upstreamGateBlock(run,node);
+  if(blocked){
+    await deps.emit({type:'node.failed',at:deps.now(),runId,nodeId:node.id,beforeDispatch:true,reason:blocked});
+    return;
+  }
   const workspace = deps.workspaceFor(run);
 
   // 审批节点：写一条待审批记录就退出，绝不阻塞进程
@@ -937,6 +947,7 @@ async function executeNode(
       at: deps.now(),
       runId,
       nodeId: node.id,
+      beforeDispatch: true,
       reason: `找不到可用的 Agent：${node.agentId ?? '(未指定)'}`,
     });
     return;
@@ -990,6 +1001,7 @@ async function executeNode(
       at: deps.now(),
       runId,
       nodeId: node.id,
+      beforeDispatch: true,
       reason: `工作区准备失败：${(error as Error).message}`,
     });
     return;
@@ -999,12 +1011,18 @@ async function executeNode(
     return 'interrupted';
   }
   const startedAt = deps.now();
-  await deps.emit({ type: 'node.started', at: startedAt, runId, nodeId: node.id });
 
   const roleModel = node.type === 'review'
     ? (agent.id === run.reviewAgentId ? run.roleModels?.review : undefined)
     : (agent.id === run.implementAgentId ? run.roleModels?.implement : undefined);
   const model = roleModel ?? agent.defaultModel;
+  await deps.emit({
+    type: 'node.started', at: startedAt, runId, nodeId: node.id, handoff: freezeNodeHandoff(node, inputs),
+    dispatch: {
+      at: startedAt, trigger, agentId: agent.id, agentLabel: agent.label, ...(model ? { requestedModel: model } : {}),
+      modelSource: roleModel ? 'role' : model ? 'profile' : 'unspecified', policy, resumed: session.resumable,
+    },
+  });
   const argv = buildAgentArgv(agent, {
     prompt,
     workdir: cwd,
@@ -1164,7 +1182,7 @@ async function executeNode(
     }
     if (verdict === 'approved') {
       await deps.emit({ type: 'review.verdict', at: deps.now(), runId, nodeId: node.id, verdict, verifiedInputs: inputs });
-      await deps.emit({ type: 'node.completed', at: deps.now(), runId, nodeId: node.id });
+      await deps.emit({ type: 'node.completed', at: deps.now(), runId, nodeId: node.id, handoff: freezeNodeHandoff(node, inputs) });
       return;
     }
 
@@ -1195,14 +1213,23 @@ async function executeNode(
       await captureArtifact(runId, node.id, workspace, deps);
     } catch (error) {
       await saveRecovery();
+      const verification=run.artifactGate ? await checkDelivery(run,node,deps.now(),publishedCommit) : undefined;
       await deps.emit({
-        type: 'node.failed', at: deps.now(), runId, nodeId: node.id,
+        type: 'node.failed', at: deps.now(), runId, nodeId: node.id, ...(verification?{verification}:{}),
         reason: `节点产物保存失败：${(error as Error).message}`,
       });
       return;
     }
   }
-  await deps.emit({ type: 'node.completed', at: deps.now(), runId, nodeId: node.id, ...(delivery ? { delivery } : {}),
+  const verification=run.artifactGate && node.type==='implement' ? await checkDelivery(run,node,deps.now(),publishedCommit,delivery,deps.readExpectedField) : undefined;
+  if(verification && verification.status!=='passed'){
+    await saveRecovery();
+    await deps.emit({type:'node.failed',at:deps.now(),runId,nodeId:node.id,verification,
+      reason:'交付验收未通过：'+verification.checks.find(c=>c.status!=='passed' && c.blocking!==false)?.reason});
+    return;
+  }
+  await deps.emit({ type: 'node.completed', at: deps.now(), runId, nodeId: node.id, ...(verification?{verification}:{}), handoff: freezeNodeHandoff(node, inputs, { publishedCommit, delivery }),
+    ...(delivery ? { delivery } : {}),
     ...(publishedCommit ? { publishedCommit } : {}) });
   if (node.type !== 'implement' || !workspace.publish) {
     await workspace.release(runId, node.id).catch(() => {});
@@ -1221,13 +1248,66 @@ export async function runSingleNode(
   node: NodeFacts,
   deps: AdvanceDeps,
 ): Promise<void> {
-  await executeNode(runId, node, deps);
+  await executeNode(runId, node, deps, 'direct');
+}
+
+type ReleaseSignal = { done: Promise<void>; release: () => void };
+// Leases only exist for work actually dispatched by this process. Do not await
+// historical node-started facts or some caller's orphaned reservation.
+const nodeLeases = new WeakMap<Set<string>, Map<string, ReleaseSignal>>();
+
+function reserveNode(deps: AdvanceDeps, key: string): () => void {
+  const owners = deps.nodeInFlight;
+  if (!owners) return () => {};
+  let leases = nodeLeases.get(owners);
+  if (!leases) nodeLeases.set(owners, (leases = new Map()));
+  let settle!: () => void;
+  const done = new Promise<void>((resolve) => { settle = resolve; });
+  const lease: ReleaseSignal = {
+    done,
+    release: () => {
+      if (leases.get(key) === lease) {
+        leases.delete(key);
+        owners.delete(key);
+        settle();
+      }
+    },
+  };
+  owners.add(key);
+  leases.set(key, lease);
+  return lease.release;
+}
+
+function activeNodes(run: RunFacts, deps: AdvanceDeps): NodeFacts[] {
+  return Object.values(run.nodes).filter((item) =>
+    (item.startedAt !== undefined && item.finishedAt === undefined && item.type !== 'approval' && !item.escalated) ||
+    deps.nodeInFlight?.has(nodeInFlightKey(run.id, item.id)));
+}
+
+function waitForReleasedNode(runId: string, active: readonly NodeFacts[], deps: AdvanceDeps): Promise<void> | undefined {
+  const leases = deps.nodeInFlight && nodeLeases.get(deps.nodeInFlight);
+  if (!leases) return undefined;
+  const completions = active.flatMap((node) => {
+    const lease = leases.get(nodeInFlightKey(runId, node.id));
+    return lease ? [lease.done] : [];
+  });
+  if (!completions.length) return undefined;
+  const signal = deps.signal;
+  if (!signal) return Promise.race(completions);
+  if (signal.aborted) return Promise.resolve();
+  let abort!: () => void;
+  const stopped = new Promise<void>((resolve) => {
+    abort = resolve;
+    signal.addEventListener('abort', abort, { once: true });
+  });
+  return Promise.race([...completions, stopped]).finally(() => signal.removeEventListener('abort', abort));
 }
 
 /** 单节点运行的结果。失败时 `reason` 是给人看的一句解释，不是错误码。 */
 export interface RunNodeResult {
   ok: boolean;
   reason?: string;
+  code?: 'write_scope_busy'|'upstream_not_verified'|'reset_required';
 }
 
 /**
@@ -1265,20 +1345,27 @@ export async function runNode(
     return { ok: false, reason: '该节点正在执行，等这一次结束再来' };
   }
 
+  if(run.artifactGate && node.finishedAt && !node.failureReason)return {ok:false,code:'reset_required',reason:'请先重置已完成节点，使旧证据与下游结果一起失效。'};
+  const blocker=upstreamGateBlock(run,node);
+  if(blocker)return {ok:false,code:'upstream_not_verified',reason:blocker};
   const key = nodeInFlightKey(runId, nodeId);
   if (deps.nodeInFlight?.has(key)) {
     return { ok: false, reason: '该节点正在执行（已有一条派发在跑）' };
   }
 
-  deps.nodeInFlight?.add(key);
+  const conflict = activeNodes(run, deps).find((item) => item.id !== node.id && writeScopeConflict(item, node));
+  if (conflict) {
+    return { ok: false, code: 'write_scope_busy', reason: '写入范围与「' + conflict.title + '」重叠或未声明，请等该节点结束后再运行。' };
+  }
+  const release = reserveNode(deps, key);
   try {
     // node 是调用时刻的事实快照，与整轮推进里派发出去的那份同源：
     // 会话续跑与提示词都读它，单跑不该看到另一套上下文。
-    await executeNode(runId, node, deps);
+    await executeNode(runId, node, deps, 'manual');
   } finally {
     // 必须放 finally：执行层抛错时若不撤销标记，这个节点会永远被判成
     // 「正在执行」，从此既跑不了也重置不了。
-    deps.nodeInFlight?.delete(key);
+    release();
   }
 
   return { ok: true };
@@ -1341,7 +1428,9 @@ export async function advanceRun(
   deps: AdvanceDeps,
 ): Promise<AdvanceResult> {
   const executed: string[] = [];
-  const maxRounds = deps.maxRounds ?? 50;
+  // With conservative write scopes, even a healthy plan may need one round
+  // per node. Keep the default bounded without stranding large legacy plans.
+  const maxRounds = deps.maxRounds ?? Math.max(50, (deps.getRun(runId)?.nodeOrder.length ?? 0) * 3 + 1);
   let round = 0;
 
   while (round < maxRounds) {
@@ -1381,10 +1470,18 @@ export async function advanceRun(
     // 同一节点就会各起一个进程，两边的结局互相覆盖。
     // 并发度优先用运行自己的：用户在建这次运行时选了开几路，就得按几路跑。
     // 服务级配置只是缺省值（旧 journal 里没有这个字段）。
-    const batch = pickBatch(run, run.concurrency ?? deps.concurrency ?? DEFAULT_CONCURRENCY).filter(
-      (node) => !deps.nodeInFlight?.has(nodeInFlightKey(runId, node.id)),
-    );
+    const active = activeNodes(run, deps);
+    const batch = pickBatch(run, run.concurrency ?? deps.concurrency ?? DEFAULT_CONCURRENCY, active);
     if (batch.length === 0) {
+      // A manual worker may occupy all slots or the candidate's write set.
+      // Wait for an actual live lease (never old journal facts), then re-read
+      // dependencies before dispatch. This also covers a manual upstream node.
+      const waitingForWorker = waitForReleasedNode(runId, active, deps);
+      if (waitingForWorker) {
+        await waitingForWorker;
+        round -= 1;
+        continue;
+      }
       const waiting = pendingHumanWork(run);
       if (waiting.length > 0) {
         return { executed, stopped: 'awaiting_human' };
@@ -1398,11 +1495,11 @@ export async function advanceRun(
 
     const outcomes = await Promise.all(batch.map(async (node) => {
       const key = nodeInFlightKey(runId, node.id);
-      deps.nodeInFlight?.add(key);
+      const release = reserveNode(deps, key);
       try {
-        return await executeNode(runId, node, deps);
+        return await executeNode(runId, node, deps, 'automatic');
       } finally {
-        deps.nodeInFlight?.delete(key);
+        release();
       }
     }));
     executed.push(...batch.map((node) => node.id));

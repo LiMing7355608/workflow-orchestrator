@@ -1,0 +1,95 @@
+
+/* Product-wide light surfaces. Status colors, content and controls remain opaque. */
+:root {
+  --studio-control-radius: 10px;
+  --studio-edge: #dce5f1;
+  --studio-surface-shadow: 0 1px 2px #142d4b08, 0 5px 18px #142d4b06;
+  --studio-chrome-shadow: 0 3px 12px #1e3d6310;
+  --studio-glass: rgb(249 252 255 / .86);
+  --studio-wash:
+    radial-gradient(ellipse at 100% 0, #e6f1ff 0%, transparent 44rem),
+    radial-gradient(ellipse at 0 52%, #edf5f6 0%, transparent 39rem);
+}
+@layer components {
+  .studio-card { box-shadow: var(--studio-surface-shadow); }
+}
+.studio-shell { background-image: var(--studio-wash); }
+.studio-shell .studio-sidebar {
+  border-color: var(--studio-edge);
+  background-image: linear-gradient(158deg, #f9fbfe 0%, #f2f6fb 58%, #f5f9fd);
+}
+.studio-shell .studio-topbar {
+  border-color: var(--studio-edge);
+  background-color: #fbfcff;
+  box-shadow: var(--studio-chrome-shadow);
+}
+.studio-shell .studio-nav-item { border-radius: var(--studio-control-radius); }
+.studio-shell .studio-nav-item:hover { background-color: rgb(255 255 255 / .74); }
+.studio-shell .studio-nav-item[aria-current=page] {
+  background: linear-gradient(108deg, #e0edff 0%, #edf4ff 85%);
+  box-shadow: inset 0 0 0 1px #cbdcf4;
+}
+.studio-shell .studio-nav-marker { inset-inline-start: 2px; }
+.studio-shell .studio-button { border-radius: var(--studio-control-radius); }
+.studio-shell .studio-button.bg-primary:not(:disabled) {
+  background-image: linear-gradient(118deg, #235893 0%, #234572 100%);
+  box-shadow: 0 2px 4px #19395e29, inset 0 1px #ffffff24;
+}
+.studio-shell .studio-button.bg-primary:not(:disabled):hover {
+  background-image: linear-gradient(118deg, #1c4c84 0%, #1b3c67 100%);
+}
+.studio-shell .studio-button.bg-primary:not(:disabled):active { box-shadow: inset 0 1px 3px #142f5260; }
+.studio-shell .studio-control, .studio-shell .studio-search { border-radius: var(--studio-control-radius); }
+.studio-shell .run-focus:not([data-tone=warning]):not([data-tone=danger]) {
+  background: linear-gradient(90deg, #f2f7ff 0%, #fcfdff 48%, #fff);
+}
+.studio-shell .run-focus[data-tone=done] { background: linear-gradient(90deg, #f3fbf7 0%, #fcfdff 40%, #fff); }
+@media (min-width: 40rem) {
+  .studio-shell .studio-sidebar-header { padding-block: clamp(1rem, 2.2vh, 1.5rem) .85rem; }
+}
+@supports (backdrop-filter: blur(8px)) {
+  .studio-shell .studio-topbar {
+    background-color: var(--studio-glass);
+    backdrop-filter: blur(10px) saturate(1.15);
+  }
+  @media (max-width: 639px) {
+    .studio-shell .studio-sidebar {
+      background: var(--studio-glass);
+      backdrop-filter: blur(10px) saturate(1.12);
+    }
+  }
+}
+@media (width < 40rem) {
+  .studio-shell .studio-nav-marker { inset-inline-start: calc(50% - .65rem); }
+  .studio-shell .studio-nav-item[aria-current=page] { box-shadow: none; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .studio-shell, .studio-shell .studio-sidebar { background-image: none; }
+  .studio-shell .studio-sidebar, .studio-shell .studio-topbar { backdrop-filter: none; background-color: #fff; }
+  .studio-shell .studio-nav-item[aria-current=page] { background: #e4edfc; }
+  .studio-shell .studio-button.bg-primary:not(:disabled), .studio-shell .studio-button.bg-primary:not(:disabled):hover { background-image: none; }
+}
+@media (forced-colors: active) {
+  .studio-shell, .studio-shell .studio-sidebar, .studio-shell .studio-topbar,
+  .studio-shell .studio-nav-item:hover, .studio-shell .run-focus:not([data-tone=warning]):not([data-tone=danger]) {
+    background: Canvas; color: CanvasText; box-shadow: none; border-color: CanvasText; backdrop-filter: none;
+  }
+  .studio-shell .studio-nav-item[aria-current=page] { background: Canvas; color: LinkText; box-shadow: none; outline: 1px solid Highlight; outline-offset: -2px; }
+  .studio-shell .studio-button.bg-primary:not(:disabled), .studio-shell .studio-button.bg-primary:not(:disabled):hover { background-image: none; box-shadow: none; }
+}
+
+
+/* Run workspaces use the same shell language, while tabs retain their underline and pinned position. */
+.studio-shell .run-view-bar { background: #fbfdff; border-color: var(--studio-edge); }
+.studio-shell .run-view-tabs button { border-radius: 9px 9px 0 0; }
+.studio-shell .run-view-tabs button[aria-selected=true] { background: linear-gradient(180deg, #f7faff 6%, #eaf2fd 100%); }
+.studio-shell .run-view-tabs button:focus-visible { outline-offset: -3px; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .studio-shell .run-view-tabs button[aria-selected=true] { background: #e4edfc; }
+}
+@media (forced-colors: active) {
+  .studio-shell .run-view-bar, .studio-shell .run-view-tabs button[aria-selected=true] {
+    background: Canvas; color: CanvasText; border-color: CanvasText;
+  }
+  .studio-shell .run-view-tabs button[aria-selected=true]::after { background: Highlight; forced-color-adjust: none; }
+}

@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  advanceRun,
   DEFAULT_AGENT_PROFILES,
   nodeInFlightKey,
   reduce,
@@ -249,4 +250,89 @@ it.each([
   expect(called).toBe(true);
   if (expected) expect(h.events).toContainEqual(expect.objectContaining({type:'agent.output',kind:'status',chunk:expect.stringContaining('不会自动停止')}));
   expect(h.events).toContainEqual(expect.objectContaining({type:'node.failed',reason:expect.stringContaining('1200')}));
+});
+
+
+it('serializes overlapping writers across manual and automatic dispatch while an independent task uses a free slot', async () => {
+  const run = buildRun([
+    node({ id: 'a', type: 'implement', agentId: 'claude', files: ['Docs/Api.md'] }),
+    node({ id: 'b', type: 'implement', agentId: 'claude', files: ['docs\\api.md'] }),
+    node({ id: 'c', type: 'implement', agentId: 'claude', files: ['ui/screen.ts'] }),
+  ]);
+  const h = harness(run);
+  let entered!: () => void;
+  let finish!: () => void;
+  const atPrepare = new Promise<void>((resolve) => { entered = resolve; });
+  const prepareGate = new Promise<void>((resolve) => { finish = resolve; });
+  const starts: string[] = [];
+  h.deps.concurrency = 2;
+  h.deps.workspaceFor = () => ({
+    prepare: async (_runId, nodeId) => {
+      starts.push(nodeId);
+      if (nodeId === 'a') {
+        entered();
+        await prepareGate;
+      }
+      return '/tmp/' + nodeId;
+    },
+    release: async () => {},
+  });
+
+  const manual = runNode(run.id, 'a', h.deps);
+  await atPrepare; // no node.started event yet: the lease must already protect the path
+  const auto = advanceRun(run.id, h.deps);
+  try {
+    expect(await runNode(run.id, 'b', h.deps)).toMatchObject({ ok: false, code: 'write_scope_busy' });
+    await vi.waitFor(() => expect(starts).toEqual(['a', 'c']));
+    await vi.waitFor(() => expect(h.state().runs[run.id]?.nodes.c?.finishedAt).toBeTruthy());
+    expect(h.events.find(event => event.type === 'node.started' && event.nodeId === 'b')).toBeUndefined();
+  } finally {
+    finish();
+    await manual;
+    await auto;
+  }
+  expect(starts).toEqual(['a', 'c', 'b']);
+  expect(h.deps.nodeInFlight?.size).toBe(0);
+  expect(h.events.findIndex(event => event.type === 'node.completed' && event.nodeId === 'a'))
+    .toBeLessThan(h.events.findIndex(event => event.type === 'node.started' && event.nodeId === 'b'));
+});
+
+it('can stop an automatic run while its only writable path is held by a manual action', async () => {
+  const run = buildRun([
+    node({ id: 'a', type: 'implement', agentId: 'claude', files: ['api/'] }),
+    node({ id: 'b', type: 'implement', agentId: 'claude', files: ['api/router.ts'] }),
+  ]);
+  let finish!: () => void;
+  const gate = new Promise<void>((resolve) => { finish = resolve; });
+  const h = harness(run, { gate });
+  const manual = runNode(run.id, 'a', h.deps);
+  const controller = new AbortController();
+  const automatic = advanceRun(run.id, { ...h.deps, signal: controller.signal });
+  try {
+    controller.abort();
+    expect(await automatic).toMatchObject({ stopped: 'cancelled', executed: [] });
+    expect(h.events.some(event => event.type === 'node.started' && event.nodeId === 'b')).toBe(false);
+  } finally {
+    finish();
+    await manual;
+  }
+});
+
+it('does not stop after 50 rounds when a large legacy plan requires serial writes', async () => {
+  const run = buildRun(Array.from({ length: 56 }, (_, index) =>
+    node({ id: 'writer-' + index, type: 'implement', agentId: 'claude' })));
+  const h = harness(run);
+  const result = await advanceRun(run.id, h.deps);
+  expect(result.executed).toHaveLength(56);
+  expect(h.state().runs[run.id]?.completedAt).toBeTruthy();
+});
+
+it('does not count a pending human approval as a running worker slot', async () => {
+  const run = buildRun([
+    node({ id: 'approval', type: 'approval', startedAt: AT }),
+    node({ id: 'writer', type: 'implement', agentId: 'claude', files: ['a.txt'] }),
+  ]);
+  const h = harness(run);
+  h.deps.concurrency = 1;
+  expect(await advanceRun(run.id, h.deps)).toEqual({ executed: ['writer'], stopped: 'awaiting_human' });
 });

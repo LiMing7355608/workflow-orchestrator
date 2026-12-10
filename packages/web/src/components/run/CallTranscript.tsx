@@ -4,7 +4,7 @@ import { modelLabel } from '../agents/AgentModelField';
 import { compactOutput, replyFromOutput } from '../../lib/agent-output';
 import { fetchAgentActivity } from '../../lib/api';
 import { outputTimes } from '../../lib/live-run-output';
-import { phaseLabel, toolDuration } from './PublicRunOutput';
+import { phaseLabel, toolDuration } from './event-display';
 import { formatDateTime } from '../../lib/format';
 import { eventToolLabel } from '../../lib/workflow-meta';
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
@@ -72,7 +72,7 @@ export function CallTranscript({ initial, run, onShowAll, allLabel = '编排器�
             <summary className="cursor-pointer text-[11px] text-muted">{item.kind === 'tool'
               ? phaseLabel(item) + ' · ' + eventToolLabel(item) + (toolDuration(item) ? ' · '+toolDuration(item) : '') : item.kind === 'summary' ? '模型公开摘要' : item.kind === 'error' ? '调用错误' : item.kind === 'status' ? '工作流状态' : '过程输出'}
               {' · ' + formatDateTime(item.at)}</summary>
-            <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-ink [overflow-wrap:anywhere]">{item.kind === 'tool' ? eventToolLabel(item) : item.message}</p>
+            {item.kind === 'summary' ? <AgentReply text={item.message}/> : <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-ink [overflow-wrap:anywhere]">{item.kind === 'tool' ? eventToolLabel(item) : item.message}</p>}
           </details>
         </li>)}
       </ul>

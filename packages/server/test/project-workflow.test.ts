@@ -6,6 +6,7 @@ import type { AgentRunner } from '@orchestrator/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp, type AppContext } from '../src/app.js';
 import { RunStore } from '../src/store.js';
+import { projectOutputPath } from '../src/project-files.js';
 import { saveIntegratedDelivery } from '../src/deliveries.js';
 
 const apps: AppContext[] = [];
@@ -212,13 +213,21 @@ describe('项目级运行与规格访谈', () => {
     expect(implementationCalls).toBe(0);
     const revision = store.snapshot.runs[runId]!.planDraft!.revision;
     const roleUrl = runUrl + '/roles/product/messages';
-    const ask = await app.inject({ method: 'POST', url: roleUrl, payload: { text: '核对公告边界' } });
+    const assigned = (await app.inject(roleUrl)).json().agent.id;
+    const bindings = (await app.inject(runUrl+'/members/'+encodeURIComponent(assigned)+'/channels')).json();
+    expect(bindings.channels).toContainEqual({kind:'role',id:'product',title:'产品经理',available:true});
+    expect(JSON.stringify(bindings)).not.toContain('"messages"');
+    expect((await app.inject(runUrl+'/members/not-assigned/channels')).json().channels).toEqual([]);
+    const mismatch = await app.inject({method:'POST',url:roleUrl,payload:{text:'不能错发',expectedAgentId:'not-assigned'}});
+    expect(mismatch.statusCode).toBe(409);
+    const ask = await app.inject({ method: 'POST', url: roleUrl, payload: { text: '核对公告边界', expectedAgentId:assigned } });
     expect(ask.statusCode, ask.body).toBe(200);
     expect((await app.inject(roleUrl)).json()).toMatchObject({
       pending: false,
       messages: [{ role: 'user', text: '核对公告边界' }, { role: 'agent', text: '## 产品建议\n先确认离线范围。' }],
     });
-    expect((await app.inject(runUrl + '/roles/engineering/messages')).json().messages).toEqual([]);
+    expect((await app.inject(roleUrl+'?view=binding')).json()).toMatchObject({agent:{id:assigned},messages:[]});
+    for (const other of ['engineering','review']) expect((await app.inject(runUrl + '/roles/'+other+'/messages')).json().messages).toEqual([]);
     expect(store.snapshot.runs[runId]?.planDraft?.revision).toBe(revision);
     expect((await app.inject({ method: 'POST', url: runUrl + '/nodes/implement/messages', payload: { text: '旧接口' } })).statusCode).toBe(404);
 
@@ -252,7 +261,7 @@ describe('项目级运行与规格访谈', () => {
       expect.objectContaining({ source: 'agent', nodeId: 'implement' }),
       expect.objectContaining({ source: 'agent', nodeId: 'review' }),
     ]));
-    const blockedResult = join(root, 'workflow-output', runId, 'result');
+    const blockedResult = await projectOutputPath(root, runId, 'result');
     await writeFile(blockedResult, '暂时挡住最终交付目录');
     expect((await app.inject({ method: 'POST', url: '/api/runs/' + runId + '/nodes/accept/approval', payload: {
       decision: 'approve', actor: '学生',
@@ -277,9 +286,13 @@ describe('项目级运行与规格访谈', () => {
     expect((await app.inject(entry + '&path=..%2Foriginal.txt')).statusCode).toBe(404);
     expect((await app.inject(entry.replace(implementation.revision, 'stale') + '&path=index.html')).statusCode).toBe(404);
     const integrated = store.snapshot.runs[runId]!.nodes.integrate!.delivery!;
-    const visible = join(root, 'workflow-output', runId);
-    expect(await readFile(join(visible, 'tasks', 'implement', implementation.revision, 'index.html'), 'utf8')).toContain('<title>公告</title>');
-    const result = join(visible, 'result', integrated.revision);
+    const visible = await projectOutputPath(root, runId);
+    expect(visible).toMatch(/公告工具-[a-f0-9]{16}$/);
+    const taskDir = await projectOutputPath(root, runId, 'tasks', 'implement', implementation.revision);
+    expect(taskDir).toContain('实现并保存公告-');
+    expect((await app.inject(runUrl + '/blackboard')).json().nodeDirectories.implement.task).toBe(taskDir);
+    expect(await readFile(join(await projectOutputPath(root, runId, 'tasks', 'implement', implementation.revision), 'index.html'), 'utf8')).toContain('<title>公告</title>');
+    const result = await projectOutputPath(root, runId, 'result', integrated.revision);
     expect(await readFile(join(result, 'index.html'), 'utf8')).toContain('<title>公告</title>');
     expect((await app.inject(runUrl + '/blackboard')).json()).toMatchObject({ deliveryDirectory: visible, resultDirectory: result });
     expect((await app.inject('/api/runs/' + runId + '/plan-files/plan.json')).json().nodes[0].deliverables[0].path).toBe('index.html');
@@ -352,14 +365,15 @@ describe('项目级运行与规格访谈', () => {
     await vi.waitFor(async () => expect(await read()).toMatchObject({ status: 'failed', failureReason: 'Agent 连续 300 秒未输出执行进度',
       recovery: { storage: 'project', fileCount: 1 } }), { timeout: 7000 });
     const source = await read();
-    const saved = join(root, 'workflow-output', started.json().id, 'recovery', 'implement', source.recovery.revision);
+    const saved = await projectOutputPath(root, started.json().id, 'recovery', 'implement', source.recovery.revision);
+    expect((await app.inject(url + '/blackboard')).json().nodeDirectories.implement.recovery).toBe(saved);
     expect(await readdir(saved)).toEqual(['index.html']);
     expect(await readFile(join(saved, 'index.html'), 'utf8')).toBe('离线公告原型');
     await vi.waitFor(async () => expect((await app.inject({ method: 'POST', url: url + '/retry-failed' })).statusCode).toBe(200));
     await vi.waitFor(async () => expect(await read()).toMatchObject({ status: 'completed', delivery: { storage: 'project', fileCount: 2 } }),
       { timeout: 7000 });
     const done = await read();
-    const files = join(root, 'workflow-output', started.json().id, 'tasks', 'implement', done.delivery.revision);
+    const files = await projectOutputPath(root, started.json().id, 'tasks', 'implement', done.delivery.revision);
     expect((await readdir(files)).sort()).toEqual(['TEST.md', 'index.html']);
     expect(await readFile(join(files, 'TEST.md'), 'utf8')).toBe('检查离线打开');
   }, 20_000);

@@ -101,13 +101,25 @@ it('parallel DAG → deterministic rejection/rework → active cancellation + se
     expect(app.store.eventsForRun(first).filter(e=>e.type==='review.verdict'&&e.nodeId==='page-check').map(e=>'verdict' in e&&e.verdict)).toEqual(['changes_requested','approved']);
     const publishedPages=app.store.eventsForRun(first).flatMap(e=>e.type==='node.completed'&&e.nodeId==='page'?[e.publishedCommit]:[]);
     expect(reviewedShas).toEqual(publishedPages);expect(new Set(reviewedShas).size).toBe(2);
+    const recorded = app.store.snapshot.runs[first]?.nodes;
+    const reviewedDispatch = recorded?.['page-check']?.dispatch;
+    expect(recorded?.page?.dispatch).toMatchObject({trigger:'automatic',agentId:'codex',policy:'accept-edits'});
+    expect(reviewedDispatch).toMatchObject({trigger:'automatic',agentId:'codex',policy:'default'});
+    expect(recorded?.['page-check']?.verdict).toBe('approved');
+    expect(recorded?.page?.handoff).toMatchObject({ version:1, declared:{writeFiles:['index.html'],acceptance:['Read the committed file']},
+      observed:{publishedCommit:publishedPages.at(-1),delivery:{files:[{path:'index.html'}]}} });
+    expect(recorded?.['page-check']?.handoff?.consumedInputs).toEqual([{ nodeId:'page', commit:publishedPages.at(-1) }]);
     phase='stop during active work, reopen journal, resume, human gate';
     expect((await post('/api/runs/'+first+'/stop')).statusCode).toBe(200);
     expect(abortedPack).toBe(true);
     await wait(()=>expect(app!.store.eventsForRun(first).some(e=>e.type==='node.interrupted'&&e.nodeId==='pack')).toBe(true));
     await app.app.close();app=undefined;app=await boot();
+    const replayed = (await app.app.inject('/api/runs/'+first)).json().nodes;
+    expect(replayed.find((n:{ id:string })=>n.id==='page-check')).toMatchObject({reviewVerdict:'approved',dispatch:reviewedDispatch});
+    expect(replayed.find((n:{ id:string })=>n.id==='pack')).not.toHaveProperty('dispatch');
     expect(app.store.snapshot.runs[first]?.pausedAt).toBeTruthy();
     expect(app.store.snapshot.runs[first]?.nodes.pack?.interruptedAt).toBeTruthy();
+    expect(app.store.snapshot.runs[first]?.nodes['page-check']?.handoff?.consumedInputs).toEqual([{ nodeId: 'page', commit: publishedPages.at(-1) }]);
     expect((await post('/api/runs/'+first+'/resume')).statusCode).toBe(200);
     await wait(()=>expect(app!.store.snapshot.approvals.some(a=>a.runId===first&&a.status==='pending')).toBe(true));
     expect(app.store.snapshot.approvals.find(a=>a.runId===first&&a.status==='pending')?.nodeId).toBe('gate');expect(app.store.snapshot.runs[first]?.completedAt).toBeFalsy();

@@ -10,7 +10,7 @@ export function runCue(run: Pick<WorkflowRunDetail, 'status' | 'nodes' | 'planDr
   const { nodes, status } = run;
   const paused = status === 'paused';
   if (paused) return { title: '运行已暂停', detail: '先看停止前的记录；需要恢复时使用顶部的「继续」。', link: '看停止记录', target: 'events', tone: 'warning' };
-  if (status === 'completed') return { title: '运行已结束', detail: '回看各节点的交付与审查记录。完成状态不等于所有验收均已实测。', link: '看任务记录', target: 'plan', tone: 'done' };
+  if (status === 'completed') return { title: '运行已结束', detail: '运行结束不代表所有验收均已实测。', link: '查看交付', target: 'plan', tone: 'done' };
   const approval = nodes.find(n => n.status === 'waiting_approval');
   if (approval) return { title: '需要你的决定', detail: approval.title, link: '查看审批节点', target: 'node', nodeId: approval.id, tone: 'warning' };
   const failed = nodes.find(n => n.status === 'failed');

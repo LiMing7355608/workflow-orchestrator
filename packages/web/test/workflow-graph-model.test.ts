@@ -33,3 +33,11 @@ it('does not mark a satisfied edge of a join as unexecuted or prematurely execut
   expect(dependencyState('completed','completed')).toBe('passed');
   expect(dependencyState('completed',undefined)).toBe('pending');
 });
+
+import { prerequisitesFor } from '../src/components/run/workflow-graph-model';
+it('deduplicates prerequisites and never infers readiness from partial or missing parents', () => {
+  const states = new Map([['a', {status: 'completed' as const}], ['b', {status: 'failed' as const}]]);
+  expect(prerequisitesFor('x', ['a','missing'], [{source:'a',target:'x'},{source:'b',target:'x'}], states))
+    .toEqual({total:3, met:1, stopped:1, unknown:1});
+  expect(prerequisitesFor('start', [], [], states)).toEqual({total:0, met:0, stopped:0, unknown:0});
+});

@@ -1,0 +1,22 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, it } from 'vitest';
+import { NodeRetryPreviewButton, RetryScopeSummary } from '../src/components/run/NodeRetryPreview';
+
+it('distinguishes the selected task, invalid evidence, waiting dependants and independent task', () => {
+  const markup = renderToStaticMarkup(<RetryScopeSummary preview={{ nodeId: 'calculator', token: 'server-token', allowed: true, nodes: [
+    { id: 'calculator', title: '计算器', status: 'failed', effect: 'retry' },
+    { id: 'review', title: '集成复核', status: 'completed', effect: 'invalidate' },
+    { id: 'approval', title: '人工放行', status: 'pending', effect: 'wait' },
+    { id: 'docs', title: '独立文档', status: 'completed', effect: 'preserve' },
+  ] }} />);
+  expect(markup).toContain('已有结果作废');
+  expect(markup).toContain('下游等待');
+  expect(markup).toContain('保持不变');
+  expect(markup).toContain('独立文档');
+  expect(markup).not.toContain('server-token');
+});
+it('has no confirm action before an authoritative preview', () => {
+  const markup = renderToStaticMarkup(<NodeRetryPreviewButton runId="example" nodeId="calculator" />);
+  expect(markup).toContain('预览重跑');
+  expect(markup).not.toContain('确认重跑此节点');
+});

@@ -1,3 +1,4 @@
+import { RoundedSelect } from '../ui/RoundedSelect';
 import { Check, ChevronDown, CircleHelp, FileText, MessageSquare, Scale, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import type { MeetingReviewRound, MeetingView } from '../../types/operations';
@@ -44,11 +45,11 @@ export function MeetingReview({ room, onIntervene }: { room: MeetingView; onInte
     <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
       <h2 className="flex items-center gap-2 text-sm font-semibold text-ink"><Scale className="size-4 text-accent" />提案与复核</h2>
       <div className="flex flex-wrap items-center gap-2">
-        {all.length > 1 && <select className="studio-control studio-control-small"
+        {all.length > 1 && <RoundedSelect className="studio-control studio-control-small"
           aria-label="查看复核轮次" value={selected} onChange={(event) => setSelected(event.target.value)}>
           <option value="">最新一轮</option>
           {all.map((item) => <option key={item.number} value={item.number}>第 {item.number} 轮</option>)}
-        </select>}
+        </RoundedSelect>}
         {decision && <Badge tone={updated || decision.outcome === 'needs_human' || decision.outcome === 'unresolved' ? 'amber' :
           decision.outcome === 'converged' ? 'green' : 'blue'} dot>
           {updated && current ? '收到新约束，待重审' : decisionLabels[decision.outcome]}

@@ -7,13 +7,17 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { sendOrchestratorMessage, stopRun, resumeRun } from '../../lib/api';
-import { progressFor } from '../../lib/agent-output';
+import './workflow-chat.css';
+import { useApiResource, useLiveRefresh } from '../../lib/use-api';
+import { fetchRoleMessages, sendOrchestratorMessage, stopRun, resumeRun } from '../../lib/api';
+import { ConversationProgress } from './ConversationProgress';
+import { ReplyScope } from './AgentReply';
 import { cn } from '../../lib/cn';
 import { trapTabKey } from '../../lib/focus-trap';
 import type { BadgeTone } from '../ui/Badge';
 import { Badge } from '../ui/Badge';
 import type { WorkflowRunDetail } from '../../types/workflow';
+import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
 import type { AgentInterval, RunRole } from '../../types/operations';
 import { Button } from '../ui/Button';
 import { CallTranscript } from './CallTranscript';
@@ -72,8 +76,8 @@ export function OrchestratorPanel({
   // createPortal 在渲染期调用：面板由页面深处的按钮触发，父级链上到处是
   // `overflow-hidden`（画布、右栏、页面根容器），留在原地一定会被裁掉。
   return createPortal(
-    <PanelSurface key={focusCall?.id ?? initialScope ?? 'control'} run={run} focusCall={focusCall} initialScope={initialScope}
-      onClose={onClose} onRunChanged={onRunChanged} />,
+    <ReplyScope run={run}><PanelSurface key={focusCall?.id ?? initialScope ?? 'control'} run={run} focusCall={focusCall} initialScope={initialScope}
+      onClose={onClose} onRunChanged={onRunChanged} /></ReplyScope>,
     document.body,
   );
 }
@@ -160,6 +164,20 @@ function PanelSurface({
   const [entered, setEntered] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [scope, setScope] = useState<RunRole | 'control'>(initialScope ?? 'control');
+  const [directoryOpen,setDirectoryOpen]=useState(false);
+  const directoryRef=useRef<HTMLButtonElement>(null);
+  const directoryOpenRef=useRef(false);
+  directoryOpenRef.current=directoryOpen;
+  const directoryId=useId();
+  const bindings=useApiResource(async()=>Object.fromEntries(await Promise.all(roleScopes.map(async role=>{
+    const view=await fetchRoleMessages(run.id,role,true);
+    return [role,view?{agent:view.agent,available:view.available}:null] as const;
+  }))),null);
+  useLiveRefresh(bindings.source==='live',bindings.reload,{runId:run.id,accepts:({raw})=>raw?.type==='dag.amended'||raw?.type==='run.frozen'});
+  const coordinator=run.coordinator?{id:run.coordinator.agentId,label:run.coordinator.agentLabel,logo:run.coordinator.agentLogo,model:run.coordinator.model}:undefined;
+  const active=scope==='control'?coordinator:bindings.data?.[scope]?.agent;
+  const descriptions={control:'协调流程与依赖',product:'澄清需求与验收范围',engineering:'讨论实现与交付',review:'核对证据与风险'};
+  function pickRole(next:typeof scope){setScope(next);setDirectoryOpen(false);if(directoryOpen)directoryRef.current?.focus();}
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState(false);
   const [changing, setChanging] = useState(false);
@@ -203,6 +221,7 @@ function PanelSurface({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if(directoryOpenRef.current){event.stopPropagation();setDirectoryOpen(false);directoryRef.current?.focus();return;}
         // 面板里可能还有一段没发出去的话，Esc 只负责关面板，不往上冒
         event.stopPropagation();
         closeRef.current();
@@ -331,13 +350,13 @@ function PanelSurface({
 
       <div
         ref={panelRef}
-        role="dialog"
+        role="dialog" data-flow-dialogue=""
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
         style={{
-          width: 'min(880px, 92vw)',
+          width: 'min(1050px, 95vw)',
           height: 'min(92dvh, 780px)',
           // 与节点详情同一层抬升：其余面板靠边框分层，浮层需要一点影子把
           // 「盖在上面」这件事说清楚
@@ -348,48 +367,22 @@ function PanelSurface({
           entered ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0',
         )}
       >
-        <header className="shrink-0 border-b border-line px-5 pb-3 pt-4">
-          <div className="flex items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-accent-soft text-accent"
-            >
-              <MessageSquare className="h-3.5 w-3.5" strokeWidth={1.8} />
-            </span>
-            <span className="text-[11px] text-muted">流程对话</span>
-            <Badge tone={stage.tone} dot>
-              {stage.label}
-            </Badge>
-            <button
-              type="button"
-              aria-label="关闭流程对话"
-              title="关闭（Esc）"
-              onClick={onClose}
-              className="ml-auto grid h-7 w-7 shrink-0 place-items-center rounded-md text-passive transition-colors hover:bg-subtle hover:text-ink"
-            >
-              <X className="h-4 w-4" strokeWidth={1.8} />
-            </button>
+        <header data-flow-dialogue-identity={scope} data-agent-tone={agentTone(active?.id)} className="agent-brand-surface shrink-0 border-b border-line px-4 py-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-3">
+            {active?<AgentAvatar agentId={active.id} src={scope==='control'?coordinator?.logo:undefined} label={active.label} className="size-10 shrink-0"/>:<MessageSquare aria-hidden="true" className="size-6 shrink-0 text-muted"/>}
+            <div className="min-w-0 flex-1">
+              <h2 id={titleId} className="truncate text-base font-semibold">{scope==='control'?'总控':roleLabels[scope]} · 流程对话</h2>
+              <p className="truncate text-xs text-muted" title={run.title}>{run.title}</p>
+              {active&&<p className="mt-1 truncate text-xs text-muted">{active.label}{active.model&&<span className="ml-2 font-mono">{active.model}</span>}</p>}
+            </div>
+            <Badge tone={stage.tone} dot>{stage.label}</Badge>
+            <button type="button" ref={directoryRef} className="workflow-role-trigger" aria-controls={directoryId} aria-expanded={directoryOpen} onClick={()=>setDirectoryOpen(!directoryOpen)}>切换角色</button>
+            <button type="button" aria-label="关闭流程对话" title="关闭（Esc）" onClick={onClose} className="grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-subtle"><X className="size-4"/></button>
           </div>
-
-          <h2
-            id={titleId}
-            className="mt-2 truncate text-[17px] font-medium leading-6 text-ink"
-          >
-            {run.title}
-          </h2>
-          <nav aria-label="流程对话层级" className="mt-2 flex flex-wrap items-center gap-1">
-            <Button size="sm" variant={scope === 'control' ? 'secondary' : 'ghost'} aria-pressed={scope === 'control'}
-              onClick={() => setScope('control')}>总控</Button>
-            {scope === 'control' && canControl && <Button size="sm" variant="secondary" disabled={changing} onClick={() => void changeRunState()}>
-              {changing ? '处理中…' : run.status === 'paused' ? '继续整个运行' : '停止整个运行'}
-            </Button>}
-            <span className="mx-1 h-4 w-px bg-line" aria-hidden="true" />
-            {roleScopes.map((role) => <Button key={role} size="sm" variant={role === scope ? 'secondary' : 'ghost'}
-              aria-pressed={role === scope} onClick={() => setScope(role)}>{roleLabels[role]}</Button>)}
-          </nav>
-          <p className="mt-1 text-[11px] text-muted">关闭窗口仅离开查看，不会停止后台任务。</p>
         </header>
-
+        <div className="workflow-chat-body">
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="当前对话">
+        {scope==='control' && canControl && <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-2 text-xs text-muted"><span>关闭窗口不会停止后台任务。</span><Button size="sm" variant="secondary" disabled={changing} onClick={()=>void changeRunState()}>{changing?'处理中…':run.status==='paused'?'继续整个运行':'停止整个运行'}</Button></div>}
         {scope === 'control' ? <>
         {banner ? (
           <div
@@ -420,8 +413,6 @@ function PanelSurface({
         >
           {focusCall && !initialScope && !showAll ? <CallTranscript initial={focusCall} run={run} onShowAll={() => setShowAll(true)} /> :
           <ul className="space-y-4">
-            {progressFor(run.events, 'control', 6).map((e) =>
-              <li key={'progress-' + e.id} className="text-xs text-muted">{new Date(e.at).toLocaleTimeString()} · {e.label}</li>)}
             {run.conversation.map((entry) => (
               <li key={entry.id}>
                 {/* 视觉语言与节点会话共用一份实现，见 ConversationBubbles */}
@@ -432,6 +423,7 @@ function PanelSurface({
                 />
               </li>
             ))}
+            <li><ConversationProgress events={run.events} scope="control" limit={6}/></li>
             {echo ? (
               <li>
                 <QueuedHuman text={echo} />
@@ -490,7 +482,7 @@ function PanelSurface({
                   className="h-3 w-3 animate-spin text-accent"
                   strokeWidth={2}
                 />
-                编排器思考中…
+                等待编排器回复…
               </span>
             ) : error ? (
               <span className="text-danger">{error}</span>
@@ -504,6 +496,18 @@ function PanelSurface({
           setScope('control');
           requestAnimationFrame(() => inputRef.current?.focus());
         }} />}
+        </section>
+        {directoryOpen&&<button type="button" aria-label="收起角色目录" className="workflow-role-scrim" onClick={()=>{setDirectoryOpen(false);directoryRef.current?.focus();}}/>}
+        <nav id={directoryId} data-workflow-role-directory="" data-flow-dialogue-switcher="" data-open={directoryOpen} aria-label="流程对话层级" className="workflow-role-directory">
+          <p className="mb-2 px-2 text-xs font-semibold text-muted">本次运行 · 对话角色</p>
+          {(['control',...roleScopes] as const).map(id=>{
+            const person=id==='control'?coordinator:bindings.data?.[id]?.agent;
+            return <button key={id} data-workflow-role={id} data-flow-dialogue-role={id} type="button" aria-label={id==='control'?'总控':roleLabels[id]} aria-pressed={scope===id} onClick={()=>pickRole(id)}>
+              <AgentAvatar agentId={person?.id} src={id==='control'?coordinator?.logo:undefined} label={person?.label??'未配置'} className="size-8 shrink-0"/>
+              <span className="min-w-0"><strong className="block truncate text-sm">{id==='control'?'总控':roleLabels[id]}</strong><span className="block text-xs text-muted">{descriptions[id]}</span><small className="block truncate text-muted" title={person?.model}>{person?[person.label,person.model].filter(Boolean).join(' · '):id==='control'?'未记录执行端':bindings.loading?'读取中…':bindings.data?.[id]?'未配置':'绑定未读取'}</small></span>
+            </button>;
+          })}
+        </nav></div>
       </div>
     </div>
   );

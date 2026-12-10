@@ -5,6 +5,7 @@ import { Notice } from '../ui/Workspace';
 import { SidebarSplitter } from './SidebarSplitter';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
+import { useWorkspaceShortcuts, WorkspaceShortcuts } from './WorkspaceShortcuts';
 import './desktop-chrome.css';
 
 declare global {
@@ -21,6 +22,7 @@ declare global {
 
 export function AppShell() {
   const { pathname } = useLocation();
+  const shortcuts = useWorkspaceShortcuts();
   const isRunDetail = /^\/runs\/[^/]+\/?$/.test(pathname);
 
   const windowsChrome = typeof window !== 'undefined'
@@ -38,10 +40,10 @@ export function AppShell() {
         </div>
       ) : null}
       <a href="#workspace-content" className="studio-skip sr-only rounded-lg bg-surface p-2 text-accent focus:not-sr-only focus:fixed focus:left-4 focus:top-4">跳到主要内容</a>
-      <Sidebar />
+      <Sidebar openShortcuts={shortcuts.open} />
       <SidebarSplitter />
       <div className="studio-shell-body">
-        {isRunDetail ? null : <Topbar />}
+        {isRunDetail ? null : <Topbar openShortcuts={shortcuts.open} />}
         <main
           id="workspace-content"
           tabIndex={-1}
@@ -55,6 +57,7 @@ export function AppShell() {
             <Outlet />
           </Suspense>
         </main>
+        <WorkspaceShortcuts {...shortcuts} />
       </div>
     </div>
   );
