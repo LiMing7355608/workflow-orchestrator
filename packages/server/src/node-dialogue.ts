@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { findAgent, type AgentProfile, type AgentRunner, type OrchestratorEvent } from '@orchestrator/core';
 import { z } from 'zod';
+import {visibleToExecution} from './diff-comments.js';
 import type { RunStore } from './store.js';
 import { runTextTurn, supportsModel } from './text-turn.js';
 import { TempDirWorkspace } from './workspace.js';
@@ -64,7 +65,7 @@ export function registerNodeDialogueRoutes(app: FastifyInstance, options: Option
       type: 'node.message', runId, nodeId, at: new Date().toISOString(), role, text: content,
       ...(dialogueOnly ? { dialogueOnly: true } : {}),
     } as OrchestratorEvent);
-    const history = store.eventsForRun(runId).flatMap((event) =>
+    const history = store.eventsForRun(runId).filter(e=>visibleToExecution(e,run)).flatMap((event) =>
       event.type === 'node.message' && event.nodeId === nodeId
         ? [{ role: event.role, text: event.text.slice(0, 2000) }] : []).slice(-12);
     const agent = node.agentId && findAgent(node.agentId, options.getCatalog());

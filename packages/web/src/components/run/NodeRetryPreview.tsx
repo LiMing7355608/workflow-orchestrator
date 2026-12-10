@@ -1,6 +1,6 @@
 import { ArrowRight, GitBranch, Play } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { fetchNodeRetryPreview, retryFailedNode, type NodeRetryPreview } from '../../lib/api';
+import { fetchNodeRetryPreview, retryFailedNode, type NodeRetryPreview, type PullRetryGuard } from '../../lib/api';
 import { nodeStatusMeta } from '../../lib/workflow-meta';
 import { Button } from '../ui/Button';
 
@@ -32,11 +32,12 @@ export function RetryScopeSummary({ preview }: { preview: NodeRetryPreview }) {
   </div>;
 }
 
-export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled }: {
+export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled, prGuard }: {
   runId: string;
   nodeId: string;
   onDone?: () => void;
   disabled?: boolean;
+  prGuard?: PullRetryGuard;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const headingId = useId();
@@ -84,7 +85,7 @@ export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled }: {
     setSubmitting(true);
     setError(undefined);
     try {
-      const response = await retryFailedNode(runId, nodeId, preview.token);
+      const response = await retryFailedNode(runId, nodeId, preview.token, prGuard);
       const node = response.run.nodes.find((item) => item.id === nodeId);
       if (node?.failureReason) setResultMessage('本次重跑仍未通过：' + node.failureReason);
       dialogRef.current?.close();
