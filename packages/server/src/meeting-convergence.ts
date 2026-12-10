@@ -22,6 +22,12 @@ interface FocusedMeeting<T extends Participant> {
 
 const keyIssues = 4;
 
+async function finishCalls(calls: Promise<void>[]) {
+  const results = await Promise.allSettled(calls);
+  const failure = results.find((result) => result.status === 'rejected');
+  if (failure?.status === 'rejected') throw failure.reason;
+}
+
 function chooseReviewer<T extends Participant>(issue: DecisionIssue, roles: T[], previous?: string) {
   const origins = new Set(issue.sources.map(({ author }) => author));
   const independent = roles.filter(({ name }) => !origins.has(name));
@@ -62,7 +68,7 @@ export async function runFocusedMeeting<T extends Participant>(io: FocusedMeetin
 
   if (io.get().phase === 'independent') {
     const completed = new Set(io.get().reviews.map(({ author }) => author));
-    await Promise.all(roles.filter(({ name }) => !completed.has(name)).map(async (role) => {
+    await finishCalls(roles.filter(({ name }) => !completed.has(name)).map(async (role) => {
       const result = await tryCall(role, '独立评审 · ' + role.name, role.responsibility, [
         'WORKFLOW_MEETING_INDEPENDENT_JSON',
         '独立设计和评审给定议题。你只看到用户材料。用简短 Markdown 给出首选方案和验收方向。',
@@ -96,10 +102,15 @@ export async function runFocusedMeeting<T extends Participant>(io: FocusedMeetin
         if (findings.length && !result) review.warnings.push('主持未返回争议归并，按照独立评审原始问题保留。');
       });
     }
+    if (!io.get().investigationTarget) {
+      await io.save((review) => {
+        review.investigationTarget = (review.issues ?? []).filter((issue) => issue.impact !== 'minor' &&
+          (issue.kind !== 'human' || issue.input) && !review.investigated.includes(issue.id)).slice(0, keyIssues).map(({ id }) => id);
+      });
+    }
     const review = io.get();
-    const target = (review.issues ?? []).filter((issue) => issue.impact !== 'minor' && (issue.kind !== 'human' || issue.input) &&
-      !review.investigated.includes(issue.id)).slice(0, keyIssues);
-    await Promise.all([...partition(roles, target, review, false)].map(async ([role, issues]) => {
+    const target = (review.issues ?? []).filter((issue) => review.investigationTarget?.includes(issue.id));
+    await finishCalls([...partition(roles, target, review, false)].map(async ([role, issues]) => {
       const result = await tryCall(role, '关键争议核查 · ' + role.name, '只核对分配给本角色的争议', [
         'WORKFLOW_MEETING_INVESTIGATE_JSON',
         '逐项核对指定议题，使用真实材料，给出可证伪的判断、信息缺口和应如何修改。外部事实缺材料时明确写出缺口。',
@@ -153,7 +164,7 @@ export async function runFocusedMeeting<T extends Participant>(io: FocusedMeetin
   const affected = (candidate.issues ?? []).filter((issue) => issue.impact !== 'minor' &&
     (issue.kind === 'design' || issue.kind === 'human' && issue.input) && candidate.investigations.some(({ issueId }) => issueId === issue.id));
   const tasks = candidate.plan?.tasks ?? [];
-  if (tasks.length) await Promise.all([...partition(roles, affected, candidate, true)].map(async ([role, issues]) => {
+  if (tasks.length) await finishCalls([...partition(roles, affected, candidate, true)].map(async ([role, issues]) => {
     const allowed = new Set(issues.map(({ id }) => id));
     const revised = tasks.filter((task) => task.issueIds.some((id) => allowed.has(id)));
     if (!revised.length) {

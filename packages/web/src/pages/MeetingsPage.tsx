@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUpRight, MessageCircle, Pause, Play, Plus, Settings2, UsersRound } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, FastForward, MessageCircle, Pause, Play, Plus, Settings2, UsersRound } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { modelLabel } from '../components/agents/AgentModelField';
@@ -17,8 +17,8 @@ import { Button, buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { MarkdownDocument, MarkdownText } from '../components/ui/MarkdownDocument';
 import { ReadableReply } from '../components/ui/ReadableReply';
-import { Notice, PageHeading, PanelHeading, SearchControl, WorkspaceTabs } from '../components/ui/Workspace';
-import { createMeeting, fetchAgents, fetchInterview, fetchMeeting, fetchMeetings, fetchRuntime, inviteMeetingMember, meetingAction, sendMeetingNote, updateMeeting } from '../lib/api';
+import { ConfirmDialog, Notice, PageHeading, PanelHeading, SearchControl, WorkspaceTabs } from '../components/ui/Workspace';
+import { createMeeting, decideMeetingTurn, fetchAgents, fetchInterview, fetchMeeting, fetchMeetings, fetchRuntime, inviteMeetingMember, meetingAction, sendMeetingNote, startMeetingExecution, updateMeeting } from '../lib/api';
 import { cn } from '../lib/cn';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
 import { usePageTitle } from '../lib/use-page-title';
@@ -160,6 +160,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
   const deliveryRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmExecution, setConfirmExecution] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const inProgress = room?.status === 'running' || room?.status === 'organizing';
@@ -201,10 +202,27 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
     finally { setBusy(false); reload(); }
   }
 
+  async function startExecution() {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const run = await startMeetingExecution(id);
+      navigate('/runs/' + encodeURIComponent(run.id));
+    } catch (failure) {
+      setError((failure as Error).message);
+      setConfirmExecution(false);
+      reload();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!room) return <Notice tone={loading ? 'loading' : 'error'}>{loading ? '正在读取会议…' : '无法读取这场会议。'}</Notice>;
   const reportUrl = '/api/meetings/' + id + '/report';
-  const tabs = rooms.map((tab) => tab.id === 'adjudication' && room.needsAdjudication ?
-    { ...tab, indicator: '待处理' } : tab);
+  const hasFailedCall = room.turns.some((turn) => turn.canRetry);
+  const tabs = rooms.map((tab) => (tab.id === 'adjudication' && room.needsAdjudication) || (tab.id === 'flow' && hasFailedCall)
+    ? { ...tab, indicator: '待处理' } : tab);
   function selectSpeaker(voice: MeetingSpeaker | null) {
     setSpeaker(voice);
     setView('discussion');
@@ -232,6 +250,10 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
       {room.needsAdjudication && <Badge tone="amber">待人工裁决</Badge>}
     </span>} actions={<>
         {runHandoff}
+        {room.earlyExecutionRunId ? <Link to={'/runs/' + encodeURIComponent(room.earlyExecutionRunId)}
+          className={buttonStyles({ size: 'sm' })}>查看提前执行的运行<ArrowUpRight className="size-3.5" /></Link>
+          : !room.runHandoff && !room.linkedRunId && <Button size="sm" variant="secondary" disabled={busy || editing !== null}
+            onClick={() => setConfirmExecution(true)}><FastForward className="size-3.5" />跳过会议，开始执行</Button>}
         {room.sourceSpecId && !room.linkedRunId && <Link to={specLink(room.sourceSpecId)}
           className={buttonStyles({ variant: 'secondary', size: 'sm' })}>返回规格访谈<ArrowUpRight className="size-3.5" /></Link>}
         {inProgress ? <Button variant="secondary" disabled={busy} onClick={() => void action('pause')}><Pause className="size-4" />暂停讨论</Button> : <>
@@ -246,6 +268,10 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
         </>}
         <DeleteMeetingButton room={room} onDeleted={() => navigate('/meetings', { replace: true })} onError={setError} disabled={busy} />
     </>} />
+    <ConfirmDialog open={confirmExecution} title="跳过会议，开始执行" action="开始执行" busy={busy}
+      onCancel={() => setConfirmExecution(false)} onConfirm={() => void startExecution()}>
+      将停止当前讨论，用议题、人工补充和已有评审自动拆解任务。任务图校验通过后，立即开始执行。
+    </ConfirmDialog>
     {(error || room.error) && <Notice tone="error">{error || room.error}</Notice>}
     {!room.focused && room.status === 'paused' && room.discussionBudget?.stopReason && !room.needsAdjudication && <Notice tone="warning">
       {room.discussionBudget.stopReason.length <= 150 ? room.discussionBudget.stopReason : <details>
@@ -279,6 +305,10 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
           </div>
           {view === 'flow' && <MeetingFlow room={room} catalogue={agents} intervals={intervals} speaker={speaker} picked={picked}
             onSpeaker={(voice) => { setPicked(null); selectSpeaker(voice); }}
+            onDecision={async (turnId, decision) => {
+              try { await decideMeetingTurn(id, turnId, decision); }
+              finally { reload(); }
+            }}
             onTurn={(turnId) => {
               setPicked(turnId);
               const turn = intervals.find((item) => item.id === turnId);

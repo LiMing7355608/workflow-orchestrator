@@ -72,6 +72,8 @@ export interface AgentInterval {
   error?: string;
   diagnostic?: { kind: 'format' | 'connection' | 'http' | 'truncated' | 'timeout' | 'response'; requestId?: string; status?: number };
   attempts?: number;
+  canRetry?: boolean;
+  skipped?: boolean;
   progress?: string;
   title: string;
   description: string;
@@ -81,6 +83,7 @@ export interface AgentInterval {
 }
 
 export type RunRole = 'product' | 'engineering' | 'review';
+export type MeetingTurnDecision = 'retry' | 'skip';
 
 export interface RoleDialogueView {
   agent?: { id: string; label: string; model?: string };
@@ -199,6 +202,7 @@ export interface MeetingView extends MeetingSettings, MeetingSummary {
   focusedHistory?: FocusedMeetingReview[];
   sourceSpecId?: string;
   linkedRunId?: string;
+  earlyExecutionRunId?: string;
   revision: number;
   turns: Omit<AgentInterval, 'agentLabel'>[];
   messages: Array<{
