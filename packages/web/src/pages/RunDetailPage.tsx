@@ -23,6 +23,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { getRunDetail } from '../data/run-detail';
 import { fetchRunDetailState, saveWorkflowTemplate, type WorkflowTemplateSummary } from '../lib/api';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
+import { useRunOutput } from '../lib/use-run-output';
 import { usePageTitle } from '../lib/use-page-title';
 import type { AgentInterval, RunRole } from '../types/operations';
 import type { PlanFailure } from '../types/workflow';
@@ -93,7 +94,8 @@ export function RunDetailPage() {
     reload,
   } = useApiResource(() => fetchRunDetailState(runId ?? ''), fallback);
   const unavailable = runState && 'error' in runState ? runState : null;
-  const run = runState && !('error' in runState) ? runState : null;
+  const snapshot = runState && !('error' in runState) ? runState : null;
+  const run = useRunOutput(runId, snapshot, reload);
 
   /**
    * 图还没生出来。
@@ -147,10 +149,8 @@ export function RunDetailPage() {
    */
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
-  const showTranscript = activeView === 'events' || draftLogOpen || orchestratorOpen || Boolean(detailNodeId);
-  useLiveRefresh(source === 'live', reload, { runId,
-    accepts: ({ raw }) => showTranscript || (raw?.type !== 'agent.output' && raw?.type !== 'agent.activity') });
-  useEffect(() => { if (showTranscript && source === 'live') reloadRef.current(); }, [showTranscript, source]);
+  useLiveRefresh(source === 'live', reload, { runId,replayBacked:true,
+    accepts: ({ raw }) => raw?.type !== 'agent.output' && raw?.type !== 'agent.activity' });
   useEffect(() => {
     setDraftLogOpen(false);
   }, [run?.planDraft?.revision]);

@@ -522,6 +522,8 @@ export type OrchestratorEvent =
       model?: string;
       /** kind 为 tool 时的工具名，事件流要显示成「调用工具 X」 */
       toolName?: string;
+      toolPhase?: ToolEventPhase;
+      toolCallId?: string;
     })
   | (BaseEvent & {
       /** 采集到 Agent 的原生会话 id。续跑要用，因此必须进事实而不是只走事件流。 */
@@ -578,6 +580,8 @@ export type OrchestratorEvent =
       conflicts: string[];
       reason: string;
     });
+
+export type ToolEventPhase = 'tool_started' | 'tool_completed' | 'tool_failed';
 
 export type EventType = OrchestratorEvent['type'];
 
@@ -695,6 +699,8 @@ export interface EventView {
    */
   kind?: AgentEventKind;
   toolName?: string;
+  toolPhase?: ToolEventPhase;
+  toolCallId?: string;
 }
 
 /**

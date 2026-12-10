@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { modelLabel } from '../agents/AgentModelField';
 import { compactOutput, replyFromOutput } from '../../lib/agent-output';
 import { fetchAgentActivity } from '../../lib/api';
+import { outputTimes } from '../../lib/live-run-output';
+import { phaseLabel, toolDuration } from './PublicRunOutput';
 import { formatDateTime } from '../../lib/format';
 import { eventToolLabel } from '../../lib/workflow-meta';
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
@@ -28,11 +30,12 @@ export function CallTranscript({ initial, run, onShowAll, allLabel = '编排器�
     item.kind && (initial.nodeId ? item.nodeId === initial.nodeId : !item.nodeId) &&
     (item.agent === call.agentLabel || item.agent === call.agentId) &&
     item.at >= call.startedAt && (!call.finishedAt || item.at <= call.finishedAt));
+  const {first,last}=outputTimes(output);
   const reply = replyFromOutput(output);
   const emitted = compactOutput(output, 'message').filter(e => e.kind === 'text');
   const final = output.filter(e => e.kind === 'result').at(-1)?.message;
   const publicUpdates = final ? emitted.filter(e => e.message.trim() !== final.trim()) : [];
-  const trace = compactOutput(output.filter((item) => item.kind === 'tool' || item.kind === 'status' || item.kind === 'error'), 'message');
+  const trace = compactOutput(output.filter((item) => item.kind === 'tool' || item.kind === 'status' || item.kind === 'error' || item.kind === 'summary'), 'message');
   const visible = fullTrace ? trace : trace.slice(-24);
 
   return <section aria-label="本次 Agent 对话" className="space-y-3">
@@ -49,6 +52,7 @@ export function CallTranscript({ initial, run, onShowAll, allLabel = '编排器�
         <time dateTime={call.startedAt}>{formatDateTime(call.startedAt)}</time>
         {call.finishedAt && <>到 <time dateTime={call.finishedAt}>{formatDateTime(call.finishedAt)}</time></>}
       </p>
+      <p className="mt-1 text-[11px] text-muted">首个公开输出：{first ? formatDateTime(first) : '尚未收到'} · 最近活动：{last ? formatDateTime(last) : '暂无记录'}</p>
       <CollapsibleText text={call.role === 'plan' ? run.goal : call.description} lines={3}
         className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-muted" />
     </div>
@@ -57,16 +61,16 @@ export function CallTranscript({ initial, run, onShowAll, allLabel = '编排器�
       {publicUpdates.map(e => <div key={e.id}><time className="text-[10px] text-muted">{formatDateTime(e.at)}</time><AgentReply text={e.message} /></div>)}
     </section>}
     {reply && <article className="rounded-xl border border-line px-3 py-2.5">
-      <h4 className="flex items-center gap-1.5 text-xs font-medium text-ink"><FileText className="size-3.5 text-accent" />Agent 回复</h4>
+      <h4 className="flex items-center gap-1.5 text-xs font-medium text-ink"><FileText className="size-3.5 text-accent" /> {final ? '最终回复' : call.finishedAt ? '最后公开输出' : '实时公开输出'}</h4>
       <div className="mt-2"><AgentReply text={reply} active={!call.finishedAt} /></div>
     </article>}
     {trace.length > 0 && <details open className="rounded-xl border border-line px-3 py-2.5">
       <summary className="cursor-pointer text-xs font-medium text-ink">工具与运行状态 · {trace.length} 条</summary>
       <ul className="mt-2 divide-y divide-line">
         {visible.map((item) => <li key={item.id} className="py-1.5">
-          <details>
+          <details open={item.kind === 'summary'}>
             <summary className="cursor-pointer text-[11px] text-muted">{item.kind === 'tool'
-              ? eventToolLabel(item) : item.kind === 'error' ? '调用错误' : item.kind === 'status' ? '工作流状态' : '过程输出'}
+              ? phaseLabel(item) + ' · ' + eventToolLabel(item) + (toolDuration(item) ? ' · '+toolDuration(item) : '') : item.kind === 'summary' ? '模型公开摘要' : item.kind === 'error' ? '调用错误' : item.kind === 'status' ? '工作流状态' : '过程输出'}
               {' · ' + formatDateTime(item.at)}</summary>
             <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-ink [overflow-wrap:anywhere]">{item.kind === 'tool' ? eventToolLabel(item) : item.message}</p>
           </details>

@@ -81,3 +81,27 @@
 @media (forced-colors: active) {
   .studio-titlebar { background: Canvas; color: CanvasText; }
 }
+
+.studio-sidebar-splitter { display: none; }
+@media (min-width: 68.75rem) {
+  .studio-shell.studio-shell { --studio-rail: var(--studio-preferred-rail, 13rem); }
+  .studio-sidebar-splitter {
+    display: block; position: fixed; inset-block: var(--studio-titlebar-height, 0px) 0;
+    inset-inline-start: calc(var(--studio-rail) - 5px); width: 10px;
+    z-index: calc(var(--z-studio-navigation) + 1); cursor: col-resize;
+    touch-action: none; user-select: none; -webkit-app-region: no-drag; app-region: no-drag;
+  }
+  .studio-sidebar-splitter::after {
+    content: ""; position: absolute; inset: 0 4px; background: var(--color-accent);
+    opacity: 0; transition: opacity 120ms ease-out;
+  }
+  .studio-sidebar-splitter:is(:hover,:focus-visible,[data-dragging])::after { opacity: .8; }
+  .studio-sidebar-splitter:focus-visible { outline: 1px solid var(--color-accent); outline-offset: -2px; }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .studio-nav-item > svg { transition: transform 140ms ease-out; }
+  .studio-nav-item:hover > svg { transform: translateX(2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-sidebar-splitter::after { transition: none; }
+}

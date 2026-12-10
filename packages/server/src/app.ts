@@ -1,5 +1,6 @@
 import { registerNodeDialogueRoutes } from './node-dialogue.js';
 import { randomUUID } from 'node:crypto';
+import { RunEventReplay } from './run-event-replay.js';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
@@ -554,6 +555,24 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
    * 之前传的是 `[...store.history]`——每次请求拷全量事件，run 一多就是
    * 明显的一次性分配；现在只碰自己那个 run。
    */
+  // Stable for every projection of the same committed fact during this process,
+  // even if a reset changes which earlier events are visible in the snapshot.
+  const eventIds = new WeakMap<OrchestratorEvent, string>();
+  const eventEpoch = randomUUID();
+  let eventCounter = 0;
+  const identifyEvent = (event: OrchestratorEvent): string => {
+    let id = eventIds.get(event);
+    if (!id) {
+      id = eventEpoch + ':' + (++eventCounter);
+      eventIds.set(event, id);
+    }
+    return id;
+  };
+  const deriveRunDetailWithIds = (...args: Parameters<typeof deriveRunDetail>) =>
+    deriveRunDetail(args[0], args[1], args[2], identifyEvent);
+  const deriveEventsWithIds = (...args: Parameters<typeof deriveEvents>) =>
+    deriveEvents(args[0], args[1], args[2], identifyEvent);
+
   const runEvents = (runId: string): OrchestratorEvent[] => [
     ...store.eventsForRun(runId),
   ];
@@ -1424,7 +1443,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const nodeDialogues = registerNodeDialogueRoutes(app, {
     store, runner, getCatalog: () => catalog, scratchRoot,
     isDeleting: (id) => deletingRuns.has(id),
-    getDetails: (id) => deriveRunDetail(store.snapshot.runs[id]!, runEvents(id), resolveAgent),
+    getDetails: (id) => deriveRunDetailWithIds(store.snapshot.runs[id]!, runEvents(id), resolveAgent),
   });
   function roleDialogue(run: RunFacts, scope: RunRole) {
     const role = scope === 'product' ? 'plan' : scope === 'engineering' ? 'implement' : 'review';
@@ -2009,7 +2028,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }
     const planner = run.plannerAgentId ? findAgent(run.plannerAgentId, catalog) : undefined;
     return {
-      ...deriveRunDetail(run, runEvents(run.id), resolveAgent),
+      ...deriveRunDetailWithIds(run, runEvents(run.id), resolveAgent),
       ...(run.plannerAgentId && { coordinator: {
         agentId: run.plannerAgentId,
         agentLabel: planner?.label ?? run.plannerAgentId,
@@ -2026,7 +2045,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (!run) {
         return reply.code(404).send({ error: 'run_not_found' });
       }
-      const detail = deriveRunDetail(run, runEvents(run.id), resolveAgent);
+      const detail = deriveRunDetailWithIds(run, runEvents(run.id), resolveAgent);
       return {
         runId: run.id,
         lanes: deriveBoard(detail.nodes, deriveEdges(run)),
@@ -2041,7 +2060,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (!run) {
         return reply.code(404).send({ error: 'run_not_found' });
       }
-      return deriveEvents(run, runEvents(run.id), resolveAgent);
+      return deriveEventsWithIds(run, runEvents(run.id), resolveAgent);
     },
   );
 
@@ -2095,7 +2114,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (!run || !run.nodes[request.params.nodeId]) {
         return reply.code(404).send({ error: 'node_not_found' });
       }
-      return deriveEvents(run, runEvents(run.id), resolveAgent).filter(
+      return deriveEventsWithIds(run, runEvents(run.id), resolveAgent).filter(
         (event) => event.nodeId === request.params.nodeId,
       );
     },
@@ -2133,7 +2152,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       return await meetings.handoffToExecution(id, async (room) => {
         if (deletingRuns.has(runId)) return reply.code(409).send({ message: '关联运行正在删除，请稍后重试。' });
         const existing = store.snapshot.runs[runId];
-        if (existing) return deriveRunDetail(existing, runEvents(runId), resolveAgent);
+        if (existing) return deriveRunDetailWithIds(existing, runEvents(runId), resolveAgent);
 
         const preferences = await readPreferences();
         const available = catalog.filter((agent) => agent.enabled && agent.availability !== 'missing');
@@ -2178,7 +2197,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (input.specId || input.templateId || input.sourceMeetingId || input.dag !== undefined || input.workspaceRoot !== undefined ||
           !input.goal.trim()) return reply.code(400).send({ message: '迭代必须填写新需求，且不能覆盖来源项目目录或混用其他规格。' });
       if (workspaceMode !== 'git' || !store.projectWorkspace(parent.id) || !integratedNode(parent.id) ||
-          deriveRunDetail(parent, runEvents(parent.id), resolveAgent).status !== 'completed') {
+          deriveRunDetailWithIds(parent, runEvents(parent.id), resolveAgent).status !== 'completed') {
         return reply.code(409).send({ message: '只能从已完成且有 Git 集成交付的项目版本发起迭代。' });
       }
       Object.assign(input, { workspaceRoot: parent.workspaceRoot, reviewPlan: true, requireDeliverables: true,
@@ -2276,7 +2295,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         if (existing.workspaceRoot !== workspaceRoot) {
           return reply.code(409).send({ message: '规格访谈与目标目录不匹配。' });
         }
-        return deriveRunDetail(existing, runEvents(runId), resolveAgent);
+        return deriveRunDetailWithIds(existing, runEvents(runId), resolveAgent);
       }
       const spec = input.specId ? await interviews.read(workspaceRoot, input.specId) : undefined;
       if (input.specId && (spec?.status !== 'ready' || !spec.spec)) {
@@ -2396,7 +2415,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         });
       }
       return reply.code(201).send({
-        ...deriveRunDetail(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent),
+        ...deriveRunDetailWithIds(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent),
         plan: null,
       });
     } finally {
@@ -2492,7 +2511,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         ok: true,
         resetNodes: failed.length,
         invalidatedNodes,
-        run: deriveRunDetail(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent),
+        run: deriveRunDetailWithIds(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent),
       };
       } finally { retrying.delete(runId); }
     },
@@ -2651,7 +2670,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return reply.code(404).send({ error: 'run_not_found' });
       }
       await advance(request.params.id);
-      return deriveRunDetail(
+      return deriveRunDetailWithIds(
         store.snapshot.runs[request.params.id]!,
         runEvents(request.params.id),
         resolveAgent,
@@ -2728,7 +2747,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
 
       return {
         ok: true,
-        run: deriveRunDetail(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent),
+        run: deriveRunDetailWithIds(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent),
       };
     },
   );
@@ -2806,7 +2825,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       return {
         ok: true,
         cancelled,
-        run: deriveRunDetail(next, runEvents(runId), resolveAgent),
+        run: deriveRunDetailWithIds(next, runEvents(runId), resolveAgent),
       };
     },
   );
@@ -2862,7 +2881,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         // 目标节点本身也算一次重置：即使它从没跑过，attempts 也加了 1
         resetNodes: invalidated + 1,
         invalidatedNodes: invalidated,
-        run: deriveRunDetail(next, runEvents(runId), resolveAgent),
+        run: deriveRunDetailWithIds(next, runEvents(runId), resolveAgent),
       };
     },
   );
@@ -2983,7 +3002,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         const message = '本次总控指令已停止，未应用改动。';
         await replyToConversation(runId, message);
         return { ok: false, interrupted: true, reply: message, applied: [], rejected: [],
-          run: deriveRunDetail(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent) };
+          run: deriveRunDetailWithIds(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent) };
       };
       try {
       if (noGraphYet) planControls.add(runId);
@@ -3026,7 +3045,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
               reply: replyText,
               applied: [],
               rejected: [],
-              run: deriveRunDetail(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent),
+              run: deriveRunDetailWithIds(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent),
             });
           }
 
@@ -3052,7 +3071,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
             reply: replyText,
             applied: [],
             rejected: [],
-            run: deriveRunDetail(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent),
+            run: deriveRunDetailWithIds(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent),
           };
         }
       } finally {
@@ -3137,7 +3156,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
             issues,
             applied: [],
             rejected: [],
-            run: deriveRunDetail(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent),
+            run: deriveRunDetailWithIds(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent),
           });
         }
         return reply.code(502).send({
@@ -3147,7 +3166,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           issues: [],
           applied: [],
           rejected: [],
-          run: deriveRunDetail(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent),
+          run: deriveRunDetailWithIds(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent),
         });
       }
 
@@ -3179,7 +3198,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const replyText = buildAmendmentReply(plan);
       await replyToConversation(runId, replyText);
 
-      const detail = deriveRunDetail(
+      const detail = deriveRunDetailWithIds(
         store.snapshot.runs[runId]!,
         runEvents(runId),
         resolveAgent,
@@ -3289,7 +3308,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       }
 
       void advance(runId);
-      return deriveRunDetail(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent);
+      return deriveRunDetailWithIds(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent);
     },
   );
 
@@ -3298,13 +3317,27 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
    * ---------------------------------------------------------------- */
 
   const eventStreams = new Set<ServerResponse>();
+  const replayStream = new RunEventReplay();
+  const writeFrame = (response: ServerResponse, wire: string) => {
+    // Never queue an unbounded history behind a slow client. Its Last-Event-ID
+    // allows replay or a fresh snapshot when the bounded buffer has rolled over.
+    if (response.destroyed || response.writableEnded) return;
+    if (response.writableLength > 5 * 1024 * 1024) response.destroy();
+    else response.write(wire);
+  };
+  const stopBroadcast = store.bus.subscribe((event: OrchestratorEvent) => {
+    const run = store.snapshot.runs[event.runId];
+    const view = run ? deriveEventsWithIds(run, [event], resolveAgent)[0] : undefined;
+    if (event.type === 'agent.output' && (!view || view.kind === 'thinking' || event.kind === 'thinking')) return;
+    const wire = replayStream.append({ runId: event.runId, event: view, raw: event });
+    for (const response of eventStreams) writeFrame(response, wire);
+  });
   app.addHook('preClose', async () => {
-    for (const response of eventStreams) {
-      response.end();
-    }
+    stopBroadcast();
+    for (const response of eventStreams) response.end();
   });
 
-  app.get('/events', async (_request, reply) => {
+  app.get('/events', async (request, reply) => {
     reply.hijack();
     reply.raw.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
@@ -3313,25 +3346,16 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       'X-Accel-Buffering': 'no',
     });
     eventStreams.add(reply.raw);
-    reply.raw.write(': connected\n\n');
-
-    const unsubscribe = store.bus.subscribe((event: OrchestratorEvent) => {
-      const run = store.snapshot.runs[event.runId];
-      const view = run ? deriveEvents(run, [event], resolveAgent)[0] : undefined;
-      reply.raw.write(
-        `data: ${JSON.stringify({ runId: event.runId, event: view, raw: event })}\n\n`,
-      );
-    });
-
-    const heartbeat = setInterval(() => {
-      reply.raw.write(': ping\n\n');
-    }, 15_000);
-
+    const heartbeat = setInterval(() => writeFrame(reply.raw, ': ping\n\n'), 15_000);
     reply.raw.once('close', () => {
       eventStreams.delete(reply.raw);
       clearInterval(heartbeat);
-      unsubscribe();
     });
+    const cursor = request.headers['last-event-id'];
+    if (typeof cursor === 'string' && cursor) {
+      for (const wire of replayStream.resume(cursor)) writeFrame(reply.raw, wire);
+    }
+    writeFrame(reply.raw, replayStream.checkpoint());
   });
 
   /* ---------------------------------------------------------------- *

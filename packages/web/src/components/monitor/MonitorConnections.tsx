@@ -108,7 +108,8 @@ export const MonitorConnections = memo(function MonitorConnections({ topology, s
     {paths.map((link) => <g key={link.id} data-link={link.id} data-brand={link.brand} data-state={link.state}
       data-selected={link.id === focused || Boolean(selected && link.agent === selected)}
       data-dimmed={Boolean(focused && link.id !== focused)} className="monitor-connection">
-      <path d={link.path} className={active.has(link.id) ? 'monitor-link-base monitor-link-motion' : 'monitor-link-base'} />
+      <path d={link.path} className="monitor-link-base" />
+      {active.has(link.id) && <path d={link.path} pathLength={100} className="monitor-link-tracer" />}
     </g>)}
   </svg>;
 });

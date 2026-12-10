@@ -466,3 +466,8 @@ it.each([
 ] as const)('preserves public whitespace deltas without exposing raw frames for %s',(id,frame)=>{
   expect(parseAll(id,JSON.stringify(frame)+'\n')).toEqual([{kind:'text',text:'  '}]);
 });
+
+it('separates official public summary and sanitized tool phases from assistant text',()=>{
+  const rows=[{type:'orchestrator.public_summary',text:'first '},{type:'orchestrator.tool',toolName:'read',toolPhase:'tool_completed',toolCallId:'tool-1',private:'SECRET'}];
+  expect(parseAll('codex-json',rows.map(r=>JSON.stringify(r)).join('\n'))).toEqual([{kind:'summary',text:'first '},{kind:'tool',toolName:'read',toolPhase:'tool_completed',toolCallId:'tool-1'}]);
+});

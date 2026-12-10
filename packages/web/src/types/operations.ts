@@ -13,6 +13,18 @@ export interface InterviewView {
   agentId: string;
   model?: string;
   lastReasoning?: ReasoningReceipt;
+  /** Evidence for the last dispatched interview prompt; not a claim of tool success. */
+  lastSkillReceipt?: {
+    id: string;
+    version: string;
+    stage: string;
+    sha256: string;
+    revision: number;
+    mode: 'bundled-instructions';
+    dispatchedAt: string;
+    dispatchCount: number;
+    nativeSkillToolEvents: number;
+  };
   revision: number;
   status: 'thinking' | 'question' | 'ready' | 'error';
   rounds: Array<{ questions: InterviewQuestion[]; answer?: string }>;

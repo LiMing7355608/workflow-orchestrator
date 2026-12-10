@@ -370,3 +370,68 @@ describe('定点重试与回退保护', () => {
     } finally { await app.close(); }
   });
 });
+describe('SSE 活动增量', () => {
+  it('同一条事件在 SSE 和历史的 ID 相同，断线补齐，不对外广播旧 thinking', async () => {
+    const { app, store, runId } = await createFixture({ seed: false });
+    const stream = new AbortController();
+    const retry = new AbortController();
+    const old = new AbortController();
+    try {
+      await store.emit({ type: 'run.created', at: AT, runId, run: buildRun(runId) });
+      const host = await app.listen({ port: 0, host: '127.0.0.1' });
+      async function open(signal: AbortSignal, cursor?: string) {
+        const response = await fetch(host + '/events', {
+          headers: cursor ? { 'Last-Event-ID': cursor } : {}, signal,
+        });
+        expect(response.headers.get('content-type')).toContain('text/event-stream');
+        const reader = response.body!.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        return async () => {
+          while (!buffer.includes('\n\n')) {
+            const { value, done } = await reader.read();
+            if (done) throw new Error('SSE unexpectedly closed');
+            buffer += decoder.decode(value, { stream: true });
+          }
+          const boundary = buffer.indexOf('\n\n');
+          const frame = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          return {
+            cursor: frame.match(/^id: (.+)$/m)?.[1],
+            data: JSON.parse(frame.match(/^data: (.+)$/m)![1]!),
+          };
+        };
+      }
+      const next = await open(stream.signal);
+      expect((await next()).data.checkpoint).toBe(true);
+      const emit = (kind: 'text' | 'thinking' | 'summary', chunk: string) =>
+        store.emit({ type: 'agent.output', at: AT, runId, agentId: 'codex', kind, chunk });
+      await emit('text', 'one ');
+      const first = await next();
+      expect(first.data.event.message).toBe('one ');
+      stream.abort();
+      await emit('thinking', 'never stream');
+      await emit('summary', 'public summary');
+      await emit('text', '\n two');
+      await store.emit({ type: 'agent.output', at: AT, runId, agentId: 'codex', kind: 'tool', chunk: '终端',
+        toolName: '终端', toolPhase: 'tool_completed', toolCallId: 'same-call' });
+      const resumed = await open(retry.signal, first.cursor);
+      const summary = await resumed();
+      const second = await resumed();
+      expect(summary.data.event.kind).toBe('summary');
+      expect(second.data.event.message).toBe('\n two');
+      expect((await resumed()).data.event).toMatchObject({ kind: 'tool', toolPhase: 'tool_completed', toolCallId: 'same-call' });
+      expect((await resumed()).data.checkpoint).toBe(true);
+      const history = (await app.inject('/api/runs/' + runId + '/events')).json();
+      expect(history.find((event: { message: string }) => event.message === 'one ').id).toBe(first.data.event.id);
+      expect(history.find((event: { message: string }) => event.message === '\n two').id).toBe(second.data.event.id);
+      const invalid = await open(old.signal, 'expired-epoch:1');
+      expect((await invalid()).data).toMatchObject({ reset: true, reconnected: true });
+    } finally {
+      stream.abort();
+      retry.abort();
+      old.abort();
+      await app.close();
+    }
+  }, 10000);
+});

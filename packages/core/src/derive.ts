@@ -430,7 +430,7 @@ function eventMessage(run: RunFacts, event: OrchestratorEvent): string {
       // 事件流读起来就只剩一堵文本墙
       return event.kind === 'tool' && event.chunk === event.toolName
         ? `调用工具 ${event.toolName}`
-        : event.chunk.trim();
+        : event.kind === 'text' || event.kind === 'summary' ? event.chunk : event.chunk.trim();
     case 'agent.session':
       return `原生会话已建立：${event.sessionId}`;
     case 'node.resumed_session':
@@ -476,6 +476,7 @@ export function deriveEvents(
   run: RunFacts,
   events: OrchestratorEvent[],
   resolve: AgentLabelResolver = () => undefined,
+  resolveEventId?: (event: OrchestratorEvent) => string,
 ): EventView[] {
   const scoped = events.filter((event) => event.runId === run.id);
   const resetBorders = lastResetOf(scoped, run.id);
@@ -530,7 +531,7 @@ export function deriveEvents(
     }
 
     views.push({
-      id: `ev-${views.length}`,
+      id: resolveEventId?.(event) ?? `ev-${views.length}`,
       at: event.at,
       type: eventKind(event),
       message,
@@ -538,6 +539,8 @@ export function deriveEvents(
       agent: output ? resolve(output.agentId) ?? output.agentId : node ? nodeAgentLabel(node, resolve) : undefined,
       kind,
       toolName: output?.toolName,
+      ...(output?.toolPhase ? { toolPhase: output.toolPhase } : {}),
+      ...(output?.toolCallId ? { toolCallId: output.toolCallId } : {}),
     });
   }
 
@@ -876,13 +879,14 @@ export function deriveRunDetail(
   run: RunFacts,
   events: OrchestratorEvent[],
   resolve: AgentLabelResolver,
+  resolveEventId?: (event: OrchestratorEvent) => string,
 ): RunDetailView {
   return {
     ...deriveRunView(run),
     ...(run.iteration ? { iteration: run.iteration } : {}),
     nodes: deriveNodes(run, resolve),
     edges: deriveEdges(run),
-    events: deriveEvents(run, events, resolve),
+    events: deriveEvents(run, events, resolve, resolveEventId),
     conversation: deriveConversation(run, events),
     nodeConversations: deriveNodeConversations(run, events),
   };

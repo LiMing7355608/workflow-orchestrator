@@ -106,6 +106,29 @@ describe('GitWorktreeWorkspace.merge（真实 git）', () => {
     expect(await readFile(join(integrationDirOf(worktreeRoot, runId), 'entry.txt'), 'utf8'))
       .toBe('upstream\n');
   }, 15_000);
+  it('旧运行缺少审查基线时仅允许干净快进，绝不覆盖人工修改', async () => {
+    const { root, workspace }=await createRepo();
+    const id='run-legacy-base';
+    const impl=await workspace.prepare(id,'impl',[]);
+    await writeFile(join(impl,'proof.txt'),'old');
+    const old=await workspace.publish(id,'impl');
+    const review=await workspace.prepare(id,'review',['impl'],{impl:old});
+    await workspace.release(id,'review');
+    const baseRef='refs/orchestrator/node-base/'+id+'/review';
+    expect((await git(root,['rev-parse',baseRef])).trim()).toBe(old);
+    await git(root,['update-ref','-d',baseRef]); // simulate old journals/workspaces
+    await writeFile(join(impl,'proof.txt'),'new');
+    const updated=await workspace.publish(id,'impl');
+    await workspace.prepare(id,'review',['impl'],{impl:updated});
+    expect(await readFile(join(review,'proof.txt'),'utf8')).toBe('new');
+    await git(root,['update-ref','-d',baseRef]);
+    await writeFile(join(review,'mine.txt'),'do not discard');
+    await writeFile(join(impl,'proof.txt'),'third');
+    const third=await workspace.publish(id,'impl');
+    await expect(workspace.prepare(id,'review',['impl'],{impl:third})).rejects.toThrow('保留现场');
+    expect(await readFile(join(review,'mine.txt'),'utf8')).toBe('do not discard');
+    expect((await git(review,['rev-parse','HEAD'])).trim()).toBe(updated);
+  }, 20_000);
   it('已发布提交变化时不创建集成分支，也不让审查读取错误版本', async () => {
     const { root, workspace, worktreeRoot } = await createRepo();
     const runId = 'run-stale-proof';

@@ -1,3 +1,4 @@
+import { analyzePlan } from './plan-analysis';
 import { ArrowDown, BookOpen, Check, ChevronDown, Circle, CircleAlert, Copy, Download, Folder, Layers3, Loader2, MessageSquare, Pencil, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { confirmPlanDraft, fetchBlackboard, fetchPlanDraft } from '../../lib/api';
@@ -25,22 +26,6 @@ interface PlanTask {
   deliverables?: TaskDeliverable[];
   acceptance?: string[];
   delivery?: SavedTaskFiles;
-}
-
-function groupByDependency(tasks: PlanTask[]) {
-  const remaining = new Map(tasks.map((node) => [node.id, node]));
-  const reached = new Set<string>();
-  const groups: PlanTask[][] = [];
-  while (remaining.size > 0) {
-    const ready = [...remaining.values()].filter((node) => node.dependsOn.every((id) => reached.has(id)));
-    if (ready.length === 0) return [...groups, [...remaining.values()]];
-    groups.push(ready);
-    for (const node of ready) {
-      reached.add(node.id);
-      remaining.delete(node.id);
-    }
-  }
-  return groups;
 }
 
 export function PlanningSteps({ phase }: { phase: 'drafting' | 'checking' | 'approval' }) {
@@ -106,7 +91,9 @@ function TaskPlan({
   liveNodes?: WorkflowNode[];
   onDetails?: (id: string) => void;
 }) {
-  const groups = useMemo(() => groupByDependency(tasks), [tasks]);
+  const plan = useMemo(() => analyzePlan(tasks), [tasks]);
+  const groups = useMemo(() => plan.unresolved.length ? [...plan.layers, plan.unresolved] : plan.layers, [plan]);
+  const gates = tasks.filter(t => t.type === 'approval' || t.type === 'review');
   const [query, setQuery] = useState('');
   const matches = useMemo(() => filterTaskLayers(groups, query), [groups, query]);
   const labels = useMemo(() => new Map(tasks.map((task) => [task.id, task.title])), [tasks]);
@@ -127,7 +114,7 @@ function TaskPlan({
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div>
         <h3 className="flex items-center gap-2 text-sm font-semibold text-ink"><Layers3 className="size-4 text-accent" />按依赖展开</h3>
-        <p className="mt-0.5 text-[11px] text-muted">{tasks.length} 个节点 · {groups.length} 个依赖层 · {fileCount} 项计划文件{finished !== undefined && ' · ' + finished + ' 个已完成'}</p>
+        <p className="mt-0.5 text-[11px] text-muted">{tasks.length} 个节点 · {plan.layers.length} 个依赖层 · {fileCount} 项计划文件{finished !== undefined && ' · ' + finished + ' 个已完成'}</p>
       </div>
       <div className="flex gap-0.5">
         <Button variant="ghost" size="sm" onClick={() => { setCollapsed(new Set()); setOpened(new Set(tasks.map((task) => task.id))); }}>展开全部</Button>
@@ -141,6 +128,12 @@ function TaskPlan({
       </label>
       {query.trim() && <Button size="sm" variant="ghost" onClick={() => setQuery('')}>清除筛选</Button>}
     </div>
+    <div className="space-y-1 rounded-lg border border-line bg-subtle/35 px-3 py-2 text-xs text-muted" aria-label="计划阅读提示">
+      <p><strong className="text-ink">并行机会：</strong>{plan.parallelLayers ? plan.parallelLayers + ' 层包含彼此无依赖的任务' : '无多任务并行层'}。依赖满足后才有机会同时执行，不代表已启动；实际还受并发上限、审批和文件冲突约束。</p>
+      <p><strong className="text-ink">审查与审批：</strong>{gates.length ? gates.map(t => t.title).join('、') : '此图未单列审查或审批节点'}。</p>
+      <p><strong className="text-ink">验收证据：</strong>展开任务可对照验收条件、计划交付及已记录的文件；有文件不等于验收通过。</p>
+      {plan.unresolved.length > 0 && <p role="alert" className="text-warning">有 {plan.unresolved.length} 项无法确定顺序。{plan.missing.length ? '引用了不存在的节点：' + plan.missing.join('、') : '请检查循环依赖或重复编号。'}</p>}
+    </div>
     {query.trim() && <p role="status" className="text-xs text-muted">{matches.length ? '匹配 ' + matches.reduce((sum, layer) => sum + layer.tasks.length, 0) + ' 项任务，保留原依赖层级。' : '没有匹配的任务。试试任务名称、负责人或文件名。'}</p>}
     {matches.map(({ tasks: group, index }) => {
       const shown = !collapsed.has(index);
@@ -148,8 +141,8 @@ function TaskPlan({
         <button type="button" aria-expanded={shown} onClick={() => setCollapsed((current) => toggle(current, index))}
           className="flex w-full items-center gap-2 bg-subtle/55 px-3.5 py-2.5 text-left font-medium hover:bg-subtle">
           <span className="grid size-5 place-items-center rounded-md bg-surface text-[10px] tabular-nums text-accent">{index + 1}</span>
-          <span className="text-xs text-ink">依赖层 {index + 1}</span>
-          <span className="text-[11px] text-muted">{group.length} 项{group.length > 1 && ' · 无层内依赖'}</span>
+          <span className="text-xs text-ink">{index === plan.layers.length ? '依赖待修正' : '依赖层 ' + (index + 1)}</span>
+          <span className="text-[11px] text-muted">{group.length} 项{index < plan.layers.length && groups[index]!.length > 1 && ' · 满足前置条件后可并行'}</span>
           <ChevronDown className={cn('ml-auto size-4 text-muted transition-transform motion-reduce:transition-none', !shown && '-rotate-90')} />
         </button>
         {shown && <div className="divide-y divide-line border-t border-line">
@@ -165,7 +158,9 @@ function TaskPlan({
                 <span className="min-w-0">
                   <span className="block break-words text-xs font-semibold text-ink">{task.title}</span>
                   <span className="mt-0.5 flex flex-wrap gap-x-1.5 text-[10px] text-muted">
-                    <span>{meta.label}</span>{task.type === 'route' ? <span>· 编排器</span> : (task.agent || task.agentId) && <span>· {task.agent || task.agentId}</span>}
+                    <span>{meta.label}</span>{task.type === 'approval' && <span>· 需人工决定</span>}
+                    {task.dependsOn.length > 0 && <span>· 前置 {task.dependsOn.length} 项</span>}
+                    {!!task.acceptance?.length && <span>· 验收条件 {task.acceptance.length} 条</span>}{task.type === 'route' ? <span>· 编排器</span> : (task.agent || task.agentId) && <span>· {task.agent || task.agentId}</span>}
                     {Boolean(task.delivery || task.deliverables?.length) && <span>· {task.delivery ? `已落盘 ${task.delivery.fileCount} 项` : `计划交付 ${task.deliverables?.length} 项`}</span>}
                   </span>
                 </span>

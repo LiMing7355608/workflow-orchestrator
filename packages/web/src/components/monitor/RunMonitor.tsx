@@ -14,6 +14,8 @@ import './monitor.css';
 
 const noCalls: AgentInterval[] = [];
 
+import { PublicRunOutput } from '../run/PublicRunOutput';
+
 export function RunMonitor({ run, onCall, onNode, onPlan, onEvents, onDialogue, onContext }: {
   run: WorkflowRunDetail;
   onCall: (call: AgentInterval) => void;
@@ -34,6 +36,8 @@ export function RunMonitor({ run, onCall, onNode, onPlan, onEvents, onDialogue, 
   const [picked, setPicked] = useState<AgentInterval>();
   const [selected, setSelected] = useState<string>();
   const [focused, setFocused] = useState<string>();
+  const [timelineAgent, setTimelineAgent] = useState<string>();
+  const timeline = useRef<HTMLDivElement>(null);
   const topology = useRef<HTMLDivElement>(null);
   const calls = data?.intervals ?? noCalls;
   const tasks = useMemo(() => buildTasks(run, draft), [run, draft]);
@@ -94,6 +98,7 @@ export function RunMonitor({ run, onCall, onNode, onPlan, onEvents, onDialogue, 
         <button type="button" onClick={onContext} aria-haspopup="dialog"><PanelRightOpen aria-hidden="true" />运行概览</button>
       </div>
     </header>
+    <PublicRunOutput events={run.events} onHistory={onEvents} />
     <section className="monitor-flow" aria-label="运行进展">
       <button type="button" className="monitor-flow-stop" onClick={onPlan}>
         <span>01 · 任务方案</span>
@@ -111,7 +116,7 @@ export function RunMonitor({ run, onCall, onNode, onPlan, onEvents, onDialogue, 
       <button type="button" className="monitor-flow-stop" onClick={() => flow.blocked ? onNode(flow.blocked.id) : onEvents()}>
         <span>03 · 下一步</span>
         <strong>{flow.blocked?.title ?? (flow.running ? `${flow.running} 个节点执行中` : '查看运行事件')}</strong>
-        {flow.blocked && <small>{flow.blocked.status === 'waiting_approval' ? '等待人工审批' : '需要处理失败'}</small>}
+        {flow.blocked && <small title={flow.blockedReason}>{flow.blockedReason}{flow.blockedDependants > 0 ? ' · ' + flow.blockedDependants + ' 个直接下游待执行' : ''}</small>}
         <ArrowRight aria-hidden="true" />
       </button>
       <button type="button" className="monitor-flow-stop" onClick={() => flow.delivery ? onNode(flow.delivery.id) : onPlan()}>
@@ -125,7 +130,11 @@ export function RunMonitor({ run, onCall, onNode, onPlan, onEvents, onDialogue, 
       onPointerLeave={() => setFocused(undefined)}>
       <MonitorConnections topology={topology} selected={selected} focused={focused} />
       <MonitorAgents agents={agents} coordinationCalls={coordinationCalls} selected={selected} now={now}
-        onOpen={openAgent} onTask={openTask} onCall={openCall} />
+        onTimeline={(id) => {
+          setTimelineAgent(id); setSelected(id);
+          timeline.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+          timeline.current?.focus({ preventScroll: true });
+        }} onOpen={openAgent} onTask={openTask} onCall={openCall} />
       <MonitorCoordinator run={run} tasks={tasks} calls={calls} coordinationCalls={coordinationCalls} onTask={openTask} onCall={openCall}
         onDelivery={(kind) => {
           const target = topology.current?.querySelector<HTMLElement>('[data-delivery-port="' + kind + '"]');
@@ -134,6 +143,9 @@ export function RunMonitor({ run, onCall, onNode, onPlan, onEvents, onDialogue, 
         }} />
       <MonitorDeliveries run={run} board={board} onNode={onNode} onEvents={onEvents} />
     </div>
-    <MonitorTimeline agents={agents} nodes={run.nodes} now={now} picked={picked?.id} onCall={openCall} onNode={onNode} />
+    <div ref={timeline} tabIndex={-1} aria-label="成员调用追踪">
+      <MonitorTimeline agents={agents} nodes={run.nodes} now={now} picked={picked?.id} focusAgent={timelineAgent}
+        onFocusAgent={(id) => { setTimelineAgent(id); setSelected(id); }} onCall={openCall} onNode={onNode} />
+    </div>
   </div>;
 }

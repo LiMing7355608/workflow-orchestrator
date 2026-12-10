@@ -2,6 +2,8 @@
 
 所有课程文档按类型归档，代码相关的架构决策与接口说明也放在这里。
 
+先读：[运行状态图、项目目录边界和复杂链路验收](architecture/workflow-lifecycle.md)；[实时反馈的来源、断线恢复与验收](architecture/live-agent-feedback.md)。
+
 | 目录 | 用途 | 命名建议 |
 |---|---|---|
 | `requirements/` | 需求确认工作流、需求清单、变更记录 | `需求名称-v1.5.md` |

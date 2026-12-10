@@ -31,7 +31,12 @@ export class OpenCodePublicStream {
       if (r.type==='text' && (p.type === 'text' || !p.type) && r.subtype!=='reasoning') {
         const text=p.text ?? r.text; if(typeof text==='string' && text.trim()) send({type:'text',part:{type:'text',text}});
       }
-      if (r.type==='tool_use') send({type:'tool_use',part:{tool:token(p.tool ?? r.tool) ?? 'tool'}});
+      if (r.type==='tool_use') {
+        // OpenCode ToolPart.state is a tagged union. Some CLI versions only deliver the completed state.
+        const status=obj(p.state).status;
+        const toolPhase=status==='running'?'tool_started':status==='completed'?'tool_completed':status==='error'?'tool_failed':undefined;
+        send({type:'tool_use',part:{tool:token(p.tool ?? r.tool) ?? 'tool',toolPhase,toolCallId:token(p.callID)}});
+      }
       if (r.type==='step_finish') {
         const tokens: Row = {};
         for (const k of ['input','output','total']) {const v = obj(p.tokens)[k]; if(typeof v==='number' && Number.isSafeInteger(v) && v>=0) tokens[k]=v;}

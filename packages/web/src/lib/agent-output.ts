@@ -3,9 +3,9 @@ import type { RunRole } from '../types/operations';
 
 /** Scope observable process events to one conversation, never stream raw reasoning/tool payloads. */
 export function progressFor(events: readonly WorkflowEvent[], scope: RunRole | 'control', limit = 8) {
-  return events.filter(e => (scope === 'control' ? !e.nodeId : e.nodeId?.startsWith('role-' + scope + '-'))
-    && (e.kind === 'tool' || e.kind === 'status' || e.kind === 'error')).slice(-limit)
-    .map(e => ({id: e.id, at: e.at, label: e.kind === 'tool' ? '调用工具：' + (e.toolName || '未提供名称') : e.message}));
+  return compactOutput(events.filter(e => (scope === 'control' ? !e.nodeId : e.nodeId?.startsWith('role-' + scope + '-'))
+    && (e.kind === 'tool' || e.kind === 'status' || e.kind === 'error' || e.kind === 'summary' || e.kind === 'text' || e.kind === 'result')), 'message').slice(-limit)
+    .map(e => ({id: e.id, at: e.at, label: e.kind === 'tool' ? '调用工具：' + (e.toolName || '未提供名称') : e.kind === 'summary' ? '公开摘要：' + e.message : e.message}));
 }
 
 type Fragment<Body extends 'text' | 'message'> = {
