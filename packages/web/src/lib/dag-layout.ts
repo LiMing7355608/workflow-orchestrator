@@ -98,6 +98,42 @@ export function layoutDag(
     );
   });
 
+  // Prefer the original order. Adjacent swaps only if they *strictly*
+  // decrease crossings with both neighbouring ranks combined. No runtime
+  // status, title or timestamp can change the ordering.
+  const slots = new Map<string, number>();
+  const parents = new Map<string, string[]>(), children = new Map<string, string[]>();
+  for (const row of byLevel.values()) row.forEach((id,i)=>slots.set(id,i));
+  for (const {source,target} of edges) {
+    if (!processed.has(source) || !processed.has(target) || level.get(source)!+1 !== level.get(target)) continue;
+    if (!parents.has(target)) parents.set(target,[]);
+    if (!children.has(source)) children.set(source,[]);
+    parents.get(target)!.push(source); children.get(source)!.push(target);
+  }
+  let budget = 160000;
+  const rows = [...byLevel].sort(([a],[b])=>a-b).map(([,row])=>row);
+  for (let pass=0; pass<6 && budget>0; pass++) {
+    let changed = false;
+    // The first rank stays in its author's original order.
+    for (const row of (pass%2 ? rows.slice(1).reverse() : rows.slice(1))) {
+      for (let i=0; i+1<row.length; i++) {
+        const a=row[i]!, b=row[i+1]!;
+        let gain=0;
+        for (const neighbours of [parents,children]) {
+          const as=neighbours.get(a)??[], bs=neighbours.get(b)??[];
+          budget -= as.length*bs.length+1;
+          if (budget<0) break;
+          for (const x of as) for (const y of bs) gain += Math.sign(slots.get(x)!-slots.get(y)!);
+        }
+        if (budget<0) break;
+        if (gain<=0) continue;
+        row[i]=b; row[i+1]=a; slots.set(b,i); slots.set(a,i+1); changed=true;
+      }
+      if (budget<0) break;
+    }
+    if (!changed) break;
+  }
+
   const maxWidth = Math.max(
     0,
     ...Array.from(

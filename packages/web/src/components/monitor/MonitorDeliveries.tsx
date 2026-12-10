@@ -156,6 +156,7 @@ export function MonitorDeliveries({ run, board, onNode, onEvents, renderTopology
         {files.length === 0 && <p className="monitor-empty">{board?.resultDirectory ? '已生成成品目录' :
           board?.hasOutput ? '可下载历史集成包' : '等待落盘文件'}</p>}
         {fileCount > files.length && <p className="monitor-file-limit">列出 {files.length} 个，其余文件可在本地目录查看</p>}
+        {board?.archiveStatus === 'held' && <p className="monitor-empty">{board.releaseGate?.message ?? 'ZIP 归档核验未通过。'}</p>}
         {board?.archiveStatus === 'unavailable' && <p className="monitor-empty">已集成源码，但 ZIP 不可用。请查看本地成品目录。</p>}
       </div>}
       {detail === 'reports' &&

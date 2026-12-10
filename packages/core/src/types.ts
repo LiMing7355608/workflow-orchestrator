@@ -187,6 +187,7 @@ export interface PublishedInput { nodeId: string; commit: string }
 export interface SavedTaskFiles {
   revision: string;
   storage?: 'project';
+  archive?: { algorithm: 'sha256'; digest: string; bytes: number; commit: string };
   files: Array<{ path: string; bytes: number }>;
   fileCount: number;
   removed: string[];

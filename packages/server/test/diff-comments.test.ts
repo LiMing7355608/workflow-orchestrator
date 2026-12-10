@@ -70,6 +70,61 @@ it('real git diff + HTTP + service restart: drafts are not instructions, handoff
   expect((await post(url,note)).statusCode).toBe(409);expect((await post(url+'/handoff',hand)).statusCode).toBe(409);
   expect((await ctx!.app.inject(url)).json().comments).toEqual([sent]);
 },20000);
+it('each repair needs its own named human decision on an actual later published Git attempt; evidence, reopening and staleness survive replay',async()=>{
+  let {store}=await open();
+  const repo=join(root,'review-proof');await mkdir(repo);
+  const git=(args:string[])=>execFileSync('git',['-C',repo,...args],{encoding:'utf8',windowsHide:true});
+  git(['init','-q']);git(['config','user.name','fixture']);git(['config','user.email','test@example.invalid']);git(['config','core.autocrlf','false']);
+  const file='input.txt';
+  async function commitValue(value:string){await writeFile(join(repo,file),value+'\n');git(['add',file]);git(['commit','-qm',value]);return git(['rev-parse','HEAD']).trim();}
+  let base=await commitValue('baseline');
+  const storage=new ArtifactStore(join(root,'artifacts'));
+  async function publish(value:string,pin=true){
+    const commit=await commitValue(value),v={baseCommit:base,commit},diff=git(['diff','--no-ext-diff',base,commit]);base=commit;
+    const attempt=store.eventsForRun(runId).filter(e=>e.type==='node.started'&&e.nodeId===nodeId).length+1;
+    await store.emit({type:'node.reset',at:at(),nodeId,runId,reason:'manual fixture retry'});
+    await store.emit({type:'node.started',at:at(),runId,nodeId,dispatch:{at:at(),agentId:'claude',agentLabel:'fixture',trigger:'manual',modelSource:'unspecified',policy:'default',resumed:false}});
+    await storage.save(runId,nodeId,{diff,files:[file],comparison:v,bytes:diff.length,capturedAt:at()},pin?attempt:undefined);
+    await store.emit({type:'node.completed',at:at(),runId,nodeId,publishedCommit:commit});
+    return {...v,attempt,lineIndex:diff.split('\n').indexOf('+'+value)};
+  }
+  const original=await publish('bug');
+  const draft=async(text:string)=>(await post(url,{baseCommit:original.baseCommit,commit:original.commit,lineIndex:original.lineIndex,text})).json().comment;
+  const a=await draft('空输入必须返回空集'),b=await draft('输入应保持原顺序');
+  expect(a.originAttempt).toBe(original.attempt);
+  await post(url+'/handoff',{baseCommit:original.baseCommit,commit:original.commit,commentIds:[a.id,b.id]});
+  const fix=await publish('fixed');
+  const read=async()=>(await ctx!.app.inject(url)).json();
+  const review=(fields:Record<string,unknown>={},reviewer='人工复核员')=>ctx!.app.inject({method:'POST',url:url+'/'+a.id+'/review',
+    headers:reviewer?{'x-actor':encodeURIComponent(reviewer)}:{},
+    payload:{attempt:fix.attempt,baseCommit:fix.baseCommit,commit:fix.commit,decision:'verify',evidenceKind:'test',
+      evidence:'记录 EMPTY-01：给空输入，观察到空集。',expectedReviewId:null,...fields}});
+  expect((await read()).reviewTarget).toMatchObject({attempt:fix.attempt,commit:fix.commit});
+  expect((await read()).comments.every((c:{reviews?:unknown[]})=>!c.reviews)).toBe(true);
+  expect((await review({},'')).statusCode).toBe(400);expect((await review({evidence:'ok'})).statusCode).toBe(400);
+  expect((await review({attempt:original.attempt})).statusCode).toBe(409);expect((await review({baseCommit:'a'.repeat(40)})).statusCode).toBe(409);
+  const before=store.eventsForRun(runId).length;
+  const first=await review();expect(first.statusCode,first.body).toBe(200);
+  const checked=first.json().comment;expect(checked.reviewStatus).toBe('verified');
+  expect(checked.reviews[0]).toMatchObject({attempt:fix.attempt,commit:fix.commit,reviewer:'人工复核员',decision:'verify',evidenceKind:'test',previousId:null});
+  expect((await review()).statusCode).toBe(409);
+  const emitted=store.eventsForRun(runId).slice(before);expect(emitted).toHaveLength(1);
+  expect(visibleToExecution(emitted[0]!,store.snapshot.runs[runId])).toBe(false);
+  expect((await read()).comments.find((c:{id:string})=>c.id===b.id)).not.toHaveProperty('reviews');
+  const reopen=await review({expectedReviewId:checked.reviews[0].id,decision:'reopen',evidenceKind:'manual',evidence:'人工复验发现多行空白输入仍会失败。'});
+  expect(reopen.json().comment.reviewStatus).toBe('reopened');
+  const reopened=reopen.json().comment.reviews.at(-1);
+  const again=await review({expectedReviewId:reopened.id});expect(again.json().comment.reviews).toHaveLength(3);
+  const third=await publish('newer');expect((await read()).reviewTarget.attempt).toBe(third.attempt);
+  expect((await read()).comments.find((c:{id:string})=>c.id===a.id).reviewStatus).toBe('stale');
+  expect((await review({expectedReviewId:again.json().comment.reviews.at(-1).id})).statusCode).toBe(409);
+  await ctx!.app.close();({store}=await open());
+  const reread=(await read()).comments.find((c:{id:string})=>c.id===a.id);
+  expect(reread.reviewStatus).toBe('stale');expect(reread.reviews.map((r:{decision:string})=>r.decision)).toEqual(['verify','reopen','verify']);
+  const unpinned=await publish('legacy',false);
+  expect((await read()).reviewTarget).toBeNull();
+  expect((await review({attempt:unpinned.attempt,commit:unpinned.commit,baseCommit:unpinned.baseCommit,expectedReviewId:reread.reviews.at(-1).id})).statusCode).toBe(409);
+},20000);
 it('supports the current rejected candidate but rejects an active or legacy unversioned artifact',async()=>{
   const {store}=await open(),commit='1'.repeat(40),baseCommit='2'.repeat(40),v={commit,baseCommit};
   const diff=['diff --git a/q b/q','--- a/q','+++ b/q','@@ -1 +1 @@','-a','+b'].join('\n');

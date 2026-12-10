@@ -165,13 +165,15 @@ export async function saveIntegratedDelivery(
     const fileName = archiveFilename(projectTitle, revision, generation);
     const launcher = await prepareLauncher(stage, projectTitle, 'v'+generation+'-'+revision.replace(/-/g,'').slice(0,10));
     await rename(stage, target);
+    let archive: SavedTaskFiles['archive'];
     try {
       const outputDir = await projectRunPath(root, runId, 'output');
       await mkdir(outputDir, { recursive: true });
       const versionedZip = await projectRunPath(root, runId, 'output', revision + '.zip');
       const zip = await projectRunPath(root, runId, 'output.zip');
-      await writeProjectZip(target, generatedZip);
+      const zipped = await writeProjectZip(target, generatedZip);
       await rename(generatedZip, versionedZip);
+      archive = { ...zipped, commit };
       const namedZip=join(await projectOutputPath(root,runId),fileName); // generated safe basename; exclusive creation below
       await link(versionedZip,namedZip).catch(async () => { await copyFile(versionedZip,namedZip,1); });
       const alias = await projectRunPath(root, runId, revision + '.alias.tmp');
@@ -181,11 +183,11 @@ export async function saveIntegratedDelivery(
       } finally {
         await rm(alias, { force: true });
       }
-      await writeAtomic(join(outputDir, 'current.json'), JSON.stringify({ revision, commit, filename: fileName, launcher, ...listing }, null, 2) + '\n');
+      await writeAtomic(join(outputDir, 'current.json'), JSON.stringify({ revision, commit, filename: fileName, launcher, ...listing, archive }, null, 2) + '\n');
     } catch (error) {
       onArchiveError?.(error);
     }
-    return { revision, storage: 'project', ...listing, removed: [] };
+    return { revision, storage: 'project', ...listing, removed: [], ...(archive && { archive }) };
   } finally {
     await Promise.allSettled([
       rm(stage, { recursive: true, force: true }),

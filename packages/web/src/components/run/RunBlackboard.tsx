@@ -37,6 +37,7 @@ export function RunBlackboard({ runId }: { runId: string }) {
       </summary>
       <div className="mt-2 space-y-2">
         <div className="break-all text-[10px] text-muted" title={data.directory}>{data.directory}</div>
+        {data.archiveStatus === 'held' && <p className="text-xs text-warning">{data.releaseGate?.message}</p>}
         {data.hasOutput && (
           <a className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline" href={'/api/runs/' + encodeURIComponent(runId) + '/output'}>
             <Download className="h-3.5 w-3.5" />

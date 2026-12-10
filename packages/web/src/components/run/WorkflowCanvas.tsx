@@ -8,6 +8,7 @@ import { Activity, ChevronRight, GitBranch, Expand, Focus, Maximize2, Minus, Pau
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '../../lib/cn';
 import { dependencyState, edgeMeta, prerequisitesFor, layoutTopology, topologyKey, type DependencyState } from './workflow-graph-model';
+import { forwardDependencyCurve, sharedDependencyRails, type SharedRail } from './workflow-edge-geometry';
 import { formatClock, formatDateTime } from '../../lib/format';
 import { displayNodeStatus, nodeStatusMeta } from '../../lib/workflow-meta';
 import type { WorkflowRunDetail } from '../../types/workflow';
@@ -25,11 +26,24 @@ function ZoomReadout({ reset }: { reset: () => void }) {
   const percent = useStore(zoomPercent);
   return <button type="button" onClick={reset} className="workflow-scale" aria-label="画布缩放比例" aria-description={`${percent}%，点击恢复原始大小`} title="恢复 100% 阅读大小">{percent}%</button>;
 }
-type DependencyEdge = Edge<{ state: DependencyState; related: boolean; dim: boolean }, 'dependency'>;
+type DependencyEdge = Edge<{ state: DependencyState; related: boolean; dim: boolean; rail?: SharedRail }, 'dependency'>;
 
 function WorkflowDependency({ id, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, data, markerEnd }: EdgeProps<DependencyEdge>) {
-  const [path] = getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, borderRadius: 18 });
+  const path = forwardDependencyCurve(sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition)
+    ?? getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, borderRadius: 18 })[0];
+  const rail = data?.rail;
+  if (rail) {
+    const mid = (sourceY + targetY) / 2;
+    return <g className="workflow-dependency" data-rail="true" data-state={data?.state}>
+      <title>{data && edgeMeta[data.state].label}</title>
+      {rail.span && <path className="workflow-dependency-base workflow-rail-spine" d={`M${sourceX+rail.span[0]},${mid} H${sourceX+rail.span[1]}`} />}
+      {rail.from && <path className="workflow-dependency-base" d={`M${sourceX},${sourceY} V${mid}`} />}
+      {rail.to && <path className="workflow-dependency-base" markerEnd={markerEnd} d={`M${targetX},${mid} V${targetY}`} />}
+    </g>;
+  }
   return <g className="workflow-dependency" data-state={data?.state} data-related={data?.related} data-dim={data?.dim}>
+    <path aria-hidden="true" className="workflow-edge-knockout" d={path} />
+    {(data?.related || data?.state === 'running') && <path aria-hidden="true" className="workflow-dependency-halo" d={path} />}
     <BaseEdge id={id} path={path} markerEnd={markerEnd} className="workflow-dependency-base" />
     {data?.state === 'running' && <path aria-hidden="true" className="workflow-dependency-pulse" pathLength={100} d={path} />}
   </g>;
@@ -170,18 +184,23 @@ function Graph({ run, onInspectNode }: WorkflowCanvasProps) {
     return () => observer.disconnect();
   }, [fit]);
 
-  const flowEdges = useMemo<DependencyEdge[]>(() => edges.map((edge) => {
+  const flowEdges = useMemo<DependencyEdge[]>(() => {
+    const logical = edges.map<DependencyEdge>((edge) => {
     const source = byId.get(edge.source);
     const target = byId.get(edge.target);
     const related = Boolean(selected && (edge.source === selected || edge.target === selected));
     const state = dependencyState(source && displayNodeStatus(source), target && displayNodeStatus(target));
     return {
       ...edge, type: 'dependency', data: { state, related, dim: Boolean(selected && !related && state !== 'running' && !onlyRelated) },
-      markerEnd: { type: MarkerType.ArrowClosed, color: edgeMeta[state].color, width: 15, height: 15 },
+      markerEnd: { type: MarkerType.Arrow, color: edgeMeta[state].color, width: 8, height: 8, markerUnits: 'userSpaceOnUse', strokeWidth: 1.45 },
       ariaLabel: (source?.title ?? edge.source) + ' → ' + (target?.title ?? edge.target) + '：' + edgeMeta[state].label,
-      selectable: false,
+      zIndex: related ? 2 : state === 'running' ? 1 : 0, selectable: false,
     };
-  }), [edges, byId, selected, onlyRelated]);
+    });
+    if (selected) return logical;
+    const rails = sharedDependencyRails(logical.map(e=>({id:e.id, source:e.source, target:e.target, state:e.data!.state})),positions);
+    return logical.map(e=> rails.has(e.id) ? {...e, data:{...e.data!, rail:rails.get(e.id)}} : e);
+  }, [edges, byId, selected, onlyRelated, positions]);
   const visibleStates = useMemo(() => new Set(flowEdges.map(e => e.data!.state)), [flowEdges]);
 
   return <section className={cn('workflow-canvas rounded-2xl border border-line bg-surface relative flex h-full min-h-0 w-full flex-col overflow-hidden', fullscreen && 'fixed inset-0 z-40 !h-screen')}

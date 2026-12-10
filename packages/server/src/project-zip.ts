@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { open, readdir } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { join } from 'node:path';
@@ -22,10 +23,11 @@ const table = Array.from({length: 256}, (_, n) => {
 export async function writeProjectZip(root: string, destination: string) {
   const out = await open(destination, 'wx');
   let offset = 0;
+  const hash = createHash('sha256');
   const central: Buffer[] = [];
   async function emit(b: Buffer) {
     if (offset + b.length >= 0xffffffff) throw new Error('ZIP 超过 4 GiB，请使用本地成品目录。');
-    await out.writeFile(b); offset += b.length;
+    await out.writeFile(b); hash.update(b); offset += b.length;
   }
   async function visit(dir: string, prefix: string) {
     const entries = await readdir(dir, {withFileTypes:true});
@@ -66,5 +68,6 @@ export async function writeProjectZip(root: string, destination: string) {
     for(const c of central) await emit(c);
     const end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50);end.writeUInt16LE(central.length,8);
     end.writeUInt16LE(central.length,10);end.writeUInt32LE(offset-start,12);end.writeUInt32LE(start,16);await emit(end);
+    return { algorithm: 'sha256' as const, digest: hash.digest('hex'), bytes: offset };
   } finally {await out.close();}
 }

@@ -94,7 +94,7 @@ it('parallel DAG → deterministic rejection/rework → active cancellation + se
     const boot=()=>buildApp({logPath,logger:false,runner});
     app=await boot();
     const post=async(url:string,payload?:object)=>app!.app.inject({method:'POST',url,...(payload?{payload}:{})});
-    const accepted=async(id:string)=>{const r=await post('/api/runs/'+id+'/nodes/gate/approval',{decision:'approve',actor:'fixture operator'});expect(r.statusCode,r.body).toBe(200);};
+    const accepted=async(id:string)=>{const r=await post('/api/runs/'+id+'/nodes/gate/approval',{expectedApprovalId:(await app!.app.inject('/api/runs/'+id)).json().pendingApprovals[0].id,decision:'approve',actor:'fixture operator'});expect(r.statusCode,r.body).toBe(200);};
     const gate=async(id:string)=>wait(()=>expect(app!.store.snapshot.approvals.some(a=>a.runId===id&&a.status==='pending'&&a.nodeId==='gate')).toBe(true));
     const finished=async(id:string)=>wait(()=>expect(app!.store.snapshot.runs[id]?.completedAt).toBeTruthy());
     phase='V1 branches and rejection';
@@ -166,6 +166,22 @@ it('parallel DAG → deterministic rejection/rework → active cancellation + se
     const v1commit=git(repo,'rev-parse','refs/heads/run/'+first);expect(git(repo,'show',v1commit+':index.html')).toContain('V1-FIXED');
     const archive1=await app.app.inject('/api/runs/'+first+'/output');expect(archive1.statusCode).toBe(200);
     expect(zipFile(archive1.rawPayload,'index.html')).toBe('<title>V1-FIXED</title>');
+    const delivered = Object.values(app.store.snapshot.runs[first]!.nodes).find(n => n.action === 'merge')!.delivery!;
+    const integrityUrl = '/api/runs/' + first + '/output-integrity?revision=';
+    expect((await app.app.inject(integrityUrl + delivered.revision)).json()).toMatchObject({
+      status: 'matched', revision: delivered.revision, commit: v1commit, bytes: archive1.rawPayload.length, digest: delivered.archive?.digest,
+    });
+    expect((await app.app.inject(integrityUrl + 'old-version')).statusCode).toBe(409);
+    const handoffUrl = '/api/runs/' + first + '/delivery-handoff?revision=';
+    const handoff = await app.app.inject(handoffUrl + delivered.revision);
+    expect(handoff.statusCode).toBe(200);
+    expect(handoff.headers['content-disposition']).toContain('.json');
+    expect(handoff.json()).toMatchObject({ schema: 'workflow-delivery-handoff/v1',
+      version: { revision: delivered.revision, recordedArchiveSha256: delivered.archive?.digest, archiveCheckedOnExport: false },
+      approvals: {pending: 0}, limits: {behaviorVerifiedByExport: false} });
+    expect(handoff.body).not.toContain('fixture operator');
+    expect(handoff.body).not.toContain('index.html');
+    expect((await app.app.inject(handoffUrl + 'old-version')).statusCode).toBe(409);
     phase='iterate, confirm new plan, run V2';
     const child=await post('/api/runs',{iterateFrom:first,goal:'Extend the website',title:v2.title});
     expect(child.statusCode,child.body).toBe(201);const second=child.json().id;expect(second).not.toBe(first);
