@@ -99,6 +99,26 @@ describe('GitWorktreeWorkspace.merge（真实 git）', () => {
       .toBe('upstream\n');
   });
 
+  it('已发布提交变化时不创建集成分支，也不让审查读取错误版本', async () => {
+    const { root, workspace, worktreeRoot } = await createRepo();
+    const runId = 'run-stale-proof';
+    const targetBranch = `run/${runId}`;
+    const impl = await workspace.prepare(runId, 'impl', []);
+    await writeFile(join(impl, 'result.txt'), 'first\n');
+    const first = await workspace.publish(runId, 'impl');
+    await writeFile(join(impl, 'result.txt'), 'second\n');
+    const second = await workspace.publish(runId, 'impl');
+    expect(second).not.toBe(first);
+
+    await expect(workspace.prepare(runId, 'review', ['impl'], { impl: first })).rejects.toThrow('流程记录不一致');
+    const result = await workspace.merge({ runId, targetBranch, nodeIds: ['impl'], expectedCommits: { impl: first } });
+    expect(result).toMatchObject({ ok: false, merged: [], reason: expect.stringContaining('流程记录不一致') });
+    expect(existsSync(integrationDirOf(worktreeRoot, runId))).toBe(false);
+    await expect(workspace.merge({ runId, targetBranch, nodeIds: ['impl'], expectedCommits: { impl: second } }))
+      .resolves.toMatchObject({ ok: true });
+    expect(await git(root, ['show', `${targetBranch}:result.txt`])).toBe('second\n');
+  }, 15_000);
+
   it('两个节点改同一个文件时返回冲突，并保守地回滚现场', async () => {
     const { worktreeRoot, workspace } = await createRepo();
     const runId = 'run-conflict';

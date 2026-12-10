@@ -203,6 +203,8 @@ export function deriveNodeView(
     ...(node.deliverables ? { deliverables: node.deliverables } : {}),
     ...(node.acceptance ? { acceptance: node.acceptance } : {}),
     ...(node.delivery ? { delivery: node.delivery } : {}),
+    ...(node.publishedCommit ? { publishedCommit: node.publishedCommit } : {}),
+    ...(node.verifiedInputs?.length ? { verifiedInputs: node.verifiedInputs } : {}),
     ...(node.recovery && !node.delivery ? { recovery: node.recovery } : {}),
     ...(node.action ? { action: node.action } : {}),
     ...(node.startedAt ? { startedAt: node.startedAt } : {}),

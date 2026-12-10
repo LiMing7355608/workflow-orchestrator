@@ -3,6 +3,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Hand,
+  Compass,
   Plus,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -14,6 +15,7 @@ import { buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { PageHeading, PanelHeading } from '../components/ui/Workspace';
 import { seedRuns } from '../data/seed';
+import { priorityRun } from '../lib/run-focus';
 import { fetchRuns } from '../lib/api';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
 import { usePageTitle } from '../lib/use-page-title';
@@ -39,13 +41,26 @@ export function HomePage() {
     )
     .slice(0, 3);
 
+  const attention = priorityRun(runs);
+
   return (
     <div className="studio-page max-w-[1260px]">
-      <PageHeading title="工作台" detail="跟踪工作流进度和待处理事项。" actions={<>
+      <PageHeading title="工作台" detail="从规格到交付，在这里跟进每一次运行。" actions={<>
         <Link to="/meetings" className={buttonStyles({ variant: 'secondary' })}>会议协作</Link>
         <Link to="/new" className={buttonStyles()}><Plus className="size-4" />新建运行</Link>
       </>} />
 
+      <section className="desk-focus" aria-label="优先事项">
+        <div className="desk-marker"><Compass aria-hidden="true" className="size-5" /></div>
+        <div className="desk-copy">
+          <p className="desk-kicker">{source === 'seed' ? '示例工作区' : '当前工作区'} · 优先事项</p>
+          <h2>{attention ? attention.title : '没有待处理的审批、失败或任务草案'}</h2>
+          <p>{attention ? attention.status === 'waiting_for_boss' ? '正在等人工决定。先看审批节点，再核对上游交付。' : attention.status === 'failed' ? '运行受阻。先看具体原因，再决定是否重试。' : '已生成任务草案。先核对依赖与验收条件，再开始执行。' : '可以继续跟踪运行中的任务，也可以从一份新规格开始。'}</p>
+        </div>
+        <Link className="desk-link" to={attention ? '/runs/' + encodeURIComponent(attention.id) + (attention.planDraft && attention.status === 'draft' ? '?view=plan' : '') : '/runs'}>
+          {attention ? '打开运行' : '查看运行'}<ArrowRight className="size-4" aria-hidden="true" />
+        </Link>
+      </section>
       <section
         className="mt-4 grid grid-cols-3 gap-3 max-[900px]:grid-cols-1"
         aria-label="运行概览"
@@ -90,6 +105,7 @@ export function HomePage() {
           </div>
 
           <Card className="mt-3 divide-y divide-line overflow-hidden">
+            {!recentRuns.length && <p className="p-5 text-muted">还没有运行记录。新建一次运行后，它会出现在这里。</p>}
             {recentRuns.map((run) => (
               <RecentRunItem key={run.id} run={run} />
             ))}

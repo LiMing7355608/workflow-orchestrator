@@ -279,10 +279,20 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     return registered;
   }
 
-  private async dependencyBase(runId: string, upstreamIds: string[]): Promise<string> {
+  private async inputCommit(runId: string, nodeId: string, expected?: Readonly<Record<string, string>>): Promise<string> {
+    const pinned = expected && Object.hasOwn(expected, nodeId) ? expected[nodeId] : undefined;
+    if (!pinned) return this.nodeCommit(runId, nodeId);
+    const published = await this.commitAt(this.publishedRef(runId, nodeId));
+    if (published !== pinned) {
+      throw new Error(`节点 ${nodeId} 的已发布提交与流程记录不一致，请重新执行并核对该节点。`);
+    }
+    return pinned;
+  }
+
+  private async dependencyBase(runId: string, upstreamIds: string[], expected?: Readonly<Record<string, string>>): Promise<string> {
     let base = await this.runBase(runId);
     for (const id of upstreamIds) {
-      const upstream = await this.nodeCommit(runId, id);
+      const upstream = await this.inputCommit(runId, id, expected);
       if ((await this.gitRun(['merge-base', '--is-ancestor', upstream, base], this.repoRoot)).ok) {
         continue;
       }
@@ -298,10 +308,10 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     return base;
   }
 
-  async prepare(runId: string, nodeId: string, upstreamIds?: string[]): Promise<string> {
+  async prepare(runId: string, nodeId: string, upstreamIds?: string[], expected?: Readonly<Record<string, string>>): Promise<string> {
     const dir = await ownedPath(this.worktreeRoot, runId, nodeId);
     const branch = this.branchOf(runId, nodeId);
-    const base = upstreamIds ? await this.dependencyBase(runId, upstreamIds) : 'HEAD';
+    const base = upstreamIds ? await this.dependencyBase(runId, upstreamIds, expected) : 'HEAD';
     const ref = this.baseRef(runId, nodeId);
     const previous = upstreamIds ? await this.commitAt(ref) : undefined;
 
@@ -604,6 +614,16 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     const { runId, nodeIds, targetBranch } = request;
     const merged: string[] = [];
     const dir = this.integrationDirOf(runId);
+    // Resolve all source commits before creating/resetting the integration worktree.
+    // Each merge then receives the same SHA even if a ref changes mid-operation.
+    const sources: Array<{ nodeId: string; commit: string }> = [];
+    try {
+      for (const nodeId of nodeIds) {
+        sources.push({ nodeId, commit: await this.inputCommit(runId, nodeId, request.expectedCommits) });
+      }
+    } catch (error) {
+      return { ok: false, branch: targetBranch, conflicts: [], merged, reason: (error as Error).message };
+    }
 
     const runBase = await this.commitAt(this.baseRef(runId));
     const prepared = await this.ensureIntegration(runId, targetBranch, dir, runBase ?? 'HEAD');
@@ -632,14 +652,8 @@ export class GitWorktreeWorkspace implements WorkspacePort {
       }
     }
 
-    for (const nodeId of nodeIds) {
+    for (const { nodeId, commit } of sources) {
       const nodeBranch = this.branchOf(runId, nodeId);
-      let commit: string;
-      try {
-        commit = await this.nodeCommit(runId, nodeId);
-      } catch (error) {
-        return { ok: false, branch: targetBranch, conflicts: [], merged, reason: (error as Error).message };
-      }
       const result = await this.gitRun(['merge', '--no-ff', commit, '-m', `merge ${nodeBranch}`], dir);
       if (result.ok) {
         merged.push(nodeId);

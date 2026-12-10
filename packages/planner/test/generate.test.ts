@@ -276,3 +276,22 @@ it('ACP 规划可从正文提交任务图，校验拒绝时记录重试原因', 
   expect(retries).toHaveLength(1);
   expect(retries[0]).toEqual([1, expect.stringContaining('ghost')]);
 });
+
+it('第三轮带最近候选图与待修问题，不再要求修复已解决的错误', async () => {
+  const prompts: string[] = [];
+  const missing = JSON.stringify({ title: '第二轮基准', nodes: [{ id: 'review', title: '复核', type: 'review', agentId: 'claude', dependsOn:['gone-input'] }] });
+  const outputs = [invalidPlan, missing, validPlan];
+  const runner: AgentRunner = { async run(request, onChunk) {
+    const output = outputs[prompts.length]!;
+    prompts.push(request.prompt ?? '');
+    onChunk(output);
+    return { ok:true, exitCode:0, output };
+  } };
+  const result = await generateDag('生成计划', catalog, { runner, workspace });
+  expect(result.attempts).toBe(3);
+  expect(prompts[1]).toContain('ghost');
+  expect(prompts[2]).not.toContain('ghost');
+  expect(prompts[2]).toContain('gone-input');
+  expect(prompts[2]).toContain('第二轮基准');
+  expect(result.issues.map(issue => issue.kind)).toEqual(['unknown-agent','missing-dependency']);
+});

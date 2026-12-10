@@ -53,7 +53,7 @@ export function EventStream({ events, nodes = [], onSelectNode, onOpenPlanner }:
   const [filter, setFilter] = useState<EventFilter>('all');
   const [limits, setLimits] = useState<Record<string, number>>({});
   const { groups, count } = useMemo(() => {
-    const matched = compactOutput(events, 'message').filter((event) => filter === 'all' || event.type === filter);
+    const matched = compactOutput(events.filter((e) => e.kind !== 'thinking'), 'message').filter((event) => filter === 'all' || event.type === filter);
     const byId = new Map(nodes.map((node) => [node.id, node]));
     const grouped = new Map<string, EventGroup>();
     for (const event of matched.reverse().sort((left, right) => right.at.localeCompare(left.at))) {
@@ -105,7 +105,7 @@ export function EventStream({ events, nodes = [], onSelectNode, onOpenPlanner }:
                 </span>;
                 const message = event.kind === 'text' || event.kind === 'result' ? <AgentReply text={event.message} /> :
                   <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-ink [overflow-wrap:anywhere]">
-                  {event.kind === 'tool' && event.toolName && event.toolName !== 'other' && event.toolName !== eventToolLabel(event) ? event.toolName + '\n' : ''}{event.message}
+                  {event.kind === 'tool' ? eventToolLabel(event) : event.message}
                 </p>;
                 return event.kind || event.message.length > 150
                   ? <details className="rounded-lg border border-line bg-subtle/25" key={event.id}>

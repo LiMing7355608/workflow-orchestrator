@@ -1,3 +1,4 @@
+import { composeRunGoal, readRunSpec } from '../lib/run-spec';
 import {
   ArrowRight,
   Bot,
@@ -30,7 +31,7 @@ import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { MarkdownText } from '../components/ui/MarkdownDocument';
 import { Segmented } from '../components/ui/Segmented';
-import { createRun, fetchAgents, fetchMeeting, fetchInterview, fetchRuntime, pickDirectory, startInterview, submitInterviewAnswer } from '../lib/api';
+import { createRun, fetchAgents, fetchMeeting, fetchInterview, fetchRuntime, fetchWorkflowTemplates, pickDirectory, startInterview, submitInterviewAnswer } from '../lib/api';
 import { cn } from '../lib/cn';
 import { formatFileSize } from '../lib/format';
 import { useApiResource } from '../lib/use-api';
@@ -52,11 +53,12 @@ type ReviewRounds = '1' | '2' | '3';
 interface Attachment {
   id: string;
   file: File;
+  content: string;
   previewUrl?: string;
 }
 
 const MAX_FILES = 6;
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const MAX_FILE_SIZE = 96 * 1024;
 
 const granularityOptions: Array<{ value: Granularity; label: string }> = [
   { value: 'coarse', label: '粗' },
@@ -212,7 +214,10 @@ export function NewRunPage() {
   const interviewRoot = params.get('project');
   const navigate = useNavigate();
   const fromMeeting = params.get('meeting');
-  const mode = fromMeeting ? 'direct' : inputMode;
+  const templateId = !fromMeeting && !interviewId ? params.get('template') : null;
+  const mode = fromMeeting || templateId ? 'direct' : inputMode;
+  const { data: templates, loading: templatesLoading } = useApiResource(fetchWorkflowTemplates, []);
+  const template = templates.find((item) => item.id === templateId);
   const loadedMeeting = meetingLoad?.id === fromMeeting ? meetingLoad?.room : undefined;
   const meeting = loadedMeeting?.runHandoff && loadedMeeting.report ? loadedMeeting : undefined;
   const trial = meeting?.runHandoff === 'trial';
@@ -293,10 +298,11 @@ export function NewRunPage() {
     // 服务级配了默认目录才预填（运维用 AGENT_TARGET_DIR 指定）。
     // 没配就是 null——此时输入框保持空，让「选目录」这件事无法被跳过：
     // 猜一个目录会让成果落在用户没打算动的地方。
-    if (runtime?.defaultWorkspaceRoot) {
+    if (!templateId && runtime?.defaultWorkspaceRoot) {
       setWorkspaceRoot((prev) => prev || runtime.defaultWorkspaceRoot || '');
     }
-  }, [runtime]);
+  }, [runtime, templateId]);
+  useEffect(() => { if (templateId) setWorkspaceRoot(''); }, [templateId]);
 
   const usableAgents = useMemo(() => {
     const rank = (agent: AgentProfile): number =>
@@ -343,13 +349,19 @@ export function NewRunPage() {
     [],
   );
 
-  function addFiles(fileList: FileList | null) {
+  const loadingFiles = useRef(false);
+  const [readingFiles, setReadingFiles] = useState(false);
+  async function addFiles(fileList: FileList | null) {
+    if (loadingFiles.current) { setSubmitError('正在读取上一批规格，请稍后再添加'); return; }
+    if (interviewBusy || fromMeeting || interviewId) return;
     if (!fileList || fileList.length === 0) {
       return;
     }
 
     setSubmitError(null);
 
+    loadingFiles.current = true;
+    setReadingFiles(true);
     const incoming = Array.from(fileList);
     const accepted: Attachment[] = [];
     let nextError: string | null = null;
@@ -360,11 +372,18 @@ export function NewRunPage() {
         break;
       }
       if (file.size > MAX_FILE_SIZE) {
-        nextError = `「${file.name}」超过 10MB`;
+        nextError = `「${file.name}」超过 96 KiB`;
         continue;
       }
 
+      let content: string;
+      try { content = await readRunSpec(file); }
+      catch (error) {
+        nextError = file.name + '：' + (error instanceof Error ? error.message : '读取失败');
+        continue;
+      }
       accepted.push({
+        content,
         id: createId(),
         file,
         previewUrl: file.type.startsWith('image/')
@@ -374,8 +393,11 @@ export function NewRunPage() {
     }
 
     if (accepted.length > 0) {
+      setMode('direct');
       setAttachments((prev) => [...prev, ...accepted]);
     }
+    loadingFiles.current = false;
+    setReadingFiles(false);
     setError(nextError);
   }
 
@@ -397,8 +419,16 @@ export function NewRunPage() {
   }
 
   const finalSpec = mode === 'interview' && interview?.id === interviewId && interview.status === 'ready' ? interview.spec : undefined;
-  const specification = fromMeeting ? meeting?.report : mode === 'direct' ? text.trim() : finalSpec;
-  const canSubmit = Boolean(specification && runtime && plannerAgentId && implementAgentId && reviewAgentId);
+  const directGoal = composeRunGoal(text, attachments);
+  const specification = templateId ? template?.name : fromMeeting ? meeting?.report : mode === 'direct' ? directGoal : finalSpec;
+  const canSubmit = Boolean(!readingFiles && specification && runtime && (templateId || plannerAgentId) && implementAgentId && reviewAgentId);
+  function chooseTemplate(id: string) {
+    const next = new URLSearchParams(params);
+    if (id) next.set('template', id);
+    else next.delete('template');
+    setParams(next, { replace: true });
+    setSubmitError(null);
+  }
 
   /**
    * 目标目录的就地校验结果。
@@ -461,9 +491,9 @@ export function NewRunPage() {
     setSubmitting(true);
     setSubmitError(null);
 
-    const goal = text.trim() || meeting?.report || '';
-    const title = meeting ? meeting.title + (trial ? ' · 试运行' : '') :
-      (finalSpec || text).trim().split('\n')[0]?.replace(/^#+\s+/, '').slice(0, 48) || '未命名运行';
+    const goal = template ? directGoal || `按「${template.name}」模板在新工程执行，先核对任务与验收。` : fromMeeting ? text.trim() || meeting?.report || '' : mode === 'direct' ? directGoal : text.trim() || finalSpec || '';
+    const title = template ? `${template.name} · 新运行` : meeting ? meeting.title + (trial ? ' · 试运行' : '') :
+      (finalSpec || text.trim() || attachments[0]?.file.name || '').trim().split('\n')[0]?.replace(/^#+\s+/, '').slice(0, 48) || '未命名运行';
 
     const outcome = await createRun({
       title,
@@ -471,12 +501,13 @@ export function NewRunPage() {
       // 目录必须随创建请求带走：运行一旦建好，目标仓库就是它的事实了
       workspaceRoot: finalSpec ? interview!.workspaceRoot : trimmedWorkspaceRoot,
       specId: finalSpec ? interview!.id : undefined,
+      templateId: template?.id,
       sourceMeetingId: meeting?.id,
       sourceMeetingRound: meeting?.focused?.number,
       sourceMeetingTrial: trial || undefined,
-      reviewPlan: trial || reviewPlan,
-      requireDeliverables: true,
-      specSettings: { granularity, reviewRounds: Number(reviewRounds) },
+      reviewPlan: Boolean(template) || trial || reviewPlan,
+      requireDeliverables: template ? undefined : true,
+      specSettings: template ? undefined : { granularity, reviewRounds: Number(reviewRounds) },
       // 并行度是这次运行的属性，不是服务的属性
       concurrency: Number(parallelism),
       plannerAgentId: plannerAgentId || undefined,
@@ -516,6 +547,24 @@ export function NewRunPage() {
   return (
     <div className="studio-page max-w-[1260px]">
       <PageHeading title="新建运行" detail="从产品想法开始访谈，或把现有规格交给 PM Agent。" />
+      {!fromMeeting && !interviewId && <Card className="mb-4 p-4">
+        <label className="block text-sm font-semibold text-ink">
+          工作流模板
+          <select value={templateId ?? ''} onChange={(event) => chooseTemplate(event.target.value)}
+            className="mt-2 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm font-normal text-ink">
+            <option value="">不使用模板</option>
+            {templateId && !template && <option value={templateId}>{templatesLoading ? '正在读取…' : '模板不可用'}</option>}
+            {templates.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.nodeCount} 个节点</option>)}
+          </select>
+        </label>
+        <p className="mt-2 text-xs text-muted">{template ? '只复用任务、依赖和验收条件。请为本次运行重新选目录、确认角色，再核对草案。'
+          : '可从已完成的运行详情另存模板，在这里开启下一次运行。'}</p>
+      </Card>}
+      <ol className="intake-route" aria-label="从规格到交付的流程">
+        <li><span>01</span><div><strong>明确规格</strong><small>{template ? '选择模板和本次目标' : fromMeeting ? '沿用会议方案' : mode === 'direct' ? '粘贴文本或拖入规格' : '访谈确认目标与约束'}</small></div></li>
+        <li><span>02</span><div><strong>{template ? '核对任务草案' : '拆成任务'}</strong><small>核对交付、依赖和验收</small></div></li>
+        <li><span>03</span><div><strong>执行与交付</strong><small>跟进节点、审查与审批</small></div></li>
+      </ol>
       {interview?.lastReasoning && <div className="mb-2"><ReasoningBadge value={interview.lastReasoning} /></div>}
 
       {!interviewId && <div className="mt-4 empty:hidden"><RecentInterviews limit={4} /></div>}
@@ -529,7 +578,7 @@ export function NewRunPage() {
               {fromMeeting ? '会议设计规格' : '描述你的产品与本期目标'}
             </span>
             <div className="ml-auto">
-              {fromMeeting ? <Link className="text-xs text-accent hover:underline" to={'/meetings/' + encodeURIComponent(fromMeeting) + '?tab=review'}>返回会议方案</Link> : <Segmented
+              {fromMeeting ? <Link className="text-xs text-accent hover:underline" to={'/meetings/' + encodeURIComponent(fromMeeting) + '?tab=review'}>返回会议方案</Link> : templateId ? null : <Segmented
                 ariaLabel="规格输入方式"
                 value={mode}
                 onChange={setMode}
@@ -561,12 +610,13 @@ export function NewRunPage() {
                 setText(event.target.value);
                 setSubmitError(null);
               }}
-              placeholder={fromMeeting ? '例如只验证离线录入和数据保存。' : mode === 'interview' ? '例如：我想做一个让室友记账的小工具。' : '粘贴已确认的功能、约束和验收条件。'}
+              placeholder={template ? '可补充本次目标或差异。模板的任务与验收可以在草案中核对。' : fromMeeting ? '例如只验证离线录入和数据保存。' : mode === 'interview' ? '例如：我想做一个让室友记账的小工具。' : '粘贴已确认的功能、约束和验收条件。'}
               aria-label={fromMeeting ? '实验补充要求' : '产品设计规格'}
               className={cn('w-full resize-y border-0 bg-transparent p-0 text-[13px] leading-6 text-ink placeholder:text-passive focus:outline-none',
                 fromMeeting ? 'min-h-[80px]' : mode === 'interview' ? 'min-h-[110px]' : 'min-h-[230px]')}
             />
 
+            {!fromMeeting && !interviewId && !interviewBusy && <>
             {attachments.length > 0 ? (
               <div className="mt-3 grid grid-cols-2 gap-2 max-[700px]:grid-cols-1">
                 {attachments.map((item) => (
@@ -598,13 +648,14 @@ export function NewRunPage() {
                   className="h-4 w-4 text-passive"
                   strokeWidth={1.8}
                 />
-                <span>拖拽设计规格、草图或截图到这里</span>
+                <span>拖入规格即可直接创建，无需重复填写描述</span>
                 <span className="text-passive">
-                  · 支持 .md / .txt / .pdf / .docx / 图片
+                  · 支持 UTF-8 .md / .txt（单份最多 96 KiB）
                 </span>
               </div>
             </div>
 
+            </>}
             {error ? (
               <p className="mt-2 text-[11px] text-danger">{error}</p>
             ) : null}
@@ -626,7 +677,7 @@ export function NewRunPage() {
                 ref={fileInputRef}
                 type="file"
                 multiple
-                accept=".md,.txt,.pdf,.docx,image/*"
+                accept=".md,.txt"
                 className="hidden"
                 onChange={(event) => {
                   addFiles(event.target.files);
@@ -636,13 +687,13 @@ export function NewRunPage() {
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => fileInputRef.current?.click()}
+                disabled={readingFiles || Boolean(fromMeeting || interviewId) || interviewBusy} onClick={() => fileInputRef.current?.click()}
               >
                 <Paperclip className="h-3.5 w-3.5" strokeWidth={1.8} />
                 添加文件或图片
               </Button>
               <span className="text-[10px] text-passive max-[700px]:hidden">
-                最多 6 个，单个不超过 10MB
+                最多 6 个，单个不超过 96 KiB
               </span>
             </div>
             <span className="text-[10px] tabular-nums text-passive">
@@ -814,11 +865,11 @@ export function NewRunPage() {
                 className="h-4 w-4 text-muted"
                 strokeWidth={1.8}
               />
-              分解设置
+              {templateId ? '运行设置' : '分解设置'}
             </div>
 
             <div className="mt-4 space-y-4">
-              <Field label="分解粒度" hint="影响任务数量">
+              {!templateId && <Field label="分解粒度" hint="影响任务数量">
                 <Segmented
                   options={granularityOptions}
                   value={granularity}
@@ -826,7 +877,7 @@ export function NewRunPage() {
                   ariaLabel="分解粒度"
                   fill
                 />
-              </Field>
+              </Field>}
 
               <Field label="并行上限" hint="同时执行的节点">
                 <Segmented
@@ -838,7 +889,7 @@ export function NewRunPage() {
                 />
               </Field>
 
-              <Field label="审查轮次" hint="超出后转人工">
+              {!templateId && <Field label="审查轮次" hint="超出后转人工">
                 <Segmented
                   options={reviewOptions}
                   value={reviewRounds}
@@ -846,19 +897,19 @@ export function NewRunPage() {
                   ariaLabel="审查轮次"
                   fill
                 />
-              </Field>
+              </Field>}
             </div>
 
             <label className="flex items-start gap-2 rounded-lg border border-line bg-surface mt-3 px-3 py-2.5 text-[12px] text-ink">
-              <input className="mt-0.5 size-3.5 accent-accent" type="checkbox" checked={trial || reviewPlan} disabled={trial} onChange={(event) => setReviewPlan(event.target.checked)} />
-              <span><strong className="font-medium">先核对任务草案</strong><span className="mt-0.5 block text-[10px] text-muted">交叉核对后，由你确认是否派发。</span></span>
+              <input className="mt-0.5 size-3.5 accent-accent" type="checkbox" checked={Boolean(template) || trial || reviewPlan} disabled={Boolean(template) || trial} onChange={(event) => setReviewPlan(event.target.checked)} />
+              <span><strong className="font-medium">先核对任务草案</strong><span className="mt-0.5 block text-[10px] text-muted">{template ? '确认新草案之前，不调用执行 Agent。' : '交叉核对后，由你确认是否派发。'}</span></span>
             </label>
             {(mode === 'direct' || finalSpec) && <Button
               className="mt-4 w-full"
               disabled={!canSubmit || submitting || interviewBusy || Boolean(workspaceRootError)}
               onClick={() => void handleSubmit()}
             >
-              {submitting ? '正在创建…' : trial ? '开始试运行任务拆解' : (finalSpec || meeting) ? '确认规格并开始拆解' : '开始拆解'}
+              {submitting ? '正在创建…' : template ? '创建模板草案' : trial ? '开始试运行任务拆解' : (finalSpec || meeting) ? '确认规格并开始拆解' : '开始拆解'}
               <ArrowRight className="h-4 w-4" strokeWidth={1.8} />
             </Button>}
 

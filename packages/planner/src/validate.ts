@@ -21,7 +21,8 @@ export type DagIssueKind =
   | 'missing-deliverable'
   | 'invalid-deliverable'
   | 'missing-acceptance'
-  | 'incomplete-delivery';
+  | 'incomplete-delivery'
+  | 'unreviewed-delivery';
 
 export interface DagIssue {
   kind: DagIssueKind;
@@ -194,19 +195,44 @@ export function validateDag(
 
   if (options.requireDeliverables && implements_.length > 0 && !cycle) {
     const mergeNodes = dag.nodes.filter((node) => node.action === 'merge');
-    const approved = new Set<string>();
+    // A delivery only inherits evidence on its own dependency chain. An approval
+    // on another branch (or after this merge) must not bless this output.
+    const delivered = new Set<string>();
     for (const merge of mergeNodes) {
-      for (const id of ancestors(merge.id)) {
+      const inputs = ancestors(merge.id);
+      const work = implements_.filter(({ id }) => inputs.has(id));
+      work.forEach(({ id }) => delivered.add(id));
+      const approved = new Set<string>();
+      const reviewedBeforeApproval = new Set<string>();
+      let hasReview = false;
+      for (const id of inputs) {
+        if (byId.get(id)?.type === 'review') hasReview = true;
         if (byId.get(id)?.type !== 'approval') continue;
-        for (const upstream of ancestors(id)) approved.add(upstream);
+        for (const upstream of ancestors(id)) {
+          approved.add(upstream);
+          if (byId.get(upstream)?.type === 'review') {
+            for (const reviewed of ancestors(upstream)) reviewedBeforeApproval.add(reviewed);
+          }
+        }
+      }
+      const unapproved = work.filter(({ id }) => !approved.has(id)).map(({ id }) => id);
+      if (!work.length || unapproved.length) {
+        issues.push({ kind: 'incomplete-delivery', nodeIds: [merge.id, ...unapproved],
+          message: !work.length ? `交付节点 ${merge.id} 没有可合并的上游实现。`
+            : `交付 ${merge.id} 的实现 ${unapproved.join('、')} 未经过本次交付的人工审批，请补齐依赖。` });
+      }
+      // Manual-only plans remain valid. Where the plan specifies a review,
+      // it must cover the final work before humans are asked to approve.
+      const unreviewed = hasReview ? work.filter(({ id }) => approved.has(id) && !reviewedBeforeApproval.has(id)).map(({ id }) => id) : [];
+      if (unreviewed.length) {
+        issues.push({ kind: 'unreviewed-delivery', nodeIds: [merge.id, ...unreviewed],
+          message: `交付 ${merge.id} 的实现 ${unreviewed.join('、')} 没有经过“实现 → 审查 → 人工审批”。请把最终改动接入审批前的审查，不要只复查早期版本。` });
       }
     }
-    const missing = implements_.filter((node) => !approved.has(node.id));
+    const missing = implements_.filter(({ id }) => !delivered.has(id)).map(({ id }) => id);
     if (missing.length > 0) {
-      issues.push({
-        kind: 'incomplete-delivery', nodeIds: missing.map((node) => node.id),
-        message: '每个实现节点都需要一条经过人工审批并进入合并交付的依赖链。',
-      });
+      issues.push({ kind: 'incomplete-delivery', nodeIds: missing,
+        message: `实现 ${missing.join('、')} 未接入交付，请接入审查或人工审批后再合并。` });
     }
   }
 

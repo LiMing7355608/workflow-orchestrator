@@ -29,7 +29,7 @@ export function CallTranscript({ initial, run, onShowAll, allLabel = '编排器�
     (item.agent === call.agentLabel || item.agent === call.agentId) &&
     item.at >= call.startedAt && (!call.finishedAt || item.at <= call.finishedAt));
   const reply = replyFromOutput(output);
-  const trace = compactOutput(output.filter((item) => item.kind !== 'result' && item.kind !== 'text' && item.kind !== 'usage'), 'message');
+  const trace = compactOutput(output.filter((item) => item.kind === 'tool' || item.kind === 'status' || item.kind === 'error'), 'message');
   const visible = fullTrace ? trace : trace.slice(-24);
 
   return <section aria-label="本次 Agent 对话" className="space-y-3">
@@ -61,7 +61,7 @@ export function CallTranscript({ initial, run, onShowAll, allLabel = '编排器�
             <summary className="cursor-pointer text-[11px] text-muted">{item.kind === 'tool'
               ? eventToolLabel(item) : item.kind === 'error' ? '调用错误' : item.kind === 'status' ? '工作流状态' : '过程输出'}
               {' · ' + formatDateTime(item.at)}</summary>
-            <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-ink [overflow-wrap:anywhere]">{item.message}</p>
+            <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-ink [overflow-wrap:anywhere]">{item.kind === 'tool' ? eventToolLabel(item) : item.message}</p>
           </details>
         </li>)}
       </ul>
