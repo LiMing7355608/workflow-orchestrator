@@ -1,3 +1,4 @@
+import { writeScopeConflict } from './write-scope.js';
 import type {
   BoardLane,
   ConversationEntry,
@@ -17,6 +18,8 @@ import type {
 import { reviveLegacyAgentText } from './legacy-text.js';
 
 /** 把 agentId 解析成平台名的回调。编排器不直接依赖 Agent 目录的具体实现。 */
+import { upstreamGateBlock } from './artifact-gate.js';
+
 export type AgentLabelResolver = (agentId: string | undefined) => string | undefined;
 
 /** 纯逻辑节点（审批、路由）没有 Agent，用事实里记录的展示名兜底。 */
@@ -54,6 +57,7 @@ export function deriveNodeStatus(run: RunFacts, node: NodeFacts): NodeStatus {
     return node.type === 'approval' || node.escalated ? 'waiting_approval' : 'running';
   }
   if (node.finishedAt) {
+    if(run.artifactGate && node.type==='implement' && (node.verification?.status!=='passed' || !node.delivery?.revision || node.verification.revision!==node.delivery.revision || !node.publishedCommit || node.verification.commit!==node.publishedCommit))return 'failed';
     return 'completed';
   }
   // 被退回过不等于不可调度：attempts 只用于展示「重试第几次」和判定升级，
@@ -64,7 +68,7 @@ export function deriveNodeStatus(run: RunFacts, node: NodeFacts): NodeStatus {
       dependency !== undefined &&
       deriveNodeStatus(run, dependency) === 'completed',
   );
-  return depsSettled ? 'ready' : 'pending';
+  return depsSettled && !upstreamGateBlock(run,node) ? 'ready' : 'pending';
 }
 
 /**
@@ -184,23 +188,31 @@ export function deriveNodeView(
   run: RunFacts,
   node: NodeFacts,
   resolve: AgentLabelResolver,
+  active = Object.values(run.nodes).filter(item => item.startedAt !== undefined && item.finishedAt === undefined),
 ): NodeView {
   const duration =
     node.startedAt && node.finishedAt
       ? new Date(node.finishedAt).getTime() - new Date(node.startedAt).getTime()
       : undefined;
 
+  const status = deriveNodeStatus(run, node);
+  const blocker = status === 'ready' && !node.interruptedAt && !run.pausedAt ? active.find(item => item.id !== node.id && writeScopeConflict(item, node)) : undefined;
   return {
     id: node.id,
     title: node.title,
     description: node.description,
     type: node.type,
-    status: deriveNodeStatus(run, node),
+    status,
+    ...(blocker ? { waitingOnWrite: { nodeId: blocker.id, title: blocker.title } } : {}),
     agent: nodeAgentLabel(node, resolve),
     agentId: node.agentId,
     dependsOn: node.dependsOn,
     files: node.files,
     ...(node.deliverables ? { deliverables: node.deliverables } : {}),
+    ...(node.verification ? { verification: node.verification } : {}),
+    ...(node.handoff ? { handoff: node.handoff } : {}),
+    ...(node.dispatch ? { dispatch: node.dispatch } : {}),
+    ...(node.verdict ? { reviewVerdict: node.verdict } : {}),
     ...(node.acceptance ? { acceptance: node.acceptance } : {}),
     ...(node.delivery ? { delivery: node.delivery } : {}),
     ...(node.publishedCommit ? { publishedCommit: node.publishedCommit } : {}),
@@ -226,10 +238,11 @@ export function deriveNodeView(
 }
 
 export function deriveNodes(run: RunFacts, resolve: AgentLabelResolver): NodeView[] {
+  const active = Object.values(run.nodes).filter(item => item.startedAt !== undefined && item.finishedAt === undefined);
   return run.nodeOrder
     .map((id) => run.nodes[id])
     .filter((node): node is NodeFacts => Boolean(node))
-    .map((node) => deriveNodeView(run, node, resolve));
+    .map((node) => deriveNodeView(run, node, resolve, active));
 }
 
 /** 依赖边由节点事实直接生成，图结构冻结后不再变化。 */
@@ -263,6 +276,9 @@ export function deriveRunView(run: RunFacts): RunView {
     // 视图是给界面读的，空串明确表示「这条运行的目录未知」，不能是 undefined。
     workspaceRoot: run.workspaceRoot ?? '',
     planFailure: run.planFailure,
+    ...(run.artifactGate ? { artifactGate:run.artifactGate } : {}),
+    ...(run.artifactExpectation ? { artifactExpectation:run.artifactExpectation } : {}),
+    ...(run.acceptanceCases?.length ? { acceptanceCases:run.acceptanceCases } : {}),
     ...(run.reviewPlan ? { reviewPlan: true } : {}),
     ...(run.planCheckingAt ? { planCheckingAt: run.planCheckingAt } : {}),
     ...(run.planDraft ? { planDraft: run.planDraft } : {}),
@@ -541,6 +557,7 @@ export function deriveEvents(
       toolName: output?.toolName,
       ...(output?.toolPhase ? { toolPhase: output.toolPhase } : {}),
       ...(output?.toolCallId ? { toolCallId: output.toolCallId } : {}),
+      ...(output?.processPhase ? { processPhase: output.processPhase } : {}),
     });
   }
 

@@ -1,3 +1,4 @@
+import { RoundedSelect } from '../ui/RoundedSelect';
 import { Clock3, GanttChart, List, MoveRight, Minus, Plus } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -165,10 +166,10 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, focusAgent, o
     <header className="monitor-timeline-heading">
       <h3><Clock3 aria-hidden="true" />多 Agent 时间轴</h3>
       {(spans.length > 0 || (onFocusAgent && allLanes.length > 0)) && <div className="monitor-timeline-actions">
-        {onFocusAgent && allLanes.length > 0 && <select aria-label="筛选时间轴成员" value={focusAgent ?? ''}
+        {onFocusAgent && allLanes.length > 0 && <RoundedSelect aria-label="筛选时间轴成员" value={focusAgent ?? ''}
           onChange={(e) => { selectSpan(undefined); setHover(undefined); setLimit(12); onFocusAgent(e.target.value || undefined); }}>
           <option value="">全部成员</option>{allLanes.map(lane => <option key={lane.id} value={lane.id}>{lane.label}</option>)}
-        </select>}
+        </RoundedSelect>}
         <div className="monitor-view-switch" role="group" aria-label="时间轴视图">
           <button type="button" aria-pressed={view === 'chart'} onClick={() => { setHover(undefined); setView('chart'); }}><GanttChart aria-hidden="true" />泳道</button>
           <button type="button" aria-pressed={view === 'list'} onClick={() => { setHover(undefined); setView('list'); }}><List aria-hidden="true" />列表</button>
@@ -177,13 +178,13 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, focusAgent, o
           <span><i className="monitor-legend-call" />调用</span><span><i className="monitor-legend-wait" />等待</span>
           <span><i className="monitor-legend-failure" />失败</span>
         </div>}
-        <select aria-label="时间图谱范围" value={range} onChange={(event) => {
+        <RoundedSelect aria-label="时间图谱范围" value={range} onChange={(event) => {
           setHover(undefined);
           setLimit(12);
           setRange(event.target.value === 'all' ? 'all' : 'recent');
         }}>
           <option value="recent">最近 15 分钟</option><option value="all">完整时间范围</option>
-        </select>
+        </RoundedSelect>
         {view === 'chart' && <div className="monitor-timeline-zoom" aria-label="时间轴缩放">
           <button type="button" title="缩小时间轴" aria-label="缩小时间轴" disabled={zoom === 1} onClick={() => setZoom((value) => Math.max(1, value - .5))}><Minus /></button>
           <button type="button" title="放大时间轴" aria-label="放大时间轴" disabled={zoom === 3} onClick={() => setZoom((value) => Math.min(3, value + .5))}><Plus /></button>
@@ -217,7 +218,7 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, focusAgent, o
     </div>}
     {spans.length > 0 && view === 'chart' && <div ref={scroll} className="monitor-chart-scroll" tabIndex={0} role="region" aria-label="调用时间泳道"
       onScroll={() => setHover(undefined)}>
-      <div className="monitor-chart" style={{ minWidth: (156 + 620 * zoom) + 'px' }}>
+      <div className="monitor-chart" style={{ width: (zoom * 100) + '%' }}>
         <div className="monitor-chart-row monitor-time-scale">
           <span className="monitor-lane-caption">成员 · 时间</span>
           <div className="monitor-track">

@@ -12,7 +12,7 @@ import { pickBatch } from '@orchestrator/core';
  * 执行时根本不读它——135 个节点按服务缺省的 2 路派发，排到天荒地老。
  */
 
-function node(id: string, files: string[] = []): NodeFacts {
+function node(id: string, files: string[] = ['src/' + id + '.ts']): NodeFacts {
   return {
     id,
     type: 'implement',
@@ -70,4 +70,10 @@ describe('按运行自己的并发度派发', () => {
     const few = IDS.slice(0, 3);
     expect(pickBatch(run(few, 16), 16)).toHaveLength(3);
   });
+});
+
+it('未声明写入范围的旧节点保守串行，不因并发度较高而放行', () => {
+  const facts = run(IDS.slice(0, 3), 16);
+  facts.nodes = Object.fromEntries(facts.nodeOrder.map(id => [id, node(id, [])]));
+  expect(pickBatch(facts, 16).map(item => item.id)).toEqual(['n1']);
 });

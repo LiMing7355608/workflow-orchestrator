@@ -28,6 +28,16 @@ async function withApp(runner: AgentRunner, use: (app: ReturnType<typeof Fastify
   }
 }
 describe('节点对话', () => {
+  it('成员绑定不匹配则拒绝，不调用模型或录入留言', async () => {
+    await withApp({async run(){throw new Error('must not be called');}}, async(app,store)=>{
+      const before=store.eventsForRun(id).length;
+      for(const key of ['impl-account','approval-contacts']){
+        const result=await app.inject({method:'POST',url:base+key+'/messages',payload:{text:'交接状态？',expectedAgentId:'wrong-agent'}});
+        expect(result.statusCode).toBe(409);
+      }
+      expect(store.eventsForRun(id)).toHaveLength(before);
+    });
+  });
   it('只将明确选择的留言提供给下一轮，不更改节点状态', async () => {
     await withApp({
       async run() { return { ok: true, exitCode: 0, output: '这是节点的公开回复。' }; },

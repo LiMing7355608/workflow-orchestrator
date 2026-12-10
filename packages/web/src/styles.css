@@ -3,6 +3,8 @@
 @import './styles/tokens.css';
 @import './styles/workspace.css';
 @import './styles/shell-motion.css';
+@import './styles/studio-finish.css';
+@import './styles/studio-navigation-finish.css';
 
 @layer base {
   * {

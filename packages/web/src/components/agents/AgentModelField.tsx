@@ -1,3 +1,4 @@
+import { RoundedSelect } from '../ui/RoundedSelect';
 import { Check, ChevronDown, CircleHelp, Loader2, RefreshCw } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { fetchAgentModels } from '../../lib/api';
@@ -163,12 +164,12 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
     </div>}
     {reasoning && (depths.length > 0 ? <label className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg bg-subtle px-2.5 py-1.5">
       <span className="text-xs font-medium text-muted">思考深度</span>
-      <select aria-label={label + '思考深度'} className="studio-control studio-control-small max-w-full" disabled={disabled}
+      <RoundedSelect aria-label={label + '思考深度'} className="studio-control studio-control-small max-w-full" disabled={disabled}
         value={depths.some(({ id }) => id === reasoning.value) ? reasoning.value : ''}
         onChange={(event) => reasoning.onChange(event.target.value || undefined)}>
         <option value="">自动调度</option>
         {depths.map((option) => <option key={option.id} value={option.id}>{option.label} · {option.id}</option>)}
-      </select>
+      </RoundedSelect>
     </label> : <p className="text-[11px] text-muted" role="status">
       {loading ? '正在读取模型档位…' : agent?.transport === 'http-model' ?
         '这个模型未发布档位。可在模型设置中填写服务商支持的参数。' : '当前客户端或模型未公布可选档位，沿用原配置。'}

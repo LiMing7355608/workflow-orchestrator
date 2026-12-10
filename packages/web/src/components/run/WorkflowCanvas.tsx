@@ -4,10 +4,10 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import './workflow-motion.css';
-import { Activity, ChevronRight, Expand, Focus, Maximize2, Minus, Pause, Play, Plus, Shrink, X } from 'lucide-react';
+import { Activity, ChevronRight, GitBranch, Expand, Focus, Maximize2, Minus, Pause, Play, Plus, Shrink, X } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '../../lib/cn';
-import { dependencyState, edgeMeta, layoutTopology, topologyKey, type DependencyState } from './workflow-graph-model';
+import { dependencyState, edgeMeta, prerequisitesFor, layoutTopology, topologyKey, type DependencyState } from './workflow-graph-model';
 import { formatClock, formatDateTime } from '../../lib/format';
 import { displayNodeStatus, nodeStatusMeta } from '../../lib/workflow-meta';
 import type { WorkflowRunDetail } from '../../types/workflow';
@@ -21,14 +21,14 @@ const nodeTypes = { workflow: WorkflowNodeCard } satisfies NodeTypes;
 const flowOptions = { hideAttribution: true };
 const zoomPercent = (state: { transform: [number, number, number] }) => Math.round(state.transform[2] * 100);
 const minimalDetail = (state: { transform: [number, number, number] }) => state.transform[2] < 0.5;
-function ZoomReadout() {
+function ZoomReadout({ reset }: { reset: () => void }) {
   const percent = useStore(zoomPercent);
-  return <span className="w-10 text-center font-mono text-[11px] tabular-nums text-muted" aria-label="画布缩放比例">{percent}%</span>;
+  return <button type="button" onClick={reset} className="workflow-scale" aria-label="画布缩放比例" aria-description={`${percent}%，点击恢复原始大小`} title="恢复 100% 阅读大小">{percent}%</button>;
 }
 type DependencyEdge = Edge<{ state: DependencyState; related: boolean; dim: boolean }, 'dependency'>;
 
 function WorkflowDependency({ id, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, data, markerEnd }: EdgeProps<DependencyEdge>) {
-  const [path] = getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, borderRadius: 14 });
+  const [path] = getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, borderRadius: 18 });
   return <g className="workflow-dependency" data-state={data?.state} data-related={data?.related} data-dim={data?.dim}>
     <BaseEdge id={id} path={path} markerEnd={markerEnd} className="workflow-dependency-base" />
     {data?.state === 'running' && <path aria-hidden="true" className="workflow-dependency-pulse" pathLength={100} d={path} />}
@@ -54,7 +54,7 @@ function Graph({ run, onInspectNode }: WorkflowCanvasProps) {
   const [fullscreen, setFullscreen] = useState(false);
   const [onlyRelated, setOnlyRelated] = useState(false);
   const viewport = useRef<HTMLDivElement>(null);
-  const { setViewport, zoomIn, zoomOut, setCenter, getNode, getZoom } = useReactFlow<WorkflowFlowNode, DependencyEdge>();
+  const { setViewport, zoomIn, zoomOut, zoomTo, setCenter, getNode, getZoom } = useReactFlow<WorkflowFlowNode, DependencyEdge>();
   const minimal = useStore(minimalDetail);
   const [pauseMotion, setPauseMotion] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -81,6 +81,7 @@ function Graph({ run, onInspectNode }: WorkflowCanvasProps) {
   const active = running[0] ?? waiting[0];
   const completed = run.nodes.filter((node) => node.status === 'completed').length;
   const byId = useMemo(() => new Map(run.nodes.map((node) => [node.id, node])), [run.nodes]);
+  const prerequisites = current && prerequisitesFor(current.id, current.dependsOn, run.edges, byId);
   const shownIds = useMemo(() => {
     if (!onlyRelated || !current) return undefined;
     const ids = new Set([current.id]);
@@ -147,7 +148,7 @@ function Graph({ run, onInspectNode }: WorkflowCanvasProps) {
     const panel = viewport.current;
     if (!panel?.clientWidth || !panel.clientHeight || !currentBounds.width || !currentBounds.height) return;
     const transform = getViewportForBounds(currentBounds, panel.clientWidth, panel.clientHeight,
-      graphZoom.minimum, graphZoom.fitMaximum, 0.16);
+      graphZoom.minimum, graphZoom.fitMaximum, 0.12);
     void setViewport(transform);
   }, [setViewport, currentBounds]);
 
@@ -183,17 +184,18 @@ function Graph({ run, onInspectNode }: WorkflowCanvasProps) {
   }), [edges, byId, selected, onlyRelated]);
   const visibleStates = useMemo(() => new Set(flowEdges.map(e => e.data!.state)), [flowEdges]);
 
-  return <section className={cn('workflow-canvas relative flex h-full min-h-0 w-full flex-col overflow-hidden', fullscreen && 'fixed inset-0 z-40 !h-screen')}
+  return <section className={cn('workflow-canvas rounded-2xl border border-line bg-surface relative flex h-full min-h-0 w-full flex-col overflow-hidden', fullscreen && 'fixed inset-0 z-40 !h-screen')}
     data-motion={motionOff || run.status !== 'running' ? 'paused' : 'active'} data-detail={minimal ? 'minimal' : 'normal'} aria-label="编排图">
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 shrink-0 border-b border-line bg-surface px-3 py-2">
-      <div className="flex items-center gap-2 text-xs font-semibold text-ink">
+    <div className="workflow-graph-header">
+      <div className="workflow-graph-caption"><span className="workflow-graph-sign"><GitBranch size={15} aria-hidden="true" /></span><strong>任务依赖图</strong></div>
+      <div className="workflow-graph-activity flex items-center gap-2 text-xs font-semibold text-ink">
         <Activity className={cn('size-4', active ? 'text-accent' : 'text-muted')} aria-hidden="true" />
         <span role="status" aria-live="polite">{run.status === 'failed' ? '运行失败' : run.status === 'paused' ? '运行已暂停' : running.length ? running.length + ' 个执行中' : waiting.length ? waiting.length + ' 个待审批' : run.nodes.some(n => n.status === 'failed') ? '存在失败节点' : run.nodes.length === 0 ? '暂无节点' : completed === run.nodes.length ? '已完成' : '等待调度'}</span>
       </div>
       <span className="text-[11px] tabular-nums text-muted">{completed} / {run.nodes.length} 个已完成</span>
-      {run.updatedAt && <time dateTime={run.updatedAt} title={formatDateTime(run.updatedAt)} className="font-mono text-[10px] tabular-nums text-muted">更新 {formatClock(run.updatedAt)}</time>}
+      {run.updatedAt && <time dateTime={run.updatedAt} title={formatDateTime(run.updatedAt)} className="workflow-graph-updated font-mono text-[10px] tabular-nums text-muted">更新 {formatClock(run.updatedAt)}</time>}
       {[...visibleStates].filter(state => state !== 'pending' && state !== 'passed').map(state => (
-        <span key={state} className="inline-flex items-center gap-1 whitespace-nowrap text-[10px] text-muted">
+        <span key={state} className="workflow-graph-legend inline-flex items-center gap-1 whitespace-nowrap text-[10px] text-muted">
           <i aria-hidden="true" className="w-4 border-t-2" style={{ borderColor: edgeMeta[state].color, borderStyle: state === 'running' || state === 'failed' ? 'solid none none' : 'dashed none none' }} />
           {edgeMeta[state].label}
         </span>
@@ -202,14 +204,15 @@ function Graph({ run, onInspectNode }: WorkflowCanvasProps) {
         <Focus className="size-3.5" />定位{running.length ? '运行中' : '待审批'}节点
       </Button>}
     </div>
-    <div ref={viewport} className="relative min-h-0 min-w-0 flex-1">
+    <div ref={viewport} className="workflow-graph-stage relative min-h-0 min-w-0 flex-1">
       <ReactFlow<WorkflowFlowNode, DependencyEdge>
         nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         onNodeClick={(_, node) => toggle(node.id)}
         onNodeDoubleClick={(_, node) => onInspectNode(node.id)}
         onKeyDown={(event) => {
           if (event.target instanceof HTMLElement && event.target.closest('button, input, select, textarea')) return;
-          if (event.key === 'Enter' && selected) toggle(selected);
+          const id = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('.react-flow__node')?.dataset.id : undefined;
+          if (event.key === 'Enter' && id) { event.preventDefault(); toggle(id); }
         }}
         onPaneClick={() => { setSelected(null); setExpanded(null); setOnlyRelated(false); }}
         onMoveStart={(event) => { if (event) manualView.current = true; }}
@@ -218,7 +221,7 @@ function Graph({ run, onInspectNode }: WorkflowCanvasProps) {
         proOptions={flowOptions}
         onlyRenderVisibleElements={run.nodes.length > 80}
       >
-        <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="#ced9e5" />
+        <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#b5c4d5" />
         {run.nodes.length > 12 && !current && <MiniMap<WorkflowFlowNode> position="bottom-right" pannable zoomable
           nodeColor={(node) => nodeStatusMeta[displayNodeStatus(node.data.node)].color}
           className="workflow-minimap !m-3 !h-[96px] !w-[140px] overflow-hidden rounded-lg border border-line !bg-surface/90" />}
@@ -228,6 +231,7 @@ function Graph({ run, onInspectNode }: WorkflowCanvasProps) {
               <span className="min-w-0 flex-1 truncate" title={current.title}>{current.title}</span>
               <Button size="icon" variant="ghost" className="size-6 shrink-0" aria-label="清除节点选择" onClick={() => { setSelected(null); setExpanded(null); setOnlyRelated(false); }}><X className="size-3.5" /></Button>
             </p>
+            <p className="my-1.5 text-[11px] text-muted" aria-live="polite">{prerequisites && (prerequisites.total ? `前置完成 ${prerequisites.met}/${prerequisites.total}` + (prerequisites.stopped ? ` · ${prerequisites.stopped} 项失败或中断` : '') + (prerequisites.unknown ? ` · ${prerequisites.unknown} 项状态未知` : '') : '无前置依赖')} · {nodeStatusMeta[displayNodeStatus(current)].label}</p>
             <NodeTimes node={current} />
             <div className="mt-1.5 flex flex-wrap gap-1">
               <Button size="sm" variant="ghost" aria-pressed={onlyRelated} onClick={() => { setOnlyRelated(!onlyRelated); fitAfterChange(); }}>{onlyRelated ? '完整图' : '聚焦依赖链'}</Button>
@@ -237,9 +241,9 @@ function Graph({ run, onInspectNode }: WorkflowCanvasProps) {
         </Panel>}
       </ReactFlow>
     </div>
-    <div className="flex flex-wrap items-center gap-1 shrink-0 border-t border-line bg-surface px-2 py-1">
+    <div className="workflow-graph-footer"><div className="workflow-graph-tools" role="group" aria-label="编排图视图控制">
       <Button size="icon" variant="ghost" aria-label="缩小编排图" title="缩小" onClick={() => { manualView.current = true; void zoomOut({ duration: motionOff ? 0 : 120 }); }}><Minus className="size-4" /></Button>
-      <ZoomReadout />
+      <ZoomReadout reset={() => { manualView.current = true; void zoomTo(1, { duration: motionOff ? 0 : 120 }); }} />
       <Button size="icon" variant="ghost" aria-label="放大编排图" title="放大" onClick={() => { manualView.current = true; void zoomIn({ duration: motionOff ? 0 : 120 }); }}><Plus className="size-4" /></Button>
       <Button size="icon" variant="ghost" aria-label="适应画布" title="适应画布" onClick={() => { manualView.current = false; fit(); }}><Expand className="size-4" /></Button>
       <Button size="sm" variant="ghost" aria-pressed={compact} onClick={() => { setCompact(!compact); fitAfterChange(); }}>{compact ? '标准卡片' : '紧凑卡片'}</Button>
@@ -249,6 +253,6 @@ function Graph({ run, onInspectNode }: WorkflowCanvasProps) {
       <Button size="icon" variant="ghost" aria-label={fullscreen ? '退出全屏编排图' : '全屏编排图'} title={fullscreen ? '退出全屏' : '全屏查看'} onClick={() => { setFullscreen(!fullscreen); }}>
         {fullscreen ? <Shrink className="size-4" /> : <Maximize2 className="size-4" />}
       </Button>
-    </div>
+    </div><span className="workflow-graph-footnote">单击展开任务 · 双击查看记录</span></div>
   </section>;
 }

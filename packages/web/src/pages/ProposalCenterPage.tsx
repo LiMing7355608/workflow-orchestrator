@@ -1,3 +1,4 @@
+import { RoundedSelect } from '../components/ui/RoundedSelect';
 import { ArrowUpRight, FileCheck2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -49,9 +50,9 @@ export function ProposalCenterPage() {
     <Card>
       <div className="studio-toolbar">
         <SearchControl label="搜索提案所属会议" value={query} onChange={setQuery} />
-        <select className="studio-control text-xs" aria-label="方案状态" value={status} onChange={(event) => setStatus(event.target.value as ProposalFilter)}>
+        <RoundedSelect className="studio-control text-xs" aria-label="方案状态" value={status} onChange={(event) => setStatus(event.target.value as ProposalFilter)}>
           <option value="">全部方案</option>{groups.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
-        </select>
+        </RoundedSelect>
         <span className="ml-auto text-xs tabular-nums text-muted">{visible.length} 场会议</span>
       </div>
       {loading && !data.length ? <div className="p-3"><Notice tone="loading">正在读取方案…</Notice></div> :

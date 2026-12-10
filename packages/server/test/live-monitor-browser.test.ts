@@ -1,11 +1,11 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app';
-import { createAgentEventRelay, createParser } from '@orchestrator/core';
+import { createAgentEventRelay, createParser, freezeNodeHandoff } from '@orchestrator/core';
 
 /** Opt-in: uses a local Chromium browser and the already built production web assets. */
 it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running output without refetching the run', async () => {
@@ -23,10 +23,36 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
     const at = new Date().toISOString();
     await store.emit({ type: 'run.created', at, runId, run: {
       id: runId, title: 'Live streaming check', summary: '', goal: 'Isolated harmless fixture', workspaceRoot: root,
-      specVersion: 'v1', stage: 'execute', createdAt: at, nodeOrder: ['sample'],
+      specVersion: 'v1', stage: 'execute', artifactGate: 'nonempty-files-v1', createdAt: at, nodeOrder: ['sample', 'overlap'],
       nodes: { sample: { id: 'sample', title: 'Sample task', description: '', type: 'implement', dependsOn: [],
-        agentId: 'codex', attempts: 0, maxAttempts: 1, files: [] } },
+        agentId: 'codex', attempts: 0, maxAttempts: 1, files: ['doc.md'] },
+        overlap: { id: 'overlap', title: 'Overlapping task', description: '', type: 'implement', dependsOn: [],
+          agentId: 'codex', attempts: 0, maxAttempts: 1, files: ['DOC.md'] } },
     } });
+    let activeCall = true;
+    const previewId = 'run-atlas-preview';
+    const demoAgents = ['codex','claude','opencode','workbuddy'];
+    const demoNames = ['交付规则与边界','核心实现与单元检查','整理接入文档','复核交付清单'];
+    const ago = (seconds:number) => new Date(Date.now() - seconds * 1000).toISOString();
+    app.addHook('onRequest', async (request, reply) => {
+      if (request.url === '/api/runs/' + runId + '/blackboard') return reply.send({
+        entries: Array.from({length: 5}, (_, index) => ({
+          id: 'fixture-report-' + index, source: 'agent', author: 'Review', at,
+          text: ('检查项 ' + index + '：报告正文不会撑高拓扑。\n\n').repeat(24),
+        })),
+      });
+      if (request.url === '/api/agents/activity?runId=' + previewId) return reply.send({mode:'mock',intervals:
+        demoAgents.map((agentId,i)=>({id:'preview-'+i,runId:previewId,runTitle:'设备借用审批',agentId,
+          agentLabel:['Codex','Claude Code','OpenCode','WorkBuddy'][i],nodeId:'task-'+i,title:demoNames[i],
+          description:'展示用隔离回归样例',role:i===3?'review':'implement',startedAt:ago(34-i*7),
+          status:i===1?'running':i===2?'failed':'completed',...(i===1?{}:{finishedAt:ago(25-i*7)})}))});
+      if (request.url !== '/api/agents/activity?runId=' + runId) return;
+      return reply.send({ mode:'mock', intervals:[{
+        id:'demo-call', runId, runTitle:'Live streaming check', nodeId:'sample', role:'implement',
+        title:'Sample task', description:'Isolated fixture', startedAt:at, agentId:'codex', agentLabel:'Codex',
+        status:activeCall?'running':'completed', ...(activeCall?{}:{finishedAt:new Date().toISOString()}),
+      }] });
+    });
     const base = await app.listen({ port: 0, host: '127.0.0.1' });
     const profile = join(root, 'browser');
     const route = base + '/runs/' + runId + '?view=monitor';
@@ -51,19 +77,105 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
       ws.addEventListener('error', rej, { once: true });
     });
     let id = 0;
-    const evaluate = <T>(expression: string): Promise<T> => new Promise((res, rej) => {
+    const cdp = <T>(method: string, params: object): Promise<T> => new Promise((res, rej) => {
       const current = ++id;
       const listener = (e: MessageEvent) => {
         const m = JSON.parse(e.data);
         if (m.id !== current) return;
         ws.removeEventListener('message', listener);
-        m.error || m.result.exceptionDetails ? rej(new Error(JSON.stringify(m.error ?? m.result.exceptionDetails))) : res(m.result.result.value);
+        m.error || m.result.exceptionDetails ? rej(new Error(JSON.stringify(m.error ?? m.result.exceptionDetails))) : res(m.result);
       };
       ws.addEventListener('message', listener);
-      ws.send(JSON.stringify({ id: current, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }));
+      ws.send(JSON.stringify({ id: current, method, params }));
     });
+    const evaluate = async <T>(expression: string): Promise<T> => (await cdp<{ result: { value: T } }>('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
     await until(() => evaluate<boolean>('!!document.querySelector(".monitor-timeline")'));
-    await store.emit({ type: 'node.started', at: new Date().toISOString(), runId, nodeId: 'sample' });
+    await cdp('Emulation.setDeviceMetricsOverride',{width:1536,height:940,deviceScaleFactor:1,mobile:false});
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+    await evaluate(`localStorage.setItem('workflow-monitor-appearance','night')`);
+    await cdp('Page.reload',{});
+    await until(() => evaluate<boolean>(`!!document.querySelector('.monitor-atlas[data-monitor-skin=light]')`));
+    expect(await evaluate<string>(`getComputedStyle(document.querySelector('.monitor-atlas')).backgroundColor`)).toBe('rgb(255, 255, 255)');
+    expect(await evaluate<boolean>(`[...document.querySelectorAll('.monitor-agent-list,.monitor-task-list,.monitor-files,.monitor-report-list')]
+      .every(el=>getComputedStyle(el).overflowY==='visible')`)).toBe(true);
+    await until(() => evaluate<boolean>(`(() => { const el=document.querySelector('.monitor-chart-scroll');
+      return !!el && getComputedStyle(el).overflowY==='hidden' && el.scrollWidth<=el.clientWidth+1; })()`));
+    await until(() => evaluate<boolean>(`(() => {
+      const map = document.querySelector('.monitor-topology'); const center = map?.querySelector('.monitor-center');
+      if (!center || !map) return false;
+      const box = map.getBoundingClientRect(); const mid = center.getBoundingClientRect();
+      return Math.abs((mid.left + mid.right) / 2 - (box.left + box.right) / 2) < 3
+        && !map.querySelector('.monitor-report-list, .monitor-files');
+    })()`));
+    const glass = '.monitor-glass-delivery';
+    expect(await evaluate<boolean>(`(() => {
+      const card = document.querySelector('${glass}');
+      const frame = getComputedStyle(card);
+      return parseFloat(frame.borderTopLeftRadius) >= 12 && parseFloat(frame.borderTopWidth) > 0 &&
+        !!card.querySelector('[data-flow-end="files"]') && !!card.querySelector('[data-flow-end="reports"]') &&
+        getComputedStyle(card, '::before').backdropFilter.includes('blur(');
+    })()`)).toBe(true);
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'}]});
+    expect(await evaluate<string>(`getComputedStyle(document.querySelector('${glass}'), '::before').display`)).toBe('none');
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'none'},{name:'prefers-reduced-motion',value:'no-preference'}]});
+    console.log('DELIVERY_GLASS_OK rounded glass card, connector anchors, and forced-color fallback');
+    const boardHeight = await evaluate<number>(`document.querySelector('.monitor-topology').offsetHeight`);
+    await evaluate(`document.querySelector('[data-delivery-port="reports"]').click()`);
+    await until(() => evaluate<boolean>(`document.querySelectorAll('.monitor-delivery-detail .monitor-report').length === 5`));
+    await evaluate(`document.querySelector('.monitor-delivery-detail .monitor-report summary').click()`);
+    expect(await evaluate<boolean>(`document.querySelector('.monitor-delivery-detail').offsetHeight >
+      document.querySelector('.monitor-topology').offsetHeight`)).toBe(true);
+    expect(await evaluate<number>(`document.querySelector('.monitor-topology').offsetHeight`)).toBe(boardHeight);
+    await evaluate(`document.querySelector('.monitor-detail-close').click()`);
+    expect(await evaluate<boolean>(`document.querySelector('.monitor-delivery-detail').hidden &&
+      document.activeElement.dataset.deliveryPort === 'reports'`)).toBe(true);
+    console.log('ATLAS_COMPACT_DETAILS_OK long reports, centered map, and focus return');
+    const tracer=`document.querySelector('[data-link="task:sample"] .monitor-link-tracer')`;
+    await until(() => evaluate<boolean>(`!!${tracer} && getComputedStyle(${tracer}).animationName === 'monitor-route-signal'`));
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    expect(await evaluate<string>(`getComputedStyle(${tracer}).display`)).toBe('none');
+    await cdp('Emulation.setDeviceMetricsOverride',{width:710,height:900,deviceScaleFactor:1,mobile:false});
+    await until(() => evaluate<boolean>(`(() => {
+      const board = document.querySelector('.monitor-topology'); const a=board.querySelector('.monitor-agents').getBoundingClientRect();
+      const b=board.querySelector('.monitor-center').getBoundingClientRect();
+      return b.top >= a.bottom && document.documentElement.scrollWidth <= innerWidth+2;
+    })()`));
+    await cdp('Emulation.setDeviceMetricsOverride',{width:1536,height:940,deviceScaleFactor:1,mobile:false});
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+    activeCall=false;
+    store.bus.publish({ type:'agent.activity', runId, at: new Date().toISOString() });
+    await until(() => evaluate<boolean>('!' + tracer));
+    console.log('COLLABORATION_ATLAS_OK consistent light theme, no nested scrolling, true activity and reduced motion');
+    await until(() => evaluate<boolean>(`(() => {
+      const button=document.querySelector('.monitor-agent-card[data-agent-port="codex"] .monitor-agent-top');
+      if(!button)return false;
+      button.click(); return true;
+    })()`));
+    await until(() => evaluate<boolean>(`!!document.querySelector('[data-member-chat] textarea[aria-label="给成员的消息"]') &&
+      document.querySelector('[data-member-chat]').innerText.includes('Codex')`));
+    await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await until(() => evaluate<boolean>(`!document.querySelector('[data-member-chat]')`));
+    console.log('MEMBER_CHAT_ENTRY_OK exact member opens chat and Escape closes');
+    await evaluate(`document.querySelector('[data-monitor-role="product"]').click()`);
+    await until(() => evaluate<boolean>(`!!document.querySelector('[data-role-conversations="product"][open]')`));
+    await evaluate(`document.querySelector('[data-chat-role="engineering"]').click()`);
+    await until(() => evaluate<boolean>(`!!document.querySelector('[data-role-conversations="engineering"]')`));
+    await evaluate(`document.querySelector('[data-chat-role="review"]').click()`);
+    await until(() => evaluate<boolean>(`!!document.querySelector('[data-role-conversations="review"]')`));
+    await evaluate(`document.querySelector('[aria-label="关闭角色对话"]').click()`);
+    await until(() => evaluate<boolean>(`!document.querySelector('[data-role-conversations]')`));
+    console.log('ROLE_CHAT_DIRECTORY_OK open by role and switch without opening control chat');
+    await store.emit({ type: 'node.started', at: new Date().toISOString(), runId, nodeId: 'sample',
+      handoff: freezeNodeHandoff({ files: ['doc.md'], acceptance: ['VERIFY_CASE_MARKER'] }, []) });
+    expect(await evaluate<boolean>(`!!document.querySelector('section[aria-label="实时公开输出"]')`)).toBe(false);
+    await until(() => evaluate<boolean>(`(() => {
+      const item = document.querySelector('.monitor-task[data-flow-row="task:sample"]');
+      if (!item) return false;
+      item.click();
+      return true;
+    })()`));
+    await until(() => evaluate<boolean>(`!!document.querySelector('[data-handoff="recorded"]')`));
     await sleep(450);
     const snapshots = 'performance.getEntriesByType("resource").filter(e => new URL(e.name).pathname === "/api/runs/' + runId + '").length';
     const before = await evaluate<number>(snapshots);
@@ -93,6 +205,88 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
     const p95 = sorted[Math.ceil(0.95 * times.length) - 1]!;
     console.log('LIVE_EVENT_TO_DOM', { samples: times.length, p95, maximum: sorted.at(-1), extraRunSnapshots: after - before });
     expect(p95).toBeLessThanOrEqual(200);
+    expect(await evaluate<boolean>('!!document.querySelector(".monitor-phases [data-state=running]")')).toBe(true);
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    await evaluate(`document.querySelector('[data-handoff="recorded"] > summary').click()`);
+    expect(await evaluate<boolean>(`document.querySelector('[data-handoff="recorded"]').innerText.includes('VERIFY_CASE_MARKER')`)).toBe(true);
+    expect(await evaluate<boolean>(`document.querySelector('[data-flow-row="task:overlap"]').textContent.includes('等待写入范围')`)).toBe(true);
+    const arc = (state: string) => `document.querySelector('[data-run-activity="${state}"]')`;
+    const animation = (state: string) => `(() => { const icon=${arc(state)}; return icon ? getComputedStyle(icon).animationName : ""; })()`;
+    await until(() => evaluate<boolean>(animation('active') + ' === "node-runtime-orbit"'));
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    expect(await evaluate<string>(animation('active'))).toBe('none');
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    relay.processStatus('cli_quiet');
+    await relay.flush();
+    await until(() => evaluate<boolean>(animation('quiet') + ' === "none"'));
+    const quietFacts = (await app.inject('/api/runs/' + runId + '/events')).json() as { processPhase?: string }[];
+    expect(quietFacts.some(event => event.processPhase === 'cli_quiet')).toBe(true);
+    relay.processStatus('cli_active');
+    await relay.flush();
+    await until(() => evaluate<boolean>(animation('active') + ' === "node-runtime-orbit"'));
+    const checkedAt = new Date().toISOString();
+    const commit = 'a'.repeat(40);
+    const revision = 'da66434a-30f2-4bdc-8b3d-d6931506971e';
+    await store.emit({ type: 'node.completed', at: checkedAt, runId, nodeId: 'sample', publishedCommit: commit,
+      delivery: { revision, fileCount: 1, files: [{ path: 'doc.md', bytes: 100 }], removed: [] },
+      verification: { rule: 'nonempty-files-v1', status: 'passed', at: checkedAt, commit, revision,
+        checks: [{ path: 'doc.md', bytes: 100, status: 'passed', reason: '已保存的文件非空。' }] } });
+    await until(() => evaluate<boolean>('!' + arc('active')));
+    await until(() => evaluate<boolean>('!!document.querySelector(\'[data-artifact-verification="passed"]\')'));
+    console.log('NODE_ACTIVITY_VISUAL_OK normal motion, reduced motion, quiet, resumed and completed');
+    await store.emit({ type:'node.failed', at: checkedAt, runId, nodeId: 'overlap', reason: '金额不符合规则',
+      verification: { rule:'nonempty-files-v1', status:'failed', at: checkedAt, commit:'b'.repeat(40), revision,
+        checks:[{path:'receipt.json',status:'failed',field:'total',expected:80,actual:20,reason:'金额不符合已确认规则'}] } });
+    await until(() => evaluate<boolean>(`(() => {
+      const item = document.querySelector('.monitor-task[data-flow-row="task:overlap"]');
+      if (!item) return false;
+      item.click();
+      return true;
+    })()`));
+    await until(() => evaluate<boolean>(`(() => {
+      const card = document.querySelector('[data-artifact-verification="failed"]');
+      return !!card && card.innerText.includes('期望') && card.innerText.includes('实际') &&
+        card.innerText.includes('80') && card.innerText.includes('20');
+    })()`));
+    await until(() => evaluate<boolean>(`!!document.querySelector('.monitor-evidence [data-tone="passed"]') &&
+      !!document.querySelector('.monitor-evidence [data-tone="issue"]')`));
+    console.log('NODE_VERIFICATION_EVIDENCE_OK independently labelled success and a visible failure reason');
+    await store.emit({ type: 'orchestrator.message', at: new Date().toISOString(), runId, role: 'orchestrator',
+      text: JSON.stringify({ summary: '流程可以继续，但上线前有一项修订',
+        findings: [{ severity: 'required', text: '把浏览器联调地址写进规范', nodeIds: ['sample'] },
+          { severity: 'suggestion', text: '为验收增加错误反馈示例', nodeIds: ['overlap'] }] }) });
+    await until(() => evaluate<boolean>(`(() => {
+      const button = Array.from(document.querySelectorAll('.monitor-actions button')).find(el => el.textContent.includes('总控对话'));
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`));
+    await until(() => evaluate<boolean>(`[...document.querySelectorAll('[role=dialog]')].some(el =>
+      el.innerText.includes('流程可以继续，但上线前有一项修订') && el.innerText.includes('把浏览器联调地址写进规范') &&
+      el.innerText.includes('为验收增加错误反馈示例') && el.innerText.includes('Sample task') && !el.innerText.includes('"nodeIds"'))`));
+    console.log('CLIENT_REVIEW_CARD_OK scoped findings, next steps and no JSON keys');
+    if (process.env.WORKFLOW_ATLAS_PREVIEW) {
+      const preview = { id:previewId, title:'设备借用审批', summary:'演示样例：同一设备在同一时段不重复批准', goal:'展示协作与证据', workspaceRoot:root,
+        specVersion:'v1', stage:'execute' as const, createdAt:ago(37), artifactGate:'nonempty-files-v1' as const, nodeOrder:demoAgents.map((_,i)=>'task-'+i),
+        nodes:Object.fromEntries(demoAgents.map((agentId,i)=>['task-'+i,{id:'task-'+i,agentId,title:demoNames[i]!,description:'',
+          type:i===3?'review' as const:'implement' as const,dependsOn:i===3?['task-0']:[],attempts:0,maxAttempts:1,files:['doc-'+i+'.md']}])) };
+      await store.emit({type:'run.created',at:ago(37),runId:previewId,run:preview});
+      await store.emit({type:'node.completed',at:ago(25),runId:previewId,nodeId:'task-0',publishedCommit:commit,
+        delivery:{revision,fileCount:1,files:[{path:'acceptance.md',bytes:242}],removed:[]},
+        verification:{rule:'nonempty-files-v1',status:'passed',at:ago(25),commit,revision,
+          checks:[{path:'acceptance.md',status:'passed',reason:'文件非空且已绑定提交'}]}});
+      await store.emit({type:'node.started',at:ago(27),runId:previewId,nodeId:'task-1'});
+      await store.emit({type:'node.failed',at:ago(11),runId:previewId,nodeId:'task-2',reason:'缺少交付说明',
+        verification:{rule:'nonempty-files-v1',status:'failed',at:ago(11),checks:[{path:'entry.md',status:'failed',reason:'缺少文件'}]}});
+      await store.emit({type:'node.completed',at:ago(4),runId:previewId,nodeId:'task-3'});
+      await cdp('Emulation.setDeviceMetricsOverride',{width:1536,height:1120,deviceScaleFactor:1,mobile:false});
+      await cdp('Page.navigate',{url:base+'/runs/'+previewId+'?view=monitor'});
+      await until(() => evaluate<boolean>(`document.body.innerText.includes('设备借用审批') &&
+        !!document.querySelector('[data-link="task:task-1"] .monitor-link-tracer') &&
+        !!document.querySelector('.monitor-evidence [data-tone="issue"]') && !!document.querySelector('.monitor-span')`));
+      const pic=await cdp<{data:string}>('Page.captureScreenshot',{format:'png'});
+      await writeFile(process.env.WORKFLOW_ATLAS_PREVIEW,Buffer.from(pic.data,'base64'));
+    }
   } finally {
     socket?.close();
     if (browser?.pid && browser.exitCode === null) browser.kill();

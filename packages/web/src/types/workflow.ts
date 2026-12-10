@@ -51,7 +51,25 @@ export type NodeStatus =
    */
   | 'interrupted';
 
+export type ArtifactScalar = string | number | boolean | null;
+export type ArtifactGate = 'nonempty-files-v1';
+export interface AcceptanceCase { path:string;field:string;equals:ArtifactScalar;scenario:string;blocking:boolean }
+export interface ArtifactExpectation { nodeId: string; path: string; field: string; equals: ArtifactScalar }
+export type ArtifactCheckStatus = 'passed' | 'failed' | 'unavailable';
+export interface ArtifactVerification {
+  rule: ArtifactGate;
+  status: ArtifactCheckStatus;
+  at: string;
+  commit?: string;
+  revision?: string;
+  checks: Array<{ path: string; status: ArtifactCheckStatus; bytes?: number; reason: string;
+    field?: string; expected?: ArtifactScalar; actual?: ArtifactScalar; scenario?:string; blocking?:boolean }>;
+}
+
 export interface WorkflowRunSummary {
+  artifactGate?: ArtifactGate;
+  artifactExpectation?: ArtifactExpectation;
+  acceptanceCases?: AcceptanceCase[];
   id: string;
   title: string;
   /** 目标摘要：只取首段，用于表格与卡片 */
@@ -90,13 +108,36 @@ export interface SavedTaskFiles {
   removed: string[];
 }
 
+export interface NodeHandoff {
+  version: 1;
+  declared: { writeFiles: string[]; deliverables: TaskDeliverable[]; acceptance: string[] };
+  consumedInputs: { nodeId: string; commit: string }[];
+  observed: { publishedCommit?: string; delivery?: SavedTaskFiles };
+}
+
+export interface NodeDispatch {
+  at: string;
+  trigger: 'automatic' | 'manual' | 'direct';
+  agentId: string;
+  agentLabel: string;
+  requestedModel?: string;
+  modelSource: 'role' | 'profile' | 'unspecified';
+  policy: 'default' | 'accept-edits';
+  resumed: boolean;
+}
+
 export interface WorkflowNode {
+  dispatch?: NodeDispatch;
+  reviewVerdict?: string;
+  verification?: ArtifactVerification;
+  handoff?: NodeHandoff;
   id: string;
   title: string;
   description: string;
   type: NodeType;
   action?: 'merge';
   status: NodeStatus;
+  waitingOnWrite?: { nodeId: string; title: string };
   /** 执行者名称。有 agentId 时以 Agent 目录里的平台名为准 */
   agent: string;
   /** 绑定的可调度 Agent id；人类审批与编排器节点为空 */
@@ -165,6 +206,7 @@ export interface WorkflowEvent {
   toolName?: string;
   toolPhase?: 'tool_started' | 'tool_completed' | 'tool_failed';
   toolCallId?: string;
+  processPhase?: 'cli_started' | 'cli_waiting_result' | 'cli_quiet' | 'cli_active';
   /** Derived only from a matching observed start + completion in this run. */
   toolElapsedMs?: number;
 }
@@ -229,6 +271,7 @@ export interface ConversationOutput {
   toolName?: string;
   toolPhase?: 'tool_started' | 'tool_completed' | 'tool_failed';
   toolCallId?: string;
+  processPhase?: 'cli_started' | 'cli_waiting_result' | 'cli_quiet' | 'cli_active';
   /** Derived only from a matching observed start + completion in this run. */
   toolElapsedMs?: number;
 }

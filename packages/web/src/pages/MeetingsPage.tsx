@@ -1,3 +1,4 @@
+import { RoundedSelect } from '../components/ui/RoundedSelect';
 import { MeetingDecisionDesk } from '../components/meetings/MeetingDecisionDesk';
 import '../components/meetings/meeting-workspace.css';
 import { ArrowDown, ArrowLeft, ArrowUpRight, FastForward, MessageCircle, Pause, Play, Plus, Settings2, UsersRound } from 'lucide-react';
@@ -14,6 +15,7 @@ import { MeetingRunProgress } from '../components/meetings/MeetingRunProgress';
 import { MeetingBriefPanel, MeetingMembers } from '../components/meetings/MeetingWorkspacePanels';
 import { inMeetingQueue, meetingWindow, type MeetingQueue } from '../components/meetings/meeting-records';
 import { meetingTimeline } from '../components/meetings/meeting-timeline';
+import { AgentAvatar, agentTone } from '../components/agents/AgentIdentity';
 import { ReasoningBadge } from '../components/agents/ReasoningBadge';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
@@ -109,19 +111,22 @@ function MeetingIndex({ agents, sourceSpecId, canBrowse, directory }: {
           <ArrowLeft className="size-3.5" />规格访谈
         </Link>} actions={!creating && <Button onClick={() => setCreating(true)}><Plus className="size-4" />新建会议</Button>} />
     {sourceSpecId && !spec && <p className="text-xs text-muted">{spec === undefined ? '正在读取关联规格…' : '无法读取关联规格。'}</p>}
-    {creating && (!sourceSpecId || spec) && <Card className="space-y-3 p-4 sm:p-5">
-      <h2 className="text-sm font-semibold text-ink">新建会议</h2>
+    {creating && (!sourceSpecId || spec) && <section className="meeting-compose-shell" aria-label="新建会议">
+      <div className="meeting-compose-intro">
+        <span className="meeting-compose-intro-mark"><UsersRound className="size-5" aria-hidden="true"/></span>
+        <div><h2>新建会议</h2><p>先明确想讨论的问题和要做的决定，再安排谁来参与。</p></div>
+      </div>
       {error && <Notice tone="error">{error}</Notice>}
       <MeetingEditor agents={agents} canBrowse={canBrowse} directory={spec?.workspaceRoot ?? directory} fixedDirectory={Boolean(spec)}
         prefill={spec ? meetingBrief(spec) : undefined} busy={busy} onSave={create} onCancel={() => setCreating(false)} />
-    </Card>}
-    <Card className="divide-y divide-line" aria-label="会议记录">
+    </section>}
+    {!creating && <Card className="divide-y divide-line" aria-label="会议记录">
       <div className="studio-toolbar !border-b-0">
         <SearchControl label="搜索会议名称" value={query} onChange={setQuery} />
-        <select className="studio-control text-xs" aria-label="会议状态" value={status} onChange={(event) => setStatus(event.target.value)}>
+        <RoundedSelect className="studio-control text-xs" aria-label="会议状态" value={status} onChange={(event) => setStatus(event.target.value)}>
           <option value="">全部状态</option>
           {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </select>
+        </RoundedSelect>
         <span className="ml-auto text-xs tabular-nums text-muted">{filtered.length} 场会议</span>
       </div>
       <div className="meeting-queue" role="group" aria-label="按待办筛选会议">
@@ -145,7 +150,7 @@ function MeetingIndex({ agents, sourceSpecId, canBrowse, directory }: {
         </Link>
         <DeleteMeetingButton room={room} onDeleted={reload} onError={setDeleteError} />
       </div>)}
-    </Card>
+    </Card>}
   </>;
 }
 
@@ -447,10 +452,11 @@ function MeetingChat({ room, intervals, inProgress, active, reload, visible, spe
         return <div key={message.id}>
           {divider && <div className="meeting-round-divider">第 {message.round} 轮</div>}
           <div className={cn('flex items-start gap-2', message.kind === 'human' && 'flex-row-reverse')}>
-            <div className={cn('grid size-7 shrink-0 place-items-center rounded-full text-[11px] font-semibold',
-              message.kind === 'host' ? 'bg-review-soft text-review' : 'bg-accent-soft text-accent')} aria-hidden="true">{message.author.slice(0, 1)}</div>
+            {message.kind === 'human' ? <div className="grid size-7 shrink-0 place-items-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent" aria-hidden="true">{message.author.slice(0, 1)}</div> :
+              <AgentAvatar agentId={message.agentId} src={message.agentLogo} label={message.author} className="meeting-chat-avatar" />}
             <article className="meeting-message" data-author={message.kind}>
-              <header className="meeting-message-meta">
+              <header className={cn('meeting-message-meta', message.kind !== 'human' && 'meeting-chat-attribution agent-brand-surface')}
+                data-agent-tone={message.kind !== 'human' ? agentTone(message.agentId) : undefined}>
                 <span className="font-semibold text-ink">{message.author}</span>
                 {message.phase && <Badge tone={message.tone ?? 'blue'}>{message.phase}</Badge>}
                 {message.stance && <Badge tone={message.stance === '支持' ? 'green' : message.stance === '有异议' ? 'amber' : 'neutral'}>{message.stance}</Badge>}

@@ -10,6 +10,7 @@
  */
 
 export type {
+  ArtifactExpectation, ArtifactVerification, FieldScalar,
   ApprovalDecision,
   ApprovalRecord,
   ApprovalStatus,
@@ -23,6 +24,7 @@ export type {
   ReasoningReceipt,
   EventView,
   NodeFacts,
+  NodeHandoff,
   NodeStatus,
   NodeType,
   NodeView,
@@ -42,6 +44,7 @@ export type {
   TaskDeliverable,
 } from './types.js';
 
+export { upstreamGateBlock } from './artifact-gate.js';
 export { boardLaneOrder } from './types.js';
 export { isWorkspaceFilePath, WORKFLOW_OUTPUT } from './workspace-file.js';
 
@@ -141,3 +144,6 @@ export type {
 export { cliProcessStatusText } from './execution.js';
 
 export { downstreamIds } from './journal.js';
+export { writeScopeConflict } from './write-scope.js';
+
+export { freezeNodeHandoff } from './handoff.js';

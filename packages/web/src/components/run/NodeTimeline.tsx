@@ -28,8 +28,10 @@ import type {
   WorkflowNode,
 } from '../../types/workflow';
 import { compactOutput } from '../../lib/agent-output';
-import { toolDuration } from './PublicRunOutput';
+import { toolDuration } from './event-display';
 import { AgentReply } from './AgentReply';
+import './node-runtime.css';
+import { observedActivity } from './observed-activity';
 import { AgentChip } from '../agents/AgentChip';
 
 /**
@@ -610,7 +612,7 @@ const endMeta: Record<
   },
   running: {
     label: '执行中',
-    tone: 'bg-accent animate-pulse',
+    tone: 'bg-accent',
     text: 'text-accent',
     icon: Loader2,
   },
@@ -674,8 +676,8 @@ export function NodeTimeline({
   const [artifact, setArtifact] = useState<ArtifactState>({ status: 'idle' });
   const density = DENSITIES[variant];
 
-  const running =
-    node.status === 'running' || node.status === 'waiting_approval';
+  const activity = useMemo(() => observedActivity(node, events), [node, events]);
+  const running = activity === 'active';
 
   const started = hasStarted(node);
 
@@ -806,7 +808,8 @@ export function NodeTimeline({
         if (item.kind === 'end') {
           const status = displayNodeStatus(node);
           const meta = endMeta[status];
-          const Icon = meta.icon;
+          const resting = activity === 'quiet' || activity === 'waiting';
+          const Icon = resting ? Info : meta.icon;
           // 失败原因只在事件里有（node 事实只记「失败了」不记为什么）。
           // 被停止是同一类信息：状态说「停下了」，事件才说「为什么」。
           const reason =
@@ -831,11 +834,12 @@ export function NodeTimeline({
               >
                 <Icon
                   aria-hidden="true"
-                  className={cn('h-3 w-3 shrink-0', meta.text)}
+                  data-run-activity={activity}
+                  className={cn('h-3 w-3 shrink-0', resting ? 'text-muted' : meta.text)}
                   strokeWidth={1.8}
                 />
                 <span className={cn('shrink-0 font-medium', meta.text)}>
-                  {meta.label}
+                  {activity === 'quiet' ? '进程在线 · 暂无新输出' : activity === 'waiting' ? '等待 CLI 返回结果' : meta.label}
                 </span>
                 {node.durationMs ? (
                   <span className="shrink-0 tabular-nums text-passive">

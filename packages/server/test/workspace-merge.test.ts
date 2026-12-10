@@ -233,6 +233,7 @@ describe('GitWorktreeWorkspace.merge（真实 git）', () => {
     expect(existsSync(join(root, '.worktrees'))).toBe(false);
   }, 20_000);
 
+  // This fixture runs two real Git integrations; the Windows CI runner can need more than Vitest's default 5s.
   it('集成回退不覆盖用户原目录或集成工作区内的手工修改', async () => {
     const { root, worktreeRoot, workspace } = await createRepo();
     const runId = 'run-dirty-safety', request = { runId, targetBranch: 'run/' + runId, nodeIds: ['impl'] };
@@ -248,7 +249,7 @@ describe('GitWorktreeWorkspace.merge（真实 git）', () => {
     expect(await git(integration, ['rev-parse', 'HEAD'])).toBe(before);
     expect(await readFile(join(integration, 'result.txt'), 'utf8')).toBe('手工编辑尚未提交');
     expect(await readFile(join(root, 'human.txt'), 'utf8')).toBe('个人未提交内容');
-  });
+  }, 20_000);
   it('节点分支不存在时返回结构化失败，而不是抛异常', async () => {
     const { workspace } = await createRepo();
     const runId = 'run-ghost';

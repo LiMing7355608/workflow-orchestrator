@@ -1,10 +1,11 @@
 import { AlertTriangle, GitBranch, Loader2, MessageSquare, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { VersionIteration } from '../components/run/VersionIteration';
-import { RunMonitor } from '../components/monitor/RunMonitor';
+import { RunMonitor, type MonitorChatRole } from '../components/monitor/RunMonitor';
+import { RoleConversationsPanel } from '../components/run/RoleConversationsPanel';
 import { EventStream } from '../components/run/EventStream';
 import { NodeDetailPanel } from '../components/run/NodeDetailPanel';
+import { MemberChatPanel } from '../components/run/MemberChatPanel';
 import { NodeInspector } from '../components/run/NodeInspector';
 import { PlanningSteps, PlanReviewPanel, RunPlanPanel } from '../components/run/PlanReviewPanel';
 import { OrchestratorPanel } from '../components/run/OrchestratorPanel';
@@ -21,7 +22,7 @@ import { Button, buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { getRunDetail } from '../data/run-detail';
-import { fetchRunDetailState, saveWorkflowTemplate, type WorkflowTemplateSummary } from '../lib/api';
+import { fetchRunDetailState } from '../lib/api';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
 import { useRunOutput } from '../lib/use-run-output';
 import { usePageTitle } from '../lib/use-page-title';
@@ -49,37 +50,6 @@ function failureText(failure: PlanFailure): string {
   return issues.length > 0
     ? `${failure.message}；${issues.join('；')}`
     : failure.message;
-}
-
-function SaveRunTemplate({ runId, title }: { runId: string; title: string }) {
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState(title.slice(0, 80));
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const [saved, setSaved] = useState<WorkflowTemplateSummary>();
-  async function save() {
-    if (saving || !name.trim()) return;
-    setSaving(true);
-    setError('');
-    try { setSaved(await saveWorkflowTemplate(runId, name.trim())); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '未能保存模板'); }
-    finally { setSaving(false); }
-  }
-  return <div className="shrink-0 border-b border-line px-4 py-2 text-sm">
-    {saved ? <p role="status">已保存「{saved.name}」。 <Link className="underline" to={'/new?template=' + encodeURIComponent(saved.id)}>用模板新建</Link></p>
-      : !open ? <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>另存为工作流模板</Button>
-      : <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="space-y-2">
-        <p className="text-xs text-muted">任务标题、说明、依赖和验收条件将保存在本机。不会保存项目目录、会话、产物和审批结论。</p>
-        <label className="block text-xs text-muted">模板名称
-          <input className="ml-2 rounded-md border border-line bg-surface px-2 py-1 text-sm text-ink" maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
-        </label>
-        <div className="flex items-center gap-2">
-          <Button size="sm" type="submit" disabled={saving || !name.trim()}>{saving ? '正在保存…' : '保存模板'}</Button>
-          <Button size="sm" type="button" variant="secondary" disabled={saving} onClick={() => setOpen(false)}>取消</Button>
-        </div>
-        {error && <p role="alert" className="text-xs text-danger">{error}</p>}
-      </form>}
-  </div>;
 }
 
 export function RunDetailPage() {
@@ -117,9 +87,14 @@ export function RunDetailPage() {
   // 高亮要留在图上（用户还在看这个节点），两者的生命周期并不相同。
   const [detailNodeId, setDetailNodeId] = useState<string | null>(null);
   const viewParam = params.get('view');
+  const requestedNodeId = params.get('node');
+  const linkedNodeId = run?.id === runId && run?.nodes.some((candidate) => candidate.id === requestedNodeId)
+    ? requestedNodeId : null;
   const activeView: RunView = viewParam === 'monitor' || viewParam === 'plan' || viewParam === 'board' || viewParam === 'events'
     ? viewParam : 'graph';
+  const [memberChat, setMemberChat] = useState<{ id: string; label: string; preferredNodeId?: string } | null>(null);
   const [focusCall, setFocusCall] = useState<AgentInterval | null>(null);
+  const [directRole, setDirectRole] = useState<MonitorChatRole>();
   const [dialogueScope, setDialogueScope] = useState<RunRole>();
   const [orchestratorOpen, setOrchestratorOpen] = useState(false);
   const [draftLogOpen, setDraftLogOpen] = useState(false);
@@ -129,12 +104,19 @@ export function RunDetailPage() {
   usePageTitle(run?.title ?? '运行详情');
 
   useEffect(() => {
+    setDirectRole(undefined);
+    setMemberChat(null);
     setSelectedNodeId(null);
     setDetailNodeId(null);
     setFocusCall(null);
     setDraftLogOpen(false);
     setOrchestratorOpen(false);
   }, [runId]);
+  useEffect(() => {
+    if (!linkedNodeId) return;
+    setSelectedNodeId(linkedNodeId);
+    setDetailNodeId(linkedNodeId);
+  }, [runId, linkedNodeId]);
 
   /**
    * 拆解期间的兜底轮询。
@@ -166,13 +148,26 @@ export function RunDetailPage() {
   // 这一条。详情足够大，遮住的是「宽高都很宽裕的画布」而不是用户正在读的
   // 那段文字——关掉就回来，状态一点没丢。
   const selectNode = (nodeId: string | null) => {
+    setDirectRole(undefined);
+    setMemberChat(null);
     setSelectedNodeId(nodeId);
     setDetailNodeId(nodeId);
   };
 
   // 关闭只收面板，不撤销高亮：读完了图上的选择仍然有效，再点一下就回来
-  const closeDetail = () => setDetailNodeId(null);
+  const closeDetail = () => {
+    setDetailNodeId(null);
+    if (requestedNodeId !== null) {
+      setParams((previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete('node');
+        return next;
+      }, { replace: true });
+    }
+  };
   function openPlanner(call: AgentInterval | null = null, scope?: RunRole) {
+    setDirectRole(undefined);
+    setMemberChat(null);
     setDetailNodeId(null);
     setFocusCall(call);
     setDialogueScope(scope);
@@ -244,9 +239,7 @@ export function RunDetailPage() {
         className="shrink-0 border-b border-line"
       />
 
-      {source === 'live' && (run.iteration || run.status === 'completed') && <VersionIteration key={'iteration-' + run.id} run={run} />}
-      {source === 'live' && run.status === 'completed' && <SaveRunTemplate key={run.id} runId={run.id} title={run.title} />}
-      <RunFocus run={run} onNode={selectNode} onView={view => {
+      <RunFocus run={run} showActions={source === 'live'} onNode={selectNode} onView={view => {
         const next = new URLSearchParams(params);
         next.set('view', view);
         setParams(next, { replace: true });
@@ -274,6 +267,20 @@ export function RunDetailPage() {
             <div className="workspace-scroll run-monitor-scroll h-full min-h-0 outline-offset-[-2px]"
               tabIndex={0} role="region" aria-label="Agent 监控滚动区域">
               <RunMonitor key={run.id} run={run} onCall={openActivity} onNode={selectNode}
+                onRole={(role) => {
+                  setDetailNodeId(null);
+                  setMemberChat(null);
+                  setOrchestratorOpen(false);
+                  setFocusCall(null);
+                  setDirectRole(role);
+                }}
+                onMember={(member) => {
+                  setDirectRole(undefined);
+                  setDetailNodeId(null);
+                  setOrchestratorOpen(false);
+                  setFocusCall(null);
+                  setMemberChat(member);
+                }}
                 onPlan={() => { setDraftLogOpen(false); setParams({ view: 'plan' }, { replace: true }); }}
                 onEvents={() => { setDraftLogOpen(true); setParams({ view: 'events' }, { replace: true }); }}
                 onDialogue={() => openPlanner()} onContext={() => {
@@ -282,7 +289,7 @@ export function RunDetailPage() {
                 }} />
             </div>
           ) : run.planDraft && visibleView === 'plan' ? (
-            <PlanReviewPanel key={run.planDraft.revision} runId={run.id} revision={run.planDraft.revision}
+            <PlanReviewPanel acceptanceCases={run.acceptanceCases} key={run.planDraft.revision} runId={run.id} revision={run.planDraft.revision}
               at={run.planDraft.at} paused={run.status === 'paused'} onCommit={reload} onDiscuss={() => openPlanner()} />
           ) : planning ? (
             <div className="flex h-full min-h-0 flex-col bg-canvas">
@@ -381,6 +388,12 @@ export function RunDetailPage() {
         // 消息落库后重读：会话、图与节点状态全部由后端派生
         onRunChanged={reload}
       />
+
+      {directRole && <RoleConversationsPanel key={run.id} run={run} initialRole={directRole}
+        onClose={() => setDirectRole(undefined)} onRunChanged={reload} />}
+
+      {memberChat && <MemberChatPanel key={run.id + ':' + memberChat.id} run={run} member={memberChat}
+        onClose={() => setMemberChat(null)} onRunChanged={reload} />}
 
       <NodeDetailPanel
         run={run}

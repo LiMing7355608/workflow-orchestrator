@@ -37,9 +37,10 @@ interface TaskPlanInfo {
 }
 
 export function TaskBreakdown({
-  task, runId, dependencies, description = true, onSelectNode,
+  task, runId, dependencies, description = true, onSelectNode, directories,
 }: {
   task: TaskPlanInfo;
+  directories?: { task?: string; recovery?: string };
   runId: string;
   dependencies: ReadonlyMap<string, string>;
   description?: boolean;
@@ -64,6 +65,7 @@ export function TaskBreakdown({
         {delivery ? '交付文件核对' : '计划交付'}
         {delivery && <span className="font-normal text-muted">已落盘 {delivery.fileCount} 个</span>}
       </p>
+      {directories?.task && <p className="select-all break-all text-muted">保存目录：<code>{directories.task}</code></p>}
       <ul className="space-y-1">
         {declared.map((item) => {
           const file = saved.get(item.path);
@@ -84,7 +86,7 @@ export function TaskBreakdown({
     </div>}
     {task.recovery && <div className="rounded-lg border border-warning/20 bg-warning-soft px-2.5 py-2">
       <p className="font-semibold text-warning">已保留 {task.recovery.fileCount} 个待验收文件</p>
-      <p className="text-muted">文件位于本次运行文件目录的 <code>recovery/{task.id}/{task.recovery.revision}</code> 下。</p>
+      <p className="text-muted">{directories?.recovery ? <>恢复目录：<code className="select-all break-all">{directories.recovery}</code></> : "可在任务拆解页查看本次恢复目录。"}</p>
       <ul className="break-all font-mono text-ink">
         {task.recovery.files.map(({ path, bytes }) => <li key={path}>{path} · {formatFileSize(bytes)}</li>)}
       </ul>

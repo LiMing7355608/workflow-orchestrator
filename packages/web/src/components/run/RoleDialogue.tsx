@@ -1,7 +1,9 @@
 import { ArrowUpRight, Clock3, Send } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { fetchAgentActivity, fetchRoleMessages, sendRoleMessage, stopRoleTurn } from '../../lib/api';
-import { progressFor } from '../../lib/agent-output';
+import { ConversationProgress } from './ConversationProgress';
+import { AgentReply } from './AgentReply';
+import { customerReply,readableCopy } from '../../lib/customer-reply';
 import { cn } from '../../lib/cn';
 import { formatDateTime } from '../../lib/format';
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
@@ -42,7 +44,7 @@ export function RoleDialogue({ run, scope, initialCall, onForward }: {
     try { await stopRoleTurn(run.id, scope); } catch (failure) { setError((failure as Error).message); }
     finally { setStopping(false); reload(); reloadActivity(); }
   }
-  const progress = progressFor(run.events, scope);
+  const progress = run.events.filter(e=>e.nodeId?.startsWith('role-'+scope+'-') && e.kind && e.kind!=='thinking');
   const busy = sending || data?.pending;
   const label = roleLabels[scope];
   const messages = data?.messages ?? [];
@@ -61,7 +63,7 @@ export function RoleDialogue({ run, scope, initialCall, onForward }: {
     setSending(true);
     setError('');
     try {
-      await sendRoleMessage(run.id, scope, draft.trim());
+      await sendRoleMessage(run.id, scope, draft.trim(),data.agent?.id);
       setDraft('');
       setCall(null);
       follow.current = true;
@@ -101,13 +103,13 @@ export function RoleDialogue({ run, scope, initialCall, onForward }: {
         {(busy || progress.length > 0) && <section aria-label="角色执行记录" className="space-y-1 rounded-lg border border-line p-2 text-xs">
           <h4 className="font-medium">角色最近的执行记录</h4>
           {!progress.length && <p>等待 CLI 上报进度；关闭对话不会停止任务。</p>}
-          {progress.map((e) => <p key={e.id}><time dateTime={e.at}>{formatDateTime(e.at)}</time> · {e.label}</p>)}
+          <ConversationProgress events={progress} scope={scope} />
         </section>}
         {legacy.length > 0 && <details className="rounded-lg border border-line p-2.5 text-xs">
           <summary className="cursor-pointer text-muted">旧版节点留言 · {legacy.length} 条</summary>
           <div className="mt-2 space-y-2">{legacy.map((entry) => <div key={entry.task + entry.id}>
             <p className="text-[11px] text-muted">{entry.task} · {entry.role === 'user' ? '你' : '回执'} · {formatDateTime(entry.at)}</p>
-            <MarkdownText text={entry.text} />
+            {entry.role==='agent'?<AgentReply text={entry.text}/>:<MarkdownText text={entry.text} />}
           </div>)}</div>
         </details>}
         {messages.length > 60 && !showEarlier &&
@@ -121,8 +123,8 @@ export function RoleDialogue({ run, scope, initialCall, onForward }: {
             {message.model && <span>{modelLabel(message.model)}</span>}
             <Clock3 className="size-3" /><time dateTime={message.at}>{formatDateTime(message.at)}</time>
           </div>
-          <MarkdownText text={message.text} />
-          {message.role === 'agent' && <Button size="sm" variant="ghost" className="mt-1 text-accent" onClick={() => onForward(message.text)}>
+          {message.role === 'agent' ? <AgentReply text={message.text}/> : <MarkdownText text={message.text} />}
+          {message.role === 'agent' && <Button size="sm" variant="ghost" className="mt-1 text-accent" onClick={() => onForward(readableCopy(customerReply(message.text),id=>run.nodes.find(n=>n.id===id)?.title || id))}>
             <ArrowUpRight className="size-3.5" />提交建议给总控
           </Button>}
         </article>)}

@@ -76,14 +76,14 @@ export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null)
   return run.nodes.map((node) => {
     const status = displayNodeStatus(node);
     const blocked = status === 'pending' && node.dependsOn.some((id) => byId.get(id)?.status !== 'completed');
-    const state: MonitorState = status === 'waiting_approval' || blocked
+    const state: MonitorState = status === 'waiting_approval' || blocked || node.waitingOnWrite
       ? 'waiting' : status === 'ready' || status === 'retry' ? 'pending' : status;
     return {
       id: node.id, title: node.title, type: nodeTypeMeta[node.type].label,
       agentId: node.agentId, agentLabel: node.agent === node.id && node.type === 'approval' ? '人工审批' :
         node.agent === node.id && node.type === 'route' ? '编排器' : node.agent,
       dependencies: node.dependsOn, state, node,
-      statusLabel: blocked ? '等待依赖' : nodeStatusMeta[status].label,
+      statusLabel: node.waitingOnWrite ? '等待写入范围' : blocked ? '等待依赖' : nodeStatusMeta[status].label,
     };
   });
 }

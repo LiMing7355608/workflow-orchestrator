@@ -45,6 +45,7 @@ export interface InterviewSummary {
 
 export interface BlackboardView {
   directory: string | null;
+  nodeDirectories?: Record<string, { task?: string; recovery?: string }>;
   deliveryDirectory?: string | null;
   resultDirectory?: string | null;
   hasOutput: boolean;
@@ -114,6 +115,7 @@ export interface ActivityView {
 }
 
 export interface PlanDraftView {
+  preflight?: {issues:{code:string;severity:'block'|'warning';nodeIds:string[];title:string;detail:string}[];additionalOverlaps:number};
   revision: string;
   attempts: number;
   dag: {
