@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {journalAttempts} from './attempt-history.js';
 import type {FastifyInstance} from 'fastify';
 import {z} from 'zod';
 import type {OrchestratorEvent,RunFacts} from '@orchestrator/core';
@@ -10,8 +11,12 @@ const version=z.object({baseCommit:sha,commit:sha});
 const draftSchema=version.extend({lineIndex:z.number().int().min(0),text:z.string().trim().min(1).max(1500)}).strict();
 const sendSchema=version.extend({commentIds:z.array(z.string().uuid()).min(1).max(12)}).strict();
 type Anchor={lineIndex:number;path:string;oldLine?:number;newLine?:number};
-type Comment=Anchor&{id:string;agentId:string;baseCommit:string;commit:string;at:string;text:string;handedOffAt?:string};
-type Mark={kind:'draft';comment:Comment}|{kind:'handoff';agentId:string;ids:string[]};
+const proofSchema=version.extend({attempt:z.number().int().positive(),decision:z.enum(['verify','reopen']),
+  evidenceKind:z.enum(['manual','test']),evidence:z.string().trim().min(8).max(800),expectedReviewId:z.string().uuid().nullable()}).strict();
+type Target=z.infer<typeof version>&{attempt:number;agentId:string};
+type Proof=Omit<z.infer<typeof proofSchema>,'expectedReviewId'>&{id:string;reviewer:string;at:string;previousId:string|null};
+type Comment=Anchor&{id:string;agentId:string;baseCommit:string;commit:string;at:string;text:string;handedOffAt?:string;originAttempt?:number;reviews?:Proof[]};
+type Mark={kind:'draft';comment:Comment}|{kind:'handoff';agentId:string;ids:string[]}|{kind:'review';commentId:string;proof:Proof};
 type Entry=Extract<OrchestratorEvent,{type:'node.message'}>&{diffReview?:Mark};
 type Params={id:string;nodeId:string};
 const reject=(message:string)=>({error:'diff_review_unavailable',message});
@@ -67,10 +72,18 @@ export function diffAnchor(diff:string,index:number):Anchor|undefined {
 
 function comments(events:readonly OrchestratorEvent[],nodeId:string){
   const rows=new Map<string,Comment>();
+  let attempt=0,active=false,originCommit:string|undefined;
   for(const event of events){
-    if(event.type!=='node.message'||event.nodeId!==nodeId)continue;
+    if(!('nodeId' in event)||event.nodeId!==nodeId)continue;
+    if(event.type==='node.started'){attempt++;active=true;originCommit=undefined;}
+    if(active && (event.type==='node.completed'||event.type==='node.failed')){
+      originCommit=event.type==='node.completed'?event.publishedCommit:event.verification?.commit;active=false;
+    }
+    if(event.type==='node.reset'||event.type==='node.interrupted'){active=false;originCommit=undefined;}
+    if(event.type!=='node.message')continue;
     const meta=(event as Entry).diffReview;
-    if(meta?.kind==='draft')rows.set(meta.comment.id,{...meta.comment});
+    if(meta?.kind==='draft')rows.set(meta.comment.id,{...meta.comment,...(!meta.comment.originAttempt&&attempt&&originCommit===meta.comment.commit?{originAttempt:attempt}:{})});
+    if(meta?.kind==='review'){const row=rows.get(meta.commentId);if(row)(row.reviews??=[]).push(meta.proof);}
     if(meta?.kind==='handoff')for(const id of meta.ids){const row=rows.get(id);if(row)row.handedOffAt??=event.at;}
   }
   return [...rows.values()];
@@ -83,7 +96,7 @@ export function visibleToExecution(event:OrchestratorEvent,run:RunFacts|undefine
   return !meta || meta.kind==='handoff' && run?.nodes[event.nodeId]?.agentId===meta.agentId;
 }
 export function registerDiffComments(app:FastifyInstance,store:RunStore,
-  storage:(id:string)=>Promise<ArtifactStore>,busy:(run:RunFacts,id:string)=>boolean){
+  storage:(id:string)=>Promise<ArtifactStore>,busy:(run:RunFacts,id:string)=>boolean,actor:(headers:Record<string,string|string[]|undefined>)=>string){
   const route='/api/runs/:id/nodes/:nodeId/diff-comments';
   const locks=new Set<string>();
   const current=({id,nodeId}:Params)=>{
@@ -107,9 +120,31 @@ export function registerDiffComments(app:FastifyInstance,store:RunStore,
     const saved=await (await storage(p.id)).loadComparison(p.id,p.nodeId,v.commit);
     const last=revision(p);
     if(!last||last.commit!==first.commit||last.agentId!==first.agentId||!saved||saved.comparison?.baseCommit!==v.baseCommit)return;
-    return {diff:saved.diff,agentId:first.agentId};
+    const latest=journalAttempts(store.eventsForRun(p.id),p.nodeId).at(-1);
+    return {diff:saved.diff,agentId:first.agentId,attempt:latest?.commit===v.commit ? latest.number : undefined};
   }
-  app.get<{Params:Params}>(route,async(req,reply)=>current(req.params)?{comments:rows(req.params)}:reply.code(404).send({error:'node_not_found'}));
+  function latestPublished(p:Params){
+    const rev=revision(p),attempt=journalAttempts(store.eventsForRun(p.id),p.nodeId).at(-1);
+    if(!rev||!attempt||attempt.scope!=='published'||attempt.commit!==rev.commit||attempt.agentId && attempt.agentId!==rev.agentId)return;
+    return {commit:rev.commit,attempt:attempt.number,agentId:rev.agentId};
+  }
+  async function proofTarget(p:Params):Promise<Target|undefined>{
+    const latest=latestPublished(p);if(!latest)return;
+    const pinned=await (await storage(p.id)).loadAttempt(p.id,p.nodeId,latest.attempt,latest.commit);
+    const now=latestPublished(p);
+    if(!pinned||now?.attempt!==latest.attempt||now.commit!==latest.commit||now.agentId!==latest.agentId)return;
+    return {...latest,baseCommit:pinned.comparison.baseCommit};
+  }
+  app.get<{Params:Params}>(route,async(req,reply)=>{
+    if(!current(req.params))return reply.code(404).send({error:'node_not_found'});
+    reply.header('Cache-Control','no-store');
+    const target=await proofTarget(req.params)??null;
+    return {comments:rows(req.params).map(c=>{
+      const last=c.reviews?.at(-1);if(!last)return c;
+      const verified=target&&target.attempt===last.attempt&&target.commit===last.commit&&target.baseCommit===last.baseCommit&&target.agentId===c.agentId;
+      return {...c,reviewStatus:last.decision==='reopen'?'reopened':verified?'verified':'stale'};
+    }),reviewTarget:target};
+  });
   app.post<{Params:Params}>(route,async(req,reply)=>{
     const p=req.params,b=draftSchema.safeParse(req.body);
     if(!b.success)return reply.code(400).send({error:'invalid_diff_comment'});
@@ -123,10 +158,48 @@ export function registerDiffComments(app:FastifyInstance,store:RunStore,
       if(!anchor)return reply.code(400).send({error:'invalid_diff_anchor',message:'请选中差异里实际新增或删除的一行。'});
       if(rows(p).filter(c=>c.commit===b.data.commit).length>=200)return reply.code(409).send(reject('该差异已达到 200 条批注上限。'));
       const at=new Date().toISOString();
-      const comment:Comment={...b.data,...anchor,at,id:randomUUID(),agentId:snap.agentId};
+      const comment:Comment={...b.data,...anchor,at,id:randomUUID(),agentId:snap.agentId,...(snap.attempt&&{originAttempt:snap.attempt})};
       const event:Entry={type:'node.message',role:'user',dialogueOnly:true,runId:p.id,nodeId:p.nodeId,at,
         text:'已保存行内批注（尚未交接）：'+anchor.path+' · '+b.data.text,diffReview:{kind:'draft',comment}};
       await store.emit(event);return {comment};
+    }finally{locks.delete(key);}
+  });
+  app.post<{Params:Params&{commentId:string}}>(route+'/:commentId/review',async(req,reply)=>{
+    const p=req.params,b=proofSchema.safeParse(req.body),reviewer=actor(req.headers).trim();
+    if(!b.success||!z.string().uuid().safeParse(p.commentId).success)return reply.code(400).send({error:'invalid_diff_review',message:'请选择验收方式，并写明具体证据（8–800 字符）。'});
+    if(!reviewer||reviewer==='anonymous'||reviewer.length>100||/[\u0000-\u001f\u007f]/.test(reviewer))
+      return reply.code(400).send({error:'reviewer_required',message:'请先设置可记录的操作人名称。'});
+    if(!current(p))return reply.code(404).send({error:'node_not_found'});
+    const key=JSON.stringify([p.id,p.nodeId]);if(locks.has(key))return reply.code(409).send(reject('批注正在更新，请重读。'));
+    locks.add(key);
+    try{
+      const c=rows(p).find(item=>item.id===p.commentId);
+      if(!c)return reply.code(404).send({error:'comment_not_found'});
+      const v=b.data;
+      if(!c.handedOffAt||!c.originAttempt||v.attempt<=c.originAttempt||v.commit===c.commit)return reply.code(409).send(reject('需要已交接的原批注和后续轮次的新发布提交。'));
+      const orig=await (await storage(p.id)).loadAttempt(p.id,p.nodeId,c.originAttempt,c.commit);
+      const anchor=orig&&diffAnchor(orig.diff,c.lineIndex);
+      if(!orig||orig.comparison.baseCommit!==c.baseCommit||anchor?.path!==c.path||anchor.oldLine!==c.oldLine||anchor.newLine!==c.newLine)
+        return reply.code(409).send(reject('缺少原轮次的可信归档或源代码锚点不一致。'));
+      const target=await proofTarget(p);
+      if(!target||target.attempt!==v.attempt||target.commit!==v.commit||target.baseCommit!==v.baseCommit||target.agentId!==c.agentId)
+        return reply.code(409).send(reject('当前轮次、修复提交或负责 Agent 已变化，请重新核对。'));
+      const last=c.reviews?.at(-1);
+      if((last?.id??null)!==v.expectedReviewId)return reply.code(409).send(reject('已有新的复验记录，请重读后再决定。'));
+      if(v.decision==='reopen'&&last?.decision!=='verify')return reply.code(409).send(reject('尚无已验证结论可重开。'));
+      if(v.decision==='verify'&&last?.decision==='verify'&&last.attempt===v.attempt&&last.commit===v.commit)
+        return reply.code(409).send(reject('此轮次已验证；如需更正，请先重新打开。'));
+      // A new attempt may have started while either archive was read.
+      const latest=latestPublished(p);
+      if(!latest||latest.attempt!==target.attempt||latest.commit!==target.commit||latest.agentId!==target.agentId)
+        return reply.code(409).send(reject('复验期间节点状态发生变化，未记录结论。'));
+      const {expectedReviewId,...input}=v;
+      const proof:Proof={...input,id:randomUUID(),reviewer,at:new Date().toISOString(),previousId:expectedReviewId};
+      const event:Entry={type:'node.message',role:'user',dialogueOnly:true,runId:p.id,nodeId:p.nodeId,at:proof.at,
+        text:reviewer+' · '+(v.decision==='verify'?'已人工复验此条修改':'已重开此条问题')+' · 第 '+v.attempt+' 轮 · '+v.commit.slice(0,9),
+        diffReview:{kind:'review',commentId:c.id,proof}};
+      await store.emit(event);
+      return {comment:{...c,reviews:[...(c.reviews??[]),proof],reviewStatus:proof.decision==='verify'?'verified':'reopened'},reviewTarget:target};
     }finally{locks.delete(key);}
   });
   app.post<{Params:Params}>(route+'/handoff',async(req,reply)=>{
@@ -141,7 +214,7 @@ export function registerDiffComments(app:FastifyInstance,store:RunStore,
       const selected=rows(p).filter(c=>b.data.commentIds.includes(c.id));
       if(selected.length!==b.data.commentIds.length||selected.some(c=>{
         const anchor=diffAnchor(snap.diff,c.lineIndex);
-        return c.commit!==b.data.commit||c.baseCommit!==b.data.baseCommit||c.agentId!==snap.agentId||
+        return (c.originAttempt!==undefined&&c.originAttempt!==snap.attempt)||c.commit!==b.data.commit||c.baseCommit!==b.data.baseCommit||c.agentId!==snap.agentId||
           !anchor||anchor.path!==c.path||anchor.newLine!==c.newLine||anchor.oldLine!==c.oldLine;
       }))return reply.code(409).send(reject('批注不属于此节点、此版本或原负责 Agent，未交接。'));
       const pending=selected.filter(c=>!c.handedOffAt);

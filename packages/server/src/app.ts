@@ -1,3 +1,6 @@
+import { deliveryHandoff } from './delivery-handoff.js';
+import { verifyArchiveIntegrity } from './archive-integrity.js';
+import { SnakeArchiveReleaseGate, SNAKE_ARCHIVE_RUN } from './snake-archive-release.js';
 import { registerWorkspacePreviews } from './workspace-preview.js';
 import { readExpectedField, expectationApplies, acceptanceCaseOwners } from './field-check.js';
 import { registerGithubChecks } from './github-checks.js';
@@ -141,6 +144,7 @@ export interface AppContext {
 }
 
 const approvalBodySchema = z.object({
+  expectedApprovalId: z.string().min(1).max(1024),
   decision: z.enum(['approve', 'reject', 'handoff']),
   /**
    * 审批人。这里没有默认值：身份的真实来源是 `X-Actor` 请求头，
@@ -595,8 +599,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }
     return id;
   };
-  const deriveRunDetailWithIds = (...args: Parameters<typeof deriveRunDetail>) =>
-    deriveRunDetail(args[0], args[1], args[2], identifyEvent);
+  const deriveRunDetailWithIds = (...args: Parameters<typeof deriveRunDetail>) => ({
+    ...deriveRunDetail(args[0], args[1], args[2], identifyEvent),
+    // Bind what is shown and what may be decided to this exact durable request.
+    pendingApprovals: store.snapshot.approvals.filter(a => a.runId === args[0].id && a.status === 'pending')
+      .map(({id,nodeId,requestedAt,verifiedInputs,handedOffTo}) => ({id,nodeId,requestedAt,verifiedInputs,handedOffTo})),
+  });
   const deriveEventsWithIds = (...args: Parameters<typeof deriveEvents>) =>
     deriveEvents(args[0], args[1], args[2], identifyEvent);
 
@@ -2046,7 +2054,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const result = workspaceRoot && merge?.delivery
       ? await deliveryDirectory(workspaceRoot, id, merge.id, merge.delivery, 'integrated').catch(() => undefined) : undefined;
     const savedDirectory = (path?: string | null) => path && statSync(path, { throwIfNoEntry: false })?.isDirectory() ? path : null;
-    const hasOutput=Boolean(await runArchive(id));
+    const candidate = snakeArchiveCandidate(id);
+    const releaseGate = candidate && (await snakeArchiveRelease.inspect(candidate)).status;
+    const archiveHeld = releaseGate && !['disabled', 'passed'].includes(releaseGate.status);
+    const hasOutput = !archiveHeld && Boolean(await runArchive(id));
     const nodeDirectories = Object.fromEntries(await Promise.all(Object.values(store.snapshot.runs[id]!.nodes)
       .filter((node) => workspaceRoot && (node.delivery || node.recovery))
       .map(async (node) => [node.id, {
@@ -2054,8 +2065,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           node.action === 'merge' ? 'integrated' : 'task').catch(() => undefined) }),
         ...(node.recovery && { recovery: await deliveryDirectory(workspaceRoot!, id, node.id, node.recovery, 'recovery').catch(() => undefined) }),
       }])));
+    reply.header('Cache-Control', 'no-store');
     return { directory, nodeDirectories, deliveryDirectory: savedDirectory(visible), resultDirectory: savedDirectory(result),
-      hasOutput, archiveStatus: hasOutput ? 'ready' : merge ? 'unavailable' : 'not-integrated', entries: await memory.board(id) };
+      hasOutput, releaseGate, archiveStatus: archiveHeld ? 'held' : hasOutput ? 'ready' : merge ? 'unavailable' : 'not-integrated', entries: await memory.board(id) };
   });
 
   app.post<{ Params: { id: string } }>('/api/runs/:id/blackboard', async (request, reply) => {
@@ -2076,6 +2088,32 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     ).sort((a, b) => b.finishedAt!.localeCompare(a.finishedAt!))[0];
   }
 
+  const snakeArchiveRelease = new SnakeArchiveReleaseGate();
+
+  function snakeArchiveCandidate(id: string) {
+    const root = store.projectWorkspace(id);
+    const merge = integratedNode(id);
+    return root && id === SNAKE_ARCHIVE_RUN ? {
+      root, runId: id, revision: merge?.delivery?.revision, integrationCommit: merge?.mergeReceipt?.commit,
+    } : undefined;
+  }
+
+  app.post<{ Params: { id: string } }>('/api/runs/:id/snake-archive-release', async (request, reply) => {
+    const candidate = snakeArchiveCandidate(request.params.id);
+    if (!candidate || !Object.hasOwn(store.snapshot.runs, request.params.id)) {
+      return reply.code(404).send({ message: '该运行不支持固定归档发布核验。' });
+    }
+    const input = z.object({ action: z.enum(['enable', 'verify']) }).strict().safeParse(request.body);
+    if (!input.success) return reply.code(400).send({ message: '请选择启用或核对固定证据。' });
+    try {
+      const status = await snakeArchiveRelease.apply(candidate, input.data.action);
+      store.bus.publish({ type: 'blackboard.updated', runId: request.params.id, at: now() });
+      return reply.header('Cache-Control', 'no-store').send(status);
+    } catch {
+      return reply.code(409).send({ message: '无法保存发布状态：请检查集成版本、归档文件或进行中的核验。' });
+    }
+  });
+
   async function runArchive(id: string) {
     const root = store.projectWorkspace(id);
     const merge = integratedNode(id);
@@ -2086,14 +2124,73 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return path && existsSync(path) ? path : undefined;
   }
 
+  app.get<{ Params: { id: string }; Querystring: { revision?: string } }>('/api/runs/:id/delivery-handoff', async (request, reply) => {
+    const { id } = request.params;
+    reply.header('Cache-Control', 'no-store');
+    if (!Object.hasOwn(store.snapshot.runs, id)) return reply.code(404).send({ error: 'run_not_found' });
+    const run = store.snapshot.runs[id]!;
+    const merge = integratedNode(id);
+    if (!merge?.delivery) return reply.code(404).send({ error: 'delivery_not_available' });
+    if (!z.string().uuid().safeParse(request.query.revision).success || merge.delivery.revision !== request.query.revision)
+      return reply.code(409).send({ error: 'delivery_version_changed', message: '交付版本已变化，请刷新后再导出。' });
+    return reply.type('application/json').header('Content-Disposition', attachment('workflow-handoff-' + merge.delivery.revision.slice(0, 8) + '.json'))
+      .send(deliveryHandoff(run, merge, store.snapshot.approvals, now()));
+  });
+
+  // Hash only on an explicit request; viewing a busy workbench must not scan ZIPs.
+  let archiveCheckRunning = false;
+  app.get<{ Params: { id: string }; Querystring: { revision?: string } }>('/api/runs/:id/output-integrity', async (request, reply) => {
+    const { id } = request.params;
+    reply.header('Cache-Control', 'no-store');
+    if (!Object.hasOwn(store.snapshot.runs, id)) return reply.code(404).send({ status: 'unavailable' });
+    const node = integratedNode(id);
+    const delivery = node?.delivery;
+    if (!delivery) return { status: 'unavailable' };
+    if (delivery.revision !== request.query.revision) return reply.code(409).send({ status: 'stale' });
+    const stamp = delivery.archive;
+    if (!stamp) return { status: 'unrecorded', revision: delivery.revision };
+    if (stamp.algorithm !== 'sha256' || !/^[a-f0-9]{64}$/.test(stamp.digest) ||
+        !/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(stamp.commit) ||
+        !Number.isSafeInteger(stamp.bytes) || stamp.bytes <= 0 || stamp.bytes >= 0xffffffff) return { status: 'unavailable' };
+    if (node.mergeReceipt?.commit && node.mergeReceipt.commit !== stamp.commit) return { status: 'unavailable' };
+    if (archiveCheckRunning) return reply.code(429).send({ status: 'busy' });
+    archiveCheckRunning = true;
+    const cancel = new AbortController();
+    const disconnect = () => cancel.abort();
+    reply.raw.once('close', disconnect);
+    try {
+      const path = await runArchive(id);
+      const status = path ? await verifyArchiveIntegrity(path, stamp, cancel.signal) : 'unavailable';
+      const latest = integratedNode(id)?.delivery;
+      if (latest?.revision !== delivery.revision || latest.archive?.digest !== stamp.digest)
+        return reply.code(409).send({ status: 'stale' });
+      return { status, revision: delivery.revision, digest: stamp.digest, commit: stamp.commit, bytes: stamp.bytes };
+    } finally {
+      reply.raw.off('close', disconnect);
+      archiveCheckRunning = false;
+    }
+  });
+
   app.get<{ Params: { id: string } }>('/api/runs/:id/output', async (request, reply) => {
     const { id } = request.params;
-    const path = await runArchive(id);
-    if (!path) return reply.code(404).send({ error: 'output_not_found', message: integratedNode(id) ? '源文件已集成，但 ZIP 不可用；请查看本地成品目录。' : '尚未完成集成，没有最终交付包。' });
+    const candidate = snakeArchiveCandidate(id);
+    const gate = candidate && await snakeArchiveRelease.inspect(candidate);
+    if (gate && gate.status.status !== 'disabled' && !gate.bytes) {
+      return reply.code(409).header('Cache-Control', 'no-store')
+        .send({ error: 'zip_release_held', message: gate.status.message });
+    }
+    const latest = gate?.bytes && snakeArchiveCandidate(id);
+    if (gate?.bytes && (!latest || latest.revision !== candidate?.revision || latest.integrationCommit !== candidate?.integrationCommit)) {
+      return reply.code(409).header('Cache-Control', 'no-store')
+        .send({ error: 'zip_release_held', message: '集成版本已经变化。请刷新并核对当前归档。' });
+    }
+    const path = gate?.bytes ? undefined : await runArchive(id);
+    if (!path && !gate?.bytes) return reply.code(404).send({ error: 'output_not_found', message: integratedNode(id) ? '源文件已集成，但 ZIP 不可用；请查看本地成品目录。' : '尚未完成集成，没有最终交付包。' });
     return reply
       .type('application/zip')
       .header('Content-Disposition', attachment(archiveFilename(store.snapshot.runs[id]?.title || 'Project', integratedNode(id)?.delivery?.revision || id, store.snapshot.runs[id]?.iteration?.generation ?? 1)))
-      .send(createReadStream(path));
+      .header("Cache-Control", "no-store")
+      .send(gate?.bytes ?? createReadStream(path!));
   });
 
   app.get<{ Params: { id: string; nodeId: string }; Querystring: { path?: string; revision?: string } }>(
@@ -2830,7 +2927,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }
   });
   registerWorkspacePreviews(app, (id) => store.snapshot.runs[id], (id) => store.projectWorkspace(id));
-  registerDiffComments(app,store,artifactsFor,(run,id)=>resetHasWorker(run,id)||retrying.has(run.id)||advancing.has(run.id)||deletingRuns.has(run.id));
+  registerDiffComments(app,store,artifactsFor,(run,id)=>resetHasWorker(run,id)||retrying.has(run.id)||advancing.has(run.id)||deletingRuns.has(run.id),resolveActor);
   registerGithubChecks(app, githubFetch);
   registerPullBindings(app,pullBindings,(runId,nodeId)=>{
     if(!Object.hasOwn(store.snapshot.runs,runId)) return 'run_not_found';
@@ -3515,6 +3612,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       );
       if (!record || deciding.has(record.id) || deriveNodeStatus(run, node) !== 'waiting_approval') {
         return reply.code(409).send({ error: 'no_pending_approval', message: '当前节点没有可提交的审批' });
+      }
+      if (record.id !== body.data.expectedApprovalId) {
+        return reply.code(409).send({ error: 'approval_request_changed', message: '审批轮次已变化。本次操作未提交，请核对新审批单。' });
       }
       const { decision, reason } = body.data;
       const blocked = upstreamGateBlock(run,node);

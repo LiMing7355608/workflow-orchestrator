@@ -1,3 +1,5 @@
+import { ArchiveIntegrityPanel } from './ArchiveIntegrityPanel';
+import { SnakeArchiveReleasePanel } from './SnakeArchiveReleasePanel';
 import { WorkspacePreviewPanel } from './WorkspacePreviewPanel';
 import { DeliveryReviewDesk } from './DeliveryReviewDesk';
 import { AcceptanceComparison } from './AcceptanceComparison';
@@ -327,6 +329,9 @@ export function RunPlanPanel({ run, live, onSelectNode }: { run: WorkflowRunDeta
           <Button size="sm" variant="secondary" onClick={() => void copyDirectory()}><Copy className="size-3.5" />复制路径</Button>
         </div>
       </div>}
+      {live && integration?.delivery && <ArchiveIntegrityPanel key={run.id + ':' + integration.delivery.revision}
+        runId={run.id} revision={integration.delivery.revision} />}
+      {live && board?.releaseGate?.eligible && (integration || board.releaseGate.status !== 'disabled') && <SnakeArchiveReleasePanel key={run.id} runId={run.id} gate={board.releaseGate} reload={reload} />}
       <DeliveryReviewDesk key={run.id} run={run} live={live} />
       <FrozenCases cases={run.acceptanceCases} />
       {live && run.iteration && <AcceptanceComparison key={run.id} run={run} />}

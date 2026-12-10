@@ -101,7 +101,7 @@ it('recovers after real SSE disconnection and hard process death; duplicate resu
     await wait(async () => expect((await facts()).events.some(e => e.nodeId === 'gate' && e.type === 'approval.requested')).toBe(true));
     expect((await facts()).events.filter(e => e.type === 'run.resumed')).toHaveLength(1);
     expect((await facts()).events.filter(e => e.type === 'node.completed' && e.nodeId === 'first-review')).toHaveLength(1);
-    await request(route + '/nodes/gate/approval', { decision: 'approve', actor: 'fixture operator' });
+    await request(route + '/nodes/gate/approval', { expectedApprovalId:(await request(route)).pendingApprovals[0].id, decision: 'approve', actor: 'fixture operator' });
     const head = () => git(repo, 'rev-parse', 'refs/heads/run/' + id);
     const refHistory = () => git(repo, 'reflog', 'show', '--format=%H %gs', 'refs/heads/run/' + id);
     await wait(async () => expect(await readFile(join(base, 'pre-journal-commit'), 'utf8')).toEqual(head()));

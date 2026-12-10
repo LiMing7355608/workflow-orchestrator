@@ -264,7 +264,7 @@ describe('项目级运行与规格访谈', () => {
     const blockedResult = await projectOutputPath(root, runId, 'result');
     await writeFile(blockedResult, '暂时挡住最终交付目录');
     expect((await app.inject({ method: 'POST', url: '/api/runs/' + runId + '/nodes/accept/approval', payload: {
-      decision: 'approve', actor: '学生',
+      expectedApprovalId:(await app.inject(runUrl)).json().pendingApprovals[0].id, decision: 'approve', actor: '学生',
     } })).statusCode).toBe(200);
     await vi.waitFor(() => expect(store.snapshot.runs[runId]?.nodes.integrate?.failureReason)
       .toContain('合并已完成，交付文件落盘失败'), { timeout: 15_000 });

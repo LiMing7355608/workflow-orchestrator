@@ -281,17 +281,31 @@ describe('POST /api/runs：立即返回，图随后由事件推出来', () => {
       const id = (created.json() as { id: string }).id;
       await waitFor(() => store.snapshot.approvals.find((item) => item.runId === id));
       const url = `/api/runs/${id}/nodes/approval/approval`;
+      const initialId=(await app.inject('/api/runs/'+id)).json().pendingApprovals[0].id;
       const transferred = await app.inject({
-        method: 'POST', url, payload: { decision: 'handoff', actor: '审核甲', handoffTo: '审核乙' },
+        method: 'POST', url, payload: { expectedApprovalId:initialId, decision: 'handoff', actor: '审核甲', handoffTo: '审核乙' },
       });
       expect(transferred.json()).toMatchObject({ status: 'waiting_for_boss' });
       expect(store.snapshot.runs[id]?.nodes.route?.startedAt).toBeUndefined();
       expect(store.snapshot.approvals.find((item) => item.runId === id && item.status === 'pending'))
         .toMatchObject({ handedOffTo: '审核乙' });
 
-      const denied = await app.inject({ method: 'POST', url, payload: { decision: 'approve', actor: '审核甲' } });
+      const next=(await app.inject('/api/runs/'+id)).json().pendingApprovals[0];
+      const decisionCount=()=>store.eventsForRun(id).filter(e=>e.type==='approval.decided').length;
+      const count=decisionCount();
+      expect(next.id).not.toBe(initialId);
+      const missing=await app.inject({method:'POST',url,payload:{decision:'approve',actor:next.handedOffTo}});
+      expect(missing.statusCode).toBe(400);
+      for(const decision of ['approve','reject','handoff']) {
+        const stale=await app.inject({method:'POST',url,payload:{expectedApprovalId:initialId,decision,actor:next.handedOffTo,handoffTo:'next'}});
+        expect(stale.statusCode).toBe(409);
+        expect(stale.json().error).toBe('approval_request_changed');
+      }
+      expect((await app.inject('/api/runs/'+id)).json().pendingApprovals[0]).toEqual(next);
+      expect(decisionCount()).toBe(count);
+      const denied = await app.inject({ method: 'POST', url, payload: { expectedApprovalId:next.id, decision: 'approve', actor: '审核甲' } });
       expect(denied.statusCode).toBe(403);
-      const approved = await app.inject({ method: 'POST', url, payload: { decision: 'approve', actor: '审核乙' } });
+      const approved = await app.inject({ method: 'POST', url, payload: { expectedApprovalId:next.id, decision: 'approve', actor: '审核乙' } });
       expect(approved.statusCode).toBe(200);
       await waitFor(() => store.snapshot.runs[id]?.completedAt);
     } finally {
