@@ -1,3 +1,4 @@
+import { registerNodeDialogueRoutes } from './node-dialogue.js';
 import { randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -71,6 +72,7 @@ import { buildSeedEvents } from './seed.js';
 import { SESSION_NAMESPACE, createSessionIdDeriver } from './session-id.js';
 import { InterviewConflict, SpecInterviews } from './spec-interviews.js';
 import { RunStore } from './store.js';
+import { WorkflowTemplates, templateIdSchema } from './workflow-templates.js';
 import { modelIdSchema, runTextTurn, supportsModel } from './text-turn.js';
 import { GitWorktreeWorkspace, TempDirWorkspace, isGitWorkTree } from './workspace.js';
 
@@ -138,6 +140,7 @@ const createRunBodySchema = z.object({
   title: z.string().min(1),
   goal: z.string().min(1),
   specId: runIdSchema.optional(),
+  templateId: templateIdSchema.optional(),
   sourceMeetingId: runIdSchema.optional(),
   sourceMeetingRound: z.number().int().positive().optional(),
   sourceMeetingTrial: z.boolean().optional(),
@@ -441,6 +444,26 @@ function filesInDiff(diff: string): string[] {
  */
 export async function buildApp(options: AppOptions): Promise<AppContext> {
   const app = Fastify({ logger: resolveLogger(options.logger) });
+  const deletingRuns = new Set<string>();
+  const mutationCounts = new Map<string, number>();
+  // Lock the handler, not the HTTP connection. A disconnected browser must neither
+  // release an active writer nor leave its lock behind after the writer finishes.
+  app.addHook('onRoute', (route) => {
+    if (route.method !== 'POST' || !route.url.startsWith('/api/runs/:id/')) return;
+    const handle = route.handler;
+    route.handler = async function (request, reply) {
+      const { id } = request.params as { id: string };
+      if (deletingRuns.has(id)) return reply.code(409).send({ message: '正在删除这个运行。' });
+      mutationCounts.set(id, (mutationCounts.get(id) ?? 0) + 1);
+      try {
+        return await handle.call(this, request, reply);
+      } finally {
+        const count = (mutationCounts.get(id) ?? 1) - 1;
+        if (count === 0) mutationCounts.delete(id);
+        else mutationCounts.set(id, count);
+      }
+    };
+  });
   const log = toLogSink(app.log);
   const store = await RunStore.open(options.logPath, buildSeedEvents, {
     journal: resolveJournal(options.journal),
@@ -1390,6 +1413,11 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }
   });
 
+  const nodeDialogues = registerNodeDialogueRoutes(app, {
+    store, runner, getCatalog: () => catalog, scratchRoot,
+    isDeleting: (id) => deletingRuns.has(id),
+    getDetails: (id) => deriveRunDetail(store.snapshot.runs[id]!, runEvents(id), resolveAgent),
+  });
   function roleDialogue(run: RunFacts, scope: RunRole) {
     const role = scope === 'product' ? 'plan' : scope === 'engineering' ? 'implement' : 'review';
     const configured = role === 'plan' ? run.plannerAgentId
@@ -1420,6 +1448,14 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return roleDialogue(run, scope.data).view;
   });
 
+  app.post<{ Params: { id: string; scope: string } }>('/api/runs/:id/roles/:scope/stop', async (request, reply) => {
+    const { id } = request.params;
+    const scope = roleScopeSchema.safeParse(request.params.scope);
+    if (!store.snapshot.runs[id] || !scope.success) return reply.code(404).send({ message: '未找到该运行或角色。' });
+    const turn = roleTurns.get(id + ':' + scope.data);
+    turn?.controller.abort();
+    return { ok: true, requested: Boolean(turn) };
+  });
   app.post<{ Params: { id: string; scope: string } }>('/api/runs/:id/roles/:scope/messages', async (request, reply) => {
     const { id: runId } = request.params;
     const run = store.snapshot.runs[runId];
@@ -1463,8 +1499,15 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       ].join('\n');
       const replies = await runTextTurn(runner, agent, {
         runId, nodeId, cwd, model, prompt, signal: controller.signal,
-        onEvents: (events) => relay.forward(events.filter((event) => event.kind === 'session')),
+        onEvents: (events) => {
+          for (const event of events) {
+            if (event.kind === 'session' || event.kind === 'status') relay.forward([event]);
+            if (event.kind === 'tool') relay.forward([{ kind: 'tool', toolName:
+              /^[\p{L}\p{N}_./:-]{1,40}$/u.test(event.toolName ?? '') ? event.toolName : '工具' }]);
+          }
+        },
       });
+      controller.signal.throwIfAborted();
       const text = replies.find((value) => value.trim())?.trim();
       if (!text) throw new Error('Agent 没有返回文字答复。');
       await emit('agent', text.slice(0, 48000));
@@ -1820,42 +1863,31 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
   });
 
-  const deletingRuns = new Set<string>();
-  const mutationCounts = new Map<string, number>();
-  const mutatingRequests = new WeakMap<object, string>();
-
-  app.addHook('preHandler', async (request, reply) => {
-    if (request.method !== 'POST' || !request.routeOptions.url?.startsWith('/api/runs/:id/')) return;
-    const { id } = request.params as { id: string };
-    if (deletingRuns.has(id)) return reply.code(409).send({ message: '正在删除这个运行。' });
-    mutatingRequests.set(request, id);
-    mutationCounts.set(id, (mutationCounts.get(id) ?? 0) + 1);
-  });
-  app.addHook('onSend', async (request, _reply, payload) => {
-    const id = mutatingRequests.get(request);
-    if (id) {
-      mutatingRequests.delete(request);
-      const count = (mutationCounts.get(id) ?? 1) - 1;
-      if (count === 0) mutationCounts.delete(id);
-      else mutationCounts.set(id, count);
-    }
-    return payload;
-  });
-
   app.delete<{ Params: { id: string } }>('/api/runs/:id', async (request, reply) => {
     const runId = request.params.id;
     const run = store.snapshot.runs[runId];
     if (!Object.hasOwn(store.snapshot.runs, runId) || !run || !runIdSchema.safeParse(runId).success) {
       return reply.code(404).send({ error: 'run_not_found', message: '未找到这条运行。' });
     }
-    if (deletingRuns.has(runId) || mutationCounts.has(runId) || handingOff.has(runId) ||
-        advancing.has(runId) || planning.has(runId) || amendChains.has(runId) || planControls.has(runId) ||
-        run.nodeOrder.some((id) => nodeInFlight.has(nodeInFlightKey(runId, id))) ||
-        activity.entries.some((entry) => entry.runId === runId && entry.status === 'running')) {
-      return reply.code(409).send({ error: 'run_busy', message: '请先停止运行，等 Agent 退出后再删除。' });
-    }
+    const busy = () => nodeDialogues.pendingForRun(runId) || mutationCounts.has(runId) || handingOff.has(runId) ||
+      advancing.has(runId) || planning.has(runId) || amendChains.has(runId) || planControls.has(runId) ||
+      [...roleTurns.values()].some((turn) => turn.runId === runId) ||
+      run.nodeOrder.some((id) => nodeInFlight.has(nodeInFlightKey(runId, id))) ||
+      activity.entries.some((entry) => entry.runId === runId && entry.status === 'running');
+    if (deletingRuns.has(runId)) return reply.code(409).send({ error: 'run_busy', message: '正在删除这个运行。' });
     deletingRuns.add(runId);
     try {
+      if (deriveRunStatus(run) === 'paused') {
+        const deadline = Date.now() + STOP_SETTLE_TIMEOUT_MS;
+        while (busy() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 40));
+      }
+      if (busy()) return reply.code(409).send({ error: 'run_busy', message: '运行仍有任务正在执行或收尾。请停止后稍候重试。' });
+      // Also protect workers inherited across a server restart, without killing any.
+      const records = await options.registry?.list();
+      if (records?.some((record) => record.runId === runId && (() => {
+        try { process.kill(record.pid, 0); return true; }
+        catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH'; }
+      })())) return reply.code(409).send({ error: 'run_busy', message: '仍检测到此运行的 Agent 进程，请先停止再删除。' });
       const managed = store.projectWorkspace(runId);
       const root = managed ?? (run.workspaceRoot || undefined);
       const refs = [...interviews.sessionsOf(runId), ...store.eventsForRun(runId).flatMap((event) =>
@@ -2060,10 +2092,43 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
    * 运行写入
    * ---------------------------------------------------------------- */
 
+  const templates = new WorkflowTemplates(dirname(resolve(options.logPath)));
+  app.get('/api/workflow-templates', async () => templates.list());
+  app.post<{ Params: { id: string } }>('/api/runs/:id/workflow-template', async (request, reply) => {
+    const form = z.object({ name: z.string().trim().min(1).max(80) }).safeParse(request.body);
+    if (!form.success) return reply.code(400).send({ message: '请填写 1–80 字的模板名称。' });
+    const run = store.snapshot.runs[request.params.id];
+    if (!run) return reply.code(404).send({ message: '该运行不存在。' });
+    if (deriveRunStatus(run) !== 'completed' || !run.nodeOrder.length) {
+      return reply.code(409).send({ message: '只有已完成的运行可以另存为模板。' });
+    }
+    return reply.code(201).send(await templates.save(run, form.data.name, now()));
+  });
+
   app.post('/api/runs', async (request, reply) => {
     const body = createRunBodySchema.safeParse(request.body);
     if (!body.success) {
       return reply.code(400).send({ error: 'invalid_body', issues: body.error.issues });
+    }
+
+    let templateDag: Dag | undefined;
+    let strictTemplate = false;
+    const templateId = body.data.templateId;
+    if (templateId) {
+      if (body.data.specId || body.data.sourceMeetingId || body.data.dag !== undefined ||
+          !body.data.workspaceRoot?.trim() || !isAbsolute(body.data.workspaceRoot.trim())) {
+        return reply.code(400).send({ message: '使用模板时需重新选择绝对路径，且不能同时导入旧规格、会议或外部任务图。' });
+      }
+      const template = await templates.get(templateId);
+      if (!template) return reply.code(404).send({ message: '工作流模板不存在或无法读取。' });
+      strictTemplate = template.requireDeliverables || Boolean(body.data.requireDeliverables);
+      templateDag = applyRoleAgents(template.dag, {
+        implementAgentId: body.data.implementAgentId,
+        reviewAgentId: body.data.reviewAgentId,
+      });
+      const validation = validateDag(templateDag, catalog, { requireDeliverables: strictTemplate });
+      if (!validation.ok) return reply.code(422).send({ error: 'template_rejected', issues: validation.issues,
+        message: validation.issues.map((issue) => issue.message).slice(0, 4).join('；') });
     }
 
     // 显式任务图可先校验，避免拒绝的请求创建目录或初始化仓库。
@@ -2105,7 +2170,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       }
     }
     const trial = meetingSource?.runHandoff === 'trial';
-    const reviewPlan = !submittedDag && (trial || body.data.reviewPlan);
+    const reviewPlan = !submittedDag && (Boolean(templateDag) || trial || body.data.reviewPlan);
     const checked = await checkWorkspaceRoot(body.data.workspaceRoot);
     if (!checked.ok) {
       return reply.code(400).send({ error: checked.code, message: checked.message });
@@ -2185,9 +2250,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         workspaceRoot,
         sourceMeetingId: body.data.sourceMeetingId,
         ...(body.data.concurrency === undefined ? {} : { concurrency: body.data.concurrency }),
-        specVersion: submittedDag?.specVersion ?? 'v1.0',
+        specVersion: (submittedDag ?? templateDag)?.specVersion ?? 'v1.0',
         ...(reviewPlan ? { reviewPlan: true } : {}),
-        ...(body.data.requireDeliverables || reviewPlan ? { requireDeliverables: true } : {}),
+        ...((templateDag ? strictTemplate : body.data.requireDeliverables || reviewPlan) ? { requireDeliverables: true } : {}),
         plannerAgentId: body.data.plannerAgentId,
         implementAgentId: body.data.implementAgentId,
         reviewAgentId: body.data.reviewAgentId,
@@ -2212,8 +2277,18 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         await writeAtomic(await projectRunPath(workspaceRoot, runId, 'meeting-handoff.json'), handoff);
       }
       if (submittedDag) await writePlan(runId, submittedDag);
+      // A template always creates a fresh, versioned draft. No planner/runner is started here.
+      const templateDraft: PlanDraft | undefined = templateDag ? {
+        revision: randomUUID(), dag: { ...templateDag, title }, attempts: 0,
+        verification: { status: 'manual', agentId: 'orchestrator', findings: [],
+          summary: '已复用模板的任务、依赖与验收条件。请核对新工程的路径和角色，再确认执行。' },
+      } : undefined;
+      if (templateDraft) await writeAtomic(await projectRunPath(workspaceRoot, runId, 'plan-draft.json'),
+        JSON.stringify(templateDraft, null, 2) + '\n');
       await store.emit({ type: 'run.created', at, runId, run });
-      if (submittedDag) {
+      if (templateDraft) {
+        await store.emit({ type: 'plan.drafted', at: now(), runId, revision: templateDraft.revision });
+      } else if (submittedDag) {
         await store.emit({ type: 'run.frozen', at: now(), runId });
         void advance(runId);
       } else {
@@ -2339,6 +2414,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       // 「停止」对用户来说是幂等的，不是「必须先有活跃链路」。
       const task = advancing.get(runId) ?? planning.get(runId);
       task?.controller.abort();
+      nodeDialogues.stopRun(runId);
+      for (const turn of coordinatorTurns.get(runId) ?? []) turn.abort();
       for (const turn of roleTurns.values()) {
         if (turn.runId === runId) turn.controller.abort();
       }
@@ -2707,6 +2784,24 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     });
   }
 
+  // A coordinator stop must not stop implementation, review or a separate role chat.
+  const coordinatorTurns = new Map<string, Set<AbortController>>();
+  app.get<{ Params: { id: string } }>('/api/runs/:id/messages/status', async ({ params }, reply) => {
+    if (!store.snapshot.runs[params.id]) return reply.code(404).send({ error: 'run_not_found' });
+    return { pending: planning.has(params.id) || coordinatorTurns.has(params.id) };
+  });
+  app.post<{ Params: { id: string } }>('/api/runs/:id/messages/stop', async ({ params }, reply) => {
+    const runId = params.id;
+    if (!store.snapshot.runs[runId]) return reply.code(404).send({ error: 'run_not_found' });
+    const plan = planning.get(runId);
+    const turns = coordinatorTurns.get(runId);
+    for (const turn of turns ?? []) turn.abort();
+    if (plan && !plan.controller.signal.aborted) {
+      plan.controller.abort();
+      await store.emit({ type: 'plan.failed', at: now(), runId, message: '用户停止了本次任务拆解。' });
+    }
+    return { ok: true, requested: Boolean(plan || turns?.size) };
+  });
   /**
    * 与编排器对话。
    *
@@ -2766,6 +2861,17 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (planControls.has(runId)) {
         return reply.code(409).send({ message: '草案正在提交，请稍后再补充。' });
       }
+      const coordinator = new AbortController();
+      const turns = coordinatorTurns.get(runId) ?? new Set<AbortController>();
+      coordinatorTurns.set(runId, turns);
+      turns.add(coordinator);
+      const cancelled = async () => {
+        const message = '本次总控指令已停止，未应用改动。';
+        await replyToConversation(runId, message);
+        return { ok: false, interrupted: true, reply: message, applied: [], rejected: [],
+          run: deriveRunDetail(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent) };
+      };
+      try {
       if (noGraphYet) planControls.add(runId);
       try {
         /**
@@ -2793,6 +2899,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
             await settleAbortedPlanning(runId, interrupted);
           }
 
+          if (coordinator.signal.aborted) return await cancelled();
           const planningRoot = run.workspaceRoot || defaultWorkspaceRoot;
           if (!planningRoot) {
             // 旧日志没记目标目录：猜一个目录继续跑，等于替用户决定成果落在哪
@@ -2845,6 +2952,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       // 名额之后**重新读快照**——前一个请求可能刚改过图。
       const releaseAmend = await acquireAmendSlot(runId);
       try {
+        if (coordinator.signal.aborted) return await cancelled();
         const current = store.snapshot.runs[runId] ?? run;
         const currentDag = dagFromFacts(current);
         // 已经产生执行事实的节点：它们不许再被改，必须让 Planner 事先知道
@@ -2885,6 +2993,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
             model: current.roleModels?.plan ?? amendAgent?.defaultModel,
             runId,
             lockedNodeIds,
+            requireDeliverables: current.requireDeliverables,
+            signal: coordinator.signal,
           },
         ).finally(amendRelay.flush);
       } catch (error) {
@@ -2895,6 +3005,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
          * 被照办了。失败原因原样写进回复——它是人决定「换个说法还是换个 Agent」
          * 的唯一依据。
          */
+        if (coordinator.signal.aborted) return await cancelled();
         const issues = error instanceof DagGenerationError ? error.issues : [];
         const message = error instanceof Error ? error.message : String(error);
         const replyText = [
@@ -2926,6 +3037,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         });
       }
 
+      if (coordinator.signal.aborted) return await cancelled();
       const latest = store.snapshot.runs[runId] ?? current;
       const plan = diffDag(dagFromFacts(latest), amended.dag, latest);
       if (plan.applied.length > 0) {
@@ -2971,6 +3083,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       } finally {
         // 无论成功、被拒还是抛错，名额都要还回去，否则这个运行的改图就永久卡住
         releaseAmend();
+      }
+      } finally {
+        turns.delete(coordinator);
+        if (turns.size === 0) coordinatorTurns.delete(runId);
       }
     },
   );
@@ -3018,6 +3134,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return reply.code(409).send({ error: 'no_pending_approval', message: '当前节点没有可提交的审批' });
       }
       const { decision, reason } = body.data;
+      if (decision !== 'reject' && record.verifiedInputs?.some(({ nodeId: id, commit }) =>
+        run.nodes[id]?.publishedCommit !== commit || !run.nodes[id]?.finishedAt || run.nodes[id]?.failureReason)) {
+        return reply.code(409).send({ error: 'approval_input_changed', message: '审批所对应的产物版本已变化，请重置审批节点并核对新版本。' });
+      }
       const actor = resolveActor(request.headers, body.data.actor);
       const handoffTo = body.data.handoffTo?.trim();
       if (decision === 'handoff' && !handoffTo) {
@@ -3047,6 +3167,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
             status: 'pending',
             requestedAt: at,
             handedOffTo: handoffTo,
+            verifiedInputs: record.verifiedInputs,
           } : undefined,
         });
       } finally {

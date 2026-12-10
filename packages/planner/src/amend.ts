@@ -1,3 +1,4 @@
+import { PlanFeedback, schemaFeedback } from './feedback.js';
 import {
   buildAgentArgv,
   createParser,
@@ -231,9 +232,6 @@ export function extractCurrentDagFromPrompt(prompt: string): Dag | undefined {
   }
 }
 
-function issueKey(issue: DagIssue): string {
-  return `${issue.kind}:${[...issue.nodeIds].sort().join(',')}`;
-}
 
 /**
  * 用 Agent 把一条自然语言指令落成对 DAG 的修改。
@@ -273,8 +271,8 @@ export async function amendDag(
   const maxAttempts = options.maxAttempts ?? 3;
   const textOnly = replyPlan(agent);
   const policy = textOnly ? 'default' : 'accept-edits';
-  const issues: DagIssue[] = [];
-  const seen = new Set<string>();
+  const feedback = new PlanFeedback();
+  const issues = feedback.history;
 
   // 同 generateDag：改图也用一次性目录。固定目录会让上一轮写下的交付文件
   // 在本轮 Agent 没写文件时被读回来，把上一次的图当成这一次的结果。
@@ -285,7 +283,7 @@ export async function amendDag(
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const prompt = buildAmendmentPrompt(goal, currentDag, instruction, catalog, {
       lockedNodeIds: options.lockedNodeIds,
-      previousIssues: issues,
+      previousIssues: feedback.current,
       textOnly,
     });
     const nodeId = `attempt-${attempt}`;
@@ -353,6 +351,7 @@ export async function amendDag(
     }
 
     if (submitted === undefined) {
+      feedback.reject([{ kind: 'schema-invalid', nodeIds: [], message: '本轮未收到完整任务图；请提交修改后的完整 JSON。' }]);
       if (!result.ok && attempt === maxAttempts) {
         throw new DagGenerationError(
           result.timedOut
@@ -376,19 +375,7 @@ export async function amendDag(
 
     const parsed = safeParseDag(submitted);
     if (!parsed.success) {
-      for (const zodIssue of parsed.error.issues.slice(0, 6)) {
-        const path = zodIssue.path.join('.') || '(root)';
-        const pseudo: DagIssue = {
-          kind: 'schema-invalid',
-          message: `${path}: ${zodIssue.message}`,
-          nodeIds: [],
-        };
-        const key = issueKey(pseudo);
-        if (!seen.has(key)) {
-          seen.add(key);
-          issues.push(pseudo);
-        }
-      }
+      feedback.reject(schemaFeedback(parsed.error.issues), submitted);
       if (attempt === maxAttempts) {
         throw new DagGenerationError(
           `Agent 给出的图结构不合法：${truncate(JSON.stringify(submitted), 300)}`,
@@ -399,15 +386,9 @@ export async function amendDag(
       continue;
     }
 
-    const validation = validateDag(parsed.data, catalog);
+    const validation = validateDag(parsed.data, catalog, { requireDeliverables: options.requireDeliverables });
     if (!validation.ok) {
-      for (const issue of validation.issues) {
-        const key = issueKey(issue);
-        if (!seen.has(key)) {
-          seen.add(key);
-          issues.push(issue);
-        }
-      }
+      feedback.reject(validation.issues, parsed.data);
       if (attempt === maxAttempts) {
         break;
       }

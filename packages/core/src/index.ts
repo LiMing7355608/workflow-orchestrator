@@ -30,6 +30,7 @@ export type {
   PlanFailure,
   PlanIssue,
   ProjectState,
+  PublishedInput,
   ReviewVerdict,
   RunDetailView,
   RunFacts,

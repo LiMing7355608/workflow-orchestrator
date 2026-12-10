@@ -402,12 +402,12 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
     logo: '/logos/workbuddy.svg',
     launch: {
       bin: 'codebuddy',
-      args: ['-p', '--output-format', 'json'],
+      args: ['-p', '--output-format', 'stream-json', '--verbose'],
       stdin: true,
-      parser: 'json-result',
+      parser: 'claude-stream-json',
       modelArgs: ['--model', '{model}'],
     },
-    capabilities: { streaming: false, structured: true, resume: false, tools: true },
+    capabilities: { streaming: true, structured: true, resume: false, tools: true },
     availability: 'missing',
     enabled: true,
     permissionArgs: {

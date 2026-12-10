@@ -1,19 +1,19 @@
 @theme {
-  --color-canvas: #f4f6fa;
-  --color-shell: #eef2f7;
+  --color-canvas: #f6f8fb;
+  --color-shell: #f7f9fc;
   --color-surface: #ffffff;
-  --color-subtle: #f0f3f8;
-  --color-line: #dfe5ed;
+  --color-subtle: #f1f4f8;
+  --color-line: #dce3eb;
   --color-line-strong: #c3cddb;
 
-  --color-ink: #172338;
+  --color-ink: #192b40;
   --color-muted: #53657d;
   --color-passive: #596b83;
 
-  --color-primary: #234e9a;
-  --color-primary-hover: #193e80;
-  --color-accent: #285ab3;
-  --color-accent-soft: #eaf1ff;
+  --color-primary: #205691;
+  --color-primary-hover: #174473;
+  --color-accent: #215b9e;
+  --color-accent-soft: #eaf2fc;
   --radius-studio: 12px;
   --spacing-studio: 1rem;
   --radius-sm: .375rem;

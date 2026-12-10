@@ -30,3 +30,25 @@ it('lets a streaming implementation exceed the time window while stdout continue
   }, () => {});
   expect(idle).toMatchObject({ ok: false, timedOut: true });
 }, 10_000);
+
+it('streams public CodeBuddy activity without raw tool arguments, private thoughts or stderr', async () => {
+  const records = [
+    {type:'system',subtype:'init',session_id:'session-1', env:'PRIVATE_ENV'},
+    {type:'assistant',message:{content:[{type:'thinking',thinking:'PRIVATE_THINK'},{type:'tool_use',name:'Read',input:{secret:'PRIVATE_ARG'}}]}},
+    {type:'user',message:{content:[{type:'tool_result',content:'PRIVATE_RESULT'}]}},
+    {type:'result',result:'done',usage:{input_tokens:4},session_id:'session-1'},
+  ];
+  const fixture = records.map(row => JSON.stringify(row)).join('\n');
+  const chunks: string[] = [];
+  const run = await new SpawnAgentRunner().run({
+    runId:'fixture',nodeId:'cli',agentId:'workbuddy',cwd:tmpdir(),bin:'codebuddy',timeoutMs:5000,policy:'default',
+    argv:['codebuddy','-e',`process.stderr.write("PRIVATE_STDERR");process.stdout.write(${JSON.stringify(fixture.slice(0,25))});setTimeout(()=>process.stdout.write(${JSON.stringify(fixture.slice(25))}),10)`,'--','stream-json'],
+  }, c => chunks.push(c));
+  expect(run.ok).toBe(true);
+  expect(chunks.join('')).toBe(run.output);
+  expect(run.output).not.toContain('PRIVATE_');
+  expect(run.output).toContain('"name":"Read"');
+  expect(run.output).toContain('tool_finished');
+  expect(run.output).toContain('"result":"done"');
+  expect(run.output).toContain('session-1');
+});

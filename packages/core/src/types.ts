@@ -156,6 +156,8 @@ export interface TaskDeliverable {
   kind?: 'file' | 'remove';
 }
 
+export interface PublishedInput { nodeId: string; commit: string }
+
 export interface SavedTaskFiles {
   revision: string;
   storage?: 'project';
@@ -176,6 +178,8 @@ export interface NodeFacts {
   deliverables?: TaskDeliverable[];
   acceptance?: string[];
   delivery?: SavedTaskFiles;
+  publishedCommit?: string;
+  verifiedInputs?: PublishedInput[];
   recovery?: SavedTaskFiles;
   /** 执行该节点的 Agent；审批与路由节点为空 */
   agentId?: string;
@@ -277,6 +281,7 @@ export interface ApprovalRecord {
   actor?: string;
   reason?: string;
   requestedAt: string;
+  verifiedInputs?: PublishedInput[];
   decidedAt?: string;
   handedOffTo?: string;
 }
@@ -366,7 +371,7 @@ export type OrchestratorEvent =
   | (BaseEvent & { type: 'run.resumed' })
   | (BaseEvent & { type: 'run.completed' })
   | (BaseEvent & { type: 'node.started'; nodeId: string })
-  | (BaseEvent & { type: 'node.completed'; nodeId: string; delivery?: SavedTaskFiles })
+  | (BaseEvent & { type: 'node.completed'; nodeId: string; delivery?: SavedTaskFiles; publishedCommit?: string })
   | (BaseEvent & { type: 'node.recovery.saved'; nodeId: string; delivery: SavedTaskFiles })
   | (BaseEvent & { type: 'node.failed'; nodeId: string; reason: string })
   | (BaseEvent & {
@@ -459,6 +464,8 @@ export type OrchestratorEvent =
        * 与丢掉它得到的节点事实完全一样，但「人当初要求过什么」只有它记得。
        */
       type: 'node.message';
+      /** 普通节点对话用于记录，不进入下次执行的用户指令。 */
+      dialogueOnly?: boolean;
       /** 归属于哪个节点。`orchestrator.message` 没有这一栏，这是两条事件唯一的分界线 */
       nodeId: string;
       /**
@@ -483,6 +490,7 @@ export type OrchestratorEvent =
       type: 'review.verdict';
       nodeId: string;
       verdict: ReviewVerdict;
+      verifiedInputs?: PublishedInput[];
       /** 有此字段表示驳回仍阻塞下游。可与退回上游在同一事件生效。 */
       rework?: { nodeId?: string };
     })
@@ -628,6 +636,8 @@ export interface NodeView {
   deliverables?: TaskDeliverable[];
   acceptance?: string[];
   delivery?: SavedTaskFiles;
+  publishedCommit?: string;
+  verifiedInputs?: PublishedInput[];
   recovery?: SavedTaskFiles;
   startedAt?: string;
   finishedAt?: string;

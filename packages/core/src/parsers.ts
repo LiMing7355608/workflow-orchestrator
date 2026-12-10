@@ -358,14 +358,20 @@ function statusEvent(phase: string | undefined, record: JsonRecord): AgentEvent 
 function createLineParser(handle: (line: string) => AgentEvent[]): AgentOutputParser {
   let buffer = '';
 
-  const consume = (line: string, out: AgentEvent[]): void => {
+  const consume = (line: string, out: AgentEvent[], terminated = false): void => {
     // 只剥行尾 CR（Windows 换行）；行内空白是输出的一部分，不能替 Agent 清理
     const clean = line.endsWith('\r') ? line.slice(0, -1) : line;
     if (!clean.trim()) {
       // 空行不含信息，不占事件位，否则一个空行刷屏式的 CLI 会把看板淹了
       return;
     }
-    out.push(...handle(clean));
+    // Preserve the separator for raw stdout fallback, but never add it to JSON text deltas.
+    const parsed = handle(clean);
+    for (const event of parsed) {
+      out.push(terminated && event.kind === 'text' && event.text === clean && !parseLineObject(clean)
+        ? { ...event, text: clean + '\n' }
+        : event);
+    }
   };
 
   return {
@@ -376,7 +382,7 @@ function createLineParser(handle: (line: string) => AgentEvent[]): AgentOutputPa
       while (index !== -1) {
         const line = buffer.slice(0, index);
         buffer = buffer.slice(index + 1);
-        consume(line, events);
+        consume(line, events, true);
         index = buffer.indexOf('\n');
       }
       return events;

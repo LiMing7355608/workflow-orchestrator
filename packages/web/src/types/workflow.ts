@@ -106,6 +106,8 @@ export interface WorkflowNode {
   deliverables?: TaskDeliverable[];
   acceptance?: string[];
   delivery?: SavedTaskFiles;
+  publishedCommit?: string;
+  verifiedInputs?: { nodeId: string; commit: string }[];
   recovery?: SavedTaskFiles;
   startedAt?: string;
   finishedAt?: string;

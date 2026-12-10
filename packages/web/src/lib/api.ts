@@ -111,6 +111,21 @@ export function fetchRoleMessages(id: string, role: RunRole) {
   return requestJson<RoleDialogueView>(roleMessagesUrl(id, role));
 }
 
+const nodeMessagesUrl = (id: string, nodeId: string) => `/api/runs/${encodeURIComponent(id)}/nodes/${encodeURIComponent(nodeId)}/messages`;
+export function sendNodeMessage(runId: string, nodeId: string, text: string, applyOnNextRun = false) {
+  return operation<unknown>(nodeMessagesUrl(runId, nodeId), 'POST', { text, applyOnNextRun });
+}
+export function nodeMessageStatus(id: string, nodeId: string) {
+  return requestJson<{ pending: boolean }>(nodeMessagesUrl(id, nodeId) + '/status');
+}
+export function stopNodeMessage(id: string, nodeId: string) {
+  return operation<{ requested: boolean }>(nodeMessagesUrl(id, nodeId) + '/stop', 'POST', {});
+}
+
+export function stopRoleTurn(id: string, role: RunRole) {
+  return operation<unknown>(`/api/runs/${encodeURIComponent(id)}/roles/${role}/stop`, 'POST', {});
+}
+
 export function sendRoleMessage(id: string, role: RunRole, text: string) {
   return operation<RoleDialogueView>(roleMessagesUrl(id, role), 'POST', { text });
 }
@@ -223,7 +238,28 @@ export function fetchRunDetail(
   return requestJson<WorkflowRunDetail>(`/api/runs/${encodeURIComponent(runId)}`);
 }
 
+export interface WorkflowTemplateSummary {
+  id: string;
+  name: string;
+  createdAt: string;
+  nodeCount: number;
+  requireDeliverables: boolean;
+}
+
+export const fetchWorkflowTemplates = () => requestJson<WorkflowTemplateSummary[]>('/api/workflow-templates');
+
+export async function saveWorkflowTemplate(runId: string, name: string): Promise<WorkflowTemplateSummary> {
+  const response = await fetch(`${API_BASE}/api/runs/${encodeURIComponent(runId)}/workflow-template`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+  const value = await response.json();
+  if (!response.ok) throw new Error(value.message || '模板保存失败。');
+  return value as WorkflowTemplateSummary;
+}
+
 export interface CreateRunInput {
+  templateId?: string;
   title: string;
   goal: string;
   specId?: string;

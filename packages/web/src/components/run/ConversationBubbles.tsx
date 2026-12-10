@@ -195,7 +195,7 @@ function PlanOutputs({
                 strokeWidth={1.8}
               />
               <span className="min-w-0 whitespace-pre-wrap break-words text-[11px] leading-4 text-passive">
-                {output.text}
+                模型正在处理（不展示内部推理）
               </span>
             </li>
           );
@@ -211,9 +211,7 @@ function PlanOutputs({
               <span className="shrink-0 font-mono text-ink">
                 {output.toolName ?? '工具'}
               </span>
-              {output.text && output.text !== output.toolName ? (
-                <span className="min-w-0 truncate text-muted">{output.text}</span>
-              ) : null}
+
             </li>
           );
         }

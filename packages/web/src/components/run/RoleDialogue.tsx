@@ -1,6 +1,7 @@
 import { ArrowUpRight, Clock3, Send } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { fetchAgentActivity, fetchRoleMessages, sendRoleMessage } from '../../lib/api';
+import { fetchAgentActivity, fetchRoleMessages, sendRoleMessage, stopRoleTurn } from '../../lib/api';
+import { progressFor } from '../../lib/agent-output';
 import { cn } from '../../lib/cn';
 import { formatDateTime } from '../../lib/format';
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
@@ -35,6 +36,13 @@ export function RoleDialogue({ run, scope, initialCall, onForward }: {
   const [showEarlier, setShowEarlier] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const [stopping, setStopping] = useState(false);
+  async function interrupt() {
+    setStopping(true); setError('');
+    try { await stopRoleTurn(run.id, scope); } catch (failure) { setError((failure as Error).message); }
+    finally { setStopping(false); reload(); reloadActivity(); }
+  }
+  const progress = progressFor(run.events, scope);
   const busy = sending || data?.pending;
   const label = roleLabels[scope];
   const messages = data?.messages ?? [];
@@ -73,6 +81,7 @@ export function RoleDialogue({ run, scope, initialCall, onForward }: {
           ? data.agent.label + (data.agent.model ? ' · ' + modelLabel(data.agent.model) : '')
           : loading ? '正在读取角色配置…' : '暂无可用 Agent'}</p>
       </div>
+      {busy && <Button size="sm" variant="danger" disabled={stopping} onClick={() => void interrupt()}>{stopping ? '正在请求停止…' : '停止本角色回复'}</Button>}
       {calls.length > 0 && <details className="max-w-full rounded-lg border border-line px-2.5 py-1.5 text-[11px]">
         <summary className="cursor-pointer font-medium text-ink">任务调用 · {calls.length}</summary>
         <div className="workspace-scroll mt-1.5 max-h-40">
@@ -89,6 +98,11 @@ export function RoleDialogue({ run, scope, initialCall, onForward }: {
         follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 80;
       }}>
       {call ? <CallTranscript key={call.id} initial={call} run={run} onShowAll={() => setCall(null)} allLabel="返回角色对话" /> : <>
+        {(busy || progress.length > 0) && <section aria-label="角色执行记录" className="space-y-1 rounded-lg border border-line p-2 text-xs">
+          <h4 className="font-medium">角色最近的执行记录</h4>
+          {!progress.length && <p>等待 CLI 上报进度；关闭对话不会停止任务。</p>}
+          {progress.map((e) => <p key={e.id}><time dateTime={e.at}>{formatDateTime(e.at)}</time> · {e.label}</p>)}
+        </section>}
         {legacy.length > 0 && <details className="rounded-lg border border-line p-2.5 text-xs">
           <summary className="cursor-pointer text-muted">旧版节点留言 · {legacy.length} 条</summary>
           <div className="mt-2 space-y-2">{legacy.map((entry) => <div key={entry.task + entry.id}>

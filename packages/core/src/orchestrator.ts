@@ -16,6 +16,7 @@ import { resolveSession } from './session.js';
 import type {
   NodeFacts,
   OrchestratorEvent,
+  PublishedInput,
   ReviewVerdict,
   RunFacts,
   SavedTaskFiles,
@@ -184,7 +185,7 @@ function humanNotesSection(
 ): string[] {
   const notes: string[] = [];
   for (const event of events) {
-    if (event.type !== 'node.message' || event.nodeId !== nodeId) {
+    if (event.type !== 'node.message' || event.nodeId !== nodeId || event.dialogueOnly) {
       continue;
     }
     // 只要人说的话。`role: 'agent'` 是我们自己写的回执（「已按新要求重启」），
@@ -627,6 +628,31 @@ function integrationBranchOf(runId: string): string {
  * 半成品，合进去会把别人的正确改动连带污染。顺序取 nodeOrder，
  * 保证同一张图重放多次得到相同的合并顺序。
  */
+function publishedInputs(nodes: readonly NodeFacts[]): PublishedInput[] {
+  return nodes.flatMap((item) => item.type === 'implement' && item.finishedAt && !item.failureReason && item.publishedCommit
+    ? [{ nodeId: item.id, commit: item.publishedCommit }]
+    : []);
+}
+
+function commitMap(inputs: readonly PublishedInput[]): Record<string, string> {
+  return Object.fromEntries(inputs.map(({ nodeId, commit }) => [nodeId, commit]));
+}
+
+function missingVerification(run: RunFacts, upstream: NodeFacts[], inputs: PublishedInput[]): NodeFacts | undefined {
+  if (!run.requireDeliverables) return undefined;
+  const gates = upstream.filter((gate) => gate.type === 'approval');
+  const hasReview = upstream.some((gate) => gate.type === 'review');
+  const covers = (gate: NodeFacts, input: PublishedInput) =>
+    gate.verifiedInputs?.some(({ nodeId, commit }) => nodeId === input.nodeId && commit === input.commit) ?? false;
+  for (const input of inputs) {
+    const current = gates.some((approval) => covers(approval, input) && (!hasReview ||
+      upstreamOf(run, approval).some((review) => review.type === 'review' &&
+        review.verdict === 'approved' && covers(review, input))));
+    if (!current) return run.nodes[input.nodeId];
+  }
+  return undefined;
+}
+
 function mergeCandidates(run: RunFacts, node: NodeFacts): string[] {
   return upstreamOf(run, node)
     .filter((item) => item.type === 'implement' && item.finishedAt && !item.failureReason)
@@ -662,7 +688,8 @@ async function executeMerge(
     return;
   }
 
-  const blocked = upstreamOf(run, node).find((upstream) => !upstream.finishedAt || upstream.failureReason);
+  const upstream = upstreamOf(run, node);
+  const blocked = upstream.find((upstream) => !upstream.finishedAt || upstream.failureReason);
   if (blocked) {
     await deps.emit({
       type: 'node.failed', at: deps.now(), runId, nodeId: node.id,
@@ -684,9 +711,19 @@ async function executeMerge(
     return;
   }
 
+  const inputs = publishedInputs(upstream);
+  const stale = missingVerification(run, upstream, inputs);
+  if (stale) {
+    await deps.emit({
+      type: 'node.failed', at: deps.now(), runId, nodeId: node.id,
+      reason: `「${stale.title}」的当前产物版本缺少匹配的审查或人工审批。请重置并重新核对该交付路径。`,
+    });
+    return;
+  }
+
   let result: MergeResult;
   try {
-    result = await merge({ runId, nodeIds, targetBranch });
+    result = await merge({ runId, nodeIds, targetBranch, ...(inputs.length ? { expectedCommits: commitMap(inputs) } : {}) });
   } catch (error) {
     // 端口约定实现方不抛异常，但宿主实现可能违约。
     // 这里兜住，让它变成一条可读的失败事实，而不是打崩整轮推进。
@@ -801,6 +838,7 @@ async function executeNode(
         nodeId: node.id,
         status: 'pending',
         requestedAt: at,
+        verifiedInputs: publishedInputs(upstreamOf(run, node)),
       },
     });
     return;
@@ -838,6 +876,7 @@ async function executeNode(
   // 审查节点必须用最保守的权限档位
   const policy = node.type === 'review' ? 'default' : 'accept-edits';
   const upstream = upstreamOf(run, node);
+  const inputs = publishedInputs(upstream);
   const prompt = await buildPrompt(run, node, upstream, deps);
 
   // 续跑判定只能在这里做：此刻 node 是「这一轮」的事实快照，
@@ -873,7 +912,9 @@ async function executeNode(
     const upstreamIds = upstream
       .filter((item) => item.type === 'implement' && item.finishedAt && !item.failureReason)
       .map((item) => item.id);
-    cwd = await workspace.prepare(runId, node.id, upstreamIds);
+    cwd = inputs.length
+      ? await workspace.prepare(runId, node.id, upstreamIds, commitMap(inputs))
+      : await workspace.prepare(runId, node.id, upstreamIds);
   } catch (error) {
     await deps.emit({
       type: 'node.failed',
@@ -1046,7 +1087,7 @@ async function executeNode(
       return;
     }
     if (verdict === 'approved') {
-      await deps.emit({ type: 'review.verdict', at: deps.now(), runId, nodeId: node.id, verdict });
+      await deps.emit({ type: 'review.verdict', at: deps.now(), runId, nodeId: node.id, verdict, verifiedInputs: inputs });
       await deps.emit({ type: 'node.completed', at: deps.now(), runId, nodeId: node.id });
       return;
     }
@@ -1061,18 +1102,19 @@ async function executeNode(
     if (!target || attempt > node.maxAttempts) {
       await deps.emit({
         type: 'review.escalated', at, runId, nodeId: node.id,
-        record: { id: `ap-${node.id}-${Date.parse(at)}`, runId, nodeId: node.id, status: 'pending', requestedAt: at },
+        record: { id: `ap-${node.id}-${Date.parse(at)}`, runId, nodeId: node.id, status: 'pending', requestedAt: at, verifiedInputs: inputs },
       });
     }
     return;
   }
 
   let delivery: SavedTaskFiles | undefined;
+  let publishedCommit: string | undefined;
   if (node.type === 'implement') {
     try {
-      const commit = await workspace.publish?.(runId, node.id);
+      publishedCommit = (await workspace.publish?.(runId, node.id)) || undefined;
       if (node.deliverables?.length) {
-        delivery = await deps.saveTaskFiles?.(run, node, cwd, commit || undefined);
+        delivery = await deps.saveTaskFiles?.(run, node, cwd, publishedCommit);
       }
       await captureArtifact(runId, node.id, workspace, deps);
     } catch (error) {
@@ -1084,7 +1126,8 @@ async function executeNode(
       return;
     }
   }
-  await deps.emit({ type: 'node.completed', at: deps.now(), runId, nodeId: node.id, ...(delivery ? { delivery } : {}) });
+  await deps.emit({ type: 'node.completed', at: deps.now(), runId, nodeId: node.id, ...(delivery ? { delivery } : {}),
+    ...(publishedCommit ? { publishedCommit } : {}) });
   if (node.type !== 'implement' || !workspace.publish) {
     await workspace.release(runId, node.id).catch(() => {});
   }

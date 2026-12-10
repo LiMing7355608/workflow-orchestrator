@@ -99,6 +99,8 @@ function resetNode(run: RunFacts, nodeId: string): string[] {
       artifactBytes: undefined,
       artifactFiles: undefined,
       delivery: undefined,
+      publishedCommit: undefined,
+      verifiedInputs: undefined,
       mergedBranch: undefined,
       attempts: node.attempts + Number(id === nodeId),
     };
@@ -287,6 +289,8 @@ export function reduce(
         node.startedAt = event.at;
         node.finishedAt = undefined;
         node.delivery = undefined;
+        node.publishedCommit = undefined;
+        node.verifiedInputs = undefined;
         node.failureReason = undefined;
         // 重新开始意味着「待恢复」这个展示不再成立：不清掉它，看板会一直
         // 说这个节点已停止，而它正在跑
@@ -298,6 +302,7 @@ export function reduce(
       return withNode(state, event.runId, event.nodeId, (node) => {
         node.finishedAt = event.at;
         node.delivery = event.delivery;
+        node.publishedCommit = event.publishedCommit;
         node.failureReason = undefined;
         node.interruptedAt = undefined;
       });
@@ -377,6 +382,7 @@ export function reduce(
     case 'review.verdict': {
       const next = withNode(state, event.runId, event.nodeId, (node) => {
         node.verdict = event.verdict;
+        node.verifiedInputs = event.verdict === 'approved' ? event.verifiedInputs : undefined;
         if (!event.rework) {
           node.finishedAt = node.finishedAt ?? event.at;
         }
@@ -393,6 +399,7 @@ export function reduce(
       const next = withNode(state, event.runId, event.nodeId, (node) => {
         node.escalated = true;
         if (event.record) {
+          node.verifiedInputs = event.record.verifiedInputs;
           node.finishedAt = undefined;
         }
       });
@@ -403,6 +410,7 @@ export function reduce(
       const next = withNode(state, event.runId, event.record.nodeId, (node) => {
         node.startedAt = node.startedAt ?? event.at;
         node.finishedAt = undefined;
+        node.verifiedInputs = event.record.verifiedInputs;
       });
       return { ...next, approvals: [...next.approvals, event.record] };
     }
@@ -429,6 +437,7 @@ export function reduce(
       }
       return withNode(next, event.runId, event.nodeId, (node) => {
         node.finishedAt = event.at;
+        node.verifiedInputs = event.decision === 'approve' ? record.verifiedInputs : undefined;
         node.escalated = undefined;
         node.failureReason = event.decision === 'reject'
           ? event.reason ?? '人工审批驳回'

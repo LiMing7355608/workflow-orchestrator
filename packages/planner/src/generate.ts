@@ -1,3 +1,4 @@
+import { PlanFeedback, schemaFeedback } from './feedback.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -207,7 +208,9 @@ function buildPlannerPrompt(
     '- 实现任务的 files 是允许改动的边界，deliverables 是实际要落盘的文件清单。每个交付项给具体相对路径与用途，不使用通配符。若要求删除文件，声明 kind: remove。',
     '- deliverables 仅可添加到 implement 节点。review、approval、route 节点省略 deliverables。',
     '- 实现和审查节点各填 acceptance，写明可以重现的输入、操作与预期结果。审查任务覆盖主路径和与范围相关的失败场景。',
-    '- 所有实施任务都应能沿审查、审批或直接依赖关系追溯到最终交付节点。',
+    '- 从最终交付倒推：为每项用户可见的行为写一个具体的输入 → 操作 → 预期输出与证据路径，再分配文件与负责人。不要把“文件存在”当作“功能通过”。',
+    '- 只用依赖表达真正的等待条件；独立产物并行，在消费接口、文件或验收结果的位置汇合。简单任务不要人为分层。',
+    '- 若包含审查，先接入全部相关分支的最终实现，再由审查进入人工审批，最后合并；各条交付链不得借用其他分支的审批。',
     '- 分解粒度按用户设置。同一责任且验收不可分的工作可以合并，审批和关键验证应能在图上定位。',
     '- 写图前逐项核对规格，关注漏项、交叉覆盖、无效并行、缺少验收和未验证的假设。不要为凑数量拆碎简单任务。',
     '',
@@ -339,9 +342,6 @@ function sliceBalancedObject(text: string): string | undefined {
   return undefined;
 }
 
-function issueKey(issue: DagIssue): string {
-  return `${issue.kind}:${[...issue.nodeIds].sort().join(',')}`;
-}
 
 function truncate(text: string, limit: number): string {
   const trimmed = text.trim();
@@ -381,8 +381,8 @@ export async function generateDag(
   const textOnly = replyPlan(agent);
   const policy = textOnly ? 'default' : PLANNER_POLICY;
   const files = textOnly ? await execution.workspaceFiles?.() ?? [] : [];
-  const issues: DagIssue[] = [];
-  const seen = new Set<string>();
+  const feedback = new PlanFeedback();
+  const issues = feedback.history;
 
   // 每次规划用一套独立的工作目录。
   //
@@ -395,7 +395,9 @@ export async function generateDag(
     .slice(2, 8)}`;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const prompt = buildPlannerPrompt(goal, catalog, issues, textOnly, files);
+    const prompt = [buildPlannerPrompt(goal, catalog, feedback.current, textOnly, files),
+      ...(feedback.draft ? ['## 上一轮候选图（仅修复当前问题，保留无关节点）', feedback.draft] : []),
+    ].join('\n');
     const nodeId = `attempt-${attempt}`;
     options.signal?.throwIfAborted();
 
@@ -467,6 +469,7 @@ export async function generateDag(
     }
 
     if (raw === undefined) {
+      feedback.reject([{ kind: 'schema-invalid', nodeIds: [], message: '本轮未收到完整任务图；请重新提交完整 JSON。' }]);
       if (!result.ok) {
         const reason = result.timedOut
           ? `规划 Agent 超时（${Math.round(agent.timeoutMs / 1000)} 秒）`
@@ -484,19 +487,7 @@ export async function generateDag(
     const parsed = safeParseDag(raw);
     if (!parsed.success) {
       // 结构错误也必须回灌：只说「不合格」，Agent 下一轮还是会犯同样的错
-      for (const zodIssue of parsed.error.issues.slice(0, 6)) {
-        const path = zodIssue.path.join('.') || '(root)';
-        const pseudo: DagIssue = {
-          kind: 'schema-invalid',
-          message: `${path}: ${zodIssue.message}`,
-          nodeIds: [],
-        };
-        const key = issueKey(pseudo);
-        if (!seen.has(key)) {
-          seen.add(key);
-          issues.push(pseudo);
-        }
-      }
+      feedback.reject(schemaFeedback(parsed.error.issues), raw);
       if (attempt === maxAttempts) {
         throw new DagGenerationError(
           `Agent 给出的图结构不合法：${truncate(JSON.stringify(raw), 300)}`,
@@ -512,13 +503,7 @@ export async function generateDag(
 
     const validation = validateDag(parsed.data, catalog, { requireDeliverables: options.requireDeliverables });
     if (!validation.ok) {
-      for (const issue of validation.issues) {
-        const key = issueKey(issue);
-        if (!seen.has(key)) {
-          seen.add(key);
-          issues.push(issue);
-        }
-      }
+      feedback.reject(validation.issues, parsed.data);
       if (attempt === maxAttempts) break;
       await execution.onRetry?.(attempt, validation.issues.slice(0, 2).map((issue) => issue.message).join('。'));
       continue;

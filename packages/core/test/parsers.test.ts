@@ -1,3 +1,4 @@
+import { parseVerdict } from '../src/orchestrator';
 import { describe, expect, it } from 'vitest';
 import type { AgentParserId } from '../src/agents';
 import { createParser, type AgentEvent, type AgentOutputParser } from '../src/parsers';
@@ -43,7 +44,14 @@ const SAMPLE_LINES: Record<(typeof NDJSON_PARSERS)[number], string> = {
 describe.each(NDJSON_PARSERS)('%s 的退化策略', (id) => {
   it('非 JSON 行原样保留为 text', () => {
     const line = '<<< 这不是 JSON >>>';
-    expect(parseAll(id, `${line}\n`)).toEqual([{ kind: 'text', text: line }]);
+    expect(parseAll(id, `${line}\n`)).toEqual([{ kind: 'text', text: line + '\n' }]);
+  });
+
+  it('纯文本回退保留最终裁决的独立行，同时仍拒绝裁决之后还有正文的输出', () => {
+    expect(parseVerdict(bodies(parseAll(id, '检查边界条件\r\nVERDICT: CHANGES_REQUESTED\n')).join('')))
+      .toBe('changes_requested');
+    expect(parseVerdict(bodies(parseAll(id, 'VERDICT: APPROVED\n仍有问题\n')).join('')))
+      .toBeUndefined();
   });
 
   it('未知事件类型原样保留为 text', () => {

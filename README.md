@@ -58,6 +58,16 @@ Workflow Orchestrator 是第二组开发的通用、可定制软件工程工作�
 
 会议的独立评审参考 [Agora 的独立核对](https://github.com/xbiba/agora)，关键分歧的分流参考 [Consensus 的 Double Crux](https://github.com/hherb/consensus)，争议证据账本参考 [Critical Debater](https://github.com/xwxga/critical-debater)。复核依据来自会议议题、用户提供的材料、人工裁决和角色评审。
 
+### 复用工作流模板
+
+运行完成后，在运行详情点「另存为工作流模板」。模板是本地独立的结构快照，保存任务标题、说明、依赖、工程相对交付文件和验收条件，不携带旧运行目录、Agent、审批、会话或执行记录。在「新建运行 → 工作流模板」选用，填写本次目标，重新选择目录和角色；系统直接生成可编辑草案，不会先调用 Agent。确认草案后才执行，不会改变源运行或模板。想更新模板，完成新运行后另存一份。
+
+### 交付按版本核验
+
+实现节点成功发布后，事件记录确切的 Git 提交；审查、人工审批和审批转交都保留各自核对的上游提交。节点详情的「交付版本凭据」可以看清所验收的版本。严格交付流程若发现当前实现缺少对应版本的审查或审批，合并前会明确阻断。执行与合并在更新工作区前也会比对已发布提交，不会把变更后的分支引用误当成此前核对的版本。旧历史缺少凭据时仍可读取；不补写不存在的历史证据。
+
+设计参考 [dsh Visual Workflow](https://github.com/GZX2211/dsh-Visual-Workflow) 的画布与运行事实联动、[Argo Workflows](https://argo-workflows.readthedocs.io/en/latest/enhanced-depends-logic/) 的显式依赖条件。这里把通用工作流的检查落实到代码交付的 Git 版本，不迁移现有调度引擎。通过审查和审批证明的是「谁确认了哪个版本」，不替代项目测试本身。
+
 工作台、配置、会议和历史共用设计令牌和基础控件。窄窗口使用带文字的导航，长发言、评审和时间轴可在各自区域滚动。见 [设计系统](docs/DESIGN_SYSTEM.md) · [审计报告](docs/UI_AUDIT_REPORT.md) · [整改日志](docs/UI_REDESIGN_CHANGELOG.md) · [浏览器验收和截图](docs/UI_ACCEPTANCE_REPORT.md)。
 - `worktrees/<运行 ID>/` 下是实际执行目录和集成工作区。显式配置的 `AGENT_WORKTREE_DIR` 有优先级。
 - 应用的数据根保存运行位置索引，早期版本的旧日志仍可读取。删除运行会清理本轮创建的文件和工作区，并保留已并入正式分支的代码和在其他工作区签出的分支。

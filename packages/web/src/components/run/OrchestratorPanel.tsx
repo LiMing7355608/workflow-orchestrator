@@ -7,7 +7,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { sendOrchestratorMessage } from '../../lib/api';
+import { sendOrchestratorMessage, stopRun, resumeRun } from '../../lib/api';
+import { progressFor } from '../../lib/agent-output';
 import { cn } from '../../lib/cn';
 import { trapTabKey } from '../../lib/focus-trap';
 import type { BadgeTone } from '../ui/Badge';
@@ -161,6 +162,17 @@ function PanelSurface({
   const [scope, setScope] = useState<RunRole | 'control'>(initialScope ?? 'control');
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const canControl = ['running', 'draft', 'waiting_for_boss', 'paused'].includes(run.status);
+  async function changeRunState() {
+    if (changing) return;
+    setChanging(true);
+    try {
+      const result = run.status === 'paused' ? await resumeRun(run.id) : await stopRun(run.id);
+      if (!result) throw new Error('状态修改失败，请刷新后检查运行状态。');
+      onRunChanged();
+    } catch (failure) { setError((failure as Error).message); } finally { setChanging(false); }
+  }
   /** 乐观回显：句子已经发出、还没落库时先摆出来，别让人以为没点中 */
   const [echo, setEcho] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -368,10 +380,14 @@ function PanelSurface({
           <nav aria-label="流程对话层级" className="mt-2 flex flex-wrap items-center gap-1">
             <Button size="sm" variant={scope === 'control' ? 'secondary' : 'ghost'} aria-pressed={scope === 'control'}
               onClick={() => setScope('control')}>总控</Button>
+            {scope === 'control' && canControl && <Button size="sm" variant="secondary" disabled={changing} onClick={() => void changeRunState()}>
+              {changing ? '处理中…' : run.status === 'paused' ? '继续整个运行' : '停止整个运行'}
+            </Button>}
             <span className="mx-1 h-4 w-px bg-line" aria-hidden="true" />
             {roleScopes.map((role) => <Button key={role} size="sm" variant={role === scope ? 'secondary' : 'ghost'}
               aria-pressed={role === scope} onClick={() => setScope(role)}>{roleLabels[role]}</Button>)}
           </nav>
+          <p className="mt-1 text-[11px] text-muted">关闭窗口仅离开查看，不会停止后台任务。</p>
         </header>
 
         {scope === 'control' ? <>
@@ -404,6 +420,8 @@ function PanelSurface({
         >
           {focusCall && !initialScope && !showAll ? <CallTranscript initial={focusCall} run={run} onShowAll={() => setShowAll(true)} /> :
           <ul className="space-y-4">
+            {progressFor(run.events, 'control', 6).map((e) =>
+              <li key={'progress-' + e.id} className="text-xs text-muted">{new Date(e.at).toLocaleTimeString()} · {e.label}</li>)}
             {run.conversation.map((entry) => (
               <li key={entry.id}>
                 {/* 视觉语言与节点会话共用一份实现，见 ConversationBubbles */}
