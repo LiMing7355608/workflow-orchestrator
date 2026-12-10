@@ -34,6 +34,91 @@ function planFor(issues: Array<{ id: string; input?: string; kind: string }> = [
 
 const answer = (value: object): AgentRunResult => ({ ok: true, exitCode: 0, output: JSON.stringify(value) });
 
+it('提前交接会停止讨论，交给 PM 并直接派发任务，重复请求复用运行', async () => {
+  vi.stubEnv('AGENT_RUNNER', 'mock');
+  vi.stubEnv('AGENT_WORKSPACE', 'temp');
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'workflow-early-meeting-')));
+  const logPath = join(root, 'runtime', 'events.jsonl');
+  const replay = new MockAgentRunner(true);
+  const cancelled: string[] = [];
+  const planned: AgentRunRequest[] = [];
+  const runner: AgentRunner = {
+    async cancel({ runId }) { cancelled.push(runId); return 1; },
+    async run(request, onChunk) {
+      const source = prompt(request);
+      if (source.startsWith('WORKFLOW_MEETING_INDEPENDENT_JSON')) {
+        if (JSON.parse(source.split('\n').at(-1)!).role.name === '前端') {
+          return answer({ approach: '用内置数据渲染静态课表。', findings: [] });
+        }
+        const signal = request.signal!;
+        if (!signal.aborted) await new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true }));
+        return { ok: false, exitCode: null, output: '', cancelled: true };
+      }
+      if (source.includes('PLANNER_OUTPUT_JSON')) planned.push(request);
+      return replay.run(request, onChunk);
+    },
+  };
+  let ctx: AppContext | undefined;
+  try {
+    ctx = await buildApp({ logPath, logger: false, runner });
+    const agent = { agentId: 'codex' };
+    const made = await ctx.app.inject({ method: 'POST', url: '/api/meetings', payload: {
+      title: '离线课表', agenda: '做一页可以断网查看的课程表。', workspaceRoot: root, mode: 'manual', host: agent,
+      roles: ['前端', '验收'].map((name) => ({ ...agent, name, responsibility: name, prompt: '' })),
+    } });
+    expect(made.statusCode, made.body).toBe(201);
+    const id = made.json().id;
+    const url = '/api/meetings/' + id;
+    const post = (action: string, payload?: object) => ctx!.app.inject({ method: 'POST', url: url + '/' + action, payload });
+    const get = async () => (await ctx!.app.inject(url)).json();
+    await post('discuss');
+    await vi.waitFor(async () => expect(await get()).toMatchObject({
+      status: 'running',
+      focused: { phase: 'independent', reviews: [expect.objectContaining({ author: '前端' })] },
+      turns: expect.arrayContaining([expect.objectContaining({ lane: '验收', status: 'running' })]),
+    }));
+    expect((await post('note', { text: '先只显示周一课程。' })).statusCode).toBe(200);
+    const standard = await ctx.app.inject({ method: 'POST', url: '/api/runs', payload: {
+      title: '离线课表', goal: '断网查看', workspaceRoot: root, sourceMeetingId: id,
+    } });
+    expect(standard.statusCode).toBe(409);
+
+    const responses = await Promise.all([post('start-execution'), post('start-execution')]);
+    const created = responses.find(({ statusCode }) => statusCode === 201);
+    expect(responses.map(({ statusCode }) => statusCode).sort(), responses.map(({ body }) => body).join('\n'))
+      .toEqual([201, 409]);
+    const runId = created!.json().id;
+    expect(cancelled).toEqual([id]);
+    expect(await get()).toMatchObject({ status: 'paused', linkedRunId: runId, earlyExecutionRunId: runId,
+      turns: expect.arrayContaining([expect.objectContaining({ lane: '验收', status: 'interrupted' })]),
+    });
+    const projectRun = join(root, '.workflow-orchestrator', 'runs', runId);
+    const spec = await readFile(join(projectRun, 'spec.md'), 'utf8');
+    for (const text of ['做一页可以断网查看的课程表。', '先只显示周一课程。', '用内置数据渲染静态课表。']) expect(spec).toContain(text);
+    expect(JSON.parse(await readFile(join(projectRun, 'meeting-handoff.json'), 'utf8'))).toMatchObject({
+      mode: 'early', meetings: [{ meetingId: id, review: { phase: 'independent' } }],
+    });
+    await vi.waitFor(() => expect(ctx!.store.eventsForRun(runId)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'run.frozen' }), expect.objectContaining({ type: 'node.started' }),
+    ])), { timeout: 7000 });
+    expect(ctx.store.snapshot.runs[runId]?.reviewPlan).toBeUndefined();
+    expect(planned).toHaveLength(1);
+    expect(prompt(planned[0]!)).toContain('先只显示周一课程。');
+    const duplicate = await post('start-execution');
+    expect(duplicate.statusCode).toBe(200);
+    expect(duplicate.json().id).toBe(runId);
+    await ctx.app.close();
+    ctx = await buildApp({ logPath, logger: false, runner });
+    const recovered = await post('start-execution');
+    expect(recovered.statusCode).toBe(200);
+    expect(recovered.json().id).toBe(runId);
+    expect(planned).toHaveLength(1);
+  } finally {
+    await ctx?.app.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 15_000);
+
 it('在当前会议只重试失败的调用，合入结果后继续本轮', async () => {
   vi.stubEnv('AGENT_RUNNER', 'mock');
   const root = await realpath(await mkdtemp(join(tmpdir(), 'workflow-turn-retry-')));

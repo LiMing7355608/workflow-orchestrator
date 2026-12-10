@@ -7,7 +7,7 @@ import { adjudicationReplySchema } from './meeting-adjudication.js';
 const turnDecision = z.object({ decision: z.enum(['retry', 'skip']) });
 
 export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, actor: (headers: FastifyRequest['headers']) => string, specRoot: (id: string) => string | undefined,
-  linkedRun: (room: ReturnType<Meetings['get']>) => string | undefined) {
+  executionLinks: (room: ReturnType<Meetings['get']>) => { linkedRunId?: string; earlyExecutionRunId?: string }) {
   async function respond<T>(reply: FastifyReply, action: () => T | Promise<T>) {
     try { return await action(); }
     catch (error) {
@@ -32,7 +32,7 @@ export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, 
   app.get<{ Params: { id: string } }>('/api/meetings/:id', (request, reply) =>
     respond(reply, () => {
       const room = meetings.get(request.params.id);
-      return { ...room, linkedRunId: linkedRun(room) };
+      return { ...room, ...executionLinks(room) };
     }));
   app.delete<{ Params: { id: string } }>('/api/meetings/:id', (request, reply) =>
     respond(reply, async () => {

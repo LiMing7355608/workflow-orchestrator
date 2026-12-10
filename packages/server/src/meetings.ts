@@ -123,6 +123,30 @@ function runHandoffFor(room: Meeting): 'confirmed' | 'trial' | undefined {
     ? 'confirmed' : 'trial';
 }
 
+export function earlyExecutionSpec(room: Meeting): string {
+  const review = room.focused?.revision === room.revision ? room.focused : undefined;
+  const notes = room.messages.filter(({ kind }) => kind === 'human').slice(-12);
+  const replies = room.messages.filter(({ kind, round }) => kind !== 'human' &&
+    (round === undefined || round === room.round)).slice(-8);
+  const unresolved = review?.issues?.filter((issue) =>
+    review.openIssueIds?.includes(issue.id) ?? issue.impact !== 'minor') ?? [];
+  const sources = new Set(unresolved.flatMap((issue) => issue.sources.map(({ id }) => id)));
+  const questions = pendingAdjudication(room)?.questions ?? [];
+  const plan = review?.plan;
+  return [
+    room.agenda,
+    '## 会议提前交接',
+    '按已明确的需求开始执行。以下模型发言、方案草稿和未决事项供参考；遇到未确认的选择，记录假设，并优先完成与该选择无关的任务。',
+    ...(notes.length ? ['## 人工补充', ...notes.map(({ text }) => text)] : []),
+    ...(replies.length ? ['## 已返回的讨论意见', ...replies.map(({ author, text }) => '**' + author + '**\n\n' + text.slice(0, 3000))] : []),
+    ...(plan ? ['## 计划草稿', plan.summary, ...plan.tasks.map(({ id, title, objective }) => '- ' + id + ' ' + title + '：' + objective)] : []),
+    ...(unresolved.length || questions.length ? ['## 待确认事项', ...unresolved.map(({ id, question, input }) =>
+      '- ' + id + ' ' + question + (input ? '（已有补充：' + input + '）' : '')),
+    ...questions.filter(({ sourceIds }) => !sourceIds?.some((id) => sources.has(id)))
+      .map(({ question }) => '- ' + question)] : []),
+  ].join('\n\n');
+}
+
 function finishBudget(room: Meeting, stopReason?: string) {
   const budget = room.discussionBudget;
   if (budget && !budget.finishedAt) {
@@ -145,6 +169,7 @@ export class Meetings {
   private readonly tasks = new Map<string, { controller: AbortController; done: Promise<void> }>();
   private readonly writes = new Map<string, Promise<Meeting>>();
   private readonly removing = new Set<string>();
+  private readonly executionHandoffs = new Set<string>();
   private readonly progress = new Map<string, string>();
   private readonly turnDecisions = new Map<string, { meetingId: string; decide: (decision: TurnDecision) => void }>();
 
@@ -322,13 +347,26 @@ export class Meetings {
     return initialized;
   }
 
-  async pause(id: string): Promise<Meeting> {
+  async pause(id: string) {
     const task = this.tasks.get(id);
     if (!task) return this.get(id);
     task.controller.abort();
     await this.runner.cancel?.({ runId: id }).catch(() => 0);
     await task.done;
     return this.get(id);
+  }
+
+  async handoffToExecution<T>(id: string, handoff: (room: ReturnType<Meetings['get']>) => Promise<T>): Promise<T> {
+    this.assertWritable(id);
+    this.get(id);
+    this.executionHandoffs.add(id);
+    try {
+      await this.writes.get(id)?.catch(() => {});
+      return await handoff(this.get(id));
+    } finally {
+      this.executionHandoffs.delete(id);
+      this.notify(id);
+    }
   }
 
   decideTurn(id: string, turnId: string, decision: TurnDecision): { ok: true } {
@@ -373,6 +411,7 @@ export class Meetings {
 
   private assertWritable(id: string): void {
     if (this.removing.has(id)) throw new MeetingError('会议正在删除。');
+    if (this.executionHandoffs.has(id)) throw new MeetingError('会议正在转入执行，请稍候。');
   }
 
   private agent(actor: Actor): AgentProfile {

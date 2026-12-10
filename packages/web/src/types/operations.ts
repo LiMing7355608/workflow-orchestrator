@@ -202,6 +202,7 @@ export interface MeetingView extends MeetingSettings, MeetingSummary {
   focusedHistory?: FocusedMeetingReview[];
   sourceSpecId?: string;
   linkedRunId?: string;
+  earlyExecutionRunId?: string;
   revision: number;
   turns: Omit<AgentInterval, 'agentLabel'>[];
   messages: Array<{
