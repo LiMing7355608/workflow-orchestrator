@@ -1,3 +1,5 @@
+import { downstreamIds } from './journal.js';
+import { cliProcessStatusText } from './execution.js';
 import { buildAgentArgv, type AgentProfile } from './agents.js';
 import type {
   AgentRunResult,
@@ -419,6 +421,11 @@ async function buildPrompt(
    * 顺序是有意的：审查意见是机器按既定标准给的，人类补充是最后拍板的话。
    * 两者冲突时该以人说的为准，所以人说的必须更靠近末尾。
    */
+  const lastReset = deps.eventsForRun?.(run.id).filter((event) =>
+    event.type === 'node.reset' && event.nodeId === node.id).at(-1);
+  if (lastReset?.type === 'node.reset' && lastReset.integrationRecovery) {
+    lines.push('## 上次集成失败：本次定点返工', lastReset.reason.slice(0, 4000));
+  }
   lines.push(...reviewFeedbackSection(run, node, deps.eventsForRun?.(run.id) ?? []));
 
   /**
@@ -608,7 +615,12 @@ export function createAgentEventRelay(
     }
   };
 
-  return { forward, flush };
+  // This channel is out-of-band: provider JSON cannot impersonate process observations.
+  const processStatus = (phase: keyof typeof cliProcessStatusText) => {
+    drain();
+    dispatch({ type: 'agent.output', at: deps.now(), runId, nodeId, agentId, kind: 'status', chunk: cliProcessStatusText[phase] });
+  };
+  return { forward, flush, processStatus };
 }
 
 /**
@@ -653,6 +665,32 @@ function missingVerification(run: RunFacts, upstream: NodeFacts[], inputs: Publi
   return undefined;
 }
 
+/** Append the repair decision to the same journal as the failure. Without durable
+ * history we cannot enforce the loop budget across restarts, so do not auto-retry. */
+async function reopenIntegrationPath(run: RunFacts, gate: NodeFacts, target: NodeFacts | undefined,
+  inputs: PublishedInput[], kind: 'verify' | 'conflict', detail: string, deps: AdvanceDeps): Promise<void> {
+  if (!target || !inputs.length || !deps.eventsForRun || deps.signal?.aborted) return;
+  const fresh = deps.getRun(run.id);
+  if (!fresh || fresh.pausedAt || !fresh.nodes[gate.id]?.failureReason) return;
+  const affected = [target.id, ...downstreamIds(fresh, target.id)];
+  if (!affected.includes(gate.id) || affected.some((id) => id !== gate.id &&
+    (deps.nodeInFlight?.has(nodeInFlightKey(run.id, id)) ||
+      (fresh.nodes[id]?.startedAt && !fresh.nodes[id]?.finishedAt && fresh.nodes[id]?.type !== 'approval')))) return;
+  const previous = deps.eventsForRun(run.id).filter((event): event is Extract<OrchestratorEvent, { type: 'node.reset' }> =>
+    event.type === 'node.reset' && event.integrationRecovery?.gateId === gate.id);
+  const fingerprint = JSON.stringify([kind, target.id, inputs.map(({ nodeId, commit }) => [nodeId, commit])]);
+  const repeated = previous.some((entry) => entry.integrationRecovery?.fingerprint === fingerprint);
+  if (repeated || previous.length >= Math.min(2, gate.maxAttempts)) {
+    await deps.emit({ type: 'orchestrator.message', at: deps.now(), runId: run.id, role: 'orchestrator',
+      text: '「' + gate.title + '」已停止自动返工：' + (repeated ? '相同版本组合再次失败。' : '已达到自动返工上限。') +
+        '请查看失败记录并修正「' + target.title + '」或其验证路径，再重新集成。' });
+    return;
+  }
+  const versions = inputs.map((input) => input.nodeId + '@' + input.commit).join('，');
+  await deps.emit({ type: 'node.reset', at: deps.now(), runId: run.id, nodeId: target.id,
+    reason: [detail, '本次集成输入：' + versions, '仅重开该节点及其下游；重新审查和审批后才能交付。'].join('\n'),
+    integrationRecovery: { gateId: gate.id, fingerprint } });
+}
 function mergeCandidates(run: RunFacts, node: NodeFacts): string[] {
   return upstreamOf(run, node)
     .filter((item) => item.type === 'implement' && item.finishedAt && !item.failureReason)
@@ -740,8 +778,16 @@ async function executeMerge(
   if (stale) {
     await deps.emit({
       type: 'node.failed', at: deps.now(), runId, nodeId: node.id,
-      reason: `「${stale.title}」的当前产物版本缺少匹配的审查或人工审批。请重置并重新核对该交付路径。`,
+      reason: `「${stale.title}」的当前产物版本缺少匹配的审查或人工审批。请重新核对该交付路径。`,
     });
+    // Replay the earliest missing evidence, not the already-published implementation.
+    const input = inputs.find((item) => item.nodeId === stale.id)!;
+    const relevant = upstream.filter((item) => upstreamOf(run, item).some((source) => source.id === stale.id));
+    const covers = (item: NodeFacts) => item.verifiedInputs?.some((entry) =>
+      entry.nodeId === input.nodeId && entry.commit === input.commit);
+    const target = relevant.find((item) => item.type === 'review' && (!covers(item) || item.verdict !== 'approved')) ??
+      relevant.find((item) => item.type === 'approval' && !covers(item));
+    await reopenIntegrationPath(run, node, target, inputs, 'verify', '集成证据已过期，请核对当前提交。', deps);
     return;
   }
 
@@ -800,6 +846,12 @@ async function executeMerge(
     nodeId: node.id,
     reason: `${result.conflicts.length > 0 ? '合并冲突' : '合并失败'}（${result.branch}），${detail}${done}`,
   });
+  if (result.conflicts.length && result.failedNodeId && nodeIds.includes(result.failedNodeId)) {
+    const target = run.nodes[result.failedNodeId];
+    await reopenIntegrationPath(run, node, target, inputs, 'conflict',
+      '合并「' + (target?.title ?? result.failedNodeId) + '」时冲突。请比对下列版本，协调已有实现，不要覆盖其他节点的改动。冲突文件：' +
+      result.conflicts.slice(0, 30).join('、').slice(0, 1800), deps);
+  }
 }
 
 /**
@@ -964,7 +1016,7 @@ async function executeNode(
   // 解析器与事件转发在启动前后建好，Agent 一开口就能按结构入流。
   const parser = createParser(agent.launch.parser);
   const relay = createAgentEventRelay(deps, { runId, nodeId: node.id, agentId: agent.id });
-  const timeoutMode = node.type === 'implement' && agent.cliModelCatalog === 'opencode' ? 'idle' as const : undefined;
+  const timeoutMode = node.type === 'implement' && (agent.cliModelCatalog === 'opencode' || (agent.cliModelCatalog === 'codebuddy' && agent.launch.args.includes('stream-json'))) ? 'idle' as const : undefined;
 
   async function saveRecovery() {
     if (node.type !== 'implement') return;
@@ -1008,6 +1060,7 @@ async function executeNode(
       cwd,
       timeoutMs: agent.timeoutMs,
       timeoutMode,
+      onProcessStatus: relay.processStatus,
       policy,
       // CLI 那条路已经从 argv 里拿到了（`--resume <id>`）；这个字段是给
       // 走 SDK / 走协议的执行器用的——它们的会话是协议对象，不看 argv。
@@ -1080,7 +1133,13 @@ async function executeNode(
       nodeId: node.id,
       // 超时与普通非零退出必须分开措辞：前者是 Agent 自己没跑完，
       // 后者是它跑完了但报错，用户看到的下一步动作完全不同。
-      reason: result.timedOut
+      reason: result.diagnostic?.timeoutSource === 'overall'
+        ? `Agent 达到本地总时限（${Math.round((result.diagnostic.limitMs ?? agent.timeoutMs) / 1000)} 秒）`
+        : result.diagnostic?.timeoutSource === 'inactivity'
+          ? `Agent 连续 ${Math.round((result.diagnostic.limitMs ?? agent.timeoutMs) / 1000)} 秒无可观察进展`
+          : result.diagnostic?.timeoutSource === 'provider'
+            ? `模型服务返回 HTTP ${result.diagnostic.status} 超时`
+            : result.timedOut
         ? timeoutMode === 'idle' ? `Agent 连续 ${Math.round(agent.timeoutMs / 1000)} 秒未输出执行进度` :
           `Agent 超时（${Math.round(agent.timeoutMs / 1000)} 秒）`
         : result.error ?? `退出码 ${result.exitCode ?? '未知'}`,

@@ -1,4 +1,4 @@
-import { KeyRound, Radio, Plus } from 'lucide-react';
+import { KeyRound, Radio, Plus, Check } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { checkModelProvider, discoverModelProvider, fetchModelProviders, removeModelProvider, saveModelProvider } from '../../lib/api';
@@ -22,6 +22,7 @@ export function ModelProviderPanel() {
   const [actionType, setActionType] = useState<Action>();
   const pending = Boolean(actionType);
   const [error, setError] = useState('');
+  const [savedNotice, setSavedNotice] = useState('');
   const [checked, setChecked] = useState<Awaited<ReturnType<typeof checkModelProvider>>>();
   const [levels, setLevels] = useState('');
   const [deleting, setDeleting] = useState<string>();
@@ -34,6 +35,7 @@ export function ModelProviderPanel() {
       const { hasKey: _hasKey, ...settings } = profile;
       setForm(settings);
     } else setForm({ ...empty });
+    setSavedNotice('');
     setLevels(profile?.reasoning?.levels.join(', ') ?? '');
     setDeleting(undefined);
     setDirectory(undefined);
@@ -56,6 +58,7 @@ export function ModelProviderPanel() {
         if (!settings.model?.trim()) throw new Error('请选择默认模型或填写模型 ID。');
         if (settings.reasoning && !settings.reasoning.levels.length) throw new Error('请填写服务商支持的思考档位。');
         await saveModelProvider(settings);
+        setSavedNotice('已保存「' + settings.label + '」的接口设置。');
         setForm(undefined);
       } else if (settings && kind === 'read') {
         setDirectory(await discoverModelProvider(settings));
@@ -90,10 +93,11 @@ export function ModelProviderPanel() {
       actions={!form && <Button type="button" variant="secondary" size="sm" onClick={() => edit()} disabled={source !== 'live'}>
         <Plus className="size-4" />添加接口
       </Button>} />
+    {savedNotice && <div className="tooling-confirmation"><Notice tone="success">{savedNotice}</Notice></div>}
     {loading && !profiles.length && <Notice tone="loading">正在读取模型接口…</Notice>}
     {!loading && !form && !profiles.length && <EmptyState icon={Radio} title="还没有网页 API 接口"
       description="添加服务商的 API 地址、密钥和模型 ID 后，可以发起短回复检查。" className="py-8" />}
-    {profiles.map((profile) => <div key={profile.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-line px-3 py-2.5">
+    {profiles.map((profile) => <div key={profile.id} className="tooling-live-row flex flex-wrap items-center gap-2 rounded-lg border border-line px-3 py-2.5">
       <div className="min-w-0 flex-1">
         <p className="break-words text-xs font-semibold text-ink">{profile.label}<span className="ml-2 font-normal text-muted">{protocols[profile.protocol]}</span></p>
         <p className="mt-0.5 truncate text-[11px] text-muted" title={profile.baseUrl}>{profile.model} · {profile.baseUrl}</p>
@@ -101,7 +105,12 @@ export function ModelProviderPanel() {
       <Button variant="ghost" size="sm" disabled={pending} aria-label={`编辑 ${profile.label}`} onClick={() => edit(profile)}>编辑</Button>
       <Button variant="ghost" size="sm" disabled={pending} aria-label={`移除 ${profile.label}`} onClick={() => setDeleting(profile.id)}>移除</Button>
     </div>)}
-    {form && <form onSubmit={save} className="space-y-3 rounded-xl border border-line bg-subtle/25 p-3 sm:p-4">
+    {form && <form onSubmit={save} aria-busy={pending} className="tooling-reveal space-y-3 rounded-xl border border-line bg-subtle/25 p-3 sm:p-4">
+      <ol className="tooling-steps" aria-label="接口设置进度">
+        <li><span>{form.label.trim() && form.baseUrl.trim() ? <Check aria-label="已填写" /> : '01'}</span><div><strong>连接信息</strong><small>协议、地址和密钥</small></div></li>
+        <li><span>{form.model?.trim() ? <Check aria-label="已选模型" /> : '02'}</span><div><strong>默认模型</strong><small>{directory?.models.length ? '已读取模型目录' : '读取目录或填写 ID'}</small></div></li>
+        <li><span>{checked ? <Check aria-label="已收到回复" /> : '03'}</span><div><strong>测试回复</strong><small>{checked ? '已收到模型回复' : '可选，不会自动发请求'}</small></div></li>
+      </ol>
       <fieldset disabled={pending} className="space-y-3">
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <label className={label}><span>显示名称</span><input className={field} value={form.label} required maxLength={60}
@@ -159,8 +168,8 @@ export function ModelProviderPanel() {
         <p className="mt-1 text-xs text-muted">档位配置只应用于当前默认模型。请按服务商文档填写。单次时限用于接口异常保护。</p>
       </details>
       </fieldset>
-      {checked && <Notice tone="success">已收到 {checked.model} 的回复 · {(checked.timeMs / 1000).toFixed(1)} 秒
-        {checked.requestId && <p className="[overflow-wrap:anywhere]">请求 ID {checked.requestId}</p>}</Notice>}
+      {checked && <div className="tooling-confirmation"><Notice tone="success">已收到 {checked.model} 的回复 · {(checked.timeMs / 1000).toFixed(1)} 秒
+        {checked.requestId && <p className="[overflow-wrap:anywhere]">请求 ID {checked.requestId}</p>}</Notice></div>}
       {error && <Notice tone="error">{error}</Notice>}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" variant="secondary" disabled={pending || !form.label.trim() || !form.baseUrl.trim()}

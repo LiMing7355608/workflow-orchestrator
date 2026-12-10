@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
-import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyBaseLogger, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   DEFAULT_AGENT_PROFILES,
@@ -17,6 +17,7 @@ import {
   createAgentEventRelay,
   deriveBoard,
   deriveEdges,
+  downstreamIds,
   deriveEvents,
   deriveNodeStatus,
   deriveRunDetail,
@@ -49,11 +50,12 @@ import {
   type Dag,
 } from '@orchestrator/planner';
 import { ArtifactStore } from './artifacts.js';
+import { archiveFilename } from './project-launch.js';
 import { attachment, deliveryDirectory, deliveryFile, saveIntegratedDelivery, saveTaskDelivery } from './deliveries.js';
 import { HttpModelRunner, ModelProviders } from './model-providers.js';
 import { registerModelRoutes } from './model-routes.js';
 import { registerMeetingRoutes } from './meeting-routes.js';
-import { MeetingError, Meetings } from './meetings.js';
+import { earlyExecutionSpec, MeetingError, Meetings } from './meetings.js';
 import { AgentActivity } from './agent-activity.js';
 import { reasoningIdSchema, type ResolveReasoning } from './reasoning.js';
 import { cleanNativeSessions, type NativeSession } from './native-sessions.js';
@@ -136,12 +138,14 @@ const approvalBodySchema = z.object({
 });
 
 const runIdSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
+const earlyExecutionId = (meetingId: string) => 'run-early-' + meetingId;
 const createRunBodySchema = z.object({
   title: z.string().min(1),
   goal: z.string().min(1),
   specId: runIdSchema.optional(),
   templateId: templateIdSchema.optional(),
   sourceMeetingId: runIdSchema.optional(),
+  iterateFrom: runIdSchema.optional(),
   sourceMeetingRound: z.number().int().positive().optional(),
   sourceMeetingTrial: z.boolean().optional(),
   reviewPlan: z.boolean().optional(),
@@ -446,6 +450,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const app = Fastify({ logger: resolveLogger(options.logger) });
   const deletingRuns = new Set<string>();
   const mutationCounts = new Map<string, number>();
+  const retrying = new Set<string>();
   // Lock the handler, not the HTTP connection. A disconnected browser must neither
   // release an active writer nor leave its lock behind after the writer finishes.
   app.addHook('onRoute', (route) => {
@@ -685,10 +690,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const knownProjects = new Set(Object.values(store.snapshot.runs).map((run) => run.workspaceRoot).filter(Boolean));
   if (defaultWorkspaceRoot) knownProjects.add(defaultWorkspaceRoot);
   await Promise.allSettled([...knownProjects].map((root) => interviews.discover(root)));
-  registerMeetingRoutes(app, meetings, resolveActor, (id) => interviews.rootOf(id), (room) =>
-    room.sourceSpecId && store.snapshot.runs[room.sourceSpecId] ? room.sourceSpecId
-      : Object.values(store.snapshot.runs).filter((run) => run.sourceMeetingId === room.id)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.id);
+  registerMeetingRoutes(app, meetings, resolveActor, (id) => interviews.rootOf(id), (room) => {
+    const earlyExecutionRunId = store.snapshot.runs[earlyExecutionId(room.id)]?.id;
+    const specRunId = room.sourceSpecId && store.snapshot.runs[room.sourceSpecId]?.id;
+    const linkedRunId = earlyExecutionRunId ?? specRunId ?? Object.values(store.snapshot.runs)
+      .filter((run) => run.sourceMeetingId === room.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.id;
+    return { linkedRunId, earlyExecutionRunId };
+  });
   const handingOff = new Set<string>();
 
   /**
@@ -1007,7 +1015,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           for (const item of run.nodes[id]?.deliverables ?? []) planned.set(item.path, item);
         }
         return saveIntegratedDelivery(root, run.id, commit, planned.values(),
-          (error) => log.warn('普通文件已交付，ZIP 打包失败', { runId: run.id, error }));
+          (error) => log.warn('普通文件已交付，ZIP 打包失败', { runId: run.id, error }), run.title, run.iteration?.generation ?? 1);
       },
       runner,
       // 按运行取：同一个运行里所有节点共用一个目标仓库，不同运行之间不共用
@@ -1929,8 +1937,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const result = workspaceRoot && merge?.delivery
       ? await deliveryDirectory(workspaceRoot, id, merge.id, merge.delivery, 'integrated').catch(() => undefined) : undefined;
     const savedDirectory = (path?: string | null) => path && statSync(path, { throwIfNoEntry: false })?.isDirectory() ? path : null;
+    const hasOutput=Boolean(await runArchive(id));
     return { directory, deliveryDirectory: savedDirectory(visible), resultDirectory: savedDirectory(result),
-      hasOutput: Boolean(await runArchive(id)), entries: await memory.board(id) };
+      hasOutput, archiveStatus: hasOutput ? 'ready' : merge ? 'unavailable' : 'not-integrated', entries: await memory.board(id) };
   });
 
   app.post<{ Params: { id: string } }>('/api/runs/:id/blackboard', async (request, reply) => {
@@ -1964,10 +1973,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   app.get<{ Params: { id: string } }>('/api/runs/:id/output', async (request, reply) => {
     const { id } = request.params;
     const path = await runArchive(id);
-    if (!path) return reply.code(404).send({ error: 'output_not_found' });
+    if (!path) return reply.code(404).send({ error: 'output_not_found', message: integratedNode(id) ? '源文件已集成，但 ZIP 不可用；请查看本地成品目录。' : '尚未完成集成，没有最终交付包。' });
     return reply
       .type('application/zip')
-      .header('Content-Disposition', 'attachment; filename="' + id + '.zip"')
+      .header('Content-Disposition', attachment(archiveFilename(store.snapshot.runs[id]?.title || 'Project', integratedNode(id)?.delivery?.revision || id, store.snapshot.runs[id]?.iteration?.generation ?? 1)))
       .send(createReadStream(path));
   });
 
@@ -2114,21 +2123,82 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if (!body.success) {
       return reply.code(400).send({ error: 'invalid_body', issues: body.error.issues });
     }
+    return createRun(body.data, request.headers, reply);
+  });
 
+  app.post<{ Params: { id: string } }>('/api/meetings/:id/start-execution', async (request, reply) => {
+    const { id } = request.params;
+    const runId = earlyExecutionId(id);
+    try {
+      return await meetings.handoffToExecution(id, async (room) => {
+        if (deletingRuns.has(runId)) return reply.code(409).send({ message: '关联运行正在删除，请稍后重试。' });
+        const existing = store.snapshot.runs[runId];
+        if (existing) return deriveRunDetail(existing, runEvents(runId), resolveAgent);
+
+        const preferences = await readPreferences();
+        const available = catalog.filter((agent) => agent.enabled && agent.availability !== 'missing');
+        const preferredPlanner = preferences.plan && pickPlannerAgent(available, preferences.plan.agentId);
+        const planner = preferredPlanner ??
+          pickPlannerAgent(available, room.host.agentId) ?? pickPlannerAgent(available);
+        const engineering = available.filter((agent) => agent.capabilities.tools && agent.transport !== 'http-model');
+        const implementer = pickPlannerAgent(engineering, preferences.implement?.agentId) ?? pickPlannerAgent(engineering);
+        if (!planner || !implementer) return reply.code(422).send({ message: '请先启用可用的规划 Agent 和支持工程工具的实现 Agent。' });
+        const reviewer = preferences.review && findAgent(preferences.review.agentId, available);
+        const checked = await checkWorkspaceRoot(room.workspaceRoot);
+        if (!checked.ok) return reply.code(400).send({ error: checked.code, message: checked.message });
+        const snapshot = await meetings.pause(id);
+        const plannerModel = supportsModel(planner) ? preferences.plan?.models[planner.id] ??
+          (planner.id === room.host.agentId ? room.host.model : undefined) : undefined;
+        return createRun({
+          title: snapshot.title,
+          goal: earlyExecutionSpec(snapshot),
+          sourceMeetingId: id,
+          plannerAgentId: planner.id,
+          implementAgentId: implementer.id,
+          reviewAgentId: reviewer?.id,
+          requireDeliverables: true,
+          roleModels: {
+            plan: plannerModel,
+            implement: supportsModel(implementer) ? preferences.implement?.models[implementer.id] : undefined,
+            review: reviewer && supportsModel(reviewer) ? preferences.review?.models[reviewer.id] : undefined,
+          },
+        }, request.headers, reply, { room: snapshot, workspaceRoot: checked.root });
+      });
+    } catch (error) {
+      if (error instanceof MeetingError) return reply.code(error.code).send({ message: error.message });
+      throw error;
+    }
+  });
+
+  async function createRun(input: z.infer<typeof createRunBodySchema>, headers: FastifyRequest['headers'], reply: FastifyReply,
+    early?: { room: ReturnType<Meetings['get']>; workspaceRoot: string }) {
+    const parent = input.iterateFrom ? store.snapshot.runs[input.iterateFrom] : undefined;
+    if (input.iterateFrom) {
+      if (!parent) return reply.code(404).send({ message: '找不到上一版运行。' });
+      if (input.specId || input.templateId || input.sourceMeetingId || input.dag !== undefined || input.workspaceRoot !== undefined ||
+          !input.goal.trim()) return reply.code(400).send({ message: '迭代必须填写新需求，且不能覆盖来源项目目录或混用其他规格。' });
+      if (workspaceMode !== 'git' || !store.projectWorkspace(parent.id) || !integratedNode(parent.id) ||
+          deriveRunDetail(parent, runEvents(parent.id), resolveAgent).status !== 'completed') {
+        return reply.code(409).send({ message: '只能从已完成且有 Git 集成交付的项目版本发起迭代。' });
+      }
+      Object.assign(input, { workspaceRoot: parent.workspaceRoot, reviewPlan: true, requireDeliverables: true,
+        plannerAgentId: parent.plannerAgentId, implementAgentId: parent.implementAgentId, reviewAgentId: parent.reviewAgentId,
+        roleModels: parent.roleModels, roleReasoning: parent.roleReasoning, concurrency: parent.concurrency });
+    }
     let templateDag: Dag | undefined;
     let strictTemplate = false;
-    const templateId = body.data.templateId;
+    const templateId = input.templateId;
     if (templateId) {
-      if (body.data.specId || body.data.sourceMeetingId || body.data.dag !== undefined ||
-          !body.data.workspaceRoot?.trim() || !isAbsolute(body.data.workspaceRoot.trim())) {
+      if (input.specId || input.sourceMeetingId || input.dag !== undefined ||
+          !input.workspaceRoot?.trim() || !isAbsolute(input.workspaceRoot.trim())) {
         return reply.code(400).send({ message: '使用模板时需重新选择绝对路径，且不能同时导入旧规格、会议或外部任务图。' });
       }
       const template = await templates.get(templateId);
       if (!template) return reply.code(404).send({ message: '工作流模板不存在或无法读取。' });
-      strictTemplate = template.requireDeliverables || Boolean(body.data.requireDeliverables);
+      strictTemplate = template.requireDeliverables || Boolean(input.requireDeliverables);
       templateDag = applyRoleAgents(template.dag, {
-        implementAgentId: body.data.implementAgentId,
-        reviewAgentId: body.data.reviewAgentId,
+        implementAgentId: input.implementAgentId,
+        reviewAgentId: input.reviewAgentId,
       });
       const validation = validateDag(templateDag, catalog, { requireDeliverables: strictTemplate });
       if (!validation.ok) return reply.code(422).send({ error: 'template_rejected', issues: validation.issues,
@@ -2137,34 +2207,34 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
 
     // 显式任务图可先校验，避免拒绝的请求创建目录或初始化仓库。
     let submittedDag: Dag | undefined;
-    if (body.data.dag !== undefined) {
-      const parsed = safeParseDag(body.data.dag);
+    if (input.dag !== undefined) {
+      const parsed = safeParseDag(input.dag);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid_dag', issues: parsed.error.issues });
       }
 
       // 角色覆盖要在校验之前：校验看的是最终 agentId，不是 Planner 猜的那个
       submittedDag = applyRoleAgents(parsed.data, {
-        implementAgentId: body.data.implementAgentId,
-        reviewAgentId: body.data.reviewAgentId,
+        implementAgentId: input.implementAgentId,
+        reviewAgentId: input.reviewAgentId,
       });
 
       // 冻结前的最后一道闸：不合法就不许进执行阶段
-      const validation = validateDag(submittedDag, catalog, { requireDeliverables: body.data.requireDeliverables });
+      const validation = validateDag(submittedDag, catalog, { requireDeliverables: input.requireDeliverables });
       if (!validation.ok) {
         return reply.code(422).send({ error: 'dag_rejected', issues: validation.issues });
       }
     }
 
     let meetingSource: ReturnType<Meetings['get']> | undefined;
-    if (body.data.sourceMeetingId) {
+    if (input.sourceMeetingId && !early) {
       try {
-        const room = meetings.get(body.data.sourceMeetingId);
+        const room = meetings.get(input.sourceMeetingId);
         if (!room.runHandoff || !room.report ||
-            body.data.sourceMeetingRound !== undefined && room.focused?.number !== body.data.sourceMeetingRound) {
+            input.sourceMeetingRound !== undefined && room.focused?.number !== input.sourceMeetingRound) {
           return reply.code(409).send({ message: '会议规格尚未生成或已经更新，请返回会议重新载入计划书。' });
         }
-        if (room.runHandoff === 'trial' && (!body.data.sourceMeetingTrial || submittedDag)) {
+        if (room.runHandoff === 'trial' && (!input.sourceMeetingTrial || submittedDag)) {
           return reply.code(409).send({ message: '请从会议发起试运行，由 PM 拆解并确认任务草案后执行。' });
         }
         meetingSource = room;
@@ -2174,28 +2244,28 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       }
     }
     const trial = meetingSource?.runHandoff === 'trial';
-    const reviewPlan = !submittedDag && (Boolean(templateDag) || trial || body.data.reviewPlan);
-    const checked = await checkWorkspaceRoot(body.data.workspaceRoot);
+    const reviewPlan = !submittedDag && (Boolean(templateDag) || trial || input.reviewPlan);
+    const checked = early ? { ok: true as const, root: early.workspaceRoot } : await checkWorkspaceRoot(input.workspaceRoot);
     if (!checked.ok) {
       return reply.code(400).send({ error: checked.code, message: checked.message });
     }
     const workspaceRoot = checked.root;
-    const implementer = findAgent(body.data.implementAgentId, catalog);
+    const implementer = findAgent(input.implementAgentId, catalog);
     if (implementer?.transport === 'http-model') {
       return reply.code(422).send({ message: '实现角色需要具备工程工具的 Agent。' });
     }
-    const models = body.data.roleModels;
-    const planner = pickPlannerAgent(catalog, body.data.plannerAgentId || process.env.PLANNER_AGENT_ID || undefined);
-    const reviewer = findAgent(body.data.reviewAgentId, catalog);
+    const models = input.roleModels;
+    const planner = pickPlannerAgent(catalog, input.plannerAgentId || process.env.PLANNER_AGENT_ID || undefined);
+    const reviewer = findAgent(input.reviewAgentId, catalog);
     if ((models?.plan && (!planner || !supportsModel(planner))) ||
         (models?.implement && (!implementer || !supportsModel(implementer))) ||
         (models?.review && (!reviewer || !supportsModel(reviewer)))) {
       return reply.code(422).send({ message: '有角色的客户端不支持所选模型，请检查执行 Agent 设置。' });
     }
-    if (body.data.specId && submittedDag) {
+    if (input.specId && submittedDag) {
       return reply.code(400).send({ message: '规格访谈需要交给 PM 拆解，不能同时指定任务图。' });
     }
-    const runId = body.data.specId ?? 'run-' + Date.now().toString(36) + '-' + randomUUID().slice(0, 8);
+    const runId = early ? earlyExecutionId(early.room.id) : input.specId ?? 'run-' + Date.now().toString(36) + '-' + randomUUID().slice(0, 8);
     if (handingOff.has(runId) || deletingRuns.has(runId)) {
       return reply.code(409).send({ message: '正在处理同一条运行，请稍后重试。' });
     }
@@ -2208,12 +2278,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         }
         return deriveRunDetail(existing, runEvents(runId), resolveAgent);
       }
-      const spec = body.data.specId ? await interviews.read(workspaceRoot, body.data.specId) : undefined;
-      if (body.data.specId && (spec?.status !== 'ready' || !spec.spec)) {
+      const spec = input.specId ? await interviews.read(workspaceRoot, input.specId) : undefined;
+      if (input.specId && (spec?.status !== 'ready' || !spec.spec)) {
         return reply.code(409).send({ message: '请先完成访谈并确认规格。' });
       }
       const meetingReport = meetingSource?.report?.trim();
-      const userGoal = body.data.goal.trim();
+      const userGoal = input.goal.trim();
       const originalSpec = spec?.spec ?? (meetingReport ? [
         meetingReport,
         ...(userGoal === meetingReport ? [] : ['## 本次运行的人工补充', userGoal]),
@@ -2233,17 +2303,28 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         '目标工程目录为 `' + workspaceRoot + '`。请把会议材料中的工程路径映射为当前项目的相对路径。',
         '生成的代码、数据库和实验结果均使用编排器为本次运行分配的工作区。',
       ].join('\n\n');
-      const specification = [...(movedFromMeeting ? [executionDirectory] : []), ...(trial ? [trialInstructions] : []),
+      let iteration: RunFacts['iteration'];
+      if (parent) {
+        const workspace = workspaceAt(workspaceRoot, true);
+        if (!(workspace instanceof GitWorktreeWorkspace)) return reply.code(409).send({ message: '版本迭代需要 Git 工作区。' });
+        try {
+          const baseCommit = await workspace.pinIterationBase(runId, parent.id);
+          iteration = { parentRunId: parent.id, baseCommit, generation: (parent.iteration?.generation ?? 1) + 1 };
+        } catch (error) {
+          return reply.code(409).send({ message: error instanceof Error ? error.message : '无法固定上一版交付' });
+        }
+      }
+      const specification = [...(iteration ? ['## 版本迭代', '基于上一运行 ' + iteration.parentRunId + ' 已交付的代码（' + iteration.baseCommit + '）。保留未要求变动的已有功能。', '## 本次人工要求'] : []), ...(movedFromMeeting ? [executionDirectory] : []), ...(trial ? [trialInstructions] : []),
         originalSpec, ...supportingPlans.map((entry) =>
         '## 已采纳会议的开发计划 · ' + entry.title + '\n\n当前已确认规格优先，使用附录中的任务依赖与验收细则。\n\n' + entry.report,
       )].join('\n\n');
-      const settings = body.data.specSettings;
+      const settings = input.specSettings;
       const granularity = settings ? { coarse: '粗', medium: '中', fine: '细' }[settings.granularity] : undefined;
       const goal = settings
         ? specification + '\n\n编排设置：分解粒度 ' + granularity + '，并行上限 ' +
-          (body.data.concurrency ?? 2) + '，审查轮次 ' + settings.reviewRounds + '。'
+          (input.concurrency ?? 2) + '，审查轮次 ' + settings.reviewRounds + '。'
         : specification;
-      const title = body.data.title.trim() || submittedDag?.title || summarizeGoal(goal, '未命名运行');
+      const title = input.title.trim() || submittedDag?.title || summarizeGoal(goal, '未命名运行');
       const at = now();
       const nodes = submittedDag ? toNodeFacts(submittedDag) : [];
       const run: RunFacts = {
@@ -2252,20 +2333,21 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         summary: summarizeGoal(goal, title) || submittedDag?.summary || '未命名运行',
         goal,
         workspaceRoot,
-        sourceMeetingId: body.data.sourceMeetingId,
-        ...(body.data.concurrency === undefined ? {} : { concurrency: body.data.concurrency }),
+        sourceMeetingId: input.sourceMeetingId,
+        ...(iteration ? { iteration } : {}),
+        ...(input.concurrency === undefined ? {} : { concurrency: input.concurrency }),
         specVersion: (submittedDag ?? templateDag)?.specVersion ?? 'v1.0',
         ...(reviewPlan ? { reviewPlan: true } : {}),
-        ...((templateDag ? strictTemplate : body.data.requireDeliverables || reviewPlan) ? { requireDeliverables: true } : {}),
-        plannerAgentId: body.data.plannerAgentId,
-        implementAgentId: body.data.implementAgentId,
-        reviewAgentId: body.data.reviewAgentId,
+        ...((templateDag ? strictTemplate : input.requireDeliverables || reviewPlan) ? { requireDeliverables: true } : {}),
+        plannerAgentId: input.plannerAgentId,
+        implementAgentId: input.implementAgentId,
+        reviewAgentId: input.reviewAgentId,
         roleModels: {
           plan: models?.plan ?? planner?.defaultModel,
           implement: models?.implement ?? implementer?.defaultModel,
           review: models?.review ?? reviewer?.defaultModel,
         },
-        roleReasoning: body.data.roleReasoning,
+        roleReasoning: input.roleReasoning,
         stage: submittedDag ? 'decompose' : 'orchestrate',
         createdAt: at,
         nodeOrder: nodes.map((node) => node.id),
@@ -2276,7 +2358,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       await writeAtomic(await projectRunPath(workspaceRoot, runId, 'spec.md'), specification.trim() + '\n');
       const handoffs = [...adoptedPlans.values()].flatMap(({ id, title, at, review }) =>
         review?.plan ? [{ meetingId: id, title, checkedAt: at, review }] : []);
-      if (handoffs.length) {
+      if (early) {
+        const { id: meetingId, title, updatedAt, focused } = early.room;
+        await writeAtomic(await projectRunPath(workspaceRoot, runId, 'meeting-handoff.json'), JSON.stringify({
+          mode: 'early', meetings: [{ meetingId, title, checkedAt: updatedAt, review: focused }],
+        }, null, 2) + '\n');
+      } else if (handoffs.length) {
         const handoff = JSON.stringify({ ...(meetingSource && { mode: meetingSource.runHandoff }), meetings: handoffs }, null, 2) + '\n';
         await writeAtomic(await projectRunPath(workspaceRoot, runId, 'meeting-handoff.json'), handoff);
       }
@@ -2296,15 +2383,15 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         await store.emit({ type: 'run.frozen', at: now(), runId });
         void advance(runId);
       } else {
-        const actor = resolveActor(request.headers);
+        const actor = resolveActor(headers);
         app.log.debug({ runId, actor }, '运行已创建，转为后台拆解');
         startPlanning(runId, {
           goal,
-          requestedAgentId: body.data.plannerAgentId,
+          requestedAgentId: input.plannerAgentId,
           workspaceRoot,
           roles: {
-            implementAgentId: body.data.implementAgentId,
-            reviewAgentId: body.data.reviewAgentId,
+            implementAgentId: input.implementAgentId,
+            reviewAgentId: input.reviewAgentId,
           },
         });
       }
@@ -2315,7 +2402,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     } finally {
       handingOff.delete(runId);
     }
-  });
+  }
 
   app.post<{ Params: { id: string } }>(
     '/api/runs/:id/pause',
@@ -2347,8 +2434,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return reply.code(404).send({ error: 'run_not_found' });
       }
 
+      const options = z.object({ nodeId: z.string().min(1).optional() }).strict().safeParse(request.body ?? {});
+      if (!options.success) return reply.code(400).send({ error: 'invalid_retry_scope' });
+      const selected = options.data.nodeId;
+      if (selected && !Object.hasOwn(run.nodes, selected)) return reply.code(404).send({ error: 'node_not_found' });
       const failed = Object.values(run.nodes).filter(
-        (node) => node.failureReason !== undefined,
+        (node) => node.failureReason !== undefined && (!selected || node.id === selected),
       );
       if (failed.length === 0) {
         return reply.code(409).send({
@@ -2357,6 +2448,16 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         });
       }
 
+      const affected = new Set(failed.flatMap((node) => [node.id, ...downstreamIds(run, node.id)]));
+      if ([...affected].some((id) => resetHasWorker(run, id)) || advancing.has(runId) || retrying.has(runId)) {
+        return reply.code(409).send({ error: 'recovery_busy', message: '返工路径上仍有任务在处理，请稍后再试。' });
+      }
+      if (selected && !run.nodes[selected]!.dependsOn.every((id) =>
+        run.nodes[id] && deriveNodeStatus(run, run.nodes[id]!) === 'completed')) {
+        return reply.code(409).send({ error: 'dependencies_pending', message: '请先修复上游任务。' });
+      }
+      retrying.add(runId);
+      try {
       const finishedCount = (): number =>
         Object.values(store.snapshot.runs[runId]!.nodes).filter(
           (node) => node.finishedAt !== undefined,
@@ -2380,7 +2481,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const invalidatedNodes = Math.max(0, before - finishedCount());
 
       // 重置后立刻推进：用户点这个按钮的意思就是「接着跑」
-      void advance(runId);
+      if (selected) {
+        const outcome = await runNode(runId, selected, buildAdvanceDeps());
+        if (!outcome.ok) return reply.code(409).send({ error: 'retry_blocked', message: outcome.reason });
+      } else {
+        void advance(runId);
+      }
 
       return {
         ok: true,
@@ -2388,6 +2494,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         invalidatedNodes,
         run: deriveRunDetail(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent),
       };
+      } finally { retrying.delete(runId); }
     },
   );
 
@@ -2578,6 +2685,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return node?.startedAt !== undefined && node.finishedAt === undefined;
   };
 
+  const resetHasWorker = (run: RunFacts, id: string) => nodeInFlight.has(nodeInFlightKey(run.id, id)) ||
+    (run.nodes[id] !== undefined && deriveNodeStatus(run, run.nodes[id]!) === 'running');
   app.post<{ Params: { id: string; nodeId: string } }>(
     '/api/runs/:id/nodes/:nodeId/run',
     async (request, reply) => {
@@ -2717,7 +2826,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       // 正在跑的节点不能重置：清空事实之后那一次执行回来还要写
       // node.completed，会把刚重置出来的「可重跑」直接抹掉，
       // 用户看到的将是「点了重置，它却变成了已完成」。
-      if (nodeIsRunning(run, nodeId)) {
+      if ([nodeId, ...downstreamIds(run, nodeId)].some((id) => resetHasWorker(run, id))) {
         return reply.code(409).send({
           error: 'node_running',
           message: '节点正在执行，等它结束后再重置',

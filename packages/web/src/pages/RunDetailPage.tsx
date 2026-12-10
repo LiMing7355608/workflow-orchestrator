@@ -1,6 +1,7 @@
 import { AlertTriangle, GitBranch, Loader2, MessageSquare, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { VersionIteration } from '../components/run/VersionIteration';
 import { RunMonitor } from '../components/monitor/RunMonitor';
 import { EventStream } from '../components/run/EventStream';
 import { NodeDetailPanel } from '../components/run/NodeDetailPanel';
@@ -12,6 +13,8 @@ import { RunBoard } from '../components/run/RunBoard';
 import { RunBlackboard } from '../components/run/RunBlackboard';
 import { RunFocus } from '../components/run/RunFocus';
 import { RunHeader } from '../components/run/RunHeader';
+import '../components/run/run-surfaces.css';
+import { runViews } from '../components/run/run-navigation';
 import { ViewBar, type RunView } from '../components/run/ViewBar';
 import { WorkflowCanvas } from '../components/run/WorkflowCanvas';
 import { Button, buttonStyles } from '../components/ui/Button';
@@ -91,7 +94,6 @@ export function RunDetailPage() {
   } = useApiResource(() => fetchRunDetailState(runId ?? ''), fallback);
   const unavailable = runState && 'error' in runState ? runState : null;
   const run = runState && !('error' in runState) ? runState : null;
-  useLiveRefresh(source === 'live', reload, { runId });
 
   /**
    * 图还没生出来。
@@ -145,6 +147,10 @@ export function RunDetailPage() {
    */
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
+  const showTranscript = activeView === 'events' || draftLogOpen || orchestratorOpen || Boolean(detailNodeId);
+  useLiveRefresh(source === 'live', reload, { runId,
+    accepts: ({ raw }) => showTranscript || (raw?.type !== 'agent.output' && raw?.type !== 'agent.activity') });
+  useEffect(() => { if (showTranscript && source === 'live') reloadRef.current(); }, [showTranscript, source]);
   useEffect(() => {
     setDraftLogOpen(false);
   }, [run?.planDraft?.revision]);
@@ -238,6 +244,7 @@ export function RunDetailPage() {
         className="shrink-0 border-b border-line"
       />
 
+      {source === 'live' && (run.iteration || run.status === 'completed') && <VersionIteration key={'iteration-' + run.id} run={run} />}
       {source === 'live' && run.status === 'completed' && <SaveRunTemplate key={run.id} runId={run.id} title={run.title} />}
       <RunFocus run={run} onNode={selectNode} onView={view => {
         const next = new URLSearchParams(params);
@@ -261,7 +268,8 @@ export function RunDetailPage() {
       />
 
       <div className={visibleView === 'monitor' ? 'run-columns run-columns-monitor' : 'run-columns'}>
-        <div className="run-main">
+        {runViews.filter(view => view !== visibleView).map(view => <div hidden role="tabpanel" key={view} id={'run-panel-' + view} aria-labelledby={'run-tab-' + view} />)}
+        <div className="run-main" role="tabpanel" id={'run-panel-' + visibleView} aria-labelledby={'run-tab-' + visibleView} tabIndex={0}>
           {visibleView === 'monitor' ? (
             <div className="workspace-scroll run-monitor-scroll h-full min-h-0 outline-offset-[-2px]"
               tabIndex={0} role="region" aria-label="Agent 监控滚动区域">

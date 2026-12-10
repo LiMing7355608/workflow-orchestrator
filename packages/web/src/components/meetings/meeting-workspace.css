@@ -1,0 +1,33 @@
+/* Local to meeting list and room. Nothing animates on polling ticks. */
+.meeting-queue { display:flex; flex-wrap:wrap; gap:6px; padding:8px 14px; }
+.meeting-queue button,.meeting-follow-bar button { display:inline-flex; align-items:center; gap:6px; padding:5px 9px; color:var(--color-muted); font-size:12px; font-weight:550; border-radius:var(--radius-md); cursor:pointer; }
+.meeting-queue button span { font-variant-numeric:tabular-nums; padding-inline:4px; }
+.meeting-queue button[aria-pressed=true],.meeting-follow-bar button { background:var(--color-accent-soft); color:var(--color-accent); }
+.meeting-queue button:hover,.meeting-follow-bar button:hover { color:var(--color-ink); background:var(--color-subtle); }
+.meeting-queue button:focus-visible,.meeting-follow-bar button:focus-visible,.meeting-chat-feed:focus-visible { outline:2px solid var(--color-accent); outline-offset:-2px; }
+.meeting-follow-bar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; padding:6px 12px; border-top:1px solid var(--color-line); color:var(--color-muted); font-size:12px; }
+.meeting-chat-feed { overflow-anchor:none; scrollbar-gutter:stable; }
+@media (prefers-reduced-motion:no-preference) {
+  .meeting-queue button,.meeting-follow-bar button { transition:color 120ms ease-out,background-color 120ms ease-out; }
+  .meeting-follow-bar { animation:meeting-follow-appear 140ms ease-out; }
+  @keyframes meeting-follow-appear { from { opacity:0; transform:translateY(2px); } to { opacity:1; transform:none; } }
+}
+
+.meeting-jumps { display:none; }
+.meeting-phase-track { display:flex; flex-wrap:wrap; gap:4px 12px; margin:0; padding:10px 14px; border-block:1px solid var(--color-line); list-style:none; }
+.meeting-phase-track li { display:flex; align-items:center; gap:5px; min-height:28px; color:var(--color-muted); font-size:12px; }
+.meeting-phase-mark { display:grid; place-items:center; width:20px; height:20px; flex:none; border-radius:50%; border:1px solid var(--color-line); font-variant-numeric:tabular-nums; }
+.meeting-phase-track li[aria-current=step] { color:var(--color-accent); font-weight:650; }
+.meeting-phase-track li[aria-current=step] .meeting-phase-mark { border-color:var(--color-accent); background:var(--color-accent-soft); }
+.meeting-phase-track li[data-past=true] .meeting-phase-mark { color:var(--color-success); }
+.meeting-workspace > [tabindex="-1"]:focus-visible { outline:2px solid var(--color-accent); outline-offset:2px; }
+@media (max-width:65.625rem) {
+  .meeting-jumps { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:6px 12px; border-bottom:1px solid var(--color-line); }
+  .meeting-jumps button { padding:5px 7px; min-height:30px; font-size:12px; color:var(--color-accent); border-radius:var(--radius-md); }
+  .meeting-jumps button:focus-visible { outline:2px solid var(--color-accent); }
+  .meeting-jumps button:hover { background:var(--color-accent-soft); }
+  .meeting-workspace > [tabindex="-1"] { scroll-margin-block-start:calc(var(--studio-topbar) + 8px); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .meeting-phase-mark { transition:background-color 140ms ease-out,border-color 140ms ease-out,color 140ms ease-out; }
+}

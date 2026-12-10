@@ -100,6 +100,8 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
         />
       </div>
 
+      <details className="tooling-client-details">
+        <summary>命令、能力与权限</summary>
       <div className="px-4">
         <div className="relative rounded-lg border border-line bg-subtle/60 py-2 pl-2.5 pr-10">
           <code className="block overflow-x-auto whitespace-pre font-mono text-[11px] leading-5 text-muted">
@@ -192,6 +194,7 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
         </p>
       ) : null}
 
+      </details>
       {onCheck && profile.availability !== 'missing' && profile.transport !== 'http-model' && (
         <div className="flex flex-wrap items-center justify-between gap-1 px-4 py-2.5">
           <span className="text-[10px] text-muted">

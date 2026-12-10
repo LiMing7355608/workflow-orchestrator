@@ -1,0 +1,37 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { StaticRouter } from 'react-router-dom';
+import { describe, expect, it } from 'vitest';
+import { RunHeader } from '../src/components/run/RunHeader';
+import { getRunDetail } from '../src/data/run-detail';
+import type { WorkflowRunDetail } from '../src/types/workflow';
+
+const fixture = getRunDetail('run-collab-core')!;
+
+function renderHeader(overrides: Partial<WorkflowRunDetail>) {
+  return renderToStaticMarkup(
+    <StaticRouter location="/runs/run-collab-core">
+      <RunHeader run={{ ...fixture, ...overrides }} />
+    </StaticRouter>,
+  );
+}
+
+describe('RunHeader', () => {
+  it('keeps a long title identifiable and renders progress and the stop action separately', () => {
+    const title = '简易计算器（Windows 标准模式 · 前后端分离）设计规格及验收方案';
+    const html = renderHeader({ title, status: 'running', progress: 36 });
+    expect(html).toContain(`title="${title}">${title}</h1>`);
+    expect(html).toContain('aria-label="返回运行记录"');
+    expect(html).toContain('>运行中</span>');
+    expect(html).toContain('>停止</button>');
+    expect(html).toContain('role="progressbar"');
+    expect(html).toContain('aria-valuenow="36"');
+    expect(html).toContain('aria-label="运行阶段"');
+  });
+
+  it('retains the distinct retry actions and has no stop button when complete', () => {
+    expect(renderHeader({ status: 'failed' })).toContain('>重试失败节点</button>');
+    expect(renderHeader({ status: 'failed', nodes: [] })).toContain('>重新拆解</button>');
+    expect(renderHeader({ status: 'paused' })).toContain('>继续</button>');
+    expect(renderHeader({ status: 'completed' })).not.toContain('>停止</button>');
+  });
+});

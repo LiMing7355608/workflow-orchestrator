@@ -27,6 +27,7 @@ import type {
   WorkflowEvent,
   WorkflowNode,
 } from '../../types/workflow';
+import { AgentReply } from './AgentReply';
 import { AgentChip } from '../agents/AgentChip';
 
 /**
@@ -900,13 +901,7 @@ export function NodeTimeline({
               tone="bg-passive"
               density={density}
             >
-              <CollapsibleText
-                text={item.event.message}
-                className="text-ink"
-                density={density}
-                expanded={open}
-                onToggle={() => toggle(item.key)}
-              />
+              <div className="min-w-0"><p className="text-[11px] text-muted">模型公开输出</p><AgentReply text={item.event.message} /></div>
             </TimelineRow>
           );
         }
@@ -934,13 +929,7 @@ export function NodeTimeline({
                     strokeWidth={1.8}
                   />
                 )}
-                <CollapsibleText
-                  text={item.event.message}
-                  className={failed ? 'text-danger' : 'text-success'}
-                  density={density}
-                  expanded={open}
-                  onToggle={() => toggle(item.key)}
-                />
+                <div className="min-w-0"><p className={failed ? 'text-danger' : 'text-success'}>{failed ? '执行错误' : '最终回复'}</p><AgentReply text={item.event.message} /></div>
               </div>
             </TimelineRow>
           );

@@ -74,6 +74,10 @@ export function submitInterviewAnswer(session: InterviewView, answer?: string) {
   });
 }
 
+export function startRunIteration(id: string, requirement: string) {
+  return operation<WorkflowRunDetail>('/api/runs', 'POST', { iterateFrom: id, title: requirement.trim().slice(0, 60), goal: requirement.trim() });
+}
+
 export function deleteRun(id: string) {
   return operation<{ ok: boolean; cleanup?: SessionCleanup }>('/api/runs/' + encodeURIComponent(id), 'DELETE');
 }
@@ -152,6 +156,15 @@ export function updateMeeting(id: string, settings: MeetingSettings & { revision
 
 export function meetingAction(id: string, action: 'organize' | 'discuss' | 'summarize' | 'pause' | 'clarify') {
   return operation<MeetingView>('/api/meetings/' + encodeURIComponent(id) + '/' + action, 'POST');
+}
+
+export function decideMeetingTurn(id: string, turnId: string, decision: import('../types/operations').MeetingTurnDecision) {
+  return operation<{ ok: true }>('/api/meetings/' + encodeURIComponent(id) + '/turns/' + encodeURIComponent(turnId) + '/decision',
+    'POST', { decision });
+}
+
+export function startMeetingExecution(id: string) {
+  return operation<{ id: string }>('/api/meetings/' + encodeURIComponent(id) + '/start-execution', 'POST');
 }
 
 export function sendMeetingNote(id: string, text: string, interrupt = false) {
@@ -461,6 +474,10 @@ export function resumeRun(runId: string): Promise<unknown> {
  * 执行阶段卡死的运行不能靠「继续」恢复：没有就绪节点可调度。这个接口把
  * 失败的节点重置回可调度状态，再推进一次。
  */
+export function retryFailedNode(runId: string, nodeId: string) {
+  return operation<{ ok: boolean; run: WorkflowRunDetail }>('/api/runs/' + encodeURIComponent(runId) + '/retry-failed',
+    'POST', { nodeId });
+}
 export function retryFailedNodes(runId: string): Promise<unknown> {
   return requestJson(`/api/runs/${encodeURIComponent(runId)}/retry-failed`, {
     method: 'POST',
@@ -695,7 +712,12 @@ export async function sendOrchestratorMessage(
 export interface RunEventPayload {
   runId: string;
   event?: WorkflowEvent;
+  raw?: { type?: string };
+  reconnected?: true;
 }
+
+const runEventListeners = new Set<(payload: RunEventPayload) => void>();
+let runEventSource: EventSource | undefined;
 
 /**
  * 订阅事件流。`onEvent` 可能被高频调用，调用方自己决定要不要防抖。
@@ -708,16 +730,35 @@ export function subscribeRunEvents(
     return () => {};
   }
 
-  const source = new EventSource(`${API_BASE}/events`);
-  source.onmessage = (message) => {
-    try {
-      onEvent(JSON.parse(message.data) as RunEventPayload);
-    } catch {
-      // 心跳或格式异常直接忽略
-    }
-  };
-
+  // All panels read the same server stream; parse each message only once.
+  runEventListeners.add(onEvent);
+  if (!runEventSource) {
+    const source = new EventSource(`${API_BASE}/events`);
+    runEventSource = source;
+    const notify = (payload: RunEventPayload) => {
+      for (const listener of [...runEventListeners]) {
+        try { listener(payload); }
+        catch { /* One panel must not interrupt delivery to the others. */ }
+      }
+    };
+    let opened = false;
+    source.onopen = () => {
+      if (opened) notify({ runId: '', reconnected: true });
+      opened = true;
+    };
+    source.onmessage = (message) => {
+      let payload: RunEventPayload;
+      try { payload = JSON.parse(message.data) as RunEventPayload; }
+      catch { return; }
+      if (!payload || typeof payload.runId !== 'string') return;
+      notify(payload);
+    };
+  }
   return () => {
-    source.close();
+    runEventListeners.delete(onEvent);
+    if (!runEventListeners.size) {
+      runEventSource?.close();
+      runEventSource = undefined;
+    }
   };
 }

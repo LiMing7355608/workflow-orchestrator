@@ -1,16 +1,17 @@
+import { Activity, GitFork, ListTree, PanelsTopLeft, ScrollText } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { cn } from '../../lib/cn';
 import { nodeTypeMeta } from '../../lib/workflow-meta';
-import { Segmented } from '../ui/Segmented';
+import { availableViews, nextView, runViews, type RunView } from './run-navigation';
+export type { RunView } from './run-navigation';
 
-export type RunView = 'graph' | 'board' | 'events' | 'plan' | 'monitor';
-
-const viewOptions: Array<{ value: RunView; label: string }> = [
-  { value: 'graph', label: '编排图' },
-  { value: 'plan', label: '任务拆解' },
-  { value: 'board', label: '四泳道' },
-  { value: 'events', label: '事件流' },
-  { value: 'monitor', label: 'Agent 监控' },
-];
+const meta = {
+  graph: { label: '编排图', Icon: GitFork },
+  plan: { label: '任务拆解', Icon: ListTree },
+  board: { label: '四泳道', Icon: PanelsTopLeft },
+  events: { label: '事件流', Icon: ScrollText },
+  monitor: { label: 'Agent 监控', Icon: Activity },
+};
 
 interface ViewBarProps {
   value: RunView;
@@ -21,41 +22,34 @@ interface ViewBarProps {
   draft?: boolean;
 }
 
-export function ViewBar({
-  value,
-  onChange,
-  nodeCount,
-  eventCount,
-  planning = false,
-  draft = false,
-}: ViewBarProps) {
-  return (
-    <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line bg-canvas px-3 py-1.5 sm:px-4">
-      <div className="flex min-w-0 items-center gap-3 overflow-x-auto">
-        <Segmented
-          options={planning
-            ? viewOptions.map((option) => ({ ...option, disabled: option.value !== 'events' && option.value !== 'monitor' && !(draft && option.value === 'plan') }))
-            : viewOptions}
-          value={value}
-          onChange={onChange}
-          ariaLabel="运行视图"
-        />
-        <span className="truncate text-[10px] text-passive max-[700px]:hidden">
-          {nodeCount} 个节点 · {eventCount} 条事件
-        </span>
-      </div>
-
-      <div className="flex items-center gap-3 max-[950px]:hidden">
-        {Object.entries(nodeTypeMeta).map(([key, meta]) => (
-          <span
-            key={key}
-            className="inline-flex items-center gap-1.5 text-[10px] text-muted"
-          >
-            <span className={cn('h-1.5 w-1.5 rounded-full', meta.dot)} />
-            {meta.label}
-          </span>
-        ))}
-      </div>
+export function ViewBar({ value, onChange, nodeCount, eventCount, planning = false, draft = false }: ViewBarProps) {
+  const buttons = useRef<Partial<Record<RunView, HTMLButtonElement | null>>>({});
+  const [focused, setFocused] = useState<RunView | null>(null);
+  const allowed = availableViews(planning, draft);
+  return <div className="run-view-bar">
+    <div className="run-view-tabs" role="tablist" aria-label="运行视图"
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(null); }}>
+      {runViews.map(view => {
+        const { Icon, label } = meta[view];
+        return <button key={view} type="button" role="tab" id={'run-tab-' + view} aria-controls={'run-panel-' + view}
+          aria-selected={view === value} disabled={!allowed.includes(view)} tabIndex={view === (focused && allowed.includes(focused) ? focused : value) ? 0 : -1}
+          onFocus={() => setFocused(view)}
+          ref={button => { buttons.current[view] = button; }} onClick={() => onChange(view)}
+          onKeyDown={event => {
+            const target = nextView(allowed, view, event.key);
+            if (target) { event.preventDefault(); buttons.current[target]?.focus(); }
+          }}>
+          <Icon aria-hidden="true" size={15} strokeWidth={1.7} />{label}
+        </button>;
+      })}
     </div>
-  );
+    <div className="run-view-meta">
+      <span className="tabular-nums">{nodeCount} 个节点 · {eventCount} 条事件</span>
+      {value === 'graph' && <div className="run-view-legend" aria-label="节点类型">
+        {Object.entries(nodeTypeMeta).map(([key, item]) => <span key={key}>
+          <i aria-hidden="true" className={cn('size-1.5 rounded-full', item.dot)} />{item.label}
+        </span>)}
+      </div>}
+    </div>
+  </div>;
 }

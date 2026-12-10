@@ -101,6 +101,7 @@ export interface RunFacts {
    */
   workspaceRoot: string;
   sourceMeetingId?: string;
+  iteration?: { parentRunId: string; baseCommit: string; generation: number };
   /**
    * 这个运行允许同时跑几个节点。
    *
@@ -393,7 +394,7 @@ export type OrchestratorEvent =
       /** 为什么被打断（例如「运行被用户停止」），仅用于界面与审计 */
       reason: string;
     })
-  | (BaseEvent & { type: 'node.reset'; nodeId: string; reason: string; retryDelivery?: boolean })
+  | (BaseEvent & { type: 'node.reset'; nodeId: string; reason: string; retryDelivery?: boolean; integrationRecovery?: { gateId: string; fingerprint: string } })
   | (BaseEvent & {
       /**
        * 用户通过对话明确要求改图，改动已生效。
@@ -740,6 +741,7 @@ export interface ConversationOutput {
 }
 
 export interface RunDetailView extends RunView {
+  iteration?: RunFacts['iteration'];
   nodes: NodeView[];
   edges: EdgeView[];
   events: EventView[];

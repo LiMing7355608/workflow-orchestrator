@@ -23,9 +23,10 @@ export function BoardCard({ card, selected, onSelect }: BoardCardProps) {
   return (
     <button
       type="button"
+      aria-haspopup="dialog"
       onClick={() => onSelect(card.focusNode.id)}
       className={cn(
-        'w-full rounded-lg border bg-surface p-3 text-left transition-colors duration-150',
+        'w-full rounded-lg border bg-surface p-3 text-left transition-colors duration-150 motion-reduce:transition-none',
         selected
           ? 'border-accent ring-2 ring-accent/15'
           : 'border-line hover:border-line-strong hover:bg-subtle/20',

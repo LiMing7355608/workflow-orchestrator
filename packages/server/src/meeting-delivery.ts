@@ -97,6 +97,7 @@ export interface FocusedReview {
   reviewers: string[];
   reviews: Array<{ author: string; approach?: string; findings: Finding[] }>;
   issues?: DecisionIssue[];
+  investigationTarget?: string[];
   investigated: string[];
   investigations: Investigation[];
   verified: string[];

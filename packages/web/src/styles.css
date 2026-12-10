@@ -2,6 +2,7 @@
 
 @import './styles/tokens.css';
 @import './styles/workspace.css';
+@import './styles/shell-motion.css';
 
 @layer base {
   * {
