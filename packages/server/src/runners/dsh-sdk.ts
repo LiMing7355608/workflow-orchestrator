@@ -1,3 +1,4 @@
+import { nativeDeadline, nativeToolName, numericUsage } from './native-stream.js';
 /**
  * DshSdkRunner：用官方 client SDK 驱动 DeepSeek Harness。
  *
@@ -221,7 +222,7 @@ function wire(payload: JsonRecord): string {
  * `dsh-json` 解析器把它翻成 `AgentEvent`。SDK 给的是 `SessionEvent` 对象
  * （`{ type, seq, time, data }`），结构上**能**无损映射到 dsh 自己的行格式：
  *
- *   assistant/message → text（块）/ thinking（块）/ tool_call（块）
+ *   assistant/message → 公开 text / 工具名；内部 reasoning 与工具入参不转发
  *   step/start        → step_start
  *   step/end          → step_end（带 usage）
  *   turn/start        → turn_start
@@ -261,21 +262,6 @@ interface WireState {
  * 拼一句人话；解析失败（模型给了半截 JSON）退回原字符串——那是模型失控的
  * 证据，不该被抹掉。
  */
-function parseArguments(raw: unknown): unknown {
-  if (typeof raw !== 'string') {
-    return raw;
-  }
-  const text = raw.trim();
-  if (text === '') {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return raw;
-  }
-}
-
 /** `assistant/message` 的正文块 → 若干行。空 text 块丢掉，理由见下。 */
 function translateAssistantMessage(data: JsonRecord | undefined, state: WireState): string[] {
   const message = asRecord(data?.message);
@@ -297,29 +283,16 @@ function translateAssistantMessage(data: JsonRecord | undefined, state: WireStat
       continue;
     }
 
-    if (blockType === 'reasoning') {
-      // 空的 reasoning 也照实给出：它确实是模型说的一句话，只是没有内容。
-      // 丢不丢由编排层按「有没有正文」判定，解析层不替编排层做回收决策。
-      lines.push(wire({ type: 'thinking', text: readString(item, 'text') ?? '' }));
-      continue;
-    }
-
     if (blockType === 'tool-call') {
-      lines.push(
-        wire({
-          type: 'tool_call',
-          name: readString(item, 'name') ?? 'tool',
-          input: parseArguments(item?.arguments),
-        }),
-      );
+      const name = readString(item, 'name') ?? '';
+      lines.push(wire({ type: 'tool_call', name: nativeToolName(name) }));
       continue;
     }
-
     // image / file / tool-addition / tool-removal：dsh-json 的词汇表里没有对应
     // 语义。硬翻成 text 会把一段引用信息伪装成正文，所以留空。
   }
 
-  const usage = asRecord(data?.usage);
+  const usage = numericUsage(data?.usage);
   if (usage) {
     state.pendingUsage = usage;
   }
@@ -327,7 +300,7 @@ function translateAssistantMessage(data: JsonRecord | undefined, state: WireStat
 }
 
 /** 一条 session 事件 → 零到多行。返回空数组表示「这一帧不进事件流」。 */
-function translateEvent(event: unknown, state: WireState): string[] {
+export function translateEvent(event: unknown, state: WireState): string[] {
   const record = asRecord(event);
   const type = readString(record, 'type');
   const data = asRecord(record?.data);
@@ -364,7 +337,7 @@ function translateEvent(event: unknown, state: WireState): string[] {
         wire({
           type: 'turn_end',
           turn: readNumber(data, 'turn'),
-          reason: data?.reason,
+          reason: typeof data?.reason === 'string' && /^[a-z_]{1,40}$/.test(data.reason) ? data.reason : undefined,
           ...(usage ? { usage } : {}),
         }),
       ];
@@ -663,12 +636,12 @@ export class DshSdkRunner implements AgentRunner {
     };
     request.signal?.addEventListener('abort', onExternalAbort);
 
-    const timer = setTimeout(() => {
+    const timer = nativeDeadline(request, () => {
       // 超时与取消必须分开：前者是 Agent 自己的问题，后者是人的决定，
       // 看板上要说的话完全不同（见 core 里 AgentRunResult 的注释）。
       slot.timedOut = true;
       void this.closeQuietly(slot, request.runId);
-    }, request.timeoutMs);
+    });
 
     let result: RunResult | undefined;
     let thrown: string | undefined;
@@ -684,11 +657,13 @@ export class DshSdkRunner implements AgentRunner {
         // 不换 id，handle 的 `id` 就是你传进去的那个；新建时是 SDK 铸的那个。
         emit(sessionWireLine(session.id));
         const rootId = session.id;
+        timer.ready();
         result = await session.run(prompt, {
           // 直播通道：通知在 wire 到达时就喂给解析器，看板不必等整轮跑完
           onNotification: (notification: HarnessNotification) => {
             const event = rootSessionEvent(notification, rootId);
             if (event !== undefined) {
+              timer.observe();
               feedEvent(event);
             }
           },
@@ -697,7 +672,7 @@ export class DshSdkRunner implements AgentRunner {
     } catch (error) {
       thrown = errorText(error);
     } finally {
-      clearTimeout(timer);
+      timer.close();
       request.signal?.removeEventListener('abort', onExternalAbort);
       try {
         // 补齐通道：取消 / 超时 / 失败时通知流可能提前断在半路，这里把
@@ -707,7 +682,7 @@ export class DshSdkRunner implements AgentRunner {
         }
         // 会话都没开成（resume 期间被取消/超时）：连 session 行都还没发，
         // 补一条带空 id 的 final 只会凭空造出一个「会话」。
-        const line = session === undefined ? undefined : finalWireLine(result, session.id);
+        const line = !session || !result || slot.cancelled || slot.timedOut || !judgeFinish(result.finishReason).ok ? undefined : finalWireLine(result, session.id);
         if (line !== undefined) {
           emit(line);
         }

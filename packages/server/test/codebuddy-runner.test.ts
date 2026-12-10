@@ -58,7 +58,7 @@ it('observes a quiet CodeBuddy process without killing it or logging private byt
   const tool = JSON.stringify({type:'assistant',message:{content:[{type:'tool_use',name:'Read'}]}});
   const script = `const heartbeat=setInterval(()=>console.log(${JSON.stringify(privateRecord)}),40);setTimeout(()=>{clearInterval(heartbeat);console.log(${JSON.stringify(tool)});process.exitCode=7},1300)`;
   const result = await runner.run({runId:'budget',nodeId:'fixture',agentId:'workbuddy',cwd:tmpdir(),bin:'codebuddy',timeoutMs:250,timeoutMode:'idle',policy:'default',onProcessStatus:p=>phases.push(p),argv:['codebuddy','-e',script,'--','stream-json']},()=>{});
-  expect(phases).toEqual(['cli_quiet','cli_active']);
+  expect(phases).toEqual(['cli_started','cli_quiet','cli_active']);
   expect(result).toMatchObject({ok:false,exitCode:7,timedOut:false});
   expect(result.output).toContain('Read');
   expect(result.output).not.toMatch(/PRIVATE|cli_quiet/);

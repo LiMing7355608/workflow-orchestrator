@@ -4,7 +4,7 @@ export class CodeBuddyPublicStream {
   terminal?: { ok: true } | { ok: false; message: string };
   private pending = '';
   private skipping = false;
-  constructor(private readonly emit: (line: string, progress: boolean) => void) {}
+  constructor(private readonly emit: (line: string, progress: boolean) => void, private readonly label = 'CodeBuddy') {}
   push(chunk: string): void {
     const parts = chunk.split('\n');
     for (const [i, part] of parts.entries()) {
@@ -45,10 +45,10 @@ export class CodeBuddyPublicStream {
         .filter((s): s is string => typeof s === 'string').map(s => s.slice(0, 2000)).join(' ');
       // Only return fixed public categories. Provider error messages may quote prompts or credentials.
       const message = /empty[_ ]model[_ ]response|empty[_ ]stream|only placeholder chunks/i.test(signals)
-        ? 'CodeBuddy：模型未返回有效响应。'
-        : /stream[_ ]timeout|stream timed out|流式响应超时/i.test(signals) ? 'CodeBuddy：模型响应流超时。'
-        : /error_max_turns/.test(r.subtype ?? '') ? 'CodeBuddy：达到 CLI 轮次上限。'
-        : 'CodeBuddy：模型执行失败（CLI 返回了错误结果）。';
+        ? `${this.label}：模型未返回有效响应。`
+        : /stream[_ ]timeout|stream timed out|流式响应超时/i.test(signals) ? `${this.label}：模型响应流超时。`
+        : /error_max_turns/.test(r.subtype ?? '') ? `${this.label}：达到 CLI 轮次上限。`
+        : `${this.label}：模型执行失败（CLI 返回了错误结果）。`;
       if (is_error) this.terminal = { ok: false, message };
       else if (!this.terminal) this.terminal = { ok: true };
       send({ type: 'result', is_error, result: is_error ? message : typeof r.result === 'string' ? r.result : '', session_id, usage });

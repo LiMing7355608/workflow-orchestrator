@@ -48,7 +48,7 @@ function normalize(input: ProviderInput): ProviderInput {
     throw new ProviderError('请提供 HTTPS 服务地址。HTTP 可用于本机接口。');
   }
   url.pathname = url.pathname.replace(/\/(?:chat\/completions|messages|models)\/?$/, '').replace(/\/+$/, '');
-  if (!url.pathname || url.pathname === '/') url.pathname = '/v1';
+  if ((!url.pathname || url.pathname === '/') && url.origin !== 'https://api.deepseek.com') url.pathname = '/v1';
   if (input.reasoning && (input.reasoning.format === 'anthropic' && input.protocol !== 'anthropic' ||
     ['openai', 'toggle'].includes(input.reasoning.format) && input.protocol !== 'openai')) {
     throw new ProviderError('思考档位的请求格式需与接口协议一致。');

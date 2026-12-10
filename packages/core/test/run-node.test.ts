@@ -234,7 +234,7 @@ describe('runNode 单节点运行', () => {
 
 it.each([
   ['workbuddy', 'implement', 'idle'], ['opencode', 'implement', 'idle'],
-  ['workbuddy', 'review', undefined], ['claude', 'implement', undefined],
+  ['workbuddy', 'review', undefined], ['claude', 'implement', 'idle'], ['codex', 'implement', 'idle'], ['qoder', 'implement', 'idle'], ['zcode', 'implement', 'idle'], ['trae', 'implement', 'idle'], ['dsh-acp','implement','idle'],
 ] as const)('selects the correct timeout for %s / %s', async (agentId, type, expected) => {
   const run = buildRun([node({id:'n',type,agentId})]);
   const h = harness(run);

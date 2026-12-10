@@ -422,6 +422,42 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
     timeoutMs: 300_000,
   },
   {
+    id: 'gemini', label: 'Gemini CLI', vendor: 'Google', logo: '/logos/gemini.svg',
+    transport: 'cli', launch: {bin: 'gemini', args: ["-p","Read the task from standard input.","--output-format","stream-json"], stdin: true, parser: 'claude-stream-json', modelArgs: ['--model','{model}']},
+    capabilities: { streaming: true, structured: true, resume: false, tools: true },
+    availability: 'missing', enabled: false, timeoutMs: 300_000,
+    permissionArgs: {'default': ['--approval-mode','default'], 'accept-edits': ['--approval-mode','default'], 'auto': ['--approval-mode','default'], 'bypass-permissions': ['--approval-mode','default']},
+    session: {derive: 'none', resumeArgs: []}, source: 'https://geminicli.com/docs/cli/headless/',
+    note: '通过 stdin 提交任务，默认权限运行；不会自动批准工具，可能需要人工处理被拒的写入。请先安装并在终端登录；探测到可执行文件不代表登录或调用成功。',
+  },
+  {
+    id: 'qwen', label: 'Qwen Code', vendor: 'Qwen', logo: '/logos/qwen.svg',
+    transport: 'cli', launch: {bin: 'qwen', args: ["-p","Read the task from standard input.","--output-format","stream-json"], stdin: true, parser: 'claude-stream-json', modelArgs: ['--model','{model}']},
+    capabilities: { streaming: true, structured: true, resume: false, tools: true },
+    availability: 'missing', enabled: false, timeoutMs: 300_000,
+    permissionArgs: {'default': ['--approval-mode','default'], 'accept-edits': ['--approval-mode','default'], 'auto': ['--approval-mode','default'], 'bypass-permissions': ['--approval-mode','default']},
+    session: {derive: 'none', resumeArgs: []}, source: 'https://qwenlm.github.io/qwen-code-docs/en/users/features/headless/',
+    note: '通过 stdin 提交任务，默认权限运行；不会自动批准工具，可能需要人工处理被拒的写入。请先安装并在终端登录；探测到可执行文件不代表登录或调用成功。',
+  },
+  {
+    id: 'kimi-acp', label: 'Kimi Code（ACP）', vendor: 'Moonshot AI', logo: '/logos/kimi-acp.svg',
+    transport: 'acp', launch: {bin: 'kimi', args: ["acp"], stdin: true, parser: 'dsh-json'},
+    capabilities: { streaming: true, structured: true, resume: false, tools: true },
+    availability: 'missing', enabled: false, timeoutMs: 300_000,
+    permissionArgs: {'default': [], 'accept-edits': [], 'auto': [], 'bypass-permissions': []},
+    session: {derive: 'none', resumeArgs: []}, source: 'https://moonshotai.github.io/kimi-code/en/reference/kimi-acp',
+    note: '使用本机 CLI 的 ACP 标准输入输出；交互授权请求默认拒绝。请先安装并在终端登录；探测到可执行文件不代表登录或调用成功。',
+  },
+  {
+    id: 'copilot-acp', label: 'GitHub Copilot CLI（ACP）', vendor: 'GitHub', logo: '/logos/copilot-acp.svg',
+    transport: 'acp', launch: {bin: 'copilot', args: ["--acp","--stdio"], stdin: true, parser: 'dsh-json'},
+    capabilities: { streaming: true, structured: true, resume: false, tools: true },
+    availability: 'missing', enabled: false, timeoutMs: 300_000,
+    permissionArgs: {'default': [], 'accept-edits': [], 'auto': [], 'bypass-permissions': []},
+    session: {derive: 'none', resumeArgs: []}, source: 'https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server',
+    note: '使用本机 CLI 的 ACP 标准输入输出；交互授权请求默认拒绝。请先安装并在终端登录；探测到可执行文件不代表登录或调用成功。',
+  },
+  {
     id: 'zcode',
     label: 'Z Code',
     vendor: '智谱',
@@ -560,6 +596,9 @@ export function buildAgentArgv(
   }
 
   if (options.model && profile.transport !== 'acp' && profile.transport !== 'http-model') {
+    if ((profile.id === 'gemini' || profile.id === 'qwen') && !/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,240}$/.test(options.model)) {
+      throw new Error('模型标识包含无效字符。');
+    }
     argv.push(...(profile.launch.modelArgs ?? ['--model', '{model}']).map(expand));
   }
 

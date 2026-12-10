@@ -1,0 +1,80 @@
+// CLI formats are not interchangeable: emit only fields from that CLI's public contract.
+// Never pass raw diagnostic text, rejected JSON, tool input/output, or terminal escape sequences to the diary.
+type Emit = (line: string, progress: boolean) => void;
+type Receipt = { ok: true } | { ok: false; message: string };
+type Row = Record<string, unknown>;
+const obj = (x: unknown): Row => x && typeof x === 'object' && !Array.isArray(x) ? x as Row : {};
+const token = (v: unknown) => typeof v === 'string' && /^[a-zA-Z0-9_.:/-]{1,128}$/.test(v) ? v : undefined;
+const BOUND = 8 * 1024 * 1024;
+class Lines {
+  private part = ''; private skip = false;
+  constructor(private readonly read: (line: string) => void) {}
+  push(s: string) {
+    const lines = s.split('\n');
+    for (let i=0;i<lines.length;i++) {
+      if (!this.skip && this.part.length + lines[i]!.length <= BOUND) this.part += lines[i];
+      else { this.skip = true; this.part = ''; }
+      if (i < lines.length - 1) this.finish();
+    }
+  }
+  finish() { const line=this.part, skip=this.skip; this.part=''; this.skip=false; if (!skip && line.trim()) this.read(line); }
+}
+export class OpenCodePublicStream {
+  terminal?: Receipt;
+  private lines: Lines;
+  constructor(emit: Emit) {
+    const send = (r: Row, progress=true) => emit(JSON.stringify(r)+'\n',progress);
+    this.lines = new Lines(line => {
+      let r: Row; try { r=obj(JSON.parse(line)); } catch { return; }
+      const p=obj(r.part);
+      if (r.type==='step_start') { const sessionID=token(r.sessionID ?? r.session_id); if(sessionID) send({type:'step_start',sessionID},false); }
+      if (r.type==='text' && (p.type === 'text' || !p.type) && r.subtype!=='reasoning') {
+        const text=p.text ?? r.text; if(typeof text==='string' && text.trim()) send({type:'text',part:{type:'text',text}});
+      }
+      if (r.type==='tool_use') send({type:'tool_use',part:{tool:token(p.tool ?? r.tool) ?? 'tool'}});
+      if (r.type==='step_finish') {
+        const tokens: Row = {};
+        for (const k of ['input','output','total']) {const v = obj(p.tokens)[k]; if(typeof v==='number' && Number.isSafeInteger(v) && v>=0) tokens[k]=v;}
+        if(Object.keys(tokens).length) send({type:'step_finish',part:{tokens}},false);
+        if ((p.reason==='stop' || p.reason==='end_turn' || p.reason==='length') && !this.terminal)
+          this.terminal=p.reason==='length'?{ok:false,message:'OpenCode：达到模型输出上限。'}:{ok:true};
+      }
+      if(r.type==='error' || r.type==='step_finish' && p.reason==='error') {
+        this.terminal={ok:false,message:'OpenCode：CLI 返回了错误结果。'}; send({type:'error',message:this.terminal.message});
+      }
+    });
+  }
+  push(s: string) { this.lines.push(s); } finish() { this.lines.finish(); }
+}
+export class ZCodeDocument {
+  terminal?: Receipt;
+  private document=''; private overflow=false;
+  constructor(private readonly emit: Emit) {}
+  push(s:string) { if(this.document.length+s.length>BOUND) this.overflow=true; if(this.overflow){this.document='';return;} this.document+=s; }
+  finish() {
+    let raw: unknown;
+    try { raw=JSON.parse(this.document); } catch { /* Never print unparseable buffers. */ }
+    this.document='';
+    const r = obj(Array.isArray(raw) ? raw.filter(x=>obj(x).type==='result').at(-1) : raw);
+    const nested=obj(r.result ?? r.data);
+    const value = [r.result,r.text,r.content,r.message,r.output,r.response,nested.text,nested.content,nested.output].find(x=>typeof x==='string' && x.trim()) as string | undefined;
+    if(!value || r.is_error===true || r.type==='error' || r.error) {this.terminal={ok:false,message:'Z Code：未收到有效的最终结果。'};return;}
+    this.terminal={ok:true};this.emit(JSON.stringify({type:'result',result:value})+'\n',true);
+  }
+}
+export class TraeSimpleConsole {
+  terminal?: Receipt; private summary=false; private panel=false; private lines:Lines;
+  constructor(emit:Emit) {
+    this.lines=new Lines(line=>{
+      const s=line.replace(/\x1b\[[0-9;]*[a-zA-Z]/g,'').trim();
+      if(s==='Execution Summary') {this.summary=true;return;}
+      if(!this.summary)return;
+      if(/^[│┃]\s*Success\s*[│┃]\s*✅\s*Yes\s*[│┃]$/u.test(s)) this.terminal={ok:true};
+      if(/^[│┃]\s*Success\s*[│┃]\s*❌\s*No\s*[│┃]$/u.test(s)) this.terminal={ok:false,message:'Trae：执行摘要报告任务失败。'};
+      if(this.terminal?.ok && /^╭[─ ]*Final Result[─ ]*╮$/u.test(s)) {this.panel=true;return;}
+      if(this.panel && /^╰─+╯$/u.test(s)) {this.panel=false;return;}
+      if(this.panel && /^│.*│$/u.test(s)) {const text=s.slice(1,-1).trim(); if(text)emit(text+'\n',true);}
+    });
+  }
+  push(s:string){this.lines.push(s);} finish(){this.lines.finish();}
+}

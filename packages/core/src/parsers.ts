@@ -93,6 +93,13 @@ function readString(source: unknown, ...keys: string[]): string | undefined {
   return undefined;
 }
 
+// Spaces and newlines are real public token deltas, especially in code and Markdown.
+function readDelta(source: unknown, ...keys: string[]): string | undefined {
+  const r = asRecord(source);
+  for (const key of keys) if (typeof r?.[key] === 'string') return r[key] as string;
+  return undefined;
+}
+
 function readNumber(source: unknown, ...keys: string[]): number | undefined {
   const record = asRecord(source);
   if (!record) {
@@ -429,7 +436,7 @@ function handleClaudeLine(line: string): AgentEvent[] {
       }
       const blockType = readString(item, 'type');
       if (blockType === 'text') {
-        const value = readString(item, 'text');
+        const value = readDelta(item, 'text');
         if (value) {
           events.push({ kind: 'text', text: value });
         }
@@ -560,7 +567,8 @@ function handleCodexLine(line: string): AgentEvent[] {
         flattenText(item.content);
 
       if (itemType === 'agent_message') {
-        return value ? [{ kind: 'text', text: value }] : [textEvent(line)];
+        const delta = readDelta(item, 'text','message','content') ?? value;
+        return delta ? [{ kind: 'text', text: delta }] : [];
       }
       if (itemType === 'reasoning' || itemType === 'reasoning_summary') {
         // codex 的推理摘要曾经混在 agent_message 里一起当正文：它是模型在
@@ -659,7 +667,7 @@ function handleOpencodeLine(line: string): AgentEvent[] {
       return sessionId ? [{ kind: 'session', sessionId }] : [];
 
     case 'text': {
-      const value = readString(part, 'text') ?? readString(record, 'text');
+      const value = readDelta(part, 'text') ?? readDelta(record, 'text');
       if (!value) {
         return [textEvent(line)];
       }
@@ -722,7 +730,7 @@ function handleDshLine(line: string): AgentEvent[] {
       return sessionId ? [{ kind: 'session', sessionId }] : [textEvent(line)];
 
     case 'text': {
-      const value = readString(record, 'text', 'content', 'delta');
+      const value = readDelta(record, 'text', 'content', 'delta');
       return value ? [{ kind: 'text', text: value }] : [textEvent(line)];
     }
 
