@@ -41,6 +41,10 @@ it('real Git + HTTP: a nonempty wrong answer and producer self-approval cannot r
   const first=(await impl()).verification;
   expect(first).toMatchObject({status:'failed',checks:[{path:'result.json',status:'passed'},{field:'result',actual:200.1,expected:220,status:'failed'}]});
   expect(first.commit).toMatch(/^[0-9a-f]{40,64}$/);expect(first.revision).toBeTruthy();
+  const diffUrl=url+'/nodes/calculate/artifact';
+  const firstDiff=(await ctx!.app.inject(diffUrl)).json();
+  expect(firstDiff).toMatchObject({scope:'rejected-candidate',comparison:{commit:first.commit}});
+  expect(firstDiff.diff).toContain('+{"result":200.1}');
   for(const id of ['review','approval','merge']){
     const denied=await post(url+'/nodes/'+id+'/run');expect(denied.statusCode).toBe(409);expect(denied.json().error).toBe(id==='merge'?'merge_dependencies_pending':'upstream_not_verified');
   }
@@ -58,6 +62,10 @@ it('real Git + HTTP: a nonempty wrong answer and producer self-approval cannot r
   expect((await post(url+'/retry-failed',{nodeId:'calculate',previewToken:p.token})).json().error).toBe('retry_preview_stale');
   const passed=await impl();expect(passed.verification).toMatchObject({status:'passed',commit:passed.publishedCommit,revision:passed.delivery.revision,checks:[{status:'passed'},{field:'result',actual:220,expected:220,status:'passed'}]});
   expect(passed.verification.commit).not.toBe(first.commit);expect(passed.verification.revision).not.toBe(first.revision);
+  const fixedDiff=(await ctx!.app.inject(diffUrl)).json();
+  expect(fixedDiff).toMatchObject({scope:'published',comparison:{commit:passed.publishedCommit}});
+  expect(fixedDiff.diff).toContain('+{"result":220}');
+  expect(fixedDiff.diff).not.toContain('200.1');
   expect((await post(url+'/nodes/calculate/run')).json().error).toBe('reset_required');
   const review=await post(url+'/nodes/review/run');expect(review.statusCode,review.body).toBe(200);
   expect((await view()).nodes.find((v:{id:string})=>v.id==='review').status).toBe('completed');

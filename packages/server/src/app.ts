@@ -1,4 +1,7 @@
 import { readExpectedField, expectationApplies, acceptanceCaseOwners } from './field-check.js';
+import { registerGithubChecks } from './github-checks.js';
+import { registerDiffComments, visibleToExecution } from './diff-comments.js';
+import { checkPullGuard, guardSchema, handoffSchema, PullBindings, registerPullBindings, signalLabel } from './pull-bindings.js';
 import { retryPreview } from './retry-preview.js';
 import { registerNodeDialogueRoutes } from './node-dialogue.js';
 import { randomUUID } from 'node:crypto';
@@ -69,6 +72,7 @@ import type { LogFn, LogSink } from './log.js';
 import { resolveDataDir } from './paths.js';
 import { verifyPlan, type PlanDraft } from './plan-review.js';
 import { preflightPlan } from './plan-preflight.js';
+import { inspectWorkspaceReadiness } from './workspace-readiness.js';
 import { initializeOutputName, PROJECT_DATA, ownedPath, projectOutputPath, projectRunPath, readOptional, writeAtomic } from './project-files.js';
 import { probeCatalog } from './probe.js';
 import type { ProcessRegistry } from './registry.js';
@@ -88,6 +92,8 @@ const execFileAsync = promisify(execFile);
 export interface AppOptions {
   /** 事件日志路径，JSONL 追加写 */
   logPath: string;
+  /** Read-only public PR metadata transport (injectable for offline regression). */
+  githubFetch?: typeof fetch;
   /** 覆盖默认 Agent 目录，测试用 */
   catalog?: AgentProfile[];
   /**
@@ -489,6 +495,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     journal: resolveJournal(options.journal),
     log,
   });
+  const handoffs=new Set<string>();
+  const pullBindings = new PullBindings(dirname(resolve(options.logPath)));
+  const githubFetch = options.githubFetch;
   const baseline = options.catalog ?? DEFAULT_AGENT_PROFILES;
 
   const runnerMode = process.env.AGENT_RUNNER ?? 'real';
@@ -1069,13 +1078,16 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       // 产物落盘与读取都走同一个 store，审查节点才能读到实现节点刚写的 diff
       saveArtifact: async (runId, nodeId, artifact) =>
         (await artifactsFor(runId)).save(runId, nodeId, artifact),
-      loadArtifact: async (runId, nodeId) => (await artifactsFor(runId)).load(runId, nodeId),
+      loadArtifact: async (runId, nodeId, commit) => {
+        const storage = await artifactsFor(runId);
+        return commit ? (await storage.loadComparison(runId, nodeId, commit))?.diff : storage.load(runId, nodeId);
+      },
       memory,
       nodeInFlight,
       // 节点提示词要带上「人在开发过程中插的话」。内核不持有事件日志，所以从
       // 这里接出去；整轮推进与单跑共用同一个取值函数，否则同一个节点在两条
       // 路径上会读到不同的补充要求——那正是最难解释的一类不一致。
-      eventsForRun: (id) => store.eventsForRun(id),
+      eventsForRun: (id) => store.eventsForRun(id).filter(e=>visibleToExecution(e,store.snapshot.runs[id])),
       waitBeforeDispatch: (id) => amendChains.get(id),
     };
   }
@@ -1896,6 +1908,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }
   });
 
+  app.post('/api/workspace/readiness', async (request, reply) => {
+    const input = z.object({ workspaceRoot: z.string().trim().min(1).max(4096) }).safeParse(request.body);
+    if (!input.success) return reply.code(400).send({ error: 'invalid_workspace_path' });
+    return inspectWorkspaceReadiness(input.data.workspaceRoot);
+  });
+
   /** 当前执行配置。前端拿它告诉用户「这轮是真的调 Agent 还是回放」 */
   app.get('/api/runtime', async () => ({
     runner: runnerMode,
@@ -2129,12 +2147,15 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const node = run?.nodes[request.params.nodeId];
       if (!run || !node) {
         // 运行或节点不存在，与「节点存在但没有产物」用同一个 404：
-        // 对调用方来说结论一致——没有东西可给，且绝不能返回空 diff
-        // 假装成功（空 diff 会被当成「这个节点什么都没改」）。
+        // 没有可核对的快照。只有比较了两个实际提交，才可以返回空差异。
         return reply.code(404).send({ error: 'artifact_not_found' });
       }
 
-      const diff = await (await artifactsFor(run.id)).load(run.id, node.id);
+      const storage = await artifactsFor(run.id);
+      const published = node.failureReason || !node.finishedAt ? undefined : node.publishedCommit;
+      const candidate = node.failureReason ? node.verification?.commit : undefined;
+      const comparison = await storage.loadComparison(run.id, node.id, published ?? candidate);
+      const diff = comparison?.diff ?? await storage.load(run.id, node.id);
       if (diff === undefined) {
         return reply.code(404).send({ error: 'artifact_not_found' });
       }
@@ -2144,7 +2165,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         // 统计量按返回的这份 diff 现算，不读节点事实里的 artifactBytes /
         // artifactFiles：那两个字段是采集时刻的旧值，一旦重跑或落盘失败，
         // 就会出现「摘要说有 3 个文件、正文只有 1 个」的自相矛盾。
-        files: filesInDiff(diff),
+        files: comparison?.files ?? filesInDiff(diff),
+        ...(comparison ? { comparison: comparison.comparison, scope: published ? 'published' : 'rejected-candidate' } : {}),
         bytes: Buffer.byteLength(diff, 'utf8'),
         runId: run.id,
         nodeId: node.id,
@@ -2537,16 +2559,28 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     '/api/runs/:id/retry-failed',
     async (request, reply) => {
       const runId = request.params.id;
-      const run = store.snapshot.runs[runId];
-      if (!run) {
-        return reply.code(404).send({ error: 'run_not_found' });
-      }
+      let run = store.snapshot.runs[runId];
+      if (!run) return reply.code(404).send({error:'run_not_found'});
 
-      const options = z.object({ nodeId: z.string().min(1).optional(),previewToken:z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict().safeParse(request.body ?? {});
+      const options = z.object({ nodeId: z.string().min(1).optional(),previewToken:z.string().regex(/^[a-f0-9]{64}$/).optional(),prGuard:guardSchema.optional() }).strict().safeParse(request.body ?? {});
       if (!options.success) return reply.code(400).send({ error: 'invalid_retry_scope' });
       const selected = options.data.nodeId;
       if (selected && !Object.hasOwn(run.nodes, selected)) return reply.code(404).send({ error: 'node_not_found' });
       if(options.data.previewToken && !selected)return reply.code(400).send({error:'invalid_retry_scope'});
+      const guard=options.data.prGuard;
+      let feedback:string|undefined;
+      if(guard){
+        if(!selected||!options.data.previewToken)return reply.code(400).send({error:'invalid_retry_scope'});
+        const node=run.nodes[selected]!;
+        if(node.type!=='implement'&&node.type!=='review')
+          return reply.code(409).send({error:'retry_blocked',message:'请选择负责实现或审查的节点。'});
+        const checked=await checkPullGuard(pullBindings,guard,runId,selected,githubFetch);
+        if(!checked.ok)return reply.code(409).send({error:'pr_guard_rejected',message:checked.message});
+        feedback=checked.message;
+        // Network I/O can outlive local changes: validate the *current* snapshot and preview below.
+        run=store.snapshot.runs[runId];
+        if(!run || !Object.hasOwn(run.nodes,selected))return reply.code(409).send({error:'retry_preview_stale'});
+      }
       if(selected){
         const preview=previewSelected(run,selected);
         if(options.data.previewToken && options.data.previewToken!==preview.token)
@@ -2566,7 +2600,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
 
       if(!selected && failed.some(node=>previewSelected(run,node.id).protectDelivered))
         return reply.code(409).send({error:'delivered_version_protected',message:'已交付的版本不能原地重跑，请新建迭代。'});
-      const affected = new Set(failed.flatMap((node) => [node.id, ...downstreamIds(run, node.id)]));
+      const currentRun=run;
+      const affected = new Set(failed.flatMap((node) => [node.id, ...downstreamIds(currentRun, node.id)]));
       if ([...affected].some((id) => resetHasWorker(run, id)) || advancing.has(runId) || retrying.has(runId)) {
         return reply.code(409).send({ error: 'recovery_busy', message: '返工路径上仍有任务在处理，请稍后再试。' });
       }
@@ -2586,12 +2621,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const before = finishedCount();
 
       for (const node of failed) {
+        if(feedback) await store.emit({type:'node.message',at:now(),runId,nodeId:node.id,role:'user',text:feedback});
         await store.emit({
           type: 'node.reset',
           at: now(),
           runId,
           nodeId: node.id,
-          reason: node.mergeReceipt ? '重试交付导出' : '重试失败节点',
+          reason: guard ? '人工确认回派：'+signalLabel[guard.signal] : node.mergeReceipt ? '重试交付导出' : '重试失败节点',
           ...(node.mergeReceipt && { retryDelivery: true }),
         });
       }
@@ -2714,6 +2750,40 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     },
   );
 
+  app.post('/api/github/pull-bindings/handoff',async(req,reply)=>{
+    const parsed=handoffSchema.safeParse(req.body);
+    if(!parsed.success)return reply.code(400).send({error:'invalid_pr_handoff'});
+    const {runId,nodeId,...guard}=parsed.data;
+    const checked=await checkPullGuard(pullBindings,guard,runId,nodeId,githubFetch);
+    if(!checked.ok)return reply.code(409).send({error:'pr_guard_rejected',message:checked.message});
+    const run=store.snapshot.runs[runId], node=run?.nodes[nodeId];
+    if(!run || !node)return reply.code(404).send({error:'node_not_found'});
+    if((node.type!=='implement' && node.type!=='review')||resetHasWorker(run,nodeId)||deletingRuns.has(runId)||retrying.has(runId)||advancing.has(runId))
+      return reply.code(409).send({error:'handoff_unavailable',message:'只能向当前未执行的实现或审查节点交接。'});
+    if(store.eventsForRun(runId).some(e=>e.type==='node.message' && e.nodeId===nodeId && e.role==='user' && !e.dialogueOnly && e.text===checked.message))
+      return {ok:true,alreadyRecorded:true};
+    const key=runId+'\u0000'+nodeId;
+    if(handoffs.has(key))return reply.code(409).send({error:'handoff_in_progress'});
+    handoffs.add(key);
+    mutationCounts.set(runId,(mutationCounts.get(runId)??0)+1);
+    try{
+      await store.emit({type:'node.message',at:now(),runId,nodeId,role:'user',text:checked.message});
+      return {ok:true};
+    }finally{
+      handoffs.delete(key);
+      const left=(mutationCounts.get(runId)??1)-1;
+      if(left)mutationCounts.set(runId,left);else mutationCounts.delete(runId);
+    }
+  });
+  registerDiffComments(app,store,artifactsFor,(run,id)=>resetHasWorker(run,id)||retrying.has(run.id)||advancing.has(run.id)||deletingRuns.has(run.id));
+  registerGithubChecks(app, githubFetch);
+  registerPullBindings(app,pullBindings,(runId,nodeId)=>{
+    if(!Object.hasOwn(store.snapshot.runs,runId)) return 'run_not_found';
+    const nodes=store.snapshot.runs[runId]!.nodes;
+    if(!Object.hasOwn(nodes,nodeId))return 'node_not_found';
+    return ['implement','review'].includes(nodes[nodeId]!.type)?null:'ineligible_target';
+  });
+  const resumeTransitions = new Map<string, Promise<void>>();
   app.post<{ Params: { id: string } }>(
     '/api/runs/:id/resume',
     async (request, reply) => {
@@ -2734,7 +2804,20 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         await current.done.catch(() => {});
       }
 
-      await store.emit({ type: 'run.resumed', at: now(), runId });
+      // A concurrent double click should share one journal transition. A later click can
+      // still kick the existing scheduler, but did not actually resume a paused run.
+      let transition = resumeTransitions.get(runId);
+      if (!transition && store.snapshot.runs[runId]?.pausedAt) {
+        transition = store.emit({ type: 'run.resumed', at: now(), runId });
+        resumeTransitions.set(runId, transition);
+      }
+      if (transition) {
+        try {
+          await transition;
+        } finally {
+          if (resumeTransitions.get(runId) === transition) resumeTransitions.delete(runId);
+        }
+      }
       const run = store.snapshot.runs[runId]!;
       if (run.planDraft) return { ok: true };
       if (!run.frozenAt) {

@@ -16,6 +16,7 @@ import { buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { PageHeading, PanelHeading } from '../components/ui/Workspace';
 import { seedRuns } from '../data/seed';
+import { PullCheckDesk } from '../components/home/PullCheckDesk';
 import { WorkbenchInbox } from '../components/home/WorkbenchInbox';
 import { fetchRuns } from '../lib/api';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
@@ -52,6 +53,7 @@ export function HomePage() {
       </>} />
 
       <WorkbenchInbox runs={runs} live={source === 'live'}/>
+      <PullCheckDesk runs={runs} live={source === 'live'}/>
       <section
         className="entry-stat-grid mt-4 grid grid-cols-3 gap-3"
         aria-label="运行概览"

@@ -111,6 +111,8 @@ export interface NodeArtifact {
   /** diff 字节数（按 UTF-8 计），用于判断该不该在提示词里全文嵌入 */
   bytes: number;
   capturedAt: string;
+  /** Present only for a diff computed between these two immutable Git commits. */
+  comparison?: { baseCommit: string; commit: string };
 }
 
 /**
@@ -162,7 +164,7 @@ export interface WorkspacePort {
    * 实现方也不该抛异常——采集失败只意味着拿不到 diff，
    * 不能因此把一次成功的执行判成失败。
    */
-  capture?(runId: string, nodeId: string): Promise<NodeArtifact>;
+  capture?(runId: string, nodeId: string, publishedCommit?: string): Promise<NodeArtifact>;
   /**
    * 把若干节点分支合并到目标分支。
    *

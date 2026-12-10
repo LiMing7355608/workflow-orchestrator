@@ -233,6 +233,19 @@ describe('GitWorktreeWorkspace.merge（真实 git）', () => {
     expect(existsSync(join(root, '.worktrees'))).toBe(false);
   }, 20_000);
 
+  it('does not reuse a cached integration or reset a clean worktree switched by the user', async () => {
+    const { worktreeRoot, workspace } = await createRepo();
+    const runId = 'run-switched', request = { runId, targetBranch: 'run/' + runId, nodeIds: ['impl'] };
+    const dir = await workspace.prepare(runId, 'impl');
+    await writeFile(join(dir, 'result.txt'), 'first');
+    expect((await workspace.merge(request)).ok).toBe(true);
+    const integration = integrationDirOf(worktreeRoot, runId);
+    await git(integration, ['switch', '-c', 'manual']);
+    const before = await git(integration, ['reflog', 'show', '--format=%H %gs', 'manual']);
+    expect(await workspace.merge(request)).toMatchObject({ ok: false, conflicts: [], merged: [] });
+    expect((await git(integration, ['symbolic-ref', '--short', 'HEAD'])).trim()).toBe('manual');
+    expect(await git(integration, ['reflog', 'show', '--format=%H %gs', 'manual'])).toBe(before);
+  }, 20_000);
   // This fixture runs two real Git integrations; the Windows CI runner can need more than Vitest's default 5s.
   it('集成回退不覆盖用户原目录或集成工作区内的手工修改', async () => {
     const { root, worktreeRoot, workspace } = await createRepo();
