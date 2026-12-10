@@ -202,11 +202,7 @@ function buildTimeline(node: WorkflowNode, events: WorkflowEvent[]): TimelineIte
       artifactAt = event.at;
       continue;
     }
-    if (event.kind === 'status') {
-      // 进度信号不是内容：编排层已经不落它，历史事件里可能还留着。
-      // 前端也不给它留位置——一条「它进行到第几步」在时间线上没有读者
-      continue;
-    }
+
     if (event.kind === 'thinking' && !event.message.trim()) {
       // 空思考块一个字都没说，渲染出来只是一块空白缩进
       continue;
@@ -869,7 +865,7 @@ export function NodeTimeline({
               density={density}
             >
               <ThinkingBlock
-                text={item.event.message}
+                text="模型处理阶段（不展示内部推理）"
                 live={running && index === lastContentIndex}
                 density={density}
                 expanded={open}
@@ -889,7 +885,7 @@ export function NodeTimeline({
                   <Wrench aria-hidden="true" className="mr-1 inline size-3" />{name}
                 </summary>
                 <pre className="mt-1 whitespace-pre-wrap break-words rounded-md border border-line bg-subtle p-2 text-[11px] text-ink">
-                  {rawName !== name && rawName ? rawName + '\n' : ''}{item.event.message}
+                  已收到工具调用事件：{name}
                 </pre>
               </details>
             </TimelineRow>

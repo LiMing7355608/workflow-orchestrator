@@ -1,0 +1,18 @@
+import { ArrowRight, Compass } from 'lucide-react';
+import { runCue } from '../../lib/run-focus';
+import type { WorkflowRunDetail } from '../../types/workflow';
+
+export function RunFocus({ run, onNode, onView }: {
+  run: WorkflowRunDetail; onNode: (id: string) => void;
+  onView: (view: 'events' | 'plan' | 'monitor') => void;
+}) {
+  const cue = runCue(run);
+  return <section className="run-focus" data-tone={cue.tone} aria-label="当前运行重点">
+    <Compass className="size-4 shrink-0" aria-hidden="true" />
+    <strong>{cue.title}</strong><span className="run-focus-detail" title={cue.detail}>{cue.detail}</span>
+    <button type="button" onClick={() => {
+      if (cue.target === 'node') { if (cue.nodeId) onNode(cue.nodeId); }
+      else onView(cue.target);
+    }}>{cue.link}<ArrowRight className="size-3" aria-hidden="true" /></button>
+  </section>;
+}

@@ -1,3 +1,4 @@
+import { CodeBuddyPublicStream } from './runners/codebuddy.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -225,6 +226,8 @@ export class SpawnAgentRunner implements AgentRunner {
     return new Promise<AgentRunResult>((resolvePromise) => {
       let output = '';
       let errors = '';
+      const publicStream = request.agentId === 'workbuddy' && args.includes('stream-json')
+        ? new CodeBuddyPublicStream((line) => { output += line; onChunk(line); }) : undefined;
       let timedOut = false;
       let settled = false;
 
@@ -314,11 +317,11 @@ export class SpawnAgentRunner implements AgentRunner {
       child.stderr?.setEncoding('utf8');
       child.stdout?.on('data', (text: string) => {
         if (request.timeoutMode === 'idle' && !timedOut && text.trim()) timer.refresh();
-        output += text;
-        onChunk(text);
+        if (publicStream) publicStream.push(text);
+        else { output += text; onChunk(text); }
       });
       child.stderr?.on('data', (text: string) => {
-        output += text;
+        if (!publicStream) output += text;
         if (request.agentId === 'workbuddy') errors = (errors + text).slice(-4096);
         else onChunk(text);
       });
@@ -333,6 +336,7 @@ export class SpawnAgentRunner implements AgentRunner {
       });
 
       child.on('close', (code) => {
+        publicStream?.finish();
         // 被取消的执行一律不算成功，哪怕 CLI 收到 SIGTERM 后自己以 0 退出：
         // 一次被中途掐断的运行没有产出可信结果，让它冒充成功会污染下游审查。
         const cancelled = entry.cancelled && !timedOut;

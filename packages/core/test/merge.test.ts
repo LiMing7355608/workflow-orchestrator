@@ -113,6 +113,35 @@ function implementThenMerge(): RunFacts {
   ]);
 }
 
+describe('合并锁定审查与审批的产物版本', () => {
+  const v1 = 'a'.repeat(40);
+  const v2 = 'b'.repeat(40);
+
+  function evidenceRun(reviewed: string, approved: string) {
+    return { ...buildRun([
+      node({ id: 'impl', type: 'implement', finishedAt: AT, publishedCommit: v2 }),
+      node({ id: 'review', type: 'review', dependsOn: ['impl'], finishedAt: AT,
+        verdict: 'approved', verifiedInputs: [{ nodeId: 'impl', commit: reviewed }] }),
+      node({ id: 'human', type: 'approval', dependsOn: ['review'], finishedAt: AT,
+        verifiedInputs: [{ nodeId: 'impl', commit: approved }] }),
+      node({ id: 'delivery', type: 'route', dependsOn: ['human'], action: 'merge' }),
+    ]), requireDeliverables: true };
+  }
+
+  it.each([[v1, v2], [v2, v1]])('任何一层凭据过期都拒绝调用 Git', async (reviewed, approved) => {
+    const h = harness(evidenceRun(reviewed, approved), { merge: () => ({ ok: true, branch: INTEGRATION, merged: ['impl'] }) });
+    await advanceRun(RUN, h.deps);
+    expect(h.requests).toEqual([]);
+    expect(h.state().runs[RUN]?.nodes.delivery?.failureReason).toContain('当前产物版本');
+  });
+
+  it('审查和审批都覆盖当前提交后，将确切提交传给工作区', async () => {
+    const h = harness(evidenceRun(v2, v2), { merge: () => ({ ok: true, branch: INTEGRATION, merged: ['impl'] }) });
+    await advanceRun(RUN, h.deps);
+    expect(h.requests).toEqual([{ runId: RUN, targetBranch: INTEGRATION, nodeIds: ['impl'], expectedCommits: { impl: v2 } }]);
+  });
+});
+
 function indexesOf(events: OrchestratorEvent[], type: OrchestratorEvent['type']): number[] {
   return events.reduce<number[]>((acc, event, index) => {
     if (event.type === type) {

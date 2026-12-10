@@ -2,8 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import type { RunFacts } from '@orchestrator/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { AgentRunner, RunFacts } from '@orchestrator/core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app';
 import type { RunStore } from '../src/store';
 
@@ -70,7 +70,7 @@ interface Fixture {
   runId: string;
 }
 
-async function createFixture(options: { seed?: boolean } = {}): Promise<Fixture> {
+async function createFixture(options: { seed?: boolean; runner?: AgentRunner } = {}): Promise<Fixture> {
   const root = await mkdtemp(join(tmpdir(), 'orchestrator-stop-'));
   tempDirs.push(root);
   process.env.AGENT_ARTIFACT_DIR = join(root, 'artifacts');
@@ -80,7 +80,7 @@ async function createFixture(options: { seed?: boolean } = {}): Promise<Fixture>
   const { app, store } = await buildApp({
     logPath: join(root, 'events.jsonl'),
     // 空目录：不探测本机装了什么，测试结果与开发者机器无关
-    catalog: [],
+    catalog: options.runner ? undefined : [], runner: options.runner,
     logger: false,
   });
   await app.ready();
@@ -110,6 +110,7 @@ afterEach(async () => {
     process.env.AGENT_WORKTREE_DIR = originalWorktreeDir;
   }
 
+  vi.unstubAllEnvs();
   await Promise.all(
     tempDirs.splice(0).map((dir) =>
       rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(
@@ -250,4 +251,90 @@ describe('POST /api/runs/:id/resume', () => {
 
     await app.close();
   });
+});
+
+describe('角色与总控调用的独立生命周期', () => {
+  it('断开浏览器不取消角色；停止指定角色后等实际退出再删除，不写入迟到的回复', async () => {
+    vi.stubEnv('AGENT_RUNNER', 'mock');
+    vi.stubEnv('AGENT_WORKSPACE', 'temp');
+    let started!: () => void;
+    const entered = new Promise<void>((resolve) => { started = resolve; });
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => { finish = resolve; });
+    let activeSignal: AbortSignal | undefined;
+    const { app, store, runId } = await createFixture({ seed: false, runner: {
+      async run({ signal }) {
+        activeSignal = signal;
+        started();
+        await gate;
+        return { ok: true, output: 'late', exitCode: 0 };
+      },
+    } });
+    const url = '/api/runs/' + runId;
+    const controller = new AbortController();
+    try {
+      await store.emit({ type: 'run.created', at: AT, runId, run: { ...buildRun(runId), plannerAgentId: 'codex' } });
+      const host = await app.listen({ port: 0, host: '127.0.0.1' });
+      const call = fetch(host + url + '/roles/product/messages', { method: 'POST',
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: '检查进度' }),
+        signal: controller.signal }).catch(() => null);
+      await entered;
+      controller.abort();
+      await call;
+      expect(activeSignal?.aborted).toBe(false);
+      expect((await app.inject({ method: 'DELETE', url })).statusCode).toBe(409);
+      expect((await app.inject({ method: 'POST', url: url + '/roles/review/stop' })).json().requested).toBe(false);
+      expect((await app.inject({ method: 'POST', url: url + '/messages/stop' })).json().requested).toBe(false);
+      expect(activeSignal?.aborted).toBe(false);
+      expect((await app.inject({ method: 'POST', url: url + '/roles/product/stop' })).json().requested).toBe(true);
+      expect(activeSignal?.aborted).toBe(true);
+      await app.inject({ method: 'POST', url: url + '/stop' });
+      const deleting = app.inject({ method: 'DELETE', url }).then((response) => response);
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(store.snapshot.runs[runId]).toBeDefined();
+      finish();
+      const deleted = await deleting;
+      expect(deleted.statusCode, deleted.body).toBe(200);
+      expect((await app.inject(url)).statusCode).toBe(404);
+    } finally {
+      finish();
+      controller.abort();
+      await app.close();
+    }
+  }, 12000);
+
+  it('取消已冻结任务图的改图调用而不停止运行、不应用迟到的结果', async () => {
+    vi.stubEnv('AGENT_RUNNER', 'mock');
+    vi.stubEnv('AGENT_WORKSPACE', 'temp');
+    let entered!: () => void;
+    const running = new Promise<void>((resolve) => { entered = resolve; });
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => { finish = resolve; });
+    let activeSignal: AbortSignal | undefined;
+    const { app, store, runId } = await createFixture({ seed: false, runner: {
+      async run({ signal }) {
+        activeSignal = signal;
+        entered();
+        await gate;
+        return { ok: false, cancelled: true, output: '', exitCode: null };
+      },
+    } });
+    const url = '/api/runs/' + runId + '/messages';
+    try {
+      await store.emit({ type: 'run.created', at: AT, runId, run: { ...buildRun(runId), plannerAgentId: 'codex' } });
+      await store.emit({ type: 'run.frozen', at: AT, runId });
+      const turn = app.inject({ method: 'POST', url, payload: { text: '调整任务描述' } }).then((response) => response);
+      await running;
+      expect((await app.inject(url + '/status')).json().pending).toBe(true);
+      expect((await app.inject({ method: 'POST', url: url + '/stop' })).json().requested).toBe(true);
+      expect(activeSignal?.aborted).toBe(true);
+      finish();
+      expect((await turn).json()).toMatchObject({ interrupted: true, applied: [] });
+      expect((await app.inject(url + '/status')).json().pending).toBe(false);
+      expect(store.eventsForRun(runId).some((event) => event.type === 'dag.amended' || event.type === 'run.paused')).toBe(false);
+    } finally {
+      finish();
+      await app.close();
+    }
+  }, 12000);
 });

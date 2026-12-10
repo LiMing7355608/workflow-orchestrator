@@ -1,3 +1,4 @@
+import { useApiResource, useLiveRefresh } from '../../lib/use-api';
 import { NodeTimes, TaskBreakdown } from './TaskBreakdown';
 import {
   GitBranch,
@@ -13,6 +14,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   decideApproval,
+  sendNodeMessage, nodeMessageStatus, stopNodeMessage,
   resetNode,
   runNode,
   stopNode,
@@ -260,6 +262,26 @@ function PanelSurface({
                   <MetaItem label="文件" value={`${node.files.length} 个`} />
                 </div>
                 <div className="mt-2"><NodeTimes node={node} /></div>
+                {(node.publishedCommit || node.verifiedInputs?.length) ? (
+                  <details className="mt-2 rounded-lg border border-line bg-subtle/25 px-2.5 py-1.5">
+                    <summary className="cursor-pointer text-xs font-semibold text-ink">交付版本凭据</summary>
+                    {node.publishedCommit ? (
+                      <p className="mt-2 text-xs text-muted">本节点发布：<code className="break-all">{node.publishedCommit}</code></p>
+                    ) : null}
+                    {node.verifiedInputs?.length ? (
+                      <ul className="mt-2 space-y-1 text-xs text-muted">
+                        {node.verifiedInputs.map(({ nodeId, commit }) => (
+                          <li key={nodeId}>
+                            <button type="button" className="mr-2 text-accent underline" onClick={() => onSelectNode(nodeId)}>
+                              {run.nodes.find((item) => item.id === nodeId)?.title ?? nodeId}
+                            </button>
+                            <code title={commit}>{commit.slice(0, 12)}</code>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </details>
+                ) : null}
                 {(node.delivery || node.recovery || node.deliverables?.length || node.acceptance?.length) && (
                   <details className="mt-2 rounded-lg border border-line bg-subtle/25 px-2.5 py-1.5">
                     <summary className="cursor-pointer text-xs font-semibold text-ink">产物与验收</summary>
@@ -286,6 +308,13 @@ function PanelSurface({
                 ) : null}
               </div>
             </details>
+
+            <NodeChat key={run.id + ':' + node.id} run={run} node={node} onDone={onRunChanged} />
+            {nodeEvents.some((e) => e.type === 'review' || e.type === 'approval' || (!e.kind && e.message.includes('被退回重做'))) && <section className="rounded-lg border border-line p-3 text-xs">
+              <h3 className="font-semibold">审查、审批与返工记录</h3>
+              {nodeEvents.filter((e) => e.type === 'review' || e.type === 'approval' || (!e.kind && e.message.includes('被退回重做'))).slice(-6).map((e) =>
+                <p key={e.id} className="mt-1 whitespace-pre-wrap">{new Date(e.at).toLocaleTimeString()} · {e.message}</p>)}
+            </section>}
 
             <NodeSubDAG node={node} run={run} onSelectNode={onSelectNode} />
 
@@ -333,6 +362,41 @@ function MetaItem({ label, value }: { label: string; value: string }) {
 }
 
 /** 同一时刻只可能有一个节点级请求在飞。 */
+function NodeChat({ run, node, onDone }: { run: WorkflowRunDetail; node: WorkflowNode; onDone?: () => void }) {
+  const [draft, setDraft] = useState('');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const [includeNext, setIncludeNext] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const state = useApiResource(() => nodeMessageStatus(run.id, node.id), null);
+  useLiveRefresh(state.source === 'live', state.reload, {runId: run.id, refreshIntervalMs: 700});
+  const busy = pending || state.data?.pending;
+  const messages = (run.nodeConversations[node.id] ?? []).filter((m) => m.role === 'user' || m.role === 'agent');
+  return <section aria-label="节点对话" className="space-y-2 rounded-lg border border-line p-3 text-xs">
+    <h3 className="font-semibold">节点对话 · {node.title}</h3>
+    <p className="text-muted">{node.type === 'approval' || node.type === 'route' ? '此节点由系统说明状态，不调用模型。' : '默认仅问答，不会中断执行或修改任务。'}</p>
+    {busy && <Button size="sm" variant="danger" disabled={stopping} onClick={async () => {
+      setStopping(true);
+      try { await stopNodeMessage(run.id, node.id); } catch (failure) { setError((failure as Error).message); }
+      finally { setStopping(false); state.reload(); onDone?.(); }
+    }}>{stopping ? '停止中…' : '停止节点对话（不停止节点执行）'}</Button>}
+    {messages.slice(-24).map((m) => <p key={m.id} className="whitespace-pre-wrap"><b>{m.role === 'user' ? '你' : '节点'}：</b>{m.text}</p>)}
+    <form className="flex items-end gap-2" onSubmit={async (e) => {
+      e.preventDefault(); if (busy || !draft.trim()) return;
+      setPending(true); setError('');
+      try { await sendNodeMessage(run.id, node.id, draft.trim(), includeNext); setDraft(''); setIncludeNext(false); state.reload(); onDone?.(); }
+      catch (failure) { setError((failure as Error).message); } finally { setPending(false); }
+    }}>
+      <textarea aria-label="节点消息" rows={2} maxLength={8000} className="min-w-0 flex-1 rounded border border-line p-2"
+        placeholder="就这个节点提问…" value={draft} onChange={(e) => setDraft(e.target.value)} />
+      <Button size="sm" type="submit" disabled={busy || !draft.trim()}>{busy ? '等待回复…' : '发送'}</Button>
+    </form>
+    {(node.type === 'implement' || node.type === 'review') && <label className="inline-flex items-center gap-1 text-muted">
+      <input type="checkbox" checked={includeNext} disabled={Boolean(busy)} onChange={(e) => setIncludeNext(e.target.checked)} />同时作为节点下次执行的补充要求
+    </label>}{error && <p role="alert" className="text-danger">{error}</p>}
+  </section>;
+}
+
 type NodeAction = 'run' | 'stop' | 'reset';
 
 /**

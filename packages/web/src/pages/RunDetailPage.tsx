@@ -10,6 +10,7 @@ import { OrchestratorPanel } from '../components/run/OrchestratorPanel';
 import { roleForCall } from '../components/run/RoleDialogue';
 import { RunBoard } from '../components/run/RunBoard';
 import { RunBlackboard } from '../components/run/RunBlackboard';
+import { RunFocus } from '../components/run/RunFocus';
 import { RunHeader } from '../components/run/RunHeader';
 import { ViewBar, type RunView } from '../components/run/ViewBar';
 import { WorkflowCanvas } from '../components/run/WorkflowCanvas';
@@ -17,7 +18,7 @@ import { Button, buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { getRunDetail } from '../data/run-detail';
-import { fetchRunDetail } from '../lib/api';
+import { fetchRunDetail, saveWorkflowTemplate, type WorkflowTemplateSummary } from '../lib/api';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
 import { usePageTitle } from '../lib/use-page-title';
 import type { AgentInterval, RunRole } from '../types/operations';
@@ -44,6 +45,37 @@ function failureText(failure: PlanFailure): string {
   return issues.length > 0
     ? `${failure.message}；${issues.join('；')}`
     : failure.message;
+}
+
+function SaveRunTemplate({ runId, title }: { runId: string; title: string }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(title.slice(0, 80));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState<WorkflowTemplateSummary>();
+  async function save() {
+    if (saving || !name.trim()) return;
+    setSaving(true);
+    setError('');
+    try { setSaved(await saveWorkflowTemplate(runId, name.trim())); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : '未能保存模板'); }
+    finally { setSaving(false); }
+  }
+  return <div className="shrink-0 border-b border-line px-4 py-2 text-sm">
+    {saved ? <p role="status">已保存「{saved.name}」。 <Link className="underline" to={'/new?template=' + encodeURIComponent(saved.id)}>用模板新建</Link></p>
+      : !open ? <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>另存为工作流模板</Button>
+      : <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="space-y-2">
+        <p className="text-xs text-muted">任务标题、说明、依赖和验收条件将保存在本机。不会保存项目目录、会话、产物和审批结论。</p>
+        <label className="block text-xs text-muted">模板名称
+          <input className="ml-2 rounded-md border border-line bg-surface px-2 py-1 text-sm text-ink" maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
+        </label>
+        <div className="flex items-center gap-2">
+          <Button size="sm" type="submit" disabled={saving || !name.trim()}>{saving ? '正在保存…' : '保存模板'}</Button>
+          <Button size="sm" type="button" variant="secondary" disabled={saving} onClick={() => setOpen(false)}>取消</Button>
+        </div>
+        {error && <p role="alert" className="text-xs text-danger">{error}</p>}
+      </form>}
+  </div>;
 }
 
 export function RunDetailPage() {
@@ -202,6 +234,13 @@ export function RunDetailPage() {
         className="shrink-0 border-b border-line"
       />
 
+      {source === 'live' && run.status === 'completed' && <SaveRunTemplate key={run.id} runId={run.id} title={run.title} />}
+      <RunFocus run={run} onNode={selectNode} onView={view => {
+        const next = new URLSearchParams(params);
+        next.set('view', view);
+        setParams(next, { replace: true });
+        if (planning && view !== 'monitor') setDraftLogOpen(view === 'events');
+      }} />
       <ViewBar
         value={visibleView}
         planning={planning}
