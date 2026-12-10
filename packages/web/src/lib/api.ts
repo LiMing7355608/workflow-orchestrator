@@ -1,5 +1,5 @@
 import type { AgentProfile, ModelDirectory, ModelProvider, ModelProviderSettings } from '../types/agent';
-import type { ActivityView, AgentPreferenceRole, AgentPreferences, BlackboardView, InterviewSummary, InterviewView, MeetingSettings, MeetingSummary, MeetingView, PlanDraftView, RoleDialogueView, RunRole, SessionCleanup } from '../types/operations';
+import type { ActivityView, AgentPreferenceRole, AgentPreferences, BlackboardView, InterviewSummary, InterviewView, MeetingSettings, MeetingSummary, MeetingView, PlanDraftView, RoleDialogueView, RunRole, SessionCleanup, SessionControlsView } from '../types/operations';
 import type {
   AmendmentRejection,
   ConversationEntry,
@@ -124,14 +124,14 @@ export function sendNodeMessage(runId: string, nodeId: string, text: string, app
   return operation<unknown>(nodeMessagesUrl(runId, nodeId), 'POST', { text, applyOnNextRun, expectedAgentId });
 }
 export function nodeMessageStatus(id: string, nodeId: string) {
-  return requestJson<{ pending: boolean }>(nodeMessagesUrl(id, nodeId) + '/status');
+  return requestJson<{ agentId?: string; pending: boolean; capabilities?: SessionControlsView }>(nodeMessagesUrl(id, nodeId) + '/status');
 }
-export function stopNodeMessage(id: string, nodeId: string) {
-  return operation<{ requested: boolean }>(nodeMessagesUrl(id, nodeId) + '/stop', 'POST', {});
+export function stopNodeMessage(id: string, nodeId: string, expectedAgentId?: string, turnId?: string) {
+  return operation<{ requested: boolean }>(nodeMessagesUrl(id, nodeId) + '/stop', 'POST', { expectedAgentId, turnId });
 }
 
-export function stopRoleTurn(id: string, role: RunRole) {
-  return operation<unknown>(`/api/runs/${encodeURIComponent(id)}/roles/${role}/stop`, 'POST', {});
+export function stopRoleTurn(id: string, role: RunRole, expectedAgentId?: string, turnId?: string) {
+  return operation<{ requested: boolean }>(`/api/runs/${encodeURIComponent(id)}/roles/${role}/stop`, 'POST', { expectedAgentId, turnId });
 }
 
 export function sendRoleMessage(id: string, role: RunRole, text: string, expectedAgentId?:string) {
@@ -532,6 +532,20 @@ export function fetchNodeRetryPreview(runId: string, nodeId: string) {
   return operation<NodeRetryPreview>(`/api/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/retry-preview`, 'GET');
 }
 
+export interface NodeRetryReceipt {
+  requestId:string;runId:string;nodeId:string;state:'accepted'|'running'|'succeeded'|'failed'|'unknown';
+  createdAt:string;updatedAt:string;message:string;signal?:'ci'|'review'|'conflict';
+}
+export function confirmRetryWithReceipt(runId:string,nodeId:string,previewToken:string,requestId:string,prGuard?:PullRetryGuard){
+  return operation<{ok:boolean;reused:boolean;receipt:NodeRetryReceipt}>('/api/runs/'+encodeURIComponent(runId)+'/retry-failed','POST',
+    {nodeId,previewToken,requestId,...(prGuard&&{prGuard})});
+}
+export function getRetryReceipts(runId:string,nodeId:string){
+  return operation<{receipts:NodeRetryReceipt[]}>('/api/runs/'+encodeURIComponent(runId)+'/nodes/'+encodeURIComponent(nodeId)+'/retry-receipts','GET');
+}
+export function getRetryReceipt(runId:string,nodeId:string,requestId:string){
+  return operation<{receipt:NodeRetryReceipt}>('/api/runs/'+encodeURIComponent(runId)+'/nodes/'+encodeURIComponent(nodeId)+'/retry-receipts/'+encodeURIComponent(requestId),'GET');
+}
 export function retryFailedNode(runId: string, nodeId: string, previewToken: string, prGuard?: PullRetryGuard) {
   return operation<{ ok: boolean; run: WorkflowRunDetail }>('/api/runs/' + encodeURIComponent(runId) + '/retry-failed',
     'POST', { nodeId, previewToken, ...(prGuard ? { prGuard } : {}) });

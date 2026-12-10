@@ -1,5 +1,5 @@
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { link, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import type { NodeArtifact } from '@orchestrator/core';
 import { assertRunId, ownedPath } from './project-files.js';
@@ -28,16 +28,52 @@ export class ArtifactStore {
     return resolve(this.rootDir, this.singleRun ? '' : this.segmentOf(runId), `${this.segmentOf(nodeId)}.diff`);
   }
 
+  // A journal ordinal is deliberately independent of node.attempts (which may reset).
+  private async attemptPath(runId: string, nodeId: string, attempt: number) {
+    if (!Number.isSafeInteger(attempt) || attempt < 1) throw new Error('Invalid attempt');
+    const key = createHash('sha256').update(JSON.stringify([runId, nodeId])).digest('hex');
+    return ownedPath(this.rootDir, ...(this.singleRun ? [] : [this.segmentOf(runId)]), 'attempts', key, attempt + '.json');
+  }
+
+  private async saveAttempt(runId: string, nodeId: string, attempt: number, data: string) {
+    const file = await this.attemptPath(runId, nodeId, attempt);
+    await mkdir(dirname(file), { recursive: true });
+    // Link the complete file exactly once; do not expose a half-write or replace a prior capture.
+    const temp = file + '.' + randomUUID() + '.tmp';
+    try {
+      await writeFile(temp, data, { encoding: 'utf8', flag: 'wx' });
+      try { await link(temp, file); }
+      catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || await readFile(file, 'utf8') !== data) throw e;
+      }
+    } finally { await rm(temp, { force: true }).catch(() => {}); }
+  }
+
+  async loadAttempt(runId: string, nodeId: string, attempt: number, commit: string) {
+    try {
+      const value = JSON.parse(await readFile(await this.attemptPath(runId, nodeId, attempt), 'utf8'));
+      return value.runId === runId && value.nodeId === nodeId && value.attempt === attempt &&
+        /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(commit) && value.comparison?.commit === commit &&
+        /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(value.comparison.baseCommit) && typeof value.diff === 'string' &&
+        Array.isArray(value.files) && value.files.every((f: unknown) => typeof f === 'string')
+        ? value as Pick<NodeArtifact, 'diff' | 'files'> & { comparison: { baseCommit: string; commit: string } } : undefined;
+    } catch { return undefined; }
+  }
+
   async removeLegacyRun(runId: string): Promise<void> {
     assertRunId(runId);
     await rm(await ownedPath(this.rootDir, runId), { recursive: true, force: true });
   }
 
   /** 返回 diff 文件路径；目录按需创建。 */
-  async save(runId: string, nodeId: string, artifact: NodeArtifact): Promise<string> {
+  async save(runId: string, nodeId: string, artifact: NodeArtifact, attempt?: number): Promise<string> {
     const path = this.pathOf(runId, nodeId);
     await mkdir(dirname(path), { recursive: true });
     if (artifact.comparison) {
+      if (attempt) {
+        await this.saveAttempt(runId, nodeId, attempt, JSON.stringify({runId, nodeId, attempt,
+          diff: artifact.diff, files: artifact.files, comparison: artifact.comparison}));
+      }
       const target = path + '.comparison.json';
       const temp = target + '.' + randomUUID() + '.tmp';
       try {

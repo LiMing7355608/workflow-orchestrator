@@ -1,0 +1,77 @@
+import {createHash,randomUUID} from 'node:crypto';
+import type {FastifyInstance} from 'fastify';
+import {z} from 'zod';
+import {readOptional,writeAtomic} from './project-files.js';
+import type {PullGuard} from './pull-bindings.js';
+
+const phases=['accepted','running','succeeded','failed','unknown'] as const;
+const row=z.object({requestId:z.string().uuid(),runId:z.string(),nodeId:z.string(),fingerprint:z.string(),owner:z.string().uuid(),
+  state:z.enum(phases),createdAt:z.string(),updatedAt:z.string(),message:z.string(),signal:z.enum(['ci','review','conflict']).optional()});
+type Row=z.infer<typeof row>;
+type Public=Omit<Row,'owner'|'fingerprint'>;
+export type Result={state:'succeeded'|'failed'|'unknown';message:string};
+type Payload={nodeId:string;previewToken:string;prGuard?:PullGuard};
+type Params={id:string;nodeId:string};
+export class RetryReceipts{
+  private readonly owner=randomUUID();
+  private readonly queues=new Map<string,Promise<unknown>>();
+  constructor(private readonly file:(runId:string)=>Promise<string>){}
+  private serial<T>(id:string,fn:()=>Promise<T>):Promise<T>{
+    const job=(this.queues.get(id)??Promise.resolve()).catch(()=>{}).then(fn);
+    this.queues.set(id,job);
+    void job.finally(()=>{if(this.queues.get(id)===job)this.queues.delete(id);}).catch(()=>{});
+    return job;
+  }
+  private async rows(id:string){const raw=await readOptional(await this.file(id));
+    return raw===undefined?[]:z.object({version:z.literal(1),rows:z.array(row).max(2000)}).parse(JSON.parse(raw)).rows;}
+  private async persist(id:string,rows:Row[]){await writeAtomic(await this.file(id),JSON.stringify({version:1,rows})+'\n',0o600);}
+  private visible(r:Row):Public{
+    const {owner,fingerprint:_,...value}=r;
+    return (value.state==='accepted'||value.state==='running')&&owner!==this.owner?
+      {...value,state:'unknown',message:'服务曾中断，无法证明本次执行结果。请核对节点事件和产物；不会自动重跑。'}:value;
+  }
+  async list(id:string,nodeId:string){return (await this.rows(id)).filter(r=>r.nodeId===nodeId).reverse().slice(0,20).map(r=>this.visible(r));}
+  async get(id:string,nodeId:string,requestId:string){const r=(await this.rows(id)).find(r=>r.requestId===requestId&&r.nodeId===nodeId);return r?this.visible(r):null;}
+  private async mark(id:string,rid:string,state:Row['state'],message:string){
+    return this.serial(id,async()=>{
+      const rows=await this.rows(id),r=rows.find(v=>v.requestId===rid);
+      if(!r||r.owner!==this.owner)throw Error('retry_receipt_lost');
+      r.state=state;r.message=message;r.updatedAt=new Date().toISOString();await this.persist(id,rows);return this.visible(r);
+    });
+  }
+  async execute(id:string,requestId:string,action:Payload,work:()=>Promise<Result>){
+    const fingerprint=createHash('sha256').update(JSON.stringify([id,action.nodeId,action.previewToken,action.prGuard?
+      [action.prGuard.url,action.prGuard.headSha,action.prGuard.signal]:null])).digest('hex');
+    const reserved=await this.serial(id,async()=>{
+      const rows=await this.rows(id),found=rows.find(r=>r.requestId===requestId);
+      if(found)return found.fingerprint!==fingerprint?{kind:'conflict'} as const:{kind:'existing',receipt:this.visible(found)} as const;
+      if(rows.length>=2000)return {kind:'limit'} as const;
+      const at=new Date().toISOString();
+      const next:Row={requestId,runId:id,nodeId:action.nodeId,state:'accepted',message:'已保存人工确认，尚未确认节点开始执行。',
+        owner:this.owner,fingerprint,createdAt:at,updatedAt:at,...(action.prGuard&&{signal:action.prGuard.signal})};
+      await this.persist(id,[...rows,next]);return {kind:'new'} as const;
+    });
+    if(reserved.kind!=='new')return reserved;
+    // The running record must reach durable storage before the worker may execute any effect.
+    await this.mark(id,requestId,'running','正在核验并处理这次确认。');
+    let outcome:Result;
+    try{outcome=await work();}catch{outcome={state:'unknown',message:'无法确认本次操作的最终结果，请检查节点历史；不会自动重试。'};}
+    const receipt=await this.mark(id,requestId,outcome.state,outcome.message);
+    return {kind:'done',receipt} as const;
+  }
+}
+
+export function registerRetryReceipts(app:FastifyInstance,db:RetryReceipts,has:(p:Params)=>boolean){
+  const route='/api/runs/:id/nodes/:nodeId/retry-receipts';
+  app.get<{Params:Params}>(route,async(req,reply)=>{
+    if(!has(req.params))return reply.code(404).send({error:'node_not_found'});
+    reply.header('Cache-Control','no-store');return {receipts:await db.list(req.params.id,req.params.nodeId)};
+  });
+  app.get<{Params:Params&{requestId:string}}>(route+'/:requestId',async(req,reply)=>{
+    if(!has(req.params))return reply.code(404).send({error:'node_not_found'});
+    if(!z.string().uuid().safeParse(req.params.requestId).success)return reply.code(400).send({error:'invalid_request_id'});
+    const receipt=await db.get(req.params.id,req.params.nodeId,req.params.requestId);
+    if(!receipt)return reply.code(404).send({error:'receipt_not_found'});
+    reply.header('Cache-Control','no-store');return {receipt};
+  });
+}

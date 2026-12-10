@@ -473,6 +473,7 @@ export function reduce(
       if (!event.nodeId) return state;
       return withNode(state, event.runId, event.nodeId, (node) => {
         node.nativeSessionId = event.sessionId;
+        node.nativeSessionAgentId = event.agentId;
       });
 
     case 'node.resumed_session':

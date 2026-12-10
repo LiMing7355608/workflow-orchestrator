@@ -309,7 +309,7 @@ describe('编排循环', () => {
     expect(h.events.filter((event) => event.type === 'agent.output')).toHaveLength(0);
   });
 
-  it('节点重跑时携带派生会话 id，argv 里出现 --resume，并发出一条续跑事件', async () => {
+  it('节点重跑时携带同一客户端捕获的会话 id，argv 里出现 --resume，并发出一条续跑事件', async () => {
     /**
      * claude 走 `session.derive: 'hooked'`：会话 id 由 claude 自己铸，
      * 编排器从流式输出里捕获、落进 `node.nativeSessionId`，重跑时用它续。
@@ -325,6 +325,7 @@ describe('编排循环', () => {
         agentId: 'claude',
         attempts: 1,
         nativeSessionId: 'captured-uuid',
+        nativeSessionAgentId: 'claude',
       }),
     ]);
 
