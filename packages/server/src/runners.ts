@@ -1,6 +1,6 @@
 import { OpenCodePublicStream, ZCodeDocument, TraeSimpleConsole } from './runners/spawn-public.js';
 import { HeadlessPublicStream } from './runners/headless-public.js';
-import { CodeBuddyPublicStream } from './runners/codebuddy.js';
+import { CodeBuddyPublicStream, supportsCodeBuddyPartials } from './runners/codebuddy.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -224,6 +224,9 @@ export class SpawnAgentRunner implements AgentRunner {
     }
 
     const args = [...resolved.prefixArgs, ...request.argv.slice(1)];
+    if (request.agentId === 'workbuddy' && args.includes('-p') && args.includes('stream-json') && !args.includes('--include-partial-messages')
+        && await supportsCodeBuddyPartials(resolved.command,resolved.prefixArgs,request.cwd)) args.push('--include-partial-messages');
+    if (request.signal?.aborted) return {ok:false,exitCode:null,output:'',cancelled:true};
     const trae = request.agentId === 'trae' && args.includes('run');
     if (trae && !args.includes('--console-type')) args.push('--console-type','simple');
 

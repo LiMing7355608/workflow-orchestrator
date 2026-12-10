@@ -21,3 +21,19 @@
 - [React Flow / Performance](https://reactflow.dev/learn/advanced-use/performance)：实时事件与几何布局分开，不让日志驱动整张任务图重绘。
 
 验证口径：构建和类型检查通过后，从原桌面入口验证；使用隔离数据与模拟 Agent 检查宽窄窗口、减少动态效果、可操作状态。浏览器检查不等价于帧率基准或真实模型联调。
+
+## 交互专项验收
+
+- 导航分隔线用鼠标拖动或键盘调整，记住用户最后的宽度；窄窗口由响应式布局接管，不把主体挤出屏幕。
+- 从运行记录进入回复，可分别查看公开进展、最后输出和最终回复。保留段落、可展开全文和复制原文，不根据耗时或状态推测模型内部过程。
+- 监控只让真实活动的连接流动；等待依赖、静默、失败等状态用文字加图形区分。泳道用于比对时间，列表用于阅读与定位记录。
+- 验收覆盖 Windows Electron、鼠标和键盘、窄窗口、减少动态效果。模拟数据用于确认交互，不代表真实模型输出或性能基准。
+
+分隔线交互参考 [WAI-ARIA Window Splitter](https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/)；动画继续按上面的 Apple 和 Fluent 2 规范处理。
+
+## 流程与管理分层
+
+- 主导航先展示工作流程与编排，Agent 客户端和模型配置放在管理区。右上角保留一个工作区身份，不重复展示简称头像；实时数据状态独立表达。
+- 监控借鉴 [Datadog Trace View](https://docs.datadoghq.com/tracing/trace_explorer/trace_view/) 的时间区间与详情对照，以及 [Argo 的 DAG](https://argo-workflows.readthedocs.io/en/latest/walk-through/dag/) 对依赖和并行的区分。只表示运行记录支持的状态和耗时。
+- 拆解、验收、会议决策用同一原则：把可以执行、仍需证据和等待人工确认分开。视图分析不替代调度规则，也不把待裁决写成已通过。
+- 品牌使用可缩放矢量标记，启动面板用一个小状态环显示真实本地等待；工作台一就绪就切换，不强制停留，也不显示伪造百分比。参考 [Apple HIG：启动](https://developer.apple.com/design/human-interface-guidelines/launching) 的快速进入原则。

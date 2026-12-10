@@ -642,6 +642,7 @@ export class CodexAppServerWire {
           {
             threadId,
             input: [{ type: 'text', text: prompt, text_elements: [] }],
+            summary: 'auto', // Official user-visible reasoning summaries only; absence is valid.
             ...(effort ? { effort } : {}),
           },
           signal,
@@ -896,7 +897,7 @@ export class CodexAppServerWire {
       return;
     }
 
-    if (method === 'item/started' || method === 'item/completed' || method === 'item/agentMessage/delta') {
+    if (method === 'item/started' || method === 'item/completed' || method === 'item/reasoning/summaryTextDelta' || method === 'item/agentMessage/delta') {
       if (!this.completion) return;
       if (params.threadId !== this.threadId) {
         return;
@@ -912,6 +913,13 @@ export class CodexAppServerWire {
         return;
       }
       if (turnId !== this.turnId) {
+        return;
+      }
+      if (method === 'item/reasoning/summaryTextDelta') {
+        if (typeof params.itemId === 'string' && Number.isSafeInteger(params.summaryIndex) && Number(params.summaryIndex) >= 0 &&
+            typeof params.delta === 'string' && params.delta) {
+          this.emitLine({ type: 'orchestrator.public_summary', text: params.delta });
+        }
         return;
       }
       if (method === 'item/agentMessage/delta') {
@@ -972,6 +980,15 @@ export class CodexAppServerWire {
       // `item.started` 只对**工具类**有意义（上层的解析器也只认这一类）：
       // agentMessage 在 started 时正文还是空的，发出去要么被解析器退化成
       // 「整行原文」铺进时间线，要么多一条空事件。等 completed 那一次就够。
+      return;
+    }
+    if (STARTED_ITEM_TYPES.has(String(item.type))) {
+      const toolName = item.type === 'commandExecution' ? 'command_execution' : item.type === 'fileChange' ? '文件修改' : nativeToolName(item.tool ?? item.name);
+      const toolCallId = typeof item.id === 'string' && /^[a-zA-Z0-9_.:/-]{1,128}$/.test(item.id) ? item.id : undefined;
+      const failed = ['failed', 'declined', 'cancelled', 'canceled'].includes(String(item.status)) ||
+        (typeof item.exitCode === 'number' && item.exitCode !== 0) || !!item.error;
+      this.emitLine({type:'orchestrator.tool', toolName, toolCallId,
+        toolPhase: event === 'started' ? 'tool_started' : failed ? 'tool_failed' : 'tool_completed'});
       return;
     }
     const wireItem = toWireItem(item);

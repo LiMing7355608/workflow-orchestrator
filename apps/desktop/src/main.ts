@@ -1,9 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, systemPreferences } from 'electron';
+import { launchScreenUrl } from './launch-screen';
 
 /**
  * 桌面壳 = **一个守护进程 + 一个窗口**。
@@ -103,6 +104,7 @@ let serverProcess: ChildProcess | undefined;
 let quittingOnPurpose = false;
 let serverReady = false;
 let mainWindow: BrowserWindow | undefined;
+let startupWindow: BrowserWindow | undefined;
 
 /**
  * 启动 server 子进程。
@@ -183,13 +185,65 @@ function windowsChromeOptions(): Electron.TitleBarOverlayOptions {
   };
 }
 
-function createWindow(url: string): void {
+let rendererOrigin = '';
+function verifyPreferenceCaller(event: Electron.IpcMainInvokeEvent) {
+  const contents = mainWindow?.webContents;
+  const frame = event.senderFrame;
+  if (!contents || contents !== event.sender || !frame || frame !== contents.mainFrame ||
+      new URL(frame.url).origin !== rendererOrigin) throw new Error('Untrusted preference caller');
+}
+const widthFile = () => join(app.getPath('userData'), 'sidebar-width.v1.json');
+ipcMain.handle('orchestrator:getSidebarWidth', event => {
+  verifyPreferenceCaller(event);
+  try {
+    const value: unknown = JSON.parse(readFileSync(widthFile(), 'utf8'));
+    return typeof value === 'number' && Number.isInteger(value) && value >= 176 && value <= 352 ? value : null;
+  } catch { return null; }
+});
+ipcMain.handle('orchestrator:setSidebarWidth', (event, value: unknown) => {
+  verifyPreferenceCaller(event);
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('Invalid sidebar width');
+  const path = widthFile();
+  writeFileSync(path + '.tmp', String(Math.max(176, Math.min(352, Math.round(value)))), 'utf8');
+  renameSync(path + '.tmp', path);
+});
+
+function openLaunchWindow(): BrowserWindow {
+  const splash = new BrowserWindow({
+    width: 450,
+    height: 285,
+    frame: false,
+    show: false,
+    resizable: false,
+    maximizable: false,
+    backgroundColor: '#f7f9fc',
+    title: 'Workflow Orchestrator · 启动中',
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
+  });
+  splash.removeMenu();
+  startupWindow = splash;
+  splash.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  splash.webContents.on('will-navigate', (event) => event.preventDefault());
+  splash.once('ready-to-show', () => { if (!splash.isDestroyed() && !mainWindow?.isVisible()) splash.show(); });
+  splash.on('closed', () => {
+    if (startupWindow === splash) startupWindow = undefined;
+    if (!serverReady && !quittingOnPurpose) app.quit();
+  });
+  void splash.loadURL(launchScreenUrl()).catch(() => {
+    // Failure to paint this cosmetic window must not prevent starting the workbench.
+  });
+  return splash;
+}
+
+function createWindow(url: string, splash?: BrowserWindow): void {
+  rendererOrigin = new URL(url).origin;
   const useWindowsChrome = process.platform === 'win32';
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
     minWidth: 960,
     minHeight: 640,
+    show: !splash,
     title: 'Workflow Orchestrator',
     backgroundColor: '#f6f8fb',
     // Keep the native frame, controls, and Windows resize/snap behavior.
@@ -224,7 +278,22 @@ function createWindow(url: string): void {
     return { action: 'deny' };
   });
 
-  void mainWindow.loadURL(url);
+  const window = mainWindow;
+  if (splash) {
+    window.once('ready-to-show', () => {
+      if (!window.isDestroyed()) window.show();
+      if (!splash.isDestroyed()) splash.destroy();
+    });
+  }
+  void window.loadURL(url).catch(async () => {
+    if (window.isDestroyed() || quittingOnPurpose) return;
+    await dialog.showMessageBox({
+      type: 'error',
+      title: '无法打开工作台',
+      message: '本地服务已启动，但工作台页面未能加载。请关闭应用后重试。',
+    });
+    app.quit();
+  });
 }
 
 /** 目录选择走系统对话框：Web 版那套 PowerShell 弹窗在桌面版里是多余的。 */
@@ -253,17 +322,22 @@ if (!app.requestSingleInstanceLock()) {
         mainWindow.restore();
       }
       mainWindow.focus();
+    } else if (startupWindow && !startupWindow.isDestroyed()) {
+      startupWindow.show();
+      startupWindow.focus();
     }
   });
 
   void app.whenReady().then(async () => {
     try {
+      const splash = openLaunchWindow();
       const child = startServer();
       serverProcess = child;
       const url = await waitForServer(child, 30_000);
       serverReady = true;
-      createWindow(url);
+      createWindow(url, splash.isDestroyed() ? undefined : splash);
     } catch (error) {
+      if (quittingOnPurpose) return;
       await dialog.showMessageBox({
         type: 'error',
         title: '启动失败',

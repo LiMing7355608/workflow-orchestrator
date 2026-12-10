@@ -144,6 +144,7 @@ export interface WorkflowEdge {
 export type AgentEventKind =
   | 'text'
   | 'thinking'
+  | 'summary'
   | 'status'
   | 'tool'
   | 'result'
@@ -162,6 +163,10 @@ export interface WorkflowEvent {
   kind?: AgentEventKind;
   /** kind 为 tool 时的工具名 */
   toolName?: string;
+  toolPhase?: 'tool_started' | 'tool_completed' | 'tool_failed';
+  toolCallId?: string;
+  /** Derived only from a matching observed start + completion in this run. */
+  toolElapsedMs?: number;
 }
 
 export interface WorkflowRunDetail extends WorkflowRunSummary {
@@ -222,6 +227,10 @@ export interface ConversationOutput {
   kind?: string;
   text: string;
   toolName?: string;
+  toolPhase?: 'tool_started' | 'tool_completed' | 'tool_failed';
+  toolCallId?: string;
+  /** Derived only from a matching observed start + completion in this run. */
+  toolElapsedMs?: number;
 }
 
 /**

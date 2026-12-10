@@ -1,3 +1,4 @@
+import { adjudicationEvidence } from './decision-desk';
 import { ClipboardCheck, MessageSquarePlus, Scale } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { submitMeetingAdjudication } from '../../lib/api';
@@ -56,7 +57,7 @@ function DecisionForm({ batch, room, busy, onSaved }: { batch: Batch; room: Meet
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
-  const evidence = room.reviewRounds?.find((round) => round.number === batch.round)?.evidence ?? [];
+  const evidence = adjudicationEvidence(room, batch);
   const remaining = batch.questions.filter((question) => !answers[question.id]?.trim()).length;
 
   async function send(event: FormEvent<HTMLFormElement>) {

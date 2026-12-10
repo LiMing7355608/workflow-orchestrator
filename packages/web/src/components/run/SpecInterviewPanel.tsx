@@ -57,6 +57,16 @@ export function SpecInterviewPanel({
         ) : (
           <>
             {related}
+            {session.lastSkillReceipt?.mode === 'bundled-instructions' && session.lastSkillReceipt.dispatchCount > 0 &&
+              <details className="rounded-lg border border-line bg-subtle/25 px-3 py-2 text-xs text-muted">
+                <summary className="cursor-pointer font-medium text-ink">最近技能证据 · 已附入访谈指令</summary>
+                <p className="mt-2 break-words"><code>{session.lastSkillReceipt.id}</code> · 版本 {session.lastSkillReceipt.version}
+                  {' · 修订 ' + session.lastSkillReceipt.revision}</p>
+                <p>正文校验摘要：<code title={session.lastSkillReceipt.sha256}>{session.lastSkillReceipt.sha256.slice(0, 12)}</code></p>
+                {session.lastSkillReceipt.nativeSkillToolEvents > 0 &&
+                  <p>客户端另报告了 {session.lastSkillReceipt.nativeSkillToolEvents} 条 Skill 工具事件。</p>}
+                <p className="mt-1">该记录表示内置指令随请求派发，不代表执行了外部技能脚本或验证了技能结果。</p>
+              </details>}
             {session.rounds.map((round, roundIndex) => (
               <section key={roundIndex} className="rounded-xl border border-line bg-subtle/30 p-3.5">
                 <h3 className="text-[12px] font-semibold text-ink">第 {roundIndex + 1} 轮</h3>

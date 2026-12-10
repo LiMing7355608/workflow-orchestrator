@@ -1,7 +1,8 @@
-import { Workflow } from 'lucide-react';
+import { BrandMark } from './BrandMark';
 import { Suspense } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Notice } from '../ui/Workspace';
+import { SidebarSplitter } from './SidebarSplitter';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import './desktop-chrome.css';
@@ -10,6 +11,8 @@ declare global {
   interface Window {
     orchestratorDesktop?: {
       isDesktop: true;
+      getSidebarWidth?: () => Promise<number | null>;
+      setSidebarWidth?: (width: number) => Promise<void>;
       windowChrome?: 'windows-overlay' | 'native';
       pickDirectory: () => Promise<{ picked: boolean; path: string }>;
     };
@@ -29,13 +32,14 @@ export function AppShell() {
         // Electron paints the native buttons to the right of this draggable region.
         <div className="studio-titlebar" aria-hidden="true">
           <div className="studio-titlebar-drag">
-            <Workflow className="size-4 shrink-0 text-accent" strokeWidth={1.8} />
+            <BrandMark className="size-4 shrink-0" />
             <span className="truncate">Workflow Orchestrator</span>
           </div>
         </div>
       ) : null}
       <a href="#workspace-content" className="studio-skip sr-only rounded-lg bg-surface p-2 text-accent focus:not-sr-only focus:fixed focus:left-4 focus:top-4">跳到主要内容</a>
       <Sidebar />
+      <SidebarSplitter />
       <div className="studio-shell-body">
         {isRunDetail ? null : <Topbar />}
         <main

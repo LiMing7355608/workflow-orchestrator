@@ -8,3 +8,6 @@
   .workflow-canvas .workflow-dependency-pulse { display: none; }
   .workflow-canvas .workflow-node * { animation: none !important; transition-duration: 0s !important; }
 }
+.workflow-canvas .workflow-dependency[data-state='satisfied'] { --edge: #54816e; }
+.workflow-canvas .workflow-dependency[data-state='ready'] { --edge: #36718c; }
+.workflow-canvas .workflow-dependency:is([data-state='satisfied'],[data-state='ready']) .workflow-dependency-base { stroke-dasharray: 5 3; }

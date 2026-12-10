@@ -714,6 +714,8 @@ export interface RunEventPayload {
   event?: WorkflowEvent;
   raw?: { type?: string };
   reconnected?: true;
+  reset?: boolean;
+  checkpoint?: boolean;
 }
 
 const runEventListeners = new Set<(payload: RunEventPayload) => void>();

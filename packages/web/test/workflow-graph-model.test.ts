@@ -24,3 +24,12 @@ it('retains geometry across status snapshots but detects a new dependency', () =
   const layout = layoutTopology(key, { nodeHeight: 90, verticalGap: 10 });
   expect(layout.get(':c')?.y).toBe(100);
 });
+
+it('does not mark a satisfied edge of a join as unexecuted or prematurely executing', () => {
+  // A,B -> review: A finished first, then B finishes, then scheduler starts review.
+  expect([dependencyState('completed','pending'), dependencyState('running','pending')]).toEqual(['satisfied','pending']);
+  expect(dependencyState('completed','ready')).toBe('ready');
+  expect(dependencyState('completed','running')).toBe('running');
+  expect(dependencyState('completed','completed')).toBe('passed');
+  expect(dependencyState('completed',undefined)).toBe('pending');
+});

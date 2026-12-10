@@ -21,8 +21,9 @@ const options: Array<{ value: EventFilter; label: string }> = [
 
 function eventLabel(event: WorkflowEvent): string {
   switch (event.kind) {
-    case 'tool': return '调用 ' + eventToolLabel(event);
-    case 'thinking': return '过程输出';
+    case 'tool': return (event.toolPhase === 'tool_completed' ? '工具已完成：' : event.toolPhase === 'tool_failed' ? '工具失败：' : event.toolPhase === 'tool_started' ? '工具开始：' : '调用 ') + eventToolLabel(event);
+    case 'thinking': return '未展示';
+    case 'summary': return '模型公开摘要';
     case 'result': return '返回结果';
     case 'status': return '客户端状态';
     case 'usage': return '调用用量';
@@ -34,7 +35,7 @@ function eventLabel(event: WorkflowEvent): string {
 }
 
 function compact(event: WorkflowEvent) {
-  if (!event.kind || event.kind === 'status' || event.kind === 'error') return event.message.replace(/\s+/g, ' ').slice(0, 104);
+  if (!event.kind || event.kind === 'text' || event.kind === 'summary' || event.kind === 'result' || event.kind === 'status' || event.kind === 'error') return event.message.replace(/\s+/g, ' ').slice(0, 104);
   return eventLabel(event);
 }
 
@@ -106,12 +107,12 @@ export function EventStream({ events, nodes = [], onSelectNode, onOpenPlanner }:
                 const meta = <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink">
                   {eventLabel(event)}<time className="text-[10px] text-muted" dateTime={event.at}>{formatDateTime(event.at)}</time>
                 </span>;
-                const message = event.kind === 'text' || event.kind === 'result' ? <AgentReply text={event.message} /> :
+                const message = event.kind === 'text' || event.kind === 'summary' || event.kind === 'result' ? <AgentReply text={event.message} /> :
                   <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-ink [overflow-wrap:anywhere]">
                   {event.kind === 'tool' ? eventToolLabel(event) : event.message}
                 </p>;
                 return event.kind || event.message.length > 150
-                  ? <details className="rounded-lg border border-line bg-subtle/25" key={event.id}>
+                  ? <details open={event.kind==='text' || event.kind==='summary' || event.kind==='result'} className="rounded-lg border border-line bg-subtle/25" key={event.id}>
                     <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-1.5">
                       <ChevronRight className="size-3.5 shrink-0 text-muted" aria-hidden="true" />{meta}
                     </summary>

@@ -473,7 +473,7 @@ export function reworkTarget(run: RunFacts, node: NodeFacts): NodeFacts | undefi
  */
 const OUTPUT_CHUNK_LIMIT = 2000;
 const STREAM_CHUNK_LIMIT = 8192;
-const STREAM_FLUSH_MS = 220;
+const STREAM_FLUSH_MS = 45;
 
 /** usage 事件没有正文，拼一句人能读的摘要当作 chunk。 */
 function formatUsage(usage: AgentUsage | undefined): string | undefined {
@@ -513,7 +513,7 @@ export function createAgentEventRelay(
   const failures: unknown[] = [];
   // 会话 id 会在 init 与 result 里重复出现，重复入流只是噪声
   let lastSessionId: string | undefined;
-  let buffered: { kind: 'text' | 'thinking'; at: string; chunk: string } | undefined;
+  let buffered: { kind: 'text' | 'thinking' | 'summary'; at: string; chunk: string } | undefined;
   let flushTimer: ReturnType<typeof setTimeout> | undefined;
 
   const dispatch = (event: OrchestratorEvent): void => {
@@ -570,7 +570,7 @@ export function createAgentEventRelay(
         continue;
       }
 
-      if (item.kind === 'text' || item.kind === 'thinking') {
+      if (item.kind === 'text' || item.kind === 'thinking' || item.kind === 'summary') {
         if (!item.text) continue;
         if (buffered?.kind !== item.kind) {
           drain();
@@ -599,6 +599,8 @@ export function createAgentEventRelay(
         chunk: chunk.slice(0, item.kind === 'result' ? 280_000 : OUTPUT_CHUNK_LIMIT),
         kind: item.kind,
         toolName: item.toolName?.slice(0, OUTPUT_CHUNK_LIMIT),
+        ...(item.toolPhase ? { toolPhase: item.toolPhase } : {}),
+        ...(item.toolCallId ? { toolCallId: item.toolCallId } : {}),
       });
     }
   };

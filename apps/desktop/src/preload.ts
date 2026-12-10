@@ -9,6 +9,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 const bridge = {
   /** 是否是桌面壳。前端据此决定「浏览…」按钮走哪个实现。 */
   isDesktop: true as const,
+  getSidebarWidth: (): Promise<number | null> => ipcRenderer.invoke('orchestrator:getSidebarWidth'),
+  setSidebarWidth: (width: number): Promise<void> => ipcRenderer.invoke('orchestrator:setSidebarWidth', width),
   /** Renderer draws the draggable strip only when the native Windows overlay is enabled. */
   windowChrome: process.platform === 'win32' ? 'windows-overlay' as const : 'native' as const,
 
