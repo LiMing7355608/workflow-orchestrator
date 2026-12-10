@@ -1,3 +1,4 @@
+import { nativeDeadline, nativeToolName, numericUsage } from './native-stream.js';
 /**
  * CodexAppServerRunner：走官方 app-server 协议（JSON-RPC over stdio）驱动 Codex。
  *
@@ -423,6 +424,7 @@ export class CodexAppServerWire {
    * `turn/completed` 再回响应。丢掉这些通知会让这个 turn 永远等不到终态。
    */
   private readonly earlyNotifications: Array<{ method: string; params: JsonObject }> = [];
+  private readonly livePublicText = new Map<string, string>();
   private lastFinalAnswer: string | undefined;
   private lastPartialAnswer: string | undefined;
   private lastUnphasedAnswer: string | undefined;
@@ -629,6 +631,7 @@ export class CodexAppServerWire {
    */
   async runTurn(prompt: string, signal: AbortSignal, effort?: string): Promise<CodexTurnOutcome> {
     const completion = deferred<JsonObject>();
+    this.livePublicText.clear();
     this.completion = completion;
     const threadId = this.threadId as string;
 
@@ -893,7 +896,8 @@ export class CodexAppServerWire {
       return;
     }
 
-    if (method === 'item/started' || method === 'item/completed') {
+    if (method === 'item/started' || method === 'item/completed' || method === 'item/agentMessage/delta') {
+      if (!this.completion) return;
       if (params.threadId !== this.threadId) {
         return;
       }
@@ -908,6 +912,14 @@ export class CodexAppServerWire {
         return;
       }
       if (turnId !== this.turnId) {
+        return;
+      }
+      if (method === 'item/agentMessage/delta') {
+        const { itemId, delta } = params;
+        if (this.completion && typeof itemId === 'string' && typeof delta === 'string' && delta) {
+          this.livePublicText.set(itemId, (this.livePublicText.get(itemId) ?? '') + delta);
+          this.emitLine({ type: 'item.updated', item: { type: 'agent_message', text: delta } });
+        }
         return;
       }
       this.handleItem(method === 'item/started' ? 'started' : 'completed', params);
@@ -949,6 +961,13 @@ export class CodexAppServerWire {
     }
     if (event === 'completed') {
       this.recordAnswer(item);
+      if (item.type === 'agentMessage' && typeof item.id === 'string' && this.livePublicText.has(item.id)) {
+        const streamed = this.livePublicText.get(item.id)!;
+        this.livePublicText.delete(item.id);
+        const tail = typeof item.text === 'string' && item.text.startsWith(streamed) ? item.text.slice(streamed.length) : '';
+        if (tail) this.emitLine({ type: 'item.updated', item: { type: 'agent_message', text: tail } });
+        return;
+      }
     } else if (!STARTED_ITEM_TYPES.has(String(item.type))) {
       // `item.started` 只对**工具类**有意义（上层的解析器也只认这一类）：
       // agentMessage 在 started 时正文还是空的，发出去要么被解析器退化成
@@ -1006,7 +1025,7 @@ export class CodexAppServerWire {
       if (output.trim() !== '') {
         payload.last_agent_message = output;
       }
-      const usage = asObject(terminal.usage);
+      const usage = numericUsage(terminal.usage);
       if (usage) {
         payload.usage = usage;
       }
@@ -1047,74 +1066,21 @@ function toWireItem(item: JsonObject): JsonObject | undefined {
   switch (type) {
     case 'agentMessage': {
       const text = typeof item.text === 'string' ? item.text : undefined;
-      return text === undefined ? undefined : { type: 'agent_message', text };
+      return text ? { type: 'agent_message', text } : undefined;
     }
-    case 'reasoning': {
-      // app-server 把推理摘要放在 summary / text 两处，解析器只认 text 一类的字段
-      return { type: 'reasoning', text: reasoningText(item) };
-    }
-    case 'commandExecution': {
-      // codex 的 command 可能是 argv 数组，解析器只认字符串。不归一化的话
-      // tool 事件会退化成只剩一个 "command_execution"，看不出它跑的是什么。
-      const command = commandText(item.command);
-      return command === undefined
-        ? { type: 'command_execution' }
-        : { type: 'command_execution', command };
-    }
-    case 'fileChange': {
-      return { type: 'file_change', name: firstChangePath(item) ?? 'file_change' };
-    }
+    case 'reasoning': return undefined;
+    case 'commandExecution': return { type: 'command_execution' };
+    case 'fileChange': return { type: 'file_change', name: '文件修改' };
     case 'mcpToolCall': {
-      return { type: 'mcp_tool_call', name: typeof item.name === 'string' ? item.name : 'mcp_tool_call' };
-    }
-    case 'error': {
-      const message = typeof item.message === 'string' ? item.message : 'codex 报告了一个错误 item';
+      const name = typeof item.tool === 'string' ? item.tool : item.name;
+      return { type: 'mcp_tool_call', name: nativeToolName(name) };
+    }    case 'error': {
+      const message = 'Codex 报告工具或执行错误。';
       return { type: 'error', message };
     }
     default:
       return undefined;
   }
-}
-
-function reasoningText(item: JsonObject): string | undefined {
-  if (typeof item.text === 'string' && item.text.trim() !== '') {
-    return item.text;
-  }
-  const summary = item.summary;
-  if (typeof summary === 'string') {
-    return summary.trim() === '' ? undefined : summary;
-  }
-  if (Array.isArray(summary)) {
-    const parts = summary.filter((part): part is string => typeof part === 'string' && part.trim() !== '');
-    return parts.length > 0 ? parts.join('\n') : undefined;
-  }
-  return undefined;
-}
-
-function commandText(value: unknown): string | undefined {
-  if (typeof value === 'string') {
-    return value.trim() === '' ? undefined : value;
-  }
-  if (Array.isArray(value)) {
-    const parts = value.filter((part): part is string => typeof part === 'string' && part.trim() !== '');
-    return parts.length > 0 ? parts.join(' ') : undefined;
-  }
-  return undefined;
-}
-
-function firstChangePath(item: JsonObject): string | undefined {
-  const changes = item.changes;
-  if (!Array.isArray(changes)) {
-    return undefined;
-  }
-  for (const change of changes) {
-    const record = asObject(change);
-    const path = record?.path;
-    if (typeof path === 'string' && path !== '') {
-      return path;
-    }
-  }
-  return undefined;
 }
 
 /**
@@ -1134,10 +1100,6 @@ function turnFailureText(turn: JsonObject): string {
     parts.push(category);
   }
 
-  const message = typeof error?.message === 'string' ? error.message.trim() : '';
-  if (message !== '') {
-    parts.push(`原始信息：${message}`);
-  }
   return parts.join('；');
 }
 
@@ -1166,7 +1128,7 @@ function describeErrorInfo(info: unknown): string | undefined {
       case 'activeTurnNotSteerable':
         return '当前 turn 不接受追加输入（codexErrorInfo=activeTurnNotSteerable）';
       default:
-        return `codexErrorInfo=${info}`;
+        return 'Codex 报告了未识别的错误类别';
     }
   }
 
@@ -1191,7 +1153,7 @@ function describeErrorInfo(info: unknown): string | undefined {
     case 'responseTooManyFailedAttempts':
       return `重试次数用尽${http}（codexErrorInfo=responseTooManyFailedAttempts）`;
     default:
-      return `codexErrorInfo=${first}${http}`;
+      return 'Codex 报告了未识别的错误类别' + http;
   }
 }
 
@@ -1390,13 +1352,13 @@ export class CodexAppServerRunner implements AgentRunner {
     };
     request.signal?.addEventListener('abort', onExternalAbort);
 
-    const timer = setTimeout(() => {
+    const timer = nativeDeadline(request, () => {
       // 超时与取消必须分开：前者是 Agent 自己的问题，后者是人的决定
       slot.timedOut = true;
       abortQuietly(slot.controller, 'codex 执行超时');
       slot.wire?.interrupt();
       void killProcessTree(slot.child?.pid, { force: false, log: this.log });
-    }, request.timeoutMs);
+    });
 
     // 与上层同一份解析器：这样 result.output 与时间线上看到的完全同源，
     // 不会出现「事件里有、裁决解析时却没有」这种两套真相。
@@ -1406,7 +1368,7 @@ export class CodexAppServerRunner implements AgentRunner {
     const collect = (events: AgentEvent[]): void => {
       for (const event of events) {
         if (event.kind === 'text' && event.text) {
-          transcript = transcript === '' ? event.text : `${transcript}\n${event.text}`;
+          transcript += event.text;
         }
         if (event.kind === 'result' && event.text) {
           finalText = event.text;
@@ -1461,7 +1423,7 @@ export class CodexAppServerRunner implements AgentRunner {
         this.log.debug('codex app-server stderr', {
           runId: request.runId,
           nodeId: request.nodeId,
-          text: data.toString('utf8').slice(0, 2_000),
+          bytes: data.length,
         });
       });
 
@@ -1490,6 +1452,7 @@ export class CodexAppServerRunner implements AgentRunner {
         log: this.log,
         onLine: (line) => {
           // 同步路径：上层要求 onChunk 不 await（见 core 的 createAgentEventRelay）
+          timer.observe();
           onChunk(line);
           collect(parser.push(line));
         },
@@ -1502,6 +1465,7 @@ export class CodexAppServerRunner implements AgentRunner {
       stage = 'thread-start';
       await wire.startThread(request.cwd, slot.controller.signal);
       stage = 'turn-start';
+      timer.ready();
       turn = await wire.runTurn(prompt, slot.controller.signal, request.reasoningEffort);
       // 尾行兜底：正常收尾时不该还有残留，但异常中断后剩下的半行必须冲掉
       collect(parser.finish());
@@ -1512,7 +1476,7 @@ export class CodexAppServerRunner implements AgentRunner {
         outcome,
       });
     } finally {
-      clearTimeout(timer);
+      timer.close();
       request.signal?.removeEventListener('abort', onExternalAbort);
       // 先摘表再收尾：cancel 已经拿到 slot（它捕的是对象），而新的 cancel
       // 不该再找到一条已经结束的执行。

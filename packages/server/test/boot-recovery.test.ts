@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deriveRunStatus } from '@orchestrator/core';
 import { buildApp } from '../src/app.js';
 
@@ -10,7 +10,11 @@ const RUN_ID = 'run-boot';
 
 let cleanup: string | undefined;
 
+// Recovery replays the journal; it does not depend on installed CLI versions.
+beforeEach(() => vi.stubEnv('AGENT_RUNNER', 'mock'));
+
 afterEach(async () => {
+  vi.unstubAllEnvs();
   if (cleanup) {
     await rm(cleanup, { recursive: true, force: true }).catch(() => {});
     cleanup = undefined;

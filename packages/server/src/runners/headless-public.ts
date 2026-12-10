@@ -1,0 +1,70 @@
+/** Gemini/Qwen JSONL -> the existing public Claude-shaped stream understood by core.
+ * Unrecognized records, user echoes, tool I/O, reasoning and stderr never enter this adapter's log. */
+export type HeadlessPlatform = 'gemini' | 'qwen';
+const safeName = (v: unknown) => typeof v === 'string' && /^[A-Za-z0-9_.:/-]{1,100}$/.test(v) ? v : undefined;
+const record = (v:unknown): Record<string,unknown> => v && typeof v==='object' && !Array.isArray(v) ? v as Record<string,unknown> : {};
+export class HeadlessPublicStream {
+  terminal?: {ok:true} | {ok:false;message:string};
+  private buffer = '';
+  private discarded = false;
+  private answer = '';
+  private stopped = false;
+  constructor(private readonly platform:HeadlessPlatform, private readonly emit:(line:string,progress:boolean)=>void) {}
+  private send(event:object, progress=true) {this.emit(JSON.stringify(event)+'\n',progress);}
+  private fail(detail:string) {
+    if(this.terminal?.ok===false) return;
+    const message=(this.platform==='gemini'?'Gemini CLI':'Qwen Code')+'：'+detail;
+    this.terminal={ok:false,message};this.stopped=true;
+    this.send({type:'result',is_error:true,result:message});
+  }
+  push(chunk:string) {
+    for(let start=0;start<chunk.length;) {
+      const nl=chunk.indexOf('\n',start); const end=nl<0?chunk.length:nl;
+      if(!this.discarded && this.buffer.length + end-start <= 8_388_608) this.buffer+=chunk.slice(start,end);
+      else {this.discarded=true;this.buffer='';this.fail('单条输出超出大小限制。');}
+      if(nl<0) break;
+      this.finish(); start=nl+1;
+    }
+  }
+  finish() {
+    const line=this.buffer;this.buffer='';const skip=this.discarded;this.discarded=false;
+    if(skip || !line.trim() || this.stopped) return;
+    let raw:unknown;try{raw=JSON.parse(line);}catch{return;}
+    const r=record(raw);
+    const status=(phase:string)=>this.send({type:'status',phase},phase!=='turn_start');
+    const begin=()=>{const session_id=safeName(r.session_id);if(session_id)this.send({type:'system',session_id},false);status('turn_start');};
+    const tool=(v:unknown)=>{this.answer='';this.send({type:'assistant',message:{content:[{type:'tool_use',name:safeName(v)??'tool'}]}});};
+    const update=(t:unknown)=>{if(typeof t!=='string'||!t)return;
+      if(this.answer.length+t.length>8_388_608){this.fail('公开回复超出大小限制。');return;}
+      this.answer+=t;this.send({type:'assistant',message:{content:[{type:'text',text:t}]}});};
+    const end=(ok:boolean,stats:unknown,result?:unknown)=>{
+      if(!ok){this.fail('CLI 返回执行失败，请在本机核对登录、权限和模型。');return;}
+      const usage:Record<string,number>={};
+      for(const key of ['input_tokens','output_tokens','total_tokens']){
+        const n=record(stats)[key];if(typeof n==='number' && Number.isSafeInteger(n) && n>=0) usage[key]=n;
+      }
+      this.terminal={ok:true};this.stopped=true;
+      this.send({type:'result',result:typeof result==='string' && result.trim()?result:this.answer,usage});
+    };
+    if(this.platform==='gemini') {
+      if(r.type==='init')begin();
+      else if(r.type==='message'&&r.role==='assistant' && r.thought!==true && r.thinking!==true)update(r.content);
+      else if(r.type==='tool_use')tool(r.tool_name);
+      else if(r.type==='tool_result')status(r.status==='error'?'tool_failed':'tool_finished');
+      else if(r.type==='error')status('provider_notice');
+      else if(r.type==='result')end(r.status==='success',r.stats);
+    } else {
+      if(r.parent_tool_use_id) return; // nested calls are not top-level user-visible replies
+      if(r.type==='system' && (r.subtype==='init'||r.subtype==='session_start'))begin();
+      else if(r.type==='assistant' || r.type==='user'){
+        const blocks=record(r.message).content;if(!Array.isArray(blocks))return;
+        for(const val of blocks){const b=record(val);
+          if(this.stopped) break;
+          if(r.type==='assistant'&&b.type==='text'&&b.thought!==true&&b.thinking!==true)update(b.text);
+          else if(r.type==='assistant'&&b.type==='tool_use')tool(b.name);
+          else if(b.type==='tool_result')status(b.is_error===true?'tool_failed':'tool_finished');
+        }
+      } else if(r.type==='result')end(r.subtype==='success' && r.is_error!==true,r.usage,r.result);
+    }
+  }
+}

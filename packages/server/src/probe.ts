@@ -239,7 +239,9 @@ export function mergeProbe(
   profile: AgentProfile,
   probe: ProbeResult,
 ): AgentProfile {
-  if (!probe.installed) {
+  // Windows ships a copilot.exe launcher stub on some systems. Discovery alone is
+  // not evidence that the developer CLI behind it is installed.
+  if (!probe.installed || (profile.id === 'copilot-acp' && !probe.version)) {
     return { ...profile, availability: 'missing', version: undefined };
   }
   const availability: AgentAvailability =

@@ -457,3 +457,12 @@ describe('plain', () => {
     expect(parseAll('plain', '')).toEqual([]);
   });
 });
+
+it.each([
+  ['claude-stream-json',{type:'assistant',message:{content:[{type:'text',text:'  '}]}}],
+  ['codex-json',{type:'item.updated',item:{type:'agent_message',text:'  '}}],
+  ['opencode-json',{type:'text',part:{type:'text',text:'  '}}],
+  ['dsh-json',{type:'text',text:'  '}],
+] as const)('preserves public whitespace deltas without exposing raw frames for %s',(id,frame)=>{
+  expect(parseAll(id,JSON.stringify(frame)+'\n')).toEqual([{kind:'text',text:'  '}]);
+});

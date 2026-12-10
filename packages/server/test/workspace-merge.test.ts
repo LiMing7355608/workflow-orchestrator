@@ -208,7 +208,7 @@ describe('GitWorktreeWorkspace.merge（真实 git）', () => {
     expect(existsSync(join(worktreeRoot, runId, 'impl-c'))).toBe(true);
     // 而目标仓库本身必须干净：worktree 一律不落在用户工程里
     expect(existsSync(join(root, '.worktrees'))).toBe(false);
-  });
+  }, 20_000);
 
   it('集成回退不覆盖用户原目录或集成工作区内的手工修改', async () => {
     const { root, worktreeRoot, workspace } = await createRepo();

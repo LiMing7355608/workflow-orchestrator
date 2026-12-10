@@ -1,3 +1,4 @@
+import { nativeDeadline } from './native-stream.js';
 /**
  * AcpRunner：用 Agent Client Protocol 驱动**任何**实现了 ACP 的 agent。
  *
@@ -26,59 +27,9 @@
  *      那个方法是为「agent 进程还活着、只释放一个会话」准备的，而我们每次都会
  *      把这个进程连同它的子孙一起收掉。
  *
- * ── update（ACP）→ AgentEvent（我们）的完整映射 ────────────────────────
- *
- *   | ACP `sessionUpdate`       | AgentEvent                                  | 说明 |
- *   |---------------------------|---------------------------------------------|------|
- *   | `agent_message_chunk`     | `text`                                      | 只取 text 块；同时累积进 output |
- *   | `agent_thought_chunk`     | `thinking`                                  | 模型的内部独白，与正式回答分开 |
- *   | `tool_call`               | `tool`（toolName + 入参摘要）                 | 一次调用的开始 |
- *   | `tool_call_update`        | 仅在 `status === 'failed'` 时发 `error`       | 进度噪声不落时间线；失败必须留痕 |
- *   | `usage_update`            | `result.usage`（挂在结算那一行）              | 见下文「用量」 |
- *   | `notice`                  | 仅 `severity === 'error'` 时发 `error`        | info/warning 是纯提示，不进内容流 |
- *   | `user_message_chunk`      | 丢弃                                        | 我们自己说的话回显，不是 agent 说了什么 |
- *   | `plan`                    | 丢弃                                        | 理由见 `translateUpdate` |
- *   | `current_mode_update`     | 丢弃                                        | 同上 |
- *   | `config_option_update`    | 丢弃                                        | 同上 |
- *   | `available_commands_update` | 丢弃                                      | 同上 |
- *   | `session_info_update`     | 丢弃                                        | 同上 |
- *   | `compaction_update`       | 丢弃                                        | 我们没广播 `session.compaction` 能力 |
- *   | `compaction_summary_chunk`| 丢弃                                        | 同上 |
- *   | 未知变体                   | 丢弃                                        | 更新的协议版本才有；不猜 |
- *
- *   另有两条**不是** update 来的事件：
- *   - `session`：`session/new` 返回后立刻发一次，原生会话 id 从这里进事实；
- *   - `result`：拿到 `PromptResponse` 的那一拍发一次，正文是这一轮累积的助手输出，
- *     `usage` 一起挂在它上面。
- *
- * ── AgentEvent → onChunk 的线上形状 ───────────────────────────────────
- *
- *   core 的 `AgentRunner.run` 只有一个字符串通道（`onChunk`），编排层会拿 profile
- *   声明的 parser 去读它。所以这里的**翻译发生在 runner 内部**——ACP 是结构化的，
- *   不该先把它压成文本再让行解析器去猜——翻译结果按 `dsh-json` 的词汇逐行吐出：
- *
- *     text → {"type":"text","text":…}          thinking → {"type":"thinking","text":…}
- *     tool → {"type":"tool_call","name":…,      error    → {"type":"error","text":…}
- *             "input":{"description":…}}
- *     session → {"type":"session","session_id":…}
- *     result  → {"type":"final","text":…,"usage":…}
- *
- *   为什么是这套词汇：`dsh-json` 是我们自己的格式，与 `AgentEvent` 一一对应，
- *   且 core 里已经有解析器能读它。这样接线只需要 profile 声明
- *   `launch.parser: 'dsh-json'` + `transport: 'acp'`，core 一行都不用改。
- *   代价写在明处：`dsh-json` 的 tool 事件只从入参里取摘要、没有独立摘要字段，
- *   所以工具摘要被塞进 `input.description`，时间线上会多一个 `description=`
- *   前缀——那是解析器的字段名，不是我们编的内容。
- *
- * ── 用量 ──────────────────────────────────────────────────────────────
- *
- *   ACP 的 `usage_update` 报的是**上下文占用**：`used`（当前上下文里的 token 数）
- *   与 `size`（上下文窗口容量）。`used` 是真实消耗的输入量，映射成
- *   `promptTokens` / `totalTokens`；`size` 是容量上限，**刻意丢掉**——
- *   把窗口大小写成「合计 token」会让成本账凭空翻几十倍。
- *   会话级 `cost`（金额）在 `AgentUsage` 里没有对应字段，只能进 debug 日志。
- *
- * ── 能力（initialize 里我们声明什么）────────────────────────────────────
+ * 公共流只保留本会话的回答、经过筛选的工具名、错误分类及会话信息。
+ * 思考、工具输入/回显、未知通知不进入公共日志。只有 end_turn 可以产生结果。
+ * * ── 能力（initialize 里我们声明什么）────────────────────────────────────
  *
  *   一个都不声明。fs 与 terminal 那两组方法是「编辑器替 agent 读写缓冲区、
  *   提供终端视图」用的：我们不是编辑器，节点工作区就是 agent 自己的进程能直接
@@ -162,7 +113,7 @@ import type {
   AgentRunRequest,
   AgentRunResult,
   AgentRunner,
-  AgentUsage,
+
 } from '@orchestrator/core';
 import { silentLog, type LogSink } from '../log.js';
 import { resolveExecutable } from '../probe.js';
@@ -197,17 +148,6 @@ const SHUTDOWN_EOF_GRACE_MS = 1_500;
 
 /** 取消路径上的 EOF 宽限。见 SHUTDOWN_EOF_GRACE_MS。 */
 const CANCEL_EOF_GRACE_MS = 400;
-
-/** 诊断用的 stderr 尾巴长度：够看出崩在哪，又不会把日志撑爆。 */
-const STDERR_TAIL_CHARS = 2_000;
-
-/**
- * 拼进 `AgentRunResult.error` 的 stderr 长度。
- *
- * 这个字符串最终会进 `node.failed` 的 reason（看板上给人看的那一句），
- * 所以比日志里留的尾巴更短：主句是原因，stderr 只是佐证。
- */
-const ERROR_TAIL_CHARS = 800;
 
 /** 工具入参摘要的长度上限。时间线上这一截是用来扫一眼的。 */
 const SUMMARY_MAX_CHARS = 80;
@@ -363,7 +303,7 @@ const toolLabels: Record<string, string> = {
 };
 
 function toolName(call: ToolDetails): string | undefined {
-  const name = call.name?.trim() || call.title?.trim();
+  const name = call.name?.trim() || (call.title && Object.hasOwn(toolLabels, call.title.toLowerCase()) ? call.title : undefined);
   if (name && Object.hasOwn(toolLabels, name.toLowerCase())) return toolLabels[name.toLowerCase()];
   const input = summarizeInput(call.rawInput) ?? '';
   if (/(?:^|[=. ·])command=/.test(input)) return '执行命令';
@@ -392,7 +332,7 @@ function toolFailure(update: Extract<SessionUpdate, { sessionUpdate: 'tool_call_
   }
   if (!detail?.trim()) return undefined;
   if (/SetNamedSecurityInfoW failed.*Win32 5/i.test(detail)) return 'Windows 沙箱无法设置工作树访问权限（Win32 5）。';
-  return detail.trim().replace(/(Bearer\s+|api[_-]?key[=:]\s*)[^\s,"']+/gi, '$1[已隐藏]').slice(0, 420);
+  return '工具报告失败；原始工具输出未写入公共时间线。';
 }
 
 type RecordedTool = { name?: string; denied?: boolean };
@@ -420,20 +360,13 @@ export function translateUpdate(update: SessionUpdate, previous?: RecordedTool):
       return text === '' ? [] : [{ kind: 'text', text }];
     }
 
-    case 'agent_thought_chunk': {
-      const text = contentText(update.content);
-      return text === '' ? [] : [{ kind: 'thinking', text }];
-    }
-
-    case 'tool_call':
-      return [{ kind: 'tool', toolName: toolName(update) ?? '工具操作',
-        text: summarizeInput(update.rawInput) ?? update.title ?? undefined }];
-
+    case 'agent_thought_chunk': return [];
+    case 'tool_call': return [{ kind: 'tool', toolName: toolName(update) ?? '工具操作' }];
     case 'tool_call_update': {
       if (update.status !== 'failed') return [];
       const name = toolName(update) ?? previous?.name ?? '工具操作';
       const detail = toolFailure(update, previous?.denied);
-      return [{ kind: 'error', text: name + '失败' + (detail ? ' · ' + detail : ' · 调用 ' + update.toolCallId) }];
+      return [{ kind: 'error', text: name + '失败' + (detail ? ' · ' + detail : '') }];
     }
 
     case 'notice': {
@@ -443,8 +376,7 @@ export function translateUpdate(update: SessionUpdate, previous?: RecordedTool):
       if (update.severity !== 'error') {
         return [];
       }
-      const detail = update.description ?? undefined;
-      return [{ kind: 'error', text: detail ? `${update.title}：${detail}` : update.title }];
+      return [{ kind: 'error', text: 'ACP 客户端报告错误。' }];
     }
 
     case 'user_message_chunk':
@@ -464,20 +396,6 @@ export function translateUpdate(update: SessionUpdate, previous?: RecordedTool):
   }
 }
 
-/**
- * `usage_update` → `AgentUsage`。
- *
- * `used` 是当前上下文里的 token 数，也就是这一轮真实喂进去的输入量，所以
- * 同时记进 `promptTokens` 与 `totalTokens`。`size`（窗口容量）刻意不进任何字段：
- * 把「窗口有多大」写成「花了多少」会让成本账凭空翻几十倍。
- */
-export function contextUsage(used: number): AgentUsage | undefined {
-  if (!Number.isFinite(used) || used <= 0) {
-    return undefined;
-  }
-  return { promptTokens: used, totalTokens: used };
-}
-
 /* ------------------------------------------------------------------ *
  * AgentEvent → onChunk 的线上形状
  * ------------------------------------------------------------------ */
@@ -493,20 +411,8 @@ export function toWireLine(event: AgentEvent): string | undefined {
     case 'text':
       return event.text ? JSON.stringify({ type: 'text', text: event.text }) : undefined;
 
-    case 'thinking':
-      return event.text ? JSON.stringify({ type: 'thinking', text: event.text }) : undefined;
-
-    case 'tool': {
-      // dsh-json 的 tool 事件从入参里取摘要（没有独立摘要字段），所以摘要落到
-      // `input.description`——解析器会给它加一个 `description=` 前缀，见文件头。
-      const input = event.text ? { description: event.text } : undefined;
-      return JSON.stringify({
-        type: 'tool_call',
-        name: event.toolName ?? 'tool',
-        ...(input === undefined ? {} : { input }),
-      });
-    }
-
+    case 'thinking': return undefined;
+    case 'tool': return JSON.stringify({ type: 'tool_call', name: event.toolName ?? '工具操作' });
     case 'error':
       return event.text ? JSON.stringify({ type: 'error', text: event.text }) : undefined;
 
@@ -864,7 +770,7 @@ export class AcpRunner implements AgentRunner {
     const { promise: exited, resolve: markExited } = deferred();
     let exitCode: number | null = null;
     let spawnFailure: string | undefined;
-    let stderrTail = '';
+    let stderrSeen = false;
 
     // 'error' 必须有人听：spawn 失败（ENOENT / EACCES）会在这上面抛，
     // 没人听就是整个进程的未捕获异常。
@@ -878,7 +784,7 @@ export class AcpRunner implements AgentRunner {
     });
     child.stderr.on('data', (chunk: Buffer) => {
       // 只留尾巴：够看出崩在哪，又不至于把日志撑爆
-      stderrTail = `${stderrTail}${chunk.toString('utf8')}`.slice(-STDERR_TAIL_CHARS);
+      stderrSeen ||= chunk.length > 0;
     });
 
     const slot: AcpSlot = {
@@ -898,7 +804,7 @@ export class AcpRunner implements AgentRunner {
       /** 助手正文。这是 `output` 的唯一来源，也是审查裁决读的那一份。 */
       output: '',
       lastMessageId: undefined as string | undefined,
-      usage: undefined as AgentUsage | undefined,
+
       permission: { count: 0, kinds: [] } as PermissionLedger,
       calls: new Map<string, RecordedTool>(),
     };
@@ -964,15 +870,13 @@ export class AcpRunner implements AgentRunner {
           return;
         }
         const update = params.update;
+        timer.observe();
 
         // 累积先于翻译：翻译是「给看板看的」，output 是「给裁决与失败原因看的」，
         // 两条路各自成立，但都从同一条 update 出发。
         if (update.sessionUpdate === 'agent_message_chunk') {
           appendAssistant(contentText(update.content), update.messageId);
-        } else if (update.sessionUpdate === 'usage_update') {
-          // `used` 才是消耗；`size`（窗口容量）刻意丢掉，理由见 contextUsage
-          state.usage = contextUsage(update.used) ?? state.usage;
-        }
+        } // ACP context occupancy is not per-call billable token usage.
 
         if (update.sessionUpdate === 'tool_call') {
           if (state.calls.size >= 128) state.calls.delete(state.calls.keys().next().value!);
@@ -985,8 +889,8 @@ export class AcpRunner implements AgentRunner {
         }
       })
       .onRequest(methods.client.session.requestPermission, ({ params }) => {
-        const kind = params.toolCall.kind ?? 'unknown';
-        const label = params.toolCall.title ?? params.toolCall.name ?? params.toolCall.kind ?? '未知操作';
+        const kind = params.toolCall.kind && Object.hasOwn(toolLabels, params.toolCall.kind) ? params.toolCall.kind : 'other';
+        const label = toolName(params.toolCall) ?? '工具操作';
         state.permission.count += 1;
         if (!state.permission.kinds.includes(kind)) {
           state.permission.kinds.push(kind);
@@ -1029,7 +933,7 @@ export class AcpRunner implements AgentRunner {
     };
     request.signal?.addEventListener('abort', onAbort);
 
-    const timer = setTimeout(() => {
+    const timer = nativeDeadline(request, () => {
       // 超时与取消必须分开：前者是 agent 自己的问题，后者是人的决定，
       // 看板上要说的话完全不同。
       slot.timedOut = true;
@@ -1038,7 +942,7 @@ export class AcpRunner implements AgentRunner {
         notifyAgent: true,
         eofGraceMs: CANCEL_EOF_GRACE_MS,
       });
-    }, request.timeoutMs);
+    });
 
     let stopReason: StopReason | undefined;
     let thrown: string | undefined;
@@ -1080,6 +984,7 @@ export class AcpRunner implements AgentRunner {
         }
       }
 
+      timer.ready();
       const response = await agent.request(methods.agent.session.prompt, {
         sessionId: opened.sessionId,
         prompt: [{ type: 'text', text: prompt }],
@@ -1088,7 +993,7 @@ export class AcpRunner implements AgentRunner {
     } catch (error) {
       thrown = errorText(error);
     } finally {
-      clearTimeout(timer);
+      timer.close();
       request.signal?.removeEventListener('abort', onAbort);
       this.forget(key, slot);
 
@@ -1105,12 +1010,12 @@ export class AcpRunner implements AgentRunner {
 
       // 结算行：只有在真的拿到 PromptResponse 时才发。
       // 没有结算就报 result（还带着用量），等于把一次异常中断写成「这一轮跑完了」。
-      if (stopReason !== undefined) {
+      if (stopReason === 'end_turn' && !slot.cancelled && !slot.timedOut) {
         emit([
           {
             kind: 'result',
             text: state.output,
-            ...(state.usage === undefined ? {} : { usage: state.usage }),
+
           },
         ]);
       }
@@ -1135,8 +1040,7 @@ export class AcpRunner implements AgentRunner {
     const detail = this.permissionDetail(state.permission);
     // agent 的 stderr 往往是一大片进度行，整段塞进失败原因只会让人读不到重点。
     // 这里只带最后 ERROR_TAIL_CHARS 个字符——够看出崩在哪，又不至于淹掉主句。
-    const stderr = stderrTail.trim().slice(-ERROR_TAIL_CHARS);
-    const stderrDetail = stderr === '' ? undefined : `agent stderr 末尾：${stderr}`;
+    const stderrDetail = stderrSeen ? '客户端另有本地诊断输出（内容未公开）。' : undefined;
 
     // 结算优先级：超时 → 取消 → 抛错 → stopReason。
     // 顺序是刻意的：终止本身也会让挂起的请求抛错，把「人让它停的」记成执行失败，
@@ -1389,7 +1293,7 @@ function assertProtocolVersion(
       agent: initialized.agentInfo?.name,
       version: initialized.agentInfo?.version,
       // 能力只落日志：我们不改行为，它是排查「为什么 agent 不发某个 update」的唯一依据
-      capabilities: initialized.agentCapabilities,
+      resumeAvailable: Boolean(initialized.agentCapabilities?.sessionCapabilities?.resume),
     });
     return;
   }

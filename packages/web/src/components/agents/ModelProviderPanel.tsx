@@ -1,3 +1,4 @@
+import { providerPresets, settingsForPreset } from '../../lib/provider-presets';
 import { KeyRound, Radio, Plus, Check } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -111,6 +112,21 @@ export function ModelProviderPanel() {
         <li><span>{form.model?.trim() ? <Check aria-label="已选模型" /> : '02'}</span><div><strong>默认模型</strong><small>{directory?.models.length ? '已读取模型目录' : '读取目录或填写 ID'}</small></div></li>
         <li><span>{checked ? <Check aria-label="已收到回复" /> : '03'}</span><div><strong>测试回复</strong><small>{checked ? '已收到模型回复' : '可选，不会自动发请求'}</small></div></li>
       </ol>
+      {!form.id && <div className="space-y-1.5">
+        <p className="text-xs font-medium text-muted">官网 API 预设（可选）</p>
+        <div className="flex flex-wrap gap-2">{providerPresets.map(preset =>
+          <Button key={preset.label} type="button" variant="secondary" size="sm" disabled={pending}
+            onClick={() => { setForm(settingsForPreset(preset)); setLevels(''); setDirectory(undefined); setChecked(undefined); setError(''); }}>
+            {preset.label}
+          </Button>)}</div>
+        <p className="text-xs text-muted">选择仅填表并清空原密钥，不会发请求。请填写对应账户密钥；模型 ID 可改，主动测试可能计费。</p>
+      </div>}
+      {!form.id && providerPresets.filter(preset => preset.label === form.label).map(preset =>
+        <p key={preset.label} className="text-xs text-muted">
+          {!preset.baseUrl && '百炼：请从控制台复制本工作空间及地域的 OpenAI 兼容 Base URL，不要把密钥用于其他地域。'}
+          {!preset.model && '聚合网关：请手动选择模型；所发内容可转给网关及其上游，请先确认费用和数据处理策略。'}
+          <a href={preset.docs} target="_blank" rel="noopener noreferrer" className="ml-1 underline">服务商官方接口文档</a>
+        </p>)}
       <fieldset disabled={pending} className="space-y-3">
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <label className={label}><span>显示名称</span><input className={field} value={form.label} required maxLength={60}

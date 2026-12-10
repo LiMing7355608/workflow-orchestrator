@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -261,7 +261,7 @@ describe('POST /api/runs：目标目录的解析与校验', () => {
     expect(head).toBe(true);
 
     const runId = (response.json() as { id: string }).id;
-    expect(store.snapshot.runs[runId]?.workspaceRoot).toBe(missing);
+    expect(store.snapshot.runs[runId]?.workspaceRoot).toBe(await realpath(missing));
 
     await app.close();
   });
@@ -285,7 +285,7 @@ describe('POST /api/runs：目标目录的解析与校验', () => {
     expect(existsSync(join(plain, '.git'))).toBe(true);
 
     const runId = (response.json() as { id: string }).id;
-    expect(store.snapshot.runs[runId]?.workspaceRoot).toBe(plain);
+    expect(store.snapshot.runs[runId]?.workspaceRoot).toBe(await realpath(plain));
 
     await app.close();
   });
@@ -305,7 +305,7 @@ describe('POST /api/runs：目标目录的解析与校验', () => {
     expect(response.statusCode).toBe(201);
     expect(existsSync(join(plain, '.git'))).toBe(true);
     const runId = (response.json() as { id: string }).id;
-    expect(store.snapshot.runs[runId]?.workspaceRoot).toBe(plain);
+    expect(store.snapshot.runs[runId]?.workspaceRoot).toBe(await realpath(plain));
 
     await app.close();
   });
@@ -323,11 +323,11 @@ describe('POST /api/runs：目标目录的解析与校验', () => {
 
     expect(response.statusCode).toBe(201);
     const created = response.json() as { id: string; workspaceRoot: string };
-    expect(created.workspaceRoot).toBe(target);
+    expect(created.workspaceRoot).toBe(await realpath(target));
 
     const detail = await app.inject({ method: 'GET', url: `/api/runs/${created.id}` });
     expect(detail.statusCode).toBe(200);
-    expect((detail.json() as { workspaceRoot: string }).workspaceRoot).toBe(target);
+    expect((detail.json() as { workspaceRoot: string }).workspaceRoot).toBe(await realpath(target));
 
     /**
      * 端到端证据：节点必须真的跑完。
@@ -433,7 +433,7 @@ describe('POST /api/runs：目标目录的解析与校验', () => {
 
     expect(response.statusCode).toBe(201);
     expect((response.json() as { workspaceRoot: string }).workspaceRoot).toBe(
-      resolve(target),
+      await realpath(target),
     );
 
     await settle();
@@ -453,7 +453,7 @@ describe('POST /api/runs：目标目录的解析与校验', () => {
 
     expect(response.statusCode).toBe(201);
     const body = response.json() as { workspaceRoot: string };
-    expect(body.workspaceRoot).toBe(resolve(target));
+    expect(body.workspaceRoot).toBe(await realpath(target));
 
     await settle();
     await app.close();
@@ -484,7 +484,7 @@ it('版本迭代从已完成的 Git 交付创建独立运行，禁止覆盖项�
     const child = out.json();
     expect(child.id).not.toBe(parentId);
     expect(child.iteration).toEqual({ parentRunId: parentId, baseCommit: commit, generation: 2 });
-    expect(store.snapshot.runs[child.id]).toMatchObject({ workspaceRoot: repo, reviewPlan: true });
+    expect(store.snapshot.runs[child.id]).toMatchObject({ workspaceRoot: await realpath(repo), reviewPlan: true });
     expect(store.snapshot.runs[child.id]?.goal).toContain(base.goal);
     expect(store.snapshot.runs[parentId]?.goal).toBe('原需求');
     expect((await app.inject('/api/runs/' + child.id)).json().iteration).toEqual(child.iteration);
