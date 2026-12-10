@@ -74,7 +74,7 @@ export interface AdvanceDeps {
   /**
    * 读回某节点上次落盘的 diff 文本，供审查提示词使用
    */
-  loadArtifact?: (runId: string, nodeId: string) => Promise<string | undefined>;
+  loadArtifact?: (runId: string, nodeId: string, commit?: string) => Promise<string | undefined>;
   readExpectedField?:FieldReader;
   saveTaskFiles?: (run: RunFacts, node: NodeFacts, cwd: string, commit?: string) => Promise<SavedTaskFiles | undefined>;
   saveRecoveryFiles?: (run: RunFacts, node: NodeFacts, cwd: string) => Promise<SavedTaskFiles | undefined>;
@@ -246,7 +246,7 @@ async function reviewChangesSection(
 
     let diff: string | undefined;
     try {
-      diff = await deps.loadArtifact?.(runId, item.id);
+      diff = await deps.loadArtifact?.(runId, item.id, item.publishedCommit);
     } catch {
       diff = undefined;
     }
@@ -1210,7 +1210,7 @@ async function executeNode(
       if (node.deliverables?.length) {
         delivery = await deps.saveTaskFiles?.(run, node, cwd, publishedCommit);
       }
-      await captureArtifact(runId, node.id, workspace, deps);
+      await captureArtifact(runId, node.id, workspace, deps, publishedCommit);
     } catch (error) {
       await saveRecovery();
       const verification=run.artifactGate ? await checkDelivery(run,node,deps.now(),publishedCommit) : undefined;
@@ -1383,6 +1383,7 @@ async function captureArtifact(
   nodeId: string,
   workspace: WorkspacePort,
   deps: AdvanceDeps,
+  publishedCommit?: string,
 ): Promise<void> {
   if (!workspace.capture) {
     return;
@@ -1390,7 +1391,7 @@ async function captureArtifact(
 
   let artifact: NodeArtifact;
   try {
-    artifact = await workspace.capture(runId, nodeId);
+    artifact = await workspace.capture(runId, nodeId, publishedCommit);
   } catch {
     return;
   }

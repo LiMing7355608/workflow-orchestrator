@@ -52,7 +52,13 @@ it('parallel DAG → deterministic rejection/rework → active cancellation + se
       else if(req.nodeId==='page'){
         worktreeRoots.set('page',req.cwd);
         const redo=calls.filter(x=>x==='page').length>1;
-        if(redo) expect(prompt).toContain('include V1-FIXED');
+        if(redo) {
+          expect(prompt).toContain('include V1-FIXED');
+          const currentRun = Object.values(app!.store.snapshot.runs).find(run => run.nodes.page?.startedAt);
+          expect(currentRun).toBeDefined();
+          const duringRetry = await app!.app.inject('/api/runs/'+currentRun!.id+'/nodes/page/artifact');
+          expect(duringRetry.statusCode).toBe(404);
+        }
         await writeFile(join(req.cwd,'index.html'),redo?'<title>V1-FIXED</title>':'<title>DRAFT</title>');answer='saved page';
       }else if(req.nodeId==='notes'){
         worktreeRoots.set('notes',req.cwd);await writeFile(join(req.cwd,'notes.md'),'independent evidence');answer='saved notes';
@@ -109,18 +115,33 @@ it('parallel DAG → deterministic rejection/rework → active cancellation + se
     expect(recorded?.page?.handoff).toMatchObject({ version:1, declared:{writeFiles:['index.html'],acceptance:['Read the committed file']},
       observed:{publishedCommit:publishedPages.at(-1),delivery:{files:[{path:'index.html'}]}} });
     expect(recorded?.['page-check']?.handoff?.consumedInputs).toEqual([{ nodeId:'page', commit:publishedPages.at(-1) }]);
+    const diffUrl='/api/runs/'+first+'/nodes/page/artifact';
+    const assertPageDiff=async()=>{
+      const response=await app!.app.inject(diffUrl);
+      expect(response.statusCode).toBe(200);
+      const view=response.json();
+      expect(view.scope).toBe('published');
+      expect(view.comparison).toMatchObject({baseCommit:initial, commit:publishedPages.at(-1)});
+      expect(view.diff).toContain('+<title>V1-FIXED</title>');
+      expect(view.diff).not.toContain('DRAFT');
+    };
+    await assertPageDiff();
     phase='stop during active work, reopen journal, resume, human gate';
     expect((await post('/api/runs/'+first+'/stop')).statusCode).toBe(200);
     expect(abortedPack).toBe(true);
     await wait(()=>expect(app!.store.eventsForRun(first).some(e=>e.type==='node.interrupted'&&e.nodeId==='pack')).toBe(true));
     await app.app.close();app=undefined;app=await boot();
+    await assertPageDiff();
     const replayed = (await app.app.inject('/api/runs/'+first)).json().nodes;
     expect(replayed.find((n:{ id:string })=>n.id==='page-check')).toMatchObject({reviewVerdict:'approved',dispatch:reviewedDispatch});
     expect(replayed.find((n:{ id:string })=>n.id==='pack')).not.toHaveProperty('dispatch');
     expect(app.store.snapshot.runs[first]?.pausedAt).toBeTruthy();
     expect(app.store.snapshot.runs[first]?.nodes.pack?.interruptedAt).toBeTruthy();
     expect(app.store.snapshot.runs[first]?.nodes['page-check']?.handoff?.consumedInputs).toEqual([{ nodeId: 'page', commit: publishedPages.at(-1) }]);
-    expect((await post('/api/runs/'+first+'/resume')).statusCode).toBe(200);
+    const resumeUrl='/api/runs/'+first+'/resume';
+    const resumeResponses=await Promise.all([post(resumeUrl),post(resumeUrl)]);
+    expect(resumeResponses.map(r=>r.statusCode)).toEqual([200,200]);
+    expect(app.store.eventsForRun(first).filter(e=>e.type==='run.resumed')).toHaveLength(1);
     await wait(()=>expect(app!.store.snapshot.approvals.some(a=>a.runId===first&&a.status==='pending')).toBe(true));
     expect(app.store.snapshot.approvals.find(a=>a.runId===first&&a.status==='pending')?.nodeId).toBe('gate');expect(app.store.snapshot.runs[first]?.completedAt).toBeFalsy();
     expect(calls.filter(x=>x==='pack')).toHaveLength(2);

@@ -1,3 +1,4 @@
+import { DeliveryReviewDesk } from './DeliveryReviewDesk';
 import { AcceptanceComparison } from './AcceptanceComparison';
 import { analyzePlan } from './plan-analysis';
 import { ArrowDown, BookOpen, Check, ChevronDown, Circle, CircleAlert, Copy, Download, Folder, Layers3, Loader2, MessageSquare, Pencil, Search } from 'lucide-react';
@@ -323,6 +324,7 @@ export function RunPlanPanel({ run, live, onSelectNode }: { run: WorkflowRunDeta
           <Button size="sm" variant="secondary" onClick={() => void copyDirectory()}><Copy className="size-3.5" />复制路径</Button>
         </div>
       </div>}
+      <DeliveryReviewDesk key={run.id} run={run} live={live} />
       <FrozenCases cases={run.acceptanceCases} />
       {live && run.iteration && <AcceptanceComparison key={run.id} run={run} />}
       <TaskPlan directories={board?.nodeDirectories} tasks={run.nodes} liveNodes={run.nodes} runId={run.id} onDetails={onSelectNode} />

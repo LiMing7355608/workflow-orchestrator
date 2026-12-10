@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, rmdirSync } from 'node:fs';
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -402,7 +403,7 @@ export class GitWorktreeWorkspace implements WorkspacePort {
    * 空产物而不是抛异常——采集失败只该让下游看不到 diff，
    * 不该把一次已经成功的执行判成失败。
    */
-  async capture(runId: string, nodeId: string): Promise<NodeArtifact> {
+  async capture(runId: string, nodeId: string, publishedCommit?: string): Promise<NodeArtifact> {
     const capturedAt = new Date().toISOString();
     const empty: NodeArtifact = { diff: '', files: [], bytes: 0, capturedAt };
 
@@ -417,6 +418,22 @@ export class GitWorktreeWorkspace implements WorkspacePort {
       timeout: 60_000,
       maxBuffer: CAPTURE_MAX_BUFFER,
     };
+
+    if (publishedCommit) {
+      const baseCommit = await this.commitAt(this.baseRef(runId, nodeId));
+      if (!baseCommit || !/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(publishedCommit)) return empty;
+      const comparison = { baseCommit, commit: publishedCommit };
+      // Compare committed objects, not the worktree. A late file write must not
+      // become part of a supposedly published comparison.
+      const args = ['diff', '--no-color', '--no-ext-diff', '--no-textconv'];
+      try {
+        const { stdout: diff } = await execFileAsync('git', [...args, baseCommit, publishedCommit, '--'], options);
+        const { stdout: names } = await execFileAsync('git', [...args, '--name-only', '-z', baseCommit, publishedCommit, '--'], options);
+        return { diff, files: names.split('\0').filter(Boolean), bytes: Buffer.byteLength(diff, 'utf8'), capturedAt, comparison };
+      } catch {
+        return empty;
+      }
+    }
 
     // 未跟踪文件默认根本不出现在 `git diff` 里，而 Agent 新建文件是最常见的
     // 交付方式，漏掉它们等于什么都没采到。这里走 `git add -N`（intent-to-add）：
@@ -650,6 +667,10 @@ export class GitWorktreeWorkspace implements WorkspacePort {
       return { ok: false, branch: targetBranch, conflicts: [], merged, reason: prepared.reason };
     }
 
+    const actualBranch = await this.gitRun(['symbolic-ref', '--quiet', 'HEAD'], dir);
+    if (!actualBranch.ok || actualBranch.stdout.trim() !== 'refs/heads/' + targetBranch) {
+      return { ok: false, branch: targetBranch, conflicts: [], merged, reason: '集成工作区已切换分支；请恢复到目标分支后重试。' };
+    }
     const status = await this.gitRun(['status', '--porcelain'], dir);
     if (!status.ok || status.stdout.trim()) {
       return { ok: false, branch: targetBranch, conflicts: [], merged, reason: '集成工作区有未提交改动或无法读取' };
@@ -659,6 +680,13 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     const previous = await this.commitAt(integrationRef);
     if (previous && current !== previous) {
       return { ok: false, branch: targetBranch, conflicts: [], merged, reason: '集成分支有手动提交，请确认后再合并' };
+    }
+    // Git publication and the event journal are separate durable writes. Recover the
+    // exact result of a completed operation without resetting the integration branch.
+    const digest = createHash('sha256').update(JSON.stringify(['merge-v1', targetBranch, runBase, sources])).digest('hex');
+    const receiptRef = 'refs/orchestrator/integration/' + runId + '/receipts/' + digest;
+    if (runBase && current && current === previous && (await this.commitAt(receiptRef)) === current) {
+      return { ok: true, branch: targetBranch, merged: sources.map(({ nodeId }) => nodeId), commit: current };
     }
     if (runBase && (previous || current === runBase)) {
       const reset = await this.gitRun(['reset', '--keep', runBase], dir);
@@ -699,12 +727,13 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     }
 
     const head = await this.gitRun(['rev-parse', 'HEAD'], dir);
-    return {
-      ok: true,
-      branch: targetBranch,
-      merged,
-      commit: head.ok ? head.stdout.trim() : undefined,
-    };
+    if (!head.ok) return { ok: false, branch: targetBranch, conflicts: [], merged, reason: head.stderr.trim() };
+    const commit = head.stdout.trim();
+    if (runBase) {
+      const recorded = await this.gitRun(['update-ref', receiptRef, commit], dir);
+      if (!recorded.ok) return { ok: false, branch: targetBranch, conflicts: [], merged, reason: recorded.stderr.trim() };
+    }
+    return { ok: true, branch: targetBranch, merged, commit };
   }
 }
 

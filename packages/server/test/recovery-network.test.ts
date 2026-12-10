@@ -1,0 +1,126 @@
+import { fork, execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { expect, it, vi } from 'vitest';
+
+const cwd = fileURLToPath(new URL('../', import.meta.url));
+async function boot(base: string, phase: string) {
+  const child = fork(fileURLToPath(new URL('./recovery-network.host.ts', import.meta.url)), [base, phase],
+    { cwd, execArgv: ['--import', 'tsx'], stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+  let log = '';
+  child.stderr!.setEncoding('utf8').on('data', (chunk: string) => log = (log + chunk).slice(-4000));
+  const exited = once(child, 'exit');
+  const kill = async () => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); await exited; };
+  const deadline = setTimeout(() => child.kill('SIGKILL'), 30_000);
+  try {
+    const url = await Promise.race([
+      once(child, 'message').then(([msg]) => String(msg.url)),
+      exited.then(() => { throw new Error('Fixture server exited during startup: ' + log); }),
+    ]);
+    return { url, kill };
+  } catch (error) { await kill(); throw error; }
+  finally { clearTimeout(deadline); }
+}
+type Frame = { id: string; data: { checkpoint?: true; reset?: true; runId: string; raw?: { type: string; nodeId?: string } } };
+// Read exactly the replay up to the live checkpoint. Abort the actual HTTP socket (not just a callback).
+async function catchUp(url: string, lastId?: string): Promise<Frame[]> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const r = await fetch(url + '/events', { signal: controller.signal, headers: lastId ? { 'Last-Event-ID': lastId } : {} });
+    expect(r.headers.get('content-type')).toContain('text/event-stream');
+    const reader = r.body!.getReader(), decoder = new TextDecoder(), frames: Frame[] = [];
+    let pending = '';
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) throw new Error('SSE ended before checkpoint');
+      pending += decoder.decode(chunk.value, { stream: true });
+      let end: number;
+      while ((end = pending.indexOf('\n\n')) !== -1) {
+        const wire = pending.slice(0, end); pending = pending.slice(end + 2);
+        const id = /^id: (.+)$/m.exec(wire)?.[1], data = /^data: (.+)$/m.exec(wire)?.[1];
+        if (!id || !data) continue;
+        const frame = { id, data: JSON.parse(data) } as Frame;
+        frames.push(frame);
+        if (frame.data.checkpoint) return frames;
+      }
+    }
+  } finally { controller.abort(); clearTimeout(timer); }
+}
+const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', windowsHide: true }).trim();
+const impl = (id: string, deps: string[]) => ({ id, title: id, type: 'implement', agentId: 'codex', dependsOn: deps,
+  files: [id + '.txt'], deliverables: [{ path: id + '.txt', description: id }], acceptance: ['Inspect file'] });
+const review = (id: string) => ({ id: id + '-review', title: id + ' review', type: 'review', agentId: 'codex', dependsOn: [id], acceptance: ['Verify file'] });
+const cases = { title: 'Recover a real Git delivery', nodes: [impl('first', []), review('first'), impl('second', ['first-review']), review('second'),
+  { id: 'gate', type: 'approval', executor: 'tester', title: 'Accept', dependsOn: ['second-review'] },
+  { id: 'release', type: 'route', action: 'merge', title: 'Publish', dependsOn: ['gate'] }] };
+type Facts = { events: { type: string; nodeId?: string }[]; run: { completedAt?: string; nodes: Record<string, { interruptedAt?: string; publishedCommit?: string }> } };
+
+it('recovers after real SSE disconnection and hard process death; duplicate resume never replays committed work or release', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'wo-net-')), repo = join(base, 'repo');
+  let host: Awaited<ReturnType<typeof boot>> | undefined;
+  const request = async (path: string, body?: object) => {
+    const res = await fetch(host!.url + path, { method: body === undefined ? 'GET' : 'POST',
+      ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(15_000) });
+    const text = await res.text(); expect(res.ok, res.status + ': ' + text).toBe(true); return JSON.parse(text);
+  };
+  const wait = async (f: () => Promise<void>) => vi.waitFor(f, { timeout: 25_000, interval: 75 });
+  try {
+    execFileSync('git', ['init', '-q', repo]); git(repo, 'config', 'user.name', 'Recovery Fixture'); git(repo, 'config', 'user.email', 'fixture@example.invalid');
+    await writeFile(join(repo, 'baseline'), 'seed'); git(repo, 'add', 'baseline'); git(repo, '-c', 'commit.gpgsign=false', 'commit', '-qm', 'seed');
+    host = await boot(base, 'before');
+    const initial = (await catchUp(host.url)).at(-1)!.id; // user loses connection here
+    const { id } = await request('/api/runs', { workspaceRoot: repo, title: cases.title, goal: 'Publish files', dag: cases,
+      plannerAgentId: 'codex', reviewAgentId: 'codex', implementAgentId: 'codex', concurrency: 1, requireDeliverables: true });
+    const route = '/api/runs/' + id, facts = async (): Promise<Facts> => request('/fixture/facts/' + id);
+    await wait(async () => expect((await readFile(join(base, 'calls'), 'utf8')).split('\n')).toContain('second'));
+    const before = await facts(), prior = before.run.nodes.first!.publishedCommit;
+    expect(prior).toMatch(/^[0-9a-f]{40}$/);
+    const replay = await catchUp(host.url, initial);
+    const unseen = replay.filter(f => f.data.runId === id);
+    expect(unseen.map(f => f.data.raw?.type)).toContain('run.created');
+    expect(unseen.some(f => f.data.raw?.type === 'node.completed' && f.data.raw.nodeId === 'first')).toBe(true);
+    expect(new Set(unseen.map(f => f.id)).size).toBe(unseen.length);
+    const cursor = replay.at(-1)!.id;
+    expect((await catchUp(host.url, cursor)).map(f => f.data)).toEqual([{ runId: '', checkpoint: true }]);
+    await host.kill(); host = undefined; // no stop API, no graceful shutdown, no shared JS object
+    host = await boot(base, 'after');
+    const reset = await catchUp(host.url, cursor);
+    expect(reset.map(f => f.data.reset ? 'reset' : f.data.checkpoint ? 'checkpoint' : 'other')).toEqual(['reset','checkpoint']);
+    expect(reset[0]!.id.split(':')[0]).not.toBe(cursor.split(':')[0]);
+    const restored = await facts(); expect(restored.events.slice(0, before.events.length)).toEqual(before.events);
+    expect(restored.run.nodes.first!.publishedCommit).toBe(prior);
+    expect(restored.run.nodes.second!.interruptedAt).toBeTruthy();
+    const history = await request(route + '/events'); expect(history.length).toBeGreaterThan(0);
+    const resume = () => request(route + '/resume', {});
+    await Promise.all(Array.from({ length: 4 }, resume));
+    await wait(async () => expect((await facts()).events.some(e => e.nodeId === 'gate' && e.type === 'approval.requested')).toBe(true));
+    expect((await facts()).events.filter(e => e.type === 'run.resumed')).toHaveLength(1);
+    expect((await facts()).events.filter(e => e.type === 'node.completed' && e.nodeId === 'first-review')).toHaveLength(1);
+    await request(route + '/nodes/gate/approval', { decision: 'approve', actor: 'fixture operator' });
+    const head = () => git(repo, 'rev-parse', 'refs/heads/run/' + id);
+    const refHistory = () => git(repo, 'reflog', 'show', '--format=%H %gs', 'refs/heads/run/' + id);
+    await wait(async () => expect(await readFile(join(base, 'pre-journal-commit'), 'utf8')).toEqual(head()));
+    expect((await facts()).events.filter(e => e.type === 'node.merged')).toHaveLength(0);
+    const beforeCrash = head(), beforeReflog = refHistory();
+    expect(beforeReflog).not.toBe('');
+    await host.kill(); host = undefined;
+    host = await boot(base, 'finish');
+    await Promise.all([resume(), resume()]);
+    await wait(async () => expect((await facts()).run.completedAt).toBeTruthy());
+    expect(head()).toBe(beforeCrash);
+    expect(refHistory()).toBe(beforeReflog); // even same-second duplicate merge with identical SHA would change the reflog
+    const commit = head(); expect(git(repo, 'show', commit + ':second.txt')).toBe('second');
+    await Promise.all([resume(), resume()]);
+    const final = await facts();
+    expect(final.events.filter(e => e.type === 'node.merged' && e.nodeId === 'release')).toHaveLength(1);
+    expect(final.events.filter(e => e.type === 'run.completed')).toHaveLength(1);
+    expect(final.events.filter(e => e.type === 'node.started' && e.nodeId === 'second')).toHaveLength(2);
+    expect(head()).toBe(commit);
+    expect((await readFile(join(base, 'calls'), 'utf8')).trim().split('\n')).toEqual(['first','first-review','second','second','second-review']);
+  } finally { await host?.kill(); await rm(base, { recursive: true, force: true, maxRetries: 6, retryDelay: 120 }); }
+}, 120_000);

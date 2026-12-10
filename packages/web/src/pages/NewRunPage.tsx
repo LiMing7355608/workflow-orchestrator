@@ -31,6 +31,7 @@ import { AgentAvatar } from '../components/agents/AgentIdentity';
 import { ReasoningBadge } from '../components/agents/ReasoningBadge';
 import { Notice, PageHeading } from '../components/ui/Workspace';
 import { RecentInterviews } from '../components/run/RecentInterviews';
+import { WorkspaceReadinessPanel } from '../components/run/WorkspaceReadinessPanel';
 import { SpecMeetings } from '../components/run/SpecMeetings';
 import { SpecInterviewPanel } from '../components/run/SpecInterviewPanel';
 import { Button } from '../components/ui/Button';
@@ -451,6 +452,8 @@ export function NewRunPage() {
    * 而用户以为自己指定了地方——成果落在错的地方，他很久之后才会发现。
    */
   const trimmedWorkspaceRoot = workspaceRoot.trim();
+  const [blockedWorkspace, setBlockedWorkspace] = useState<string>();
+  const preflightBlocked = Boolean(trimmedWorkspaceRoot && blockedWorkspace === trimmedWorkspaceRoot);
   const workspaceRootError =
     trimmedWorkspaceRoot.length === 0
       ? '请选择目标目录：这是 Agent 干活的地方，成果会落在这里'
@@ -460,7 +463,7 @@ export function NewRunPage() {
 
   const readyItems = [
     { label: '规格', ready: Boolean(specification && !readingFiles), hint: readingFiles ? '附件正在读取。' : templateId ? '请选择可用的工作流模板。' : fromMeeting ? '需要一份可用的会议方案。' : mode === 'interview' ? '完成访谈并确认设计规格。' : '填写目标，或添加包含规格的文档。' },
-    { label: '目录', ready: !workspaceRootError, hint: workspaceRootError },
+    { label: '目录', ready: !workspaceRootError && !preflightBlocked, hint: workspaceRootError ?? (preflightBlocked ? '目录预检未通过。请更换目录或修复后重新检查。' : null) },
     { label: '角色', ready: Boolean((templateId || plannerAgentId) && implementAgentId && reviewAgentId), hint: '在执行 Agent 中补齐本次需要的角色。' },
     { label: '服务', ready: Boolean(runtime), hint: '等待本地编排服务连接。' },
     ...(caseEnabled?[{label:'验收用例',ready:!caseInput.error,hint:caseInput.error}]:[]),
@@ -475,7 +478,7 @@ export function NewRunPage() {
   }
 
   async function beginInterview() {
-    if (interviewBusy || !designerId || workspaceRootError || !text.trim()) return;
+    if (interviewBusy || !designerId || workspaceRootError || preflightBlocked || !text.trim()) return;
     setInterviewBusy(true);
     setSubmitError(null);
     try {
@@ -508,7 +511,7 @@ export function NewRunPage() {
   }
 
   async function handleSubmit() {
-    if (!canSubmit || submitting || workspaceRootError) {
+    if (!canSubmit || submitting || workspaceRootError || preflightBlocked) {
       return;
     }
     setSubmitting(true);
@@ -781,6 +784,8 @@ export function NewRunPage() {
                   规格保存在 .workflow-orchestrator，交付文件自动保存到 workflow-output。
                 </p>
               )}
+              <WorkspaceReadinessPanel key={trimmedWorkspaceRoot} root={trimmedWorkspaceRoot} disabled={Boolean(workspaceRootError)}
+                onBlocked={(root, blocked) => setBlockedWorkspace(current => blocked ? root : current === root ? undefined : current)} />
             </div>
           </Card>
 
@@ -790,7 +795,7 @@ export function NewRunPage() {
             session={interview?.id === interviewId ? interview : null}
             locating={Boolean(interviewId)}
             busy={interviewBusy}
-            canStart={Boolean(text.trim() && designerId && !workspaceRootError)}
+            canStart={Boolean(text.trim() && designerId && !workspaceRootError && !preflightBlocked)}
             settings={<details className="new-run-disclosure"><summary>访谈模型 <small>{designer?.label??'未配置'}</small></summary><div className="mt-3 grid gap-3 sm:grid-cols-2">
               <label className="space-y-1.5 text-[12px] font-medium text-muted">
                 <span>设计 Agent</span>
@@ -978,7 +983,7 @@ export function NewRunPage() {
             {(mode === 'direct' || finalSpec) && <Button
               aria-describedby={`${workspaceInput}-readiness`}
               className="mt-2 w-full"
-              disabled={!canSubmit || submitting || interviewBusy || Boolean(workspaceRootError)}
+              disabled={!canSubmit || submitting || interviewBusy || preflightBlocked || Boolean(workspaceRootError)}
               onClick={() => void handleSubmit()}
             >
               {submitting ? '正在创建…' : template ? '创建模板草案' : trial ? '开始试运行任务拆解' : (finalSpec || meeting) ? '确认规格并开始拆解' : '开始拆解'}

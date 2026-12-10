@@ -246,6 +246,14 @@ async function requestJson<T>(
   }
 }
 
+export type WorkspaceReadiness = {
+  checks: Array<{ label: string; status: 'observed' | 'notice' | 'blocked'; detail: string }>;
+};
+
+export function fetchWorkspaceReadiness(workspaceRoot: string): Promise<WorkspaceReadiness | null> {
+  return requestJson('/api/workspace/readiness', { method: 'POST', body: JSON.stringify({ workspaceRoot }) });
+}
+
 export function fetchRuns(): Promise<WorkflowRunSummary[] | null> {
   return requestJson<WorkflowRunSummary[]>('/api/runs');
 }
@@ -489,13 +497,44 @@ export interface NodeRetryPreview {
   nodes: { id: string; title: string; status: WorkflowRunDetail['nodes'][number]['status']; effect: 'retry' | 'invalidate' | 'wait' | 'preserve' }[];
 }
 
+export interface PullChecks {
+  repository: string; number: number; url: string; headSha: string;
+  state: 'open' | 'closed' | 'merged'; checkedAt: string; partial: boolean;
+  headRef?: string; reviewChanges?: number | null;
+  mergeability?: 'conflict' | 'mergeable' | 'unknown';
+  checks: { id: string; name: string; state: 'failed' | 'pending' | 'passed' | 'skipped' | 'unknown'; detail: string }[];
+}
+
+export function fetchPullChecks(url: string) {
+  return operation<PullChecks>('/api/github/pr-checks?url=' + encodeURIComponent(url), 'GET');
+}
+
+export type PullSignalKind = 'ci' | 'review' | 'conflict';
+export type PullBinding = { url: string; runId: string; nodeId: string; headSha: string; savedAt: string };
+export type PullRetryGuard = { url: string; headSha: string; signal: PullSignalKind };
+
+export function listPullBindings() {
+  return operation<{ bindings: PullBinding[] }>('/api/github/pull-bindings', 'GET');
+}
+export function lookupPullBinding(url: string) {
+  return operation<{ binding: PullBinding | null }>('/api/github/pull-bindings/lookup', 'POST', { url });
+}
+export function savePullBinding(binding: Omit<PullBinding, 'savedAt'>) {
+  return operation<{ binding: PullBinding }>('/api/github/pull-bindings', 'POST', binding);
+}
+export function removePullBinding(url: string) {
+  return operation<{ binding: null }>('/api/github/pull-bindings', 'DELETE', { url });
+}
+export function handoffPullSignal(input: PullRetryGuard & { runId: string; nodeId: string }) {
+  return operation<{ ok: true }>('/api/github/pull-bindings/handoff', 'POST', input);
+}
 export function fetchNodeRetryPreview(runId: string, nodeId: string) {
   return operation<NodeRetryPreview>(`/api/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/retry-preview`, 'GET');
 }
 
-export function retryFailedNode(runId: string, nodeId: string, previewToken: string) {
+export function retryFailedNode(runId: string, nodeId: string, previewToken: string, prGuard?: PullRetryGuard) {
   return operation<{ ok: boolean; run: WorkflowRunDetail }>('/api/runs/' + encodeURIComponent(runId) + '/retry-failed',
-    'POST', { nodeId, previewToken });
+    'POST', { nodeId, previewToken, ...(prGuard ? { prGuard } : {}) });
 }
 export function retryFailedNodes(runId: string): Promise<unknown> {
   return requestJson(`/api/runs/${encodeURIComponent(runId)}/retry-failed`, {
@@ -597,7 +636,26 @@ export function resetNode(runId: string, nodeId: string): Promise<boolean> {
 }
 
 /** 节点产物：diff 原文 + 统计量。统计量由后端按返回的 diff 现算。 */
+export type DiffVersion = { baseCommit: string; commit: string };
+export interface DiffComment extends DiffVersion {
+  id: string; lineIndex: number; text: string; at: string; handedOffAt?: string;
+  agentId: string; path: string; oldLine?: number; newLine?: number;
+}
+const diffCommentsUrl = (runId: string, nodeId: string) =>
+  '/api/runs/' + encodeURIComponent(runId) + '/nodes/' + encodeURIComponent(nodeId) + '/diff-comments';
+export function fetchDiffComments(runId: string, nodeId: string) {
+  return operation<{ comments: DiffComment[] }>(diffCommentsUrl(runId, nodeId), 'GET');
+}
+export function addDiffComment(runId: string, nodeId: string, input: DiffVersion & { lineIndex: number; text: string }) {
+  return operation<{ comment: DiffComment }>(diffCommentsUrl(runId, nodeId), 'POST', input);
+}
+export function handoffDiffComments(runId: string, nodeId: string, input: DiffVersion & { commentIds: string[] }) {
+  return operation<{ ok: true; comments: DiffComment[] }>(diffCommentsUrl(runId, nodeId) + '/handoff', 'POST', input);
+}
+
 export interface NodeArtifactView {
+  comparison?: { baseCommit: string; commit: string };
+  scope?: 'published' | 'rejected-candidate';
   diff: string;
   files: string[];
   bytes: number;
