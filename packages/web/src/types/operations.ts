@@ -99,7 +99,21 @@ export interface AgentInterval {
 export type RunRole = 'product' | 'engineering' | 'review';
 export type MeetingTurnDecision = 'retry' | 'skip';
 
+export interface SessionControlsView {
+  mode: 'dialogue' | 'notes-only' | 'unavailable';
+  progress: 'activity' | 'none';
+  replyDelivery: 'final';
+  executionStream: boolean;
+  executionResume: 'none' | 'attempt' | 'handshake';
+  nextExecutionNote: boolean;
+  canStop: boolean;
+  stopTurnId?: string;
+  stopping: boolean;
+  canSteer: false;
+}
+
 export interface RoleDialogueView {
+  capabilities?: SessionControlsView;
   agent?: { id: string; label: string; model?: string };
   available: boolean;
   pending: boolean;

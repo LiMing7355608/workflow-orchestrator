@@ -1,5 +1,6 @@
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
 import { AgentReply, ReplyScope } from './AgentReply';
+import { SessionControls } from './SessionControls';
 import { NodeTimes, TaskBreakdown } from './TaskBreakdown';
 import {
   GitBranch,
@@ -39,7 +40,7 @@ import { NodeHandoffCard } from './NodeHandoffCard';
 import { NodeArtifactEvidence } from './NodeArtifactEvidence';
 import { NodeTimeline } from './NodeTimeline';
 import { NodeSubDAG } from './NodeSubDAG';
-import { NodeRetryPreviewButton } from './NodeRetryPreview';
+import { NodeRetryPreviewButton, NodeRetryReceiptHistory } from './NodeRetryPreview';
 /**
  * 节点详情大面板。
  *
@@ -379,28 +380,29 @@ function NodeChat({ run, node, onDone }: { run: WorkflowRunDetail; node: Workflo
   const state = useApiResource(() => nodeMessageStatus(run.id, node.id), null);
   useLiveRefresh(state.source === 'live', state.reload, {runId: run.id, refreshIntervalMs: 700});
   const busy = pending || state.data?.pending;
+  const capabilities = state.data?.capabilities;
+  const canSend = !!capabilities && capabilities.mode !== 'unavailable';
   const messages = (run.nodeConversations[node.id] ?? []).filter((m) => m.role === 'user' || m.role === 'agent');
   return <section aria-label="节点对话" className="space-y-2 rounded-lg border border-line p-3 text-xs">
     <h3 className="font-semibold">节点对话 · {node.title}</h3>
-    <p className="text-muted">{node.type === 'approval' || node.type === 'route' ? '此节点由系统说明状态，不调用模型。' : '默认仅问答，不会中断执行或修改任务。'}</p>
-    {busy && <Button size="sm" variant="danger" disabled={stopping} onClick={async () => {
+    <SessionControls surface="node" value={capabilities} requesting={stopping} onStop={async () => {
       setStopping(true);
-      try { await stopNodeMessage(run.id, node.id); } catch (failure) { setError((failure as Error).message); }
+      try { await stopNodeMessage(run.id, node.id, state.data?.agentId, capabilities?.stopTurnId); } catch (failure) { setError((failure as Error).message); }
       finally { setStopping(false); state.reload(); onDone?.(); }
-    }}>{stopping ? '停止中…' : '停止节点对话（不停止节点执行）'}</Button>}
+    }} />
     {messages.slice(-24).map((m) => <div key={m.id}><b>{m.role === 'user' ? '你' : '节点回复'}：</b>{m.role==='user'?<p className="whitespace-pre-wrap">{m.text}</p>:<AgentReply text={m.text}/>}</div>)}
     <form className="flex items-end gap-2" onSubmit={async (e) => {
-      e.preventDefault(); if (busy || !draft.trim()) return;
+      e.preventDefault(); if (!canSend || busy || !draft.trim()) return;
       setPending(true); setError('');
-      try { await sendNodeMessage(run.id, node.id, draft.trim(), includeNext); setDraft(''); setIncludeNext(false); state.reload(); onDone?.(); }
+      try { await sendNodeMessage(run.id, node.id, draft.trim(), includeNext && capabilities.nextExecutionNote); setDraft(''); setIncludeNext(false); state.reload(); onDone?.(); }
       catch (failure) { setError((failure as Error).message); } finally { setPending(false); }
     }}>
       <textarea aria-label="节点消息" rows={2} maxLength={8000} className="min-w-0 flex-1 rounded border border-line p-2"
         placeholder="就这个节点提问…" value={draft} onChange={(e) => setDraft(e.target.value)} />
-      <Button size="sm" type="submit" disabled={busy || !draft.trim()}>{busy ? '等待回复…' : '发送'}</Button>
+      <Button size="sm" type="submit" disabled={!canSend || busy || !draft.trim()}>{busy ? '等待回复…' : '发送'}</Button>
     </form>
-    {(node.type === 'implement' || node.type === 'review') && <label className="inline-flex items-center gap-1 text-muted">
-      <input type="checkbox" checked={includeNext} disabled={Boolean(busy)} onChange={(e) => setIncludeNext(e.target.checked)} />同时作为节点下次执行的补充要求
+    {capabilities?.nextExecutionNote && <label className="inline-flex items-center gap-1 text-muted">
+      <input type="checkbox" checked={includeNext} disabled={Boolean(busy)} onChange={(e) => setIncludeNext(e.target.checked)} />给下次执行留补充要求（不影响当前执行）
     </label>}{error && <p role="alert" className="text-danger">{error}</p>}
   </section>;
 }
@@ -477,6 +479,7 @@ function NodeActions({
     <div>
       <div className="flex items-center gap-1.5">
         {status === 'failed' && <NodeRetryPreviewButton runId={runId} nodeId={nodeId} onDone={onDone} disabled={busy !== null} />}
+        <NodeRetryReceiptHistory runId={runId} nodeId={nodeId} />
         {canRun ? (
           <Button
             size="sm"

@@ -1,3 +1,4 @@
+import { WorkspacePreviewPanel } from './WorkspacePreviewPanel';
 import { DeliveryReviewDesk } from './DeliveryReviewDesk';
 import { AcceptanceComparison } from './AcceptanceComparison';
 import { analyzePlan } from './plan-analysis';
@@ -192,6 +193,8 @@ function TaskPlan({
                 {node && <NodeTimes node={node} />}
                 {node?.failureReason && <p className="break-words rounded bg-red-50 px-2 py-1.5 text-xs text-danger">{node.failureReason}</p>}
                 <TaskBreakdown directories={directories?.[task.id]} task={task} runId={runId} dependencies={labels} onSelectNode={onDetails} />
+                {node?.type === 'implement' && node.status === 'completed' && node.publishedCommit &&
+                  <WorkspacePreviewPanel key={node.publishedCommit} runId={runId} nodeId={task.id} commit={node.publishedCommit} />}
                 {onDetails && <Button size="sm" variant="secondary" onClick={() => onDetails(task.id)}>打开节点记录</Button>}
               </div>}
             </article>;

@@ -1,13 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Send, X } from 'lucide-react';
-import { fetchMemberChannels, fetchRoleMessages, nodeMessageStatus, sendNodeMessage, sendRoleMessage, type MemberChannel } from '../../lib/api';
+import { fetchMemberChannels, fetchRoleMessages, nodeMessageStatus, sendNodeMessage, sendRoleMessage, stopNodeMessage, stopRoleTurn, type MemberChannel } from '../../lib/api';
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
 import { formatClock } from '../../lib/format';
 import type { WorkflowRunDetail } from '../../types/workflow';
 import { Button } from '../ui/Button';
 import { RoundedSelect } from '../ui/RoundedSelect';
 import { AgentReply, ReplyScope } from './AgentReply';
+import { SessionControls } from './SessionControls';
+import type { SessionControlsView } from '../../types/operations';
 import { channelKey, chooseMemberChannel, memberRows, type MemberMessage, type MemberRow } from './member-chat-model';
 
 import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
@@ -52,8 +54,8 @@ function MemberChatSurface({run,member,onClose,onRunChanged}:Props){
   </dialog>;
 }
 export function MemberThread({run,member,channel,onRunChanged,onBindingChanged}:{run:WorkflowRunDetail;member:ChatMember;channel:MemberChannel;onRunChanged?:()=>void;onBindingChanged:()=>void}){
-  const state=useApiResource<{pending:boolean;available:boolean;messages:MemberMessage[]}|null>(async()=>{
-    if(channel.kind==='node') { const status=await nodeMessageStatus(run.id,channel.id);return status ? {...status,available:true,messages:[]}:null; }
+  const state=useApiResource<{pending:boolean;available:boolean;capabilities?:SessionControlsView;messages:MemberMessage[]}|null>(async()=>{
+    if(channel.kind==='node') { const status=await nodeMessageStatus(run.id,channel.id);return status?.agentId===member.id ? {...status,available:status.capabilities?.mode==='dialogue',messages:[]}:null; }
     const result=await fetchRoleMessages(run.id,channel.id);
     return result && result.agent?.id===member.id ? result : null;
   },null);
@@ -66,6 +68,16 @@ export function MemberThread({run,member,channel,onRunChanged,onBindingChanged}:
   const [draft,setDraft]=useState(''), [error,setError]=useState(''), [sending,setSending]=useState(false), [limit,setLimit]=useState(60);
   const lock=useRef(false), follow=useRef(true), scroll=useRef<HTMLDivElement>(null), [following,setFollowing]=useState(true);
   const busy=sending||!!state.data?.pending;
+  const [stopping,setStopping]=useState(false);
+  async function stopReply(){
+    if(stopping||!state.data?.capabilities?.canStop)return;
+    setStopping(true); setError('');
+    try {
+      if(channel.kind==='node') await stopNodeMessage(run.id,channel.id,member.id,state.data.capabilities.stopTurnId);
+      else await stopRoleTurn(run.id,channel.id,member.id,state.data.capabilities.stopTurnId);
+    } catch(e) { setError(e instanceof Error?e.message:'无法停止当前回复。'); }
+    finally { setStopping(false); state.reload(); onRunChanged?.(); }
+  }
   const available=channel.available && state.data?.available===true;
   useLayoutEffect(()=>{const el=scroll.current;if(el&&follow.current)el.scrollTop=el.scrollHeight;},[rows,busy]);
   const followBottom=()=>{follow.current=true;setFollowing(true);const el=scroll.current;if(el)el.scrollTop=el.scrollHeight;};
@@ -90,7 +102,8 @@ export function MemberThread({run,member,channel,onRunChanged,onBindingChanged}:
       {busy && <p role="status" className="text-xs text-muted">正在等待{member.label}的公开答复…</p>}
     </div>
     {!following&&<button type="button" className="mx-auto rounded-full border border-line px-3 py-1 text-xs text-accent" onClick={followBottom}>回到最新消息 ↓</button>}
-    <form onSubmit={e=>{e.preventDefault();void send();}} className="shrink-0 border-t border-line px-4 py-3 sm:px-6">
+    <form onSubmit={e=>{e.preventDefault();void send();}} className="shrink-0 space-y-1 border-t border-line px-4 py-3 sm:px-6">
+      <SessionControls surface="member" value={state.data?.capabilities} requesting={stopping} onStop={() => void stopReply()}/>
       <div className="flex items-end gap-2 rounded-xl border border-line bg-surface p-2 focus-within:border-accent">
         <textarea aria-label="给成员的消息" placeholder={'给'+member.label+'发消息…'} rows={2} maxLength={8000}
           className="min-w-0 flex-1 resize-none bg-transparent px-1 text-sm leading-6 outline-none" value={draft}

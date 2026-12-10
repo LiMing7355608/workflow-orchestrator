@@ -48,7 +48,7 @@ export function resolveSession(
 ): SessionResolution {
   const spec = agent.session;
 
-  if (spec.derive === 'none') {
+  if (spec.derive === 'none' || !agent.capabilities.resume) {
     return { resumable: false, reason: '该 Agent 不支持续跑' };
   }
 
@@ -85,6 +85,7 @@ export function resolveSession(
         plannedSessionId,
       };
     }
+    if (facts.nativeSessionAgentId !== agent.id) return { resumable: false, reason: '未确认原生会话属于当前客户端' };
     return { sessionId: facts.nativeSessionId, resumable: true };
   }
 

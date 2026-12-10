@@ -4,12 +4,13 @@ import type { FastifyInstance } from 'fastify';
 import { findAgent, type AgentProfile, type AgentRunner, type OrchestratorEvent } from '@orchestrator/core';
 import { z } from 'zod';
 import {visibleToExecution} from './diff-comments.js';
+import { isDialogueAgent, sessionControls } from './session-controls.js';
 import type { RunStore } from './store.js';
 import { runTextTurn, supportsModel } from './text-turn.js';
 import { TempDirWorkspace } from './workspace.js';
 
 type Params = { id: string; nodeId: string };
-type Turn = { controller: AbortController; done: Promise<unknown>; runId: string };
+type Turn = { id: string; controller: AbortController; done: Promise<unknown>; runId: string; agentId?: string };
 const bodySchema = z.object({ expectedAgentId: z.string().min(1).max(160).optional(), text: z.string().trim().min(1).max(8000), applyOnNextRun: z.boolean().optional() });
 
 interface Options {
@@ -17,6 +18,7 @@ interface Options {
   runner: AgentRunner;
   getCatalog: () => AgentProfile[];
   scratchRoot: string;
+  simulated?: boolean;
   isDeleting: (runId: string) => boolean;
   getDetails: (runId: string) => unknown;
 }
@@ -28,20 +30,40 @@ export function registerNodeDialogueRoutes(app: FastifyInstance, options: Option
   const route = '/api/runs/:id/nodes/:nodeId/messages';
   const keyOf = ({ id, nodeId }: Params) => id + ':' + nodeId;
   const lookup = ({ id, nodeId }: Params) => store.snapshot.runs[id]?.nodes[nodeId];
+  const agentFor = (node: NonNullable<ReturnType<typeof lookup>>) =>
+    node.agentId && (node.type === 'implement' || node.type === 'review')
+      ? findAgent(node.agentId, options.getCatalog()) : undefined;
 
   function stopRun(runId: string) {
     for (const turn of turns.values()) if (turn.runId === runId) turn.controller.abort();
   }
 
   app.get<{ Params: Params }>(route + '/status', async (request, reply) => {
-    if (!lookup(request.params)) return reply.code(404).send({ message: '没有找到该节点。' });
-    return { pending: turns.has(keyOf(request.params)) };
+    const node = lookup(request.params);
+    if (!node) return reply.code(404).send({ message: '没有找到该节点。' });
+    const active = turns.get(keyOf(request.params));
+    const agent = agentFor(node);
+    return {
+      agentId: agent?.id,
+      pending: !!active,
+      capabilities: sessionControls({ surface: 'node', node, agent, pending: !!active, active,
+        simulated: options.simulated }),
+    };
   });
   app.post<{ Params: Params }>(route + '/stop', async (request, reply) => {
     if (!lookup(request.params)) return reply.code(404).send({ message: '没有找到该节点。' });
     const turn = turns.get(keyOf(request.params));
-    turn?.controller.abort();
-    return { ok: true, requested: Boolean(turn) };
+    const body = request.body as { expectedAgentId?: string; turnId?: string } | null;
+    const expected = body?.expectedAgentId;
+    if (body?.turnId && body.turnId !== turn?.id) return { ok: true, requested: false };
+    if (turn && expected && (expected !== turn.agentId || expected !== lookup(request.params)?.agentId))
+      return reply.code(409).send({ message: '当前没有该成员可停止的回复。' });
+    const requested = !!turn?.agentId && !turn.controller.signal.aborted;
+    if (requested) {
+      turn.controller.abort();
+      store.bus.publish({ type: 'agent.activity', runId: turn.runId, at: new Date().toISOString() });
+    }
+    return { ok: true, requested };
   });
 
   app.post<{ Params: Params }>(route, async (request, reply) => {
@@ -68,8 +90,8 @@ export function registerNodeDialogueRoutes(app: FastifyInstance, options: Option
     const history = store.eventsForRun(runId).filter(e=>visibleToExecution(e,run)).flatMap((event) =>
       event.type === 'node.message' && event.nodeId === nodeId
         ? [{ role: event.role, text: event.text.slice(0, 2000) }] : []).slice(-12);
-    const agent = node.agentId && findAgent(node.agentId, options.getCatalog());
-    if (body.data.expectedAgentId && (!agent || !agent.enabled || agent.availability === 'missing'))
+    const agent = agentFor(node);
+    if (body.data.expectedAgentId && !isDialogueAgent(agent))
       return reply.code(409).send({message:'该成员当前不可用。'});
     const role = node.type === 'implement' || node.type === 'review' ? node.type : undefined;
     const configured = role === 'implement' ? run.implementAgentId : run.reviewAgentId;
@@ -86,7 +108,7 @@ export function registerNodeDialogueRoutes(app: FastifyInstance, options: Option
             : '系统说明：这是编排节点，没有独立模型。这条留言已记录，不会触发合并或更改任务。');
           return;
         }
-        if (!agent || !agent.enabled || agent.availability === 'missing') {
+        if (!isDialogueAgent(agent)) {
           await emit('agent', attachToNextRun
             ? '当前没有可用的节点 Agent；这条留言将在下次执行时提供给节点。'
             : '当前没有可用的节点 Agent，留言已记录。');
@@ -113,7 +135,7 @@ export function registerNodeDialogueRoutes(app: FastifyInstance, options: Option
         store.bus.publish({ type: 'agent.activity', runId, at: new Date().toISOString() });
       }
     });
-    turns.set(key, { controller, done, runId });
+    turns.set(key, { id: workId, controller, done, runId, agentId: isDialogueAgent(agent) ? agent.id : undefined });
     store.bus.publish({ type: 'agent.activity', runId, at: new Date().toISOString() });
     await done;
     return { ok: true, run: options.getDetails(runId) };

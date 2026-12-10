@@ -5,6 +5,7 @@ import type { WorkflowNode, WorkflowRunDetail } from '../../types/workflow';
 import { Badge } from '../ui/Badge';
 import { Button, buttonStyles } from '../ui/Button';
 import { NodeArtifactEvidence, artifactEvidenceState } from './NodeArtifactEvidence';
+import { AttemptHistory } from './AttemptHistory';
 import { DiffReviewLines } from './DiffReviewLines';
 
 export function deliveryReviewNodes(run: WorkflowRunDetail) {
@@ -123,6 +124,7 @@ export function DeliveryReviewDesk({ run, live }: {
         当前交付提交 <code className="select-all text-ink">{commit ?? '未取得'}</code>
         {' · '}产物版本 <code className="select-all text-ink">{delivery?.revision ?? '未取得'}</code>
       </div>
+      <AttemptHistory key={node.id} runId={run.id} nodeId={node.id} revision={JSON.stringify([node.attempts,node.status,node.finishedAt,commit])} />
       <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
         <DeliveryDiff key={JSON.stringify([node.id, commit, delivery?.revision, node.verification?.commit, node.attempts, node.finishedAt, node.status])}
           runId={run.id} node={node} live={live} />
