@@ -34,6 +34,135 @@ function planFor(issues: Array<{ id: string; input?: string; kind: string }> = [
 
 const answer = (value: object): AgentRunResult => ({ ok: true, exitCode: 0, output: JSON.stringify(value) });
 
+it('在当前会议只重试失败的调用，合入结果后继续本轮', async () => {
+  vi.stubEnv('AGENT_RUNNER', 'mock');
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'workflow-turn-retry-')));
+  const logPath = join(root, 'runtime', 'events.jsonl');
+  const calls: AgentRunRequest[] = [];
+  let releaseRetry: () => void = () => {};
+  const finishRetry = new Promise<void>((resolve) => { releaseRetry = resolve; });
+  const runner: AgentRunner = { async run(request) {
+    calls.push(request);
+    const source = prompt(request);
+    if (source.startsWith('WORKFLOW_MEETING_DELIVERY_JSON')) {
+      expect(JSON.parse(source.split('\n').at(-1)!).independent).toEqual(expect.arrayContaining([
+        expect.objectContaining({ author: '前端', approach: '前端确认使用静态页面。' }),
+        expect.objectContaining({ author: '验收', approach: '验收确认离线可用。' }),
+      ]));
+      return answer(planFor());
+    }
+    if (request.model === 'test-frontend') {
+      if (calls.filter(({ model }) => model === 'test-frontend').length === 1) {
+        return { ok: false, exitCode: 1, output: '', error: '连接中断', diagnostic: { kind: 'connection' } };
+      }
+      await finishRetry;
+      return answer({ approach: '前端确认使用静态页面。', findings: [] });
+    }
+    return answer({ approach: '验收确认离线可用。', findings: [] });
+  } };
+  let ctx: AppContext | undefined;
+  try {
+    ctx = await buildApp({ logPath, logger: false, runner });
+    const made = await ctx.app.inject({ method: 'POST', url: '/api/meetings', payload: {
+      title: '课表评审', agenda: '确认离线用例', workspaceRoot: root, mode: 'manual', host: { agentId: 'codex' },
+      roles: [
+        { agentId: 'codex', model: 'test-frontend', name: '前端', responsibility: '界面', prompt: '' },
+        { agentId: 'codex', model: 'test-qa', name: '验收', responsibility: '断网验证', prompt: '' },
+      ],
+    } });
+    expect(made.statusCode, made.body).toBe(201);
+    const url = '/api/meetings/' + made.json().id;
+    const get = async () => (await ctx!.app.inject(url)).json();
+    const post = (path: string, payload?: object) => ctx!.app.inject({ method: 'POST', url: url + path, payload });
+    expect((await post('/discuss')).statusCode).toBe(200);
+    await vi.waitFor(async () => expect(await get()).toMatchObject({
+      status: 'running', round: 1, focused: { phase: 'independent', reviews: [{ author: '验收' }] },
+      turns: expect.arrayContaining([expect.objectContaining({ lane: '前端', canRetry: true, status: 'failed', error: '连接中断' })]),
+    }));
+    const failure = (await get()).turns.find((turn: { lane: string }) => turn.lane === '前端');
+    const decision = '/turns/' + failure.id + '/decision';
+    expect(calls).toHaveLength(2);
+    await ctx.app.close();
+    ctx = await buildApp({ logPath, logger: false, runner });
+    expect((await get()).status).toBe('paused');
+    expect((await post('/discuss')).statusCode).toBe(200);
+    await vi.waitFor(async () => expect((await get()).turns.find((turn: { id: string }) => turn.id === failure.id).canRetry).toBe(true));
+    expect(calls).toHaveLength(2);
+
+    const responses = await Promise.all([post(decision, { decision: 'retry' }), post(decision, { decision: 'retry' })]);
+    expect(responses.map(({ statusCode }) => statusCode).sort()).toEqual([200, 409]);
+    await vi.waitFor(async () => expect((await get()).turns.find((turn: { id: string }) => turn.id === failure.id)).toMatchObject({
+      status: 'running', attempts: 2,
+    }));
+    releaseRetry();
+    await vi.waitFor(async () => expect(await get()).toMatchObject({ status: 'complete', round: 1, canHandoff: true }));
+    const room = await get();
+    expect(room.turns.find((turn: { id: string }) => turn.id === failure.id)).toMatchObject({
+      model: 'test-frontend', status: 'completed', canRetry: false, attempts: 2,
+    });
+    const retries = calls.filter(({ model }) => model === 'test-frontend');
+    expect(retries).toHaveLength(2);
+    expect(prompt(retries[0]!)).toBe(prompt(retries[1]!));
+    expect(calls.filter(({ model }) => model === 'test-qa')).toHaveLength(1);
+    expect((await post(decision, { decision: 'retry' })).statusCode).toBe(409);
+  } finally {
+    releaseRetry();
+    await ctx?.app.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 12_000);
+
+it('跳过失败的争议核查后按已有评审继续，并保留失败原因', async () => {
+  vi.stubEnv('AGENT_RUNNER', 'mock');
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'workflow-turn-skip-')));
+  const concern = { title: '离线验收', question: '断网时能否打开？', impact: 'blocking',
+    kind: 'design', criterion: '断网后打开首页', evidenceIds: ['agenda'] };
+  const calls: string[] = [];
+  const runner: AgentRunner = { async run(request) {
+    const source = prompt(request);
+    const marker = source.split('\n')[0]!;
+    calls.push(marker);
+    const input = JSON.parse(source.split('\n').at(-1)!);
+    if (marker === 'WORKFLOW_MEETING_INDEPENDENT_JSON') {
+      return answer({ approach: '采用离线课表。', findings: input.role.name === '前端' ? [concern] : [] });
+    }
+    if (marker === 'WORKFLOW_MEETING_TRIAGE_JSON') {
+      return answer({ groups: [{ sourceIds: ['R1-1'], title: concern.title, question: concern.question, checker: '验收' }] });
+    }
+    if (marker === 'WORKFLOW_MEETING_INVESTIGATE_JSON') return { ok: false, exitCode: 1, output: '', error: '客户端超时' };
+    return answer(planFor(input.issues));
+  } };
+  let ctx: AppContext | undefined;
+  try {
+    ctx = await buildApp({ logPath: join(root, 'runtime', 'events.jsonl'), logger: false, runner });
+    const made = await ctx.app.inject({ method: 'POST', url: '/api/meetings', payload: {
+      title: '离线课表', agenda: '核对离线使用', workspaceRoot: root, mode: 'manual', host: { agentId: 'codex' },
+      roles: ['前端', '验收'].map((name) => ({ agentId: 'codex', name, responsibility: name, prompt: '' })),
+    } });
+    expect(made.statusCode, made.body).toBe(201);
+    const url = '/api/meetings/' + made.json().id;
+    const get = async () => (await ctx!.app.inject(url)).json();
+    await ctx.app.inject({ method: 'POST', url: url + '/discuss' });
+    await vi.waitFor(async () => expect(await get()).toMatchObject({
+      focused: { phase: 'issues' },
+      turns: expect.arrayContaining([expect.objectContaining({ lane: '验收', canRetry: true, error: '客户端超时' })]),
+    }));
+    const failure = (await get()).turns.find((turn: { canRetry: boolean }) => turn.canRetry);
+    expect((await ctx.app.inject({ method: 'POST', url: url + '/turns/' + failure.id + '/decision',
+      payload: { decision: 'skip' } })).statusCode).toBe(200);
+    await vi.waitFor(async () => expect(await get()).toMatchObject({ status: 'complete', reportOutcome: 'unresolved' }));
+    const room = await get();
+    expect(room.turns.find((turn: { id: string }) => turn.id === failure.id)).toMatchObject({
+      skipped: true, canRetry: false, error: '客户端超时',
+    });
+    expect(calls.filter((marker) => marker === 'WORKFLOW_MEETING_INVESTIGATE_JSON')).toHaveLength(1);
+    expect(calls).toContain('WORKFLOW_MEETING_DELIVERY_JSON');
+  } finally {
+    await ctx?.app.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 10_000);
+
 it('独立评审往返一次，关键争议只复验受影响任务，完整计划保留证据并写入 PM 运行', async () => {
   vi.stubEnv('AGENT_RUNNER', 'mock');
   vi.stubEnv('AGENT_WORKSPACE', 'temp');
@@ -264,7 +393,7 @@ it('暂停并重启后从未完成的阶段继续，保留已完成的独立评�
   }
 }, 12_000);
 
-it('计划书格式修复失败时先交付已知材料，重试只重新生成计划书', async () => {
+it('跳过未通过格式校验的计划书后，可以只重新生成计划书', async () => {
   vi.stubEnv('AGENT_RUNNER', 'mock');
   const root = await realpath(await mkdtemp(join(tmpdir(), 'workflow-plan-retry-')));
   const calls: string[] = [];
@@ -288,6 +417,12 @@ it('计划书格式修复失败时先交付已知材料，重试只重新生成�
     const start = () => ctx!.app.inject({ method: 'POST', url: url + '/discuss' });
     const read = async () => (await ctx!.app.inject(url)).json();
     expect((await start()).statusCode).toBe(200);
+    await vi.waitFor(async () => expect((await read()).turns).toEqual(expect.arrayContaining([
+      expect.objectContaining({ title: '修订完整开发计划', canRetry: true, diagnostic: { kind: 'format' } }),
+    ])));
+    const failed = (await read()).turns.find((turn: { canRetry: boolean }) => turn.canRetry);
+    expect((await ctx.app.inject({ method: 'POST', url: url + '/turns/' + failed.id + '/decision',
+      payload: { decision: 'skip' } })).statusCode).toBe(200);
     await vi.waitFor(async () => expect(await read()).toMatchObject({ status: 'complete', reportOutcome: 'unresolved', canHandoff: false }));
     makingPlan = true;
     expect((await start()).statusCode).toBe(200);

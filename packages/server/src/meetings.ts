@@ -41,6 +41,7 @@ type Actor = z.infer<typeof actorSchema>;
 type Status = 'draft' | 'organizing' | 'running' | 'paused' | 'failed' | 'complete';
 type MeetingAction = 'organize' | 'discuss' | 'summarize' | 'clarify' | 'invite';
 type Invitation = z.infer<typeof meetingInviteSchema> & { actor: string };
+type TurnDecision = 'retry' | 'skip';
 
 export interface MeetingTurn {
   id: string;
@@ -52,6 +53,9 @@ export interface MeetingTurn {
   error?: string;
   diagnostic?: AgentRunResult['diagnostic'] | { kind: 'format' };
   attempts?: number;
+  retryPending?: boolean;
+  canRetry?: boolean;
+  skipped?: boolean;
   reasoning?: ReasoningReceipt;
   role: 'meeting';
   lane: string;
@@ -142,6 +146,7 @@ export class Meetings {
   private readonly writes = new Map<string, Promise<Meeting>>();
   private readonly removing = new Set<string>();
   private readonly progress = new Map<string, string>();
+  private readonly turnDecisions = new Map<string, { meetingId: string; decide: (decision: TurnDecision) => void }>();
 
   constructor(
     private readonly dataRoot: string,
@@ -201,7 +206,8 @@ export class Meetings {
     if (!room) throw new MeetingError('未找到该会议。', 404);
     const runHandoff = runHandoffFor(room);
     return { ...room, runHandoff, canHandoff: runHandoff === 'confirmed', needsAdjudication: Boolean(pendingAdjudication(room) || unresolvedQuestion(room)),
-      turns: room.turns.map((turn) => ({ ...turn, progress: this.progress.get(turn.id) })) };
+      turns: room.turns.map((turn) => ({ ...turn, progress: this.progress.get(turn.id),
+        canRetry: turn.status === 'failed' && this.turnDecisions.has(turn.id) })) };
   }
 
   get activity(): MeetingTurn[] {
@@ -323,6 +329,15 @@ export class Meetings {
     await this.runner.cancel?.({ runId: id }).catch(() => 0);
     await task.done;
     return this.get(id);
+  }
+
+  decideTurn(id: string, turnId: string, decision: TurnDecision): { ok: true } {
+    this.assertWritable(id);
+    if (!this.get(id).turns.some((turn) => turn.id === turnId)) throw new MeetingError('未找到该会议调用。', 404);
+    const waiting = this.turnDecisions.get(turnId);
+    if (!waiting || waiting.meetingId !== id) throw new MeetingError('该调用已处理，请刷新会议。');
+    waiting.decide(decision);
+    return { ok: true };
   }
 
   async remove(id: string): Promise<void> {
@@ -505,7 +520,7 @@ export class Meetings {
       },
       call: (speaker, title, description, prompt, schema, cold) => this.turn(prepared,
         speaker === 'host' ? prepared.host : speaker, speaker === 'host' ? '主持人' : speaker.name,
-        title, description, prompt, schema, signal, undefined, cold),
+        title, description, prompt, schema, signal, undefined, cold, true),
     });
     await this.update(room.id, async (draft) => {
       signal.throwIfAborted();
@@ -589,41 +604,97 @@ export class Meetings {
     });
   }
 
+  private waitForTurnDecision(meetingId: string, turnId: string, signal: AbortSignal): Promise<TurnDecision> {
+    signal.throwIfAborted();
+    return new Promise((resolve, reject) => {
+      const clean = () => {
+        this.turnDecisions.delete(turnId);
+        signal.removeEventListener('abort', abort);
+      };
+      const abort = () => {
+        clean();
+        reject(signal.reason);
+      };
+      signal.addEventListener('abort', abort, { once: true });
+      this.turnDecisions.set(turnId, { meetingId, decide: (decision) => { clean(); resolve(decision); } });
+      this.notify(meetingId);
+    });
+  }
+
   private async turn<T>(room: Meeting, actor: Actor, lane: string, title: string, description: string, prompt: string,
     schema: z.ZodType<T, z.ZodTypeDef, unknown>, signal: AbortSignal,
-    read?: (responses: string[], diagnostic: string) => T, cold = false): Promise<T> {
-    signal.throwIfAborted();
-    const id = 'turn-' + randomUUID();
-    const profile = this.agent(actor);
+    read?: (responses: string[], diagnostic: string) => T, cold = false, resume = false): Promise<T> {
     const speakerKind = 'name' in actor ? 'member' : 'host';
-    const sharedSession = profile.cliModelCatalog === 'opencode';
-    const model = await this.resolveReasoning(profile, actor.model ?? profile.defaultModel, room.workspaceRoot);
-    const selectedModel = actor.model ?? model?.id ?? profile.defaultModel;
-    const sessionScope = [speakerKind, lane, actor.agentId, actor.model, ...(cold ? ['independent', room.round] : [])];
-    const sessionLane = createHash('sha256').update(JSON.stringify(sessionScope)).digest('hex').slice(0, 24);
-    const previous = sharedSession && !cold ? this.get(room.id).turns.slice().reverse().find((entry) => entry.sessionId && !entry.title.startsWith('独立评审 · ') &&
-      entry.speakerKind === speakerKind && entry.lane === lane && entry.agentId === actor.agentId &&
-      (entry.model === selectedModel || entry.model === actor.model)) : undefined;
-    let sessionId = previous?.sessionId;
+    const pending = resume ? this.get(room.id).turns.slice().reverse().find((entry) => (entry.retryPending || entry.skipped) &&
+      entry.round === room.round && entry.title === title && entry.lane === lane && entry.speakerKind === speakerKind) : undefined;
+    if (pending?.skipped) throw new MeetingError(pending.error ?? '已跳过会议调用。');
+    const id = pending?.id ?? 'turn-' + randomUUID();
+    let failure = pending ? new MeetingError(pending.error ?? '会议调用失败。') : undefined;
+    for (;;) {
+      if (failure) {
+        if (await this.waitForTurnDecision(room.id, id, signal) === 'skip') {
+          await this.update(room.id, (draft) => {
+            const entry = draft.turns.find((turn) => turn.id === id)!;
+            entry.retryPending = undefined;
+            entry.skipped = true;
+          });
+          throw failure;
+        }
+      }
+      try {
+        return await this.attemptTurn(room, actor, { id, lane, title, description, speakerKind }, prompt, schema, signal, read, cold);
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!this.get(room.id).turns.find((turn) => turn.id === id)?.retryPending) throw error;
+        failure = new MeetingError((error as Error).message);
+      }
+    }
+  }
+
+  private async attemptTurn<T>(room: Meeting, actor: Actor, call: Pick<MeetingTurn, 'id' | 'lane' | 'title' | 'description' | 'speakerKind'>,
+    prompt: string, schema: z.ZodType<T, z.ZodTypeDef, unknown>, signal: AbortSignal,
+    read: ((responses: string[], diagnostic: string) => T) | undefined, cold: boolean): Promise<T> {
+    const { id, lane, title, speakerKind } = call;
+    let sessionId: string | undefined;
     let error: string | undefined;
     let diagnostic: MeetingTurn['diagnostic'];
     let attempts = 1;
-    const depth = chooseReasoning(model, actor.reasoning, cold || title === '组织会议角色');
-    let reasoning = depth.receipt;
     await this.update(room.id, (draft) => {
       signal.throwIfAborted();
-      draft.turns.push({
-        id, runId: room.id, runTitle: room.title, agentId: actor.agentId, model: selectedModel,
-        role: 'meeting', lane, round: room.round || undefined, speakerKind,
-        title, description, reasoning, startedAt: draft.updatedAt, status: 'running',
-      });
+      const existing = draft.turns.find((turn) => turn.id === id);
+      if (existing) attempts += existing.attempts ?? 1;
+      const started: MeetingTurn = {
+        ...call, runId: room.id, runTitle: room.title, agentId: actor.agentId, model: actor.model,
+        role: 'meeting', round: room.round || undefined, startedAt: draft.updatedAt, status: 'running',
+        attempts: attempts > 1 ? attempts : undefined,
+      };
+      if (existing) draft.turns[draft.turns.indexOf(existing)] = started;
+      else draft.turns.push(started);
     });
     let status: MeetingTurn['status'] = 'failed';
     let lastUpdate = 0;
     try {
+      const profile = this.agent(actor);
+      const sharedSession = profile.cliModelCatalog === 'opencode';
+      const model = await this.resolveReasoning(profile, actor.model ?? profile.defaultModel, room.workspaceRoot);
+      const selectedModel = actor.model ?? model?.id ?? profile.defaultModel;
+      const depth = chooseReasoning(model, actor.reasoning, cold || title === '组织会议角色');
+      let reasoning = depth.receipt;
+      await this.update(room.id, (draft) => {
+        signal.throwIfAborted();
+        const entry = draft.turns.find((turn) => turn.id === id)!;
+        entry.model = selectedModel;
+        entry.reasoning = reasoning;
+      });
+      const sessionScope = [speakerKind, lane, actor.agentId, actor.model, ...(cold ? ['independent', room.round] : [])];
+      const sessionLane = createHash('sha256').update(JSON.stringify(sessionScope)).digest('hex').slice(0, 24);
+      const previous = sharedSession && !cold ? this.get(room.id).turns.slice().reverse().find((entry) => entry.id !== id &&
+        entry.sessionId && !entry.title.startsWith('独立评审 · ') && entry.speakerKind === speakerKind &&
+        entry.lane === lane && entry.agentId === actor.agentId && (entry.model === selectedModel || entry.model === actor.model)) : undefined;
+      sessionId = previous?.sessionId;
       const cwd = sharedSession
         ? await this.path(room.workspaceRoot, room.id, 'agents', sessionLane)
-        : await this.path(room.workspaceRoot, room.id, 'turns', id);
+        : await this.path(room.workspaceRoot, room.id, 'turns', id, ...(attempts > 1 ? ['retry-' + attempts] : []));
       await mkdir(cwd, { recursive: true });
       const request = (text: string) => runTextTurn(this.runner, profile, {
         runId: room.id, nodeId: id, prompt: text, model: selectedModel, reasoningEffort: reasoning.level, cwd, signal, sessionId, timeoutMs: profile.timeoutMs,
@@ -680,6 +751,7 @@ export class Meetings {
         entry.sessionId = sessionId;
         entry.error = signal.aborted ? undefined : error;
         entry.diagnostic = signal.aborted ? undefined : diagnostic;
+        entry.retryPending = entry.status === 'failed' ? true : undefined;
         entry.attempts = attempts > 1 ? attempts : undefined;
         entry.finishedAt = draft.updatedAt;
       });

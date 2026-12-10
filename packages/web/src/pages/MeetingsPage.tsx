@@ -18,7 +18,7 @@ import { Card } from '../components/ui/Card';
 import { MarkdownDocument, MarkdownText } from '../components/ui/MarkdownDocument';
 import { ReadableReply } from '../components/ui/ReadableReply';
 import { Notice, PageHeading, PanelHeading, SearchControl, WorkspaceTabs } from '../components/ui/Workspace';
-import { createMeeting, fetchAgents, fetchInterview, fetchMeeting, fetchMeetings, fetchRuntime, inviteMeetingMember, meetingAction, sendMeetingNote, updateMeeting } from '../lib/api';
+import { createMeeting, decideMeetingTurn, fetchAgents, fetchInterview, fetchMeeting, fetchMeetings, fetchRuntime, inviteMeetingMember, meetingAction, sendMeetingNote, updateMeeting } from '../lib/api';
 import { cn } from '../lib/cn';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
 import { usePageTitle } from '../lib/use-page-title';
@@ -203,8 +203,9 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
 
   if (!room) return <Notice tone={loading ? 'loading' : 'error'}>{loading ? '正在读取会议…' : '无法读取这场会议。'}</Notice>;
   const reportUrl = '/api/meetings/' + id + '/report';
-  const tabs = rooms.map((tab) => tab.id === 'adjudication' && room.needsAdjudication ?
-    { ...tab, indicator: '待处理' } : tab);
+  const hasFailedCall = room.turns.some((turn) => turn.canRetry);
+  const tabs = rooms.map((tab) => (tab.id === 'adjudication' && room.needsAdjudication) || (tab.id === 'flow' && hasFailedCall)
+    ? { ...tab, indicator: '待处理' } : tab);
   function selectSpeaker(voice: MeetingSpeaker | null) {
     setSpeaker(voice);
     setView('discussion');
@@ -279,6 +280,10 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
           </div>
           {view === 'flow' && <MeetingFlow room={room} catalogue={agents} intervals={intervals} speaker={speaker} picked={picked}
             onSpeaker={(voice) => { setPicked(null); selectSpeaker(voice); }}
+            onDecision={async (turnId, decision) => {
+              try { await decideMeetingTurn(id, turnId, decision); }
+              finally { reload(); }
+            }}
             onTurn={(turnId) => {
               setPicked(turnId);
               const turn = intervals.find((item) => item.id === turnId);
