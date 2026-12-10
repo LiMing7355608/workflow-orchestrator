@@ -154,6 +154,15 @@ export function meetingAction(id: string, action: 'organize' | 'discuss' | 'summ
   return operation<MeetingView>('/api/meetings/' + encodeURIComponent(id) + '/' + action, 'POST');
 }
 
+export function decideMeetingTurn(id: string, turnId: string, decision: import('../types/operations').MeetingTurnDecision) {
+  return operation<{ ok: true }>('/api/meetings/' + encodeURIComponent(id) + '/turns/' + encodeURIComponent(turnId) + '/decision',
+    'POST', { decision });
+}
+
+export function startMeetingExecution(id: string) {
+  return operation<{ id: string }>('/api/meetings/' + encodeURIComponent(id) + '/start-execution', 'POST');
+}
+
 export function sendMeetingNote(id: string, text: string, interrupt = false) {
   return operation<MeetingView>('/api/meetings/' + encodeURIComponent(id) + (interrupt ? '/interrupt' : '/note'), 'POST', { text });
 }

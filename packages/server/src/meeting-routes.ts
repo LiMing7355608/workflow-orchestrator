@@ -1,10 +1,13 @@
 import { realpath } from 'node:fs/promises';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import { createMeetingSchema, MeetingError, meetingInviteSchema, meetingNoteSchema, updateMeetingSchema, type Meetings } from './meetings.js';
 import { adjudicationReplySchema } from './meeting-adjudication.js';
 
+const turnDecision = z.object({ decision: z.enum(['retry', 'skip']) });
+
 export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, actor: (headers: FastifyRequest['headers']) => string, specRoot: (id: string) => string | undefined,
-  linkedRun: (room: ReturnType<Meetings['get']>) => string | undefined) {
+  executionLinks: (room: ReturnType<Meetings['get']>) => { linkedRunId?: string; earlyExecutionRunId?: string }) {
   async function respond<T>(reply: FastifyReply, action: () => T | Promise<T>) {
     try { return await action(); }
     catch (error) {
@@ -29,7 +32,7 @@ export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, 
   app.get<{ Params: { id: string } }>('/api/meetings/:id', (request, reply) =>
     respond(reply, () => {
       const room = meetings.get(request.params.id);
-      return { ...room, linkedRunId: linkedRun(room) };
+      return { ...room, ...executionLinks(room) };
     }));
   app.delete<{ Params: { id: string } }>('/api/meetings/:id', (request, reply) =>
     respond(reply, async () => {
@@ -70,6 +73,11 @@ export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, 
   }
   app.post<{ Params: { id: string } }>('/api/meetings/:id/pause', (request, reply) =>
     respond(reply, () => meetings.pause(request.params.id)));
+  app.post<{ Params: { id: string; turnId: string } }>('/api/meetings/:id/turns/:turnId/decision', (request, reply) => {
+    const input = turnDecision.safeParse(request.body);
+    if (!input.success) return reply.code(400).send({ message: '请选择重试或跳过该调用。' });
+    return respond(reply, () => meetings.decideTurn(request.params.id, request.params.turnId, input.data.decision));
+  });
   app.get<{ Params: { id: string } }>('/api/meetings/:id/report', (request, reply) => respond(reply, () => {
     const room = meetings.get(request.params.id);
     if (!room.report) return reply.code(404).send({ message: '该会议尚未产出方案。' });
