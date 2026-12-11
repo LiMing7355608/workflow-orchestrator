@@ -24,8 +24,8 @@ export function WorkspaceReadinessPanel({ root, disabled, onBlocked }: {
     </div>
     <div aria-live="polite" className="mt-1 space-y-1.5 leading-5 text-muted">
       {result === null && <p>暂时无法检查，不能确认环境就绪。</p>}
-      {result === undefined && <p>派发前检查目录、Git 和依赖线索。不安装依赖，不运行项目命令。</p>}
-      {result && <ul className="space-y-1.5">
+      {result === undefined && <p>检查目录访问、运行时、依赖锁文件与测试入口。不安装依赖，不运行项目命令。</p>}
+      {result && <><p>这是静态检查，不等同于开跑或通过验收。</p><ul className="space-y-1.5">
         {result.checks.map(check => {
           const Icon = check.status === 'observed' ? CircleCheck : check.status === 'blocked' ? CircleAlert : Info;
           return <li key={check.label} data-workspace-check={check.status} className="flex items-start gap-1.5 [overflow-wrap:anywhere]">
@@ -33,7 +33,7 @@ export function WorkspaceReadinessPanel({ root, disabled, onBlocked }: {
             <span><strong className="text-ink">{check.label}：</strong>{check.detail}</span>
           </li>;
         })}
-      </ul>}
+      </ul></>}
     </div>
   </section>;
 }

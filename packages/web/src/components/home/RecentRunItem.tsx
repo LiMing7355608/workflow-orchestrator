@@ -1,5 +1,6 @@
 import { ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { runRecordHref } from '../../lib/failure-location';
 import { formatRelativeTime } from '../../lib/format';
 import type { WorkflowRunSummary } from '../../types/workflow';
 import { Progress } from '../ui/Progress';
@@ -17,10 +18,10 @@ function progressTone(
   return 'blue';
 }
 
-export function RecentRunItem({ run }: { run: WorkflowRunSummary }) {
+export function RecentRunItem({ run, demo = false }: { run: WorkflowRunSummary; demo?: boolean }) {
   return (
     <Link
-      to={`/runs/${run.id}`}
+      to={runRecordHref(run, demo)}
       className="group flex items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-subtle/50"
     >
       <div className="min-w-0 flex-1">

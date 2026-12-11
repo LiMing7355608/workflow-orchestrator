@@ -634,6 +634,45 @@ export class GitWorktreeWorkspace implements WorkspacePort {
   }
 
   /**
+   * Prove the prefix from the pinned base, not just ancestry of the sources.
+   * An ordinary/manual merge, extra commit or different source order cannot
+   * stand in for an orchestrator operation.
+   */
+  private async mergedPrefix(
+    dir: string,
+    current: string,
+    base: string,
+    previous: string | undefined,
+    sources: ReadonlyArray<{ nodeId: string; commit: string }>,
+    messageFor: (nodeId: string, index: number) => string,
+  ): Promise<number | undefined> {
+    const history = await this.gitRun([
+      'rev-list', '--first-parent', '--reverse', '--max-count=' + (sources.length + 1), base + '..' + current,
+    ], dir);
+    if (!history.ok) return undefined;
+    const commits = history.stdout.trim().split(/\r?\n/).filter(Boolean);
+    if (commits.length > sources.length || (previous && previous !== base && !commits.includes(previous))) return undefined;
+    let checked = 0;
+    let parent = base;
+    let count = 0;
+    for (const { nodeId, commit } of sources) {
+      // Git legitimately makes no commit if the source was already included.
+      const ancestor = await this.gitRun(['merge-base', '--is-ancestor', commit, parent], dir);
+      if (!ancestor.ok) {
+        const next = commits[checked];
+        if (!next) break;
+        const details = await this.gitRun(['show', '-s', '--format=%P%n%B', next], dir);
+        const expected = parent + ' ' + commit + '\n' + messageFor(nodeId, count);
+        if (!details.ok || details.stdout.replace(/\r\n/g, '\n').trimEnd() !== expected) return undefined;
+        parent = next;
+        checked += 1;
+      }
+      count += 1;
+    }
+    return parent === current && checked === commits.length ? count : undefined;
+  }
+
+  /**
    * 合并节点分支到集成分支。
    *
    * 全程走 `execFile` 调真实 git，不解析、不臆造：
@@ -678,30 +717,46 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     const integrationRef = `refs/orchestrator/integration/${runId}/commit`;
     const current = await this.commitAt(`refs/heads/${targetBranch}`);
     const previous = await this.commitAt(integrationRef);
-    if (previous && current !== previous) {
-      return { ok: false, branch: targetBranch, conflicts: [], merged, reason: '集成分支有手动提交，请确认后再合并' };
+    const mergeHead = await this.gitRun(['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'], dir);
+    if (mergeHead.ok || !current) {
+      return { ok: false, branch: targetBranch, conflicts: [], merged, reason: '集成工作区的 Git 状态需核对；已保留现场。' };
     }
-    // Git publication and the event journal are separate durable writes. Recover the
-    // exact result of a completed operation without resetting the integration branch.
+    // Keep the v1 receipt key to reuse receipts written by older releases.
     const digest = createHash('sha256').update(JSON.stringify(['merge-v1', targetBranch, runBase, sources])).digest('hex');
     const receiptRef = 'refs/orchestrator/integration/' + runId + '/receipts/' + digest;
-    if (runBase && current && current === previous && (await this.commitAt(receiptRef)) === current) {
+    const messageFor = (nodeId: string, index: number) =>
+      'merge ' + this.branchOf(runId, nodeId) + '\n\nWorkflow-Integration: ' + digest + '/' + (index + 1);
+    if (runBase && current === previous && (await this.commitAt(receiptRef)) === current) {
       return { ok: true, branch: targetBranch, merged: sources.map(({ nodeId }) => nodeId), commit: current };
     }
-    if (runBase && (previous || current === runBase)) {
+    // A Git commit can land before either the checkpoint or the receipt write.
+    // Reuse only exact commits made for this ordered input set; never infer success
+    // from a branch label or presence of its files.
+    const prefix = runBase && current !== runBase
+      ? await this.mergedPrefix(dir, current, runBase, previous, sources, messageFor)
+      : undefined;
+    if (prefix === undefined && ((previous && previous !== current) || (runBase && !previous && current !== runBase))) {
+      return { ok: false, branch: targetBranch, conflicts: [], merged, reason: '无法确认集成分支的中断进度，可能有手动提交。请核对 Git 历史；已保留现场。' };
+    }
+    if (prefix !== undefined) {
+      const recorded = await this.gitRun(['update-ref', integrationRef, current, previous ?? ''], dir);
+      if (!recorded.ok) return { ok: false, branch: targetBranch, conflicts: [], merged, reason: recorded.stderr.trim() };
+      merged.push(...sources.slice(0, prefix).map(({ nodeId }) => nodeId));
+    } else if (runBase && current !== runBase) {
       const reset = await this.gitRun(['reset', '--keep', runBase], dir);
       if (!reset.ok) {
         return { ok: false, branch: targetBranch, conflicts: [], merged, reason: reset.stderr.trim() };
       }
-      const recorded = await this.gitRun(['update-ref', integrationRef, runBase], dir);
+      const recorded = await this.gitRun(['update-ref', integrationRef, runBase, previous ?? ''], dir);
       if (!recorded.ok) {
         return { ok: false, branch: targetBranch, conflicts: [], merged, reason: recorded.stderr.trim() };
       }
     }
 
-    for (const { nodeId, commit } of sources) {
+    for (let index = prefix ?? 0; index < sources.length; index += 1) {
+      const { nodeId, commit } = sources[index]!;
       const nodeBranch = this.branchOf(runId, nodeId);
-      const result = await this.gitRun(['merge', '--no-ff', commit, '-m', `merge ${nodeBranch}`], dir);
+      const result = await this.gitRun(['merge', '--no-ff', commit, '-m', messageFor(nodeId, index)], dir);
       if (result.ok) {
         merged.push(nodeId);
         const recorded = await this.gitRun(['update-ref', integrationRef, 'HEAD'], dir);

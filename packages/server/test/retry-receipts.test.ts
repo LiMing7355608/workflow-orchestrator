@@ -10,11 +10,11 @@ const id='run-operation-receipt',nodeId='fix',url='/api/runs/'+id,route=url+'/no
 let root='',ctx:AppContext|undefined;
 const at=()=>new Date().toISOString();
 afterEach(async()=>{await ctx?.app.close();ctx=undefined;if(root)await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});root='';vi.unstubAllEnvs();});
-async function open(runner?:AgentRunner,githubFetch?:typeof fetch){
+async function open(runner?:AgentRunner){
   if(!root)root=await mkdtemp(join(tmpdir(),'wf-retry-receipt-'));
   vi.stubEnv('AGENT_RUNNER','mock');vi.stubEnv('AGENT_WORKSPACE','temp');vi.stubEnv('AGENT_ARTIFACT_DIR',join(root,'artifacts'));
   vi.stubEnv('AGENT_WORKTREE_DIR',join(root,'worktrees'));
-  ctx=await buildApp({logger:false,logPath:join(root,'journal.jsonl'),runner,githubFetch,...(!runner&&{catalog:[]})});return ctx;
+  ctx=await buildApp({logger:false,logPath:join(root,'journal.jsonl'),runner,...(!runner&&{catalog:[]})});return ctx;
 }
 async function seed(){
   const {store}=ctx!;
@@ -43,16 +43,13 @@ it('HTTP: concurrent confirmations and post-restart replays never start a second
   expect((await post(url+'/retry-failed',body)).json()).toMatchObject({reused:true,receipt});
   expect(calls).toBe(1);expect(ctx!.store.eventsForRun(id).filter(e=>e.type==='node.reset')).toHaveLength(1);
 },15000);
-it('HTTP: a failed PR guard is recorded as failed, without reset or automatic redelivery',async()=>{
-  const fetcher=vi.fn<typeof fetch>(async()=>{throw Error('offline');});
-  await open(undefined,fetcher);await seed();
-  const prGuard={url:'https://github.com/org/project/pull/7',headSha:'a'.repeat(40),signal:'ci'};
-  expect((await post('/api/github/pull-bindings',{url:prGuard.url,headSha:prGuard.headSha,runId:id,nodeId})).statusCode).toBe(200);
-  const body={nodeId,previewToken:await preview(),requestId:randomUUID(),prGuard};
-  const first=await post(url+'/retry-failed',body);expect(first.json()).toMatchObject({ok:false,receipt:{state:'failed',signal:'ci'}});
-  const n=fetcher.mock.calls.length;expect(n).toBeGreaterThan(0);
-  expect((await post(url+'/retry-failed',body)).json()).toMatchObject({reused:true,receipt:{state:'failed'}});
-  expect(fetcher).toHaveBeenCalledTimes(n);expect(ctx!.store.eventsForRun(id).filter(e=>e.type==='node.reset')).toHaveLength(0);
+it('removed GitHub routes cannot read PRs or dispatch local retries',async()=>{
+  await open();await seed();
+  expect((await ctx!.app.inject('/api/github/pr-checks?url=https://github.com/org/project/pull/7')).statusCode).toBe(404);
+  expect((await post('/api/github/pull-bindings/handoff',{})).statusCode).toBe(404);
+  const body={nodeId,previewToken:await preview(),requestId:randomUUID(),prGuard:{url:'https://github.com/org/project/pull/7',headSha:'a'.repeat(40),signal:'ci'}};
+  expect((await post(url+'/retry-failed',body)).statusCode).toBe(400);
+  expect(ctx!.store.eventsForRun(id).filter(e=>e.type==='node.reset')).toHaveLength(0);
 });
 it('a new process treats an orphaned running receipt as unknown, never runs work from a duplicate ID, and does not invent a final outcome',async()=>{
   root=await mkdtemp(join(tmpdir(),'wf-orphaned-receipt-'));

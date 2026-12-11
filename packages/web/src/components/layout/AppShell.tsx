@@ -1,7 +1,7 @@
 import { BrandMark } from './BrandMark';
 import { Suspense } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
-import { Notice } from '../ui/Workspace';
+import { WorkspaceLoading } from '../ui/WorkspaceLoading';
 import { SidebarSplitter } from './SidebarSplitter';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
@@ -11,6 +11,7 @@ import './desktop-chrome.css';
 declare global {
   interface Window {
     orchestratorDesktop?: {
+      openLocalDelivery?: (runId:string,revision:string)=>Promise<boolean>;
       isDesktop: true;
       getSidebarWidth?: () => Promise<number | null>;
       setSidebarWidth?: (width: number) => Promise<void>;
@@ -53,7 +54,7 @@ export function AppShell() {
               : 'min-h-[calc(100vh-56px)]'
           }
         >
-          <Suspense fallback={<div className="studio-page"><Notice tone="loading">正在打开工作区…</Notice></div>}>
+          <Suspense fallback={<WorkspaceLoading label="正在打开工作区…" />}>
             <Outlet />
           </Suspense>
         </main>

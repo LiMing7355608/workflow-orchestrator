@@ -24,6 +24,10 @@ const require = createRequire(import.meta.url);
 const useRemoteChecksums = process.env.electron_use_remote_checksums ||
   process.env.npm_config_electron_use_remote_checksums;
 const extraResources = ['server', 'web'].map((name) => join(desktopRoot, 'resources', name));
+if (process.platform === 'win32') extraResources.push(
+  join(desktopRoot, 'dist', 'launch-glyph.exe'),
+  join(desktopRoot, 'branding', 'workflow-waveball-mono.ico'),
+);
 
 function restoreResourceLinks(source, destination) {
   for (const entry of readdirSync(source, { withFileTypes: true })) {
@@ -43,6 +47,7 @@ const appPaths = await packager({
   out: join(desktopRoot, 'out'),
   name: appName,
   executableName: 'workflow-orchestrator',
+  ...(process.platform === 'win32' && { icon: join(desktopRoot, 'branding', 'workflow-waveball-mono.ico') }),
   platform: process.platform,
   arch: process.arch,
   asar: true,
@@ -86,6 +91,8 @@ const appPaths = await packager({
   ignore: [
     /^\/src($|\/)/,
     /^\/scripts($|\/)/,
+    /^\/branding($|\/)/,
+    /^\/dist\/launch-glyph\.exe$/,
     /^\/resources($|\/)/,
     /^\/out($|\/)/,
     /^\/forge\.config\.ts$/,

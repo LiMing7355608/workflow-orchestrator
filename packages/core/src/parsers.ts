@@ -45,6 +45,8 @@ export interface AgentUsage {
 
 export interface AgentEvent {
   kind: AgentEventKind;
+  /** Only set on requested user-visible answer text from a known field. */
+  publicText?: true;
   toolPhase?: 'tool_started' | 'tool_completed' | 'tool_failed';
   toolCallId?: string;
   /** text / thinking / result / error 的正文；tool 事件里存入参摘要或工具描述 */
@@ -412,7 +414,7 @@ function createLineParser(handle: (line: string) => AgentEvent[]): AgentOutputPa
  * claude-stream-json：Claude Code / Qoder 的 --output-format stream-json
  * ------------------------------------------------------------------ */
 
-function handleClaudeLine(line: string): AgentEvent[] {
+function handleClaudeLine(line: string, markAnswer: boolean): AgentEvent[] {
   const record = parseLineObject(line);
   if (!record) {
     return [textEvent(line)];
@@ -441,7 +443,7 @@ function handleClaudeLine(line: string): AgentEvent[] {
       if (blockType === 'text') {
         const value = readDelta(item, 'text');
         if (value) {
-          events.push({ kind: 'text', text: value });
+          events.push({ kind: 'text', text: value, ...(markAnswer && type === 'assistant' ? { publicText: true as const } : {}) });
         }
         continue;
       }
@@ -478,7 +480,7 @@ function handleClaudeLine(line: string): AgentEvent[] {
         ? message.content
         : readString(record, 'text', 'result');
     if (plain && plain.trim()) {
-      events.push({ kind: 'text', text: plain });
+      events.push({ kind: 'text', text: plain, ...(markAnswer && type === 'assistant' ? { publicText: true as const } : {}) });
     }
 
     const usage = extractUsage(message, record);
@@ -539,7 +541,7 @@ function handleClaudeLine(line: string): AgentEvent[] {
  * codex-json：codex exec --json
  * ------------------------------------------------------------------ */
 
-function handleCodexLine(line: string): AgentEvent[] {
+function handleCodexLine(line: string, markAnswer: boolean): AgentEvent[] {
   const record = parseLineObject(line);
   if (!record) {
     return [textEvent(line)];
@@ -588,7 +590,7 @@ function handleCodexLine(line: string): AgentEvent[] {
 
       if (itemType === 'agent_message') {
         const delta = readDelta(item, 'text','message','content') ?? value;
-        return delta ? [{ kind: 'text', text: delta }] : [];
+        return delta ? [{ kind: 'text', text: delta, ...(markAnswer ? { publicText: true as const } : {}) }] : [];
       }
       if (itemType === 'reasoning' || itemType === 'reasoning_summary') {
         // codex 的推理摘要曾经混在 agent_message 里一起当正文：它是模型在
@@ -635,7 +637,7 @@ function handleCodexLine(line: string): AgentEvent[] {
     // ---- 老格式（msg.type） ----
     case 'agent_message': {
       const value = readString(msg, 'message', 'text') ?? readString(record, 'text', 'message');
-      return value ? [{ kind: 'text', text: value }] : [textEvent(line)];
+      return value ? [{ kind: 'text', text: value, ...(markAnswer ? { publicText: true as const } : {}) }] : [textEvent(line)];
     }
 
     case 'agent_reasoning': {
@@ -672,7 +674,7 @@ function handleCodexLine(line: string): AgentEvent[] {
  * opencode-json：opencode run --format json
  * ------------------------------------------------------------------ */
 
-function handleOpencodeLine(line: string): AgentEvent[] {
+function handleOpencodeLine(line: string, markAnswer: boolean): AgentEvent[] {
   const record = parseLineObject(line);
   if (!record) {
     return [textEvent(line)];
@@ -695,7 +697,7 @@ function handleOpencodeLine(line: string): AgentEvent[] {
       // 就会把模型的自我推演当成回答铺进时间线
       const reasoning =
         readString(part, 'type') === 'reasoning' || readString(record, 'subtype') === 'reasoning';
-      return [{ kind: reasoning ? 'thinking' : 'text', text: value }];
+      return [{ kind: reasoning ? 'thinking' : 'text', text: value, ...(markAnswer && !reasoning ? { publicText: true as const } : {}) }];
     }
 
     case 'reasoning': {
@@ -739,7 +741,7 @@ function handleOpencodeLine(line: string): AgentEvent[] {
  * dsh-json：DeepSeek Harness headless --json（自有格式）
  * ------------------------------------------------------------------ */
 
-function handleDshLine(line: string): AgentEvent[] {
+function handleDshLine(line: string, markAnswer: boolean): AgentEvent[] {
   const record = parseLineObject(line);
   if (!record) {
     return [textEvent(line)];
@@ -754,7 +756,7 @@ function handleDshLine(line: string): AgentEvent[] {
 
     case 'text': {
       const value = readDelta(record, 'text', 'content', 'delta');
-      return value ? [{ kind: 'text', text: value }] : [textEvent(line)];
+      return value ? [{ kind: 'text', text: value, ...(markAnswer ? { publicText: true as const } : {}) }] : [textEvent(line)];
     }
 
     case 'tool_call':
@@ -947,16 +949,16 @@ function createPlainParser(): AgentOutputParser {
  * 旧数据），parser 字段未必在编译期类型内。认不出来就当纯文本，绝不因为
  * 一个拼错的 id 让 Agent 的输出整段消失。
  */
-export function createParser(id: AgentParserId): AgentOutputParser {
+export function createParser(id: AgentParserId, markPublicAnswer = false): AgentOutputParser {
   switch (id) {
     case 'claude-stream-json':
-      return createLineParser(handleClaudeLine);
+      return createLineParser((line) => handleClaudeLine(line, markPublicAnswer));
     case 'codex-json':
-      return createLineParser(handleCodexLine);
+      return createLineParser((line) => handleCodexLine(line, markPublicAnswer));
     case 'opencode-json':
-      return createLineParser(handleOpencodeLine);
+      return createLineParser((line) => handleOpencodeLine(line, markPublicAnswer));
     case 'dsh-json':
-      return createLineParser(handleDshLine);
+      return createLineParser((line) => handleDshLine(line, markPublicAnswer));
     case 'json-result':
       return createJsonResultParser();
     case 'plain':

@@ -10,7 +10,7 @@
  */
 
 export type {
-  ArtifactExpectation, ArtifactVerification, FieldScalar,
+  AcceptanceCase, ArtifactExpectation, ArtifactVerification, FieldScalar,
   ApprovalDecision,
   ApprovalRecord,
   ApprovalStatus,
@@ -139,6 +139,9 @@ export type {
   MergeResult,
   NodeArtifact,
   WorkspacePort,
+  AgentUsageReport,
+  AgentUsageRow,
+  TokenUsage,
 } from './execution.js';
 
 export { cliProcessStatusText } from './execution.js';

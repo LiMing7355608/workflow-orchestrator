@@ -36,3 +36,13 @@
  .entry-stat > div,.entry-stat-arrow { transition:none; }
  .entry-stat:is(:hover,:focus-visible) .entry-stat-arrow { transform:none; }
 }
+/* Ordered guide: direct links when a live run is available, no mock progress states. */
+.home-workflow-guide { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem 1rem; padding:.85rem 0; border-top:1px solid var(--color-line); }
+.home-workflow-label { color:var(--color-muted); font-size:var(--text-ui-label); font-weight:650; margin:0; }
+.home-workflow-guide ol { display:flex; align-items:center; flex-wrap:wrap; gap:.35rem .65rem; padding:0; margin:0; list-style:none; }
+.home-workflow-guide li { display:flex; align-items:center; gap:.65rem; }
+.home-workflow-step { display:inline-flex; align-items:center; gap:.36rem; min-height:2rem; padding:0 .4rem; border-radius:var(--radius-sm); color:var(--color-muted); font-size:var(--text-ui-body); white-space:nowrap; }
+a.home-workflow-step { color:var(--color-ink); text-decoration:underline; text-decoration-color:var(--color-line-strong); text-underline-offset:.2rem; }
+a.home-workflow-step:is(:hover,:focus-visible) { background:var(--color-accent-soft); color:var(--color-accent); }
+.home-workflow-step > svg,.home-workflow-arrow { width:.9rem; height:.9rem; flex:none; }
+.home-workflow-arrow { color:var(--color-passive); }

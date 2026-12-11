@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { monitorRoutePath } from '../src/components/monitor/MonitorConnections';
+import { activeMonitorLink, monitorPortPairs, monitorRoutePath } from '../src/components/monitor/MonitorConnections';
 
 describe('monitor route geometry', () => {
   it('connects same-row ports without a bend or endpoint drift', () => {
@@ -17,4 +17,25 @@ describe('monitor route geometry', () => {
     expect(handle2).toBeGreaterThanOrEqual(handle1!);
     expect(end).toBeGreaterThan(handle2!);
   });
+});
+
+it('merges hidden tasks only when their real endpoints match and never invents links for filtered rows', () => {
+  const port = (element: string, grouped: boolean, ...ids: string[]) => ({ element, grouped, ids });
+  const a = port('a', false, 'a'), rest = port('left-more', true, 'b', 'c', 'd', 'filtered');
+  const centerA = port('A', false, 'a'), centerB = port('B', false, 'b'), centerMore = port('right-more', true, 'c', 'd');
+  expect(monitorPortPairs([a, rest], [centerA, centerB, centerMore]).map(({ start, end, members }) =>
+    [start.element, end.element, members])).toEqual([
+    ['a', 'A', ['a']], ['left-more', 'B', ['b']], ['left-more', 'right-more', ['c', 'd']],
+  ]);
+  expect(monitorPortPairs([port('expanded', false, 'c')], [port('C', false, 'c')])[0]?.members).toEqual(['c']);
+});
+
+it('animates one real running route; selection never borrows activity from elsewhere', () => {
+  const paths = [{id:'finished',agent:'a',state:'completed'}, {id:'first',agent:'b',state:'running'},
+    {id:'second',agent:'c',state:'running'}] as const;
+  expect(activeMonitorLink(paths)).toBe('first');
+  expect(activeMonitorLink(paths, undefined, 'c')).toBe('second');
+  expect(activeMonitorLink(paths, 'finished')).toBeUndefined();
+  expect(activeMonitorLink(paths, undefined, 'a')).toBeUndefined();
+  expect(activeMonitorLink(paths, 'second', 'b')).toBe('second');
 });

@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GitWorktreeWorkspace } from '../src/workspace';
 
 /**
@@ -232,6 +232,69 @@ describe('GitWorktreeWorkspace.merge（真实 git）', () => {
     // 而目标仓库本身必须干净：worktree 一律不落在用户工程里
     expect(existsSync(join(root, '.worktrees'))).toBe(false);
   }, 20_000);
+
+  it.each(['checkpoint', 'receipt'] as const)('recovers an interrupted Git %s write without resetting or remerging committed sources', async (boundary) => {
+    const { root, worktreeRoot, workspace } = await createRepo();
+    const runId = 'run-write-gap';
+    const targetBranch = 'run/' + runId;
+    const request = { runId, targetBranch, nodeIds: ['first', 'second'] };
+    for (const nodeId of request.nodeIds) {
+      const dir = await workspace.prepare(runId, nodeId, []);
+      await writeFile(join(dir, nodeId + '.txt'), nodeId);
+      await workspace.publish(runId, nodeId);
+    }
+    const port = workspace as unknown as {
+      gitRun: (args: string[], cwd: string, timeout?: number, env?: NodeJS.ProcessEnv) =>
+        Promise<{ ok: boolean; stdout: string; stderr: string }>;
+    };
+    const real = port.gitRun.bind(port);
+    const original = vi.spyOn(port, 'gitRun').mockImplementation(async (...call) => {
+      const [args] = call;
+      if (args[0] === 'update-ref' && (boundary === 'checkpoint' ? args[1]!.endsWith('/commit') : args[1]!.includes('/receipts/'))) {
+        throw new Error('fixture interrupted after Git commit');
+      }
+      return real(...call);
+    });
+    try {
+      await expect(workspace.merge(request)).rejects.toThrow('fixture interrupted after Git commit');
+    } finally { original.mockRestore(); }
+
+    const published = (await git(root, ['rev-parse', targetBranch])).trim();
+    const reflog = () => git(root, ['reflog', 'show', '--format=%H %gs', targetBranch]);
+    const before = await reflog();
+    const restarted = new GitWorktreeWorkspace(root, worktreeRoot);
+    const result = await restarted.merge(request);
+    expect(result).toMatchObject({ ok: true, merged: request.nodeIds });
+    const after = await reflog();
+    if (boundary === 'checkpoint') {
+      expect(after.split('\n').slice(1).join('\n')).toBe(before);
+      expect(await git(root, ['rev-parse', targetBranch + '^1'])).toBe(published + '\n');
+    } else {
+      expect(after).toBe(before);
+      expect(result).toMatchObject({ commit: published });
+    }
+    await expect(restarted.merge(request)).resolves.toEqual(result);
+    expect(await reflog()).toBe(after);
+  }, 30_000);
+
+  it('does not treat a manually committed integration change as recovered', async () => {
+    const { root, worktreeRoot, workspace } = await createRepo();
+    const runId = 'run-manual-commit', targetBranch = 'run/' + runId;
+    const request = { runId, targetBranch, nodeIds: ['impl'] };
+    const dir = await workspace.prepare(runId, 'impl', []);
+    await writeFile(join(dir, 'result.txt'), 'result');
+    await workspace.publish(runId, 'impl');
+    expect((await workspace.merge(request)).ok).toBe(true);
+    const integration = integrationDirOf(worktreeRoot, runId);
+    await writeFile(join(integration, 'manual.txt'), 'manual');
+    await git(integration, ['add', 'manual.txt']);
+    await git(integration, ['commit', '-m', 'Manual change']);
+    const head = await git(integration, ['rev-parse', 'HEAD']);
+    const restarted = new GitWorktreeWorkspace(root, worktreeRoot);
+    expect(await restarted.merge(request)).toMatchObject({ ok: false, reason: expect.stringContaining('已保留现场') });
+    expect(await git(integration, ['rev-parse', 'HEAD'])).toBe(head);
+    expect(await readFile(join(integration, 'manual.txt'), 'utf8')).toBe('manual');
+  }, 30_000);
 
   it('does not reuse a cached integration or reset a clean worktree switched by the user', async () => {
     const { worktreeRoot, workspace } = await createRepo();

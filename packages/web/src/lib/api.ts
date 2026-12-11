@@ -19,6 +19,10 @@ import { getActor } from './identity';
 
 const API_BASE = '';
 
+export class HttpOperationError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
 async function operation<T>(path: string, method: 'GET' | 'POST' | 'DELETE', body?: unknown): Promise<T> {
   const response = await fetch(API_BASE + path, {
     method,
@@ -32,7 +36,7 @@ async function operation<T>(path: string, method: 'GET' | 'POST' | 'DELETE', bod
   const data = await response.json().catch(() => null) as (T & { message?: string; diagnostic?: { requestId?: string } }) | null;
   if (!response.ok || !data) {
     const message = data?.message ?? '操作失败，请检查本地服务后重试。';
-    throw new Error(data?.diagnostic?.requestId ? message + ' 请求 ID ' + data.diagnostic.requestId : message);
+    throw new HttpOperationError(data?.diagnostic?.requestId ? message + ' 请求 ID ' + data.diagnostic.requestId : message, response.status);
   }
   return data;
 }
@@ -138,6 +142,10 @@ export function sendRoleMessage(id: string, role: RunRole, text: string, expecte
   return operation<RoleDialogueView>(roleMessagesUrl(id, role), 'POST', { text, expectedAgentId });
 }
 
+export function submitRoleTurn(id: string, role: RunRole, request: { text: string; expectedAgentId: string; requestId: string }) {
+  return operation<{ turnId: string; accepted: true }>(roleMessagesUrl(id, role), 'POST', request);
+}
+
 export function fetchMeetings(signal?: AbortSignal, specId?: string) {
   return requestJson<MeetingSummary[]>('/api/meetings' + (specId ? '?specId=' + encodeURIComponent(specId) : ''), { signal });
 }
@@ -221,7 +229,7 @@ export function removeModelProvider(id: string) {
 async function requestJson<T>(
   path: string,
   init?: RequestInit,
-  acceptedStatus?: number,
+  acceptedStatus: number | readonly number[] = [],
 ): Promise<T | null> {
   try {
     // 用 Headers 而不是内联对象：把 init.headers 一并继承下来，
@@ -237,7 +245,7 @@ async function requestJson<T>(
     }
 
     const response = await fetch(`${API_BASE}${path}`, { ...init, headers });
-    if (!response.ok && response.status !== acceptedStatus) {
+    if (!response.ok && !(typeof acceptedStatus === 'number' ? [acceptedStatus] : acceptedStatus).includes(response.status)) {
       return null;
     }
     return (await response.json()) as T;
@@ -255,7 +263,7 @@ export function fetchWorkspaceReadiness(workspaceRoot: string): Promise<Workspac
 }
 
 export function fetchRuns(): Promise<WorkflowRunSummary[] | null> {
-  return requestJson<WorkflowRunSummary[]>('/api/runs');
+  return requestJson<WorkflowRunSummary[]>('/api/runs', { signal: AbortSignal.timeout(8_000) });
 }
 
 export function fetchRunDetail(
@@ -265,8 +273,8 @@ export function fetchRunDetail(
 }
 
 export function fetchRunDetailState(runId: string) {
-  return requestJson<WorkflowRunDetail | { error: 'run_workspace_unavailable'; workspaceRoot: string }>(
-    `/api/runs/${encodeURIComponent(runId)}`, undefined, 409,
+  return requestJson<WorkflowRunDetail | { error: 'run_workspace_unavailable'; workspaceRoot: string } | { error: 'run_not_found' }>(
+    `/api/runs/${encodeURIComponent(runId)}`, undefined, [404, 409],
   );
 }
 
@@ -348,7 +356,7 @@ export interface RuntimeInfo {
 }
 
 export function fetchRuntime(): Promise<RuntimeInfo | null> {
-  return requestJson<RuntimeInfo>('/api/runtime');
+  return requestJson<RuntimeInfo>('/api/runtime', { signal: AbortSignal.timeout(8_000) });
 }
 
 export interface PickDirectoryResult {
@@ -497,37 +505,6 @@ export interface NodeRetryPreview {
   nodes: { id: string; title: string; status: WorkflowRunDetail['nodes'][number]['status']; effect: 'retry' | 'invalidate' | 'wait' | 'preserve' }[];
 }
 
-export interface PullChecks {
-  repository: string; number: number; url: string; headSha: string;
-  state: 'open' | 'closed' | 'merged'; checkedAt: string; partial: boolean;
-  headRef?: string; reviewChanges?: number | null;
-  mergeability?: 'conflict' | 'mergeable' | 'unknown';
-  checks: { id: string; name: string; state: 'failed' | 'pending' | 'passed' | 'skipped' | 'unknown'; detail: string }[];
-}
-
-export function fetchPullChecks(url: string) {
-  return operation<PullChecks>('/api/github/pr-checks?url=' + encodeURIComponent(url), 'GET');
-}
-
-export type PullSignalKind = 'ci' | 'review' | 'conflict';
-export type PullBinding = { url: string; runId: string; nodeId: string; headSha: string; savedAt: string };
-export type PullRetryGuard = { url: string; headSha: string; signal: PullSignalKind };
-
-export function listPullBindings() {
-  return operation<{ bindings: PullBinding[] }>('/api/github/pull-bindings', 'GET');
-}
-export function lookupPullBinding(url: string) {
-  return operation<{ binding: PullBinding | null }>('/api/github/pull-bindings/lookup', 'POST', { url });
-}
-export function savePullBinding(binding: Omit<PullBinding, 'savedAt'>) {
-  return operation<{ binding: PullBinding }>('/api/github/pull-bindings', 'POST', binding);
-}
-export function removePullBinding(url: string) {
-  return operation<{ binding: null }>('/api/github/pull-bindings', 'DELETE', { url });
-}
-export function handoffPullSignal(input: PullRetryGuard & { runId: string; nodeId: string }) {
-  return operation<{ ok: true }>('/api/github/pull-bindings/handoff', 'POST', input);
-}
 export function fetchNodeRetryPreview(runId: string, nodeId: string) {
   return operation<NodeRetryPreview>(`/api/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/retry-preview`, 'GET');
 }
@@ -536,19 +513,15 @@ export interface NodeRetryReceipt {
   requestId:string;runId:string;nodeId:string;state:'accepted'|'running'|'succeeded'|'failed'|'unknown';
   createdAt:string;updatedAt:string;message:string;signal?:'ci'|'review'|'conflict';
 }
-export function confirmRetryWithReceipt(runId:string,nodeId:string,previewToken:string,requestId:string,prGuard?:PullRetryGuard){
+export function confirmRetryWithReceipt(runId:string,nodeId:string,previewToken:string,requestId:string){
   return operation<{ok:boolean;reused:boolean;receipt:NodeRetryReceipt}>('/api/runs/'+encodeURIComponent(runId)+'/retry-failed','POST',
-    {nodeId,previewToken,requestId,...(prGuard&&{prGuard})});
+    {nodeId,previewToken,requestId});
 }
 export function getRetryReceipts(runId:string,nodeId:string){
   return operation<{receipts:NodeRetryReceipt[]}>('/api/runs/'+encodeURIComponent(runId)+'/nodes/'+encodeURIComponent(nodeId)+'/retry-receipts','GET');
 }
 export function getRetryReceipt(runId:string,nodeId:string,requestId:string){
   return operation<{receipt:NodeRetryReceipt}>('/api/runs/'+encodeURIComponent(runId)+'/nodes/'+encodeURIComponent(nodeId)+'/retry-receipts/'+encodeURIComponent(requestId),'GET');
-}
-export function retryFailedNode(runId: string, nodeId: string, previewToken: string, prGuard?: PullRetryGuard) {
-  return operation<{ ok: boolean; run: WorkflowRunDetail }>('/api/runs/' + encodeURIComponent(runId) + '/retry-failed',
-    'POST', { nodeId, previewToken, ...(prGuard ? { prGuard } : {}) });
 }
 export function retryFailedNodes(runId: string): Promise<unknown> {
   return requestJson(`/api/runs/${encodeURIComponent(runId)}/retry-failed`, {
@@ -654,6 +627,7 @@ export function resetNode(runId: string, nodeId: string): Promise<boolean> {
 /** 节点产物：diff 原文 + 统计量。统计量由后端按返回的 diff 现算。 */
 export type DiffVersion = { baseCommit: string; commit: string };
 export type DiffReviewTarget=DiffVersion&{attempt:number;agentId:string};
+export type ReviewReworkTicket={id:string;attempt:number;agentId:string;commit:string;commentIds:string[];at:string};
 export type CommentReviewInput=DiffVersion&{attempt:number;decision:'verify'|'reopen';evidenceKind:'manual'|'test';evidence:string;expectedReviewId:string|null};
 export type CommentReview=Omit<CommentReviewInput,'expectedReviewId'>&{id:string;at:string;reviewer:string;previousId:string|null};
 export interface DiffComment extends DiffVersion {
@@ -664,7 +638,11 @@ export interface DiffComment extends DiffVersion {
 const diffCommentsUrl = (runId: string, nodeId: string) =>
   '/api/runs/' + encodeURIComponent(runId) + '/nodes/' + encodeURIComponent(nodeId) + '/diff-comments';
 export function fetchDiffComments(runId: string, nodeId: string) {
-  return operation<{ comments: DiffComment[]; reviewTarget: DiffReviewTarget|null }>(diffCommentsUrl(runId, nodeId), 'GET');
+  return operation<{ comments: DiffComment[]; reviewTarget: DiffReviewTarget|null; reworkTicket: ReviewReworkTicket|null }>(diffCommentsUrl(runId, nodeId), 'GET');
+}
+export function saveReworkTicket(runId:string,nodeId:string,target:DiffReviewTarget,commentIds:string[]) {
+  const {attempt,baseCommit,commit}=target;
+  return operation<{ticket:ReviewReworkTicket}>(diffCommentsUrl(runId,nodeId)+'/rework-ticket','POST',{attempt,baseCommit,commit,commentIds});
 }
 export function addDiffComment(runId: string, nodeId: string, input: DiffVersion & { lineIndex: number; text: string }) {
   return operation<{ comment: DiffComment }>(diffCommentsUrl(runId, nodeId), 'POST', input);
@@ -812,7 +790,8 @@ export async function sendOrchestratorMessage(
 export interface RunEventPayload {
   runId: string;
   event?: WorkflowEvent;
-  raw?: { type?: string };
+  raw?: { type?: string; scope?: RunRole; roleControl?: true };
+  rolePreview?: { scope: RunRole; turnId: string; text: string };
   reconnected?: true;
   reset?: boolean;
   checkpoint?: boolean;

@@ -42,9 +42,8 @@ export function sessionControls(options: {
   const canStop = !!active && !!active.agentId && active.agentId === agent?.id && !active.controller.signal.aborted;
   return {
     mode: available ? 'dialogue' : surface === 'node' ? 'notes-only' : 'unavailable',
-    // Only role chat relays incremental activity today, not answer token deltas.
     progress: surface === 'role' && adapterStreams ? 'activity' : 'none',
-    replyDelivery: 'final',
+    replyDelivery: surface === 'role' && adapterStreams ? 'stream' : 'final',
     executionStream: Boolean(isWorkNode && adapterStreams),
     executionResume,
     nextExecutionNote: isWorkNode,

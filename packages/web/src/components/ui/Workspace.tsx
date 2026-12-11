@@ -1,7 +1,8 @@
-import { CircleAlert, CircleCheck, Loader2, Search } from 'lucide-react';
+import { CircleAlert, CircleCheck, Search } from 'lucide-react';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 import { Button } from './Button';
+import { LoadingOrbit } from './WorkspaceLoading';
 
 export function PageHeading({ title, detail, actions, eyebrow }: { title: string; detail?: ReactNode; actions?: ReactNode; eyebrow?: ReactNode }) {
   return <header className="studio-heading">
@@ -29,9 +30,9 @@ export function SearchControl({ value, onChange, label }: { value: string; onCha
 }
 
 export function Notice({ children, tone = 'info' }: { children: ReactNode; tone?: 'error' | 'warning' | 'info' | 'success' | 'loading' }) {
-  const Icon = tone === 'loading' ? Loader2 : tone === 'success' ? CircleCheck : CircleAlert;
+  const Icon = tone === 'success' ? CircleCheck : CircleAlert;
   return <div className="studio-notice" data-tone={tone} role={tone === 'error' ? 'alert' : 'status'}>
-    <Icon className={cn('size-4 shrink-0', tone === 'loading' && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" />
+    {tone === 'loading' ? <LoadingOrbit className="size-4 shrink-0" /> : <Icon className="size-4 shrink-0" aria-hidden="true" />}
     <div className="min-w-0 [overflow-wrap:anywhere]">{children}</div>
   </div>;
 }

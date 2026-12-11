@@ -1,15 +1,25 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { moveNavigationMarker } from './nav-motion';
 import { BrandMark } from './BrandMark';
-import { Plus, Search } from 'lucide-react';
+import { GitBranch, Plus, Search } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { buttonStyles } from '../ui/Button';
 import { cn } from '../../lib/cn';
+import { fetchRuns } from '../../lib/api';
+import type { WorkflowRunSummary } from '../../types/workflow';
 import { matchesNavigation, navigation } from './navigation';
 
 export function Sidebar({ openShortcuts }: { openShortcuts: () => void }) {
   const { pathname } = useLocation();
   const navRef = useRef<HTMLElement>(null);
+  const [recent, setRecent] = useState<WorkflowRunSummary[]>([]);
+  useEffect(() => {
+    let active = true;
+    void fetchRuns().then((runs) => {
+      if (active) setRecent((runs ?? []).slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 4));
+    }).catch(() => { if (active) setRecent([]); });
+    return () => { active = false; };
+  }, [pathname]);
   const previousMarker = useRef<HTMLElement | null>(null);
   const flight = useRef<Animation>();
   const section = navigation.flatMap((group) => group.items).find(({ to }) => matchesNavigation(pathname, to))?.to;
@@ -28,7 +38,9 @@ export function Sidebar({ openShortcuts }: { openShortcuts: () => void }) {
     <div className="studio-sidebar-header">
       <Link to="/" className="studio-brand" aria-label="Workflow Orchestrator 工作台">
         <BrandMark className="studio-project-mark" />
-        <span className="studio-nav-label min-w-0 truncate">Workflow Orchestrator</span>
+        <span className="studio-nav-label studio-brand-copy min-w-0">
+          <span>Orchestrator</span><small>多 Agent 工作台</small>
+        </span>
       </Link>
       <Link to="/new" className={cn(buttonStyles(), 'studio-new-run')} title="新建运行" aria-label="新建运行" aria-current={pathname === '/new' ? 'page' : undefined}>
         <Plus className="size-4" aria-hidden="true" />
@@ -53,5 +65,16 @@ export function Sidebar({ openShortcuts }: { openShortcuts: () => void }) {
         </Link>)}
       </div>)}
     </nav>
+    {recent.length > 0 && <nav className="studio-recent" aria-label="最近运行">
+      <p>最近运行</p>
+      {recent.map((run) => {
+        const to = '/runs/' + encodeURIComponent(run.id);
+        return <Link key={run.id} to={to} title={run.title}
+          aria-current={pathname === to ? 'page' : undefined}>
+          <GitBranch size={14} strokeWidth={1.7} aria-hidden="true" />
+          <span>{run.title}</span>
+        </Link>;
+      })}
+    </nav>}
   </aside>;
 }

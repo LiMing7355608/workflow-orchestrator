@@ -1,4 +1,4 @@
-import { Activity, ClipboardList, Code2, MessageSquare, PanelRightOpen, ShieldCheck } from 'lucide-react';
+import { Activity, ArrowUpRight } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchAgentActivity, fetchBlackboard, fetchPlanDraft } from '../../lib/api';
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
@@ -8,36 +8,28 @@ import { MonitorAgents } from './MonitorAgents';
 import { MonitorConnections } from './MonitorConnections';
 import { MonitorCoordinator } from './MonitorCoordinator';
 import { MonitorDeliveries } from './MonitorDeliveries';
-import { MonitorPhases } from './MonitorPhases';
+import { TokenUsageDetails } from './TokenUsageDetails';
+import { MonitorMetrics } from './MonitorMetrics';
 import { MonitorTimeline, useMonitorClock } from './MonitorTimeline';
-import { buildAgents, buildTasks, type MonitorAgent, type MonitorTask } from './monitor-data';
+import { buildAgents, buildTasks, summarizeMonitorFlow, type MonitorAgent, type MonitorTask } from './monitor-data';
 import './monitor.css';
 import './monitor-atlas.css';
 
-const roleEntries = [
-  { id: 'product', label: '产品经理', icon: ClipboardList },
-  { id: 'engineer', label: '工程师', icon: Code2 },
-  { id: 'reviewer', label: '审查员', icon: ShieldCheck },
-] as const;
-export type MonitorChatRole = (typeof roleEntries)[number]['id'];
 
 const noCalls: AgentInterval[] = [];
 
-export function RunMonitor({ run, onCall, onNode, onMember, onRole, onPlan, onEvents, onDialogue, onContext }: {
+export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: {
   run: WorkflowRunDetail;
   onCall: (call: AgentInterval) => void;
   onNode: (id: string) => void;
   onMember: (member: { id: string; label: string; preferredNodeId?: string }) => void;
-  onRole: (role: MonitorChatRole) => void;
   onPlan: () => void;
   onEvents: () => void;
-  onDialogue: () => void;
-  onContext: () => void;
 }) {
   const { data, source, reload, loading } = useApiResource(() => fetchAgentActivity(run.id), null);
   const { data: board, reload: reloadBoard } = useApiResource(() => fetchBlackboard(run.id), null);
-  useLiveRefresh(source === 'live', reload, { runId: run.id, refreshIntervalMs: 150,
-    accepts: ({ raw }) => !raw?.type || raw.type === 'agent.activity' });
+  useLiveRefresh(true, reload, { runId: run.id, refreshIntervalMs: 150,
+    accepts: ({ raw }) => !raw?.type || (raw.type === 'agent.activity' || raw.type === 'agent.usage') });
   useLiveRefresh(source === 'live', reloadBoard, { runId: run.id, refreshIntervalMs: 400,
     accepts: ({ raw }) => !raw?.type || raw.type === 'blackboard.updated' ||
       raw.type === 'node.completed' || raw.type === 'node.recovery.saved' || raw.type === 'node.merged' });
@@ -49,6 +41,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onRole, onPlan, onEv
   const timeline = useRef<HTMLDivElement>(null);
   const topology = useRef<HTMLDivElement>(null);
   const calls = data?.intervals ?? noCalls;
+  const { blocked, blockedReason, blockedDependants } = useMemo(() => summarizeMonitorFlow(run), [run]);
   const tasks = useMemo(() => buildTasks(run, draft), [run, draft]);
   const agents = useMemo(() => buildAgents(tasks, calls), [tasks, calls]);
   const coordinationCalls = tasks.length === 0 ? calls.filter((call) =>
@@ -100,23 +93,19 @@ export function RunMonitor({ run, onCall, onNode, onMember, onRole, onPlan, onEv
             <strong>{working}</strong> 个 Agent 工作中 <strong>{current}</strong> 项调用</>}
         </p>
       </div>
-      <div className="monitor-actions">
-        <button type="button" onClick={onDialogue} aria-haspopup="dialog"><MessageSquare aria-hidden="true" />总控对话</button>
-        <button type="button" onClick={onContext} aria-haspopup="dialog"><PanelRightOpen aria-hidden="true" />运行概览</button>
-
-      </div>
     </header>
-    <div className="monitor-role-entry" aria-label="角色对话" role="group">
-      <span>角色对话</span>
-      {roleEntries.map(({ id, label, icon: Icon }) => <button type="button" key={id} data-monitor-role={id}
-        aria-label={'与' + label + '交流'} aria-haspopup="dialog" onClick={() => onRole(id)}>
-        <Icon aria-hidden="true" />{label}
-      </button>)}
-    </div>
+    <MonitorMetrics calls={calls} available={Boolean(data)} usage={data?.tokenUsage} />
+    <TokenUsageDetails usage={data?.tokenUsage} nodes={run.nodes} onNode={onNode} reload={reload} loading={loading} />
+    {blocked && <button type="button" className="monitor-phase-gate" onClick={() => onNode(blocked.id)}>
+      <span className="monitor-phase-gate-mark" aria-hidden="true" />
+      <span><strong>{blocked.title}</strong> · {blockedReason}{blockedDependants > 0 ? ' · ' + blockedDependants + ' 个直接下游等待' : ''}</span>
+      <ArrowUpRight aria-hidden="true" />
+    </button>}
     <div className="monitor-map-caption">
       <div><strong>协作拓扑</strong><small>成员、任务与交付</small></div>
       <div className="monitor-map-legend" aria-label="连线图例">
         <span><i data-mark="active" />活动</span><span><i data-mark="idle" />等待</span><span><i data-mark="issue" />失败</span>
+        <span><i data-mark="group" />折叠任务</span>
       </div>
     </div>
     <MonitorDeliveries key={run.id} run={run} board={board} onNode={onNode} onEvents={onEvents} renderTopology={(delivery, openDelivery) => <div ref={topology} className="monitor-topology"
@@ -141,6 +130,5 @@ export function RunMonitor({ run, onCall, onNode, onMember, onRole, onPlan, onEv
       <MonitorTimeline agents={agents} nodes={run.nodes} now={now} picked={picked?.id} focusAgent={timelineAgent}
         onFocusAgent={(id) => { setTimelineAgent(id); setSelected(id); }} onCall={openCall} onNode={onNode} />
     </div>
-    <MonitorPhases run={run} onPlan={onPlan} onNode={onNode} onEvents={onEvents} />
   </div>;
 }

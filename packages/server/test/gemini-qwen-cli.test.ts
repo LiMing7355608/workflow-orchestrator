@@ -57,6 +57,28 @@ it('a local offline subprocess can complete a valid turn but not an unterminated
     }
   }
 });
+it('Gemini subprocess reports one aggregate, not one charge per model or duplicate terminal', async () => {
+  const report = vi.fn();
+  const stats = { input_tokens: 15, output_tokens: 4, cached: 6, total_tokens: 22,
+    models: { 'gemini-fixture-a': {total_tokens: 12}, 'gemini-fixture-b': {total_tokens: 10} } };
+  const terminal = { type: 'result', status: 'success', stats };
+  const code = 'console.log('+JSON.stringify([samples.gemini[0], samples.gemini[2], terminal, terminal]
+    .map(e => JSON.stringify(e)).join('\n'))+')';
+  const result = await new SpawnAgentRunner().run({ runId:'offline',nodeId:'role-product-usage',agentId:'gemini',
+    bin:'gemini',cwd:tmpdir(),timeoutMs:5000,policy:'default',onUsage:report,
+    argv:['gemini','-e',code,'--','stream-json'] },()=>{});
+  expect(result.ok).toBe(true);
+  expect(report.mock.calls).toEqual([[{ key:'turn',source:'gemini',
+    tokens:{input:15,output:4,cacheRead:6,total:22},model:undefined }]]);
+});
+it('Gemini keeps missing totals unknown and a reported zero intact', () => {
+  const report=vi.fn();
+  const stream=new HeadlessPublicStream('gemini',()=>{},report);
+  stream.push(JSON.stringify({type:'result',status:'error',stats:{input_tokens:0,output_tokens:-1,
+    models:{'gemini-fixture':{input_tokens:0}}}})+'\n');
+  expect(stream.terminal?.ok).toBe(false);
+  expect(report).toHaveBeenCalledExactlyOnceWith({key:'turn',source:'gemini',model:'gemini-fixture',tokens:{input:0}});
+});
 it('does not silently pass malformed/incomplete terminal streams',()=>{
   for(const p of ['gemini','qwen'] as HeadlessPlatform[]){
     const s=new HeadlessPublicStream(p,()=>{});s.push('not-json\n');s.finish();expect(s.terminal).toBeUndefined();

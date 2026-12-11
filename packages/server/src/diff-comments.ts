@@ -16,7 +16,9 @@ const proofSchema=version.extend({attempt:z.number().int().positive(),decision:z
 type Target=z.infer<typeof version>&{attempt:number;agentId:string};
 type Proof=Omit<z.infer<typeof proofSchema>,'expectedReviewId'>&{id:string;reviewer:string;at:string;previousId:string|null};
 type Comment=Anchor&{id:string;agentId:string;baseCommit:string;commit:string;at:string;text:string;handedOffAt?:string;originAttempt?:number;reviews?:Proof[]};
-type Mark={kind:'draft';comment:Comment}|{kind:'handoff';agentId:string;ids:string[]}|{kind:'review';commentId:string;proof:Proof};
+type Ticket={id:string;agentId:string;attempt:number;commit:string;commentIds:string[];reviewIds:(string|null)[];at:string};
+const ticketSchema=version.extend({attempt:z.number().int().positive(),commentIds:z.array(z.string().uuid()).min(1).max(5)}).strict();
+type Mark={kind:'draft';comment:Comment}|{kind:'handoff';agentId:string;ids:string[]}|{kind:'review';commentId:string;proof:Proof}|{kind:'ticket';ticket:Ticket};
 type Entry=Extract<OrchestratorEvent,{type:'node.message'}>&{diffReview?:Mark};
 type Params={id:string;nodeId:string};
 const reject=(message:string)=>({error:'diff_review_unavailable',message});
@@ -95,6 +97,38 @@ export function visibleToExecution(event:OrchestratorEvent,run:RunFacts|undefine
   const meta=(event as Entry).diffReview;
   return !meta || meta.kind==='handoff' && run?.nodes[event.nodeId]?.agentId===meta.agentId;
 }
+function tickets(events: readonly OrchestratorEvent[]) {
+  return events.flatMap(event=>{
+    if(event.type!=='node.message')return [];
+    const mark=(event as Entry).diffReview;
+    return mark?.kind==='ticket'?[{event,ticket:mark.ticket}]:[];
+  });
+}
+
+/** A ticket replaces prior diff handoffs for that dispatch only; unrelated notes stay intact. */
+export function executionReviewEvents(events: readonly OrchestratorEvent[], run: RunFacts|undefined) {
+  const scheduled=new Map(tickets(events).filter(({event,ticket})=>
+    journalAttempts(events,event.nodeId).length+1===ticket.attempt && run?.nodes[event.nodeId]?.agentId===ticket.agentId)
+    .map(item=>[item.event.nodeId,item]));
+  return events.flatMap<OrchestratorEvent>(event=>{
+    if(event.type!=='node.message')return [event];
+    const mark=(event as Entry).diffReview, active=scheduled.get(event.nodeId);
+    if(mark?.kind==='ticket'){
+      if(active?.event!==event)return [];
+      const rows=comments(events,event.nodeId), ticket=active.ticket;
+      const current=ticket.commentIds.flatMap((id,index)=>{
+        const c=rows.find(row=>row.id===id);
+        return c && (c.reviews?.at(-1)?.id??null)===ticket.reviewIds[index] ? [c] : [];
+      });
+      if(!current.length)return [];
+      return [{...event,dialogueOnly:false,text:'人工返工单 · 第 '+ticket.attempt+' 轮（原行号属于批注来源版本）：\n'+
+        current.map(c=>c.path+' · '+(c.newLine!==undefined?'新行 '+c.newLine:'旧行 '+c.oldLine)+' @ '+c.commit.slice(0,10)+'：'+c.text).join('\n')}];
+    }
+    if(active&&mark?.kind==='handoff')return [];
+    return visibleToExecution(event,run)?[event]:[];
+  });
+}
+
 export function registerDiffComments(app:FastifyInstance,store:RunStore,
   storage:(id:string)=>Promise<ArtifactStore>,busy:(run:RunFacts,id:string)=>boolean,actor:(headers:Record<string,string|string[]|undefined>)=>string){
   const route='/api/runs/:id/nodes/:nodeId/diff-comments';
@@ -143,7 +177,8 @@ export function registerDiffComments(app:FastifyInstance,store:RunStore,
       const last=c.reviews?.at(-1);if(!last)return c;
       const verified=target&&target.attempt===last.attempt&&target.commit===last.commit&&target.baseCommit===last.baseCommit&&target.agentId===c.agentId;
       return {...c,reviewStatus:last.decision==='reopen'?'reopened':verified?'verified':'stale'};
-    }),reviewTarget:target};
+    }),reviewTarget:target,reworkTicket:target ? tickets(store.eventsForRun(req.params.id))
+      .find(({event,ticket})=>event.nodeId===req.params.nodeId&&ticket.attempt===target.attempt+1&&ticket.commit===target.commit&&ticket.agentId===target.agentId)?.ticket??null :null};
   });
   app.post<{Params:Params}>(route,async(req,reply)=>{
     const p=req.params,b=draftSchema.safeParse(req.body);
@@ -200,6 +235,40 @@ export function registerDiffComments(app:FastifyInstance,store:RunStore,
         diffReview:{kind:'review',commentId:c.id,proof}};
       await store.emit(event);
       return {comment:{...c,reviews:[...(c.reviews??[]),proof],reviewStatus:proof.decision==='verify'?'verified':'reopened'},reviewTarget:target};
+    }finally{locks.delete(key);}
+  });
+  app.post<{Params:Params}>(route+'/rework-ticket',async(req,reply)=>{
+    const p=req.params,b=ticketSchema.safeParse(req.body);
+    if(!b.success||new Set(b.data.commentIds).size!==b.data.commentIds.length)return reply.code(400).send({error:'invalid_rework_ticket'});
+    if(!current(p))return reply.code(404).send({error:'node_not_found'});
+    const key=JSON.stringify([p.id,p.nodeId]);
+    if(locks.has(key))return reply.code(409).send(reject('正在保存，请稍后重试。'));
+    locks.add(key);
+    try {
+      const v=b.data,target=await proofTarget(p);
+      if(!target||target.attempt!==v.attempt||target.baseCommit!==v.baseCommit||target.commit!==v.commit)
+        return reply.code(409).send(reject('当前轮次、提交或负责 Agent 已变化，请刷新。'));
+      const ids=[...v.commentIds].sort();
+      const rowsForNode=rows(p);
+      const selected=ids.map(id=>rowsForNode.find(c=>c.id===id));
+      if(selected.some(c=>!c||!c.handedOffAt||!c.originAttempt||c.originAttempt>target.attempt||c.agentId!==target.agentId||
+        c.reviews?.some(r=>r.decision==='verify'&&r===c.reviews?.at(-1)&&r.attempt===target.attempt&&r.commit===target.commit&&r.baseCommit===target.baseCommit)))
+        return reply.code(409).send(reject('有意见已验证、未交回或不属于当前 Agent，未生成返工单。'));
+      const reviewIds=selected.map(c=>c!.reviews?.at(-1)?.id??null);
+      const latest=latestPublished(p);
+      if(!latest||latest.attempt!==target.attempt||latest.commit!==target.commit||latest.agentId!==target.agentId)
+        return reply.code(409).send(reject('节点状态已变化，未生成返工单。'));
+      const existing=tickets(store.eventsForRun(p.id)).find(({event,ticket})=>event.nodeId===p.nodeId&&ticket.attempt===target.attempt+1)?.ticket;
+      if(existing){
+        if(existing.agentId===target.agentId&&existing.commit===target.commit&&ids.join()===existing.commentIds.join()&&reviewIds.join()===existing.reviewIds.join())return {ticket:existing};
+        return reply.code(409).send(reject('下一轮已有返工单，未重复登记。'));
+      }
+      const at=new Date().toISOString();
+      const ticket:Ticket={id:randomUUID(),agentId:target.agentId,attempt:target.attempt+1,commit:target.commit,commentIds:ids,reviewIds,at};
+      const event:Entry={type:'node.message',role:'user',dialogueOnly:true,runId:p.id,nodeId:p.nodeId,at,
+        text:'已登记第 '+ticket.attempt+' 轮返工单（'+ids.length+' 条意见），不会自动重跑。',diffReview:{kind:'ticket',ticket}};
+      await store.emit(event);
+      return {ticket};
     }finally{locks.delete(key);}
   });
   app.post<{Params:Params}>(route+'/handoff',async(req,reply)=>{

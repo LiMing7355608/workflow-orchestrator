@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { AgentInterval } from '../../types/operations';
 import type { WorkflowRunDetail } from '../../types/workflow';
 import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
-import { modelLabel } from '../agents/AgentModelField';
+import { chatModelLabel, objectiveSummary } from '../../lib/chat-presentation';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { brandOf, callRoles, type MonitorTask } from './monitor-data';
 import { MonitorStatus } from './MonitorStatus';
@@ -19,7 +19,8 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
   const planning = calls.filter((call) => call.role === 'plan' || call.role === 'amend');
   const latest = planning.find((call) => call.status === 'running') ?? planning[0];
   const coordinator = latest ?? run.coordinator;
-  const model = coordinator?.model && modelLabel(coordinator.model);
+  const model = chatModelLabel(coordinator?.model);
+  const summary = objectiveSummary(run.title, run.summary);
   const taskNames = new Map(tasks.map((task) => [task.id, task.title]));
   const shown = tasks.length <= 6 || filter === 'all' ? tasks : tasks.filter((task) => task.state === filter);
   const done = run.nodes.filter((node) => node.status === 'completed').length;
@@ -47,7 +48,7 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
       <div className="monitor-objective">
         <p className="monitor-muted">当前总体任务</p>
         <h4 title={run.title}>{run.title}</h4>
-        {run.summary && run.summary !== run.title && <p className="monitor-objective-summary" title={run.summary}>{run.summary}</p>}
+        {summary && <p className="monitor-objective-summary" title={summary}>{summary}</p>}
         {run.planFailure && <p className="monitor-objective-failure" title={run.planFailure.message}>{run.planFailure.message}</p>}
       </div>
       <header className="monitor-task-heading">
@@ -65,7 +66,7 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
           return <button type="button" className="monitor-task" data-state={task.state} data-brand={brandOf(task.agentId ?? task.type)}
             data-flow-row={flow}
             key={task.id} onClick={() => onTask(task)} aria-label={(task.node ? '查看任务日志 · ' : '查看拆解草案 · ') + task.title}>
-            <span className="monitor-port monitor-port-target" data-flow-end={task.agentId ? flow : undefined} aria-hidden="true" />
+            {task.agentId && <span className="monitor-port monitor-port-target" data-flow-end={flow} aria-hidden="true" />}
             <span className="monitor-task-description">
               <strong title={task.title}>{task.title}</strong>
               <span className="monitor-task-meta">
@@ -80,8 +81,12 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
             <MonitorStatus state={task.state} label={task.statusLabel} />
           </button>;
         })}
-        {shown.length > taskLimit && <button type="button" className="monitor-reveal"
-          onClick={() => setTaskLimit((visible) => visible + 8)}>显示更多任务（{shown.length - taskLimit}）</button>}
+        {shown.length > taskLimit && <button type="button" className="monitor-reveal monitor-reveal-port"
+          onClick={() => setTaskLimit((visible) => visible + 8)}>
+          显示更多任务（{shown.length - taskLimit}）
+          <span className="monitor-port monitor-port-target" aria-hidden="true"
+            data-flow-end-group={JSON.stringify(shown.slice(taskLimit).filter(task => task.agentId).map(task => 'task:' + task.id))} />
+        </button>}
         {tasks.length > 0 && shown.length === 0 && <div className="monitor-empty">没有符合条件的子任务。<button type="button" className="monitor-inline-action" onClick={() => setFilter('all')}>显示全部</button></div>}
         {tasks.length === 0 && coordinationCalls.map((call) => <button type="button" className="monitor-task" data-state={call.status} data-flow-row={'call:' + call.id}
           data-brand={brandOf(call.agentId)} key={call.id} onClick={() => onCall(call)} aria-label={'查看调用日志 · ' + call.title}>

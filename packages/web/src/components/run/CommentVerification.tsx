@@ -1,13 +1,25 @@
 import {useState} from 'react';
-import {reviewDiffComment,type DiffComment,type DiffReviewTarget} from '../../lib/api';
+import {reviewDiffComment,saveReworkTicket,type DiffComment,type DiffReviewTarget,type ReviewReworkTicket} from '../../lib/api';
 import {Badge} from '../ui/Badge';
 import {Button} from '../ui/Button';
 
-export function CommentVerification({runId,nodeId,target,comments,reload}:{
-  runId:string;nodeId:string;target:DiffReviewTarget|null;comments:DiffComment[];reload:()=>Promise<void>;
+export function CommentVerification({runId,nodeId,target,ticket,comments,reload}:{
+  runId:string;nodeId:string;target:DiffReviewTarget|null;ticket:ReviewReworkTicket|null;comments:DiffComment[];reload:()=>Promise<void>;
 }){
   const [chosen,setChosen]=useState<{id:string;decision:'verify'|'reopen';attempt:number;commit:string;expectedReviewId:string|null}>();
   const [kind,setKind]=useState<'manual'|'test'>('manual'),[evidence,setEvidence]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
+  const [picked,setPicked]=useState<string[]>([]),[preview,setPreview]=useState(false);
+  const canQueue=(c:DiffComment)=>Boolean(target&&c.handedOffAt&&c.originAttempt&&c.originAttempt<=target.attempt&&c.agentId===target.agentId&&c.reviewStatus!=='verified');
+  const selected=comments.filter(c=>picked.includes(c.id)&&canQueue(c));
+  async function queue(){
+    if(!target||ticket||busy||!preview||!selected.length)return;
+    setBusy(true);setNotice('');
+    try{
+      await saveReworkTicket(runId,nodeId,target,selected.map(c=>c.id));
+      setPreview(false);setPicked([]);await reload();setNotice('返工单已保存。请在准备好后手动重跑该节点。');
+    }catch(e){setNotice(e instanceof Error?e.message:'未能生成返工单。');await reload().catch(()=>{});}
+    finally{setBusy(false);}
+  }
   function pick(c:DiffComment,decision:'verify'|'reopen'){
     if(!target)return;setChosen({id:c.id,decision,attempt:target.attempt,commit:target.commit,expectedReviewId:c.reviews?.at(-1)?.id??null});
     setKind('manual');setEvidence('');setNotice('');
@@ -34,6 +46,9 @@ export function CommentVerification({runId,nodeId,target,comments,reload}:{
         <div className="flex flex-wrap items-center gap-2"><Badge tone={verified?'green':'amber'}>{status}</Badge>
           <span className="font-mono">{c.path} · {c.newLine?'新 '+c.newLine:'旧 '+c.oldLine} 行</span></div>
         <p className="whitespace-pre-wrap">{c.text}</p>
+        {canQueue(c)&&!ticket&&<label className="flex items-center gap-1"><input type="checkbox" checked={picked.includes(c.id)}
+          disabled={busy||preview||(!picked.includes(c.id)&&picked.length>=5)}
+          onChange={e=>setPicked(p=>e.target.checked?[...p,c.id]:p.filter(id=>id!==c.id))}/>加入下一轮返工单</label>}
         <p className="text-muted">来源：{c.originAttempt?'第 '+c.originAttempt+' 轮':'原轮次未绑定'} · {c.commit.slice(0,10)} · {c.agentId}</p>
         {c.reviews?.length?<details><summary className="cursor-pointer">复验记录（{c.reviews.length}）</summary>
           <ol>{c.reviews.map(r=><li key={r.id} className="my-1 [overflow-wrap:anywhere]">
@@ -54,6 +69,15 @@ export function CommentVerification({runId,nodeId,target,comments,reload}:{
           <Button size="sm" type="button" variant="secondary" disabled={busy} onClick={()=>setChosen(undefined)}>取消</Button>
         </form>}
       </li>;})}</ul>
+    {target&&ticket?<p className="text-xs text-muted" role="status">第 {ticket.attempt} 轮返工单已登记 · {ticket.commentIds.length} 条。不会自动重跑。</p>:
+      target&&selected.length>0&&<div className="space-y-2 rounded-lg bg-subtle p-2.5 text-xs">
+        {!preview?<Button size="sm" variant="secondary" onClick={()=>setPreview(true)}>预览返工单（{selected.length} 条）</Button>:<>
+          <p>第 {target.attempt+1} 轮 · 原 Agent {target.agentId}。确认只保存，不会立即运行。</p>
+          <ol className="list-decimal space-y-1 pl-4">{selected.map(c=><li key={c.id}>{c.path}：{c.text}</li>)}</ol>
+          <Button size="sm" disabled={busy} onClick={()=>void queue()}>确认生成返工单</Button>{' '}
+          <Button size="sm" variant="secondary" disabled={busy} onClick={()=>setPreview(false)}>返回修改</Button>
+        </>}
+      </div>}
     {notice&&<p role="status">{notice}</p>}
   </section>;
 }

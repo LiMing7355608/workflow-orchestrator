@@ -1,10 +1,13 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, systemPreferences } from 'electron';
-import { launchScreenUrl } from './launch-screen';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, shell, systemPreferences } from 'electron';
+import { launchScreenUrl, launchSize } from './launch-screen';
+import { openNativeGlyph, type LaunchSurface } from './windows-glyph';
+import { prepareWindowsCliPath, repairWindowsShortcuts, windowsAppId, windowsDisplayName, windowsIcon, windowsIconPath } from './windows-shell';
+
 
 /**
  * 桌面壳 = **一个守护进程 + 一个窗口**。
@@ -104,7 +107,7 @@ let serverProcess: ChildProcess | undefined;
 let quittingOnPurpose = false;
 let serverReady = false;
 let mainWindow: BrowserWindow | undefined;
-let startupWindow: BrowserWindow | undefined;
+let startupWindow: LaunchSurface | undefined;
 
 /**
  * 启动 server 子进程。
@@ -192,6 +195,21 @@ function verifyPreferenceCaller(event: Electron.IpcMainInvokeEvent) {
   if (!contents || contents !== event.sender || !frame || frame !== contents.mainFrame ||
       new URL(frame.url).origin !== rendererOrigin) throw new Error('Untrusted preference caller');
 }
+ipcMain.handle('orchestrator:openLocalDelivery',async(event,runId:unknown,revision:unknown)=>{
+  verifyPreferenceCaller(event);
+  if(typeof runId!=='string'||!/^[-_a-zA-Z0-9]{1,128}$/.test(runId)||
+    typeof revision!=='string'||!/^[-_a-zA-Z0-9]{1,128}$/.test(revision))return false;
+  try{
+    const response=await fetch(rendererOrigin+'/api/runs/'+encodeURIComponent(runId)+'/local-delivery?revision='+encodeURIComponent(revision),
+      {redirect:'error',signal:AbortSignal.timeout(4000)});
+    if(!response.ok)return false;
+    const data=await response.json() as {path?:unknown;revision?:unknown};
+    if(data.revision!==revision||typeof data.path!=='string'||!isAbsolute(data.path)||/^[\\/]{2}/.test(data.path))return false;
+    const info=await lstat(data.path);
+    return info.isDirectory()&&!info.isSymbolicLink()&&(await shell.openPath(data.path))==='';
+  }catch{return false;}
+});
+
 const widthFile = () => join(app.getPath('userData'), 'sidebar-width.v1.json');
 ipcMain.handle('orchestrator:getSidebarWidth', event => {
   verifyPreferenceCaller(event);
@@ -208,23 +226,83 @@ ipcMain.handle('orchestrator:setSidebarWidth', (event, value: unknown) => {
   renameSync(path + '.tmp', path);
 });
 
-function openLaunchWindow(): BrowserWindow {
+let splashShownAt = 0;
+let launchReady: Promise<void> = Promise.resolve();
+const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+// Let the compositor animate the already-laid-out workbench. The native surface
+// changes opacity only at the handoff, never once per animation frame.
+async function revealWorkbench(win: BrowserWindow, splash: LaunchSurface) {
+  const reduced = await win.webContents.executeJavaScript("matchMedia('(prefers-reduced-motion: reduce)').matches").catch(() => true);
+  if (!reduced && !splashShownAt) await Promise.race([launchReady, delay(750)]);
+  if (!reduced && splashShownAt) await delay(Math.max(0, 650 - (Date.now() - splashShownAt)));
+  if (win.isDestroyed() || quittingOnPurpose) return;
+  const finishSplash = () => { if (!splash.isDestroyed()) splash.destroy(); };
+  if (process.platform !== 'win32' || reduced || !splashShownAt) {
+    win.show();
+    if (!reduced && process.platform !== 'win32') win.webContents.send('orchestrator:launch-reveal');
+    finishSplash(); return;
+  }
+  try {
+    // Warm the composited layer while the native window is barely visible. Do not
+    // spend any of the animation duration waiting for its first paint.
+    win.setOpacity(.01);
+    win.show();
+    await Promise.race([
+      win.webContents.executeJavaScript(`new Promise(resolve => {
+        if (!document.documentElement.hasAttribute('data-workflow-launch-started')) {
+          document.documentElement.setAttribute('data-workflow-launch-prepare', '');
+        }
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+      })`).catch(() => false),
+      delay(100),
+    ]);
+    if (!win.isDestroyed()) win.webContents.send('orchestrator:launch-reveal');
+  } finally {
+    if (!win.isDestroyed()) win.setOpacity(1);
+    finishSplash();
+  }
+}
+
+function openLaunchWindow(): LaunchSurface {
+  if (process.platform === 'win32') {
+    let ready!: () => void;
+    launchReady = new Promise<void>(resolve => { ready = resolve; });
+    const native = openNativeGlyph(() => { splashShownAt = Date.now(); ready(); }, ready);
+    if (native) { startupWindow = native; return native; }
+    ready();
+    return { isDestroyed: () => true, isVisible: () => false, destroy() {}, focus() {} };
+  }
   const splash = new BrowserWindow({
-    width: 450,
-    height: 285,
+    width: launchSize,
+    height: launchSize,
     frame: false,
+    transparent: true,
+    thickFrame: false,
+    hasShadow: false,
     show: false,
     resizable: false,
     maximizable: false,
-    backgroundColor: '#f7f9fc',
+    skipTaskbar: true,
+    backgroundColor: '#00000000',
     title: 'Workflow Orchestrator · 启动中',
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
   });
   splash.removeMenu();
+  splash.setIgnoreMouseEvents(true);
   startupWindow = splash;
   splash.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   splash.webContents.on('will-navigate', (event) => event.preventDefault());
-  splash.once('ready-to-show', () => { if (!splash.isDestroyed() && !mainWindow?.isVisible()) splash.show(); });
+  let resolveReady!: () => void;
+  launchReady = new Promise<void>(resolve => { resolveReady = resolve; });
+  splash.once('closed', resolveReady);
+  splash.webContents.once('did-fail-load', resolveReady);
+  splash.once('ready-to-show', () => {
+    resolveReady();
+    if (splash.isDestroyed() || mainWindow?.isVisible()) return;
+    splash.showInactive();
+    splashShownAt = Date.now();
+  });
   splash.on('closed', () => {
     if (startupWindow === splash) startupWindow = undefined;
     if (!serverReady && !quittingOnPurpose) app.quit();
@@ -235,14 +313,20 @@ function openLaunchWindow(): BrowserWindow {
   return splash;
 }
 
-function createWindow(url: string, splash?: BrowserWindow): void {
+function createWindow(url: string, splash?: LaunchSurface): void {
   rendererOrigin = new URL(url).origin;
   const useWindowsChrome = process.platform === 'win32';
+  const workArea = useWindowsChrome && splash ? screen.getPrimaryDisplay().workArea : undefined;
+  const width = Math.min(1440, workArea?.width ?? 1440);
+  const height = Math.min(900, workArea?.height ?? 900);
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 960,
-    minHeight: 640,
+    width, height,
+    ...(workArea ? {
+      x: workArea.x + Math.round((workArea.width - width) / 2),
+      y: workArea.y + Math.round((workArea.height - height) / 2),
+    } : {}),
+    minWidth: Math.min(960, width),
+    minHeight: Math.min(640, height),
     show: !splash,
     title: 'Workflow Orchestrator',
     backgroundColor: '#f6f8fb',
@@ -250,6 +334,7 @@ function createWindow(url: string, splash?: BrowserWindow): void {
     ...(useWindowsChrome ? {
       titleBarStyle: 'hidden' as const,
       titleBarOverlay: windowsChromeOptions(),
+      icon: windowsIcon(),
     } : {}),
     webPreferences: {
       // 渲染进程只跑我们自己的 Web 应用，不需要 Node 能力
@@ -263,6 +348,13 @@ function createWindow(url: string, splash?: BrowserWindow): void {
     const window = mainWindow;
     // The native system menu (Alt+Space) still works; only Electron's app menu is removed.
     window.removeMenu();
+    if (app.isPackaged && existsSync(windowsIconPath())) window.setAppDetails({
+      appId: windowsAppId,
+      appIconPath: windowsIconPath(),
+      appIconIndex: 0,
+      relaunchCommand: '"' + process.execPath + '"',
+      relaunchDisplayName: windowsDisplayName,
+    });
     const updateChrome = () => window.setTitleBarOverlay(windowsChromeOptions());
     nativeTheme.on('updated', updateChrome);
     window.once('closed', () => nativeTheme.removeListener('updated', updateChrome));
@@ -281,8 +373,10 @@ function createWindow(url: string, splash?: BrowserWindow): void {
   const window = mainWindow;
   if (splash) {
     window.once('ready-to-show', () => {
-      if (!window.isDestroyed()) window.show();
-      if (!splash.isDestroyed()) splash.destroy();
+      if (!window.isDestroyed()) void revealWorkbench(window, splash).catch(() => {
+        if (!window.isDestroyed() && !quittingOnPurpose) window.show();
+        if (!splash.isDestroyed()) splash.destroy();
+      });
     });
   }
   void window.loadURL(url).catch(async () => {
@@ -312,8 +406,19 @@ ipcMain.handle('orchestrator:pickDirectory', async () => {
   return { picked: true, path: first };
 });
 
-// 单实例：第二次启动只把已有窗口提到前面，不再起一份服务
-if (!app.requestSingleInstanceLock()) {
+const isPackagedWindows = process.platform === 'win32' && app.isPackaged;
+if (isPackagedWindows) {
+  app.setAppUserModelId(windowsAppId);
+  prepareWindowsCliPath();
+}
+
+// Shortcut maintenance is explicit and does not start a workbench, helper, or server.
+if (isPackagedWindows && process.argv.includes('--repair-windows-shortcuts')) {
+  void app.whenReady().then(() => {
+    try { repairWindowsShortcuts(); app.exit(0); }
+    catch (error) { console.error(error); app.exit(1); }
+  }).catch(() => app.exit(1));
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
@@ -322,8 +427,7 @@ if (!app.requestSingleInstanceLock()) {
         mainWindow.restore();
       }
       mainWindow.focus();
-    } else if (startupWindow && !startupWindow.isDestroyed()) {
-      startupWindow.show();
+    } else if (startupWindow && !startupWindow.isDestroyed() && startupWindow.isVisible()) {
       startupWindow.focus();
     }
   });
@@ -402,9 +506,10 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', (event) => {
+  quittingOnPurpose = true;
+  if (startupWindow && !startupWindow.isDestroyed()) startupWindow.destroy();
   if (serverProcess) {
     event.preventDefault();
-    quittingOnPurpose = true;
     void shutdown().then(() => app.quit());
   }
 });

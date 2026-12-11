@@ -1,6 +1,8 @@
 import { ChevronRight, Plus, Search, UserRound } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
-import { useDataSource } from '../../lib/data-source';
+import { useEffect } from 'react';
+import { fetchRuntime } from '../../lib/api';
+import { useApiResource } from '../../lib/use-api';
 import { useIdentity } from '../../lib/identity-store';
 import { buttonStyles } from '../ui/Button';
 import { routeLabel, routeSection } from './navigation';
@@ -10,7 +12,13 @@ export function Topbar({ openShortcuts }: { openShortcuts: () => void }) {
   const { pathname } = useLocation();
   const title = routeLabel(pathname);
   const section = routeSection(pathname);
-  const live = useDataSource((state) => state.live);
+  const { data: runtime, loading, reload } = useApiResource(fetchRuntime, null);
+  useEffect(() => {
+    const timer = window.setInterval(() => { if (!document.hidden) void reload(); }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [reload]);
+  const label = runtime ? runtime.runner === 'mock' ? '本地服务 · 回放模式' : '本地服务已连接'
+    : loading ? '正在连接本地服务' : '本地服务未连接';
   const actor = useIdentity((state) => state.actor);
 
   return (
@@ -27,9 +35,9 @@ export function Topbar({ openShortcuts }: { openShortcuts: () => void }) {
         {pathname !== '/new' && <Link to="/new" className={buttonStyles({ size: 'sm', variant: 'secondary', className: 'studio-mobile-create' })}>
           <Plus className="size-3.5" aria-hidden="true" />新建运行
         </Link>}
-        <span className="studio-source-indicator" role="status" data-live={live} title={live ? '当前显示本地服务数据' : '当前显示演示数据'}>
+        <span className="studio-source-indicator" role="status" data-live={Boolean(runtime) && runtime?.runner !== 'mock'} title="表示本地服务的连接与执行模式；数据来源以页面内的标注为准">
           <span className="studio-source-dot" aria-hidden="true" />
-          <span>{live ? '实时数据' : '演示数据'}</span>
+          <span>{label}</span>
         </span>
         <span className="studio-actor" title={`当前审批人：${actor}（可在审批卡片修改）`}>
           <UserRound aria-hidden="true" /><span className="sr-only">当前审批人：</span><span className="truncate">{actor}</span>

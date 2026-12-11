@@ -1,6 +1,6 @@
-import { ArrowUpRight, Clock3, Send } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { fetchAgentActivity, fetchRoleMessages, sendRoleMessage, stopRoleTurn } from '../../lib/api';
+import { ArrowDown, ArrowUpRight, Send } from 'lucide-react';
+import { useEffect, useRef, useState, type SetStateAction } from 'react';
+import { fetchAgentActivity, fetchRoleMessages, HttpOperationError, submitRoleTurn, stopRoleTurn, subscribeRunEvents } from '../../lib/api';
 import { ConversationProgress } from './ConversationProgress';
 import { AgentReply } from './AgentReply';
 import { SessionControls } from './SessionControls';
@@ -8,9 +8,10 @@ import { customerReply,readableCopy } from '../../lib/customer-reply';
 import { cn } from '../../lib/cn';
 import { formatDateTime } from '../../lib/format';
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
-import type { AgentInterval, RunRole } from '../../types/operations';
+import type { AgentInterval, RoleDialogueView, RunRole } from '../../types/operations';
 import type { WorkflowRunDetail } from '../../types/workflow';
-import { modelLabel } from '../agents/AgentModelField';
+import { chatModelId, chatModelLabel } from '../../lib/chat-presentation';
+import { AgentAvatar } from '../agents/AgentIdentity';
 import { Button } from '../ui/Button';
 import { MarkdownText } from '../ui/MarkdownDocument';
 import { CallTranscript } from './CallTranscript';
@@ -26,16 +27,45 @@ export function roleForCall(call: AgentInterval): RunRole | undefined {
   return undefined;
 }
 
-export function RoleDialogue({ run, scope, initialCall, onForward }: {
+type PendingSend = { requestId: string; expectedAgentId: string; text: string; originalDraft: string };
+
+export function RoleDialogue({ run, scope, initialCall, onForward, draft, setDraft }: {
   run: WorkflowRunDetail; scope: RunRole; initialCall?: AgentInterval | null; onForward: (text: string) => void;
+  draft: string; setDraft: (update: SetStateAction<string>) => void;
 }) {
-  const { data, loading, source, reload } = useApiResource(() => fetchRoleMessages(run.id, scope), null);
+  const { data: latest, loading, reload } = useApiResource(() => fetchRoleMessages(run.id, scope), null);
+  const [cached, setCached] = useState(latest);
+  useEffect(() => { if (latest) setCached(latest); }, [latest]);
+  const data = latest ?? cached;
+  const connectedOnce = Boolean(data);
   const { data: activity, reload: reloadActivity } = useApiResource(() => fetchAgentActivity(run.id), null);
-  useLiveRefresh(source === 'live', () => { reload(); reloadActivity(); }, { runId: run.id, refreshIntervalMs: 500 });
+  const [livePreview, setLivePreview] = useState<RoleDialogueView['preview']>();
+  useEffect(() => {
+    if (!connectedOnce) return;
+    return subscribeRunEvents((payload) => {
+      if (payload.reconnected || payload.reset) { setLivePreview(undefined); return; }
+      const preview = payload.rolePreview;
+      if (payload.runId === run.id && preview?.scope === scope) setLivePreview(preview);
+    });
+  }, [connectedOnce, run.id, scope]);
+  // Reply/stop facts update promptly. Model progress (including other roles) does
+  // not reload the conversation snapshot. The task list has its own refresh budget.
+  useLiveRefresh(connectedOnce, reload, {
+    runId: run.id, refreshIntervalMs: 16,
+    accepts: ({ raw }) => raw?.scope === scope &&
+      (raw.type === 'role.message' || raw.type === 'agent.activity' && raw.roleControl === true),
+  });
+  useLiveRefresh(connectedOnce, reloadActivity, {
+    runId: run.id, refreshIntervalMs: 120,
+    accepts: ({ raw }) => raw?.type === 'agent.activity' && !raw.scope,
+  });
   const [call, setCall] = useState(initialCall?.role === 'dialogue' ? null : initialCall);
-  const [draft, setDraft] = useState('');
+  const sendingLock = useRef(false);
+  const [atLatest, setAtLatest] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const [unconfirmed, setUnconfirmed] = useState<PendingSend>();
+  const [receiptTurn, setReceiptTurn] = useState<string>();
   const [showEarlier, setShowEarlier] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -43,12 +73,33 @@ export function RoleDialogue({ run, scope, initialCall, onForward }: {
   async function interrupt() {
     setStopping(true); setError('');
     try { await stopRoleTurn(run.id, scope, data?.agent?.id, data?.capabilities?.stopTurnId); } catch (failure) { setError((failure as Error).message); }
-    finally { setStopping(false); reload(); reloadActivity(); }
+    finally { setStopping(false); reload(); }
   }
   const progress = run.events.filter(e=>e.nodeId?.startsWith('role-'+scope+'-') && e.kind && e.kind!=='thinking');
-  const busy = sending || data?.pending;
   const label = roleLabels[scope];
   const messages = data?.messages ?? [];
+  const receiptWaiting = !!receiptTurn && !messages.some(m => m.turnId === receiptTurn);
+  const busy = sending || receiptWaiting || data?.pending;
+  const snapshotPreview = data?.preview;
+  const currentPreview = snapshotPreview && (!livePreview ||
+    snapshotPreview.turnId === livePreview.turnId && snapshotPreview.text.length > livePreview.text.length)
+    ? snapshotPreview : livePreview ?? snapshotPreview;
+  const preview = currentPreview && !messages.some(m => m.turnId === currentPreview.turnId &&
+    (m.role !== 'user' || m.interrupted)) ? currentPreview : undefined;
+
+  // Resolve an ambiguous transport failure from the persisted user message, even if the POST response was lost.
+  useEffect(() => {
+    if (!unconfirmed || !latest?.messages.some(m => m.role === 'user' && m.turnId === 'role-' + scope + '-' + unconfirmed.requestId)) return;
+    setDraft(current => current === unconfirmed.originalDraft ? '' : current);
+    setUnconfirmed(undefined);
+    setError('');
+  }, [latest, scope, unconfirmed, setDraft]);
+  // A receipt can arrive before the initial SSE subscription, or while the socket is down.
+  useEffect(() => {
+    if (!(receiptWaiting || unconfirmed || data?.pending)) return;
+    const timer = window.setInterval(reload, 1500);
+    return () => window.clearInterval(timer);
+  }, [receiptWaiting, unconfirmed, data?.pending, reload]);
   const calls = (activity?.intervals ?? []).filter((item) => roleForCall(item) === scope && item.role !== 'dialogue');
   const legacy = run.nodes.filter((node) => (scope === 'engineering' && node.type === 'implement') ||
     (scope === 'review' && node.type === 'review')).flatMap((node) =>
@@ -57,34 +108,48 @@ export function RoleDialogue({ run, scope, initialCall, onForward }: {
 
   useEffect(() => {
     if (scroll.current && !call && follow.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [messages.length, call, busy]);
+  }, [messages.length, call, busy, preview?.text]);
 
-  async function send() {
-    if (!draft.trim() || busy || !data?.available) return;
+  async function send(retry?: PendingSend) {
+    if (sendingLock.current) return;
+    const text = draft.trim();
+    let request = retry;
+    if (!request) {
+      if (!text || busy || unconfirmed || !latest?.available || !latest.agent?.id) return;
+      request = { requestId: crypto.randomUUID(), text, expectedAgentId: latest.agent.id, originalDraft: draft };
+    }
+    const { originalDraft, ...payload } = request;
+    sendingLock.current = true;
     setSending(true);
     setError('');
     try {
-      await sendRoleMessage(run.id, scope, draft.trim(),data.agent?.id);
-      setDraft('');
+      const receipt = await submitRoleTurn(run.id, scope, payload);
+      if (!receipt.accepted || receipt.turnId !== 'role-' + scope + '-' + payload.requestId) throw new Error('无法核对发送回执');
+      setReceiptTurn(receipt.turnId);
+      setUnconfirmed(undefined);
+      setDraft(current => current === originalDraft ? '' : current);
       setCall(null);
       follow.current = true;
+      setAtLatest(true);
     } catch (failure) {
-      setError((failure as Error).message);
+      if (failure instanceof HttpOperationError && failure.status >= 400 && failure.status < 500) {
+        setUnconfirmed(undefined);
+        setError(failure.message);
+      } else {
+        setUnconfirmed(request);
+        setError('暂未确认是否送达。重试会使用同一条发送记录。');
+      }
     } finally {
+      sendingLock.current = false;
       setSending(false);
       reload();
     }
   }
 
   return <>
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5 sm:px-5">
-      <div>
-        <h3 className="text-xs font-semibold text-ink">{label}</h3>
-        <p className="mt-0.5 text-[11px] text-muted">{data?.agent
-          ? data.agent.label + (data.agent.model ? ' · ' + modelLabel(data.agent.model) : '')
-          : loading ? '正在读取角色配置…' : '暂无可用 Agent'}</p>
-      </div>
-      <SessionControls surface="role" value={data?.capabilities} requesting={stopping} onStop={() => void interrupt()} />
+    {(calls.length > 0 || data?.capabilities?.canStop || data?.capabilities?.stopping) &&
+    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-b border-line px-4 py-2">
+      <SessionControls compact surface="role" value={data?.capabilities} requesting={stopping} onStop={() => void interrupt()} />
       {calls.length > 0 && <details className="max-w-full rounded-lg border border-line px-2.5 py-1.5 text-[11px]">
         <summary className="cursor-pointer font-medium text-ink">任务调用 · {calls.length}</summary>
         <div className="workspace-scroll mt-1.5 max-h-40">
@@ -94,18 +159,19 @@ export function RoleDialogue({ run, scope, initialCall, onForward }: {
           </button>)}
         </div>
       </details>}
-    </div>
-    <div ref={scroll} className="workspace-scroll min-h-0 flex-1 space-y-3 px-4 py-3 sm:px-5" tabIndex={0} aria-label={label + '对话'}
+    </div>}
+    <div ref={scroll} className="workflow-thread workspace-scroll min-h-0 flex-1" tabIndex={0} aria-label={label + '对话'}
       onScroll={(event) => {
         const view = event.currentTarget;
         follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 80;
+        setAtLatest(follow.current);
       }}>
+      <div className="workflow-thread-inner space-y-4">
       {call ? <CallTranscript key={call.id} initial={call} run={run} onShowAll={() => setCall(null)} allLabel="返回角色对话" /> : <>
-        {((busy && data?.capabilities?.progress === 'activity') || progress.length > 0) && <section aria-label="角色执行记录" className="space-y-1 rounded-lg border border-line p-2 text-xs">
-          <h4 className="font-medium">角色最近的执行记录</h4>
-          {!progress.length && <p>等待 CLI 上报进度；关闭对话不会停止任务。</p>}
+        {progress.length > 0 && <details aria-label="角色执行记录" className="rounded-lg border border-line p-2 text-xs">
+          <summary className="cursor-pointer text-muted">角色执行记录</summary>
           <ConversationProgress events={progress} scope={scope} />
-        </section>}
+        </details>}
         {legacy.length > 0 && <details className="rounded-lg border border-line p-2.5 text-xs">
           <summary className="cursor-pointer text-muted">旧版节点留言 · {legacy.length} 条</summary>
           <div className="mt-2 space-y-2">{legacy.map((entry) => <div key={entry.task + entry.id}>
@@ -115,29 +181,65 @@ export function RoleDialogue({ run, scope, initialCall, onForward }: {
         </details>}
         {messages.length > 60 && !showEarlier &&
           <Button size="sm" variant="ghost" onClick={() => { follow.current = false; setShowEarlier(true); }}>显示早期对话</Button>}
-        {!messages.length && <p className="px-1 py-2 text-xs text-muted">可以请{label}核对当前需求和任务，整理修改建议。</p>}
-        {(showEarlier ? messages : messages.slice(-60)).map((message) => <article key={message.id}
-          className={cn('min-w-0 rounded-xl border border-line px-3 py-2.5',
-            message.role === 'user' ? 'ml-6 bg-accent-soft/45' : message.role === 'system' ? 'bg-warning-soft/40' : 'mr-6 bg-subtle/25')}>
-          <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
-            <span className="font-semibold text-ink">{message.author}</span>
-            {message.model && <span>{modelLabel(message.model)}</span>}
-            <Clock3 className="size-3" /><time dateTime={message.at}>{formatDateTime(message.at)}</time>
+        {!messages.length && !busy && <div className="workflow-chat-empty">
+          <AgentAvatar agentId={data?.agent?.id} label={data?.agent?.label ?? label} className="size-12" />
+          <h3 className="mt-3 text-base font-semibold">和{label}聊聊</h3>
+          <p className="mt-1.5 text-sm leading-relaxed text-muted">{loading && !data ? '正在读取会话…' : !data?.available ? '当前没有可用的角色会话。' :
+            scope === 'product' ? '可以一起梳理需求、约束和验收标准。' : scope === 'engineering' ? '可以讨论实现方案、任务依赖或交付范围。' : '可以核对验收证据、风险或需要复查的地方。'}</p>
+        </div>}
+        {(showEarlier ? messages : messages.slice(-60)).map((message) => <div key={message.id} className="space-y-2">
+          <article className="workflow-message min-w-0" data-speaker={message.role}>
+          <div className="mb-1 flex flex-wrap items-center gap-2 text-[11px] text-muted">
+            {message.role === 'agent' && <AgentAvatar agentId={message.author === data?.agent?.label || message.author === data?.agent?.id ? data?.agent?.id : undefined} label={message.author} className="size-6" />}
+            <span className="font-semibold text-ink">{message.role === 'user' ? '你' : message.author}</span>
+            {message.role === 'agent' && message.model && <span className="rounded-full bg-subtle px-1.5" title={chatModelId(message.model)}>{chatModelLabel(message.model)}</span>}
+            <time dateTime={message.at}>{formatDateTime(message.at)}</time>
           </div>
           {message.role === 'agent' ? <AgentReply text={message.text}/> : <MarkdownText text={message.text} />}
+          {message.interrupted && <p className="mt-1 text-xs text-muted">已发送，回复未完成。不会自动重发。</p>}
           {message.role === 'agent' && <Button size="sm" variant="ghost" className="mt-1 text-accent" onClick={() => onForward(readableCopy(customerReply(message.text),id=>run.nodes.find(n=>n.id===id)?.title || id))}>
             <ArrowUpRight className="size-3.5" />提交建议给总控
           </Button>}
-        </article>)}
+          </article>
+          {message.savedPartial && <article className="workflow-message min-w-0" data-speaker="agent" data-role-recovered={message.turnId}>
+            <p className="mb-1 text-xs font-semibold text-muted">未完成回复 · 已保留的正文</p>
+            <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.savedPartial}</p>
+          </article>}
+        </div>)}
+        {preview && <article className="workflow-message min-w-0" data-speaker="agent" data-role-preview={preview.turnId}
+          aria-label={label + '的实时回复'}>
+          <div className="mb-1 flex items-center gap-2 text-[11px] text-muted">
+            <AgentAvatar agentId={data?.agent?.id} label={data?.agent?.label ?? label} className="size-6" />
+            <span className="font-semibold text-ink">{data?.agent?.label ?? label}</span>
+            <span>正在回复</span>
+          </div>
+          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{preview.text}</p>
+        </article>}
       </>}
-    </div>
-    <form className="shrink-0 border-t border-line px-4 py-3 sm:px-5" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-      <div className="flex items-end gap-2">
-        <textarea rows={2} aria-label={'给' + label + '的消息'} maxLength={8000} value={draft} placeholder={'向' + label + '提出问题或请它给出调整建议…'}
-          onChange={(event) => setDraft(event.target.value)} className="min-w-0 flex-1 resize-y rounded-lg border border-line px-3 py-2 text-xs" />
-        <Button size="sm" type="submit" disabled={!data?.available || busy || !draft.trim()}><Send className="size-3.5" />发送</Button>
       </div>
-      {(busy || error) && <p role="status" className={cn('mt-1 text-[11px]', error ? 'text-danger' : 'text-muted')}>{error || label + '正在回复…'}</p>}
+    </div>
+    <form className="workflow-composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+      <div className="workflow-composer-inner">
+      {!atLatest && !call && <Button size="sm" variant="ghost" className="mb-1 text-accent" onClick={() => {
+        follow.current = true; setAtLatest(true); const el = scroll.current; if (el) el.scrollTop = el.scrollHeight;
+      }}><ArrowDown className="size-3.5" />回到最新消息</Button>}
+      <div className="workflow-composer-box">
+        <textarea rows={2} aria-label={'给' + label + '的消息'} maxLength={8000} value={draft} placeholder={'给' + label + '发消息…'}
+          onChange={(event) => setDraft(event.target.value)} onKeyDown={event => {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
+              event.preventDefault(); void send();
+            }
+          }} />
+        <Button size="sm" type="submit" disabled={!latest?.available || busy || !!unconfirmed || !draft.trim()}><Send className="size-3.5" />发送</Button>
+      </div>
+      <div className="workflow-composer-meta">
+        <span>{data?.available ? '独立问答 · Enter 发送 · Shift+Enter 换行' : '会话不可发送，仍可查看历史'}</span>
+        {(busy || error) && <span role="status" className={cn(error ? 'text-danger' : 'text-muted')}>
+          {error || (sending ? '正在发送…' : '已发送 · ' + label + '正在回复…')}
+        </span>}
+        {unconfirmed && <Button type="button" size="sm" variant="ghost" disabled={sending} onClick={() => void send(unconfirmed)}>重试发送</Button>}
+      </div>
+      </div>
     </form>
   </>;
 }

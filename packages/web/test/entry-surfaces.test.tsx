@@ -4,23 +4,30 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HomePage } from '../src/pages/HomePage';
 import { NewRunPage } from '../src/pages/NewRunPage';
 import { RunRecordsPage } from '../src/pages/RunRecordsPage';
-import { fetchRuns } from '../src/lib/api';
 import { seedRuns } from '../src/data/seed';
 
-const fixture = vi.hoisted(() => ({ empty: false }));
+const fixture = vi.hoisted(() => ({ empty: false, offline: false }));
+vi.mock('../src/lib/run-list-source', () => ({
+  useRunListSource: () => ({
+    runs: fixture.empty || fixture.offline ? [] : seedRuns,
+    source: fixture.offline ? 'offline' : 'live',
+    lastReadAt: fixture.offline ? undefined : 1,
+    reload() {}, path: (url: string) => url,
+  }),
+}));
 vi.mock('../src/lib/use-api', () => ({
   useLiveRefresh() {},
-  useApiResource(loader: unknown, fallback: unknown) {
-    return { data: loader === fetchRuns ? (fixture.empty ? [] : seedRuns) : fallback, source: 'live', loading: false, reload() {} };
+  useApiResource(_loader: unknown, fallback: unknown) {
+    return { data: fallback, source: 'live', loading: false, reload() {} };
   },
 }));
 
 describe('entry surfaces', () => {
-  beforeEach(() => { fixture.empty = false; });
+  beforeEach(() => { fixture.empty = false; fixture.offline = false; });
 
-  it('exposes keyboard-navigable links matching the three dashboard counts', () => {
+  it('exposes keyboard-navigable links matching the dashboard counts', () => {
     const home = renderToStaticMarkup(<StaticRouter location="/"><HomePage /></StaticRouter>);
-    for (const status of ['running', 'waiting_for_boss', 'completed']) {
+    for (const status of ['running', 'waiting_for_boss', 'completed', 'failed', 'draft', 'paused']) {
       expect(home).toContain('href="/runs?status=' + status + '"');
     }
   });
@@ -31,6 +38,14 @@ describe('entry surfaces', () => {
     expect(records).toContain('还没有运行记录');
     expect(records).not.toContain('清除筛选');
     expect(records).toContain('href="/new"');
+  });
+
+  it('keeps first-load failure separate from a known empty workspace', () => {
+    fixture.offline = true;
+    const html = renderToStaticMarkup(<StaticRouter location="/runs"><RunRecordsPage /></StaticRouter>);
+    expect(html).toContain('尚未读到本地数据');
+    expect(html).not.toContain('还没有运行记录');
+    expect(html).not.toContain('团队协作平台');
   });
 
   it('honours deep-linked status; unknown values safely show all records', () => {
