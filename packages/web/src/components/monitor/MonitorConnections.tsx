@@ -7,6 +7,40 @@ interface LinkPath {
   path: string;
   brand: string;
   state: MonitorState;
+  members: string[];
+  aggregated: boolean;
+}
+
+type Port<T> = { element: T; ids: string[]; grouped: boolean };
+
+/** Pair only real shared task IDs; multiple hidden tasks on the same two ports share a single route. */
+export function monitorPortPairs<T>(starts: Port<T>[], ends: Port<T>[]) {
+  const endById = new Map(ends.flatMap(port => port.ids.map(id => [id, port] as const)));
+  return starts.flatMap(start => {
+    const groups = new Map<Port<T>, { start: Port<T>; end: Port<T>; members: string[] }>();
+    for (const id of new Set(start.ids)) {
+      const end = endById.get(id);
+      if (!end) continue;
+      const group = groups.get(end) ?? { start, end, members: [] };
+      group.members.push(id);
+      groups.set(end, group);
+    }
+    return [...groups.values()];
+  });
+}
+
+function portRecords(root: HTMLElement, side: 'start' | 'end'): Port<HTMLElement>[] {
+  return [...root.querySelectorAll<HTMLElement>(`[data-flow-${side}],[data-flow-${side}-group]`)].map(element => {
+    const single = element.getAttribute(`data-flow-${side}`);
+    const ids = single !== null ? [single] : JSON.parse(element.getAttribute(`data-flow-${side}-group`) ?? '[]') as string[];
+    return { element, ids, grouped: single === null };
+  });
+}
+
+/** Movement marks one real running route, never a waiting or completed route. */
+export function activeMonitorLink(paths: ReadonlyArray<Pick<LinkPath, 'id' | 'state' | 'agent'>>, focused?: string, selected?: string) {
+  return paths.find(link => link.state === 'running' &&
+    (focused ? link.id === focused : selected ? link.agent === selected : true))?.id;
 }
 
 // Cap both handles below half the gap so the curve cannot double back.
@@ -18,6 +52,7 @@ export function monitorRoutePath(x: number, y: number, toX: number, toY: number)
 }
 
 function visiblePort(port: HTMLElement, rect: DOMRect, bounds: (element: Element) => DOMRect) {
+  if (rect.width === 0 || rect.height === 0) return false;
   const scroll = port.closest('.monitor-agent-list, .monitor-task-list');
   if (!scroll) return true;
   const viewport = bounds(scroll);
@@ -52,14 +87,14 @@ export const MonitorConnections = memo(function MonitorConnections({ topology, s
         return rect;
       };
       const origin = bounds(root);
-      const ends = new Map([...root.querySelectorAll<HTMLElement>('[data-flow-end]')]
-        .map((port) => [port.dataset.flowEnd, port]));
       const next: LinkPath[] = [];
 
-      for (const start of root.querySelectorAll<HTMLElement>('[data-flow-start]')) {
-        const id = start.dataset.flowStart!;
-        const end = ends.get(id);
-        if (!end) continue;
+      for (const pair of monitorPortPairs(portRecords(root, 'start'), portRecords(root, 'end'))) {
+        const { element: start } = pair.start;
+        const { element: end } = pair.end;
+        const aggregated = pair.start.grouped || pair.end.grouped;
+        const members = pair.members;
+        const id = aggregated ? 'group:' + JSON.stringify(members) : members[0]!;
         const source = bounds(start);
         const target = bounds(end);
         if (!visiblePort(start, source, bounds) || !visiblePort(end, target, bounds)) continue;
@@ -69,16 +104,16 @@ export const MonitorConnections = memo(function MonitorConnections({ topology, s
         const toY = target.top + target.height / 2 - origin.top;
         const span = toX - x;
         const outlet = start.classList.contains('monitor-outlet-port');
-        const sourcePanel = start.closest(outlet ? '.monitor-coordinator' : '.monitor-agent-card');
+        const sourcePanel = start.closest(outlet ? '.monitor-coordinator' : '.monitor-agent-card,.monitor-agent-overflow');
         const targetPanel = end.closest(outlet ? '[data-delivery-port]' : '.monitor-coordinator');
         if (!sourcePanel || !targetPanel || bounds(targetPanel).left < bounds(sourcePanel).right ||
           span < 14) continue;
         const sourceRow = start.closest<HTMLElement>('[data-flow-row]');
         const targetState = end.closest<HTMLElement>('[data-state]')?.dataset.state;
-        const state = (targetState === 'failed' || outlet ? targetState : sourceRow?.dataset.state) ?? 'pending';
+        const state = aggregated ? 'pending' : (targetState === 'failed' || outlet ? targetState : sourceRow?.dataset.state) ?? 'pending';
         next.push({
-          id, agent: start.closest<HTMLElement>('[data-agent-port]')?.dataset.agentPort,
-          brand: sourceRow?.dataset.brand ?? 'blue', state: state as MonitorState,
+          id, members, aggregated, agent: start.closest<HTMLElement>('[data-agent-port]')?.dataset.agentPort,
+          brand: start.closest<HTMLElement>('[data-brand]')?.dataset.brand ?? 'blue', state: state as MonitorState,
           path: monitorRoutePath(x, y, toX, toY),
         });
       }
@@ -97,7 +132,7 @@ export const MonitorConnections = memo(function MonitorConnections({ topology, s
     resize.observe(root);
     for (const section of root.querySelectorAll(':scope > section')) {
       resize.observe(section);
-      changes.observe(section, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state'] });
+      changes.observe(section, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state', 'data-flow-start', 'data-flow-end', 'data-flow-start-group', 'data-flow-end-group'] });
     }
     root.addEventListener('scroll', schedule, true);
     schedule();
@@ -109,15 +144,15 @@ export const MonitorConnections = memo(function MonitorConnections({ topology, s
     };
   }, [topology]);
 
-  const active = new Set(paths.filter(({ state, id }) => state === 'running' && (!focused || id === focused))
-    .slice(0, 8).map(({ id }) => id));
+  const tracer = activeMonitorLink(paths, focused, selected);
   return <svg className="monitor-connections" aria-hidden="true">
     {paths.map((link) => <g key={link.id} data-link={link.id} data-brand={link.brand} data-state={link.state}
-      data-selected={link.id === focused || Boolean(selected && link.agent === selected)}
-      data-dimmed={Boolean(focused && link.id !== focused)} className="monitor-connection">
+      data-aggregated={link.aggregated || undefined} data-link-count={link.members.length}
+      data-selected={Boolean(focused && link.members.includes(focused)) || Boolean(selected && link.agent === selected)}
+      data-dimmed={Boolean(focused && !link.members.includes(focused))} className="monitor-connection">
       <path d={link.path} className="monitor-link-halo" />
       <path d={link.path} className="monitor-link-base" />
-      {active.has(link.id) && <path d={link.path} pathLength={100} className="monitor-link-tracer" />}
+      {tracer === link.id && <path d={link.path} pathLength={100} className="monitor-link-tracer" />}
     </g>)}
   </svg>;
 });

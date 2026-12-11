@@ -333,7 +333,7 @@ describe('角色与总控调用的独立生命周期', () => {
       expect((await app.inject({ method: 'POST', url: url + '/messages/stop' })).json().requested).toBe(false);
       expect(activeSignal?.aborted).toBe(false);
       const caps = (await app.inject(url + '/roles/product/messages')).json().capabilities;
-      expect(caps).toMatchObject({ mode: 'dialogue', replyDelivery: 'final', canStop: true, canSteer: false, executionResume: 'none' });
+      expect(caps).toMatchObject({ mode: 'dialogue', replyDelivery: 'stream', canStop: true, canSteer: false, executionResume: 'none' });
       const stopUrl = url + '/roles/product/stop';
       expect((await app.inject({ method: 'POST', url: stopUrl, payload: { turnId: 'stale-turn' } })).json().requested).toBe(false);
       expect(activeSignal?.aborted).toBe(false);

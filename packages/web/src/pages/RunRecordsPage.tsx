@@ -11,9 +11,9 @@ import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Segmented } from '../components/ui/Segmented';
 import { ConfirmDialog, Notice, PageHeading, SearchControl } from '../components/ui/Workspace';
-import { seedRuns } from '../data/seed';
-import { deleteRun, fetchRuns } from '../lib/api';
-import { useApiResource, useLiveRefresh } from '../lib/use-api';
+import { RunSourceNotice } from '../components/runs/RunSourceNotice';
+import { deleteRun } from '../lib/api';
+import { useRunListSource } from '../lib/run-list-source';
 import { usePageTitle } from '../lib/use-page-title';
 import type { RunStatus, WorkflowRunSummary } from '../types/workflow';
 
@@ -66,11 +66,11 @@ export function RunRecordsPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteNotice, setDeleteNotice] = useState('');
 
-  const { data: runs, source, reload } = useApiResource(fetchRuns, seedRuns);
-  useLiveRefresh(source === 'live', reload);
+  const { runs, source, lastReadAt, reload } = useRunListSource();
+  const hasData = source === 'demo' || lastReadAt !== undefined;
 
   async function remove(run: WorkflowRunSummary) {
-    if (deleting) return;
+    if (deleting || source !== 'live') return;
     setDeleting(run.id);
     setDeleteError(null);
     setDeleteNotice('');
@@ -154,7 +154,8 @@ export function RunRecordsPage() {
       <PageHeading title="运行记录" detail="查阅设计规格、任务图与执行历史。"
         actions={<Link to="/new" className={buttonStyles()}><Plus className="size-4" />新建运行</Link>} />
 
-      <Card className="entry-history-toolbar mt-6 p-3">
+      <RunSourceNotice source={source} lastReadAt={lastReadAt} reload={reload} />
+      {hasData && <><Card className="entry-history-toolbar mt-6 p-3">
         <div className="flex flex-wrap items-center gap-2">
           <SearchControl label="搜索运行" value={query} onChange={setQuery} />
 
@@ -188,7 +189,7 @@ export function RunRecordsPage() {
       </Card>
 
       {deleteNotice && <div className="mt-3"><Notice tone="success">{deleteNotice}</Notice></div>}
-      <div className="mt-4 empty:hidden"><RecentInterviews includeLinked /></div>
+      {source === 'live' && <div className="mt-4 empty:hidden"><RecentInterviews includeLinked /></div>}
       <div className="mt-3 flex items-center justify-between text-[11px] text-muted">
         <span role="status">共 {filteredRuns.length} 个运行{hasFilters ? ` / 总计 ${runs.length}` : ''}</span>
         <span className="text-passive">
@@ -223,7 +224,7 @@ export function RunRecordsPage() {
               </div>
               <div className="divide-y divide-line">
                 {group.runs.map((run) => (
-                  <RunRecordRow key={run.id} run={run} deleting={Boolean(deleting)} onDelete={source === 'live' ? () => setConfirmDelete(run) : undefined} />
+                  <RunRecordRow key={run.id} run={run} demo={source === 'demo'} deleting={Boolean(deleting)} onDelete={source === 'live' ? () => setConfirmDelete(run) : undefined} />
                 ))}
               </div>
             </div>
@@ -240,8 +241,8 @@ export function RunRecordsPage() {
             }
           />
         )}
-      </Card>
-      <ConfirmDialog open={Boolean(confirmDelete)} title="删除运行" action="删除运行" busy={Boolean(deleting)}
+      </Card></>}
+      <ConfirmDialog open={source === 'live' && Boolean(confirmDelete)} title="删除运行" action="删除运行" busy={Boolean(deleting)}
         onCancel={() => setConfirmDelete(null)} onConfirm={() => { if (confirmDelete) void remove(confirmDelete); }}>
         将删除「{confirmDelete?.title}」的记录、独立工作区、协作记忆与产物，并同步清理可删除的 CLI 会话。已合入正式分支的代码会保留。
       </ConfirmDialog>

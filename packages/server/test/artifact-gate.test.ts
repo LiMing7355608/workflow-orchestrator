@@ -83,6 +83,11 @@ it('real Git + HTTP: a nonempty wrong answer and producer self-approval cannot r
     expect(resumed.statusCode,resumed.body).toBe(200);
   }
   await vi.waitFor(async()=>expect((await view()).status).toBe('completed'),{timeout:12000,interval:70});
+  const integrated=(await view()).nodes.find((v:{id:string})=>v.id==='merge');
+  const contract=(await ctx.app.inject(url+'/release-contract?revision='+integrated.delivery.revision)).json();
+  expect(contract).toMatchObject({status:'passed',commit:integrated.delivery.archive.commit,digest:integrated.delivery.archive.digest,
+    revision:integrated.delivery.revision,checks:[{field:'result',expected:220,actual:220,status:'passed',blocking:true}]});
+  expect((await ctx.app.inject(url+'/release-contract?revision=stale')).statusCode).toBe(409);
   const child=await post('/api/runs',{iterateFrom:created.json().id,title:'V2 验收继承',goal:'整理不影响现有验收的说明。'});
   expect(child.statusCode,child.body).toBe(201);
   expect(child.json()).toMatchObject({...policy,iteration:{parentRunId:created.json().id,generation:2}});

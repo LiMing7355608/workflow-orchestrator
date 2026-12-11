@@ -26,8 +26,6 @@ button.agent-brand-surface[data-agent-tone]:hover {
 }
 .agent-brand-avatar .agent-brand-glyph { display: block; width: 65%; height: 65%; object-fit: contain; }
 .agent-brand-avatar span.agent-brand-glyph { display: grid; background: transparent; color: inherit; }
-.monitor-agent-top.agent-brand-surface { border-radius: 12px 12px 0 0; }
-.monitor-coordinator-head.agent-brand-surface { border-radius: 15px 15px 0 0; }
 .meeting-member.agent-brand-surface { border: 1px solid hsl(var(--agent-h) var(--agent-s) 85% / .8); }
 .meeting-member.agent-brand-surface[data-selected=true] { outline: 1px solid hsl(var(--agent-h) var(--agent-s) 57% / .6); }
 .meeting-member-button .agent-brand-avatar { --agent-emblem-size: 1.8rem; }

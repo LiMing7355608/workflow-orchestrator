@@ -2,6 +2,8 @@ import { ArchiveIntegrityPanel } from './ArchiveIntegrityPanel';
 import { SnakeArchiveReleasePanel } from './SnakeArchiveReleasePanel';
 import { WorkspacePreviewPanel } from './WorkspacePreviewPanel';
 import { DeliveryReviewDesk } from './DeliveryReviewDesk';
+import { ReleaseContractPanel } from './ReleaseContractPanel';
+import { OpenLocalDelivery } from './OpenLocalDelivery';
 import { AcceptanceComparison } from './AcceptanceComparison';
 import { analyzePlan } from './plan-analysis';
 import { ArrowDown, BookOpen, Check, ChevronDown, Circle, CircleAlert, Copy, Download, Folder, Layers3, Loader2, MessageSquare, Pencil, Search } from 'lucide-react';
@@ -71,8 +73,8 @@ function PlanFiles({ runId, draft, directory, archive }: { runId: string; draft?
   return <section className="space-y-2" aria-label="已写入的规划文件">
   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2.5">
     <div className="min-w-0">
-      <p className="flex items-center gap-1.5 text-xs font-semibold text-ink"><Folder className="size-3.5 shrink-0 text-accent" />本地文件</p>
-      {directory && <p className="mt-1 break-all font-mono text-[10px] text-muted">{directory}</p>}
+      <p className="flex items-center gap-1.5 text-xs font-semibold text-ink"><Folder className="size-3.5 shrink-0 text-accent" />规划文件</p>
+      {directory && <details className="mt-1 text-[10px] text-muted"><summary className="cursor-pointer">内部记录路径</summary><p className="break-all font-mono">{directory}</p></details>}
     </div>
     <div className="flex flex-wrap gap-1.5">
       <Button variant="secondary" size="sm" aria-expanded={spec !== null} disabled={reading} onClick={() => void toggleSpec()}>
@@ -82,7 +84,7 @@ function PlanFiles({ runId, draft, directory, archive }: { runId: string; draft?
         className={buttonStyles({ size: 'sm', variant: 'secondary', className: 'font-mono text-[11px]' })}>
         <Download className="size-3" />{draft ? 'plan-draft.json' : 'plan.json'}
       </a>
-      {archive && <a href={base + '/output'} className={buttonStyles({ size: 'sm', variant: 'secondary' })}><Download className="size-3.5" />下载集成 ZIP</a>}
+      {archive && <a href={base + '/output'} className={buttonStyles({ size: 'sm', variant: 'secondary' })}><Download className="size-3.5" />导出 ZIP</a>}
     </div>
   </div>
     {readError && <p role="alert" className="text-xs text-danger">{readError}</p>}
@@ -150,45 +152,49 @@ function TaskPlan({
       </label>
       {query.trim() && <Button size="sm" variant="ghost" onClick={() => setQuery('')}>清除筛选</Button>}
     </div>
-    <div className="space-y-1 rounded-lg border border-line bg-subtle/35 px-3 py-2 text-xs text-muted" aria-label="计划阅读提示">
+    <details className="px-1 text-xs text-muted">
+      <summary className="w-fit cursor-pointer font-medium">计划说明</summary>
+      <div className="mt-2 space-y-1 rounded-lg border border-line bg-subtle/35 px-3 py-2">
       <p><strong className="text-ink">并行机会：</strong>{plan.parallelLayers ? plan.parallelLayers + ' 层包含彼此无依赖的任务' : '无多任务并行层'}。依赖满足后才有机会同时执行，不代表已启动；实际还受并发上限、审批和文件冲突约束。</p>
       <p><strong className="text-ink">审查与审批：</strong>{gates.length ? gates.map(t => t.title).join('、') : '此图未单列审查或审批节点'}。</p>
       <p><strong className="text-ink">验收证据：</strong>展开任务可对照验收条件、计划交付及已记录的文件；有文件不等于验收通过。</p>
-      {plan.unresolved.length > 0 && <p role="alert" className="text-warning">有 {plan.unresolved.length} 项无法确定顺序。{plan.missing.length ? '引用了不存在的节点：' + plan.missing.join('、') : '请检查循环依赖或重复编号。'}</p>}
-    </div>
-    {query.trim() && <p role="status" className="text-xs text-muted">{matches.length ? '匹配 ' + matches.reduce((sum, layer) => sum + layer.tasks.length, 0) + ' 项任务，保留原依赖层级。' : '没有匹配的任务。试试任务名称、负责人或文件名。'}</p>}
+      </div>
+    </details>
+    {plan.unresolved.length > 0 && <p role="alert" className="text-warning">有 {plan.unresolved.length} 项无法确定顺序。{plan.missing.length ? '引用了不存在的节点：' + plan.missing.join('、') : '请检查循环依赖或重复编号。'}</p>}
+    {query.trim() && <p role="status" className="text-xs text-muted">{matches.length ? '匹配 ' + matches.reduce((sum, layer) => sum + layer.tasks.length, 0) + ' 项匹配任务' : '没有匹配的任务。试试任务名称、负责人或文件名。'}</p>}
     {matches.map(({ tasks: group, index }) => {
       const shown = !collapsed.has(index);
+      const layerId = focusId + '-layer-' + index;
+      const fullCount = groups[index]?.length ?? group.length;
       return <div key={index} className="overflow-hidden rounded-xl border border-line bg-surface">
-        <button type="button" aria-expanded={shown} onClick={() => setCollapsed((current) => toggle(current, index))}
-          className="flex w-full items-center gap-2 bg-subtle/55 px-3.5 py-2.5 text-left font-medium hover:bg-subtle">
-          <span className="grid size-5 place-items-center rounded-md bg-surface text-[10px] tabular-nums text-accent">{index + 1}</span>
-          <span className="text-xs text-ink">{index === plan.layers.length ? '依赖待修正' : '依赖层 ' + (index + 1)}</span>
-          <span className="text-[11px] text-muted">{group.length} 项{index < plan.layers.length && groups[index]!.length > 1 && ' · 满足前置条件后可并行'}</span>
-          <ChevronDown className={cn('ml-auto size-4 text-muted transition-transform motion-reduce:transition-none', !shown && '-rotate-90')} />
+        <button type="button" data-plan-layer={index + 1} aria-expanded={shown} aria-controls={layerId}
+          onClick={() => setCollapsed((current) => toggle(current, index))} className="plan-layer-heading">
+          <span className="plan-layer-icon"><Layers3 className="size-3.5" aria-hidden="true" /></span>
+          <span className="plan-layer-title">{index === plan.layers.length ? '依赖待修正' : '依赖层 ' + (index + 1)}</span>
+          <span className="plan-layer-count">{group.length < fullCount ? group.length + ' / ' + fullCount : group.length} 项任务</span>
+          <ChevronDown aria-hidden="true" className={cn('size-4 text-muted transition-transform motion-reduce:transition-none', !shown && '-rotate-90')} />
         </button>
-        {shown && <div className="divide-y divide-line border-t border-line">
-          {group.map((task) => {
+        <div id={layerId} hidden={!shown} className="divide-y divide-line border-t border-line">
+          {shown && group.map((task) => {
             const node = actual.get(task.id);
             const meta = nodeTypeMeta[task.type];
             const status = node && nodeStatusMeta[displayNodeStatus(node)];
             const expanded = opened.has(task.id);
             return <article key={task.id} className={cn(expanded && 'bg-accent-soft/15')}>
               <button id={focusId+task.id} data-plan-task={task.id} type="button" aria-expanded={expanded} onClick={() => setOpened((current) => toggle(current, task.id))}
-                className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-subtle/45">
-                <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg', meta.tile)}><meta.icon className="size-4" /></span>
+                className="plan-task-row">
+                <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg', meta.tile)} title={meta.label}><meta.icon className="size-4" aria-hidden="true" /></span>
                 <span className="min-w-0">
-                  <span className="block break-words text-xs font-semibold text-ink">{task.title}</span>
-                  <span className="mt-0.5 flex flex-wrap gap-x-1.5 text-[10px] text-muted">
-                    <span>{meta.label}</span>{task.type === 'approval' && <span>· 需人工决定</span>}
-                    {task.dependsOn.length > 0 && <span>· 前置 {task.dependsOn.length} 项</span>}
-                    {!!task.acceptance?.length && <span>· 验收条件 {task.acceptance.length} 条</span>}{task.type === 'route' ? <span>· 编排器</span> : (task.agent || task.agentId) && <span>· {task.agent || task.agentId}</span>}
-                    {Boolean(task.delivery || task.deliverables?.length) && <span>· {task.delivery ? `已落盘 ${task.delivery.fileCount} 项` : `计划交付 ${task.deliverables?.length} 项`}</span>}
-                  </span>
+                  <span className="block break-words text-sm font-semibold text-ink">{task.title}</span>
+                  <span className="sr-only">，{meta.label}节点</span>
+                  {task.type === 'approval' ? <span className="plan-task-owner">人工审批</span> :
+                    (task.agent || task.agentId || task.type === 'route') && <span className="plan-task-owner" title={task.agent || task.agentId}>
+                      {task.type === 'route' ? '编排器' : task.agent || task.agentId}
+                    </span>}
                 </span>
-                <span className="flex items-center gap-2">
-                  {status && <span className={cn('text-[10px]', status.text)}>{status.label}</span>}
-                  <ChevronDown className={cn('size-3.5 text-muted transition-transform motion-reduce:transition-none', !expanded && '-rotate-90')} />
+                <span className="plan-task-state">
+                  {status && <span className={status.text}>{status.label}</span>}
+                  <ChevronDown aria-hidden="true" className={cn('size-3.5 text-muted transition-transform motion-reduce:transition-none', !expanded && '-rotate-90')} />
                 </span>
               </button>
               {expanded && <div className="run-plan-rail space-y-2.5">
@@ -201,7 +207,7 @@ function TaskPlan({
               </div>}
             </article>;
           })}
-        </div>}
+        </div>
       </div>;
     })}
   </section>;
@@ -315,24 +321,31 @@ export function RunPlanPanel({ run, live, onSelectNode }: { run: WorkflowRunDeta
   return <section className="workspace-scroll h-full bg-canvas p-4 sm:p-5" aria-label="任务拆解" tabIndex={0}>
     <div className="mx-auto max-w-[980px] space-y-3">
       <h2 className="text-xl font-semibold tracking-tight text-ink">任务拆解</h2>
-      {(board?.directory || board?.hasOutput) && <PlanFiles runId={run.id} directory={board?.directory} archive={board?.hasOutput} />}
       {outputDirectory && <div className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/65 px-3.5 py-2.5 text-xs">
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 font-semibold text-emerald-800"><ArrowDown className="size-3.5" />
             {board?.resultDirectory ? '成品目录 · ' + (integration?.delivery?.fileCount ?? 0) + ' 个文件' : '本次运行的文件目录'}
           </p>
-          <p className="mt-1 select-all break-all font-mono text-[10px] text-emerald-900">{outputDirectory}</p>
+          {board?.resultDirectory ?
+            <details className="mt-1 text-[11px] text-emerald-900"><summary className="cursor-pointer">本地保存路径</summary><p className="select-all break-all font-mono">{outputDirectory}</p></details> :
+            <p className="mt-1 select-all break-all font-mono text-[10px] text-emerald-900">{outputDirectory}</p>}
           {!board?.resultDirectory && <p className="mt-1 text-emerald-800">此目录按节点归档交付文件和恢复草稿。集成通过后会另外生成完整成品。</p>}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <span className="text-[10px] text-emerald-800" role="status">{copyNotice}</span>
+          {board?.resultDirectory&&integration?.delivery&&<OpenLocalDelivery runId={run.id} revision={integration.delivery.revision} path={outputDirectory}/>}
           <Button size="sm" variant="secondary" onClick={() => void copyDirectory()}><Copy className="size-3.5" />复制路径</Button>
         </div>
       </div>}
+      {(board?.directory || board?.hasOutput) && <PlanFiles runId={run.id} directory={board?.directory} archive={board?.hasOutput} />}
       {live && integration?.delivery && <ArchiveIntegrityPanel key={run.id + ':' + integration.delivery.revision}
         runId={run.id} revision={integration.delivery.revision} />}
+      {live && integration?.delivery && (run.artifactExpectation || !!run.acceptanceCases?.length || run.iteration) &&
+        <ReleaseContractPanel key={run.id + ':' + integration.delivery.revision} runId={run.id}
+          revision={integration.delivery.revision} hasBaseline={!!run.iteration} />}
       {live && board?.releaseGate?.eligible && (integration || board.releaseGate.status !== 'disabled') && <SnakeArchiveReleasePanel key={run.id} runId={run.id} gate={board.releaseGate} reload={reload} />}
-      <DeliveryReviewDesk key={run.id} run={run} live={live} />
+      <DeliveryReviewDesk key={run.id} run={run} live={live}
+        fixedBehaviorRevision={board?.releaseGate?.eligible ? integration?.delivery?.revision : undefined} />
       <FrozenCases cases={run.acceptanceCases} />
       {live && run.iteration && <AcceptanceComparison key={run.id} run={run} />}
       <TaskPlan directories={board?.nodeDirectories} tasks={run.nodes} liveNodes={run.nodes} runId={run.id} onDetails={onSelectNode} />

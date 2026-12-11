@@ -1,3 +1,6 @@
+import type { AgentRunRequest } from '@orchestrator/core';
+import { openCodeTokens } from '../token-usage.js';
+
 // CLI formats are not interchangeable: emit only fields from that CLI's public contract.
 // Never pass raw diagnostic text, rejected JSON, tool input/output, or terminal escape sequences to the diary.
 type Emit = (line: string, progress: boolean) => void;
@@ -22,7 +25,7 @@ class Lines {
 export class OpenCodePublicStream {
   terminal?: Receipt;
   private lines: Lines;
-  constructor(emit: Emit) {
+  constructor(emit: Emit, onUsage?: AgentRunRequest['onUsage']) {
     const send = (r: Row, progress=true) => emit(JSON.stringify(r)+'\n',progress);
     this.lines = new Lines(line => {
       let r: Row; try { r=obj(JSON.parse(line)); } catch { return; }
@@ -38,6 +41,8 @@ export class OpenCodePublicStream {
         send({type:'tool_use',part:{tool:token(p.tool ?? r.tool) ?? 'tool',toolPhase,toolCallId:token(p.callID)}});
       }
       if (r.type==='step_finish') {
+        const id = token(p.id);
+        onUsage?.({ key:id ?? 'unknown-step', source:'opencode', tokens:id ? openCodeTokens(p.tokens) : {} });
         const tokens: Row = {};
         for (const k of ['input','output','total']) {const v = obj(p.tokens)[k]; if(typeof v==='number' && Number.isSafeInteger(v) && v>=0) tokens[k]=v;}
         if(Object.keys(tokens).length) send({type:'step_finish',part:{tokens}},false);

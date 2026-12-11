@@ -358,12 +358,17 @@ export type OrchestratorEvent =
   | (BaseEvent & { type: 'run.deleted' })
   | (BaseEvent & { type: 'spec.updated' })
   | (BaseEvent & { type: 'blackboard.updated' })
-  | (BaseEvent & { type: 'agent.activity' })
+  | (BaseEvent & { type: 'agent.activity'; scope?: RunRole; roleControl?: true })
+  | (BaseEvent & { type: 'agent.usage'; record: import('./execution.js').AgentUsageRow })
   | (BaseEvent & { type: 'meeting.updated' })
+  | (BaseEvent & { type: 'role.preview'; scope: RunRole; turnId: string; offset: number; text: string })
   | (BaseEvent & {
       type: 'role.message';
       id: string;
       scope: RunRole;
+      /** Present on new role turns; old journals remain readable. */
+      turnId?: string;
+      agentId?: string;
       role: 'user' | 'agent' | 'system';
       author: string;
       text: string;

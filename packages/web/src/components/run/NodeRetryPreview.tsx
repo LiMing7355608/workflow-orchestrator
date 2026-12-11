@@ -1,6 +1,6 @@
 import { ArrowRight, GitBranch, Play } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { fetchNodeRetryPreview, confirmRetryWithReceipt, getRetryReceipt, getRetryReceipts, type NodeRetryReceipt, type NodeRetryPreview, type PullRetryGuard } from '../../lib/api';
+import { fetchNodeRetryPreview, confirmRetryWithReceipt, getRetryReceipt, getRetryReceipts, type NodeRetryReceipt, type NodeRetryPreview } from '../../lib/api';
 import { nodeStatusMeta } from '../../lib/workflow-meta';
 import { Button } from '../ui/Button';
 
@@ -68,12 +68,11 @@ export function NodeRetryReceiptHistory({runId,nodeId}:{runId:string;nodeId:stri
     </dialog></>;
 }
 
-export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled, prGuard }: {
+export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled }: {
   runId: string;
   nodeId: string;
   onDone?: () => void;
   disabled?: boolean;
-  prGuard?: PullRetryGuard;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const headingId = useId();
@@ -121,9 +120,9 @@ export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled, prGuar
     setSubmitting(true);
     setError(undefined);
     const storageKey='wf:node-retry:'+JSON.stringify([runId,nodeId]);
-    const requestId=retryKey(storageKey,JSON.stringify([preview.token,prGuard?.url,prGuard?.headSha,prGuard?.signal]));
+    const requestId=retryKey(storageKey,JSON.stringify([preview.token,null,null,null]));
     try {
-      const {receipt}=await confirmRetryWithReceipt(runId,nodeId,preview.token,requestId,prGuard);
+      const {receipt}=await confirmRetryWithReceipt(runId,nodeId,preview.token,requestId);
       setResultMessage(phaseLabel[receipt.state]+'：'+receipt.message);
       if(receipt.state==='succeeded'||receipt.state==='failed')forgetKey(storageKey,requestId);
       dialogRef.current?.close();

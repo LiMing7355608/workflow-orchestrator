@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {expect,it,afterEach,vi} from 'vitest';
 import {buildApp,type AppContext} from '../src/app.js';
 import {ArtifactStore} from '../src/artifacts.js';
-import {diffAnchor,visibleToExecution} from '../src/diff-comments.js';
+import {diffAnchor,visibleToExecution,executionReviewEvents} from '../src/diff-comments.js';
 
 const runId='run-collab-core',nodeId='impl-account',url='/api/runs/'+runId+'/nodes/'+nodeId+'/diff-comments';
 let root='',ctx:AppContext|undefined;
@@ -111,6 +111,19 @@ it('each repair needs its own named human decision on an actual later published 
   const emitted=store.eventsForRun(runId).slice(before);expect(emitted).toHaveLength(1);
   expect(visibleToExecution(emitted[0]!,store.snapshot.runs[runId])).toBe(false);
   expect((await read()).comments.find((c:{id:string})=>c.id===b.id)).not.toHaveProperty('reviews');
+  const rework=(commentIds:string[])=>post(url+'/rework-ticket',{attempt:fix.attempt,baseCommit:fix.baseCommit,commit:fix.commit,commentIds});
+  expect((await rework([a.id,b.id])).statusCode).toBe(409);
+  const ticket=await rework([b.id]);expect(ticket.statusCode,ticket.body).toBe(200);
+  expect((await rework([b.id])).json().ticket.id).toBe(ticket.json().ticket.id);
+  expect((await read()).reworkTicket).toMatchObject({attempt:fix.attempt+1,commentIds:[b.id]});
+  const instructions=()=>executionReviewEvents(store.eventsForRun(runId),store.snapshot.runs[runId])
+    .flatMap(e=>e.type==='node.message'&&!e.dialogueOnly?[e.text]:[]).join('\n');
+  expect(instructions()).toContain('输入应保持原顺序');
+  expect(instructions()).not.toContain('空输入必须返回空集');
+  await ctx!.app.close();({store}=await open());
+  expect((await read()).reworkTicket.id).toBe(ticket.json().ticket.id);
+  expect(instructions()).toContain('输入应保持原顺序');
+  expect(instructions()).not.toContain('空输入必须返回空集');
   const reopen=await review({expectedReviewId:checked.reviews[0].id,decision:'reopen',evidenceKind:'manual',evidence:'人工复验发现多行空白输入仍会失败。'});
   expect(reopen.json().comment.reviewStatus).toBe('reopened');
   const reopened=reopen.json().comment.reviews.at(-1);

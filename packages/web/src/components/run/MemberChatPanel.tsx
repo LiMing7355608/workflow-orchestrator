@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Send, X } from 'lucide-react';
 import { fetchMemberChannels, fetchRoleMessages, nodeMessageStatus, sendNodeMessage, sendRoleMessage, stopNodeMessage, stopRoleTurn, type MemberChannel } from '../../lib/api';
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
+import { chatModelId, chatModelLabel } from '../../lib/chat-presentation';
 import { formatClock } from '../../lib/format';
 import type { WorkflowRunDetail } from '../../types/workflow';
 import { Button } from '../ui/Button';
@@ -124,7 +125,7 @@ export function MemberChatRow({row,member,memberId,memberLogo,scope}:{row:Member
   const known=!!m.author&&[memberId,member].some(s=>s?.toLowerCase()===m.author?.toLowerCase());
   const model='model' in m && typeof m.model==='string'?m.model:undefined;
   return <article className={human?'ml-auto max-w-[85%] rounded-2xl bg-accent-soft px-3 py-2.5':'min-w-0 space-y-1'} data-speaker={m.role}>
-    <header className="mb-1 flex flex-wrap items-center gap-2 text-[11px] text-muted">{m.role==='agent'&&<AgentAvatar agentId={known?memberId:undefined} src={known?memberLogo:undefined} label={m.author||'Agent'} className="size-5 shrink-0"/>}<span>{label}</span>{m.role==='agent'&&model&&<span className="chat-model-chip" title={model}>{model}</span>}<time dateTime={m.at}>{formatClock(m.at)}</time></header>
+    <header className="mb-1 flex flex-wrap items-center gap-2 text-[11px] text-muted">{m.role==='agent'&&<AgentAvatar agentId={known?memberId:undefined} src={known?memberLogo:undefined} label={m.author||'Agent'} className="size-5 shrink-0"/>}<span>{label}</span>{m.role==='agent'&&model&&<span className="chat-model-chip" title={chatModelId(model)}>{chatModelLabel(model)}</span>}<time dateTime={m.at}>{formatClock(m.at)}</time></header>
     {m.role==='agent'?<AgentReply text={m.text}/>:<p className="whitespace-pre-wrap break-words text-sm">{m.text}</p>}
   </article>;
 }

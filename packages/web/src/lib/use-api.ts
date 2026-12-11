@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { subscribeRunEvents, type RunEventPayload } from './api';
-import { useDataSource } from './data-source';
 
 export type DataSource = 'live' | 'seed';
 
@@ -25,7 +24,6 @@ export function useApiResource<T>(
   const [data, setData] = useState<T>(fallback);
   const [source, setSource] = useState<DataSource>('seed');
   const [loading, setLoading] = useState(true);
-  const setLive = useDataSource((state) => state.setLive);
 
   const loaderRef = useRef(loader);
   loaderRef.current = loader;
@@ -41,14 +39,12 @@ export function useApiResource<T>(
     if (result === null) {
       setData(fallbackRef.current);
       setSource('seed');
-      setLive(false);
     } else {
       setData(result);
       setSource('live');
-      setLive(true);
     }
     setLoading(false);
-  }, [setLive]);
+  }, []);
 
   useEffect(() => {
     void reload();

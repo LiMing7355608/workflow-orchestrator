@@ -1,8 +1,7 @@
-import { AlertTriangle, GitBranch, Loader2, MessageSquare, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, GitBranch, Loader2, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { RunMonitor, type MonitorChatRole } from '../components/monitor/RunMonitor';
-import { RoleConversationsPanel } from '../components/run/RoleConversationsPanel';
+import { RunMonitor } from '../components/monitor/RunMonitor';
 import { EventStream } from '../components/run/EventStream';
 import { NodeDetailPanel } from '../components/run/NodeDetailPanel';
 import { MemberChatPanel } from '../components/run/MemberChatPanel';
@@ -12,6 +11,7 @@ import { OrchestratorPanel } from '../components/run/OrchestratorPanel';
 import { roleForCall } from '../components/run/RoleDialogue';
 import { RunBoard } from '../components/run/RunBoard';
 import { RunBlackboard } from '../components/run/RunBlackboard';
+import { RunFailurePanel } from '../components/run/RunFailurePanel';
 import { RunFocus } from '../components/run/RunFocus';
 import { RunHeader } from '../components/run/RunHeader';
 import '../components/run/run-surfaces.css';
@@ -21,6 +21,7 @@ import { WorkflowCanvas } from '../components/run/WorkflowCanvas';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
+import { WorkspaceLoading } from '../components/ui/WorkspaceLoading';
 import { getRunDetail } from '../data/run-detail';
 import { fetchRunDetailState } from '../lib/api';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
@@ -28,15 +29,6 @@ import { useRunOutput } from '../lib/use-run-output';
 import { usePageTitle } from '../lib/use-page-title';
 import type { AgentInterval, RunRole } from '../types/operations';
 import type { PlanFailure } from '../types/workflow';
-
-/**
- * 右栏只留运行级概览。
- *
- * 编排器对话不再挤在这一列里（它原来靠 Segmented 与本概览二选一）：那段对话
- * 是本次运行的主线，一条被截成 320px 宽、还要和概览抢位置的时间线，读不出
- * 「一路聊过来」这件事。现在它有自己的大面板（OrchestratorPanel），入口是
- * 右栏顶部那个常驻按钮——概览与对话各自完整，谁也不挤谁。
- */
 
 /**
  * 失败原因压成一段话。
@@ -53,17 +45,38 @@ function failureText(failure: PlanFailure): string {
 }
 
 export function RunDetailPage() {
+  const [params] = useSearchParams();
+  const { runId } = useParams();
+  return params.get('demo') === '1' ? <RunDemoDetails /> : <LocalRunDetail key={runId} />;
+}
+
+function RunDemoDetails() {
+  const { runId } = useParams();
+  const run = runId ? getRunDetail(runId) : undefined;
+  usePageTitle(run?.title ?? '示例回放');
+  return <div className="studio-page space-y-4">
+    <header className="space-y-2"><p className="text-xs text-muted">示例回放 · 只读，不是你的运行记录</p>
+      <h1 className="text-xl font-semibold">{run?.title ?? '找不到这个示例'}</h1>
+      <Link to="/runs?demo=1" className="text-sm text-accent underline">返回示例记录</Link>
+    </header>
+    {run && <div className="h-[65vh] min-h-[300px] overflow-hidden rounded-xl border border-line">
+      <EventStream events={run.events} />
+    </div>}
+  </div>;
+}
+
+function LocalRunDetail() {
   const { runId } = useParams();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const fallback = useMemo(() => getRunDetail(runId ?? '') ?? null, [runId]);
   const {
     data: runState,
     source,
     loading,
     reload,
-  } = useApiResource(() => fetchRunDetailState(runId ?? ''), fallback);
-  const unavailable = runState && 'error' in runState ? runState : null;
+  } = useApiResource(() => fetchRunDetailState(runId ?? ''), null);
+  const unavailable = runState && 'error' in runState && runState.error === 'run_workspace_unavailable' ? runState : null;
+  const readFailed = !loading && runState === null;
   const snapshot = runState && !('error' in runState) ? runState : null;
   const run = useRunOutput(runId, snapshot, reload);
 
@@ -87,6 +100,7 @@ export function RunDetailPage() {
   // 高亮要留在图上（用户还在看这个节点），两者的生命周期并不相同。
   const [detailNodeId, setDetailNodeId] = useState<string | null>(null);
   const viewParam = params.get('view');
+  const failureFocus = params.get('focus') === 'failure' && viewParam === 'events';
   const requestedNodeId = params.get('node');
   const linkedNodeId = run?.id === runId && run?.nodes.some((candidate) => candidate.id === requestedNodeId)
     ? requestedNodeId : null;
@@ -94,7 +108,6 @@ export function RunDetailPage() {
     ? viewParam : 'graph';
   const [memberChat, setMemberChat] = useState<{ id: string; label: string; preferredNodeId?: string } | null>(null);
   const [focusCall, setFocusCall] = useState<AgentInterval | null>(null);
-  const [directRole, setDirectRole] = useState<MonitorChatRole>();
   const [dialogueScope, setDialogueScope] = useState<RunRole>();
   const [orchestratorOpen, setOrchestratorOpen] = useState(false);
   const [draftLogOpen, setDraftLogOpen] = useState(false);
@@ -104,13 +117,14 @@ export function RunDetailPage() {
   usePageTitle(run?.title ?? '运行详情');
 
   useEffect(() => {
-    setDirectRole(undefined);
     setMemberChat(null);
     setSelectedNodeId(null);
     setDetailNodeId(null);
     setFocusCall(null);
     setDraftLogOpen(false);
     setOrchestratorOpen(false);
+    contextDialog.current?.close();
+    setContextOpen(false);
   }, [runId]);
   useEffect(() => {
     if (!linkedNodeId) return;
@@ -148,7 +162,6 @@ export function RunDetailPage() {
   // 这一条。详情足够大，遮住的是「宽高都很宽裕的画布」而不是用户正在读的
   // 那段文字——关掉就回来，状态一点没丢。
   const selectNode = (nodeId: string | null) => {
-    setDirectRole(undefined);
     setMemberChat(null);
     setSelectedNodeId(nodeId);
     setDetailNodeId(nodeId);
@@ -166,7 +179,6 @@ export function RunDetailPage() {
     }
   };
   function openPlanner(call: AgentInterval | null = null, scope?: RunRole) {
-    setDirectRole(undefined);
     setMemberChat(null);
     setDetailNodeId(null);
     setFocusCall(call);
@@ -182,34 +194,26 @@ export function RunDetailPage() {
   }
 
   if (!run) {
+    if (loading) return <WorkspaceLoading label="正在打开运行…" />;
     return (
       <div className="mx-auto max-w-[1180px] px-6 py-7 max-[900px]:px-4">
         <Card>
-          {/* 刚建完就跳过来时第一次请求还在路上：这时说「找不到」是句假话，
-              也正是「点了开始拆解却像没反应」的一部分 */}
-          {loading ? (
-            <EmptyState
-              icon={Loader2}
-              title="正在打开运行…"
-              description="正在读取这个运行的事实。"
-            />
-          ) : (
-            <EmptyState
+          <EmptyState
               icon={GitBranch}
-              title={unavailable ? '无法读取运行的目标目录' : '找不到这个运行'}
+              title={readFailed ? '运行详情暂时不可读取' : unavailable ? '无法读取运行的目标目录' : '找不到这个运行'}
               description={unavailable
                 ? `该运行记录指向 ${unavailable.workspaceRoot}。请恢复原目录或其访问权限，然后重启服务。`
-                : '它可能已经被删除，或者链接不完整。'}
-              action={
+                : readFailed ? '没有收到本地运行服务的有效响应。请重试，不会切换到示例。' : '它可能已经被删除，或者链接不完整。'}
+              action={<div className="flex flex-wrap justify-center gap-2">
+                {readFailed && <Button size="sm" onClick={reload}>重试读取</Button>}
                 <Link
-                  to="/runs"
+                  to={failureFocus ? '/runs?status=failed' : '/runs'}
                   className={buttonStyles({ variant: 'secondary', size: 'sm' })}
                 >
                   返回运行记录
                 </Link>
-              }
-            />
-          )}
+              </div>}
+          />
         </Card>
       </div>
     );
@@ -226,7 +230,7 @@ export function RunDetailPage() {
     : null;
 
   const visibleView = planning && activeView !== 'monitor'
-    ? run.planDraft && !draftLogOpen ? 'plan' : 'events'
+    ? run.planDraft && !draftLogOpen && !failureFocus ? 'plan' : 'events'
     : activeView;
 
   return (
@@ -239,7 +243,11 @@ export function RunDetailPage() {
         className="shrink-0 border-b border-line"
       />
 
-      <RunFocus run={run} showActions={source === 'live'} onNode={selectNode} onView={view => {
+      <RunFocus run={run} showActions={source === 'live'} onNode={selectNode} onFailure={() => {
+        const next = new URLSearchParams(params);
+        next.set('view', 'events'); next.set('focus', 'failure'); next.delete('node');
+        setParams(next, { replace: true });
+      }} onView={view => {
         const next = new URLSearchParams(params);
         next.set('view', view);
         setParams(next, { replace: true });
@@ -249,8 +257,17 @@ export function RunDetailPage() {
         value={visibleView}
         planning={planning}
         draft={Boolean(run.planDraft)}
+        onOpenDialogue={() => openPlanner()}
+        onOpenContext={() => {
+          const panel = contextDialog.current;
+          if (!panel || panel.open) return;
+          panel.showModal();
+          setContextOpen(true);
+        }}
+        contextOpen={contextOpen}
         onChange={(view) => {
           const next = new URLSearchParams(params);
+          if (view !== 'events') next.delete('focus');
           if (view === 'graph') next.delete('view');
           else next.set('view', view);
           setParams(next, { replace: true });
@@ -263,30 +280,23 @@ export function RunDetailPage() {
       <div className={visibleView === 'monitor' ? 'run-columns run-columns-monitor' : 'run-columns'}>
         {runViews.filter(view => view !== visibleView).map(view => <div hidden role="tabpanel" key={view} id={'run-panel-' + view} aria-labelledby={'run-tab-' + view} />)}
         <div className="run-main" role="tabpanel" id={'run-panel-' + visibleView} aria-labelledby={'run-tab-' + visibleView} tabIndex={0}>
-          {visibleView === 'monitor' ? (
+          {visibleView === 'events' && failureFocus ? (
+            <div className="flex h-full min-h-0 flex-col">
+              <RunFailurePanel run={run} onNode={selectNode} />
+              <div className="min-h-0 flex-1"><EventStream events={run.events} nodes={run.nodes} onSelectNode={selectNode} /></div>
+            </div>
+          ) : visibleView === 'monitor' ? (
             <div className="workspace-scroll run-monitor-scroll h-full min-h-0 outline-offset-[-2px]"
               tabIndex={0} role="region" aria-label="Agent 监控滚动区域">
               <RunMonitor key={run.id} run={run} onCall={openActivity} onNode={selectNode}
-                onRole={(role) => {
-                  setDetailNodeId(null);
-                  setMemberChat(null);
-                  setOrchestratorOpen(false);
-                  setFocusCall(null);
-                  setDirectRole(role);
-                }}
                 onMember={(member) => {
-                  setDirectRole(undefined);
                   setDetailNodeId(null);
                   setOrchestratorOpen(false);
                   setFocusCall(null);
                   setMemberChat(member);
                 }}
                 onPlan={() => { setDraftLogOpen(false); setParams({ view: 'plan' }, { replace: true }); }}
-                onEvents={() => { setDraftLogOpen(true); setParams({ view: 'events' }, { replace: true }); }}
-                onDialogue={() => openPlanner()} onContext={() => {
-                  contextDialog.current?.showModal();
-                  setContextOpen(true);
-                }} />
+                onEvents={() => { setDraftLogOpen(true); setParams({ view: 'events' }, { replace: true }); }} />
             </div>
           ) : run.planDraft && visibleView === 'plan' ? (
             <PlanReviewPanel acceptanceCases={run.acceptanceCases} key={run.planDraft.revision} runId={run.id} revision={run.planDraft.revision}
@@ -312,7 +322,7 @@ export function RunDetailPage() {
                 </div>
               </div>
               <div className="min-h-0 flex-1">
-                <EventStream events={run.events} nodes={run.nodes} onSelectNode={selectNode} onOpenPlanner={() => openPlanner()} />
+                <EventStream events={run.events} nodes={run.nodes} onSelectNode={selectNode} />
               </div>
             </div>
           ) : visibleView === 'graph' ? (
@@ -330,41 +340,14 @@ export function RunDetailPage() {
               events={run.events}
               nodes={run.nodes}
               onSelectNode={selectNode}
-              onOpenPlanner={() => openPlanner()}
             />
           )}
         </div>
 
-        {visibleView !== 'monitor' && <aside className="run-side bg-surface" aria-label="运行侧栏">
-          {/*
-            「和编排器对话」是这一列里最先被看到的东西：说一句、看图上变了什么，
-            是这个页面最主要的工作节奏。做成常驻按钮而不是切换页签，是因为切换
-            会把概览挤走——而现在两件事可以在同一个屏幕上并存。
-          */}
-          <div className="shrink-0 border-b border-line p-2.5">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => openPlanner()}
-              aria-haspopup="dialog"
-              className="w-full justify-start gap-2 border-accent/25 bg-accent-soft/40 text-accent hover:border-accent/40 hover:bg-accent-soft hover:text-accent"
-            >
-              <MessageSquare className="h-3.5 w-3.5" strokeWidth={1.8} />
-              总控与角色对话
-              <span className="ml-auto rounded-full bg-surface px-1.5 text-[10px] tabular-nums text-muted">
-                {run.conversation.length}
-              </span>
-            </Button>
-          </div>
-
-          <div className="run-context-scroll outline-offset-[-2px]" tabIndex={0} role="region" aria-label="协作黑板与运行概览">
-            <RunBlackboard key={run.id} runId={run.id} />
-            <NodeInspector run={run} node={selectedNode} onSelectNode={selectNode} />
-          </div>
-        </aside>}
       </div>
-      <dialog ref={contextDialog} className="monitor-context" aria-label="运行概览与协作黑板"
-        onClose={() => setContextOpen(false)}>
+      <dialog ref={contextDialog} id="run-context-panel" className="monitor-context" aria-label="运行概览与协作黑板"
+        onClose={() => { if (!contextDialog.current?.open) setContextOpen(false); }}
+        onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
         <header><h2>运行概览</h2><Button variant="ghost" size="icon" aria-label="关闭运行概览" onClick={() => contextDialog.current?.close()}>
           <X className="size-4" />
         </Button></header>
@@ -388,9 +371,6 @@ export function RunDetailPage() {
         // 消息落库后重读：会话、图与节点状态全部由后端派生
         onRunChanged={reload}
       />
-
-      {directRole && <RoleConversationsPanel key={run.id} run={run} initialRole={directRole}
-        onClose={() => setDirectRole(undefined)} onRunChanged={reload} />}
 
       {memberChat && <MemberChatPanel key={run.id + ':' + memberChat.id} run={run} member={memberChat}
         onClose={() => setMemberChat(null)} onRunChanged={reload} />}

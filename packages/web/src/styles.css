@@ -5,6 +5,8 @@
 @import './styles/shell-motion.css';
 @import './styles/studio-finish.css';
 @import './styles/studio-navigation-finish.css';
+@import './styles/studio-light-chrome.css';
+@import './styles/desktop-material.css';
 
 @layer base {
   * {
@@ -248,8 +250,6 @@
   flex: 1;
 }
 .run-main { min-width: 0; min-height: 0; height: clamp(350px, 66dvh, 700px); }
-.run-side { min-width: 0; min-height: 0; border-top: 1px solid var(--color-line); }
-.run-context-scroll { min-width: 0; min-height: 0; }
 .workspace-scroll { overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
 .run-main .workspace-scroll { overscroll-behavior-y: auto; }
 
@@ -262,13 +262,10 @@
   @container (min-width: 850px) {
     .run-surface { height: 100dvh; overflow: hidden; }
     .run-columns {
-      grid-template-columns: minmax(0, 1fr) clamp(255px, 26%, 345px);
       grid-template-rows: minmax(0, 1fr);
     }
     .run-main { height: 100%; overflow: hidden; }
     .run-main .workspace-scroll { overscroll-behavior-y: contain; }
-    .run-side { display: grid; grid-template-rows: auto minmax(0, 1fr); border-top: 0; border-left: 1px solid var(--color-line); }
-    .run-context-scroll { overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
   }
 }
 .workflow-canvas { container-type: inline-size; }

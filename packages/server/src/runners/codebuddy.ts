@@ -1,3 +1,5 @@
+import type { AgentRunRequest } from '@orchestrator/core';
+import { codeBuddyTokens } from '../token-usage.js';
 import { execFile } from 'node:child_process';
 const partialSupport = new Map<string, Promise<boolean>>();
 // Probe the resolved CLI's self-documentation, never a project prompt or model call.
@@ -20,7 +22,7 @@ export class CodeBuddyPublicStream {
   private skipping = false;
   private partial = new Map<string, string>();
   private tools = new Map<string,string>();
-  constructor(private readonly emit: (line: string, progress: boolean) => void, private readonly label = 'CodeBuddy') {}
+  constructor(private readonly emit: (line: string, progress: boolean) => void, private readonly label = 'CodeBuddy', private readonly onUsage?: AgentRunRequest['onUsage']) {}
   push(chunk: string): void {
     const parts = chunk.split('\n');
     for (const [i, part] of parts.entries()) {
@@ -89,6 +91,8 @@ export class CodeBuddyPublicStream {
         }
       }
     } else if (r.type === 'result') {
+      const reported = codeBuddyTokens(r.usage);
+      if (Object.keys(reported).length) this.onUsage?.({key:'final',source:'codebuddy',tokens:reported});
       const usage: Record<string, number> = {};
       for (const k of ['input_tokens','output_tokens','total_tokens'])
         if (Number.isSafeInteger(r.usage?.[k]) && r.usage[k] >= 0) usage[k] = r.usage[k];

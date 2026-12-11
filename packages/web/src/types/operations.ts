@@ -108,7 +108,7 @@ export type MeetingTurnDecision = 'retry' | 'skip';
 export interface SessionControlsView {
   mode: 'dialogue' | 'notes-only' | 'unavailable';
   progress: 'activity' | 'none';
-  replyDelivery: 'final';
+  replyDelivery: 'final' | 'stream';
   executionStream: boolean;
   executionResume: 'none' | 'attempt' | 'handshake';
   nextExecutionNote: boolean;
@@ -123,12 +123,29 @@ export interface RoleDialogueView {
   agent?: { id: string; label: string; model?: string };
   available: boolean;
   pending: boolean;
+  preview?: { turnId: string; text: string };
   messages: Array<{
     id: string; at: string; role: 'user' | 'agent' | 'system'; author: string; text: string; model?: string;
+    turnId?: string; interrupted?: boolean; savedPartial?: string;
+  }>;
+}
+
+export interface TokenUsageView {
+  tracked: number;
+  reported: number;
+  totalsReported: number;
+  total?: number;
+  rows: Array<{
+    id: string; agentId: string; agentLabel?: string; nodeId?: string; title: string; attempt?: number;
+    requestedModel?: string; reportedModel?: string; startedAt: string; finishedAt?: string;
+    status: 'pending' | 'completed' | 'failed' | 'interrupted';
+    source?: 'opencode' | 'codebuddy' | 'gemini' | 'http';
+    tokens?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; reasoning?: number; total?: number };
   }>;
 }
 
 export interface ActivityView {
+  tokenUsage?: TokenUsageView;
   mode: string;
   active: number;
   intervals: AgentInterval[];

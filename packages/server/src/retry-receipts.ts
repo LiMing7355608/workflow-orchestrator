@@ -2,7 +2,6 @@ import {createHash,randomUUID} from 'node:crypto';
 import type {FastifyInstance} from 'fastify';
 import {z} from 'zod';
 import {readOptional,writeAtomic} from './project-files.js';
-import type {PullGuard} from './pull-bindings.js';
 
 const phases=['accepted','running','succeeded','failed','unknown'] as const;
 const row=z.object({requestId:z.string().uuid(),runId:z.string(),nodeId:z.string(),fingerprint:z.string(),owner:z.string().uuid(),
@@ -10,7 +9,7 @@ const row=z.object({requestId:z.string().uuid(),runId:z.string(),nodeId:z.string
 type Row=z.infer<typeof row>;
 type Public=Omit<Row,'owner'|'fingerprint'>;
 export type Result={state:'succeeded'|'failed'|'unknown';message:string};
-type Payload={nodeId:string;previewToken:string;prGuard?:PullGuard};
+type Payload={nodeId:string;previewToken:string};
 type Params={id:string;nodeId:string};
 export class RetryReceipts{
   private readonly owner=randomUUID();
@@ -40,15 +39,15 @@ export class RetryReceipts{
     });
   }
   async execute(id:string,requestId:string,action:Payload,work:()=>Promise<Result>){
-    const fingerprint=createHash('sha256').update(JSON.stringify([id,action.nodeId,action.previewToken,action.prGuard?
-      [action.prGuard.url,action.prGuard.headSha,action.prGuard.signal]:null])).digest('hex');
+    // Keep the local-action fingerprint stable so pre-existing local receipts still deduplicate.
+    const fingerprint=createHash('sha256').update(JSON.stringify([id,action.nodeId,action.previewToken,null])).digest('hex');
     const reserved=await this.serial(id,async()=>{
       const rows=await this.rows(id),found=rows.find(r=>r.requestId===requestId);
       if(found)return found.fingerprint!==fingerprint?{kind:'conflict'} as const:{kind:'existing',receipt:this.visible(found)} as const;
       if(rows.length>=2000)return {kind:'limit'} as const;
       const at=new Date().toISOString();
       const next:Row={requestId,runId:id,nodeId:action.nodeId,state:'accepted',message:'已保存人工确认，尚未确认节点开始执行。',
-        owner:this.owner,fingerprint,createdAt:at,updatedAt:at,...(action.prGuard&&{signal:action.prGuard.signal})};
+        owner:this.owner,fingerprint,createdAt:at,updatedAt:at};
       await this.persist(id,[...rows,next]);return {kind:'new'} as const;
     });
     if(reserved.kind!=='new')return reserved;

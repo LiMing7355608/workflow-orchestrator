@@ -31,7 +31,7 @@ it('接入两种模型接口，密钥只用于同一服务，模型选择随请�
     const output = body.model + ' · ' + body.messages[0].content + (suffix ? ' · ' + suffix : '');
     if (anthropic) {
       response.writeHead(200, { 'Content-Type': 'application/json' })
-        .end(JSON.stringify({ content: [{ type: 'text', text: output }] }));
+        .end(JSON.stringify({ type:'message', model:body.model, usage:{input_tokens:4,output_tokens:3,cache_read_input_tokens:2}, content: [{ type: 'text', text: output }] }));
     } else {
       response.writeHead(200, { 'Content-Type': 'text/event-stream' });
       response.write('data: ' + JSON.stringify({ choices: [{ delta: { content: output.slice(0, 5) } }] }) + '\r\n\r\n');
@@ -61,10 +61,12 @@ it('接入两种模型接口，密钥只用于同一服务，模型选择随请�
       await providers.load();
       const runner = new HttpModelRunner(providers);
       const chunks: string[] = [];
+      const reports: unknown[] = [];
       const result = await runner.run({
         runId: 'spec-1', nodeId: 'turn-1', agentId: id, bin: 'http-model', argv: [],
-        cwd: data, policy: 'default', timeoutMs: 3000, stdin: '指定测试正文', model: 'local-latest',
+        cwd: data, policy: 'default', timeoutMs: 3000, stdin: '指定测试正文', model: 'local-latest', onUsage: usage => reports.push(usage),
       }, (chunk) => chunks.push(chunk));
+      expect(reports).toEqual(protocol === 'anthropic' ? [{key:'final',source:'http',model:'local-latest',tokens:{input:6,output:3,cacheRead:2,total:9}}] : []);
       expect(result).toMatchObject({ ok: true, output: 'local-latest · 指定测试正文' });
       expect(chunks.join('')).toBe(result.output);
       expect(await save({ id, label: '改地址', protocol, baseUrl: base + '/different', model: 'local-latest' })
@@ -135,10 +137,13 @@ it('完整读到 SSE 的 HTTP 结束，区分断流与输出截断，非流式�
     await providers.load();
     expect(providers.profiles()[0]?.timeoutMs).toBe(330_000);
     const runner = new HttpModelRunner(providers);
+    const usage: unknown[] = [];
     const run = (model: string) => runner.run({ runId: 'meeting-1', nodeId: 'review-1', agentId: id, model,
-      bin: 'http-model', argv: [], cwd: data, policy: 'default', timeoutMs: 2000, stdin: '测试' }, () => {});
+      bin: 'http-model', argv: [], cwd: data, policy: 'default', timeoutMs: 2000, stdin: '测试', onUsage: value => usage.push(value) }, () => {});
     expect(await run('full')).toMatchObject({ ok: true, output: 'OK' });
     expect(naturalEnd).toBe(true);
+    expect(usage).toEqual([{key:'final',source:'http',model:undefined,tokens:{total:12}}]);
+    expect(lastBody).not.toHaveProperty('stream_options');
     expect(prematurelyClosed).toBe(false);
     expect(await run('broken')).toMatchObject({ ok: false, diagnostic: { kind: 'connection', requestId: 'test-sse-request' } });
     expect(await run('limit')).toMatchObject({ ok: false, diagnostic: { kind: 'truncated', requestId: 'test-sse-request' } });

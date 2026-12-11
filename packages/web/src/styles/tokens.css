@@ -1,22 +1,23 @@
 @theme {
-  --color-canvas: #f6f8fb;
-  --color-shell: #f7f9fc;
+  --color-canvas: #f6f7fa;
+  --color-shell: #f8f9fc;
   --color-surface: #ffffff;
   --color-subtle: #f1f4f8;
   --color-line: #dce3eb;
   --color-line-strong: #c3cddb;
 
-  --color-ink: #192b40;
-  --color-muted: #53657d;
+  --color-ink: #182235;
+  --color-muted: #505e73;
   --color-passive: #596b83;
 
-  --color-primary: #205691;
-  --color-primary-hover: #174473;
+  --color-primary: #274875;
+  --color-primary-hover: #203c64;
   --color-accent: #215b9e;
   --color-accent-soft: #eaf2fc;
-  --radius-studio: 16px;
+  --radius-studio: 14px;
+  --radius-studio-overlay: 20px;
   --spacing-studio: 1rem;
-  --radius-sm: .375rem;
+  --radius-sm: .5rem;
   --radius-md: .5rem;
   --color-panel-highlight: #f5f8fe;
   --breakpoint-phone: 40rem;
@@ -56,7 +57,11 @@
   --text-ui-body: .8125rem;
   --text-ui-heading: .9375rem;
   --motion-fast: 140ms;
-  --motion-panel: 220ms;
+  --motion-panel: 200ms;
+  --ease-settle: cubic-bezier(.20,.72,.25,1);
+  --material-blur: 12px;
+  --material-glass: rgb(250 251 254 / 84%);
+  --material-edge: rgb(164 178 200 / 36%);
   --motion-flow: 3.6s;
   --z-studio-header: 20;
   --z-studio-navigation: 30;
@@ -64,5 +69,5 @@
   --z-studio-skip: 45;
   --z-studio-toast: 50;
   --shadow-panel: 0 1px 2px rgb(23 35 56 / 5%);
-  --shadow-overlay: 0 6px 20px rgb(23 35 56 / 10%);
+  --shadow-overlay: 0 12px 34px rgb(23 35 56 / 9%);
 }

@@ -1,8 +1,8 @@
 import { RoundedSelect } from '../ui/RoundedSelect';
 import { providerPresets, settingsForPreset } from '../../lib/provider-presets';
-import { KeyRound, Radio, Plus, Check } from 'lucide-react';
-import { useId, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { KeyRound, Radio, Plus, ExternalLink } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import './model-provider-settings.css';
 import { checkModelProvider, discoverModelProvider, fetchModelProviders, removeModelProvider, saveModelProvider } from '../../lib/api';
 import { useApiResource } from '../../lib/use-api';
 import type { ModelDirectory, ModelProvider, ModelProviderSettings } from '../../types/agent';
@@ -17,6 +17,10 @@ const label = 'block min-w-0 space-y-1.5 text-xs font-medium text-muted';
 const protocols = { openai: 'OpenAI Chat Completions', anthropic: 'Anthropic Messages' };
 type Action = 'read' | 'check' | 'save' | 'delete';
 
+export function providerHost(value: string) {
+  try { return new URL(value).host; } catch { return '地址不可读'; }
+}
+
 export function ModelProviderPanel() {
   const { data: profiles, source, reload, loading } = useApiResource(fetchModelProviders, []);
   const [form, setForm] = useState<ModelProviderSettings>();
@@ -28,11 +32,18 @@ export function ModelProviderPanel() {
   const [checked, setChecked] = useState<Awaited<ReturnType<typeof checkModelProvider>>>();
   const [levels, setLevels] = useState('');
   const [deleting, setDeleting] = useState<string>();
-  const keyHint = useId();
+  const [presetLabel,setPresetLabel] = useState('');
+  const selectedPreset = providerPresets.find(item => item.label === presetLabel);
+  const testHint = useId();
+  const nameRef = useRef<HTMLInputElement>(null);
+  const originRef = useRef<HTMLButtonElement>(null);
+  const editorOpen = Boolean(form);
+  useEffect(() => { if (editorOpen) nameRef.current?.focus(); },[editorOpen]);
   const original = profiles.find((item) => item.id === form?.id);
   const hasSavedKey = original?.hasKey && original.baseUrl === form?.baseUrl && original.protocol === form?.protocol;
 
   function edit(profile?: ModelProvider) {
+    setPresetLabel('');
     if (profile) {
       const { hasKey: _hasKey, ...settings } = profile;
       setForm(settings);
@@ -62,6 +73,7 @@ export function ModelProviderPanel() {
         await saveModelProvider(settings);
         setSavedNotice('已保存「' + settings.label + '」的接口设置。');
         setForm(undefined);
+        requestAnimationFrame(() => originRef.current?.focus());
       } else if (settings && kind === 'read') {
         setDirectory(await discoverModelProvider(settings));
         return;
@@ -90,71 +102,90 @@ export function ModelProviderPanel() {
     void action('save');
   }
 
-  return <Card className="space-y-3 p-4 sm:p-5">
-    <PanelHeading title="自定义模型接口" detail="用于规格访谈、会议、任务拆解和文本审查。"
-      actions={!form && <Button type="button" variant="secondary" size="sm" onClick={() => edit()} disabled={source !== 'live'}>
-        <Plus className="size-4" />添加接口
+  return <Card className="provider-panel" data-provider-panel>
+    <PanelHeading title={form ? (form.id ? '编辑接口' : '添加模型接口') : '模型接口'}
+      detail={!form && source === 'live' ? profiles.length + ' 个已配置接口' : undefined}
+      actions={!form && <Button type="button" onClick={() => edit()} disabled={source !== 'live'} ref={originRef}>
+        <Plus className="size-4" aria-hidden="true" />添加接口
       </Button>} />
     {savedNotice && <div className="tooling-confirmation"><Notice tone="success">{savedNotice}</Notice></div>}
-    {loading && !profiles.length && <Notice tone="loading">正在读取模型接口…</Notice>}
-    {!loading && !form && !profiles.length && <EmptyState icon={Radio} title="还没有网页 API 接口"
-      description="添加服务商的 API 地址、密钥和模型 ID 后，可以发起短回复检查。" className="py-8" />}
-    {profiles.map((profile) => <div key={profile.id} className="tooling-live-row flex flex-wrap items-center gap-2 rounded-lg border border-line px-3 py-2.5">
-      <div className="min-w-0 flex-1">
-        <p className="break-words text-xs font-semibold text-ink">{profile.label}<span className="ml-2 font-normal text-muted">{protocols[profile.protocol]}</span></p>
-        <p className="mt-0.5 truncate text-[11px] text-muted" title={profile.baseUrl}>{profile.model} · {profile.baseUrl}</p>
-      </div>
-      <Button variant="ghost" size="sm" disabled={pending} aria-label={`编辑 ${profile.label}`} onClick={() => edit(profile)}>编辑</Button>
-      <Button variant="ghost" size="sm" disabled={pending} aria-label={`移除 ${profile.label}`} onClick={() => setDeleting(profile.id)}>移除</Button>
-    </div>)}
-    {form && <form onSubmit={save} aria-busy={pending} className="tooling-reveal space-y-3 rounded-xl border border-line bg-subtle/25 p-3 sm:p-4">
-      <ol className="tooling-steps" aria-label="接口设置进度">
-        <li><span>{form.label.trim() && form.baseUrl.trim() ? <Check aria-label="已填写" /> : '01'}</span><div><strong>连接信息</strong><small>协议、地址和密钥</small></div></li>
-        <li><span>{form.model?.trim() ? <Check aria-label="已选模型" /> : '02'}</span><div><strong>默认模型</strong><small>{directory?.models.length ? '已读取模型目录' : '读取目录或填写 ID'}</small></div></li>
-        <li><span>{checked ? <Check aria-label="已收到回复" /> : '03'}</span><div><strong>测试回复</strong><small>{checked ? '已收到模型回复' : '可选，不会自动发请求'}</small></div></li>
-      </ol>
-      {!form.id && <div className="space-y-1.5">
-        <p className="text-xs font-medium text-muted">官网 API 预设（可选）</p>
-        <div className="flex flex-wrap gap-2">{providerPresets.map(preset =>
-          <Button key={preset.label} type="button" variant="secondary" size="sm" disabled={pending}
-            onClick={() => { setForm(settingsForPreset(preset)); setLevels(''); setDirectory(undefined); setChecked(undefined); setError(''); }}>
-            {preset.label}
-          </Button>)}</div>
-        <p className="text-xs text-muted">选择仅填表并清空原密钥，不会发请求。请填写对应账户密钥；模型 ID 可改，主动测试可能计费。</p>
+    {!form && (loading && !profiles.length ? <Notice tone="loading">正在读取接口…</Notice>
+      : source !== 'live' ? <Notice tone="error">接口列表暂不可读。 <button type="button" className="underline" onClick={reload}>重试</button></Notice>
+      : !profiles.length ? <EmptyState icon={Radio} title="还没有模型接口"
+        description="添加接口后，即可选择默认模型。" className="py-8" />
+      : <ul className="provider-list" aria-label="已保存的模型接口">{profiles.map(profile =>
+        <li key={profile.id} className="provider-row">
+          <span className="provider-glyph" aria-hidden="true"><Radio className="size-4" /></span>
+          <div className="min-w-0">
+            <p className="break-words text-sm font-semibold">{profile.label}</p>
+            <p className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs text-muted">
+              <span className="[overflow-wrap:anywhere]">{profile.model || '未选默认模型'}</span>
+              <span className="min-w-0 truncate" title={profile.baseUrl}>{providerHost(profile.baseUrl)}</span>
+            </p>
+          </div>
+          <div className="provider-badges">
+            <span>{profile.protocol === 'openai' ? 'OpenAI 兼容' : 'Anthropic'}</span>
+            {profile.hasKey && <span title="密钥已保存，不代表连接已验证"><KeyRound className="size-3" aria-hidden="true" />已存密钥</span>}
+          </div>
+          <div className="provider-row-actions">
+            <Button type="button" variant="secondary" size="sm" disabled={pending} aria-label={`编辑 ${profile.label}`} onClick={() => edit(profile)}>编辑</Button>
+            <Button type="button" variant="ghost" size="sm" disabled={pending} aria-label={`移除 ${profile.label}`} onClick={() => setDeleting(profile.id)}>移除</Button>
+          </div>
+        </li>)}</ul>)}
+    {form && <form onSubmit={save} aria-label={form.id ? '编辑模型接口' : '添加模型接口'} aria-busy={pending} className="provider-editor">
+      {!form.id && <div className="provider-preset-row">
+        <label className={label}><span>服务商预设</span>
+          <RoundedSelect className={field} value={presetLabel} disabled={pending} onChange={event => {
+            const next = event.target.value;
+            setPresetLabel(next);
+            const preset = providerPresets.find(item => item.label === next);
+            if (!preset) return;
+            setForm(settingsForPreset(preset));
+            setLevels(''); setDirectory(undefined); setChecked(undefined); setError('');
+          }}>
+            <option value="">手动配置</option>
+            {providerPresets.map(preset => <option key={preset.label} value={preset.label}>{preset.label}</option>)}
+          </RoundedSelect>
+        </label>
+        {selectedPreset && <a href={selectedPreset.docs} target="_blank" rel="noopener noreferrer" className="provider-docs">
+          官方文档 <ExternalLink className="size-3.5" aria-hidden="true" />
+        </a>}
       </div>}
-      {!form.id && providerPresets.filter(preset => preset.label === form.label).map(preset =>
-        <p key={preset.label} className="text-xs text-muted">
-          {!preset.baseUrl && '百炼：请从控制台复制本工作空间及地域的 OpenAI 兼容 Base URL，不要把密钥用于其他地域。'}
-          {!preset.model && '聚合网关：请手动选择模型；所发内容可转给网关及其上游，请先确认费用和数据处理策略。'}
-          <a href={preset.docs} target="_blank" rel="noopener noreferrer" className="ml-1 underline">服务商官方接口文档</a>
-        </p>)}
-      <fieldset disabled={pending} className="space-y-3">
-      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-        <label className={label}><span>显示名称</span><input className={field} value={form.label} required maxLength={60}
-          placeholder="例如 公司模型网关" onChange={(event) => patch({ label: event.target.value })} /></label>
+      <fieldset disabled={pending} className="provider-form-section">
+        <legend>连接信息</legend>
+        <label className={label}><span>显示名称</span><input ref={nameRef} className={field} value={form.label} required maxLength={60}
+          placeholder="自定义名称" onChange={(event) => patch({ label: event.target.value })} /></label>
         <label className={label}><span>接口协议</span><RoundedSelect className={field} value={form.protocol} onChange={(event) =>
           patch({ protocol: event.target.value as ModelProviderSettings['protocol'], reasoning: undefined })}>
           <option value="openai">{protocols.openai}</option><option value="anthropic">{protocols.anthropic}</option>
         </RoundedSelect></label>
         <label className={label}><span>服务地址（Base URL）</span><input className={field} type="url" value={form.baseUrl} required
-          placeholder="https://example.com/v1" onChange={(event) => patch({ baseUrl: event.target.value })} /></label>
-        <label className={label}><span className="flex items-center gap-1"><KeyRound className="size-3" />API 密钥</span>
-          <input className={field} autoComplete="off" value={form.apiKey ?? ''} type="password" aria-describedby={keyHint}
-            placeholder={hasSavedKey ? '已保存，留空沿用' : '填写密钥，本机免鉴权服务可留空'}
-            onChange={(event) => patch({ apiKey: event.target.value || undefined })} />
-          <span id={keyHint} className="block font-normal">更换服务地址或协议时，请重新填写密钥。</span></label>
-        <label className={label}><span>默认模型 ID</span><input className={field} value={form.model ?? ''}
-          placeholder="使用接口返回的模型 ID" onChange={(event) => patch({ model: event.target.value || undefined })} /></label>
-        {directory?.models.length ? <label className={label}><span>接口返回 {directory.models.length} 个模型</span>
+          placeholder="填写服务商控制台提供的 Base URL" onChange={(event) => patch({ baseUrl: event.target.value })} /></label>
+        <label className={label}><span>API 密钥</span>
+          <input className={field} autoComplete="off" spellCheck={false} value={form.apiKey ?? ''} type="password"
+            placeholder={hasSavedKey ? '已保存，留空沿用' : '填写服务商密钥'}
+            onChange={(event) => patch({ apiKey: event.target.value || undefined })} /></label>
+      </fieldset>
+      {original?.hasKey && !hasSavedKey && <p className="provider-hint">服务地址或协议已更改，请为新接口填写密钥。</p>}
+      {selectedPreset && !selectedPreset.baseUrl && <p className="provider-hint">请从服务商控制台复制当前工作空间和地域的地址。</p>}
+      <fieldset disabled={pending} className="provider-form-section provider-model-section">
+        <legend>默认模型</legend>
+        <div className="provider-model-row">
+          <label className={label}><span>模型 ID</span><input className={field} value={form.model ?? ''} required
+            placeholder="填入模型 ID，或读取模型目录" onChange={(event) => patch({ model: event.target.value || undefined })} /></label>
+          <Button type="button" variant="secondary" disabled={pending || !form.label.trim() || !form.baseUrl.trim()}
+            onClick={() => void action('read')}>{actionType === 'read' ? '正在读取…' : '读取模型'}</Button>
+        </div>
+        {directory?.models.length ? <label className={label}><span>发现 {directory.models.length} 个模型</span>
           <RoundedSelect className={field} value={directory.models.some((entry) => entry.id === form.model) ? form.model : ''}
             onChange={(event) => patch({ model: event.target.value || undefined })}>
-            <option value="">选择一个模型</option>
+            <option value="">从模型目录选择</option>
             {directory.models.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-          </RoundedSelect></label> : null}
-      </div>
-      <details className="studio-disclosure">
+          </RoundedSelect></label> : directory ? <p className="provider-hint">接口未列出模型，可直接填写 ID。</p> : null}
+      </fieldset>
+      <details className="provider-advanced">
         <summary className="cursor-pointer font-medium">高级参数</summary>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <fieldset disabled={pending} className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className={label}><span>单次时限（秒）</span><input className={field} type="number" min={30} max={900}
             value={form.timeoutSeconds ?? ''} placeholder="240" onChange={(event) =>
               patch({ timeoutSeconds: event.target.value ? event.target.valueAsNumber : undefined })} /></label>
@@ -181,22 +212,20 @@ export function ModelProviderPanel() {
           {form.reasoning && <label className={label}><span>服务商支持的档位 ID</span>
             <input className={field} value={levels} placeholder="例如 low, high, max" onChange={(event) => setLevels(event.target.value)} />
           </label>}
-        </div>
-        <p className="mt-1 text-xs text-muted">档位配置只应用于当前默认模型。请按服务商文档填写。单次时限用于接口异常保护。</p>
+        </fieldset>
       </details>
-      </fieldset>
       {checked && <div className="tooling-confirmation"><Notice tone="success">已收到 {checked.model} 的回复 · {(checked.timeMs / 1000).toFixed(1)} 秒
         {checked.requestId && <p className="[overflow-wrap:anywhere]">请求 ID {checked.requestId}</p>}</Notice></div>}
       {error && <Notice tone="error">{error}</Notice>}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" variant="secondary" disabled={pending || !form.label.trim() || !form.baseUrl.trim()}
-          onClick={() => void action('read')}>{actionType === 'read' ? '正在读取…' : '读取模型'}</Button>
-        <Button type="button" size="sm" variant="secondary" disabled={pending || !form.model?.trim() || !form.label.trim() || !form.baseUrl.trim()}
-          onClick={() => void action('check')}>{actionType === 'check' ? '等待接口回复…' : '发送短回复检查'}</Button>
-        {directory && !directory.models.length && <span className="text-xs text-muted">接口未列出模型，可手动填写。</span>}
-        <div className="ml-auto flex flex-wrap gap-2">
-          <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => { setForm(undefined); setError(''); }}>取消</Button>
-          <Button type="submit" size="sm" disabled={pending}>{actionType === 'save' ? '正在保存…' : '保存接口'}</Button>
+      <div className="provider-footer">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <Button type="button" variant="secondary" disabled={pending || !form.model?.trim() || !form.label.trim() || !form.baseUrl.trim()}
+            aria-describedby={testHint} onClick={() => void action('check')}>{actionType === 'check' ? '等待接口回复…' : '测试连接'}</Button>
+          <span id={testHint} className="text-[11px] text-muted">发送短请求，可能计费</span>
+        </div>
+        <div className="provider-footer-actions">
+          <Button type="button" variant="ghost" disabled={pending} onClick={() => {setForm(undefined); setError(''); requestAnimationFrame(() => originRef.current?.focus());}}>取消</Button>
+          <Button type="submit" disabled={pending}>{actionType === 'save' ? '正在保存…' : '保存接口'}</Button>
         </div>
       </div>
     </form>}
@@ -205,6 +234,5 @@ export function ModelProviderPanel() {
       onCancel={() => setDeleting(undefined)} onConfirm={() => void action('delete', deleting)}>
       使用该接口的历史记录仍可读取。继续调用时需要选择可用的模型接口。
     </ConfirmDialog>
-    {!form && profiles.length > 0 && <div className="text-xs text-muted">在 <Link to="/new" className="font-medium text-accent hover:underline">新建运行</Link> 或会议里选择已添加的接口。</div>}
   </Card>;
 }

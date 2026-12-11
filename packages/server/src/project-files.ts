@@ -53,19 +53,39 @@ export async function projectRunPath(root: string, runId: string, ...parts: stri
 function shortKey(value: string): string {
   return createHash('sha256').update(value).digest('hex').slice(0, 16);
 }
+function readableTitle(title:string) {
+  const safe = Array.from(title.normalize('NFC').replace(/[^\p{L}\p{N} _-]+/gu,' ')
+    .replace(/\s+/g,' ').trim()).slice(0,28).join('').trim();
+  return /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])$/i.test(safe) ? '项目 ' + safe : safe || '未命名项目';
+}
 function outputLabel(title: string, id: string): string {
+  // Compatibility with output-title.txt from earlier desktop builds.
   const safe = Array.from(title.normalize('NFC').replace(/[^\p{L}\p{N} _-]+/gu, ' ')
     .replace(/\s+/g, ' ').trim()).slice(0, 28).join('').trim();
   return (safe || '未命名') + '-' + shortKey(id);
 }
+function alreadyExists(error:unknown) { return (error as NodeJS.ErrnoException).code==='EEXIST'; }
 
 /** Reserve a new directory exclusively; never adopt or move a pre-existing directory. */
 export async function initializeOutputName(root: string, runId: string, title: string): Promise<void> {
   assertRunId(runId);
   const output = await ownedPath(root, WORKFLOW_OUTPUT);
   await mkdir(output, { recursive: true });
-  await mkdir(join(output, outputLabel(title, runId)));
-  await writeAtomic(await projectRunPath(root, runId, 'output-title.txt'), title);
+  const mapping=await projectRunPath(root,runId,'output-directory.txt');
+  // Reserve the run once before allocating a human-facing directory name.
+  await mkdir(dirname(mapping),{recursive:true});
+  const claim=await projectRunPath(root,runId,'output-directory.claim');
+  await writeFile(claim,'',{flag:'wx'});
+  const base=readableTitle(title);
+  for(let n=1;n<=1000;n++){
+    const name=n===1?base:base+' ('+n+')';
+    try{await mkdir(join(output,name));}
+    catch(error){if(alreadyExists(error))continue;throw error;}
+    await writeAtomic(await projectRunPath(root,runId,'output-title.txt'), title);
+    await writeAtomic(mapping,name);
+    return;
+  }
+  throw new Error('同名交付目录过多。');
 }
 
 function assertOutputNodeId(id: string): void {
@@ -81,11 +101,36 @@ export async function rememberOutputNode(root: string, runId: string, id: string
   if (await readOptional(path) === undefined) await writeAtomic(path, title);
 }
 
+/** Only map the integrated release directory; journal IDs and node revisions stay unchanged. */
+export async function initializeResultName(root:string,runId:string,revision:string,generation:number) {
+  if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(revision) ||
+    !Number.isSafeInteger(generation) || generation<1)throw new Error('无效的交付版本');
+  if(await readOptional(await projectRunPath(root,runId,'output-title.txt'))===undefined)return;
+  const folder=await projectOutputPath(root,runId,'result');
+  await mkdir(folder,{recursive:true});
+  const mapping=await projectRunPath(root,runId,'result-names',revision+'.txt');
+  await mkdir(dirname(mapping),{recursive:true});
+  for(let n=1;n<=1000;n++){
+    const name='V'+generation+(n===1?'':'-'+n);
+    const claim=await projectRunPath(root,runId,'result-names',name+'.claim');
+    try{await writeFile(claim,revision,{flag:'wx'});}
+    catch(error){if(alreadyExists(error))continue;throw error;}
+    const occupied=await lstat(join(folder,name)).catch((error:unknown)=>{if(!isMissing(error))throw error;});
+    if(occupied)continue;
+    await writeFile(mapping,name,{flag:'wx'});
+    return;
+  }
+  throw new Error('同名成品版本过多。');
+}
+
 export async function projectOutputPath(root: string, runId: string, ...parts: string[]): Promise<string> {
   assertRunId(runId);
   const title = await readOptional(await projectRunPath(root, runId, 'output-title.txt'));
   if (title === undefined) return ownedPath(root, WORKFLOW_OUTPUT, runId, ...parts);
-  const physical = [outputLabel(title, runId)];
+  const recorded=await readOptional(await projectRunPath(root,runId,'output-directory.txt'));
+  if(recorded!==undefined && !/^[\p{L}\p{N} _-]{1,28}(?: \((?:[2-9]|[1-9]\d{1,2}|1000)\))?$/u.test(recorded))
+    throw new Error('无效的交付目录名');
+  const physical = [recorded ?? outputLabel(title, runId)];
   const [bucket, ...tail] = parts;
   if (bucket !== undefined) {
     const buckets: Record<string,string> = {tasks:'任务交付',recovery:'恢复草稿',result:'集成成品'};
@@ -100,7 +145,9 @@ export async function projectOutputPath(root: string, runId: string, ...parts: s
     for (const revision of tail) {
       const match = /^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})(\.tmp)?$/i.exec(revision);
       if (!match) throw new Error('无效的交付版本');
-      physical.push('版本-' + shortKey(match[1]!) + (match[2] ?? ''));
+      const label=bucket==='result'?await readOptional(await projectRunPath(root,runId,'result-names',match[1]!+'.txt')):undefined;
+      if(label!==undefined&&!/^V[1-9]\d{0,15}(?:-[1-9]\d{0,3})?$/.test(label))throw new Error('无效的交付版本名称');
+      physical.push((label??'版本-'+shortKey(match[1]!)) + (match[2] ?? ''));
     }
   }
   let dir = await ownedPath(root, WORKFLOW_OUTPUT);

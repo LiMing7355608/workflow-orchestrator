@@ -21,6 +21,10 @@ function Evidence({label,entry}:{label:string; entry?:ComparisonRow['before']}) 
     {entry?.kind==='field' && <div className="mt-0.5 text-[11px] text-muted">期望 <code>{JSON.stringify(entry.expected)}</code>
       {entry.result.actual!==undefined && <> · 实际 <code>{JSON.stringify(entry.result.actual)}</code></>}</div>}
     {entry?.result.reason && <div className="mt-0.5 text-[11px] text-muted">{entry.result.reason}</div>}
+    {entry?.result.commit && <details className="mt-1 text-[11px] text-muted">
+      <summary className="cursor-pointer">凭证对应版本</summary>
+      提交 <code>{entry.result.commit}</code> · 产物 <code>{entry.result.revision}</code>
+    </details>}
   </div>;
 }
 export function AcceptanceComparison({run}:{run:WorkflowRunDetail}) {

@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  FileText,
   Loader2,
   MessageSquare,
   Send,
@@ -12,6 +13,8 @@ import { useApiResource, useLiveRefresh } from '../../lib/use-api';
 import { fetchRoleMessages, sendOrchestratorMessage, stopRun, resumeRun } from '../../lib/api';
 import { ConversationProgress } from './ConversationProgress';
 import { ReplyScope } from './AgentReply';
+import { MarkdownText } from '../ui/MarkdownDocument';
+import { chatModelId, chatModelLabel } from '../../lib/chat-presentation';
 import { cn } from '../../lib/cn';
 import { trapTabKey } from '../../lib/focus-trap';
 import type { BadgeTone } from '../ui/Badge';
@@ -159,10 +162,12 @@ function PanelSurface({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const titleId = useId();
+  const roleNavRef = useRef<HTMLElement>(null);
 
   // 入场淡入：首帧透明、下一帧补上，靠 CSS transition 完成，不起动画库
   const [entered, setEntered] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [briefOpen, setBriefOpen] = useState(false);
   const [scope, setScope] = useState<RunRole | 'control'>(initialScope ?? 'control');
   const [directoryOpen,setDirectoryOpen]=useState(false);
   const directoryRef=useRef<HTMLButtonElement>(null);
@@ -179,6 +184,8 @@ function PanelSurface({
   const descriptions={control:'协调流程与依赖',product:'澄清需求与验收范围',engineering:'讨论实现与交付',review:'核对证据与风险'};
   function pickRole(next:typeof scope){setScope(next);setDirectoryOpen(false);if(directoryOpen)directoryRef.current?.focus();}
   const [draft, setDraft] = useState('');
+  const [roleDrafts, setRoleDrafts] = useState<Partial<Record<RunRole,string>>>({});
+  const sendLock = useRef(false);
   const [pending, setPending] = useState(false);
   const [changing, setChanging] = useState(false);
   const canControl = ['running', 'draft', 'waiting_for_boss', 'paused'].includes(run.status);
@@ -236,7 +243,8 @@ function PanelSurface({
       setEntered(true);
       // 焦点第一下落在输入框：这个面板唯一的动作就是说话，键盘用户不该先
       // 把 Tab 转一圈才找到它
-      inputRef.current?.focus();
+      if (inputRef.current) inputRef.current.focus();
+      else panelRef.current?.focus();
     });
 
     return () => {
@@ -274,7 +282,7 @@ function PanelSurface({
     if (node) {
       node.scrollTop = node.scrollHeight;
     }
-  }, [run.conversation.length, pending, echo]);
+  }, [run.conversation.length, pending, echo, scope, showAll]);
 
   const handleScroll = (): void => {
     const node = scrollerRef.current;
@@ -288,16 +296,19 @@ function PanelSurface({
 
   const send = async (): Promise<void> => {
     const text = draft.trim();
-    if (!text || pending) {
+    if (!text || sendLock.current) {
       return;
     }
 
+    sendLock.current = true;
+    stick.current = true;
     setPending(true);
     setError(null);
     setEcho(text);
     setDraft('');
 
     const result = await sendOrchestratorMessage(run.id, { text });
+    sendLock.current = false;
     setPending(false);
 
     if (!result) {
@@ -332,9 +343,9 @@ function PanelSurface({
   const noGraph = run.nodeCount === 0;
   const placeholder = noGraph
     ? run.status === 'draft'
-      ? '打断这次拆解，说要改成什么…（Enter 发送，Shift+Enter 换行）'
-      : '说要改成什么，我重新拆一遍…（Enter 发送，Shift+Enter 换行）'
-    : '让编排器改这张图…（Enter 发送，Shift+Enter 换行）';
+      ? '打断这次拆解，说要改成什么…'
+      : '说要改成什么，我重新拆一遍…'
+    : '给总控发消息…';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5">
@@ -363,24 +374,48 @@ function PanelSurface({
           boxShadow: '0 24px 64px -32px rgba(31, 35, 40, 0.45)',
         }}
         className={cn(
-          'relative flex flex-col overflow-hidden rounded-xl border border-line bg-surface outline-none transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none motion-reduce:transform-none',
+          'workflow-chat-window relative flex flex-col overflow-hidden border border-line bg-surface outline-none transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none motion-reduce:transform-none',
           entered ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0',
         )}
       >
-        <header data-flow-dialogue-identity={scope} data-agent-tone={agentTone(active?.id)} className="agent-brand-surface shrink-0 border-b border-line px-4 py-3 sm:px-5">
+        <header data-flow-dialogue-identity={scope} data-agent-tone={agentTone(active?.id)} className="workflow-chat-header shrink-0 px-4 py-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-3">
             {active?<AgentAvatar agentId={active.id} src={scope==='control'?coordinator?.logo:undefined} label={active.label} className="size-10 shrink-0"/>:<MessageSquare aria-hidden="true" className="size-6 shrink-0 text-muted"/>}
             <div className="min-w-0 flex-1">
-              <h2 id={titleId} className="truncate text-base font-semibold">{scope==='control'?'总控':roleLabels[scope]} · 流程对话</h2>
+              <h2 id={titleId} className="truncate text-base font-semibold">{scope==='control'?'总控':roleLabels[scope]}</h2>
               <p className="truncate text-xs text-muted" title={run.title}>{run.title}</p>
-              {active&&<p className="mt-1 truncate text-xs text-muted">{active.label}{active.model&&<span className="ml-2 font-mono">{active.model}</span>}</p>}
+              {active && <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                <span>{active.label}</span>{active.model && <span className="rounded-full bg-subtle px-2 py-0.5 text-ink" title={chatModelId(active.model)}>{chatModelLabel(active.model)}</span>}
+              </p>}
             </div>
             <Badge tone={stage.tone} dot>{stage.label}</Badge>
-            <button type="button" ref={directoryRef} className="workflow-role-trigger" aria-controls={directoryId} aria-expanded={directoryOpen} onClick={()=>setDirectoryOpen(!directoryOpen)}>切换角色</button>
+            <button type="button" ref={directoryRef} className="workflow-role-trigger" aria-controls={directoryId} aria-expanded={directoryOpen} onClick={() => {
+              if (!directoryOpen) requestAnimationFrame(() => roleNavRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus());
+              setDirectoryOpen(!directoryOpen);
+            }}>角色</button>
             <button type="button" aria-label="关闭流程对话" title="关闭（Esc）" onClick={onClose} className="grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-subtle"><X className="size-4"/></button>
           </div>
         </header>
         <div className="workflow-chat-body">
+          {directoryOpen && <button type="button" tabIndex={-1} aria-label="收起角色目录" className="workflow-role-scrim"
+            onClick={() => {setDirectoryOpen(false);directoryRef.current?.focus();}} />}
+          <nav ref={roleNavRef} id={directoryId} data-workflow-role-directory="" data-flow-dialogue-switcher="" data-open={directoryOpen}
+            aria-label="流程对话层级" className="workflow-role-directory">
+            <p className="workflow-role-heading">对话角色</p>
+            {(['control',...roleScopes] as const).map(id => {
+              const person = id === 'control' ? coordinator : bindings.data?.[id]?.agent;
+              const label = id === 'control' ? '总控' : roleLabels[id];
+              const model = chatModelLabel(person?.model);
+              const secondary = model || (person?.label ?? (id === 'control' ? '未记录执行端' : bindings.loading ? '读取中…' : bindings.data?.[id] ? '未配置' : '绑定未读取'));
+              return <button key={id} data-workflow-role={id} data-flow-dialogue-role={id} type="button" aria-label={label}
+                title={[descriptions[id], person?.label, model].filter(Boolean).join(' · ')}
+                aria-pressed={scope === id} onClick={() => pickRole(id)}>
+                <AgentAvatar agentId={person?.id} src={id === 'control' ? coordinator?.logo : undefined} label={person?.label ?? '未配置'} className="size-8 shrink-0" />
+                <span className="min-w-0"><strong className="block truncate text-sm">{label}</strong>
+                  <span className="workflow-role-model text-xs text-muted">{secondary}</span></span>
+              </button>;
+            })}
+          </nav>
         <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="当前对话">
         {scope==='control' && canControl && <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-2 text-xs text-muted"><span>关闭窗口不会停止后台任务。</span><Button size="sm" variant="secondary" disabled={changing} onClick={()=>void changeRunState()}>{changing?'处理中…':run.status==='paused'?'继续整个运行':'停止整个运行'}</Button></div>}
         {scope === 'control' ? <>
@@ -409,18 +444,23 @@ function PanelSurface({
           aria-live="polite"
           aria-label="总控会话"
           tabIndex={0}
-          className="workspace-scroll min-h-0 flex-1 px-4 py-4 sm:px-5"
+          className="workflow-thread workspace-scroll min-h-0 flex-1"
         >
+          <div className="workflow-thread-inner">
           {focusCall && !initialScope && !showAll ? <CallTranscript initial={focusCall} run={run} onShowAll={() => setShowAll(true)} /> :
           <ul className="space-y-4">
             {run.conversation.map((entry) => (
               <li key={entry.id}>
                 {/* 视觉语言与节点会话共用一份实现，见 ConversationBubbles */}
-                <ConversationEntryItem
+                {entry.id === 'conv-goal' ? <details className="workflow-chat-brief" data-chat-brief open={briefOpen}
+                  onToggle={event => setBriefOpen(event.currentTarget.open)}>
+                  <summary><FileText className="mx-1 inline size-4 text-accent" aria-hidden="true" />查看本次运行规格</summary>
+                  {briefOpen && <MarkdownText text={entry.text} />}
+                </details> : <ConversationEntryItem
                   entry={entry}
                   interruptLabel="打断拆解 · 按这句重来"
                   outputsLabel="拆解过程"
-                />
+                />}
               </li>
             ))}
             <li><ConversationProgress events={run.events} scope="control" limit={6}/></li>
@@ -430,15 +470,16 @@ function PanelSurface({
               </li>
             ) : null}
           </ul>}
+          </div>
         </div>
 
-        <footer className="shrink-0 border-t border-line px-5 pb-4 pt-3">
-          <div className="flex items-end gap-2">
+        <footer className="workflow-composer"><div className="workflow-composer-inner">
+          <div className="workflow-composer-box">
             <label className="min-w-0 flex-1">
               <span className="sr-only">给编排器的消息</span>
               <textarea
                 ref={inputRef}
-                rows={3}
+                rows={2}
                 value={draft}
                 disabled={pending}
                 placeholder={placeholder}
@@ -449,13 +490,13 @@ function PanelSurface({
                   if (
                     event.key === 'Enter' &&
                     !event.shiftKey &&
-                    !event.nativeEvent.isComposing
+                    !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229
                   ) {
                     event.preventDefault();
                     void send();
                   }
                 }}
-                className="max-h-[160px] min-h-[72px] w-full resize-none rounded-lg border border-line bg-surface px-3 py-2 text-[12px] leading-5 text-ink placeholder:text-passive focus:border-line-strong focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
+                className="block w-full text-ink disabled:opacity-60"
               />
             </label>
             <button
@@ -473,7 +514,7 @@ function PanelSurface({
             </button>
           </div>
 
-          <div className="mt-1.5 flex items-center justify-between gap-3 text-[10px] leading-4">
+          <div className="workflow-composer-meta">
             <span className="text-passive">Enter 发送 · Shift+Enter 换行</span>
             {pending ? (
               <span className="flex items-center gap-1.5 text-muted">
@@ -488,8 +529,9 @@ function PanelSurface({
               <span className="text-danger">{error}</span>
             ) : null}
           </div>
-        </footer>
-        </> : <RoleDialogue key={scope} run={run} scope={scope} initialCall={scope === initialScope ? focusCall : null} onForward={(text) => {
+        </div></footer>
+        </> : <RoleDialogue key={run.id + ':' + scope} run={run} scope={scope} draft={roleDrafts[scope] ?? ''}
+          setDraft={update => setRoleDrafts(current => ({...current,[scope]:typeof update === 'function' ? update(current[scope] ?? '') : update}))} initialCall={scope === initialScope ? focusCall : null} onForward={(text) => {
           const suggestion = '请根据以下' + roleLabels[scope] + '的建议调整任务流程，并核对受影响的依赖。\n\n' + text;
           setDraft((current) => current.trim() ? current + '\n\n' + suggestion : suggestion);
           setShowAll(true);
@@ -497,17 +539,7 @@ function PanelSurface({
           requestAnimationFrame(() => inputRef.current?.focus());
         }} />}
         </section>
-        {directoryOpen&&<button type="button" aria-label="收起角色目录" className="workflow-role-scrim" onClick={()=>{setDirectoryOpen(false);directoryRef.current?.focus();}}/>}
-        <nav id={directoryId} data-workflow-role-directory="" data-flow-dialogue-switcher="" data-open={directoryOpen} aria-label="流程对话层级" className="workflow-role-directory">
-          <p className="mb-2 px-2 text-xs font-semibold text-muted">本次运行 · 对话角色</p>
-          {(['control',...roleScopes] as const).map(id=>{
-            const person=id==='control'?coordinator:bindings.data?.[id]?.agent;
-            return <button key={id} data-workflow-role={id} data-flow-dialogue-role={id} type="button" aria-label={id==='control'?'总控':roleLabels[id]} aria-pressed={scope===id} onClick={()=>pickRole(id)}>
-              <AgentAvatar agentId={person?.id} src={id==='control'?coordinator?.logo:undefined} label={person?.label??'未配置'} className="size-8 shrink-0"/>
-              <span className="min-w-0"><strong className="block truncate text-sm">{id==='control'?'总控':roleLabels[id]}</strong><span className="block text-xs text-muted">{descriptions[id]}</span><small className="block truncate text-muted" title={person?.model}>{person?[person.label,person.model].filter(Boolean).join(' · '):id==='control'?'未记录执行端':bindings.loading?'读取中…':bindings.data?.[id]?'未配置':'绑定未读取'}</small></span>
-            </button>;
-          })}
-        </nav></div>
+        </div>
       </div>
     </div>
   );

@@ -143,9 +143,10 @@ export class EventJournal {
       const runDir = this.runDir(event.runId);
       await mkdir(runDir, { recursive: true });
 
+      const cold = !this.shardBytes.has(event.runId);
+      const used = await this.usedBytes(event.runId, runDir);
       const line = `${JSON.stringify(event)}\n`;
       const bytes = Buffer.byteLength(line, 'utf8');
-      const used = await this.usedBytes(event.runId, runDir);
 
       // 空文件不轮转：一条事件本身超过上限时也得先写进去，否则会陷入
       // 「永远轮转、永远写不下去」的死循环
@@ -154,8 +155,16 @@ export class EventJournal {
         await this.rotate(event.runId, runDir);
       }
 
-      await appendFile(join(runDir, ACTIVE_SHARD), line, 'utf8');
-      this.shardBytes.set(event.runId, (rotateFirst ? 0 : used) + bytes);
+      // The prior process may have died halfway through its last line. Start on
+      // a fresh boundary on first append without discarding any existing bytes.
+      const boundary = cold && used > 0 && !rotateFirst ? '\n' : '';
+      try {
+        await appendFile(join(runDir, ACTIVE_SHARD), boundary + line, 'utf8');
+        this.shardBytes.set(event.runId, (rotateFirst ? 0 : used) + boundary.length + bytes);
+      } catch (error) {
+        this.shardBytes.delete(event.runId);
+        throw error;
+      }
     });
   }
 

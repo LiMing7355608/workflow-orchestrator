@@ -1,0 +1,89 @@
+import type { AgentUsageRow, OrchestratorEvent, TokenUsage } from '@orchestrator/core';
+
+const keys = ['input', 'output', 'cacheRead', 'cacheWrite', 'reasoning', 'total'] as const;
+const count = (v: unknown): number | undefined => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
+const obj = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
+const sum = (parts: (number | undefined)[]) => parts.every(v => v !== undefined)
+  ? count(parts.reduce<number>((n,v) => n + v!, 0)) : undefined;
+
+export function cleanTokens(data: TokenUsage): TokenUsage {
+  return Object.fromEntries(keys.flatMap(k => count(data[k]) === undefined ? [] : [[k, data[k]]]));
+}
+
+/** Fields reflect transport semantics. Cache and reasoning are breakdowns, not extra tokens to add again. */
+export function openCodeTokens(raw: unknown): TokenUsage {
+  const t = obj(raw), cache = obj(t.cache);
+  const cacheRead = count(cache.read), cacheWrite = count(cache.write), reasoning = count(t.reasoning);
+  const input = sum([count(t.input), cacheRead, cacheWrite]);
+  const output = sum([count(t.output), reasoning]);
+  return cleanTokens({ input, output, cacheRead, cacheWrite, reasoning, total: count(t.total) ?? sum([input, output]) });
+}
+
+export function codeBuddyTokens(raw: unknown): TokenUsage {
+  const t = obj(raw);
+  return cleanTokens({ input: count(t.input_tokens), output: count(t.output_tokens), total: count(t.total_tokens),
+    cacheRead: count(t.cache_read_input_tokens), cacheWrite: count(t.cache_creation_input_tokens) });
+}
+
+/** Gemini CLI result.stats is already aggregated across models. Do not add models or cache again. */
+export function geminiCliTokens(raw: unknown): TokenUsage {
+  const t = obj(raw);
+  return cleanTokens({ input: count(t.input_tokens), output: count(t.output_tokens),
+    cacheRead: count(t.cached), total: count(t.total_tokens) });
+}
+
+export function httpTokens(raw: unknown, protocol: 'openai' | 'anthropic'): TokenUsage {
+  const t = obj(raw);
+  if (protocol === 'anthropic') {
+    const cacheRead = count(t.cache_read_input_tokens), cacheWrite = count(t.cache_creation_input_tokens);
+    // Anthropic excludes cached tokens from input_tokens; use provider-specific fields only.
+    const input = count(t.input_tokens) === undefined ? undefined : sum([count(t.input_tokens), cacheRead ?? 0, cacheWrite ?? 0]);
+    const output = count(t.output_tokens);
+    return cleanTokens({ input, output, cacheRead, cacheWrite, total: sum([input, output]) });
+  }
+  const input = count(t.prompt_tokens), output = count(t.completion_tokens);
+  return cleanTokens({ input, output, total: count(t.total_tokens) ?? sum([input, output]),
+    cacheRead: count(obj(t.prompt_tokens_details).cached_tokens),
+    cacheWrite: count(obj(t.prompt_tokens_details).cache_write_tokens),
+    reasoning: count(obj(t.completion_tokens_details).reasoning_tokens) });
+}
+
+export function collectTokens(parts: TokenUsage[]): TokenUsage {
+  return !parts.length ? {} : cleanTokens(Object.fromEntries(keys.map(key => [key, sum(parts.map(part => part[key]))])));
+}
+
+type TokenUsageView = ReturnType<typeof usageView>;
+const projections = new WeakMap<readonly OrchestratorEvent[], {
+  offset: number; calls: Map<string, AgentUsageRow>; view?: TokenUsageView;
+}>();
+
+export function deriveTokenUsage(events: readonly OrchestratorEvent[]) {
+  let state = projections.get(events);
+  if (!state || state.offset > events.length) {
+    state = {offset:0,calls:new Map()};
+    projections.set(events,state);
+  }
+  for (; state.offset < events.length; state.offset++) {
+    const e = events[state.offset]!;
+    if (e.type !== 'agent.usage' || typeof e.record?.id !== 'string') continue;
+    const previous = state.calls.get(e.record.id);
+    // Replays replace an existing row, not a delta. A duplicate start cannot overwrite settlement.
+    if (!previous?.finishedAt || e.record.finishedAt) {
+      state.calls.set(e.record.id,e.record);
+      state.view = undefined;
+    }
+  }
+  return state.view ??= usageView([...state.calls.values()].reverse());
+}
+
+function usageView(entries: AgentUsageRow[]) {
+  const knownTotals = entries.flatMap(e => {
+    const v = count(e.tokens?.total);
+    return v === undefined ? [] : [v];
+  });
+  return {
+    tracked: entries.length, reported: entries.filter(e => e.tokens && Object.keys(e.tokens).length).length,
+    totalsReported: knownTotals.length, total: knownTotals.length ? sum(knownTotals) : undefined,
+    rows: entries.slice(0, 200),
+  };
+}

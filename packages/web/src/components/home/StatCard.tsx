@@ -3,12 +3,13 @@ import { Link } from 'react-router-dom';
 import { cn } from '../../lib/cn';
 import { Card } from '../ui/Card';
 
-type StatTone = 'blue' | 'amber' | 'green';
+type StatTone = 'blue' | 'amber' | 'green' | 'red';
 
 const toneStyles: Record<StatTone, string> = {
   blue: 'bg-accent-soft text-accent',
   amber: 'bg-warning-soft text-warning',
   green: 'bg-success-soft text-success',
+  red: 'bg-danger/10 text-danger',
 };
 
 interface StatCardProps {

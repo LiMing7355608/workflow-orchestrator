@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import { z } from 'zod';
 import { projectRunPath, readOptional, writeAtomic } from './project-files.js';
+import { browserChecks, browserSnapshotSha256, snakeBehaviorEvidence } from './snake-behavior-comparison.js';
 
 export const SNAKE_ARCHIVE_RUN = 'run-mxgb631f-1a923e1b';
 const profile = 'snake-browser-wall-v1';
@@ -29,9 +30,7 @@ const trustedFixture = {
   revision: 'a3462b37-f9ee-4ece-a994-a2117bb227ad',
   zipSha256: '384ff4152cd34158f9b67df608db6398e89c480b0154f0b1b2d72edcafb90c80',
 };
-const browserSnapshotSha256 = 'ea59058608e910b5b8024eea3b384f9c7cca728bf8a1d51cad3d050cec2f4d3b';
-const checks = ['开始时为 0 分且未结束', '吃到固定食物后得 10 分', '撞墙结束并保留分数',
-  '结束后继续推进或按方向键不会改变分数', '重新开始后计分归零'];
+const checks = [...browserChecks];
 const status = (state: ReleaseGateStatus['status'], message: string, extra?: Partial<ReleaseGateStatus>): ReleaseGateStatus =>
   ({ status: state, profile, message, eligible: true, ...extra });
 const LIMIT = 1024 * 1024;
@@ -104,6 +103,13 @@ export class SnakeArchiveReleaseGate {
     } catch {
       return { status: status('blocked', '无法核对归档、清单或凭据，ZIP 下载已拦截。') };
     }
+  }
+
+  async compareFixedBehavior(input: Candidate) {
+    if (input.runId !== SNAKE_ARCHIVE_RUN) return undefined;
+    const { binding } = await this.snapshot(input);
+    if (!sameBinding(trustedFixture, binding)) return undefined;
+    return { binding, ...snakeBehaviorEvidence(), checkedAt: new Date().toISOString() };
   }
 
   async apply(input: Candidate, action: 'enable' | 'verify') {

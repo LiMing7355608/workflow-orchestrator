@@ -1,5 +1,6 @@
 import { Boxes, ChevronRight, Clock, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { runRecordHref } from '../../lib/failure-location';
 import { formatRelativeTime } from '../../lib/format';
 import type { RunStage, WorkflowRunSummary } from '../../types/workflow';
 import { Progress } from '../ui/Progress';
@@ -25,15 +26,16 @@ function progressTone(
   return 'blue';
 }
 
-export function RunRecordRow({ run, onDelete, deleting }: {
+export function RunRecordRow({ run, onDelete, deleting, demo = false }: {
   run: WorkflowRunSummary;
   onDelete?: () => void;
   deleting?: boolean;
+  demo?: boolean;
 }) {
   return (
     <div className="relative">
     <Link
-      to={`/runs/${run.id}`}
+      to={runRecordHref(run, demo)}
       className="group grid grid-cols-[minmax(0,1fr)_96px_96px_150px_64px_88px_20px] items-center gap-4 py-3.5 pl-5 pr-14 transition-colors duration-150 hover:bg-subtle/50 max-[1100px]:grid-cols-[minmax(0,1fr)_96px_150px_64px_88px_20px] max-[900px]:grid-cols-[minmax(0,1fr)_96px_88px_20px] max-[580px]:grid-cols-[minmax(0,1fr)_80px_14px] max-[580px]:gap-2"
     >
       <div className="min-w-0">
@@ -41,6 +43,7 @@ export function RunRecordRow({ run, onDelete, deleting }: {
           {run.title}
         </p>
         <p className="mt-0.5 truncate text-[11px] text-muted">{run.summary}</p>
+        {run.status === 'failed' && !demo && <span className="text-[11px] font-medium text-danger">查看失败原因与证据</span>}
       </div>
 
       <RunStatusBadge status={run.status} />
