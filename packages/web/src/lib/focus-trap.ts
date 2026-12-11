@@ -8,7 +8,7 @@
 
 /** 可聚焦元素选择器：与浏览器的 Tab 顺序一致。 */
 export const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 
 /**
  * 把 Tab / Shift+Tab 关在面板内部。
@@ -20,7 +20,8 @@ export function trapTabKey(event: KeyboardEvent, panel: HTMLElement | null): voi
   if (event.key !== 'Tab' || !panel) {
     return;
   }
-  const focusables = panel.querySelectorAll<HTMLElement>(FOCUSABLE);
+  const focusables = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(el =>
+    !el.matches('[tabindex="-1"]') && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden');
   const first = focusables[0];
   const last = focusables[focusables.length - 1];
   if (!first || !last) {

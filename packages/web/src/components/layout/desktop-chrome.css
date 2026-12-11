@@ -58,10 +58,6 @@
   top: calc(var(--studio-titlebar-height) + var(--studio-topbar) + var(--gap-2));
 }
 
-.studio-shell[data-window-chrome='windows'] .monitor-context {
-  inset-block-start: var(--studio-titlebar-height);
-  height: calc(100dvh - var(--studio-titlebar-height));
-}
 
 @media (width >= 40rem) {
   .studio-shell[data-window-chrome='windows'] .studio-sidebar {

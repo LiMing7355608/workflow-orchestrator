@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { cliProcessStatusText, buildAgentArgv, createParser, type AgentEvent, type AgentProfile, type AgentRunRequest, type AgentRunner, type OrchestratorEvent, type RunFacts, type RunRole } from '@orchestrator/core';
+import { cliProcessStatusText, buildAgentArgv, createParser, type AgentEvent, type AgentProfile, type AgentRunRequest, type AgentRunner, type AgentUsageReport, type AgentUsageRow, type OrchestratorEvent, type RunFacts, type RunRole } from '@orchestrator/core';
+import { cleanTokens, collectTokens } from './token-usage.js';
 import { chooseReasoning, offerReasoning, raiseReasoning, reasoningRequest, withReasoning, type ReasoningReceipt, type ResolveReasoning } from './reasoning.js';
 
 export interface AgentInterval {
@@ -45,8 +46,12 @@ export class AgentActivity {
 
   constructor(
     private readonly getRun: (id: string) => RunFacts | undefined,
-    private readonly notify: (id: string) => void,
+    private readonly notify: (id: string, scope?: RunRole) => void,
     private readonly persistReasoning?: (interval: AgentInterval) => Promise<unknown>,
+    private readonly tokenLedger?: {
+      write: (runId: string, record: AgentUsageRow) => Promise<unknown>;
+      attempt: (runId: string, nodeId: string) => number | undefined;
+    },
   ) {}
 
   get entries(): AgentInterval[] {
@@ -80,7 +85,8 @@ export class AgentActivity {
           ...details, startedAt: new Date().toISOString(), status: 'running',
         };
         this.intervals.set(interval.id, interval);
-        this.notify(run.id);
+        const notify = () => this.notify(run.id, interval.roleScope);
+        notify();
         let lastNotice = 0;
         try {
           if (interval.reasoning?.level) await this.persistReasoning?.(interval);
@@ -114,22 +120,56 @@ export class AgentActivity {
             }
             if (interval.progress && Date.now() - lastNotice >= 600) {
               lastNotice = Date.now();
-              this.notify(run.id);
+              notify();
             }
           };
           const invoke = async (input: AgentRunRequest) => {
             const parser = agent ? createParser(agent.launch.parser) : undefined;
             const monitored: AgentRunRequest = { ...input, onProcessStatus: phase => {
               interval.progress = cliProcessStatusText[phase];
-              this.notify(run.id);
+              notify();
               input.onProcessStatus?.(phase);
             }};
-            const result = await runner.run(agent ? withReasoning(agent, monitored, interval.reasoning?.level) : monitored, (chunk) => {
-              onChunk(chunk);
-              if (parser) consume(parser.push(chunk));
-            });
-            if (parser) consume(parser.finish());
-            return result;
+            const ledger = this.tokenLedger;
+            const actualNode = Object.hasOwn(run.nodes, input.nodeId);
+            const row: AgentUsageRow = {
+              id: randomUUID(), agentId: interval.agentId, title: interval.title,
+              nodeId: actualNode ? input.nodeId : undefined,
+              attempt: actualNode && (details.role === 'implement' || details.role === 'review')
+                ? ledger?.attempt(run.id, input.nodeId) : undefined,
+              requestedModel: interval.model, startedAt: new Date().toISOString(), status: 'pending',
+            };
+            const parts = new Map<string, AgentUsageReport>();
+            let status: AgentUsageRow['status'] = 'failed';
+            let incomplete = false;
+            await ledger?.write(run.id,row);
+            try {
+              const result = await runner.run({
+                ...(agent ? withReasoning(agent, monitored, interval.reasoning?.level) : monitored),
+                onUsage: report => {
+                  if (ledger && (parts.has(report.key) || parts.size < 10_000)) parts.set(report.key,report);
+                  else if (ledger) incomplete = true;
+                  input.onUsage?.(report);
+                },
+              }, (chunk) => {
+                onChunk(chunk);
+                if (parser) consume(parser.push(chunk));
+              });
+              if (parser) consume(parser.finish());
+              status = result.cancelled ? 'interrupted' : result.ok ? 'completed' : 'failed';
+              return result;
+            } finally {
+              if (ledger) {
+                const seen = [...parts.values()];
+                const tokens = incomplete ? {} : collectTokens(seen.map(report => cleanTokens(report.tokens)));
+                const models = new Set(seen.map(report => report.model).filter(Boolean));
+                await ledger.write(run.id,{
+                  ...row, status, finishedAt: new Date().toISOString(), source: seen[0]?.source,
+                  ...(models.size === 1 ? { reportedModel: [...models][0] } : {}),
+                  ...(Object.keys(tokens).length ? {tokens} : {}),
+                });
+              }
+            }
           };
           const started = Date.now();
           const prompt = request.prompt;
@@ -147,7 +187,7 @@ export class AgentActivity {
             } else {
               interval.reasoning = raiseReasoning(depth.receipt, upgrade, ask.reason);
               interval.progress = '已按申请提升思考深度';
-              this.notify(run.id);
+              notify();
               await this.persistReasoning?.(interval);
               const resumed = prompt + '\n本次升档申请已通过。请完成原任务并按要求返回结果。';
               const argv = buildAgentArgv(agent, {
@@ -169,7 +209,7 @@ export class AgentActivity {
         } finally {
           interval.finishedAt = new Date().toISOString();
           this.prune();
-          this.notify(run.id);
+          notify();
         }
       },
     };

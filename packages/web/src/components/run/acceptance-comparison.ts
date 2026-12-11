@@ -4,7 +4,8 @@ import { artifactEvidenceState } from './NodeArtifactEvidence';
 type Check = ArtifactVerification['checks'][number];
 type State = 'passed' | 'failed' | 'unverified' | 'missing';
 type Kind = 'file' | 'remove' | 'field';
-type Result = { status: State; nodeId?: string; title?: string; actual?: ArtifactScalar; reason?: string };
+type Result = { status: State; nodeId?: string; title?: string; actual?: ArtifactScalar; reason?: string;
+  commit?: string; revision?: string };
 type Entry = { path: string; field?: string; expected?: ArtifactScalar; kind: Kind; result: Result; scenario?:string; blocking?:boolean };
 type Change = 'improved' | 'regressed' | 'unverified' | 'different' | 'unchanged';
 export type ComparisonRow = { key: string; path: string; field?: string; kind: Kind;
@@ -24,7 +25,7 @@ function checked(run:WorkflowRunDetail,node:WorkflowNode,check?:Check):Result {
     return {...base,status:'unverified',reason:state==='stale'?'凭证属于旧提交或产物版本。':check?.status==='unavailable'?check.reason:undefined};
   }
   // Failed candidate receipts carry their own immutable identity; they are not a release.
-  return {...base,status:check.status,actual:check.actual,reason:check.reason};
+  return {...base,status:check.status,actual:check.actual,reason:check.reason,commit:receipt.commit,revision:receipt.revision};
 }
 
 function entries(run:WorkflowRunDetail) {

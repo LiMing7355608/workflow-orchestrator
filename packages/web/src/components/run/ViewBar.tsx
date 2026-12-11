@@ -1,4 +1,4 @@
-import { Activity, GitFork, ListTree, PanelsTopLeft, ScrollText } from 'lucide-react';
+import { Activity, GitFork, ListTree, MessageSquare, PanelRightOpen, PanelsTopLeft, ScrollText } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { cn } from '../../lib/cn';
 import { nodeTypeMeta } from '../../lib/workflow-meta';
@@ -20,9 +20,12 @@ interface ViewBarProps {
   eventCount: number;
   planning?: boolean;
   draft?: boolean;
+  onOpenDialogue: () => void;
+  onOpenContext: () => void;
+  contextOpen: boolean;
 }
 
-export function ViewBar({ value, onChange, nodeCount, eventCount, planning = false, draft = false }: ViewBarProps) {
+export function ViewBar({ value, onChange, nodeCount, eventCount, onOpenDialogue, onOpenContext, contextOpen, planning = false, draft = false }: ViewBarProps) {
   const buttons = useRef<Partial<Record<RunView, HTMLButtonElement | null>>>({});
   const [focused, setFocused] = useState<RunView | null>(null);
   const allowed = availableViews(planning, draft);
@@ -43,6 +46,9 @@ export function ViewBar({ value, onChange, nodeCount, eventCount, planning = fal
         </button>;
       })}
     </div>
+    <button type="button" className="run-view-dialogue" aria-label="角色对话" title="角色对话" aria-haspopup="dialog" onClick={onOpenDialogue}>
+      <MessageSquare aria-hidden="true" size={15} strokeWidth={1.7} /><span>角色对话</span>
+    </button>
     <div className="run-view-meta">
       <span className="tabular-nums">{nodeCount} 个节点 · {eventCount} 条事件</span>
       {value === 'graph' && <div className="run-view-legend" aria-label="节点类型">
@@ -51,5 +57,9 @@ export function ViewBar({ value, onChange, nodeCount, eventCount, planning = fal
         </span>)}
       </div>}
     </div>
+    <button type="button" className="run-view-context" aria-label="运行概览" title="运行概览"
+      aria-haspopup="dialog" aria-expanded={contextOpen} aria-controls="run-context-panel" onClick={onOpenContext}>
+      <PanelRightOpen aria-hidden="true" size={16} strokeWidth={1.7} /><span>运行概览</span>
+    </button>
   </div>;
 }

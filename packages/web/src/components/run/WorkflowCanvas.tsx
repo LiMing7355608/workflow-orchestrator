@@ -30,7 +30,7 @@ type DependencyEdge = Edge<{ state: DependencyState; related: boolean; dim: bool
 
 function WorkflowDependency({ id, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, data, markerEnd }: EdgeProps<DependencyEdge>) {
   const path = forwardDependencyCurve(sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition)
-    ?? getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, borderRadius: 18 })[0];
+    ?? getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, borderRadius: 24 })[0];
   const rail = data?.rail;
   if (rail) {
     const mid = (sourceY + targetY) / 2;
@@ -141,7 +141,7 @@ function Graph({ run, onInspectNode }: WorkflowCanvasProps) {
 
   const shape = useMemo(() => topologyKey(nodes, edges), [nodes, edges]);
   const positions = useMemo(() => layoutTopology(shape, {
-      nodeWidth: width, nodeHeight: compactHeight, horizontalGap: 34, verticalGap: 41,
+      nodeWidth: width, nodeHeight: compactHeight, horizontalGap: 48, verticalGap: 62,
       heightByNode: expanded ? new Map([[expanded, EXPANDED_HEIGHT]]) : undefined,
   }), [shape, width, compactHeight, expanded]);
   const flowNodes = useMemo<WorkflowFlowNode[]>(() => {
@@ -192,7 +192,7 @@ function Graph({ run, onInspectNode }: WorkflowCanvasProps) {
     const state = dependencyState(source && displayNodeStatus(source), target && displayNodeStatus(target));
     return {
       ...edge, type: 'dependency', data: { state, related, dim: Boolean(selected && !related && state !== 'running' && !onlyRelated) },
-      markerEnd: { type: MarkerType.Arrow, color: edgeMeta[state].color, width: 8, height: 8, markerUnits: 'userSpaceOnUse', strokeWidth: 1.45 },
+      markerEnd: { type: MarkerType.Arrow, color: edgeMeta[state].color, width: 10, height: 10, markerUnits: 'userSpaceOnUse', strokeWidth: 1.45 },
       ariaLabel: (source?.title ?? edge.source) + ' → ' + (target?.title ?? edge.target) + '：' + edgeMeta[state].label,
       zIndex: related ? 2 : state === 'running' ? 1 : 0, selectable: false,
     };
@@ -240,7 +240,7 @@ function Graph({ run, onInspectNode }: WorkflowCanvasProps) {
         proOptions={flowOptions}
         onlyRenderVisibleElements={run.nodes.length > 80}
       >
-        <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#b5c4d5" />
+        <Background variant={BackgroundVariant.Dots} gap={24} size={0.8} color="#c7d1e2" />
         {run.nodes.length > 12 && !current && <MiniMap<WorkflowFlowNode> position="bottom-right" pannable zoomable
           nodeColor={(node) => nodeStatusMeta[displayNodeStatus(node.data.node)].color}
           className="workflow-minimap !m-3 !h-[96px] !w-[140px] overflow-hidden rounded-lg border border-line !bg-surface/90" />}

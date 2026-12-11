@@ -7,6 +7,7 @@ import { Button, buttonStyles } from '../ui/Button';
 import { NodeArtifactEvidence, artifactEvidenceState } from './NodeArtifactEvidence';
 import { AttemptHistory } from './AttemptHistory';
 import { DiffReviewLines } from './DiffReviewLines';
+import { FixedBehaviorComparison } from './FixedBehaviorComparison';
 
 export function deliveryReviewNodes(run: WorkflowRunDetail) {
   const rank = (node: WorkflowNode) => {
@@ -86,8 +87,8 @@ function DeliveryDiff({ runId, node, live }: { runId: string; node: WorkflowNode
   </section>;
 }
 
-export function DeliveryReviewDesk({ run, live }: {
-  run: WorkflowRunDetail; live: boolean;
+export function DeliveryReviewDesk({ run, live, fixedBehaviorRevision }: {
+  run: WorkflowRunDetail; live: boolean; fixedBehaviorRevision?: string;
 }) {
   if (!live) return null;
   const chosen = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('deliveryNode');
@@ -105,6 +106,7 @@ export function DeliveryReviewDesk({ run, live }: {
       <span className="ml-2 text-xs font-normal text-muted">{nodes.length} 个节点{blocked > 0 ? ' · ' + blocked + ' 个受阻' : ''}</span>
     </summary>
     <div className="mt-3 space-y-3">
+      {fixedBehaviorRevision && <FixedBehaviorComparison key={fixedBehaviorRevision} runId={run.id} revision={fixedBehaviorRevision} />}
       <header className="flex flex-wrap items-center justify-between gap-2">
         <form method="get" className="flex min-w-0 flex-wrap items-center gap-2">
           <input type="hidden" name="view" value="plan" />

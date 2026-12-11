@@ -1,11 +1,11 @@
 import { deliveryHandoff } from './delivery-handoff.js';
 import { verifyArchiveIntegrity } from './archive-integrity.js';
+import { verifyReleaseContract } from './release-contract.js';
+import { compareReleaseContracts, frozenReleaseCases } from './release-regression.js';
 import { SnakeArchiveReleaseGate, SNAKE_ARCHIVE_RUN } from './snake-archive-release.js';
 import { registerWorkspacePreviews } from './workspace-preview.js';
 import { readExpectedField, expectationApplies, acceptanceCaseOwners } from './field-check.js';
-import { registerGithubChecks } from './github-checks.js';
-import { registerDiffComments, visibleToExecution } from './diff-comments.js';
-import { checkPullGuard, guardSchema, handoffSchema, PullBindings, registerPullBindings, signalLabel } from './pull-bindings.js';
+import { registerDiffComments, executionReviewEvents } from './diff-comments.js';
 import { retryPreview } from './retry-preview.js';
 import {RetryReceipts,registerRetryReceipts} from './retry-receipts.js';
 import { journalAttempts, registerAttemptHistory } from './attempt-history.js';
@@ -14,7 +14,7 @@ import { sessionControls } from './session-controls.js';
 import { randomUUID } from 'node:crypto';
 import { RunEventReplay } from './run-event-replay.js';
 import { createReadStream, existsSync, statSync } from 'node:fs';
-import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -71,6 +71,7 @@ import { registerModelRoutes } from './model-routes.js';
 import { registerMeetingRoutes } from './meeting-routes.js';
 import { earlyExecutionSpec, MeetingError, Meetings } from './meetings.js';
 import { AgentActivity } from './agent-activity.js';
+import { deriveTokenUsage } from './token-usage.js';
 import { reasoningIdSchema, type ResolveReasoning } from './reasoning.js';
 import { cleanNativeSessions, type NativeSession } from './native-sessions.js';
 import { buildAmendInstruction, buildAmendmentReply, dagFromFacts, diffDag } from './amend.js';
@@ -100,7 +101,6 @@ export interface AppOptions {
   /** 事件日志路径，JSONL 追加写 */
   logPath: string;
   /** Read-only public PR metadata transport (injectable for offline regression). */
-  githubFetch?: typeof fetch;
   /** 覆盖默认 Agent 目录，测试用 */
   catalog?: AgentProfile[];
   /**
@@ -224,6 +224,7 @@ const runMessageBodySchema = z.object({
 
 const roleScopeSchema = z.enum(['product', 'engineering', 'review']);
 const roleMessageSchema = z.object({
+  requestId: z.string().uuid().optional(),
   expectedAgentId: z.string().min(1).max(160).optional(),
   text: z.string().trim().min(1).max(8000),
   actor: z.string().min(1).optional(),
@@ -503,9 +504,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     journal: resolveJournal(options.journal),
     log,
   });
-  const handoffs=new Set<string>();
-  const pullBindings = new PullBindings(dirname(resolve(options.logPath)));
-  const githubFetch = options.githubFetch;
+
   const baseline = options.catalog ?? DEFAULT_AGENT_PROFILES;
 
   const runnerMode = process.env.AGENT_RUNNER ?? 'real';
@@ -632,10 +631,15 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       : new MockAgentRunner(workspaceMode === 'git'));
   const activity = new AgentActivity(
     (id) => store.snapshot.runs[id],
-    (runId) => store.bus.publish({ type: 'agent.activity', runId, at: now() }),
+    (runId, scope) => store.bus.publish({ type: 'agent.activity', runId, at: now(), scope }),
     (interval) => store.emit({ type: 'agent.output', at: now(), runId: interval.runId, nodeId: interval.nodeId,
       agentId: interval.agentId, kind: 'usage', model: interval.model, reasoning: interval.reasoning,
       chunk: '思考深度 · ' + interval.reasoning?.label + (interval.reasoning?.reason ? ' · ' + interval.reasoning.reason : '') }),
+    runnerMode !== 'mock' ? {
+      write: (runId, record) => store.emit({type:'agent.usage',at:now(),runId,record})
+        .catch(error => log.warn('Token 用量记录未能持久化', {runId,error})),
+      attempt: (runId, nodeId) => journalAttempts(store.eventsForRun(runId),nodeId).at(-1)?.number,
+    } : undefined,
   );
   const runner = activity.observe(baseRunner, (id) => findAgent(id, catalog), resolveReasoning);
   const meetings = new Meetings(dirname(resolve(options.logPath)), baseRunner, () => catalog,
@@ -1109,7 +1113,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       // 节点提示词要带上「人在开发过程中插的话」。内核不持有事件日志，所以从
       // 这里接出去；整轮推进与单跑共用同一个取值函数，否则同一个节点在两条
       // 路径上会读到不同的补充要求——那正是最难解释的一类不一致。
-      eventsForRun: (id) => store.eventsForRun(id).filter(e=>visibleToExecution(e,store.snapshot.runs[id])),
+      eventsForRun: (id) => executionReviewEvents(store.eventsForRun(id),store.snapshot.runs[id]),
       waitBeforeDispatch: (id) => amendChains.get(id),
     };
   }
@@ -1195,7 +1199,11 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
    */
   const amendChains = new Map<string, Promise<void>>();
   const planControls = new Set<string>();
-  const roleTurns = new Map<string, { id: string; runId: string; controller: AbortController; agentId: string }>();
+  type ActiveRoleTurn = {
+    id: string; runId: string; controller: AbortController; agentId: string;
+    accepted?: Promise<void>; done?: Promise<void>; preview?: string;
+  };
+  const roleTurns = new Map<string, ActiveRoleTurn>();
 
   /**
    * 排到该运行的改图队尾，返回释放函数。
@@ -1511,11 +1519,24 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       : Object.values(run.nodes).find((node) => node.type === role && node.agentId)?.agentId;
     const agent = findAgent(configured ?? assigned ?? '', catalog);
     const model = (agent?.id === configured || role === 'plan' ? run.roleModels?.[role] : undefined) ?? agent?.defaultModel;
-    const messages = (includeMessages ? store.eventsForRun(run.id) : []).filter(
+    const history = includeMessages ? store.eventsForRun(run.id) : [];
+    const messages = history.filter(
       (event): event is Extract<OrchestratorEvent, { type: 'role.message' }> => event.type === 'role.message' && event.scope === scope,
     );
     const key = run.id + ':' + scope;
     const active = roleTurns.get(key);
+    const settled = new Set(messages.filter(m => m.role !== 'user').map(m => m.turnId));
+    const completed = new Set(messages.filter(m => m.role === 'agent').map(m => m.turnId));
+    const incomplete = new Map(messages.filter(m => m.role === 'user' && m.turnId &&
+      !completed.has(m.turnId) && active?.id !== m.turnId).map(m => [m.turnId!, '']));
+    if (incomplete.size) {
+      for (const event of history) {
+        if (event.type !== 'role.preview' || event.scope !== scope) continue;
+        const prefix = incomplete.get(event.turnId);
+        if (prefix !== undefined && event.offset === prefix.length && typeof event.text === 'string' &&
+          prefix.length + event.text.length <= 12000) incomplete.set(event.turnId, prefix + event.text);
+      }
+    }
     return {
       agent, model, key, messages,
       view: {
@@ -1524,7 +1545,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         pending: !!active,
         capabilities: sessionControls({ surface: 'role', agent, pending: !!active, active,
           simulated: runnerMode !== 'real' && !options.runner }),
-        messages: messages.map(({ id, at, role, author, text, model }) => ({ id, at, role, author, text, model })),
+        preview: includeMessages && active?.preview && active.agentId === agent?.id && !settled.has(active.id)
+          ? { turnId: active.id, text: active.preview } : undefined,
+        messages: messages.map(({ id, at, role, author, text, model, turnId }) => ({
+          id, at, role, author, text, model, turnId,
+          interrupted: role === 'user' && !!turnId && !settled.has(turnId) && active?.id !== turnId ? true : undefined,
+          savedPartial: role === 'user' && turnId ? incomplete.get(turnId) || undefined : undefined,
+        })),
       },
     };
   }
@@ -1569,7 +1596,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const requested = !!turn && !turn.controller.signal.aborted;
     if (requested) {
       turn.controller.abort();
-      store.bus.publish({ type: 'agent.activity', runId: id, at: now() });
+      store.bus.publish({ type: 'agent.activity', runId: id, at: now(), scope: scope.data, roleControl: true });
     }
     return { ok: true, requested };
   });
@@ -1579,72 +1606,150 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const scope = roleScopeSchema.safeParse(request.params.scope);
     if (!run || !scope.success) return reply.code(404).send({ message: '未找到该运行或角色。' });
     const body = roleMessageSchema.safeParse(request.body);
-    if (!body.success) return reply.code(400).send({ message: '请输入 1 至 8000 个字符。' });
+    if (!body.success) return reply.code(400).send({ message: '消息或请求编号无效。' });
+    const { requestId, expectedAgentId, text: question } = body.data;
+    const actor = resolveActor(request.headers, body.data.actor);
     const { key, agent, model, messages, view } = roleDialogue(run, scope.data);
+    const nodeId = 'role-' + scope.data + '-' + (requestId ?? randomUUID());
+    if (requestId) {
+      if (!expectedAgentId) return reply.code(400).send({ message: '发送前必须确认角色绑定。' });
+      const pendingWrite = roleTurns.get(key);
+      if (pendingWrite?.id === nodeId) await pendingWrite.accepted;
+      const current = pendingWrite?.id === nodeId ? roleDialogue(run, scope.data).messages : messages;
+      const accepted = current.find(m => m.role === 'user' && m.turnId === nodeId);
+      if (accepted) {
+        if (accepted.text !== question || accepted.agentId !== expectedAgentId || accepted.author !== actor)
+          return reply.code(409).send({ message: '此请求编号已经用于另一条消息。' });
+        return reply.code(202).send({ turnId: nodeId, accepted: true });
+      }
+    }
     if (body.data.expectedAgentId && body.data.expectedAgentId !== agent?.id) return reply.code(409).send({message:'成员绑定已改变，请重新打开对话。'});
     if (!agent || !view.available) return reply.code(409).send({ message: '该角色没有可用的 Agent。' });
     if (roleTurns.has(key) || deletingRuns.has(runId)) return reply.code(409).send({ message: '该角色正在回复，请稍后再发。' });
     const controller = new AbortController();
-    const nodeId = 'role-' + scope.data + '-' + randomUUID();
-    roleTurns.set(key, { id: nodeId, runId, controller, agentId: agent.id });
-    store.bus.publish({ type: 'agent.activity', runId, at: now() });
+    const active: ActiveRoleTurn = { id: nodeId, runId, controller, agentId: agent.id };
+    roleTurns.set(key, active);
     const relay = createAgentEventRelay({ emit: (event) => store.emit(event), now }, { runId, nodeId, agentId: agent.id });
     const emit = (role: 'user' | 'agent' | 'system', text: string) => store.emit({
       type: 'role.message', id: randomUUID(), at: now(), runId, scope: scope.data, role, text,
-      author: role === 'user' ? resolveActor(request.headers, body.data.actor) : role === 'agent' ? agent.label : '系统',
+      turnId: nodeId, agentId: agent.id,
+      author: role === 'user' ? actor : role === 'agent' ? agent.label : '系统',
       model: role === 'agent' ? model : undefined,
     });
-    let workspace: WorkspacePort | undefined;
-    let prepared = false;
+    active.accepted = emit('user', question);
     try {
-      await emit('user', body.data.text);
-      const draft = await readPlanDraft(run);
-      const tasks = (draft?.dag.nodes ?? run.nodeOrder.map((id) => run.nodes[id]!)).slice(0, 100)
-        .map(({ id, title, type, dependsOn, description }) => ({ id, title, type, dependsOn, description: description.slice(0, 280) }));
-      const root = store.projectWorkspace(runId);
-      workspace = new TempDirWorkspace(root ? worktreeRootFor(root, true) : scratchRoot);
-      const cwd = await workspace.prepare(runId, nodeId);
-      prepared = true;
-      controller.signal.throwIfAborted();
-      const prompt = [
-        'WORKFLOW_ROLE_DIALOGUE',
-        `你是本项目的${roleLabels[scope.data]}。根据规格、任务和既有对话回答用户。用中文给出简短结论和可执行的建议，涉及流程改动时列出受影响的任务和依赖。只提供文字答复，不调用工具或修改文件；计划改动由用户提交给总控。`,
-        JSON.stringify({
-          goal: run.goal.slice(0, 24000), tasks,
-          history: messages.filter((message) => message.role !== 'system').slice(-12)
-            .map(({ role, text }) => ({ role, text: text.slice(0, 2400) })),
-          question: body.data.text,
-        }),
-      ].join('\n');
-      const replies = await runTextTurn(runner, agent, {
-        runId, nodeId, cwd, model, prompt, signal: controller.signal,
-        onEvents: (events) => {
-          for (const event of events) {
-            if (event.kind === 'session' || event.kind === 'status') relay.forward([event]);
-            if (event.kind === 'tool') relay.forward([{ kind: 'tool', toolName:
-              /^[\p{L}\p{N}_./:-]{1,40}$/u.test(event.toolName ?? '') ? event.toolName : '工具' }]);
-          }
-        },
-      });
-      controller.signal.throwIfAborted();
-      const text = replies.find((value) => value.trim())?.trim();
-      if (!text) throw new Error('Agent 没有返回文字答复。');
-      await emit('agent', text.slice(0, 48000));
+      await active.accepted;
     } catch (error) {
-      await emit('system', controller.signal.aborted ? '本次角色调用已停止。'
-        : (error instanceof Error ? error.message.slice(0, 500) : 'Agent 调用未完成，请检查配置后重试。'));
-    } finally {
+      roleTurns.delete(key);
+      throw error;
+    }
+
+    const execute = async () => {
+      let workspace: WorkspacePort | undefined;
+      let prepared = false;
+      let preview = '';
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let checkpoint: Promise<void> | undefined;
+      let closing = false;
+      let previewWriteFailed = false;
+      let lastCheckpointAt = -Infinity;
+      const schedulePreview = () => {
+        if (closing || previewWriteFailed || checkpoint || timer || controller.signal.aborted ||
+          !preview.trim() || preview === active.preview) return;
+        // Anchor batching to the last write, not the first new chunk. After
+        // a quiet interval the next chunk can be shown immediately.
+        const wait = 64 - (performance.now() - lastCheckpointAt);
+        if (wait > 0) timer = setTimeout(() => { timer = undefined; schedulePreview(); }, Math.ceil(wait));
+        else publishPreview();
+      };
+      const publishPreview = () => {
+        if (closing || controller.signal.aborted) return;
+        lastCheckpointAt = performance.now();
+        const saved = preview;
+        const offset = active.preview?.length ?? 0;
+        // A fragment is visible only after its suffix has reached the run journal.
+        checkpoint = store.emit({ type: 'role.preview', runId, at: now(), scope: scope.data,
+          turnId: nodeId, offset, text: saved.slice(offset) })
+          .then(() => {
+            active.preview = saved;
+            if (!closing && !controller.signal.aborted) broadcastRolePreview(runId, scope.data, nodeId, saved);
+          }).catch((err: unknown) => {
+            previewWriteFailed = true;
+            app.log.warn({ err, runId, nodeId }, '角色回复预览无法保存，保留已保存的正文');
+          }).finally(() => {
+            checkpoint = undefined;
+            schedulePreview();
+          });
+      };
+      const settlePreview = async () => {
+        closing = true;
+        if (timer) clearTimeout(timer);
+        await checkpoint;
+      };
       try {
-        await relay.flush();
+        const draft = await readPlanDraft(run);
+        const tasks = (draft?.dag.nodes ?? run.nodeOrder.map((id) => run.nodes[id]!)).slice(0, 100)
+          .map(({ id, title, type, dependsOn, description }) => ({ id, title, type, dependsOn, description: description.slice(0, 280) }));
+        const root = store.projectWorkspace(runId);
+        workspace = new TempDirWorkspace(root ? worktreeRootFor(root, true) : scratchRoot);
+        const cwd = await workspace.prepare(runId, nodeId);
+        prepared = true;
+        controller.signal.throwIfAborted();
+        const prompt = [
+          'WORKFLOW_ROLE_DIALOGUE',
+          `你是本项目的${roleLabels[scope.data]}。根据规格、任务和既有对话回答用户。用中文给出简短结论和可执行的建议，涉及流程改动时列出受影响的任务和依赖。只提供文字答复，不调用工具或修改文件；计划改动由用户提交给总控。`,
+          JSON.stringify({
+            goal: run.goal.slice(0, 24000), tasks,
+            history: messages.filter((message) => message.role !== 'system').slice(-12)
+              .map(({ role, text }) => ({ role, text: text.slice(0, 2400) })),
+            question,
+          }),
+        ].join('\n');
+        const replies = await runTextTurn(runner, agent, {
+          runId, nodeId, cwd, model, prompt, signal: controller.signal,
+          capturePublicAnswer: true,
+          publicAnswersOnly: runnerMode === 'real' && !options.runner && agent.capabilities.streaming,
+          onEvents: (events) => {
+            for (const event of events) {
+              // Only normalized public answer text. Never broadcast tool arguments, thinking or raw CLI output.
+              if (event.kind === 'text' && event.text && (event.publicText || agent.transport === 'http-model') && agent.capabilities.streaming && preview.length < 12000) {
+                preview = (preview + event.text).slice(0, 12000);
+                schedulePreview();
+              }
+              if (event.kind === 'session' || event.kind === 'status') relay.forward([event]);
+              if (event.kind === 'tool') relay.forward([{ kind: 'tool', toolName:
+                /^[\p{L}\p{N}_./:-]{1,40}$/u.test(event.toolName ?? '') ? event.toolName : '工具' }]);
+            }
+          },
+        });
+        controller.signal.throwIfAborted();
+        const text = replies.find((value) => value.trim())?.trim();
+        if (!text) throw new Error('Agent 没有返回文字答复。');
+        await settlePreview();
+        controller.signal.throwIfAborted();
+        await emit('agent', text.slice(0, 48000));
+      } catch {
+        await settlePreview();
+        await emit('system', controller.signal.aborted ? '本次角色调用已停止。'
+          : 'Agent 调用未完成，请检查客户端或接口配置后重试。');
       } finally {
+        delete active.preview;
         try {
-          if (prepared) await workspace?.release(runId, nodeId);
+          await relay.flush();
         } finally {
-          roleTurns.delete(key);
-          store.bus.publish({ type: 'agent.activity', runId, at: now() });
+          try {
+            if (prepared) await workspace?.release(runId, nodeId);
+          } finally {
+            roleTurns.delete(key);
+            store.bus.publish({ type: 'agent.activity', runId, at: now(), scope: scope.data, roleControl: true });
+          }
         }
       }
-    }
+    };
+    const done = execute().catch((error: unknown) => app.log.error({ err: error, runId, nodeId }, '角色对话收尾未完成'));
+    active.done = done;
+    if (requestId) return reply.code(202).send({ turnId: nodeId, accepted: true });
+    await done;
     return roleDialogue(run, scope.data, (request.query as {view?:string})?.view !== 'binding').view;
   });
 
@@ -1819,8 +1924,11 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       .filter((entry) => entry.agentId !== 'orchestrator' && (!request.query.runId || entry.runId === request.query.runId)
         && (request.query.active !== 'true' || entry.status === 'running'))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+    const usage = request.query.runId && request.query.active !== 'true' && request.query.summary !== 'true'
+      ? deriveTokenUsage(store.eventsForRun(request.query.runId)) : undefined;
     return {
       mode: runnerMode,
+      ...(usage ? {tokenUsage:{...usage,rows:usage.rows.map(row => ({...row,agentLabel:findAgent(row.agentId,catalog)?.label}))}} : {}),
       active: intervals.filter((entry) => entry.status === 'running').length,
       intervals: request.query.summary === 'true' ? [] : intervals.map((entry) => {
         const profile = findAgent(entry.agentId, catalog);
@@ -2088,6 +2196,22 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     ).sort((a, b) => b.finishedAt!.localeCompare(a.finishedAt!))[0];
   }
 
+  app.get<{Params:{id:string};Querystring:{revision?:string}}>('/api/runs/:id/local-delivery',async(request,reply)=>{
+    const {id}=request.params;
+    reply.header('Cache-Control','no-store');
+    if(!Object.hasOwn(store.snapshot.runs,id))return reply.code(404).send({error:'missing_run'});
+    const root=store.projectWorkspace(id), node=integratedNode(id), delivery=node?.delivery;
+    if(!root||!node||!delivery)return reply.code(404).send({error:'no_local_delivery'});
+    if(delivery.revision!==request.query.revision)return reply.code(409).send({error:'delivery_changed'});
+    try{
+      const path=await deliveryDirectory(root,id,node.id,delivery,'integrated');
+      const info=await lstat(path);
+      if(!info.isDirectory()||info.isSymbolicLink()||integratedNode(id)?.delivery?.revision!==delivery.revision)
+        return reply.code(409).send({error:'delivery_unavailable'});
+      return {path,revision:delivery.revision};
+    }catch{return reply.code(404).send({error:'no_local_delivery'});}
+  });
+
   const snakeArchiveRelease = new SnakeArchiveReleaseGate();
 
   function snakeArchiveCandidate(id: string) {
@@ -2114,6 +2238,24 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }
   });
 
+  app.get<{ Params: { id: string }; Querystring: { revision?: string } }>('/api/runs/:id/fixed-behavior-comparison', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const candidate = snakeArchiveCandidate(request.params.id);
+    if (!candidate?.revision || !Object.hasOwn(store.snapshot.runs, request.params.id)) {
+      return reply.code(404).send({ message: '这个运行没有可读取的固定案例。' });
+    }
+    if (candidate.revision !== request.query.revision) {
+      return reply.code(409).send({ message: '交付版本已变化，请刷新后重新核对。' });
+    }
+    const evidence = await snakeArchiveRelease.compareFixedBehavior(candidate).catch(() => undefined);
+    const current = snakeArchiveCandidate(request.params.id);
+    if (!evidence || !current || current.root !== candidate.root || current.revision !== candidate.revision ||
+      current.integrationCommit !== candidate.integrationCommit) {
+      return reply.code(409).send({ message: '未验证：当前 ZIP、交付版本或提交无法匹配固定案例。' });
+    }
+    return evidence;
+  });
+
   async function runArchive(id: string) {
     const root = store.projectWorkspace(id);
     const merge = integratedNode(id);
@@ -2123,6 +2265,82 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       : projectRunPath(root, id, 'output.zip')).catch(() => undefined);
     return path && existsSync(path) ? path : undefined;
   }
+
+  let contractCheckRunning = false;
+  app.get<{ Params: { id: string }; Querystring: { revision?: string } }>('/api/runs/:id/release-contract', async (request, reply) => {
+    const { id } = request.params;
+    reply.header('Cache-Control', 'no-store');
+    if (!Object.hasOwn(store.snapshot.runs, id)) return reply.code(404).send({ status: 'unavailable' });
+    const run = store.snapshot.runs[id]!;
+    const merge = integratedNode(id);
+    const delivery = merge?.delivery;
+    if (!delivery) return { status: 'unavailable' };
+    const revision = delivery.revision;
+    if (!z.string().uuid().safeParse(request.query.revision).success || revision !== request.query.revision)
+      return reply.code(409).send({ status: 'stale' });
+    const cases = frozenReleaseCases(run);
+    const stamp = delivery.archive;
+    const commit = merge?.mergeReceipt?.commit;
+    if (!stamp || !commit || !cases.length) return { status: 'unavailable', revision };
+    if (contractCheckRunning) return reply.code(429).send({ status: 'busy' });
+    contractCheckRunning = true;
+    try {
+      const path = await runArchive(id);
+      const result = path ? await verifyReleaseContract(path,stamp,commit,cases) : { status: 'unavailable' };
+      const current = integratedNode(id);
+      if (current?.delivery?.revision !== revision || current.delivery.archive?.digest !== stamp.digest ||
+          current.mergeReceipt?.commit !== commit) return reply.code(409).send({ status: 'stale' });
+      return { ...result, revision };
+    } finally {
+      contractCheckRunning = false;
+    }
+  });
+
+  app.get<{ Params: { id: string }; Querystring: { revision?: string } }>('/api/runs/:id/release-regression', async (request, reply) => {
+    const { id } = request.params;
+    reply.header('Cache-Control', 'no-store');
+    if (!Object.hasOwn(store.snapshot.runs, id)) return reply.code(404).send({ status: 'unavailable' });
+    const run = store.snapshot.runs[id]!;
+    const iteration = run.iteration;
+    const parentId = iteration?.parentRunId;
+    const parent = parentId && parentId !== id && Object.hasOwn(store.snapshot.runs,parentId) ? store.snapshot.runs[parentId] : undefined;
+    const current = integratedNode(id);
+    const revision = current?.delivery?.revision;
+    if (!revision || !iteration || !parentId || !parent) return { status: 'unavailable' };
+    if (!z.string().uuid().safeParse(request.query.revision).success || revision !== request.query.revision)
+      return reply.code(409).send({ status: 'stale' });
+    const baselineCases = frozenReleaseCases(parent);
+    if (!baselineCases.length) return { status: 'no-baseline' };
+    const currentCases = frozenReleaseCases(run);
+    if (contractCheckRunning) return reply.code(429).send({ status: 'busy' });
+    const baseline = integratedNode(parentId);
+    function identity(node: typeof baseline) {
+      return JSON.stringify([node?.delivery?.revision,node?.delivery?.archive?.digest,node?.mergeReceipt?.commit]);
+    }
+    const oldIdentity = identity(baseline), currentIdentity = identity(current);
+    async function inspect(runId:string, node:typeof baseline, rules:typeof baselineCases, fixedCommit?:string) {
+      const stamp = node?.delivery?.archive, commit = node?.mergeReceipt?.commit;
+      if (!stamp || !commit || (fixedCommit && commit!==fixedCommit))
+        return { status:'unavailable' as const, checks:undefined, digest:undefined, commit:undefined };
+      const path = await runArchive(runId);
+      return path ? verifyReleaseContract(path,stamp,commit,rules) :
+        { status:'unavailable' as const, checks:undefined, digest:undefined, commit:undefined };
+    }
+    contractCheckRunning = true;
+    try {
+      const before = await inspect(parentId,baseline,baselineCases,iteration.baseCommit);
+      const after = await inspect(id,current,currentCases);
+      if (identity(integratedNode(parentId))!==oldIdentity || identity(integratedNode(id))!==currentIdentity)
+        return reply.code(409).send({ status:'stale' });
+      return { status:'compared', revision, parentRunId:parentId,
+        baseline:{ status:before.status, revision:baseline?.delivery?.revision, commit:before.commit, digest:before.digest },
+        current:{ status:after.status, revision, commit:after.commit, digest:after.digest },
+        rows:compareReleaseContracts(baselineCases,currentCases,before.checks,after.checks,Object.values(run.nodes)),
+      };
+    } finally {
+      contractCheckRunning = false;
+    }
+  });
 
   app.get<{ Params: { id: string }; Querystring: { revision?: string } }>('/api/runs/:id/delivery-handoff', async (request, reply) => {
     const { id } = request.params;
@@ -2689,20 +2907,18 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     '/api/runs/:id/retry-failed',
     async (request, reply) => {
       const runId = request.params.id;
-      let run = store.snapshot.runs[runId];
+      const run = store.snapshot.runs[runId];
       if (!run) return reply.code(404).send({error:'run_not_found'});
 
-      const options = z.object({ nodeId: z.string().min(1).optional(),previewToken:z.string().regex(/^[a-f0-9]{64}$/).optional(),prGuard:guardSchema.optional(),requestId:z.string().uuid().optional() }).strict().safeParse(request.body ?? {});
+      const options = z.object({ nodeId: z.string().min(1).optional(),previewToken:z.string().regex(/^[a-f0-9]{64}$/).optional(),requestId:z.string().uuid().optional() }).strict().safeParse(request.body ?? {});
       if (!options.success) return reply.code(400).send({ error: 'invalid_retry_scope' });
       const selected = options.data.nodeId;
       if (selected && !Object.hasOwn(run.nodes, selected)) return reply.code(404).send({ error: 'node_not_found' });
       if(options.data.previewToken && !selected)return reply.code(400).send({error:'invalid_retry_scope'});
-      const guard=options.data.prGuard;
       if(options.data.requestId){
         if(!selected||!options.data.previewToken)return reply.code(400).send({error:'invalid_receipt_scope'});
-        const action={nodeId:selected,previewToken:options.data.previewToken,...(guard&&{prGuard:guard})};
-        // Run exactly the existing retry endpoint, including the live PR guard, local preflight
-        // and audit. No requestId is passed to the inner route, so it cannot recursively wrap.
+        const action={nodeId:selected,previewToken:options.data.previewToken};
+        // Reuse the local retry checks without recursively requesting another receipt.
         const result=await retryReceipts.execute(runId,options.data.requestId,action,async()=>{
           const actor=request.headers['x-actor'];
           const inner=await app.inject({method:'POST',url:'/api/runs/'+encodeURIComponent(runId)+'/retry-failed',payload:action,
@@ -2718,19 +2934,6 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         if(result.kind==='conflict')return reply.code(409).send({error:'request_id_conflict',message:'这个请求编号已用于另一项确认。'});
         if(result.kind==='limit')return reply.code(409).send({error:'receipt_limit',message:'本次运行的操作回执已达上限，请新建迭代。'});
         return {receipt:result.receipt,reused:result.kind==='existing',ok:result.receipt.state==='succeeded'};
-      }
-      let feedback:string|undefined;
-      if(guard){
-        if(!selected||!options.data.previewToken)return reply.code(400).send({error:'invalid_retry_scope'});
-        const node=run.nodes[selected]!;
-        if(node.type!=='implement'&&node.type!=='review')
-          return reply.code(409).send({error:'retry_blocked',message:'请选择负责实现或审查的节点。'});
-        const checked=await checkPullGuard(pullBindings,guard,runId,selected,githubFetch);
-        if(!checked.ok)return reply.code(409).send({error:'pr_guard_rejected',message:checked.message});
-        feedback=checked.message;
-        // Network I/O can outlive local changes: validate the *current* snapshot and preview below.
-        run=store.snapshot.runs[runId];
-        if(!run || !Object.hasOwn(run.nodes,selected))return reply.code(409).send({error:'retry_preview_stale'});
       }
       if(selected){
         const preview=previewSelected(run,selected);
@@ -2772,13 +2975,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const before = finishedCount();
 
       for (const node of failed) {
-        if(feedback) await store.emit({type:'node.message',at:now(),runId,nodeId:node.id,role:'user',text:feedback});
         await store.emit({
           type: 'node.reset',
           at: now(),
           runId,
           nodeId: node.id,
-          reason: guard ? '人工确认回派：'+signalLabel[guard.signal] : node.mergeReceipt ? '重试交付导出' : '重试失败节点',
+          reason: node.mergeReceipt ? '重试交付导出' : '重试失败节点',
           ...(node.mergeReceipt && { retryDelivery: true }),
         });
       }
@@ -2901,40 +3103,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     },
   );
 
-  app.post('/api/github/pull-bindings/handoff',async(req,reply)=>{
-    const parsed=handoffSchema.safeParse(req.body);
-    if(!parsed.success)return reply.code(400).send({error:'invalid_pr_handoff'});
-    const {runId,nodeId,...guard}=parsed.data;
-    const checked=await checkPullGuard(pullBindings,guard,runId,nodeId,githubFetch);
-    if(!checked.ok)return reply.code(409).send({error:'pr_guard_rejected',message:checked.message});
-    const run=store.snapshot.runs[runId], node=run?.nodes[nodeId];
-    if(!run || !node)return reply.code(404).send({error:'node_not_found'});
-    if((node.type!=='implement' && node.type!=='review')||resetHasWorker(run,nodeId)||deletingRuns.has(runId)||retrying.has(runId)||advancing.has(runId))
-      return reply.code(409).send({error:'handoff_unavailable',message:'只能向当前未执行的实现或审查节点交接。'});
-    if(store.eventsForRun(runId).some(e=>e.type==='node.message' && e.nodeId===nodeId && e.role==='user' && !e.dialogueOnly && e.text===checked.message))
-      return {ok:true,alreadyRecorded:true};
-    const key=runId+'\u0000'+nodeId;
-    if(handoffs.has(key))return reply.code(409).send({error:'handoff_in_progress'});
-    handoffs.add(key);
-    mutationCounts.set(runId,(mutationCounts.get(runId)??0)+1);
-    try{
-      await store.emit({type:'node.message',at:now(),runId,nodeId,role:'user',text:checked.message});
-      return {ok:true};
-    }finally{
-      handoffs.delete(key);
-      const left=(mutationCounts.get(runId)??1)-1;
-      if(left)mutationCounts.set(runId,left);else mutationCounts.delete(runId);
-    }
-  });
   registerWorkspacePreviews(app, (id) => store.snapshot.runs[id], (id) => store.projectWorkspace(id));
   registerDiffComments(app,store,artifactsFor,(run,id)=>resetHasWorker(run,id)||retrying.has(run.id)||advancing.has(run.id)||deletingRuns.has(run.id),resolveActor);
-  registerGithubChecks(app, githubFetch);
-  registerPullBindings(app,pullBindings,(runId,nodeId)=>{
-    if(!Object.hasOwn(store.snapshot.runs,runId)) return 'run_not_found';
-    const nodes=store.snapshot.runs[runId]!.nodes;
-    if(!Object.hasOwn(nodes,nodeId))return 'node_not_found';
-    return ['implement','review'].includes(nodes[nodeId]!.type)?null:'ineligible_target';
-  });
   const resumeTransitions = new Map<string, Promise<void>>();
   app.post<{ Params: { id: string } }>(
     '/api/runs/:id/resume',
@@ -3677,7 +3847,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if (response.writableLength > 5 * 1024 * 1024) response.destroy();
     else response.write(wire);
   };
+  function broadcastRolePreview(runId: string, scope: RunRole, turnId: string, text: string) {
+    // SSE snapshots don't advance the shared cursor. Reconnect reads the role projection via GET.
+    const wire = 'data: ' + JSON.stringify({ runId, checkpoint: true, rolePreview: { scope, turnId, text } }) + '\n\n';
+    for (const response of eventStreams) writeFrame(response, wire);
+  }
   const stopBroadcast = store.bus.subscribe((event: OrchestratorEvent) => {
+    if (event.type === 'role.preview') return; // Broadcast as a bounded role snapshot, not workflow activity.
     const run = store.snapshot.runs[event.runId];
     const view = run ? deriveEventsWithIds(run, [event], resolveAgent)[0] : undefined;
     if (event.type === 'agent.output' && (!view || view.kind === 'thinking' || event.kind === 'thinking')) return;
@@ -3687,6 +3863,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   app.addHook('preClose', async () => {
     stopBroadcast();
     for (const response of eventStreams) response.end();
+    const turns = [...roleTurns.values()];
+    for (const turn of turns) turn.controller.abort();
+    if (turns.length) await Promise.race([
+      Promise.allSettled(turns.map(turn => turn.done ?? turn.accepted)),
+      new Promise<void>(resolve => setTimeout(resolve, 2000).unref()),
+    ]);
   });
 
   app.get('/events', async (request, reply) => {

@@ -21,13 +21,15 @@ interface TextTurn {
   signal?: AbortSignal;
   timeoutMs?: number;
   onText?: (text: string) => void;
+  capturePublicAnswer?: boolean;
+  publicAnswersOnly?: boolean;
   onEvents?: (events: AgentEvent[]) => void;
 }
 
 export async function runTextTurn(runner: AgentRunner, agent: AgentProfile, turn: TextTurn): Promise<string[]> {
   if (turn.model && !supportsModel(agent)) throw new Error('该 Agent 使用客户端配置的模型。');
   const policy = 'default';
-  const parser = createParser(agent.launch.parser);
+  const parser = createParser(agent.launch.parser, turn.capturePublicAnswer);
   const argv = buildAgentArgv(agent, {
     prompt: turn.prompt, workdir: turn.cwd, policy,
     model: agent.transport === 'acp' || agent.transport === 'http-model' ? undefined : turn.model,
@@ -39,7 +41,7 @@ export async function runTextTurn(runner: AgentRunner, agent: AgentProfile, turn
   function collect(events: AgentEvent[]) {
     turn.onEvents?.(events);
     for (const event of events) {
-      if ((event.kind === 'text' || event.kind === 'result') && event.text) {
+      if ((event.kind === 'result' || event.kind === 'text' && (!turn.publicAnswersOnly || event.publicText || agent.transport === 'http-model')) && event.text) {
         if (event.kind === 'result') final = event.text.slice(-48_000);
         else text = (text + event.text).slice(-48_000);
         const progress = (event.kind === 'result' ? final : text).trim();
@@ -56,7 +58,7 @@ export async function runTextTurn(runner: AgentRunner, agent: AgentProfile, turn
   collect(parser.finish());
   turn.signal?.throwIfAborted();
   if (!result.ok) throw new TextTurnFailure(result);
-  return [...new Set([final, text, result.output].filter(Boolean))];
+  return [...new Set([final, text, turn.publicAnswersOnly ? '' : result.output].filter(Boolean))];
 }
 
 export class TextTurnFailure extends Error {

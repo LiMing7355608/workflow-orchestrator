@@ -1,5 +1,8 @@
 /** Gemini/Qwen JSONL -> the existing public Claude-shaped stream understood by core.
  * Unrecognized records, user echoes, tool I/O, reasoning and stderr never enter this adapter's log. */
+import type { AgentRunRequest } from '@orchestrator/core';
+import { geminiCliTokens } from '../token-usage.js';
+
 export type HeadlessPlatform = 'gemini' | 'qwen';
 const safeName = (v: unknown) => typeof v === 'string' && /^[A-Za-z0-9_.:/-]{1,100}$/.test(v) ? v : undefined;
 const record = (v:unknown): Record<string,unknown> => v && typeof v==='object' && !Array.isArray(v) ? v as Record<string,unknown> : {};
@@ -9,7 +12,8 @@ export class HeadlessPublicStream {
   private discarded = false;
   private answer = '';
   private stopped = false;
-  constructor(private readonly platform:HeadlessPlatform, private readonly emit:(line:string,progress:boolean)=>void) {}
+  constructor(private readonly platform:HeadlessPlatform, private readonly emit:(line:string,progress:boolean)=>void,
+    private readonly onUsage?: AgentRunRequest['onUsage']) {}
   private send(event:object, progress=true) {this.emit(JSON.stringify(event)+'\n',progress);}
   private fail(detail:string) {
     if(this.terminal?.ok===false) return;
@@ -52,7 +56,15 @@ export class HeadlessPublicStream {
       else if(r.type==='tool_use')tool(r.tool_name);
       else if(r.type==='tool_result')status(r.status==='error'?'tool_failed':'tool_finished');
       else if(r.type==='error')status('provider_notice');
-      else if(r.type==='result')end(r.status==='success',r.stats);
+      else if(r.type==='result'){
+        if (r.status === 'success' || r.status === 'error') {
+          const tokens = geminiCliTokens(r.stats);
+          const models = Object.keys(record(record(r.stats).models));
+          if (Object.keys(tokens).length) this.onUsage?.({ key: 'turn', source: 'gemini', tokens,
+            model: models.length === 1 ? safeName(models[0]) : undefined });
+        }
+        end(r.status==='success',r.stats);
+      }
     } else {
       if(r.parent_tool_use_id) return; // nested calls are not top-level user-visible replies
       if(r.type==='system' && (r.subtype==='init'||r.subtype==='session_start'))begin();

@@ -1,0 +1,109 @@
+/* Only the first native-window handoff reveals from the center. Navigation never replays it. */
+@media (prefers-reduced-motion: no-preference) {
+  html:is([data-workflow-launch-prepare], [data-workflow-launch-reveal]) .studio-shell {
+    opacity: 0;
+    will-change: opacity;
+  }
+  html[data-workflow-launch-reveal] .studio-shell {
+    animation: workflow-launch-unfold 300ms cubic-bezier(.3,.0,.2,1) both;
+  }
+  /* Move only a small, pre-rastered circle; don't scale the whole workbench texture. */
+  html:is([data-workflow-launch-prepare], [data-workflow-launch-reveal])::after {
+    content: '';
+    position: fixed;
+    pointer-events: none;
+    z-index: 70;
+    top: 50%;
+    left: 50%;
+    width: 12rem;
+    height: 12rem;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgb(115 101 223 / .20), rgb(117 157 234 / .12) 39%, transparent 69%);
+    transform: translate3d(-50%, -50%, 0) scale(.60);
+    will-change: transform, opacity;
+  }
+  html[data-workflow-launch-reveal]::after {
+    animation: workflow-launch-wave 300ms cubic-bezier(.18,.63,.28,1) both;
+  }
+  @keyframes workflow-launch-unfold {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes workflow-launch-wave {
+    from { transform: translate3d(-50%, -50%, 0) scale(.60); opacity: .95; }
+    to { transform: translate3d(-50%, -50%, 0) scale(4.8); opacity: 0; }
+  }
+}
+
+/* Pearl glass belongs to navigation and overlay chrome, not the reading surface. */
+.studio-shell {
+  --studio-pearl: #fbfcfd;
+  --studio-pearl-edge: #dbe2ea;
+  background-image: radial-gradient(ellipse at 0 10%, #e7edf9, transparent 35rem),
+    radial-gradient(ellipse at 90% 0, #eaf1f1, transparent 40rem);
+}
+.studio-shell :is(.studio-sidebar, .studio-topbar, .studio-titlebar, .run-header, .run-view-bar) {
+  background: var(--studio-pearl);
+  border-color: var(--studio-pearl-edge);
+  box-shadow: inset 0 1px rgb(255 255 255 / .8);
+}
+.studio-shell .studio-nav-caption::after { content: none; }
+.studio-shell .studio-nav-item[aria-current=page] { background: #e9eef6; }
+.studio-recent { display: none; }
+@media (min-width: 68.75rem) {
+  .studio-recent { display: grid; gap: .14rem; padding: .6rem .78rem 1rem; }
+  .studio-recent > p { padding: 0 .63rem .2rem; color: var(--color-muted); font-size: .69rem; font-weight: 600; }
+  .studio-recent > a {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .55rem;
+    min-height: 2rem; padding: .28rem .63rem; border-radius: 9px; color: var(--color-muted); font-size: .76rem;
+  }
+  .studio-recent > a > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .studio-recent > a:hover, .studio-recent > a[aria-current=page] { background: #e9eef6; color: var(--color-ink); }
+}
+.run-main { background-color: var(--color-surface); }
+.studio-shell .run-view-bar { container-type: inline-size; }
+.studio-shell .run-view-bar .run-view-meta { margin-inline-start: auto; }
+.studio-shell .run-view-dialogue, .studio-shell .run-view-context {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; gap: .4rem;
+  min-height: 32px; min-width: 32px; padding: .32rem .56rem; border: 1px solid transparent;
+  border-radius: 8px; color: var(--color-muted); background: transparent; font-size: .75rem;
+  font-weight: 600; white-space: nowrap;
+}
+.studio-shell :is(.run-view-dialogue, .run-view-context):is(:hover, [aria-expanded=true]) {
+  color: var(--color-accent); background: #edf2fa;
+}
+.studio-shell .run-view-tabs button[aria-selected=true] { background: transparent; }
+@container (max-width: 780px) { .studio-shell .run-view-meta { display: none; } }
+@container (max-width: 475px) {
+  .run-view-dialogue > span, .run-view-context > span { display: none; }
+}
+.studio-shell .monitor-context {
+  inset-inline-end: .65rem; inset-block-start: calc(var(--studio-titlebar-height, 0px) + .65rem);
+  width: min(27rem, calc(100% - 1.3rem)); height: calc(100dvh - var(--studio-titlebar-height, 0px) - 1.3rem);
+  max-width: none; border: 1px solid var(--studio-pearl-edge); border-radius: 16px;
+  background: var(--studio-pearl); box-shadow: 0 10px 38px rgb(30 48 70 / .14);
+}
+.studio-shell .monitor-context::backdrop { background: rgb(43 56 72 / .08); }
+.studio-shell .monitor-context-body { background: var(--color-surface); }
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  @supports (backdrop-filter: blur(16px)) {
+    .studio-shell :is(.studio-sidebar, .studio-topbar, .studio-titlebar, .run-header, .run-view-bar, .monitor-context) {
+      background: rgb(252 253 255 / .78);
+      backdrop-filter: blur(16px) saturate(115%);
+    }
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .studio-shell { background-image: none; }
+  .studio-shell :is(.studio-sidebar, .studio-topbar, .studio-titlebar, .run-header, .run-view-bar, .monitor-context) {
+    background: #fff; backdrop-filter: none;
+  }
+}
+@media (forced-colors: active) {
+  .studio-shell :is(.studio-sidebar, .studio-topbar, .studio-titlebar, .run-header, .run-view-bar, .monitor-context, .monitor-context-body) {
+    background: Canvas; color: CanvasText; border-color: CanvasText; box-shadow: none; backdrop-filter: none;
+  }
+  .studio-shell .studio-nav-item[aria-current=page], .studio-recent > a[aria-current=page] {
+    background: Canvas; color: LinkText; outline: 1px solid Highlight; outline-offset: -1px;
+  }
+}

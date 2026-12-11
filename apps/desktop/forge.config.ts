@@ -21,14 +21,16 @@ const config = {
   packagerConfig: {
     name: 'WorkflowOrchestrator',
     executableName: 'workflow-orchestrator',
+    ...(process.platform === 'win32' && { icon: './branding/workflow-waveball-mono.ico' }),
     asar: true,
     extraResource: [
       // 由根脚本在打包前铺到这里：server 的 dist + web 的 dist + 生产依赖
       './resources/server',
       './resources/web',
+      ...(process.platform === 'win32' ? ['./dist/launch-glyph.exe', './branding/workflow-waveball-mono.ico'] : []),
     ],
     // Agent 是外部 CLI，不随应用分发；这里只忽略明显不需要的东西
-    ignore: [/^\/src(\/|$)/, /^\/resources(\/|$)/, /^\/node_modules(\/|$)/],
+    ignore: [/^\/src(\/|$)/, /^\/resources(\/|$)/, /^\/node_modules(\/|$)/, /^\/dist\/launch-glyph\.exe$/],
   },
   makers: [
     // zip 在两个平台上都能用，且不需要额外工具链

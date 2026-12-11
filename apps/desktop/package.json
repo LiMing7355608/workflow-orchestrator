@@ -5,7 +5,7 @@
   "description": "桌面壳：把编排器 Web 应用包成一个可以直接双击的窗口",
   "main": "dist/main.js",
   "scripts": {
-    "build": "node ../../node_modules/tsup/dist/cli-default.js src/main.ts src/preload.ts --format cjs --clean --external electron --external electron/*",
+    "build": "node ../../node_modules/tsup/dist/cli-default.js src/main.ts src/preload.ts --format cjs --clean --external electron --external electron/* && node scripts/build-launch-glyph.mjs",
     "typecheck": "tsc --noEmit",
     "start": "electron .",
     "dev": "pnpm build && electron .",

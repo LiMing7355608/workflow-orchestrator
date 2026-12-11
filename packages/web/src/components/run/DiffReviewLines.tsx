@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { addDiffComment, fetchDiffComments, handoffDiffComments, type DiffComment, type DiffVersion } from '../../lib/api';
 import { Badge } from '../ui/Badge';
 import {CommentVerification} from './CommentVerification';
-import type {DiffReviewTarget} from '../../lib/api';
+import type {DiffReviewTarget,ReviewReworkTicket} from '../../lib/api';
 import { Button } from '../ui/Button';
 
 type DiffLine = { text: string; index: number; oldLine?: number; newLine?: number; kind: 'add' | 'remove' | 'context' | 'meta' };
@@ -44,6 +44,7 @@ export function DiffReviewLines({ patch, version, runId, nodeId, agent }: {
   const [expanded, setExpanded] = useState(false);
   const [comments, setComments] = useState<DiffComment[]>();
   const [reviewTarget,setReviewTarget]=useState<DiffReviewTarget|null>(null);
+  const [reworkTicket,setReworkTicket]=useState<ReviewReworkTicket|null>(null);
   const [activeLine, setActiveLine] = useState<number>();
   const [draft, setDraft] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
@@ -55,12 +56,12 @@ export function DiffReviewLines({ patch, version, runId, nodeId, agent }: {
     if (!version) return;
     let active = true;
     void fetchDiffComments(runId, nodeId).then(result => {
-      if (active) {setComments(result.comments);setReviewTarget(result.reviewTarget??null);}
+      if (active) {setComments(result.comments);setReviewTarget(result.reviewTarget??null);setReworkTicket(result.reworkTicket??null);}
     }, () => { if (active) setError('未能读取批注；请刷新后再试。'); });
     return () => { active = false; };
   }, [runId, nodeId, version]);
 
-  async function reloadReviews(){const next=await fetchDiffComments(runId,nodeId);setComments(next.comments);setReviewTarget(next.reviewTarget??null);}
+  async function reloadReviews(){const next=await fetchDiffComments(runId,nodeId);setComments(next.comments);setReviewTarget(next.reviewTarget??null);setReworkTicket(next.reworkTicket??null);}
   const current = (comments ?? []).filter(comment => sameVersion(comment, version));
   const history = (comments ?? []).filter(comment => !sameVersion(comment, version));
   const marked = new Set(current.map(comment => comment.lineIndex));
@@ -142,7 +143,7 @@ export function DiffReviewLines({ patch, version, runId, nodeId, agent }: {
       </Button>}
       {selected.length >= handoffLimit && <p className="text-muted">一次最多交回 {handoffLimit} 条。其余可分批交回。</p>}
     </section>}
-    {(comments??[]).some(c=>c.handedOffAt) && <CommentVerification runId={runId} nodeId={nodeId}
+    {(comments??[]).some(c=>c.handedOffAt) && <CommentVerification key={runId+':'+nodeId+':'+reviewTarget?.attempt+':'+reviewTarget?.commit} ticket={reworkTicket} runId={runId} nodeId={nodeId}
       target={reviewTarget&&version?.commit===reviewTarget.commit&&version.baseCommit===reviewTarget.baseCommit?reviewTarget:null}
       comments={(comments??[]).filter(c=>c.handedOffAt)} reload={reloadReviews}/>}
     {history.length > 0 && <details className="rounded-xl border border-line p-2.5">

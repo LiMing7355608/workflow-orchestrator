@@ -198,17 +198,10 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, focusAgent, o
       <span data-tone="returned"><i />{returnedCount} 个调用已返回</span>
       {blockedCount > 0 && <span data-tone="blocked"><i />{blockedCount} 个节点等待依赖</span>}
     </div>
-    {selection && <div className="monitor-span-selection" aria-label="所选时间记录">
-      <div><small>所选记录 · {selection.lane.label}</small><strong>{selection.span.title}</strong></div>
-      <dl><div><dt>开始</dt><dd>{tooltipTime(selection.span.start)}</dd></div>
-        <div><dt>{selection.span.current ? '截至当前' : '结束'}</dt><dd>{selection.span.unknownEnd ? '未记录' : tooltipTime(selection.span.end)}</dd></div>
-        <div><dt>{spanLabel(selection.span)}</dt><dd>{spanDuration(selection.span)}</dd></div></dl>
-      <button type="button" onClick={() => openDetail(selection.span)}>{selection.span.call ? '查看调用日志' : '查看节点详情'} <MoveRight aria-hidden="true" /></button>
-    </div>}
     {spans.length > 0 && view === 'list' && <div className="monitor-event-list" role="region" aria-label="按开始时间倒序排列的事件">
       <p className="monitor-event-caption">按开始时间倒序 · {events.length} 条记录</p>
       <ol>{events.slice(0, limit).map(({ span, lane }) => <li key={lane.id + ':' + span.id}>
-        <button type="button" className="monitor-event" aria-pressed={span.id === selection?.span.id} onClick={() => openSpan(span)}>
+        <button type="button" className="monitor-event" onFocus={() => selectSpan(span.id)} aria-pressed={span.id === selection?.span.id} onClick={() => openSpan(span)}>
           <time dateTime={new Date(span.start).toISOString()} title={tooltipTime(span.start)}>{formatClock(new Date(span.start).toISOString())}</time>
           <span className="monitor-event-info"><strong>{span.title}</strong><small>{lane.label} · {spanDuration(span)}</small></span>
           <MonitorStatus state={span.state} label={spanLabel(span)} />
@@ -249,7 +242,7 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, focusAgent, o
                   aria-describedby={hover?.span.id === span.id ? tooltipId : undefined}
                   style={{ left: span.left + '%', width: span.width + '%' }}
                   onPointerEnter={(event) => inspect(span, event.currentTarget)} onPointerLeave={() => setHover(undefined)}
-                  onFocus={(event) => inspect(span, event.currentTarget)} onBlur={() => setHover(undefined)}
+                  onFocus={() => { setHover(undefined); selectSpan(span.id); }} onBlur={() => setHover(undefined)}
                   onKeyDown={(event) => { if (event.key === 'Escape') setHover(undefined); }}
                   onClick={() => openSpan(span)}>
                   {span.width >= 9 && <span>{span.width >= 24 ? spanLabel(span) + ' · ' : ''}{span.title}</span>}
@@ -259,6 +252,13 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, focusAgent, o
           </div>;
         })}
       </div>
+    </div>}
+    {selection && <div className="monitor-span-selection" aria-label="所选时间记录">
+      <div><small>所选记录 · {selection.lane.label}</small><strong>{selection.span.title}</strong></div>
+      <dl><div><dt>开始</dt><dd>{tooltipTime(selection.span.start)}</dd></div>
+        <div><dt>{selection.span.current ? '截至当前' : '结束'}</dt><dd>{selection.span.unknownEnd ? '未记录' : tooltipTime(selection.span.end)}</dd></div>
+        <div><dt>{spanLabel(selection.span)}</dt><dd>{spanDuration(selection.span)}</dd></div></dl>
+      <button type="button" onClick={() => openDetail(selection.span)}>{selection.span.call ? '查看调用日志' : '查看节点详情'} <MoveRight aria-hidden="true" /></button>
     </div>}
     {!spans.length && <p className="monitor-empty">{focusAgent ? '这位成员暂无可用的时间记录' : 'Agent 开始执行后显示时间记录'}</p>}
     {hover && createPortal(<div id={tooltipId} role="tooltip" className="monitor-tooltip" data-above={hover.above}

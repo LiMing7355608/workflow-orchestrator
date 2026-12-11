@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { AgentCancelRequest, AgentProfile, AgentRunner, AgentRunRequest, AgentRunResult } from '@orchestrator/core';
 import { z } from 'zod';
 import { ownedPath, readOptional, writeAtomic } from './project-files.js';
+import { httpTokens } from './token-usage.js';
 import { activeKey, belongsToRun } from './runner-key.js';
 import { reasoningIdSchema, reasoningOptions } from './reasoning.js';
 
@@ -256,9 +257,23 @@ function completion(value: unknown, protocol: ProviderInput['protocol'], stream:
   return typeof item.content === 'string' ? item.content : '';
 }
 
-async function readReply(response: Response, protocol: ProviderInput['protocol'], emit: (part: string) => void) {
+async function readReply(response: Response, protocol: ProviderInput['protocol'], emit: (part: string) => void, onUsage?: AgentRunRequest['onUsage']) {
+  let rawUsage: Record<string, unknown> = {};
+  let observedModel: string | undefined;
+  function observe(value: Record<string, unknown>) {
+    if (!onUsage) return;
+    const packet = protocol === 'anthropic' && value.type === 'message_start' ? obj(value.message) : value;
+    if (typeof packet.model === 'string' && externalModelId.safeParse(packet.model).success) observedModel = packet.model;
+    if (packet.usage && (protocol === 'openai' || !value.type || value.type === 'message' || value.type === 'message_start' || value.type === 'message_delta')) {
+      rawUsage = { ...rawUsage, ...obj(packet.usage) };
+      const tokens = httpTokens(rawUsage, protocol);
+      if (Object.keys(tokens).length) onUsage({ key:'final',source:'http',tokens,model:observedModel });
+    }
+  }
   if (!response.headers.get('content-type')?.includes('text/event-stream')) {
-    emit(completion(await readJson(response), protocol, false));
+    const data = await readJson(response);
+    observe(obj(data));
+    emit(completion(data, protocol, false));
     return;
   }
   if (!response.body) throw new ProviderError('模型接口没有返回流。', 502);
@@ -279,6 +294,7 @@ async function readReply(response: Response, protocol: ProviderInput['protocol']
     try { frame = JSON.parse(event); }
     catch { throw new ProviderError('模型返回了无法读取的流式数据。', 502, { kind: 'response' }); }
     const value = obj(frame);
+    observe(value);
     if (value.type === 'message_stop') doneFrame = true;
     const first = obj(Array.isArray(value.choices) ? value.choices[0] : undefined);
     if (first.finish_reason === 'stop') finishedChoice = true;
@@ -335,10 +351,12 @@ function reasoningPayload(provider: ProviderInput, model: string, effort?: strin
 }
 
 function requestCompletion(provider: ProviderInput, model: string, prompt: string, signal: AbortSignal, cap = provider.maxOutputTokens,
-  effort?: string) {
+  effort?: string, collectUsage = false) {
   const anthropic = provider.protocol === 'anthropic';
   return request(provider, anthropic ? '/messages' : '/chat/completions', signal, {
     model, messages: [{ role: 'user', content: prompt }], stream: provider.streaming !== false,
+    ...(!anthropic && collectUsage && provider.streaming !== false && new URL(provider.baseUrl).origin === 'https://api.openai.com'
+      ? {stream_options:{include_usage:true}} : {}),
     ...(cap || anthropic ? { max_tokens: cap ?? 8192 } : {}),
     ...reasoningPayload(provider, model, effort),
   });
@@ -383,13 +401,13 @@ export class HttpModelRunner implements AgentRunner {
     let output = '';
     let upstreamRequestId: string | undefined;
     try {
-      const response = await requestCompletion(provider, model, job.stdin ?? job.prompt ?? '', signal, undefined, job.reasoningEffort);
+      const response = await requestCompletion(provider, model, job.stdin ?? job.prompt ?? '', signal, undefined, job.reasoningEffort, Boolean(job.onUsage));
       upstreamRequestId = requestId(response);
       await readReply(response, provider.protocol, (part) => {
         if (output.length + part.length > 280_000) throw new ProviderError('模型答复过长，请缩小议题后重试。');
         output += part;
         onChunk(part);
-      });
+      }, job.onUsage);
       signal.throwIfAborted();
       return output.trim() ? { ok: true, exitCode: 0, output } : { ok: false, exitCode: 1, output, error: '模型没有返回正文。' };
     } catch (error) {

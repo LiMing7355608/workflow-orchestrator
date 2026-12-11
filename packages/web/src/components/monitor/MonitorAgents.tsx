@@ -75,13 +75,23 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onTime
                 <span className="monitor-port monitor-port-source" data-flow-start={row.id} aria-hidden="true" />
               </button>;
             })}
-            {allRows.length > rowLimit && <button type="button" className="monitor-reveal"
-              onClick={() => setLimits((current) => ({ ...current, [agent.id]: (current[agent.id] ?? 3) + 6 }))}>显示更多任务（{allRows.length - rowLimit}）</button>}
+            {allRows.length > rowLimit && <button type="button" className="monitor-reveal monitor-reveal-port" data-brand={agent.brand}
+              onClick={() => setLimits((current) => ({ ...current, [agent.id]: (current[agent.id] ?? 3) + 6 }))}>
+              显示更多任务（{allRows.length - rowLimit}）
+              <span className="monitor-port monitor-port-source" data-flow-start-group={JSON.stringify(allRows.slice(rowLimit).map(row => row.id))} aria-hidden="true" />
+            </button>}
           </div>}
         </article>;
       })}
-      {agents.length > agentLimit && <button type="button" className="monitor-reveal"
-        onClick={() => setAgentLimit((visible) => visible + 5)}>显示更多成员（{agents.length - agentLimit}）</button>}
+      {agents.length > agentLimit && <button type="button" className="monitor-reveal monitor-reveal-port monitor-agent-overflow"
+        onClick={() => setAgentLimit((visible) => visible + 5)}>
+        显示更多成员（{agents.length - agentLimit}）
+        <span className="monitor-port monitor-port-source" aria-hidden="true"
+          data-flow-start-group={JSON.stringify(agents.slice(agentLimit).flatMap(agent => [
+            ...agent.tasks.map(task => 'task:' + task.id),
+            ...coordinationCalls.filter(call => call.agentId === agent.id).map(call => 'call:' + call.id),
+          ]))} />
+      </button>}
       {agents.length === 0 && <p className="monitor-empty">等待分派 Agent</p>}
     </div>
   </section>;

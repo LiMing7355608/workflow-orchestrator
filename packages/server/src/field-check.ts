@@ -30,6 +30,11 @@ export async function readExpectedField(run:RunFacts, sha:string, e:ArtifactExpe
   const size=Number((await git('git',['cat-file','-s',spec],opts)).stdout.trim());
   if(!Number.isFinite(size)||size>LIMIT)return {...meta,status:'unavailable',reason:'文件超出 64 KiB 验证上限。'};
   const raw=(await git('git',['cat-file','blob',spec],opts)).stdout;
+  return compareExpectedJson(raw,e);
+}
+
+export function compareExpectedJson(raw:string,e:Pick<ArtifactExpectation,'path'|'field'|'equals'>):ArtifactVerification['checks'][number] {
+  const meta={path:e.path,field:e.field,expected:e.equals};
   let doc:unknown;
   try{doc=JSON.parse(raw);}catch{return {...meta,status:'failed',reason:'交付文件不是完整 JSON。'};}
   if(!doc || typeof doc!=='object' || Array.isArray(doc) || !Object.hasOwn(doc,e.field))return {...meta,status:'failed',reason:'缺少指定顶层字段。'};

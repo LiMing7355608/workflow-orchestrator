@@ -45,20 +45,20 @@ export function buildRunPhases(run: WorkflowRunDetail): [Phase, Phase, Phase, Ph
   return [
     { id: 'plan', label: '任务方案', state: nodes.length ? 'done' : run.planFailure || run.planDraft ? 'attention' : 'queued',
       status: nodes.length ? '任务图已确认' : run.planFailure ? '拆解未通过' : run.planDraft ? '草案待确认' : '等待任务图',
-      detail: nodes.length ? nodes.length + ' 个节点 · ' + run.specVersion : '需求、依赖和验收条件' },
+      detail: nodes.length ? nodes.length + ' 个节点 · ' + run.specVersion : '' },
     { id: 'build', label: '并行实现', state: inProgress.length ? 'running' : buildGate ? 'attention'
         : build.length && implementationCount === build.length ? 'done' : 'queued',
       status: build.length ? implementationCount + ' / ' + build.length + ' 个实现已完成' : '尚未派发实现',
-      detail: inProgress.length ? inProgress.length + ' 个节点执行中' : buildGate ? '有节点需要处理' : '按依赖调度，不混入审查和交付',
+      detail: inProgress.length ? inProgress.length + ' 个节点执行中' : buildGate ? '有节点需要处理' : '',
       nodeId: (buildGate ?? inProgress[0] ?? build[0])?.id },
     { id: 'verify', label: '审查与审批', state: stale || approvalGate || reviewGate ? 'attention'
         : runningReview ? 'running' : checks.length && verified === checks.length ? 'done' : 'queued',
-      status: verifyStatus, detail: reviews.length + ' 个审查 · ' + approved.length + ' 个人工审批',
+      status: verifyStatus, detail: checks.length ? [reviews.length && reviews.length + ' 个审查', approved.length && approved.length + ' 个人工审批'].filter(Boolean).join(' · ') : '',
       nodeId: (stale ?? currentApproval ?? reviewGate ?? approvalGate ?? runningReview ?? reviews[0] ?? approved[0])?.id },
     { id: 'delivery', label: '集成交付', state: saved ? 'done' : deliveryGate ? 'attention' : packing ? 'running' : 'queued',
       status: saved ? '成品已落盘' : deliveryGate ? '交付待处理' : packing ? '集成运行中'
         : !delivery.length && nodes.length ? '任务图未配置交付' : '成品尚未落盘',
-      detail: saved ? saved.delivery!.fileCount + ' 个文件 · 已记录产物清单' : '以保存的文件清单为准',
+      detail: saved ? saved.delivery!.fileCount + ' 个文件' : '',
       nodeId: (saved ?? deliveryGate ?? packing ?? delivery[0])?.id },
   ];
 }

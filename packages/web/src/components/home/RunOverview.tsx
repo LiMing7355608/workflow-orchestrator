@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { cn } from '../../lib/cn';
 import type { WorkflowRunSummary } from '../../types/workflow';
 import { Card } from '../ui/Card';
@@ -7,14 +8,18 @@ const statusItems = [
   { key: 'waiting_for_boss', label: '待你处理', bar: 'bg-coral' },
   { key: 'completed', label: '已完成', bar: 'bg-success' },
   { key: 'paused', label: '已暂停', bar: 'bg-passive' },
+  { key: 'failed', label: '失败', bar: 'bg-danger' },
+  { key: 'draft', label: '草稿', bar: 'bg-passive' },
 ] as const;
 
 export function RunOverview({
   runs,
   className,
+  path = (url) => url,
 }: {
   runs: WorkflowRunSummary[];
   className?: string;
+  path?: (url: string) => string;
 }) {
   const total = Math.max(1, runs.length);
 
@@ -30,7 +35,7 @@ export function RunOverview({
           const count = runs.filter((run) => run.status === item.key).length;
 
           return (
-            <div key={item.key}>
+            <Link key={item.key} to={path('/runs?status=' + item.key)} className="block rounded-md outline-offset-4 hover:bg-subtle/40" aria-label={item.label + ' ' + count + ' 个，查看运行记录'}>
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-muted">{item.label}</span>
                 <span className="tabular-nums text-ink">{count}</span>
@@ -44,7 +49,7 @@ export function RunOverview({
                   style={{ width: `${(count / total) * 100}%` }}
                 />
               </div>
-            </div>
+            </Link>
           );
         })}
       </div>

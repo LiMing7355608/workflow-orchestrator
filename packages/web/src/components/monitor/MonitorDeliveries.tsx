@@ -7,6 +7,7 @@ import type { WorkflowRunDetail } from '../../types/workflow';
 import { deliveryNodes } from './monitor-data';
 import { artifactEvidenceState } from '../run/NodeArtifactEvidence';
 import { MarkdownText } from '../ui/MarkdownDocument';
+import { OpenLocalDelivery } from '../run/OpenLocalDelivery';
 import { readableWorkDocument } from '../../lib/readable-work-document';
 
 function fileKind(path: string) {
@@ -101,8 +102,11 @@ export function MonitorDeliveries({ run, board, onNode, onEvents, renderTopology
         <small>{failures.length || run.planFailure ? '有待复核项' : reports.length || highlights.length ? '查看记录' : '暂无记录'}</small><ArrowDownRight aria-hidden="true" />
       </button>
     </div>
-    {board?.hasOutput && <a className="monitor-archive monitor-atlas-download" href={'/api/runs/' + encodeURIComponent(run.id) + '/output'}>
-      <Download aria-hidden="true" />下载集成 ZIP
+    {board?.resultDirectory && integrated?.delivery && <div className="mt-2">
+      <OpenLocalDelivery runId={run.id} revision={integrated.delivery.revision} path={board.resultDirectory}/>
+    </div>}
+    {board?.hasOutput && <a className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-accent hover:underline" href={'/api/runs/' + encodeURIComponent(run.id) + '/output'}>
+      <Download className="size-3.5" aria-hidden="true" />导出 ZIP
     </a>}
   </section>;
 

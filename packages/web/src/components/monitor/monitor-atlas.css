@@ -92,6 +92,11 @@
   border-radius: 8px; color: #365b98; font-size: .72rem; font-weight: 620; background: #f4f7fd; line-height: 1.35;
 }
 .monitor-reveal:hover { background: #eaf1fd; }
+.monitor-reveal-port { position: relative; padding-inline: 1.2rem; }
+.monitor-reveal-port > .monitor-port { border-style: dashed; border-color: #64789b; }
+.monitor-connection[data-aggregated=true] { --link-color: #64789b; }
+.monitor-atlas .monitor-connection[data-aggregated=true] .monitor-link-base { stroke-dasharray: 5 3; }
+.monitor-map-legend [data-mark=group] { border-bottom-style: dashed; border-bottom-color: #64789b; }
 
 @container (max-width: 600px) {
   .monitor-atlas .monitor-time-scale time[data-edge=none] { display: none; }
@@ -169,4 +174,26 @@
     background: Canvas; color: CanvasText; border-color: CanvasText;
   }
   .monitor-glass-delivery::before { display: none; }
+}
+
+/* Dense data stays legible without competing with the active route. */
+.monitor-atlas :is(.monitor-glass-status, .monitor-delivery-summary > small, .monitor-time-scale time) {
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+}
+.monitor-atlas :is(.monitor-span-selection dd, .monitor-event time) { font-variant-numeric: tabular-nums; }
+.monitor-atlas .monitor-span-selection { margin-block: .7rem 0; }
+.monitor-atlas :is(.monitor-span, .monitor-event):focus-visible { outline: 2px solid #385e9b; outline-offset: 2px; }
+@media (forced-colors: active) {
+  .monitor-atlas :is(.monitor-span, .monitor-event):focus-visible { outline-color: Highlight; }
+}
+/* Delivery moves beneath the topology at this same breakpoint. Use its real
+   jump buttons in place of misleading, disconnected horizontal ports. */
+.monitor-atlas .monitor-outlet-jump { display:none; margin-inline-start:auto; color:var(--color-muted); }
+@container (width < 885px) {
+  .monitor-atlas :is(.monitor-outlet-port, [data-delivery-port] .monitor-port) { display:none; }
+  .monitor-atlas .monitor-outlet-jump { display:block; }
+}
+@container (width < 650px) {
+  .monitor-atlas :is(.monitor-port, .monitor-connections) { display:none; }
 }

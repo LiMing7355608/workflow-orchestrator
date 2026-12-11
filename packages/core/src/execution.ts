@@ -10,6 +10,38 @@ import type { PermissionPolicy } from './agents.js';
 
 export const cliProcessStatusText = { cli_started: 'CLI 子进程已启动。', cli_waiting_result: 'CLI 已有输出；此接口仅在结束时提供可展示的结果。', cli_quiet: 'CLI 进程仍在运行，暂未观察到新进展；不会自动停止。', cli_active: 'CLI 已恢复输出。' } as const;
 
+export interface TokenUsage {
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  reasoning?: number;
+  total?: number;
+}
+
+export interface AgentUsageReport {
+  key: string;
+  source: 'opencode' | 'codebuddy' | 'gemini' | 'http';
+  tokens: TokenUsage;
+  /** Model identifier returned by the transport, never inferred from a requested alias. */
+  model?: string;
+}
+
+export interface AgentUsageRow {
+  id: string;
+  agentId: string;
+  nodeId?: string;
+  title: string;
+  attempt?: number;
+  requestedModel?: string;
+  reportedModel?: string;
+  startedAt: string;
+  finishedAt?: string;
+  status: 'pending' | 'completed' | 'failed' | 'interrupted';
+  source?: AgentUsageReport['source'];
+  tokens?: TokenUsage;
+}
+
 export interface AgentRunRequest {
   runId: string;
   nodeId: string;
@@ -27,6 +59,7 @@ export interface AgentRunRequest {
   timeoutMs: number;
   /** For long CLI tasks this is an observation interval, not a deadline. */
   timeoutMode?: 'idle';
+  onUsage?: (report: AgentUsageReport) => void;
   onProcessStatus?: (phase: keyof typeof cliProcessStatusText) => void;
   /** 权限档位。审查节点固定用 default，不追加任何提权参数 */
   policy: PermissionPolicy;

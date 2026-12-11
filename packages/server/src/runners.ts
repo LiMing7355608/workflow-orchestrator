@@ -246,11 +246,11 @@ export class SpawnAgentRunner implements AgentRunner {
       const fallback = trae || (request.agentId === 'zcode' && args.includes('--json'));
       let reportedFallback = false;
       const publicStream = (request.agentId === 'workbuddy' || request.agentId === 'qoder') && streamJson
-        ? new CodeBuddyPublicStream(emitPublic, request.agentId === 'qoder' ? 'Qoder' : 'CodeBuddy')
+        ? new CodeBuddyPublicStream(emitPublic, request.agentId === 'qoder' ? 'Qoder' : 'CodeBuddy', request.agentId === 'workbuddy' ? request.onUsage : undefined)
         : (request.agentId === 'gemini' || request.agentId === 'qwen') && streamJson
-          ? new HeadlessPublicStream(request.agentId, emitPublic)
+          ? new HeadlessPublicStream(request.agentId, emitPublic, request.onUsage)
         : request.agentId === 'opencode' && args.includes('--format') && args.includes('json')
-          ? new OpenCodePublicStream(emitPublic)
+          ? new OpenCodePublicStream(emitPublic, request.onUsage)
         : trae ? new TraeSimpleConsole(emitPublic)
         : fallback ? new ZCodeDocument(emitPublic) : undefined;
       let timedOut = false;

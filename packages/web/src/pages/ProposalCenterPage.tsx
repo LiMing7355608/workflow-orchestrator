@@ -3,9 +3,9 @@ import { ArrowUpRight, FileCheck2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge } from '../components/ui/Badge';
-import { Button } from '../components/ui/Button';
+import { Button, buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
-import { EmptyState } from '../components/ui/EmptyState';
+
 import { Notice, PageHeading, SearchControl } from '../components/ui/Workspace';
 import { fetchMeetings } from '../lib/api';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
@@ -26,6 +26,23 @@ const groups = [
   { id: 'draft', title: '未交付', detail: '已有提案，尚未生成报告' },
   { id: 'report', title: '有交付', detail: '可查阅报告与复核结果' },
 ] as const;
+
+export function ProposalEmpty({ filtered, onClear }: { filtered: boolean; onClear: () => void }) {
+  return <section aria-labelledby="proposal-empty-title" data-proposal-empty=""
+    className="flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-6 sm:px-6 sm:py-8">
+    <div className="flex min-w-0 flex-1 basis-64 items-center gap-3">
+      <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent">
+        <FileCheck2 className="size-[18px]" strokeWidth={1.65} />
+      </span>
+      <div className="min-w-0">
+        <h2 id="proposal-empty-title" className="text-sm font-semibold text-ink">{filtered ? '没有符合条件的方案' : '还没有会议提案'}</h2>
+        <p className="mt-1 text-xs leading-5 text-muted">{filtered ? '清除筛选后，可以查看全部方案。' : '会议产生提案后，可以在这里查看内容与裁决结果。'}</p>
+      </div>
+    </div>
+    {filtered ? <Button size="sm" variant="secondary" onClick={onClear}>清除筛选</Button> :
+      <Link className={buttonStyles({ size: 'sm', variant: 'secondary' })} to="/meetings">前往会议协作<ArrowUpRight aria-hidden="true" className="size-3.5"/></Link>}
+  </section>;
+}
 
 export function ProposalCenterPage() {
   usePageTitle('方案中心');
@@ -57,9 +74,7 @@ export function ProposalCenterPage() {
       </div>
       {loading && !data.length ? <div className="p-3"><Notice tone="loading">正在读取方案…</Notice></div> :
         source !== 'live' ? <div className="p-4"><Notice tone="warning">暂时无法读取方案。<Button size="sm" variant="ghost" onClick={reload}>重试</Button></Notice></div> :
-        !visible.length ? <EmptyState icon={FileCheck2} title={proposals.length ? '没有符合条件的方案' : '还没有会议提案'}
-          description={proposals.length ? '可以清除筛选后再查看。' : '提案生成后会出现在这里，可返回原会议阅读复核与交付。'}
-          action={proposals.length > 0 ? <Button size="sm" variant="secondary" onClick={() => { setQuery(''); setStatus(''); }}>清除筛选</Button> : <Link className="text-sm text-accent underline" to="/meetings">前往会议协作</Link>} /> :
+        !visible.length ? <ProposalEmpty filtered={proposals.length > 0} onClear={() => { setQuery(''); setStatus(''); }} /> :
           <ul className="divide-y divide-line">
             {visible.map((meeting) => {
               const target = meeting.needsAdjudication ? 'adjudication' : 'review' + (meeting.reportOutcome ? '&section=report' : '');

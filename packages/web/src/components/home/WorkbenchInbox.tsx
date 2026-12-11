@@ -47,8 +47,8 @@ export function WorkbenchInbox({runs,live}:{runs:WorkflowRunSummary[];live:boole
  },[key,live,refresh]);
  const details=Object.fromEntries(runs.flatMap(r=>{const cached=records[r.id];return cached&&cached.at===r.updatedAt?[[r.id,cached.detail]]:[]}));
  const entries=live?inboxEntries(runs,details,meetings??[]):[];
- return <section data-workbench-inbox="" aria-label="待办收件箱" className="rounded-2xl border border-line bg-surface p-4">
- <header className="flex items-baseline justify-between gap-2"><h2 className="font-semibold">待办收件箱</h2><span className="text-xs text-muted">{entries.length} 项已确认</span></header>
+ return <section data-workbench-inbox="" aria-label="需要确认" className="studio-card rounded-studio border border-line bg-surface p-4">
+ <header className="flex items-baseline justify-between gap-2"><h2 className="font-semibold">需要确认</h2><span className="text-xs text-muted">{entries.length} 项已确认</span></header>
  {!live?<p role="status" className="mt-2 text-sm text-muted">未连接实时工作区，不显示示例待办。</p>:<>
  {entries.length>0&&<ul className="mt-2 divide-y divide-line">{(more?entries:entries.slice(0,5)).map(item=>{const Icon=icons[item.kind];return <li key={item.id}><Link data-inbox-kind={item.kind} to={item.href} className="flex min-w-0 items-center gap-3 rounded-lg py-2.5 hover:bg-subtle focus-visible:outline-accent"><Icon className="size-4 shrink-0 text-accent"/><span className="min-w-0 flex-1"><small className="text-muted">{labels[item.kind]}</small><strong className="block truncate text-sm">{item.title}</strong><span className="block break-words text-xs text-muted">{item.evidence}</span></span><ArrowRight className="size-4 shrink-0 text-muted"/></Link></li>})}</ul>}
  {entries.length>5&&<button className="mt-2 text-xs text-accent" onClick={()=>setMore(!more)}>{more?'收起':'查看全部 '+entries.length+' 项'}</button>}

@@ -26,7 +26,7 @@ export function AgentReply({ text, active = false }: { text: string; active?: bo
   const nodeName=(id:string)=>names.get(id)||id;
   if(!doc.structured && !doc.summary)return null;
   if(doc.incomplete)return <p className="text-xs text-muted">{active?'正在接收结构化回复…':'这段结构化消息未完整保存，无法还原审查结论。'}</p>;
-  return <article aria-label={doc.title || '模型回复'} className="min-w-0 space-y-2 rounded-xl border border-line bg-surface px-3.5 py-3 text-sm">
+  return <article aria-label={doc.title || '模型回复'} data-agent-reply={doc.structured ? 'structured' : 'plain'} className="min-w-0 space-y-2 rounded-xl border border-line bg-surface px-3.5 py-3 text-sm">
     {doc.title && <h4 className="font-semibold text-ink">{doc.title}{doc.verdict && ' · '+doc.verdict}</h4>}
     {doc.summary && <ReadableReply text={doc.summary} previewAt={Infinity}/>}
     {doc.sections.map((s,section)=><section key={section} aria-label={s.label} className="space-y-1">

@@ -9,6 +9,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 const bridge = {
   /** 是否是桌面壳。前端据此决定「浏览…」按钮走哪个实现。 */
   isDesktop: true as const,
+  openLocalDelivery: (runId:string,revision:string):Promise<boolean> =>
+    ipcRenderer.invoke('orchestrator:openLocalDelivery',runId,revision),
   getSidebarWidth: (): Promise<number | null> => ipcRenderer.invoke('orchestrator:getSidebarWidth'),
   setSidebarWidth: (width: number): Promise<void> => ipcRenderer.invoke('orchestrator:setSidebarWidth', width),
   /** Renderer draws the draggable strip only when the native Windows overlay is enabled. */
@@ -27,6 +29,28 @@ const bridge = {
       path: string;
     }>,
 };
+
+// One-way, cosmetic handoff; it exposes no extra capability to page scripts.
+ipcRenderer.once('orchestrator:launch-reveal', () => {
+  const page = document.documentElement;
+  if (!page) return;
+  page.setAttribute('data-workflow-launch-started', '');
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    page.setAttribute('data-workflow-launch-reveal', '');
+  }
+  page.removeAttribute('data-workflow-launch-prepare');
+  if (!page.hasAttribute('data-workflow-launch-reveal')) return;
+  // Drop the composited layer immediately after the launch, even if motion settings changed.
+  const clear = () => {
+    page.removeAttribute('data-workflow-launch-reveal');
+    document.removeEventListener('animationend', ended);
+  };
+  const ended = (event: AnimationEvent) => {
+    if (event.animationName === 'workflow-launch-unfold') clear();
+  };
+  document.addEventListener('animationend', ended);
+  window.setTimeout(clear, 440);
+});
 
 contextBridge.exposeInMainWorld('orchestratorDesktop', bridge);
 
