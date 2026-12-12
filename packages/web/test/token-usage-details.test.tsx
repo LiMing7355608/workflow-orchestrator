@@ -58,3 +58,13 @@ it('counts a structured tool invocation once across its lifecycle, and leaves no
   expect(view).toMatch(/已观测工具调用<\/dt><dd>1<\/dd>/);
   expect(renderToStaticMarkup(<MonitorMetrics calls={[]} available />)).toMatch(/已观测工具调用<\/dt><dd>—<\/dd>/);
 });
+
+it('uses run-scoped outcomes even when the timeline no longer contains those calls', () => {
+  const view=renderToStaticMarkup(<MonitorMetrics calls={[]} available usage={{
+    tracked:4,reported:0,totalsReported:0,rows:[],calls:{completed:1,failed:1,pending:1,interrupted:1},
+  }}/>);
+  expect(view).toContain('成功 1 / 2 次 · 50%');
+  expect(view).toMatch(/模型调用<\/dt><dd>4<\/dd>/);
+  expect(view).toMatch(/失败调用<\/dt><dd data-issue="true">1<\/dd>/);
+  expect(view).not.toContain('时间轴记录');
+});

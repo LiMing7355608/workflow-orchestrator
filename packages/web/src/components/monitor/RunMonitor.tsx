@@ -26,7 +26,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
   onPlan: () => void;
   onEvents: () => void;
 }) {
-  const { data, source, reload, loading } = useApiResource(() => fetchAgentActivity(run.id), null);
+  const { data, source, reload, loading } = useApiResource(() => fetchAgentActivity(run.id,false,true), null);
   const { data: board, reload: reloadBoard } = useApiResource(() => fetchBlackboard(run.id), null);
   useLiveRefresh(true, reload, { runId: run.id, refreshIntervalMs: 150,
     accepts: ({ raw }) => !raw?.type || (raw.type === 'agent.activity' || raw.type === 'agent.usage') });
@@ -97,7 +97,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
       </div>
     </header>
     <MonitorMetrics calls={calls} events={run.events} available={Boolean(data)} usage={data?.tokenUsage} />
-    <TokenUsageDetails usage={data?.tokenUsage} nodes={run.nodes} onNode={onNode} reload={reload} loading={loading} />
+    <TokenUsageDetails key={run.id} runId={run.id} usage={data?.tokenUsage} nodes={run.nodes} onNode={onNode} reload={reload} loading={loading} />
     {blocked && <button type="button" className="monitor-phase-gate" onClick={() => onNode(blocked.id)}>
       <span className="monitor-phase-gate-mark" aria-hidden="true" />
       <span><strong>{blocked.title}</strong> · {blockedReason}{blockedDependants > 0 ? ' · ' + blockedDependants + ' 个直接下游等待' : ''}</span>

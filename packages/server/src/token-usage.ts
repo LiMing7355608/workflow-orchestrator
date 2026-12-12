@@ -66,7 +66,7 @@ const projections = new WeakMap<readonly OrchestratorEvent[], {
   offset: number; calls: Map<string, AgentUsageRow>; view?: TokenUsageView;
 }>();
 
-export function deriveTokenUsage(events: readonly OrchestratorEvent[]) {
+function usageProjection(events: readonly OrchestratorEvent[]) {
   let state = projections.get(events);
   if (!state || state.offset > events.length) {
     state = {offset:0,calls:new Map()};
@@ -82,16 +82,57 @@ export function deriveTokenUsage(events: readonly OrchestratorEvent[]) {
       state.view = undefined;
     }
   }
-  return state.view ??= usageView([...state.calls.values()].reverse());
+  return state;
 }
 
-function usageView(entries: AgentUsageRow[]) {
+export function deriveTokenUsage(events: readonly OrchestratorEvent[]) {
+  const state = usageProjection(events);
+  return state.view ??= usageView([...state.calls.values()].reverse(), 200);
+}
+
+export function queryTokenUsage(events: readonly OrchestratorEvent[], query: {
+  agentId?: string; nodeId?: string; status?: AgentUsageRow['status']; after?: string; limit: number;
+}) {
+  const rows = [...usageProjection(events).calls.values()].reverse();
+  const agents = new Set<string>();
+  const nodes = new Map<string, string>();
+  const filtered: AgentUsageRow[] = [];
+  for (const row of rows) {
+    agents.add(row.agentId);
+    if (row.nodeId && !nodes.has(row.nodeId)) nodes.set(row.nodeId,row.title);
+    if ((!query.agentId || row.agentId === query.agentId) &&
+        (!query.nodeId || row.nodeId === query.nodeId) &&
+        (!query.status || row.status === query.status)) filtered.push(row);
+  }
+  // New records appear above this cursor. They do not shift the next page.
+  const after = query.after ? rows.findIndex(row => row.id === query.after) : -1;
+  if (query.after && after < 0) return null;
+  // The anchor may have changed status while paging; count qualifying entries
+  // preceding it in the unfiltered ordering rather than restarting the table.
+  const eligible = (row: AgentUsageRow) =>
+    (!query.agentId || row.agentId === query.agentId) &&
+    (!query.nodeId || row.nodeId === query.nodeId) &&
+    (!query.status || row.status === query.status);
+  const start = after < 0 ? 0 : rows.slice(0,after+1).filter(eligible).length;
+  const page = filtered.slice(start,start+query.limit);
+  return { ...usageView(filtered,0), rows:page,
+    matched:filtered.length, start:page.length ? start+1 : 0, end:start+page.length,
+    next: start+page.length < filtered.length ? page.at(-1)?.id : undefined,
+    agents: [...agents], nodes: [...nodes].map(([id,title])=>({id,title})),
+  };
+}
+
+function usageView(entries: AgentUsageRow[], limit: number) {
+  const calls = { completed: 0, failed: 0, interrupted: 0, pending: 0 };
+  for (const entry of entries) {
+    if (Object.hasOwn(calls,entry.status)) calls[entry.status]++;
+  }
   const knownTotals = entries.flatMap(e => {
     const v = count(e.tokens?.total);
     return v === undefined ? [] : [v];
   });
   return {
-    tracked: entries.length, reported: entries.filter(e => e.tokens && Object.keys(e.tokens).length).length,
+    calls, tracked: entries.length, reported: entries.filter(e => e.tokens && Object.keys(e.tokens).length).length,
     totalsReported: knownTotals.length, total: knownTotals.length ? sum(knownTotals) : undefined,
     fields: Object.fromEntries(keys.filter(key => key !== 'total').flatMap(key => {
       const observed = entries.flatMap(entry => {
@@ -100,6 +141,6 @@ function usageView(entries: AgentUsageRow[]) {
       });
       return observed.length ? [[key, { reported: observed.length, subtotal: sum(observed) }]] : [];
     })),
-    rows: entries.slice(0, 200),
+    rows: entries.slice(0, limit),
   };
 }

@@ -75,7 +75,7 @@ import { registerMeetingRoutes } from './meeting-routes.js';
 import { earlyExecutionSpec, MeetingError, Meetings } from './meetings.js';
 import { ModelPool, poolLimits } from './model-pool.js';
 import { AgentActivity } from './agent-activity.js';
-import { deriveTokenUsage } from './token-usage.js';
+import { deriveTokenUsage, queryTokenUsage } from './token-usage.js';
 import { reasoningIdSchema, type ResolveReasoning } from './reasoning.js';
 import { cleanNativeSessions, supportsSessionCleanup, type NativeSession } from './native-sessions.js';
 import { buildAmendInstruction, buildAmendmentReply, dagFromFacts, diffDag } from './amend.js';
@@ -2080,7 +2080,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return write;
   });
 
-  app.get<{ Querystring: { runId?: string; summary?: string; active?: string } }>('/api/agents/activity', async (request) => {
+  app.get<{ Querystring: { runId?: string; summary?: string; active?: string; usageRows?: string } }>('/api/agents/activity', async (request) => {
     const pool = baseRunner.snapshot(request.query.runId);
     const queued = new Set(pool.waiting.map(t=>JSON.stringify([t.runId,t.nodeId,t.agentId])));
     const intervals = [...activity.entries, ...interviews.activity, ...meetings.activity]
@@ -2096,7 +2096,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       ? deriveTokenUsage(store.eventsForRun(request.query.runId)) : undefined;
     return {
       mode: runnerMode,
-      ...(usage ? {tokenUsage:{...usage,rows:usage.rows.map(row => ({...row,agentLabel:findAgent(row.agentId,catalog)?.label}))}} : {}),
+      ...(usage ? {tokenUsage:{...usage,rows:request.query.usageRows==='none' ? [] : usage.rows.map(row => ({...row,agentLabel:findAgent(row.agentId,catalog)?.label}))}} : {}),
       pool,
       active: intervals.filter((entry) => entry.status === 'running').length,
       intervals: request.query.summary === 'true' ? [] : intervals.map((entry) => {
@@ -2105,6 +2105,24 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           agentLabel: profile?.label ?? entry.agentId, agentLogo: profile?.logo };
       }),
     };
+  });
+
+  const usageQuery = z.object({
+    agentId:z.string().min(1).max(160).optional(), nodeId:z.string().min(1).max(160).optional(),
+    status:z.enum(['pending','completed','failed','interrupted']).optional(),
+    after:z.string().min(1).max(256).optional(), limit:z.coerce.number().int().min(1).max(100).default(50),
+  }).strict();
+  app.get<{ Params:{id:string} }>('/api/runs/:id/token-usage', async (request,reply)=>{
+    const {id}=request.params;
+    if(!Object.hasOwn(store.snapshot.runs,id))return reply.code(404).send({message:'没有找到这次运行。'});
+    const query=usageQuery.safeParse(request.query);
+    if(!query.success)return reply.code(400).send({message:'用量筛选参数无效。'});
+    reply.header('Cache-Control','no-store');
+    const result=queryTokenUsage(store.eventsForRun(id),query.data);
+    if(!result)return reply.code(409).send({message:'记录已变化，请返回第一页。'});
+    const label=(id:string)=>findAgent(id,catalog)?.label ?? id;
+    return {...result, agents:result.agents.map(id=>({id,label:label(id)})),
+      rows:result.rows.map(row=>({...row,agentLabel:label(row.agentId)}))};
   });
 
   const specRoot = z.string().trim().min(1).refine(isAbsolute);

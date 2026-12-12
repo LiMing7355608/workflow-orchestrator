@@ -131,6 +131,7 @@ export interface RoleDialogueView {
 }
 
 export interface TokenUsageView {
+  calls?: Record<"completed" | "failed" | "interrupted" | "pending", number>;
   tracked: number;
   reported: number;
   fields?: Partial<Record<'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'reasoning', { reported: number; subtotal?: number }>>;
@@ -143,6 +144,15 @@ export interface TokenUsageView {
     source?: 'opencode' | 'codebuddy' | 'gemini' | 'dsh-sdk' | 'http';
     tokens?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; reasoning?: number; total?: number };
   }>;
+}
+
+export interface TokenUsagePage extends TokenUsageView {
+  matched: number;
+  start: number;
+  end: number;
+  next?: string;
+  agents: { id: string; label: string }[];
+  nodes: { id: string; title: string }[];
 }
 
 export interface ModelPoolView {
