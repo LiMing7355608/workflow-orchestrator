@@ -235,13 +235,36 @@ function obj(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? value as Record<string, unknown> : {};
 }
 
+// Termination is a protocol fact, not an inference from nonempty text.
+function completionState(value: Record<string, unknown>, protocol: ProviderInput['protocol']) {
+  const first = obj(Array.isArray(value.choices) ? value.choices[0] : undefined);
+  const item = obj(first.message ?? first.delta);
+  const delta = obj(value.delta);
+  const reason = protocol === 'openai' ? first.finish_reason : value.stop_reason ?? delta.stop_reason;
+  const fail = (message: string, kind: Diagnostic['kind'] = 'response') => new ProviderError(message, 502, { kind });
+  if (reason === 'length' || reason === 'max_tokens') {
+    return { error: fail('模型回复达到输出 Token 上限。请提高上限或缩短议题后再试。', 'truncated') };
+  }
+  if (reason === 'content_filter' || reason === 'refusal') {
+    return { error: fail('模型回复被服务商过滤或拒绝，未完成本次调用。') };
+  }
+  const blocks = Array.isArray(value.content) ? value.content : [value.content_block];
+  const usesTool = protocol === 'openai'
+    ? (Array.isArray(item.tool_calls) && item.tool_calls.length > 0) || Boolean(item.function_call)
+    : blocks.some((block) => ['tool_use', 'server_tool_use'].includes(String(obj(block).type)));
+  if (usesTool || reason === 'tool_calls' || reason === 'function_call' || reason === 'tool_use') {
+    return { error: fail('模型请求调用工具；当前网页接口只接收文本回复，未执行工具。') };
+  }
+  if (reason === 'pause_turn') return { error: fail('模型暂停回复，未自动续接本次调用。') };
+  if (reason == null) return {};
+  const normal = protocol === 'openai' ? reason === 'stop' : reason === 'end_turn' || reason === 'stop_sequence';
+  return normal ? { complete: true } : { error: fail('模型返回了无法确认的结束状态，未计为完成。') };
+}
+
 function completion(value: unknown, protocol: ProviderInput['protocol'], stream: boolean): string {
   const data = obj(value);
   if (data.error || data.type === 'error') throw new ProviderError('模型在生成回复时返回错误。', 502, { kind: 'response' });
   const first = obj(Array.isArray(data.choices) ? data.choices[0] : undefined);
-  if (first.finish_reason === 'length' || data.stop_reason === 'max_tokens' || obj(data.delta).stop_reason === 'max_tokens') {
-    throw new ProviderError('模型回复达到输出 Token 上限。请提高上限或缩短议题后再试。', 502, { kind: 'truncated' });
-  }
   if (protocol === 'anthropic') {
     if (stream) {
       const part = obj(data.delta);
@@ -273,7 +296,11 @@ async function readReply(response: Response, protocol: ProviderInput['protocol']
   if (!response.headers.get('content-type')?.includes('text/event-stream')) {
     const data = await readJson(response);
     observe(obj(data));
-    emit(completion(data, protocol, false));
+    const text = completion(data, protocol, false);
+    const state = completionState(obj(data), protocol);
+    if (state.error) throw state.error;
+    if (!state.complete) throw new ProviderError('模型回复未报告正常结束状态。', 502, { kind: 'response' });
+    emit(text);
     return;
   }
   if (!response.body) throw new ProviderError('模型接口没有返回流。', 502);
@@ -283,23 +310,26 @@ async function readReply(response: Response, protocol: ProviderInput['protocol']
   let data: string[] = [];
   let eventLength = 0;
   let doneFrame = false;
-  let finishedChoice = false;
+  let completed = false;
+  let incomplete: ProviderError | undefined;
   function dispatch() {
     if (!data.length) return;
     const event = data.join('\n');
     data = [];
     eventLength = 0;
-    if (event === '[DONE]') { doneFrame = true; return; }
+    if (event === '[DONE]') { if (protocol === 'openai') doneFrame = true; return; }
     let frame: unknown;
     try { frame = JSON.parse(event); }
     catch { throw new ProviderError('模型返回了无法读取的流式数据。', 502, { kind: 'response' }); }
     const value = obj(frame);
     observe(value);
-    if (value.type === 'message_stop') doneFrame = true;
-    const first = obj(Array.isArray(value.choices) ? value.choices[0] : undefined);
-    if (first.finish_reason === 'stop') finishedChoice = true;
+    if (protocol === 'anthropic' && value.type === 'message_stop') doneFrame = true;
+    const state = completionState(value, protocol);
+    if (state.complete) completed = true;
+    // Keep draining for accounting. A later normal marker cannot erase an abnormal one.
+    incomplete ??= state.error;
     const text = completion(frame, protocol, true);
-    if (text) emit(text);
+    if (text && !incomplete) emit(text);
   }
   function line(value: string) {
     if (value.startsWith('data:')) {
@@ -323,10 +353,15 @@ async function readReply(response: Response, protocol: ProviderInput['protocol']
       }
       if (done) { if (pending) line(pending.replace(/\r$/, '')); dispatch(); break; }
     }
-    if (!doneFrame && !finishedChoice) throw new ProviderError('模型回复未收到结束标记。可检查网络或尝试关闭流式输出。', 502, { kind: 'connection' });
+    if (incomplete) throw incomplete;
+    // Some OpenAI-compatible gateways send only [DONE]; Anthropic must close the
+    // message and report why it ended.
+    if (protocol === 'openai' ? !doneFrame && !completed : !doneFrame || !completed) {
+      throw new ProviderError('模型回复未收到完整的正常结束标记。可检查网络或尝试关闭流式输出。', 502, { kind: 'connection' });
+    }
   } catch (error) {
     await reader.cancel().catch(() => {});
-    throw error;
+    throw incomplete ?? error;
   } finally {
     reader.releaseLock();
   }

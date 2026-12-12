@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { buildApp, type AppContext } from '../src/app.js';
 import { HttpModelRunner, ModelProviders } from '../src/model-providers.js';
 
@@ -31,7 +31,7 @@ it('接入两种模型接口，密钥只用于同一服务，模型选择随请�
     const output = body.model + ' · ' + body.messages[0].content + (suffix ? ' · ' + suffix : '');
     if (anthropic) {
       response.writeHead(200, { 'Content-Type': 'application/json' })
-        .end(JSON.stringify({ type:'message', model:body.model, usage:{input_tokens:4,output_tokens:3,cache_read_input_tokens:2}, content: [{ type: 'text', text: output }] }));
+        .end(JSON.stringify({ type:'message', stop_reason:'end_turn', model:body.model, usage:{input_tokens:4,output_tokens:3,cache_read_input_tokens:2}, content: [{ type: 'text', text: output }] }));
     } else {
       response.writeHead(200, { 'Content-Type': 'text/event-stream' });
       response.write('data: ' + JSON.stringify({ choices: [{ delta: { content: output.slice(0, 5) } }] }) + '\r\n\r\n');
@@ -162,5 +162,74 @@ it('完整读到 SSE 的 HTTP 结束，区分断流与输出截断，非流式�
     server.close();
     await closed;
     await rm(data, { recursive: true, force: true });
+  }
+});
+
+const abnormalTerminations = [
+  ['openai', 'length', 'truncated', 'Token 上限'],
+  ['openai', 'content_filter', 'response', '过滤'],
+  ['openai', 'tool_calls', 'response', '未执行工具'],
+  ['openai', 'function_call', 'response', '未执行工具'],
+  ['openai', 'unrecognized', 'response', '无法确认'],
+  ['anthropic', 'max_tokens', 'truncated', 'Token 上限'],
+  ['anthropic', 'tool_use', 'response', '未执行工具'],
+  ['anthropic', 'pause_turn', 'response', '未自动续接'],
+  ['anthropic', 'refusal', 'response', '拒绝'],
+  ['anthropic', 'unrecognized', 'response', '无法确认'],
+] as const;
+
+it.each(abnormalTerminations)('不把有正文的异常终态计为成功：%s %s', async (protocol, stop, kind, message) => {
+  const anth = protocol === 'anthropic';
+  const usage = anth ? { input_tokens: 2, output_tokens: 1 } : { prompt_tokens: 2, completion_tokens: 1 };
+  const packet = anth
+    ? { type: 'message', stop_reason: stop, content: [{ type: 'text', text: '部分正文' }], usage }
+    : { choices: [{ message: { content: '部分正文' }, finish_reason: stop }], usage };
+  const text = anth ? { type: 'content_block_delta', delta: { type: 'text_delta', text: '部分正文' } }
+    : { choices: [{ delta: { content: '部分正文' } }] };
+  const end = anth ? { type: 'message_delta', delta: { stop_reason: stop }, usage }
+    : { choices: [{ finish_reason: stop }] };
+  const lateUsage = anth ? { type: 'message_delta', usage } : { choices: [], usage };
+  const sse = (value: unknown) => 'data: ' + JSON.stringify(value) + '\n\n';
+  for (const streaming of [false, true]) {
+    const input = { label: '测试', protocol, baseUrl: 'https://model-fixture.invalid/v1', model: 'sample', streaming };
+    const providers = { get: () => input } as unknown as ModelProviders;
+    const fetchMock = vi.fn(async () => new Response(streaming
+      ? sse(text) + sse(end) + (anth ? sse({ type: 'message_stop' }) : 'data: [DONE]\n\n') + sse(lateUsage)
+      : JSON.stringify(packet), { headers: { 'content-type': streaming ? 'text/event-stream' : 'application/json', 'x-request-id':'fixture-abnormal' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const reports: unknown[] = [];
+      const result = await new HttpModelRunner(providers).run({
+        runId: 'fixture', nodeId: 'node', agentId: 'model', bin: 'http-model', argv: [],
+        cwd: tmpdir(), policy: 'default', timeoutMs: 3000, stdin: '测试', onUsage: value => reports.push(value),
+      }, () => {});
+      expect(result).toMatchObject({ ok: false, diagnostic: { kind, requestId: 'fixture-abnormal' }, error: expect.stringContaining(message) });
+      expect(result.output).toBe(streaming ? '部分正文' : '');
+      expect(reports.at(-1)).toMatchObject({ key: 'final', source: 'http', tokens: { input: 2, output: 1, total: 3 } });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+});
+
+it('Anthropic 流只有正常原因和 message_stop 同时可确认才完成', async () => {
+  const input = { label: '测试', protocol: 'anthropic', baseUrl: 'https://model-fixture.invalid/v1', model: 'sample', streaming: true };
+  const providers = { get: () => input } as unknown as ModelProviders;
+  const sse = (value: unknown) => 'data: ' + JSON.stringify(value) + '\n\n';
+  const start = sse({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'OK' } });
+  const ended = sse({ type: 'message_delta', delta: { stop_reason: 'end_turn' } });
+  const marker = sse({ type: 'message_stop' });
+  for (const [epilogue, ok] of [[ended, false], [marker, false], [ended + marker, true]] as const) {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(start + epilogue, { headers: { 'content-type': 'text/event-stream' } })));
+    try {
+      const result = await new HttpModelRunner(providers).run({
+        runId: 'fixture', nodeId: 'node', agentId: 'model', bin: 'http-model', argv: [],
+        cwd: tmpdir(), policy: 'default', timeoutMs: 3000, stdin: '测试',
+      }, () => {});
+      expect(result).toMatchObject({ ok, output: 'OK', ...(ok ? {} : { diagnostic: { kind: 'connection' } }) });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   }
 });
