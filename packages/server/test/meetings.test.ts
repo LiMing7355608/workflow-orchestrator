@@ -34,7 +34,7 @@ function planFor(issues: Array<{ id: string; input?: string; kind: string }> = [
 
 const answer = (value: object): AgentRunResult => ({ ok: true, exitCode: 0, output: JSON.stringify(value) });
 
-it('提前交接会停止讨论，交给 PM 并直接派发任务，重复请求复用运行', async () => {
+it('会议交接校验预览，重启后仍等待人工确认草案，重复请求复用运行', async () => {
   vi.stubEnv('AGENT_RUNNER', 'mock');
   vi.stubEnv('AGENT_WORKSPACE', 'temp');
   const root = await realpath(await mkdtemp(join(tmpdir(), 'workflow-early-meeting-')));
@@ -77,13 +77,22 @@ it('提前交接会停止讨论，交给 PM 并直接派发任务，重复请求
       focused: { phase: 'independent', reviews: [expect.objectContaining({ author: '前端' })] },
       turns: expect.arrayContaining([expect.objectContaining({ lane: '验收', status: 'running' })]),
     }));
+    const preview = async () => (await ctx!.app.inject(url + '/draft-preview')).json();
+    const before = await preview();
+    expect(before).toMatchObject({ title: '离线课表', workspaceRoot: root, replay: true, token: expect.any(String) });
     expect((await post('note', { text: '先只显示周一课程。' })).statusCode).toBe(200);
+    expect((await post('start-execution')).statusCode).toBe(400);
+    expect((await post('start-execution', { token: before.token })).statusCode).toBe(409);
+    expect((await get()).status).toBe('running');
+    expect(cancelled).toHaveLength(0);
+    expect(planned).toHaveLength(0);
     const standard = await ctx.app.inject({ method: 'POST', url: '/api/runs', payload: {
       title: '离线课表', goal: '断网查看', workspaceRoot: root, sourceMeetingId: id,
     } });
     expect(standard.statusCode).toBe(409);
 
-    const responses = await Promise.all([post('start-execution'), post('start-execution')]);
+    const { token } = await preview();
+    const responses = await Promise.all([post('start-execution', { token }), post('start-execution', { token })]);
     const created = responses.find(({ statusCode }) => statusCode === 201);
     expect(responses.map(({ statusCode }) => statusCode).sort(), responses.map(({ body }) => body).join('\n'))
       .toEqual([201, 409]);
@@ -98,29 +107,36 @@ it('提前交接会停止讨论，交给 PM 并直接派发任务，重复请求
     expect(JSON.parse(await readFile(join(projectRun, 'meeting-handoff.json'), 'utf8'))).toMatchObject({
       mode: 'early', meetings: [{ meetingId: id, review: { phase: 'independent' } }],
     });
-    await vi.waitFor(() => expect(ctx!.store.eventsForRun(runId)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ type: 'run.frozen' }), expect.objectContaining({ type: 'node.started' }),
-    ])), { timeout: 7000 });
-    expect(ctx.store.snapshot.runs[runId]?.reviewPlan).toBeUndefined();
+    await vi.waitFor(() => expect(ctx!.store.snapshot.runs[runId]?.planDraft).toBeDefined(), { timeout: 7000 });
+    const revision = ctx.store.snapshot.runs[runId]!.planDraft!.revision;
+    expect(ctx.store.snapshot.runs[runId]?.reviewPlan).toBe(true);
+    const dispatched = () => ctx!.store.eventsForRun(runId).filter(e => e.type === 'run.frozen' || e.type === 'node.started');
+    expect(dispatched()).toHaveLength(0);
     expect(planned).toHaveLength(1);
     expect(prompt(planned[0]!)).toContain('先只显示周一课程。');
-    const duplicate = await post('start-execution');
+    const duplicate = await post('start-execution', { token });
     expect(duplicate.statusCode).toBe(200);
     expect(duplicate.json().id).toBe(runId);
-    // The fixture only checks dispatch. Stop the mock run before reopening its
-    // journal so background Agent memory writes cannot race with teardown.
-    const stopped = await ctx.app.inject({ method: 'POST', url: '/api/runs/' + runId + '/stop' });
-    expect(stopped.statusCode).toBe(200);
-    await vi.waitFor(async () => {
-      const run = (await ctx!.app.inject('/api/runs/' + runId)).json();
-      expect(run.nodes.some((node: { status: string }) => node.status === 'running')).toBe(false);
-    }, { timeout: 5000 });
     await ctx.app.close();
     ctx = await buildApp({ logPath, logger: false, runner });
     const recovered = await post('start-execution');
     expect(recovered.statusCode).toBe(200);
     expect(recovered.json().id).toBe(runId);
     expect(planned).toHaveLength(1);
+    const approve = (revision: string) => ctx!.app.inject({ method: 'POST',
+      url: '/api/runs/' + runId + '/plan-review/approve', payload: { revision } });
+    expect((await approve('72ac6d75-ba03-4ccb-b498-26595fcac89e')).statusCode).toBe(409);
+    expect(dispatched()).toHaveLength(0);
+    const approved = await approve(revision);
+    expect(approved.statusCode, approved.body).toBeLessThan(300);
+    await vi.waitFor(() => expect(dispatched().some(e => e.type === 'node.started')).toBe(true), { timeout: 7000 });
+    expect(dispatched().filter(e => e.type === 'run.frozen')).toHaveLength(1);
+    const stopped = await ctx.app.inject({ method: 'POST', url: '/api/runs/' + runId + '/stop' });
+    expect(stopped.statusCode).toBe(200);
+    await vi.waitFor(async () => {
+      const run = (await ctx!.app.inject('/api/runs/' + runId)).json();
+      expect(run.nodes.some((node: { status: string }) => node.status === 'running')).toBe(false);
+    }, { timeout: 5000 });
   } finally {
     await ctx?.app.close();
     await rm(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });

@@ -516,6 +516,8 @@ export type OrchestratorEvent =
        * 与丢掉它得到的节点事实完全一样，但「人当初要求过什么」只有它记得。
        */
       type: 'node.message';
+      /** Optional binding for durable read-only dialogue requests. */
+      dialogueReceipt?: { requestId: string; agentId: string };
       /** 普通节点对话用于记录，不进入下次执行的用户指令。 */
       dialogueOnly?: boolean;
       /** 归属于哪个节点。`orchestrator.message` 没有这一栏，这是两条事件唯一的分界线 */

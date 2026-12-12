@@ -453,6 +453,7 @@ export async function generateDag(
         // Agent 从 stdin 读提示词时才有这一项，否则走 argv 里的位置参数
         stdin: agent.launch.stdin ? prompt : undefined,
         prompt,
+        ...(options.requireDeliverables && { requireDeliverables: true }),
         cwd,
         timeoutMs: agent.timeoutMs,
         ...(boundedCodeBuddy ? { progressGraceMs: 60_000 } : {}),

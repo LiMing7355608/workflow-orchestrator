@@ -20,3 +20,11 @@ it('protects integrated revisions; busy previews cannot be submitted',()=>{
  const run=fixture(true);expect(read(run)).toMatchObject({allowed:false,protectDelivered:true});
  expect(retryPreview({runs:{r:run},approvals:[]},fixture(),'calculate',true).allowed).toBe(false);
 });
+it('blocks a manual reset of an integrated result and does not mutate the supplied facts',()=>{
+  const run=fixture(true);
+  delete run.nodes.calculate!.failureReason;
+  const before=JSON.stringify(run);
+  const p=retryPreview({runs:{r:run},approvals:[]},run,'calculate',false,'reset');
+  expect(p).toMatchObject({allowed:false,protectDelivered:true});
+  expect(JSON.stringify(run)).toBe(before);
+});

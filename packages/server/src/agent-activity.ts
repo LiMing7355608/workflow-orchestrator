@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { cliProcessStatusText, buildAgentArgv, createParser, type AgentEvent, type AgentProfile, type AgentRunRequest, type AgentRunner, type AgentUsageReport, type AgentUsageRow, type OrchestratorEvent, type RunFacts, type RunRole } from '@orchestrator/core';
+import { cliProcessStatusText, buildAgentArgv, createParser, type AgentEvent, type AgentProfile, type AgentRunRequest, type AgentRunResult, type AgentRunner, type AgentUsageReport, type AgentUsageRow, type OrchestratorEvent, type RunFacts, type RunRole } from '@orchestrator/core';
+import { ModelPool } from './model-pool.js';
 import { cleanTokens, collectTokens } from './token-usage.js';
 import { chooseReasoning, offerReasoning, raiseReasoning, reasoningRequest, withReasoning, type ReasoningReceipt, type ResolveReasoning } from './reasoning.js';
 
@@ -22,6 +23,12 @@ export interface AgentInterval {
   finishedAt?: string;
   status: 'running' | 'completed' | 'failed' | 'interrupted';
 }
+
+type UsageWithActivity = AgentUsageRow & {
+  activityRole?: AgentInterval['role'];
+  roleScope?: RunRole;
+  reasoning?: ReasoningReceipt;
+};
 
 function describe(run: RunFacts, nodeId?: string): Pick<AgentInterval, 'role' | 'roleScope' | 'lane' | 'title' | 'description' | 'nodeId'> {
   const node = nodeId ? run.nodes[nodeId] : undefined;
@@ -80,51 +87,54 @@ export class AgentActivity {
         request.signal?.throwIfAborted();
         const depth = chooseReasoning(model, configured, details.role === 'dialogue' || details.role === 'check');
         if (!request.model && model?.id) request = { ...request, model: model.id };
-        const interval: AgentInterval = {
-          id: randomUUID(), runId: run.id, runTitle: run.title, agentId: request.agentId,
-          model: request.model ?? agent?.defaultModel, reasoning: depth.receipt,
-          transportNodeId: request.nodeId, ...details, startedAt: new Date().toISOString(), status: 'running',
-        };
-        this.intervals.set(interval.id, interval);
-        const notify = () => this.notify(run.id, interval.roleScope);
-        notify();
+        let reasoning = depth.receipt;
+        let started = 0;
+        const notify = () => this.notify(run.id, details.roleScope);
         let lastNotice = 0;
-        try {
-          if (interval.reasoning?.level) await this.persistReasoning?.(interval);
-          let sessionId = request.sessionId;
-          let usedTool = false;
-          let text = '';
-          let final = '';
-          const consume = (events: AgentEvent[]) => {
-            for (const event of events) {
-              if (event.kind === 'session') interval.progress = '已建立会话，等待输出';
-              if (event.kind === 'session' && event.sessionId) sessionId = event.sessionId;
-              if (event.kind === 'tool') {
-                usedTool = true;
-                const name = event.toolName ?? '';
-                interval.progress = /^[\p{L}\p{N}_./:-]{1,40}$/u.test(name) ? '正在调用 ' + name : '正在执行工具操作';
-              }
-              if (event.kind === 'error' && event.text?.trim()) interval.progress = event.text.trim().slice(0, 150);
-              if (event.kind === 'text' && event.text?.trim()) {
-                text = (text + event.text).slice(-4000);
-                const output = event.text.trim().replace(/\s+/g, ' ');
-                if (interval.role === 'plan' || interval.role === 'check' || interval.role === 'amend') {
-                  interval.progress = '正在返回任务与核对结果';
-                } else if (/\p{L}/u.test(output)) {
-                  interval.progress = output.slice(-180);
-                }
-              }
-              if (event.kind === 'result') {
-                final = event.text ?? '';
-                interval.progress = '已收到回复，正在校验输出';
+        let sessionId = request.sessionId;
+        let usedTool = false;
+        let text = '';
+        let final = '';
+        const consume = (interval: AgentInterval, events: AgentEvent[]) => {
+          for (const event of events) {
+            if (event.kind === 'session') interval.progress = '已建立会话，等待输出';
+            if (event.kind === 'session' && event.sessionId) sessionId = event.sessionId;
+            if (event.kind === 'tool') {
+              usedTool = true;
+              const name = event.toolName ?? '';
+              interval.progress = /^[\p{L}\p{N}_./:-]{1,40}$/u.test(name) ? '正在调用 ' + name : '正在执行工具操作';
+            }
+            if (event.kind === 'error' && event.text?.trim()) interval.progress = event.text.trim().slice(0, 150);
+            if (event.kind === 'text' && event.text?.trim()) {
+              text = (text + event.text).slice(-4000);
+              const output = event.text.trim().replace(/\s+/g, ' ');
+              if (interval.role === 'plan' || interval.role === 'check' || interval.role === 'amend') {
+                interval.progress = '正在返回任务与核对结果';
+              } else if (/\p{L}/u.test(output)) {
+                interval.progress = output.slice(-180);
               }
             }
-            if (interval.progress && Date.now() - lastNotice >= 600) {
-              lastNotice = Date.now();
-              notify();
+            if (event.kind === 'result') {
+              final = event.text ?? '';
+              interval.progress = '已收到回复，正在校验输出';
             }
-          };
-          const invoke = async (input: AgentRunRequest) => {
+          }
+          if (interval.progress && Date.now() - lastNotice >= 600) {
+            lastNotice = Date.now();
+            notify();
+          }
+        };
+        const invoke = (input: AgentRunRequest) => {
+          const admitted = async (transport: AgentRunner): Promise<AgentRunResult> => {
+            const interval: AgentInterval = {
+              id: randomUUID(), runId: run.id, runTitle: run.title, agentId: request.agentId,
+              model: input.model ?? agent?.defaultModel, reasoning,
+              transportNodeId: input.nodeId, ...details, startedAt: new Date().toISOString(), status: 'running',
+            };
+            if (reasoning?.level) await this.persistReasoning?.(interval);
+            if (input.signal?.aborted) return { ok: false, output: '', exitCode: null, cancelled: true };
+            started = Date.now();
+            interval.startedAt = new Date(started).toISOString();
             const parser = agent ? createParser(agent.launch.parser) : undefined;
             const monitored: AgentRunRequest = { ...input, onProcessStatus: phase => {
               interval.progress = cliProcessStatusText[phase];
@@ -133,19 +143,24 @@ export class AgentActivity {
             }};
             const ledger = this.tokenLedger;
             const actualNode = Object.hasOwn(run.nodes, input.nodeId);
-            const row: AgentUsageRow = {
-              id: randomUUID(), agentId: interval.agentId, title: interval.title,
+            const row: UsageWithActivity = {
+              id: interval.id, agentId: interval.agentId, title: interval.title,
+              activityRole: interval.role, roleScope: interval.roleScope, reasoning: interval.reasoning,
               nodeId: actualNode ? input.nodeId : undefined,
               attempt: actualNode && (details.role === 'implement' || details.role === 'review')
                 ? ledger?.attempt(run.id, input.nodeId) : undefined,
-              requestedModel: interval.model, startedAt: new Date().toISOString(), status: 'pending',
+              requestedModel: interval.model, startedAt: interval.startedAt, status: 'pending',
             };
             const parts = new Map<string, AgentUsageReport>();
-            let status: AgentUsageRow['status'] = 'failed';
+            let status: Exclude<AgentInterval['status'], 'running'> = 'failed';
             let incomplete = false;
-            await ledger?.write(run.id,row);
+            this.intervals.set(interval.id, interval);
+            notify();
+            // Observe a failed journal write immediately, but never let it race a live
+            // transport for the slot. The final row is a complete replacement.
+            const opening = ledger?.write(run.id, row).then(() => true, () => false);
             try {
-              const result = await runner.run({
+              const result = await transport.run({
                 ...(agent ? withReasoning(agent, monitored, interval.reasoning?.level) : monitored),
                 onUsage: report => {
                   if (ledger && (parts.has(report.key) || parts.size < 10_000)) parts.set(report.key,report);
@@ -154,82 +169,83 @@ export class AgentActivity {
                 },
               }, (chunk) => {
                 onChunk(chunk);
-                if (parser) consume(parser.push(chunk));
+                if (parser) consume(interval, parser.push(chunk));
               });
-              if (parser) consume(parser.finish());
+              if (parser) consume(interval, parser.finish());
               status = result.cancelled ? 'interrupted' : result.ok ? 'completed' : 'failed';
+              if (result.timedOut) {
+                interval.progress = result.diagnostic?.timeoutSource === 'inactivity'
+                  ? '等待公开进展超时' : '调用已达到时限';
+              }
               return result;
             } finally {
-              if (ledger) {
-                const seen = [...parts.values()];
-                const tokens = incomplete ? {} : collectTokens(seen.map(report => cleanTokens(report.tokens)));
-                const models = new Set(seen.map(report => report.model).filter(Boolean));
-                await ledger.write(run.id,{
-                  ...row, status, finishedAt: new Date().toISOString(), source: seen[0]?.source,
-                  ...(models.size === 1 ? { reportedModel: [...models][0] } : {}),
-                  ...(Object.keys(tokens).length ? {tokens} : {}),
-                });
-              }
+              interval.status = status;
+              interval.finishedAt = new Date().toISOString();
+              this.prune();
+              try {
+                if (ledger) {
+                  if (!await opening) interval.progress ??= '未能写入调用开始回执';
+                  const seen = [...parts.values()];
+                  const tokens = incomplete ? {} : collectTokens(seen.map(report => cleanTokens(report.tokens)));
+                  const models = new Set(seen.map(report => report.model).filter(Boolean));
+                  await ledger.write(run.id,{
+                    ...row, status, finishedAt: interval.finishedAt, source: seen[0]?.source,
+                    ...(models.size === 1 ? { reportedModel: [...models][0] } : {}),
+                    ...(Object.keys(tokens).length ? {tokens} : {}),
+                  });
+                }
+              } finally { notify(); }
             }
           };
-          const started = Date.now();
-          const prompt = request.prompt;
-          const upgrade = agent?.capabilities.resume && prompt && details.role !== 'check' ? depth.next : undefined;
-          const offered = upgrade && prompt ? offerReasoning(prompt, upgrade) : undefined;
-          let result = await invoke(offered ? {
-            ...request, stdin: request.stdin !== undefined ? offered : undefined,
-            argv: request.argv.map((argument) => argument === prompt ? offered : argument),
-          } : request);
-          const ask = upgrade && result.ok && reasoningRequest([final, text, result.output]);
-          if (ask && upgrade && agent && prompt) {
-            const timeoutMs = request.timeoutMs - (Date.now() - started);
-            if (usedTool || !sessionId || timeoutMs < 1000 || request.signal?.aborted) {
-              result = { ...result, ok: false, error: '收到升档申请，当前调用无法继续。' };
-            } else {
-              interval.reasoning = raiseReasoning(depth.receipt, upgrade, ask.reason);
-              interval.progress = '已按申请提升思考深度';
-              notify();
-              await this.persistReasoning?.(interval);
-              const resumed = prompt + '\n本次升档申请已通过。请完成原任务并按要求返回结果。';
-              const argv = buildAgentArgv(agent, {
-                prompt: resumed, model: request.model, workdir: request.cwd, policy: request.policy, session: sessionId, resume: true,
-              });
-              text = '';
-              final = '';
-              result = await invoke({ ...request, argv, sessionId, timeoutMs, prompt: resumed, stdin: agent.launch.stdin ? resumed : undefined });
-              if (result.ok && reasoningRequest([final, text, result.output])) {
-                result = { ...result, ok: false, error: '本次调用已提升一次思考深度，请核对任务条件。' };
-              }
+          return runner instanceof ModelPool ? runner.withSlot(input, admitted) : admitted(runner);
+        };
+        const prompt = request.prompt;
+        const upgrade = agent?.capabilities.resume && prompt && details.role !== 'check' ? depth.next : undefined;
+        const offered = upgrade && prompt ? offerReasoning(prompt, upgrade) : undefined;
+        let result = await invoke(offered ? {
+          ...request, stdin: request.stdin !== undefined ? offered : undefined,
+          argv: request.argv.map((argument) => argument === prompt ? offered : argument),
+        } : request);
+        const ask = upgrade && result.ok && reasoningRequest([final, text, result.output]);
+        if (ask && upgrade && agent && prompt) {
+          const timeoutMs = request.timeoutMs - (Date.now() - started);
+          if (usedTool || !sessionId || timeoutMs < 1000 || request.signal?.aborted) {
+            result = { ...result, ok: false, error: '收到升档申请，当前调用无法继续。' };
+          } else {
+            reasoning = raiseReasoning(depth.receipt, upgrade, ask.reason);
+            const resumed = prompt + '\n本次升档申请已通过。请完成原任务并按要求返回结果。';
+            const argv = buildAgentArgv(agent, {
+              prompt: resumed, model: request.model, workdir: request.cwd, policy: request.policy, session: sessionId, resume: true,
+            });
+            text = '';
+            final = '';
+            result = await invoke({ ...request, argv, sessionId, timeoutMs, prompt: resumed, stdin: agent.launch.stdin ? resumed : undefined });
+            if (result.ok && reasoningRequest([final, text, result.output])) {
+              result = { ...result, ok: false, error: '本次调用已提升一次思考深度，请核对任务条件。' };
             }
           }
-          interval.status = result.cancelled ? 'interrupted' : result.ok ? 'completed' : 'failed';
-          if (result.timedOut) {
-            interval.progress = result.diagnostic?.timeoutSource === 'inactivity'
-              ? '等待公开进展超时' : '调用已达到时限';
-          }
-          return result;
-        } catch (error) {
-          interval.status = 'failed';
-          throw error;
-        } finally {
-          interval.finishedAt = new Date().toISOString();
-          this.prune();
-          notify();
         }
+        return result;
       },
     };
   }
 
-  /** Restore completed planning and node intervals from old and new journals. */
+  /** Real calls are journaled by admission ID. Node lifecycle includes queueing,
+   * delivery and recovery and must not be used to infer a transport outcome. */
   restore(run: RunFacts, events: readonly OrchestratorEvent[]): void {
     if (run.id === 'run-collab-core' && !run.workspaceRoot) return;
+    this.forget(run.id);
+    const calls = new Map<string, AgentInterval>();
+    const inferLegacy = !this.tokenLedger;
     const open = new Map<string, AgentInterval>();
+    const matched = new Map<AgentInterval, AgentInterval>();
     const reconstructed: AgentInterval[] = [];
     function finish(key: string, at: string, status: AgentInterval['status']) {
       const current = open.get(key);
       if (!current) return;
       open.delete(key);
-      reconstructed.push({ ...current, finishedAt: at, status });
+      if (inferLegacy && !matched.has(current)) reconstructed.push({ ...current, finishedAt: at, status });
+      matched.delete(current);
     }
     function start(key: string, at: string, agentId: string, nodeId?: string) {
       finish(key, at, 'interrupted');
@@ -255,21 +271,37 @@ export class AgentActivity {
             }
             if (interval.role === 'check' && event.kind === 'error' && event.chunk) {
               interval.progress = event.chunk.slice(0, 150);
+              const call = matched.get(interval);
+              if (call) call.progress = interval.progress;
             }
           }
           break;
         }
         case 'agent.usage': {
-          const entry = open.get('');
-          const record = event.record;
-          // Draft publication says nothing about whether the independent call returned.
-          // Use the matching finished call from the journal (including old timeouts).
-          if (entry?.role === 'check' && record.agentId === entry.agentId && record.title === entry.title &&
-              Date.parse(record.startedAt) >= Date.parse(entry.startedAt) &&
-              record.finishedAt && record.status !== 'pending') {
-            entry.status = record.status;
-            entry.finishedAt = record.finishedAt;
-          }
+          const record: UsageWithActivity = event.record;
+          if (!record?.id || !record.startedAt) break;
+          const prior = calls.get(record.id);
+          if (prior && record.status === 'pending') break;
+          const details = describe(run, record.nodeId);
+          const role = record.activityRole ?? (record.nodeId ? details.role
+            : record.title === '任务草案交叉核对' ? 'check'
+            : record.title === '调整任务图' ? 'amend'
+            : record.title?.endsWith('对话') ? 'dialogue' : 'plan');
+          const context = open.get(record.nodeId ?? '');
+          const matches = context?.agentId === record.agentId && context.role === role;
+          const entry: AgentInterval = {
+            ...details, role, roleScope: record.roleScope, title: record.title, id: record.id,
+            description: matches ? context.description : record.nodeId ? details.description : record.title,
+            runId: run.id, runTitle: run.title, agentId: record.agentId,
+            reasoning: record.reasoning ?? (matches ? context.reasoning : undefined),
+            model: record.requestedModel ?? record.reportedModel ?? (matches ? context.model : undefined),
+            startedAt: record.startedAt, finishedAt: record.finishedAt,
+            status: record.status === 'pending' ? 'interrupted' : record.status,
+            progress: record.status === 'pending' ? '缺少调用结束回执' : matches ? context.progress : undefined,
+          };
+          calls.set(record.id, entry);
+          // Keep any later diagnostic output linked to this check, never to the next attempt.
+          if (matches) matched.set(context, entry);
           break;
         }
         case 'plan.started': start('', event.at, event.agentId); break;
@@ -287,6 +319,7 @@ export class AgentActivity {
         case 'plan.failed': finish('', event.at, 'failed'); break;
         case 'run.paused': finish('', event.at, 'interrupted'); break;
         case 'node.started': {
+          if (event.restoring) break;
           const node = run.nodes[event.nodeId];
           if (node?.agentId && (node.type === 'implement' || node.type === 'review')) {
             start(event.nodeId, event.at, node.agentId, event.nodeId);
@@ -302,13 +335,15 @@ export class AgentActivity {
           break;
       }
     }
-    for (const entry of reconstructed.slice(-300)) this.intervals.set(entry.id, entry);
+    // Only simulator/legacy traces without a ledger may use inferred intervals.
+    for (const entry of [...reconstructed, ...calls.values()].sort((a,b) =>
+      a.startedAt.localeCompare(b.startedAt)).slice(-300)) this.intervals.set(entry.id, entry);
     this.prune();
   }
 
   private prune() {
-    const ended = this.entries.filter((entry) => entry.finishedAt).sort(
-      (a, b) => a.finishedAt!.localeCompare(b.finishedAt!),
+    const ended = this.entries.filter((entry) => entry.status !== 'running').sort(
+      (a, b) => (a.finishedAt ?? a.startedAt).localeCompare(b.finishedAt ?? b.startedAt),
     );
     for (const entry of ended.slice(0, Math.max(0, ended.length - 300))) {
       this.intervals.delete(entry.id);

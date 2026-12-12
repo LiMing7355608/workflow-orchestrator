@@ -1,18 +1,20 @@
-import { ArrowRight, GitBranch, Play } from 'lucide-react';
+import { ArrowRight, GitBranch, Play, RotateCcw } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { fetchNodeRetryPreview, confirmRetryWithReceipt, getRetryReceipt, getRetryReceipts, type NodeRetryReceipt, type NodeRetryPreview } from '../../lib/api';
+import { fetchNodeResetPreview, confirmResetWithReceipt, fetchNodeRetryPreview, confirmRetryWithReceipt, getRetryReceipt, getRetryReceipts, type NodeRetryReceipt, type NodeRetryPreview } from '../../lib/api';
 import { nodeStatusMeta } from '../../lib/workflow-meta';
 import { Button } from '../ui/Button';
 
 const groups = [
+  { effect: 'reset', label: '重置目标', detail: '清空本轮执行状态，保留历史记录。', tone: 'bg-accent-soft' },
   { effect: 'retry', label: '本次执行', detail: '现在只运行选中的节点。', tone: 'bg-accent-soft' },
   { effect: 'invalidate', label: '已有结果作废', detail: '旧结果不能继续作为验收或审批依据。', tone: 'bg-warning-soft' },
   { effect: 'wait', label: '下游等待', detail: '这些节点不会自动启动，恢复编排后按依赖推进。', tone: 'bg-subtle' },
-  { effect: 'preserve', label: '保持不变', detail: '不清空这些节点的现有状态，也不会在本次重跑中启动。', tone: 'bg-subtle' },
+  { effect: 'preserve', label: '保持不变', detail: '不修改这些节点的现有状态。', tone: 'bg-subtle' },
 ] as const;
 
 export function RetryScopeSummary({ preview }: { preview: NodeRetryPreview }) {
   return <div className="mt-3 space-y-2" aria-label="影响范围">
+    {!!preview.supersededApprovals && <p className="text-xs text-warning">同时撤销 {preview.supersededApprovals} 个待审批请求。</p>}
     {groups.map(({ effect, label, detail, tone }) => {
       const items = preview.nodes.filter((node) => node.effect === effect);
       if (!items.length) return null;
@@ -33,6 +35,8 @@ export function RetryScopeSummary({ preview }: { preview: NodeRetryPreview }) {
 }
 
 const phaseLabel:Record<NodeRetryReceipt['state'],string>={accepted:'已登记',running:'处理中',succeeded:'节点已完成',failed:'未通过',unknown:'结果待核实'};
+const receiptLabel = (receipt: NodeRetryReceipt) => receipt.operation === 'reset' && receipt.state === 'succeeded'
+  ? '已重置' : phaseLabel[receipt.state];
 const inMemoryKeys=new Map<string,{scope:string;id:string}>();
 function retryKey(key:string,scope:string){
   let last=inMemoryKeys.get(key);
@@ -56,19 +60,21 @@ export function NodeRetryReceiptHistory({runId,nodeId}:{runId:string;nodeId:stri
     try{const page=await getRetryReceipts(runId,nodeId);if(seq===request.current)setList(page.receipts);}
     catch(e){if(seq===request.current)setError(e instanceof Error?e.message:'读取失败');}
   }
-  return <><Button size="sm" variant="secondary" aria-haspopup="dialog" onClick={()=>{dialog.current?.showModal();void refresh();}}>重跑回执</Button>
+  return <><Button size="sm" variant="secondary" aria-haspopup="dialog" onClick={()=>{dialog.current?.showModal();void refresh();}}>操作回执</Button>
     <dialog ref={dialog} className="studio-dialog !w-[min(33rem,calc(100%-1.75rem))]" aria-labelledby={title} data-node-retry-receipts>
-      <h2 id={title}>重跑回执</h2><p className="text-xs text-muted">最近 20 次人工确认。刷新只查记录，不会重跑节点。</p>
+      <h2 id={title}>操作回执</h2><p className="text-xs text-muted">最近 20 次重置和重跑。刷新只读取记录。</p>
       {error?<p role="alert">{error}</p>:list===null?<p role="status">正在读取…</p>:list.length===0?<p>暂无回执。早期版本的操作不会补记。</p>:
         <ol className="max-h-72 space-y-2 overflow-auto">{list.map(r=><li key={r.requestId} className="rounded-xl bg-subtle p-3 text-xs">
-          <strong>{phaseLabel[r.state]}</strong> · <time dateTime={r.updatedAt}>{new Date(r.updatedAt).toLocaleString()}</time>
+          <strong>{r.operation==='reset'?'重置':'重跑'} · {receiptLabel(r)}</strong> · <time dateTime={r.updatedAt}>{new Date(r.updatedAt).toLocaleString()}</time>
           <p>{r.message}</p><small className="select-all text-muted">请求编号：{r.requestId}</small>
         </li>)}</ol>}
       <div className="studio-actions justify-end"><Button size="sm" variant="secondary" onClick={()=>void refresh()}>刷新回执</Button><Button size="sm" onClick={()=>dialog.current?.close()}>关闭</Button></div>
     </dialog></>;
 }
 
-export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled }: {
+export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled, reset = false, notify }: {
+  reset?: boolean;
+  notify?: (message:string) => void;
   runId: string;
   nodeId: string;
   onDone?: () => void;
@@ -83,6 +89,8 @@ export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled }: {
   const [error, setError] = useState<string>();
   const [resultMessage, setResultMessage] = useState<string>();
   const revision = useRef(0);
+  const posting = useRef(false);
+  const action = reset ? '重置' : '重跑';
 
   useEffect(() => () => { revision.current += 1; }, []);
 
@@ -92,10 +100,10 @@ export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled }: {
     setLoading(true);
     setError(undefined);
     try {
-      const next = await fetchNodeRetryPreview(runId, nodeId);
+      const next = await (reset ? fetchNodeResetPreview : fetchNodeRetryPreview)(runId, nodeId);
       if (revision.current === request) setPreview(next);
     } catch (cause) {
-      if (revision.current === request) setError(cause instanceof Error ? cause.message : '暂时无法读取重跑影响。');
+      if (revision.current === request) setError(cause instanceof Error ? cause.message : '暂时无法读取'+action+'影响。');
     } finally {
       if (revision.current === request) setLoading(false);
     }
@@ -104,6 +112,7 @@ export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled }: {
   function open() {
     const dialog = dialogRef.current;
     if (!dialog || dialog.open) return;
+    notify?.('');
     setResultMessage(undefined);
     dialog.showModal();
     void refresh();
@@ -116,45 +125,53 @@ export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled }: {
   }
 
   async function submit() {
-    if (!preview?.allowed || loading || submitting) return;
+    if (!preview?.allowed || loading || posting.current || preview.nodeId !== nodeId) return;
+    posting.current = true;
     setSubmitting(true);
     setError(undefined);
-    const storageKey='wf:node-retry:'+JSON.stringify([runId,nodeId]);
-    const requestId=retryKey(storageKey,JSON.stringify([preview.token,null,null,null]));
+    const storageKey=(reset?'wf:node-reset:':'wf:node-retry:')+JSON.stringify([runId,nodeId]);
+    let requestId='';
     try {
-      const {receipt}=await confirmRetryWithReceipt(runId,nodeId,preview.token,requestId);
-      setResultMessage(phaseLabel[receipt.state]+'：'+receipt.message);
+      requestId=retryKey(storageKey,JSON.stringify([preview.token,null,null,null]));
+      const {receipt}=await (reset ? confirmResetWithReceipt : confirmRetryWithReceipt)(runId,nodeId,preview.token,requestId);
+      const message=receiptLabel(receipt)+'：'+receipt.message;
+      if(notify)notify(message);else setResultMessage(message);
       if(receipt.state==='succeeded'||receipt.state==='failed')forgetKey(storageKey,requestId);
       dialogRef.current?.close();
       onDone?.();
     } catch (cause) {
       setPreview(null);
+      if(!requestId){ setError('无法创建请求编号，本次未提交。'); return; }
       try{
         const {receipt}=await getRetryReceipt(runId,nodeId,requestId);
-        setError(phaseLabel[receipt.state]+'：'+receipt.message+' 本次只查询回执，没有重新提交。');
+        if(receipt.state==='succeeded'||receipt.state==='failed')forgetKey(storageKey,requestId);
+        const message=receiptLabel(receipt)+'：'+receipt.message+' 本次只查询回执，没有重新提交。';
+        setError(message);
+        notify?.(message);
       }catch{
-        setError('暂时无法确认结果，请先查看节点的「重跑回执」。没有自动重试。请求编号：'+requestId+
+        setError('暂时无法确认结果，请先查看节点的「操作回执」。没有自动重试。请求编号：'+requestId+
           (cause instanceof Error?'（'+cause.message+'）':''));
       }
       onDone?.();
     } finally {
+      posting.current = false;
       setSubmitting(false);
     }
   }
 
   return <>
-    <Button size="sm" aria-haspopup="dialog" onClick={open} disabled={disabled}>
-      <GitBranch className="size-3.5" aria-hidden="true" />预览重跑
+    <Button size="sm" variant={reset?'secondary':'primary'} aria-haspopup="dialog" onClick={open} disabled={disabled}>
+      {reset?<RotateCcw className="size-3.5" aria-hidden="true" />:<GitBranch className="size-3.5" aria-hidden="true" />}预览{action}
     </Button>
     {resultMessage && <span className="text-xs text-muted" role="status">{resultMessage}</span>}
-    <dialog ref={dialogRef} className="studio-dialog !w-[min(35rem,calc(100%-1.75rem))]" data-node-retry-preview
+    <dialog ref={dialogRef} className="studio-dialog !w-[min(35rem,calc(100%-1.75rem))]" data-node-retry-preview={reset?undefined:true} data-node-reset-preview={reset?true:undefined}
       aria-labelledby={headingId} aria-describedby={descId}
       onCancel={(event) => { event.preventDefault(); close(); }}>
-      <h2 id={headingId} className="flex items-center gap-2"><GitBranch className="size-4 text-accent" aria-hidden="true" />重跑影响预览</h2>
-      <p id={descId} className="!mb-2 text-xs">确认前不会启动节点。执行时会再次核对范围，避免沿用过期的预览。</p>
+      <h2 id={headingId} className="flex items-center gap-2"><GitBranch className="size-4 text-accent" aria-hidden="true" />{action}影响预览</h2>
+      <p id={descId} className="!mb-2 text-xs">{reset?'确认后只重置状态，不会自动运行。下次执行需要手动启动。':'确认前不会启动节点。执行时会再次核对范围，避免沿用过期的预览。'}</p>
       {loading && <p role="status" className="!mb-1 text-xs">正在读取影响范围…</p>}
       {error && <p role="alert" className="!mb-1 !text-danger text-xs">{error}</p>}
-      {preview && !preview.allowed && <p role="status" className="!mb-1 !text-warning text-xs">{preview.blockReason || '当前状态不能重跑。'}</p>}
+      {preview && !preview.allowed && <p role="status" className="!mb-1 !text-warning text-xs">{preview.blockReason || '当前状态不能'+action+'。'}</p>}
       {preview && <RetryScopeSummary preview={preview} />}
       <div className="studio-actions mt-4 justify-end">
         <Button size="sm" variant="secondary" autoFocus onClick={close} disabled={submitting}>返回</Button>
@@ -162,8 +179,8 @@ export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled }: {
           <Button size="sm" variant="secondary" onClick={() => void refresh()} disabled={submitting}>
             刷新范围<ArrowRight className="size-3" aria-hidden="true" />
           </Button>}
-        {preview?.allowed && <Button size="sm" onClick={() => void submit()} disabled={submitting || loading}>
-          <Play className="size-3" aria-hidden="true" />{submitting ? '正在执行…' : '确认重跑此节点'}
+        {preview?.allowed && <Button size="sm" variant={reset?'danger':'primary'} onClick={() => void submit()} disabled={submitting || loading}>
+          {reset?<RotateCcw className="size-3" aria-hidden="true" />:<Play className="size-3" aria-hidden="true" />}{submitting ? '正在处理…' : reset ? '确认重置' : '确认重跑此节点'}
         </Button>}
       </div>
     </dialog>

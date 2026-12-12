@@ -441,7 +441,7 @@ const delay = (ms: number): Promise<void> =>
  * 从 prompt 里的 agentId 白名单取真实可用的 Agent，保证产出的 DAG 能过校验——
  * 回放器如果给出一张不合法的图，演示就会卡在「规划失败」而不是展示编排本身。
  */
-function buildMockPlan(prompt: string, includeDelivery: boolean): string {
+function buildMockPlan(prompt: string, includeDelivery: boolean, includeIntegration: boolean): string {
   const match = /白名单：([^\n]*)/.exec(prompt);
   const ids = (match?.[1] ?? '')
     .split(/[,，、\s]+/)
@@ -500,7 +500,7 @@ function buildMockPlan(prompt: string, includeDelivery: boolean): string {
         },
       ];
 
-  if (includeDelivery && !isDoc) {
+  if (includeIntegration && !isDoc) {
     nodes.splice(1, 0, {
       id: 'impl-integration',
       type: 'implement',
@@ -814,7 +814,7 @@ export class MockAgentRunner implements AgentRunner {
       if (slot.cancelled) {
         return this.cancelledResult('');
       }
-      const json = buildMockPlan(haystack, this.includeDelivery);
+      const json = buildMockPlan(haystack, this.includeDelivery || request.requireDeliverables === true, this.includeDelivery);
       const output = `\`\`\`json\n${json}\n\`\`\``;
       onChunk(output);
       return { ok: true, exitCode: 0, output };

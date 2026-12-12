@@ -53,6 +53,8 @@ await writeFile(join(data,'events.jsonl'),[
 
 const reviewId = 'run-desktop-review-retry';
 const reviewRevision = 'c4dcae71-a131-4c63-8f57-3411b86f2ad5';
+const partialReviewId = 'run-desktop-review-partial';
+const partialReviewRevision = 'c4dcae71-a131-4c63-8f57-3411b86f2ad6';
 const evidenceRoom = 'meeting-a0000000-0000-4000-8000-000000000001';
 if (process.argv.includes('after')) {
   const root = await realpath(project);
@@ -68,6 +70,21 @@ if (process.argv.includes('after')) {
     revision:reviewRevision,attempts:1,verification:{status:'unavailable',summary:'等待公开进展超时。',agentId:'codex',findings:[]},
     dag:{title:'离线公告',summary:'保存草案',specVersion:'v1',nodes:[
       {id:'implement',type:'implement',title:'实现离线公告',description:'本地保存公告标题和正文',agentId:'codex',dependsOn:[],files:['index.html'],acceptance:['保存后可以查看公告'],maxAttempts:2},
+    ]},
+  }));
+  const partialDir = join(root,'.workflow-orchestrator','runs',partialReviewId);
+  await mkdir(partialDir,{recursive:true});
+  await writeFile(join(data,'.project-runs',partialReviewId+'.json'),JSON.stringify({workspaceRoot:root,createdHere:true}));
+  await writeFile(join(partialDir,'events.jsonl'),[
+    {type:'run.created',at,runId:partialReviewId,run:{id:partialReviewId,title:'草案核对覆盖 · 隔离测试',goal:'发布离线公告',summary:'部分核对',specVersion:'v1',stage:'decompose',createdAt:at,workspaceRoot:root,nodeOrder:[],nodes:{},reviewPlan:true}},
+    {type:'plan.drafted',at,runId:partialReviewId,revision:partialReviewRevision},
+  ].map(event=>JSON.stringify(event)+'\n').join(''));
+  await writeFile(join(partialDir,'plan-draft.json'),JSON.stringify({
+    revision:partialReviewRevision,attempts:1,verification:{status:'partial',summary:'模拟预算节录',agentId:'codex',findings:[],
+      coverage:{includedNodeIds:['index'],omittedNodeIds:['assets'],excerpt:true,inputSha256:'a'.repeat(64)}},
+    dag:{title:'离线公告',summary:'覆盖夹具',specVersion:'v1',nodes:[
+      {id:'index',type:'implement',title:'建立公告页面',description:'本地页面',agentId:'codex',dependsOn:[],files:['index.html'],acceptance:['页面可见'],maxAttempts:2},
+      {id:'assets',type:'implement',title:'校验离线素材',description:'独立检查素材',agentId:'codex',dependsOn:[],files:['readme.md'],acceptance:['素材可读'],maxAttempts:2},
     ]},
   }));
   const recordDir = join(root,'.workflow-orchestrator','meetings',evidenceRoom);
@@ -184,6 +201,15 @@ if (process.argv.includes('after')) {
   const state = await (await fetch(base+'/api/runs/'+reviewId)).json();
   assert(state.planDraft && state.planDraft.revision!==reviewRevision && state.nodes.length===0,'review retry unexpectedly dispatched work');
   console.log('UI_PAGE_OK plan-review-retry');
+  await cdp('Page.navigate',{url:base+'/runs/'+partialReviewId+'?view=plan'});
+  await until(()=>hasText('部分核对 1/2'),'partial review scope was labelled as complete');
+  assert(await hasText('人工核对后确认并派发'));
+  await evaluate('Array.from(document.querySelectorAll("summary")).find(el=>el.textContent.includes("查看未纳入核对")).click()');
+  assert(await hasText('这些任务因输入预算未送给核对 Agent'));
+  const partialState = await (await fetch(base+'/api/runs/'+partialReviewId)).json();
+  assert(partialState.planDraft && partialState.nodes.length===0,'partial review inspection unexpectedly dispatched work');
+  console.log('UI_PAGE_OK plan-review-partial');
+
 }
 const captureOnly=process.env.WORKFLOW_CANVAS_CAPTURE_ONLY==="1";
 const failures=[];
@@ -365,10 +391,74 @@ for(const [name,path,selector] of cases) {
   console.log('UI_PAGE_OK',name);
  } catch(err) { failures.push(err.message); }
 }
+if (process.argv.includes('after') && !captureOnly) {
+  const button = (label, within = 'body') => evaluate(
+    '(()=>{const b=Array.from(document.querySelectorAll('+JSON.stringify(within+' button')+')).find(el=>el.textContent.trim()==='+JSON.stringify(label)+'&&!el.disabled);if(!b)return false;b.click();return true;})()'
+  );
+  const hasButton=(label,within='body')=>evaluate('Array.from(document.querySelectorAll('+JSON.stringify(within+' button')+')).some(el=>el.textContent.trim()==='+JSON.stringify(label)+'&&!el.disabled)');
+  try {
+    await cdp('Page.navigate',{url:base+'/meetings/'+room.id});
+    await until(()=>hasButton('转为任务草案'),'meeting draft action missing');
+    await button('转为任务草案');
+    await until(()=>hasButton('生成回放草案','dialog[open]'),'meeting preview failed to offer replay draft');
+    assert(await hasText('确认生成任务草案'));
+    assert(await hasText('确认前不会向'));
+    await button('生成回放草案','dialog[open]');
+    await until(()=>has('[aria-label="任务草案"]'),'meeting did not reach pending plan draft');
+    const resultingRun = await evaluate('location.pathname.split("/").at(-1)');
+    const facts=await(await fetch(base+'/api/runs/'+resultingRun)).json();
+    assert(facts.planDraft && facts.nodes.length===0,'meeting handoff dispatched unattended work');
+    console.log('UI_PAGE_OK meeting-guarded-draft');
+  } catch(error) {failures.push('meeting handoff: '+error.message); console.log('GUARD_DEBUG', await evaluate('JSON.stringify([location.pathname,location.search,document.body.innerText.slice(-1400)])'));}
+  try {
+    await cdp('Page.navigate',{url:base+'/runs/'+graphId+'?view=monitor'});
+    const chatButton='[data-agent-port="claude"] .monitor-agent-top';
+    await until(()=>has(chatButton),'member chat button missing');
+    assert(await click(chatButton));
+    await until(()=>evaluate('document.querySelector("dialog[data-member-chat][open] [data-member-channel]")?.value.startsWith("node:") && Boolean(document.querySelector("dialog[data-member-chat][open] [aria-label=给成员的消息]"))'),'member node chat missing');
+    const chatField='dialog[data-member-chat][open] [aria-label="给成员的消息"]';
+    const nodeChannel=await evaluate('document.querySelector("dialog[data-member-chat][open] [data-member-channel]")?.value');
+    assert.match(nodeChannel,/^node:/);
+    const asked='隔离回执测试：解释当前任务';
+    await evaluate('(()=>{const old=window.fetch;window.droppedMemberResponse=false;window.fetch=async(...args)=>{const answer=await old(...args);if(!window.droppedMemberResponse&&args[1]?.method==="POST"&&String(args[0]).includes("/nodes/")&&String(args[0]).endsWith("/messages")&&answer.status===202){window.droppedMemberResponse=true;throw new Error("isolated lost response");}return answer;};})()');
+    await evaluate('document.querySelector('+JSON.stringify(chatField)+').focus()');
+    await cdp('Input.insertText',{text:asked});
+    await until(()=>evaluate('document.querySelector("[aria-label=发送给当前成员]")?.disabled===false'),'member send did not enable');
+    assert(await click('[aria-label="发送给当前成员"]'));
+    await until(()=>evaluate('window.droppedMemberResponse===true && !document.querySelector("[aria-label=给成员的消息]")?.value'),'member receipt did not recover after POST response loss');
+    await until(()=>hasText(asked),'member message not visible after readback');
+    const facts=await(await fetch(base+'/api/runs/'+graphId)).json();
+    assert.equal((facts.nodeConversations?.[nodeChannel.slice(5)]??[]).filter(item=>item.role==='user'&&item.text===asked).length,1);
+    console.log('UI_PAGE_OK member-dialogue-receipt');
+  } catch(error) {failures.push('member dialogue: '+error.message);}
+  try {
+    await cdp('Page.navigate',{url:base+'/runs/'+graphId+'?view=graph&node=core'});
+    await until(()=>has('[aria-label="关闭节点详情"]'),'reset node detail missing');
+    await until(()=>hasButton('预览重置'),'completed node reset preview missing');
+    await button('预览重置');
+    const preview='[data-node-reset-preview][open]';
+    await until(()=>hasButton('确认重置',preview),'reset impact preview unavailable');
+    assert(await hasText('确认后只重置状态，不会自动运行'));
+    await button('返回',preview);
+    await until(()=>evaluate('!Boolean(document.querySelector("[data-node-reset-preview][open]"))'),'reset dialog did not cancel');
+    const readFacts=async()=>await(await fetch(base+'/api/runs/'+graphId)).json();
+    const before=await readFacts();
+    assert.equal(before.nodes.find(item=>item.id==='core')?.status,'completed');
+    await button('预览重置');
+    await until(()=>hasButton('确认重置',preview),'reset preview did not reopen');
+    await button('确认重置',preview);
+    await until(async()=>{
+      const current=await readFacts();
+      return current.nodes.find(item=>item.id==='core')?.status!=='completed';
+    },'confirmed reset did not apply');
+    assert.equal((await readFacts()).nodes.find(item=>item.id==='render')?.status,'completed');
+    console.log('UI_PAGE_OK completed-node-reset');
+  } catch(error){failures.push('guarded reset: '+error.message); console.log('GUARD_DEBUG', await evaluate('JSON.stringify([location.pathname,location.search,document.body.innerText.slice(-1400)])'));}
+}
+
 console.log('PAGE_ERRORS',JSON.stringify(failures),JSON.stringify(errors));
 if(failures.length||errors.length)process.exitCode=1;
-
-  console.log('DESKTOP_UI_SMOKE_OK');
+else console.log('DESKTOP_UI_SMOKE_OK');
 } finally {
   ws?.close();
   if(e.exitCode===null)e.kill();

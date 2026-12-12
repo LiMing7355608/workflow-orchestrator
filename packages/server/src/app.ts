@@ -267,15 +267,13 @@ function replanGoal(goal: string, instruction: string): string {
     : instruction.trim();
 }
 
-/**
- * 节点重置的请求体。
- *
- * 允许空 body：重置本身没有参数。reason 只是为了在审计行里留下
- * 「为什么退回重做」，缺省时接口写「用户手动重置」。
- */
+/** No unguarded fallback: older clients must preview the current scope first. */
 const resetNodeBodySchema = z.object({
-  reason: z.string().min(1).optional(),
-});
+  previewToken: z.string().regex(/^[a-f0-9]{64}$/),
+  requestId: z.string().uuid(),
+  reason: z.string().trim().min(1).max(600).default('用户手动重置'),
+}).strict();
+const resetRoute = '/api/runs/:id/nodes/:nodeId/reset';
 
 /**
  * 一次异步拆解的输入。
@@ -486,6 +484,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const app = Fastify({ logger: resolveLogger(options.logger) });
   const deletingRuns = new Set<string>();
   const mutationCounts = new Map<string, number>();
+  const resetRequests = new Map<string, number>();
+  const resetting = new Set<string>();
   const retrying = new Set<string>();
   // Lock the handler, not the HTTP connection. A disconnected browser must neither
   // release an active writer nor leave its lock behind after the writer finishes.
@@ -495,11 +495,19 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     route.handler = async function (request, reply) {
       const { id } = request.params as { id: string };
       if (deletingRuns.has(id)) return reply.code(409).send({ message: '正在删除这个运行。' });
+      const reset = route.url === resetRoute;
+      if (!reset && resetting.has(id)) return reply.code(409).send({ message:'正在重置节点，请稍后重试。' });
+      if (reset) resetRequests.set(id, (resetRequests.get(id) ?? 0) + 1);
       mutationCounts.set(id, (mutationCounts.get(id) ?? 0) + 1);
       try {
         return await handle.call(this, request, reply);
       } finally {
         const count = (mutationCounts.get(id) ?? 1) - 1;
+        if (reset) {
+          const pending = (resetRequests.get(id) ?? 1) - 1;
+          if (pending) resetRequests.set(id,pending);
+          else resetRequests.delete(id);
+        }
         if (count === 0) mutationCounts.delete(id);
         else mutationCounts.set(id, count);
       }
@@ -2077,9 +2085,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const queued = new Set(pool.waiting.map(t=>JSON.stringify([t.runId,t.nodeId,t.agentId])));
     const intervals = [...activity.entries, ...interviews.activity, ...meetings.activity]
       .filter(entry => {
-        if (entry.status !== 'running' || !queued.size) return true;
-        const key = entry.role === 'meeting' ? entry.id : entry.role === 'spec'
-          ? entry.id.slice(entry.runId.length+1) : entry.transportNodeId;
+        if (entry.status !== 'running' || !queued.size || (entry.role !== 'meeting' && entry.role !== 'spec')) return true;
+        const key = entry.role === 'meeting' ? entry.id : entry.id.slice(entry.runId.length+1);
         return !queued.has(JSON.stringify([entry.runId,key,entry.agentId]));
       })
       .filter((entry) => entry.agentId !== 'orchestrator' && (!request.query.runId || entry.runId === request.query.runId)
@@ -2308,6 +2315,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       advancing.has(runId) || planning.has(runId) || amendChains.has(runId) || planControls.has(runId) ||
       [...roleTurns.values()].some((turn) => turn.runId === runId) ||
       run.nodeOrder.some((id) => nodeInFlight.has(nodeInFlightKey(runId, id))) ||
+      baseRunner.snapshot(runId).waiting.length > 0 ||
       activity.entries.some((entry) => entry.runId === runId && entry.status === 'running');
     if (deletingRuns.has(runId)) return reply.code(409).send({ error: 'run_busy', message: '正在删除这个运行。' });
     deletingRuns.add(runId);
@@ -2795,6 +2803,50 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return createRun(body.data, request.headers, reply);
   });
 
+  async function previewMeetingDraft(room: ReturnType<Meetings['get']>) {
+    const preferences = await readPreferences();
+    const available = catalog.filter((agent) => agent.enabled && agent.availability !== 'missing');
+    const preferredPlanner = preferences.plan && pickPlannerAgent(available, preferences.plan.agentId);
+    const planner = preferredPlanner ??
+      pickPlannerAgent(available, room.host.agentId) ?? pickPlannerAgent(available);
+    const engineering = available.filter((agent) => agent.capabilities.tools && agent.transport !== 'http-model');
+    const implementer = pickPlannerAgent(engineering, preferences.implement?.agentId) ?? pickPlannerAgent(engineering);
+    if (!planner || !implementer) throw new MeetingError('请先启用可用的规划 Agent 和支持工程工具的实现 Agent。', 422);
+    const reviewer = preferences.review && findAgent(preferences.review.agentId, available);
+    const checked = await checkWorkspaceRoot(room.workspaceRoot);
+    if (!checked.ok) throw new MeetingError(checked.message, 400);
+    const plannerModel = supportsModel(planner) ? preferences.plan?.models[planner.id] ??
+      (planner.id === room.host.agentId ? room.host.model : undefined) : undefined;
+    const roleModels = {
+      plan: plannerModel,
+      implement: supportsModel(implementer) ? preferences.implement?.models[implementer.id] : undefined,
+      review: reviewer && supportsModel(reviewer) ? preferences.review?.models[reviewer.id] : undefined,
+    };
+    const assignment = { plannerAgentId: planner.id, implementAgentId: implementer.id, reviewAgentId: reviewer?.id, roleModels };
+    const checker = reviewer ?? available.find(agent => agent.id !== planner.id) ?? planner;
+    const preview = {
+      title: room.title, workspaceRoot: checked.root, replay: runnerMode === 'mock',
+      planner: planner.label, checker: checker.label, implementer: implementer.label,
+      needsAdjudication: room.needsAdjudication, round: room.round,
+    };
+    const token = planHash(JSON.stringify({
+      id: room.id, revision: room.revision, status: room.status, preview, assignment,
+      checker: checker.id, defaults: [planner.defaultModel, checker.defaultModel, implementer.defaultModel],
+      spec: earlyExecutionSpec(room),
+    }));
+    return { preview: { ...preview, token }, assignment };
+  }
+
+  app.get<{ Params: { id: string } }>('/api/meetings/:id/draft-preview', async (request, reply) => {
+    try {
+      reply.header('Cache-Control', 'no-store');
+      return (await previewMeetingDraft(meetings.get(request.params.id))).preview;
+    } catch (error) {
+      if (error instanceof MeetingError) return reply.code(error.code).send({ message: error.message });
+      throw error;
+    }
+  });
+
   app.post<{ Params: { id: string } }>('/api/meetings/:id/start-execution', async (request, reply) => {
     const { id } = request.params;
     const runId = earlyExecutionId(id);
@@ -2804,34 +2856,21 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         const existing = store.snapshot.runs[runId];
         if (existing) return deriveRunDetailWithIds(existing, runEvents(runId), resolveAgent);
 
-        const preferences = await readPreferences();
-        const available = catalog.filter((agent) => agent.enabled && agent.availability !== 'missing');
-        const preferredPlanner = preferences.plan && pickPlannerAgent(available, preferences.plan.agentId);
-        const planner = preferredPlanner ??
-          pickPlannerAgent(available, room.host.agentId) ?? pickPlannerAgent(available);
-        const engineering = available.filter((agent) => agent.capabilities.tools && agent.transport !== 'http-model');
-        const implementer = pickPlannerAgent(engineering, preferences.implement?.agentId) ?? pickPlannerAgent(engineering);
-        if (!planner || !implementer) return reply.code(422).send({ message: '请先启用可用的规划 Agent 和支持工程工具的实现 Agent。' });
-        const reviewer = preferences.review && findAgent(preferences.review.agentId, available);
-        const checked = await checkWorkspaceRoot(room.workspaceRoot);
-        if (!checked.ok) return reply.code(400).send({ error: checked.code, message: checked.message });
+        const confirmation = z.object({ token: z.string().min(1) }).safeParse(request.body);
+        if (!confirmation.success) return reply.code(400).send({ message: '请先查看会议交接范围，确认后生成草案。' });
+        const { preview, assignment } = await previewMeetingDraft(room);
+        if (confirmation.data.token !== preview.token) {
+          return reply.code(409).send({ message: '会议内容或执行配置已变更，请重新确认交接范围。' });
+        }
         const snapshot = await meetings.pause(id);
-        const plannerModel = supportsModel(planner) ? preferences.plan?.models[planner.id] ??
-          (planner.id === room.host.agentId ? room.host.model : undefined) : undefined;
         return createRun({
           title: snapshot.title,
           goal: earlyExecutionSpec(snapshot),
           sourceMeetingId: id,
-          plannerAgentId: planner.id,
-          implementAgentId: implementer.id,
-          reviewAgentId: reviewer?.id,
+          ...assignment,
           requireDeliverables: true,
-          roleModels: {
-            plan: plannerModel,
-            implement: supportsModel(implementer) ? preferences.implement?.models[implementer.id] : undefined,
-            review: reviewer && supportsModel(reviewer) ? preferences.review?.models[reviewer.id] : undefined,
-          },
-        }, request.headers, reply, { room: snapshot, workspaceRoot: checked.root });
+          reviewPlan: true,
+        }, request.headers, reply, { room: snapshot, workspaceRoot: preview.workspaceRoot });
       });
     } catch (error) {
       if (error instanceof MeetingError) return reply.code(error.code).send({ message: error.message });
@@ -3578,59 +3617,60 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     },
   );
 
+  const resetBusy = (run:RunFacts,nodeId:string) =>
+    advancing.has(run.id) || retrying.has(run.id) || resetting.has(run.id) || amendChains.has(run.id) ||
+    [nodeId,...downstreamIds(run,nodeId)].some(id=>resetHasWorker(run,id));
+  app.get<{ Params:{id:string;nodeId:string} }>(resetRoute+'-preview', async (request,reply)=>{
+    const {id,nodeId}=request.params;
+    if (!Object.hasOwn(store.snapshot.runs,id)) return reply.code(404).send({error:'run_not_found'});
+    const run=store.snapshot.runs[id]!;
+    if (!Object.hasOwn(run.nodes,nodeId)) return reply.code(404).send({error:'node_not_found'});
+    reply.header('Cache-Control','no-store');
+    return retryPreview(store.snapshot,run,nodeId,resetBusy(run,nodeId),'reset');
+  });
   app.post<{ Params: { id: string; nodeId: string } }>(
-    '/api/runs/:id/nodes/:nodeId/reset',
+    resetRoute,
     async (request, reply) => {
       const { id: runId, nodeId } = request.params;
-      const run = store.snapshot.runs[runId];
+      const run = Object.hasOwn(store.snapshot.runs,runId) ? store.snapshot.runs[runId] : undefined;
       if (!run) {
         return reply.code(404).send({ error: 'run_not_found' });
       }
-      if (!run.nodes[nodeId]) {
-        return reply.code(404).send({ error: 'node_not_found' });
+      if (!Object.hasOwn(run.nodes, nodeId)) return reply.code(404).send({error:'node_not_found'});
+      const parsed = resetNodeBodySchema.safeParse(request.body);
+      if (!parsed.success) {
+        if (resetBusy(run, nodeId)) return reply.code(409).send({error:'node_running',message:'节点正在执行，等它结束后再重置。'});
+        return reply.code(400).send({error:'reset_confirmation_required',message:'请先预览影响，再确认重置。'});
       }
-
-      // 正在跑的节点不能重置：清空事实之后那一次执行回来还要写
-      // node.completed，会把刚重置出来的「可重跑」直接抹掉，
-      // 用户看到的将是「点了重置，它却变成了已完成」。
-      if ([nodeId, ...downstreamIds(run, nodeId)].some((id) => resetHasWorker(run, id))) {
-        return reply.code(409).send({
-          error: 'node_running',
-          message: '节点正在执行，等它结束后再重置',
-        });
-      }
-
-      // body 允许为空：重置没有参数。reason 只为了审计行能回答
-      // 「这次回退是人点的还是审查驳回的」。
-      const body = resetNodeBodySchema.safeParse(request.body ?? {});
-      const reason =
-        body.success && body.data.reason ? body.data.reason : '用户手动重置';
-
-      // 作废是 reduce 里做的，接口这边拿不到「改了几个」，只能比执行前后的事实差。
-      //
-      // 「原本谁跑完了」必须在 emit 之前抄成布尔值：投影层是浅拷贝，节点对象
-      // 在重置时被就地改写，emit 之后再回读旧快照，看到的已经是新值。
-      const wasFinished = new Set(
-        run.nodeOrder.filter((id) => Boolean(run.nodes[id]?.finishedAt)),
-      );
-
-      // 复用 node.reset 的既有语义（清 startedAt / finishedAt / verdict /
-      // failureReason / 产物统计，attempts += 1，并把已经跑完的下游一并作废），
-      // 不另起一套「重置」事件：回退的判据只有一处，重放才不会分叉。
-      await store.emit({ type: 'node.reset', at: now(), runId, nodeId, reason });
-
-      const next = store.snapshot.runs[runId]!;
-      const invalidated = next.nodeOrder.filter(
-        (id) => id !== nodeId && wasFinished.has(id) && !next.nodes[id]?.finishedAt,
-      ).length;
-
-      return {
-        ok: true,
-        // 目标节点本身也算一次重置：即使它从没跑过，attempts 也加了 1
-        resetNodes: invalidated + 1,
-        invalidatedNodes: invalidated,
-        run: deriveRunDetailWithIds(next, runEvents(runId), resolveAgent),
-      };
+      const { previewToken, requestId, reason } = parsed.data;
+      const result = await retryReceipts.execute(runId, requestId, {operation:'reset',nodeId,previewToken,reason}, async () => {
+        // Reserve before reading the latest facts. A receipt is not permission to
+        // apply an old snapshot, and the only side effect here is a reset event.
+        const latest = store.snapshot.runs[runId];
+        if (!latest || !Object.hasOwn(latest.nodes,nodeId) || resetBusy(latest,nodeId) ||
+            (mutationCounts.get(runId) ?? 0) > (resetRequests.get(runId) ?? 0)) {
+          return {state:'failed',message:'运行正在变化，请等待处理完成后重新预览。'};
+        }
+        const preview = retryPreview(store.snapshot,latest,nodeId,false,'reset');
+        if (preview.token !== previewToken) return {state:'failed',message:'运行版本或影响范围已变化，请重新预览。'};
+        if (!preview.allowed) return {state:'failed',message:preview.blockReason ?? '当前不能重置。'};
+        const invalidatedNodes = preview.nodes.filter(n=>n.effect==='invalidate').length;
+        resetting.add(runId);
+        try {
+          await store.emit({type:'node.reset',at:now(),runId,nodeId,reason});
+          return {state:'succeeded',invalidatedNodes,
+            message:'已重置此节点，作废 '+invalidatedNodes+' 个下游节点的状态。未启动执行。'};
+        } finally { resetting.delete(runId); }
+      });
+      if (result.kind==='conflict') return reply.code(409).send({error:'request_id_conflict',message:'此编号已用于另一项确认。'});
+      if (result.kind==='limit') return reply.code(409).send({error:'receipt_limit',message:'操作回执已达上限，请新建迭代。'});
+      const {receipt} = result;
+      const response = {receipt,reused:result.kind==='existing',ok:receipt.state==='succeeded'};
+      if (receipt.state==='failed') return reply.code(409).send({...response,error:'reset_rejected',message:receipt.message});
+      if (!response.ok) return response;
+      const invalidatedNodes = receipt.invalidatedNodes ?? 0;
+      return {...response,resetNodes:invalidatedNodes+1,invalidatedNodes,
+        run:deriveRunDetailWithIds(store.snapshot.runs[runId]!,runEvents(runId),resolveAgent)};
     },
   );
 

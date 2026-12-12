@@ -182,7 +182,8 @@ export interface PlanDraftView {
   verification: {
     agentId: string;
     model?: string;
-    status: 'checked' | 'unavailable' | 'manual';
+    status: 'checked' | 'partial' | 'unavailable' | 'manual';
+    coverage?: { includedNodeIds: string[]; omittedNodeIds: string[]; excerpt: boolean; inputSha256: string };
     summary: string;
     findings: Array<{ severity: 'required' | 'suggestion'; text: string; nodeIds: string[] }>;
   };
