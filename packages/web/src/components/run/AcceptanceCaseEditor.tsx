@@ -39,11 +39,11 @@ export function AcceptanceCaseEditor({drafts,onChange,onAdd,error}:{
       <h3 className="text-xs font-semibold text-ink">验收用例卡{drafts.length>0?' · '+drafts.length:''}</h3>
       <Button type="button" size="sm" variant="secondary" onClick={onAdd} disabled={drafts.length>=8}><Plus className="size-3" aria-hidden="true" />添加用例</Button>
     </div>
-    <p className="mt-1 text-[11px] leading-5 text-muted">创建后冻结。系统从 Git 提交读取 JSON，核对字段或复算数组，不自行执行场景，也不能证明应用已运行。用例会启用交付文件检查。</p>
+    <p className="mt-1 text-[11px] leading-5 text-muted">可选。系统会核对 Git 提交里的 JSON 数据，并启用草案复核和交付文件检查。创建后规则固定，系统不会执行应用。</p>
     <div className="mt-2 space-y-2">
       {drafts.map((d,i)=><fieldset key={d.id} data-acceptance-case className="min-w-0 rounded-lg border border-line px-2.5 pb-2.5">
         <legend className="px-1 text-[11px] font-semibold">用例 {i+1}</legend>
-        <div className="grid min-w-0 gap-2 text-[11px]">
+        <div className="grid min-w-0 items-start gap-3 text-xs sm:grid-cols-2">
           <label className="grid min-w-0 gap-0.5">输入或场景
             <input className="studio-control" value={d.scenario} maxLength={200} placeholder="例如 200 + 10%" onChange={e=>patch(d.id,{scenario:e.target.value})}/></label>
           <label className="grid min-w-0 gap-0.5">JSON 交付文件
@@ -55,9 +55,9 @@ export function AcceptanceCaseEditor({drafts,onChange,onAdd,error}:{
             </select></label>
           <label className="grid min-w-0 gap-0.5">{d.check?'JSON Pointer 路径':'顶层字段'}
             <input className="studio-control" value={d.field} maxLength={100} placeholder={d.check?'/orders/0/amounts':'result'} onChange={e=>patch(d.id,{field:e.target.value})}/></label>
-          {d.check && <p className="leading-5 text-muted">{d.check==='sum'?'例如 /amounts 对 [100, 120] 求和得到 220。金额建议用分。':d.check==='count'?'例如 /items 下有 3 项，预期填 3。':'例如 /orders/0/total 表示第一笔订单的总额。'}</p>}
           <label className="grid min-w-0 gap-0.5">预期结果（JSON 值）
             <input className="studio-control" value={d.expected} maxLength={512} placeholder='220 或 "DIVIDE_BY_ZERO"' onChange={e=>patch(d.id,{expected:e.target.value})}/></label>
+          {d.check && <p className="self-center text-[11px] leading-5 text-muted">{d.check==='sum'?'例如 /amounts 对 [100, 120] 求和得到 220。金额建议用分。':d.check==='count'?'例如 /items 下有 3 项，预期填 3。':'例如 /orders/0/total 表示第一笔订单的总额。'}</p>}
         </div>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
           <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={d.blocking} onChange={e=>patch(d.id,{blocking:e.target.checked})}/>未通过时阻断交付</label>

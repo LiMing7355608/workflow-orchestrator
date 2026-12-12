@@ -816,6 +816,8 @@ export function NewRunPage() {
             related={interview?.id === interviewId && interview && <SpecMeetings session={interview} onAdopt={setInterview} />}
           />
         )}
+        <AcceptanceCaseEditor drafts={caseDrafts} onChange={setCaseDrafts} error={caseInput.error}
+          onAdd={()=>{const id=++nextCase.current; setCaseDrafts(rows=>rows.length>=8?rows:[...rows,{id,scenario:'',path:'',field:'',expected:'',blocking:true}]);}} />
         </div>
 
         <div className="space-y-3">
@@ -969,8 +971,6 @@ export function NewRunPage() {
                 <span className="mt-1 block leading-5 text-muted">放行前核对声明的文件已保存且非空，要求删除的文件已删除。缺少证据不放行；此项不验证业务逻辑。</span>
               </span>
             </label>
-            <AcceptanceCaseEditor drafts={caseDrafts} onChange={setCaseDrafts} error={caseInput.error}
-              onAdd={()=>{const id=++nextCase.current; setCaseDrafts(rows=>rows.length>=8?rows:[...rows,{id,scenario:'',path:'',field:'',expected:'',blocking:true}]);}} />
             </details>
             <section className="entry-readiness" aria-label="启动前核对">
               <div className="entry-ready-heading"><strong>启动前核对</strong><span>{readyItems.filter(item => item.ready).length} / {readyItems.length} 项就绪</span></div>
