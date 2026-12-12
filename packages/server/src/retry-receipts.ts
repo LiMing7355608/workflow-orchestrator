@@ -5,11 +5,12 @@ import {readOptional,writeAtomic} from './project-files.js';
 
 const phases=['accepted','running','succeeded','failed','unknown'] as const;
 const row=z.object({requestId:z.string().uuid(),runId:z.string(),nodeId:z.string(),fingerprint:z.string(),owner:z.string().uuid(),
+  operation:z.literal('reset').optional(),invalidatedNodes:z.number().int().nonnegative().optional(),
   state:z.enum(phases),createdAt:z.string(),updatedAt:z.string(),message:z.string(),signal:z.enum(['ci','review','conflict']).optional()});
 type Row=z.infer<typeof row>;
 type Public=Omit<Row,'owner'|'fingerprint'>;
-export type Result={state:'succeeded'|'failed'|'unknown';message:string};
-type Payload={nodeId:string;previewToken:string};
+export type Result={state:'succeeded'|'failed'|'unknown';message:string;invalidatedNodes?:number};
+type Payload={nodeId:string;previewToken:string;operation?:'reset';reason?:string};
 type Params={id:string;nodeId:string};
 export class RetryReceipts{
   private readonly owner=randomUUID();
@@ -31,22 +32,25 @@ export class RetryReceipts{
   }
   async list(id:string,nodeId:string){return (await this.rows(id)).filter(r=>r.nodeId===nodeId).reverse().slice(0,20).map(r=>this.visible(r));}
   async get(id:string,nodeId:string,requestId:string){const r=(await this.rows(id)).find(r=>r.requestId===requestId&&r.nodeId===nodeId);return r?this.visible(r):null;}
-  private async mark(id:string,rid:string,state:Row['state'],message:string){
+  private async mark(id:string,rid:string,state:Row['state'],message:string,invalidatedNodes?:number){
     return this.serial(id,async()=>{
       const rows=await this.rows(id),r=rows.find(v=>v.requestId===rid);
       if(!r||r.owner!==this.owner)throw Error('retry_receipt_lost');
+      if(invalidatedNodes!==undefined)r.invalidatedNodes=invalidatedNodes;
       r.state=state;r.message=message;r.updatedAt=new Date().toISOString();await this.persist(id,rows);return this.visible(r);
     });
   }
   async execute(id:string,requestId:string,action:Payload,work:()=>Promise<Result>){
     // Keep the local-action fingerprint stable so pre-existing local receipts still deduplicate.
-    const fingerprint=createHash('sha256').update(JSON.stringify([id,action.nodeId,action.previewToken,null])).digest('hex');
+    const scope=action.operation==='reset'?['reset',action.reason]:null;
+    const fingerprint=createHash('sha256').update(JSON.stringify([id,action.nodeId,action.previewToken,scope])).digest('hex');
     const reserved=await this.serial(id,async()=>{
       const rows=await this.rows(id),found=rows.find(r=>r.requestId===requestId);
       if(found)return found.fingerprint!==fingerprint?{kind:'conflict'} as const:{kind:'existing',receipt:this.visible(found)} as const;
       if(rows.length>=2000)return {kind:'limit'} as const;
       const at=new Date().toISOString();
-      const next:Row={requestId,runId:id,nodeId:action.nodeId,state:'accepted',message:'已保存人工确认，尚未确认节点开始执行。',
+      const next:Row={requestId,runId:id,nodeId:action.nodeId,state:'accepted',operation:action.operation,
+        message:action.operation==='reset'?'已登记重置确认，正在核对影响范围。':'已保存人工确认，尚未确认节点开始执行。',
         owner:this.owner,fingerprint,createdAt:at,updatedAt:at};
       await this.persist(id,[...rows,next]);return {kind:'new'} as const;
     });
@@ -55,7 +59,7 @@ export class RetryReceipts{
     await this.mark(id,requestId,'running','正在核验并处理这次确认。');
     let outcome:Result;
     try{outcome=await work();}catch{outcome={state:'unknown',message:'无法确认本次操作的最终结果，请检查节点历史；不会自动重试。'};}
-    const receipt=await this.mark(id,requestId,outcome.state,outcome.message);
+    const receipt=await this.mark(id,requestId,outcome.state,outcome.message,outcome.invalidatedNodes);
     return {kind:'done',receipt} as const;
   }
 }

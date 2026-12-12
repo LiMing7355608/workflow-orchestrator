@@ -142,8 +142,14 @@ export function fetchMemberChannels(id:string, agentId:string) {
 export function sendNodeMessage(runId: string, nodeId: string, text: string, applyOnNextRun = false, expectedAgentId?:string) {
   return operation<unknown>(nodeMessagesUrl(runId, nodeId), 'POST', { text, applyOnNextRun, expectedAgentId });
 }
-export function nodeMessageStatus(id: string, nodeId: string) {
-  return requestJson<{ agentId?: string; pending: boolean; capabilities?: SessionControlsView }>(nodeMessagesUrl(id, nodeId) + '/status');
+export interface NodeMessageReceipt { accepted: true; requestId: string; turnId: string }
+export function submitNodeTurn(runId: string, nodeId: string, request: { text: string; expectedAgentId: string; requestId: string }) {
+  return operation<NodeMessageReceipt>(nodeMessagesUrl(runId, nodeId), 'POST', request);
+}
+export function nodeMessageStatus(id: string, nodeId: string, requestId?: string) {
+  return requestJson<{ agentId?: string; pending: boolean; capabilities?: SessionControlsView;
+    receipt?: NodeMessageReceipt & { phase: 'pending' | 'finished' | 'reply-unconfirmed' } }>(
+    nodeMessagesUrl(id, nodeId) + '/status' + (requestId ? '?requestId=' + encodeURIComponent(requestId) : ''));
 }
 export function stopNodeMessage(id: string, nodeId: string, expectedAgentId?: string, turnId?: string) {
   return operation<{ requested: boolean }>(nodeMessagesUrl(id, nodeId) + '/stop', 'POST', { expectedAgentId, turnId });
@@ -190,8 +196,15 @@ export function decideMeetingTurn(id: string, turnId: string, decision: import('
     'POST', { decision });
 }
 
-export function startMeetingExecution(id: string) {
-  return operation<{ id: string }>('/api/meetings/' + encodeURIComponent(id) + '/start-execution', 'POST');
+export function previewMeetingDraft(id: string) {
+  return operation<{
+    token: string; title: string; workspaceRoot: string; replay: boolean;
+    planner: string; checker: string; implementer: string; needsAdjudication: boolean; round: number;
+  }>('/api/meetings/' + encodeURIComponent(id) + '/draft-preview', 'GET');
+}
+
+export function startMeetingExecution(id: string, token: string) {
+  return operation<{ id: string }>('/api/meetings/' + encodeURIComponent(id) + '/start-execution', 'POST', { token });
 }
 
 export function sendMeetingNote(id: string, text: string, interrupt = false) {
@@ -522,7 +535,8 @@ export interface NodeRetryPreview {
   token: string;
   allowed: boolean;
   blockReason?: string;
-  nodes: { id: string; title: string; status: WorkflowRunDetail['nodes'][number]['status']; effect: 'retry' | 'invalidate' | 'wait' | 'preserve' }[];
+  supersededApprovals?: number;
+  nodes: { id: string; title: string; status: WorkflowRunDetail['nodes'][number]['status']; effect: 'retry' | 'reset' | 'invalidate' | 'wait' | 'preserve' }[];
 }
 
 export function fetchNodeRetryPreview(runId: string, nodeId: string) {
@@ -530,6 +544,7 @@ export function fetchNodeRetryPreview(runId: string, nodeId: string) {
 }
 
 export interface NodeRetryReceipt {
+  operation?: 'reset';
   requestId:string;runId:string;nodeId:string;state:'accepted'|'running'|'succeeded'|'failed'|'unknown';
   createdAt:string;updatedAt:string;message:string;signal?:'ci'|'review'|'conflict';
 }
@@ -620,7 +635,7 @@ export async function decideApproval(
 async function postNodeAction(
   runId: string,
   nodeId: string,
-  action: 'run' | 'stop' | 'reset',
+  action: 'run' | 'stop',
 ): Promise<boolean> {
   const result = await requestJson<unknown>(
     `/api/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/${action}`,
@@ -639,9 +654,13 @@ export function stopNode(runId: string, nodeId: string): Promise<boolean> {
   return postNodeAction(runId, nodeId, 'stop');
 }
 
-/** 退回重做：清掉这一轮的执行事实，让它能被重新派发。 */
-export function resetNode(runId: string, nodeId: string): Promise<boolean> {
-  return postNodeAction(runId, nodeId, 'reset');
+export function fetchNodeResetPreview(runId:string,nodeId:string) {
+  return operation<NodeRetryPreview>(`/api/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/reset-preview`, 'GET');
+}
+
+export function confirmResetWithReceipt(runId:string,nodeId:string,previewToken:string,requestId:string) {
+  return operation<{ok:boolean;reused:boolean;receipt:NodeRetryReceipt}>(
+    `/api/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/reset`, 'POST', {previewToken,requestId});
 }
 
 /** 节点产物：diff 原文 + 统计量。统计量由后端按返回的 diff 现算。 */

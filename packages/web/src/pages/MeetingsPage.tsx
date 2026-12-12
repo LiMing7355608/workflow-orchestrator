@@ -23,7 +23,7 @@ import { Card } from '../components/ui/Card';
 import { MarkdownDocument, MarkdownText } from '../components/ui/MarkdownDocument';
 import { ReadableReply } from '../components/ui/ReadableReply';
 import { ConfirmDialog, Notice, PageHeading, PanelHeading, SearchControl, WorkspaceTabs } from '../components/ui/Workspace';
-import { createMeeting, decideMeetingTurn, fetchAgents, fetchInterview, fetchMeeting, fetchMeetings, fetchRuntime, inviteMeetingMember, meetingAction, sendMeetingNote, startMeetingExecution, updateMeeting } from '../lib/api';
+import { createMeeting, decideMeetingTurn, fetchAgents, fetchInterview, fetchMeeting, fetchMeetings, fetchRuntime, inviteMeetingMember, meetingAction, sendMeetingNote, previewMeetingDraft, startMeetingExecution, updateMeeting } from '../lib/api';
 import { cn } from '../lib/cn';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
 import { usePageTitle } from '../lib/use-page-title';
@@ -180,7 +180,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
   const deliveryRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
-  const [confirmExecution, setConfirmExecution] = useState(false);
+  const [handoff, setHandoff] = useState<Awaited<ReturnType<typeof previewMeetingDraft>>>();
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const inProgress = room?.status === 'running' || room?.status === 'organizing';
@@ -222,16 +222,25 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
     finally { setBusy(false); reload(); }
   }
 
-  async function startExecution() {
+  async function previewDraft() {
     if (busy) return;
     setBusy(true);
     setError('');
+    try { setHandoff(await previewMeetingDraft(id)); }
+    catch (failure) { setError((failure as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function startExecution() {
+    if (busy || !handoff) return;
+    setBusy(true);
+    setError('');
     try {
-      const run = await startMeetingExecution(id);
-      navigate('/runs/' + encodeURIComponent(run.id));
+      const run = await startMeetingExecution(id, handoff.token);
+      navigate('/runs/' + encodeURIComponent(run.id) + '?view=plan');
     } catch (failure) {
       setError((failure as Error).message);
-      setConfirmExecution(false);
+      setHandoff(undefined);
       reload();
     } finally {
       setBusy(false);
@@ -271,9 +280,9 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
     </span>} actions={<>
         {runHandoff}
         {room.earlyExecutionRunId ? <Link to={'/runs/' + encodeURIComponent(room.earlyExecutionRunId)}
-          className={buttonStyles({ size: 'sm' })}>查看提前执行的运行<ArrowUpRight className="size-3.5" /></Link>
+          className={buttonStyles({ size: 'sm' })}>查看关联运行<ArrowUpRight className="size-3.5" /></Link>
           : !room.runHandoff && !room.linkedRunId && <Button size="sm" variant="secondary" disabled={busy || editing !== null}
-            onClick={() => setConfirmExecution(true)}><FastForward className="size-3.5" />跳过会议，开始执行</Button>}
+            onClick={() => void previewDraft()}><FastForward className="size-3.5" />转为任务草案</Button>}
         {room.sourceSpecId && !room.linkedRunId && <Link to={specLink(room.sourceSpecId)}
           className={buttonStyles({ variant: 'secondary', size: 'sm' })}>返回规格访谈<ArrowUpRight className="size-3.5" /></Link>}
         {inProgress ? <Button variant="secondary" disabled={busy} onClick={() => void action('pause')}><Pause className="size-4" />暂停讨论</Button> : <>
@@ -288,9 +297,16 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
         </>}
         <DeleteMeetingButton room={room} onDeleted={() => navigate('/meetings', { replace: true })} onError={setError} disabled={busy} />
     </>} />
-    <ConfirmDialog open={confirmExecution} title="跳过会议，开始执行" action="开始执行" busy={busy}
-      onCancel={() => setConfirmExecution(false)} onConfirm={() => void startExecution()}>
-      将停止当前讨论，用议题、人工补充和已有评审自动拆解任务。任务图校验通过后，立即开始执行。
+    <ConfirmDialog open={Boolean(handoff)} title="确认生成任务草案" action={handoff?.replay ? '生成回放草案' : '生成草案'} busy={busy}
+      onCancel={() => setHandoff(undefined)} onConfirm={() => void startExecution()}>
+      {handoff && <>
+        <strong className="block break-words">{handoff.title} · 第 {handoff.round} 轮</strong>
+        <span className="block break-all">{handoff.workspaceRoot}</span>
+        <span className="my-2 block">暂停讨论，将议题、人工补充与已有评审写入项目。{handoff.replay ? '回放模式，不调用真实模型。' : '拆解与核对可能产生模型用量。'}</span>
+        <span className="block">拆解：{handoff.planner} · 核对：{handoff.checker}</span>
+        {handoff.needsAdjudication && <strong className="block">仍有待裁决事项，转为草案不代表通过。</strong>}
+        <span className="mt-2 block">草案需要你确认。确认前不会向 {handoff.implementer} 派发实施任务。</span>
+      </>}
     </ConfirmDialog>
     {(error || room.error) && <Notice tone="error">{error || room.error}</Notice>}
     {!room.focused && room.status === 'paused' && room.discussionBudget?.stopReason && !room.needsAdjudication && <Notice tone="warning">

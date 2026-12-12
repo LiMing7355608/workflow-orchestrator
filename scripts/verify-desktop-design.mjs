@@ -391,10 +391,74 @@ for(const [name,path,selector] of cases) {
   console.log('UI_PAGE_OK',name);
  } catch(err) { failures.push(err.message); }
 }
+if (process.argv.includes('after') && !captureOnly) {
+  const button = (label, within = 'body') => evaluate(
+    '(()=>{const b=Array.from(document.querySelectorAll('+JSON.stringify(within+' button')+')).find(el=>el.textContent.trim()==='+JSON.stringify(label)+'&&!el.disabled);if(!b)return false;b.click();return true;})()'
+  );
+  const hasButton=(label,within='body')=>evaluate('Array.from(document.querySelectorAll('+JSON.stringify(within+' button')+')).some(el=>el.textContent.trim()==='+JSON.stringify(label)+'&&!el.disabled)');
+  try {
+    await cdp('Page.navigate',{url:base+'/meetings/'+room.id});
+    await until(()=>hasButton('转为任务草案'),'meeting draft action missing');
+    await button('转为任务草案');
+    await until(()=>hasButton('生成回放草案','dialog[open]'),'meeting preview failed to offer replay draft');
+    assert(await hasText('确认生成任务草案'));
+    assert(await hasText('确认前不会向'));
+    await button('生成回放草案','dialog[open]');
+    await until(()=>has('[aria-label="任务草案"]'),'meeting did not reach pending plan draft');
+    const resultingRun = await evaluate('location.pathname.split("/").at(-1)');
+    const facts=await(await fetch(base+'/api/runs/'+resultingRun)).json();
+    assert(facts.planDraft && facts.nodes.length===0,'meeting handoff dispatched unattended work');
+    console.log('UI_PAGE_OK meeting-guarded-draft');
+  } catch(error) {failures.push('meeting handoff: '+error.message); console.log('GUARD_DEBUG', await evaluate('JSON.stringify([location.pathname,location.search,document.body.innerText.slice(-1400)])'));}
+  try {
+    await cdp('Page.navigate',{url:base+'/runs/'+graphId+'?view=monitor'});
+    const chatButton='[data-agent-port="claude"] .monitor-agent-top';
+    await until(()=>has(chatButton),'member chat button missing');
+    assert(await click(chatButton));
+    await until(()=>evaluate('document.querySelector("dialog[data-member-chat][open] [data-member-channel]")?.value.startsWith("node:") && Boolean(document.querySelector("dialog[data-member-chat][open] [aria-label=给成员的消息]"))'),'member node chat missing');
+    const chatField='dialog[data-member-chat][open] [aria-label="给成员的消息"]';
+    const nodeChannel=await evaluate('document.querySelector("dialog[data-member-chat][open] [data-member-channel]")?.value');
+    assert.match(nodeChannel,/^node:/);
+    const asked='隔离回执测试：解释当前任务';
+    await evaluate('(()=>{const old=window.fetch;window.droppedMemberResponse=false;window.fetch=async(...args)=>{const answer=await old(...args);if(!window.droppedMemberResponse&&args[1]?.method==="POST"&&String(args[0]).includes("/nodes/")&&String(args[0]).endsWith("/messages")&&answer.status===202){window.droppedMemberResponse=true;throw new Error("isolated lost response");}return answer;};})()');
+    await evaluate('document.querySelector('+JSON.stringify(chatField)+').focus()');
+    await cdp('Input.insertText',{text:asked});
+    await until(()=>evaluate('document.querySelector("[aria-label=发送给当前成员]")?.disabled===false'),'member send did not enable');
+    assert(await click('[aria-label="发送给当前成员"]'));
+    await until(()=>evaluate('window.droppedMemberResponse===true && !document.querySelector("[aria-label=给成员的消息]")?.value'),'member receipt did not recover after POST response loss');
+    await until(()=>hasText(asked),'member message not visible after readback');
+    const facts=await(await fetch(base+'/api/runs/'+graphId)).json();
+    assert.equal((facts.nodeConversations?.[nodeChannel.slice(5)]??[]).filter(item=>item.role==='user'&&item.text===asked).length,1);
+    console.log('UI_PAGE_OK member-dialogue-receipt');
+  } catch(error) {failures.push('member dialogue: '+error.message);}
+  try {
+    await cdp('Page.navigate',{url:base+'/runs/'+graphId+'?view=graph&node=core'});
+    await until(()=>has('[aria-label="关闭节点详情"]'),'reset node detail missing');
+    await until(()=>hasButton('预览重置'),'completed node reset preview missing');
+    await button('预览重置');
+    const preview='[data-node-reset-preview][open]';
+    await until(()=>hasButton('确认重置',preview),'reset impact preview unavailable');
+    assert(await hasText('确认后只重置状态，不会自动运行'));
+    await button('返回',preview);
+    await until(()=>evaluate('!Boolean(document.querySelector("[data-node-reset-preview][open]"))'),'reset dialog did not cancel');
+    const readFacts=async()=>await(await fetch(base+'/api/runs/'+graphId)).json();
+    const before=await readFacts();
+    assert.equal(before.nodes.find(item=>item.id==='core')?.status,'completed');
+    await button('预览重置');
+    await until(()=>hasButton('确认重置',preview),'reset preview did not reopen');
+    await button('确认重置',preview);
+    await until(async()=>{
+      const current=await readFacts();
+      return current.nodes.find(item=>item.id==='core')?.status!=='completed';
+    },'confirmed reset did not apply');
+    assert.equal((await readFacts()).nodes.find(item=>item.id==='render')?.status,'completed');
+    console.log('UI_PAGE_OK completed-node-reset');
+  } catch(error){failures.push('guarded reset: '+error.message); console.log('GUARD_DEBUG', await evaluate('JSON.stringify([location.pathname,location.search,document.body.innerText.slice(-1400)])'));}
+}
+
 console.log('PAGE_ERRORS',JSON.stringify(failures),JSON.stringify(errors));
 if(failures.length||errors.length)process.exitCode=1;
-
-  console.log('DESKTOP_UI_SMOKE_OK');
+else console.log('DESKTOP_UI_SMOKE_OK');
 } finally {
   ws?.close();
   if(e.exitCode===null)e.kill();

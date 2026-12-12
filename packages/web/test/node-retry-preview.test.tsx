@@ -20,3 +20,14 @@ it('has no confirm action before an authoritative preview', () => {
   expect(markup).toContain('预览重跑');
   expect(markup).not.toContain('确认重跑此节点');
 });
+it('describes a reset without implying a new execution or allowing an unpreviewed submit', () => {
+  const markup = renderToStaticMarkup(<NodeRetryPreviewButton reset runId="example" nodeId="calculator" />);
+  expect(markup).toContain('重置影响预览');
+  expect(markup).toContain('不会自动运行');
+  expect(markup).not.toContain('确认重置');
+  expect(markup).not.toContain('重跑');
+  const scope = renderToStaticMarkup(<RetryScopeSummary preview={{ nodeId:'a', allowed:true, token:'t', supersededApprovals:1,
+    nodes:[{id:'a',title:'计算器',status:'completed',effect:'reset'}] }} />);
+  expect(scope).toContain('重置目标');
+  expect(scope).toContain('撤销 1 个待审批请求');
+});

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -356,7 +357,96 @@ describe('POST /api/runs/:id/nodes/:nodeId/stop', () => {
   });
 });
 
+async function confirmation(app:FastifyInstance,url:string) {
+  const preview = await app.inject(url+'-preview');
+  expect(preview.statusCode).toBe(200);
+  expect(preview.json().allowed).toBe(true);
+  return { requestId:randomUUID(),previewToken:preview.json().token };
+}
+
 describe('POST /api/runs/:id/nodes/:nodeId/reset', () => {
+  it('预览不写事实；过期版本、缺确认和复用旧令牌都不能重置',async()=>{
+    const {app,store,runId}=await createFixture();
+    try{
+      const url='/api/runs/'+runId+'/nodes/impl-a/reset';
+      await store.emit({type:'node.completed',at:AT,runId,nodeId:'impl-a',publishedCommit:'a'.repeat(40)});
+      const before=store.eventsForRun(runId).length;
+      const payload=await confirmation(app,url);
+      expect((await app.inject({method:'POST',url})).statusCode).toBe(400);
+      expect(store.eventsForRun(runId)).toHaveLength(before);
+      await store.emit({type:'node.completed',at:AT,runId,nodeId:'impl-a',publishedCommit:'b'.repeat(40)});
+      const stale=await app.inject({method:'POST',url,payload});
+      expect(stale.statusCode).toBe(409);
+      expect(stale.json().receipt).toMatchObject({operation:'reset',state:'failed'});
+      const retry=(await app.inject(url.replace('/reset','/retry-preview'))).json();
+      expect((await app.inject({method:'POST',url,payload:{requestId:randomUUID(),previewToken:retry.token}})).statusCode).toBe(409);
+      expect(store.eventsForRun(runId).filter(e=>e.type==='node.reset')).toHaveLength(0);
+      expect(store.snapshot.runs[runId]!.nodes['impl-a']!.publishedCommit).toBe('b'.repeat(40));
+    }finally{await app.close();}
+  });
+
+  it('只作废影响范围内的待审批，审批版本变更后拒绝旧确认',async()=>{
+    const {app,store,runId}=await createFixture({seed:false});
+    try{
+      const run=buildRun(runId);
+      run.nodes['impl-a']!.finishedAt=AT;
+      run.nodes['impl-b']={...run.nodes['impl-b']!,type:'approval',startedAt:AT};
+      run.nodes.peer={...run.nodes['impl-b'],id:'peer',dependsOn:[]};
+      run.nodeOrder.push('peer');
+      await store.emit({type:'run.created',at:AT,runId,run});
+      await store.emit({type:'run.frozen',at:AT,runId});
+      const url='/api/runs/'+runId+'/nodes/impl-a/reset';
+      const old=await confirmation(app,url);
+      for(const nodeId of ['peer','impl-b']){
+        await store.emit({type:'approval.requested',at:AT,runId,record:{
+          nodeId,runId,id:'gate-'+nodeId,requestedAt:AT,status:'pending',
+        }});
+      }
+      expect((await app.inject({method:'POST',url,payload:old})).statusCode).toBe(409);
+      const preview=(await app.inject(url+'-preview')).json();
+      expect(preview.supersededApprovals).toBe(1);
+      expect(store.snapshot.approvals.filter(a=>a.runId===runId).map(a=>a.status)).toEqual(['pending','pending']);
+      expect((await app.inject({method:'POST',url,payload:await confirmation(app,url)})).statusCode).toBe(200);
+      expect(store.snapshot.approvals.filter(a=>a.runId===runId).map(a=>a.status)).toEqual(['pending','superseded']);
+    }finally{await app.close();}
+  });
+
+  it('并发双击和重启回读只有一次重置，保留独立分支，不派发',async()=>{
+    const {app,store,runId}=await createFixture({seed:false});
+    const logPath=join(tempDirs.at(-1)!,'events.jsonl');
+    const run=buildRun(runId);
+    run.nodeOrder.push('peer');
+    run.nodes.peer={...run.nodes['impl-a']!,id:'peer',title:'并行文档',publishedCommit:'c'.repeat(40)};
+    for(const id of run.nodeOrder)run.nodes[id]!.finishedAt=AT;
+    await store.emit({type:'run.created',at:AT,runId,run});
+    await store.emit({type:'run.frozen',at:AT,runId});
+    const url='/api/runs/'+runId+'/nodes/impl-a/reset';
+    const preview=(await app.inject(url+'-preview')).json();
+    expect(preview.nodes.map((n:{effect:string})=>n.effect)).toEqual(['reset','invalidate','preserve']);
+    const payload=await confirmation(app,url);
+    const post={method:'POST' as const,url,payload};
+    try{
+      const replies=await Promise.all(Array.from({length:4},()=>app.inject(post)));
+      expect(replies.filter(r=>r.json().reused===false)).toHaveLength(1);
+      expect(replies.every(r=>r.json().receipt.requestId===payload.requestId)).toBe(true);
+      expect(store.eventsForRun(runId).filter(e=>e.type==='node.reset')).toHaveLength(1);
+      expect(store.snapshot.runs[runId]!.nodes.peer).toEqual(run.nodes.peer);
+      expect(store.snapshot.runs[runId]!.nodes['impl-b']?.finishedAt).toBeUndefined();
+      expect((await app.inject({...post,payload:{...payload,reason:'其他原因'}})).statusCode).toBe(409);
+      expect((await app.inject({...post,payload:{...payload,requestId:randomUUID()}})).statusCode).toBe(409);
+    }finally{await app.close();}
+    const restart=await buildApp({logPath,catalog:[MOCK_AGENT],logger:false});
+    try{
+      const reply=await restart.app.inject(post);
+      expect(reply.json()).toMatchObject({ok:true,reused:true,invalidatedNodes:1,receipt:{operation:'reset',state:'succeeded'}});
+      const item=await restart.app.inject(url.replace('/reset','/retry-receipts/')+payload.requestId);
+      expect(item.json().receipt).toEqual(reply.json().receipt);
+      const events=restart.store.eventsForRun(runId);
+      expect(events.filter(e=>e.type==='node.reset')).toHaveLength(1);
+      expect(events.filter(e=>e.type==='node.started')).toHaveLength(0);
+      expect(restart.store.snapshot.runs[runId]!.nodes['impl-a']!.attempts).toBe(1);
+    }finally{await restart.app.close();}
+  });
   it('运行或节点不存在时分别 404', async () => {
     const { app } = await createFixture({ seed: false });
 
@@ -383,10 +473,10 @@ describe('POST /api/runs/:id/nodes/:nodeId/reset', () => {
 
     await app.inject({ method: 'POST', url: `/api/runs/${runId}/nodes/impl-a/run` });
 
-    // body 可以完全为空：重置没有参数
     const reset = await app.inject({
       method: 'POST',
       url: `/api/runs/${runId}/nodes/impl-a/reset`,
+      payload: await confirmation(app, `/api/runs/${runId}/nodes/impl-a/reset`),
     });
 
     expect(reset.statusCode).toBe(200);
@@ -429,6 +519,7 @@ describe('POST /api/runs/:id/nodes/:nodeId/reset', () => {
     const reset = await app.inject({
       method: 'POST',
       url: `/api/runs/${runId}/nodes/impl-a/reset`,
+      payload: await confirmation(app, `/api/runs/${runId}/nodes/impl-a/reset`),
     });
     expect(reset.statusCode).toBe(200);
     const body = reset.json() as NodeControlBody;
