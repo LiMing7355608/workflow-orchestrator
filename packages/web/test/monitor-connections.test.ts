@@ -50,4 +50,5 @@ it('animates one real running route; selection never borrows activity from elsew
   expect(activeMonitorLink(paths, 'finished')).toBeUndefined();
   expect(activeMonitorLink(paths, undefined, 'a')).toBeUndefined();
   expect(activeMonitorLink(paths, 'second', 'b')).toBe('second');
+  expect(activeMonitorLink([...paths, {id:'latest', agent:'b', state:'running', current:true}])).toBe('latest');
 });

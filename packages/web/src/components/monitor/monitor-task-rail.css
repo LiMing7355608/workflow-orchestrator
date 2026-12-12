@@ -67,6 +67,12 @@
   background: linear-gradient(100deg, #f0f5ff, #fbfcff);
   box-shadow: inset 2px 0 #7597e5;
 }
+.monitor-agents .monitor-agent-job-row[aria-current=step] {
+  box-shadow: inset 3px 0 #476ecc;
+}
+.monitor-task-rail .monitor-task[aria-current=step]::before { border-color: #9db9ed; }
+.monitor-agents .monitor-agent-job-row[aria-current=step] .monitor-agent-job-name,
+.monitor-task-rail .monitor-task[aria-current=step] strong { color: #214a92; }
 
 /* A bounded, independently scrollable chain; keep viewport and connector geometry stable. */
 .monitor-center .monitor-task-list[data-task-chain] {
@@ -124,6 +130,7 @@
   }
   .monitor-task-rail-dot { border: 1px solid ButtonText; }
   .monitor-task-rail .monitor-task[data-state=running]::before { border-color: Highlight; }
+  .monitor-topology [data-flow-row][aria-current=step] { outline: 1px solid Highlight; outline-offset: -2px; }
 }
 
 /* Unused source anchors keep their geometry without adding visible dots. */

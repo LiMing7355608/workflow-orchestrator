@@ -1,4 +1,4 @@
-import { memo, useEffect, useState, type RefObject } from 'react';
+import { memo, useEffect, useRef, useState, type RefObject } from 'react';
 import type { MonitorState } from './monitor-data';
 
 interface LinkPath {
@@ -9,6 +9,7 @@ interface LinkPath {
   state: MonitorState;
   members: string[];
   aggregated: boolean;
+  current?: boolean;
 }
 
 type Port<T> = { element: T; ids: string[]; grouped: boolean };
@@ -38,9 +39,27 @@ function portRecords(root: HTMLElement, side: 'start' | 'end'): Port<HTMLElement
 }
 
 /** Movement marks one real running route, never a waiting or completed route. */
-export function activeMonitorLink(paths: ReadonlyArray<Pick<LinkPath, 'id' | 'state' | 'agent'>>, focused?: string, selected?: string) {
-  return paths.find(link => link.state === 'running' &&
-    (focused ? link.id === focused : selected ? link.agent === selected : true))?.id;
+export function activeMonitorLink(paths: ReadonlyArray<Pick<LinkPath, 'id' | 'state' | 'agent' | 'current'>>, focused?: string, selected?: string) {
+  const eligible = paths.filter(link => link.state === 'running' &&
+    (focused ? link.id === focused : selected ? link.agent === selected : true));
+  return (eligible.find(link => link.current) ?? eligible[0])?.id;
+}
+
+// Build topology only when rows or their states change. Scrolling only needs
+// geometry for the few routes that can actually be painted.
+function collectRoutes(root: HTMLElement) {
+  return monitorPortPairs(portRecords(root, 'start'), portRecords(root, 'end')).map(pair => {
+    const { element: start } = pair.start;
+    const { element: end } = pair.end;
+    const aggregated = pair.start.grouped || pair.end.grouped;
+    const members = pair.members;
+    const id = aggregated ? 'group:' + JSON.stringify(members) : members[0]!;
+    const outlet = start.classList.contains('monitor-outlet-port');
+    const row = start.closest<HTMLElement>('[data-flow-row]');
+    const target = end.closest<HTMLElement>('[data-task-state]')?.dataset.taskState ?? end.closest<HTMLElement>('[data-state]')?.dataset.state;
+    const state = aggregated ? 'pending' : (target === 'failed' || outlet ? target : row?.dataset.state) ?? 'pending';
+    return { start, end, outlet, members, id, aggregated, state, current: row?.getAttribute('aria-current') === 'step' };
+  });
 }
 
 // Cap both handles below half the gap so the curve cannot double back.
@@ -69,18 +88,36 @@ export const MonitorConnections = memo(function MonitorConnections({ topology, s
   quiet?: boolean;
 }) {
   const [paths, setPaths] = useState<LinkPath[]>([]);
+  const scope = useRef({ focused, quiet });
+  const redraw = useRef<() => void>();
+  useEffect(() => {
+    scope.current = { focused, quiet };
+    redraw.current?.();
+  }, [focused, quiet]);
 
   useEffect(() => {
     const root = topology.current;
     if (!root) return;
     let frame = 0;
+    let fallback = 0;
+    let routes: ReturnType<typeof collectRoutes> | undefined;
 
     function schedule() {
-      if (!frame) frame = requestAnimationFrame(measure);
+      if (frame || fallback) return;
+      frame = requestAnimationFrame(measure);
+      // One bounded fallback per pending frame, never a polling loop.
+      fallback = window.setTimeout(measure, 120);
+    }
+
+    function cancelPending() {
+      cancelAnimationFrame(frame);
+      clearTimeout(fallback);
+      fallback = 0;
+      frame = 0;
     }
 
     function measure() {
-      frame = 0;
+      cancelPending();
       if (!root) return;
       const rects = new Map<Element, DOMRect>();
       const bounds = (element: Element) => {
@@ -93,12 +130,10 @@ export const MonitorConnections = memo(function MonitorConnections({ topology, s
       const origin = bounds(root);
       const next: LinkPath[] = [];
 
-      for (const pair of monitorPortPairs(portRecords(root, 'start'), portRecords(root, 'end'))) {
-        const { element: start } = pair.start;
-        const { element: end } = pair.end;
-        const aggregated = pair.start.grouped || pair.end.grouped;
-        const members = pair.members;
-        const id = aggregated ? 'group:' + JSON.stringify(members) : members[0]!;
+      routes ??= collectRoutes(root);
+      const { focused, quiet } = scope.current;
+      for (const { start, end, outlet, members, id, aggregated, state, current } of routes) {
+        if (quiet && !outlet && (focused ? !members.includes(focused) : state !== 'running' && state !== 'failed')) continue;
         const source = bounds(start);
         const target = bounds(end);
         if (!visiblePort(start, source, bounds) || !visiblePort(end, target, bounds)) continue;
@@ -107,16 +142,12 @@ export const MonitorConnections = memo(function MonitorConnections({ topology, s
         const toX = target.left + target.width / 2 - origin.left;
         const toY = target.top + target.height / 2 - origin.top;
         const span = toX - x;
-        const outlet = start.classList.contains('monitor-outlet-port');
         const sourcePanel = start.closest(outlet ? '.monitor-coordinator' : '.monitor-agent-card,.monitor-agent-overflow');
         const targetPanel = end.closest(outlet ? '[data-delivery-port]' : '.monitor-coordinator');
         if (!sourcePanel || !targetPanel || bounds(targetPanel).left < bounds(sourcePanel).right ||
           span < 14) continue;
-        const sourceRow = start.closest<HTMLElement>('[data-flow-row]');
-        const targetState = end.closest<HTMLElement>('[data-task-state]')?.dataset.taskState ?? end.closest<HTMLElement>('[data-state]')?.dataset.state;
-        const state = aggregated ? 'pending' : (targetState === 'failed' || outlet ? targetState : sourceRow?.dataset.state) ?? 'pending';
         next.push({
-          id, members, aggregated, agent: start.closest<HTMLElement>('[data-agent-port]')?.dataset.agentPort,
+          id, members, aggregated, current, agent: start.closest<HTMLElement>('[data-agent-port]')?.dataset.agentPort,
           brand: start.closest<HTMLElement>('[data-brand]')?.dataset.brand ?? 'blue', state: state as MonitorState,
           path: monitorRoutePath(x, y, toX, toY),
         });
@@ -124,26 +155,33 @@ export const MonitorConnections = memo(function MonitorConnections({ topology, s
       setPaths((previous) => previous.length === next.length && previous.every((old, index) => {
         const item = next[index]!;
         return old.id === item.id && old.agent === item.agent && old.path === item.path &&
-          old.brand === item.brand && old.state === item.state;
+          old.brand === item.brand && old.state === item.state && old.current === item.current;
       }) ? previous : next);
     }
 
-    const resize = new ResizeObserver(schedule);
+    const resize = new ResizeObserver(measure);
     const changes = new MutationObserver((records) => {
       if (records.some((record) => record.type === 'attributes' ||
-          [...record.addedNodes, ...record.removedNodes].some((node) => node.nodeType === 1))) schedule();
+          [...record.addedNodes, ...record.removedNodes].some((node) => node.nodeType === 1))) {
+        routes = undefined;
+        schedule();
+      }
     });
     resize.observe(root);
     for (const section of root.querySelectorAll(':scope > section')) {
       resize.observe(section);
-      changes.observe(section, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state', 'data-flow-start', 'data-flow-end', 'data-flow-start-group', 'data-flow-end-group'] });
+      changes.observe(section, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state', 'data-task-state', 'aria-current', 'data-brand', 'data-agent-port', 'data-flow-start', 'data-flow-end', 'data-flow-start-group', 'data-flow-end-group'] });
     }
+    redraw.current = schedule;
     root.addEventListener('scroll', schedule, true);
-    schedule();
+    window.addEventListener('resize', schedule);
+    measure();
     return () => {
-      cancelAnimationFrame(frame);
+      cancelPending();
+      redraw.current = undefined;
       resize.disconnect();
       changes.disconnect();
+      window.removeEventListener('resize', schedule);
       root.removeEventListener('scroll', schedule, true);
     };
   }, [topology]);

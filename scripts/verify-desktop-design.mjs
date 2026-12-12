@@ -226,6 +226,17 @@ for(const [name,path,selector] of cases) {
    await sleep(width===1440?425:180);
    assert(await noOverflow(),name+' page overflow at '+width);
    assert(await evaluate('document.querySelector("main")?.scrollWidth <= document.querySelector("main")?.clientWidth + 2'),name+' workspace overflow at '+width);
+   if (name==='home' && process.argv.includes('after')) {
+     const states = await evaluate(`[...document.querySelectorAll('[data-workspace=home] [data-run-state]')].map(link => ({
+       href:new URL(link.href).searchParams.get('status'), width:link.getBoundingClientRect().width,
+       height:link.getBoundingClientRect().height
+     }))`);
+     assert.equal(states.length,6,'home must present one link for each of the six run states');
+     assert.equal(new Set(states.map(x=>x.href)).size,6,'home status filters are duplicated');
+     assert(states.every(x=>x.href && x.width>0 && x.height>=32),'a status filter is not usable at '+width);
+     assert.equal(await evaluate(`document.querySelectorAll('nav[aria-label="主导航"] [aria-current=page]').length`),1);
+     assert(await evaluate('document.querySelectorAll("[data-home-recent] [data-recent-run]").length<=5'),'recent list is not bounded');
+   }
    if (name==='monitor' && process.argv.includes('after') && width===900) {
      assert(await evaluate('Array.from(document.querySelectorAll(".monitor-outlet-port")).every(x => getComputedStyle(x).display === "none")'));
      assert(await evaluate('Array.from(document.querySelectorAll(".monitor-outlet-jump")).some(x => getComputedStyle(x).display !== "none")'));
@@ -240,13 +251,19 @@ for(const [name,path,selector] of cases) {
        assert(right.y>=left.bottom && Math.abs(right.x-left.x)<1,'insight panels did not stack evenly');
      }
    }
-   if(width===1440 || width===900 && ['graph','graph-layered','graph-dense','monitor','meetings','monitor-insights'].includes(name)){
+   if(width===1440 || width===900 && ['home','graph','graph-layered','graph-dense','monitor','meetings','monitor-insights'].includes(name)){
     const pic=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
     await writeFile(join(output,name+'-'+width+'.png'),Buffer.from(pic.data,'base64'));
    }
   }
 
   if(captureOnly) { console.log("UI_PAGE_OK",name); continue; }
+  if (name==='home' && process.argv.includes('after')) {
+    const stateLink='[data-workspace=home] a[data-run-state][href*="status=failed"]';
+    assert(await click(stateLink),'failure filter is not actionable');
+    await until(()=>evaluate('location.pathname==="/runs" && new URL(location.href).searchParams.get("status")==="failed"'),'home status filter did not open matching records');
+  }
+
   if (name==='records' && process.argv.includes('after')) {
     await until(()=>hasText('桌面视觉验收 · 并行任务与汇流'),'archived fixture missing from run history');
     assert(!(await hasText('## 视觉测试专用摘要')),'raw Markdown leaked into the run list');
@@ -476,6 +493,7 @@ if (process.argv.includes('after') && !captureOnly) {
   try {
     const install=await cdp('Page.addScriptToEvaluateOnNewDocument',{source:"(()=>{const real=window.fetch;window.fetch=async(...args)=>{const response=await real(...args);if(!response.ok||new URL(String(args[0]),location.href).pathname!=="+JSON.stringify('/api/runs/'+longId)+")return response;const run=await response.json();const row=run.nodes.find(n=>n.id==='step13');if(row){row.status='running';row.startedAt=new Date().toISOString();}return new Response(JSON.stringify(run),{status:200,headers:{'Content-Type':'application/json'}});};})()"});
     try {
+      await viewport(1440,960);
       await cdp('Page.navigate',{url:base+'/runs/'+longId+'?view=monitor'});
       const list='.monitor-task-list[data-task-chain]';
       await until(()=>has(list+' [data-task-state="running"]'),'running chain fixture not reached');
@@ -498,11 +516,23 @@ if (process.argv.includes('after') && !captureOnly) {
       await viewport(1440,960);
       await evaluate('(()=>{const l=document.querySelector(".monitor-task-list[data-task-chain]");const p=document.querySelector(".run-monitor-scroll");p.scrollTop += l.getBoundingClientRect().top-p.getBoundingClientRect().top-260;})()');
       await sleep(420);
+      const routeTracers = '.monitor-connection[data-state=running] .monitor-link-tracer';
+      assert(await evaluate(`document.querySelectorAll(${JSON.stringify(routeTracers)}).length <= 1`),'one task change must not animate several links');
+      assert(await evaluate(`[...document.querySelectorAll(${JSON.stringify(routeTracers)})].every(el=>getComputedStyle(el).animationIterationCount==='1')`),'running link animation loops');
+      await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+      assert(await evaluate(`[...document.querySelectorAll(${JSON.stringify(routeTracers)})].every(el=>getComputedStyle(el).display==='none')`),'running tracer bypasses reduced motion');
+      await cdp('Emulation.setEmulatedMedia',{features:[]});
       const image=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
       await writeFile(join(output,'monitor-scroll-chain.png'),Buffer.from(image.data,'base64'));
       console.log('UI_PAGE_OK monitor-task-scroll-chain');
     } finally {await cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier:install.identifier});}
-  } catch(error){failures.push('monitor task scroll chain: '+error.message);}
+  } catch(error){
+    failures.push('monitor task scroll chain: '+error.message);
+    console.log('CHAIN_DEBUG', await evaluate(`JSON.stringify([...document.querySelectorAll('[data-task-chain], [data-agent-chain]')].map(el=>({
+      following:el.dataset.following, height:el.clientHeight, full:el.scrollHeight, top:el.scrollTop,
+      current:el.querySelector('[aria-current=step]')?.dataset.flowRow, rect:el.querySelector('[aria-current=step]')?.getBoundingClientRect().toJSON()
+    })))`));
+  }
 }
 
 console.log('PAGE_ERRORS',JSON.stringify(failures),JSON.stringify(errors));

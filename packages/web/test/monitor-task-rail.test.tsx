@@ -87,6 +87,7 @@ it('moves only matching inner viewports; manual focus skips its own column and r
   });
   const root = { querySelectorAll: () => [row('task:t8', a), row('task:t4', b), row('task:t8', center)] };
   vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) });
+  vi.stubGlobal('document', { hidden: false });
   try {
     locateTask(root as unknown as HTMLElement, 'task:t8');
     expect(a.scrollTo).toHaveBeenCalledWith({ top: 350, behavior: 'instant' });
@@ -95,6 +96,27 @@ it('moves only matching inner viewports; manual focus skips its own column and r
     expect(a.scrollTo).toHaveBeenCalledTimes(1);
     expect(center.scrollTo).toHaveBeenCalledTimes(2);
     expect(b.scrollTo).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('leaves visible tasks stationary, smoothly follows an adjacent task and skips long sweeps', () => {
+  const list = { clientHeight:100,scrollHeight:900,scrollTop:20,scrollTo:vi.fn(),getBoundingClientRect:()=>({top:10}) };
+  let top=65;
+  const row = { dataset:{flowRow:'task:t1'},closest:()=>list,getBoundingClientRect:()=>({top,height:20}) };
+  const root = { querySelectorAll:()=>[row] } as unknown as HTMLElement;
+  vi.stubGlobal('window',{matchMedia:()=>({matches:false})});
+  vi.stubGlobal('document', { hidden: false });
+  try {
+    locateTask(root,'task:t1');
+    expect(list.scrollTo).not.toHaveBeenCalled();
+    top=105;
+    locateTask(root,'task:t1');
+    expect(list.scrollTo).toHaveBeenLastCalledWith({top:75,behavior:'smooth'});
+    locateTask(root,'task:t1',undefined,true);
+    expect(list.scrollTo).toHaveBeenLastCalledWith({top:75,behavior:'instant'});
+    top=890;
+    locateTask(root,'task:t1');
+    expect(list.scrollTo).toHaveBeenLastCalledWith({top:800,behavior:'instant'});
   } finally { vi.unstubAllGlobals(); }
 });
 
