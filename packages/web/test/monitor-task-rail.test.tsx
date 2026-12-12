@@ -1,6 +1,9 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { MonitorAgents } from '../src/components/monitor/MonitorAgents';
+import { buildAgents } from '../src/components/monitor/monitor-data';
+import { TaskChainSync, locateTask } from '../src/components/monitor/TaskChainSync';
 import { MonitorCoordinator, latestRunningIndex } from '../src/components/monitor/MonitorCoordinator';
 import type { MonitorTask } from '../src/components/monitor/monitor-data';
 import type { WorkflowRunDetail } from '../src/types/workflow';
@@ -51,6 +54,48 @@ it('keeps all 90 tasks reachable in DAG order without expanding and follows the 
   tasks[82] = task(83, 'completed');
   expect(latestRunningIndex(tasks)).toBe(83);
   expect(latestRunningIndex(tasks.slice(85))).toBe(-1);
+});
+
+it('shares one current ID across a long DAG and its per-Agent subsequences, ignoring stale active calls', () => {
+  const tasks = Array.from({ length: 90 }, (_, i) => ({
+    ...task(i + 1, i === 82 ? 'running' : 'pending'), agentId: i % 3 ? 'codex' : 'opencode',
+  }));
+  tasks[88] = { ...task(89, 'waiting'), agentId: 'queued', statusLabel: '等待模型名额' };
+  const stale = { agentId: 'queued', nodeId: 't89', status: 'running', startedAt: '2026-12-10T00:00:00Z' } as AgentInterval;
+  const agents = buildAgents(tasks, [stale]);
+  expect(agents.find(agent => agent.id === 'queued')?.state).toBe('waiting');
+  const html = renderToStaticMarkup(<TaskChainSync root={React.createRef<HTMLDivElement>()} tasks={tasks}>
+    <MonitorAgents agents={agents} coordinationCalls={[]} now={0} onTask={noop} onCall={noop} onOpen={noop} />
+    <MonitorCoordinator run={run} tasks={tasks} calls={[]} coordinationCalls={[]}
+      onTask={noop} onCall={noop} onDelivery={noop} />
+  </TaskChainSync>);
+  expect(html.match(/data-agent-chain=/g)).toHaveLength(3);
+  expect(html.match(/data-flow-row="task:t83"\s+aria-current="step"/g)).toHaveLength(2);
+  expect(html.match(/aria-current="step"/g)).toHaveLength(2);
+  expect(html.match(/等待模型名额/g)?.length).toBeGreaterThanOrEqual(2);
+  expect(html).not.toContain('显示更多任务');
+  expect([...html.matchAll(/data-flow-start="task:([^"]+)"/g)].map(m => m[1]))
+    .toEqual(agents.flatMap(agent => agent.tasks.map(t => t.id)));
+});
+
+it('moves only matching inner viewports; manual focus skips its own column and respects reduced motion', () => {
+  const viewport = () => ({ clientHeight: 100, scrollHeight: 900, scrollTop: 0,
+    getBoundingClientRect: () => ({ top: 10 }), scrollTo: vi.fn() });
+  const a = viewport(), b = viewport(), center = viewport();
+  const row = (id: string, list: ReturnType<typeof viewport>) => ({
+    dataset: { flowRow: id }, closest: () => list, getBoundingClientRect: () => ({ top: 400, height: 20 }),
+  });
+  const root = { querySelectorAll: () => [row('task:t8', a), row('task:t4', b), row('task:t8', center)] };
+  vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) });
+  try {
+    locateTask(root as unknown as HTMLElement, 'task:t8');
+    expect(a.scrollTo).toHaveBeenCalledWith({ top: 350, behavior: 'instant' });
+    expect(center.scrollTo).toHaveBeenCalledTimes(1);
+    locateTask(root as unknown as HTMLElement, 'task:t8', a as unknown as HTMLElement);
+    expect(a.scrollTo).toHaveBeenCalledTimes(1);
+    expect(center.scrollTo).toHaveBeenCalledTimes(2);
+    expect(b.scrollTo).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
 });
 
 it('rails fallback call records without marking a returned call as running', () => {

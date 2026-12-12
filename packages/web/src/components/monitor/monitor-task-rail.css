@@ -54,6 +54,20 @@
 .monitor-task-rail-item[data-task-state=running] .monitor-task-rail-dot {
   box-shadow: 0 0 0 3px #dfe9ff;
 }
+/* Each per-Agent subsequence keeps its own viewport, with the same current ID as the central rail. */
+.monitor-agents .monitor-agent-jobs[data-agent-chain] {
+  max-height: clamp(10rem, 28vh, 17rem);
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+  overflow-anchor: none;
+  scrollbar-width: thin;
+  scrollbar-color: #ccd6e5 transparent;
+}
+.monitor-agents .monitor-agent-job-row[data-state=running] {
+  background: linear-gradient(100deg, #f0f5ff, #fbfcff);
+  box-shadow: inset 2px 0 #7597e5;
+}
+
 /* A bounded, independently scrollable chain; keep viewport and connector geometry stable. */
 .monitor-center .monitor-task-list[data-task-chain] {
   max-height: clamp(15rem, 42vh, 25rem);

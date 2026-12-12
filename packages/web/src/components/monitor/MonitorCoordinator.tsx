@@ -1,6 +1,6 @@
 import { RoundedSelect } from '../ui/RoundedSelect';
 import { ArrowUpRight, GitBranch, Waypoints } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useTaskChain } from './TaskChainSync';
 import type { AgentInterval } from '../../types/operations';
 import type { WorkflowRunDetail } from '../../types/workflow';
 import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
@@ -11,63 +11,22 @@ import { MonitorStatus } from './MonitorStatus';
 import { MonitorOutlets } from './MonitorOutlets';
 import './monitor-task-rail.css';
 
-// Newest start wins. Simultaneous branches retain DAG order, independent of polling order.
-export function latestRunningIndex(tasks: MonitorTask[]) {
-  let index = -1;
-  let latest = -Infinity;
-  tasks.forEach((task, i) => {
-    if (task.state !== 'running') return;
-    const time = Date.parse(task.node?.startedAt ?? '');
-    const started = Number.isFinite(time) ? time : -Infinity;
-    if (index < 0 || started > latest) {
-      index = i;
-      latest = started;
-    }
-  });
-  return index;
-}
+export { latestRunningIndex } from './TaskChainSync';
 
 export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTask, onCall, onDelivery }: {
   run: WorkflowRunDetail; tasks: MonitorTask[]; calls: AgentInterval[]; coordinationCalls: AgentInterval[];
   onTask: (task: MonitorTask) => void; onCall: (call: AgentInterval) => void; onDelivery: (kind: 'files' | 'reports') => void;
 }) {
-  const [filter, setFilter] = useState('all');
-  const [following, setFollowing] = useState(true);
-  const chain = useRef<HTMLDivElement>(null);
-  const pauseFollow = () => {
-    const list = chain.current;
-    if (following && list && list.scrollHeight > list.clientHeight) {
-      list.scrollTo({ top: list.scrollTop, behavior: 'instant' });
-      setFollowing(false);
-    }
-  };
-  function selectFilter(value: string) {
-    setFilter(value);
-    setFollowing(value === 'all' || value === 'running');
-    if (chain.current) chain.current.scrollTop = 0;
-  }
+  const sync = useTaskChain();
+  const filter = sync?.filter ?? 'all';
+  const following = sync?.following ?? true;
   const planning = calls.filter((call) => call.role === 'plan' || call.role === 'amend');
   const latest = planning.find((call) => call.status === 'running') ?? planning[0];
   const coordinator = latest ?? run.coordinator;
   const model = chatModelLabel(coordinator?.model);
   const taskNames = new Map(tasks.map((task) => [task.id, task.title]));
   const shown = tasks.length <= 6 || filter === 'all' ? tasks : tasks.filter((task) => task.state === filter);
-  const current = latestRunningIndex(shown);
-  const currentId = shown[current]?.id;
-  useEffect(() => {
-    const list = chain.current;
-    if (!following || !list || current < 0) return;
-    const row = list.querySelector('ol')?.children[current];
-    if (!row) return;
-    // Move only this viewport, never the canvas, page or keyboard focus.
-    const bounds = list.getBoundingClientRect();
-    const rect = row.getBoundingClientRect();
-    const shift = rect.top - bounds.top - (list.clientHeight - rect.height) / 2;
-    if (Math.abs(shift) > 1) list.scrollTo({
-      top: list.scrollTop + shift,
-      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-    });
-  }, [current, currentId, following, filter, run.id]);
+
   const showCalls = tasks.length === 0 && coordinationCalls.length > 0;
   const done = run.nodes.filter((node) => node.status === 'completed').length;
   const failed = run.nodes.filter((node) => node.status === 'failed').length;
@@ -100,16 +59,14 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
         {tasks.length > 0 && (filter === 'all' || filter === 'running' || tasks.length <= 6) &&
           <button type="button" className="monitor-follow-task" aria-pressed={following}
             title={following ? '暂停自动跟随' : '定位当前任务并恢复跟随'}
-            onClick={() => setFollowing(!following)}>{following ? '跟随执行' : '定位当前'}</button>}
-        {tasks.length > 6 && <RoundedSelect aria-label="筛选子任务" value={filter} onChange={(event) => selectFilter(event.target.value)}>
+            onClick={sync?.toggle}>{following ? '跟随执行' : '定位当前'}</button>}
+        {tasks.length > 6 && <RoundedSelect aria-label="筛选子任务" value={filter} onChange={(event) => sync?.selectFilter(event.target.value)}>
           <option value="all">全部状态</option><option value="running">运行中</option><option value="failed">失败</option>
           <option value="waiting">等待中</option><option value="pending">待执行</option><option value="completed">已完成</option>
           <option value="interrupted">已停止</option>
         </RoundedSelect>}
       </header>
-      <div className="monitor-task-list" data-task-chain="" ref={chain} data-following={following}
-        onWheel={event => { if (event.deltaY) pauseFollow(); }} onTouchStart={pauseFollow}
-        onPointerDown={pauseFollow} onFocusCapture={pauseFollow} onKeyDown={pauseFollow}>
+      <div className="monitor-task-list" data-task-chain="" data-following={following} {...sync?.handlers}>
         {shown.length > 0 && <ol className="monitor-task-rail" role="list" aria-label="子任务顺序（依赖关系以任务标注为准）">
           {shown.map((task) => {
             const names = task.dependencies.map((id) => taskNames.get(id) ?? id);
@@ -117,7 +74,7 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
             return <li className="monitor-task-rail-item" data-task-state={task.state} key={task.id}>
               <span className="monitor-task-rail-dot" data-flow-end={task.agentId ? flow : undefined} aria-hidden="true" />
               <button type="button" className="monitor-task" data-state={task.state} data-brand={brandOf(task.agentId ?? task.type)}
-                data-flow-row={flow}
+                data-flow-row={flow} aria-current={sync?.currentId === flow ? 'step' : undefined}
                 onClick={() => onTask(task)} aria-label={(task.node ? '查看任务日志 · ' : '查看拆解草案 · ') + task.title + ' · ' + task.statusLabel}>
                 <span className="monitor-task-description">
                   <strong title={task.title}>{task.title}</strong>
@@ -136,7 +93,7 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
           })}
         </ol>}
 
-        {tasks.length > 0 && shown.length === 0 && <div className="monitor-empty">没有符合条件的子任务。<button type="button" className="monitor-inline-action" onClick={() => selectFilter('all')}>显示全部</button></div>}
+        {tasks.length > 0 && shown.length === 0 && <div className="monitor-empty">没有符合条件的子任务。<button type="button" className="monitor-inline-action" onClick={() => sync?.selectFilter('all')}>显示全部</button></div>}
         {showCalls && <ol className="monitor-task-rail" role="list" aria-label="编排调用记录">
           {coordinationCalls.map((call) => <li className="monitor-task-rail-item" data-task-state={call.status} key={call.id}>
             <span className="monitor-task-rail-dot" data-flow-end={'call:' + call.id} aria-hidden="true" />

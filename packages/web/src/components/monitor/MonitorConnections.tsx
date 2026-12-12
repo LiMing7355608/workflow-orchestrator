@@ -51,12 +51,15 @@ export function monitorRoutePath(x: number, y: number, toX: number, toY: number)
   return `M${point(x, y)} C${point(x + bend, y)} ${point(toX - bend, toY)} ${point(toX, toY)}`;
 }
 
-function visiblePort(port: HTMLElement, rect: DOMRect, bounds: (element: Element) => DOMRect) {
+export function visiblePort(port: HTMLElement, rect: DOMRect, bounds: (element: Element) => DOMRect) {
   if (rect.width === 0 || rect.height === 0) return false;
-  const scroll = port.closest('.monitor-agent-list, .monitor-task-list');
-  if (!scroll) return true;
-  const viewport = bounds(scroll);
-  return rect.top >= viewport.top && rect.bottom <= viewport.bottom;
+  const selector = '.monitor-agent-jobs, .monitor-agent-list, .monitor-task-list';
+  // An inner job row can be fully visible in its card while the card itself is clipped.
+  for (let scroll = port.closest(selector); scroll; scroll = scroll.parentElement?.closest(selector) ?? null) {
+    const view = bounds(scroll);
+    if (rect.top < view.top || rect.bottom > view.bottom || rect.left < view.left || rect.right > view.right) return false;
+  }
+  return true;
 }
 
 export const MonitorConnections = memo(function MonitorConnections({ topology, selected, focused, quiet = false }: {

@@ -86,7 +86,12 @@ it('real Git + HTTP: a nonempty wrong answer and producer self-approval cannot r
   const integrated=(await view()).nodes.find((v:{id:string})=>v.id==='merge');
   const contract=(await ctx.app.inject(url+'/release-contract?revision='+integrated.delivery.revision)).json();
   expect(contract).toMatchObject({status:'passed',commit:integrated.delivery.archive.commit,digest:integrated.delivery.archive.digest,
-    revision:integrated.delivery.revision,checks:[{field:'result',expected:220,actual:220,status:'passed',blocking:true}]});
+    revision:integrated.delivery.revision,checks:[{field:'result',expected:220,actual:220,status:'passed',blocking:true}],
+    evidence:{revision:integrated.delivery.revision,commit:integrated.delivery.archive.commit,
+      archiveSha256:integrated.delivery.archive.digest,rulesSha256:expect.stringMatching(/^[a-f0-9]{64}$/),
+      checkedAt:expect.any(String),scope:'archive-json',behavior:'not-executed',humanApproval:'unchanged'}});
+  expect(contract.evidence).not.toHaveProperty('text');
+  expect(contract.evidence).not.toHaveProperty('cases');
   expect((await ctx.app.inject(url+'/release-contract?revision=stale')).statusCode).toBe(409);
   const child=await post('/api/runs',{iterateFrom:created.json().id,title:'V2 验收继承',goal:'整理不影响现有验收的说明。'});
   expect(child.statusCode,child.body).toBe(201);

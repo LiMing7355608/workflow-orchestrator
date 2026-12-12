@@ -67,6 +67,11 @@ function jsonEntry(bytes:Buffer, entry:Entry, central:number) {
   return new TextDecoder('utf-8',{fatal:true}).decode(raw);
 }
 
+export function releaseRuleDigest(cases:readonly AcceptanceCase[]) {
+  const recipe = cases.map(c=>[c.check??null,c.path,c.field,c.equals,c.scenario,c.blocking]);
+  return createHash('sha256').update(JSON.stringify(['archive-json-check/v1',recipe])).digest('hex');
+}
+
 export async function verifyReleaseContract(path:string,stamp:Stamp,commit:string,cases:readonly AcceptanceCase[]) {
   if(stamp.algorithm!=='sha256' || !sha.test(commit) || stamp.commit!==commit || !/^[a-f0-9]{64}$/.test(stamp.digest) ||
       !Number.isInteger(stamp.bytes) || stamp.bytes<22 || stamp.bytes>archiveLimit ||
@@ -91,6 +96,13 @@ export async function verifyReleaseContract(path:string,stamp:Stamp,commit:strin
     const required=checks.filter(c=>c.blocking);
     const status=required.some(c=>c.status==='failed')?'failed' as const:required.length===0 || required.some(c=>c.status==='unavailable')
       ?'unavailable' as const:'passed' as const;
-    return {status,checks,digest:stamp.digest,commit};
+    const counts = { passed:0, failed:0, unavailable:0 };
+    for (const check of checks) counts[check.status]++;
+    // This receipt attests a calculation on these bytes, not executable behavior.
+    const evidence = { schema:'workflow-archive-evidence/v1' as const, scope:'archive-json' as const,
+      archiveSha256:stamp.digest, rulesSha256:releaseRuleDigest(cases), commit,
+      outcome:status, counts, required:required.length, behavior:'not-executed' as const,
+      humanApproval:'unchanged' as const, signed:false as const };
+    return {status,checks,digest:stamp.digest,commit,evidence};
   }catch{return {status:'unavailable' as const};}
 }

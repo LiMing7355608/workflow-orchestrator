@@ -4,6 +4,7 @@ import { fetchAgentActivity, fetchBlackboard, fetchPlanDraft } from '../../lib/a
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
 import type { AgentInterval, PlanDraftView } from '../../types/operations';
 import type { WorkflowRunDetail } from '../../types/workflow';
+import { TaskChainSync } from './TaskChainSync';
 import { MonitorAgents } from './MonitorAgents';
 import { MonitorConnections } from './MonitorConnections';
 import { MonitorCoordinator } from './MonitorCoordinator';
@@ -107,7 +108,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
       <div><strong>协作拓扑</strong><small>成员、任务与交付</small></div>
       <div className="monitor-map-legend" aria-label="连线图例">
         <span><i data-mark="active" />活动</span><span><i data-mark="idle" />等待</span><span><i data-mark="issue" />失败</span>
-        <span><i data-mark="group" />折叠任务</span>
+
       </div>
     </div>
     <MonitorDeliveries key={run.id} run={run} board={board} onNode={onNode} onEvents={onEvents} renderTopology={(delivery, openDelivery) => <div ref={topology} className="monitor-topology monitor-topology-quiet"
@@ -118,6 +119,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined);
       }}>
       <MonitorConnections topology={topology} selected={selected} focused={focused} quiet />
+      <TaskChainSync root={topology} tasks={tasks} key={run.id}>
       <MonitorAgents agents={agents} coordinationCalls={coordinationCalls} selected={selected} now={now}
         onTimeline={(id) => {
           setTimelineAgent(id); setSelected(id);
@@ -126,6 +128,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
         }} onOpen={openAgent} onTask={openTask} onCall={openCall} />
       <MonitorCoordinator run={run} tasks={tasks} calls={calls} coordinationCalls={coordinationCalls} onTask={openTask} onCall={openCall}
         onDelivery={openDelivery} />
+      </TaskChainSync>
       {delivery}
     </div>} />
     <div ref={timeline} tabIndex={-1} aria-label="成员调用追踪">

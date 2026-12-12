@@ -1,6 +1,6 @@
 import { deliveryHandoff } from './delivery-handoff.js';
 import { verifyArchiveIntegrity } from './archive-integrity.js';
-import { verifyReleaseContract } from './release-contract.js';
+import { releaseRuleDigest, verifyReleaseContract } from './release-contract.js';
 import { compareReleaseContracts, frozenReleaseCases } from './release-regression.js';
 import { SnakeArchiveReleaseGate, SNAKE_ARCHIVE_RUN } from './snake-archive-release.js';
 import { registerWorkspacePreviews } from './workspace-preview.js';
@@ -2548,9 +2548,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const path = await runArchive(id);
       const result = path ? await verifyReleaseContract(path,stamp,commit,cases) : { status: 'unavailable' };
       const current = integratedNode(id);
-      if (current?.delivery?.revision !== revision || current.delivery.archive?.digest !== stamp.digest ||
-          current.mergeReceipt?.commit !== commit) return reply.code(409).send({ status: 'stale' });
-      return { ...result, revision };
+      const currentRun = store.snapshot.runs[id];
+      if (!currentRun || current?.delivery?.revision !== revision || current.delivery.archive?.digest !== stamp.digest ||
+          current.mergeReceipt?.commit !== commit || releaseRuleDigest(frozenReleaseCases(currentRun)) !== releaseRuleDigest(cases))
+        return reply.code(409).send({ status: 'stale' });
+      return { ...result, revision, ...('evidence' in result && result.evidence ? {
+        evidence: { ...result.evidence, revision, checkedAt: now() },
+      } : {}) };
     } finally {
       contractCheckRunning = false;
     }
