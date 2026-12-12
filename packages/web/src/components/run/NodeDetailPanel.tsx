@@ -167,6 +167,7 @@ function PanelSurface({
   }, []);
 
   const typeMeta = nodeTypeMeta[node.type];
+  const queueWait = run.dispatchQueue?.waiting.find(item => item.id === node.id);
   const statusMeta = nodeStatusMeta[displayNodeStatus(node)];
   const TypeIcon = typeMeta.icon;
 
@@ -253,7 +254,15 @@ function PanelSurface({
 
         <div className="flex-1 overflow-y-auto workspace-scroll min-h-0">
           <div className="px-5 pt-3 pb-2 space-y-3">
-            {node.waitingOnWrite && <div className="rounded-xl border border-line bg-subtle px-3 py-2 text-xs text-muted">
+            {queueWait && <div className="rounded-xl border border-line bg-subtle px-3 py-2 text-xs text-muted [overflow-wrap:anywhere]">
+              {queueWait.reason === 'write' ? <>
+                写入范围重叠 · {queueWait.scope || '全项目'}，需要与
+                <button type="button" className="mx-1 font-medium text-accent underline"
+                  onClick={() => onSelectNode(queueWait.blocker)}>{run.nodes.find(n => n.id === queueWait.blocker)?.title ?? queueWait.blocker}</button>
+                错开执行。
+              </> : queueWait.reason === 'capacity' ? '并行名额已分配，等待空位。' : '等待当前执行结束，再进入下一批。'}
+            </div>}
+            {!queueWait && node.waitingOnWrite && <div className="rounded-xl border border-line bg-subtle px-3 py-2 text-xs text-muted">
               等待写入范围释放：<button type="button" className="font-medium text-accent underline"
                 onClick={() => onSelectNode(node.waitingOnWrite!.nodeId)}>{node.waitingOnWrite.title}</button>
             </div>}

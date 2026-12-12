@@ -65,7 +65,9 @@ export function deriveNodeStatus(run: RunFacts, node: NodeFacts): NodeStatus {
   const dependencies = node.dependsOn.map((id) => run.nodes[id]);
   const depsSettled = dependencies.every(
     (dependency) =>
-      dependency !== undefined &&
+      // A dependency without a finish cannot be completed. Do not re-walk
+      // its entire ancestry for every downstream node in a deep DAG.
+      dependency?.finishedAt &&
       deriveNodeStatus(run, dependency) === 'completed',
   );
   return depsSettled && !upstreamGateBlock(run,node) ? 'ready' : 'pending';

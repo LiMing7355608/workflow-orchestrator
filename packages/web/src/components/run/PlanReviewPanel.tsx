@@ -8,6 +8,7 @@ import { AcceptanceComparison } from './AcceptanceComparison';
 import { analyzePlan } from './plan-analysis';
 import { ArrowDown, BookOpen, Check, ChevronDown, Circle, CircleAlert, Copy, Download, Folder, Layers3, Loader2, MessageSquare, Pencil, RotateCw, Search } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
+import { DispatchQueue } from './DispatchQueue';
 import { PlanPreflight } from './PlanPreflight';
 import { confirmPlanDraft, fetchAgents, fetchBlackboard, fetchPlanDraft, retryPlanReview } from '../../lib/api';
 import { cn } from '../../lib/cn';
@@ -285,7 +286,11 @@ export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onComm
         </div>
         {(error || paused) && <p role="status" className={cn('text-xs', error ? 'text-danger' : 'text-muted')}>{error || '运行已暂停，继续后可以确认草案。'}</p>}
         {plan ? <>
-          <PlanPreflight plan={plan} onNode={id=>{setEditing(false);setFocusRequest({id});}} />
+          {!editing && <>
+            <PlanPreflight plan={plan} onNode={id => setFocusRequest({ id })} />
+            {plan.preflight?.firstDispatch && <DispatchQueue draft preview={plan.preflight.firstDispatch}
+              tasks={plan.dag.nodes} onNode={id => setFocusRequest({ id })} />}
+          </>}
           <FrozenCases cases={acceptanceCases} />
           <PlanFiles runId={runId} draft directory={board?.directory} />
           <Verification verification={plan.verification} tasks={plan.dag.nodes} />
@@ -382,6 +387,7 @@ export function RunPlanPanel({ run, live, onSelectNode }: { run: WorkflowRunDeta
   return <section className="workspace-scroll h-full bg-canvas p-4 sm:p-5" aria-label="任务拆解" tabIndex={0}>
     <div className="mx-auto max-w-[980px] space-y-3">
       <h2 className="text-xl font-semibold tracking-tight text-ink">任务拆解</h2>
+      {run.dispatchQueue && <DispatchQueue preview={run.dispatchQueue} tasks={run.nodes} onNode={onSelectNode} />}
       {outputDirectory && <div className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/65 px-3.5 py-2.5 text-xs">
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 font-semibold text-emerald-800"><ArrowDown className="size-3.5" />

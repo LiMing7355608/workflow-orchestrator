@@ -71,6 +71,7 @@ it('运行中不能存模板；使用模板只能得到新草案，必须重新�
     expect(created.json()).toMatchObject({ status: 'waiting_for_boss', nodes: [], reviewPlan: true });
     const draftUrl = '/api/runs/' + runId + '/plan-review';
     const draft = (await app.inject(draftUrl)).json();
+    expect(draft.preflight.firstDispatch).toMatchObject({ eligible: ['impl'], occupied: [], waiting: [] });
     expect(draft.dag.nodes).toMatchObject([{ id: 'impl', agentId: 'codex', acceptance: ['重启后读取原值'] }]);
     expect(JSON.stringify(draft)).not.toMatch(/old-session|old-agent|publishedCommit/);
     expect(store.eventsForRun(runId).map((item) => item.type)).toEqual(['run.created', 'plan.drafted']);

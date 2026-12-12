@@ -130,6 +130,8 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
     expect(await evaluate<boolean>(`document.querySelector('.monitor-delivery-detail').hidden &&
       document.activeElement.dataset.deliveryPort === 'reports'`)).toBe(true);
     console.log('ATLAS_COMPACT_DETAILS_OK long reports, centered map, and focus return');
+    // Focus on an outlet filters the quiet map to that delivery. Leave it before checking live tasks.
+    await evaluate('document.activeElement.blur()');
     const tracer=`document.querySelector('[data-link="task:sample"] .monitor-link-tracer')`;
     await until(() => evaluate<boolean>(`!!${tracer} && getComputedStyle(${tracer}).animationName === 'monitor-route-signal'`));
     await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
@@ -157,15 +159,17 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
     await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
     await until(() => evaluate<boolean>(`!document.querySelector('[data-member-chat]')`));
     console.log('MEMBER_CHAT_ENTRY_OK exact member opens chat and Escape closes');
-    await evaluate(`document.querySelector('[data-monitor-role="product"]').click()`);
-    await until(() => evaluate<boolean>(`!!document.querySelector('[data-role-conversations="product"][open]')`));
-    await evaluate(`document.querySelector('[data-chat-role="engineering"]').click()`);
-    await until(() => evaluate<boolean>(`!!document.querySelector('[data-role-conversations="engineering"]')`));
-    await evaluate(`document.querySelector('[data-chat-role="review"]').click()`);
-    await until(() => evaluate<boolean>(`!!document.querySelector('[data-role-conversations="review"]')`));
-    await evaluate(`document.querySelector('[aria-label="关闭角色对话"]').click()`);
-    await until(() => evaluate<boolean>(`!document.querySelector('[data-role-conversations]')`));
-    console.log('ROLE_CHAT_DIRECTORY_OK open by role and switch without opening control chat');
+    const openRoles = () => evaluate(`document.querySelector('button[aria-label="角色对话"]').click()`);
+    await openRoles();
+    await until(() => evaluate<boolean>(`!!document.querySelector('[data-flow-dialogue-identity="control"]')`));
+    for (const role of ['product','engineering','review']) {
+      await evaluate(`document.querySelector('[data-workflow-role="${role}"]').click()`);
+      await until(() => evaluate<boolean>(`!!document.querySelector('[data-flow-dialogue-identity="${role}"]') &&
+        !!document.querySelector('[data-workflow-role="${role}"][aria-pressed=true]')`));
+    }
+    await evaluate(`document.querySelector('[aria-label="关闭流程对话"]').click()`);
+    await until(() => evaluate<boolean>(`!document.querySelector('[data-flow-dialogue]')`));
+    console.log('ROLE_CHAT_DIRECTORY_OK switch between control and all assigned roles');
     await store.emit({ type: 'node.started', at: new Date().toISOString(), runId, nodeId: 'sample',
       handoff: freezeNodeHandoff({ files: ['doc.md'], acceptance: ['VERIFY_CASE_MARKER'] }, []) });
     expect(await evaluate<boolean>(`!!document.querySelector('section[aria-label="实时公开输出"]')`)).toBe(false);
@@ -205,11 +209,11 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
     const p95 = sorted[Math.ceil(0.95 * times.length) - 1]!;
     console.log('LIVE_EVENT_TO_DOM', { samples: times.length, p95, maximum: sorted.at(-1), extraRunSnapshots: after - before });
     expect(p95).toBeLessThanOrEqual(200);
-    expect(await evaluate<boolean>('!!document.querySelector(".monitor-phases [data-state=running]")')).toBe(true);
+    expect(await evaluate<boolean>('!!document.querySelector(".monitor-task-rail-item[data-task-state=running] .monitor-task[data-state=running]")')).toBe(true);
     await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     await evaluate(`document.querySelector('[data-handoff="recorded"] > summary').click()`);
     expect(await evaluate<boolean>(`document.querySelector('[data-handoff="recorded"]').innerText.includes('VERIFY_CASE_MARKER')`)).toBe(true);
-    expect(await evaluate<boolean>(`document.querySelector('[data-flow-row="task:overlap"]').textContent.includes('等待写入范围')`)).toBe(true);
+    expect(await evaluate<boolean>(`document.querySelector('.monitor-task[data-flow-row="task:overlap"]').textContent.includes('等待写入范围')`)).toBe(true);
     const arc = (state: string) => `document.querySelector('[data-run-activity="${state}"]')`;
     const animation = (state: string) => `(() => { const icon=${arc(state)}; return icon ? getComputedStyle(icon).animationName : ""; })()`;
     await until(() => evaluate<boolean>(animation('active') + ' === "node-runtime-orbit"'));
@@ -255,12 +259,8 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
       text: JSON.stringify({ summary: '流程可以继续，但上线前有一项修订',
         findings: [{ severity: 'required', text: '把浏览器联调地址写进规范', nodeIds: ['sample'] },
           { severity: 'suggestion', text: '为验收增加错误反馈示例', nodeIds: ['overlap'] }] }) });
-    await until(() => evaluate<boolean>(`(() => {
-      const button = Array.from(document.querySelectorAll('.monitor-actions button')).find(el => el.textContent.includes('总控对话'));
-      if (!button) return false;
-      button.click();
-      return true;
-    })()`));
+    await evaluate(`document.querySelector('[aria-label="关闭节点详情"]').click()`);
+    await openRoles();
     await until(() => evaluate<boolean>(`[...document.querySelectorAll('[role=dialog]')].some(el =>
       el.innerText.includes('流程可以继续，但上线前有一项修订') && el.innerText.includes('把浏览器联调地址写进规范') &&
       el.innerText.includes('为验收增加错误反馈示例') && el.innerText.includes('Sample task') && !el.innerText.includes('"nodeIds"'))`));
@@ -290,6 +290,7 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
   } finally {
     socket?.close();
     if (browser?.pid && browser.exitCode === null) browser.kill();
+    app.server.closeAllConnections();
     await app.close();
     vi.unstubAllEnvs();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
