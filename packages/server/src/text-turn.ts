@@ -20,6 +20,8 @@ interface TextTurn {
   sessionTitle?: string;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** Allow bounded progress grace only inside known streaming CLI adapters. */
+  progressGraceMs?: number;
   onText?: (text: string) => void;
   capturePublicAnswer?: boolean;
   publicAnswersOnly?: boolean;
@@ -54,6 +56,7 @@ export async function runTextTurn(runner: AgentRunner, agent: AgentProfile, turn
     argv, cwd: turn.cwd, policy, model: turn.model, reasoningEffort: turn.reasoningEffort, sessionId: turn.sessionId, signal: turn.signal,
     stdin: agent.launch.stdin ? turn.prompt : undefined, prompt: turn.prompt,
     timeoutMs: Math.min(agent.timeoutMs, turn.timeoutMs ?? (agent.transport === 'http-model' ? agent.timeoutMs : 180_000)),
+    progressGraceMs: turn.progressGraceMs,
   }, turn.reasoningEffort), (chunk) => collect(parser.push(chunk)));
   collect(parser.finish());
   turn.signal?.throwIfAborted();

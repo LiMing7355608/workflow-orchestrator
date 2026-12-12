@@ -1,0 +1,19 @@
+.workflow-sequence.workflow-canvas { border:1px solid var(--graph-keyline); }
+.workflow-sequence-tools { display:flex; align-items:center; gap:.45rem; margin-inline-start:auto; }
+.workflow-sequence-count { color:#4e6380; font-size:12px; font-variant-numeric:tabular-nums; }
+.workflow-sequence-card { position:relative; width:100%; height:100%; box-sizing:border-box; }
+.workflow-sequence-task { display:flex; flex-direction:column; align-items:stretch; gap:4px; height:100%; width:100%;
+  padding:8px 13px; border-radius:inherit; text-align:left; }
+.workflow-sequence-task:focus-visible {outline:2px solid #416da3;outline-offset:-3px;}
+.workflow-sequence-meta,.workflow-sequence-agent,.workflow-sequence-status { display:flex; align-items:center; gap:6px; }
+.workflow-sequence-meta > svg {color:#657c99; flex-shrink:0;}
+.workflow-sequence-kind,.workflow-sequence-agent { color:#506886; font-size:11px; font-weight:550; }
+.workflow-sequence-agent {justify-content:space-between; font-variant-numeric:tabular-nums;}
+.workflow-sequence-status {margin-inline-start:auto; font-size:11px; font-weight:650; white-space:nowrap; }
+.workflow-sequence-status i {width:6px;height:6px;border-radius:50%;}
+.workflow-sequence-title {display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
+  overflow-wrap:anywhere; font-size:14px; line-height:16px; font-weight:650; }
+.workflow-sequence-card .react-flow__handle { min-width:5px; min-height:5px; width:5px; height:5px; border:0; background:#a7b9d1; }
+.workflow-sequence-link .react-flow__edge-path { stroke:#8fa7c6; stroke-width:1.8; }
+.workflow-sequence-footer .workflow-graph-footnote { display:flex; align-items:center; gap:5px; }
+@media (forced-colors:active) { .workflow-sequence-link .react-flow__edge-path { stroke:CanvasText; } }

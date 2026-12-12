@@ -1,8 +1,7 @@
 import { RoundedSelect } from '../components/ui/RoundedSelect';
 import { RecentInterviews } from '../components/run/RecentInterviews';
-import { cleanupNotice } from '../components/run/DeleteInterviewButton';
 import { Boxes, Clock, Plus, SearchX } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import './entry-surfaces.css';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RunRecordRow } from '../components/runs/RunRecordRow';
@@ -12,7 +11,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Segmented } from '../components/ui/Segmented';
 import { ConfirmDialog, Notice, PageHeading, SearchControl } from '../components/ui/Workspace';
 import { RunSourceNotice } from '../components/runs/RunSourceNotice';
-import { deleteRun } from '../lib/api';
+import { deleteRun, previewRunDeletion, type RunDeletePreview } from '../lib/api';
 import { useRunListSource } from '../lib/run-list-source';
 import { usePageTitle } from '../lib/use-page-title';
 import type { RunStatus, WorkflowRunSummary } from '../types/workflow';
@@ -65,6 +64,24 @@ export function RunRecordsPage() {
   const [confirmDelete, setConfirmDelete] = useState<WorkflowRunSummary | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteNotice, setDeleteNotice] = useState('');
+  const [sessionPreview, setSessionPreview] = useState<RunDeletePreview | 'unavailable' | null>(null);
+  const [syncSessions, setSyncSessions] = useState(false);
+  const targetId = confirmDelete?.id;
+
+  useEffect(() => {
+    if (!targetId) return;
+    let current = true;
+    void previewRunDeletion(targetId)
+      .then((preview) => { if (current) setSessionPreview(preview); })
+      .catch(() => { if (current) setSessionPreview('unavailable'); });
+    return () => { current = false; };
+  }, [targetId]);
+
+  function requestDelete(run: WorkflowRunSummary) {
+    setSessionPreview(null);
+    setSyncSessions(false);
+    setConfirmDelete(run);
+  }
 
   const { runs, source, lastReadAt, reload } = useRunListSource();
   const hasData = source === 'demo' || lastReadAt !== undefined;
@@ -75,8 +92,14 @@ export function RunRecordsPage() {
     setDeleteError(null);
     setDeleteNotice('');
     try {
-      const { cleanup } = await deleteRun(run.id);
-      setDeleteNotice(cleanupNotice(cleanup) || '运行已删除。');
+      const token = syncSessions && sessionPreview && sessionPreview !== 'unavailable' ? sessionPreview.token : undefined;
+      const { cleanup } = await deleteRun(run.id, token);
+      const counts = [
+        cleanup?.deleted ? '清理 ' + cleanup.deleted + ' 个 Agent 会话' : '',
+        cleanup?.archived ? '归档 ' + cleanup.archived + ' 个 Codex 会话' : '',
+        cleanup?.unmanaged ? '保留或未找到 ' + cleanup.unmanaged + ' 个关联会话' : '',
+      ].filter(Boolean);
+      setDeleteNotice('运行记录已删除。' + (counts.length ? counts.join('、') + '。' : ''));
       reload();
     } catch (error) {
       setDeleteError(error instanceof Error ? error.message : '删除运行失败。');
@@ -224,7 +247,7 @@ export function RunRecordsPage() {
               </div>
               <div className="divide-y divide-line">
                 {group.runs.map((run) => (
-                  <RunRecordRow key={run.id} run={run} demo={source === 'demo'} deleting={Boolean(deleting)} onDelete={source === 'live' ? () => setConfirmDelete(run) : undefined} />
+                  <RunRecordRow key={run.id} run={run} demo={source === 'demo'} deleting={Boolean(deleting)} onDelete={source === 'live' ? () => requestDelete(run) : undefined} />
                 ))}
               </div>
             </div>
@@ -244,7 +267,21 @@ export function RunRecordsPage() {
       </Card></>}
       <ConfirmDialog open={source === 'live' && Boolean(confirmDelete)} title="删除运行" action="删除运行" busy={Boolean(deleting)}
         onCancel={() => setConfirmDelete(null)} onConfirm={() => { if (confirmDelete) void remove(confirmDelete); }}>
-        将删除「{confirmDelete?.title}」的记录、独立工作区、协作记忆与产物，并同步清理可删除的 CLI 会话。已合入正式分支的代码会保留。
+        <span className="block">将删除「{confirmDelete?.title}」在应用内的记录、独立工作区和交付文件。原项目源文件、归档原件和已合入的代码不受影响。</span>
+        {sessionPreview == null ? <span className="mt-3 block text-xs" role="status">正在核对关联会话…</span> :
+          sessionPreview === 'unavailable' ? <span className="mt-3 block text-xs">无法核对会话归属，本次只删除运行及其应用内文件。</span> :
+          sessionPreview.token ? <>
+            <label className="mt-3 flex cursor-pointer items-center gap-2 rounded-lg border border-line bg-subtle px-3 py-2 text-xs text-ink">
+              <input type="checkbox" checked={syncSessions} onChange={(event) => setSyncSessions(event.target.checked)}
+                disabled={Boolean(deleting)} className="size-4 accent-primary" />
+              同步清理 {sessionPreview.eligible} 个可归属的 Agent 会话
+            </label>
+            <span className="mt-1.5 block text-xs">默认保留会话；勾选后，部分旧版 Codex 会话仅归档。
+              {sessionPreview.retained > 0 && '另有 ' + sessionPreview.retained + ' 个无法安全清理的关联会话会保留。'}</span>
+          </> :
+          <span className="mt-3 block text-xs">{sessionPreview.retained > 0
+            ? sessionPreview.retained + ' 个关联会话无法确认归属或不支持清理，将保留。'
+            : '无可同步清理的 Agent 会话。'}</span>}
       </ConfirmDialog>
     </div>
   );

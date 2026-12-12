@@ -1,5 +1,5 @@
 export type RunView = 'graph' | 'plan' | 'board' | 'events' | 'monitor';
-export const runViews: RunView[] = ['graph', 'plan', 'board', 'events', 'monitor'];
+export const runViews: RunView[] = ['plan', 'graph', 'board', 'monitor', 'events'];
 
 export function availableViews(planning: boolean, draft: boolean) {
   return runViews.filter(view => !planning || view === 'events' || view === 'monitor' || draft && view === 'plan');

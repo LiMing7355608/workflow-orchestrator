@@ -4,11 +4,12 @@ import { useState } from 'react';
 import type { AgentInterval } from '../../types/operations';
 import type { WorkflowRunDetail } from '../../types/workflow';
 import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
-import { chatModelLabel, objectiveSummary } from '../../lib/chat-presentation';
+import { chatModelLabel } from '../../lib/chat-presentation';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { brandOf, callRoles, type MonitorTask } from './monitor-data';
 import { MonitorStatus } from './MonitorStatus';
 import { MonitorOutlets } from './MonitorOutlets';
+import './monitor-task-rail.css';
 
 export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTask, onCall, onDelivery }: {
   run: WorkflowRunDetail; tasks: MonitorTask[]; calls: AgentInterval[]; coordinationCalls: AgentInterval[];
@@ -20,9 +21,10 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
   const latest = planning.find((call) => call.status === 'running') ?? planning[0];
   const coordinator = latest ?? run.coordinator;
   const model = chatModelLabel(coordinator?.model);
-  const summary = objectiveSummary(run.title, run.summary);
   const taskNames = new Map(tasks.map((task) => [task.id, task.title]));
   const shown = tasks.length <= 6 || filter === 'all' ? tasks : tasks.filter((task) => task.state === filter);
+  const visibleTasks = shown.slice(0, taskLimit);
+  const showCalls = tasks.length === 0 && coordinationCalls.length > 0;
   const done = run.nodes.filter((node) => node.status === 'completed').length;
   const failed = run.nodes.filter((node) => node.status === 'failed').length;
   const identity = <span className="monitor-coordinator-identity" data-brand={brandOf(coordinator?.agentId ?? 'codex')}>
@@ -45,10 +47,8 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
         </button> : identity}
         {latest?.status === 'running' && <MonitorStatus state="running" />}
       </div>
-      <div className="monitor-objective">
-        <p className="monitor-muted">当前总体任务</p>
+      <div className="monitor-objective" aria-label="当前总体任务">
         <h4 title={run.title}>{run.title}</h4>
-        {summary && <p className="monitor-objective-summary" title={summary}>{summary}</p>}
         {run.planFailure && <p className="monitor-objective-failure" title={run.planFailure.message}>{run.planFailure.message}</p>}
       </div>
       <header className="monitor-task-heading">
@@ -60,27 +60,31 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
         </RoundedSelect>}
       </header>
       <div className="monitor-task-list">
-        {shown.slice(0,taskLimit).map((task) => {
-          const names = task.dependencies.map((id) => taskNames.get(id) ?? id);
-          const flow = 'task:' + task.id;
-          return <button type="button" className="monitor-task" data-state={task.state} data-brand={brandOf(task.agentId ?? task.type)}
-            data-flow-row={flow}
-            key={task.id} onClick={() => onTask(task)} aria-label={(task.node ? '查看任务日志 · ' : '查看拆解草案 · ') + task.title}>
-            {task.agentId && <span className="monitor-port monitor-port-target" data-flow-end={flow} aria-hidden="true" />}
-            <span className="monitor-task-description">
-              <strong title={task.title}>{task.title}</strong>
-              <span className="monitor-task-meta">
-                <span className="monitor-task-owner" title={task.type + ' · ' + task.agentLabel}>
-                  <i aria-hidden="true" />{task.type} · {task.agentLabel}
+        {visibleTasks.length > 0 && <ol className="monitor-task-rail" role="list" aria-label="子任务顺序（依赖关系以任务标注为准）">
+          {visibleTasks.map((task) => {
+            const names = task.dependencies.map((id) => taskNames.get(id) ?? id);
+            const flow = 'task:' + task.id;
+            return <li className="monitor-task-rail-item" data-task-state={task.state} key={task.id}>
+              <span className="monitor-task-rail-dot" data-flow-end={task.agentId ? flow : undefined} aria-hidden="true" />
+              <button type="button" className="monitor-task" data-state={task.state} data-brand={brandOf(task.agentId ?? task.type)}
+                data-flow-row={flow}
+                onClick={() => onTask(task)} aria-label={(task.node ? '查看任务日志 · ' : '查看拆解草案 · ') + task.title}>
+                <span className="monitor-task-description">
+                  <strong title={task.title}>{task.title}</strong>
+                  <span className="monitor-task-meta">
+                    <span className="monitor-task-owner" title={task.type + ' · ' + task.agentLabel}>
+                      <i aria-hidden="true" />{task.type} · {task.agentLabel}
+                    </span>
+                    {names.length > 0 && <span className="monitor-task-dependencies" title={'依赖 ' + names.join('、')}>
+                      <GitBranch aria-hidden="true" /><span>前置 {names.length}</span>
+                    </span>}
+                  </span>
                 </span>
-                {names.length > 0 && <span className="monitor-task-dependencies" title={'依赖 ' + names.join('、')}>
-                  <GitBranch aria-hidden="true" /><span>依赖 {names.join('、')}</span>
-                </span>}
-              </span>
-            </span>
-            <MonitorStatus state={task.state} label={task.statusLabel} />
-          </button>;
-        })}
+                <MonitorStatus state={task.state} label={task.statusLabel} />
+              </button>
+            </li>;
+          })}
+        </ol>}
         {shown.length > taskLimit && <button type="button" className="monitor-reveal monitor-reveal-port"
           onClick={() => setTaskLimit((visible) => visible + 8)}>
           显示更多任务（{shown.length - taskLimit}）
@@ -88,14 +92,18 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
             data-flow-end-group={JSON.stringify(shown.slice(taskLimit).filter(task => task.agentId).map(task => 'task:' + task.id))} />
         </button>}
         {tasks.length > 0 && shown.length === 0 && <div className="monitor-empty">没有符合条件的子任务。<button type="button" className="monitor-inline-action" onClick={() => setFilter('all')}>显示全部</button></div>}
-        {tasks.length === 0 && coordinationCalls.map((call) => <button type="button" className="monitor-task" data-state={call.status} data-flow-row={'call:' + call.id}
-          data-brand={brandOf(call.agentId)} key={call.id} onClick={() => onCall(call)} aria-label={'查看调用日志 · ' + call.title}>
-          <span className="monitor-port monitor-port-target" data-flow-end={'call:' + call.id} aria-hidden="true" />
-          <span className="monitor-task-description">
-            <strong>{call.title}</strong><span className="monitor-task-owner">{callRoles[call.role]} · {call.agentLabel}</span>
-          </span>
-          <MonitorStatus state={call.status} label={call.status === 'completed' ? '已返回' : undefined} />
-        </button>)}
+        {showCalls && <ol className="monitor-task-rail" role="list" aria-label="编排调用记录">
+          {coordinationCalls.map((call) => <li className="monitor-task-rail-item" data-task-state={call.status} key={call.id}>
+            <span className="monitor-task-rail-dot" data-flow-end={'call:' + call.id} aria-hidden="true" />
+            <button type="button" className="monitor-task" data-state={call.status} data-flow-row={'call:' + call.id}
+              data-brand={brandOf(call.agentId)} onClick={() => onCall(call)} aria-label={'查看调用日志 · ' + call.title}>
+              <span className="monitor-task-description">
+                <strong>{call.title}</strong><span className="monitor-task-owner">{callRoles[call.role]} · {call.agentLabel}</span>
+              </span>
+              <MonitorStatus state={call.status} label={call.status === 'completed' ? '已返回' : undefined} />
+            </button>
+          </li>)}
+        </ol>}
         {tasks.length === 0 && coordinationCalls.length === 0 && <p className="monitor-empty">等待生成任务图</p>}
       </div>
       <MonitorOutlets onOpen={onDelivery} />

@@ -138,6 +138,7 @@ export interface RunFacts {
   reviewPlan?: boolean;
   requireDeliverables?: boolean;
   planCheckingAt?: string;
+  planCheckpointHash?: string;
   planDraft?: { revision: string; at: string };
   plannerAgentId?: string;
   implementAgentId?: string;
@@ -412,7 +413,7 @@ export type OrchestratorEvent =
       message: string;
       issues?: PlanIssue[];
     })
-  | (BaseEvent & { type: 'plan.checking'; agentId: string })
+  | (BaseEvent & { type: 'plan.checking'; agentId: string; checkpointHash?: string })
   | (BaseEvent & { type: 'plan.drafted'; revision: string })
   | (BaseEvent & { type: 'run.paused' })
   | (BaseEvent & { type: 'run.resumed' })
@@ -671,6 +672,7 @@ export interface RunView {
   acceptanceCases?: AcceptanceCase[];
   reviewPlan?: boolean;
   planCheckingAt?: string;
+  planReviewRecoverable?: boolean;
   planDraft?: { revision: string; at: string };
   /** 已完成节点占比，读时算 */
   progress: number;

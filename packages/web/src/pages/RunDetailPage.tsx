@@ -314,7 +314,11 @@ function LocalRunDetail() {
                   <h2 className="text-sm font-semibold text-ink">规划 Agent 输出</h2>
                   <p className="mt-0.5 text-xs leading-5 text-muted">
                     {run.status === 'paused'
-                      ? '任务拆解已暂停。点击顶部的继续按钮重新拆解。'
+                      ? run.planReviewRecoverable
+                        ? '任务图已保存，核对已暂停。点击继续可恢复核对。'
+                        : run.planCheckingAt
+                          ? '任务图曾进入核对，但旧版未保存草稿。点击继续将重新生成任务图。'
+                          : '任务图生成已暂停。点击继续可重新拆解。'
                       : planFailure
                         ? failureText(planFailure)
                         : run.planCheckingAt ? '正在核对需求覆盖、依赖和验收条件。' : '正在生成任务图。Agent 输出会实时出现在下方。'}

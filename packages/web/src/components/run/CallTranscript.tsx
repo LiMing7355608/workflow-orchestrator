@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { modelLabel } from '../agents/AgentModelField';
 import { compactOutput, replyFromOutput } from '../../lib/agent-output';
 import { fetchAgentActivity } from '../../lib/api';
-import { outputTimes } from '../../lib/live-run-output';
+import { callObservation } from '../../lib/call-observation';
 import { phaseLabel, toolDuration } from './event-display';
 import { formatDateTime } from '../../lib/format';
 import { eventToolLabel } from '../../lib/workflow-meta';
@@ -30,7 +30,7 @@ export function CallTranscript({ initial, run, onShowAll, allLabel = '编排器�
     item.kind && (initial.nodeId ? item.nodeId === initial.nodeId : !item.nodeId) &&
     (item.agent === call.agentLabel || item.agent === call.agentId) &&
     item.at >= call.startedAt && (!call.finishedAt || item.at <= call.finishedAt));
-  const {first,last}=outputTimes(output);
+  const observed = callObservation(call, output, source === 'live');
   const reply = replyFromOutput(output);
   const emitted = compactOutput(output, 'message').filter(e => e.kind === 'text');
   const final = output.filter(e => e.kind === 'result').at(-1)?.message;
@@ -52,7 +52,15 @@ export function CallTranscript({ initial, run, onShowAll, allLabel = '编排器�
         <time dateTime={call.startedAt}>{formatDateTime(call.startedAt)}</time>
         {call.finishedAt && <>到 <time dateTime={call.finishedAt}>{formatDateTime(call.finishedAt)}</time></>}
       </p>
-      <p className="mt-1 text-[11px] text-muted">首个公开输出：{first ? formatDateTime(first) : '尚未收到'} · 最近活动：{last ? formatDateTime(last) : '暂无记录'}</p>
+      <dl className="mt-2 grid gap-x-4 gap-y-1 text-[11px] text-muted md:grid-cols-2" aria-label="调用与进展">
+        <div className="flex flex-wrap gap-x-1"><dt>调用</dt><dd className="font-medium text-ink">{observed.status}</dd></div>
+        <div className="flex flex-wrap gap-x-1"><dt>最近可见进展</dt><dd>{observed.lastProgress
+          ? <time dateTime={observed.lastProgress}>{formatDateTime(observed.lastProgress)}</time>
+          : '尚无公开正文或工具事件'}</dd></div>
+        {observed.process && <div className="flex flex-wrap gap-x-1"><dt>最近进程报告</dt><dd>{observed.process.label} ·{' '}
+          <time dateTime={observed.process.at}>{formatDateTime(observed.process.at)}</time></dd></div>}
+      </dl>
+      <p className="mt-1.5 text-[11px] text-muted">调用返回不代表产物通过验收。</p>
       <CollapsibleText text={call.role === 'plan' ? run.goal : call.description} lines={3}
         className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-muted" />
     </div>

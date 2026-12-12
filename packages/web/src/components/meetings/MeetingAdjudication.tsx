@@ -1,10 +1,10 @@
-import { adjudicationEvidence } from './decision-desk';
-import { ClipboardCheck, MessageSquarePlus, Scale } from 'lucide-react';
+import { adjudicationRecords } from './decision-desk';
+import { ChevronDown, ClipboardCheck, MessageSquarePlus, Scale } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { submitMeetingAdjudication } from '../../lib/api';
 import type { MeetingAdjudication as Batch, MeetingView } from '../../types/operations';
 import { Badge } from '../ui/Badge';
-import { Button } from '../ui/Button';
+import { Button, buttonStyles } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { EmptyState } from '../ui/EmptyState';
 import { MarkdownText } from '../ui/MarkdownDocument';
@@ -57,7 +57,6 @@ function DecisionForm({ batch, room, busy, onSaved }: { batch: Batch; room: Meet
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
-  const evidence = adjudicationEvidence(room, batch);
   const remaining = batch.questions.filter((question) => !answers[question.id]?.trim()).length;
 
   async function send(event: FormEvent<HTMLFormElement>) {
@@ -82,7 +81,9 @@ function DecisionForm({ batch, room, busy, onSaved }: { batch: Batch; room: Meet
     <ol className="divide-y divide-line">
       {batch.questions.map((question, index) => {
         const field = 'adjudication-' + question.id;
-        const links = evidence.filter(({ id }) => question.evidenceIds.includes(id));
+        const links = adjudicationRecords(room, batch, question);
+        const count = links.filter(({ kind }) => kind !== 'context').length;
+        const hasMaterial = links.some(({ kind }) => kind === 'material');
         return <li className="decision-question studio-panel-padded" key={question.id}>
           <div className="flex items-start gap-2.5">
             <span className="decision-index" aria-hidden="true">{index + 1}</span>
@@ -90,13 +91,18 @@ function DecisionForm({ batch, room, busy, onSaved }: { batch: Batch; room: Meet
               <h3 className="text-sm font-semibold text-ink [overflow-wrap:anywhere]">{question.title}</h3>
               <MarkdownText text={question.question} />
               {question.context && <MarkdownText text={question.context} className="decision-context" />}
-              {links.length > 0 && <details className="text-xs text-muted">
-                <summary className="cursor-pointer text-accent">查看依据 · {links.length} 项</summary>
-                <dl className="mt-1 space-y-2">
-                  {links.map((link) => <div key={link.id}><dt className="font-medium">{link.label}</dt>
-                    <dd className="mt-0.5 [overflow-wrap:anywhere]">{link.excerpt}</dd></div>)}
+              {links.length > 0 && <details className="group space-y-2 text-xs text-muted">
+                <summary className={buttonStyles({ variant: 'secondary', size: 'sm', className: 'cursor-pointer list-none [&::-webkit-details-marker]:hidden' })}>
+                  {count ? `查看依据 · ${count} 项` : '查看议题背景'}
+                  <ChevronDown aria-hidden="true" className="size-3 transition-transform group-open:rotate-180" />
+                </summary>
+                {!hasMaterial && <p>{count ? '暂无补充材料，角色意见不等于已验证事实。' : '仅有原始议题，尚无补充材料。'}</p>}
+                <dl className="space-y-2 border-l border-line pl-3">
+                  {links.map((link) => <div key={link.key}><dt className="font-medium text-ink">{link.label}</dt>
+                    <dd className="mt-0.5 whitespace-pre-line [overflow-wrap:anywhere]">{link.text}</dd></div>)}
                 </dl>
               </details>}
+              {!links.length && <p className="text-xs text-muted">暂无本题关联依据。</p>}
             </div>
           </div>
           {question.recommendation && <aside className="decision-recommendation" aria-label={question.title + '的推荐回复'}>

@@ -25,7 +25,7 @@ import {
 } from './project-files.js';
 
 const INDEX_DIR = '.project-runs';
-type RunLocation = { workspaceRoot?: string; deleted?: true };
+type RunLocation = { workspaceRoot?: string; deleted?: true; createdHere?: true };
 
 export interface RunStoreOptions {
   /** 分片参数，只覆盖需要的项 */
@@ -165,13 +165,18 @@ export class RunStore {
     return location?.deleted ? undefined : location?.workspaceRoot;
   }
 
-  async registerProjectRun(runId: string, workspaceRoot: string): Promise<void> {
+  wasCreatedHere(runId: string): boolean {
+    const location = this.locations.get(runId);
+    return location?.createdHere === true && !location.deleted;
+  }
+
+  async registerProjectRun(runId: string, workspaceRoot: string, createdHere = false): Promise<void> {
     const existing = this.locations.get(runId);
     if (existing?.deleted || (existing && existing.workspaceRoot !== workspaceRoot)) {
       throw new Error('运行编号已占用');
     }
     await projectRunPath(workspaceRoot, runId, 'events.jsonl');
-    const location = { workspaceRoot };
+    const location: RunLocation = { workspaceRoot, ...(createdHere || existing?.createdHere ? { createdHere: true } : {}) };
     await this.writeLocation(runId, location);
     this.locations.set(runId, location);
   }

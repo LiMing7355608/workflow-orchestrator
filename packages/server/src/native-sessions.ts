@@ -18,6 +18,11 @@ export interface SessionCleanup {
 
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
+export function supportsSessionCleanup(ref: NativeSession, agent: AgentProfile | undefined): boolean {
+  return UUID.test(ref.sessionId) && (ref.agentId === 'codex' || ref.agentId === 'dsh-acp' ||
+    agent?.transport === 'codex-app-server' || agent?.transport === 'dsh-sdk' || agent?.transport === 'claude-sdk');
+}
+
 /** Remove exact owned session directories from the Harness v4 store. */
 export async function removeHarnessSessions(root: string, ids: Set<string>): Promise<number> {
   try {

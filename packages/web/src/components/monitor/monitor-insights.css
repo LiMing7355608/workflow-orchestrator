@@ -1,0 +1,64 @@
+.monitor-insight-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap-3);
+  align-items: stretch;
+  margin-block-end: var(--gap-3);
+}
+.monitor-insight-card {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: minmax(1.25rem, auto) 1fr auto;
+  gap: var(--gap-3);
+  padding: var(--gap-3) var(--gap-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-studio);
+  box-shadow: var(--shadow-panel);
+}
+.monitor-insight-card > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .2rem var(--gap-2);
+}
+.monitor-insight-card h3, .monitor-insight-stats dt {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+}
+.monitor-insight-card h3 { margin: 0; font-size: 13px; font-weight: 650; }
+.monitor-insight-card header > span, .monitor-insight-card footer > span {
+  color: var(--color-muted);
+  font-size: 11px;
+}
+.monitor-insight-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
+.monitor-insight-stats > div { min-width: 0; padding-inline: .65rem; }
+.monitor-insight-stats > div:first-child { padding-inline-start: 0; }
+.monitor-insight-stats > div:last-child { padding-inline-end: 0; }
+.monitor-insight-stats > div + div { border-inline-start: 1px solid var(--color-line); }
+.monitor-insight-stats dt { color: var(--color-muted); font-size: 11px; line-height: 1.3; min-height: 1.7em; }
+.monitor-insight-stats dt svg { flex: none; }
+.monitor-insight-stats dd {
+  margin: .26rem 0 0;
+  color: var(--color-ink);
+  font-size: 21px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.monitor-insight-stats dd[data-issue] { color: var(--color-danger); }
+.monitor-insight-card footer { display: grid; gap: .3rem; align-content: start; }
+.monitor-insight-meter { width: 100%; height: 4px; display: block; }
+.monitor-insight-meter::-webkit-meter-bar { height: 4px; background: var(--color-line); border: 0; border-radius: 4px; }
+.monitor-insight-meter::-webkit-meter-optimum-value { background: var(--color-accent); border-radius: 4px; }
+.monitor-insight-mix, .monitor-insight-track {
+  height: 4px; overflow: hidden; border-radius: 4px; background: var(--color-line);
+}
+.monitor-insight-mix { background: color-mix(in srgb, var(--color-accent) 25%, var(--color-surface)); }
+.monitor-insight-mix > span, .monitor-insight-track > span { display: block; height: 100%; background: var(--color-accent); }
+@media (max-width: 960px) {
+  .monitor-insight-grid { grid-template-columns: minmax(0, 1fr); }
+}

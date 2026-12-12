@@ -1,0 +1,87 @@
+/* One shared timeline marker and incoming connector anchor per row. */
+.monitor-task-rail {
+  --task-axis: 1.08rem;
+  --task-rail-line: #dce5f1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.monitor-task-rail-item {
+  position: relative;
+  min-width: 0;
+  --task-dot: #9caabd;
+}
+.monitor-task-rail-item:not(:first-child)::before,
+.monitor-task-rail-item:not(:last-child)::after {
+  position: absolute;
+  z-index: 1;
+  left: calc(var(--task-axis) - .5px);
+  width: 1px;
+  background: var(--task-rail-line);
+  content: "";
+  pointer-events: none;
+}
+.monitor-task-rail-item::before { inset-block: 0 50%; }
+.monitor-task-rail-item::after { inset-block: 50% 0; }
+
+.monitor-task-rail .monitor-task {
+  isolation: isolate;
+  padding-inline-start: 1.78rem;
+}
+.monitor-task-rail-item:not(:last-child) .monitor-task {
+  border-bottom-color: #eef1f6;
+}
+.monitor-task-rail .monitor-task:focus-visible {
+  outline-offset: -2px;
+}
+.monitor-task-rail-dot {
+  position: absolute;
+  z-index: 4;
+  left: var(--task-axis);
+  top: 50%;
+  width: .37rem;
+  height: .37rem;
+  border-radius: 50%;
+  background: var(--task-dot);
+  box-shadow: 0 0 0 2px white;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.monitor-task-rail-item[data-task-state=completed] { --task-dot: #448764; }
+.monitor-task-rail-item[data-task-state=failed] { --task-dot: #bc536a; }
+.monitor-task-rail-item:is([data-task-state=waiting],[data-task-state=interrupted]) { --task-dot: #a87937; }
+.monitor-task-rail-item[data-task-state=running] { --task-dot: #476ecc; }
+.monitor-task-rail-item[data-task-state=running] .monitor-task-rail-dot {
+  box-shadow: 0 0 0 3px #dfe9ff;
+}
+/* Lift only the painted surface so the button, real connector, and list never move. */
+.monitor-task-rail .monitor-task[data-state=running]::before {
+  position: absolute;
+  z-index: -1;
+  inset: 2px .18rem 2px .64rem;
+  border: 1px solid #cadafa;
+  border-radius: 8px;
+  background: linear-gradient(120deg, #f4f8ff, #fcfdff 84%);
+  box-shadow: 0 2px 5px #3156a21c;
+  content: "";
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .monitor-task-rail .monitor-task[data-state=running]::before {
+    animation: monitor-task-breathe 2.8s ease-in-out infinite;
+  }
+  @keyframes monitor-task-breathe {
+    0%,100% { opacity: .75; }
+    50% { opacity: 1; }
+  }
+}
+@media (forced-colors: active) {
+  .monitor-task-rail-item::before, .monitor-task-rail-item::after {
+    border-inline-start: 1px solid GrayText;
+  }
+  .monitor-task-rail-dot { border: 1px solid ButtonText; }
+  .monitor-task-rail .monitor-task[data-state=running]::before { border-color: Highlight; }
+}
+
+/* Unused source anchors keep their geometry without adding visible dots. */
+.monitor-topology-quiet .monitor-agent-job-row:not([data-state=running]):not([data-state=failed]):not(:hover):not(:focus-visible) > .monitor-port-source { opacity: 0; }

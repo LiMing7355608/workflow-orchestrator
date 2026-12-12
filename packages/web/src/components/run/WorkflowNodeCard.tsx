@@ -8,11 +8,11 @@ import type { WorkflowNode } from '../../types/workflow';
 import { AgentChip } from '../agents/AgentChip';
 import { NodeTimes } from './TaskBreakdown';
 
-export const NODE_WIDTH = 284;
-export const NODE_HEIGHT = 116;
+export const NODE_WIDTH = 266;
+export const NODE_HEIGHT = 92;
 export const EXPANDED_HEIGHT = 218;
 export const COMPACT_WIDTH = 234;
-export const COMPACT_HEIGHT = 82;
+export const COMPACT_HEIGHT = 65;
 
 export interface WorkflowNodeData extends Record<string, unknown> {
   node: WorkflowNode;
@@ -40,7 +40,7 @@ export const WorkflowNodeCard = memo(function WorkflowNodeCard({ data, selected 
       state === 'running' && !selected && 'border-accent/55',
     )} style={{ width, height, '--step-tint': typeMeta.color } as CSSProperties}>
       <Handle type="target" position={Position.Top} className="!size-1.5 !border-0 !bg-line-strong" />
-      <div className="flex h-full min-w-0 flex-col gap-1 px-3 py-2">
+      <div className="workflow-card-body flex h-full min-w-0 flex-col gap-1 px-3 py-2">
         <div className="flex items-center gap-1.5">
           <span className="workflow-step-glyph" aria-hidden="true"><Icon className="size-3.5" /></span>
           <span className="text-[10px] font-semibold text-muted">{typeMeta.label}</span>
@@ -60,7 +60,7 @@ export const WorkflowNodeCard = memo(function WorkflowNodeCard({ data, selected 
           <AgentChip agentId={node.agentId} label={node.type === 'route' ? '编排器' : node.agent} className="min-w-0" iconClassName="size-3" />
           {node.durationMs !== undefined && <span className="shrink-0 tabular-nums">{formatDuration(node.durationMs)}</span>}
         </div>}
-        <NodeTimes node={node} compact={!expanded} />
+        {expanded && <NodeTimes node={node} />}
         {expanded && <div className="mt-auto flex min-h-0 flex-col gap-1.5 border-t border-line pt-2">
           <p className="line-clamp-2 break-words text-[10px] leading-[13px] text-muted" title={node.failureReason ?? node.description}>{node.failureReason || node.description}</p>
           {paths.length > 0 && <p className="flex min-w-0 items-center gap-1.5 text-[10px] text-muted" title={paths.join(' · ')}>

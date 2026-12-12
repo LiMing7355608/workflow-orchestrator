@@ -46,3 +46,15 @@ it('CodeBuddy streams only explicitly public text blocks and reconciles full mes
   p.push(JSON.stringify({type:'assistant',_messageId:'message-id',message:{content:[{type:'text',text:'alpha beta'}]}})+'\n');
   expect(chunks.map(x=>JSON.parse(x).message.content[0].text)).toEqual(['alpha',' beta']);
 });
+
+it('OpenCode unrecognized tool states remain observable without claiming progress', () => {
+  const events: Array<[string, boolean]> = [];
+  const stream = new OpenCodePublicStream((line, progress) => {events.push([line, progress]);});
+  for (const status of ['pending', 'running', 'completed', 'error']) {
+    stream.push(JSON.stringify({type:'tool_use',part:{tool:'Read',callID:'fixture',state:{status}}}) + '\n');
+  }
+  expect(events.map(([line, progress]) => [JSON.parse(line).part.toolPhase, progress])).toEqual([
+    [undefined,false], ['tool_started',true], ['tool_completed',true], ['tool_failed',true],
+  ]);
+  expect(stream.terminal).toBeUndefined();
+});

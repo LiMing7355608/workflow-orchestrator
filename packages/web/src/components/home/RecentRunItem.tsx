@@ -25,10 +25,9 @@ export function RecentRunItem({ run, demo = false }: { run: WorkflowRunSummary; 
       className="group flex items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-subtle/50"
     >
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[12px] font-medium text-ink">
+        <p className="truncate text-[12px] font-medium text-ink" title={run.title}>
           {run.title}
         </p>
-        <p className="mt-0.5 truncate text-[10px] text-muted">{run.summary}</p>
       </div>
 
       <RunStatusBadge status={run.status} className="max-[800px]:hidden" />

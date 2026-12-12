@@ -161,6 +161,10 @@ export class SpecInterviews {
     return this.records.get(id)?.workspaceRoot;
   }
 
+  nativeSessionIds(): string[] {
+    return [...this.records.values()].flatMap((record) => record.nativeSessionIds ?? []);
+  }
+
   sessionsOf(id: string) {
     const session = this.records.get(id);
     return (session?.nativeSessionIds ?? []).map((sessionId) => ({ agentId: session!.agentId, sessionId }));

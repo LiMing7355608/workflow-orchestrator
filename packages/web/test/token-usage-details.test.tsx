@@ -19,3 +19,42 @@ it('shows unknown as a dash and observed zero as zero, with coverage rather than
   expect(renderToStaticMarkup(<MonitorMetrics usage={usage} calls={[]} available />)).toContain('有总量 1 / 2 次');
   expect(renderToStaticMarkup(<TokenUsageDetails usage={{tracked:0,reported:0,totalsReported:0,rows:[]}} nodes={[]} onNode={()=>{}} />)).toContain('暂无上报记录');
 });
+
+it('puts unsupported and missing usage in distinct states, not a false zero', () => {
+  expect(renderToStaticMarkup(<MonitorMetrics calls={[]} available={false} />)).toContain('用量记录未读取');
+  expect(renderToStaticMarkup(<MonitorMetrics calls={[]} available usage={{tracked:0,reported:0,totalsReported:0,rows:[]}} />))
+    .toContain('本次运行没有用量采集记录');
+  expect(renderToStaticMarkup(<MonitorMetrics calls={[]} available usage={{tracked:1,reported:0,totalsReported:0,rows:[]}} />))
+    .toContain('客户端未上报 Token');
+});
+
+it('shows meaningful breakdown even without a total, and keeps reasoning/cache separate', () => {
+  const view = renderToStaticMarkup(<MonitorMetrics calls={[]} available usage={{
+    tracked: 2, reported: 1, totalsReported: 0, rows: [],
+    fields: { input: { reported: 1, subtotal: 900 }, cacheRead: { reported: 1, subtotal: 0 } },
+  }} />);
+  expect(view).toContain('已上报用量明细，暂无总量');
+  expect(view).toContain('>900<');
+  expect(view).toContain('>0<');
+  expect(view).toContain('缓存读取');
+  expect(view).not.toContain('执行时长中位数');
+});
+
+it('draws an input/output mix only when both fields cover the same full call set', () => {
+  const base = { tracked: 2, reported: 2, totalsReported: 1, rows: [] };
+  const fields = { input: { reported: 2, subtotal: 80 }, output: { reported: 2, subtotal: 20 } };
+  expect(renderToStaticMarkup(<MonitorMetrics calls={[]} available usage={{ ...base, fields }} />))
+    .toContain('aria-label="输入 80，输出 20"');
+  expect(renderToStaticMarkup(<MonitorMetrics calls={[]} available usage={{ ...base, fields: { ...fields, output: { ...fields.output, reported: 1 } } }} />))
+    .not.toContain('monitor-insight-mix');
+});
+
+it('counts a structured tool invocation once across its lifecycle, and leaves no capture unknown', () => {
+  const event = { at: '2026-12-11T03:00:00Z', message: 'read', type: 'agent' as const, kind: 'tool' as const, toolCallId: 'tool-1', agent: 'a' };
+  const view = renderToStaticMarkup(<MonitorMetrics calls={[]} available events={[
+    { ...event, id: '1', toolPhase: 'tool_started' },
+    { ...event, id: '2', toolPhase: 'tool_completed' },
+  ]} />);
+  expect(view).toMatch(/已观测工具调用<\/dt><dd>1<\/dd>/);
+  expect(renderToStaticMarkup(<MonitorMetrics calls={[]} available />)).toMatch(/已观测工具调用<\/dt><dd>—<\/dd>/);
+});
