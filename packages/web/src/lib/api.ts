@@ -1,5 +1,5 @@
 import type { AgentProfile, ModelDirectory, ModelProvider, ModelProviderSettings } from '../types/agent';
-import type { ActivityView, AgentPreferenceRole, AgentPreferences, BlackboardView, InterviewSummary, InterviewView, MeetingSettings, MeetingSummary, MeetingView, PlanDraftView, RoleDialogueView, RunRole, SessionCleanup, SessionControlsView } from '../types/operations';
+import type { ActivityView, AgentPreferenceRole, AgentPreferences, BlackboardView, InterviewSummary, InterviewView, MeetingSettings, MeetingSummary, MeetingView, PlanDraftView, TokenUsagePage, RoleDialogueView, RunRole, SessionCleanup, SessionControlsView } from '../types/operations';
 import type {
   AmendmentRejection,
   ConversationEntry,
@@ -224,11 +224,20 @@ export function saveModelPool(total: number, perModel: number) {
     { method:'PUT', body:JSON.stringify({ total, perModel }) });
 }
 
-export function fetchAgentActivity(runId?: string, activeOnly = false) {
+export function fetchAgentActivity(runId?: string, activeOnly = false, compactUsage = false) {
   const params = new URLSearchParams();
   if (runId) params.set('runId', runId);
   if (activeOnly) params.set('active', 'true');
+  if (compactUsage) params.set('usageRows','none');
   return requestJson<ActivityView>('/api/agents/activity?' + params);
+}
+
+export function fetchRunTokenUsage(
+  id: string, filters: {agentId?:string;nodeId?:string;status?:string;after?:string}, signal?: AbortSignal,
+) {
+  const params = new URLSearchParams();
+  for (const [key,value] of Object.entries(filters)) if(value) params.set(key,value);
+  return requestJson<TokenUsagePage>('/api/runs/' + encodeURIComponent(id) + '/token-usage?' + params,{signal});
 }
 
 export function fetchAgentModels(id: string, refresh = false, workspaceRoot?: string, model?: string) {

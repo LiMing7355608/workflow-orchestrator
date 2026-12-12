@@ -16,6 +16,7 @@ await Promise.all([mkdir(profile), mkdir(data), mkdir(project)]);
 
 const graphId='run-desktop-design-fixture';
 const insightId='run-desktop-insight-fixture';
+const historyId='run-desktop-history-fixture';
 const denseId='run-desktop-dense-workflow';
 const longId='run-desktop-layered-workflow';
 const at=new Date().toISOString();
@@ -48,7 +49,9 @@ await writeFile(join(data,'events.jsonl'),[
  {type:'node.completed',at,runId:insightId,nodeId:'core'},
  {type:'node.started',at,runId:insightId,nodeId:'render'},
  {type:'agent.usage',at,runId:insightId,record:{id:'tracked-core',agentId:'dsh-sdk',nodeId:'core',title:'带上报的完成调用',startedAt:at,finishedAt:at,status:'completed',source:'dsh-sdk',tokens:{input:1280,output:20,total:1300,cacheRead:400}}},
- {type:'agent.usage',at,runId:insightId,record:{id:'tracked-render',agentId:'claude',nodeId:'render',title:'尚未上报的运行调用',startedAt:at,status:'pending'}},
+ {type:'agent.usage',at,runId:insightId,record:{id:'tracked-render',agentId:'claude',nodeId:'render',title:'尚未上报的运行调用',startedAt:at,status:'pending'}}, {type:'run.created',at,runId:historyId,run:{id:historyId,title:'历史调用 · 隔离测试',summary:'历史分页',goal:'验证早期记录',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(nodes),nodes}},
+ {type:'agent.usage',at,runId:historyId,record:{id:'old-failure',agentId:'archived-provider',nodeId:'core',title:'较早失败调用',startedAt:at,finishedAt:at,status:'failed',tokens:{total:7}}},
+ ...Array.from({length:400},(_,i)=>({type:'agent.usage',at,runId:historyId,record:{id:'recent-'+i,agentId:'claude',nodeId:'render',title:'近期调用 '+i,startedAt:at,finishedAt:at,status:'completed',tokens:{total:1}}})),
 ].map(event=>JSON.stringify(event)+'\n').join(''));
 
 const reviewId = 'run-desktop-review-retry';
@@ -223,6 +226,17 @@ for(const [name,path,selector] of cases) {
    await sleep(width===1440?425:180);
    assert(await noOverflow(),name+' page overflow at '+width);
    assert(await evaluate('document.querySelector("main")?.scrollWidth <= document.querySelector("main")?.clientWidth + 2'),name+' workspace overflow at '+width);
+   if (name==='home' && process.argv.includes('after')) {
+     const states = await evaluate(`[...document.querySelectorAll('[data-workspace=home] [data-run-state]')].map(link => ({
+       href:new URL(link.href).searchParams.get('status'), width:link.getBoundingClientRect().width,
+       height:link.getBoundingClientRect().height
+     }))`);
+     assert.equal(states.length,6,'home must present one link for each of the six run states');
+     assert.equal(new Set(states.map(x=>x.href)).size,6,'home status filters are duplicated');
+     assert(states.every(x=>x.href && x.width>0 && x.height>=32),'a status filter is not usable at '+width);
+     assert.equal(await evaluate(`document.querySelectorAll('nav[aria-label="主导航"] [aria-current=page]').length`),1);
+     assert(await evaluate('document.querySelectorAll("[data-home-recent] [data-recent-run]").length<=5'),'recent list is not bounded');
+   }
    if (name==='monitor' && process.argv.includes('after') && width===900) {
      assert(await evaluate('Array.from(document.querySelectorAll(".monitor-outlet-port")).every(x => getComputedStyle(x).display === "none")'));
      assert(await evaluate('Array.from(document.querySelectorAll(".monitor-outlet-jump")).some(x => getComputedStyle(x).display !== "none")'));
@@ -237,13 +251,19 @@ for(const [name,path,selector] of cases) {
        assert(right.y>=left.bottom && Math.abs(right.x-left.x)<1,'insight panels did not stack evenly');
      }
    }
-   if(width===1440 || width===900 && ['graph','graph-layered','graph-dense','monitor','meetings','monitor-insights'].includes(name)){
+   if(width===1440 || width===900 && ['home','graph','graph-layered','graph-dense','monitor','meetings','monitor-insights'].includes(name)){
     const pic=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
     await writeFile(join(output,name+'-'+width+'.png'),Buffer.from(pic.data,'base64'));
    }
   }
 
   if(captureOnly) { console.log("UI_PAGE_OK",name); continue; }
+  if (name==='home' && process.argv.includes('after')) {
+    const stateLink='[data-workspace=home] a[data-run-state][href*="status=failed"]';
+    assert(await click(stateLink),'failure filter is not actionable');
+    await until(()=>evaluate('location.pathname==="/runs" && new URL(location.href).searchParams.get("status")==="failed"'),'home status filter did not open matching records');
+  }
+
   if (name==='records' && process.argv.includes('after')) {
     await until(()=>hasText('桌面视觉验收 · 并行任务与汇流'),'archived fixture missing from run history');
     assert(!(await hasText('## 视觉测试专用摘要')),'raw Markdown leaked into the run list');
@@ -454,6 +474,65 @@ if (process.argv.includes('after') && !captureOnly) {
     assert.equal((await readFacts()).nodes.find(item=>item.id==='render')?.status,'completed');
     console.log('UI_PAGE_OK completed-node-reset');
   } catch(error){failures.push('guarded reset: '+error.message); console.log('GUARD_DEBUG', await evaluate('JSON.stringify([location.pathname,location.search,document.body.innerText.slice(-1400)])'));}
+  try {
+    await cdp('Page.navigate',{url:base+'/runs/'+historyId+'?view=monitor'});
+    await until(()=>hasText('成功 400 / 401 次 · 99.8%'),'run history counts were trimmed with the timeline');
+    assert(await click('[data-token-usage] summary'));
+    await until(()=>hasText('显示 1–50 / 401 次'),'first full-history page missing');
+    const controls='[data-token-usage]';
+    await button('下一页',controls);
+    await until(()=>hasText('显示 51–100 / 401 次'),'full-history next page missing');
+    const change=async (index,value)=>await evaluate('(()=>{const s=document.querySelectorAll("[data-token-usage] select")['+index+'];if(!s||!Array.from(s.options).some(o=>o.value==='+JSON.stringify(value)+'))return false;s.value='+JSON.stringify(value)+';s.dispatchEvent(new Event("change",{bubbles:true}));return true;})()');
+    assert(await change(0,'archived-provider'));
+    await until(async()=>await hasText('显示 1–1 / 1 次') && await hasText('有总量 1/1 次'),'older provider could not be filtered');
+    assert(await hasText('已上报总量小计 7'));
+    await change(2,'completed');
+    await until(()=>hasText('没有符合筛选条件的调用'),'combined result filter fetched inconsistent data');
+    console.log('UI_PAGE_OK monitor-full-usage-history');
+  } catch(error){failures.push('monitor full history: '+error.message);}
+  try {
+    const install=await cdp('Page.addScriptToEvaluateOnNewDocument',{source:"(()=>{const real=window.fetch;window.fetch=async(...args)=>{const response=await real(...args);if(!response.ok||new URL(String(args[0]),location.href).pathname!=="+JSON.stringify('/api/runs/'+longId)+")return response;const run=await response.json();const row=run.nodes.find(n=>n.id==='step13');if(row){row.status='running';row.startedAt=new Date().toISOString();}return new Response(JSON.stringify(run),{status:200,headers:{'Content-Type':'application/json'}});};})()"});
+    try {
+      await viewport(1440,960);
+      await cdp('Page.navigate',{url:base+'/runs/'+longId+'?view=monitor'});
+      const list='.monitor-task-list[data-task-chain]';
+      await until(()=>has(list+' [data-task-state="running"]'),'running chain fixture not reached');
+      assert.equal(await evaluate('document.querySelectorAll(".monitor-task-list[data-task-chain] button[data-flow-row]").length'),15);
+      assert(await evaluate('!document.querySelector(".monitor-task-list[data-task-chain] .monitor-reveal")'));
+      await until(()=>evaluate('document.querySelector(".monitor-task-list[data-task-chain]").scrollTop > 0'),'running task list did not follow a later node');
+      assert(await evaluate('(()=>{const row=document.querySelector(\'[data-flow-row="task:step13"].monitor-task\');return Boolean(row&&row.closest("li")?.querySelectorAll(".monitor-task-rail-dot").length===1&&!row.querySelector(".monitor-status span,.monitor-task-owner i"));})()'));
+      const lane = '[data-agent-port="claude"] .monitor-agent-jobs[data-agent-chain]';
+      await until(()=>evaluate('(()=>{const l=document.querySelector('+JSON.stringify(lane)+');return l?.scrollTop>0&&Boolean(l.querySelector(\'[data-flow-row="task:step13"][aria-current="step"]\'));})()'),'left agent list did not follow the same running task');
+      assert.equal(await evaluate('document.querySelectorAll('+JSON.stringify(lane+' button[data-flow-row^="task:"]')+').length'),15);
+      await evaluate('document.querySelector('+JSON.stringify(lane)+').dispatchEvent(new WheelEvent("wheel",{deltaY:-50,bubbles:true}))');
+      await until(()=>evaluate('Boolean(document.querySelector(".monitor-task-list[data-task-chain][data-following=false]")) && document.querySelector('+JSON.stringify(lane)+')?.dataset.following==="false"'),'browsing on the left did not pause shared following');
+      await until(()=>evaluate('(()=>{const l=document.querySelector('+JSON.stringify(lane)+');if(!l)return false;const first=l.querySelector(\'[data-flow-row="task:step1"]\');if(!first)return false;const r=first.getBoundingClientRect(),bound=l.getBoundingClientRect();if(l.scrollTop<1||r.top>=bound.top-1&&r.bottom<=bound.bottom+1)return true;l.scrollTo({top:0,behavior:"instant"});return false;})()'),'left history cannot scroll back to the first task');
+      await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+      assert(await click('.monitor-follow-task'));
+      await until(()=>evaluate('document.querySelector(".monitor-task-list[data-task-chain][data-following=true]").scrollTop > 0'),'locate-current did not restore follow');
+      await until(()=>evaluate('(()=>{const l=document.querySelector('+JSON.stringify(lane)+');return l?.scrollTop>0&&l?.dataset.following==="true";})()'),'locate-current did not restore the left chain');
+      assert(await evaluate('getComputedStyle(document.querySelector(".monitor-task-list [data-task-state=running] .monitor-task-description")).transitionDuration.split(",").every(v=>{const n=parseFloat(v);return n*(v.trim().endsWith("ms")?1:1000)<1;})'));
+      await cdp('Emulation.setEmulatedMedia',{features:[]});
+      await viewport(1440,960);
+      await evaluate('(()=>{const l=document.querySelector(".monitor-task-list[data-task-chain]");const p=document.querySelector(".run-monitor-scroll");p.scrollTop += l.getBoundingClientRect().top-p.getBoundingClientRect().top-260;})()');
+      await sleep(420);
+      const routeTracers = '.monitor-connection[data-state=running] .monitor-link-tracer';
+      assert(await evaluate(`document.querySelectorAll(${JSON.stringify(routeTracers)}).length <= 1`),'one task change must not animate several links');
+      assert(await evaluate(`[...document.querySelectorAll(${JSON.stringify(routeTracers)})].every(el=>getComputedStyle(el).animationIterationCount==='1')`),'running link animation loops');
+      await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+      assert(await evaluate(`[...document.querySelectorAll(${JSON.stringify(routeTracers)})].every(el=>getComputedStyle(el).display==='none')`),'running tracer bypasses reduced motion');
+      await cdp('Emulation.setEmulatedMedia',{features:[]});
+      const image=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+      await writeFile(join(output,'monitor-scroll-chain.png'),Buffer.from(image.data,'base64'));
+      console.log('UI_PAGE_OK monitor-task-scroll-chain');
+    } finally {await cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier:install.identifier});}
+  } catch(error){
+    failures.push('monitor task scroll chain: '+error.message);
+    console.log('CHAIN_DEBUG', await evaluate(`JSON.stringify([...document.querySelectorAll('[data-task-chain], [data-agent-chain]')].map(el=>({
+      following:el.dataset.following, height:el.clientHeight, full:el.scrollHeight, top:el.scrollTop,
+      current:el.querySelector('[aria-current=step]')?.dataset.flowRow, rect:el.querySelector('[aria-current=step]')?.getBoundingClientRect().toJSON()
+    })))`));
+  }
 }
 
 console.log('PAGE_ERRORS',JSON.stringify(failures),JSON.stringify(errors));

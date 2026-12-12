@@ -1,13 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { moveNavigationMarker } from './nav-motion';
 import { BrandMark } from './BrandMark';
-import { GitBranch, Plus, Search } from 'lucide-react';
+import { Activity, CircleCheck, CirclePause, FilePenLine, Hand, OctagonAlert, Plus, Search } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { buttonStyles } from '../ui/Button';
 import { cn } from '../../lib/cn';
 import { fetchRuns } from '../../lib/api';
 import type { WorkflowRunSummary } from '../../types/workflow';
 import { matchesNavigation, navigation } from './navigation';
+
+import '../home/workbench-design.css';
+
+const recentStatus = {
+  running: [Activity, '运行中'], waiting_for_boss: [Hand, '待处理'], failed: [OctagonAlert, '失败'],
+  completed: [CircleCheck, '已完成'], paused: [CirclePause, '已暂停'], draft: [FilePenLine, '草稿'],
+} as const;
 
 export function Sidebar({ openShortcuts }: { openShortcuts: () => void }) {
   const { pathname } = useLocation();
@@ -69,9 +76,11 @@ export function Sidebar({ openShortcuts }: { openShortcuts: () => void }) {
       <p>最近运行</p>
       {recent.map((run) => {
         const to = '/runs/' + encodeURIComponent(run.id);
-        return <Link key={run.id} to={to} title={run.title}
+        const [Icon, label] = recentStatus[run.status];
+        return <Link key={run.id} to={to} data-recent-state={run.status} title={run.title + ' · ' + label}
+          aria-label={run.title + ' · ' + label}
           aria-current={pathname === to ? 'page' : undefined}>
-          <GitBranch size={14} strokeWidth={1.7} aria-hidden="true" />
+          <Icon size={14} strokeWidth={1.7} aria-hidden="true" />
           <span>{run.title}</span>
         </Link>;
       })}

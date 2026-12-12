@@ -4,7 +4,7 @@ import { Button } from '../ui/Button';
 import { ReleaseRegression } from './ReleaseRegression';
 
 const messages = {
-  passed: '最终 ZIP 的必过规则均已复验通过。',
+  passed: '整包指纹一致，必过的数据规则均已复验通过。',
   failed: '最终 ZIP 未通过必过规则，即使文件指纹正确也不能视为验收通过。',
   unavailable: '未取得可验证的整包凭证、适用规则或文件。未验证不等于通过。',
   mismatch: '当前 ZIP 与集成凭证不一致，未复验内容。',
@@ -12,16 +12,31 @@ const messages = {
   busy: '已有整包复验在运行，请稍后再试。',
 };
 type Scalar=string|number|boolean|null;
-type Result={status:keyof typeof messages;revision?:string;commit?:string;digest?:string;checks?:Array<{
+export type ReleaseEvidenceReceipt={schema:'workflow-archive-evidence/v1';scope:'archive-json';archiveSha256:string;rulesSha256:string;
+  commit:string;revision:string;checkedAt:string;outcome:'passed'|'failed'|'unavailable';required:number;
+  counts:Record<'passed'|'failed'|'unavailable',number>;behavior:'not-executed';humanApproval:'unchanged';signed:false};
+type Result={evidence?:ReleaseEvidenceReceipt;status:keyof typeof messages;revision?:string;commit?:string;digest?:string;checks?:Array<{
   scenario:string;path:string;field:string;expected:Scalar;actual?:Scalar;blocking:boolean;status:'passed'|'failed'|'unavailable';reason:string;
 }>};
 const label={passed:'通过',failed:'未通过',unavailable:'未验证'};
 
 export function ReleaseContractPanel({runId,revision,hasBaseline=false}:{runId:string;revision:string;hasBaseline?:boolean}) {
   const [busy,setBusy]=useState(false);
-  const [result,setResult]=useState<Result>();
+  const [snapshot,setSnapshot]=useState<{key:string;value:Result}>();
+  const [clipboard,setClipboard]=useState<{key:string;message:string}>();
+  const key=JSON.stringify([runId,revision]);
+  const result=snapshot?.key===key?snapshot.value:undefined;
+  const evidence=result?.evidence?.revision===revision?result.evidence:undefined;
+  function setResult(value:Result|undefined){setSnapshot(value?{key,value}:undefined);}
+  async function copyProof(){
+    if(!evidence)return;
+    try{
+      await navigator.clipboard.writeText(JSON.stringify(evidence,null,2));
+      setClipboard({key,message:'已复制数据复验证据。'});
+    }catch{setClipboard({key,message:'无法复制，可在版本凭证中手动选择。'});}
+  }
   async function check(){
-    setBusy(true);setResult(undefined);
+    setBusy(true);setResult(undefined);setClipboard(undefined);
     try{
       const url='/api/runs/'+encodeURIComponent(runId)+'/release-contract?revision='+encodeURIComponent(revision);
       const reply=await fetch(url,{cache:'no-store'});
@@ -45,8 +60,17 @@ export function ReleaseContractPanel({runId,revision,hasBaseline=false}:{runId:s
         <p className="text-muted">{item.reason}</p>
       </details>
     </li>)}</ul>}
+    {evidence && <div className="flex flex-wrap items-center gap-2 rounded-lg bg-subtle px-2.5 py-2 text-xs" data-release-evidence={evidence.scope}>
+      <strong>归档数据复验</strong>
+      <span>{evidence.counts.passed} 通过 · {evidence.counts.failed} 未通过 · {evidence.counts.unavailable} 未验证</span>
+      <span className="text-muted">未运行功能测试 · 不改变人工审批</span>
+      <Button size="sm" variant="secondary" className="ml-auto" onClick={()=>void copyProof()}>复制复验证据</Button>
+      {clipboard?.key===key && <span role="status">{clipboard.message}</span>}
+    </div>}
     {result?.digest && <details className="text-xs text-muted [overflow-wrap:anywhere]"><summary className="cursor-pointer">复验版本凭证</summary>
       <div>交付版本 <code>{revision}</code></div><div>集成提交 <code>{result.commit}</code></div><div>ZIP SHA-256 <code>{result.digest}</code></div>
+      {evidence && <><div>冻结规则 SHA-256 <code>{evidence.rulesSha256}</code></div>
+        <div>复验时间 <time dateTime={evidence.checkedAt}>{evidence.checkedAt}</time> · 本地计算，未签名</div></>}
     </details>}
     {hasBaseline&&<ReleaseRegression runId={runId} revision={revision}/>}
   </section>;

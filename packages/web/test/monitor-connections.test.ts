@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { activeMonitorLink, monitorPortPairs, monitorRoutePath } from '../src/components/monitor/MonitorConnections';
+import { activeMonitorLink, monitorPortPairs, monitorRoutePath, visiblePort } from '../src/components/monitor/MonitorConnections';
 
 describe('monitor route geometry', () => {
+  it('clips each anchor against both the job viewport and its enclosing Agent list', () => {
+    const rect = (top: number, bottom: number, left = 0, right = 80) =>
+      ({ top, bottom, left, right, width: right - left, height: bottom - top }) as DOMRect;
+    const outer = { parentElement: null };
+    const inner = { parentElement: { closest: () => outer } };
+    const port = { closest: () => inner } as unknown as HTMLElement;
+    const bounds = (el: Element) => el === inner ? rect(40, 150) : rect(0, 100);
+    expect(visiblePort(port, rect(60, 66), bounds)).toBe(true);
+    expect(visiblePort(port, rect(39, 45), bounds)).toBe(false);
+    expect(visiblePort(port, rect(96, 102), bounds)).toBe(false);
+    expect(visiblePort(port, rect(60, 66, 77, 83), bounds)).toBe(false);
+  });
   it('connects same-row ports without a bend or endpoint drift', () => {
     expect(monitorRoutePath(20, 30, 70, 30)).toBe('M20 30 C37 30 53 30 70 30');
   });
@@ -38,4 +50,5 @@ it('animates one real running route; selection never borrows activity from elsew
   expect(activeMonitorLink(paths, 'finished')).toBeUndefined();
   expect(activeMonitorLink(paths, undefined, 'a')).toBeUndefined();
   expect(activeMonitorLink(paths, 'second', 'b')).toBe('second');
+  expect(activeMonitorLink([...paths, {id:'latest', agent:'b', state:'running', current:true}])).toBe('latest');
 });

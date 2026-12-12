@@ -224,8 +224,6 @@
 .monitor-link-halo { stroke-width: 6; opacity: 0; transition: opacity 170ms ease; }
 .monitor-connection:is([data-state='running'], [data-selected='true']) .monitor-link-halo { opacity: .13; }
 .monitor-connection:is([data-state='running'], [data-selected='true']) .monitor-link-base { stroke-width: 2.15; }
-.monitor-link-motion { animation: monitor-dash-flow var(--motion-flow) linear infinite; }
-@keyframes monitor-dash-flow { to { stroke-dashoffset: -12; } }
 @container (min-width: 650px) {
   .monitor-topology { grid-template-columns: minmax(0, .85fr) minmax(0, 1.35fr); gap: 1.5rem; }
   .monitor-deliveries { grid-column: 1 / -1; }
@@ -303,7 +301,6 @@
 .monitor-context > header { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e5eaf1; padding: .7rem .9rem; font-size: .92rem; font-weight: 650; }
 .monitor-context-body { overflow-y: auto; overscroll-behavior: contain; }
 @media (prefers-reduced-motion: reduce) {
-  .monitor-link-motion { animation: none; }
   .run-monitor :is(.monitor-agent-card, .monitor-status, progress::-webkit-progress-value) { transition: none; }
 }
 
@@ -346,8 +343,16 @@
 .monitor-connection[data-state='pending'] .monitor-link-base,
 .monitor-connection[data-state='waiting'] .monitor-link-base { stroke-dasharray: 2 5; }
 .monitor-connection[data-state='running'] .monitor-link-base { opacity: .88; }
-.monitor-link-tracer { stroke: color-mix(in srgb, currentColor 18%, white); stroke-width: 1.25; stroke-dasharray: 11 89; animation: monitor-route-signal 2.65s linear infinite; }
-@keyframes monitor-route-signal { to { stroke-dashoffset: -100; } }
+.monitor-link-tracer {
+  stroke: color-mix(in srgb, currentColor 30%, white);
+  stroke-width: 1.25;
+  opacity: 0;
+  animation: monitor-route-signal 720ms ease-out 1;
+}
+@keyframes monitor-route-signal {
+  0%, 100% { opacity: 0; }
+  30% { opacity: .7; }
+}
 .monitor-timeline-summary { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.1rem; padding: .5rem 1rem; font-size: .77rem; color: var(--muted, #506479); background: var(--surface-subtle, #f6f8fb); }
 .monitor-timeline-summary span { display: inline-flex; gap: .42rem; align-items: center; }
 .monitor-timeline-summary i { width: .55rem; height: .55rem; border-radius: 50%; border: 1.5px solid currentColor; }

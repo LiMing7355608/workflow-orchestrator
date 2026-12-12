@@ -108,7 +108,9 @@ export function buildAgents(tasks: MonitorTask[], calls: AgentInterval[]): Monit
 
   return [...groups].map(([id, { tasks, calls }]): MonitorAgent => {
     const orderedCalls = [...calls].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-    const active = orderedCalls.find((call) => call.status === 'running');
+    // Pool/dispatch snapshots can already report a wait while an older interval still looks active.
+    const active = orderedCalls.find((call) => call.status === 'running' &&
+      !tasks.some(task => task.id === call.nodeId && task.state === 'waiting'));
     const currentTask = tasks.find((task) => task.id === active?.nodeId) ??
       [...tasks].sort((a, b) => priority[a.state] - priority[b.state] ||
         (b.node?.finishedAt ?? '').localeCompare(a.node?.finishedAt ?? ''))[0];

@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
-import type { TokenUsageView } from '../../types/operations';
+import { useEffect, useMemo, useState } from 'react';
+import { fetchRunTokenUsage } from '../../lib/api';
+import type { TokenUsagePage, TokenUsageView } from '../../types/operations';
 import type { WorkflowNode } from '../../types/workflow';
 import { formatDateTime } from '../../lib/format';
 
@@ -7,40 +8,74 @@ const sourceNames = { opencode: 'OpenCode', codebuddy: 'CodeBuddy CLI', gemini: 
 const statuses = { pending: '尚未结算', completed: '完成', failed: '失败', interrupted: '已中断' };
 export const formatTokens = (value?: number) => value === undefined ? '—' : value.toLocaleString('zh-CN');
 
-export function TokenUsageDetails({ usage, nodes, onNode, reload, loading }: {
-  usage?: TokenUsageView; nodes: WorkflowNode[]; onNode: (id: string) => void; reload?: () => void; loading?: boolean;
+export function TokenUsageDetails({ runId, usage, nodes, onNode, reload, loading }: {
+  runId?: string; usage?: TokenUsageView; nodes: WorkflowNode[]; onNode: (id: string) => void; reload?: () => void; loading?: boolean;
 }) {
   const [agent, setAgent] = useState('');
   const [task, setTask] = useState('');
-  const rows = usage?.rows;
-  const agents = useMemo(() => [...new Map(rows?.map(row => [row.agentId,row.agentLabel ?? row.agentId])).entries()], [rows]);
+  const [status, setStatus] = useState('');
+  const [cursors, setCursors] = useState<string[]>(['']);
+  const [expanded, setExpanded] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [page, setPage] = useState<{key:string; result:TokenUsagePage|null}>();
+  const [after] = cursors.slice(-1);
+  const key = JSON.stringify([runId,agent,task,status,after,revision,usage?.tracked,usage?.reported,usage?.total,
+    usage?.calls?.completed,usage?.calls?.failed,usage?.calls?.interrupted,usage?.calls?.pending,usage?.fields]);
+  useEffect(() => {
+    if (!runId || !expanded) return;
+    const abort = new AbortController();
+    void fetchRunTokenUsage(runId,{agentId:agent,nodeId:task,status,after},abort.signal).then(result=>{
+      if(!abort.signal.aborted)setPage({key,result});
+    }).catch(()=>{if(!abort.signal.aborted)setPage({key,result:null});});
+    return ()=>abort.abort();
+  },[runId,expanded,key,agent,task,status,after]);
+  const activePage = page?.key === key ? page.result : undefined;
+  const view = runId ? activePage ?? undefined : usage;
+  const rows = view?.rows;
+  const facets = page?.result;
+  const agents = facets?.agents.map(({id,label}) => [id,label] as const) ??
+    [...new Map(usage?.rows.map(row => [row.agentId,row.agentLabel ?? row.agentId])).entries()];
   const nodeNames = useMemo(() => new Map(nodes.map(node => [node.id,node.title])), [nodes]);
-  const tasks = useMemo(() => [...new Map(rows?.filter(row => row.nodeId).map(row => [row.nodeId!, nodeNames.get(row.nodeId!) ?? row.title])).entries()], [rows,nodeNames]);
-  const shown = rows?.filter(row => (!agent || row.agentId === agent) && (!task || row.nodeId === task)) ?? [];
-  return <details className="rounded-xl border border-line bg-surface p-3.5 text-xs" data-token-usage>
+  const tasks = facets?.nodes.map(({id,title})=>[id,nodeNames.get(id)??title] as const) ??
+    [...new Map(usage?.rows.filter(row => row.nodeId).map(row => [row.nodeId!, nodeNames.get(row.nodeId!) ?? row.title])).entries()];
+  const shown = rows?.filter(row => !!runId || ((!agent || row.agentId === agent) && (!task || row.nodeId === task) &&
+    (!status || row.status===status))) ?? [];
+  const change=(set:(s:string)=>void,value:string)=>{set(value);setCursors(['']);};
+  const refresh=()=>{setCursors(['']);setRevision(n=>n+1);reload?.();};
+  return <details className="rounded-xl border border-line bg-surface p-3.5 text-xs" data-token-usage
+    onToggle={event=>setExpanded(event.currentTarget.open)}>
     <summary className="cursor-pointer font-semibold text-ink">Token 用量明细</summary>
     <div className="mt-3 space-y-2.5">
-      {!usage ? <div className="flex flex-wrap items-center gap-2"><p role="status" className="text-muted">{loading ? '正在读取用量记录…' : '暂无法读取用量记录。'}</p>
-        {!loading && reload && <button type="button" className="text-accent underline" onClick={reload}>重新读取</button>}</div> : usage.tracked === 0 ?
-        <p role="status" className="text-muted">暂无上报记录</p> : <>
-        <p role="status" className="text-muted">
-          已采集 {usage.reported}/{usage.tracked} 次 · 有总量 {usage.totalsReported}/{usage.tracked} 次
-          {usage.total !== undefined && <> · 已上报总量小计 <strong className="text-ink tabular-nums">{formatTokens(usage.total)}</strong></>}
-        </p>
-        {usage.tracked > (rows?.length ?? 0) && <p className="text-muted">仅显示最近 {rows?.length} 次</p>}
-        <div className="flex flex-wrap gap-2">
+      {!view && <div className="flex flex-wrap items-center gap-2"><p role="status" className="text-muted">
+        {runId ? activePage === null ? '暂无法读取用量记录。' : '正在读取用量记录…'
+          : loading ? '正在读取用量记录…' : '暂无法读取用量记录。'}
+      </p>{(activePage===null || (!runId && !loading && reload)) && <button type="button"
+        className="text-accent underline" onClick={refresh}>返回第一页重读</button>}</div>}
+      {view && view.tracked===0 && !agent && !task && !status ? <p role="status" className="text-muted">暂无上报记录</p> : <>
+        {view && <p role="status" className="text-muted">
+          已采集 {view.reported}/{view.tracked} 次 · 有总量 {view.totalsReported}/{view.tracked} 次
+          {view.total !== undefined && <> · 已上报总量小计 <strong className="text-ink tabular-nums">{formatTokens(view.total)}</strong></>}
+        </p>}
+        {activePage && <p className="text-muted">显示 {activePage.start}–{activePage.end} / {activePage.matched} 次{agent || task || status ? ' · 当前筛选' : ''}</p>}
+        {!runId && view && view.tracked > (rows?.length ?? 0) && <p className="text-muted">仅显示最近 {rows?.length} 次</p>}
+        {(!!view || !!facets) && <div className="flex flex-wrap gap-2">
           <label className="flex items-center gap-2">Agent
-            <select className="rounded-lg border border-line bg-surface px-2 py-1.5" value={agent} onChange={e => setAgent(e.target.value)}>
+            <select className="rounded-lg border border-line bg-surface px-2 py-1.5" value={agent} onChange={e => change(setAgent,e.target.value)}>
               <option value="">全部</option>{agents.map(([id,label]) => <option key={id} value={id}>{label}</option>)}
             </select>
           </label>
           <label className="flex items-center gap-2">节点
-            <select className="max-w-64 rounded-lg border border-line bg-surface px-2 py-1.5" value={task} onChange={e => setTask(e.target.value)}>
+            <select className="max-w-64 rounded-lg border border-line bg-surface px-2 py-1.5" value={task} onChange={e => change(setTask,e.target.value)}>
               <option value="">全部</option>{tasks.map(([id,label]) => <option key={id} value={id}>{label}</option>)}
             </select>
           </label>
-        </div>
-        {shown.length === 0 ? <p className="text-muted">没有符合筛选条件的调用。</p> :
+          <label className="flex items-center gap-2">结果
+            <select className="rounded-lg border border-line bg-surface px-2 py-1.5" value={status} onChange={e => change(setStatus,e.target.value)}>
+              <option value="">全部</option>{Object.entries(statuses).map(([id,label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+        </div>}
+        {view && (shown.length === 0 ? <p className="text-muted">没有符合筛选条件的调用。</p> :
         <div className="workspace-scroll max-h-96 overflow-auto" tabIndex={0} role="region" aria-label="Token 调用记录">
           <table className="w-full min-w-[620px] text-left">
             <thead className="sticky top-0 bg-subtle text-muted"><tr className="[&>th]:p-2">
@@ -71,6 +106,12 @@ export function TokenUsageDetails({ usage, nodes, onNode, reload, loading }: {
               <td className="tabular-nums">{formatTokens(row.tokens?.total)}</td>
             </tr>)}</tbody>
           </table>
+        </div>)}
+        {activePage && (cursors.length > 1 || activePage.next) && <div className="flex gap-3">
+          <button type="button" className="text-accent underline disabled:text-muted" disabled={cursors.length<=1}
+            onClick={()=>setCursors(old=>old.length>1?old.slice(0,-1):old)}>上一页</button>
+          <button type="button" className="text-accent underline disabled:text-muted" disabled={!activePage.next}
+            onClick={()=>{if(activePage.next)setCursors(old=>[...old,activePage.next!]);}}>下一页</button>
         </div>}
       </>}
     </div>
