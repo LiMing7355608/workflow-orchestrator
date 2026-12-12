@@ -309,6 +309,8 @@ it('sends a single full specification and an explicit bounded budget to CodeBudd
       expect(prompt.split(marker)).toHaveLength(2);
       expect(prompt.split('\n').find(line => line.startsWith('GOAL:'))!.length).toBeLessThanOrEqual(246);
       expect(prompt).toContain('使用 Write 一次写完任务图');
+      expect(prompt).toContain('B 和 C 分别依赖 A');
+      expect(prompt).toContain('不要为了卡片排列或编号添加依赖');
       expect(request).toMatchObject({timeoutMs:300_000,progressGraceMs:60_000});
       onChunk(validPlan);
       return {ok:false,exitCode:null,output:validPlan,timedOut:true,
