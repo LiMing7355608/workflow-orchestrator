@@ -1,4 +1,4 @@
-import { writeScopeConflict, type RunFacts } from '@orchestrator/core';
+import { planAdmission, writeScopeConflict, type RunFacts } from '@orchestrator/core';
 import type { Dag } from '@orchestrator/planner';
 import { expectationApplies } from './field-check.js';
 
@@ -8,6 +8,11 @@ export interface PreflightIssue {
   nodeIds: string[];
   title: string;
   detail: string;
+}
+
+export function serviceConcurrency() {
+  const limit = Number(process.env.AGENT_CONCURRENCY);
+  return Number.isSafeInteger(limit) && limit > 0 ? limit : 2;
 }
 
 /** Deterministic draft checks; the Agent review and the runtime scheduler remain independent. */
@@ -51,13 +56,17 @@ export function preflightPlan(dag:Dag, run:Pick<RunFacts,'requireDeliverables'|'
     }
     ancestors.set(n.id,seen);
   }
+  const limit = run.concurrency ?? serviceConcurrency();
   let conflictCount=0;
-  if(run.concurrency!==1)for(let i=0;i<implement.length;i++)for(let j=i+1;j<implement.length;j++){
+  if(limit!==1)for(let i=0;i<implement.length;i++)for(let j=i+1;j<implement.length;j++){
     const a=implement[i]!, b=implement[j]!;
     if(ancestors.get(a.id)?.has(b.id)||ancestors.get(b.id)?.has(a.id)||!writeScopeConflict(a,b))continue;
     conflictCount++;
     if(conflictCount<=24)add('write_overlap','warning',[a.id,b.id],'并行任务写入范围重叠',
       '两项任务没有先后依赖，调度器会错开执行以避免同时写入。可拆开路径，或在确实需要时补上先后依赖。');
   }
-  return {issues,additionalOverlaps:Math.max(0,conflictCount-24)};
+  const roots = dag.nodes.filter(node => !node.dependsOn.length &&
+    !(run.artifactGate && node.action === 'merge' && implement.length));
+  const firstDispatch = planAdmission(roots, [], limit).preview;
+  return {issues,additionalOverlaps:Math.max(0,conflictCount-24), firstDispatch};
 }

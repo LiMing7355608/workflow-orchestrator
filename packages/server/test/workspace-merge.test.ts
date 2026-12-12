@@ -181,9 +181,11 @@ describe('GitWorktreeWorkspace.merge（真实 git）', () => {
     // 现场必须收干净：留着 MERGING 状态，下一次合并会直接报错
     const integration = integrationDirOf(worktreeRoot, runId);
     const status = await git(integration, ['status', '--porcelain']);
-    expect(status).not.toContain('UU');
-    expect(existsSync(join(integration, '.git')) || existsSync(integration)).toBe(true);
-  });
+    expect(status.trim()).toBe('');
+    const gitDir = (await git(integration, ['rev-parse', '--absolute-git-dir'])).trim();
+    expect(existsSync(join(gitDir, 'MERGE_HEAD'))).toBe(false);
+    expect(await git(integration, ['show', 'HEAD:shared.txt'])).toBe('from a\n');
+  }, 20_000);
 
   it('两个节点改不同文件时合并成功，merged 如实列出两个节点', async () => {
     const { root, worktreeRoot, workspace } = await createRepo();

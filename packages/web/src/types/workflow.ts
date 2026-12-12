@@ -212,7 +212,18 @@ export interface WorkflowEvent {
   toolElapsedMs?: number;
 }
 
+export interface DispatchPreview {
+  limit: number;
+  occupied: string[];
+  eligible: string[];
+  waiting: Array<
+    | { id: string; reason: 'capacity' | 'boundary' }
+    | { id: string; reason: 'write'; blocker: string; scope: string }
+  >;
+}
+
 export interface WorkflowRunDetail extends WorkflowRunSummary {
+  dispatchQueue?: DispatchPreview;
   pendingApprovals?: {id:string;nodeId:string;requestedAt:string;verifiedInputs?:{nodeId:string;commit:string}[];handedOffTo?:string}[];
   iteration?: { parentRunId: string; baseCommit: string; generation: number };
   coordinator?: { agentId: string; agentLabel: string; agentLogo?: string; model?: string };

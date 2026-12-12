@@ -73,17 +73,20 @@ export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null)
   }
 
   const byId = new Map(run.nodes.map((node) => [node.id, node]));
+  const waits = new Map(run.dispatchQueue?.waiting.map(item => [item.id, item.reason]));
+  const reasons = { capacity: '等待空位', write: '等待写入范围', boundary: '等待本批结束' };
   return run.nodes.map((node) => {
     const status = displayNodeStatus(node);
     const blocked = status === 'pending' && node.dependsOn.some((id) => byId.get(id)?.status !== 'completed');
-    const state: MonitorState = status === 'waiting_approval' || blocked || node.waitingOnWrite
+    const wait = status === 'ready' ? waits.get(node.id) : undefined;
+    const state: MonitorState = status === 'waiting_approval' || blocked || node.waitingOnWrite || wait
       ? 'waiting' : status === 'ready' || status === 'retry' ? 'pending' : status;
     return {
       id: node.id, title: node.title, type: nodeTypeMeta[node.type].label,
       agentId: node.agentId, agentLabel: node.agent === node.id && node.type === 'approval' ? '人工审批' :
         node.agent === node.id && node.type === 'route' ? '编排器' : node.agent,
       dependencies: node.dependsOn, state, node,
-      statusLabel: node.waitingOnWrite ? '等待写入范围' : blocked ? '等待依赖' : nodeStatusMeta[status].label,
+      statusLabel: wait ? reasons[wait] : node.waitingOnWrite ? '等待写入范围' : blocked ? '等待依赖' : nodeStatusMeta[status].label,
     };
   });
 }
