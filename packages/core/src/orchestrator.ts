@@ -1278,7 +1278,7 @@ function reserveNode(deps: AdvanceDeps, key: string): () => void {
   return lease.release;
 }
 
-function activeNodes(run: RunFacts, deps: AdvanceDeps): NodeFacts[] {
+export function activeNodes(run: RunFacts, deps: Pick<AdvanceDeps, 'nodeInFlight'>): NodeFacts[] {
   return Object.values(run.nodes).filter((item) =>
     (item.startedAt !== undefined && item.finishedAt === undefined && item.type !== 'approval' && !item.escalated) ||
     deps.nodeInFlight?.has(nodeInFlightKey(run.id, item.id)));
@@ -1417,105 +1417,73 @@ async function captureArtifact(
 }
 
 /**
- * 推进一次运行：反复取就绪批次执行，直到没有可跑的节点、
- * 或者停下来等人（审批 / 审查升级）。
- *
- * 工作区不在这里选：每个节点执行时按它所属的运行取（`deps.workspaceFor`）。
- * 同一批里可能混着不同运行的节点，任何「整轮共用一个工作区」的写法都会
- * 把别人的产物写进另一个仓库。
+ * Re-evaluate the durable graph when any worker releases its lease. A local
+ * owner set also protects callers that do not supply a shared manual-run set.
+ * Never return control to resume/retry while our own workers are settling.
  */
-export async function advanceRun(
-  runId: string,
-  deps: AdvanceDeps,
-): Promise<AdvanceResult> {
+export async function advanceRun(runId: string, deps: AdvanceDeps): Promise<AdvanceResult> {
   const executed: string[] = [];
-  // With conservative write scopes, even a healthy plan may need one round
-  // per node. Keep the default bounded without stranding large legacy plans.
   const maxRounds = deps.maxRounds ?? Math.max(50, (deps.getRun(runId)?.nodeOrder.length ?? 0) * 3 + 1);
-  let round = 0;
+  const workers = new Set<Promise<void>>();
+  const owners = deps.nodeInFlight ?? new Set<string>();
+  const context = deps.nodeInFlight ? deps : { ...deps, nodeInFlight: owners };
+  let interrupted = false;
+  let failure: { cause: unknown } | undefined;
 
-  while (round < maxRounds) {
-    round += 1;
+  function launch(node: NodeFacts) {
+    const release = reserveNode(context, nodeInFlightKey(runId, node.id));
+    executed.push(node.id);
+    const worker = executeNode(runId, node, context, 'automatic')
+      .then(outcome => { if (outcome === 'interrupted') interrupted = true; })
+      .catch(cause => { failure ??= { cause }; })
+      .finally(() => {
+        workers.delete(worker);
+        release();
+      });
+    workers.add(worker);
+  }
 
-    // 中止优先于一切：连状态判断都不做，直接退出。
-    // 放在循环顶部是必须的——批次执行完才 abort 的情况下，如果不在这里
-    // 检查，下一轮会照样把新一批节点派发出去，等于「停止」慢一拍。
-    //
-    // 这里只拦「还要不要派发」：上一批已经发出去的 executeNode 仍会跑到结算，
-    // 并按 runner 的结局各自落 node.interrupted（而不是 node.failed）。那些
-    // 事件会把节点重新交回就绪集合，这正是「继续」能接着跑的前提。
-    let pendingAmendment = deps.waitBeforeDispatch?.(runId);
-    while (pendingAmendment && !deps.signal?.aborted) {
-      await pendingAmendment;
-      pendingAmendment = deps.waitBeforeDispatch?.(runId);
-    }
-    if (deps.signal?.aborted) {
-      return { executed, stopped: 'cancelled' };
-    }
+  async function drive(): Promise<AdvanceResult> {
+    let rounds = 0;
+    while (rounds < maxRounds) {
+      let amendment = deps.waitBeforeDispatch?.(runId);
+      while (amendment && !deps.signal?.aborted && !failure && !interrupted) {
+        await amendment;
+        amendment = deps.waitBeforeDispatch?.(runId);
+      }
+      if (failure || interrupted || deps.signal?.aborted) return { executed, stopped: 'cancelled' };
+      const run = deps.getRun(runId);
+      if (!run) return { executed, stopped: 'missing_run' };
+      if (!run.frozenAt) return { executed, stopped: 'idle' };
+      if (run.pausedAt) return { executed, stopped: 'paused' };
 
-    const run = deps.getRun(runId);
-    if (!run) {
-      return { executed, stopped: 'missing_run' };
-    }
-    if (!run.frozenAt) {
-      return { executed, stopped: 'idle' };
-    }
-    if (run.pausedAt) {
-      return { executed, stopped: 'paused' };
-    }
-
-    // 已经被单节点运行占住的节点不进这一批。
-    //
-    // 单跑登记的标记早于它那一条 `node.started` 落盘，而这一轮读到的 run
-    // 是新事实之前的那份快照，因此「就绪」里可能还留着它。不在这里筛掉，
-    // 同一节点就会各起一个进程，两边的结局互相覆盖。
-    // 并发度优先用运行自己的：用户在建这次运行时选了开几路，就得按几路跑。
-    // 服务级配置只是缺省值（旧 journal 里没有这个字段）。
-    const active = activeNodes(run, deps);
-    const batch = pickBatch(run, run.concurrency ?? deps.concurrency ?? DEFAULT_CONCURRENCY, active);
-    if (batch.length === 0) {
-      // A manual worker may occupy all slots or the candidate's write set.
-      // Wait for an actual live lease (never old journal facts), then re-read
-      // dependencies before dispatch. This also covers a manual upstream node.
-      const waitingForWorker = waitForReleasedNode(runId, active, deps);
-      if (waitingForWorker) {
-        await waitingForWorker;
-        round -= 1;
+      const active = activeNodes(run, context);
+      const batch = pickBatch(run, run.concurrency ?? deps.concurrency ?? DEFAULT_CONCURRENCY, active);
+      if (batch.length) {
+        rounds++;
+        for (const node of batch) launch(node);
+      }
+      // Wait only for real leases. Old journal entries have no release signal.
+      const wake = waitForReleasedNode(runId, [...active, ...batch], context);
+      if (wake) {
+        await wake;
         continue;
       }
-      const waiting = pendingHumanWork(run);
-      if (waiting.length > 0) {
-        return { executed, stopped: 'awaiting_human' };
-      }
-      // 没有可跑的、也没有人等：整张图跑完了，落一条完成事实
+      if (pendingHumanWork(run).length) return { executed, stopped: 'awaiting_human' };
       if (isRunSettled(run) && !run.completedAt) {
         await deps.emit({ type: 'run.completed', at: deps.now(), runId });
       }
       return { executed, stopped: 'idle' };
     }
-
-    const outcomes = await Promise.all(batch.map(async (node) => {
-      const key = nodeInFlightKey(runId, node.id);
-      const release = reserveNode(deps, key);
-      try {
-        return await executeNode(runId, node, deps, 'automatic');
-      } finally {
-        release();
-      }
-    }));
-    executed.push(...batch.map((node) => node.id));
-
-    // 这一批里有节点是被外部终止的：停在这里。
-    //
-    // 不能直接进下一轮。被打断的节点落的是 node.interrupted，它在投影层已经
-    // 回到 ready（否则「继续」调度不到它），因此下一轮立刻又会把它挑出来，
-    // 而执行层的终止意图还在——那会变成一路重跑到 maxRounds 的空转。
-    // 「停」的意图可能来自 abort 信号，也可能直接来自执行层（进程被外部杀掉），
-    // 两种在调度上都是同一件事：这一轮不再往下派。
-    if (outcomes.includes('interrupted')) {
-      return { executed, stopped: 'cancelled' };
-    }
+    return { executed, stopped: 'max_rounds' };
   }
 
-  return { executed, stopped: 'max_rounds' };
+  let result: AdvanceResult;
+  try {
+    result = await drive();
+  } finally {
+    await Promise.all(workers);
+  }
+  if (failure) throw failure.cause;
+  return interrupted || deps.signal?.aborted ? { executed, stopped: 'cancelled' } : result;
 }

@@ -336,3 +336,91 @@ it('does not count a pending human approval as a running worker slot', async () 
   h.deps.concurrency = 1;
   expect(await advanceRun(run.id, h.deps)).toEqual({ executed: ['writer'], stopped: 'awaiting_human' });
 });
+
+const task = (id: string, dependsOn: string[] = [], path = id) =>
+  node({ id, dependsOn, type: 'implement', agentId: 'claude', files: [path] });
+const ok = { ok: true, exitCode: 0, output: 'ok' };
+
+it('refills a released slot from a completed dependency while retaining the slow writer and control boundary', async () => {
+  const run = buildRun([
+    task('slow', [], 'src/api/**'), task('fast'), task('conflict', [], 'src/api/file'),
+    task('next', ['fast']), node({id:'approve', type:'approval', dependsOn:['fast']}),
+  ]);
+  run.concurrency = 2;
+  const h = harness(run);
+  let release!: () => void;
+  const slow = new Promise<void>(resolve => { release = resolve; });
+  const seen: string[] = [];
+  h.deps.runner.run = async ({nodeId}) => {
+    seen.push(nodeId);
+    if (nodeId === 'slow') await slow;
+    return ok;
+  };
+  const result = advanceRun(run.id, h.deps);
+  try {
+    await vi.waitFor(() => expect(seen).toEqual(['slow','fast','next']));
+    expect(h.events.some(e => e.type === 'approval.requested')).toBe(false);
+    expect(h.state().runs[run.id]?.nodes.slow?.finishedAt).toBeUndefined();
+  } finally {
+    release();
+    await result;
+  }
+  expect(seen).toEqual(['slow','fast','next','conflict']);
+  expect((await result).stopped).toBe('awaiting_human');
+  expect(h.deps.nodeInFlight?.size).toBe(0);
+});
+
+it('waits for amendments and re-reads the graph before refilling, including without a host lease set', async () => {
+  const run = buildRun([task('a'), task('b'), task('c')]);
+  const h = harness(run);
+  h.deps.concurrency = 2;
+  delete h.deps.nodeInFlight;
+  let release!: () => void;
+  const slow = new Promise<void>(resolve => { release = resolve; });
+  let apply!: () => void;
+  const amendment = new Promise<void>(resolve => { apply = resolve; });
+  let editing = false;
+  const seen: string[] = [];
+  h.deps.waitBeforeDispatch = () => editing ? amendment : undefined;
+  h.deps.runner.run = async ({nodeId}) => {
+    seen.push(nodeId);
+    if (nodeId === 'a') await slow;
+    if (nodeId === 'b') editing = true;
+    return ok;
+  };
+  const done = advanceRun(run.id, h.deps);
+  try {
+    await vi.waitFor(() => expect(h.state().runs[run.id]?.nodes.b?.finishedAt).toBeTruthy());
+    expect(seen).toEqual(['a','b']);
+    await h.deps.emit({ type:'run.paused', runId:run.id, at:AT });
+  } finally {
+    editing = false;
+    apply();
+    release();
+  }
+  expect(await done).toEqual({executed:['a','b'],stopped:'paused'});
+  expect(seen).toEqual(['a','b']);
+});
+
+it.each(['cancel','error'] as const)('drains outstanding workers without refilling after %s', async mode => {
+  const run = buildRun([task('a'), task('b'), task('c')]);
+  const h = harness(run);
+  h.deps.concurrency = 2;
+  let release!: () => void;
+  const slow = new Promise<void>(resolve => { release = resolve; });
+  h.deps.runner.run = async ({nodeId}) => {
+    if (nodeId === 'a') { await slow; return ok; }
+    if (mode === 'error') throw new Error('worker stopped');
+    return { ok:false, exitCode:null, output:'', cancelled:true };
+  };
+  let settled = false;
+  const done = advanceRun(run.id, h.deps).finally(() => { settled = true; });
+  try {
+    await vi.waitFor(() => expect(h.deps.nodeInFlight?.size).toBe(1));
+    expect(settled).toBe(false);
+  } finally { release(); }
+  if (mode === 'error') await expect(done).rejects.toThrow('worker stopped');
+  else expect((await done).stopped).toBe('cancelled');
+  expect(h.deps.nodeInFlight?.size).toBe(0);
+  expect(h.state().runs[run.id]?.nodes.c?.startedAt).toBeUndefined();
+});

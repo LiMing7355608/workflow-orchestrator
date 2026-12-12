@@ -71,3 +71,15 @@ it('分别展示实现、审查所依据的提交、人工审批和真实交付'
     { state: 'attention', status: '等待人工审批' }, { state: 'done', status: '成品已落盘' },
   ]);
 });
+
+it('从派发决策区分等空位、等写入与控制节点，不覆盖失败事实', () => {
+  const tasks = buildTasks({ ...run,
+    nodes: ['a','b','c','d'].map(id => ({ ...task, id, status: id === 'd' ? 'failed' : 'ready' })),
+    dispatchQueue: { limit:1, occupied:['busy'], eligible:[], waiting:[
+      { id:'a', reason:'capacity' }, { id:'b', reason:'write', scope:'src', blocker:'busy' },
+      { id:'c', reason:'boundary' }, { id:'d', reason:'capacity' },
+    ] },
+  });
+  expect(tasks.map(t => t.statusLabel)).toEqual(['等待空位','等待写入范围','等待本批结束','失败']);
+  expect(tasks.map(t => t.state)).toEqual(['waiting','waiting','waiting','failed']);
+});

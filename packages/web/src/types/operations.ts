@@ -155,7 +155,7 @@ export interface ActivityView {
 export interface PlanDraftView {
   retrying?: boolean;
   workspaceRoot?: string;
-  preflight?: {issues:{code:string;severity:'block'|'warning';nodeIds:string[];title:string;detail:string}[];additionalOverlaps:number};
+  preflight?: {firstDispatch?: import('./workflow').DispatchPreview;issues:{code:string;severity:'block'|'warning';nodeIds:string[];title:string;detail:string}[];additionalOverlaps:number};
   revision: string;
   attempts: number;
   dag: {

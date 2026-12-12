@@ -64,6 +64,12 @@ foreach ($file in $fromSource.Keys) {
   }
 }
 
+function Assert-WorkflowResources([string] $Directory) {
+  & node (Join-Path $PSScriptRoot 'verify-desktop-resources.mjs') $Directory
+  if ($LASTEXITCODE -ne 0) { throw '桌面资源不完整或版本不一致，已停止同步。' }
+}
+Assert-WorkflowResources $source
+
 $suffix = [Guid]::NewGuid().ToString('N')
 $stage = Join-Path $installParent ('.workflow-desktop-stage-' + $suffix)
 $backup = Join-Path $installParent ('.workflow-desktop-previous-' + $suffix)
@@ -80,6 +86,7 @@ foreach ($file in $fromPackage) {
     throw "暂存的桌面包校验失败。$file"
   }
 }
+Assert-WorkflowResources $stage
 $activeExe = Join-Path $destinationPath $exe
 $running = Get-CimInstance Win32_Process -Filter "Name='$exe'" | Where-Object { $_.ExecutablePath -eq $activeExe }
 if ($running) { throw '原安装目录里的程序正在运行。关闭窗口后重新同步。' }

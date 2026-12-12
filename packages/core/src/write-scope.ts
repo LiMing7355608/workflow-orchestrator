@@ -19,22 +19,75 @@ function scopes(node: ScopedNode): string[] {
   return node.files?.length ? [...node.files, ...(node.deliverables ?? []).map(item => item.path)].map(prefix) : [''];
 }
 
-export function writeScopeConflict(left: ScopedNode, right: ScopedNode): boolean {
-  const a = scopes(left), b = scopes(right);
-  return a.some(x => b.some(y => !x || !y || x === y || x.startsWith(y + '/') || y.startsWith(x + '/')));
+/** A normalized common prefix, or the empty string for a whole-repository reservation. */
+function overlap(left: string[], right: string[]): string | undefined {
+  for (const x of left) for (const y of right) {
+    if (!x || !y) return '';
+    if (x === y || y.startsWith(x + '/')) return x;
+    if (x.startsWith(y + '/')) return y;
+  }
+  return undefined;
 }
 
-// Call with the complete ordered ready set (not a pre-truncated batch).
-// A blocked candidate does not consume a slot; candidates retain plan order.
-export function selectCompatibleBatch<T extends ScopedNode>(orderedCandidates: readonly T[], active: readonly T[], concurrency: number): T[] {
-  const occupied = new Map(active.map(n => [n.id, n]));
+export function writeScopeConflict(left: ScopedNode, right: ScopedNode): boolean {
+  return overlap(scopes(left), scopes(right)) !== undefined;
+}
+
+export type DispatchWait =
+  | { id: string; reason: 'capacity' | 'boundary' }
+  | { id: string; reason: 'write'; blocker: string; scope: string };
+
+export interface DispatchPreview {
+  limit: number;
+  occupied: string[];
+  eligible: string[];
+  waiting: DispatchWait[];
+}
+
+/**
+ * One admission rule for draft preview, live queue and actual dispatch.
+ * Eligible means "would fit now", never evidence that an Agent has started.
+ * Control steps can invalidate downstream results. Only implementation work
+ * may refill a slot while other implementation workers are still active.
+ */
+export function planAdmission<T extends ScopedNode>(
+  candidates: readonly T[], active: readonly ScopedNode[], concurrency: number,
+): { picked: T[]; preview: DispatchPreview } {
+  const limit = Number.isFinite(concurrency) ? Math.max(0, Math.floor(concurrency)) : 0;
+  const occupied = new Map(active.map(node => [node.id, scopes(node)]));
+  const controlActive = active.some(node => node.type !== 'implement');
   const picked: T[] = [];
-  const capacity = Number.isFinite(concurrency) ? Math.max(0, Math.floor(concurrency)) : 0;
-  for (const node of orderedCandidates) {
-    if (occupied.size >= capacity) break;
-    if (occupied.has(node.id) || [...occupied.values()].some(other => writeScopeConflict(node, other))) continue;
-    picked.push(node);
-    occupied.set(node.id, node);
+  const waiting: DispatchWait[] = [];
+  const seen = new Set(occupied.keys());
+  const preview = { limit, occupied: [...occupied.keys()], eligible: [] as string[], waiting };
+  for (const node of candidates) {
+    const id = node.id;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    if (controlActive || (active.length && node.type !== 'implement')) {
+      waiting.push({ id, reason: 'boundary' });
+      continue;
+    }
+    const paths = scopes(node);
+    let conflict: DispatchWait | undefined;
+    for (const [blocker, held] of occupied) {
+      const scope = overlap(paths, held);
+      if (scope !== undefined) {
+        conflict = { id, reason: 'write', blocker, scope };
+        break;
+      }
+    }
+    if (conflict) waiting.push(conflict);
+    else if (occupied.size >= limit) waiting.push({ id, reason: 'capacity' });
+    else {
+      picked.push(node);
+      preview.eligible.push(id);
+      occupied.set(id, paths);
+    }
   }
-  return picked;
+  return { picked, preview };
+}
+
+export function selectCompatibleBatch<T extends ScopedNode>(orderedCandidates: readonly T[], active: readonly T[], concurrency: number): T[] {
+  return planAdmission(orderedCandidates, active, concurrency).picked;
 }

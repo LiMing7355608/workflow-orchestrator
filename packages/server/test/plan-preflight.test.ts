@@ -26,3 +26,13 @@ it('blocks strict missing deliverables and missing or ambiguous frozen-case owne
  expect(duplicate).toContainEqual(expect.objectContaining({code:'duplicate_case_owner',severity:'block',nodeIds:['a','b']}));
  expect(preflightPlan(dag([node('a',['result.json'])]),rule).issues).toEqual([]);
 });
+it('previews only independent roots, accounts for write reservations and recomputes after editing', () => {
+  const a = node('a',['src/a']), b = node('b',['src/a']), c = node('c',['ui']), d = node('d',['db'],['a']);
+  expect(preflightPlan(dag([a,b,c,d]),{concurrency:2}).firstDispatch).toEqual({
+    limit:2,occupied:[],eligible:['a','c'],waiting:[{id:'b',reason:'write',blocker:'a',scope:'src/a'}],
+  });
+  const changed = preflightPlan(dag([a,{...b,dependsOn:['a']},c,d]),{concurrency:1});
+  expect(changed.firstDispatch).toEqual({
+    limit:1,occupied:[],eligible:['a'],waiting:[{id:'c',reason:'capacity'}],
+  });
+});

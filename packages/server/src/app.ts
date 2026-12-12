@@ -28,6 +28,9 @@ import {
   WORKFLOW_OUTPUT,
   isWorkspaceFilePath, upstreamGateBlock,
   advanceRun,
+  activeNodes,
+  planAdmission,
+  readyNodes,
   createAgentEventRelay,
   deriveBoard,
   deriveEdges,
@@ -79,7 +82,7 @@ import type { LockHandle } from './locks.js';
 import type { LogFn, LogSink } from './log.js';
 import { resolveDataDir } from './paths.js';
 import { verifyPlan, type PlanDraft } from './plan-review.js';
-import { preflightPlan } from './plan-preflight.js';
+import { preflightPlan, serviceConcurrency } from './plan-preflight.js';
 import { inspectWorkspaceReadiness } from './workspace-readiness.js';
 import { initializeOutputName, isMissing, PROJECT_DATA, ownedPath, projectOutputPath, projectRunPath, readOptional, writeAtomic } from './project-files.js';
 import { probeCatalog } from './probe.js';
@@ -599,8 +602,18 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }
     return id;
   };
+  // The queue is a read-time projection. Never append estimated starts to the journal.
+  function dispatchView(run: RunFacts) {
+    if (!run.frozenAt || run.completedAt || run.pausedAt || amendChains.has(run.id) ||
+        advancing.get(run.id)?.controller.signal.aborted) return {};
+    const workers = activeNodes(run, { nodeInFlight });
+    const { preview } = planAdmission(readyNodes(run), workers, run.concurrency ?? serviceConcurrency());
+    return { dispatchQueue: preview };
+  }
+
   const deriveRunDetailWithIds = (...args: Parameters<typeof deriveRunDetail>) => ({
     ...deriveRunDetail(args[0], args[1], args[2], identifyEvent),
+    ...dispatchView(args[0]),
     // Bind what is shown and what may be decided to this exact durable request.
     pendingApprovals: store.snapshot.approvals.filter(a => a.runId === args[0].id && a.status === 'pending')
       .map(({id,nodeId,requestedAt,verifiedInputs,handedOffTo}) => ({id,nodeId,requestedAt,verifiedInputs,handedOffTo})),
@@ -1082,8 +1095,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       workspaceFor,
       resolveAgent: (agentId) => findAgent(agentId, catalog),
       now,
-      concurrency: Number(process.env.AGENT_CONCURRENCY ?? 2),
-      // 停止靠这个信号生效：编排器只在批与批之间检查它，不打断已在跑的节点。
+      concurrency: serviceConcurrency(),
+      // 每次释放执行位后、再次派发前检查停止信号，已在执行的节点各自收尾。
       // 单节点运行不传——它是用户的一次显式请求，没有「批次」可中止，
       // 要停就走节点级的 /stop。
       signal,
@@ -2174,7 +2187,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   app.get('/api/runtime', async () => ({
     runner: runnerMode,
     workspace: workspaceMode,
-    concurrency: Number(process.env.AGENT_CONCURRENCY ?? 2),
+    concurrency: serviceConcurrency(),
     plannerAgentId: process.env.PLANNER_AGENT_ID ?? null,
     /**
      * 服务级默认目标目录，没有配置就是 null。
@@ -2967,7 +2980,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const granularity = settings ? { coarse: '粗', medium: '中', fine: '细' }[settings.granularity] : undefined;
       const goal = settings
         ? specification + '\n\n编排设置：分解粒度 ' + granularity + '，并行上限 ' +
-          (input.concurrency ?? 2) + '，审查轮次建议 ' + settings.reviewRounds + '。'
+          (input.concurrency ?? serviceConcurrency()) + '，审查轮次建议 ' + settings.reviewRounds + '。'
         : specification;
       const title = input.title.trim() || submittedDag?.title || summarizeGoal(goal, '未命名运行');
       const at = now();

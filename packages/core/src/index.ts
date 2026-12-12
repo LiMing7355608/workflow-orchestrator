@@ -114,6 +114,7 @@ export { resolveSession } from './session.js';
 export type { SessionResolution } from './session.js';
 
 export {
+  activeNodes,
   advanceRun,
   createAgentEventRelay,
   nodeInFlightKey,
@@ -147,6 +148,7 @@ export type {
 export { cliProcessStatusText } from './execution.js';
 
 export { downstreamIds } from './journal.js';
-export { writeScopeConflict } from './write-scope.js';
+export type { DispatchPreview, DispatchWait } from './write-scope.js';
+export { writeScopeConflict, planAdmission } from './write-scope.js';
 
 export { freezeNodeHandoff } from './handoff.js';
