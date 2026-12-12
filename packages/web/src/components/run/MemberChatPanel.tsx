@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Send, X } from 'lucide-react';
-import { fetchMemberChannels, fetchRoleMessages, nodeMessageStatus, sendNodeMessage, sendRoleMessage, stopNodeMessage, stopRoleTurn, type MemberChannel } from '../../lib/api';
+import { fetchMemberChannels, fetchRoleMessages, HttpOperationError, nodeMessageStatus, submitNodeTurn, submitRoleTurn, stopNodeMessage, stopRoleTurn, type MemberChannel } from '../../lib/api';
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
 import { chatModelId, chatModelLabel } from '../../lib/chat-presentation';
 import { formatClock } from '../../lib/format';
@@ -16,6 +16,7 @@ import { channelKey, chooseMemberChannel, memberRows, type MemberMessage, type M
 import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
 import './chat-surfaces.css';
 export interface ChatMember {id:string;label:string;logo?:string;preferredNodeId?:string}
+type PendingSend = {requestId:string;expectedAgentId:string;text:string;originalDraft:string};
 interface Props {run:WorkflowRunDetail;member:ChatMember;onClose:()=>void;onRunChanged?:()=>void}
 export function MemberChatPanel(props:Props){
   return createPortal(<MemberChatSurface key={props.run.id+':'+props.member.id} {...props}/>,document.body);
@@ -66,9 +67,13 @@ export function MemberThread({run,member,channel,onRunChanged,onBindingChanged}:
     (run.nodeConversations[channel.id]??[]).flatMap(m=>m.role==='user'||m.role==='agent'?[{id:m.id,role:m.role,at:m.at,text:m.text}]:[]),
     [channel.kind,channel.id,state.data,run.nodeConversations]);
   const rows=useMemo(()=>memberRows(channel,messages,run.events,member),[channel,messages,run.events,member.id,member.label]);
+  const [unconfirmed,setUnconfirmed]=useState<PendingSend>();
+  const [receiptPending,setReceiptPending]=useState<PendingSend>();
+  const [deliveryNote,setDeliveryNote]=useState('');
   const [draft,setDraft]=useState(''), [error,setError]=useState(''), [sending,setSending]=useState(false), [limit,setLimit]=useState(60);
   const lock=useRef(false), follow=useRef(true), scroll=useRef<HTMLDivElement>(null), [following,setFollowing]=useState(true);
   const busy=sending||!!state.data?.pending;
+  const requestToCheck=unconfirmed ?? receiptPending;
   const [stopping,setStopping]=useState(false);
   async function stopReply(){
     if(stopping||!state.data?.capabilities?.canStop)return;
@@ -82,16 +87,71 @@ export function MemberThread({run,member,channel,onRunChanged,onBindingChanged}:
   const available=channel.available && state.data?.available===true;
   useLayoutEffect(()=>{const el=scroll.current;if(el&&follow.current)el.scrollTop=el.scrollHeight;},[rows,busy]);
   const followBottom=()=>{follow.current=true;setFollowing(true);const el=scroll.current;if(el)el.scrollTop=el.scrollHeight;};
-  const pristine=useRef(true);
-  async function send(){
-    const text=draft.trim(); if(lock.current||busy||!available||!text)return;
-    lock.current=true;setSending(true);setError('');followBottom();pristine.current=true;
+  useEffect(()=>{
+    if(!requestToCheck)return;
+    let gone=false;
+    const request=requestToCheck;
+    async function check(){
+      const nodeState=channel.kind==='node' ? await nodeMessageStatus(run.id,channel.id,request.requestId) : null;
+      const roleState=channel.kind==='role' ? await fetchRoleMessages(run.id,channel.id) : null;
+      if(gone)return;
+      const roleTurnId=channel.kind==='role' ? 'role-'+channel.id+'-'+request.requestId : '';
+      const received=nodeState?.receipt?.requestId===request.requestId ||
+        roleState?.messages.some(message=>message.role==='user'&&message.turnId===roleTurnId);
+      if(!received)return;
+      const phase=nodeState?.receipt?.phase ?? (
+        roleState?.messages.some(message=>message.role!=='user'&&message.turnId===roleTurnId) ? 'finished' :
+        roleState?.pending ? 'pending' : 'reply-unconfirmed');
+      setDraft(current=>current===request.originalDraft?'':current);
+      setUnconfirmed(current=>current?.requestId===request.requestId?undefined:current);
+      setError('');
+      if(phase!=='pending'){
+        setReceiptPending(current=>current?.requestId===request.requestId?undefined:current);
+        setDeliveryNote(phase==='reply-unconfirmed'?'消息已记录，未收到完整答复；不会自动重发。':'');
+      }else{
+        setReceiptPending(request);
+        setDeliveryNote('消息已记录，等待答复…');
+      }
+    }
+    let inFlight=false;
+    const tick=async()=>{
+      if(inFlight||gone)return;
+      inFlight=true;
+      try{await check();}finally{inFlight=false;}
+    };
+    void tick();
+    const timer=window.setInterval(()=>void tick(),1500);
+    return()=>{gone=true;window.clearInterval(timer);};
+  },[requestToCheck,channel.kind,channel.id,run.id]);
+
+  async function send(retry?:PendingSend){
+    if(lock.current)return;
+    const text=draft.trim();
+    if(!retry&&(busy||requestToCheck||!available||!text))return;
+    const request=retry??{requestId:crypto.randomUUID(),text,expectedAgentId:member.id,originalDraft:draft};
+    const { originalDraft,...payload }=request;
+    lock.current=true;setSending(true);setError('');setDeliveryNote('');followBottom();
     try{
-      if(channel.kind==='node')await sendNodeMessage(run.id,channel.id,text,false,member.id);
-      else await sendRoleMessage(run.id,channel.id,text,member.id);
-      if(pristine.current)setDraft('');
-    }catch(e){setError(e instanceof Error?e.message:'未能发送，请重试。');onBindingChanged();}
-    finally{lock.current=false;setSending(false);state.reload();onRunChanged?.();}
+      if(channel.kind==='node'){
+        const receipt=await submitNodeTurn(run.id,channel.id,payload);
+        if(!receipt.accepted||receipt.requestId!==request.requestId||!receipt.turnId)throw new Error('无法核对发送回执。');
+      }else{
+        const receipt=await submitRoleTurn(run.id,channel.id,payload);
+        if(!receipt.accepted||receipt.turnId!=='role-'+channel.id+'-'+request.requestId)throw new Error('无法核对发送回执。');
+      }
+      setReceiptPending(request);
+      setUnconfirmed(undefined);
+      setDeliveryNote('消息已记录，等待答复…');
+      setDraft(current=>current===originalDraft?'':current);
+    }catch(e){
+      if(e instanceof HttpOperationError&&e.status>=400&&e.status<500){
+        setUnconfirmed(undefined);
+        setError(e.message);onBindingChanged();
+      }else{
+        setUnconfirmed(request);
+        setError('暂未确认是否送达。重试会使用同一条发送记录。');
+      }
+    }finally{lock.current=false;setSending(false);state.reload();onRunChanged?.();}
   }
   return <>
     <div ref={scroll} className="workspace-scroll min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:px-6" aria-label="成员对话记录" tabIndex={0}
@@ -100,7 +160,7 @@ export function MemberThread({run,member,channel,onRunChanged,onBindingChanged}:
       {!rows.length && <div className="mx-auto mt-8 max-w-sm text-center"><h3 className="text-sm font-semibold">与{member.label}聊聊{channel.title}</h3>
         <p className="mt-1 text-xs leading-5 text-muted">可以询问这项工作的依据、进展或下一步。这里的问答不会修改任务。</p></div>}
       {rows.slice(-limit).map(row=><MemberChatRow key={row.id} row={row} member={member.label} memberId={member.id} memberLogo={member.logo} scope={channel.kind}/>)}
-      {busy && <p role="status" className="text-xs text-muted">正在等待{member.label}的公开答复…</p>}
+      {busy && !deliveryNote && <p role="status" className="text-xs text-muted">正在等待{member.label}的公开答复…</p>}
     </div>
     {!following&&<button type="button" className="mx-auto rounded-full border border-line px-3 py-1 text-xs text-accent" onClick={followBottom}>回到最新消息 ↓</button>}
     <form onSubmit={e=>{e.preventDefault();void send();}} className="shrink-0 space-y-1 border-t border-line px-4 py-3 sm:px-6">
@@ -108,11 +168,14 @@ export function MemberThread({run,member,channel,onRunChanged,onBindingChanged}:
       <div className="flex items-end gap-2 rounded-xl border border-line bg-surface p-2 focus-within:border-accent">
         <textarea aria-label="给成员的消息" placeholder={'给'+member.label+'发消息…'} rows={2} maxLength={8000}
           className="min-w-0 flex-1 resize-none bg-transparent px-1 text-sm leading-6 outline-none" value={draft}
-          onChange={e=>{pristine.current=false;setDraft(e.target.value);}}
+          onChange={e=>setDraft(e.target.value)}
           onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();void send();}}}/>
-        <Button type="submit" aria-label="发送给当前成员" size="sm" disabled={!available||busy||!draft.trim()}><Send className="size-3.5"/>发送</Button>
+        <Button type="submit" aria-label="发送给当前成员" size="sm" disabled={!available||busy||!!requestToCheck||!draft.trim()}><Send className="size-3.5"/>发送</Button>
       </div>
       <p className="mt-1.5 text-[11px] text-muted">{!state.data && state.loading?'正在读取会话状态…':!available?'当前不能向这位成员发送消息。':'Enter 发送 · Shift+Enter 换行 · 不会中断任务'}</p>
+      {deliveryNote && <p role="status" className="mt-1 text-xs text-muted">{deliveryNote}</p>}
+      {unconfirmed && <Button type="button" variant="secondary" size="sm" disabled={sending}
+        onClick={()=>void send(unconfirmed)}>重试同一条消息</Button>}
       {error && <p role="alert" className="mt-1 text-xs text-danger">{error}</p>}
     </form>
   </>;

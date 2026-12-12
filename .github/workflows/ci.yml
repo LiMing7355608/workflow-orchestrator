@@ -42,6 +42,11 @@ jobs:
       - name: Build
         run: pnpm -r build
 
+      - name: Verify frozen desktop runtime
+        run: |
+          node --test apps/desktop/scripts/production-graph.test.mjs
+          node apps/desktop/scripts/prepare-resources.mjs
+
       - name: Typecheck
         run: pnpm -r typecheck
 

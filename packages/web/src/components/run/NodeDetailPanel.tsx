@@ -6,7 +6,6 @@ import {
   GitBranch,
   Loader2,
   Play,
-  RotateCcw,
   ScrollText,
   ShieldAlert,
   Square,
@@ -17,7 +16,6 @@ import { createPortal } from 'react-dom';
 import {
   decideApproval,
   sendNodeMessage, nodeMessageStatus, stopNodeMessage,
-  resetNode,
   runNode,
   stopNode,
 } from '../../lib/api';
@@ -423,7 +421,7 @@ function NodeChat({ run, node, onDone }: { run: WorkflowRunDetail; node: Workflo
   </section>;
 }
 
-type NodeAction = 'run' | 'stop' | 'reset';
+type NodeAction = 'run' | 'stop';
 
 /**
  * 每个动作失败时的那一句解释。
@@ -434,7 +432,6 @@ type NodeAction = 'run' | 'stop' | 'reset';
 const ACTION_FAILURES: Record<NodeAction, string> = {
   run: '没有跑起来：该节点可能正在执行，或后端没有响应。',
   stop: '停止请求没有成功：后端没有响应。',
-  reset: '重置没有生效：该节点可能正在执行，或后端没有响应。',
 };
 
 /**
@@ -464,6 +461,7 @@ function NodeActions({
   onDone?: () => void;
 }) {
   const [busy, setBusy] = useState<NodeAction | null>(null);
+  const [notice, setNotice] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const running = status === 'running';
@@ -474,14 +472,13 @@ function NodeActions({
     status === 'retry';
 
   async function dispatch(action: NodeAction) {
+    setNotice('');
     setBusy(action);
     setError(null);
     const ok =
       action === 'run'
         ? await runNode(runId, nodeId)
-        : action === 'stop'
-          ? await stopNode(runId, nodeId)
-          : await resetNode(runId, nodeId);
+        : await stopNode(runId, nodeId);
     setBusy(null);
     if (!ok) {
       // 后端没接上或拒绝了，都不谎报成功
@@ -520,20 +517,11 @@ function NodeActions({
           </Button>
         ) : null}
 
-        {running || status === 'failed' ? null : (
-          <Button
-            size="sm"
-            variant="secondary"
-            title="重置会清空这一轮的执行事实（跑完的下游一并作废），之后可以重新运行"
-            onClick={() => void dispatch('reset')}
-            disabled={busy !== null}
-          >
-            <RotateCcw className="h-3 w-3" strokeWidth={1.8} />
-            {busy === 'reset' ? '重置中…' : '重置'}
-          </Button>
-        )}
+        {status === 'completed' && <NodeRetryPreviewButton key={JSON.stringify([runId,nodeId])}
+          reset notify={setNotice} runId={runId} nodeId={nodeId} onDone={onDone} disabled={busy !== null} />}
       </div>
 
+      {notice && <p className="mt-1 text-xs text-muted" role="status">{notice}</p>}
       {error ? (
         <p className="mt-1 text-[10px] leading-4 text-danger">{error}</p>
       ) : null}

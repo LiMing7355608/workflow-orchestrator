@@ -54,6 +54,8 @@ export interface AgentRunRequest {
   stdin?: string;
   /** Original prompt before transport-specific argument formatting. */
   prompt?: string;
+  /** Planning requests requiring a full delivery chain; used by the mock planner. */
+  requireDeliverables?: boolean;
   /** 节点独占的工作目录 */
   cwd: string;
   timeoutMs: number;

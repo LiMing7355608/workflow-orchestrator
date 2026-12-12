@@ -1,3 +1,4 @@
+import { productionGraph, verifyProduction } from './production-graph.mjs';
 import { packager } from '@electron/packager';
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readlinkSync, renameSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
@@ -101,6 +102,15 @@ const appPaths = await packager({
     /^\/node_modules($|\/)/,
   ],
 });
+
+// Recheck the copied runtime, not just the source staging directory.
+const graph = productionGraph(resolve(desktopRoot, '../..'));
+for (const appPath of appPaths) {
+  const resources = process.platform === 'darwin'
+    ? join(appPath, appName + '.app', 'Contents', 'Resources')
+    : join(appPath, 'resources');
+  verifyProduction(graph, join(resources, 'server'));
+}
 
 if (process.platform === 'darwin') {
   for (const appPath of appPaths) {

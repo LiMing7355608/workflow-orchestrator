@@ -72,6 +72,11 @@ export class ModelPool implements AgentRunner {
   }
 
   run(request: AgentRunRequest, chunk: (value: string) => void): Promise<AgentRunResult> {
+    return this.withSlot(request, transport => transport.run(request, chunk));
+  }
+
+  /** An observer below admission must never run for a dropped queue ticket. */
+  withSlot(request: AgentRunRequest, dispatch: (transport: AgentRunner) => Promise<AgentRunResult>): Promise<AgentRunResult> {
     const { signal, runId, agentId } = request;
     const model = request.model || this.defaultModel(agentId) || '';
     return new Promise((resolve, reject) => {
@@ -92,7 +97,7 @@ export class ModelPool implements AgentRunner {
         start: () => {
           signal?.removeEventListener('abort', ticket.drop);
           const invoke = async () => {
-            try { return await this.transport.run(request,chunk); }
+            try { return await dispatch(this.transport); }
             finally {
               this.running.delete(ticket);
               this.drain();
