@@ -21,6 +21,9 @@
     "desktop": "pnpm --filter @orchestrator/desktop dev",
     "desktop:make": "pnpm -r build && pnpm --filter @orchestrator/desktop make"
   },
+  "devDependencies": {
+    "yaml": "2.9.1"
+  },
   "pnpm": {
     "onlyBuiltDependencies": [
       "electron",
