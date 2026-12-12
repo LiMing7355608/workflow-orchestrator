@@ -17,6 +17,7 @@ await Promise.all([mkdir(profile), mkdir(data), mkdir(project)]);
 const graphId='run-desktop-design-fixture';
 const insightId='run-desktop-insight-fixture';
 const denseId='run-desktop-dense-workflow';
+const longId='run-desktop-layered-workflow';
 const at=new Date().toISOString();
 const shapes=[
  ['core','实现核心状态与动作',[]],['render','实现只读渲染层',[]],
@@ -25,7 +26,20 @@ const shapes=[
 ];
 const nodes=Object.fromEntries(shapes.map(([id,title,dependsOn])=>[id,{id,title,dependsOn,description:'桌面视觉回放夹具',type:id==='review'?'review':id==='approve'?'approval':'implement',agentId:id==='review'?'dsh-acp':'claude',attempts:1,maxAttempts:2,files:[]}]));
 const denseNodes=Object.fromEntries([['start',[]],...Array.from({length:12},(_,i)=>['branch'+i,['start']]),['finish',['start',...Array.from({length:12},(_,i)=>'branch'+i)]]].map(([id,dependsOn],i)=>[id,{...nodes.core,id,title:'任务 '+(i+1)+' · 桌面窗口和多 Agent 项目流程验收',dependsOn}]));
+// Anonymized 15-task shape of the desktop complaint. Names and history are fixtures.
+const ranksDependencies=[[],[1],[1,2],[3],[4],[4],[5],[4],[7,8],[7,9],[8,9],[10,11],
+  Array.from({length:12},(_,i)=>i+1),[13],[14]];
+const rankNames=['建立桌面工程基线','接入本地数据与替换接口','实现搜索与键盘浏览','实现详情与标签页','实现收藏和离线访问',
+  '实现本地发布与草稿恢复','验证长列表性能','实施内容安全边界','验证 Windows 安装与回退','执行端到端验收',
+  '核对生产接入条件','完善实验与交付计划','全链路交叉核对','人工批准发布','集成交付'];
+const layeredNodes=Object.fromEntries(ranksDependencies.map((pre,i)=>{
+  const id='step'+(i+1);
+  return [id,{...nodes.core,id,title:'T'+(i+1)+' '+rankNames[i],type:i===12?'review':i===13?'approval':i===14?'route':'implement',dependsOn:pre.map(n=>'step'+n)}];
+}));
 await writeFile(join(data,'events.jsonl'),[
+ {type:'run.created',at,runId:longId,run:{id:longId,title:'长链与跨层依赖验收',summary:'15 节点 · 30 条真实依赖',goal:'核验分层、主链和跨层依赖',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(layeredNodes),nodes:layeredNodes}},
+ ...['step1','step2','step3','step4'].map(nodeId=>({type:'node.completed',at,runId:longId,nodeId})),
+ ...['step5','step6','step8'].map(nodeId=>({type:'node.failed',at,runId:longId,nodeId,reason:'隔离验收：并行分支失败样例'})),
  {type:'run.created',at,runId:denseId,run:{id:denseId,title:'密集并行任务验收',summary:'密集依赖',goal:'验证分层横向滚动和外侧绕行',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(denseNodes),nodes:denseNodes}},
  {type:'run.created',at,runId:graphId,run:{id:graphId,title:'桌面视觉验收 · 并行任务与汇流',summary:'## 视觉测试专用摘要',goal:'验证并行走线、单向箭头和依赖汇流',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(nodes),nodes}},
  ...Object.keys(nodes).map(nodeId=>({type:'node.completed',at,runId:graphId,nodeId})),
@@ -124,12 +138,12 @@ const profileId=(Array.isArray(catalogue)?catalogue:catalogue.agents??[])[0]?.id
 assert(profileId,'mock agent catalogue empty');
 const member=(name,responsibility)=>({agentId:profileId,name,responsibility,prompt:responsibility});
 const room=await post('/api/meetings',{workspaceRoot:project,title:'验收规则评审',agenda:'明确订单校验的可重复执行标准，并核对交付证据。',mode:'manual',host:{agentId:profileId},roles:[member('产品经理','明确验收范围'),member('审查员','复核证据')]});
-const cases=[['graph-dense','/runs/'+denseId+'?view=graph','.workflow-rank-card'],['graph-parallel','/runs/'+graphId+'?view=graph','.workflow-rank-card'],['meeting-room','/meetings/'+room.id,'.meeting-shell'],
+const cases=[['graph-layered','/runs/'+longId+'?view=graph','.react-flow__node'],['graph-dense','/runs/'+denseId+'?view=graph','.react-flow__node'],['graph-parallel','/runs/'+graphId+'?view=graph','.react-flow__node'],['meeting-room','/meetings/'+room.id,'.meeting-shell'],
 
  ['home','/','.entry-stat-grid'], ['new','/new','.studio-page'], ['meetings','/meetings','.studio-page h1'],
  ['proposals','/proposals','.studio-page h1'], ['records','/runs','.studio-page h1'],
  ['agents','/agents','.studio-page h1'], ['settings','/settings','.studio-page h1'],
- ['graph','/runs/'+run.id+'?view=graph','.workflow-rank-card'], ['plan','/runs/'+run.id+'?view=plan','[id="run-panel-plan"]'],
+ ['graph','/runs/'+run.id+'?view=graph','.react-flow__node'], ['plan','/runs/'+run.id+'?view=plan','[id="run-panel-plan"]'],
  ['board','/runs/'+run.id+'?view=board','[id="run-panel-board"]'], ['events','/runs/'+run.id+'?view=events','[id="run-panel-events"]'],
  ['monitor','/runs/'+run.id+'?view=monitor','.monitor-topology'],
  ['monitor-insights','/runs/'+insightId+'?view=monitor','.monitor-insight-usage']
@@ -171,8 +185,10 @@ if (process.argv.includes('after')) {
   assert(state.planDraft && state.planDraft.revision!==reviewRevision && state.nodes.length===0,'review retry unexpectedly dispatched work');
   console.log('UI_PAGE_OK plan-review-retry');
 }
+const captureOnly=process.env.WORKFLOW_CANVAS_CAPTURE_ONLY==="1";
 const failures=[];
 for(const [name,path,selector] of cases) {
+ if(captureOnly && name!=="graph-layered") continue;
  try {
   await cdp('Page.navigate',{url:base+path});
   await until(async()=>await has(selector)&&await evaluate('document.readyState === "complete"'),name+' failed to render',8000);
@@ -184,7 +200,7 @@ for(const [name,path,selector] of cases) {
    if (name==='monitor' && process.argv.includes('after') && width===900) {
      assert(await evaluate('Array.from(document.querySelectorAll(".monitor-outlet-port")).every(x => getComputedStyle(x).display === "none")'));
      assert(await evaluate('Array.from(document.querySelectorAll(".monitor-outlet-jump")).some(x => getComputedStyle(x).display !== "none")'));
-     assert(await evaluate('Array.from(document.querySelectorAll(".monitor-connection")).every(x=> !["files", "reports"].includes(x.dataset.link))'));
+     await until(()=>evaluate('Array.from(document.querySelectorAll(".monitor-connection")).every(x=> !["files", "reports"].includes(x.dataset.link))'),'delivery paths did not clear after narrow layout');
    }
    if (name==='monitor-insights' && process.argv.includes('after')) {
      const [left,right] = await evaluate('Array.from(document.querySelectorAll(".monitor-insight-card")).map(el=>el.getBoundingClientRect().toJSON())');
@@ -195,12 +211,13 @@ for(const [name,path,selector] of cases) {
        assert(right.y>=left.bottom && Math.abs(right.x-left.x)<1,'insight panels did not stack evenly');
      }
    }
-   if(width===1440 || width===900 && ['graph','graph-dense','monitor','meetings','monitor-insights'].includes(name)){
+   if(width===1440 || width===900 && ['graph','graph-layered','graph-dense','monitor','meetings','monitor-insights'].includes(name)){
     const pic=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
     await writeFile(join(output,name+'-'+width+'.png'),Buffer.from(pic.data,'base64'));
    }
   }
 
+  if(captureOnly) { console.log("UI_PAGE_OK",name); continue; }
   if (name==='records' && process.argv.includes('after')) {
     await until(()=>hasText('桌面视觉验收 · 并行任务与汇流'),'archived fixture missing from run history');
     assert(!(await hasText('## 视觉测试专用摘要')),'raw Markdown leaked into the run list');
@@ -270,34 +287,65 @@ for(const [name,path,selector] of cases) {
     assert.equal(await evaluate(`JSON.stringify(document.querySelector(${JSON.stringify(railSelector)}).getBoundingClientRect())`),before);
     await cdp('Emulation.setEmulatedMedia',{features:[]});
   }
-  if(name==='graph-dense'){
-    assert.equal(await evaluate('document.querySelectorAll(".workflow-rank-card").length'),14);
-    assert(await evaluate('document.querySelectorAll(".workflow-rank-strip")[1].scrollWidth > document.querySelectorAll(".workflow-rank-strip")[1].clientWidth'));
-    await click('[data-workflow-node-id=finish]');
-    assert(await has('[aria-label=直接前置] details:not([open])'));
-    await click('[aria-label=直接前置] summary');
-    await click('[aria-label=直接前置] button[title^="任务 13"]');
-    assert.equal(await evaluate('document.querySelector(".workflow-rank-card[aria-pressed=true]").dataset.workflowNodeId'),'branch11');
-    assert(await evaluate('document.querySelectorAll(".workflow-rank-strip")[1].scrollLeft > 0'));
-  }
-  if(name==='graph' || name==='graph-parallel'){
-    assert(await has('.workflow-rank-card'));
-    if(name==='graph-parallel'){
-      assert.equal(await evaluate('document.querySelectorAll(".workflow-rank-card").length'),6);
-      await click('[data-workflow-node-id=assemble]');
-      assert.equal(await evaluate('document.querySelectorAll(".workflow-rank-card[data-relation=upstream]").length'),2);
-      assert.equal(await evaluate('document.querySelectorAll(".workflow-rank-card[data-relation=downstream]").length'),1);
-      assert(await has('[aria-label=直接前置] button'));
-      await click('[aria-label=直接前置] button');
-      assert.equal(await evaluate('document.querySelector(".workflow-rank-card[aria-pressed=true]").dataset.workflowNodeId'),'core');
+  if (['graph','graph-parallel','graph-dense','graph-layered'].includes(name)) {
+    assert(await has('.workflow-canvas[data-links=structure]'));
+    if (name === 'graph-layered') {
+      assert(await evaluate("(()=>{const cards=[...document.querySelectorAll('.react-flow__node')]; const get=id=>cards.find(el=>el.dataset.id===id).getBoundingClientRect(); const rects=['step5','step6','step8'].map(get).sort((a,b)=>a.left-b.left); return rects[0].top===rects[1].top && rects[1].top===rects[2].top && rects[0].right<=rects[1].left && rects[1].right<=rects[2].left;})()"),'parallel tasks are not three separate same-rank cards');
+      await click('[aria-label="返回流程顺序"]');
+      await until(()=>has('.workflow-canvas[data-links=sequence] [data-sequence-task]'),'optional task order did not open');
+      assert.equal(await evaluate('document.querySelectorAll("[data-sequence-task]").length'),15);
+      await click('[aria-label="返回流程图"]');
+      await until(()=>has('.workflow-canvas[data-links=structure] .react-flow__node'),'return to flow diagram failed');
     }
-    await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent.includes("切换到连线图")).click()');
-    await until(()=>has('.react-flow__node'),'dependency canvas did not open');
-    const initial=await evaluate('document.querySelectorAll(".react-flow__node").length');
-    assert(initial>0);
-    if(name==='graph-parallel'){
-      assert.equal(initial,6);
+    const count = await evaluate('document.querySelectorAll(".react-flow__node").length');
+    assert(count > 0);
+    assert(!(await has('.workflow-rank-board')));
+    if (name === 'graph-dense') {
+      assert.equal(count,14);
+      assert(await evaluate('parseInt(document.querySelector(".workflow-scale").textContent,10)>=65'));
+      await click('[aria-label="适应画布"]');
+      await until(()=>evaluate('parseInt(document.querySelector(".workflow-scale").textContent,10)<55'),'full overview did not fit');
+      await until(()=>evaluate('document.querySelectorAll(".react-flow__edge").length === 24'),'dense graph did not show its structural dependencies');
+      await click('[aria-label="显示全部依赖"]');
+      await until(()=>evaluate('document.querySelectorAll(".react-flow__edge").length === 25'),'full mode did not show every real dependency');
+      assert(await has('.workflow-dependency[data-route=bypass]'));
+      assert(await evaluate('(() => { const nodes=[...document.querySelectorAll(".react-flow__node")]; const y=id=>nodes.find(el=>el.dataset.id===id).getBoundingClientRect().top; return y("start")<y("branch0") && y("branch0")===y("branch11") && y("branch11")<y("finish"); })()'));
+    }
+    if (name === 'graph-layered') {
+      assert.equal(count,15);
+      await until(()=>evaluate('document.querySelectorAll(".react-flow__edge").length === 17'),'15-node replay did not display the structural dependencies');
+      assert(await evaluate('(() => {const paths=[...document.querySelectorAll(".workflow-dependency[data-state=failed] .workflow-dependency-base")]; return paths.length>0 && paths.every(p=>getComputedStyle(p).stroke==="rgb(132, 152, 180)");})()'),'failed branches overwhelm the default workflow lines');
+      assert(await evaluate(`(() => {
+        const cards=[...document.querySelectorAll(".workflow-node")].map(card=>card.getBoundingClientRect());
+        const paths=[...document.querySelectorAll(".workflow-dependency[data-route=bypass] .workflow-dependency-base")];
+        const point=new DOMPoint();
+        return paths.length > 0 && paths.every(path=>{
+          const matrix=path.getScreenCTM(), length=path.getTotalLength();
+          if(!matrix || !Number.isFinite(length)) return false;
+          for(let t=4;t<length-4;t+=4){
+            const p=path.getPointAtLength(t);
+            point.x=p.x;point.y=p.y;
+            const {x,y}=point.matrixTransform(matrix);
+            if(cards.some(card=>x>card.left+4 && x<card.right-4 && y>card.top+4 && y<card.bottom-4)) return false;
+          }
+          return true;
+        });
+      })()`),'a necessary bypass crossed a visible card');
+      await click('.react-flow__node[data-id="step13"] .workflow-step-toggle');
+      await until(()=>has('.workflow-neighbours'),'selected audit did not expose its true direct dependencies');
+      assert.equal(await evaluate('document.querySelectorAll(".workflow-neighbours [aria-label=直接前置] button").length'),12);
+      assert.equal(await evaluate('document.querySelectorAll(".workflow-neighbours [aria-label=直接下游] button").length'),1);
+      await until(()=>evaluate('document.querySelectorAll(".workflow-dependency[data-related=true]").length === 13'),'audit did not display its twelve predecessors and one successor');
+      await click('[aria-label="显示全部依赖"]');
+      await until(()=>evaluate('document.querySelectorAll(".react-flow__edge").length === 30'),'complete mode missed real dependencies');
+    }
+    if (name === 'graph-parallel') {
+      assert.equal(count,6);
       assert(await has('.workflow-rail-spine'));
+      await click('.react-flow__node[data-id="assemble"] .workflow-step-toggle');
+      assert(await has('.workflow-selected-overlay'));
+      await until(()=>evaluate('document.querySelectorAll(".workflow-dependency[data-related=true]").length === 3'),'selected node connections did not update after layout');
+      assert(await has('.workflow-dependency[data-dim=true]'));
     }
     await click('[aria-label="缩小编排图"]');
     assert(await has('.react-flow__node'));
