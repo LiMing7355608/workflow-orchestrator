@@ -103,6 +103,7 @@ function resetNode(run: RunFacts, nodeId: string, retryDelivery = false): string
       artifactFiles: undefined,
       delivery: undefined,
       publishedCommit: undefined,
+      publication: undefined,
       verifiedInputs: undefined,
       mergedBranch: retryDelivery && id === nodeId ? node.mergedBranch : undefined,
       mergeReceipt: retryDelivery && id === nodeId ? node.mergeReceipt : undefined,
@@ -294,10 +295,16 @@ export function reduce(
         run.completedAt = event.at;
       });
 
+    case 'node.published':
+      return withNode(state, event.runId, event.nodeId, (node) => {
+        if (node.type === 'implement' && node.startedAt && !node.finishedAt)
+          node.publication = {commit:event.commit, fingerprint:event.fingerprint};
+      });
     case 'node.started': {
       const next = withRun(state, event.runId, (run) => { run.completedAt = undefined; });
       return withNode(next, event.runId, event.nodeId, (node) => {
         node.startedAt = event.at;
+        if (!event.restoring) node.publication = undefined;
         node.dispatch = event.dispatch;
         node.verdict = undefined;
         node.verification = undefined;
@@ -318,6 +325,7 @@ export function reduce(
         node.finishedAt = event.at;
         node.handoff = event.handoff;
         node.delivery = event.delivery;
+        node.publication = undefined;
         node.verification = event.verification;
         node.publishedCommit = event.publishedCommit;
         node.failureReason = undefined;
@@ -331,6 +339,7 @@ export function reduce(
       return withNode(state, event.runId, event.nodeId, (node) => {
         if (event.beforeDispatch) { node.dispatch = undefined; node.verdict = undefined; }
         node.failureReason = event.reason;
+        node.publication = undefined;
         node.verification = event.verification;
         node.startedAt = node.startedAt ?? event.at;
         node.finishedAt = event.at;

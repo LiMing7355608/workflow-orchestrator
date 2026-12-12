@@ -53,7 +53,7 @@ export type NodeStatus =
 
 export type ArtifactScalar = string | number | boolean | null;
 export type ArtifactGate = 'nonempty-files-v1';
-export interface AcceptanceCase { path:string;field:string;equals:ArtifactScalar;scenario:string;blocking:boolean }
+export interface AcceptanceCase { check?:'pointer'|'count'|'sum';path:string;field:string;equals:ArtifactScalar;scenario:string;blocking:boolean }
 export interface ArtifactExpectation { nodeId: string; path: string; field: string; equals: ArtifactScalar }
 export type ArtifactCheckStatus = 'passed' | 'failed' | 'unavailable';
 export interface ArtifactVerification {
@@ -163,6 +163,7 @@ export interface WorkflowNode {
    * （见 displayNodeStatus）。
    */
   interruptedAt?: string;
+  pendingPublication?: string;
   /** 失败原因。挂在节点上而不是只在事件里，卡片与面板才能直接说清为什么红 */
   failureReason?: string;
 }

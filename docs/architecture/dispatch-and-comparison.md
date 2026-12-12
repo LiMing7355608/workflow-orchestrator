@@ -9,7 +9,7 @@
 | 参考机制 | 本项目原有能力和缺口 | 本次取舍与后续工作 |
 |---|---|---|
 | [Prefect 并发执行](https://docs.prefect.io/v3/how-to-guides/workflows/run-work-concurrently)用任务提交和依赖表达可并行工作 | 已有 DAG 和并行上限，但整批等待会浪费空位 | 实现任务按执行位释放重新调度，仍按原节点顺序选取。没有改动 PM 拆解模型 |
-| [Argo DAG](https://argo-workflows.readthedocs.io/en/latest/walk-through/dag/) 和[同步控制](https://argo-workflows.readthedocs.io/en/latest/synchronization/)把依赖与资源限制分开 | 已做工作区隔离和写入检查，用户难判断谁占用了文件 | 预览和执行共用规则，标出阻挡任务及路径。当前按单次运行控制，跨运行共享同一模型服务的限流仍待实现 |
+| [Argo DAG](https://argo-workflows.readthedocs.io/en/latest/walk-through/dag/) 和[同步控制](https://argo-workflows.readthedocs.io/en/latest/synchronization/)把依赖与资源限制分开 | 已做工作区隔离和写入检查，用户难判断谁占用了文件 | 预览和执行共用规则，标出阻挡任务及路径。单次运行控制任务并发，同一服务进程的运行共用[模型并发上限](resources-and-recovery.md)。多进程间仍独立计数 |
 | [LangGraph 执行步骤](https://docs.langchain.com/oss/python/langgraph/pregel)和[状态持久化](https://docs.langchain.com/oss/python/langgraph/persistence)区分阶段边界与可恢复状态 | 已有事件日志、版本和恢复操作。任意回放外部 CLI、提交和推送会带来重复执行风险 | 保留审查、审批和合并的阶段边界。新队列只读实时计算，不将推测的启动写入事件。外部操作的跨进程幂等性仍需逐项验证 |
 | [CrewAI 任务约束](https://docs.crewai.com/en/concepts/tasks)支持结构化输出和验收规则 | 本项目已有交付版本绑定、非空文件和指定 JSON 规则检查。文件存在不能证明业务正确 | 保留交付验收与人工确认。后续可为更多模板提供隔离的行为测试，用错误样本验证检查能否拦截缺陷 |
 

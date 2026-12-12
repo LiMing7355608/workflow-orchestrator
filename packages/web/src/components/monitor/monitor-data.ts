@@ -58,7 +58,7 @@ const priority: Record<MonitorState, number> = {
   running: 0, failed: 1, waiting: 2, interrupted: 3, pending: 4, completed: 5,
 };
 
-export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null): MonitorTask[] {
+export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null, modelWait?: ReadonlySet<string>): MonitorTask[] {
   if (run.nodes.length === 0) {
     if (!run.planDraft || draft?.revision !== run.planDraft.revision) return [];
     return draft.dag.nodes.map((node) => {
@@ -78,15 +78,16 @@ export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null)
   return run.nodes.map((node) => {
     const status = displayNodeStatus(node);
     const blocked = status === 'pending' && node.dependsOn.some((id) => byId.get(id)?.status !== 'completed');
+    const queued = status === 'running' && modelWait?.has(node.id);
     const wait = status === 'ready' ? waits.get(node.id) : undefined;
-    const state: MonitorState = status === 'waiting_approval' || blocked || node.waitingOnWrite || wait
+    const state: MonitorState = queued || status === 'waiting_approval' || blocked || node.waitingOnWrite || wait
       ? 'waiting' : status === 'ready' || status === 'retry' ? 'pending' : status;
     return {
       id: node.id, title: node.title, type: nodeTypeMeta[node.type].label,
       agentId: node.agentId, agentLabel: node.agent === node.id && node.type === 'approval' ? '人工审批' :
         node.agent === node.id && node.type === 'route' ? '编排器' : node.agent,
       dependencies: node.dependsOn, state, node,
-      statusLabel: wait ? reasons[wait] : node.waitingOnWrite ? '等待写入范围' : blocked ? '等待依赖' : nodeStatusMeta[status].label,
+      statusLabel: queued ? '等待模型名额' : wait ? reasons[wait] : node.waitingOnWrite ? '等待写入范围' : blocked ? '等待依赖' : nodeStatusMeta[status].label,
     };
   });
 }

@@ -6,7 +6,7 @@ type ContractResult = Awaited<ReturnType<typeof verifyReleaseContract>>;
 type Observation = NonNullable<ContractResult['checks']>[number];
 const identity = (entry:AcceptanceCase) => JSON.stringify([entry.path,entry.field]);
 const sameRule = (a:AcceptanceCase,b:AcceptanceCase) =>
-  a.path===b.path && a.field===b.field && a.equals===b.equals &&
+  a.check===b.check && a.path===b.path && a.field===b.field && a.equals===b.equals &&
   a.blocking===b.blocking && a.scenario===b.scenario;
 function group<T extends AcceptanceCase>(cases:readonly T[]) {
   const groups=new Map<string,T[]>();
@@ -30,7 +30,7 @@ export function compareReleaseContracts(
 ) {
   const old=group(baseline),next=group(current);
   const checks=(receipts:readonly Observation[],key:string,rule:AcceptanceCase)=>{
-    const candidates=receipts.filter(c=>JSON.stringify([c.path,c.field])===key && c.expected===rule.equals &&
+    const candidates=receipts.filter(c=>JSON.stringify([c.path,c.field])===key && c.expected===rule.equals && c.check===rule.check &&
       c.blocking===rule.blocking && c.scenario===rule.scenario);
     return candidates.length===1?candidates[0]:undefined;
   };

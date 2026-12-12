@@ -156,8 +156,10 @@ export interface RunFacts {
 }
 
 export type FieldScalar = string | number | boolean | null;
-export interface ArtifactExpectation {nodeId:string;path:string;field:string;equals:FieldScalar}
+export type JsonCheck = 'pointer' | 'count' | 'sum';
+export interface ArtifactExpectation {check?:JsonCheck;nodeId:string;path:string;field:string;equals:FieldScalar}
 export interface AcceptanceCase {
+  check?: JsonCheck;
   path: string;
   field: string;
   equals: FieldScalar;
@@ -166,7 +168,7 @@ export interface AcceptanceCase {
 }
 export interface ArtifactVerification {
   rule:'nonempty-files-v1'; status:'passed'|'failed'|'unavailable'; at:string; commit?:string; revision?:string;
-  checks:Array<{path:string;status:'passed'|'failed'|'unavailable';reason:string;bytes?:number;field?:string;expected?:FieldScalar;actual?:FieldScalar;scenario?:string;blocking?:boolean}>;
+  checks:Array<{check?:JsonCheck;path:string;status:'passed'|'failed'|'unavailable';reason:string;bytes?:number;field?:string;expected?:FieldScalar;actual?:FieldScalar;scenario?:string;blocking?:boolean}>;
 }
 
 export interface TaskDeliverable {
@@ -207,6 +209,7 @@ export interface NodeDispatch {
 }
 
 export interface NodeFacts {
+  publication?: {commit: string; fingerprint: string};
   id: string;
   type: NodeType;
   title: string;
@@ -418,7 +421,8 @@ export type OrchestratorEvent =
   | (BaseEvent & { type: 'run.paused' })
   | (BaseEvent & { type: 'run.resumed' })
   | (BaseEvent & { type: 'run.completed' })
-  | (BaseEvent & { type: 'node.started'; nodeId: string; handoff?: NodeHandoff; dispatch?: NodeDispatch })
+  | (BaseEvent & { type: 'node.published'; nodeId: string; commit: string; fingerprint: string })
+  | (BaseEvent & { type: 'node.started'; nodeId: string; restoring?: boolean; handoff?: NodeHandoff; dispatch?: NodeDispatch })
   | (BaseEvent & { type: 'node.completed'; nodeId: string; verification?: ArtifactVerification; delivery?: SavedTaskFiles; publishedCommit?: string; handoff?: NodeHandoff })
   | (BaseEvent & { type: 'node.recovery.saved'; nodeId: string; delivery: SavedTaskFiles })
   | (BaseEvent & { type: 'node.failed'; nodeId: string; beforeDispatch?: boolean; verification?: ArtifactVerification; reason: string })
@@ -682,6 +686,7 @@ export interface RunView {
 }
 
 export interface NodeView {
+  pendingPublication?: string;
   reviewVerdict?: ReviewVerdict;
   id: string;
   title: string;
