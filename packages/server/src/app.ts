@@ -2077,9 +2077,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const queued = new Set(pool.waiting.map(t=>JSON.stringify([t.runId,t.nodeId,t.agentId])));
     const intervals = [...activity.entries, ...interviews.activity, ...meetings.activity]
       .filter(entry => {
-        if (entry.status !== 'running' || !queued.size) return true;
-        const key = entry.role === 'meeting' ? entry.id : entry.role === 'spec'
-          ? entry.id.slice(entry.runId.length+1) : entry.transportNodeId;
+        if (entry.status !== 'running' || !queued.size || (entry.role !== 'meeting' && entry.role !== 'spec')) return true;
+        const key = entry.role === 'meeting' ? entry.id : entry.id.slice(entry.runId.length+1);
         return !queued.has(JSON.stringify([entry.runId,key,entry.agentId]));
       })
       .filter((entry) => entry.agentId !== 'orchestrator' && (!request.query.runId || entry.runId === request.query.runId)
@@ -2308,6 +2307,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       advancing.has(runId) || planning.has(runId) || amendChains.has(runId) || planControls.has(runId) ||
       [...roleTurns.values()].some((turn) => turn.runId === runId) ||
       run.nodeOrder.some((id) => nodeInFlight.has(nodeInFlightKey(runId, id))) ||
+      baseRunner.snapshot(runId).waiting.length > 0 ||
       activity.entries.some((entry) => entry.runId === runId && entry.status === 'running');
     if (deletingRuns.has(runId)) return reply.code(409).send({ error: 'run_busy', message: '正在删除这个运行。' });
     deletingRuns.add(runId);

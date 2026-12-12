@@ -136,5 +136,7 @@ it('在执行工作区同一会话内升档一次，并显示过程档位', asyn
   expect(calls.map(({ reasoningEffort }) => reasoningEffort)).toEqual(['high', 'max']);
   expect(calls[1]!.sessionId).toBeTruthy();
   expect(calls[1]!.cwd).toEqual(calls[0]!.cwd);
-  expect(activity.entries[0]?.reasoning).toMatchObject({ previous: '高', mode: 'raised', level: 'max' });
+  expect(activity.entries).toHaveLength(2);
+  expect(activity.entries[0]?.reasoning?.level).toBe('high');
+  expect(activity.entries[1]?.reasoning).toMatchObject({ previous: '高', mode: 'raised', level: 'max' });
 });
