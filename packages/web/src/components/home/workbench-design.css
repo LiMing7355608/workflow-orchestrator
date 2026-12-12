@@ -1,0 +1,108 @@
+/* Home-only overview and action surfaces; use the shell tokens, not a second theme. */
+[data-workspace=home] {
+  --home-gap: clamp(16px, 1.6vw, 24px);
+  container: workbench / inline-size;
+}
+[data-workspace=home] .studio-heading-detail [data-run-source] { margin-top: 2px; }
+.workbench-panel {
+  min-width: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+  box-shadow: var(--shadow-panel);
+}
+.workbench-summary, .workbench-columns, [data-workspace=home] .home-workflow-guide { margin-top: var(--home-gap); }
+.workbench-summary .entry-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(6,minmax(0,1fr));
+  gap: 0;
+  padding: 6px;
+}
+.workbench-stat {
+  min-width: 0;
+  display: grid;
+  position: relative;
+  gap: 10px;
+  padding: 12px clamp(12px, 1.5vw, 22px);
+  border-radius: 9px;
+  color: var(--color-ink);
+  --mark: #697b94;
+}
+.workbench-stat[data-run-state=running] { --mark: #3968bb; }
+.workbench-stat[data-run-state=waiting_for_boss] { --mark: #ad6919; }
+.workbench-stat[data-run-state=failed] { --mark: #b94c5d; }
+.workbench-stat[data-run-state=completed] { --mark: #287c61; }
+.workbench-stat:hover, .workbench-stat:focus-visible { background: var(--color-subtle); }
+.workbench-stat + .workbench-stat::before {
+  content: ''; position: absolute; inset: 14px auto 14px 0; width: 1px; background: var(--color-line);
+}
+.workbench-stat > span:first-child { display:flex; align-items:center; gap:7px; color: var(--color-muted); font-size:13px; }
+.workbench-stat > span:first-child svg { color: var(--mark); }
+.workbench-stat strong { font-size: 26px; line-height: 1.15; font-weight: 630; font-variant-numeric: tabular-nums; }
+.workbench-stat .workbench-open { position:absolute; right:14px; bottom:34px; color:var(--color-accent); opacity:0; }
+.workbench-stat:is(:hover,:focus-visible) .workbench-open { opacity:1; }
+.workbench-track { height:4px; border-radius:4px; background:#edf1f6; overflow:hidden; }
+.workbench-track > span { display:block; height:100%; border-radius:inherit; background:var(--mark); }
+.workbench-columns { display:grid; grid-template-columns:minmax(0,1.72fr) minmax(276px,1fr); gap:var(--home-gap); align-items:start; }
+[data-home-recent]:only-child { grid-column:1/-1; }
+.workbench-panel > .studio-panel-heading {
+  min-height:60px; display:flex; align-items:center; justify-content:space-between;
+  padding: 10px 18px; border-bottom:1px solid var(--color-line);
+}
+.workbench-count, [data-recent-run] time,.workbench-progress { color:var(--color-muted); font-size:12px; white-space:nowrap; }
+[data-recent-run] {
+  display:grid; min-height:60px; align-items:center; padding: 10px 18px; gap:14px;
+  color:var(--color-ink); font-size:14px;
+  grid-template-columns: minmax(0,1fr) max-content 106px 68px 16px;
+}
+[data-recent-run] + [data-recent-run], [data-workbench-inbox] li + li { border-top:1px solid #e9eef4; }
+.workbench-progress { display:grid; align-items:center; grid-template-columns:1fr 36px; gap:6px; text-align:right; }
+[data-recent-run] time { text-align:right; }
+[data-recent-run]:last-child { border-radius:0 0 14px 14px; }
+[data-inbox-kind] {
+  display:grid; grid-template-columns:30px minmax(0,1fr) 16px; gap:10px; align-items:center;
+  padding:15px 18px; color:var(--color-muted); font-size:12px; line-height:1.55;
+}
+[data-inbox-kind] > svg:first-child { padding:7px; width:30px; height:30px; border-radius:9px; color:var(--color-accent); background:var(--color-accent-soft); align-self:start; }
+[data-inbox-kind] small { color:var(--color-accent); font-size:12px; }
+[data-inbox-kind] strong { color:var(--color-ink); font-size:14px; font-weight:610; margin-block:2px; }
+[data-recent-run]:hover,[data-inbox-kind]:hover { background:#f7faff; }
+.workbench-more { padding:8px 14px; margin:8px; border-radius:8px; font-size:13px; color:var(--color-accent); background:var(--color-accent-soft); }
+.workbench-empty { min-height:145px; padding:22px; display:grid; place-items:center; align-content:center; gap:10px; color:var(--color-muted); font-size:13px; }
+.workbench-empty > svg { color:var(--color-accent); }
+[data-workspace=home] .home-workflow-guide { border-top:0; padding:0; }
+[data-workspace=home] a.home-workflow-step { text-decoration:none; color:var(--color-accent); }
+.workbench-panel :is(a,button):focus-visible { outline:2px solid var(--color-accent); outline-offset:-3px; }
+
+@container workbench (max-width: 950px) {
+  [data-recent-run] { grid-template-columns:minmax(0,1fr) max-content 60px 16px; gap:10px; padding-inline:14px; }
+  .workbench-progress { grid-template-columns:1fr; }
+  .workbench-progress [role=progressbar] { display:none; }
+  [data-recent-run] time { display:none; }
+}
+@container workbench (max-width: 810px) {
+  .workbench-columns { grid-template-columns:minmax(0,1fr); }
+  [data-recent-run] { min-height:50px; grid-template-columns:minmax(0,1fr) max-content 55px 74px 16px; }
+  [data-recent-run] time { display:block; }
+  .workbench-stat { padding-inline:10px; }
+}
+@container workbench (max-width: 655px) {
+  .workbench-summary .entry-stat-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .workbench-stat:nth-child(4)::before { display:none; }
+  [data-recent-run] { grid-template-columns:minmax(0,1fr) max-content 42px 16px; }
+  [data-recent-run] time { display:none; }
+}
+@media (min-width:68.75rem) {
+  #studio-navigation .studio-nav-item { font-size:14px; }
+  #studio-navigation .studio-recent { min-width:0; }
+  #studio-navigation .studio-recent > p { padding-block-start:12px; border-top:1px solid var(--color-line); }
+  #studio-navigation .studio-recent > a { min-width:0; font-size:13px; }
+  #studio-navigation [data-recent-state=running] svg { color:var(--color-accent); }
+  #studio-navigation [data-recent-state=failed] svg { color:var(--color-danger); }
+  #studio-navigation [data-recent-state=waiting_for_boss] svg { color:var(--color-warning); }
+}
+@media (forced-colors:active) {
+  .workbench-panel :is(a,button):focus-visible { outline-color:Highlight; }
+  .workbench-track { border:1px solid CanvasText; }
+  .workbench-track > span { background:Highlight; forced-color-adjust:none; }
+}

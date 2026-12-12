@@ -54,25 +54,74 @@
 .monitor-task-rail-item[data-task-state=running] .monitor-task-rail-dot {
   box-shadow: 0 0 0 3px #dfe9ff;
 }
-/* Lift only the painted surface so the button, real connector, and list never move. */
-.monitor-task-rail .monitor-task[data-state=running]::before {
+/* Each per-Agent subsequence keeps its own viewport, with the same current ID as the central rail. */
+.monitor-agents .monitor-agent-jobs[data-agent-chain] {
+  max-height: clamp(10rem, 28vh, 17rem);
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+  overflow-anchor: none;
+  scrollbar-width: thin;
+  scrollbar-color: #ccd6e5 transparent;
+}
+.monitor-agents .monitor-agent-job-row[data-state=running] {
+  background: linear-gradient(100deg, #f0f5ff, #fbfcff);
+  box-shadow: inset 2px 0 #7597e5;
+}
+.monitor-agents .monitor-agent-job-row[aria-current=step] {
+  box-shadow: inset 3px 0 #476ecc;
+}
+.monitor-task-rail .monitor-task[aria-current=step]::before { border-color: #9db9ed; }
+.monitor-agents .monitor-agent-job-row[aria-current=step] .monitor-agent-job-name,
+.monitor-task-rail .monitor-task[aria-current=step] strong { color: #214a92; }
+
+/* A bounded, independently scrollable chain; keep viewport and connector geometry stable. */
+.monitor-center .monitor-task-list[data-task-chain] {
+  max-height: clamp(15rem, 42vh, 25rem);
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior-y: contain;
+  overflow-anchor: none;
+}
+.monitor-center .monitor-task-heading { flex-wrap: wrap; }
+.monitor-center .monitor-follow-task {
+  margin-inline-start: auto;
+  padding: .26rem .46rem;
+  border-radius: 7px;
+  font-size: .72rem;
+  line-height: 1.4;
+  color: #31569c;
+  background: #edf3ff;
+}
+.monitor-center .monitor-follow-task[aria-pressed=true] { background: #f3f6fa; color: #475b76; }
+.monitor-center .monitor-follow-task:hover { background: #e5edfb; }
+.monitor-center .monitor-follow-task:focus-visible { outline: 2px solid #476ecc; outline-offset: 1px; }
+.monitor-task-rail .monitor-status { font-weight: 550; border-radius: 7px; padding-inline: .43rem; }
+
+/* Animate paint and text only; never move the hit area, rail or connector. */
+.monitor-task-rail .monitor-task::before {
   position: absolute;
   z-index: -1;
-  inset: 2px .18rem 2px .64rem;
-  border: 1px solid #cadafa;
-  border-radius: 8px;
-  background: linear-gradient(120deg, #f4f8ff, #fcfdff 84%);
-  box-shadow: 0 2px 5px #3156a21c;
+  inset: 3px .18rem 2px .64rem;
+  border: 1px solid #c9dbfa;
+  border-radius: 9px;
+  background: linear-gradient(115deg, #f1f6ff, #fcfdff 88%);
+  box-shadow: 0 2px 5px #3156a218, inset 0 1px 0 #fff;
   content: "";
   pointer-events: none;
+  opacity: 0;
 }
+.monitor-task-rail .monitor-task[data-state=running]::before { opacity: 1; }
 @media (prefers-reduced-motion: no-preference) {
-  .monitor-task-rail .monitor-task[data-state=running]::before {
-    animation: monitor-task-breathe 2.8s ease-in-out infinite;
+  .monitor-task-rail .monitor-task::before {
+    transform: translateY(2px);
+    transition: opacity 180ms ease-out, transform 240ms cubic-bezier(.2,.75,.25,1);
   }
-  @keyframes monitor-task-breathe {
-    0%,100% { opacity: .75; }
-    50% { opacity: 1; }
+  .monitor-task-rail .monitor-task > :is(.monitor-task-description, .monitor-status) {
+    transition: transform 240ms cubic-bezier(.2,.75,.25,1);
+  }
+  .monitor-task-rail .monitor-task[data-state=running]::before,
+  .monitor-task-rail .monitor-task[data-state=running] > :is(.monitor-task-description, .monitor-status) {
+    transform: translateY(-1px);
   }
 }
 @media (forced-colors: active) {
@@ -81,6 +130,7 @@
   }
   .monitor-task-rail-dot { border: 1px solid ButtonText; }
   .monitor-task-rail .monitor-task[data-state=running]::before { border-color: Highlight; }
+  .monitor-topology [data-flow-row][aria-current=step] { outline: 1px solid Highlight; outline-offset: -2px; }
 }
 
 /* Unused source anchors keep their geometry without adding visible dots. */

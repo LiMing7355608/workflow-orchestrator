@@ -40,10 +40,14 @@ export function MonitorMetrics({ calls, available, events = [], usage }: {
   calls: readonly AgentInterval[]; available: boolean; events?: readonly WorkflowEvent[]; usage?: TokenUsageView;
 }) {
   const counts = useMemo(() => summarizeOperations(calls), [calls]);
-  const callCount = useMemo(() => calls.filter(call => !call.skipped).length, [calls]);
+  const ledger = usage?.tracked ? usage.calls : undefined;
+  const legacyCallCount = useMemo(() => calls.filter(call => !call.skipped).length, [calls]);
   const tools = useMemo(() => observedTools(events), [events]);
-  const failures = counts.settled - counts.completed;
-  const success = counts.settled ? Math.round(100 * counts.completed / counts.settled) : undefined;
+  const completed = ledger?.completed ?? counts.completed;
+  const failures = ledger?.failed ?? counts.settled - counts.completed;
+  const settled = completed + failures;
+  const callCount = ledger ? usage!.tracked : legacyCallCount;
+  const success = !settled ? undefined : completed === settled ? 100 : Math.min(99.9, Math.round(1_000 * completed / settled) / 10);
   const items = [
     { label: '模型调用', value: available ? callCount : undefined, Icon: Waves },
     { label: '已观测工具调用', value: tools, Icon: Terminal },
@@ -51,7 +55,7 @@ export function MonitorMetrics({ calls, available, events = [], usage }: {
   ];
   const coverage = usage?.tracked ? '有明细 ' + usage.reported + ' / ' + usage.tracked + ' 次' : undefined;
   const empty = !usage ? '用量记录未读取' : !usage.reported
-    ? usage.tracked ? usage.rows.some(row => row.status === 'pending') ? '等待客户端上报 Token' : '客户端未上报 Token'
+    ? usage.tracked ? (usage.calls?.pending ?? usage.rows.some(row => row.status === 'pending')) ? '等待客户端上报 Token' : '客户端未上报 Token'
       : '本次运行没有用量采集记录'
     : usage.total === undefined ? '已上报用量明细，暂无总量' : undefined;
   return <section className="monitor-insight-grid" aria-label="本次运行洞察">
@@ -69,7 +73,7 @@ export function MonitorMetrics({ calls, available, events = [], usage }: {
         <div className="monitor-insight-track" aria-hidden="true">
           {success !== undefined && <span style={{ width: success + '%' }} />}
         </div>
-        <span>{success === undefined ? '暂无已结算调用' : `成功 ${counts.completed} / ${counts.settled} 次 · ${success}%`}</span>
+        <span>{success === undefined ? '暂无已结算调用' : `成功 ${completed} / ${settled} 次 · ${success}%${ledger ? "" : "（时间轴记录）"}`}</span>
       </footer>
     </section>
     <section className="monitor-insight-card monitor-insight-usage" aria-label="Token 用量概览">

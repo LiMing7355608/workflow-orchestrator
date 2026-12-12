@@ -1,18 +1,25 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ClipboardCheck, Hand, MessagesSquare } from 'lucide-react';
+import { ArrowRight, CircleCheck, ClipboardCheck, FileCheck2, Hand, MessagesSquare } from 'lucide-react';
 import { fetchMeetings, fetchRunDetail } from '../../lib/api';
 import { artifactEvidenceState } from '../run/NodeArtifactEvidence';
 import type { MeetingSummary } from '../../types/operations';
 import type { WorkflowRunDetail,WorkflowRunSummary } from '../../types/workflow';
 
-export type InboxEntry={id:string;kind:'approval'|'meeting'|'acceptance';title:string;evidence:string;href:string;at:string};
+export type InboxEntry={id:string;kind:'draft'|'approval'|'meeting'|'acceptance';title:string;evidence:string;href:string;at:string};
 export const inboxCandidate=(r:WorkflowRunSummary)=>r.status!=='completed'&&(r.status==='waiting_for_boss'||!!r.artifactGate);
 export function inboxEntries(runs:WorkflowRunSummary[],details:Record<string,WorkflowRunDetail>,meetings:MeetingSummary[]):InboxEntry[]{
  const entries:InboxEntry[]=[];
  for(const m of meetings)if(m.needsAdjudication===true)entries.push({id:'meeting:'+m.id,kind:'meeting',title:m.title,evidence:'第 '+m.round+' 轮正在等待人工裁决。',href:'/meetings/'+encodeURIComponent(m.id)+'?tab=adjudication',at:m.updatedAt});
  for(const r of runs.filter(inboxCandidate)){
   const d=details[r.id],base='/runs/'+encodeURIComponent(r.id)+'?view=graph';
+  if (r.status === 'waiting_for_boss' && d?.planDraft) {
+    entries.push({
+      id: 'draft:' + r.id, kind: 'draft', title: r.title,
+      evidence: '核对任务与依赖后再派发。', href: '/runs/' + encodeURIComponent(r.id) + '?view=plan',
+      at: d.planDraft.at,
+    });
+  }
   if(!d&&r.status==='waiting_for_boss')entries.push({id:'approval:'+r.id,kind:'approval',title:r.title,evidence:'运行状态为等待人工决定；节点详情尚未读取。',href:base,at:r.updatedAt});
   for(const n of d?.nodes??[]){
    const link=base+'&node='+encodeURIComponent(n.id);
@@ -26,10 +33,10 @@ export function inboxEntries(runs:WorkflowRunSummary[],details:Record<string,Wor
  }
  return entries.sort((a,b)=>b.at.localeCompare(a.at)||a.id.localeCompare(b.id));
 }
-const labels={approval:'人工审批',meeting:'会议裁决',acceptance:'验收受阻'};
-const icons={approval:Hand,meeting:MessagesSquare,acceptance:ClipboardCheck};
+const labels={draft:'草案确认',approval:'人工审批',meeting:'会议裁决',acceptance:'验收受阻'};
+const icons={draft:FileCheck2,approval:Hand,meeting:MessagesSquare,acceptance:ClipboardCheck};
 export function WorkbenchInbox({runs,live}:{runs:WorkflowRunSummary[];live:boolean}){
- const [meetings,setMeetings]=useState<MeetingSummary[]|null>(null);
+ const [meetings,setMeetings]=useState<MeetingSummary[]|null>();
  const [records,setRecords]=useState<Record<string,{at:string;detail:WorkflowRunDetail}>>({});
  const [miss,setMiss]=useState(false),[loading,setLoading]=useState(false),[more,setMore]=useState(false);
  const [refresh,setRefresh]=useState(0);
@@ -47,11 +54,43 @@ export function WorkbenchInbox({runs,live}:{runs:WorkflowRunSummary[];live:boole
  },[key,live,refresh]);
  const details=Object.fromEntries(runs.flatMap(r=>{const cached=records[r.id];return cached&&cached.at===r.updatedAt?[[r.id,cached.detail]]:[]}));
  const entries=live?inboxEntries(runs,details,meetings??[]):[];
- return <section data-workbench-inbox="" aria-label="需要确认" className="studio-card rounded-studio border border-line bg-surface p-4">
- <header className="flex items-baseline justify-between gap-2"><h2 className="font-semibold">需要确认</h2><span className="text-xs text-muted">{entries.length} 项已确认</span></header>
- {!live?<p role="status" className="mt-2 text-sm text-muted">未连接实时工作区，不显示示例待办。</p>:<>
- {entries.length>0&&<ul className="mt-2 divide-y divide-line">{(more?entries:entries.slice(0,5)).map(item=>{const Icon=icons[item.kind];return <li key={item.id}><Link data-inbox-kind={item.kind} to={item.href} className="flex min-w-0 items-center gap-3 rounded-lg py-2.5 hover:bg-subtle focus-visible:outline-accent"><Icon className="size-4 shrink-0 text-accent"/><span className="min-w-0 flex-1"><small className="text-muted">{labels[item.kind]}</small><strong className="block truncate text-sm">{item.title}</strong><span className="block break-words text-xs text-muted">{item.evidence}</span></span><ArrowRight className="size-4 shrink-0 text-muted"/></Link></li>})}</ul>}
- {entries.length>5&&<button className="mt-2 text-xs text-accent" onClick={()=>setMore(!more)}>{more?'收起':'查看全部 '+entries.length+' 项'}</button>}
- <p role="status" className="mt-2 text-xs text-muted">{loading?'正在核对节点凭证。':miss||meetings===null?'部分来源尚未读取，未把它们算作无待办。':entries.length?'处理后，条目随工作区状态更新。':'目前没有待审批、待裁决或被验收拦住的节点。'}</p>
- </>}</section>;
+ const unavailable = miss || meetings === null;
+ const message = !live ? '工作区离线，恢复连接后查看待办。'
+   : loading || meetings === undefined ? '正在更新待办…'
+   : unavailable ? '部分待办暂时无法读取。'
+   : entries.length ? null : '暂无待处理事项';
+ return (
+  <section data-workbench-inbox="" aria-label="需要确认" className="workbench-panel">
+    <header className="studio-panel-heading">
+      <h2>需要确认</h2>
+      <span className="workbench-count">
+        {!live || loading || !meetings || unavailable ? (entries.length ? '已读取 ' + entries.length + ' 项' : '—') : entries.length + ' 项待处理'}
+      </span>
+    </header>
+    {entries.length > 0 && <ul>
+      {(more ? entries : entries.slice(0, 5)).map(item => {
+        const Icon = icons[item.kind];
+        return <li key={item.id}>
+          <Link data-inbox-kind={item.kind} to={item.href}>
+            <Icon className="size-4" aria-hidden="true" />
+            <span className="min-w-0">
+              <small>{labels[item.kind]}</small>
+              <strong className="block truncate" title={item.title}>{item.title}</strong>
+              <span className="block break-words">{item.evidence}</span>
+            </span>
+            <ArrowRight className="size-4" aria-hidden="true" />
+          </Link>
+        </li>;
+      })}
+    </ul>}
+    {entries.length > 5 && <button type="button" className="workbench-more" aria-expanded={more}
+      onClick={() => setMore(!more)}>{more ? '收起' : '查看全部 ' + entries.length + ' 项'}</button>}
+    {message && <div role="status" className="workbench-empty">
+      {live && meetings && !loading && !unavailable && <CircleCheck aria-hidden="true" />}
+      <span>{message}</span>
+      {live && unavailable && !loading && <button type="button" className="workbench-more"
+        onClick={() => setRefresh(x => x + 1)}>重新读取</button>}
+    </div>}
+  </section>
+ );
 }
