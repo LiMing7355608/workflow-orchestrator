@@ -6,6 +6,60 @@
  * （鼠标用户永远碰不到它）。NodeDetailPanel 与 OrchestratorPanel 共用这一份。
  */
 
+const modalSelector = '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]';
+
+/** Native dialogs own keyboard handling; hidden, cached panels must not disable shortcuts. */
+function activePanel(): Element | null {
+  const native = document.querySelector('dialog[open]');
+  if (native) return native;
+  const panels = document.querySelectorAll<HTMLElement>(modalSelector);
+  return Array.from(panels).reverse().find(panel =>
+    !panel.closest('[hidden], [inert], [aria-hidden="true"]') &&
+    panel.getClientRects().length > 0 && getComputedStyle(panel).visibility === 'visible') ?? null;
+}
+
+export function hasActiveModal() {
+  return activePanel() !== null;
+}
+
+/** Never return focus to an unmounted opener, an inert page, or a superseded panel. */
+export function restorePanelFocus(trigger: HTMLElement | null, closingPanel: HTMLElement | null) {
+  if (!trigger?.isConnected || trigger.closest('[inert], [hidden], [aria-hidden="true"]')) return;
+  const current = activePanel();
+  if (current && current !== closingPanel && !current.contains(trigger)) return;
+  const owner = trigger.closest(modalSelector + ', dialog');
+  if (!owner || (owner === current && owner !== closingPanel)) trigger.focus({ preventScroll: true });
+}
+
+export function panelOwnsKey(event: KeyboardEvent, panel: HTMLElement | null) {
+  if (!panel || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+    (event.key !== 'Escape' && event.key !== 'Tab') || (event.key === 'Escape' && event.repeat)) return false;
+  return activePanel() === panel;
+}
+
+// Both custom dialogs are portalled to body. Keep the application inert for their entire lifetime.
+let locks = 0;
+let previousOverflow = '';
+let previousInert = false;
+export function lockPanelBackground(panel: HTMLElement | null) {
+  const root = document.getElementById('root');
+  if (!panel || root?.contains(panel)) return () => {};
+  if (locks++ === 0) {
+    previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    if (root) {
+      previousInert = root.inert;
+      root.inert = true;
+    }
+  }
+  return () => {
+    if (--locks === 0) {
+      document.body.style.overflow = previousOverflow;
+      if (root) root.inert = previousInert;
+    }
+  };
+}
+
 /** 可聚焦元素选择器：与浏览器的 Tab 顺序一致。 */
 export const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';

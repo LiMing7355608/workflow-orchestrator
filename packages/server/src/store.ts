@@ -165,6 +165,10 @@ export class RunStore {
     return location?.deleted ? undefined : location?.workspaceRoot;
   }
 
+  wasDeleted(runId: string): boolean {
+    return this.locations.get(runId)?.deleted === true;
+  }
+
   wasCreatedHere(runId: string): boolean {
     const location = this.locations.get(runId);
     return location?.createdHere === true && !location.deleted;

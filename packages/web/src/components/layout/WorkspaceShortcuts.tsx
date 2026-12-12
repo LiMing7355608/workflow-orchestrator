@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowUpRight, Plus, Search, X } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { hasActiveModal } from '../../lib/focus-trap';
 import { matchesNavigation, navigation } from './navigation';
 
 const commands = [
@@ -14,7 +15,7 @@ export function useWorkspaceShortcuts() {
   const [query, setQuery] = useState('');
   const open = useCallback(() => {
     const element = dialog.current;
-    if (!element || element.open || document.querySelector('dialog[open]')) return false;
+    if (!element || element.open || hasActiveModal()) return false;
     setQuery('');
     element.showModal();
     input.current?.focus();
@@ -22,7 +23,7 @@ export function useWorkspaceShortcuts() {
   }, []);
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.shiftKey
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229 || event.altKey || event.shiftKey
         || !(event.ctrlKey || event.metaKey) || (event.code !== 'KeyK' && event.key.toLowerCase() !== 'k')) return;
       if (open()) event.preventDefault();
     };

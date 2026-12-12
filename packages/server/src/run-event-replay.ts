@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-type Frame = { seq: number; bytes: number; wire: string };
+type Frame = { seq: number; bytes: number; wire: string; runId?: string };
 
 /** Process-local delivery cursor; the journal remains the durable source of truth. */
 export class RunEventReplay {
@@ -8,6 +8,9 @@ export class RunEventReplay {
   private frames: Frame[] = [];
   private bytes = 0;
   private sequence = 0;
+  // Only capacity eviction creates an unrecoverable gap. A deleted run's old
+  // sequence numbers remain valid cursors, even when they were at the front.
+  private evictedThrough = 0;
 
   constructor(private readonly maxFrames = 1024, private readonly maxBytes = 4 * 1024 * 1024) {}
 
@@ -15,25 +18,35 @@ export class RunEventReplay {
     return 'id: ' + this.epoch + ':' + seq + '\ndata: ' + JSON.stringify(payload) + '\n\n';
   }
 
-  append(payload: unknown): string {
+  append(payload: unknown, runId?: string): string {
     const seq = ++this.sequence;
     const wire = this.encode(seq, payload);
     const bytes = Buffer.byteLength(wire);
-    this.frames.push({ seq, bytes, wire });
+    this.frames.push({ seq, bytes, wire, runId });
     this.bytes += bytes;
     while (this.frames.length && (this.frames.length > this.maxFrames || this.bytes > this.maxBytes)) {
-      this.bytes -= this.frames.shift()!.bytes;
+      const removed = this.frames.shift()!;
+      this.evictedThrough = removed.seq;
+      this.bytes -= removed.bytes;
     }
     return wire;
+  }
+
+  /** Remove old payloads without renumbering other runs or moving the watermark. */
+  forgetRun(runId: string): void {
+    this.frames = this.frames.filter(frame => {
+      if (frame.runId !== runId) return true;
+      this.bytes -= frame.bytes;
+      return false;
+    });
   }
 
   resume(cursor: string | undefined): string[] {
     if (!cursor) return [];
     const parts = cursor.split(':');
     const seq = Number(parts[1]);
-    const first = this.frames[0]?.seq ?? this.sequence + 1;
     if (parts.length !== 2 || parts[0] !== this.epoch || !/^\d+$/.test(parts[1] ?? '') ||
-      !Number.isSafeInteger(seq) || seq < first - 1 || seq > this.sequence) {
+      !Number.isSafeInteger(seq) || seq < this.evictedThrough || seq > this.sequence) {
       return [this.encode(this.sequence, { runId: '', reset: true, reconnected: true })];
     }
     return this.frames.filter((frame) => frame.seq > seq).map((frame) => frame.wire);

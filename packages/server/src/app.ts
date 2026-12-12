@@ -4161,9 +4161,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const stopBroadcast = store.bus.subscribe((event: OrchestratorEvent) => {
     if (event.type === 'role.preview') return; // Broadcast as a bounded role snapshot, not workflow activity.
     const run = store.snapshot.runs[event.runId];
+    // RunStore publishes the tombstone only after durable removal. Retire prior
+    // frames now, not at DELETE start (a refused cleanup must stay replayable).
+    if (event.type === 'run.deleted') replayStream.forgetRun(event.runId);
+    else if (!run && store.wasDeleted(event.runId)) return;
     const view = run ? deriveEventsWithIds(run, [event], resolveAgent)[0] : undefined;
     if (event.type === 'agent.output' && (!view || view.kind === 'thinking' || event.kind === 'thinking')) return;
-    const wire = replayStream.append({ runId: event.runId, event: view, raw: event });
+    const wire = replayStream.append({ runId: event.runId, event: view, raw: event }, event.runId);
     for (const response of eventStreams) writeFrame(response, wire);
   });
   app.addHook('preClose', async () => {
