@@ -19,7 +19,7 @@ export class HeadlessPublicStream {
     if(this.terminal?.ok===false) return;
     const message=(this.platform==='gemini'?'Gemini CLI':'Qwen Code')+'：'+detail;
     this.terminal={ok:false,message};this.stopped=true;
-    this.send({type:'result',is_error:true,result:message});
+    this.send({type:'result',is_error:true,result:message},false);
   }
   push(chunk:string) {
     for(let start=0;start<chunk.length;) {
@@ -35,7 +35,7 @@ export class HeadlessPublicStream {
     if(skip || !line.trim() || this.stopped) return;
     let raw:unknown;try{raw=JSON.parse(line);}catch{return;}
     const r=record(raw);
-    const status=(phase:string)=>this.send({type:'status',phase},phase!=='turn_start');
+    const status=(phase:string)=>this.send({type:'status',phase},phase==='tool_finished' || phase==='tool_failed');
     const begin=()=>{const session_id=safeName(r.session_id);if(session_id)this.send({type:'system',session_id},false);status('turn_start');};
     const tool=(v:unknown)=>{this.answer='';this.send({type:'assistant',message:{content:[{type:'tool_use',name:safeName(v)??'tool'}]}});};
     const update=(t:unknown)=>{if(typeof t!=='string'||!t)return;
@@ -48,7 +48,7 @@ export class HeadlessPublicStream {
         const n=record(stats)[key];if(typeof n==='number' && Number.isSafeInteger(n) && n>=0) usage[key]=n;
       }
       this.terminal={ok:true};this.stopped=true;
-      this.send({type:'result',result:typeof result==='string' && result.trim()?result:this.answer,usage});
+      this.send({type:'result',result:typeof result==='string' && result.trim()?result:this.answer,usage},false);
     };
     if(this.platform==='gemini') {
       if(r.type==='init')begin();

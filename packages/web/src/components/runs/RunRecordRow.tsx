@@ -5,7 +5,6 @@ import { formatRelativeTime } from '../../lib/format';
 import type { RunStage, WorkflowRunSummary } from '../../types/workflow';
 import { Progress } from '../ui/Progress';
 import { RunStatusBadge } from '../run/RunStatusBadge';
-import { Button } from '../ui/Button';
 
 const stageLabels: Record<RunStage, string> = {
   spec: '设计规格',
@@ -36,14 +35,13 @@ export function RunRecordRow({ run, onDelete, deleting, demo = false }: {
     <div className="relative">
     <Link
       to={runRecordHref(run, demo)}
+      aria-label={run.status === 'failed' && !demo ? run.title + ' · 查看失败原因与证据' : undefined}
       className="group grid grid-cols-[minmax(0,1fr)_96px_96px_150px_64px_88px_20px] items-center gap-4 py-3.5 pl-5 pr-14 transition-colors duration-150 hover:bg-subtle/50 max-[1100px]:grid-cols-[minmax(0,1fr)_96px_150px_64px_88px_20px] max-[900px]:grid-cols-[minmax(0,1fr)_96px_88px_20px] max-[580px]:grid-cols-[minmax(0,1fr)_80px_14px] max-[580px]:gap-2"
     >
       <div className="min-w-0">
-        <p className="truncate text-[13px] font-medium text-ink">
+        <p className="truncate text-[13px] font-medium text-ink" title={run.title}>
           {run.title}
         </p>
-        <p className="mt-0.5 truncate text-[11px] text-muted">{run.summary}</p>
-        {run.status === 'failed' && !demo && <span className="text-[11px] font-medium text-danger">查看失败原因与证据</span>}
       </div>
 
       <RunStatusBadge status={run.status} />
@@ -84,17 +82,16 @@ export function RunRecordRow({ run, onDelete, deleting, demo = false }: {
       />
     </Link>
     {onDelete && (
-      <Button
-        variant="ghost"
-        size="sm"
-        className="absolute right-3 top-1/2 h-8 w-8 -translate-y-1/2 px-0 text-muted hover:text-danger"
+      <button
+        type="button"
+        className="run-record-delete absolute inset-y-0 right-3 my-auto inline-grid size-8 place-items-center rounded-lg text-muted transition-colors disabled:opacity-50"
         aria-label={'删除运行 ' + run.title}
         title={run.status === 'running' ? '先停止运行再删除' : '删除记录和产物'}
         disabled={deleting || run.status === 'running'}
         onClick={onDelete}
       >
         <Trash2 className="h-4 w-4" strokeWidth={1.8} />
-      </Button>
+      </button>
     )}
     </div>
   );

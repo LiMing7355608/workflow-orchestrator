@@ -38,7 +38,7 @@ export class OpenCodePublicStream {
         // OpenCode ToolPart.state is a tagged union. Some CLI versions only deliver the completed state.
         const status=obj(p.state).status;
         const toolPhase=status==='running'?'tool_started':status==='completed'?'tool_completed':status==='error'?'tool_failed':undefined;
-        send({type:'tool_use',part:{tool:token(p.tool ?? r.tool) ?? 'tool',toolPhase,toolCallId:token(p.callID)}});
+        send({type:'tool_use',part:{tool:token(p.tool ?? r.tool) ?? 'tool',toolPhase,toolCallId:token(p.callID)}}, toolPhase !== undefined);
       }
       if (r.type==='step_finish') {
         const id = token(p.id);
@@ -50,7 +50,7 @@ export class OpenCodePublicStream {
           this.terminal=p.reason==='length'?{ok:false,message:'OpenCode：达到模型输出上限。'}:{ok:true};
       }
       if(r.type==='error' || r.type==='step_finish' && p.reason==='error') {
-        this.terminal={ok:false,message:'OpenCode：CLI 返回了错误结果。'}; send({type:'error',message:this.terminal.message});
+        this.terminal={ok:false,message:'OpenCode：CLI 返回了错误结果。'}; send({type:'error',message:this.terminal.message},false);
       }
     });
   }

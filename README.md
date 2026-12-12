@@ -9,6 +9,8 @@ Workflow Orchestrator 是第二组开发的通用、可定制软件工程工作�
 - 设计基线：[docs/design/第二组设计文档.md](docs/design/第二组设计文档.md)
 - 需求确认过程：[docs/requirements/第二组-软件工程项目需求确认工作流.md](docs/requirements/第二组-软件工程项目需求确认工作流.md)
 
+- 迭代记录：[中文提交记录](docs/COMMIT_HISTORY_ZH.md)
+
 ## 目录结构
 
 ```text

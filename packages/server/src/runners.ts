@@ -1,6 +1,6 @@
 import { OpenCodePublicStream, ZCodeDocument, TraeSimpleConsole } from './runners/spawn-public.js';
 import { HeadlessPublicStream } from './runners/headless-public.js';
-import { CodeBuddyPublicStream, supportsCodeBuddyPartials } from './runners/codebuddy.js';
+import { CodeBuddyPublicStream, codeBuddyCliFeatures } from './runners/codebuddy.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -224,8 +224,16 @@ export class SpawnAgentRunner implements AgentRunner {
     }
 
     const args = [...resolved.prefixArgs, ...request.argv.slice(1)];
-    if (request.agentId === 'workbuddy' && args.includes('-p') && args.includes('stream-json') && !args.includes('--include-partial-messages')
-        && await supportsCodeBuddyPartials(resolved.command,resolved.prefixArgs,request.cwd)) args.push('--include-partial-messages');
+    const codeBuddyPlanner = request.agentId === 'workbuddy' && /^attempt-\d+$/.test(request.nodeId) && args.includes('stream-json') &&
+      Number.isFinite(request.progressGraceMs) && request.progressGraceMs! > 0 && request.timeoutMode !== 'idle';
+    if (request.agentId === 'workbuddy' && args.includes('-p') && args.includes('stream-json')) {
+      const support = await codeBuddyCliFeatures(resolved.command, resolved.prefixArgs, request.cwd);
+      if (support.partials && !args.includes('--include-partial-messages')) args.push('--include-partial-messages');
+      if (codeBuddyPlanner && support.tools && !args.some(arg => arg === '--tools' || arg.startsWith('--tools=')))
+        args.push('--tools', 'Read,Glob,Grep,Write');
+      if (codeBuddyPlanner && support.maxTurns && !args.some(arg => arg === '--max-turns' || arg.startsWith('--max-turns=')))
+        args.push('--max-turns', '8');
+    }
     if (request.signal?.aborted) return {ok:false,exitCode:null,output:'',cancelled:true};
     const trae = request.agentId === 'trae' && args.includes('run');
     if (trae && !args.includes('--console-type')) args.push('--console-type','simple');
@@ -236,10 +244,13 @@ export class SpawnAgentRunner implements AgentRunner {
       let quiet = false;
       const idle = request.timeoutMode === 'idle';
       const progressSeen = () => {
-        if (!idle || settled || entry.cancelled || child.exitCode !== null || child.signalCode !== null) return;
-        if (quiet) request.onProcessStatus?.('cli_active');
-        quiet = false;
-        timer.refresh();
+        if (settled || timedOut || entry.cancelled || child.exitCode !== null || child.signalCode !== null) return;
+        if (idle) {
+          if (quiet) request.onProcessStatus?.('cli_active');
+          quiet = false;
+          timer.refresh();
+        }
+        progressTimer?.refresh();
       };
       const emitPublic = (line: string, progress: boolean) => { if (progress) progressSeen(); output += line; onChunk(line); };
       const streamJson = args.includes('stream-json');
@@ -253,7 +264,13 @@ export class SpawnAgentRunner implements AgentRunner {
           ? new OpenCodePublicStream(emitPublic, request.onUsage)
         : trae ? new TraeSimpleConsole(emitPublic)
         : fallback ? new ZCodeDocument(emitPublic) : undefined;
+      // Only structured streaming clients can earn another bounded window.
+      // A final-only adapter or plain console never implies observable progress.
+      const graceMs = publicStream && !fallback && !idle && Number.isFinite(request.progressGraceMs)
+        ? Math.max(0, Math.min(request.progressGraceMs!, 60_000)) : 0;
+      const hardLimitMs = request.timeoutMs + graceMs;
       let timedOut = false;
+      let timeoutSource: 'overall' | 'inactivity' = 'overall';
       let settled = false;
 
       const child = spawn(resolved.command, args, {
@@ -322,6 +339,7 @@ export class SpawnAgentRunner implements AgentRunner {
         }
         settled = true;
         clearTimeout(timer);
+        clearTimeout(progressTimer);
         forget();
         // 注销不阻塞结算：结果已经确定，删记录失败最多留一条孤儿记录，
         // 由下一次启动的 reap 收掉。
@@ -346,9 +364,15 @@ export class SpawnAgentRunner implements AgentRunner {
           }
           return;
         }
+        expire('overall');
+      }, hardLimitMs);
+      const expire = (source: 'overall' | 'inactivity'): void => {
+        if (settled || timedOut || entry.cancelled || child.exitCode !== null || child.signalCode !== null) return;
         timedOut = true;
+        timeoutSource = source;
         void killProcessTree(child.pid, { force: true, log: this.log });
-      }, request.timeoutMs);
+      };
+      const progressTimer = graceMs ? setTimeout(() => expire('inactivity'), request.timeoutMs) : undefined;
 
       child.stdout?.setEncoding('utf8');
       child.stderr?.setEncoding('utf8');
@@ -387,7 +411,7 @@ export class SpawnAgentRunner implements AgentRunner {
           exitCode: code,
           output,
           timedOut,
-          diagnostic: timedOut ? { kind: 'timeout', timeoutSource: 'overall', limitMs: request.timeoutMs } : !cancelled && cliFailure ? { kind: 'response' } : undefined,
+          diagnostic: timedOut ? { kind: 'timeout', timeoutSource, limitMs: timeoutSource === 'inactivity' ? request.timeoutMs : hardLimitMs } : !cancelled && cliFailure ? { kind: 'response' } : undefined,
           cancelled,
           error: timedOut
             ? 'timeout'

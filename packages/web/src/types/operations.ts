@@ -133,13 +133,14 @@ export interface RoleDialogueView {
 export interface TokenUsageView {
   tracked: number;
   reported: number;
+  fields?: Partial<Record<'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'reasoning', { reported: number; subtotal?: number }>>;
   totalsReported: number;
   total?: number;
   rows: Array<{
     id: string; agentId: string; agentLabel?: string; nodeId?: string; title: string; attempt?: number;
     requestedModel?: string; reportedModel?: string; startedAt: string; finishedAt?: string;
     status: 'pending' | 'completed' | 'failed' | 'interrupted';
-    source?: 'opencode' | 'codebuddy' | 'gemini' | 'http';
+    source?: 'opencode' | 'codebuddy' | 'gemini' | 'dsh-sdk' | 'http';
     tokens?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; reasoning?: number; total?: number };
   }>;
 }
@@ -152,6 +153,8 @@ export interface ActivityView {
 }
 
 export interface PlanDraftView {
+  retrying?: boolean;
+  workspaceRoot?: string;
   preflight?: {issues:{code:string;severity:'block'|'warning';nodeIds:string[];title:string;detail:string}[];additionalOverlaps:number};
   revision: string;
   attempts: number;
@@ -173,6 +176,7 @@ export interface PlanDraftView {
   };
   verification: {
     agentId: string;
+    model?: string;
     status: 'checked' | 'unavailable' | 'manual';
     summary: string;
     findings: Array<{ severity: 'required' | 'suggestion'; text: string; nodeIds: string[] }>;
@@ -223,7 +227,7 @@ export interface MeetingAdjudication {
   round: number;
   createdAt: string;
   reason: string;
-  questions: Array<{ id: string; title: string; question: string; context?: string; recommendation?: string; evidenceIds: string[] }>;
+  questions: Array<{ id: string; title: string; question: string; context?: string; recommendation?: string; evidenceIds: string[]; sourceIds?: string[] }>;
   reply?: { actor: string; at: string; answers: AdjudicationAnswer[] };
 }
 export interface MeetingReviewRound {
@@ -295,9 +299,9 @@ export interface FocusedMeetingReview {
   reviews: Array<{ author: string; approach?: string }>;
   evidence: MeetingEvidence[];
   issues?: Array<{ id: string; title: string; question: string; impact: 'blocking' | 'material' | 'minor'; kind: 'design' | 'fact' | 'human';
-    input?: string; sources: Array<{ author: string; criterion: string }>;
+    input?: string; sources: Array<{ id?: string; author: string; question?: string; criterion: string; evidenceIds?: string[] }>;
   }>;
-  investigations: Array<{ issueId: string; by: string; analysis: string; revision: string }>;
+  investigations: Array<{ issueId: string; by: string; analysis: string; revision: string; evidenceIds?: string[] }>;
   checks: Array<{ issueId: string; by: string; verdict: 'addressed' | 'open'; explanation: string; taskIds: string[] }>;
   plan?: { summary: string; tasks: MeetingTask[] };
   warnings: string[];

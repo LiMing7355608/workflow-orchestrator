@@ -74,8 +74,8 @@ export async function runFocusedMeeting<T extends Participant>(io: FocusedMeetin
         '独立设计和评审给定议题。你只看到用户材料。用简短 Markdown 给出首选方案和验收方向。',
         '列出真正改变架构、范围或验收的发现。每个发现只问一个问题；能确定的直接给方案。',
         'impact 分 blocking（阻断交付）、material（影响主要设计与验收）、minor（轻微）。',
-        'kind 分 design（可通过设计推导核对）、fact（需外部证据）、human（只有用户能确认）。criterion 写明怎样复验。',
-        '只输出 JSON {"approach":"完整的独立建议","findings":[{"title":"短标题","question":"具体的不确定性","impact":"material","kind":"design","criterion":"可核验的条件","evidenceIds":["agenda"]}]}。',
+        'kind 分 design（可通过设计推导核对）、fact（需外部证据）、human（只有用户能确认）。criterion 写明怎样复验。evidenceIds 仅填写实际支持该发现的材料 ID；议题是背景，不是默认依据。无直接材料就留空。',
+        '只输出 JSON {"approach":"完整的独立建议","findings":[{"title":"短标题","question":"具体的不确定性","impact":"material","kind":"design","criterion":"可核验的条件","evidenceIds":[]}]}。',
       ], { ...material, role }, independentReview, true);
       const position = roles.indexOf(role) + 1;
       const findings = (result?.findings ?? []).map((item, n) => ({ ...item, author: role.name,
@@ -113,8 +113,8 @@ export async function runFocusedMeeting<T extends Participant>(io: FocusedMeetin
     await finishCalls([...partition(roles, target, review, false)].map(async ([role, issues]) => {
       const result = await tryCall(role, '关键争议核查 · ' + role.name, '只核对分配给本角色的争议', [
         'WORKFLOW_MEETING_INVESTIGATE_JSON',
-        '逐项核对指定议题，使用真实材料，给出可证伪的判断、信息缺口和应如何修改。外部事实缺材料时明确写出缺口。',
-        '只输出 JSON {"findings":[{"issueId":"给出的争议 ID","analysis":"证据和局限","revision":"可操作的修改","evidenceIds":["agenda"]}]}。',
+        '逐项核对指定议题，使用真实材料，给出可证伪的判断、信息缺口和应如何修改。外部事实缺材料时明确写出缺口。只引用直接支撑判断的材料；无直接材料时 evidenceIds 留空。',
+        '只输出 JSON {"findings":[{"issueId":"给出的争议 ID","analysis":"证据和局限","revision":"可操作的修改","evidenceIds":[]}]}。',
       ], { ...material, role, issues }, investigationResponse);
       const verified = (result?.findings ?? []).filter(({ issueId }) => issues.some(({ id }) => id === issueId));
       await io.save((state) => {

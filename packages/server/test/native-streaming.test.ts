@@ -98,3 +98,16 @@ it('keeps startup deadline and hard-deadline mode; idle-mode quiet is observatio
     vi.advanceTimersByTime(11); expect(expire).toHaveBeenCalledOnce(); hard.close();
   }finally{vi.useRealTimers();}
 });
+it('captures DSH SDK committed per-step provider usage, excluding occupancy and missing totals', async () => {
+  const { dshSdkUsageReport } = await import('../src/runners/dsh-sdk.js');
+  const event = {
+    type: 'assistant/message',
+    data: { turn: 2, step: 1, usage: { inputTokens: 9, outputTokens: 4, cacheReadTokens: 50, reasoningTokens: 2 },
+      message: { source: { model: 'deepseek-test' } } },
+  };
+  expect(dshSdkUsageReport(event)).toEqual({ source: 'dsh-sdk', key: 'dsh:2:1', model: 'deepseek-test',
+    tokens: { input: 59, output: 4, cacheRead: 50, reasoning: 2 } });
+  expect(dshSdkUsageReport({ ...event, data: { ...event.data, usage: { ...event.data.usage, totalTokens: 63 } } })?.tokens.total).toBe(63);
+  expect(dshSdkUsageReport({ ...event, type: 'usage_update' })).toBeUndefined();
+  expect(dshSdkUsageReport({ ...event, data: { ...event.data, step: undefined } })).toBeUndefined();
+});

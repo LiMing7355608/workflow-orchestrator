@@ -5,17 +5,17 @@ import { filterTaskLayers } from '../src/components/run/task-search';
 describe('manual activation run navigation', () => {
   it('skips unavailable views and wraps in both directions', () => {
     const views = availableViews(true, false);
-    expect(views).toEqual(['events', 'monitor']);
+    expect(views).toEqual(['monitor', 'events']);
     expect(nextView(views, 'events', 'ArrowLeft')).toBe('monitor');
     expect(nextView(views, 'monitor', 'ArrowRight')).toBe('events');
   });
   it('permits draft view only once available; does not intercept vertical scroll or Enter', () => {
     const views = availableViews(true, true);
     expect(nextView(views, 'monitor', 'Home')).toBe('plan');
-    expect(nextView(views, 'plan', 'End')).toBe('monitor');
+    expect(nextView(views, 'plan', 'End')).toBe('events');
     expect(nextView(views, 'plan', 'Enter')).toBeUndefined();
     expect(nextView(views, 'plan', 'ArrowDown')).toBeUndefined();
-    expect(availableViews(false, false)).toHaveLength(5);
+    expect(availableViews(false, false)).toEqual(['plan', 'graph', 'board', 'monitor', 'events']);
   });
 });
 describe('task layer search', () => {

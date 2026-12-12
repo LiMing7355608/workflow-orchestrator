@@ -46,9 +46,6 @@ export function ViewBar({ value, onChange, nodeCount, eventCount, onOpenDialogue
         </button>;
       })}
     </div>
-    <button type="button" className="run-view-dialogue" aria-label="角色对话" title="角色对话" aria-haspopup="dialog" onClick={onOpenDialogue}>
-      <MessageSquare aria-hidden="true" size={15} strokeWidth={1.7} /><span>角色对话</span>
-    </button>
     <div className="run-view-meta">
       <span className="tabular-nums">{nodeCount} 个节点 · {eventCount} 条事件</span>
       {value === 'graph' && <div className="run-view-legend" aria-label="节点类型">
@@ -57,9 +54,14 @@ export function ViewBar({ value, onChange, nodeCount, eventCount, onOpenDialogue
         </span>)}
       </div>}
     </div>
-    <button type="button" className="run-view-context" aria-label="运行概览" title="运行概览"
-      aria-haspopup="dialog" aria-expanded={contextOpen} aria-controls="run-context-panel" onClick={onOpenContext}>
-      <PanelRightOpen aria-hidden="true" size={16} strokeWidth={1.7} /><span>运行概览</span>
-    </button>
+    <div className="run-view-actions" role="group" aria-label="运行操作">
+      <button type="button" className="run-view-dialogue" aria-label="角色对话" title="角色对话" aria-haspopup="dialog" onClick={onOpenDialogue}>
+        <MessageSquare aria-hidden="true" size={15} strokeWidth={1.7} /><span>角色对话</span>
+      </button>
+      <button type="button" className="run-view-context" aria-label="运行概览" title="运行概览"
+        aria-haspopup="dialog" aria-expanded={contextOpen} aria-controls="run-context-panel" onClick={onOpenContext}>
+        <PanelRightOpen aria-hidden="true" size={16} strokeWidth={1.7} /><span>运行概览</span>
+      </button>
+    </div>
   </div>;
 }

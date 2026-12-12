@@ -94,7 +94,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
         </p>
       </div>
     </header>
-    <MonitorMetrics calls={calls} available={Boolean(data)} usage={data?.tokenUsage} />
+    <MonitorMetrics calls={calls} events={run.events} available={Boolean(data)} usage={data?.tokenUsage} />
     <TokenUsageDetails usage={data?.tokenUsage} nodes={run.nodes} onNode={onNode} reload={reload} loading={loading} />
     {blocked && <button type="button" className="monitor-phase-gate" onClick={() => onNode(blocked.id)}>
       <span className="monitor-phase-gate-mark" aria-hidden="true" />
@@ -108,14 +108,14 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
         <span><i data-mark="group" />折叠任务</span>
       </div>
     </div>
-    <MonitorDeliveries key={run.id} run={run} board={board} onNode={onNode} onEvents={onEvents} renderTopology={(delivery, openDelivery) => <div ref={topology} className="monitor-topology"
+    <MonitorDeliveries key={run.id} run={run} board={board} onNode={onNode} onEvents={onEvents} renderTopology={(delivery, openDelivery) => <div ref={topology} className="monitor-topology monitor-topology-quiet"
       onPointerOver={(event) => setFocused((event.target as Element).closest<HTMLElement>('[data-flow-row]')?.dataset.flowRow)}
       onPointerLeave={() => setFocused(undefined)}
       onFocusCapture={(event) => setFocused(event.target.closest<HTMLElement>('[data-flow-row]')?.dataset.flowRow)}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined);
       }}>
-      <MonitorConnections topology={topology} selected={selected} focused={focused} />
+      <MonitorConnections topology={topology} selected={selected} focused={focused} quiet />
       <MonitorAgents agents={agents} coordinationCalls={coordinationCalls} selected={selected} now={now}
         onTimeline={(id) => {
           setTimelineAgent(id); setSelected(id);

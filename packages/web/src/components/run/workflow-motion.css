@@ -127,3 +127,55 @@
   .workflow-canvas .workflow-edge-knockout {stroke:Canvas;}
   .workflow-canvas .workflow-dependency[data-rail='true'] .workflow-dependency-base {stroke:CanvasText;}
 }
+
+/* Quiet running-node feedback; no edge animation or layout motion. */
+.workflow-canvas .workflow-node[data-state=running] { border-color:#759bd5; }
+.workflow-canvas .workflow-node[data-state=running]::after {
+  content:""; position:absolute; inset:0; height:auto; pointer-events:none; border:1px solid #5e89ce; border-radius:inherit;
+  box-shadow:inset 0 0 0 1px #a8c6f4; background:none; opacity:.55; animation:none;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .workflow-canvas[data-motion=active] .workflow-node[data-state=running]::after {
+    animation:workflow-card-breathe 2.8s ease-in-out infinite;
+  }
+}
+@keyframes workflow-card-breathe { 0%,100% {opacity:.35;} 50% {opacity:.9;} }
+
+/* Pending links stay quiet without a carpet of dashes on wide graphs. */
+.workflow-canvas .workflow-dependency[data-state=pending] .workflow-dependency-base { stroke-dasharray:none; }
+
+/* The canvas is a diagram rather than a telemetry table. Quiet neutral edges
+   carry direction; the card owns the status colour and primary title. */
+.workflow-canvas .workflow-graph-stage { background:radial-gradient(ellipse at 20% 0%,#eff4fb 0%,transparent 50%),#f8fafd; }
+.workflow-canvas .workflow-node { border-radius:13px; box-shadow:inset 0 1px 0 #fff,0 2px 5px #2e46600a; }
+.workflow-canvas .workflow-step-title { font-size:14px; line-height:17px; letter-spacing:0; }
+.workflow-canvas .workflow-card-body { padding:8px 12px; gap:3px; }
+.workflow-canvas .workflow-dependency:is([data-state=passed],[data-state=satisfied]):not([data-related=true]) { --edge:#8a9cae; }
+.workflow-canvas .workflow-dependency .workflow-dependency-base { stroke-width:1.65; }
+.workflow-canvas .workflow-dependency[data-related=true] { --edge:#456fa9; }
+.workflow-canvas .workflow-dependency[data-related=true] .workflow-dependency-base { stroke-width:2.25; }
+.workflow-line-switch { display:inline-flex; padding:2px; gap:2px; margin-inline-start:auto;
+  border:1px solid #d8e1ec; border-radius:9px; background:#f0f3f8; white-space:nowrap; }
+.workflow-line-switch button { padding:3px 8px; border:1px solid transparent; border-radius:6px; color:#53647a; font-size:11px; }
+.workflow-line-switch button[aria-pressed=true] { border-color:#d6dfe9; background:white; color:#263e5d; font-weight:650; box-shadow:0 1px 3px #23395412; }
+.workflow-line-switch button:focus-visible,.workflow-neighbours button:focus-visible { outline:2px solid #3e6ba9; outline-offset:0; }
+.workflow-link-count { color:#566a82; font-size:10px; font-variant-numeric:tabular-nums; }
+.workflow-node-inspector { max-height: min(54vh,380px); overflow:auto; min-width:min(225px,25vw); }
+.workflow-neighbours { display:grid; gap:7px; margin:7px 0; }
+.workflow-neighbours section { border-top:1px solid #e4e9f0; padding-top:5px; }
+.workflow-neighbours h4 { display:flex; align-items:center; gap:6px; color:#4d6079; font-size:11px; font-weight:650; }
+.workflow-neighbours h4 span,.workflow-neighbours small { color:#617288; font-size:10px; }
+.workflow-neighbours ul { max-height:78px; overflow:auto; padding:0; margin:2px 0 0; list-style:none; }
+.workflow-neighbours button { display:block; width:100%; font-size:11px; padding:2px 3px; text-align:left; color:#315477;
+  text-overflow:ellipsis; overflow:hidden; white-space:nowrap; border-radius:5px; }
+.workflow-neighbours button:hover { background:#edf2f9; }
+@media (forced-colors:active) { .workflow-line-switch button[aria-pressed=true] {outline:1px solid Highlight;} }
+
+/* Keep structure readable when several parallel tasks fail at once. */
+.workflow-canvas[data-links=structure] .workflow-dependency:not([data-related=true]):not([data-state=running]) { --edge:#8498b4; }
+.workflow-canvas[data-links=structure] .workflow-dependency:not([data-related=true]):not([data-state=running]) .workflow-dependency-base { stroke-width:1.65;stroke-dasharray:none; }
+.workflow-canvas[data-links=structure] .workflow-dependency[data-route=bypass]:not([data-related=true]):not([data-state=running]) .workflow-dependency-base { stroke-width:1.25;stroke-dasharray:4 4; }
+.workflow-canvas[data-links=structure] .workflow-graph-legend:not([data-legend-state=running]) {display:none;}
+@media (forced-colors:active) {
+  .workflow-canvas[data-links=structure] .workflow-dependency:not([data-related=true]):not([data-state=running]) .workflow-dependency-base {stroke:CanvasText;}
+}

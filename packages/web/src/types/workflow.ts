@@ -91,6 +91,7 @@ export interface WorkflowRunSummary {
   planFailure?: PlanFailure;
   reviewPlan?: boolean;
   planCheckingAt?: string;
+  planReviewRecoverable?: boolean;
   planDraft?: { revision: string; at: string };
 }
 

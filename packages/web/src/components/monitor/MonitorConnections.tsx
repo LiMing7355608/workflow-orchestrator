@@ -59,10 +59,11 @@ function visiblePort(port: HTMLElement, rect: DOMRect, bounds: (element: Element
   return rect.top >= viewport.top && rect.bottom <= viewport.bottom;
 }
 
-export const MonitorConnections = memo(function MonitorConnections({ topology, selected, focused }: {
+export const MonitorConnections = memo(function MonitorConnections({ topology, selected, focused, quiet = false }: {
   topology: RefObject<HTMLDivElement>;
   selected?: string;
   focused?: string;
+  quiet?: boolean;
 }) {
   const [paths, setPaths] = useState<LinkPath[]>([]);
 
@@ -109,7 +110,7 @@ export const MonitorConnections = memo(function MonitorConnections({ topology, s
         if (!sourcePanel || !targetPanel || bounds(targetPanel).left < bounds(sourcePanel).right ||
           span < 14) continue;
         const sourceRow = start.closest<HTMLElement>('[data-flow-row]');
-        const targetState = end.closest<HTMLElement>('[data-state]')?.dataset.state;
+        const targetState = end.closest<HTMLElement>('[data-task-state]')?.dataset.taskState ?? end.closest<HTMLElement>('[data-state]')?.dataset.state;
         const state = aggregated ? 'pending' : (targetState === 'failed' || outlet ? targetState : sourceRow?.dataset.state) ?? 'pending';
         next.push({
           id, members, aggregated, agent: start.closest<HTMLElement>('[data-agent-port]')?.dataset.agentPort,
@@ -145,8 +146,10 @@ export const MonitorConnections = memo(function MonitorConnections({ topology, s
   }, [topology]);
 
   const tracer = activeMonitorLink(paths, focused, selected);
+  const painted = quiet ? paths.filter(link => link.id === 'files' || link.id === 'reports' ||
+    (focused ? link.members.includes(focused) : link.state === 'running' || link.state === 'failed')) : paths;
   return <svg className="monitor-connections" aria-hidden="true">
-    {paths.map((link) => <g key={link.id} data-link={link.id} data-brand={link.brand} data-state={link.state}
+    {painted.map((link) => <g key={link.id} data-link={link.id} data-brand={link.brand} data-state={link.state}
       data-aggregated={link.aggregated || undefined} data-link-count={link.members.length}
       data-selected={Boolean(focused && link.members.includes(focused)) || Boolean(selected && link.agent === selected)}
       data-dimmed={Boolean(focused && !link.members.includes(focused))} className="monitor-connection">

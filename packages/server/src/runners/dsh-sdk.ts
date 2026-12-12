@@ -37,6 +37,7 @@ import type {
   AgentRunRequest,
   AgentRunResult,
   AgentRunner,
+  AgentUsageReport,
 } from '@orchestrator/core';
 import type {
   DeepSeekHarness,
@@ -48,6 +49,7 @@ import type {
 import { silentLog, type LogSink } from '../log.js';
 import { isPidAlive, killProcessTree } from '../process-tree.js';
 import { resolveExecutable } from '../probe.js';
+import { dshSdkTokens } from '../token-usage.js';
 import { activeKey, belongsToRun } from '../runner-key.js';
 
 /** SDK 的运行面。用 type-only 的 `typeof import` 表达，不引入运行时代码。 */
@@ -297,6 +299,20 @@ function translateAssistantMessage(data: JsonRecord | undefined, state: WireStat
     state.pendingUsage = usage;
   }
   return lines;
+}
+
+/** Authoritative committed message usage only; occupancy, thinking text and cumulative snapshots are not billable counters. */
+export function dshSdkUsageReport(event: unknown): AgentUsageReport | undefined {
+  const record = asRecord(event);
+  if (record?.type !== 'assistant/message') return;
+  const data = asRecord(record.data);
+  const turn = readNumber(data, 'turn'), step = readNumber(data, 'step');
+  if (turn === undefined || step === undefined ||
+      !Number.isSafeInteger(turn) || turn < 0 || !Number.isSafeInteger(step) || step < 0) return;
+  const tokens = dshSdkTokens(data?.usage);
+  if (!Object.keys(tokens).length) return;
+  const model = readString(asRecord(asRecord(data?.message)?.source), 'model');
+  return {source: 'dsh-sdk', key: `dsh:${turn}:${step}`, tokens, model};
 }
 
 /** 一条 session 事件 → 零到多行。返回空数组表示「这一帧不进事件流」。 */
@@ -621,6 +637,10 @@ export class DshSdkRunner implements AgentRunner {
           return;
         }
         fed.add(seq);
+      }
+      if (request.onUsage) {
+        const report = dshSdkUsageReport(event);
+        if (report) request.onUsage(report);
       }
       const lines = translateEvent(event, state);
       for (const line of lines) {

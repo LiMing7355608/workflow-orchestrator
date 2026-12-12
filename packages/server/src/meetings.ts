@@ -235,6 +235,10 @@ export class Meetings {
         canRetry: turn.status === 'failed' && this.turnDecisions.has(turn.id) })) };
   }
 
+  nativeSessionIds(): string[] {
+    return [...this.meetings.values()].flatMap((room) => room.turns.flatMap(({ sessionId }) => sessionId ? [sessionId] : []));
+  }
+
   get activity(): MeetingTurn[] {
     const turns = [...this.meetings.values()].flatMap((room) => room.turns);
     const recent = turns.filter((turn) => turn.status !== 'running').sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 200);

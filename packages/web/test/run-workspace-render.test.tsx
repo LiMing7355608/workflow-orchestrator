@@ -1,4 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import { StaticRouter } from 'react-router-dom';
+import { MeetingDecisionDesk } from '../src/components/meetings/MeetingDecisionDesk';
+import type { MeetingView } from '../src/types/operations';
+import { MonitorCoordinator } from '../src/components/monitor/MonitorCoordinator';
+import { RecentRunItem } from '../src/components/home/RecentRunItem';
+import { RunRecordRow } from '../src/components/runs/RunRecordRow';
 import { describe, expect, it } from 'vitest';
 import { getRunDetail } from '../src/data/run-detail';
 import { ViewBar } from '../src/components/run/ViewBar';
@@ -16,7 +22,7 @@ describe('run workspace with the built-in collaboration example', () => {
     expect(html).toContain('aria-controls="run-panel-board"');
     expect(html.match(/aria-haspopup="dialog"/g)).toHaveLength(2);
     expect(html).toContain('aria-expanded="false" aria-controls="run-context-panel"');
-    expect(html).toMatch(/<\/div><button[^>]+class="run-view-dialogue"[^>]+aria-haspopup="dialog"[^>]*>.*<span>角色对话<\/span><\/button>/);
+    expect(html).toMatch(/class="run-view-actions" role="group" aria-label="运行操作"><button[^>]+class="run-view-dialogue"[^>]+aria-haspopup="dialog"[^>]*>.*<span>角色对话<\/span><\/button>/);
     expect(html).toContain(example.nodes.length + ' 个节点');
   });
   it('includes fixture cards and searchable original layers, without loading a live run', () => {
@@ -32,4 +38,29 @@ describe('run workspace with the built-in collaboration example', () => {
     expect(html).toContain('暂无可展示的事件');
     expect(html).not.toContain('查看全部事件');
   });
+});
+
+describe('compact run labels', () => {
+  const run = { ...example, title: '桌面方案 · 试运行', summary: '## 本次试运行范围' };
+  it('keeps the run title but never prints a raw specification excerpt in compact lists', () => {
+    const html = renderToStaticMarkup(<StaticRouter location="/runs"><RunRecordRow run={run} /><RecentRunItem run={run} /></StaticRouter>);
+    expect(html).toContain(run.title);
+    expect(html).not.toContain(run.summary);
+  });
+  it('keeps only the active title during normal monitoring', () => {
+    const html = renderToStaticMarkup(<MonitorCoordinator run={run} calls={[]} tasks={[]} coordinationCalls={[]} onCall={noop} onTask={noop} onDelivery={noop} />);
+    expect(html).toContain('aria-label="当前总体任务"');
+    expect(html).toContain(run.title);
+    expect(html).not.toContain(run.summary);
+  });
+});
+
+it('uses the shared secondary button for expanding meeting disputes', () => {
+  const room = { messages: [], status: 'running', revision: 1, focused: {
+    number: 2, phase: 'issues', evidence: [], checks: [], investigations: [],
+    issues: Array.from({ length: 5 }, (_, i) => ({ id: String(i), title: '争议 ' + i, question: '核对范围', sources: [] })),
+  } } as unknown as MeetingView;
+  const html = renderToStaticMarkup(<MeetingDecisionDesk room={room} onReview={noop} onAdjudicate={noop} />);
+  expect(html).toMatch(/<button[^>]*class="[^"]*studio-button[^"]*"[^>]*>查看全部 5 项/);
+  expect(html).not.toContain('争议 4');
 });

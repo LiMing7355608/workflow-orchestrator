@@ -1,16 +1,19 @@
 import type { AgentRunRequest } from '@orchestrator/core';
 import { codeBuddyTokens } from '../token-usage.js';
 import { execFile } from 'node:child_process';
-const partialSupport = new Map<string, Promise<boolean>>();
+interface CodeBuddyCliFeatures { partials: boolean; tools: boolean; maxTurns: boolean }
+const cliFeatures = new Map<string, Promise<CodeBuddyCliFeatures>>();
 // Probe the resolved CLI's self-documentation, never a project prompt or model call.
-export function supportsCodeBuddyPartials(command:string, prefixArgs:string[], cwd:string):Promise<boolean> {
-  const key=JSON.stringify([command,prefixArgs]);
-  let found=partialSupport.get(key);
-  if(!found) {
-    found=new Promise(resolve=>execFile(command,[...prefixArgs,'--help'],{cwd,windowsHide:true,timeout:4000,maxBuffer:512*1024},(err,stdout)=>{
-      resolve(!err && /^\s*--include-partial-messages(?:\s|$)/m.test(stdout));
-    }));
-    partialSupport.set(key,found);
+export function codeBuddyCliFeatures(command: string, prefixArgs: string[], cwd: string): Promise<CodeBuddyCliFeatures> {
+  const key = JSON.stringify([command, prefixArgs]);
+  let found = cliFeatures.get(key);
+  if (!found) {
+    found = new Promise(resolve => execFile(command, [...prefixArgs, '--help'],
+      { cwd, windowsHide: true, timeout: 4000, maxBuffer: 512 * 1024 }, (error, stdout) => {
+        const advertises = (flag: string) => !error && stdout.split(/\r?\n/).some(line => line.trimStart().startsWith(flag + ' '));
+        resolve({ partials: advertises('--include-partial-messages'), tools: advertises('--tools'), maxTurns: advertises('--max-turns') });
+      }));
+    cliFeatures.set(key, found);
   }
   return found;
 }
@@ -107,7 +110,7 @@ export class CodeBuddyPublicStream {
         : `${this.label}：模型执行失败（CLI 返回了错误结果）。`;
       if (is_error) this.terminal = { ok: false, message };
       else if (!this.terminal) this.terminal = { ok: true };
-      send({ type: 'result', is_error, result: is_error ? message : typeof r.result === 'string' ? r.result : '', session_id, usage });
+      send({ type: 'result', is_error, result: is_error ? message : typeof r.result === 'string' ? r.result : '', session_id, usage }, false);
     }
   }
 }

@@ -281,6 +281,7 @@ export function deriveRunView(run: RunFacts): RunView {
     ...(run.acceptanceCases?.length ? { acceptanceCases:run.acceptanceCases } : {}),
     ...(run.reviewPlan ? { reviewPlan: true } : {}),
     ...(run.planCheckingAt ? { planCheckingAt: run.planCheckingAt } : {}),
+    ...(run.planCheckpointHash ? { planReviewRecoverable: true } : {}),
     ...(run.planDraft ? { planDraft: run.planDraft } : {}),
     progress: deriveProgress(run),
     nodeCount: run.nodeOrder.length,

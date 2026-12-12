@@ -232,6 +232,7 @@ export function reduce(
         }
         run.planDraft = undefined;
         run.planCheckingAt = undefined;
+        run.planCheckpointHash = undefined;
         run.frozenAt = event.at;
         run.stage = 'execute';
       });
@@ -248,15 +249,20 @@ export function reduce(
         run.planFailure = undefined;
         run.planDraft = undefined;
         run.planCheckingAt = undefined;
+        run.planCheckpointHash = undefined;
       });
 
     case 'plan.checking':
-      return withRun(state, event.runId, (run) => { run.planCheckingAt = event.at; });
+      return withRun(state, event.runId, (run) => {
+        run.planCheckingAt = event.at;
+        run.planCheckpointHash = event.checkpointHash;
+      });
 
     case 'plan.drafted':
       return withRun(state, event.runId, (run) => {
         run.planDraft = { revision: event.revision, at: event.at };
         run.planCheckingAt = undefined;
+        run.planCheckpointHash = undefined;
       });
 
     case 'plan.failed':
@@ -265,6 +271,7 @@ export function reduce(
       return withRun(state, event.runId, (run) => {
         run.planDraft = undefined;
         run.planCheckingAt = undefined;
+        run.planCheckpointHash = undefined;
         run.planFailure = {
           at: event.at,
           message: event.message,

@@ -84,3 +84,14 @@ it('does not silently pass malformed/incomplete terminal streams',()=>{
     const s=new HeadlessPublicStream(p,()=>{});s.push('not-json\n');s.finish();expect(s.terminal).toBeUndefined();
   }
 });
+
+it('Gemini notices and startup do not refresh visible progress, but text and tool lifecycle do', () => {
+  const events: Array<[string, boolean]> = [];
+  const stream = new HeadlessPublicStream('gemini', (line, progress) => {events.push([line, progress]);});
+  for (const row of [{type:'init'}, {type:'error',message:'PRIVATE_NOTICE'}, {type:'tool_result',status:'success'},
+    {type:'message',role:'assistant',content:'public text'}]) stream.push(JSON.stringify(row) + '\n');
+  expect(events.map(([line, progress]) => [JSON.parse(line).phase ?? JSON.parse(line).type, progress])).toEqual([
+    ['turn_start',false], ['provider_notice',false], ['tool_finished',true], ['assistant',true],
+  ]);
+  expect(JSON.stringify(events)).not.toContain('PRIVATE_NOTICE');
+});

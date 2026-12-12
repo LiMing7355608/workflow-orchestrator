@@ -86,3 +86,22 @@ it.each([
   expect(result).toMatchObject({ok:false,exitCode:0,diagnostic:{kind:'response'},error:expect.stringContaining(expected as string)});
   expect(JSON.stringify(result)).not.toMatch(/PRIVATE_/);
 });
+
+it.each(['finishes', 'quiet', 'hard-cap'] as const)('bounds CodeBuddy PM by accepted progress and absolute deadline (%s)', async mode => {
+  const visible = JSON.stringify({type:'assistant',message:{content:[{type:'text',text:'public planning progress'}]}});
+  const hidden = JSON.stringify({type:'assistant',message:{content:[{type:'thinking',thinking:'PRIVATE heartbeat'}]}});
+  const record = mode === 'quiet' ? hidden : visible;
+  const terminal = JSON.stringify({type:'result',result:'done'});
+  const script = `const tick=setInterval(()=>console.log(${JSON.stringify(record)}),60);` +
+    (mode === 'finishes' ? `setTimeout(()=>{clearInterval(tick);console.log(${JSON.stringify(terminal)})},800);` : '');
+  const result = await new SpawnAgentRunner().run({
+    runId:'planning-budget',nodeId:mode,agentId:'workbuddy',cwd:tmpdir(),bin:'codebuddy',policy:'default',
+    timeoutMs:650,progressGraceMs:700,argv:['codebuddy','-e',script,'--','stream-json'],
+  },()=>{});
+  if (mode === 'finishes') expect(result).toMatchObject({ok:true,timedOut:false});
+  if (mode === 'quiet') {
+    expect(result).toMatchObject({ok:false,timedOut:true,diagnostic:{kind:'timeout',timeoutSource:'inactivity',limitMs:650}});
+    expect(result.output).not.toContain('PRIVATE');
+  }
+  if (mode === 'hard-cap') expect(result).toMatchObject({ok:false,timedOut:true,diagnostic:{kind:'timeout',timeoutSource:'overall',limitMs:1350}});
+}, 10_000);

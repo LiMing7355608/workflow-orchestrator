@@ -295,3 +295,29 @@ it('第三轮带最近候选图与待修问题，不再要求修复已解决的�
   expect(prompts[2]).toContain('第二轮基准');
   expect(result.issues.map(issue => issue.kind)).toEqual(['unknown-agent','missing-dependency']);
 });
+
+it('sends a single full specification and an explicit bounded budget to CodeBuddy PM', async () => {
+  const marker = 'end-of-specification-retained-in-full';
+  const goal = '很长的规格。'.repeat(2500) + marker;
+  const workbuddy = agent({id:'workbuddy',timeoutMs:300_000});
+  const records: string[] = [];
+  const plan = await generateDag(goal,[...catalog,workbuddy], {
+    workspace,
+    runner: { async run(request,onChunk) {
+      const prompt = request.prompt!;
+      expect(prompt).toContain(goal);
+      expect(prompt.split(marker)).toHaveLength(2);
+      expect(prompt.split('\n').find(line => line.startsWith('GOAL:'))!.length).toBeLessThanOrEqual(246);
+      expect(prompt).toContain('使用 Write 一次写完任务图');
+      expect(prompt).toContain('B 和 C 分别依赖 A');
+      expect(prompt).toContain('不要为了卡片排列或编号添加依赖');
+      expect(request).toMatchObject({timeoutMs:300_000,progressGraceMs:60_000});
+      onChunk(validPlan);
+      return {ok:false,exitCode:null,output:validPlan,timedOut:true,
+        diagnostic:{kind:'timeout',timeoutSource:'overall',limitMs:360_000}};
+    } },
+    onRecoverOutput(reason) { records.push(reason); },
+  }, {agentId:'workbuddy'});
+  expect(plan.attempts).toBe(1);
+  expect(records).toEqual([expect.stringContaining('360 秒')]);
+});
