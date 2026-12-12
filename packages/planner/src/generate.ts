@@ -50,6 +50,7 @@ export interface PlannerExecution {
   /** 回传平台解析后的输出，与任务图交付共用同一个解析器。 */
   onEvents?: (events: AgentEvent[]) => void;
   onRetry?: (attempt: number, reason: string) => void | Promise<void>;
+  onRecoverOutput?: (reason: string) => void | Promise<void>;
   workspaceFiles?: () => Promise<string[]>;
 }
 
@@ -147,6 +148,7 @@ function buildPlannerPrompt(
   previousIssues: DagIssue[],
   textOnly = false,
   workspaceFiles: string[] = [],
+  boundedCodeBuddy = false,
 ): string {
   const usable = usablePlannerAgents(catalog);
   const roster = usable
@@ -157,7 +159,7 @@ function buildPlannerPrompt(
     '# 任务：把目标拆成可执行的任务图',
     '',
     // 单行目标，方便执行器与回放器精确识别，不必在整段 prompt 里猜
-    `GOAL: ${textOnly ? goal.trim().replace(/\s+/g, ' ').slice(0, 240) : goal.trim().replace(/\s+/g, ' ')}`,
+    `GOAL: ${goal.trim().replace(/\s+/g, ' ').slice(0, 240)}`,
     '',
     '## 目标原文',
     goal.trim(),
@@ -174,7 +176,10 @@ function buildPlannerPrompt(
       '使用上面给出的目标、文件索引和可用 Agent。直接生成结果，严禁调用 Shell、文件工具、技能或子 Agent。',
     ] : [
       `把最终的任务图 JSON 写入当前工作目录下的 ${PLAN_FILENAME} 文件，用你的写文件工具完成。`,
-      '写好文件后可附一句说明。',
+      ...(boundedCodeBuddy ? [
+        '只做规划，不实作、不测试、不启动进程，不改任何项目文件。已有工程只读必要的入口；新项目不必遍历目录。',
+        '使用 Write 一次写完任务图，并立即结束。不要反复读取或编辑已提交的文件；应用会独立校验。',
+      ] : ['写好文件后可附一句说明。']),
     ]),
     '',
     '## 输出要求',
@@ -380,6 +385,7 @@ export async function generateDag(
   const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   const textOnly = replyPlan(agent);
   const policy = textOnly ? 'default' : PLANNER_POLICY;
+  const boundedCodeBuddy = !textOnly && agent.id === 'workbuddy' && (agent.transport ?? 'cli') === 'cli';
   const files = textOnly ? await execution.workspaceFiles?.() ?? [] : [];
   const feedback = new PlanFeedback();
   const issues = feedback.history;
@@ -395,7 +401,7 @@ export async function generateDag(
     .slice(2, 8)}`;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const prompt = [buildPlannerPrompt(goal, catalog, feedback.current, textOnly, files),
+    const prompt = [buildPlannerPrompt(goal, catalog, feedback.current, textOnly, files, boundedCodeBuddy),
       ...(feedback.draft ? ['## 上一轮候选图（仅修复当前问题，保留无关节点）', feedback.draft] : []),
     ].join('\n');
     const nodeId = `attempt-${attempt}`;
@@ -447,6 +453,7 @@ export async function generateDag(
         prompt,
         cwd,
         timeoutMs: agent.timeoutMs,
+        ...(boundedCodeBuddy ? { progressGraceMs: 60_000 } : {}),
         signal: options.signal,
         policy,
       },
@@ -468,11 +475,16 @@ export async function generateDag(
       throw new DagGenerationError('规划执行已取消', attempt, issues);
     }
 
+    const timeoutSeconds = Math.round((result.diagnostic?.limitMs ?? agent.timeoutMs) / 1000);
+    const timeoutReason = result.diagnostic?.timeoutSource === 'inactivity'
+      ? `规划 Agent 连续 ${timeoutSeconds} 秒没有可确认的进度`
+      : `规划 Agent 达到单次执行时限（${timeoutSeconds} 秒）`;
+
     if (raw === undefined) {
       feedback.reject([{ kind: 'schema-invalid', nodeIds: [], message: '本轮未收到完整任务图；请重新提交完整 JSON。' }]);
       if (!result.ok) {
         const reason = result.timedOut
-          ? `规划 Agent 超时（${Math.round(agent.timeoutMs / 1000)} 秒）`
+          ? timeoutReason
           : `规划 Agent 执行失败：${result.error ?? `退出码 ${result.exitCode ?? '未知'}`}`;
         if (attempt === maxAttempts) throw new DagGenerationError(reason, attempt, issues);
         await execution.onRetry?.(attempt, truncate(reason, 450));
@@ -509,6 +521,12 @@ export async function generateDag(
       continue;
     }
 
+    if (!result.ok) {
+      const reason = result.timedOut
+        ? `${timeoutReason}，已保留并校验其提交的任务图。`
+        : '规划 Agent 未正常结束，已保留并校验其提交的任务图。';
+      await execution.onRecoverOutput?.(reason);
+    }
     return {
       dag: parsed.data,
       attempts: attempt,

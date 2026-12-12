@@ -21,7 +21,7 @@ export interface TokenUsage {
 
 export interface AgentUsageReport {
   key: string;
-  source: 'opencode' | 'codebuddy' | 'gemini' | 'http';
+  source: 'opencode' | 'codebuddy' | 'gemini' | 'dsh-sdk' | 'http';
   tokens: TokenUsage;
   /** Model identifier returned by the transport, never inferred from a requested alias. */
   model?: string;
@@ -59,6 +59,10 @@ export interface AgentRunRequest {
   timeoutMs: number;
   /** For long CLI tasks this is an observation interval, not a deadline. */
   timeoutMode?: 'idle';
+  /** Optional hard-deadline extension for planners that emit verified public progress.
+   * timeoutMs remains the maximum idle interval; unsupported runners ignore this.
+   */
+  progressGraceMs?: number;
   onUsage?: (report: AgentUsageReport) => void;
   onProcessStatus?: (phase: keyof typeof cliProcessStatusText) => void;
   /** 权限档位。审查节点固定用 default，不追加任何提权参数 */

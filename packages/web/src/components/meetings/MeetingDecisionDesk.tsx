@@ -21,7 +21,7 @@ export function MeetingDecisionDesk({room,onReview,onAdjudicate}:{room:MeetingVi
             <div className="space-y-1 border-l border-line pl-3 text-muted">
               {q.detail && <p>{q.detail}</p>}{q.sources.length ? q.sources.map((s,j)=><p key={j}><strong>{s.label}：</strong>{s.text}</p>) : <p>尚无关联依据。</p>}
             </div></details></li>)}</ul>}
-        {desk.open.length>3 && <button className="mt-1 text-accent underline" onClick={onReview}>查看全部 {desk.open.length} 项</button>}
+        {desk.open.length>3 && <Button size="sm" variant="secondary" className="mt-2" onClick={onReview}>查看全部 {desk.open.length} 项<ArrowRight size={14} aria-hidden="true" /></Button>}
         {desk.confirmed.length>0 && <details className="mt-2 text-muted"><summary className="cursor-pointer">已通过复验 · {desk.confirmed.length} 项</summary><ul className="mt-1 list-disc pl-4">{desk.confirmed.map((item,i)=><li key={i}>{item}</li>)}</ul></details>}
       </section>
       <section className="meeting-decision-next"><h3 className="font-semibold text-ink">下一步{desk.pendingCount ? ' · '+desk.pendingCount+' 项待答' : ''}</h3>

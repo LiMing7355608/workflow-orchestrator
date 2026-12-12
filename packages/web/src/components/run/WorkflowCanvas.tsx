@@ -4,6 +4,8 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import './workflow-motion.css';
+import './workflow-rank-cards.css';
+import { WorkflowRankCards } from './WorkflowRankCards';
 import { Activity, ChevronRight, GitBranch, Expand, Focus, Maximize2, Minus, Pause, Play, Plus, Shrink, X } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '../../lib/cn';
@@ -26,11 +28,20 @@ function ZoomReadout({ reset }: { reset: () => void }) {
   const percent = useStore(zoomPercent);
   return <button type="button" onClick={reset} className="workflow-scale" aria-label="画布缩放比例" aria-description={`${percent}%，点击恢复原始大小`} title="恢复 100% 阅读大小">{percent}%</button>;
 }
-type DependencyEdge = Edge<{ state: DependencyState; related: boolean; dim: boolean; rail?: SharedRail }, 'dependency'>;
+type DependencyEdge = Edge<{ state: DependencyState; related: boolean; dim: boolean; rail?: SharedRail; detour?: number }, 'dependency'>;
+
+function outerDependencyPath(x: number, y: number, tx: number, ty: number, corridor: number) {
+  const out = Math.sign(corridor - x) * 8;
+  const back = Math.sign(tx - corridor) * 8;
+  const top = y + 18, bottom = ty - 18;
+  return `M${x},${y} V${top-8} Q${x},${top} ${x+out},${top} H${corridor-out} Q${corridor},${top} ${corridor},${top+8} V${bottom-8} Q${corridor},${bottom} ${corridor+back},${bottom} H${tx-back} Q${tx},${bottom} ${tx},${bottom+8} V${ty}`;
+}
 
 function WorkflowDependency({ id, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, data, markerEnd }: EdgeProps<DependencyEdge>) {
-  const path = forwardDependencyCurve(sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition)
-    ?? getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, borderRadius: 24 })[0];
+  const path = data?.detour !== undefined && targetY - sourceY > 54
+    ? outerDependencyPath(sourceX, sourceY, targetX, targetY, data.detour)
+    : (forwardDependencyCurve(sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition)
+      ?? getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, borderRadius: 24 })[0]);
   const rail = data?.rail;
   if (rail) {
     const mid = (sourceY + targetY) / 2;
@@ -45,7 +56,6 @@ function WorkflowDependency({ id, sourceX, sourceY, sourcePosition, targetX, tar
     <path aria-hidden="true" className="workflow-edge-knockout" d={path} />
     {(data?.related || data?.state === 'running') && <path aria-hidden="true" className="workflow-dependency-halo" d={path} />}
     <BaseEdge id={id} path={path} markerEnd={markerEnd} className="workflow-dependency-base" />
-    {data?.state === 'running' && <path aria-hidden="true" className="workflow-dependency-pulse" pathLength={100} d={path} />}
   </g>;
 }
 
@@ -58,10 +68,17 @@ interface WorkflowCanvasProps {
 }
 
 export function WorkflowCanvas(props: WorkflowCanvasProps) {
-  return <ReactFlowProvider key={props.run.id}><Graph {...props} /></ReactFlowProvider>;
+  return <WorkflowView key={props.run.id} {...props} />;
 }
 
-function Graph({ run, onInspectNode }: WorkflowCanvasProps) {
+function WorkflowView(props: WorkflowCanvasProps) {
+  const [canvas, setCanvas] = useState(false);
+  return canvas ? <ReactFlowProvider><Graph {...props} onCards={() => setCanvas(false)} /></ReactFlowProvider>
+    : <WorkflowRankCards {...props} onCanvas={() => setCanvas(true)} />;
+}
+
+function Graph({ run, onInspectNode, onCards }: WorkflowCanvasProps & { onCards: () => void }) {
+  const [showAllEdges, setShowAllEdges] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [compact, setCompact] = useState(run.nodes.length > 18);
@@ -158,13 +175,30 @@ function Graph({ run, onInspectNode }: WorkflowCanvasProps) {
   const currentBounds = useMemo(() => getNodesBounds([...positions].map(([id, position]) => ({
     id, position, width, height: id === expanded ? EXPANDED_HEIGHT : compactHeight, data: {},
   }))), [positions, width, compactHeight, expanded]);
+  const outerRoutes = useMemo(() => {
+    const rows = [...new Set([...positions.values()].map(({ y }) => y))].sort((a,b) => a-b);
+    const index = new Map(rows.map((y,i) => [y,i]));
+    const routes = new Map<string, number>();
+    let left = 0, right = 0;
+    for (const edge of edges) {
+      const a = positions.get(edge.source), b = positions.get(edge.target);
+      if (!a || !b || index.get(b.y)! - index.get(a.y)! < 2) continue;
+      if (a.x + b.x + width <= currentBounds.x * 2 + currentBounds.width) {
+        routes.set(edge.id, currentBounds.x - 18 - (left++ % 4) * 8);
+      } else {
+        routes.set(edge.id, currentBounds.x + currentBounds.width + 18 + (right++ % 4) * 8);
+      }
+    }
+    return routes;
+  }, [edges, positions, width, currentBounds]);
   const fit = useCallback(() => {
     const panel = viewport.current;
     if (!panel?.clientWidth || !panel.clientHeight || !currentBounds.width || !currentBounds.height) return;
-    const transform = getViewportForBounds(currentBounds, panel.clientWidth, panel.clientHeight,
+    const bounds = outerRoutes.size ? { ...currentBounds, x: currentBounds.x - 46, width: currentBounds.width + 92 } : currentBounds;
+    const transform = getViewportForBounds(bounds, panel.clientWidth, panel.clientHeight,
       graphZoom.minimum, graphZoom.fitMaximum, 0.12);
     void setViewport(transform);
-  }, [setViewport, currentBounds]);
+  }, [setViewport, currentBounds, outerRoutes.size]);
 
   const latestFit = useRef(fit);
   useLayoutEffect(() => { latestFit.current = fit; }, [fit]);
@@ -185,13 +219,16 @@ function Graph({ run, onInspectNode }: WorkflowCanvasProps) {
   }, [fit]);
 
   const flowEdges = useMemo<DependencyEdge[]>(() => {
-    const logical = edges.map<DependencyEdge>((edge) => {
+    const focusId = selected ?? active?.id;
+    const visible = showAllEdges || onlyRelated || (!focusId && nodes.length <= 8) ? edges
+      : edges.filter(edge => edge.source === focusId || edge.target === focusId);
+    const logical = visible.map<DependencyEdge>((edge) => {
     const source = byId.get(edge.source);
     const target = byId.get(edge.target);
-    const related = Boolean(selected && (edge.source === selected || edge.target === selected));
+    const related = Boolean(focusId && (edge.source === focusId || edge.target === focusId));
     const state = dependencyState(source && displayNodeStatus(source), target && displayNodeStatus(target));
     return {
-      ...edge, type: 'dependency', data: { state, related, dim: Boolean(selected && !related && state !== 'running' && !onlyRelated) },
+      ...edge, type: 'dependency', data: { state, related, detour: outerRoutes.get(edge.id), dim: Boolean(selected && !related && state !== 'running' && !onlyRelated) },
       markerEnd: { type: MarkerType.Arrow, color: edgeMeta[state].color, width: 10, height: 10, markerUnits: 'userSpaceOnUse', strokeWidth: 1.45 },
       ariaLabel: (source?.title ?? edge.source) + ' → ' + (target?.title ?? edge.target) + '：' + edgeMeta[state].label,
       zIndex: related ? 2 : state === 'running' ? 1 : 0, selectable: false,
@@ -199,8 +236,8 @@ function Graph({ run, onInspectNode }: WorkflowCanvasProps) {
     });
     if (selected) return logical;
     const rails = sharedDependencyRails(logical.map(e=>({id:e.id, source:e.source, target:e.target, state:e.data!.state})),positions);
-    return logical.map(e=> rails.has(e.id) ? {...e, data:{...e.data!, rail:rails.get(e.id)}} : e);
-  }, [edges, byId, selected, onlyRelated, positions]);
+    return logical.map(e=> e.data?.detour === undefined && rails.has(e.id) ? {...e, data:{...e.data!, rail:rails.get(e.id)}} : e);
+  }, [edges, byId, selected, onlyRelated, positions, showAllEdges, active?.id, nodes.length, outerRoutes]);
   const visibleStates = useMemo(() => new Set(flowEdges.map(e => e.data!.state)), [flowEdges]);
 
   return <section className={cn('workflow-canvas rounded-2xl border border-line bg-surface relative flex h-full min-h-0 w-full flex-col overflow-hidden', fullscreen && 'fixed inset-0 z-40 !h-screen')}
@@ -219,6 +256,8 @@ function Graph({ run, onInspectNode }: WorkflowCanvasProps) {
           {edgeMeta[state].label}
         </span>
       ))}
+      <div className="workflow-rank-tools"><Button size="sm" variant="ghost" disabled={onlyRelated} aria-pressed={showAllEdges} onClick={() => setShowAllEdges(v => !v)}>全部连线</Button>
+        <Button size="sm" variant="secondary" onClick={onCards}>分层卡片</Button></div>
       {active && <Button variant="ghost" size="sm" className="h-6 px-1.5 text-accent" onClick={() => { if (shownIds && !shownIds.has(active.id)) { pendingLocate.current = active.id; setOnlyRelated(false); setSelected(active.id); } else locate(active.id); }}>
         <Focus className="size-3.5" />定位{running.length ? '运行中' : '待审批'}节点
       </Button>}
@@ -272,6 +311,6 @@ function Graph({ run, onInspectNode }: WorkflowCanvasProps) {
       <Button size="icon" variant="ghost" aria-label={fullscreen ? '退出全屏编排图' : '全屏编排图'} title={fullscreen ? '退出全屏' : '全屏查看'} onClick={() => { setFullscreen(!fullscreen); }}>
         {fullscreen ? <Shrink className="size-4" /> : <Maximize2 className="size-4" />}
       </Button>
-    </div><span className="workflow-graph-footnote">单击展开任务 · 双击查看记录</span></div>
+    </div><span className="workflow-graph-footnote">单击聚焦直接依赖 · 双击查看记录</span></div>
   </section>;
 }

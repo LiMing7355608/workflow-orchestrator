@@ -11,7 +11,7 @@ import {RetryReceipts,registerRetryReceipts} from './retry-receipts.js';
 import { journalAttempts, registerAttemptHistory } from './attempt-history.js';
 import { registerNodeDialogueRoutes } from './node-dialogue.js';
 import { sessionControls } from './session-controls.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { RunEventReplay } from './run-event-replay.js';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { lstat, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -73,7 +73,7 @@ import { earlyExecutionSpec, MeetingError, Meetings } from './meetings.js';
 import { AgentActivity } from './agent-activity.js';
 import { deriveTokenUsage } from './token-usage.js';
 import { reasoningIdSchema, type ResolveReasoning } from './reasoning.js';
-import { cleanNativeSessions, type NativeSession } from './native-sessions.js';
+import { cleanNativeSessions, supportsSessionCleanup, type NativeSession } from './native-sessions.js';
 import { buildAmendInstruction, buildAmendmentReply, dagFromFacts, diffDag } from './amend.js';
 import type { LockHandle } from './locks.js';
 import type { LogFn, LogSink } from './log.js';
@@ -81,7 +81,7 @@ import { resolveDataDir } from './paths.js';
 import { verifyPlan, type PlanDraft } from './plan-review.js';
 import { preflightPlan } from './plan-preflight.js';
 import { inspectWorkspaceReadiness } from './workspace-readiness.js';
-import { initializeOutputName, PROJECT_DATA, ownedPath, projectOutputPath, projectRunPath, readOptional, writeAtomic } from './project-files.js';
+import { initializeOutputName, isMissing, PROJECT_DATA, ownedPath, projectOutputPath, projectRunPath, readOptional, writeAtomic } from './project-files.js';
 import { probeCatalog } from './probe.js';
 import type { ProcessRegistry } from './registry.js';
 import { MockAgentRunner } from './runners.js';
@@ -281,6 +281,7 @@ const resetNodeBodySchema = z.object({
  */
 interface PlanRequest {
   goal: string;
+  resumeReview?: boolean;
   /** 调用方显式指定的拆图 Agent；留空由 Planner 按目录自己挑 */
   requestedAgentId?: string;
   /**
@@ -1199,6 +1200,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
    */
   const amendChains = new Map<string, Promise<void>>();
   const planControls = new Set<string>();
+  const planRechecks = new Map<string, AbortController>();
+  app.addHook('preClose', async () => {
+    for (const controller of planRechecks.values()) controller.abort();
+  });
   type ActiveRoleTurn = {
     id: string; runId: string; controller: AbortController; agentId: string;
     accepted?: Promise<void>; done?: Promise<void>; preview?: string;
@@ -1259,64 +1264,81 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       requestedAgentId ??
       'orchestrator';
 
-    await store.emit({ type: 'plan.started', at: now(), runId, agentId });
-    const relay = createAgentEventRelay({ emit: (event) => store.emit(event), now }, { runId, agentId });
-
     try {
-      const generated = await generateDag(
-        request.goal,
-        catalog,
-        {
-          runner,
-          /**
-           * 拆解也在同一个目标目录里进行。
-           *
-           * 看起来「只是生成一张图」不需要仓库，但 Planner 要读现有代码才能
-           * 拆得准，它写下的中间产物也该落在这个运行自己的 worktree 里——
-           * 用服务启动目录，等于让拆解去看另一个工程。
-           */
-          workspace: planningWorkspace(runId, workspaceAt(request.workspaceRoot, Boolean(store.projectWorkspace(runId)))),
-          onEvents: relay.forward,
-          async workspaceFiles() {
-            try {
-              const { stdout } = await execFileAsync('git', ['-c', 'core.quotepath=false', 'ls-files', '-z'], {
-                cwd: request.workspaceRoot, windowsHide: true, timeout: 4000, maxBuffer: 512_000, signal,
-              });
-              return stdout.split('\0').filter((item) => item && item.length <= 220).slice(0, 100);
-            } catch { return []; }
-          },
-          onRetry: async (attempt, reason) => {
-            await relay.flush();
-            await store.emit({ type: 'agent.output', at: now(), runId, agentId, kind: 'status',
-              chunk: '第 ' + attempt + ' 次拆解未通过 · ' + reason.slice(0, 430) + '。正在重试。' });
-          },
-        },
-        { agentId: requestedAgentId, runId, signal, model: store.snapshot.runs[runId]?.roleModels?.plan,
-          requireDeliverables: store.snapshot.runs[runId]?.requireDeliverables },
-      ).finally(relay.flush);
-
-      // 角色覆盖要在校验之前：校验看的是最终 agentId，不是 Planner 猜的那个
+      const existing = request.resumeReview
+        ? await readPlanCheckpoint(store.snapshot.runs[runId]!, request.goal)
+        : undefined;
       signal.throwIfAborted();
-      const dag = applyRoleAgents(generated.dag, request.roles);
+      const generated = existing ?? await (async () => {
+        await store.emit({ type: 'plan.started', at: now(), runId, agentId });
+        const relay = createAgentEventRelay({ emit: (event) => store.emit(event), now }, { runId, agentId });
+        const generated = await generateDag(
+          request.goal,
+          catalog,
+          {
+            runner,
+            /**
+             * 拆解也在同一个目标目录里进行。
+             *
+             * 看起来「只是生成一张图」不需要仓库，但 Planner 要读现有代码才能
+             * 拆得准，它写下的中间产物也该落在这个运行自己的 worktree 里——
+             * 用服务启动目录，等于让拆解去看另一个工程。
+             */
+            workspace: planningWorkspace(runId, workspaceAt(request.workspaceRoot, Boolean(store.projectWorkspace(runId)))),
+            onEvents: relay.forward,
+            async workspaceFiles() {
+              try {
+                const { stdout } = await execFileAsync('git', ['-c', 'core.quotepath=false', 'ls-files', '-z'], {
+                  cwd: request.workspaceRoot, windowsHide: true, timeout: 4000, maxBuffer: 512_000, signal,
+                });
+                return stdout.split('\0').filter((item) => item && item.length <= 220).slice(0, 100);
+              } catch { return []; }
+            },
+            onRecoverOutput: async (reason) => {
+              await relay.flush();
+              await store.emit({ type: 'agent.output', at: now(), runId, agentId, kind: 'status', chunk: reason });
+            },
+            onRetry: async (attempt, reason) => {
+              await relay.flush();
+              await store.emit({ type: 'agent.output', at: now(), runId, agentId, kind: 'status',
+                chunk: '第 ' + attempt + ' 次拆解未通过 · ' + reason.slice(0, 430) + '。正在重试。' });
+            },
+          },
+          { agentId: requestedAgentId, runId, signal, model: store.snapshot.runs[runId]?.roleModels?.plan,
+            requireDeliverables: store.snapshot.runs[runId]?.requireDeliverables },
+        ).finally(relay.flush);
 
-      // 冻结前的最后一道闸。覆盖可能把 agentId 换成目录里不存在的值，
-      // 那样的图必须在这里被拦下——冻结之后再发现，只能靠画布上一个个
-      // 节点报错，而不是一句「这张图不能用」。
-      const validation = validateDag(dag, catalog, { requireDeliverables: store.snapshot.runs[runId]?.requireDeliverables });
-      if (!validation.ok) {
-        throw new DagGenerationError(
-          '角色覆盖之后这张图不再合法',
-          generated.attempts,
-          validation.issues,
-        );
-      }
+        // 角色覆盖要在校验之前：校验看的是最终 agentId，不是 Planner 猜的那个
+        signal.throwIfAborted();
+        const dag = applyRoleAgents(generated.dag, request.roles);
 
+        // 冻结前的最后一道闸。覆盖可能把 agentId 换成目录里不存在的值，
+        // 那样的图必须在这里被拦下——冻结之后再发现，只能靠画布上一个个
+        // 节点报错，而不是一句「这张图不能用」。
+        const validation = validateDag(dag, catalog, { requireDeliverables: store.snapshot.runs[runId]?.requireDeliverables });
+        if (!validation.ok) {
+          throw new DagGenerationError(
+            '角色覆盖之后这张图不再合法',
+            generated.attempts,
+            validation.issues,
+          );
+        }
+        return { ...generated, dag };
+      })();
+      const { dag } = generated;
       const run = store.snapshot.runs[runId]!;
       if (run.reviewPlan) {
         const root = store.projectWorkspace(runId)!;
         const checker = [findAgent(run.reviewAgentId ?? '', catalog), ...catalog.filter((item) => item.id !== agentId), findAgent(agentId, catalog)]
           .find((item) => item?.enabled && item.availability !== 'missing');
-        await store.emit({ type: 'plan.checking', at: now(), runId, agentId: checker?.id ?? 'orchestrator' });
+        let checkpointHash = existing ? run.planCheckpointHash : undefined;
+        if (!checkpointHash) {
+          const raw = JSON.stringify({ goalHash: planHash(request.goal), dag, agentId: generated.agentId, attempts: generated.attempts });
+          await writeAtomic(await projectRunPath(root, runId, 'plan-checkpoint.json'), raw);
+          checkpointHash = planHash(raw);
+        }
+        signal.throwIfAborted();
+        await store.emit({ type: 'plan.checking', at: now(), runId, agentId: checker?.id ?? 'orchestrator', checkpointHash });
         const checkerRelay = createAgentEventRelay({ emit: (event) => store.emit(event), now },
           { runId, agentId: checker?.id ?? 'orchestrator' });
         const verification = checker
@@ -1387,19 +1409,53 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return input.length ? replanGoal(run.goal, input.join('\n')) : run.goal;
   }
 
+  function planHash(value: string): string {
+    return createHash('sha256').update(value).digest('hex');
+  }
+
+  /** Read only the validated graph bound to this attempt's journal event and current input. */
+  async function readPlanCheckpoint(run: RunFacts, goal: string) {
+    const root = store.projectWorkspace(run.id);
+    if (!root || !run.reviewPlan || !run.planCheckpointHash) return undefined;
+    try {
+      const raw = await readOptional(await projectRunPath(root, run.id, 'plan-checkpoint.json'));
+      if (!raw || planHash(raw) !== run.planCheckpointHash) return undefined;
+      const saved = JSON.parse(raw) as { goalHash?: string; dag?: unknown; attempts?: number; agentId?: string };
+      if (saved.goalHash !== planHash(goal) || typeof saved.agentId !== 'string' ||
+          typeof saved.attempts !== 'number' || !Number.isSafeInteger(saved.attempts) || saved.attempts < 1) return undefined;
+      const parsed = safeParseDag(saved.dag);
+      if (!parsed.success || !validateDag(parsed.data, catalog, { requireDeliverables: run.requireDeliverables }).ok) return undefined;
+      return { dag: parsed.data, agentId: saved.agentId, attempts: saved.attempts };
+    } catch (error) {
+      app.log.warn({ error, runId: run.id }, '无法读取任务图核对检查点');
+      return undefined;
+    }
+  }
+
   async function readPlanDraft(run: RunFacts): Promise<PlanDraft | undefined> {
     const root = store.projectWorkspace(run.id);
     if (!root || !run.planDraft) return undefined;
-    const raw = await readOptional(await projectRunPath(root, run.id, 'plan-draft.json'));
+    const raw = (z.string().uuid().safeParse(run.planDraft.revision).success
+      ? await readOptional(await projectRunPath(root, run.id, 'plan-draft.' + run.planDraft.revision + '.json')) : undefined)
+      ?? await readOptional(await projectRunPath(root, run.id, 'plan-draft.json'));
     if (!raw) return undefined;
     const draft = JSON.parse(raw) as PlanDraft;
     return draft.revision === run.planDraft.revision ? draft : undefined;
   }
 
+  function planDraftView(run: RunFacts, draft: PlanDraft) {
+    const verifier = draft.verification;
+    const prior = store.eventsForRun(run.id).filter((event): event is Extract<OrchestratorEvent, { type: 'agent.usage' }> =>
+      event.type === 'agent.usage' && event.record.agentId === verifier.agentId && event.record.title === '任务草案交叉核对').at(-1);
+    const model = verifier.model ?? prior?.record.requestedModel;
+    return { ...draft, verification: { ...verifier, model }, preflight: preflightPlan(draft.dag, run),
+      retrying: planRechecks.has(run.id), workspaceRoot: store.projectWorkspace(run.id) };
+  }
+
   app.get<{ Params: { id: string } }>('/api/runs/:id/plan-review', async (request, reply) => {
     const run = store.snapshot.runs[request.params.id];
     const draft = run && await readPlanDraft(run);
-    return draft && run ? {...draft,preflight:preflightPlan(draft.dag,run)} : reply.code(404).send({ message: '草案尚未就绪。' });
+    return draft && run ? planDraftView(run, draft) : reply.code(404).send({ message: '草案尚未就绪。' });
   });
 
   app.get<{ Params: { id: string; name: string } }>('/api/runs/:id/plan-files/:name', async (request, reply) => {
@@ -1410,11 +1466,67 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         name === 'plan-draft.json' && (run.planDraft || run.frozenAt))) {
       return reply.code(404).send({ message: '规划文件尚未写入。' });
     }
-    const path = await projectRunPath(root, id, name);
+    const versioned = name === 'plan-draft.json' && run?.planDraft && z.string().uuid().safeParse(run.planDraft.revision).success
+      ? await projectRunPath(root, id, 'plan-draft.' + run.planDraft.revision + '.json') : undefined;
+    const path = versioned && existsSync(versioned) ? versioned : await projectRunPath(root, id, name);
     if (!existsSync(path)) return reply.code(404).send({ message: '规划文件尚未写入。' });
     return reply.type(name.endsWith('.json') ? 'application/json' : 'text/markdown; charset=utf-8')
       .header('X-Content-Type-Options', 'nosniff').header('Content-Disposition', attachment(name))
       .send(createReadStream(path));
+  });
+
+  app.post<{ Params: { id: string } }>('/api/runs/:id/plan-review/retry', async (request, reply) => {
+    const runId = request.params.id;
+    const input = z.object({
+      revision: z.string().uuid(),
+      agentId: z.string().min(1).max(120),
+      model: modelIdSchema.optional(),
+    }).safeParse(request.body);
+    if (!input.success) return reply.code(400).send({ message: '核对选项无效。' });
+    const run = store.snapshot.runs[runId];
+    if (!run) return reply.code(404).send({ message: '未找到该运行。' });
+    if (run.frozenAt || run.pausedAt || run.planDraft?.revision !== input.data.revision ||
+        deletingRuns.has(runId) || planControls.has(runId) || planning.has(runId)) {
+      return reply.code(409).send({ message: '草案正在更新、已确认或已暂停，请查看最新版本。' });
+    }
+    const checker = findAgent(input.data.agentId, catalog);
+    if (!checker?.enabled || checker.availability === 'missing' || input.data.model && !supportsModel(checker))
+      return reply.code(422).send({ message: '所选核对 Agent 或模型不可用。' });
+
+    const controller = new AbortController();
+    planControls.add(runId);
+    planRechecks.set(runId, controller);
+    try {
+      const draft = await readPlanDraft(run);
+      const root = store.projectWorkspace(runId);
+      if (!draft || !root || draft.verification.status !== 'unavailable') {
+        return reply.code(409).send({ message: '没有待重试的核对，请查看最新草案。' });
+      }
+      const parsed = safeParseDag(draft.dag);
+      if (!parsed.success || !validateDag(parsed.data, catalog, { requireDeliverables: run.requireDeliverables }).ok)
+        return reply.code(422).send({ message: '原草案未通过结构验证，请先修正草案。' });
+      controller.signal.throwIfAborted();
+      const model = input.data.model ?? checker.defaultModel;
+      await store.emit({ type: 'plan.checking', at: now(), runId, agentId: checker.id });
+      const relay = createAgentEventRelay({ emit: (event) => store.emit(event), now }, { runId, agentId: checker.id });
+      const verification = await verifyPlan({ runId, goal: currentPlanningGoal(run), dag: parsed.data, agent: checker,
+        runner, signal: controller.signal, workspace: workspaceFor(run), onEvents: relay.forward, model,
+      }).finally(relay.flush);
+      controller.signal.throwIfAborted();
+      const updated: PlanDraft = { ...draft, revision: randomUUID(), verification: { ...verification, model } };
+      // Preserve the prior draft even if the process stops between writing the result and publishing its revision.
+      const file = await projectRunPath(root, runId, 'plan-draft.' + updated.revision + '.json');
+      await writeAtomic(file, JSON.stringify(updated, null, 2) + '\n');
+      controller.signal.throwIfAborted();
+      await store.emit({ type: 'plan.drafted', at: now(), runId, revision: updated.revision });
+      return { ...planDraftView(run, updated), retrying: false };
+    } catch (error) {
+      if (controller.signal.aborted) return reply.code(409).send({ message: '核对已停止，原草案仍保留。' });
+      throw error;
+    } finally {
+      planRechecks.delete(runId);
+      planControls.delete(runId);
+    }
   });
 
   app.post<{ Params: { id: string } }>('/api/runs/:id/plan-review/edit', async (request, reply) => {
@@ -2096,7 +2208,47 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
   });
 
-  app.delete<{ Params: { id: string } }>('/api/runs/:id', async (request, reply) => {
+  const cleanupTokenSalt = randomUUID();
+  function runSessionCleanupPlan(runId: string, localWorkspace: boolean) {
+    const associated = new Map<string, NativeSession>();
+    const ambiguous = new Set<string>();
+    const keyOf = (id: string) => id.toLowerCase();
+    for (const event of store.eventsForRun(runId)) {
+      if (event.type !== 'agent.session') continue;
+      const key = keyOf(event.sessionId);
+      const previous = associated.get(key);
+      if (previous && previous.agentId !== event.agentId) ambiguous.add(key);
+      else associated.set(key, { agentId: event.agentId, sessionId: event.sessionId });
+    }
+    const external = new Set([...interviews.nativeSessionIds(), ...meetings.nativeSessionIds(),
+      ...store.history.flatMap((event) => event.type === 'agent.session' && event.runId !== runId ? [event.sessionId] : [])].map(keyOf));
+    const related = new Set([...associated.keys(), ...interviews.sessionsOf(runId).map(({ sessionId }) => keyOf(sessionId))]);
+    const eligible = runnerMode === 'real' && localWorkspace && store.wasCreatedHere(runId)
+      ? [...associated.entries()].filter(([key, ref]) => !external.has(key) && !ambiguous.has(key) &&
+        supportsSessionCleanup(ref, findAgent(ref.agentId, catalog))).map(([,ref]) => ref)
+      : [];
+    const token = eligible.length ? planHash(JSON.stringify([cleanupTokenSalt, runId, eligible
+      .map(({ agentId, sessionId }) => agentId + ':' + sessionId).sort()])) : undefined;
+    return { eligible, token, retained: related.size - eligible.length, total: related.size };
+  }
+
+  async function canCheckNativeCleanup(runId: string, root: string | undefined): Promise<boolean> {
+    return Boolean(root && workspaceMode === 'git' && store.wasCreatedHere(runId) &&
+      await realpath(root).catch(() => undefined) === root && await isGitWorkTree(root));
+  }
+
+  app.get<{ Params: { id: string } }>('/api/runs/:id/delete-preview', async (request, reply) => {
+    const { id } = request.params;
+    reply.header('Cache-Control', 'no-store');
+    if (!runIdSchema.safeParse(id).success || !Object.hasOwn(store.snapshot.runs, id)) {
+      return reply.code(404).send({ message: '未找到这条运行。' });
+    }
+    const localWorkspace = await canCheckNativeCleanup(id, store.projectWorkspace(id));
+    const { eligible, token, retained } = runSessionCleanupPlan(id, localWorkspace);
+    return { eligible: eligible.length, retained, token };
+  });
+
+  app.delete<{ Params: { id: string }; Querystring: { sessionCleanup?: string } }>('/api/runs/:id', async (request, reply) => {
     const runId = request.params.id;
     const run = store.snapshot.runs[runId];
     if (!Object.hasOwn(store.snapshot.runs, runId) || !run || !runIdSchema.safeParse(runId).success) {
@@ -2123,17 +2275,49 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       })())) return reply.code(409).send({ error: 'run_busy', message: '仍检测到此运行的 Agent 进程，请先停止再删除。' });
       const managed = store.projectWorkspace(runId);
       const root = managed ?? (run.workspaceRoot || undefined);
-      const refs = [...interviews.sessionsOf(runId), ...store.eventsForRun(runId).flatMap((event) =>
-        event.type === 'agent.session' ? [{ agentId: event.agentId, sessionId: event.sessionId }] : [])];
-      const cleanup = await cleanRunSessions(runId, refs);
+      let hasWorkspace = false;
+      let outputPath: string | undefined;
       if (root && existsSync(root)) {
         if (managed && await realpath(root) !== root) throw new Error('目标目录的真实位置已变化');
+        const worktreeRoot = worktreeRootFor(root, Boolean(managed));
         if (!worktreeRootOverride) {
           if (managed) await ownedPath(root, PROJECT_DATA, 'worktrees');
-          else await ownedPath(root, '.worktrees');
+          else if (workspaceMode === 'git') await ownedPath(root, '.worktrees');
         }
-        await workspaceAt(root, Boolean(managed)).removeRun(runId);
-        if (managed) await rm(await projectOutputPath(root, runId), { recursive: true, force: true });
+        const workspacePath = await ownedPath(worktreeRoot, runId);
+        hasWorkspace = true;
+        // Imported project archives can contain the run and its outputs, but no Git repo.
+        // Never fall back when Git metadata or a worktree still exists and needs safe cleanup.
+        if (managed && workspaceMode === 'git' && !(await isGitWorkTree(root))) {
+          const present = (path: string) => lstat(path).then(() => true, (error: unknown) => {
+            if (isMissing(error)) return false;
+            throw error;
+          });
+          if (await present(join(root, '.git')) || await present(workspacePath)) {
+            return reply.code(409).send({
+              error: 'cleanup_failed',
+              message: 'Git 工作区无法读取。为保留现有工作树，记录未删除。请恢复仓库访问后重试。',
+            });
+          }
+          hasWorkspace = false;
+        }
+        if (managed) outputPath = await projectOutputPath(root, runId);
+      }
+      const token = request.query.sessionCleanup;
+      const localWorkspace = Boolean(token && hasWorkspace) && await canCheckNativeCleanup(runId, managed);
+      const sessions = runSessionCleanupPlan(runId, localWorkspace);
+      if (token !== undefined && (!sessions.token || token !== sessions.token)) {
+        return reply.code(409).send({ message: '可清理的 Agent 会话已变化，尚未删除记录。请重新确认。' });
+      }
+      const cleanup = token
+        ? await cleanNativeSessions(sessions.eligible, (id) => findAgent(id, catalog))
+        : { deleted: 0, archived: 0, unmanaged: 0 };
+      cleanup.unmanaged = Math.max(cleanup.unmanaged, sessions.total - cleanup.deleted - cleanup.archived);
+      if (root && hasWorkspace) await workspaceAt(root, Boolean(managed)).removeRun(runId);
+      if (root && outputPath) {
+        const checkedOutput = await projectOutputPath(root, runId);
+        if (checkedOutput !== outputPath) throw new Error('交付目录已变化');
+        await rm(checkedOutput, { recursive: true, force: true });
       }
       if (!managed) await artifacts.removeLegacyRun(runId);
       await store.removeRun(runId, now());
@@ -2818,7 +3002,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         nodes: Object.fromEntries(nodes.map((node) => [node.id, node])),
       };
       await ownedPath(workspaceRoot, PROJECT_DATA, 'worktrees');
-      await store.registerProjectRun(runId, workspaceRoot);
+      await store.registerProjectRun(runId, workspaceRoot, true);
       await initializeOutputName(workspaceRoot, runId, title);
       await writeAtomic(await projectRunPath(workspaceRoot, runId, 'spec.md'), specification.trim() + '\n');
       const handoffs = [...adoptedPlans.values()].flatMap(({ id, title, at, review }) =>
@@ -2875,6 +3059,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (!store.snapshot.runs[request.params.id]) {
         return reply.code(404).send({ error: 'run_not_found' });
       }
+      planRechecks.get(request.params.id)?.abort();
       await store.emit({ type: 'run.paused', at: now(), runId: request.params.id });
       return { ok: true };
     },
@@ -3033,6 +3218,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       // 「停止」对用户来说是幂等的，不是「必须先有活跃链路」。
       const task = advancing.get(runId) ?? planning.get(runId);
       task?.controller.abort();
+      planRechecks.get(runId)?.abort();
       nodeDialogues.stopRun(runId);
       for (const turn of coordinatorTurns.get(runId) ?? []) turn.abort();
       for (const turn of roleTurns.values()) {
@@ -3155,6 +3341,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         }
         startPlanning(runId, {
           goal: currentPlanningGoal(run),
+          resumeReview: true,
           requestedAgentId: run.plannerAgentId,
           workspaceRoot: planningRoot,
           roles: { implementAgentId: run.implementAgentId, reviewAgentId: run.reviewAgentId },
@@ -3972,13 +4159,16 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         continue;
       }
       if (run.frozenAt === undefined) {
+        if (await readPlanCheckpoint(run, currentPlanningGoal(run))) {
+          await store.emit({ type: 'run.paused', at: now(), runId });
+          pausedRuns += 1;
+          continue;
+        }
         /**
          * 还没有图的运行停在拆解中途。
          *
-         * 这里不能标 paused：一个没有 DAG 的运行续不出任何东西，那个「继续」
-         * 按钮点下去只会什么都不发生——用户会以为编排器坏了。拆解是重启前
-         * 那个进程的活，它已经不在了，所以结论只能是失败，并把「重新拆解」
-         * 这件事交回给人。
+         * 没有可验证任务图时，明确报告本轮中断。可恢复的核对在上面收敛为暂停，
+         * 不会因重启自动调用 Agent，也不会让重新拆解静默重复付费。
          *
          * 已经收敛过就不再记一遍：同一次中断被两次重启写两条失败，事件流
          * 会显得这个运行反复出事。

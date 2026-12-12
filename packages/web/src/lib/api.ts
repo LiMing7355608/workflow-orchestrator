@@ -82,8 +82,19 @@ export function startRunIteration(id: string, requirement: string) {
   return operation<WorkflowRunDetail>('/api/runs', 'POST', { iterateFrom: id, title: requirement.trim().slice(0, 60), goal: requirement.trim() });
 }
 
-export function deleteRun(id: string) {
-  return operation<{ ok: boolean; cleanup?: SessionCleanup }>('/api/runs/' + encodeURIComponent(id), 'DELETE');
+export interface RunDeletePreview {
+  eligible: number;
+  retained: number;
+  token?: string;
+}
+
+export function previewRunDeletion(id: string) {
+  return operation<RunDeletePreview>('/api/runs/' + encodeURIComponent(id) + '/delete-preview', 'GET');
+}
+
+export function deleteRun(id: string, sessionCleanup?: string) {
+  const query = sessionCleanup ? '?' + new URLSearchParams({ sessionCleanup }) : '';
+  return operation<{ ok: boolean; cleanup?: SessionCleanup }>('/api/runs/' + encodeURIComponent(id) + query, 'DELETE');
 }
 
 export function fetchBlackboard(id: string) {
@@ -101,6 +112,10 @@ export function postBlackboard(id: string, text: string) {
 
 export function fetchPlanDraft(id: string, signal?: AbortSignal) {
   return requestJson<PlanDraftView>('/api/runs/' + encodeURIComponent(id) + '/plan-review', { signal });
+}
+
+export function retryPlanReview(id: string, revision: string, agentId: string, model?: string) {
+  return operation<PlanDraftView>('/api/runs/' + encodeURIComponent(id) + '/plan-review/retry', 'POST', { revision, agentId, model });
 }
 
 export function confirmPlanDraft(id: string, revision: string) {

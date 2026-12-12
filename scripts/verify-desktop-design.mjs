@@ -15,6 +15,8 @@ const project = join(temp, 'mock-project');
 await Promise.all([mkdir(profile), mkdir(data), mkdir(project)]);
 
 const graphId='run-desktop-design-fixture';
+const insightId='run-desktop-insight-fixture';
+const denseId='run-desktop-dense-workflow';
 const at=new Date().toISOString();
 const shapes=[
  ['core','实现核心状态与动作',[]],['render','实现只读渲染层',[]],
@@ -22,11 +24,54 @@ const shapes=[
  ['review','审查验收结果',['assemble','tests']],['approve','人工验收与发布',['review']],
 ];
 const nodes=Object.fromEntries(shapes.map(([id,title,dependsOn])=>[id,{id,title,dependsOn,description:'桌面视觉回放夹具',type:id==='review'?'review':id==='approve'?'approval':'implement',agentId:id==='review'?'dsh-acp':'claude',attempts:1,maxAttempts:2,files:[]}]));
+const denseNodes=Object.fromEntries([['start',[]],...Array.from({length:12},(_,i)=>['branch'+i,['start']]),['finish',['start',...Array.from({length:12},(_,i)=>'branch'+i)]]].map(([id,dependsOn],i)=>[id,{...nodes.core,id,title:'任务 '+(i+1)+' · 桌面窗口和多 Agent 项目流程验收',dependsOn}]));
 await writeFile(join(data,'events.jsonl'),[
- {type:'run.created',at,runId:graphId,run:{id:graphId,title:'桌面视觉验收 · 并行任务与汇流',summary:'',goal:'验证并行走线、单向箭头和依赖汇流',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(nodes),nodes}},
+ {type:'run.created',at,runId:denseId,run:{id:denseId,title:'密集并行任务验收',summary:'密集依赖',goal:'验证分层横向滚动和外侧绕行',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(denseNodes),nodes:denseNodes}},
+ {type:'run.created',at,runId:graphId,run:{id:graphId,title:'桌面视觉验收 · 并行任务与汇流',summary:'## 视觉测试专用摘要',goal:'验证并行走线、单向箭头和依赖汇流',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(nodes),nodes}},
  ...Object.keys(nodes).map(nodeId=>({type:'node.completed',at,runId:graphId,nodeId})),
  {type:'run.completed',at,runId:graphId},
+ {type:'run.created',at,runId:insightId,run:{id:insightId,title:'监控洞察 · 隔离测试',summary:'监控与用量',goal:'测试任务轴和上报覆盖',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(nodes),nodes}},
+ {type:'node.completed',at,runId:insightId,nodeId:'core'},
+ {type:'node.started',at,runId:insightId,nodeId:'render'},
+ {type:'agent.usage',at,runId:insightId,record:{id:'tracked-core',agentId:'dsh-sdk',nodeId:'core',title:'带上报的完成调用',startedAt:at,finishedAt:at,status:'completed',source:'dsh-sdk',tokens:{input:1280,output:20,total:1300,cacheRead:400}}},
+ {type:'agent.usage',at,runId:insightId,record:{id:'tracked-render',agentId:'claude',nodeId:'render',title:'尚未上报的运行调用',startedAt:at,status:'pending'}},
 ].map(event=>JSON.stringify(event)+'\n').join(''));
+
+const reviewId = 'run-desktop-review-retry';
+const reviewRevision = 'c4dcae71-a131-4c63-8f57-3411b86f2ad5';
+const evidenceRoom = 'meeting-a0000000-0000-4000-8000-000000000001';
+if (process.argv.includes('after')) {
+  const root = await realpath(project);
+  const reviewDir = join(root,'.workflow-orchestrator','runs',reviewId);
+  await mkdir(reviewDir,{recursive:true});
+  await mkdir(join(data,'.project-runs'),{recursive:true});
+  await writeFile(join(data,'.project-runs',reviewId+'.json'),JSON.stringify({workspaceRoot:root,createdHere:true}));
+  await writeFile(join(reviewDir,'events.jsonl'),[
+    {type:'run.created',at,runId:reviewId,run:{id:reviewId,title:'重试核对 · 隔离测试',goal:'只创建离线公告',summary:'保存草案',specVersion:'v1',stage:'decompose',createdAt:at,workspaceRoot:root,nodeOrder:[],nodes:{},reviewPlan:true}},
+    {type:'plan.drafted',at,runId:reviewId,revision:reviewRevision},
+  ].map(event=>JSON.stringify(event)+'\n').join(''));
+  await writeFile(join(reviewDir,'plan-draft.json'),JSON.stringify({
+    revision:reviewRevision,attempts:1,verification:{status:'unavailable',summary:'等待公开进展超时。',agentId:'codex',findings:[]},
+    dag:{title:'离线公告',summary:'保存草案',specVersion:'v1',nodes:[
+      {id:'implement',type:'implement',title:'实现离线公告',description:'本地保存公告标题和正文',agentId:'codex',dependsOn:[],files:['index.html'],acceptance:['保存后可以查看公告'],maxAttempts:2},
+    ]},
+  }));
+  const recordDir = join(root,'.workflow-orchestrator','meetings',evidenceRoom);
+  await mkdir(recordDir,{recursive:true});
+  await mkdir(join(data,'meetings'),{recursive:true});
+  const issues = Array.from({length:4},(_,i)=>({id:'issue'+i,title:'争议 '+(i+1),question:'是否纳入当前范围？',kind:'human',impact:'blocking',
+    sources:[{id:'finding'+i,author:'审查员',question:'限定离线验收范围',criterion:'断网后仍能读取已保存项目',evidenceIds:i===0?['human']:[]}]}));
+  await writeFile(join(data,'meetings',evidenceRoom+'.json'),JSON.stringify({root}));
+  await writeFile(join(recordDir,'meeting.json'),JSON.stringify({
+    id:evidenceRoom,workspaceRoot:root,title:'会议依据专项验收',agenda:'应用设计测试议题',mode:'manual',host:{agentId:'codex'},
+    roles:[],revision:1,status:'paused',round:2,messages:[],turns:[],updatedAt:at,
+    focused:{revision:1,number:2,phase:'issues',reviewers:[],reviews:[],checks:[],warnings:[],issues,investigations:[],
+      evidence:[{id:'agenda',kind:'agenda',label:'会议议题',excerpt:'应用设计测试议题'},{id:'human',kind:'human',label:'人工补充',excerpt:'用户补充：只验证离线读取。'}]},
+    adjudications:[{id:'batch1',round:2,reason:'复核示例',createdAt:at,questions:[
+      {id:'prompt1',title:'离线验收',question:'是否支持离线读取？',sourceIds:['finding0'],evidenceIds:['agenda']},
+    ]}],
+  }));
+}
 
 const e = spawn(exe, ['--user-data-dir=' + profile, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1'], {
   cwd: dirname(exe), windowsHide: true, stdio: 'ignore',
@@ -79,15 +124,53 @@ const profileId=(Array.isArray(catalogue)?catalogue:catalogue.agents??[])[0]?.id
 assert(profileId,'mock agent catalogue empty');
 const member=(name,responsibility)=>({agentId:profileId,name,responsibility,prompt:responsibility});
 const room=await post('/api/meetings',{workspaceRoot:project,title:'验收规则评审',agenda:'明确订单校验的可重复执行标准，并核对交付证据。',mode:'manual',host:{agentId:profileId},roles:[member('产品经理','明确验收范围'),member('审查员','复核证据')]});
-const cases=[['graph-parallel','/runs/'+graphId+'?view=graph','.workflow-rail-spine'],['meeting-room','/meetings/'+room.id,'.meeting-shell'],
+const cases=[['graph-dense','/runs/'+denseId+'?view=graph','.workflow-rank-card'],['graph-parallel','/runs/'+graphId+'?view=graph','.workflow-rank-card'],['meeting-room','/meetings/'+room.id,'.meeting-shell'],
 
  ['home','/','.entry-stat-grid'], ['new','/new','.studio-page'], ['meetings','/meetings','.studio-page h1'],
  ['proposals','/proposals','.studio-page h1'], ['records','/runs','.studio-page h1'],
  ['agents','/agents','.studio-page h1'], ['settings','/settings','.studio-page h1'],
- ['graph','/runs/'+run.id+'?view=graph','.react-flow__node, .workflow-node'], ['plan','/runs/'+run.id+'?view=plan','[id="run-panel-plan"]'],
+ ['graph','/runs/'+run.id+'?view=graph','.workflow-rank-card'], ['plan','/runs/'+run.id+'?view=plan','[id="run-panel-plan"]'],
  ['board','/runs/'+run.id+'?view=board','[id="run-panel-board"]'], ['events','/runs/'+run.id+'?view=events','[id="run-panel-events"]'],
- ['monitor','/runs/'+run.id+'?view=monitor','.monitor-topology']
+ ['monitor','/runs/'+run.id+'?view=monitor','.monitor-topology'],
+ ['monitor-insights','/runs/'+insightId+'?view=monitor','.monitor-insight-usage']
 ];
+if (process.argv.includes('after')) {
+  await cdp('Page.navigate',{url:base+'/meetings/'+evidenceRoom});
+  await until(()=>has('.meeting-decision-overview'),'meeting evidence fixture did not render');
+  const more = '.meeting-decision-overview button.studio-button';
+  assert(await evaluate('Array.from(document.querySelectorAll('+JSON.stringify(more)+')).some(x=>x.textContent.includes("查看全部 4 项"))'));
+  assert(await evaluate('Array.from(document.querySelectorAll('+JSON.stringify(more)+')).find(x=>x.textContent.includes("查看全部 4 项")).click() || true'));
+  await until(()=>evaluate('new URL(location.href).searchParams.get("tab")==="review"'),'more button did not open review');
+  await cdp('Page.navigate',{url:base+'/meetings/'+evidenceRoom+'?tab=adjudication'});
+  const disclosure = '.decision-question summary.studio-button';
+  await until(()=>has(disclosure),'evidence disclosure not found');
+  assert(await click(disclosure));
+  assert(await evaluate('document.querySelector(".decision-question details").open'));
+  assert(await hasText('用户补充：只验证离线读取。'));
+  assert(await hasText('原始议题 · 背景'));
+  const capture=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+  await writeFile(join(output,'meeting-evidence.png'),Buffer.from(capture.data,'base64'));
+}
+if (process.argv.includes('after')) {
+  await cdp('Page.navigate',{url:base+'/runs/'+reviewId+'?view=plan'});
+  await until(()=>has('[aria-label="恢复草案核对"]'),'draft retry action did not render');
+  await evaluate('Array.from(document.querySelectorAll("button")).find(el=>el.textContent.trim()==="重试核对").click()');
+  await until(()=>evaluate('Array.from(document.querySelectorAll("button")).find(el=>el.textContent.trim()==="开始核对" && !el.disabled) !== undefined'),'reviewer not selectable');
+  await evaluate('Array.from(document.querySelectorAll("button")).find(el=>el.textContent.trim()==="开始核对").click()');
+  try {
+    await until(()=>hasText('已交叉核对 · 0 条反馈'),'retry outcome did not render',4500);
+    await evaluate('Array.from(document.querySelectorAll("summary")).find(el=>el.textContent.includes("已交叉核对")).click()');
+    assert(await hasText('核对依赖、任务范围和交付顺序的回放结果。'));
+  } catch (error) {
+    const readback=await (await fetch(base+'/api/runs/'+reviewId+'/plan-review')).json();
+    console.log('REVIEW_FIXTURE',JSON.stringify({state:readback.verification,revision:readback.revision,retrying:readback.retrying}));
+    console.log('REVIEW_UI',await evaluate('document.querySelector("[aria-label=任务草案]")?.innerText.slice(0,700)'));
+    throw error;
+  }
+  const state = await (await fetch(base+'/api/runs/'+reviewId)).json();
+  assert(state.planDraft && state.planDraft.revision!==reviewRevision && state.nodes.length===0,'review retry unexpectedly dispatched work');
+  console.log('UI_PAGE_OK plan-review-retry');
+}
 const failures=[];
 for(const [name,path,selector] of cases) {
  try {
@@ -103,24 +186,113 @@ for(const [name,path,selector] of cases) {
      assert(await evaluate('Array.from(document.querySelectorAll(".monitor-outlet-jump")).some(x => getComputedStyle(x).display !== "none")'));
      assert(await evaluate('Array.from(document.querySelectorAll(".monitor-connection")).every(x=> !["files", "reports"].includes(x.dataset.link))'));
    }
-   if(width===1440 || width===900 && ['graph','monitor','meetings'].includes(name)){
+   if (name==='monitor-insights' && process.argv.includes('after')) {
+     const [left,right] = await evaluate('Array.from(document.querySelectorAll(".monitor-insight-card")).map(el=>el.getBoundingClientRect().toJSON())');
+     assert(Math.abs(left.width-right.width)<1,'insight cards differ in width');
+     if (width>=1100) {
+       assert(Math.abs(left.y-right.y)<1 && Math.abs(left.height-right.height)<1 && right.x>=left.right,'insight panels are not aligned');
+     } else {
+       assert(right.y>=left.bottom && Math.abs(right.x-left.x)<1,'insight panels did not stack evenly');
+     }
+   }
+   if(width===1440 || width===900 && ['graph','graph-dense','monitor','meetings','monitor-insights'].includes(name)){
     const pic=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
     await writeFile(join(output,name+'-'+width+'.png'),Buffer.from(pic.data,'base64'));
    }
   }
 
+  if (name==='records' && process.argv.includes('after')) {
+    await until(()=>hasText('桌面视觉验收 · 并行任务与汇流'),'archived fixture missing from run history');
+    assert(!(await hasText('## 视觉测试专用摘要')),'raw Markdown leaked into the run list');
+    const deleteSelector = '.run-record-delete[aria-label="删除运行 桌面视觉验收 · 并行任务与汇流"]';
+    const box = await evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(deleteSelector)});
+      el.scrollIntoView({block:'center'});
+      const {x,y,width,height} = el.getBoundingClientRect();
+      return {x:x+width/2,y:y+height/2};
+    })()`);
+    await cdp('Input.dispatchMouseEvent',{type:'mouseMoved',...box,buttons:0,pointerType:'mouse'});
+    await cdp('Input.dispatchMouseEvent',{type:'mousePressed',...box,button:'left',buttons:1,clickCount:1,pointerType:'mouse'});
+    try {
+      await sleep(140);
+      const pressed = await evaluate(`(() => {
+        const el = document.querySelector(${JSON.stringify(deleteSelector)});
+        const {y,height} = el.getBoundingClientRect();
+        const hit=document.elementFromPoint(${box.x},${box.y});
+        return {center:y+height/2,active:el.matches(':active'),hit:hit?.closest('button')?.className ?? hit?.outerHTML.slice(0,170),visible:el.contains(hit)};
+      })()`);
+      assert(pressed.active && pressed.visible && Math.abs(pressed.center-box.y)<.5,'delete button jumped or was clipped on press: '+JSON.stringify({box,pressed}));
+    } finally {
+      await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',...box,button:'left',buttons:0,clickCount:1,pointerType:'mouse'});
+    }
+    await until(()=>evaluate('document.querySelector("dialog[open]")?.textContent.includes("无可同步清理的 Agent 会话")'),
+      'delete preview did not explain why no sessions can be removed');
+    assert(!(await has('dialog[open] input[type=checkbox]')));
+    await evaluate('Array.from(document.querySelectorAll("dialog[open] button")).find(x=>x.textContent==="取消").click()');
+    await until(async()=>!(await has('dialog[open]')),'cancel did not close the delete dialog');
+    assert(await hasText('桌面视觉验收 · 并行任务与汇流'));
+  }
+
   if (name==='monitor' && process.argv.includes('after')) {
-    assert(await has('.monitor-metric-strip'));
-    assert(await evaluate('document.querySelector(".monitor-metric-strip").textContent.includes("Token 已上报小计")'));
+    assert(await evaluate('document.querySelector(".monitor-objective h4").textContent.trim() === "本地视觉验收 · 多 Agent 协作"'));
+    assert.equal(await evaluate('document.querySelector(".monitor-objective").childElementCount'),1);
+    assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".run-view-tabs [role=tab]")).map(x=>x.id)'), ['run-tab-plan','run-tab-graph','run-tab-board','run-tab-monitor','run-tab-events']);
+    assert.equal(await evaluate('document.querySelector(".run-view-actions").childElementCount'),2);
+    assert(await has('.monitor-insight-execution'));
+    assert(await has('.monitor-task-rail'));
+    assert(await evaluate('[...document.querySelectorAll(".monitor-task-rail-item")].every(row => row.querySelectorAll(".monitor-task-rail-dot").length===1 && !row.querySelector(".monitor-port-target"))'));
+    assert(await has('.monitor-insight-usage'));
+    assert(await hasText('上下文洞察'));
+    assert(await evaluate('document.querySelector(".monitor-insight-usage").textContent.includes("未上报 Token") || document.querySelector(".monitor-insight-usage").textContent.includes("没有用量采集记录")'));
     for(const feature of ['prefers-reduced-transparency','prefers-reduced-motion']){
       await cdp('Emulation.setEmulatedMedia',{features:[{name:feature,value:'reduce'}]});
       assert(await evaluate('matchMedia('+JSON.stringify('('+feature+': reduce)')+').matches'));
       if(feature==='prefers-reduced-transparency')assert.equal(await evaluate('getComputedStyle(document.querySelector(".run-view-bar")).backdropFilter'),'none');
     }
     await cdp('Emulation.setEmulatedMedia',{features:[]});
+    assert(await click('.monitor-coordinator-open'));
+    await until(()=>has('[aria-label="调用与进展"]'),'unified call observation did not appear');
+    assert(await hasText('最近可见进展'));
+    assert(await hasText('调用返回不代表产物通过验收'));
   }
 
+  if (name==='monitor-insights' && process.argv.includes('after')) {
+    await until(()=>has('.monitor-task-rail-item[data-task-state="interrupted"] .monitor-task'),'recovered task was not shown as interrupted on the rail');
+    await until(()=>evaluate('document.querySelector(".monitor-insight-usage")?.textContent.includes("Token · 已上报小计")'),'reported token total missing');
+    assert(await evaluate('document.querySelector(".monitor-insight-usage").textContent.includes("1 / 2 次")'));
+    assert(await hasText('已观测工具调用'));
+    assert(await hasText('缓存读取'));
+    assert(!(await hasText('执行时长中位数')));
+    const railSelector = '.monitor-task-rail-item[data-task-state="interrupted"] .monitor-task';
+    const before = await evaluate(`JSON.stringify(document.querySelector(${JSON.stringify(railSelector)}).getBoundingClientRect())`);
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(railSelector)}),'::before').animationName`),'none');
+    assert.equal(await evaluate(`JSON.stringify(document.querySelector(${JSON.stringify(railSelector)}).getBoundingClientRect())`),before);
+    await cdp('Emulation.setEmulatedMedia',{features:[]});
+  }
+  if(name==='graph-dense'){
+    assert.equal(await evaluate('document.querySelectorAll(".workflow-rank-card").length'),14);
+    assert(await evaluate('document.querySelectorAll(".workflow-rank-strip")[1].scrollWidth > document.querySelectorAll(".workflow-rank-strip")[1].clientWidth'));
+    await click('[data-workflow-node-id=finish]');
+    assert(await has('[aria-label=直接前置] details:not([open])'));
+    await click('[aria-label=直接前置] summary');
+    await click('[aria-label=直接前置] button[title^="任务 13"]');
+    assert.equal(await evaluate('document.querySelector(".workflow-rank-card[aria-pressed=true]").dataset.workflowNodeId'),'branch11');
+    assert(await evaluate('document.querySelectorAll(".workflow-rank-strip")[1].scrollLeft > 0'));
+  }
   if(name==='graph' || name==='graph-parallel'){
+    assert(await has('.workflow-rank-card'));
+    if(name==='graph-parallel'){
+      assert.equal(await evaluate('document.querySelectorAll(".workflow-rank-card").length'),6);
+      await click('[data-workflow-node-id=assemble]');
+      assert.equal(await evaluate('document.querySelectorAll(".workflow-rank-card[data-relation=upstream]").length'),2);
+      assert.equal(await evaluate('document.querySelectorAll(".workflow-rank-card[data-relation=downstream]").length'),1);
+      assert(await has('[aria-label=直接前置] button'));
+      await click('[aria-label=直接前置] button');
+      assert.equal(await evaluate('document.querySelector(".workflow-rank-card[aria-pressed=true]").dataset.workflowNodeId'),'core');
+    }
+    await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent.includes("切换到连线图")).click()');
+    await until(()=>has('.react-flow__node'),'dependency canvas did not open');
     const initial=await evaluate('document.querySelectorAll(".react-flow__node").length');
     assert(initial>0);
     if(name==='graph-parallel'){

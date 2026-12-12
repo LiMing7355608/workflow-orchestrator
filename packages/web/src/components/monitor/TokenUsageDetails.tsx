@@ -3,7 +3,7 @@ import type { TokenUsageView } from '../../types/operations';
 import type { WorkflowNode } from '../../types/workflow';
 import { formatDateTime } from '../../lib/format';
 
-const sourceNames = { opencode: 'OpenCode', codebuddy: 'CodeBuddy CLI', gemini: 'Gemini CLI', http: '网页 API' };
+const sourceNames = { opencode: 'OpenCode', codebuddy: 'CodeBuddy CLI', gemini: 'Gemini CLI', 'dsh-sdk': 'DeepSeek Harness (SDK)', http: '网页 API' };
 const statuses = { pending: '尚未结算', completed: '完成', failed: '失败', interrupted: '已中断' };
 export const formatTokens = (value?: number) => value === undefined ? '—' : value.toLocaleString('zh-CN');
 

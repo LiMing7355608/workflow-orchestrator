@@ -32,6 +32,15 @@ export function geminiCliTokens(raw: unknown): TokenUsage {
     cacheRead: count(t.cached), total: count(t.total_tokens) });
 }
 
+/** DSH SDK reports uncached input; cache fields are separate and reasoning is already in output. */
+export function dshSdkTokens(raw: unknown): TokenUsage {
+  const t = obj(raw);
+  const input = count(t.inputTokens), output = count(t.outputTokens);
+  const cacheRead = count(t.cacheReadTokens), cacheWrite = count(t.cacheWriteTokens);
+  return cleanTokens({ input: sum([input, cacheRead ?? 0, cacheWrite ?? 0]), output,
+    cacheRead, cacheWrite, reasoning: count(t.reasoningTokens), total: count(t.totalTokens) });
+}
+
 export function httpTokens(raw: unknown, protocol: 'openai' | 'anthropic'): TokenUsage {
   const t = obj(raw);
   if (protocol === 'anthropic') {
@@ -84,6 +93,13 @@ function usageView(entries: AgentUsageRow[]) {
   return {
     tracked: entries.length, reported: entries.filter(e => e.tokens && Object.keys(e.tokens).length).length,
     totalsReported: knownTotals.length, total: knownTotals.length ? sum(knownTotals) : undefined,
+    fields: Object.fromEntries(keys.filter(key => key !== 'total').flatMap(key => {
+      const observed = entries.flatMap(entry => {
+        const value = count(entry.tokens?.[key]);
+        return value === undefined ? [] : [value];
+      });
+      return observed.length ? [[key, { reported: observed.length, subtotal: sum(observed) }]] : [];
+    })),
     rows: entries.slice(0, 200),
   };
 }

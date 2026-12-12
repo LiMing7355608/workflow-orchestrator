@@ -86,3 +86,15 @@ it('keeps partial, retry, explicit zero and missing rows separate, including aft
     } finally { await app.app.close(); }
   } finally { await rm(folder,{recursive:true,force:true}); }
 }, 20_000);
+
+it('aggregates per-field usage over the full journal, not the display limit', () => {
+  const events = Array.from({ length: 201 }, (_, i) => ev({
+    ...row, id: String(i), status: 'completed', finishedAt: at,
+    tokens: i === 0 ? { input: 50, total: 100, cacheRead: 4 } : { input: 1, cacheRead: 0 },
+  }));
+  // Settled updates replace the matching row rather than accumulating another copy.
+  const view = deriveTokenUsage([...events, events[0]!]);
+  expect(view.fields).toEqual({ input: { reported: 201, subtotal: 250 }, cacheRead: { reported: 201, subtotal: 4 } });
+  expect(view.rows).toHaveLength(200);
+  expect(view).toMatchObject({ total: 100, totalsReported: 1, tracked: 201 });
+});

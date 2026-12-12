@@ -1,7 +1,7 @@
-import type { AgentEvent, AgentProfile, AgentRunner, WorkspacePort } from '@orchestrator/core';
+import type { AgentEvent, AgentProfile, AgentRunner, AgentRunResult, WorkspacePort } from '@orchestrator/core';
 import type { Dag } from '@orchestrator/planner';
 import { z } from 'zod';
-import { readTurnJson, runTextTurn } from './text-turn.js';
+import { readTurnJson, runTextTurn, TextTurnFailure } from './text-turn.js';
 
 const reviewSchema = z.object({
   summary: z.string().trim().min(1).max(1200),
@@ -12,7 +12,63 @@ const reviewSchema = z.object({
   })).max(12),
 });
 
-type PlanVerification = z.infer<typeof reviewSchema> & { status: 'checked' | 'unavailable' | 'manual'; agentId: string };
+type PlanVerification = z.infer<typeof reviewSchema> & {
+  status: 'checked' | 'unavailable' | 'manual';
+  agentId: string;
+  model?: string;
+  diagnostic?: Pick<NonNullable<AgentRunResult['diagnostic']>, 'kind' | 'timeoutSource' | 'limitMs'>;
+};
+
+const REVIEW_WAIT_MS = 180_000;
+const REVIEW_PROGRESS_GRACE_MS = 60_000;
+const REVIEW_GOAL_LIMIT = 16_000;
+const REVIEW_NODES_LIMIT = 30_000;
+
+function reviewContext({ goal, dag }: { goal: string; dag: Dag }) {
+  // Prioritize coverage and the graph/criteria themselves over verbose context.
+  // The draft on disk is never shortened. Announce any truncation to the checker and user.
+  let isExcerpt = goal.length > REVIEW_GOAL_LIMIT;
+  const head = goal.length <= REVIEW_GOAL_LIMIT ? goal : [
+    goal.slice(0, 12_000), '\n[中间规格省略]\n', goal.slice(-4_000),
+  ].join('');
+  const clip = (text: string, length: number): string => {
+    if (text.length <= length) return text;
+    isExcerpt = true;
+    return text.slice(0, length) + '…';
+  };
+  const nodes = [];
+  let remaining = REVIEW_NODES_LIMIT;
+  for (const node of dag.nodes) {
+    const excerpt = {
+      id: node.id, type: node.type, title: clip(node.title, 140),
+      description: clip(node.description, 180), dependsOn: node.dependsOn,
+      files: node.files,
+      deliverables: node.deliverables?.map(({ path, kind }) => ({ path, kind })),
+      acceptance: node.acceptance?.map((item) => clip(item, 240)),
+      action: node.action,
+    };
+    if (node.deliverables?.some(({ description }) => description)) isExcerpt = true;
+    remaining -= JSON.stringify(excerpt).length + 1;
+    if (remaining < 0) { isExcerpt = true; break; }
+    nodes.push(excerpt);
+  }
+  return { snapshot: { goal: head, nodeCount: dag.nodes.length, nodes }, isExcerpt };
+}
+
+function reviewFailure(error: unknown): Pick<PlanVerification, 'summary' | 'diagnostic'> {
+  const source = error instanceof TextTurnFailure ? error.diagnostic : undefined;
+  if (source?.kind !== 'timeout') {
+    return { summary: (error instanceof Error ? error.message : String(error)).slice(0, 600) };
+  }
+  const { kind, timeoutSource, limitMs } = source;
+  const seconds = limitMs === undefined ? '' : `（${Math.ceil(limitMs / 1_000)} 秒）`;
+  const reason = timeoutSource === 'inactivity' ? '等待公开进展超时' :
+    timeoutSource === 'overall' ? '达到核对调用总时限' : '核对调用超时';
+  return {
+    summary: `${reason}${seconds}。草案已保存，但未获得有效核对结论。请查看调用日志并逐项人工核对。`,
+    diagnostic: { kind, timeoutSource, limitMs },
+  };
+}
 
 export interface PlanDraft {
   revision: string;
@@ -39,17 +95,7 @@ export async function verifyPlan(input: {
     const cwd = await workspace.prepare(runId, nodeId);
     prepared = true;
     signal.throwIfAborted();
-    // Keep the review input valid JSON even when a large plan must be sampled.
-    let budget = 70_000;
-    const nodes: Array<Partial<Dag['nodes'][number]>> = [];
-    let isExcerpt = input.goal.length > 24_000;
-    for (const node of input.dag.nodes) {
-      const excerpt = { ...node, description: node.description.slice(0, 420) };
-      budget -= JSON.stringify(excerpt).length;
-      if (budget < 0) { isExcerpt = true; break; }
-      nodes.push(excerpt);
-      if (node.description.length > excerpt.description.length) isExcerpt = true;
-    }
+    const { snapshot, isExcerpt } = reviewContext(input);
     const prompt = [
       'WORKFLOW_PLAN_CHECK_JSON',
       '只使用下文的规格和任务草案进行独立核对，直接在回复提供结论。严禁调用工具或修改文件。按用户语言反馈。',
@@ -57,10 +103,16 @@ export async function verifyPlan(input: {
       '对于输入缺少的信息，列出具体待确认事项。若发现漏掉的需求，写出规格对应内容和建议补充的任务。',
       '只返回 JSON 对象 {"summary":"简要结论","findings":[{"severity":"required 或 suggestion","text":"问题与具体修改建议","nodeIds":[]}]}。没有发现时 findings 为空。',
       isExcerpt ? '当前输入包含节录，只核对可见信息。' : '以下是待核对的规格和任务草案。',
-      JSON.stringify({ goal: input.goal.slice(0, 24_000), nodeCount: input.dag.nodes.length, nodes }),
+      JSON.stringify(snapshot),
     ].join('\n');
+    const cli = !agent.transport || agent.transport === 'cli';
     const answers = await runTextTurn(input.runner, agent, { runId, nodeId, cwd, prompt, signal,
-      model: input.model, onEvents: input.onEvents });
+      model: input.model, onEvents: input.onEvents,
+      ...(cli ? {
+        timeoutMs: REVIEW_WAIT_MS,
+        progressGraceMs: Math.max(0, Math.min(REVIEW_PROGRESS_GRACE_MS, agent.timeoutMs - REVIEW_WAIT_MS)),
+      } : {}),
+    });
     const review = readTurnJson(answers, reviewSchema, '核对 Agent 返回的结果格式无效。');
     const ids = new Set(input.dag.nodes.map((node) => node.id));
     return {
@@ -70,7 +122,9 @@ export async function verifyPlan(input: {
     };
   } catch (error) {
     signal.throwIfAborted();
-    return { status: 'unavailable', agentId: agent.id, summary: (error as Error).message.slice(0, 600), findings: [] };
+    const failure = reviewFailure(error);
+    if (failure.diagnostic) input.onEvents?.([{ kind: 'error', text: failure.summary }]);
+    return { status: 'unavailable', agentId: agent.id, ...failure, findings: [] };
   } finally {
     if (prepared) await workspace.release(runId, nodeId).catch(() => {});
   }

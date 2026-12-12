@@ -77,7 +77,7 @@ export class AgentActivity {
         const configured = request.agentId === configuredId ? run.roleReasoning?.[role] : undefined;
         const model = agent && await resolveReasoning(agent, request.model ?? agent.defaultModel, run.workspaceRoot);
         request.signal?.throwIfAborted();
-        const depth = chooseReasoning(model, configured, details.role === 'dialogue');
+        const depth = chooseReasoning(model, configured, details.role === 'dialogue' || details.role === 'check');
         if (!request.model && model?.id) request = { ...request, model: model.id };
         const interval: AgentInterval = {
           id: randomUUID(), runId: run.id, runTitle: run.title, agentId: request.agentId,
@@ -173,7 +173,7 @@ export class AgentActivity {
           };
           const started = Date.now();
           const prompt = request.prompt;
-          const upgrade = agent?.capabilities.resume && prompt ? depth.next : undefined;
+          const upgrade = agent?.capabilities.resume && prompt && details.role !== 'check' ? depth.next : undefined;
           const offered = upgrade && prompt ? offerReasoning(prompt, upgrade) : undefined;
           let result = await invoke(offered ? {
             ...request, stdin: request.stdin !== undefined ? offered : undefined,
@@ -202,6 +202,10 @@ export class AgentActivity {
             }
           }
           interval.status = result.cancelled ? 'interrupted' : result.ok ? 'completed' : 'failed';
+          if (result.timedOut) {
+            interval.progress = result.diagnostic?.timeoutSource === 'inactivity'
+              ? '等待公开进展超时' : '调用已达到时限';
+          }
           return result;
         } catch (error) {
           interval.status = 'failed';
@@ -242,11 +246,28 @@ export class AgentActivity {
     for (const event of events) {
       switch (event.type) {
         case 'agent.output': {
-          if (!event.reasoning) break;
           const interval = (event.nodeId ? open.get(event.nodeId) : undefined) ?? open.get('');
           if (interval?.agentId === event.agentId) {
-            interval.reasoning = event.reasoning;
-            interval.model = event.model ?? interval.model;
+            if (event.reasoning) {
+              interval.reasoning = event.reasoning;
+              interval.model = event.model ?? interval.model;
+            }
+            if (interval.role === 'check' && event.kind === 'error' && event.chunk) {
+              interval.progress = event.chunk.slice(0, 150);
+            }
+          }
+          break;
+        }
+        case 'agent.usage': {
+          const entry = open.get('');
+          const record = event.record;
+          // Draft publication says nothing about whether the independent call returned.
+          // Use the matching finished call from the journal (including old timeouts).
+          if (entry?.role === 'check' && record.agentId === entry.agentId && record.title === entry.title &&
+              Date.parse(record.startedAt) >= Date.parse(entry.startedAt) &&
+              record.finishedAt && record.status !== 'pending') {
+            entry.status = record.status;
+            entry.finishedAt = record.finishedAt;
           }
           break;
         }
@@ -256,7 +277,12 @@ export class AgentActivity {
           start('', event.at, event.agentId, 'check-restored');
           break;
         case 'plan.drafted':
-        case 'run.frozen': finish('', event.at, 'completed'); break;
+        case 'run.frozen': {
+          const entry = open.get('');
+          finish('', entry?.finishedAt ?? event.at,
+            entry?.role === 'check' && entry.status !== 'running' ? entry.status : 'completed');
+          break;
+        }
         case 'plan.failed': finish('', event.at, 'failed'); break;
         case 'run.paused': finish('', event.at, 'interrupted'); break;
         case 'node.started': {
