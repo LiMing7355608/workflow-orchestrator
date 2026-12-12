@@ -83,7 +83,7 @@ export async function verifyReleaseContract(path:string,stamp:Stamp,commit:strin
     }
     const checks=cases.map(c=>{
       const raw=documents.get(c.path);
-      const meta={path:c.path,field:c.field,expected:c.equals,scenario:c.scenario,blocking:c.blocking};
+      const meta={...(c.check?{check:c.check}:{}),path:c.path,field:c.field,expected:c.equals,scenario:c.scenario,blocking:c.blocking};
       if(raw===undefined)return {...meta,status:'failed' as const,reason:'最终 ZIP 缺少该文件。'};
       if(raw===null)return {...meta,status:'unavailable' as const,reason:'文件格式不受支持或超过 64 KiB。'};
       return {...compareExpectedJson(raw,c),...meta};

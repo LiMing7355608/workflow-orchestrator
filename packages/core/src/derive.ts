@@ -217,6 +217,7 @@ export function deriveNodeView(
     ...(node.verdict ? { reviewVerdict: node.verdict } : {}),
     ...(node.acceptance ? { acceptance: node.acceptance } : {}),
     ...(node.delivery ? { delivery: node.delivery } : {}),
+    ...(node.publication ? { pendingPublication: node.publication.commit } : {}),
     ...(node.publishedCommit ? { publishedCommit: node.publishedCommit } : {}),
     ...(node.verifiedInputs?.length ? { verifiedInputs: node.verifiedInputs } : {}),
     ...(node.recovery && !node.delivery ? { recovery: node.recovery } : {}),
@@ -403,7 +404,9 @@ function eventMessage(run: RunFacts, event: OrchestratorEvent): string {
       return `按指令修改任务图（${event.actor}）：${describeChanges(event.changes)}`;
     }
     case 'node.started':
-      return `${nodeTitleOf(run, event.nodeId)} 开始执行`;
+      return nodeTitleOf(run, event.nodeId) + (event.restoring ? ' 从已发布提交恢复交付，跳过模型调用' : ' 开始执行');
+    case 'node.published':
+      return nodeTitleOf(run, event.nodeId) + ' 已保存交付检查点 ' + event.commit.slice(0,8);
     case 'node.completed':
       return `${nodeTitleOf(run, event.nodeId)} 完成`;
     case 'node.recovery.saved':

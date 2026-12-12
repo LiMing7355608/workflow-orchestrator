@@ -266,6 +266,10 @@ function PanelSurface({
               等待写入范围释放：<button type="button" className="font-medium text-accent underline"
                 onClick={() => onSelectNode(node.waitingOnWrite!.nodeId)}>{node.waitingOnWrite.title}</button>
             </div>}
+            {node.pendingPublication && <div className="rounded-xl border border-line bg-subtle px-3 py-2 text-xs text-ink">
+              已发布 <code>{node.pendingPublication.slice(0,8)}</code> · 尚未完成交付验收。
+              {node.interruptedAt && '继续时先核对工作区和输入，匹配后直接恢复交付，无需重复调用模型。'}
+            </div>}
             <NodeDispatchCard node={node} />
             <NodeArtifactEvidence node={node} gate={run.artifactGate} expectation={run.artifactExpectation} />
             <NodeHandoffCard node={node} dependencies={dependencies} onSelectNode={onSelectNode} />

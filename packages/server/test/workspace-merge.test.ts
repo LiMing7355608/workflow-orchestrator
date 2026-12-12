@@ -106,6 +106,16 @@ describe('GitWorktreeWorkspace.merge（真实 git）', () => {
     expect(await readFile(join(integrationDirOf(worktreeRoot, runId), 'entry.txt'), 'utf8'))
       .toBe('upstream\n');
   }, 15_000);
+  it('发布检查点不会覆盖工作区内尚未提交的手工修改', async () => {
+    const {workspace}=await createRepo();
+    const dir=await workspace.prepare('run-restore','task');
+    await writeFile(join(dir,'shared.txt'),'published');
+    const commit=await workspace.publish('run-restore','task');
+    expect(await workspace.resumePublished('run-restore','task',commit)).toBe(dir);
+    await writeFile(join(dir,'shared.txt'),'human');
+    await expect(workspace.resumePublished('run-restore','task',commit)).rejects.toThrow('手工修改');
+    expect(await readFile(join(dir,'shared.txt'),'utf8')).toBe('human');
+  },20000);
   it('旧运行缺少审查基线时仅允许干净快进，绝不覆盖人工修改', async () => {
     const { root, workspace }=await createRepo();
     const id='run-legacy-base';

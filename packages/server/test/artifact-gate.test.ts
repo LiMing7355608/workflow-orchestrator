@@ -104,7 +104,7 @@ it('checks frozen cards against the committed JSON with a blocking and an adviso
   vi.stubEnv('AGENT_RUNNER','mock');vi.stubEnv('AGENT_WORKSPACE','git');vi.stubEnv('AGENT_WORKTREE_DIR',undefined);
   let result=200.1;
   const runner:AgentRunner={async run(req,chunk){
-    if(req.nodeId==='calculate')await writeFile(join(req.cwd,'result.json'),JSON.stringify({result,error:'WRONG'}));
+    if(req.nodeId==='calculate')await writeFile(join(req.cwd,'result.json'),JSON.stringify({result,error:'WRONG',cart:{amounts:[100,120],items:[{qty:1},{qty:1}]}}));
     const output=JSON.stringify({type:'item.completed',item:{type:'agent_message',id:'msg',text:'VERDICT: APPROVED'}});
     chunk(output+'\n');return {ok:true,exitCode:0,output};
   }};
@@ -112,6 +112,9 @@ it('checks frozen cards against the committed JSON with a blocking and an adviso
   const post=(url:string,payload:object={})=>ctx!.app.inject({method:'POST',url,payload});
   const cases=[
     {scenario:'200 + 10%',path:'result.json',field:'result',equals:220,blocking:true},
+    {scenario:'合计',path:'result.json',field:'/cart/amounts',check:'sum',equals:220,blocking:true},
+    {scenario:'件数',path:'result.json',field:'/cart/items',check:'count',equals:2,blocking:true},
+    {scenario:'首项',path:'result.json',field:'/cart/items/0/qty',check:'pointer',equals:1,blocking:true},
     {scenario:'除以零',path:'result.json',field:'error',equals:'DIVIDE_BY_ZERO',blocking:false},
   ];
   const request={title:'验收卡回归',goal:'输出两项用例的 JSON',workspaceRoot:cwd,dag,acceptanceCases:cases};
@@ -135,6 +138,9 @@ it('checks frozen cards against the committed JSON with a blocking and an adviso
   const saved=await impl();
   expect(saved).toMatchObject({status:'completed',verification:{status:'passed',checks:expect.arrayContaining([
     expect.objectContaining({field:'result',actual:220,status:'passed',blocking:true}),
+    expect.objectContaining({check:'sum',actual:220,status:'passed'}),
+    expect.objectContaining({check:'count',actual:2,status:'passed'}),
+    expect.objectContaining({check:'pointer',actual:1,status:'passed'}),
     expect.objectContaining({field:'error',status:'failed',blocking:false}),
   ])}});
   const review=await post(url+'/nodes/review/run');

@@ -206,6 +206,11 @@ export function inviteMeetingMember(id: string, role: string, text: string) {
   return operation<MeetingView>('/api/meetings/' + encodeURIComponent(id) + '/invite', 'POST', { role, text });
 }
 
+export function saveModelPool(total: number, perModel: number) {
+  return requestJson<{total:number; perModel:number}>('/api/agents/model-pool',
+    { method:'PUT', body:JSON.stringify({ total, perModel }) });
+}
+
 export function fetchAgentActivity(runId?: string, activeOnly = false) {
   const params = new URLSearchParams();
   if (runId) params.set('runId', runId);
