@@ -8,6 +8,7 @@ import { AcceptanceComparison } from './AcceptanceComparison';
 import { analyzePlan } from './plan-analysis';
 import { ArrowDown, BookOpen, Check, ChevronDown, Circle, CircleAlert, Copy, Download, Folder, Layers3, Loader2, MessageSquare, Pencil, RotateCw, Search } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
+import { checkLabels } from './AcceptanceCaseEditor';
 import { DispatchQueue } from './DispatchQueue';
 import { PlanPreflight } from './PlanPreflight';
 import { confirmPlanDraft, fetchAgents, fetchBlackboard, fetchPlanDraft, retryPlanReview } from '../../lib/api';
@@ -222,7 +223,7 @@ function FrozenCases({cases}:{cases?:WorkflowRunDetail['acceptanceCases']}){
         <summary className="cursor-pointer text-sm font-semibold">已冻结的验收用例 · {cases.length}</summary>
         <ul className="mt-2 space-y-1.5 text-xs">{cases.map(test=><li key={JSON.stringify([test.path,test.field])}
           className="rounded-lg bg-subtle p-2 [overflow-wrap:anywhere]">
-          <strong>{test.scenario}</strong> · {test.blocking?'未通过时阻断':'仅记录'}<div className="text-muted">{test.path} · {test.field} = <code>{JSON.stringify(test.equals)}</code></div>
+          <strong>{test.scenario}</strong> · {test.blocking?'未通过时阻断':'仅记录'}<div className="text-muted">{test.path} · {test.check && checkLabels[test.check]+" · "}{test.field} = <code>{JSON.stringify(test.equals)}</code></div>
         </li>)}</ul>
       </details>;
 }

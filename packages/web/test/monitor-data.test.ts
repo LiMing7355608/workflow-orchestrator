@@ -83,3 +83,9 @@ it('从派发决策区分等空位、等写入与控制节点，不覆盖失败�
   expect(tasks.map(t => t.statusLabel)).toEqual(['等待空位','等待写入范围','等待本批结束','失败']);
   expect(tasks.map(t => t.state)).toEqual(['waiting','waiting','waiting','failed']);
 });
+
+it('displays a reserved node waiting for a model without masking terminal results',()=>{
+ const tasks=buildTasks({...run,nodes:[{...task,id:'a',status:'running'},{...task,id:'b',status:'failed'}]},null,new Set(['a','b']));
+ expect(tasks[0]).toMatchObject({state:'waiting',statusLabel:'等待模型名额'});
+ expect(tasks[1]?.state).toBe('failed');
+});

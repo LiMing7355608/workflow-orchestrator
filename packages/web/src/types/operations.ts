@@ -145,7 +145,12 @@ export interface TokenUsageView {
   }>;
 }
 
+export interface ModelPoolView {
+  total: number; perModel: number; busy: number; queued: number;
+  waiting: {runId:string; nodeId:string; agentId:string; model:string; queuedAt:string; reason:'total'|'model'}[];
+}
 export interface ActivityView {
+  pool?: ModelPoolView;
   tokenUsage?: TokenUsageView;
   mode: string;
   active: number;

@@ -21,6 +21,16 @@ const runner: AgentRunner = { async run(req, onChunk) {
 }};
 const { app, store } = await buildApp({ logPath: join(base, 'store', 'events.jsonl'), logger: false, runner });
 // Stop at the precise boundary between externally published Git data and the application journal.
+if (generation === 'published') {
+  const emit = store.emit.bind(store);
+  store.emit = async event => {
+    await emit(event);
+    if (event.type === 'node.published') {
+      await writeFile(join(base, 'checkpoint'), JSON.stringify(event));
+      await new Promise<void>(() => {});
+    }
+  };
+}
 if (generation === 'after') {
   const emit = store.emit.bind(store);
   store.emit = async event => {

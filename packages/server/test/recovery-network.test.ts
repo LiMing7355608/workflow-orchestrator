@@ -124,3 +124,41 @@ it('recovers after real SSE disconnection and hard process death; duplicate resu
     expect((await readFile(join(base, 'calls'), 'utf8')).trim().split('\n')).toEqual(['first','first-review','second','second','second-review']);
   } finally { await host?.kill(); await rm(base, { recursive: true, force: true, maxRetries: 6, retryDelay: 120 }); }
 }, 120_000);
+
+it('after a hard exit at publication, validates the existing Git commit without asking the producer again', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'wo-publish-')), repo = join(base, 'repo');
+  let host: Awaited<ReturnType<typeof boot>> | undefined;
+  async function post(path: string, data: object) {
+    const response = await fetch(host!.url + path, { method:'POST', headers:{'content-type':'application/json'},
+      body:JSON.stringify(data),signal:AbortSignal.timeout(15000) });
+    const body = await response.text();
+    expect(response.ok,body).toBe(true);
+    return JSON.parse(body);
+  }
+  try {
+    execFileSync('git',['init','-q',repo]);
+    git(repo,'config','user.name','Recovery Fixture');
+    git(repo,'config','user.email','fixture@example.invalid');
+    git(repo,'-c','commit.gpgsign=false','commit','--allow-empty','-qm','seed');
+    host = await boot(base, 'published');
+    const run = await post('/api/runs',{workspaceRoot:repo,title:cases.title,goal:'Save first.txt',dag:cases,
+      implementAgentId:'codex',reviewAgentId:'codex',concurrency:1,artifactGate:'nonempty-files-v1'});
+    const checkpoint = await vi.waitFor(async () => JSON.parse(await readFile(join(base,'checkpoint'),'utf8')),
+      {timeout:20000,interval:80});
+    expect(checkpoint.nodeId).toBe('first');
+    await host.kill();
+    host = await boot(base,'restored');
+    const path='/api/runs/'+run.id;
+    const read=async()=> (await (await fetch(host!.url+path)).json() as {nodes:unknown[]}).nodes[0];
+    expect(await read()).toMatchObject({pendingPublication:checkpoint.commit});
+    await post(path+'/resume',{});
+    await vi.waitFor(async()=>expect(await read()).toMatchObject({
+      publishedCommit:checkpoint.commit,status:'completed',verification:{status:'passed',commit:checkpoint.commit}
+    }),{timeout:15000,interval:100});
+    const calls=(await readFile(join(base,'calls'),'utf8')).trim().split('\n');
+    expect(calls.filter(id=>id==='first')).toHaveLength(1);
+  } finally {
+    await host?.kill();
+    await rm(base,{recursive:true,force:true,maxRetries:4});
+  }
+},60000);

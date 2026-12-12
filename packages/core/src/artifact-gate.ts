@@ -31,10 +31,10 @@ export async function checkDelivery(run:RunFacts, node:NodeFacts, at:string, com
   }
   for (const test of run.acceptanceCases ?? []) {
     if (!content.some(item => item.path === test.path && item.kind !== 'remove')) continue;
-    const meta = {path:test.path,field:test.field,expected:test.equals,scenario:test.scenario,blocking:test.blocking};
+    const meta = {...(test.check ? {check:test.check} : {}),path:test.path,field:test.field,expected:test.equals,scenario:test.scenario,blocking:test.blocking};
     let check:Check;
     if (!bound || !read) check={...meta,status:'unavailable',reason:'没有可读取的提交或字段检查器。'};
-    else try { check=await read(run,commit!,{nodeId:node.id,path:test.path,field:test.field,equals:test.equals}); }
+    else try { check=await read(run,commit!,{nodeId:node.id,path:test.path,field:test.field,equals:test.equals,...(test.check ? {check:test.check} : {})}); }
     catch { check={...meta,status:'unavailable',reason:'不能读取该提交的 JSON 文件。'}; }
     checks.push({...check,...meta});
   }

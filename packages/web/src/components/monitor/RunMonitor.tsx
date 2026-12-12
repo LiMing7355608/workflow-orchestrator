@@ -42,7 +42,8 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
   const topology = useRef<HTMLDivElement>(null);
   const calls = data?.intervals ?? noCalls;
   const { blocked, blockedReason, blockedDependants } = useMemo(() => summarizeMonitorFlow(run), [run]);
-  const tasks = useMemo(() => buildTasks(run, draft), [run, draft]);
+  const waiting = data?.pool?.waiting;
+  const tasks = useMemo(() => buildTasks(run, draft, new Set(waiting?.map(t=>t.nodeId))), [run, draft, waiting]);
   const agents = useMemo(() => buildAgents(tasks, calls), [tasks, calls]);
   const coordinationCalls = tasks.length === 0 ? calls.filter((call) =>
     call.role === 'plan' || call.role === 'check' || call.role === 'amend' || call.role === 'spec').slice(0, 6) : noCalls;
@@ -90,7 +91,8 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
         <h2><Activity aria-hidden="true" />Agent 监控</h2>
         <p className="monitor-live"><span data-live={current > 0} aria-hidden="true" />{label}
           {data && <><span className="monitor-header-divider" aria-hidden="true" />
-            <strong>{working}</strong> 个 Agent 工作中 <strong>{current}</strong> 项调用</>}
+            <strong>{working}</strong> 个 Agent 工作中 <strong>{current}</strong> 项调用
+            {!!waiting?.length && <span> · {waiting.length} 项等待模型名额</span>}</>}
         </p>
       </div>
     </header>

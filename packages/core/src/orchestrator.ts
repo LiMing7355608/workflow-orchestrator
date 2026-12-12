@@ -869,6 +869,16 @@ async function executeMerge(
  */
 type NodeOutcome = 'interrupted' | undefined;
 
+async function deliveryFingerprint(run: RunFacts, node: NodeFacts,
+  handoff: ReturnType<typeof freezeNodeHandoff>, deps: AdvanceDeps) {
+  const fields = [run.id, run.goal, run.specVersion, run.artifactGate, run.acceptanceCases,
+    run.artifactExpectation, node.id, node.title, node.description, node.dependsOn, node.agentId,
+    handoff, humanNotesSection(deps.eventsForRun?.(run.id) ?? [], node.id)];
+  const bytes = new TextEncoder().encode(JSON.stringify(fields));
+  const hash = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hash), value => value.toString(16).padStart(2,'0')).join('');
+}
+
 async function executeNode(
   runId: string,
   node: NodeFacts,
@@ -940,6 +950,84 @@ async function executeNode(
     return;
   }
 
+  const upstream = upstreamOf(run, node);
+  const inputs = publishedInputs(upstream);
+  const handoff = freezeNodeHandoff(node, inputs);
+  const canCheckpoint = node.type === 'implement' && workspace.resumePublished &&
+    node.deliverables?.length && deps.saveTaskFiles;
+  const fingerprint = canCheckpoint ? await deliveryFingerprint(run, node, handoff, deps) : undefined;
+
+  async function saveRecovery(cwd: string) {
+    if (node.type !== 'implement') return;
+    try {
+      const delivery = await deps.saveRecoveryFiles?.(run!, node, cwd);
+      if (delivery) await deps.emit({ type: 'node.recovery.saved', at: deps.now(), runId, nodeId: node.id, delivery });
+    } catch (error) {
+      deps.log?.('未完成文件保存失败', error);
+    }
+  }
+
+  async function finishDelivery(cwd: string, startedAt: string, publishedCommit?: string) {
+    let delivery: SavedTaskFiles | undefined;
+    if (node.type === 'implement') {
+      try {
+        if (!publishedCommit) {
+          publishedCommit = (await workspace.publish?.(runId, node.id)) || undefined;
+          if (deps.getRun(runId)?.nodes[node.id]?.startedAt !== startedAt) return;
+          if (publishedCommit && fingerprint) {
+            await deps.emit({ type:'node.published', runId, nodeId:node.id, at:deps.now(), commit:publishedCommit, fingerprint });
+          }
+        }
+        if (node.deliverables?.length) {
+          delivery = await deps.saveTaskFiles?.(run!, node, cwd, publishedCommit);
+        }
+        await captureArtifact(runId, node.id, workspace, deps, publishedCommit);
+      } catch (error) {
+        if (deps.getRun(runId)?.nodes[node.id]?.startedAt !== startedAt) return;
+        await saveRecovery(cwd);
+        const verification=run!.artifactGate ? await checkDelivery(run!,node,deps.now(),publishedCommit) : undefined;
+        await deps.emit({
+          type: 'node.failed', at: deps.now(), runId, nodeId: node.id, ...(verification?{verification}:{}),
+          reason: `节点产物保存失败：${(error as Error).message}`,
+        });
+        return;
+      }
+    }
+    const verification=run!.artifactGate && node.type==='implement' ? await checkDelivery(run!,node,deps.now(),publishedCommit,delivery,deps.readExpectedField) : undefined;
+    if (deps.getRun(runId)?.nodes[node.id]?.startedAt !== startedAt) return;
+    if(verification && verification.status!=='passed'){
+      await saveRecovery(cwd);
+      await deps.emit({type:'node.failed',at:deps.now(),runId,nodeId:node.id,verification,
+        reason:'交付验收未通过：'+verification.checks.find(c=>c.status!=='passed' && c.blocking!==false)?.reason});
+      return;
+    }
+    await deps.emit({ type: 'node.completed', at: deps.now(), runId, nodeId: node.id, ...(verification?{verification}:{}), handoff: freezeNodeHandoff(node, inputs, { publishedCommit, delivery }),
+      ...(delivery ? { delivery } : {}),
+      ...(publishedCommit ? { publishedCommit } : {}) });
+    if (node.type !== 'implement' || !workspace.publish) {
+      await workspace.release(runId, node.id).catch(() => {});
+    }
+  }
+
+  if (node.publication && node.interruptedAt) {
+    const {commit} = node.publication;
+    let restored: string;
+    try {
+      if (!workspace.resumePublished || !fingerprint || fingerprint !== node.publication.fingerprint)
+        throw new Error('任务、人工要求或依赖已变化，请核对后重置任务。');
+      restored = await workspace.resumePublished(runId, node.id, commit);
+    } catch (error) {
+      await deps.emit({ type:'node.failed', at:deps.now(), runId, nodeId:node.id, beforeDispatch:true,
+        reason:'无法安全续交：'+(error as Error).message });
+      return;
+    }
+    if (deps.signal?.aborted) return 'interrupted';
+    const resumeAt = deps.now();
+    await deps.emit({ type:'node.started', at:resumeAt, runId, nodeId:node.id, handoff, restoring:true });
+    await finishDelivery(restored, resumeAt, commit);
+    return;
+  }
+
   const agent = deps.resolveAgent(node.agentId ?? '');
   if (!agent) {
     await deps.emit({
@@ -955,8 +1043,6 @@ async function executeNode(
 
   // 审查节点必须用最保守的权限档位
   const policy = node.type === 'review' ? 'default' : 'accept-edits';
-  const upstream = upstreamOf(run, node);
-  const inputs = publishedInputs(upstream);
   const prompt = await buildPrompt(run, node, upstream, deps);
 
   // 续跑判定只能在这里做：此刻 node 是「这一轮」的事实快照，
@@ -1038,16 +1124,6 @@ async function executeNode(
   const relay = createAgentEventRelay(deps, { runId, nodeId: node.id, agentId: agent.id });
   const timeoutMode = node.type === 'implement' && agent.transport !== 'http-model' ? 'idle' as const : undefined;
 
-  async function saveRecovery() {
-    if (node.type !== 'implement') return;
-    try {
-      const delivery = await deps.saveRecoveryFiles?.(run!, node, cwd);
-      if (delivery) await deps.emit({ type: 'node.recovery.saved', at: deps.now(), runId, nodeId: node.id, delivery });
-    } catch (error) {
-      deps.log?.('未完成文件保存失败', error);
-    }
-  }
-
   let reviewOutput = '';
   let memoryText = '';
   let finalMemoryText = '';
@@ -1113,7 +1189,7 @@ async function executeNode(
     deps.log?.('保存协作记忆失败', error);
   });
   if (!result.ok) {
-    await saveRecovery();
+    await saveRecovery(cwd);
     // 被用户停下 ≠ 执行失败，两者必须落成不同的事件。
     //
     // 执行层给出的 `cancelled` 说的是「这个进程是人让我停的」，不是「这件事做砸了」。
@@ -1202,38 +1278,7 @@ async function executeNode(
     return;
   }
 
-  let delivery: SavedTaskFiles | undefined;
-  let publishedCommit: string | undefined;
-  if (node.type === 'implement') {
-    try {
-      publishedCommit = (await workspace.publish?.(runId, node.id)) || undefined;
-      if (node.deliverables?.length) {
-        delivery = await deps.saveTaskFiles?.(run, node, cwd, publishedCommit);
-      }
-      await captureArtifact(runId, node.id, workspace, deps, publishedCommit);
-    } catch (error) {
-      await saveRecovery();
-      const verification=run.artifactGate ? await checkDelivery(run,node,deps.now(),publishedCommit) : undefined;
-      await deps.emit({
-        type: 'node.failed', at: deps.now(), runId, nodeId: node.id, ...(verification?{verification}:{}),
-        reason: `节点产物保存失败：${(error as Error).message}`,
-      });
-      return;
-    }
-  }
-  const verification=run.artifactGate && node.type==='implement' ? await checkDelivery(run,node,deps.now(),publishedCommit,delivery,deps.readExpectedField) : undefined;
-  if(verification && verification.status!=='passed'){
-    await saveRecovery();
-    await deps.emit({type:'node.failed',at:deps.now(),runId,nodeId:node.id,verification,
-      reason:'交付验收未通过：'+verification.checks.find(c=>c.status!=='passed' && c.blocking!==false)?.reason});
-    return;
-  }
-  await deps.emit({ type: 'node.completed', at: deps.now(), runId, nodeId: node.id, ...(verification?{verification}:{}), handoff: freezeNodeHandoff(node, inputs, { publishedCommit, delivery }),
-    ...(delivery ? { delivery } : {}),
-    ...(publishedCommit ? { publishedCommit } : {}) });
-  if (node.type !== 'implement' || !workspace.publish) {
-    await workspace.release(runId, node.id).catch(() => {});
-  }
+  await finishDelivery(cwd, startedAt);
 }
 
 /**

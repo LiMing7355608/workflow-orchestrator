@@ -73,6 +73,7 @@ import { HttpModelRunner, ModelProviders } from './model-providers.js';
 import { registerModelRoutes } from './model-routes.js';
 import { registerMeetingRoutes } from './meeting-routes.js';
 import { earlyExecutionSpec, MeetingError, Meetings } from './meetings.js';
+import { ModelPool, poolLimits } from './model-pool.js';
 import { AgentActivity } from './agent-activity.js';
 import { deriveTokenUsage } from './token-usage.js';
 import { reasoningIdSchema, type ResolveReasoning } from './reasoning.js';
@@ -176,6 +177,7 @@ const createRunBodySchema = z.object({
   acceptanceCases: z.array(z.object({
     path: z.string().max(240).refine(p=>isWorkspaceFilePath(p) && /\.json$/i.test(p)),
     field: z.string().trim().min(1).max(100),
+    check: z.enum(['pointer','count','sum']).optional(),
     equals: z.union([z.string().max(256),z.number().finite(),z.boolean(),z.null()]),
     scenario: z.string().trim().min(1).max(200), blocking: z.boolean(),
   }).strict()).max(8).optional(),
@@ -634,7 +636,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   // 允许注入：有些行为只有拿到**真实发出的 prompt** 才能断言（比如「人类的补充
   // 要求有没有被拼进去」）。MockAgentRunner 不回显 prompt，光靠类型和代码审查
   // 检查「buildAdvanceDeps 有没有接线」是不够的——删掉那一行不会有任何测试变红。
-  const baseRunner: AgentRunner =
+  const transport: AgentRunner =
     options.runner ??
     (runnerMode === 'real'
       ? new RoutingAgentRunner(transportResolver(() => catalog), {
@@ -643,6 +645,32 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           http: new HttpModelRunner(modelProviders),
         })
       : new MockAgentRunner(workspaceMode === 'git'));
+  const poolFile = resolve(dirname(options.logPath), 'model-pool.json');
+  const savedPool = await readOptional(poolFile);
+  let limits = { total: 8, perModel: 4 };
+  if (savedPool !== undefined) {
+    try { limits = poolLimits.parse(JSON.parse(savedPool)); }
+    catch {
+      limits = {total:1,perModel:1};
+      log.warn('并发配置不可读，暂按串行执行，请在 Agent 工作台重新保存。');
+    }
+  }
+  const baseRunner = new ModelPool(transport,
+    limits,
+    id => findAgent(id, catalog)?.defaultModel,
+    runId => store.bus.publish({ type: 'agent.activity', runId, at: now() }));
+  let poolWrite = Promise.resolve();
+  app.put('/api/agents/model-pool', async (request, reply) => {
+    const parsed = poolLimits.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ message: '请输入 1 至 64 的整数，单模型上限不能超过总上限。' });
+    const change = poolWrite.then(async () => {
+      await writeAtomic(poolFile, JSON.stringify(parsed.data));
+      baseRunner.configure(parsed.data);
+    });
+    poolWrite = change.catch(() => {});
+    await change;
+    return parsed.data;
+  });
   const activity = new AgentActivity(
     (id) => store.snapshot.runs[id],
     (runId, scope) => store.bus.publish({ type: 'agent.activity', runId, at: now(), scope }),
@@ -2045,7 +2073,15 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   });
 
   app.get<{ Querystring: { runId?: string; summary?: string; active?: string } }>('/api/agents/activity', async (request) => {
+    const pool = baseRunner.snapshot(request.query.runId);
+    const queued = new Set(pool.waiting.map(t=>JSON.stringify([t.runId,t.nodeId,t.agentId])));
     const intervals = [...activity.entries, ...interviews.activity, ...meetings.activity]
+      .filter(entry => {
+        if (entry.status !== 'running' || !queued.size) return true;
+        const key = entry.role === 'meeting' ? entry.id : entry.role === 'spec'
+          ? entry.id.slice(entry.runId.length+1) : entry.transportNodeId;
+        return !queued.has(JSON.stringify([entry.runId,key,entry.agentId]));
+      })
       .filter((entry) => entry.agentId !== 'orchestrator' && (!request.query.runId || entry.runId === request.query.runId)
         && (request.query.active !== 'true' || entry.status === 'running'))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
@@ -2054,6 +2090,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return {
       mode: runnerMode,
       ...(usage ? {tokenUsage:{...usage,rows:usage.rows.map(row => ({...row,agentLabel:findAgent(row.agentId,catalog)?.label}))}} : {}),
+      pool,
       active: intervals.filter((entry) => entry.status === 'running').length,
       intervals: request.query.summary === 'true' ? [] : intervals.map((entry) => {
         const profile = findAgent(entry.agentId, catalog);
@@ -2809,6 +2846,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if(input.acceptanceCases?.length){
       if(workspaceMode!=='git')return reply.code(422).send({message:'验收用例卡需要 Git 工作区，以便读取已提交的产物。'});
       if(input.iterateFrom || input.artifactExpectation) return reply.code(422).send({message:'不能混用旧字段验收或覆盖上一版已冻结的用例。'});
+      for (const test of input.acceptanceCases) {
+        if (test.check && (!test.field.startsWith('/') || /~(?![01])/.test(test.field)))
+          return reply.code(422).send({message:'嵌套验收请使用 JSON Pointer，例如 /orders/0/total。'});
+        if ((test.check==='sum' || test.check==='count') && (typeof test.equals!=='number' || !Number.isSafeInteger(test.equals) || (test.check==='count' && test.equals<0)))
+          return reply.code(422).send({message:'数组求和预期须为安全整数，数量还须非负。'});
+      }
       const keys=input.acceptanceCases.map(c=>JSON.stringify([c.path.toLowerCase(),c.field]));
       if(new Set(keys).size!==keys.length)return reply.code(422).send({message:'同一个文件字段只能配置一个验收用例。'});
       input.artifactGate='nonempty-files-v1';
@@ -2970,6 +3013,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       ].join('\n') : '';
       const caseInstruction=cases.length?['## 人工确认的验收用例',
         '为每个 JSON 验收文件分配唯一一个实施节点，将文件声明为非删除交付，并生成来自实际业务结果的 JSON。不要修改或替代预期。',
+        ...(cases.some(c=>c.check) ? ['check 指定的 field 使用 JSON Pointer 路径。pointer 核对值，count 统计数组元素数，sum 对整数数组求和。交付原始数据供系统复算。'] : []),
         ...cases.map(c=>JSON.stringify(c)),
       ].join('\n'):'';
       const specification = [...(iteration ? ['## 版本迭代', '基于上一运行 ' + iteration.parentRunId + ' 已交付的代码（' + iteration.baseCommit + '）。保留未要求变动的已有功能。', '## 本次人工要求'] : []), ...(movedFromMeeting ? [executionDirectory] : []), ...(trial ? [trialInstructions] : []),

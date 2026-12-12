@@ -12,3 +12,12 @@ it('rejects missing inputs, invalid scope and duplicate JSON field identities',(
  expect(parseAcceptanceCases([{...demo,expected:'{"arbitrary":"object"}'}]).error).toBeTruthy();
  expect(parseAcceptanceCases([demo,{...demo,id:2,path:demo.path.toUpperCase()}]).error).toBeTruthy();
 });
+it('validates aggregate types and escaped JSON pointers without changing literal keys',()=>{
+ const sum={...demo,field:'/cart/amounts',check:'sum' as const};
+ expect(parseAcceptanceCases([sum]).cases[0]).toMatchObject({check:'sum',field:'/cart/amounts',equals:220});
+ expect(parseAcceptanceCases([{...sum,field:'raw'}]).error).toBeTruthy();
+ expect(parseAcceptanceCases([{...sum,expected:'"220"'}]).error).toBeTruthy();
+ expect(parseAcceptanceCases([{...sum,field:'/cart/~2'}]).error).toBeTruthy();
+ expect(parseAcceptanceCases([{...sum,check:'count',expected:'-1'}]).error).toBeTruthy();
+ expect(parseAcceptanceCases([{...demo,field:'/total'}]).cases[0]).not.toHaveProperty('check');
+});

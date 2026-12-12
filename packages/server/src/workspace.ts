@@ -363,6 +363,18 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     return dir;
   }
 
+  async resumePublished(runId: string, nodeId: string, commit: string): Promise<string> {
+    const dir = await ownedPath(this.worktreeRoot, runId, nodeId);
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit) ||
+        await this.commitAt(this.publishedRef(runId, nodeId)) !== commit ||
+        await this.gitValue(['symbolic-ref', '--short', 'HEAD'], dir) !== this.branchOf(runId, nodeId) ||
+        await this.gitValue(['rev-parse', 'HEAD'], dir) !== commit ||
+        await this.gitValue(['status', '--porcelain', '--untracked-files=normal'], dir)) {
+      throw new Error('已发布提交、分支或工作区内容发生变化，请先核对手工修改。');
+    }
+    return dir;
+  }
+
   async publish(runId: string, nodeId: string): Promise<string> {
     const dir = this.dirOf(runId, nodeId);
     const branch = await this.gitValue(['symbolic-ref', '--short', 'HEAD'], dir);

@@ -8,6 +8,7 @@ export interface AgentInterval {
   runId: string;
   runTitle: string;
   nodeId?: string;
+  transportNodeId?: string;
   agentId: string;
   role: 'spec' | 'plan' | 'check' | 'amend' | 'implement' | 'review' | 'dialogue';
   roleScope?: RunRole;
@@ -82,7 +83,7 @@ export class AgentActivity {
         const interval: AgentInterval = {
           id: randomUUID(), runId: run.id, runTitle: run.title, agentId: request.agentId,
           model: request.model ?? agent?.defaultModel, reasoning: depth.receipt,
-          ...details, startedAt: new Date().toISOString(), status: 'running',
+          transportNodeId: request.nodeId, ...details, startedAt: new Date().toISOString(), status: 'running',
         };
         this.intervals.set(interval.id, interval);
         const notify = () => this.notify(run.id, interval.roleScope);

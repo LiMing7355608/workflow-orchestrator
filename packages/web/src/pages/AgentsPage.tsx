@@ -1,6 +1,7 @@
 import { ArrowUpRight, Radio, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ModelPoolPanel } from '../components/agents/ModelPoolPanel';
 import { AgentCard } from '../components/agents/AgentCard';
 import { AgentLogo } from '../components/agents/AgentLogo';
 import { modelLabel } from '../components/agents/AgentModelField';
@@ -37,9 +38,10 @@ function WorkingAgents() {
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
       <h2 className="flex items-center gap-2 text-sm font-semibold text-ink"><Radio className="size-4 text-accent" />正在运行的任务</h2>
       {data && <Badge dot={entries.length > 0} tone={entries.length > 0 ? 'green' : 'neutral'}>
-        {agents} 个 Agent 工作中 · {entries.length} 项任务{data.mode === 'mock' && ' · 回放'}
+        {agents} 个 Agent 参与 · {entries.length} 项任务{data.mode === 'mock' && ' · 回放'}
       </Badge>}
     </div>
+    {data?.pool && <ModelPoolPanel pool={data.pool} reload={reload}/>}
     {entries.length ? <ul className="divide-y divide-line">
       {entries.map((entry) => <li key={entry.id}>
         <Link to={activityLink(entry)} className="tooling-live-row flex min-w-0 items-center gap-2.5 px-4 py-2.5 sm:px-5">
@@ -57,7 +59,7 @@ function WorkingAgents() {
         </Link>
       </li>)}
     </ul> : loading && !data ? <div className="p-3"><Notice tone="loading">正在读取活动…</Notice></div> :
-      <EmptyState icon={Radio} title={data ? '当前没有正在执行的工作' : '暂时无法读取运行状态'}
+      <EmptyState icon={Radio} title={data?.pool?.queued ? '正在等待模型名额' : data ? '当前没有正在执行的工作' : '暂时无法读取运行状态'}
         description={data ? '会议发言、规格访谈和开发任务开始后会显示在这里。' : '连接本地服务后即可查看。'} className="py-10" />}
   </Card>;
 }
