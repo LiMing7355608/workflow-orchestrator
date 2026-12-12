@@ -53,6 +53,8 @@ await writeFile(join(data,'events.jsonl'),[
 
 const reviewId = 'run-desktop-review-retry';
 const reviewRevision = 'c4dcae71-a131-4c63-8f57-3411b86f2ad5';
+const partialReviewId = 'run-desktop-review-partial';
+const partialReviewRevision = 'c4dcae71-a131-4c63-8f57-3411b86f2ad6';
 const evidenceRoom = 'meeting-a0000000-0000-4000-8000-000000000001';
 if (process.argv.includes('after')) {
   const root = await realpath(project);
@@ -68,6 +70,21 @@ if (process.argv.includes('after')) {
     revision:reviewRevision,attempts:1,verification:{status:'unavailable',summary:'等待公开进展超时。',agentId:'codex',findings:[]},
     dag:{title:'离线公告',summary:'保存草案',specVersion:'v1',nodes:[
       {id:'implement',type:'implement',title:'实现离线公告',description:'本地保存公告标题和正文',agentId:'codex',dependsOn:[],files:['index.html'],acceptance:['保存后可以查看公告'],maxAttempts:2},
+    ]},
+  }));
+  const partialDir = join(root,'.workflow-orchestrator','runs',partialReviewId);
+  await mkdir(partialDir,{recursive:true});
+  await writeFile(join(data,'.project-runs',partialReviewId+'.json'),JSON.stringify({workspaceRoot:root,createdHere:true}));
+  await writeFile(join(partialDir,'events.jsonl'),[
+    {type:'run.created',at,runId:partialReviewId,run:{id:partialReviewId,title:'草案核对覆盖 · 隔离测试',goal:'发布离线公告',summary:'部分核对',specVersion:'v1',stage:'decompose',createdAt:at,workspaceRoot:root,nodeOrder:[],nodes:{},reviewPlan:true}},
+    {type:'plan.drafted',at,runId:partialReviewId,revision:partialReviewRevision},
+  ].map(event=>JSON.stringify(event)+'\n').join(''));
+  await writeFile(join(partialDir,'plan-draft.json'),JSON.stringify({
+    revision:partialReviewRevision,attempts:1,verification:{status:'partial',summary:'模拟预算节录',agentId:'codex',findings:[],
+      coverage:{includedNodeIds:['index'],omittedNodeIds:['assets'],excerpt:true,inputSha256:'a'.repeat(64)}},
+    dag:{title:'离线公告',summary:'覆盖夹具',specVersion:'v1',nodes:[
+      {id:'index',type:'implement',title:'建立公告页面',description:'本地页面',agentId:'codex',dependsOn:[],files:['index.html'],acceptance:['页面可见'],maxAttempts:2},
+      {id:'assets',type:'implement',title:'校验离线素材',description:'独立检查素材',agentId:'codex',dependsOn:[],files:['readme.md'],acceptance:['素材可读'],maxAttempts:2},
     ]},
   }));
   const recordDir = join(root,'.workflow-orchestrator','meetings',evidenceRoom);
@@ -184,6 +201,15 @@ if (process.argv.includes('after')) {
   const state = await (await fetch(base+'/api/runs/'+reviewId)).json();
   assert(state.planDraft && state.planDraft.revision!==reviewRevision && state.nodes.length===0,'review retry unexpectedly dispatched work');
   console.log('UI_PAGE_OK plan-review-retry');
+  await cdp('Page.navigate',{url:base+'/runs/'+partialReviewId+'?view=plan'});
+  await until(()=>hasText('部分核对 1/2'),'partial review scope was labelled as complete');
+  assert(await hasText('人工核对后确认并派发'));
+  await evaluate('Array.from(document.querySelectorAll("summary")).find(el=>el.textContent.includes("查看未纳入核对")).click()');
+  assert(await hasText('这些任务因输入预算未送给核对 Agent'));
+  const partialState = await (await fetch(base+'/api/runs/'+partialReviewId)).json();
+  assert(partialState.planDraft && partialState.nodes.length===0,'partial review inspection unexpectedly dispatched work');
+  console.log('UI_PAGE_OK plan-review-partial');
+
 }
 const captureOnly=process.env.WORKFLOW_CANVAS_CAPTURE_ONLY==="1";
 const failures=[];

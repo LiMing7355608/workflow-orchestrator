@@ -282,7 +282,7 @@ export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onComm
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" disabled={!plan || busy || checking || paused || editing} onClick={() => setEditing(true)}><Pencil className="size-3.5" />临时编辑</Button>
             <Button variant="secondary" size="sm" disabled={saving || checking} onClick={onDiscuss}><MessageSquare className="size-3.5" />补充或要求重拆</Button>
-            <Button size="sm" disabled={!plan || busy || checking || paused || editing || blockers} onClick={() => void approve()}>{blockers ? '需修正阻断项' : busy ? '正在提交…' : openIssues ? '带待核项确认并派发' : plan?.verification.status === 'unavailable' ? '人工核对后确认并派发' : '确认草案并派发'}</Button>
+            <Button size="sm" disabled={!plan || busy || checking || paused || editing || blockers} onClick={() => void approve()}>{blockers ? '需修正阻断项' : busy ? '正在提交…' : openIssues ? '带待核项确认并派发' : (plan?.verification.status === 'unavailable' || plan?.verification.status === 'partial') ? '人工核对后确认并派发' : '确认草案并派发'}</Button>
           </div>
         </div>
         {(error || paused) && <p role="status" className={cn('text-xs', error ? 'text-danger' : 'text-muted')}>{error || '运行已暂停，继续后可以确认草案。'}</p>}
@@ -345,7 +345,8 @@ function PlanCheckRetry({ plan, disabled, onRetry }: {
 
 function Verification({ verification, tasks }: { verification: PlanDraftView['verification']; tasks: PlanTask[] }) {
   const required = verification.findings.some((finding) => finding.severity === 'required');
-  const needsAttention = required || verification.status !== 'checked';
+  const coverage = verification.coverage;
+  const needsAttention = required || verification.status !== 'checked' || Boolean(coverage?.excerpt);
   const Icon = needsAttention ? CircleAlert : Check;
   const labels = new Map(tasks.map((task) => [task.id, task.title]));
   return <details open={needsAttention} className="group rounded-xl border border-line bg-surface">
@@ -353,12 +354,22 @@ function Verification({ verification, tasks }: { verification: PlanDraftView['ve
       <Icon className={cn('size-4', needsAttention ? 'text-warning' : 'text-success')} />
       核对结果
       <span className="font-normal text-muted">{verification.status === 'manual' ? '人工修改 · 已重新校验'
-        : verification.status === 'unavailable' ? '交叉核对未完成' : '已交叉核对 · ' + verification.findings.length + ' 条反馈'}</span>
+        : verification.status === 'unavailable' ? '交叉核对未完成'
+        : verification.status === 'partial' ? coverage ? `部分核对 ${coverage.includedNodeIds.length}/${coverage.includedNodeIds.length + coverage.omittedNodeIds.length}` : '部分核对'
+        : coverage?.excerpt ? '已核对输入节录 · ' + verification.findings.length + ' 条反馈'
+        : '已交叉核对 · ' + verification.findings.length + ' 条反馈'}</span>
       <ChevronDown className="ml-auto size-3.5 -rotate-90 text-muted group-open:rotate-0" />
     </summary>
     <div className="space-y-2 border-t border-line px-3.5 py-2.5 text-xs leading-5 text-muted">
       <p>结构、依赖、环路和并行范围已校验。</p>
       <p className="break-words text-ink">{verification.summary}</p>
+      {coverage && coverage.omittedNodeIds.length > 0 && <details>
+        <summary className="cursor-pointer text-warning">查看未纳入核对的 {coverage.omittedNodeIds.length} 项任务</summary>
+        <p className="mt-1">这些任务因输入预算未送给核对 Agent，需人工核对。</p>
+        <ul className="list-disc pl-5">
+          {coverage.omittedNodeIds.map((id) => <li key={id}>{labels.get(id) ?? id}</li>)}
+        </ul>
+      </details>}
       {verification.findings.length > 0 && <ul className="space-y-1">
         {verification.findings.map((finding, index) => <li key={index} className="rounded-md bg-subtle px-2 py-1.5">
           <strong className={finding.severity === 'required' ? 'text-warning' : 'text-ink'}>{finding.severity === 'required' ? '待修正' : '建议'}</strong> {finding.text}
