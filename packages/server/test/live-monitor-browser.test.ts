@@ -288,11 +288,28 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
       await writeFile(process.env.WORKFLOW_ATLAS_PREVIEW,Buffer.from(pic.data,'base64'));
     }
   } finally {
+    // Edge can hand off to another process and exit its launcher. Close the
+    // isolated browser through the connected target, regardless of launcher PID.
+    const client = socket;
+    if (client?.readyState === WebSocket.OPEN) {
+      const closed = new Promise<void>(resolve => client.addEventListener('close', () => resolve(), { once: true }));
+      client.send(JSON.stringify({ id: 1_000_000, method: 'Browser.close' }));
+      await Promise.race([closed, sleep(2000)]);
+    }
     socket?.close();
     if (browser?.pid && browser.exitCode === null) browser.kill();
     app.server.closeAllConnections();
     await app.close();
     vi.unstubAllEnvs();
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
+    // Retry at the root only. Recursive retries multiply for nested locked directories.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await rm(root, { recursive: true, force: true });
+        break;
+      } catch (error) {
+        if (attempt >= 6) throw error;
+        await sleep(150 * (attempt + 1));
+      }
+    }
   }
 }, 30000);
