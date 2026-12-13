@@ -41,6 +41,7 @@ import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { MarkdownText } from '../components/ui/MarkdownDocument';
 import { Segmented } from '../components/ui/Segmented';
+import { TemplatePreview, useTemplatePreview } from '../components/run/TemplatePreview';
 import { createRun, fetchWorkspaceReadiness, fetchAgents, fetchMeeting, fetchInterview, fetchRuntime, fetchWorkflowTemplates, pickDirectory, startInterview, submitInterviewAnswer } from '../lib/api';
 import { cn } from '../lib/cn';
 import { formatFileSize } from '../lib/format';
@@ -228,7 +229,8 @@ export function NewRunPage() {
   const templateId = !fromMeeting && !interviewId ? params.get('template') : null;
   const mode = fromMeeting || templateId ? 'direct' : inputMode;
   const { data: templates, loading: templatesLoading } = useApiResource(fetchWorkflowTemplates, []);
-  const template = templates.find((item) => item.id === templateId);
+  const { preview: templatePreview, reload: reloadTemplatePreview } = useTemplatePreview(templateId);
+  const template = templatePreview ?? templates.find((item) => item.id === templateId);
   const loadedMeeting = meetingLoad?.id === fromMeeting ? meetingLoad?.room : undefined;
   const meeting = loadedMeeting?.runHandoff && loadedMeeting.report ? loadedMeeting : undefined;
   const trial = meeting?.runHandoff === 'trial';
@@ -437,7 +439,7 @@ export function NewRunPage() {
 
   const finalSpec = mode === 'interview' && interview?.id === interviewId && interview.status === 'ready' ? interview.spec : undefined;
   const directGoal = composeRunGoal(text, attachments);
-  const specification = templateId ? template?.name : fromMeeting ? meeting?.report : mode === 'direct' ? directGoal : finalSpec;
+  const specification = templateId ? templatePreview?.name : fromMeeting ? meeting?.report : mode === 'direct' ? directGoal : finalSpec;
   const canSubmit = Boolean(!caseInput.error && !readingFiles && specification && runtime && (templateId || plannerAgentId) && implementAgentId && reviewAgentId);
   function chooseTemplate(id: string) {
     const next = new URLSearchParams(params);
@@ -532,8 +534,9 @@ export function NewRunPage() {
     setSubmitting(true);
     setSubmitError(null);
 
-    const goal = template ? directGoal || `按「${template.name}」模板在新工程执行，先核对任务与验收。` : fromMeeting ? text.trim() || meeting?.report || '' : mode === 'direct' ? directGoal : text.trim() || finalSpec || '';
-    const title = template ? `${template.name} · 新运行` : meeting ? meeting.title + (trial ? ' · 试运行' : '') :
+    const chosenTemplate = templateId ? templatePreview : undefined;
+    const goal = chosenTemplate ? directGoal || `按「${chosenTemplate.name}」模板在新工程执行，先核对任务与验收。` : fromMeeting ? text.trim() || meeting?.report || '' : mode === 'direct' ? directGoal : text.trim() || finalSpec || '';
+    const title = chosenTemplate ? `${chosenTemplate.name} · 新运行` : meeting ? meeting.title + (trial ? ' · 试运行' : '') :
       (finalSpec || text.trim() || attachments[0]?.file.name || '').trim().split('\n')[0]?.replace(/^#+\s+/, '').slice(0, 48) || '未命名运行';
 
     const outcome = await createRun({
@@ -542,7 +545,8 @@ export function NewRunPage() {
       // 目录必须随创建请求带走：运行一旦建好，目标仓库就是它的事实了
       workspaceRoot: finalSpec ? interview!.workspaceRoot : trimmedWorkspaceRoot,
       specId: finalSpec ? interview!.id : undefined,
-      templateId: template?.id,
+      templateId: templatePreview?.id,
+      templateRevision: templatePreview?.revision,
       sourceMeetingId: meeting?.id,
       sourceMeetingRound: meeting?.focused?.number,
       sourceMeetingTrial: trial || undefined,
@@ -564,6 +568,7 @@ export function NewRunPage() {
 
     if (!outcome.ok) {
       const { failure } = outcome;
+      if (failure.error === 'template_preview_changed') reloadTemplatePreview();
       // plan_rejected / planner_failed 只可能来自旧后端：拆解挪到后台之后，
       // 创建请求本身只会因为 body 不合法（400）失败，那两种情况的下场是
       // 详情页里的 failed 状态，不是这里的一句话。
@@ -842,12 +847,15 @@ export function NewRunPage() {
           <RoundedSelect value={templateId ?? ''} onChange={(event) => chooseTemplate(event.target.value)}
             className="mt-2 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm font-normal text-ink">
             <option value="">不使用模板</option>
-            {templateId && !template && <option value={templateId}>{templatesLoading ? '正在读取…' : '模板不可用'}</option>}
+            {templateId && !templates.some(item=>item.id===templateId) && <option value={templateId}>
+              {templatePreview?.name ?? (templatesLoading ? '正在读取…' : '模板不可用')}
+            </option>}
             {templates.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.nodeCount} 个节点</option>)}
           </RoundedSelect>
         </label>
         <p className="entry-template-hint text-xs text-muted">{template ? '只复用任务、依赖和验收条件。请为本次运行重新选目录、确认角色，再核对草案。'
           : '可从已完成的运行详情另存模板，在这里开启下一次运行。'}</p>
+        {templateId && <TemplatePreview preview={templatePreview} reload={reloadTemplatePreview} />}
       </div></details>}
 
           <Card className="p-4">

@@ -1,6 +1,6 @@
 import { AlertTriangle, GitBranch, Loader2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { RunMonitor } from '../components/monitor/RunMonitor';
 import { EventStream } from '../components/run/EventStream';
 import { NodeDetailPanel } from '../components/run/NodeDetailPanel';
@@ -14,6 +14,7 @@ import { RunBlackboard } from '../components/run/RunBlackboard';
 import { RunFailurePanel } from '../components/run/RunFailurePanel';
 import { failureFocusParams } from '../lib/failure-location';
 import { RunFocus } from '../components/run/RunFocus';
+import { useRunRecordsBack } from '../lib/run-record-return';
 import { RunHeader } from '../components/run/RunHeader';
 import '../components/run/run-surfaces.css';
 import { runViews } from '../components/run/run-navigation';
@@ -52,13 +53,14 @@ export function RunDetailPage() {
 }
 
 function RunDemoDetails() {
+  const recordsBack = useRunRecordsBack('/runs?demo=1');
   const { runId } = useParams();
   const run = runId ? getRunDetail(runId) : undefined;
   usePageTitle(run?.title ?? '示例回放');
   return <div className="studio-page space-y-4">
     <header className="space-y-2"><p className="text-xs text-muted">示例回放 · 只读，不是你的运行记录</p>
       <h1 className="text-xl font-semibold">{run?.title ?? '找不到这个示例'}</h1>
-      <Link to="/runs?demo=1" className="text-sm text-accent underline">返回示例记录</Link>
+      <Link {...recordsBack} className="text-sm text-accent underline">返回示例记录</Link>
     </header>
     {run && <div className="h-[65vh] min-h-[300px] overflow-hidden rounded-xl border border-line">
       <EventStream events={run.events} />
@@ -69,6 +71,7 @@ function RunDemoDetails() {
 function LocalRunDetail() {
   const { runId } = useParams();
   const navigate = useNavigate();
+  const { state } = useLocation();
   const [params, setParams] = useSearchParams();
   const {
     data: runState,
@@ -102,6 +105,7 @@ function LocalRunDetail() {
   const [detailNodeId, setDetailNodeId] = useState<string | null>(null);
   const viewParam = params.get('view');
   const failureFocus = params.get('focus') === 'failure' && viewParam === 'events';
+  const recordsBack = useRunRecordsBack(failureFocus ? '/runs?status=failed' : '/runs');
   const requestedNodeId = params.get('node');
   const linkedNodeId = run?.id === runId && run?.nodes.some((candidate) => candidate.id === requestedNodeId)
     ? requestedNodeId : null;
@@ -176,7 +180,7 @@ function LocalRunDetail() {
         const next = new URLSearchParams(previous);
         next.delete('node');
         return next;
-      }, { replace: true });
+      }, { replace: true, state });
     }
   };
   function openPlanner(call: AgentInterval | null = null, scope?: RunRole) {
@@ -208,7 +212,7 @@ function LocalRunDetail() {
               action={<div className="flex flex-wrap justify-center gap-2">
                 {readFailed && <Button size="sm" onClick={reload}>重试读取</Button>}
                 <Link
-                  to={failureFocus ? '/runs?status=failed' : '/runs'}
+                  {...recordsBack}
                   className={buttonStyles({ variant: 'secondary', size: 'sm' })}
                 >
                   返回运行记录
@@ -245,11 +249,11 @@ function LocalRunDetail() {
       />
 
       <RunFocus run={run} showActions={source === 'live'} onNode={selectNode} onFailure={id => {
-        setParams(previous => failureFocusParams(previous, id), { replace: true });
+        setParams(previous => failureFocusParams(previous, id), { replace: true, state });
       }} onView={view => {
         const next = new URLSearchParams(params);
         next.set('view', view);
-        setParams(next, { replace: true });
+        setParams(next, { replace: true, state });
         if (planning && view !== 'monitor') setDraftLogOpen(view === 'events');
       }} />
       <ViewBar
@@ -269,7 +273,7 @@ function LocalRunDetail() {
           if (view !== 'events') { next.delete('focus'); next.delete('failedNode'); }
           if (view === 'graph') next.delete('view');
           else next.set('view', view);
-          setParams(next, { replace: true });
+          setParams(next, { replace: true, state });
           if (planning && view !== 'monitor') setDraftLogOpen(view === 'events');
         }}
         nodeCount={run.nodes.length}
@@ -282,7 +286,7 @@ function LocalRunDetail() {
           {visibleView === 'events' && failureFocus ? (
             <div className="flex h-full min-h-0 flex-col">
               <RunFailurePanel run={run} onNode={selectNode} selectedId={params.get('failedNode')}
-                onSelectFailure={id => setParams(previous => failureFocusParams(previous, id), { replace: true })} />
+                onSelectFailure={id => setParams(previous => failureFocusParams(previous, id), { replace: true, state })} />
               <div className="min-h-0 flex-1"><EventStream events={run.events} nodes={run.nodes} onSelectNode={selectNode} /></div>
             </div>
           ) : visibleView === 'monitor' ? (
@@ -295,8 +299,8 @@ function LocalRunDetail() {
                   setFocusCall(null);
                   setMemberChat(member);
                 }}
-                onPlan={() => { setDraftLogOpen(false); setParams({ view: 'plan' }, { replace: true }); }}
-                onEvents={() => { setDraftLogOpen(true); setParams({ view: 'events' }, { replace: true }); }} />
+                onPlan={() => { setDraftLogOpen(false); setParams({ view: 'plan' }, { replace: true, state }); }}
+                onEvents={() => { setDraftLogOpen(true); setParams({ view: 'events' }, { replace: true, state }); }} />
             </div>
           ) : run.planDraft && visibleView === 'plan' ? (
             <PlanReviewPanel acceptanceCases={run.acceptanceCases} key={run.planDraft.revision} runId={run.id} revision={run.planDraft.revision}

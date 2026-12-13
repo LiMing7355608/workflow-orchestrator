@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -61,9 +61,35 @@ it('运行中不能存模板；使用模板只能得到新草案，必须重新�
     expect(save.statusCode).toBe(201);
     const templateId = save.json().id;
     expect((await app.inject('/api/workflow-templates')).json()).toContainEqual(save.json());
-    const create = (workspaceRoot?: string) => app.inject({ method: 'POST', url: '/api/runs',
-      payload: { title: '新运行', goal: '本次独立目标', templateId, reviewPlan: false, workspaceRoot, implementAgentId: 'codex' } });
+    const previewUrl = '/api/workflow-templates/' + templateId;
+    const response = await app.inject(previewUrl);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.statusCode).toBe(200);
+    const preview = response.json();
+    expect(preview).toMatchObject({ id:templateId, name:'复用实现', nodes:[{
+      id:'impl', type:'implement', rank:1, dependsOn:[], acceptance:['重启后读取原值'],deliverables:[{path:'src/impl.md'}],
+    }] });
+    expect(preview.revision).toMatch(/^[a-f0-9]{64}$/);
+    expect(response.body).not.toMatch(/old-agent|old-goal|old-session|workspaceRoot|publishedCommit/);
+    expect((await app.inject('/api/workflow-templates/invalid')).statusCode).toBe(404);
+    const create = (workspaceRoot?: string, approvedPreview = preview.revision) => app.inject({ method: 'POST', url: '/api/runs',
+      payload: { title: '新运行', goal: '本次独立目标', templateId, templateRevision:approvedPreview, reviewPlan: false, workspaceRoot, implementAgentId: 'codex' } });
     expect((await create()).statusCode).toBe(400);
+    const savedPath = join(root,'workflow-templates',templateId+'.json');
+    const savedSource = await readFile(savedPath,'utf8');
+    const changed = JSON.parse(savedSource);
+    changed.dag.nodes[0].acceptance=['新版验收条件'];
+    await writeFile(savedPath,JSON.stringify(changed));
+    const refreshed = (await app.inject(previewUrl)).json();
+    expect(refreshed.revision).not.toBe(preview.revision);
+    const beforeStale = Object.keys(store.snapshot.runs).sort();
+    const stalePath = join(root,'stale');
+    const stale = await create(stalePath);
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error).toBe('template_preview_changed');
+    await expect(access(stalePath)).rejects.toThrow();
+    expect(Object.keys(store.snapshot.runs).sort()).toEqual(beforeStale);
+    await writeFile(savedPath,savedSource);
     const created = await create(join(root, 'second'));
     expect(created.statusCode).toBe(201);
     const runId = created.json().id;

@@ -42,16 +42,24 @@ it('keeps historical call outcomes and older filters independent of the global t
     await store.emitAll([
       emit('run-a-short',entry('fail','historical-agent','early','failed')),
       emit('run-a-short',entry('ok')),
+      emit('run-b-long',{...entry('slow'),finishedAt:'2026-12-12T12:00:00.000Z'}),
       emit('run-b-long',{...entry('old','older-only','old-task','failed'),tokens:{input:3,total:7}}),
       ...Array.from({length:400},(_,i)=>emit('run-b-long',{...entry('recent-'+i),startedAt:new Date(Date.parse(at)+1+i*1000).toISOString()})),
     ]);
     host=await buildApp({logPath:path,logger:false,catalog:[],runner:{run:async()=>({ok:true,exitCode:0,output:''})}});
     const get=(url:string)=>host!.app.inject(url);
     const a=(await get('/api/agents/activity?runId=run-a-short')).json();
-    expect(a.intervals.length).toBe(0);
+    expect(a.intervals).toMatchObject([{id:'fail',status:'failed'},{id:'ok',status:'completed'}]);
+    expect((await get('/api/agents/activity?runId=run-a-short&active=true')).json().intervals).toEqual([]);
+    expect((await get('/api/agents/activity?runId=run-a-short&summary=true')).json().intervals).toEqual([]);
+    expect((await get('/api/agents/activity?runId=run-a-short&usageRows=none')).json().intervals).toEqual(a.intervals);
+    const b=(await get('/api/agents/activity?runId=run-b-long')).json();
+    expect(b.intervals).toHaveLength(300);
+    expect(b.intervals.at(-1).id).toBe('slow');
+    expect((await get('/api/agents/activity')).json().intervals).toHaveLength(300);
     expect(a.tokenUsage).toMatchObject({tracked:2,calls:{completed:1,failed:1,pending:0}});
     const p=(await get('/api/runs/run-b-long/token-usage?limit=50')).json();
-    expect(p).toMatchObject({tracked:401,matched:401,start:1,end:50,agents:expect.arrayContaining([{id:'older-only',label:'older-only'}])});
+    expect(p).toMatchObject({tracked:402,matched:402,start:1,end:50,agents:expect.arrayContaining([{id:'older-only',label:'older-only'}])});
     expect(p.rows).toHaveLength(50);
     const p2=(await get('/api/runs/run-b-long/token-usage?limit=50&after='+p.next)).json();
     expect(p2).toMatchObject({start:51,end:100});

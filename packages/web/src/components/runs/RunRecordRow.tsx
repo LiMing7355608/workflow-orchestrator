@@ -1,5 +1,6 @@
 import { Boxes, ChevronRight, Clock, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { plainClick } from '../../lib/run-record-return';
 import { runRecordHref } from '../../lib/failure-location';
 import { formatRelativeTime } from '../../lib/format';
 import type { RunStage, WorkflowRunSummary } from '../../types/workflow';
@@ -25,7 +26,9 @@ function progressTone(
   return 'blue';
 }
 
-export function RunRecordRow({ run, onDelete, deleting, demo = false }: {
+export function RunRecordRow({ recordEntry, onOpen, run, onDelete, deleting, demo = false }: {
+  recordEntry?: string;
+  onOpen?: (top: number) => void;
   run: WorkflowRunSummary;
   onDelete?: () => void;
   deleting?: boolean;
@@ -34,9 +37,14 @@ export function RunRecordRow({ run, onDelete, deleting, demo = false }: {
   return (
     <div className="relative">
     <Link
+      data-run-record={run.id}
+      state={recordEntry ? { recordEntry } : undefined}
+      onClick={event => {
+        if (plainClick(event)) onOpen?.(event.currentTarget.getBoundingClientRect().top);
+      }}
       to={runRecordHref(run, demo)}
       aria-label={run.status === 'failed' && !demo ? run.title + ' · 查看失败原因与证据' : undefined}
-      className="group grid grid-cols-[minmax(0,1fr)_96px_96px_150px_64px_88px_20px] items-center gap-4 py-3.5 pl-5 pr-14 transition-colors duration-150 hover:bg-subtle/50 max-[1100px]:grid-cols-[minmax(0,1fr)_96px_150px_64px_88px_20px] max-[900px]:grid-cols-[minmax(0,1fr)_96px_88px_20px] max-[580px]:grid-cols-[minmax(0,1fr)_80px_14px] max-[580px]:gap-2"
+      className="group grid focus:bg-subtle/70 focus:ring-1 focus:ring-inset focus:ring-accent/40 grid-cols-[minmax(0,1fr)_96px_96px_150px_64px_88px_20px] items-center gap-4 py-3.5 pl-5 pr-14 transition-colors duration-150 hover:bg-subtle/50 max-[1100px]:grid-cols-[minmax(0,1fr)_96px_150px_64px_88px_20px] max-[900px]:grid-cols-[minmax(0,1fr)_96px_88px_20px] max-[580px]:grid-cols-[minmax(0,1fr)_80px_14px] max-[580px]:gap-2"
     >
       <div className="min-w-0">
         <p className="truncate text-[13px] font-medium text-ink" title={run.title}>

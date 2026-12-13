@@ -325,8 +325,9 @@ export function fetchRuns(): Promise<WorkflowRunSummary[] | null> {
 
 export function fetchRunDetail(
   runId: string,
+  signal?: AbortSignal,
 ): Promise<WorkflowRunDetail | null> {
-  return requestJson<WorkflowRunDetail>(`/api/runs/${encodeURIComponent(runId)}`);
+  return requestJson<WorkflowRunDetail>(`/api/runs/${encodeURIComponent(runId)}`, { signal });
 }
 
 export function fetchRunDetailState(runId: string) {
@@ -341,6 +342,21 @@ export interface WorkflowTemplateSummary {
   createdAt: string;
   nodeCount: number;
   requireDeliverables: boolean;
+}
+
+export interface WorkflowTemplatePreview extends WorkflowTemplateSummary {
+  revision: string;
+  nodes: Array<{
+    id: string; title: string; rank: number; type: import('../types/workflow').WorkflowNode['type'];
+    dependsOn: string[]; acceptance: string[]; deliverables: Array<{path:string; kind?:'file'|'remove'}>;
+    action?: 'merge';
+  }>;
+}
+
+export async function fetchWorkflowTemplatePreview(id: string, signal: AbortSignal) {
+  const value = await requestJson<WorkflowTemplatePreview>('/api/workflow-templates/' + encodeURIComponent(id), {signal});
+  return value?.id === id && /^[0-9a-f]{64}$/.test(value.revision) && Array.isArray(value.nodes) &&
+    value.nodes.length > 0 && value.nodes.length === value.nodeCount ? value : null;
 }
 
 export const fetchWorkflowTemplates = () => requestJson<WorkflowTemplateSummary[]>('/api/workflow-templates');
@@ -360,6 +376,7 @@ export interface CreateRunInput {
   artifactExpectation?: import('../types/workflow').ArtifactExpectation;
   acceptanceCases?: import('../types/workflow').AcceptanceCase[];
   templateId?: string;
+  templateRevision?: string;
   title: string;
   goal: string;
   specId?: string;
