@@ -10,6 +10,10 @@ type Cue = {
 export function runCue(run: Pick<WorkflowRunDetail, 'status' | 'nodes' | 'planDraft' | 'planFailure' | 'recoveryIssue'>): Cue {
   const { nodes, status } = run;
   if (run.recoveryIssue) {
+    if (run.recoveryIssue.kind === 'inconsistent-completion') {
+      return { title: '恢复待核验', detail: `第 ${run.recoveryIssue.eventNumber} 条运行事件标记为完成，但任务记录不完整。历史可读，不能继续或重跑。`,
+        link: '查看已保存事件', target: 'events', tone: 'warning' };
+    }
     const { shard, line, kind } = run.recoveryIssue;
     const problem = kind === 'truncated-tail' ? '末尾记录截断' : kind === 'foreign-run' ? '记录不属于此运行' : '存在无效记录';
     return { title: '恢复待核验', detail: `${shard} 第 ${line} 行${problem}。历史可读，不能继续或重跑。`,

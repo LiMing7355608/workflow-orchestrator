@@ -17,7 +17,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { fetchNodeArtifact, type NodeArtifactView } from '../../lib/api';
+import { fetchNodeArtifact, fetchPriorNodeStates, type NodeArtifactView } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import { formatClock, formatDuration } from '../../lib/format';
 import { displayNodeStatus, thinkingMeta } from '../../lib/workflow-meta';
@@ -41,7 +41,8 @@ import { AgentChip } from '../agents/AgentChip';
  * 元信息表只能回答「花了多久」，回答不了「它先想了什么、调了什么、
  * 改了哪些文件、最后怎么结束的」。
  *
- * 数据来源分两处，刻意如此：
+ * 数据来源：
+ * - 重置前仅按需读状态，历史正文不会混进当前输出。
  * - 正文/工具/结果/错误来自事件，由调用方从 `run.events` 里按 nodeId 过滤后
  *   传进来（零请求，SSE 每刷新一次运行详情就跟着更新）。
  * - 文件变更的 diff 原文只存在于磁盘，必须回后端要一次；事件里那条
@@ -131,106 +132,117 @@ function byTime(left: WorkflowEvent, right: WorkflowEvent): number {
   return new Date(left.at).getTime() - new Date(right.at).getTime();
 }
 
-type Boundary = 'start' | 'end' | 'artifact';
+type Boundary = 'start' | 'end' | 'artifact' | 'reset';
 
-/**
- * 认出一条事件是不是这一轮的结构性边界。
- *
- * 只能按文案认：`EventView` 只保留折过的 `type`（stage/agent/…），原始的
- * `OrchestratorEvent.type` 在 core 的 deriveEvents 里就被抹平了，前端拿不到
- * 「这条是 node.started 还是 node.completed」。这些文案由 core 用节点标题
- * 拼出来（见 packages/core/src/derive.ts），是稳定契约。
- *
- * 带 `kind` 的事件一定是 agent.output，也就是正文，绝不当边界。
- */
+// 新版只读结构化边界；旧服务仍有折叠后的中文系统事件。正文绝不能伪造状态。
 function boundaryOf(node: WorkflowNode, event: WorkflowEvent): Boundary | undefined {
-  if (event.kind) {
-    return undefined;
+  if (event.kind) return;
+  switch (event.lifecycle) {
+    case 'node.started': return 'start';
+    case 'node.reset': return 'reset';
+    case 'node.artifact': return 'artifact';
+    case 'node.completed':
+    case 'node.failed':
+    case 'node.interrupted': return 'end';
   }
   const title = node.title;
-  if (event.message === `${title} 开始执行`) {
-    return 'start';
-  }
-  if (
-    event.message === `${title} 完成` ||
-    event.message.startsWith(`${title} 失败：`) ||
-    event.message.startsWith(`${title} 被退回重做：`) ||
-    // 「被停止：<节点名>（<原因>）」——节点名不在句首，所以要按前缀单独认
-    event.message.startsWith(`被停止：${title}（`)
-  ) {
-    return 'end';
-  }
-  if (event.message.startsWith(`${title} 产出 `)) {
-    // 文件变更条目会用磁盘上那份 diff 现算的数字说话，比这条事件里的快照准
-    return 'artifact';
-  }
-  return undefined;
+  if (event.message === title + ' 开始执行' || event.message === title + ' 从已发布提交恢复交付，跳过模型调用') return 'start';
+  if (event.message.startsWith(title + ' 被退回重做：')) return 'reset';
+  if (event.message === title + ' 完成' || event.message.startsWith(title + ' 失败：') ||
+      event.message.startsWith('被停止：' + title + '（')) return 'end';
+  if (event.message.startsWith(title + ' 产出 ')) return 'artifact';
 }
 
-/** 节点是否已经跑过（跑过才有开始/结束两行，待定节点只有一句空状态）。 */
 function hasStarted(node: WorkflowNode): boolean {
-  // 用展示态：被用户停下、后端仍是 ready 的节点已经跑过一次了，
-  // 它需要「开始执行 → 已停止（可继续）」这两行才能解释发生了什么
   const status = displayNodeStatus(node);
   return status !== 'pending' && status !== 'ready';
 }
 
-/**
- * 把这节点的事件铺成时间线。
- *
- * 首尾两行由节点事实（状态、耗时）决定而不是从事件里捞：重放、旧数据、或者
- * 事件日志被截断时，节点状态一定还在，而事件可能一条都不剩。
- */
+// 标记执行段而不是猜测调用轮次：一次停止后继续，可能仍属同一轮。
+// 旧段只显示当时的记录；仅最后一段可以读当前节点的执行人、产物和耗时。
 function buildTimeline(node: WorkflowNode, events: WorkflowEvent[]): TimelineItem[] {
-  if (!hasStarted(node) && events.length === 0) {
-    return [];
-  }
-
-  const body: TimelineItem[] = [];
-  let startAt: string | undefined;
-  let endAt: string | undefined;
-  let endMessage: string | undefined;
-  let artifactAt: string | undefined;
-
-  for (const event of [...events].sort(byTime)) {
-    const boundary = boundaryOf(node, event);
-    if (boundary === 'start') {
-      startAt = event.at;
-      continue;
-    }
-    if (boundary === 'end') {
-      endAt = event.at;
-      endMessage = event.message;
-      continue;
-    }
-    if (boundary === 'artifact') {
-      artifactAt = event.at;
-      continue;
-    }
-
-    if (event.kind === 'thinking') {
-      // 空思考块一个字都没说，渲染出来只是一块空白缩进
-      continue;
-    }
-    body.push(
-      event.kind
-        ? { key: event.id, kind: event.kind, at: event.at, event }
-        : { key: event.id, kind: 'note', at: event.at, event },
-    );
-  }
-
+  const rows = compactOutput([...events].sort(byTime), 'message');
   const items: TimelineItem[] = [];
-  if (hasStarted(node)) {
-    // 没有开始事件时退到首条事件时刻：宁可差一点，也不要时间列空一格
-    items.push({ key: 'start', kind: 'start', at: startAt ?? body[0]?.at });
-  }
-  items.push(...body);
-  if (hasStarted(node)) {
-    // 变更插在「完成」之前：文件是这一轮的产物，不是结束之后的余波
-    items.push({ key: 'files', kind: 'files', at: artifactAt ?? endAt });
-    items.push({ key: 'end', kind: 'end', at: endAt, message: endMessage });
+  const started = hasStarted(node);
+  let lastStart = -1;
+  const boundaries = rows.map((row, index) => {
+    const boundary = boundaryOf(node, row);
+    if (boundary === 'start') lastStart = index;
+    if (boundary === 'reset') lastStart = -1;
+    return boundary;
+  });
+  let open = false;
+  let unknown = false;
+  let end: WorkflowEvent | undefined;
+  let endIndex = -1;
+  let artifactAt: string | undefined;
+  const note = (event: WorkflowEvent, message: string) =>
+    items.push({ key: 'note-' + event.id, kind: 'note', at: event.at, event: { ...event, message } });
+  rows.forEach((event, index) => {
+    const boundary = boundaries[index];
+    const current = started && lastStart >= 0 && index >= lastStart;
+    if (boundary === 'start') {
+      open = true;
+      unknown = false;
+      if (current) items.push({ key: 'start', kind: 'start', at: event.at });
+      else note(event, '历史执行 · ' + event.message);
+      if (current && event.message.includes('跳过模型调用')) note(event, event.message);
+      return;
+    }
+    if (boundary === 'end' || boundary === 'reset') {
+      if (current && open && boundary === 'end' && displayNodeStatus(node) !== 'running') {
+        end = event;
+        endIndex = items.length;
+      }
+      else note(event, event.message);
+      open = false;
+      unknown = false;
+      return;
+    }
+    if (boundary === 'artifact' && current && open) {
+      artifactAt = event.at;
+      return;
+    }
+    if (event.kind === 'thinking') return;
+    if (!open && event.kind && !unknown) {
+      note(event, '未归属 · 未找到对应的执行边界');
+      unknown = true;
+    }
+    items.push(event.kind ? { key: event.id, kind: event.kind, at: event.at, event }
+      : { key: event.id, kind: 'note', at: event.at, event });
+  });
+  if (started) {
+    // 只根据当前事实补状态，不把无归属正文回填到最后一次执行。
+    if (lastStart < 0 && node.startedAt && !items.length) {
+      items.push({ key: 'start', kind: 'start', at: node.startedAt });
+    }
+    const at = end?.at ?? node.finishedAt;
+    const tail: TimelineItem[] = [
+      { key: 'files', kind: 'files', at: artifactAt ?? at },
+      { key: 'end', kind: 'end', at, message: end?.message },
+    ];
+    if (endIndex >= 0) { items.splice(endIndex, 0, ...tail); return items; }
+    items.push(...tail);
   }
   return items;
+}
+
+const priorLabels = {
+  'node.started': '开始执行', 'node.failed': '失败', 'node.interrupted': '已停止', 'node.completed': '完成',
+};
+
+type PriorResult = Awaited<ReturnType<typeof fetchPriorNodeStates>>;
+function PriorStates({ result }: { result?: PriorResult }) {
+  const states = result === null ? null : result?.states;
+  return <li className="mb-2 text-xs text-muted">
+    {states === undefined ? '读取重置前状态…' : states === null ? '重置前状态暂不可用'
+      : !states.length ? '没有更早的重置前状态记录'
+        : <details><summary className="cursor-pointer">重置前 · 仅状态{states.some(row => row.lifecycle === 'node.failed') ? ' · 有失败记录' : ''}</summary>
+          <ol className="mt-1 space-y-1">{states.map(row => <li key={row.id}>
+            <time className="mr-2 tabular-nums" dateTime={row.at}>{formatClock(row.at)}</time>{priorLabels[row.lifecycle]}
+          </li>)}</ol>
+        </details>}
+  </li>;
 }
 
 /** 一行时间线：左侧细时间列，中间语义色圆点，右侧内容。 */
@@ -676,7 +688,32 @@ export function NodeTimeline({
   const [artifact, setArtifact] = useState<ArtifactState>({ status: 'idle' });
   const density = DENSITIES[variant];
 
-  const activity = useMemo(() => observedActivity(node, events), [node, events]);
+  const reset = events.filter(event => boundaryOf(node, event) === 'reset').at(-1);
+  const historyKey = node.attempts > 0 || reset ? JSON.stringify([runId, node.id, node.attempts, reset?.id]) : undefined;
+  const [history, setHistory] = useState<{ key: string; result: PriorResult }>();
+  useEffect(() => {
+    if (!historyKey) return;
+    let current = true;
+    void fetchPriorNodeStates(runId, node.id).then(result => {
+      if (current) setHistory({ key: historyKey, result });
+    });
+    return () => { current = false; };
+  }, [historyKey, runId, node.id]);
+  const prior = history?.key === historyKey ? history?.result : undefined;
+  const currentEvents = useMemo(() => {
+    if (!prior?.overlap.length) return events;
+    const previous = new Set(prior.overlap);
+    return events.filter(event => !previous.has(event.id));
+  }, [events, prior]);
+  const activity = useMemo(() => {
+    // 同毫秒停止再继续，也不能让前段最后一次“静默”把当前执行标成等待。
+    let first = 0;
+    for (let index = currentEvents.length - 1; index >= 0; index--) {
+      const b = boundaryOf(node, currentEvents[index]!);
+      if (b === 'start' || b === 'reset' || b === 'end') { first = index + 1; break; }
+    }
+    return observedActivity(node, currentEvents.slice(first));
+  }, [node, currentEvents]);
   const running = activity === 'active';
 
   const started = hasStarted(node);
@@ -702,11 +739,10 @@ export function NodeTimeline({
     return () => {
       cancelled = true;
     };
-    // 依赖只用 id 与「是否已开始」：node 对象每次 SSE 刷新都是新引用，
-    // 直接依赖它会让运行详情每推一条事件就重发一次 diff 请求
-  }, [runId, node.id, started]);
+    // 切换执行段或收尾时重取当前产物，普通 SSE 正文刷新不触发请求。
+  }, [runId, node.id, started, node.startedAt, node.finishedAt, node.attempts]);
 
-  const items = useMemo(() => buildTimeline(node, compactOutput(events, 'message')), [node, events]);
+  const items = useMemo(() => buildTimeline(node, currentEvents), [node, currentEvents]);
 
   /**
    * 最后一条「有内容」的条目下标。
@@ -734,7 +770,7 @@ export function NodeTimeline({
     setExpanded((prev) => ({ ...prev, [key]: prev[key] !== true }));
   };
 
-  if (items.length === 0) {
+  if (items.length === 0 && !historyKey) {
     return (
       <p className={cn('mt-2 text-passive', density.body)}>
         该节点还没有输出。
@@ -754,6 +790,7 @@ export function NodeTimeline({
         className,
       )}
     >
+      {historyKey && <PriorStates result={prior} />}
       {items.map((item, index) => {
         if (item.kind === 'start') {
           return (

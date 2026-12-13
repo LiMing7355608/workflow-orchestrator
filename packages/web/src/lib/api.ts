@@ -301,7 +301,7 @@ export type WorkspaceReadiness = {
 };
 
 export function fetchWorkspaceReadiness(workspaceRoot: string): Promise<WorkspaceReadiness | null> {
-  return requestJson('/api/workspace/readiness', { method: 'POST', body: JSON.stringify({ workspaceRoot }) });
+  return requestJson('/api/workspace/readiness', { method: 'POST', body: JSON.stringify({ workspaceRoot }), signal: AbortSignal.timeout(8_000) });
 }
 
 export function fetchRuns(): Promise<WorkflowRunSummary[] | null> {
@@ -736,11 +736,20 @@ export function fetchNodeArtifact(
 }
 
 /**
- * 取某个节点的事件。
- *
- * 详情面板的执行输出走内存过滤（run.events 里已有同一批视图，且随 SSE
- * 自动更新），这条接口是给外部调用与将来的分页留的，面板本身不用它。
+ * 当前节点正文随运行详情更新。重置前记录只读生命周期和重叠 ID。
  */
+type PriorNodeState = Pick<WorkflowEvent, 'id' | 'at'> & {
+  lifecycle: 'node.started' | 'node.completed' | 'node.failed' | 'node.interrupted';
+};
+
+export async function fetchPriorNodeStates(runId: string, nodeId: string) {
+  const result = await requestJson<{ states: PriorNodeState[]; overlap: string[] }>(
+    `/api/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/events?scope=before-reset`,
+  );
+  // 旧服务端忽略 scope 时会返回当前事件数组，不能拿它冒充旧记录。
+  return result && Array.isArray(result.states) && Array.isArray(result.overlap) ? result : null;
+}
+
 export function fetchNodeEvents(
   runId: string,
   nodeId: string,

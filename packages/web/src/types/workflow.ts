@@ -67,7 +67,9 @@ export interface ArtifactVerification {
 }
 
 export interface WorkflowRunSummary {
-  recoveryIssue?: { shard: string; line: number; kind: 'truncated-tail' | 'invalid-record' | 'foreign-run' };
+  recoveryIssue?:
+    | { shard: string; line: number; kind: 'truncated-tail' | 'invalid-record' | 'foreign-run' }
+    | { kind: 'inconsistent-completion'; eventNumber: number };
   artifactGate?: ArtifactGate;
   artifactExpectation?: ArtifactExpectation;
   acceptanceCases?: AcceptanceCase[];
@@ -81,6 +83,7 @@ export interface WorkflowRunSummary {
   stage: RunStage;
   progress: number;
   nodeCount: number;
+  pendingApprovalNodeIds?: string[];
   specVersion: string;
   updatedAt: string;
   /**
@@ -197,6 +200,8 @@ export type AgentEventKind =
   | 'error';
 
 export interface WorkflowEvent {
+  /** 节点的状态边界，不从模型输出或本地化展示文案推断。 */
+  lifecycle?: 'node.started' | 'node.completed' | 'node.interrupted' | 'node.reset' | 'node.failed' | 'node.artifact';
   id: string;
   at: string;
   type: 'stage' | 'agent' | 'review' | 'approval' | 'system';

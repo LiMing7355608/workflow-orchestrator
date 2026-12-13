@@ -217,7 +217,7 @@ export function deriveNodeView(
     ...(node.verdict ? { reviewVerdict: node.verdict } : {}),
     ...(node.acceptance ? { acceptance: node.acceptance } : {}),
     ...(node.delivery ? { delivery: node.delivery } : {}),
-    ...(node.publication ? { pendingPublication: node.publication.commit } : {}),
+    ...(node.publication && !node.publication.prepared ? { pendingPublication: node.publication.commit } : {}),
     ...(node.publishedCommit ? { publishedCommit: node.publishedCommit } : {}),
     ...(node.verifiedInputs?.length ? { verifiedInputs: node.verifiedInputs } : {}),
     ...(node.recovery && !node.delivery ? { recovery: node.recovery } : {}),
@@ -268,6 +268,11 @@ export function deriveEdges(run: RunFacts): EdgeView[] {
 }
 
 export function deriveRunView(run: RunFacts): RunView {
+  // A parallel worker can keep the run running while a different branch waits for a person.
+  const pendingApprovalNodeIds = run.nodeOrder.filter(id => {
+    const node = run.nodes[id];
+    return node && (node.type === 'approval' || node.escalated) && deriveNodeStatus(run, node) === 'waiting_approval';
+  });
   return {
     id: run.id,
     title: run.title,
@@ -288,6 +293,7 @@ export function deriveRunView(run: RunFacts): RunView {
     ...(run.planDraft ? { planDraft: run.planDraft } : {}),
     progress: deriveProgress(run),
     nodeCount: run.nodeOrder.length,
+    ...(pendingApprovalNodeIds.length ? { pendingApprovalNodeIds } : {}),
     specVersion: run.specVersion,
     updatedAt: deriveUpdatedAt(run),
   };
@@ -405,6 +411,8 @@ function eventMessage(run: RunFacts, event: OrchestratorEvent): string {
     }
     case 'node.started':
       return nodeTitleOf(run, event.nodeId) + (event.restoring ? ' 从已发布提交恢复交付，跳过模型调用' : ' 开始执行');
+    case 'node.publication.prepared':
+      return nodeTitleOf(run, event.nodeId) + ' 已记录待发布提交 ' + event.intent.commit.slice(0,8);
     case 'node.published':
       return nodeTitleOf(run, event.nodeId) + ' 已保存交付检查点 ' + event.commit.slice(0,8);
     case 'node.completed':
@@ -556,6 +564,9 @@ export function deriveEvents(
       id: resolveEventId?.(event) ?? `ev-${views.length}`,
       at: event.at,
       type: eventKind(event),
+      ...(event.type === 'node.started' || event.type === 'node.completed' || event.type === 'node.failed' ||
+          event.type === 'node.interrupted' || event.type === 'node.reset' || event.type === 'node.artifact'
+        ? { lifecycle: event.type } : {}),
       message,
       nodeId,
       agent: output ? resolve(output.agentId) ?? output.agentId : node ? nodeAgentLabel(node, resolve) : undefined,

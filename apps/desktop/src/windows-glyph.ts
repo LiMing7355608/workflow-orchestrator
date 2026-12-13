@@ -12,7 +12,7 @@ export interface LaunchSurface {
 }
 
 // Electron only controls its lifetime. The helper has no renderer, commands or file access API.
-export function openNativeGlyph(onVisible: () => void, onEnd: () => void): LaunchSurface | undefined {
+export function openNativeGlyph(): LaunchSurface | undefined {
   const path = join(app.isPackaged ? process.resourcesPath : __dirname, 'launch-glyph.exe');
   if (!existsSync(path)) return undefined;
   const size = Math.round(launchSize * screen.getPrimaryDisplay().scaleFactor);
@@ -20,12 +20,12 @@ export function openNativeGlyph(onVisible: () => void, onEnd: () => void): Launc
   let visible = false, closed = false, output = '';
   const end = () => {
     if (closed) return;
-    closed = true; visible = false; onEnd();
+    closed = true; visible = false;
   };
   child.stdin.on('error', () => {}); // Closing simultaneously with the child is harmless.
   child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
     output = (output + chunk).slice(-128);
-    if (!closed && !visible && output.includes('VISIBLE')) { visible = true; onVisible(); }
+    if (!closed && !visible && output.includes('VISIBLE')) { visible = true; }
   });
   child.stderr.on('data', (chunk: Buffer) => console.warn('[launch glyph]', chunk.toString().trim()));
   child.once('error', end); child.once('exit', end);

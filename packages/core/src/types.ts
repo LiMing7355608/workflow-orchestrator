@@ -208,8 +208,10 @@ export interface NodeDispatch {
   resumed: boolean;
 }
 
+type PublicationIntent = import('./execution.js').PublicationPlan & { attempt: number; fingerprint: string };
+
 export interface NodeFacts {
-  publication?: {commit: string; fingerprint: string};
+  publication?: {commit: string; fingerprint: string; prepared?: PublicationIntent};
   id: string;
   type: NodeType;
   title: string;
@@ -421,6 +423,7 @@ export type OrchestratorEvent =
   | (BaseEvent & { type: 'run.paused' })
   | (BaseEvent & { type: 'run.resumed' })
   | (BaseEvent & { type: 'run.completed' })
+  | (BaseEvent & { type: 'node.publication.prepared'; nodeId: string; intent: PublicationIntent })
   | (BaseEvent & { type: 'node.published'; nodeId: string; commit: string; fingerprint: string })
   | (BaseEvent & { type: 'node.started'; nodeId: string; restoring?: boolean; handoff?: NodeHandoff; dispatch?: NodeDispatch })
   | (BaseEvent & { type: 'node.completed'; nodeId: string; verification?: ArtifactVerification; delivery?: SavedTaskFiles; publishedCommit?: string; handoff?: NodeHandoff })
@@ -683,6 +686,8 @@ export interface RunView {
   /** 已完成节点占比，读时算 */
   progress: number;
   nodeCount: number;
+  /** Discovery only. A decision still requires the current approval from run detail. */
+  pendingApprovalNodeIds?: string[];
   specVersion: string;
   updatedAt: string;
 }
@@ -749,6 +754,8 @@ export interface EdgeView {
 }
 
 export interface EventView {
+  /** 节点的状态边界，不从模型输出或本地化展示文案推断。 */
+  lifecycle?: 'node.started' | 'node.completed' | 'node.interrupted' | 'node.reset' | 'node.failed' | 'node.artifact';
   id: string;
   at: string;
   type: 'stage' | 'agent' | 'review' | 'approval' | 'system';

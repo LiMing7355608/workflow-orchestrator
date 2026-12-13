@@ -7,7 +7,11 @@ import type { MeetingSummary } from '../../types/operations';
 import type { WorkflowRunDetail,WorkflowRunSummary } from '../../types/workflow';
 
 export type InboxEntry={id:string;kind:'draft'|'approval'|'meeting'|'acceptance';title:string;evidence:string;href:string;at:string};
-export const inboxCandidate=(r:WorkflowRunSummary)=>r.status!=='completed'&&(r.status==='waiting_for_boss'||!!r.artifactGate);
+const parallelApproval = (r: WorkflowRunSummary) => r.status === 'running' && Boolean(r.pendingApprovalNodeIds?.length);
+export const inboxCandidate = (r: WorkflowRunSummary) =>
+  r.status !== 'completed' && (r.status === 'waiting_for_boss' || parallelApproval(r) || !!r.artifactGate);
+// A branch can change at the same timestamp as another branch's approval.
+const revision = (r: WorkflowRunSummary) => JSON.stringify([r.updatedAt, r.status, r.pendingApprovalNodeIds]);
 export function inboxEntries(runs:WorkflowRunSummary[],details:Record<string,WorkflowRunDetail>,meetings:MeetingSummary[]):InboxEntry[]{
  const entries:InboxEntry[]=[];
  for(const m of meetings)if(m.needsAdjudication===true)entries.push({id:'meeting:'+m.id,kind:'meeting',title:m.title,evidence:'第 '+m.round+' 轮正在等待人工裁决。',href:'/meetings/'+encodeURIComponent(m.id)+'?tab=adjudication',at:m.updatedAt});
@@ -23,7 +27,10 @@ export function inboxEntries(runs:WorkflowRunSummary[],details:Record<string,Wor
   if(!d&&r.status==='waiting_for_boss')entries.push({id:'approval:'+r.id,kind:'approval',title:r.title,evidence:'运行状态为等待人工决定；节点详情尚未读取。',href:base,at:r.updatedAt});
   for(const n of d?.nodes??[]){
    const link=base+'&node='+encodeURIComponent(n.id);
-   if(n.type==='approval'&&n.status==='waiting_approval')entries.push({id:'approval:'+r.id+':'+n.id,kind:'approval',title:n.title,evidence:r.title+' · 需要人工批准或退回。',href:link,at:r.updatedAt});
+   if (n.status === 'waiting_approval' && (r.status === 'waiting_for_boss' ||
+     (r.status === 'running' && r.pendingApprovalNodeIds?.includes(n.id)))) {
+     entries.push({id:'approval:'+r.id+':'+n.id,kind:'approval',title:n.title,evidence:r.title+' · 需要人工批准或退回。',href:link,at:r.updatedAt});
+   }
    if(n.status!=='failed'||!n.verification)continue;
    const state=artifactEvidenceState(n,r.artifactGate,r.artifactExpectation);
    if(state!=='failed'&&state!=='unavailable')continue;
@@ -42,7 +49,7 @@ export function WorkbenchInbox({runs,live}:{runs:WorkflowRunSummary[];live:boole
  const [refresh,setRefresh]=useState(0);
  useEffect(()=>{if(!live)return;const timer=window.setInterval(()=>{if(!document.hidden)setRefresh(x=>x+1)},30000);return()=>clearInterval(timer)},[live]);
  useEffect(()=>{if(!live)return;const controller=new AbortController();void fetchMeetings(controller.signal).then(ms=>{if(!controller.signal.aborted)setMeetings(ms)});return()=>controller.abort()},[live,refresh]);
- const key=JSON.stringify((live?runs:[]).filter(inboxCandidate).map(r=>[r.id,r.updatedAt]).sort());
+ const key=JSON.stringify((live?runs:[]).filter(inboxCandidate).map(r=>[r.id,revision(r)]).sort());
  useEffect(()=>{let cancelled=false;const pairs=JSON.parse(key) as [string,string][];if(!live)return;
   const todo=pairs.filter(([id,at])=>records[id]?.at!==at);setLoading(todo.length>0);setMiss(false);
   async function check(){const result:typeof records={};let unavailable=false;for(let i=0;i<todo.length&&!cancelled;i+=3){
@@ -52,11 +59,12 @@ export function WorkbenchInbox({runs,live}:{runs:WorkflowRunSummary[];live:boole
  // Cache only identical run revisions; this effect deliberately reacts to the server's id/time snapshot.
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[key,live,refresh]);
- const details=Object.fromEntries(runs.flatMap(r=>{const cached=records[r.id];return cached&&cached.at===r.updatedAt?[[r.id,cached.detail]]:[]}));
+ const details=Object.fromEntries(runs.flatMap(r=>{const cached=records[r.id];return cached&&cached.at===revision(r)?[[r.id,cached.detail]]:[]}));
+ const pendingRead = live && runs.some(r => inboxCandidate(r) && !details[r.id]) && !miss;
  const entries=live?inboxEntries(runs,details,meetings??[]):[];
  const unavailable = miss || meetings === null;
  const message = !live ? '工作区离线，恢复连接后查看待办。'
-   : loading || meetings === undefined ? '正在更新待办…'
+   : loading || pendingRead || meetings === undefined ? '正在更新待办…'
    : unavailable ? '部分待办暂时无法读取。'
    : entries.length ? null : '暂无待处理事项';
  return (
@@ -64,7 +72,7 @@ export function WorkbenchInbox({runs,live}:{runs:WorkflowRunSummary[];live:boole
     <header className="studio-panel-heading">
       <h2>需要确认</h2>
       <span className="workbench-count">
-        {!live || loading || !meetings || unavailable ? (entries.length ? '已读取 ' + entries.length + ' 项' : '—') : entries.length + ' 项待处理'}
+        {!live || loading || pendingRead || !meetings || unavailable ? (entries.length ? '已读取 ' + entries.length + ' 项' : '—') : entries.length + ' 项待处理'}
       </span>
     </header>
     {entries.length > 0 && <ul>
@@ -86,7 +94,7 @@ export function WorkbenchInbox({runs,live}:{runs:WorkflowRunSummary[];live:boole
     {entries.length > 5 && <button type="button" className="workbench-more" aria-expanded={more}
       onClick={() => setMore(!more)}>{more ? '收起' : '查看全部 ' + entries.length + ' 项'}</button>}
     {message && <div role="status" className="workbench-empty">
-      {live && meetings && !loading && !unavailable && <CircleCheck aria-hidden="true" />}
+      {live && meetings && !loading && !pendingRead && !unavailable && <CircleCheck aria-hidden="true" />}
       <span>{message}</span>
       {live && unavailable && !loading && <button type="button" className="workbench-more"
         onClick={() => setRefresh(x => x + 1)}>重新读取</button>}

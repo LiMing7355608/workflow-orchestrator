@@ -181,6 +181,33 @@ describe('GET /api/runs/:id/nodes/:nodeId/artifact', () => {
 });
 
 describe('GET /api/runs/:id/nodes/:nodeId/events', () => {
+  it('只读历史按日志顺序切分同毫秒重置，不暴露旧输出或执行人，不改变默认事件接口', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'orchestrator-timeline-'));
+    tempDirs.push(root);
+    const { app, store } = await buildApp({ logPath: join(root, 'events.jsonl'), catalog: [], logger: false });
+    const nodeId = 'impl-account';
+    const url = `/api/runs/${SEED_RUN_ID}/nodes/${nodeId}/events`;
+    const common = { runId: SEED_RUN_ID, nodeId, at: '2028-01-01T00:00:00.000Z' };
+    try {
+      await store.emitAll([
+        { ...common, type: 'node.started' },
+        { ...common, type: 'agent.output', kind: 'text', agentId: 'hidden-agent', chunk: 'hidden-output' },
+        { ...common, type: 'node.failed', reason: 'hidden-error' },
+        { ...common, type: 'node.reset', reason: 'retry' },
+        { ...common, type: 'node.started' },
+      ]);
+      const before = (await app.inject({ method: 'GET', url })).json();
+      const result = await app.inject({ method: 'GET', url: url + '?scope=before-reset' });
+      expect(result.statusCode).toBe(200);
+      const { states, overlap } = result.json();
+      expect(states.slice(-2).map((s: { lifecycle: string }) => s.lifecycle)).toEqual(['node.started', 'node.failed']);
+      expect(result.body).not.toContain('hidden-');
+      expect(overlap).toEqual(before.slice(-5, -2).map((s: { id: string }) => s.id));
+      expect(before.at(-1).lifecycle).toBe('node.started');
+      expect((await app.inject({ method: 'GET', url })).json()).toEqual(before);
+    } finally { await app.close(); }
+  });
+
   it('只返回该节点的事件', async () => {
     const { app } = await createFixture();
 

@@ -18,6 +18,13 @@ describe('workbench focus', () => {
     expect(c).toMatchObject({title:'恢复待核验',target:'events'});
     expect(c.detail).toContain('第 12 行');
   });
+  it('locates a contradictory completion by event ordinal, never by a fictitious file line', () => {
+    const cue = runCue({ status: 'paused', nodes: [node('a', 'running')],
+      recoveryIssue: { kind: 'inconsistent-completion', eventNumber: 6 } });
+    expect(cue).toMatchObject({ title: '恢复待核验', target: 'events', tone: 'warning' });
+    expect(cue.detail).toContain('第 6 条运行事件');
+    expect(cue.detail).not.toContain('第 6 行');
+  });
   it('never prompts to approve a paused or completed run', () => {
     for (const status of ['paused', 'completed'] as const)
       expect(runCue({status,nodes:[node('old','waiting_approval')]}).target).not.toBe('node');

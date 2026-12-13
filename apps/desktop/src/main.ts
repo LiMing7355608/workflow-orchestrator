@@ -226,19 +226,16 @@ ipcMain.handle('orchestrator:setSidebarWidth', (event, value: unknown) => {
   renameSync(path + '.tmp', path);
 });
 
-let splashShownAt = 0;
-let launchReady: Promise<void> = Promise.resolve();
 const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 // Let the compositor animate the already-laid-out workbench. The native surface
 // changes opacity only at the handoff, never once per animation frame.
 async function revealWorkbench(win: BrowserWindow, splash: LaunchSurface) {
   const reduced = await win.webContents.executeJavaScript("matchMedia('(prefers-reduced-motion: reduce)').matches").catch(() => true);
-  if (!reduced && !splashShownAt) await Promise.race([launchReady, delay(750)]);
-  if (!reduced && splashShownAt) await delay(Math.max(0, 650 - (Date.now() - splashShownAt)));
+  // Never hold a ready workbench for an animation or a late glyph process.
   if (win.isDestroyed() || quittingOnPurpose) return;
   const finishSplash = () => { if (!splash.isDestroyed()) splash.destroy(); };
-  if (process.platform !== 'win32' || reduced || !splashShownAt) {
+  if (process.platform !== 'win32' || reduced || splash.isDestroyed() || !splash.isVisible()) {
     win.show();
     if (!reduced && process.platform !== 'win32') win.webContents.send('orchestrator:launch-reveal');
     finishSplash(); return;
@@ -266,11 +263,8 @@ async function revealWorkbench(win: BrowserWindow, splash: LaunchSurface) {
 
 function openLaunchWindow(): LaunchSurface {
   if (process.platform === 'win32') {
-    let ready!: () => void;
-    launchReady = new Promise<void>(resolve => { ready = resolve; });
-    const native = openNativeGlyph(() => { splashShownAt = Date.now(); ready(); }, ready);
+    const native = openNativeGlyph();
     if (native) { startupWindow = native; return native; }
-    ready();
     return { isDestroyed: () => true, isVisible: () => false, destroy() {}, focus() {} };
   }
   const splash = new BrowserWindow({
@@ -293,15 +287,9 @@ function openLaunchWindow(): LaunchSurface {
   startupWindow = splash;
   splash.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   splash.webContents.on('will-navigate', (event) => event.preventDefault());
-  let resolveReady!: () => void;
-  launchReady = new Promise<void>(resolve => { resolveReady = resolve; });
-  splash.once('closed', resolveReady);
-  splash.webContents.once('did-fail-load', resolveReady);
   splash.once('ready-to-show', () => {
-    resolveReady();
     if (splash.isDestroyed() || mainWindow?.isVisible()) return;
     splash.showInactive();
-    splashShownAt = Date.now();
   });
   splash.on('closed', () => {
     if (startupWindow === splash) startupWindow = undefined;
