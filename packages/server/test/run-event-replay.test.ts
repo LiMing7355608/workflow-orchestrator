@@ -21,4 +21,20 @@ describe('bounded SSE cursor', () => {
     stream.append('x'.repeat(220));
     expect(stream.resume(start)[0]).toContain('"reset":true');
   });
+  it('reclaims the retired bytes, keeps unrelated IDs and still resets genuinely evicted cursors', () => {
+    const stream = new RunEventReplay(3, 320);
+    const start = id(stream.checkpoint());
+    const removed = stream.append('a'.repeat(140), 'a');
+    const kept = stream.append('b', 'b');
+    stream.forgetRun('a');
+    stream.forgetRun('a');
+    const tombstone = stream.append('deleted', 'a');
+    const next = stream.append('c', 'c');
+    expect(stream.resume(start)).toEqual([kept,tombstone,next]);
+    expect(stream.resume(id(removed))).toEqual([kept,tombstone,next]);
+    stream.append('d', 'd');
+    stream.forgetRun('c');
+    expect(stream.resume(start)[0]).toContain('"reset":true');
+    expect(stream.resume(id(kept))[0]).toBe(tombstone);
+  });
 });

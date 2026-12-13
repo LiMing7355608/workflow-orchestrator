@@ -12,6 +12,12 @@ describe('workbench focus', () => {
     const c = runCue({ status:'waiting_for_boss', nodes:[node('worker','running'),node('gate','waiting_approval')] });
     expect(c).toMatchObject({ target:'node', nodeId:'gate' });
   });
+  it('routes a held run to readable history, never to resume or approve', () => {
+    const c = runCue({status:'paused',nodes:[node('gate','waiting_approval')],
+      recoveryIssue:{shard:'events.1.jsonl',line:12,kind:'invalid-record'}});
+    expect(c).toMatchObject({title:'恢复待核验',target:'events'});
+    expect(c.detail).toContain('第 12 行');
+  });
   it('never prompts to approve a paused or completed run', () => {
     for (const status of ['paused', 'completed'] as const)
       expect(runCue({status,nodes:[node('old','waiting_approval')]}).target).not.toBe('node');

@@ -44,7 +44,7 @@ export function RunRecordRow({ run, onDelete, deleting, demo = false }: {
         </p>
       </div>
 
-      <RunStatusBadge status={run.status} />
+      <RunStatusBadge status={run.status} recoveryHold={Boolean(run.recoveryIssue)} />
 
       <div className="max-[1100px]:hidden">
         <span className="inline-flex items-center rounded-md border border-line bg-subtle/60 px-2 py-0.5 text-[10px] text-muted">

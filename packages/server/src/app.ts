@@ -483,6 +483,8 @@ function filesInDiff(diff: string): string[] {
 export async function buildApp(options: AppOptions): Promise<AppContext> {
   const app = Fastify({ logger: resolveLogger(options.logger) });
   const deletingRuns = new Set<string>();
+  const recoveryMessage = '运行日志待核验。可以查看已保存的历史，但不能继续、重跑或修改这次运行。';
+  const recoveryConflict = { error: 'run_recovery_required', message: recoveryMessage };
   const mutationCounts = new Map<string, number>();
   const resetRequests = new Map<string, number>();
   const resetting = new Set<string>();
@@ -494,6 +496,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const handle = route.handler;
     route.handler = async function (request, reply) {
       const { id } = request.params as { id: string };
+      if (store.recoveryIssue(id)) return reply.code(409).send(recoveryConflict);
       if (deletingRuns.has(id)) return reply.code(409).send({ message: '正在删除这个运行。' });
       const reset = route.url === resetRoute;
       if (!reset && resetting.has(id)) return reply.code(409).send({ message:'正在重置节点，请稍后重试。' });
@@ -1100,7 +1103,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
    */
   function buildAdvanceDeps(signal?: AbortSignal): AdvanceDeps {
     return {
-      getRun: (id) => store.snapshot.runs[id],
+      getRun: (id) => store.recoveryIssue(id) ? undefined : store.snapshot.runs[id],
       emit: (event) => store.emit(event),
       readExpectedField,
       saveTaskFiles: async (run, node, cwd, commit) => {
@@ -1216,7 +1219,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   async function advance(runId: string): Promise<void> {
     // 已有链路在推进：直接返回，不排队等它——与改造前一致。
     // 复用它等于把「这一轮」交给已经在跑的那一轮，重复派发才是真问题。
-    if (advancing.has(runId)) {
+    if (store.recoveryIssue(runId) || advancing.has(runId)) {
       return;
     }
     await startAdvance(runId).done;
@@ -2277,9 +2280,14 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
    * 运行读取
    * ---------------------------------------------------------------- */
 
+  function recoveryView<T extends { status: string }>(id: string, view: T) {
+    const recoveryIssue = store.recoveryIssue(id);
+    return recoveryIssue ? { ...view, status: 'paused' as const, recoveryIssue } : view;
+  }
+
   app.get('/api/runs', async () => {
     return Object.values(store.snapshot.runs)
-      .map(deriveRunView)
+      .map(run => recoveryView(run.id, deriveRunView(run)))
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
   });
 
@@ -2325,6 +2333,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
 
   app.delete<{ Params: { id: string }; Querystring: { sessionCleanup?: string } }>('/api/runs/:id', async (request, reply) => {
     const runId = request.params.id;
+    if (store.recoveryIssue(runId)) return reply.code(409).send(recoveryConflict);
     const run = store.snapshot.runs[runId];
     if (!Object.hasOwn(store.snapshot.runs, runId) || !run || !runIdSchema.safeParse(runId).success) {
       return reply.code(404).send({ error: 'run_not_found', message: '未找到这条运行。' });
@@ -2696,6 +2705,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   app.get<{ Params: { id: string } }>('/api/runs/:id', async (request, reply) => {
     const run = store.snapshot.runs[request.params.id];
     if (!run) {
+      if (store.recoveryIssue(request.params.id)) return reply.code(409).send(recoveryConflict);
       const workspaceRoot = store.projectWorkspace(request.params.id);
       if (workspaceRoot) {
         return reply.code(409).send({ error: 'run_workspace_unavailable', workspaceRoot });
@@ -2704,7 +2714,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }
     const planner = run.plannerAgentId ? findAgent(run.plannerAgentId, catalog) : undefined;
     return {
-      ...deriveRunDetailWithIds(run, runEvents(run.id), resolveAgent),
+      ...recoveryView(run.id, deriveRunDetailWithIds(run, runEvents(run.id), resolveAgent)),
       ...(run.plannerAgentId && { coordinator: {
         agentId: run.plannerAgentId,
         agentLabel: planner?.label ?? run.plannerAgentId,
@@ -2920,6 +2930,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if(input.artifactGate)input.requireDeliverables=true;
     const parent = input.iterateFrom ? store.snapshot.runs[input.iterateFrom] : undefined;
     if (input.iterateFrom) {
+      if (store.recoveryIssue(input.iterateFrom)) return reply.code(409).send(recoveryConflict);
       if (!parent) return reply.code(404).send({ message: '找不到上一版运行。' });
       if (input.specId || input.templateId || input.sourceMeetingId || input.dag !== undefined || input.workspaceRoot !== undefined ||
           !input.goal.trim()) return reply.code(400).send({ message: '迭代必须填写新需求，且不能覆盖来源项目目录或混用其他规格。' });
@@ -3199,8 +3210,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   });
   registerRetryReceipts(app,retryReceipts,({id,nodeId})=>Object.hasOwn(store.snapshot.runs,id)&&Object.hasOwn(store.snapshot.runs[id]!.nodes,nodeId));
   const previewSelected=(run:RunFacts,id:string)=>retryPreview(store.snapshot,run,id,
-    advancing.has(run.id)||retrying.has(run.id)||[id,...downstreamIds(run,id)].some(n=>resetHasWorker(run,n)));
+    advancing.has(run.id)||retrying.has(run.id)||[id,...downstreamIds(run,id)].some(n=>resetHasWorker(run,n)),
+    'retry',findAgent(run.nodes[id]?.agentId,catalog));
   app.get<{Params:{id:string;nodeId:string}}>('/api/runs/:id/nodes/:nodeId/retry-preview',async (request,reply)=>{
+    if (store.recoveryIssue(request.params.id)) return reply.code(409).send(recoveryConflict);
     const run=store.snapshot.runs[request.params.id];
     if(!run) return reply.code(404).send({error:'run_not_found'});
     if(!Object.hasOwn(run.nodes,request.params.nodeId)) return reply.code(404).send({error:'node_not_found'});
@@ -3644,6 +3657,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     [nodeId,...downstreamIds(run,nodeId)].some(id=>resetHasWorker(run,id));
   app.get<{ Params:{id:string;nodeId:string} }>(resetRoute+'-preview', async (request,reply)=>{
     const {id,nodeId}=request.params;
+    if (store.recoveryIssue(id)) return reply.code(409).send(recoveryConflict);
     if (!Object.hasOwn(store.snapshot.runs,id)) return reply.code(404).send({error:'run_not_found'});
     const run=store.snapshot.runs[id]!;
     if (!Object.hasOwn(run.nodes,nodeId)) return reply.code(404).send({error:'node_not_found'});
@@ -4161,9 +4175,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const stopBroadcast = store.bus.subscribe((event: OrchestratorEvent) => {
     if (event.type === 'role.preview') return; // Broadcast as a bounded role snapshot, not workflow activity.
     const run = store.snapshot.runs[event.runId];
+    // RunStore publishes the tombstone only after durable removal. Retire prior
+    // frames now, not at DELETE start (a refused cleanup must stay replayable).
+    if (event.type === 'run.deleted') replayStream.forgetRun(event.runId);
+    else if (!run && store.wasDeleted(event.runId)) return;
     const view = run ? deriveEventsWithIds(run, [event], resolveAgent)[0] : undefined;
     if (event.type === 'agent.output' && (!view || view.kind === 'thinking' || event.kind === 'thinking')) return;
-    const wire = replayStream.append({ runId: event.runId, event: view, raw: event });
+    const wire = replayStream.append({ runId: event.runId, event: view, raw: event }, event.runId);
     for (const response of eventStreams) writeFrame(response, wire);
   });
   app.addHook('preClose', async () => {
@@ -4242,6 +4260,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
 
     let recovered = 0;
     for (const [runId, run] of Object.entries(store.snapshot.runs)) {
+      if (store.recoveryIssue(runId)) continue;
       for (const nodeId of run.nodeOrder) {
         const node = run.nodes[nodeId];
         if (!node || node.startedAt === undefined || node.finishedAt !== undefined) {
@@ -4273,6 +4292,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     let pausedRuns = 0;
     let interruptedPlans = 0;
     for (const [runId, run] of Object.entries(store.snapshot.runs)) {
+      if (store.recoveryIssue(runId)) continue;
       if (run.pausedAt !== undefined || run.completedAt !== undefined ||
           ['waiting_for_boss', 'failed'].includes(deriveRunStatus(run))) {
         continue;
@@ -4329,6 +4349,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     recoveredNodes: recovery.recovered,
     pausedRuns: recovery.pausedRuns,
     interruptedPlans: recovery.interruptedPlans,
+    recoveryHeldRuns: store.heldRunCount,
+    legacyJournalIssues: store.legacyJournalIssues,
   }));
 
   /**
