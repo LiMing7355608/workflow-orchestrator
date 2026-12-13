@@ -226,6 +226,29 @@ try {
   }
 
 
+  if (process.argv.includes('after') && process.env.WORKFLOW_CANVAS_CAPTURE_ONLY !== '1') {
+    const saved = await fetch(base+'/api/runs/'+graphId+'/workflow-template',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:'并行与汇合 · 桌面预览'})});
+    assert.equal(saved.status,201,'could not save completed fixture as a template');
+    const template = await saved.json();
+    const before = await (await fetch(base+'/api/runs')).text();
+    await cdp('Page.navigate',{url:base+'/new?template='+encodeURIComponent(template.id)});
+    await until(()=>has('[data-template-preview][aria-label="模板预览"]'),'template preview did not load');
+    const layer=(id)=>evaluate('document.querySelector('+JSON.stringify('[data-template-node="'+id+'"]')+')?.parentElement?.parentElement?.firstElementChild?.textContent');
+    assert.equal(await layer('core'),'第 1 层');
+    assert.equal(await layer('render'),'第 1 层');
+    assert.equal(await layer('assemble'),'第 2 层');
+    assert.equal(await layer('review'),'第 3 层');
+    assert.equal(await layer('approve'),'第 4 层');
+    assert(await click('[data-template-node="review"] summary'));
+    await until(()=>hasText('前置任务：组装入口与交互、实现浏览器验收'),'exact prerequisites were not shown');
+    assert(await hasText('未记录验收条件'),'unknown acceptance was not shown');
+    assert(await evaluate('[...document.querySelectorAll("button")].some(b=>b.textContent.trim()==="创建模板草案"&&b.disabled)'),
+      'template could submit without choosing its workspace');
+    assert.equal(await (await fetch(base+'/api/runs')).text(),before,'read-only preview created an unexpected run');
+    console.log('UI_PAGE_OK template-preview');
+  }
+
   const response=await fetch(base+'/api/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:'本地视觉验收 · 多 Agent 协作',goal:'实现本地桌面任务清单并添加验收检查',workspaceRoot:project})});
   if(response.status!==201)throw Error('mock workflow create failed: '+response.status+' '+(await response.text()).slice(0,450));
   const run=await response.json();
