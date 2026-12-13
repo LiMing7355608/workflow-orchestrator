@@ -1,11 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { moveNavigationMarker } from './nav-motion';
 import { BrandMark } from './BrandMark';
-import { Activity, CircleCheck, CirclePause, FilePenLine, Hand, OctagonAlert, Plus, Search } from 'lucide-react';
+import { Activity, CircleCheck, CirclePause, FilePenLine, Hand, Inbox, OctagonAlert, Plus, Search } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { buttonStyles } from '../ui/Button';
 import { cn } from '../../lib/cn';
-import { fetchRuns } from '../../lib/api';
 import type { WorkflowRunSummary } from '../../types/workflow';
 import { matchesNavigation, navigation } from './navigation';
 
@@ -16,17 +15,15 @@ const recentStatus = {
   completed: [CircleCheck, '已完成'], paused: [CirclePause, '已暂停'], draft: [FilePenLine, '草稿'],
 } as const;
 
-export function Sidebar({ openShortcuts }: { openShortcuts: () => void }) {
+export function Sidebar({ openShortcuts, openInbox, inboxCount, runs }: {
+  openShortcuts: () => void;
+  openInbox?: () => boolean;
+  inboxCount?: number;
+  runs: WorkflowRunSummary[];
+}) {
   const { pathname } = useLocation();
   const navRef = useRef<HTMLElement>(null);
-  const [recent, setRecent] = useState<WorkflowRunSummary[]>([]);
-  useEffect(() => {
-    let active = true;
-    void fetchRuns().then((runs) => {
-      if (active) setRecent((runs ?? []).slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 4));
-    }).catch(() => { if (active) setRecent([]); });
-    return () => { active = false; };
-  }, [pathname]);
+  const recent=useMemo(() => [...runs].sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0,4), [runs]);
   const previousMarker = useRef<HTMLElement | null>(null);
   const flight = useRef<Animation>();
   const section = navigation.flatMap((group) => group.items).find(({ to }) => matchesNavigation(pathname, to))?.to;
@@ -59,6 +56,13 @@ export function Sidebar({ openShortcuts }: { openShortcuts: () => void }) {
         <span className="studio-nav-label">快速跳转</span>
         <kbd aria-hidden="true">Ctrl K</kbd>
       </button>
+      {openInbox && <button type="button" className="studio-quick-trigger" aria-haspopup="dialog"
+        aria-label="全局待处理" title={inboxCount === undefined ? '全局待处理 · 状态待确认' : '全局待处理 · ' + inboxCount + ' 项'}
+        onClick={openInbox}>
+        <Inbox className="size-4 shrink-0" aria-hidden="true" />
+        <span className="studio-nav-label">待处理</span>
+        {inboxCount !== undefined && inboxCount > 0 && <span className="global-inbox-count" aria-hidden="true">{inboxCount}</span>}
+      </button>}
     </div>
     <nav ref={navRef} className="studio-nav" aria-label="主导航">
       {navigation.map((group) => <div key={group.label} role="group" aria-label={group.label} className="studio-nav-group">

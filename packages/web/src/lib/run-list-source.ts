@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { seedRuns } from '../data/seed';
 import type { WorkflowRunSummary } from '../types/workflow';
@@ -8,14 +8,25 @@ import { useLiveRefresh } from './use-api';
 type Snapshot = { runs: WorkflowRunSummary[]; at: number };
 let lastLocalSnapshot: Snapshot | undefined;
 
-export function useRunListSource() {
+type RunList = {
+  runs: WorkflowRunSummary[];
+  source: 'live' | 'offline' | 'checking' | 'demo';
+  lastReadAt?: number;
+  reload: () => Promise<void>;
+  path: (path: string) => string;
+};
+
+export const RunListContext = createContext<RunList | null>(null);
+
+export function useRunListSource(): RunList {
+  const shared = useContext(RunListContext);
   const [params] = useSearchParams();
   const demo = params.get('demo') === '1';
   const [snapshot, setSnapshot] = useState(lastLocalSnapshot);
   const [state, setState] = useState<'checking' | 'live' | 'offline'>('checking');
   const generation = useRef(0);
   const reload = useCallback(async () => {
-    if (demo) return;
+    if (demo || shared) return;
     const version = ++generation.current;
     const runs = await fetchRuns();
     if (version !== generation.current) return;
@@ -27,10 +38,10 @@ export function useRunListSource() {
     lastLocalSnapshot = next;
     setSnapshot(next);
     setState('live');
-  }, [demo]);
+  }, [demo, shared]);
 
   useEffect(() => {
-    if (!demo) {
+    if (!demo && !shared) {
       setState('checking');
       setSnapshot(lastLocalSnapshot);
       void reload();
@@ -38,9 +49,9 @@ export function useRunListSource() {
       const timer = window.setInterval(() => { if (!document.hidden) void reload(); }, 15_000);
       return () => { generation.current++; window.clearInterval(timer); };
     }
-  }, [demo, reload]);
-  useLiveRefresh(!demo && state !== 'checking', reload);
-  return {
+  }, [demo, reload, shared]);
+  useLiveRefresh(!shared && !demo && state !== 'checking', reload);
+  return shared ?? {
     runs: demo ? seedRuns : snapshot?.runs ?? [],
     source: demo ? 'demo' as const : state,
     lastReadAt: demo ? undefined : snapshot?.at,

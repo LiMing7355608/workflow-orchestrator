@@ -325,8 +325,9 @@ export function fetchRuns(): Promise<WorkflowRunSummary[] | null> {
 
 export function fetchRunDetail(
   runId: string,
+  signal?: AbortSignal,
 ): Promise<WorkflowRunDetail | null> {
-  return requestJson<WorkflowRunDetail>(`/api/runs/${encodeURIComponent(runId)}`);
+  return requestJson<WorkflowRunDetail>(`/api/runs/${encodeURIComponent(runId)}`, { signal });
 }
 
 export function fetchRunDetailState(runId: string) {

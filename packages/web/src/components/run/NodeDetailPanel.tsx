@@ -13,6 +13,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
+import { AttemptHistory } from './AttemptHistory';
+import { NodeCallLog } from './NodeCallLog';
+import { deliveryReviewNodes } from './DeliveryReviewDesk';
 import {
   decideApproval,
   sendNodeMessage, nodeMessageStatus, stopNodeMessage,
@@ -55,6 +59,9 @@ import { NodeRetryPreviewButton, NodeRetryReceiptHistory } from './NodeRetryPrev
  * - 挂载即锁定 body 滚动、把焦点收进面板、卸载时还给触发元素。浮层打开还
  *   能滚动背后页面，是最容易被误操作的一种破绽。
  */
+
+const nodeSections = [['overview','任务概览'], ['execution','执行记录'], ['delivery','交付证据']] as const;
+type NodeSection = typeof nodeSections[number][0];
 
 export interface NodeDetailPanelProps {
   run: WorkflowRunDetail;
@@ -112,6 +119,10 @@ function PanelSurface({
   const [approvalNotice,setApprovalNotice] = useState<{nodeId:string;message:string}>();
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const scope = JSON.stringify([run.id,node.id]);
+  const [section, setSection] = useState<{scope:string; key: NodeSection}>();
+  const activeSection = section?.scope === scope ? section.key : 'overview';
   // 入场淡入用：首帧透明、下一帧补上，靠 CSS transition 完成，不起动画库
   const [entered, setEntered] = useState(false);
 
@@ -207,7 +218,7 @@ function PanelSurface({
           entered ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0',
         )}
       >
-                <header className="shrink-0 border-b border-line px-5 pb-3 pt-4">
+        <header className="shrink-0 border-b border-line px-5 pb-3 pt-4">
           <div className="flex items-center gap-2">
             <span
               className={cn(
@@ -244,7 +255,21 @@ function PanelSurface({
           </h2>
         </header>
 
-        <div className="flex-1 overflow-y-auto workspace-scroll min-h-0">
+        <nav aria-label="节点详情分区" className="flex shrink-0 flex-wrap gap-1 border-b border-line bg-subtle/40 px-5 py-1.5">
+          {nodeSections.map(([key,label]) => <button key={key} type="button" aria-pressed={activeSection===key}
+            onClick={() => {
+              if (key !== activeSection) {
+                setSection({scope,key});
+                if (bodyRef.current) bodyRef.current.scrollTop = 0;
+              }
+            }}
+            className={cn('rounded-md px-2.5 py-1.5 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
+              activeSection===key ? 'bg-surface font-semibold text-accent ring-1 ring-line' : 'text-muted hover:bg-surface hover:text-ink')}>
+            {label}
+          </button>)}
+        </nav>
+        <div ref={bodyRef} className="flex-1 overflow-y-auto workspace-scroll min-h-0">
+          <section aria-label="任务概览" hidden={activeSection !== 'overview'}>
           <div className="px-5 pt-3 pb-2 space-y-3">
             {queueWait && <div className="rounded-xl border border-line bg-subtle px-3 py-2 text-xs text-muted [overflow-wrap:anywhere]">
               {queueWait.reason === 'write' ? <>
@@ -263,7 +288,7 @@ function PanelSurface({
               {node.interruptedAt && '继续时先核对工作区和输入，匹配后直接恢复交付，无需重复调用模型。'}
             </div>}
             <NodeDispatchCard node={node} />
-            <NodeArtifactEvidence node={node} gate={run.artifactGate} expectation={run.artifactExpectation} />
+
             <NodeHandoffCard node={node} dependencies={dependencies} onSelectNode={onSelectNode} />
             <details className="rounded-lg border border-line bg-subtle/25 px-2.5 py-1.5">
               <summary className="cursor-pointer text-xs font-medium text-ink">任务要求与产物</summary>
@@ -324,14 +349,30 @@ function PanelSurface({
               </div>
             </details>
 
-            <NodeChat key={run.id + ':' + node.id} run={run} node={node} onDone={onRunChanged} />
+            <NodeChat key={scope} run={run} node={node} onDone={onRunChanged} visible={activeSection==='overview'} />
+            <NodeSubDAG node={node} run={run} onSelectNode={onSelectNode} />
+          </div>
+          </section>
+
+          {activeSection === 'delivery' && <section aria-label="交付证据" className="space-y-3 px-5 py-3">
+            <div className="rounded-xl border border-line bg-subtle/35 px-3 py-2 text-xs text-muted">
+              <p>版本差异说明改了什么；规则校验、实际行为复验和人工审批是不同的记录。</p>
+              {deliveryReviewNodes(run).some(item=>item.id===node.id) &&
+                <Link to={'/runs/' + encodeURIComponent(run.id) + '?view=plan&deliveryNode=' + encodeURIComponent(node.id)}
+                  className="mt-1 inline-block text-accent underline">前往交付验收台查看复验与审查</Link>}
+            </div>
+            <NodeArtifactEvidence node={node} gate={run.artifactGate} expectation={run.artifactExpectation} />
+            <AttemptHistory key={scope} runId={run.id} nodeId={node.id}
+              revision={JSON.stringify([node.attempts,node.status,node.finishedAt,node.publishedCommit])} historyOnly />
+          </section>}
+          {activeSection === 'execution' && <section aria-label="执行记录" className="space-y-3 px-5 py-3">
+            <NodeCallLog key={scope} runId={run.id} nodeId={node.id}
+              revision={JSON.stringify([node.attempts,node.status,node.startedAt,node.finishedAt])}/>
             {nodeEvents.some((e) => e.type === 'review' || e.type === 'approval' || (!e.kind && e.message.includes('被退回重做'))) && <section className="rounded-lg border border-line p-3 text-xs">
               <h3 className="font-semibold">审查、审批与返工记录</h3>
               {nodeEvents.filter((e) => e.type === 'review' || e.type === 'approval' || (!e.kind && e.message.includes('被退回重做'))).slice(-6).map((e) =>
                 <p key={e.id} className="mt-1 whitespace-pre-wrap">{new Date(e.at).toLocaleTimeString()} · {e.message}</p>)}
             </section>}
-
-            <NodeSubDAG node={node} run={run} onSelectNode={onSelectNode} />
 
             <section className="flex flex-col">
               <div className="flex shrink-0 items-center gap-2 px-1 text-xs font-medium text-ink mb-2">
@@ -341,7 +382,7 @@ function PanelSurface({
               </div>
               <NodeTimeline key={node.id} runId={run.id} node={node} events={nodeEvents} variant="roomy" />
             </section>
-          </div>
+          </section>}
         </div>
 
         {approvalNotice?.nodeId===node.id && <p role="alert" className="border-t border-line px-5 py-2 text-xs text-warning">{approvalNotice.message}</p>}
@@ -379,14 +420,14 @@ function MetaItem({ label, value }: { label: string; value: string }) {
 }
 
 /** 同一时刻只可能有一个节点级请求在飞。 */
-function NodeChat({ run, node, onDone }: { run: WorkflowRunDetail; node: WorkflowNode; onDone?: () => void }) {
+function NodeChat({ run, node, onDone, visible }: { run: WorkflowRunDetail; node: WorkflowNode; onDone?: () => void; visible: boolean }) {
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [includeNext, setIncludeNext] = useState(false);
   const [stopping, setStopping] = useState(false);
   const state = useApiResource(() => nodeMessageStatus(run.id, node.id), null);
-  useLiveRefresh(state.source === 'live', state.reload, {runId: run.id, refreshIntervalMs: 700});
+  useLiveRefresh(visible && state.source === 'live', state.reload, {runId: run.id, refreshIntervalMs: 700});
   const busy = pending || state.data?.pending;
   const capabilities = state.data?.capabilities;
   const canSend = !!capabilities && capabilities.mode !== 'unavailable';

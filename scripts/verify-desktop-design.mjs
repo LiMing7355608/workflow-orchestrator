@@ -16,6 +16,7 @@ await Promise.all([mkdir(profile), mkdir(data), mkdir(project)]);
 
 const graphId='run-desktop-design-fixture';
 const insightId='run-desktop-insight-fixture';
+const nodeEvidenceId='run-desktop-node-evidence';
 const historyId='run-desktop-history-fixture';
 const denseId='run-desktop-dense-workflow';
 const longId='run-desktop-layered-workflow';
@@ -48,6 +49,15 @@ await writeFile(join(data,'events.jsonl'),[
  {type:'run.created',at,runId:insightId,run:{id:insightId,title:'监控洞察 · 隔离测试',summary:'监控与用量',goal:'测试任务轴和上报覆盖',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(nodes),nodes}},
  {type:'node.completed',at,runId:insightId,nodeId:'core'},
  {type:'node.started',at,runId:insightId,nodeId:'render'},
+ {type:'run.created',at,runId:nodeEvidenceId,run:{id:nodeEvidenceId,title:'节点凭据验收',summary:'隔离的同毫秒调用',goal:'准确核对调用',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(nodes),nodes}},
+ {type:'agent.usage',at,runId:nodeEvidenceId,record:{id:'tracked-core',agentId:'claude',nodeId:'core',title:'旧记录',startedAt:at,finishedAt:at,status:'completed'}},
+ {type:'agent.usage',at,runId:nodeEvidenceId,record:{id:'tracked-render',agentId:'claude',nodeId:'render',title:'其他任务记录',startedAt:at,finishedAt:at,status:'completed'}},
+ {type:'agent.usage',at,runId:nodeEvidenceId,record:{id:'bound-core-first',agentId:'claude',nodeId:'core',title:'第一次调用',attempt:1,startedAt:at,finishedAt:at,status:'failed',outputBinding:'admission-v1'}},
+ {type:'agent.output',at,runId:nodeEvidenceId,nodeId:'core',agentId:'claude',callId:'bound-core-first',kind:'text',chunk:'仅第一次独立调用输出'},
+ {type:'agent.usage',at,runId:nodeEvidenceId,record:{id:'bound-core-second',agentId:'claude',nodeId:'core',title:'第二次调用',attempt:1,startedAt:at,finishedAt:at,status:'completed',outputBinding:'admission-v1'}},
+ {type:'agent.output',at,runId:nodeEvidenceId,nodeId:'core',agentId:'claude',callId:'bound-core-second',kind:'result',chunk:'仅第二次独立调用输出'},
+ {type:'agent.output',at,runId:nodeEvidenceId,nodeId:'core',agentId:'claude',callId:'bound-core-second',kind:'thinking',chunk:'不应出现在公开调用证据里'},
+
  {type:'agent.usage',at,runId:insightId,record:{id:'tracked-core',agentId:'dsh-sdk',nodeId:'core',title:'带上报的完成调用',startedAt:at,finishedAt:at,status:'completed',source:'dsh-sdk',tokens:{input:1280,output:20,total:1300,cacheRead:400}}},
  {type:'agent.usage',at,runId:insightId,record:{id:'tracked-render',agentId:'claude',nodeId:'render',title:'尚未上报的运行调用',startedAt:at,status:'pending'}}, {type:'run.created',at,runId:historyId,run:{id:historyId,title:'历史调用 · 隔离测试',summary:'历史分页',goal:'验证早期记录',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(nodes),nodes}},
  {type:'agent.usage',at,runId:historyId,record:{id:'old-failure',agentId:'archived-provider',nodeId:'core',title:'较早失败调用',startedAt:at,finishedAt:at,status:'failed',tokens:{total:7}}},
@@ -140,6 +150,82 @@ try {
   const screenshot=async()=>{if(!process.argv[4])return; const pic=await cdp('Page.captureScreenshot',{format:'jpeg',quality:78});await writeFile(process.argv[4],Buffer.from(pic.data,'base64'));};
   const noOverflow=()=>evaluate('document.documentElement.scrollWidth <= window.innerWidth + 2');
   await until(()=>has('main#workspace-content'),'app did not render');
+  if (process.argv.includes('after') && process.env.WORKFLOW_CANVAS_CAPTURE_ONLY !== '1' &&
+      await has('.studio-shell[data-window-chrome="windows"]')) {
+    const launcher = '[aria-label="全局待处理"]';
+    const inbox = 'dialog.global-inbox[open]';
+    await until(()=>has(launcher),'global inbox button not available');
+    for (const width of [undefined, 900]) {
+      if (width) await viewport(width, 650);
+      await evaluate('document.querySelector('+JSON.stringify(launcher)+').focus()');
+      assert(await click(launcher));
+      await until(()=>has(inbox),'global inbox did not open');
+      const geometry = await evaluate(`(() => {
+        const panel = document.querySelector('dialog.global-inbox[open]');
+        const titlebar = document.querySelector('.studio-titlebar').getBoundingClientRect();
+        const overlay = navigator.windowControlsOverlay;
+        const native = overlay?.visible ? overlay.getTitlebarAreaRect() : null;
+        const topInset = Math.max(titlebar.bottom, native ? native.y + native.height : 0);
+        return {
+          nativeHeight: native?.height ?? 0, topInset, viewportHeight: innerHeight,
+          panelTop: panel.getBoundingClientRect().top, panelBottom: panel.getBoundingClientRect().bottom,
+          buttons: ['刷新待办', '关闭待处理'].map(label => {
+            const button = panel.querySelector('[aria-label="' + label + '"]');
+            const { left, top, width, height } = button.getBoundingClientRect();
+            const x = left + width / 2, y = top + height / 2;
+            return { top, x, y, hit: button.contains(document.elementFromPoint(x, y)) };
+          }),
+        };
+      })()`);
+      if (!width) assert(geometry.nativeHeight > 0,'Windows native overlay was not measured');
+      assert(geometry.topInset > 0 && geometry.panelTop >= geometry.topInset - 1,'drawer overlaps Windows title bar');
+      assert(Math.abs(geometry.panelBottom - geometry.viewportHeight) <= 1,'drawer no longer fits viewport below title bar');
+      assert(geometry.buttons.every(button=>button.top >= geometry.topInset && button.hit),'inbox caption actions are obstructed');
+      const {x,y} = geometry.buttons[1];
+      await cdp('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',buttons:1,clickCount:1});
+      await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});
+      await until(async()=>!(await has(inbox)),'inbox close button did not receive pointer input');
+      await until(()=>evaluate('document.activeElement === document.querySelector('+JSON.stringify(launcher)+')'),'inbox did not restore focus');
+    }
+    await cdp('Emulation.clearDeviceMetricsOverride');
+    console.log('UI_PAGE_OK global-inbox-titlebar');
+  }
+
+  if (process.argv.includes('after') && process.env.WORKFLOW_CANVAS_CAPTURE_ONLY !== '1') {
+    await cdp('Page.navigate',{url:base+'/runs/'+nodeEvidenceId+'?view=graph&node=core'});
+    const dialog='[role="dialog"][aria-modal="true"]:has([aria-label="关闭节点详情"])';
+    const area=dialog+' [aria-label="节点详情分区"]';
+    await until(()=>has(area),'node detail evidence navigation did not open');
+    const section=(n)=>area+' button:nth-child('+n+')';
+    assert(await has(dialog+' [aria-label="任务概览"]:not([hidden])'));
+    assert(await click(section(2)));
+    await until(()=>has(dialog+' [data-node-call-log] summary'),'node call log did not open');
+    assert(await click(dialog+' [data-node-call-log] summary'));
+    await until(()=>has('[data-node-call="bound-core-first"] button'),'bound call not projected for this node');
+    assert(!(await has('[data-node-call="tracked-render"]')),'another node leaked into the call list');
+    assert(!(await has('[data-node-call="tracked-core"] button')),'legacy unbound call exposed an exact output button');
+    const first='[data-node-call="bound-core-first"]', second='[data-node-call="bound-core-second"]';
+    const output=' [aria-label="本次调用公开输出"]';
+    const scopedText=(selector,text)=>evaluate('document.querySelector('+JSON.stringify(selector)+')?.textContent.includes('+JSON.stringify(text)+')');
+    assert(await click(first+' button'));
+    await until(()=>scopedText(first+output,'仅第一次独立调用输出'),'first call output not found');
+    assert(!(await scopedText(first+output,'仅第二次独立调用输出')),'same-time call evidence crossed calls');
+    assert(await click(second+' button'));
+    await until(()=>scopedText(second+output,'仅第二次独立调用输出'),'second call output not found');
+    assert(!(await has(first+output)),'first call stayed open after choosing another call');
+    assert(!(await scopedText(second+output,'不应出现在公开调用证据里')),'non-public output reached evidence');
+    assert(await click(section(3)));
+    await until(()=>has(dialog+' [data-artifact-verification="unverified"]'),'missing verification was not labeled');
+    assert(await click(dialog+' [data-attempt-history] summary'));
+    await until(async()=>await hasText('没有记录到执行轮次。') || await hasText('没有可核实的版本差异'),'missing diff was not distinguished from zero changes');
+    assert(await click(section(1)));
+    await until(()=>has(dialog+' [aria-label="任务概览"]:not([hidden]) textarea'),'node chat unavailable after switching sections');
+    assert(await click(dialog+' [aria-label="关闭节点详情"]'));
+    await until(async()=>!(await has(area)),'node detail did not close');
+    console.log('UI_PAGE_OK node-evidence-inspector');
+  }
+
+
   const response=await fetch(base+'/api/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:'本地视觉验收 · 多 Agent 协作',goal:'实现本地桌面任务清单并添加验收检查',workspaceRoot:project})});
   if(response.status!==201)throw Error('mock workflow create failed: '+response.status+' '+(await response.text()).slice(0,450));
   const run=await response.json();
