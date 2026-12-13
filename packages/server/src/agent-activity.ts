@@ -4,6 +4,12 @@ import { ModelPool } from './model-pool.js';
 import { cleanTokens, collectTokens } from './token-usage.js';
 import { chooseReasoning, offerReasoning, raiseReasoning, reasoningRequest, withReasoning, type ReasoningReceipt, type ResolveReasoning } from './reasoning.js';
 
+const historyLimit = 300;
+function byEnd(a: AgentInterval, b: AgentInterval) {
+  return (a.finishedAt ?? a.startedAt).localeCompare(b.finishedAt ?? b.startedAt)
+    || a.startedAt.localeCompare(b.startedAt);
+}
+
 export interface AgentInterval {
   id: string;
   runId: string;
@@ -243,8 +249,28 @@ export class AgentActivity {
   restore(run: RunFacts, events: readonly OrchestratorEvent[]): void {
     if (run.id === 'run-collab-core' && !run.workspaceRoot) return;
     this.forget(run.id);
+    for (const entry of this.projectHistory(run, events).sort(byEnd).slice(-historyLimit)) this.intervals.set(entry.id, entry);
+    this.prune();
+  }
+
+  /** Fill gaps left by the global cap without retaining a timeline per run.
+   * Live intervals take precedence over their still-pending ledger records. */
+  entriesForRun(run: RunFacts, events: readonly OrchestratorEvent[], rows: readonly Pick<AgentUsageRow, "id">[]): AgentInterval[] {
+    const current = this.entries.filter(entry => entry.runId === run.id);
+    if (!rows.length || (run.id === 'run-collab-core' && !run.workspaceRoot)) return current;
+    const running = current.filter(entry => entry.status === 'running');
+    if (current.length - running.length >= historyLimit) return current;
+    const present = new Set(current.map(entry => entry.id));
+    if (rows.every(row => present.has(row.id))) return current;
+    const combined = new Map(this.projectHistory(run, events, false).map(entry => [entry.id, entry]));
+    for (const entry of current) combined.set(entry.id, entry);
+    const ended = [...combined.values()].filter(entry => entry.status !== 'running')
+      .sort(byEnd).slice(-historyLimit);
+    return [...ended, ...running];
+  }
+
+  private projectHistory(run: RunFacts, events: readonly OrchestratorEvent[], inferLegacy = !this.tokenLedger): AgentInterval[] {
     const calls = new Map<string, AgentInterval>();
-    const inferLegacy = !this.tokenLedger;
     const open = new Map<string, AgentInterval>();
     const matched = new Map<AgentInterval, AgentInterval>();
     const reconstructed: AgentInterval[] = [];
@@ -344,16 +370,12 @@ export class AgentActivity {
       }
     }
     // Only simulator/legacy traces without a ledger may use inferred intervals.
-    for (const entry of [...reconstructed, ...calls.values()].sort((a,b) =>
-      a.startedAt.localeCompare(b.startedAt)).slice(-300)) this.intervals.set(entry.id, entry);
-    this.prune();
+    return [...reconstructed, ...calls.values()];
   }
 
   private prune() {
-    const ended = this.entries.filter((entry) => entry.status !== 'running').sort(
-      (a, b) => (a.finishedAt ?? a.startedAt).localeCompare(b.finishedAt ?? b.startedAt),
-    );
-    for (const entry of ended.slice(0, Math.max(0, ended.length - 300))) {
+    const ended = this.entries.filter((entry) => entry.status !== 'running').sort(byEnd);
+    for (const entry of ended.slice(0, Math.max(0, ended.length - historyLimit))) {
       this.intervals.delete(entry.id);
     }
   }

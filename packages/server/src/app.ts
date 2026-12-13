@@ -2088,7 +2088,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   app.get<{ Querystring: { runId?: string; summary?: string; active?: string; usageRows?: string } }>('/api/agents/activity', async (request) => {
     const pool = baseRunner.snapshot(request.query.runId);
     const queued = new Set(pool.waiting.map(t=>JSON.stringify([t.runId,t.nodeId,t.agentId])));
-    const intervals = [...activity.entries, ...interviews.activity, ...meetings.activity]
+    const { runId, active, summary } = request.query;
+    const events = runId && active !== 'true' && summary !== 'true' ? store.eventsForRun(runId) : undefined;
+    const usage = events ? deriveTokenUsage(events) : undefined;
+    const run = events && runId && Object.hasOwn(store.snapshot.runs, runId) ? store.snapshot.runs[runId] : undefined;
+    const entries = run && events && usage ? activity.entriesForRun(run, events, usage.rows) : activity.entries;
+    const intervals = [...entries, ...interviews.activity, ...meetings.activity]
       .filter(entry => {
         if (entry.status !== 'running' || !queued.size || (entry.role !== 'meeting' && entry.role !== 'spec')) return true;
         const key = entry.role === 'meeting' ? entry.id : entry.id.slice(entry.runId.length+1);
@@ -2097,8 +2102,6 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       .filter((entry) => entry.agentId !== 'orchestrator' && (!request.query.runId || entry.runId === request.query.runId)
         && (request.query.active !== 'true' || entry.status === 'running'))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-    const usage = request.query.runId && request.query.active !== 'true' && request.query.summary !== 'true'
-      ? deriveTokenUsage(store.eventsForRun(request.query.runId)) : undefined;
     return {
       mode: runnerMode,
       ...(usage ? {tokenUsage:{...usage,rows:request.query.usageRows==='none' ? [] : usage.rows.map(row => ({...row,agentLabel:findAgent(row.agentId,catalog)?.label}))}} : {}),

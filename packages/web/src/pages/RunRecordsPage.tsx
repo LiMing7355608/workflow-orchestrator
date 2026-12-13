@@ -3,7 +3,7 @@ import { RecentInterviews } from '../components/run/RecentInterviews';
 import { Boxes, Clock, Plus, SearchX } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import './entry-surfaces.css';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { RunRecordRow } from '../components/runs/RunRecordRow';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -16,8 +16,10 @@ import { useRunListSource } from '../lib/run-list-source';
 import { usePageTitle } from '../lib/use-page-title';
 import type { RunStatus, WorkflowRunSummary } from '../types/workflow';
 
+import { rememberRunOrigin, runOrigin, useRestoreRecord, type SortKey } from '../lib/run-record-return';
+
 type StatusFilter = 'all' | RunStatus;
-type SortKey = 'updated' | 'progress' | 'nodes';
+
 type DateGroup = '今天' | '昨天' | '更早';
 
 const sortLabels: Record<SortKey, string> = {
@@ -48,7 +50,9 @@ function getDateGroup(iso: string): DateGroup {
 export function RunRecordsPage() {
   usePageTitle('运行记录');
 
-  const [query, setQuery] = useState('');
+  const { key, search } = useLocation();
+  const origin = runOrigin(key, search);
+  const [query, setQuery] = useState(origin?.query ?? '');
   const [params, setParams] = useSearchParams();
   const rawStatus = params.get('status');
   const status: StatusFilter = rawStatus && ['draft','running','waiting_for_boss','completed','paused','failed'].includes(rawStatus) ? rawStatus as RunStatus : 'all';
@@ -59,7 +63,7 @@ export function RunRecordsPage() {
       return nextParams;
     }, { replace: true });
   }
-  const [sort, setSort] = useState<SortKey>('updated');
+  const [sort, setSort] = useState<SortKey>(origin?.sort ?? 'updated');
   const [deleting, setDeleting] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<WorkflowRunSummary | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -85,6 +89,8 @@ export function RunRecordsPage() {
 
   const { runs, source, lastReadAt, reload } = useRunListSource();
   const hasData = source === 'demo' || lastReadAt !== undefined;
+
+  useRestoreRecord(origin, source !== 'checking' && hasData);
 
   async function remove(run: WorkflowRunSummary) {
     if (deleting || source !== 'live') return;
@@ -247,7 +253,15 @@ export function RunRecordsPage() {
               </div>
               <div className="divide-y divide-line">
                 {group.runs.map((run) => (
-                  <RunRecordRow key={run.id} run={run} demo={source === 'demo'} deleting={Boolean(deleting)} onDelete={source === 'live' ? () => requestDelete(run) : undefined} />
+                  <RunRecordRow
+                    key={run.id}
+                    run={run}
+                    demo={source === 'demo'}
+                    recordEntry={key}
+                    onOpen={top => rememberRunOrigin(key, { search, query, sort, runId: run.id, top })}
+                    deleting={Boolean(deleting)}
+                    onDelete={source === 'live' ? () => requestDelete(run) : undefined}
+                  />
                 ))}
               </div>
             </div>
