@@ -12,6 +12,37 @@ const groups = [
   { effect: 'preserve', label: '保持不变', detail: '不修改这些节点的现有状态。', tone: 'bg-subtle' },
 ] as const;
 
+export function RetryExecutionSummary({execution}: {execution:NonNullable<NodeRetryPreview['execution']>}) {
+  const {previous,current,inputs}=execution;
+  const labels={same:'一致',changed:'已变化',unknown:'无法比较'};
+  const modelLabel=(item:typeof current)=>item
+    ? (item.agentLabel || item.agentId)+' · '+(item.model || '未指定模型')
+    : '无记录';
+  function revision(commit:string|undefined,known:boolean) {
+    return commit ? <code title={commit}>{commit.slice(0,12)}</code> : known ? '未列入' : '无记录';
+  }
+  return <section className="mt-3 rounded-xl border border-border px-3 py-2.5 text-xs" aria-label="重跑输入核对">
+    <h3 className="font-semibold">重跑输入核对</h3>
+    <p className="!my-1.5 text-xs">使用当前规格 <strong>{execution.specVersion || '未标记'}</strong>，不是恢复旧版本。</p>
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
+      <dt className="text-muted">上次请求</dt><dd>{modelLabel(previous)}</dd>
+      <dt className="text-muted">当前设置</dt><dd>{modelLabel(current)}</dd>
+      <dt className="text-muted">模型请求</dt><dd>{labels[execution.modelChange]}</dd>
+    </dl>
+    <details className="mt-2">
+      <summary className="cursor-pointer font-medium">上游发布版本 · {labels[execution.inputChange]}</summary>
+      {!execution.previousInputsRecorded && <p className="!my-1 text-xs">上轮没有可核对的上游版本记录。</p>}
+      {!execution.currentInputsKnown && <p className="!my-1 text-xs">当前有无法核对的上游版本。</p>}
+      {!!inputs.length && <ul className="mt-1.5 max-h-32 space-y-1 overflow-auto">
+        {inputs.map(item=><li key={item.id} className="rounded-lg bg-subtle px-2 py-1 [overflow-wrap:anywhere]">
+          <strong>{item.title}</strong> · 上次 {revision(item.previousCommit,execution.previousInputsRecorded)} → 当前 {revision(item.currentCommit,execution.currentInputsKnown)}
+        </li>)}
+      </ul>}
+      {!inputs.length && execution.currentInputsKnown && <p className="!my-1 text-xs">当前没有已发布的上游提交。</p>}
+    </details>
+  </section>;
+}
+
 export function RetryScopeSummary({ preview }: { preview: NodeRetryPreview }) {
   return <div className="mt-3 space-y-2" aria-label="影响范围">
     {!!preview.supersededApprovals && <p className="text-xs text-warning">同时撤销 {preview.supersededApprovals} 个待审批请求。</p>}
@@ -172,6 +203,7 @@ export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled, reset 
       {loading && <p role="status" className="!mb-1 text-xs">正在读取影响范围…</p>}
       {error && <p role="alert" className="!mb-1 !text-danger text-xs">{error}</p>}
       {preview && !preview.allowed && <p role="status" className="!mb-1 !text-warning text-xs">{preview.blockReason || '当前状态不能'+action+'。'}</p>}
+      {!reset && preview?.execution && <RetryExecutionSummary execution={preview.execution} />}
       {preview && <RetryScopeSummary preview={preview} />}
       <div className="studio-actions mt-4 justify-end">
         <Button size="sm" variant="secondary" autoFocus onClick={close} disabled={submitting}>返回</Button>

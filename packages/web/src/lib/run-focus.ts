@@ -1,4 +1,5 @@
 import type { WorkflowRunDetail, WorkflowRunSummary } from '../types/workflow';
+import { latestFailedNode } from './failure-location';
 
 type Cue = {
   title: string; detail: string; link: string;
@@ -6,15 +7,21 @@ type Cue = {
   tone: 'normal' | 'warning' | 'danger' | 'done';
 };
 
-export function runCue(run: Pick<WorkflowRunDetail, 'status' | 'nodes' | 'planDraft' | 'planFailure'>): Cue {
+export function runCue(run: Pick<WorkflowRunDetail, 'status' | 'nodes' | 'planDraft' | 'planFailure' | 'recoveryIssue'>): Cue {
   const { nodes, status } = run;
+  if (run.recoveryIssue) {
+    const { shard, line, kind } = run.recoveryIssue;
+    const problem = kind === 'truncated-tail' ? '末尾记录截断' : kind === 'foreign-run' ? '记录不属于此运行' : '存在无效记录';
+    return { title: '恢复待核验', detail: `${shard} 第 ${line} 行${problem}。历史可读，不能继续或重跑。`,
+      link: '查看已保存事件', target: 'events', tone: 'warning' };
+  }
   const paused = status === 'paused';
   if (paused) return { title: '运行已暂停', detail: '先看停止前的记录；需要恢复时使用顶部的「继续」。', link: '看停止记录', target: 'events', tone: 'warning' };
   if (status === 'completed') return { title: '运行已结束', detail: '运行结束不代表所有验收均已实测。', link: '查看交付', target: 'plan', tone: 'done' };
   const approval = nodes.find(n => n.status === 'waiting_approval');
   if (approval) return { title: '需要你的决定', detail: approval.title, link: '查看审批节点', target: 'node', nodeId: approval.id, tone: 'warning' };
-  const failed = nodes.find(n => n.status === 'failed');
-  if (failed) return { title: '有节点受阻', detail: failed.title, link: '查看失败原因', target: 'node', nodeId: failed.id, tone: 'danger' };
+  const failed = latestFailedNode(nodes);
+  if (failed) return { title: '最近失败', detail: failed.title, link: '查看失败原因', target: 'node', nodeId: failed.id, tone: 'danger' };
   if (status === 'failed' || (!nodes.length && run.planFailure)) return { title: '拆解未完成', detail: run.planFailure?.message || '先查看事件，再决定是否重新拆解。', link: '看拆解记录', target: 'events', tone: 'danger' };
   if (!nodes.length && run.planDraft) return { title: '任务草案待核对', detail: '核对交付物、依赖与验收条件后再启动执行。', link: '核对草案', target: 'plan', tone: 'warning' };
   if (!nodes.length) return { title: '正在准备任务图', detail: '可查看规划过程，无需停留在对话窗口。', link: '看规划过程', target: 'events', tone: 'normal' };

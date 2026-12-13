@@ -1,7 +1,7 @@
 import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { appendFile, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,10 +41,10 @@ it('restores the shown answer across hard process death without replaying the mo
     expect(response.status).toBe(200);
     return response.json();
   };
-  const submit = async (payload = request) => {
+  const submit = async (payload = request, expectedStatus = 202) => {
     const response = await fetch(host!.url + path, { method: 'POST', signal: AbortSignal.timeout(3000),
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    expect(response.status).toBe(202);
+    expect(response.status).toBe(expectedStatus);
     return response.json();
   };
   const wire = new AbortController();
@@ -73,16 +73,26 @@ it('restores the shown answer across hard process death without replaying the mo
     host = undefined;
     wire.abort();
     // Recreate the power-loss edge where the next not-yet-published record was only partly written.
+    const trustedBackup = await readFile(journal);
     await appendFile(journal, '{"type":"role.preview","text":"NOT_COMMITTED', 'utf8');
+    const damaged = await readFile(journal);
 
     host = await boot(base, 'second');
-    for (const result of await Promise.all(Array.from({ length: 6 }, () => submit()))) expect(result).toEqual(receipt);
+    expect(await submit(request, 409)).toMatchObject({ error: 'run_recovery_required' });
+    expect(await submit({ ...request, requestId: randomUUID() }, 409)).toMatchObject({ error: 'run_recovery_required' });
     expect(await get()).toMatchObject({ pending: false, messages: [
       { role: 'user', turnId, interrupted: true, savedPartial: complete },
     ] });
     expect(await get(path.replace('product', 'review'))).toMatchObject({ messages: [] });
     expect((await readFile(join(base, 'calls'), 'utf8')).trim()).toBe(turnId);
 
+    expect(await readFile(journal)).toEqual(damaged);
+    await host.kill();
+    host = undefined;
+    // Restore the verified fixture backup offline, never repair the live journal from the reader.
+    await writeFile(journal, trustedBackup);
+    host = await boot(base, 'second');
+    for (const result of await Promise.all(Array.from({ length: 6 }, () => submit()))) expect(result).toEqual(receipt);
     const next = { ...request, requestId: randomUUID(), text: '新的独立问题' };
     const nextId = 'role-product-' + next.requestId;
     await submit(next);
@@ -107,4 +117,4 @@ it('restores the shown answer across hard process death without replaying the mo
     const resolved = await realpath(base);
     if (dirname(resolved) === await realpath(tmpdir())) await rm(resolved, { recursive: true, force: true });
   }
-}, 30_000);
+}, 45_000);

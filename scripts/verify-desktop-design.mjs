@@ -264,6 +264,28 @@ for(const [name,path,selector] of cases) {
     await until(()=>evaluate('location.pathname==="/runs" && new URL(location.href).searchParams.get("status")==="failed"'),'home status filter did not open matching records');
   }
 
+  if (name==='graph' && process.argv.includes('after')) {
+    const trigger='button.run-view-dialogue';
+    assert(await evaluate(`(()=>{const button=document.querySelector(${JSON.stringify(trigger)});if(!button)return false;button.focus();button.click();return true;})()`));
+    await until(()=>has('[data-flow-dialogue][aria-modal=true]'),'role dialog did not open');
+    await until(()=>evaluate(`Boolean(document.activeElement?.closest('[data-flow-dialogue]'))`),'role dialog did not receive keyboard focus');
+    assert(await evaluate(`document.querySelector('#root')?.inert === true`),'background remained interactive underneath the dialog');
+    await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',isComposing:true,bubbles:true,cancelable:true}))`);
+    assert(await has('[data-flow-dialogue]'),'IME Escape unexpectedly discarded the open dialog');
+    const quickKey=`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'k',code:'KeyK',ctrlKey:true,bubbles:true,cancelable:true}))`;
+    await evaluate(quickKey);
+    assert(!(await has('dialog.studio-quick-dialog[open]')),'workspace search opened above role dialog');
+    await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await until(async()=>!(await has('[data-flow-dialogue]')),'unmodified Escape did not close role dialog');
+    await until(()=>evaluate(`document.activeElement?.matches(${JSON.stringify(trigger)})`),'Escape did not restore focus to role-dialog trigger');
+    await evaluate(quickKey);
+    await until(()=>has('dialog.studio-quick-dialog[open]'),'quick jump remained disabled after closing role dialog');
+    assert(await click('[aria-label="关闭快速跳转"]'));
+    await until(async()=>!(await has('dialog.studio-quick-dialog[open]')),'quick jump did not close');
+    console.log('UI_PAGE_OK role-dialog-keyboard');
+  }
+
   if (name==='records' && process.argv.includes('after')) {
     await until(()=>hasText('桌面视觉验收 · 并行任务与汇流'),'archived fixture missing from run history');
     assert(!(await hasText('## 视觉测试专用摘要')),'raw Markdown leaked into the run list');
@@ -454,6 +476,10 @@ if (process.argv.includes('after') && !captureOnly) {
   try {
     await cdp('Page.navigate',{url:base+'/runs/'+graphId+'?view=graph&node=core'});
     await until(()=>has('[aria-label="关闭节点详情"]'),'reset node detail missing');
+    await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',isComposing:true,bubbles:true,cancelable:true}))`);
+    assert(await has('[aria-label="关闭节点详情"]'),'IME Escape unexpectedly closed node detail');
+    await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'k',code:'KeyK',ctrlKey:true,bubbles:true,cancelable:true}))`);
+    assert(!(await has('dialog.studio-quick-dialog[open]')),'workspace search opened above node detail');
     await until(()=>hasButton('预览重置'),'completed node reset preview missing');
     await button('预览重置');
     const preview='[data-node-reset-preview][open]';

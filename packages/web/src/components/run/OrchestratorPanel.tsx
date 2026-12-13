@@ -16,7 +16,7 @@ import { ReplyScope } from './AgentReply';
 import { MarkdownText } from '../ui/MarkdownDocument';
 import { chatModelId, chatModelLabel } from '../../lib/chat-presentation';
 import { cn } from '../../lib/cn';
-import { trapTabKey } from '../../lib/focus-trap';
+import { lockPanelBackground, panelOwnsKey, restorePanelFocus, trapTabKey } from '../../lib/focus-trap';
 import type { BadgeTone } from '../ui/Badge';
 import { Badge } from '../ui/Badge';
 import type { WorkflowRunDetail } from '../../types/workflow';
@@ -218,15 +218,16 @@ function PanelSurface({
   }, [onClose]);
 
   useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
     const trigger =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
 
-    document.body.style.overflow = 'hidden';
+    const panel = panelRef.current;
+    const unlock = lockPanelBackground(panel);
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!panelOwnsKey(event, panelRef.current)) return;
       if (event.key === 'Escape') {
         if(directoryOpenRef.current){event.stopPropagation();setDirectoryOpen(false);directoryRef.current?.focus();return;}
         // 面板里可能还有一段没发出去的话，Esc 只负责关面板，不往上冒
@@ -239,23 +240,16 @@ function PanelSurface({
 
     document.addEventListener('keydown', onKeyDown);
 
-    const frame = requestAnimationFrame(() => {
-      setEntered(true);
-      // 焦点第一下落在输入框：这个面板唯一的动作就是说话，键盘用户不该先
-      // 把 Tab 转一圈才找到它
-      if (inputRef.current) inputRef.current.focus();
-      else panelRef.current?.focus();
-    });
+    // Chromium can defer animation frames in an occluded window. Focus is not an animation.
+    (inputRef.current ?? panel)?.focus({ preventScroll: true });
+    const frame = requestAnimationFrame(() => setEntered(true));
 
     return () => {
       cancelAnimationFrame(frame);
       document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = previousOverflow;
+      unlock();
       setEntered(false);
-      // 触发元素可能已经因为 SSE 刷新被换掉了，能还才还
-      if (trigger && trigger.isConnected) {
-        trigger.focus();
-      }
+      restorePanelFocus(trigger, panel);
     };
   }, []);
 

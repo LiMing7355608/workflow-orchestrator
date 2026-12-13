@@ -8,9 +8,23 @@ export function runRecordHref(run: Pick<WorkflowRunSummary, 'id' | 'status'>, de
 }
 
 /** Use the recorded terminal timestamp, not DAG order or an assumed attempt number. */
-export function latestFailedNode(nodes: WorkflowRunDetail['nodes']) {
+export function failedNodes(nodes: WorkflowRunDetail['nodes']) {
   return nodes.filter(node => node.status === 'failed')
-    .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))[0];
+    .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? '') || a.id.localeCompare(b.id));
+}
+
+export function latestFailedNode(nodes: WorkflowRunDetail['nodes']) {
+  return failedNodes(nodes)[0];
+}
+
+export function failureFocusParams(params: URLSearchParams, nodeId?: string) {
+  const next = new URLSearchParams(params);
+  next.set('view', 'events');
+  next.set('focus', 'failure');
+  next.delete('node'); // Separate from the node detail modal.
+  if (nodeId) next.set('failedNode', nodeId);
+  else next.delete('failedNode');
+  return next;
 }
 
 export type AttemptLocation = { number: number; finishedAt?: string; scope: string };

@@ -59,7 +59,7 @@ export function RunHeader({
 
   // 待人工处理的运行同样允许停止：审批节点在等人，但别的节点可能还在跑。
   // 已完成的运行不给操作按钮——那已经没有「正在跑的东西」可停了。
-  const canStop = ['draft', 'running', 'waiting_for_boss'].includes(run.status);
+  const canStop = !run.recoveryIssue && ['draft', 'running', 'waiting_for_boss'].includes(run.status);
   /**
    * 继续的入口有两种来路，别混成一件事：
    * - `paused`：用户按过停止，图上一切就绪，继续就是接着跑
@@ -68,7 +68,7 @@ export function RunHeader({
    *   任何节点会被调度——原来这里只认「没有图」的失败，导致执行受阻的运行
    *   一颗按钮都没有。
    */
-  const canResume = run.status === 'paused' || run.status === 'failed';
+  const canResume = !run.recoveryIssue && (run.status === 'paused' || run.status === 'failed');
   const resumeLabel =
     run.status === 'failed'
       ? run.nodes.length > 0
@@ -155,6 +155,7 @@ export function RunHeader({
         <div className="run-header-actions">
           <RunStatusBadge
             status={run.status}
+            recoveryHold={Boolean(run.recoveryIssue)}
             hasGraph={run.nodes.length > 0}
             className="shrink-0 whitespace-nowrap"
           />

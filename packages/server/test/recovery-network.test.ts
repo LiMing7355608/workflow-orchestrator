@@ -50,6 +50,54 @@ async function catchUp(url: string, lastId?: string): Promise<Frame[]> {
     }
   } finally { controller.abort(); clearTimeout(timer); }
 }
+it('reconnects after deletion with only the tombstone and the other run’s ordered frames', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'wo-sse-delete-'));
+  vi.stubEnv('AGENT_DATA_DIR', root);
+  vi.stubEnv('AGENT_ARTIFACT_DIR', join(root, 'artifacts'));
+  vi.stubEnv('AGENT_WORKTREE_DIR', join(root, 'worktrees'));
+  vi.stubEnv('AGENT_RUNNER', 'mock');
+  vi.stubEnv('AGENT_WORKSPACE', 'temp');
+  try {
+    const { buildApp } = await import('../src/app.js');
+    const { app, store } = await buildApp({ logPath: join(root, 'events.jsonl'), logger: false, catalog: [] });
+    try {
+      const url = await app.listen({ port: 0, host: '127.0.0.1' });
+      const at = new Date().toISOString();
+      const removed = 'run-sse-deleted', kept = 'run-sse-kept';
+      const create = (runId: string) => store.emit({ type:'run.created', at, runId, run: {
+        id:runId, title:runId, summary:'', goal:'fixture', workspaceRoot:root,
+        specVersion:'v1', stage:'execute', createdAt:at, nodeOrder:[], nodes:{},
+      } });
+      const output = (runId: string, chunk: string) =>
+        store.emit({ type:'agent.output', at, runId, agentId:'codex', kind:'text', chunk });
+      const cursor = (await catchUp(url)).at(-1)!.id;
+      await create(removed);
+      await create(kept);
+      await output(removed, 'removed-fixture-text');
+      await output(kept, 'surviving-fixture-text');
+      const before = await catchUp(url, cursor);
+      expect(JSON.stringify(before)).toContain('removed-fixture-text');
+      const endpoint = url + '/api/runs/' + removed;
+      const deleted = await fetch(endpoint, {method:'DELETE',signal:AbortSignal.timeout(5000)});
+      expect(deleted.status).toBe(200);
+      expect((await fetch(endpoint)).status).toBe(404);
+      await store.emit({type:'run.frozen',at,runId:kept});
+      const replay = await catchUp(url, cursor);
+      expect(replay.map(f => [f.data.runId, f.data.raw?.type])).toEqual([
+        [kept,'run.created'], [kept,'agent.output'], [removed,'run.deleted'], [kept,'run.frozen'], ['',undefined],
+      ]);
+      expect(JSON.stringify(replay)).not.toContain('removed-fixture-text');
+      expect(replay.slice(0,2)).toEqual(before.filter(f => f.data.runId === kept));
+      // A valid cursor can now name a removed frame. It must not skip surviving events.
+      expect(await catchUp(url, before[2]!.id)).toEqual(replay.slice(1));
+      expect(await catchUp(url, replay.at(-1)!.id)).toEqual(replay.slice(-1));
+    } finally { app.server.closeAllConnections(); await app.close(); }
+  } finally {
+    vi.unstubAllEnvs();
+    await rm(root, {recursive:true,force:true,maxRetries:5,retryDelay:120});
+  }
+}, 20_000);
+
 const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', windowsHide: true }).trim();
 const impl = (id: string, deps: string[]) => ({ id, title: id, type: 'implement', agentId: 'codex', dependsOn: deps,
   files: [id + '.txt'], deliverables: [{ path: id + '.txt', description: id }], acceptance: ['Inspect file'] });

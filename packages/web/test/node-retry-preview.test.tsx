@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import { NodeRetryPreviewButton, RetryScopeSummary } from '../src/components/run/NodeRetryPreview';
+import { NodeRetryPreviewButton, RetryExecutionSummary, RetryScopeSummary } from '../src/components/run/NodeRetryPreview';
 
 it('distinguishes the selected task, invalid evidence, waiting dependants and independent task', () => {
   const markup = renderToStaticMarkup(<RetryScopeSummary preview={{ nodeId: 'calculator', token: 'server-token', allowed: true, nodes: [
@@ -14,6 +14,16 @@ it('distinguishes the selected task, invalid evidence, waiting dependants and in
   expect(markup).toContain('保持不变');
   expect(markup).toContain('独立文档');
   expect(markup).not.toContain('server-token');
+});
+it('renders read-only comparison with previous version gaps marked explicitly', () => {
+  const mark=renderToStaticMarkup(<RetryExecutionSummary execution={{specVersion:'v2',
+    current:{agentId:'agent',model:'current-model'}, modelChange:'unknown',inputChange:'unknown',
+    previousInputsRecorded:false,currentInputsKnown:true,inputs:[{id:'a',title:'构建依赖',currentCommit:'a'.repeat(40)}]}} />);
+  expect(mark).toContain('上轮没有可核对的上游版本记录');
+  expect(mark).toContain('v2');
+  expect(mark).toContain('current-model');
+  expect(mark).toContain('a'.repeat(12));
+  expect(mark).not.toContain('确认重跑');
 });
 it('has no confirm action before an authoritative preview', () => {
   const markup = renderToStaticMarkup(<NodeRetryPreviewButton runId="example" nodeId="calculator" />);

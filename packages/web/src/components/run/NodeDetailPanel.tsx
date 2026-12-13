@@ -20,7 +20,7 @@ import {
   stopNode,
 } from '../../lib/api';
 import { cn } from '../../lib/cn';
-import { trapTabKey } from '../../lib/focus-trap';
+import { lockPanelBackground, panelOwnsKey, restorePanelFocus, trapTabKey } from '../../lib/focus-trap';
 import { formatDuration } from '../../lib/format';
 import { useIdentity } from '../../lib/identity-store';
 import { displayNodeStatus, nodeStatusMeta, nodeTypeMeta } from '../../lib/workflow-meta';
@@ -123,16 +123,16 @@ function PanelSurface({
   }, [onClose]);
 
   useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
     const trigger =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
 
-    document.body.style.overflow = 'hidden';
+    const panel = panelRef.current;
+    const unlock = lockPanelBackground(panel);
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || panelRef.current?.querySelector('dialog[open]')) return;
+      if (!panelOwnsKey(event, panelRef.current)) return;
       if (event.key === 'Escape') {
         // 面板里可能还有正在输入的审批理由，Esc 只负责关面板，不往上冒
         event.stopPropagation();
@@ -145,22 +145,16 @@ function PanelSurface({
 
     document.addEventListener('keydown', onKeyDown);
 
-    const frame = requestAnimationFrame(() => {
-      setEntered(true);
-      // 焦点落在面板容器而不是第一个输入框：读屏会先念标题，
-      // 键盘用户也不会一进来就被塞进「审批人」里
-      panelRef.current?.focus();
-    });
+    // Announce the title immediately, even when the desktop window cannot paint yet.
+    panel?.focus({ preventScroll: true });
+    const frame = requestAnimationFrame(() => setEntered(true));
 
     return () => {
       cancelAnimationFrame(frame);
       document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = previousOverflow;
+      unlock();
       setEntered(false);
-      // 触发元素可能已经因为 SSE 刷新被换掉了，能还才还
-      if (trigger && trigger.isConnected) {
-        trigger.focus();
-      }
+      restorePanelFocus(trigger, panel);
     };
   }, []);
 

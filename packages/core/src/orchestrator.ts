@@ -652,6 +652,19 @@ function publishedInputs(nodes: readonly NodeFacts[]): PublishedInput[] {
     : []);
 }
 
+/** Read the same ordered published prerequisites that the execution path uses. */
+export function nodePublishedInputs(run: RunFacts, node: NodeFacts): PublishedInput[] {
+  return publishedInputs(upstreamOf(run, node));
+}
+
+export function nodeRequestedModel(run: RunFacts, node: NodeFacts, agent: AgentProfile) {
+  const roleModel = node.type === 'review'
+    ? (agent.id === run.reviewAgentId ? run.roleModels?.review : undefined)
+    : (agent.id === run.implementAgentId ? run.roleModels?.implement : undefined);
+  const model = roleModel ?? agent.defaultModel;
+  return { model, modelSource: roleModel ? 'role' : model ? 'profile' : 'unspecified' } as const;
+}
+
 function commitMap(inputs: readonly PublishedInput[]): Record<string, string> {
   return Object.fromEntries(inputs.map(({ nodeId, commit }) => [nodeId, commit]));
 }
@@ -1098,15 +1111,12 @@ async function executeNode(
   }
   const startedAt = deps.now();
 
-  const roleModel = node.type === 'review'
-    ? (agent.id === run.reviewAgentId ? run.roleModels?.review : undefined)
-    : (agent.id === run.implementAgentId ? run.roleModels?.implement : undefined);
-  const model = roleModel ?? agent.defaultModel;
+  const { model, modelSource } = nodeRequestedModel(run, node, agent);
   await deps.emit({
     type: 'node.started', at: startedAt, runId, nodeId: node.id, handoff: freezeNodeHandoff(node, inputs),
     dispatch: {
       at: startedAt, trigger, agentId: agent.id, agentLabel: agent.label, ...(model ? { requestedModel: model } : {}),
-      modelSource: roleModel ? 'role' : model ? 'profile' : 'unspecified', policy, resumed: session.resumable,
+      modelSource, policy, resumed: session.resumable,
     },
   });
   const argv = buildAgentArgv(agent, {

@@ -67,6 +67,7 @@ export interface ArtifactVerification {
 }
 
 export interface WorkflowRunSummary {
+  recoveryIssue?: { shard: string; line: number; kind: 'truncated-tail' | 'invalid-record' | 'foreign-run' };
   artifactGate?: ArtifactGate;
   artifactExpectation?: ArtifactExpectation;
   acceptanceCases?: AcceptanceCase[];

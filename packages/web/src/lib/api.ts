@@ -545,6 +545,16 @@ export interface NodeRetryPreview {
   allowed: boolean;
   blockReason?: string;
   supersededApprovals?: number;
+  execution?: {
+    specVersion: string;
+    previous?: { agentId: string; agentLabel: string; model?: string };
+    current?: { agentId: string; agentLabel?: string; model?: string };
+    modelChange: 'same' | 'changed' | 'unknown';
+    inputChange: 'same' | 'changed' | 'unknown';
+    previousInputsRecorded: boolean;
+    currentInputsKnown: boolean;
+    inputs: Array<{ id: string; title: string; previousCommit?: string; currentCommit?: string }>;
+  };
   nodes: { id: string; title: string; status: WorkflowRunDetail['nodes'][number]['status']; effect: 'retry' | 'reset' | 'invalidate' | 'wait' | 'preserve' }[];
 }
 
