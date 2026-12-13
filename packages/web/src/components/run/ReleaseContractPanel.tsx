@@ -48,7 +48,7 @@ export function ReleaseContractPanel({runId,revision,hasBaseline=false}:{runId:s
   }
   return <section className="space-y-2 rounded-xl border border-line bg-surface p-3" data-release-contract={result?.status??'idle'}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="flex items-center gap-1.5 text-sm font-semibold"><ClipboardCheck className="size-4 text-accent" aria-hidden="true" />最终交付复验</h3>
+      <h3 className="flex items-center gap-1.5 text-sm font-semibold"><ClipboardCheck className="size-4 text-accent" aria-hidden="true" />交付数据复验</h3>
       <Button size="sm" variant="secondary" disabled={busy} onClick={()=>void check()}>{busy?'正在复验…':'复验冻结规则'}</Button>
     </div>
     <p className="text-xs text-muted">先核对整包指纹，再从 ZIP 读取冻结规则指定的 JSON。不是 Agent 自评，不执行程序，不改变审批或发布状态。</p>

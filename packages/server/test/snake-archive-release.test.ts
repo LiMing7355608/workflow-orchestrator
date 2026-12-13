@@ -28,6 +28,7 @@ test('fixed archive gate holds missing, stale, failed, malformed, and mismatched
     const gate = new SnakeArchiveReleaseGate(fixed);
     // The test-only gate binding must never turn arbitrary fixture bytes into browser evidence.
     expect(await gate.compareFixedBehavior(candidate)).toBeUndefined();
+    expect(await gate.runFixedBehavior(candidate)).toBeUndefined();
     expect(await gate.compareFixedBehavior({ ...candidate, runId: 'other' })).toBeUndefined();
     expect((await gate.inspect({ ...candidate, runId: 'other' })).status).toMatchObject({ eligible: false, status: 'disabled' });
     expect((await gate.inspect(candidate)).status.status).toBe('disabled');

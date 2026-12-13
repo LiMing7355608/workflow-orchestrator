@@ -45,4 +45,6 @@ for (const [name, target] of [
 verifyProduction(productionGraph(root), join(resources, 'server'));
 compare('workflow-waveball-mono.ico', join(desktop, 'branding/workflow-waveball-mono.ico'),
   readFileSync(join(resources, 'workflow-waveball-mono.ico')));
+compare('provider-key-protection.exe', join(desktop, 'dist', 'provider-key-protection.exe'),
+  readFileSync(join(resources, 'provider-key-protection.exe')));
 console.log('桌面资源核对通过 · ' + count + ' 个文件');

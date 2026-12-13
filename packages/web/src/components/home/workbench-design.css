@@ -11,7 +11,7 @@
   border-radius: var(--radius-studio);
   box-shadow: var(--studio-surface-shadow);
 }
-.workbench-summary, .workbench-columns, [data-workspace=home] .home-workflow-guide { margin-top: var(--home-gap); }
+.workbench-summary, .workbench-columns { margin-top: var(--home-gap); }
 .workbench-summary .entry-stat-grid {
   display: grid;
   grid-template-columns: repeat(6,minmax(0,1fr));
@@ -76,10 +76,13 @@
   .workbench-track > span { transition:width var(--motion-panel) var(--ease-settle); }
 }
 .workbench-more { padding:8px 14px; margin:8px; border-radius:8px; font-size:13px; color:var(--color-accent); background:var(--color-accent-soft); }
-.workbench-empty { min-height:145px; padding:22px; display:grid; place-items:center; align-content:center; gap:10px; color:var(--color-muted); font-size:13px; }
-.workbench-empty > svg { color:var(--color-accent); }
-[data-workspace=home] .home-workflow-guide { border-top:0; padding:0; }
-[data-workspace=home] a.home-workflow-step { text-decoration:none; color:var(--color-accent); }
+/* Match the recent run row without stretching an empty inbox into a full panel. */
+.workbench-columns .workbench-empty {
+  display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-height:60px; padding:12px 18px;
+  color:var(--color-muted); font-size:13px;
+}
+.workbench-columns .workbench-empty > svg { flex:none; width:16px; height:16px; color:var(--color-accent); }
+.workbench-columns .workbench-empty > :is(p,span) { flex:1 1 12rem; text-wrap:pretty; }
 .workbench-panel :is(a,button):focus-visible { outline:2px solid var(--color-accent); outline-offset:-3px; }
 
 /* Use the actual list width, not the surrounding workspace: the inbox is optional. */

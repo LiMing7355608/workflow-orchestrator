@@ -70,6 +70,7 @@ import { ArtifactStore } from './artifacts.js';
 import { archiveFilename } from './project-launch.js';
 import { attachment, deliveryDirectory, deliveryFile, saveIntegratedDelivery, saveTaskDelivery } from './deliveries.js';
 import { HttpModelRunner, ModelProviders } from './model-providers.js';
+import type { ProviderKeyProtector } from './provider-key-protector.js';
 import { registerModelRoutes } from './model-routes.js';
 import { registerMeetingRoutes } from './meeting-routes.js';
 import { earlyExecutionSpec, MeetingError, Meetings } from './meetings.js';
@@ -102,6 +103,7 @@ import { GitWorktreeWorkspace, TempDirWorkspace, isGitWorkTree } from './workspa
 const execFileAsync = promisify(execFile);
 
 export interface AppOptions {
+  providerKeyProtector?: ProviderKeyProtector;
   /** 事件日志路径，JSONL 追加写 */
   logPath: string;
   /** Read-only public PR metadata transport (injectable for offline regression). */
@@ -526,7 +528,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
 
   const runnerMode = process.env.AGENT_RUNNER ?? 'real';
   const workspaceMode = process.env.AGENT_WORKSPACE ?? 'git';
-  const modelProviders = new ModelProviders(dirname(resolve(options.logPath)));
+  const modelProviders = new ModelProviders(dirname(resolve(options.logPath)), options.providerKeyProtector);
   await modelProviders.load();
   const agentSettingsFile = () => ownedPath(dirname(resolve(options.logPath)), 'agent-settings.json');
   const agentSettingsSchema = z.object({
@@ -2128,6 +2130,52 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       rows:result.rows.map(row=>({...row,agentLabel:label(row.agentId)}))};
   });
 
+  // Read-only call evidence, independent of the live timeline's reset cutoff and retention.
+  app.get<{ Params: { id: string; nodeId: string; callId: string } }>(
+    '/api/runs/:id/nodes/:nodeId/calls/:callId', async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const { id, nodeId, callId } = request.params;
+      const run = Object.hasOwn(store.snapshot.runs, id) ? store.snapshot.runs[id] : undefined;
+      const missing = () => reply.code(404).send({ error: 'call_not_found' });
+      if (!run || !Object.hasOwn(run.nodes, nodeId)) return missing();
+      const events = store.eventsForRun(id);
+      let owner: string | undefined;
+      let bound = false;
+      for (const e of events) {
+        if (e.runId !== id || e.type !== 'agent.usage' || e.record.id !== callId) continue;
+        if (e.record.nodeId !== nodeId || !e.record.agentId || (owner && owner !== e.record.agentId)) return missing();
+        owner = e.record.agentId;
+        bound ||= e.record.outputBinding === 'admission-v1';
+      }
+      if (!owner) return missing();
+      const scope = { runId: id, nodeId, callId, agentId: owner };
+      if (!bound) return { ...scope, binding: 'unassigned', events: [], truncated: false };
+      const selected: OrchestratorEvent[] = [];
+      let remaining = 128_000;
+      let truncated = false;
+      for (let i = events.length - 1; i >= 0; i--) {
+        const e = events[i]!;
+        if (e.type !== 'agent.output' || e.runId !== id || e.nodeId !== nodeId ||
+            e.callId !== callId || e.agentId !== owner) continue;
+        if (e.kind !== 'text' && e.kind !== 'summary' && e.kind !== 'result' && e.kind !== 'tool' &&
+            e.kind !== 'error' && !(e.kind === 'status' && e.processPhase)) continue;
+        // Model-authored public text is preserved. Never forward raw tool arguments or diagnostics.
+        const chunk = e.kind === 'tool' ? '工具调用' : e.kind === 'error' ? '调用错误' :
+          e.kind === 'status' ? '进程状态更新' : e.chunk;
+        if (!chunk.trim()) continue;
+        // Do not split JSON before the legacy public-output classifier can inspect it.
+        if (selected.length >= 200 || chunk.length > remaining) { truncated = true; break; }
+        remaining -= chunk.length;
+        selected.push({ type: 'agent.output', runId: id, nodeId, agentId: owner, callId, at: e.at,
+          kind: e.kind, chunk, toolPhase: e.kind === 'tool' ? e.toolPhase : undefined });
+      }
+      const output = deriveEvents(run, selected.reverse(), resolveAgent)
+        .filter(row => row.kind && row.kind !== 'thinking' && row.kind !== 'session')
+        .map(({ id, at, type, message, kind, toolPhase }) => ({ id, at, type, message, kind, toolPhase, nodeId, callId }));
+      return { ...scope, binding: 'admission-v1', events: output, truncated };
+    },
+  );
+
   const specRoot = z.string().trim().min(1).refine(isAbsolute);
   const startSpec = z.object({
     workspaceRoot: specRoot,
@@ -2505,6 +2553,35 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     } catch {
       return reply.code(409).send({ message: '无法保存发布状态：请检查集成版本、归档文件或进行中的核验。' });
     }
+  });
+
+  app.post<{ Params: { id: string }; Querystring: { revision?: string } }>('/api/runs/:id/fixed-behavior-comparison', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const origin = request.headers.origin;
+    const site = request.headers['sec-fetch-site'];
+    const localVite = origin === 'http://127.0.0.1:5173' && site === 'same-origin';
+    if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.ip) ||
+      (origin && origin !== 'http://' + request.headers.host && !localVite) || site === 'cross-site') {
+      return reply.code(403).send({ message: '只有本机工作台可以启动浏览器复验。' });
+    }
+    const id = request.params.id;
+    const candidate = snakeArchiveCandidate(id);
+    if (!candidate?.revision || !Object.hasOwn(store.snapshot.runs, id)) {
+      return reply.code(404).send({ message: '这个运行没有可复验的固定案例。' });
+    }
+    if (!z.object({}).strict().safeParse(request.body).success) {
+      return reply.code(400).send({ message: '固定复验不接受外部程序或凭据。' });
+    }
+    if (candidate.revision !== request.query.revision) {
+      return reply.code(409).send({ message: '交付版本已变化，请刷新后重新核对。' });
+    }
+    const evidence = await snakeArchiveRelease.runFixedBehavior(candidate).catch(() => undefined);
+    const current = snakeArchiveCandidate(id);
+    if (!evidence || !current || current.root !== candidate.root || current.revision !== candidate.revision ||
+      current.integrationCommit !== candidate.integrationCommit) {
+      return reply.code(409).send({ message: '当前交付无法匹配固定案例，或已有复验正在运行。' });
+    }
+    return evidence;
   });
 
   app.get<{ Params: { id: string }; Querystring: { revision?: string } }>('/api/runs/:id/fixed-behavior-comparison', async (request, reply) => {

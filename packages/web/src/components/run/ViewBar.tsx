@@ -40,14 +40,26 @@ export function ViewBar({ value, onChange, nodeCount, eventCount, onOpenDialogue
           ref={button => { buttons.current[view] = button; }} onClick={() => onChange(view)}
           onKeyDown={event => {
             const target = nextView(allowed, view, event.key);
-            if (target) { event.preventDefault(); buttons.current[target]?.focus(); }
+            if (target) {
+              event.preventDefault();
+              const button = buttons.current[target];
+              if (!button) return;
+              // Scroll only the tab strip; leave the canvas and document at their current offsets.
+              button.focus({ preventScroll: true });
+              const strip = event.currentTarget.parentElement;
+              if (!strip) return;
+              const bounds = strip.getBoundingClientRect();
+              const tab = button.getBoundingClientRect();
+              if (tab.left < bounds.left) strip.scrollLeft += tab.left - bounds.left;
+              else if (tab.right > bounds.right) strip.scrollLeft += tab.right - bounds.right;
+            }
           }}>
           <Icon aria-hidden="true" size={15} strokeWidth={1.7} />{label}
         </button>;
       })}
     </div>
     <div className="run-view-meta">
-      <span className="tabular-nums">{nodeCount} 个节点 · {eventCount} 条事件</span>
+      <span className="tabular-nums"><span className="sr-only">{nodeCount} 个节点 · </span>{eventCount} 条事件</span>
       {value === 'graph' && <div className="run-view-legend" aria-label="节点类型">
         {Object.entries(nodeTypeMeta).map(([key, item]) => <span key={key}>
           <i aria-hidden="true" className={cn('size-1.5 rounded-full', item.dot)} />{item.label}

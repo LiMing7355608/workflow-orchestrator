@@ -6,8 +6,10 @@ if (process.platform === 'win32') {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const framework = resolve(process.env.SystemRoot || 'C:/Windows', 'Microsoft.NET');
   const csc = ['Framework64','Framework'].map(dir => resolve(framework, dir, 'v4.0.30319/csc.exe')).find(existsSync);
-  if (!csc) throw new Error('The Windows .NET Framework C# compiler is required to build the native launch glyph.');
+  if (!csc) throw new Error('The Windows .NET Framework C# compiler is required for the desktop native helpers.');
   const out = resolve(root,'dist'); mkdirSync(out,{recursive:true});
+  execFileSync(csc, ['/nologo','/optimize+','/target:winexe','/platform:anycpu','/codepage:65001','/reference:System.Security.dll',
+    '/out:'+resolve(out,'provider-key-protection.exe'),resolve(root,'src/windows-provider-key.cs')], {stdio:'inherit',windowsHide:true});
   const icon = resolve(root,'branding/workflow-waveball-mono.ico');
   const source = readFileSync(icon);
   const entries = Array.from({length:source.readUInt16LE(4)}, (_,i)=>6+16*i);

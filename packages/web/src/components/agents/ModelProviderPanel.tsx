@@ -40,12 +40,13 @@ export function ModelProviderPanel() {
   const editorOpen = Boolean(form);
   useEffect(() => { if (editorOpen) nameRef.current?.focus(); },[editorOpen]);
   const original = profiles.find((item) => item.id === form?.id);
-  const hasSavedKey = original?.hasKey && original.baseUrl === form?.baseUrl && original.protocol === form?.protocol;
+  const sameService = original?.baseUrl === form?.baseUrl && original?.protocol === form?.protocol;
+  const hasSavedKey = original?.hasKey && sameService && !original.keyUnavailable;
 
   function edit(profile?: ModelProvider) {
     setPresetLabel('');
     if (profile) {
-      const { hasKey: _hasKey, ...settings } = profile;
+      const { hasKey: _hasKey, keyUnavailable: _keyUnavailable, ...settings } = profile;
       setForm(settings);
     } else setForm({ ...empty });
     setSavedNotice('');
@@ -125,7 +126,7 @@ export function ModelProviderPanel() {
           </div>
           <div className="provider-badges">
             <span>{profile.protocol === 'openai' ? 'OpenAI 兼容' : 'Anthropic'}</span>
-            {profile.hasKey && <span title="密钥已保存，不代表连接已验证"><KeyRound className="size-3" aria-hidden="true" />已存密钥</span>}
+            {profile.hasKey && <span title={profile.keyUnavailable ? "请通过原桌面账户打开，或恢复系统密钥保护" : "密钥已保存，不代表连接已验证"}><KeyRound className="size-3" aria-hidden="true" />{profile.keyUnavailable ? "密钥不可用" : "已存密钥"}</span>}
           </div>
           <div className="provider-row-actions">
             <Button type="button" variant="secondary" size="sm" disabled={pending} aria-label={`编辑 ${profile.label}`} onClick={() => edit(profile)}>编辑</Button>
@@ -166,7 +167,8 @@ export function ModelProviderPanel() {
             placeholder={hasSavedKey ? '已保存，留空沿用' : '填写服务商密钥'}
             onChange={(event) => patch({ apiKey: event.target.value || undefined })} /></label>
       </fieldset>
-      {original?.hasKey && !hasSavedKey && <p className="provider-hint">服务地址或协议已更改，请为新接口填写密钥。</p>}
+      {original?.hasKey && !sameService && <p className="provider-hint">服务地址或协议已更改，请为新接口填写密钥。</p>}
+      {original?.keyUnavailable && sameService && <p className="provider-hint">密钥暂不可用。请通过原桌面账户打开，或恢复系统密钥保护后重新录入。</p>}
       {selectedPreset && !selectedPreset.baseUrl && <p className="provider-hint">请从服务商控制台复制当前工作空间和地域的地址。</p>}
       <fieldset disabled={pending} className="provider-form-section provider-model-section">
         <legend>默认模型</legend>
