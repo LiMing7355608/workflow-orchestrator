@@ -30,7 +30,7 @@ export function RecentRunItem({ run, demo = false }: { run: WorkflowRunSummary; 
         </p>
       </div>
 
-      <RunStatusBadge status={run.status} hasGraph={run.nodeCount > 0} />
+      <RunStatusBadge status={run.status} hasGraph={run.nodeCount > 0} recoveryHold={Boolean(run.recoveryIssue)} />
 
       <div className="workbench-progress">
         <Progress

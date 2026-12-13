@@ -65,23 +65,37 @@ sealed class LaunchGlyph : Form {
         if(dc==IntPtr.Zero || dib==IntPtr.Zero || bits==IntPtr.Zero) throw new InvalidOperationException("DIB unavailable");
         previous=SelectObject(dc,dib);
         surface=new Bitmap(pixels,pixels,pixels*4,PixelFormat.Format32bppPArgb,bits);
-        Rasterize(1);
+        Rasterize(1,0);
         elapsed.Start();
         Render();
     }
 
-    // Match the 64-unit workflowShellMarkSvg. Keep the outline and small smile
-    // pixel-stable; only the two eyes close. Restore the exact ICO at rest.
-    void Rasterize(double openness) {
+    // A single greeting: crouch, lift, settle. Distances are in 64-unit icon space.
+    // Use one transform for the bitmap and both eyes, without moving the native window.
+    static double Lift(double ms) {
+        if(ms<0 || ms>=620) return 0;
+        if(ms<110) return -1.2*Ease(ms/110);
+        if(ms<320) return -1.2+3.45*Ease((ms-110)/210);
+        if(ms<510) return 2.25-2.85*Ease((ms-320)/190);
+        return -.6+.6*Ease((ms-510)/110);
+    }
+    static double Ease(double t) { return t*t*(3-2*t); }
+    void Rasterize(double openness, double lift) {
         using(var g=Graphics.FromImage(surface)) {
             g.CompositingMode=CompositingMode.SourceCopy;
             g.Clear(Color.Transparent);
             g.InterpolationMode=InterpolationMode.HighQualityBicubic;
             g.PixelOffsetMode=PixelOffsetMode.HighQuality;
+            if(lift!=0) {
+                float anchor=pixels*50f/64;
+                g.TranslateTransform(pixels*.5f,anchor-(float)lift*pixels/64);
+                g.ScaleTransform(1-(float)lift*.012f,1+(float)lift*.008f);
+                g.TranslateTransform(-pixels*.5f,-anchor);
+            }
             g.DrawImage(glyph,new Rectangle(0,0,pixels,pixels),0,0,glyph.Width,glyph.Height,GraphicsUnit.Pixel);
             if(openness>=1) return;
             g.ScaleTransform(pixels/64f,pixels/64f);
-            g.FillRectangle(Brushes.Transparent,18,25,28,9);
+            g.FillRectangle(Brushes.Transparent,18,25,28,8);
             g.CompositingMode=CompositingMode.SourceOver;
             g.SmoothingMode=SmoothingMode.AntiAlias;
             float h=(float)openness;
@@ -94,7 +108,7 @@ sealed class LaunchGlyph : Form {
         }
     }
 
-    double lastOpen=1;
+    double lastOpen=1, lastLift=0;
     static double EyeOpen(double ms) {
         double t=ms%3000;
         if(t<=150 || t>=330) return 1;
@@ -102,8 +116,11 @@ sealed class LaunchGlyph : Form {
         return .32+.68*u*u*(3-2*u);
     }
     void Render() {
-        double open=animate ? EyeOpen(elapsed.Elapsed.TotalMilliseconds) : 1;
-        if(open!=lastOpen) { Rasterize(open); lastOpen=open; }
+        double ms=animate ? elapsed.Elapsed.TotalMilliseconds : 0;
+        double open=EyeOpen(ms), lift=Lift(ms);
+        if(open!=lastOpen || lift!=lastLift) {
+            Rasterize(open,lift); lastOpen=open; lastLift=lift;
+        }
         var at=new POINT(Left,Top); var zero=new POINT(0,0); var size=new SIZE{w=pixels,h=pixels};
         var blend=new BLEND{opacity=255,format=1};
         if(!UpdateLayeredWindow(Handle,IntPtr.Zero,ref at,ref size,dc,ref zero,0,ref blend,2))
@@ -122,8 +139,10 @@ sealed class LaunchGlyph : Form {
                 // No repaint loop between blinks, including slow server starts.
                 double phase=now%3000;
                 var next=(Math.Floor(now/step)+1)*step;
-                if(phase>=350) next=now+3150-phase;
-                else if(phase<150) next=now+150-phase;
+                if(now>=650) {
+                    if(phase>=350) next=now+3150-phase;
+                    else if(phase<150) next=now+150-phase;
+                }
                 var remaining=Math.Max(.1,next-now);
                 long due=-(long)Math.Ceiling(remaining*10000);
                 if(timer==IntPtr.Zero || !SetWaitableTimer(timer,ref due,0,IntPtr.Zero,IntPtr.Zero,false))

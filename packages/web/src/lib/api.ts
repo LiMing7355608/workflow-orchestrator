@@ -898,6 +898,23 @@ export interface RunEventPayload {
 
 const runEventListeners = new Set<(payload: RunEventPayload) => void>();
 let runEventSource: EventSource | undefined;
+export type RunEventConnection = 'idle' | 'connecting' | 'syncing' | 'live' | 'reconnecting' | 'unavailable';
+let runEventConnection: RunEventConnection = 'idle';
+const connectionWatchers = new Set<() => void>();
+
+export function watchRunEventConnection(listener: () => void): () => void {
+  connectionWatchers.add(listener);
+  return () => { connectionWatchers.delete(listener); };
+}
+export const getRunEventConnection = () => runEventConnection;
+
+function setRunEventConnection(next: RunEventConnection) {
+  if (runEventConnection === next) return;
+  runEventConnection = next;
+  for (const listener of [...connectionWatchers]) {
+    try { listener(); } catch { /* A disconnected view must not affect the transport. */ }
+  }
+}
 
 /**
  * 订阅事件流。`onEvent` 可能被高频调用，调用方自己决定要不要防抖。
@@ -915,6 +932,7 @@ export function subscribeRunEvents(
   if (!runEventSource) {
     const source = new EventSource(`${API_BASE}/events`);
     runEventSource = source;
+    setRunEventConnection('connecting');
     const notify = (payload: RunEventPayload) => {
       for (const listener of [...runEventListeners]) {
         try { listener(payload); }
@@ -923,22 +941,35 @@ export function subscribeRunEvents(
     };
     let opened = false;
     source.onopen = () => {
+      if (runEventSource !== source) return;
+      setRunEventConnection('syncing');
       if (opened) notify({ runId: '', reconnected: true });
       opened = true;
     };
+    source.onerror = () => {
+      if (runEventSource !== source) return;
+      setRunEventConnection(source.readyState === 2 ? 'unavailable' : 'reconnecting');
+    };
     source.onmessage = (message) => {
+      if (runEventSource !== source) return;
       let payload: RunEventPayload;
       try { payload = JSON.parse(message.data) as RunEventPayload; }
       catch { return; }
       if (!payload || typeof payload.runId !== 'string') return;
+      // A role-preview checkpoint is not a transport checkpoint. The latter
+      // means missed retained frames have already been sent, not that the
+      // durable run snapshot or provider is confirmed healthy.
+      if (payload.runId === '' && payload.checkpoint === true) setRunEventConnection('live');
       notify(payload);
     };
   }
   return () => {
     runEventListeners.delete(onEvent);
     if (!runEventListeners.size) {
-      runEventSource?.close();
+      const closed = runEventSource;
       runEventSource = undefined;
+      closed?.close();
+      setRunEventConnection('idle');
     }
   };
 }

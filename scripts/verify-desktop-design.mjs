@@ -1,6 +1,6 @@
 
 import assert from 'node:assert/strict';
-import { readFile, mkdir, mkdtemp, rm, realpath, writeFile } from 'node:fs/promises';
+import { readFile, mkdir, mkdtemp, rm, realpath, writeFile, lstat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
@@ -17,7 +17,9 @@ await Promise.all([mkdir(profile), mkdir(data), mkdir(project)]);
 const graphId='run-desktop-design-fixture';
 const insightId='run-desktop-insight-fixture';
 const nodeEvidenceId='run-desktop-node-evidence';
+const acceptanceId='run-desktop-acceptance-route';
 const historyId='run-desktop-history-fixture';
+const mixId='run-desktop-usage-mix';
 const denseId='run-desktop-dense-workflow';
 const longId='run-desktop-layered-workflow';
 const at=new Date().toISOString();
@@ -49,6 +51,9 @@ await writeFile(join(data,'events.jsonl'),[
  {type:'run.created',at,runId:insightId,run:{id:insightId,title:'监控洞察 · 隔离测试',summary:'监控与用量',goal:'测试任务轴和上报覆盖',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(nodes),nodes}},
  {type:'node.completed',at,runId:insightId,nodeId:'core'},
  {type:'node.started',at,runId:insightId,nodeId:'render'},
+ {type:'run.created',at,runId:acceptanceId,run:{id:acceptanceId,title:'验收定位专项',summary:'隔离的验收阻塞',goal:'核对失败时的实际证据',specVersion:'v1',artifactGate:'nonempty-files-v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(nodes),nodes}},
+ {type:'node.failed',at,runId:acceptanceId,nodeId:'core',reason:'隔离测试：验收未通过',verification:{
+   rule:'nonempty-files-v1',status:'failed',at,checks:[{path:'result.json',status:'failed',reason:'结果字段与约定不符。',field:'result',expected:220,actual:200}]}},
  {type:'run.created',at,runId:nodeEvidenceId,run:{id:nodeEvidenceId,title:'节点凭据验收',summary:'隔离的同毫秒调用',goal:'准确核对调用',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(nodes),nodes}},
  {type:'agent.usage',at,runId:nodeEvidenceId,record:{id:'tracked-core',agentId:'claude',nodeId:'core',title:'旧记录',startedAt:at,finishedAt:at,status:'completed'}},
  {type:'agent.usage',at,runId:nodeEvidenceId,record:{id:'tracked-render',agentId:'claude',nodeId:'render',title:'其他任务记录',startedAt:at,finishedAt:at,status:'completed'}},
@@ -60,6 +65,8 @@ await writeFile(join(data,'events.jsonl'),[
 
  {type:'agent.usage',at,runId:insightId,record:{id:'tracked-core',agentId:'dsh-sdk',nodeId:'core',title:'带上报的完成调用',startedAt:at,finishedAt:at,status:'completed',source:'dsh-sdk',tokens:{input:1280,output:20,total:1300,cacheRead:400}}},
  {type:'agent.usage',at,runId:insightId,record:{id:'tracked-render',agentId:'claude',nodeId:'render',title:'尚未上报的运行调用',startedAt:at,status:'pending'}}, {type:'run.created',at,runId:historyId,run:{id:historyId,title:'历史调用 · 隔离测试',summary:'历史分页',goal:'验证早期记录',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(nodes),nodes}},
+ {type:'run.created',at,runId:mixId,run:{id:mixId,title:'用量比例专项',summary:'仅使用完整上报',goal:'核对有凭据的输入输出比例',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(nodes),nodes}},
+ {type:'agent.usage',at,runId:mixId,record:{id:'mix-known',agentId:'claude',nodeId:'core',title:'完整用量',startedAt:at,finishedAt:at,status:'completed',tokens:{input:900,output:300,total:1200,cacheRead:200}}},
  {type:'agent.usage',at,runId:historyId,record:{id:'old-failure',agentId:'archived-provider',nodeId:'core',title:'较早失败调用',startedAt:at,finishedAt:at,status:'failed',tokens:{total:7}}},
  ...Array.from({length:400},(_,i)=>({type:'agent.usage',at,runId:historyId,record:{id:'recent-'+i,agentId:'claude',nodeId:'render',title:'近期调用 '+i,startedAt:at,finishedAt:at,status:'completed',tokens:{total:1}}})),
 ].map(event=>JSON.stringify(event)+'\n').join(''));
@@ -100,14 +107,17 @@ if (process.argv.includes('after')) {
       {id:'assets',type:'implement',title:'校验离线素材',description:'独立检查素材',agentId:'codex',dependsOn:[],files:['readme.md'],acceptance:['素材可读'],maxAttempts:2},
     ]},
   }));
-  const recordDir = join(root,'.workflow-orchestrator','meetings',evidenceRoom);
+  const meetingTarget = process.env.WORKFLOW_READONLY_MEETING_ONLY === '1' ? join(temp,'preview-only-project') : root;
+  await mkdir(meetingTarget,{recursive:true});
+  const meetingRoot = await realpath(meetingTarget);
+  const recordDir = join(meetingRoot,'.workflow-orchestrator','meetings',evidenceRoom);
   await mkdir(recordDir,{recursive:true});
   await mkdir(join(data,'meetings'),{recursive:true});
   const issues = Array.from({length:4},(_,i)=>({id:'issue'+i,title:'争议 '+(i+1),question:'是否纳入当前范围？',kind:'human',impact:'blocking',
     sources:[{id:'finding'+i,author:'审查员',question:'限定离线验收范围',criterion:'断网后仍能读取已保存项目',evidenceIds:i===0?['human']:[]}]}));
-  await writeFile(join(data,'meetings',evidenceRoom+'.json'),JSON.stringify({root}));
+  await writeFile(join(data,'meetings',evidenceRoom+'.json'),JSON.stringify({root:meetingRoot}));
   await writeFile(join(recordDir,'meeting.json'),JSON.stringify({
-    id:evidenceRoom,workspaceRoot:root,title:'会议依据专项验收',agenda:'应用设计测试议题',mode:'manual',host:{agentId:'codex'},
+    id:evidenceRoom,workspaceRoot:meetingRoot,title:'会议依据专项验收',agenda:'应用设计测试议题',mode:'manual',host:{agentId:'codex'},
     roles:[],revision:1,status:'paused',round:2,messages:[],turns:[],updatedAt:at,
     focused:{revision:1,number:2,phase:'issues',reviewers:[],reviews:[],checks:[],warnings:[],issues,investigations:[],
       evidence:[{id:'agenda',kind:'agenda',label:'会议议题',excerpt:'应用设计测试议题'},{id:'human',kind:'human',label:'人工补充',excerpt:'用户补充：只验证离线读取。'}]},
@@ -119,7 +129,7 @@ if (process.argv.includes('after')) {
 
 const e = spawn(exe, ['--user-data-dir=' + profile, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1'], {
   cwd: dirname(exe), windowsHide: true, stdio: 'ignore',
-  env: {...process.env, AGENT_DATA_DIR:data, AGENT_TARGET_DIR:project, AGENT_RUNNER:'mock', AGENT_WORKSPACE:'temp'}
+  env: {...process.env, AGENT_DATA_DIR:data, AGENT_TARGET_DIR:project, AGENT_RUNNER:'mock', AGENT_WORKSPACE:process.env.WORKFLOW_READONLY_MEETING_ONLY === '1' ? 'git' : 'temp'}
 });
 let ws; let browserServer;
 const until = async (op, label, timeout = 18000) => {
@@ -133,6 +143,21 @@ try {
   browserServer = running.pid;
   assert.match(running.url, /^http:\/\/127\.0\.0\.1:\d+$/);
   const base = running.url;
+  if (process.env.WORKFLOW_READONLY_MEETING_ONLY === '1') {
+    const gitDir = join(temp,'preview-only-project','.git');
+    const assertUntouched = async () => assert.rejects(lstat(gitDir),{code:'ENOENT'},'meeting preview created a Git repository');
+    await assertUntouched();
+    const before = await (await fetch(base+'/api/runs')).text();
+    const previewUrl = base+'/api/meetings/'+evidenceRoom+'/draft-preview';
+    for (let i=0;i<2;i++) {
+      const response = await fetch(previewUrl);
+      assert.equal(response.status,200,await response.clone().text());
+      assert.equal(typeof (await response.json()).token,'string');
+      await assertUntouched();
+    }
+    assert.equal(await (await fetch(base+'/api/runs')).text(),before,'meeting preview created a runtime record');
+    console.log('UI_PAGE_OK meeting-preview-read-only-git');
+  } else {
   const debug = await until(async () => (await readFile(join(profile,'DevToolsActivePort'),'utf8')).split(/\s+/)[0], 'desktop DevTools did not start');
   assert.match(debug, /^\d+$/);
   const tabs = await until(async () => (await (await fetch('http://127.0.0.1:'+debug+'/json/list')).json()).find(x=>x.type==='page'&&x.url.startsWith(base)), 'window did not open');
@@ -192,6 +217,31 @@ try {
   }
 
   if (process.argv.includes('after') && process.env.WORKFLOW_CANVAS_CAPTURE_ONLY !== '1') {
+    await cdp('Page.navigate',{url:base+'/'});
+    const launcher='[aria-label="全局待处理"]';
+    await until(()=>has(launcher),'global inbox launcher missing');
+    assert(await click(launcher));
+    const row='dialog.global-inbox[open] [data-inbox-entry="acceptance"]';
+    await until(()=>has(row),'actual failed verification was not shown in the global inbox');
+    assert(await click(row));
+    const link='dialog.global-inbox[open] [data-inbox-detail] a';
+    const requested='/runs/'+acceptanceId+'?view=graph&node=core&section=delivery';
+    await until(()=>evaluate('document.querySelector('+JSON.stringify(link)+')?.getAttribute("href")==='+JSON.stringify(requested)),
+      'global inbox pointed to a generic node instead of its delivery evidence');
+    assert(await click(link));
+    const proof='[role="dialog"][aria-modal="true"] [aria-label="交付证据"] [data-artifact-verification="failed"]';
+    await until(()=>has(proof),'delivery link did not open the specific failure evidence');
+    assert(await hasText('结果字段与约定不符。'));
+    assert(!(await has('dialog.global-inbox[open]')),'inbox was left over the evidence dialog');
+    assert(await click('[aria-label="关闭节点详情"]'));
+    await until(()=>evaluate('!new URL(location.href).searchParams.has("node") && !new URL(location.href).searchParams.has("section")'),
+      'a closed evidence destination leaked to the next node');
+    await cdp('Page.navigate',{url:base+'/runs/'+acceptanceId+'?view=graph&node=render'});
+    await until(()=>has('[role="dialog"][aria-modal="true"] [aria-label="任务概览"]:not([hidden])'),'ordinary node no longer defaults to overview');
+    console.log('UI_PAGE_OK global-inbox-delivery-destination');
+  }
+
+  if (process.argv.includes('after') && process.env.WORKFLOW_CANVAS_CAPTURE_ONLY !== '1') {
     await cdp('Page.navigate',{url:base+'/runs/'+nodeEvidenceId+'?view=graph&node=core'});
     const dialog='[role="dialog"][aria-modal="true"]:has([aria-label="关闭节点详情"])';
     const area=dialog+' [aria-label="节点详情分区"]';
@@ -222,6 +272,13 @@ try {
     await until(()=>has(dialog+' [aria-label="任务概览"]:not([hidden]) textarea'),'node chat unavailable after switching sections');
     assert(await click(dialog+' [aria-label="关闭节点详情"]'));
     await until(async()=>!(await has(area)),'node detail did not close');
+    const publicRoute=base+'/api/runs/'+nodeEvidenceId+'/events';
+    const publicResult=await fetch(publicRoute);
+    assert.equal(publicResult.status,200);
+    const publicRows=await publicResult.json();
+    assert(publicRows.some(row=>row.message==='仅第一次独立调用输出'),'public history lost known model content');
+    assert(publicRows.every(row=>row.kind!=='thinking' && row.kind!=='session'),'private event appeared in runtime history');
+    console.log('UI_PAGE_OK public-event-projection-in-installed-runtime');
     console.log('UI_PAGE_OK node-evidence-inspector');
   }
 
@@ -271,11 +328,13 @@ const cases=[['graph-layered','/runs/'+longId+'?view=graph','.react-flow__node']
 
  ['home','/','.entry-stat-grid'], ['new','/new','.studio-page'], ['meetings','/meetings','.studio-page h1'],
  ['proposals','/proposals','.studio-page h1'], ['records','/runs','.studio-page h1'],
+ ['not-found','/ui-audit-missing-route','a[href="/runs"]'],
  ['agents','/agents','.studio-page h1'], ['settings','/settings','.studio-page h1'],
  ['graph','/runs/'+run.id+'?view=graph','.react-flow__node'], ['plan','/runs/'+run.id+'?view=plan','[id="run-panel-plan"]'],
  ['board','/runs/'+run.id+'?view=board','[id="run-panel-board"]'], ['events','/runs/'+run.id+'?view=events','[id="run-panel-events"]'],
  ['monitor','/runs/'+run.id+'?view=monitor','.monitor-topology'],
- ['monitor-insights','/runs/'+insightId+'?view=monitor','.monitor-insight-usage']
+ ['monitor-insights','/runs/'+insightId+'?view=monitor','.monitor-insight-usage'],
+ ['monitor-token-mix','/runs/'+mixId+'?view=monitor','.monitor-insight-usage']
 ];
 if (process.argv.includes('after')) {
   await cdp('Page.navigate',{url:base+'/meetings/'+evidenceRoom});
@@ -374,6 +433,22 @@ for(const [name,path,selector] of cases) {
   }
 
   if (name==='graph' && process.argv.includes('after')) {
+    await viewport(1100,720);
+    await until(()=>has('[aria-label="全屏编排图"]'),'canvas full screen trigger missing');
+    assert(await click('[aria-label="全屏编排图"]'));
+    const expanded='.workflow-canvas[data-fullscreen="true"]';
+    await until(()=>has(expanded),'canvas did not enter full screen');
+    const bounds=await evaluate(`(() => {
+      const canvas=document.querySelector(${JSON.stringify(expanded)}).getBoundingClientRect();
+      const title=document.querySelector('.studio-titlebar')?.getBoundingClientRect();
+      const overlay=navigator.windowControlsOverlay;
+      const native=overlay?.visible?overlay.getTitlebarAreaRect():null;
+      return {top:canvas.top, inset:Math.max(title?.bottom ?? 0,native ? native.y+native.height : 0),bottom:canvas.bottom};
+    })()`);
+    assert(bounds.top>=bounds.inset-1 && bounds.bottom<=720+1,'fullscreen graph overlaps the native title bar or viewport');
+    assert(await click('[aria-label="退出全屏编排图"]'));
+    await until(()=>has('.workflow-canvas[data-fullscreen="false"]'),'canvas did not exit full screen');
+    console.log('UI_PAGE_OK canvas-fullscreen-titlebar');
     const trigger='button.run-view-dialogue';
     assert(await evaluate(`(()=>{const button=document.querySelector(${JSON.stringify(trigger)});if(!button)return false;button.focus();button.click();return true;})()`));
     await until(()=>has('[data-flow-dialogue][aria-modal=true]'),'role dialog did not open');
@@ -395,6 +470,40 @@ for(const [name,path,selector] of cases) {
     console.log('UI_PAGE_OK role-dialog-keyboard');
   }
 
+  if (name==='events' && process.argv.includes('after')) {
+    await until(()=>has('[data-event-connection="live"]'),'event connection did not reach its real SSE checkpoint');
+    console.log('UI_PAGE_OK event-stream-connected-after-checkpoint');
+    const findAction=(label)=>evaluate(`(() => {
+      const button=[...document.querySelectorAll('#run-panel-events button')].find(b=>b.textContent.trim()===${JSON.stringify(label)});
+      if (!button || button.disabled) return false;
+      button.click(); return true;
+    })()`);
+    await until(()=>findAction('暂停跟随'),'event pause is unavailable');
+    await until(()=>hasText('已暂停跟随'),'event list did not pause');
+    assert(await findAction('回到最新'));
+    await until(async()=>!(await hasText('已暂停跟随')),'event list did not resume');
+    console.log('UI_PAGE_OK event-stream-pause-and-resume');
+  }
+  if (name==='proposals' && process.argv.includes('after')) {
+    await until(async()=>await has('[data-proposal-empty]') || await has('.proposal-filters'),'proposal content not ready');
+    assert(await evaluate(`(() => {
+      const controls=document.querySelectorAll('[role="group"][aria-label="方案状态"]');
+      return controls.length===1 ? controls[0].querySelectorAll('[aria-pressed=true]').length===1 :
+        controls.length===0 && Boolean(document.querySelector('[data-proposal-empty] a[href="/meetings"]'));
+    })()`),'proposal filters duplicated or empty next step missing');
+    if (await has('.proposal-filters')) {
+      assert(await evaluate("(() => {const b=Array.from(document.querySelectorAll('.proposal-filters button')).find(b=>b.textContent.includes('有交付'));if(!b)return false;b.click();return true})()"));
+      await until(()=>hasText('没有符合条件的方案'),'proposal status filter did not show an empty result');
+      assert(await evaluate("(() => {const b=Array.from(document.querySelectorAll('[data-proposal-empty] button')).find(b=>b.textContent.trim()==='清除筛选');if(!b)return false;b.click();return true})()"));
+      await until(async()=>!(await has('[data-proposal-empty]')),'proposal filters did not reset');
+    }
+  }
+  if (name==='not-found' && process.argv.includes('after')) {
+    await until(()=>hasText('找不到这个页面'),'missing page rendered the wrong title');
+    const next='main a[href="/runs"]';
+    assert(await click(next),'missing page lacks direct recovery');
+    await until(()=>evaluate('location.pathname==="/runs"'),'missing page recovery did not open the run list');
+  }
   if (name==='records' && process.argv.includes('after')) {
     await until(()=>hasText('桌面视觉验收 · 并行任务与汇流'),'archived fixture missing from run history');
     assert(!(await hasText('## 视觉测试专用摘要')),'raw Markdown leaked into the run list');
@@ -450,7 +559,18 @@ for(const [name,path,selector] of cases) {
     assert(await hasText('调用返回不代表产物通过验收'));
   }
 
+  if (name==='monitor-token-mix' && process.argv.includes('after')) {
+    await until(()=>has('.monitor-insight-mix[role="img"] > span'),'complete input/output usage did not render a chart');
+    assert.equal(await evaluate('document.querySelector(".monitor-insight-mix > span").style.width'),'75%','chart counted cache twice or used the wrong denominator');
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    try {
+      assert(await evaluate(`getComputedStyle(document.querySelector(".monitor-insight-mix > span")).transitionDuration
+        .split(',').every(value => parseFloat(value) * (value.trim().endsWith('ms') ? 1 : 1000) <= 1)`),
+      'reduce motion left a perceptible chart animation');
+    } finally { await cdp('Emulation.setEmulatedMedia',{features:[]}); }
+  }
   if (name==='monitor-insights' && process.argv.includes('after')) {
+    assert(!(await has('.monitor-insight-mix')),'partial Token reports produced a misleading ratio');
     await until(()=>has('.monitor-task-rail-item[data-task-state="interrupted"] .monitor-task'),'recovered task was not shown as interrupted on the rail');
     await until(()=>evaluate('document.querySelector(".monitor-insight-usage")?.textContent.includes("Token · 已上报小计")'),'reported token total missing');
     assert(await evaluate('document.querySelector(".monitor-insight-usage").textContent.includes("1 / 2 次")'));
@@ -468,6 +588,32 @@ for(const [name,path,selector] of cases) {
     assert(await has('.workflow-canvas[data-links=structure]'));
     if (name === 'graph-layered') {
       assert(await evaluate("(()=>{const cards=[...document.querySelectorAll('.react-flow__node')]; const get=id=>cards.find(el=>el.dataset.id===id).getBoundingClientRect(); const rects=['step5','step6','step8'].map(get).sort((a,b)=>a.left-b.left); return rects[0].top===rects[1].top && rects[1].top===rects[2].top && rects[0].right<=rects[1].left && rects[1].right<=rects[2].left;})()"),'parallel tasks are not three separate same-rank cards');
+      assert(await evaluate('document.querySelector(".run-header-metadata")?.textContent.includes("需求版本 v1")'),'requirements revision is not identifiable');
+      assert(await evaluate(`(() => {
+        const pieces = suffix => [...document.querySelectorAll('.workflow-dependency[data-rail=true][data-state=failed] .workflow-rail-' + suffix)];
+        const stems = pieces('from'), arrows = pieces('to'), spines = pieces('spine');
+        if (stems.length !== 1 || arrows.length !== 3 || spines.length !== 1) return false;
+        const line = spines[0], start = line.getPointAtLength(0), end = line.getPointAtLength(line.getTotalLength());
+        const meets = p => Math.abs(p.y-start.y) < .25 && p.x >= start.x-.25 && p.x <= end.x+.25;
+        return meets(stems[0].getPointAtLength(stems[0].getTotalLength())) && arrows.every(p=>meets(p.getPointAtLength(0)));
+      })()`),'default failed fork must connect all three branches before selection');
+      const step4='.react-flow__node[data-id="step4"] .workflow-step-toggle';
+      assert(await click(step4),'cannot select the source of the parallel split');
+      const focusedRail='.workflow-dependency[data-related=true][data-rail=true]';
+      await until(()=>has(focusedRail+' .workflow-rail-spine'),'selected fork did not share a single outgoing route');
+      const anchors=await evaluate(`(() => {
+        const select=(suffix)=>[...document.querySelectorAll(${JSON.stringify(focusedRail)}+suffix)];
+        const ds=(suffix)=>select(suffix).map(p=>p.getAttribute('d'));
+        return {spines:ds(' .workflow-rail-spine'),starts:ds(' .workflow-rail-from'),ends:ds(' .workflow-rail-to')};
+      })()`);
+      assert.equal(anchors.spines.length,1,'focused fan-out has repeated horizontal rails');
+      assert.equal(anchors.starts.length,1,'focused fan-out has competing strokes at the source anchor');
+      assert.equal(anchors.ends.length,3,'parallel tasks must keep their own inbound arrows');
+      assert.equal(new Set(anchors.ends).size,3,'two parallel arrows use the same geometry');
+      const selectedGraph=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+      await writeFile(join(output,'graph-selected-fork.png'),Buffer.from(selectedGraph.data,'base64'));
+      if (await has('[aria-label="清除节点选择"]')) assert(await click('[aria-label="清除节点选择"]'));
+      console.log('UI_PAGE_OK canvas-selected-fork-single-departure');
       await click('[aria-label="返回流程顺序"]');
       await until(()=>has('.workflow-canvas[data-links=sequence] [data-sequence-task]'),'optional task order did not open');
       assert.equal(await evaluate('document.querySelectorAll("[data-sequence-task]").length'),15);
@@ -479,6 +625,7 @@ for(const [name,path,selector] of cases) {
     assert(!(await has('.workflow-rank-board')));
     if (name === 'graph-dense') {
       assert.equal(count,14);
+      assert.equal(await evaluate('document.querySelectorAll(".workflow-rail-spine").length'),2,'parallel fan-out and fan-in should each share one rail');
       assert(await evaluate('parseInt(document.querySelector(".workflow-scale").textContent,10)>=65'));
       await click('[aria-label="适应画布"]');
       await until(()=>evaluate('parseInt(document.querySelector(".workflow-scale").textContent,10)<55'),'full overview did not fit');
@@ -535,6 +682,9 @@ for(const [name,path,selector] of cases) {
   }
 
   if (name==='meeting-room') {
+    await until(()=>has('.meeting-member-button svg.agent-mood[aria-hidden="true"]'),'meeting Agent card lacks its decorative mood icon');
+    assert(await evaluate(`[...document.querySelectorAll('.meeting-member-button')].every(button => button.textContent.trim().length > 0)`),'meeting status is only conveyed by an icon');
+    console.log('UI_PAGE_OK meeting-agent-card-text-and-icon');
     const review=await evaluate('Array.from(document.querySelectorAll("[role=tab]")).find(el=>el.textContent.includes("方案与复核"))?.id');
     assert(review); await evaluate('document.getElementById('+JSON.stringify(review)+').click()');
     await until(()=>evaluate('document.getElementById('+JSON.stringify(review)+').getAttribute("aria-selected")==="true"'),'meeting tab not selected');
@@ -607,6 +757,11 @@ if (process.argv.includes('after') && !captureOnly) {
       return current.nodes.find(item=>item.id==='core')?.status!=='completed';
     },'confirmed reset did not apply');
     assert.equal((await readFacts()).nodes.find(item=>item.id==='render')?.status,'completed');
+    const older=await fetch(base+'/api/runs/'+graphId+'/nodes/core/events?scope=before-reset');
+    assert.equal(older.status,200);
+    const history=await older.json();
+    assert(history.states.some(state=>state.lifecycle==='node.completed'),'reset removed legitimate historical lifecycle evidence');
+    assert.deepEqual(history.overlap,[],'previous lifecycle facts must not overlap current attempt after reset');
     console.log('UI_PAGE_OK completed-node-reset');
   } catch(error){failures.push('guarded reset: '+error.message); console.log('GUARD_DEBUG', await evaluate('JSON.stringify([location.pathname,location.search,document.body.innerText.slice(-1400)])'));}
   try {
@@ -626,11 +781,39 @@ if (process.argv.includes('after') && !captureOnly) {
     console.log('UI_PAGE_OK monitor-full-usage-history');
   } catch(error){failures.push('monitor full history: '+error.message);}
   try {
-    const install=await cdp('Page.addScriptToEvaluateOnNewDocument',{source:"(()=>{const real=window.fetch;window.fetch=async(...args)=>{const response=await real(...args);if(!response.ok||new URL(String(args[0]),location.href).pathname!=="+JSON.stringify('/api/runs/'+longId)+")return response;const run=await response.json();const row=run.nodes.find(n=>n.id==='step13');if(row){row.status='running';row.startedAt=new Date().toISOString();}return new Response(JSON.stringify(run),{status:200,headers:{'Content-Type':'application/json'}});};})()"});
+    const fixtureCall={id:'fixture-live-agent',runId:longId,runTitle:'长链与跨层依赖验收',nodeId:'step13',
+      agentId:'claude',agentLabel:'Claude Code',role:'review',status:'running',title:'核验工作流',description:'隔离动效回放',startedAt:new Date().toISOString()};
+    const install=await cdp('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+      const nativeFetch=window.fetch;
+      const reply=data=>new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
+      window.fetch=async(...args)=>{
+        const response=await nativeFetch(...args);
+        if (!response.ok) return response;
+        const path=new URL(String(args[0]),location.href);
+        if(path.pathname===${JSON.stringify('/api/runs/'+longId)}) {
+          const run=await response.json();
+          const row=run.nodes.find(n=>n.id==='step13');
+          if(row){row.status='running';row.startedAt=new Date().toISOString();}
+          return reply(run);
+        }
+        if(path.pathname==='/api/agents/activity' && path.searchParams.get('runId')===${JSON.stringify(longId)}) {
+          const data=await response.json();
+          return reply({...data,intervals:[${JSON.stringify(fixtureCall)},...data.intervals]});
+        }
+        return response;
+      };
+    })()`});
     try {
       await viewport(1440,960);
       await cdp('Page.navigate',{url:base+'/runs/'+longId+'?view=monitor'});
       const list='.monitor-task-list[data-task-chain]';
+      const mood='.monitor-agent-top .monitor-status svg.agent-mood[data-mood="running"]';
+      await until(()=>has(mood),'running Agent card did not render its status icon');
+      await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+      assert.equal(await evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(mood)})).animationName`),'none');
+      assert(await evaluate(`document.querySelector(${JSON.stringify(mood)})?.parentElement.textContent.trim().length>0`),'running status lacks text');
+      await cdp('Emulation.setEmulatedMedia',{features:[]});
+      console.log('UI_PAGE_OK monitor-agent-mood-reduced-motion');
       await until(()=>has(list+' [data-task-state="running"]'),'running chain fixture not reached');
       assert.equal(await evaluate('document.querySelectorAll(".monitor-task-list[data-task-chain] button[data-flow-row]").length'),15);
       assert(await evaluate('!document.querySelector(".monitor-task-list[data-task-chain] .monitor-reveal")'));
@@ -670,9 +853,94 @@ if (process.argv.includes('after') && !captureOnly) {
   }
 }
 
+if (process.argv.includes('after') && !captureOnly) {
+  try {
+    await cdp('Page.navigate',{url:base+'/'});
+    const drawer='dialog.global-inbox[open]';
+    const cta=drawer+' [data-inbox-detail] a';
+    await until(()=>has('[aria-label="全局待处理"]'),'inbox launcher unavailable');
+    assert(await click('[aria-label="全局待处理"]'));
+    const original=await until(()=>evaluate('document.querySelector('+JSON.stringify(cta)+')?.getAttribute("href")'),
+      'inbox did not preview its first pending item');
+    const title='待办刷新插入专项';
+    const next=await fetch(base+'/api/runs',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({title,goal:'准备只有一个任务的离线验收草案',workspaceRoot:project,reviewPlan:true})});
+    assert.equal(next.status,201);
+    const first=drawer+' .global-inbox-list li:first-child button';
+    await until(()=>evaluate('document.querySelector('+JSON.stringify(first)+')?.textContent.includes('+JSON.stringify(title)+')'),
+      'newer pending draft was not inserted first',20000);
+    assert.equal(await evaluate('document.querySelector('+JSON.stringify(cta)+')?.getAttribute("href")'),original,
+      'live reorder silently changed which item the action would open');
+    assert(await click(drawer+' [aria-label="关闭待处理"]'));
+    console.log('UI_PAGE_OK global-inbox-selection-stability');
+  } catch(error) {failures.push('inbox live selection: '+error.message);}
+}
+
+if (process.argv.includes('after') && !captureOnly) {
+  try {
+    await viewport(1440,960);
+    await cdp('Page.navigate',{url:base+'/'});
+    const session='#studio-navigation .studio-rail-session';
+    await until(()=>has(session+' .studio-source-indicator[role=status]'),'sidebar did not render local service status');
+    assert(await evaluate('Boolean(document.querySelector("#studio-navigation .studio-rail-session .studio-actor")?.textContent.trim())'));
+    assert(!await has('.studio-topbar .studio-source-indicator,.studio-topbar .studio-actor'),'session status duplicated in the top bar');
+    await until(()=>has('.studio-topbar .workspace-companion'),'desktop header did not render the companion');
+    const pin='.studio-recent-entry button[data-pinned=false]';
+    await until(()=>has(pin),'sidebar did not show recent run pin controls');
+    const selected=await evaluate('document.querySelector(\'.studio-recent-entry button[data-pinned=false]\').closest(".studio-recent-entry").querySelector("a").getAttribute("href")');
+    assert(await click(pin));
+    await until(()=>evaluate('document.querySelector(\'.studio-recent-entry button[data-pinned=true]\')?.closest(".studio-recent-entry")?.querySelector("a")?.getAttribute("href")==='+JSON.stringify(selected)), 'pinned run did not move into the pinned group');
+    await cdp('Page.navigate',{url:base+'/'});
+    await until(()=>evaluate('document.querySelector(\'.studio-recent-entry button[data-pinned=true]\')?.closest(".studio-recent-entry")?.querySelector("a")?.getAttribute("href")==='+JSON.stringify(selected)), 'sidebar did not retain the pinned run after reload');
+    assert(await click('.studio-recent-entry button[data-pinned=true]'));
+    await until(async()=>!await has('.studio-recent-entry button[data-pinned=true]'),'sidebar did not unpin the selected run');
+    console.log('UI_PAGE_OK desktop-rail-status-and-pin');
+  } catch(error) {failures.push('desktop rail and pinned run: '+error.message);}
+  const companionRunFixture=await cdp('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+      const nativeFetch=window.fetch;
+      window.fetch=async(...args)=>{
+        const response=await nativeFetch(...args);
+        if(!response.ok || new URL(String(args[0]),location.href).pathname!==${JSON.stringify('/api/runs/'+insightId)}) return response;
+        // The persisted node.start fixture represents an interrupted run on boot.
+        // Inject a currently-running snapshot only for this isolated UI check.
+        const run=await response.json();
+        run.status='running';
+        delete run.recoveryIssue;
+        return new Response(JSON.stringify(run),{status:200,headers:{'Content-Type':'application/json'}});
+      };
+    })()`});
+  try {
+    await cdp('Page.navigate',{url:base+'/runs/'+insightId+'?view=graph'});
+    const companion='.run-header-actions .workspace-companion';
+    await until(()=>has(companion+' .agent-mood[data-mood=running]'),'run companion did not reflect the actual running fixture');
+    assert(await hasText('需求版本'),'run header did not explain the requirements revision');
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    assert(await evaluate('[...document.querySelectorAll(".run-header-actions .workspace-companion .agent-mood, .run-header-actions .workspace-companion .agent-mood *")].every(x=>getComputedStyle(x).animationDuration.split(",").every(s=>{const ms=parseFloat(s)*(s.trim().endsWith("ms")?1:1000);return ms<=1}))'),'run companion animated with reduced motion');
+    await cdp('Emulation.setEmulatedMedia',{features:[]});
+    assert(await click(companion));
+    await until(()=>evaluate('new URL(location.href).searchParams.get("view")==="monitor"'),'companion did not open the run monitor');
+    assert(await click(companion));
+    await until(()=>evaluate('new URL(location.href).searchParams.get("view")==="events"'),'companion did not open the run events');
+    console.log('UI_PAGE_OK active-run-companion-and-revision');
+  } catch(error) {
+    await cdp('Emulation.setEmulatedMedia',{features:[]}).catch(()=>{});
+    failures.push('active run companion: '+error.message);
+  } finally {await cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier:companionRunFixture.identifier});}
+  try {
+    const catalog=await (await fetch(base+'/api/agents')).json();
+    const kiro=catalog.find(agent=>agent.id==='kiro-acp');
+    assert(kiro,'Kiro CLI missing from installed agent catalog');
+    assert.equal(kiro.transport,'acp');
+    assert.equal(kiro.enabled,false,'new CLI must remain opt-in');
+    assert.equal((await fetch(base+'/logos/kiro-acp.svg')).headers.get('content-type')?.split(';')[0],'image/svg+xml');
+    console.log('UI_PAGE_OK kiro-cli-catalog-opt-in');
+  } catch(error) {failures.push('installed Kiro catalog: '+error.message);}
+}
+
 console.log('PAGE_ERRORS',JSON.stringify(failures),JSON.stringify(errors));
 if(failures.length||errors.length)process.exitCode=1;
 else console.log('DESKTOP_UI_SMOKE_OK');
+  }
 } finally {
   ws?.close();
   if(e.exitCode===null)e.kill();

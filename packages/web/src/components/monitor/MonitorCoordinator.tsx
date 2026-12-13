@@ -48,7 +48,7 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
         {latest ? <button type="button" className="monitor-coordinator-open" onClick={() => onCall(latest)} aria-label="查看主 Agent 对话">
           {identity}<ArrowUpRight aria-hidden="true" />
         </button> : identity}
-        {latest?.status === 'running' && <MonitorStatus state="running" />}
+        {latest?.status === 'running' && <MonitorStatus face state="running" />}
       </div>
       <div className="monitor-objective" aria-label="当前总体任务">
         <h4 title={run.title}>{run.title}</h4>

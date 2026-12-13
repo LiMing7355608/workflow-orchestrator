@@ -22,14 +22,21 @@ export function mergeRunEvents(snapshot:readonly WorkflowEvent[], replay:readonl
     return Number.isFinite(duration)&&duration>=0 ? {...row,toolElapsedMs:duration,toolName:row.toolName??start?.toolName} : row;
   });
 }
-/** On a node reset, discard outputs from its obsolete attempt, never another node's events. */
-export function afterNodeReset(rows:readonly WorkflowEvent[],nodeId:string,at:string){
-  return rows.filter(e=>e.nodeId!==nodeId || e.at>at || !e.kind);
+/** The buffered rows were observed before this live reset, even with identical timestamps. */
+export function discardPriorNodeOutput(rows: readonly WorkflowEvent[], nodeId: string) {
+  return rows.filter(row => row.nodeId !== nodeId || !row.kind);
 }
-export function visibleRunEvents(snapshot:readonly WorkflowEvent[],overlay:readonly WorkflowEvent[],staleSnapshot:boolean,borders:ReadonlyMap<string,string>){
-  let rows=mergeRunEvents(staleSnapshot?[]:snapshot,overlay);
-  for(const [node,at] of borders) rows=afterNodeReset(rows,node,at);
-  return rows;
+export function visibleRunEvents(
+  snapshot: readonly WorkflowEvent[], overlay: readonly WorkflowEvent[], staleSnapshot: boolean,
+  borders: ReadonlyMap<string, string>,
+) {
+  // A snapshot containing the exact reset marker has already been projected
+  // from the journal. Otherwise it predates the reset for that node.
+  const ids = new Set(snapshot.filter(row => row.lifecycle === 'node.reset').map(row => row.id));
+  const current = staleSnapshot ? [] : snapshot.filter(row =>
+    !row.kind || !row.nodeId || !borders.has(row.nodeId) || ids.has(borders.get(row.nodeId)!),
+  );
+  return mergeRunEvents(current, overlay);
 }
 export function outputTimes(events:readonly WorkflowEvent[]){
   const rows=events.filter(e=>e.kind && e.kind!=='thinking');

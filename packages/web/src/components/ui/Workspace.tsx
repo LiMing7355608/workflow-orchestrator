@@ -54,8 +54,8 @@ export function WorkspaceTabs<T extends string>({ items, active, onChange, label
   </div>;
 }
 
-export function ConfirmDialog({ open, title, children, action, onCancel, onConfirm, busy }: {
-  open: boolean; title: string; children: ReactNode; action: string; onCancel: () => void; onConfirm: () => void; busy?: boolean;
+export function ConfirmDialog({ open, title, children, action, onCancel, onConfirm, busy, confirmVariant = 'danger' }: {
+  open: boolean; title: string; children: ReactNode; action: string; confirmVariant?: 'primary' | 'danger'; onCancel: () => void; onConfirm: () => void; busy?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -69,7 +69,7 @@ export function ConfirmDialog({ open, title, children, action, onCancel, onConfi
     <p>{children}</p>
     <div className="studio-actions justify-end">
       <Button variant="secondary" disabled={busy} onClick={onCancel} autoFocus>取消</Button>
-      <Button variant="danger" disabled={busy} onClick={onConfirm}>{busy ? '正在处理…' : action}</Button>
+      <Button variant={confirmVariant} disabled={busy} onClick={onConfirm}>{busy ? '正在处理…' : action}</Button>
     </div>
   </dialog>;
 }

@@ -1,0 +1,14 @@
+.workspace-loading-mark {
+  display:grid; place-items:center;
+}
+.workspace-loading-mark > img { grid-area:1 / 1; }
+.workspace-loading-mark > img:last-child { transform-origin:50% 80%; translate:0 1px; }
+@media (prefers-reduced-motion:no-preference) {
+  .workspace-loading-mark > img:last-child { animation:workspace-wake .62s ease-in-out; }
+  @keyframes workspace-wake {
+    0%,100% { transform:none; }
+    18% { transform:translateY(.7px) scale(1.02,.98); }
+    52% { transform:translateY(-2px) scale(.96,1.05); }
+    82% { transform:translateY(.35px) scale(1.01,.99); }
+  }
+}

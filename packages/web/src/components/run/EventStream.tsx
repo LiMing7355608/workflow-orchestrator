@@ -1,5 +1,6 @@
-import { ChevronRight, MessageSquare, ScrollText } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { ChevronRight, MessageSquare, Pause, ArrowUp, ScrollText } from 'lucide-react';
+import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { getRunEventConnection, watchRunEventConnection, type RunEventConnection } from '../../lib/api';
 import { compactOutput } from '../../lib/agent-output';
 import { formatDateTime } from '../../lib/format';
 import { displayNodeStatus, eventToolLabel, nodeStatusMeta } from '../../lib/workflow-meta';
@@ -11,6 +12,10 @@ import { Segmented } from '../ui/Segmented';
 import { AgentReply } from './AgentReply';
 
 type EventFilter = 'all' | WorkflowEvent['type'];
+const initialConnection = (): RunEventConnection => 'idle';
+const connectionLabel: Record<Exclude<RunEventConnection, 'idle'>, string> = {
+  connecting: '连接事件流', syncing: '同步事件中', live: '实时接收', reconnecting: '正在重连', unavailable: '实时连接不可用',
+};
 const typeLabels: Record<WorkflowEvent['type'], string> = {
   stage: '阶段', agent: 'Agent', review: '审查', approval: '审批', system: '系统',
 };
@@ -50,11 +55,23 @@ export function EventStream({ events, nodes = [], onSelectNode }: {
   nodes?: WorkflowNode[];
   onSelectNode?: (nodeId: string) => void;
 }) {
+  const connection = useSyncExternalStore(watchRunEventConnection, getRunEventConnection, initialConnection);
   const [filter, setFilter] = useState<EventFilter>('all');
   const [limits, setLimits] = useState<Record<string, number>>({});
+  const viewport = useRef<HTMLDivElement>(null);
+  // Freeze the *view*, never the subscription. The owning run continues to
+  // reconcile new frames and reconnects, and resume always takes that version.
+  const [snapshot, setSnapshot] = useState<{ events: WorkflowEvent[]; nodes: WorkflowNode[] } | null>(null);
+  const visibleEvents = snapshot?.events ?? events;
+  const visibleNodes = snapshot?.nodes ?? nodes;
+  const pause = () => setSnapshot(previous => previous ?? { events, nodes });
+  const resume = () => {
+    setSnapshot(null);
+    if (viewport.current) viewport.current.scrollTop = 0;
+  };
   const { groups, count } = useMemo(() => {
-    const matched = compactOutput(events.filter((e) => e.kind !== 'thinking'), 'message').filter((event) => filter === 'all' || event.type === filter);
-    const byId = new Map(nodes.map((node) => [node.id, node]));
+    const matched = compactOutput(visibleEvents.filter((e) => e.kind !== 'thinking'), 'message').filter((event) => filter === 'all' || event.type === filter);
+    const byId = new Map(visibleNodes.map((node) => [node.id, node]));
     const grouped = new Map<string, EventGroup>();
     for (const event of matched.reverse().sort((left, right) => right.at.localeCompare(left.at))) {
       const key = event.nodeId ? 'node:' + event.nodeId : event.agent || event.kind ? 'planner' : 'run';
@@ -63,15 +80,35 @@ export function EventStream({ events, nodes = [], onSelectNode }: {
       grouped.set(key, group);
     }
     return { groups: [...grouped.values()], count: matched.length };
-  }, [events, nodes, filter]);
+  }, [visibleEvents, visibleNodes, filter]);
 
   return <div className="flex h-full min-h-0 flex-col bg-canvas">
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-4 py-2.5">
-      <div className="w-full"><h2 className="text-sm font-semibold text-ink">事件流</h2><p className="mt-0.5 text-[11px] text-muted">按节点归组，最近有更新的记录排在前面。</p></div>
-      <div className="max-w-full overflow-x-auto"><Segmented options={options} value={filter} onChange={setFilter} ariaLabel="按事件类型筛选" /></div>
-      <span className="text-[11px] text-muted">{groups.length} 组 · {count} 条事件</span>
+      <h2 className="sr-only">事件流</h2>
+      <div className="max-w-full overflow-x-auto"><Segmented options={options} value={filter} onChange={next => {
+        setFilter(next);
+        if (viewport.current) viewport.current.scrollTop = 0;
+      }} ariaLabel="按事件类型筛选" /></div>
+      <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums text-muted">
+        <span>{groups.length} 组 · {count} 条事件</span>
+        {connection !== 'idle' && <span data-event-connection={connection} role="status"
+          className="inline-flex items-center gap-1.5 rounded-md border border-line bg-subtle/40 px-1.5 py-0.5">
+          <i aria-hidden="true" className={'size-1.5 rounded-full '+(connection === 'live' ? 'bg-emerald-600' :
+            connection === 'unavailable' ? 'bg-red-600' : connection === 'reconnecting' ? 'bg-amber-600' : 'bg-slate-400')} />
+          {connectionLabel[connection]}
+        </span>}
+        {snapshot && <span role="status">已暂停跟随</span>}
+        <Button type="button" size="sm" variant="secondary" disabled={!snapshot && !count}
+          title={snapshot ? '回到顶部，显示最新事件' : '仅暂停列表更新，不会暂停运行'}
+          onClick={snapshot ? resume : pause}>
+          {snapshot ? <ArrowUp aria-hidden="true" className="size-3.5" /> : <Pause aria-hidden="true" className="size-3.5" />}
+          {snapshot ? '回到最新' : '暂停跟随'}
+        </Button>
+      </div>
     </div>
-    <div role="region" aria-label="事件流滚动区域" tabIndex={0} className="workspace-scroll min-h-0 flex-1 px-3 py-3 sm:px-4">
+    <div ref={viewport} onScroll={event => {
+      if (!snapshot && event.currentTarget.scrollTop > 48) pause();
+    }} role="region" aria-label="事件流滚动区域" tabIndex={0} className="workspace-scroll min-h-0 flex-1 px-3 py-3 sm:px-4 [overflow-anchor:none]">
       {!groups.length && <EmptyState icon={ScrollText} title={filter === 'all' ? '暂无可展示的事件' : '没有匹配的事件'}
         description={filter === 'all' ? '收到阶段、审查或 Agent 消息后，会按来源显示在这里。' : '当前类型没有记录，其他类型可能有更新。'}
         action={filter !== 'all' && <Button size="sm" variant="secondary" onClick={() => setFilter('all')}>查看全部事件</Button>} />}
@@ -87,12 +124,12 @@ export function EventStream({ events, nodes = [], onSelectNode }: {
               <ChevronRight aria-hidden="true" className="event-chevron mt-0.5 size-4 shrink-0 text-muted" />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <strong className="break-words text-xs text-ink">{node?.title ?? (id === 'run' ? '运行阶段' : id === 'planner' ? 'PM 与编排器' : latest.nodeId)}</strong>
+                  <strong className="min-w-0 text-sm text-ink [overflow-wrap:anywhere]">{node?.title ?? (id === 'run' ? '运行阶段' : id === 'planner' ? 'PM 与编排器' : latest.nodeId)}</strong>
                   {status && <Badge dot tone={status.tone}>{status.label}</Badge>}
                 </div>
-                <p className="mt-1 truncate text-[11px] text-muted">{agent && agent + ' · '}{compact(useful)}</p>
+                <p className="mt-1 truncate text-xs text-muted">{agent && agent + ' · '}{compact(useful)}</p>
               </div>
-              <div className="min-w-0 shrink-0 text-right text-[10px] tabular-nums text-muted">
+              <div className="shrink-0 text-right text-[11px] tabular-nums text-muted">
                 <time dateTime={latest.at} title={formatDateTime(latest.at)}>{new Date(latest.at).toLocaleTimeString('zh-CN', { hour12: false })}</time>
                 <p className="mt-1">{entries.length} 条</p>
               </div>
@@ -118,7 +155,7 @@ export function EventStream({ events, nodes = [], onSelectNode }: {
                   </details>
                   : <div className="space-y-1 px-2.5 py-1.5" key={event.id}>{meta}{message}</div>;
               })}
-              {entries.length > limit && <Button size="sm" variant="ghost" onClick={() => setLimits((previous) => ({ ...previous, [id]: limit + 50 }))}>
+              {entries.length > limit && <Button size="sm" variant="secondary" onClick={() => setLimits((previous) => ({ ...previous, [id]: limit + 50 }))}>
                 展开更多事件
               </Button>}
             </div>

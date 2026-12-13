@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inMeetingQueue, meetingWindow } from '../src/components/meetings/meeting-records';
+import { inMeetingQueue, meetingQueueLink, meetingWindow } from '../src/components/meetings/meeting-records';
 
 describe('meeting room queues and timeline', () => {
   it('keeps independent work queues and does not infer pending actions from room status', () => {
@@ -8,6 +8,11 @@ describe('meeting room queues and timeline', () => {
     expect(inMeetingQueue(both, 'stale')).toBe(true);
     expect(inMeetingQueue({}, 'all')).toBe(true);
     expect(inMeetingQueue({}, 'decision')).toBe(false);
+  });
+  it('opens the selected work queue directly without inferring actions for the default list', () => {
+    expect(meetingQueueLink('room/1', 'all')).toBe('/meetings/room%2F1');
+    expect(meetingQueueLink('m', 'decision')).toBe('/meetings/m?tab=adjudication');
+    expect(meetingQueueLink('m', 'stale')).toBe('/meetings/m?tab=review&section=report');
   });
   it('pins history when new events arrive, then loads earlier pages without moving the end', () => {
     expect(meetingWindow(120, 80, null)).toEqual({ start:40, end:120, unread:0 });

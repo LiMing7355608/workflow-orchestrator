@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StaticRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
+import { sidebarRuns, SidebarSession } from '../src/components/layout/Sidebar';
+import { seedRuns } from '../src/data/seed';
 import { Topbar } from '../src/components/layout/Topbar';
 import { navigation, routeLabel, routeSection } from '../src/components/layout/navigation';
 
@@ -21,22 +23,30 @@ describe('application chrome', () => {
     expect(routeLabel('/runs/123')).toBe('运行详情');
   });
 
-  it('identifies source and actor without a pretend account menu or duplicate visible name', () => {
-    const render = (route:string) => renderToStaticMarkup(<StaticRouter location={route}><Topbar openShortcuts={() => {}} /></StaticRouter>);
+  it('moves service state and the real approval name out of the topbar into the sidebar', () => {
+    const render = () => renderToStaticMarkup(<SidebarSession />);
+    const top = renderToStaticMarkup(<StaticRouter location="/new"><Topbar openShortcuts={() => {}} /></StaticRouter>);
+    expect(top).not.toMatch(/studio-actor|studio-source-indicator|检测用审批人|href="\/new"/);
+    expect(top).toContain('aria-label="快速跳转" aria-haspopup="dialog"');
     fixture.runner = null;
-    const demo = render('/settings');
-    expect(demo).toContain('本地服务未连接');
-    expect(demo).not.toContain('演示数据');
-    expect(demo.match(/>检测用审批人</g)).toHaveLength(1);
-    expect(demo).toContain('aria-label="快速跳转" aria-haspopup="dialog"');
-    expect(demo.match(/<button/g)).toHaveLength(1);
-    expect(demo).toContain('<span class="studio-actor"');
+    const offline = render();
+    expect(offline).toContain('本地服务未连接');
+    expect(offline.match(/>检测用审批人</g)).toHaveLength(1);
+    expect(offline).toContain('data-live="false"');
     fixture.runner = 'mock';
-    expect(render('/new')).toContain('本地服务 · 回放模式');
+    expect(render()).toContain('本地服务 · 回放模式');
+    expect(render()).toContain('data-live="false"');
     fixture.runner = 'real';
-    const live = render('/new');
-    expect(live).toContain('本地服务已连接');
-    expect(live).not.toContain('演示数据');
-    expect(live).not.toContain('href="/new"');
+    expect(render()).toContain('本地服务已连接');
+    expect(render()).toContain('data-live="true"');
+  });
+
+  it('keeps pinned and current runs reachable without duplicating or reviving deleted records', () => {
+    const runs = Array.from({ length: 7 }, (_, i) => ({ ...seedRuns[0]!, id: 'run-' + i, updatedAt: String(i) }));
+    const rows = (pins: string[], path = '/') => sidebarRuns(runs, pins, path).map(run => run.id);
+    expect(rows(['removed', 'run-0', 'run-0'], '/runs/run-1')).toEqual(['run-0','run-1','run-6','run-5','run-4','run-3']);
+    expect(rows(['run-1'], '/runs/run-1')).toEqual(['run-1','run-6','run-5','run-4','run-3']);
+    expect(rows([])).toEqual(['run-6','run-5','run-4','run-3']);
+    expect(runs[0]?.id).toBe('run-0');
   });
 });

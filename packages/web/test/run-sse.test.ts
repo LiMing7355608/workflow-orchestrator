@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { subscribeRunEvents } from '../src/lib/api';
+import { getRunEventConnection, subscribeRunEvents, watchRunEventConnection } from '../src/lib/api';
 
 it('shares one connection, isolates subscribers and closes when the last panel leaves', () => {
   const connections: FakeSource[] = [];
@@ -40,4 +40,37 @@ it('shares one connection, isolates subscribers and closes when the last panel l
     stop1(); stop2(); stop3();
     vi.unstubAllGlobals();
   }
+});
+
+it('exposes transport readiness only after a cursor checkpoint and ignores callbacks from old connections', () => {
+  const sources: Source[] = [];
+  class Source {
+    readyState = 0;
+    close = vi.fn();
+    onopen?: () => void;
+    onerror?: () => void;
+    onmessage?: (message: {data:string}) => void;
+    constructor() { sources.push(this); }
+  }
+  vi.stubGlobal('EventSource', Source);
+  const states: string[] = [];
+  const unwatch = watchRunEventConnection(() => states.push(getRunEventConnection()));
+  const stop = subscribeRunEvents(vi.fn());
+  let stop2: (() => void) | undefined;
+  try {
+    const first = sources[0]!;
+    first.onopen?.();
+    first.onmessage?.({data: JSON.stringify({runId:'run-a',checkpoint:true,rolePreview:{}})});
+    expect(states).toEqual(['connecting','syncing']);
+    first.onmessage?.({data: '{"runId":"","checkpoint":true}'});
+    first.onerror?.();
+    first.onopen?.();
+    first.onmessage?.({data: '{"runId":"","checkpoint":true}'});
+    first.readyState = 2;
+    first.onerror?.();
+    stop();
+    stop2 = subscribeRunEvents(vi.fn());
+    first.onmessage?.({data: '{"runId":"","checkpoint":true}'});
+    expect(states).toEqual(['connecting','syncing','live','reconnecting','syncing','live','unavailable','idle','connecting']);
+  } finally { stop2?.(); unwatch(); vi.unstubAllGlobals(); }
 });

@@ -134,7 +134,7 @@ export function AgentsPage() {
           </Button>
         </div>
         {probeError && <Notice tone="error">{probeError}</Notice>}
-        <div className="grid gap-2 lg:grid-cols-2">
+        <div className="client-catalogue">
           {filtered.map((agent) => <AgentCard key={agent.id} profile={agent}
             toggleDisabled={source !== 'live' || saving} onToggle={(id, enabled) => void toggleAgent(id, enabled)}
             onCheck={source === 'live' ? checkConnection : undefined} />)}

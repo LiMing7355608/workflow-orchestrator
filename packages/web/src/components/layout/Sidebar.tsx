@@ -1,19 +1,72 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { moveNavigationMarker } from './nav-motion';
 import { BrandMark } from './BrandMark';
-import { Activity, CircleCheck, CirclePause, FilePenLine, Hand, Inbox, OctagonAlert, Plus, Search } from 'lucide-react';
+import { Activity, CircleCheck, CirclePause, FilePenLine, Hand, Inbox, OctagonAlert, Pin, Plus, Search, UserRound } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { buttonStyles } from '../ui/Button';
 import { cn } from '../../lib/cn';
 import type { WorkflowRunSummary } from '../../types/workflow';
 import { matchesNavigation, navigation } from './navigation';
 
+import { fetchRuntime } from '../../lib/api';
+import { useIdentity } from '../../lib/identity-store';
+import { useApiResource } from '../../lib/use-api';
 import '../home/workbench-design.css';
+import './navigation-chrome.css';
 
 const recentStatus = {
   running: [Activity, '运行中'], waiting_for_boss: [Hand, '待处理'], failed: [OctagonAlert, '失败'],
   completed: [CircleCheck, '已完成'], paused: [CirclePause, '已暂停'], draft: [FilePenLine, '草稿'],
 } as const;
+
+export function SidebarSession() {
+  const actor = useIdentity((state) => state.actor);
+  const { data: runtime, loading, reload } = useApiResource(fetchRuntime, null);
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden) reload(); };
+    const timer = window.setInterval(refresh, 15_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [reload]);
+  const [label, short] = runtime
+    ? runtime.runner === 'mock' ? ['本地服务 · 回放模式', '回放'] : ['本地服务已连接', '已连接']
+    : loading ? ['正在连接本地服务', '连接中'] : ['本地服务未连接', '未连接'];
+  return <footer className="studio-rail-session">
+    <span className="studio-actor" title={`当前审批人：${actor}（可在审批卡片修改）`}>
+      <UserRound aria-hidden="true" />
+      <span className="sr-only">当前审批人：</span><span className="truncate">{actor}</span>
+    </span>
+    <span className="studio-source-indicator" role="status" data-live={Boolean(runtime) && runtime?.runner !== 'mock'}
+      title={label + '（仅表示本地服务状态，不代表模型可用）'}>
+      <span className="studio-source-dot" aria-hidden="true" />
+      <span className="studio-service-full">{label}</span><span className="studio-service-short" aria-hidden="true">{short}</span>
+    </span>
+  </footer>;
+}
+
+// Keep only IDs in this window. Model output, run titles and approval identity never enter pin storage.
+const pinKey = 'studio.sidebar.pinned.v1';
+function readPins(): string[] {
+  try {
+    const ids: unknown = JSON.parse(sessionStorage.getItem(pinKey) ?? '[]');
+    return Array.isArray(ids) ? [...new Set(ids.filter((id): id is string => typeof id === 'string'))] : [];
+  } catch { return []; }
+}
+
+export function sidebarRuns(runs: WorkflowRunSummary[], pinned: string[], path: string) {
+  const remaining = new Map(runs.map((run) => [run.id, run]));
+  const result: WorkflowRunSummary[] = [];
+  for (const id of pinned) {
+    const run = remaining.get(id);
+    if (run) { result.push(run); remaining.delete(id); }
+  }
+  const active = runs.find((run) => path === '/runs/' + encodeURIComponent(run.id));
+  if (active && remaining.delete(active.id)) result.push(active);
+  return result.concat([...remaining.values()].sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 4));
+}
 
 export function Sidebar({ openShortcuts, openInbox, inboxCount, runs }: {
   openShortcuts: () => void;
@@ -23,7 +76,13 @@ export function Sidebar({ openShortcuts, openInbox, inboxCount, runs }: {
 }) {
   const { pathname } = useLocation();
   const navRef = useRef<HTMLElement>(null);
-  const recent=useMemo(() => [...runs].sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0,4), [runs]);
+  const [pinned, setPinned] = useState(readPins);
+  const recent = useMemo(() => sidebarRuns(runs, pinned, pathname), [runs, pinned, pathname]);
+  function togglePin(id: string) {
+    const next = pinned.includes(id) ? pinned.filter((item) => item !== id) : [id, ...pinned];
+    setPinned(next);
+    try { sessionStorage.setItem(pinKey, JSON.stringify(next)); } catch { /* in-memory pins still work */ }
+  }
   const previousMarker = useRef<HTMLElement | null>(null);
   const flight = useRef<Animation>();
   const section = navigation.flatMap((group) => group.items).find(({ to }) => matchesNavigation(pathname, to))?.to;
@@ -39,55 +98,66 @@ export function Sidebar({ openShortcuts, openInbox, inboxCount, runs }: {
   useLayoutEffect(() => () => flight.current?.cancel(), []);
 
   return <aside id="studio-navigation" className="studio-sidebar">
-    <div className="studio-sidebar-header">
-      <Link to="/" className="studio-brand" aria-label="Workflow Orchestrator 工作台">
-        <BrandMark className="studio-project-mark" />
-        <span className="studio-nav-label studio-brand-copy min-w-0">
-          <span>Orchestrator</span><small>多 Agent 工作台</small>
-        </span>
-      </Link>
-      <Link to="/new" className={cn(buttonStyles(), 'studio-new-run')} title="新建运行" aria-label="新建运行" aria-current={pathname === '/new' ? 'page' : undefined}>
-        <Plus className="size-4" aria-hidden="true" />
-        <span className="studio-nav-label">新建运行</span>
-      </Link>
-      <button type="button" className="studio-quick-trigger" aria-haspopup="dialog" aria-label="快速跳转"
-        aria-keyshortcuts="Control+K Meta+K" title="快速跳转 (Ctrl+K)" onClick={openShortcuts}>
-        <Search className="size-4 shrink-0" aria-hidden="true" />
-        <span className="studio-nav-label">快速跳转</span>
-        <kbd aria-hidden="true">Ctrl K</kbd>
-      </button>
-      {openInbox && <button type="button" className="studio-quick-trigger" aria-haspopup="dialog"
-        aria-label="全局待处理" title={inboxCount === undefined ? '全局待处理 · 状态待确认' : '全局待处理 · ' + inboxCount + ' 项'}
-        onClick={openInbox}>
-        <Inbox className="size-4 shrink-0" aria-hidden="true" />
-        <span className="studio-nav-label">待处理</span>
-        {inboxCount !== undefined && inboxCount > 0 && <span className="global-inbox-count" aria-hidden="true">{inboxCount}</span>}
-      </button>}
+    <div className="studio-rail-scroll">
+      <div className="studio-sidebar-header">
+        <Link to="/" className="studio-brand" aria-label="Workflow Orchestrator 工作台">
+          <BrandMark className="studio-project-mark" />
+          <span className="studio-nav-label studio-brand-copy min-w-0">
+            <span>Orchestrator</span><small>多 Agent 工作台</small>
+          </span>
+        </Link>
+        <Link to="/new" className={cn(buttonStyles(), 'studio-new-run')} title="新建运行" aria-label="新建运行" aria-current={pathname === '/new' ? 'page' : undefined}>
+          <Plus className="size-4" aria-hidden="true" />
+          <span className="studio-nav-label">新建运行</span>
+        </Link>
+        <button type="button" className="studio-quick-trigger" aria-haspopup="dialog" aria-label="快速跳转"
+          aria-keyshortcuts="Control+K Meta+K" title="快速跳转 (Ctrl+K)" onClick={openShortcuts}>
+          <Search className="size-4 shrink-0" aria-hidden="true" />
+          <span className="studio-nav-label">快速跳转</span>
+          <kbd aria-hidden="true">Ctrl K</kbd>
+        </button>
+        {openInbox && <button type="button" className="studio-quick-trigger" aria-haspopup="dialog"
+          aria-label="全局待处理" title={inboxCount === undefined ? '全局待处理 · 状态待确认' : '全局待处理 · ' + inboxCount + ' 项'}
+          onClick={openInbox}>
+          <Inbox className="size-4 shrink-0" aria-hidden="true" />
+          <span className="studio-nav-label">待处理</span>
+          {inboxCount !== undefined && inboxCount > 0 && <span className="global-inbox-count" aria-hidden="true">{inboxCount}</span>}
+        </button>}
+      </div>
+      <nav ref={navRef} className="studio-nav" aria-label="主导航">
+        {navigation.map((group) => <div key={group.label} role="group" aria-label={group.label} className="studio-nav-group">
+          <p className="studio-nav-caption">{group.label}</p>
+          {group.items.map(({ to, label, short, icon: Icon }) => <Link key={to} to={to} title={label} aria-label={label}
+            aria-current={matchesNavigation(pathname, to) ? 'page' : undefined} className="studio-nav-item">
+            <span className="studio-nav-marker" aria-hidden="true" />
+            <Icon className="size-4 shrink-0" aria-hidden="true" strokeWidth={1.8} />
+            <span className="studio-nav-label">{label}</span>
+            <span className="studio-nav-short" aria-hidden="true">{short}</span>
+          </Link>)}
+        </div>)}
+      </nav>
+      {recent.length > 0 && <nav className="studio-recent" aria-label="最近运行">
+        <p>最近运行</p>
+        {recent.map((run) => {
+          const to = '/runs/' + encodeURIComponent(run.id);
+          const [Icon, label] = recentStatus[run.status];
+          const fixed = pinned.includes(run.id);
+          const action = fixed ? '取消固定' : '在此窗口固定';
+          return <div key={run.id} className="studio-recent-entry">
+            <Link to={to} data-recent-state={run.status} title={run.title + ' · ' + label}
+              aria-label={run.title + ' · ' + label}
+              aria-current={pathname === to ? 'page' : undefined}>
+              <Icon size={14} strokeWidth={1.7} aria-hidden="true" />
+              <span>{run.title}</span>
+            </Link>
+            <button type="button" title={action + '：' + run.title} aria-label={action + '：' + run.title}
+              data-pinned={fixed} onClick={() => togglePin(run.id)}>
+              <Pin size={13} aria-hidden="true" fill={fixed ? 'currentColor' : 'none'} />
+            </button>
+          </div>;
+        })}
+      </nav>}
     </div>
-    <nav ref={navRef} className="studio-nav" aria-label="主导航">
-      {navigation.map((group) => <div key={group.label} role="group" aria-label={group.label} className="studio-nav-group">
-        <p className="studio-nav-caption">{group.label}</p>
-        {group.items.map(({ to, label, short, icon: Icon }) => <Link key={to} to={to} title={label} aria-label={label}
-          aria-current={matchesNavigation(pathname, to) ? 'page' : undefined} className="studio-nav-item">
-          <span className="studio-nav-marker" aria-hidden="true" />
-          <Icon className="size-4 shrink-0" aria-hidden="true" strokeWidth={1.8} />
-          <span className="studio-nav-label">{label}</span>
-          <span className="studio-nav-short" aria-hidden="true">{short}</span>
-        </Link>)}
-      </div>)}
-    </nav>
-    {recent.length > 0 && <nav className="studio-recent" aria-label="最近运行">
-      <p>最近运行</p>
-      {recent.map((run) => {
-        const to = '/runs/' + encodeURIComponent(run.id);
-        const [Icon, label] = recentStatus[run.status];
-        return <Link key={run.id} to={to} data-recent-state={run.status} title={run.title + ' · ' + label}
-          aria-label={run.title + ' · ' + label}
-          aria-current={pathname === to ? 'page' : undefined}>
-          <Icon size={14} strokeWidth={1.7} aria-hidden="true" />
-          <span>{run.title}</span>
-        </Link>;
-      })}
-    </nav>}
+    <SidebarSession />
   </aside>;
 }

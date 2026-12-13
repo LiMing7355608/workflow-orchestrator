@@ -1,4 +1,4 @@
-import { Compass } from 'lucide-react';
+import { ArrowRight, Compass } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -13,12 +13,17 @@ export function NotFoundPage() {
       <Card>
         <EmptyState
           icon={Compass}
-          title="页面走丢了"
-          description="链接可能已过期。可以返回工作台，或在运行记录中查找原任务。"
+          title="找不到这个页面"
+          description="链接可能已过期。若要继续查看任务，请从运行记录重新打开。"
           action={
-            <Link className={buttonStyles({ size: 'sm' })} to="/">
-              返回工作台
-            </Link>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Link className={buttonStyles({ size: 'sm' })} to="/runs">
+                查看运行记录 <ArrowRight aria-hidden="true" className="size-3.5" />
+              </Link>
+              <Link className={buttonStyles({ size: 'sm', variant: 'secondary' })} to="/">
+                返回工作台
+              </Link>
+            </div>
           }
         />
       </Card>

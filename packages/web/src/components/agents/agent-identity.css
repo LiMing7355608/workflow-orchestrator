@@ -66,3 +66,34 @@ button.agent-brand-surface[data-agent-tone]:hover {
   .monitor-agent-card:has(.agent-brand-surface), .monitor-coordinator:has(.agent-brand-surface),
   :is(.monitor-agent-top, .monitor-coordinator-head, .meeting-member, .chat-identity-header).agent-brand-surface[data-agent-tone] { background: Canvas; }
 }
+
+.agent-client-card .agent-client-head { border-radius:inherit; border-end-start-radius:0; border-end-end-radius:0; }
+.agent-client-card[data-enabled=false] .agent-brand-avatar { filter:grayscale(1); }
+.meeting-roster-list .meeting-member-button { padding-block:.6rem; }
+.meeting-member .meeting-member-body { padding-top:.4rem; }
+.monitor-agent-card .monitor-agent-top { gap:.5rem; padding:.68rem .7rem; }
+.monitor-agent-top .monitor-agent-identity { gap:.15rem; }
+.monitor-agent-top .monitor-agent-identity strong { font-size:.84rem; }
+.monitor-agent-top .monitor-agent-identity > span { font-size:.7rem; }
+.monitor-agent-top .monitor-status, .monitor-coordinator-head .monitor-status { align-self:center; font-size:.69rem; gap:.18rem; padding:.16rem .4rem .16rem .24rem; }
+.monitor-agent-top .monitor-agent-open { align-self:center; }
+@media (forced-colors:none) and (prefers-contrast:no-preference) and (not (prefers-reduced-transparency:reduce)) {
+  .agent-client-card[data-enabled=true] .agent-client-head,
+  .meeting-member.agent-brand-surface[data-agent-tone] .meeting-member-button,
+  .monitor-agent-card .monitor-agent-top.agent-brand-surface[data-agent-tone] {
+    background:linear-gradient(114deg, hsl(var(--agent-h) var(--agent-s) 94% / .85), var(--color-surface) 84%);
+    box-shadow:inset 0 1px 0 #fff;
+  }
+  .meeting-roster-list .meeting-member.agent-brand-surface[data-agent-tone] {
+    background:var(--color-surface); border-radius:.75rem; border-color:var(--color-line);
+  }
+  .meeting-member .meeting-member-button { border-radius:.7rem .7rem 0 0; }
+  .meeting-roster-list .meeting-member[data-selected=true], .monitor-agent-card[data-selected=true] {
+    outline:1px solid var(--color-accent); outline-offset:-1px;
+  }
+  .meeting-roster-list .meeting-member.agent-brand-surface[data-active=true] { border-color:#a9c3ef; }
+  .monitor-agent-card .monitor-agent-top.agent-brand-surface[data-agent-tone]:hover,
+  .meeting-member.agent-brand-surface[data-agent-tone] .meeting-member-button:hover {
+    background:linear-gradient(114deg,hsl(var(--agent-h) var(--agent-s) 91%),var(--color-surface));
+  }
+}

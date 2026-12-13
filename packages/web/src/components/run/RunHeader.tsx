@@ -2,7 +2,7 @@ import {
   ArrowLeft,
   Boxes,
   CalendarClock,
-  GitBranch,
+  FileText,
   Play,
   Square,
 } from 'lucide-react';
@@ -18,6 +18,7 @@ import { Button } from '../ui/Button';
 import { Progress } from '../ui/Progress';
 import { RunStatusBadge } from './RunStatusBadge';
 import { StageProgress } from './StageProgress';
+import { RunCompanion } from '../layout/WorkspaceCompanion';
 import './run-header.css';
 
 function progressTone(
@@ -43,6 +44,7 @@ interface Notice {
 export function RunHeader({
   run,
   onRunChanged,
+  companion,
   className,
 }: {
   run: WorkflowRunDetail;
@@ -53,6 +55,7 @@ export function RunHeader({
    * 徽标改成「已暂停」，会在请求失败时留下一个谎。所以一律回读。
    */
   onRunChanged?: () => void;
+  companion?: { monitor: boolean; onOpen: () => void };
   className?: string;
 }) {
   const recordsBack = useRunRecordsBack();
@@ -163,6 +166,7 @@ export function RunHeader({
         </div>
 
         <div className="run-header-actions">
+          {companion && <RunCompanion run={run} {...companion} />}
           {canStop ? (
             <Button
               variant="secondary"
@@ -205,9 +209,9 @@ export function RunHeader({
           <span className="min-w-[3ch] text-right tabular-nums">{run.progress}%</span>
         </div>
         <div className="run-header-metadata">
-          <span className="inline-flex items-center gap-1">
-            <GitBranch className="size-3" strokeWidth={1.8} aria-hidden="true" />
-            规格 {run.specVersion}
+          <span className="inline-flex items-center gap-1" title="本次运行采用的需求文档版本">
+            <FileText className="size-3" strokeWidth={1.8} aria-hidden="true" />
+            需求版本 {run.specVersion || '未记录'}
           </span>
           <span className="inline-flex items-center gap-1">
             <Boxes className="size-3" strokeWidth={1.8} aria-hidden="true" />

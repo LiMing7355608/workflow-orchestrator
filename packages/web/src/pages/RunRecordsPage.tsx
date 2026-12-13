@@ -180,7 +180,7 @@ export function RunRecordsPage() {
 
   return (
     <div className="studio-page max-w-[1260px]">
-      <PageHeading title="运行记录" detail="查阅设计规格、任务图与执行历史。"
+      <PageHeading title="运行记录"
         actions={<Link to="/new" className={buttonStyles()}><Plus className="size-4" />新建运行</Link>} />
 
       <RunSourceNotice source={source} lastReadAt={lastReadAt} reload={reload} />
@@ -227,13 +227,13 @@ export function RunRecordsPage() {
       </div>
 
       {deleteError && <div className="mt-2"><Notice tone="error">{deleteError}</Notice></div>}
-      <Card className="mt-2 overflow-hidden">
-        <div className="grid grid-cols-[minmax(0,1fr)_96px_96px_150px_64px_88px_20px] items-center gap-4 border-b border-line bg-subtle/30 py-2 pl-5 pr-14 text-[10px] text-passive max-[1100px]:grid-cols-[minmax(0,1fr)_96px_150px_64px_88px_20px] max-[900px]:hidden">
+      <Card className="record-list mt-2 overflow-hidden">
+        {groups.length > 0 && <div className="record-columns record-labels border-b border-line bg-subtle/30 py-2 text-[11px] text-muted">
           <span>运行</span>
           <span>状态</span>
-          <span className="max-[1100px]:hidden">阶段</span>
+          <span className="record-stage">阶段</span>
           <span>进度</span>
-          <span className="flex items-center gap-1.5">
+          <span className="record-nodes flex items-center gap-1.5">
             <Boxes className="h-3.5 w-3.5" strokeWidth={1.8} />
             节点
           </span>
@@ -242,7 +242,7 @@ export function RunRecordsPage() {
             更新时间
           </span>
           <span />
-        </div>
+        </div>}
 
         {groups.length > 0 ? (
           groups.map((group) => (

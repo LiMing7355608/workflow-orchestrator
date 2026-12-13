@@ -31,3 +31,15 @@
 @media (prefers-reduced-motion:no-preference) {
   .meeting-phase-mark { transition:background-color 140ms ease-out,border-color 140ms ease-out,color 140ms ease-out; }
 }
+
+.meeting-draft-preview { display:grid; gap:10px; font-size:13px; line-height:1.6; overflow-wrap:anywhere; }
+.meeting-draft-fields { display:grid; grid-template-columns:auto minmax(0,1fr); gap:6px 14px; border-radius:var(--radius-md); padding:12px; background:var(--color-subtle); }
+.meeting-draft-fields > :nth-child(even) { color:var(--color-ink); }
+.meeting-main .decision-question { grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
+.meeting-main .decision-question:focus-within { box-shadow:inset 3px 0 var(--color-accent); }
+.meeting-main .decision-question textarea { scroll-margin-block:calc(var(--studio-topbar) + 12px) 12px; }
+.meeting-decision-columns > section { min-width:0; overflow-wrap:anywhere; }
+.meeting-review-stages { grid-template-columns:repeat(2,minmax(0,1fr)); }
+@container (min-width:30rem) {
+  .meeting-review-stages { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}

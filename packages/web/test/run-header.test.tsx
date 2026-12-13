@@ -16,6 +16,13 @@ function renderHeader(overrides: Partial<WorkflowRunDetail>) {
 }
 
 describe('RunHeader', () => {
+  it('identifies the requirements revision used by the run, not a software release', () => {
+    const html = renderHeader({ specVersion: 'v1.0' });
+    expect(html).toContain('需求版本 v1.0');
+    expect(html).toContain('本次运行采用的需求文档版本');
+    expect(renderHeader({ specVersion: '' })).toContain('需求版本 未记录');
+  });
+
   it('keeps a long title identifiable and renders progress and the stop action separately', () => {
     const title = '简易计算器（Windows 标准模式 · 前后端分离）设计规格及验收方案';
     const html = renderHeader({ title, status: 'running', progress: 36 });

@@ -27,7 +27,7 @@ const broken={id:'b',title:'计算',type:'implement',status:'failed',publishedCo
 it('links exact pending approvals, current checks and meeting adjudications, never arbitrary run failures',()=>{
  const nodes=[approval,broken,{...broken,id:'c',verification:undefined},{...broken,id:'d',status:'running'},{...broken,id:'e',publishedCommit:'new'}] as WorkflowNode[];
  const rows=inboxEntries([run],{[run.id]:{...run,nodes}},[meeting,{...meeting,id:'stale',needsAdjudication:false}]);
- expect(rows.map(i=>i.href).sort()).toEqual(['/runs/run%20A?view=graph&node=a','/runs/run%20A?view=graph&node=b','/meetings/m%20A?tab=adjudication'].sort());
+ expect(rows.map(i=>i.href).sort()).toEqual(['/runs/run%20A?view=graph&node=a','/runs/run%20A?view=graph&node=b&section=delivery','/meetings/m%20A?tab=adjudication'].sort());
  expect(rows.find(i=>i.kind==='acceptance')?.evidence).toContain('calc.json：结果不符');
 });
 it('missing detail does not invent nodes and completed or already handled work is dropped',()=>{
