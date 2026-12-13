@@ -2553,6 +2553,35 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }
   });
 
+  app.post<{ Params: { id: string }; Querystring: { revision?: string } }>('/api/runs/:id/fixed-behavior-comparison', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const origin = request.headers.origin;
+    const site = request.headers['sec-fetch-site'];
+    const localVite = origin === 'http://127.0.0.1:5173' && site === 'same-origin';
+    if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.ip) ||
+      (origin && origin !== 'http://' + request.headers.host && !localVite) || site === 'cross-site') {
+      return reply.code(403).send({ message: '只有本机工作台可以启动浏览器复验。' });
+    }
+    const id = request.params.id;
+    const candidate = snakeArchiveCandidate(id);
+    if (!candidate?.revision || !Object.hasOwn(store.snapshot.runs, id)) {
+      return reply.code(404).send({ message: '这个运行没有可复验的固定案例。' });
+    }
+    if (!z.object({}).strict().safeParse(request.body).success) {
+      return reply.code(400).send({ message: '固定复验不接受外部程序或凭据。' });
+    }
+    if (candidate.revision !== request.query.revision) {
+      return reply.code(409).send({ message: '交付版本已变化，请刷新后重新核对。' });
+    }
+    const evidence = await snakeArchiveRelease.runFixedBehavior(candidate).catch(() => undefined);
+    const current = snakeArchiveCandidate(id);
+    if (!evidence || !current || current.root !== candidate.root || current.revision !== candidate.revision ||
+      current.integrationCommit !== candidate.integrationCommit) {
+      return reply.code(409).send({ message: '当前交付无法匹配固定案例，或已有复验正在运行。' });
+    }
+    return evidence;
+  });
+
   app.get<{ Params: { id: string }; Querystring: { revision?: string } }>('/api/runs/:id/fixed-behavior-comparison', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const candidate = snakeArchiveCandidate(request.params.id);
