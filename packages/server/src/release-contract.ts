@@ -54,7 +54,7 @@ function indexedEntries(bytes:Buffer,wanted:Set<string>){
   return {entries,central};
 }
 
-function jsonEntry(bytes:Buffer, entry:Entry, central:number) {
+function zipEntry(bytes:Buffer, entry:Entry, central:number) {
   const {offset,packed,size,name}=entry;
   const start=offset+30+name.length;
   if(size>jsonLimit || start+packed+16>central || bytes.readUInt32LE(offset)!==0x04034b50 ||
@@ -64,7 +64,17 @@ function jsonEntry(bytes:Buffer, entry:Entry, central:number) {
     bytes.readUInt32LE(start+packed+8)!==packed || bytes.readUInt32LE(start+packed+12)!==size)throw invalid();
   const raw=inflateRawSync(bytes.subarray(start,start+packed),{maxOutputLength:jsonLimit});
   if(raw.length!==size)throw invalid();
-  return new TextDecoder('utf-8',{fatal:true}).decode(raw);
+  return raw;
+}
+
+// Fixed-profile callers must authenticate the ZIP before reading any runnable entry.
+export function readFixedArchiveFiles(bytes: Buffer, names: readonly string[]) {
+  const { entries, central } = indexedEntries(bytes, new Set(names));
+  return new Map(names.map(name => {
+    const entry = entries.get(name);
+    if (!entry) throw invalid();
+    return [name, zipEntry(bytes, entry, central)] as const;
+  }));
 }
 
 export function releaseRuleDigest(cases:readonly AcceptanceCase[]) {
@@ -83,7 +93,7 @@ export async function verifyReleaseContract(path:string,stamp:Stamp,commit:strin
     const {entries,central}=indexedEntries(bytes,new Set(cases.map(c=>c.path)));
     const documents=new Map<string,string|null>();
     for(const [name,entry] of entries){
-      try{documents.set(name,jsonEntry(bytes,entry,central));}
+      try{documents.set(name,new TextDecoder('utf-8',{fatal:true}).decode(zipEntry(bytes,entry,central)));}
       catch{documents.set(name,null);}
     }
     const checks=cases.map(c=>{

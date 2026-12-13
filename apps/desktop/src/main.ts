@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, shell, systemPreferences } from 'electron';
 import { launchScreenUrl, launchSize } from './launch-screen';
+import { bindProviderKeyBroker } from './provider-key-broker';
 import { openNativeGlyph, type LaunchSurface } from './windows-glyph';
 import { prepareWindowsCliPath, repairWindowsShortcuts, windowsAppId, windowsDisplayName, windowsIcon, windowsIconPath } from './windows-shell';
 
@@ -130,6 +131,7 @@ function startServer(): ChildProcess {
       ...process.env,
       // 让 Electron 以纯 Node 形态执行这个子进程
       ELECTRON_RUN_AS_NODE: '1',
+      ORCHESTRATOR_DESKTOP_CREDENTIALS: '1',
       // 端口交给操作系统分配：不会和 Web 版、也不会和别的实例撞号
       PORT: '0',
       HOST: '127.0.0.1',
@@ -141,9 +143,11 @@ function startServer(): ChildProcess {
        */
       ...(resolveWebRoot() === undefined ? {} : { AGENT_WEB_DIR: resolveWebRoot()! }),
     },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     windowsHide: true,
   });
+
+  bindProviderKeyBroker(child);
 
   // 子进程的输出必须有人接：pipe 满了会把它阻塞住
   child.stdout?.on('data', (chunk: Buffer) => {

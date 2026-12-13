@@ -12,7 +12,16 @@ import type { AgentInterval } from '../../types/operations';
 import type { WorkflowRunDetail } from '../../types/workflow';
 import { Button } from '../ui/Button';
 import { CollapsibleText } from '../ui/CollapsibleText';
+import { evidenceNotice, useCallEvidence } from './CallEvidence';
 import { AgentReply } from './AgentReply';
+
+export function scopedCallEvents(run: Pick<WorkflowRunDetail, 'id' | 'events'>, call: AgentInterval) {
+  if (run.id !== call.runId) return [];
+  return run.events.filter(item => item.kind && (call.nodeId
+    ? item.nodeId === call.nodeId && item.callId === call.id && (item.agent === call.agentLabel || item.agent === call.agentId)
+    : !item.callId && !item.nodeId && (item.agent === call.agentLabel || item.agent === call.agentId) &&
+      item.at >= call.startedAt && (!call.finishedAt || item.at <= call.finishedAt)));
+}
 
 export function CallTranscript({ initial, run, onShowAll, allLabel = '编排器全部对话' }: {
   initial: AgentInterval;
@@ -23,13 +32,12 @@ export function CallTranscript({ initial, run, onShowAll, allLabel = '编排器�
   const { data, reload, source } = useApiResource(
     () => fetchAgentActivity(run.id), null,
   );
-  const call = data?.intervals.find((item) => item.id === initial.id) ?? initial;
+  const call = data?.intervals.find((item) => item.id === initial.id && item.runId === initial.runId && item.nodeId === initial.nodeId && item.agentId === initial.agentId) ?? initial;
   useLiveRefresh(!call.finishedAt && source === 'live', reload, { runId: run.id, refreshIntervalMs: 750 });
   const [fullTrace, setFullTrace] = useState(false);
-  const output = run.events.filter((item) =>
-    item.kind && (initial.nodeId ? item.nodeId === initial.nodeId : !item.nodeId) &&
-    (item.agent === call.agentLabel || item.agent === call.agentId) &&
-    item.at >= call.startedAt && (!call.finishedAt || item.at <= call.finishedAt));
+  const readLedger = !!call.nodeId && !!call.finishedAt && call.runId === run.id;
+  const evidence = useCallEvidence(run.id, call.nodeId, call.id, call.agentId, readLedger);
+  const output = evidence?.events ?? scopedCallEvents(run, call);
   const observed = callObservation(call, output, source === 'live');
   const reply = replyFromOutput(output);
   const emitted = compactOutput(output, 'message').filter(e => e.kind === 'text');
@@ -86,6 +94,8 @@ export function CallTranscript({ initial, run, onShowAll, allLabel = '编排器�
       </ul>
       {trace.length > 24 && !fullTrace && <Button size="sm" variant="ghost" onClick={() => setFullTrace(true)}>显示更早记录</Button>}
     </details>}
-    {!reply && !trace.length && <p className="py-2 text-xs text-muted">{call.finishedAt ? '本次调用没有上报公开进展或回复。不能从耗时还原模型的处理步骤。' : (call.progress || '正在等 Agent 返回。')}</p>}
+    {!call.nodeId && <p className="text-xs text-muted">按时间范围展示，未精确绑定调用。</p>}
+    {readLedger && (!output.length || evidence?.truncated) && <p className="text-xs text-muted">{evidenceNotice(evidence)}</p>}
+    {!readLedger && !reply && !trace.length && <p className="py-2 text-xs text-muted">{call.finishedAt ? '本次调用没有上报公开进展或回复。不能从耗时还原模型的处理步骤。' : (call.progress || '正在等 Agent 返回。')}</p>}
   </section>;
 }

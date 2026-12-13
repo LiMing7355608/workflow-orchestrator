@@ -12,7 +12,7 @@ export function RunFocus({ run, showActions, onNode, onView, onFailure }: {
   return <section className="run-focus" data-tone={cue.tone} aria-label="当前运行重点">
     <Compass className="size-4 shrink-0" aria-hidden="true" />
     <strong>{cue.title}</strong><span className="run-focus-detail" title={cue.detail}>{cue.detail}</span>
-    <button type="button" onClick={() => {
+    <button type="button" className="run-focus-action" onClick={() => {
       if (cue.tone === 'danger' && onFailure && (cue.nodeId || run.status === 'failed')) { onFailure(cue.nodeId); return; }
       if (cue.target === 'node') { if (cue.nodeId) onNode(cue.nodeId); }
       else onView(cue.target);

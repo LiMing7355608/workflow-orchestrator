@@ -571,6 +571,7 @@ export function deriveEvents(
       nodeId,
       agent: output ? resolve(output.agentId) ?? output.agentId : node ? nodeAgentLabel(node, resolve) : undefined,
       kind,
+      ...(output?.callId ? { callId: output.callId } : {}),
       toolName: output?.toolName,
       ...(output?.toolPhase ? { toolPhase: output.toolPhase } : {}),
       ...(output?.toolCallId ? { toolCallId: output.toolCallId } : {}),

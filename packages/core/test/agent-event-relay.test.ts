@@ -23,3 +23,17 @@ describe('Agent 事件转发', () => {
     expect(events[3]).toMatchObject({ kind: 'result', chunk: response });
   });
 });
+
+it('drains buffered same-ms output before changing the admission ID', async () => {
+  const events: OrchestratorEvent[] = [];
+  const relay = createAgentEventRelay({
+    now: () => '2026-11-26T01:00:00.000Z',
+    async emit(event) { events.push(event); },
+  }, { runId:'run-test',nodeId:'a',agentId:'codex' });
+  relay.beginCall('first');
+  relay.forward([{kind:'text',text:'A'}]);
+  relay.beginCall('second');
+  relay.forward([{kind:'text',text:'B'}]);
+  await relay.flush();
+  expect(events).toMatchObject([{callId:'first',chunk:'A'}, {callId:'second',chunk:'B'}]);
+});

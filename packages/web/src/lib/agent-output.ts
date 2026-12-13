@@ -13,6 +13,7 @@ type Fragment<Body extends 'text' | 'message'> = {
   kind?: string;
   agent?: string;
   nodeId?: string;
+  callId?: string;
 } & Record<Body, string>;
 
 /** Preserve the token stream, including whitespace supplied by the model. */
@@ -22,7 +23,7 @@ export function compactOutput<Body extends 'text' | 'message', Item extends Frag
   const output: Item[] = [];
   for (const item of items) {
     const previous = output.at(-1);
-    const sameSpeaker = previous && previous.agent === item.agent && previous.nodeId === item.nodeId;
+    const sameSpeaker = previous && previous.agent === item.agent && previous.nodeId === item.nodeId && previous.callId === item.callId;
     if (sameSpeaker && previous.kind === item.kind && (item.kind === 'text' || item.kind === 'thinking')) {
       output[output.length - 1] = { ...previous, at: item.at, [body]: previous[body] + item[body] };
     } else if (sameSpeaker && item.kind === 'result' && previous.kind === 'text' &&

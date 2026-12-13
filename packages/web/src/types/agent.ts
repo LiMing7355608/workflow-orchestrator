@@ -144,6 +144,7 @@ export interface ModelProvider {
   streaming?: boolean;
   reasoning?: { format: 'openai' | 'deepseek' | 'anthropic' | 'toggle'; levels: string[] };
   hasKey: boolean;
+  keyUnavailable?: boolean;
 }
 
-export type ModelProviderSettings = Omit<ModelProvider, 'hasKey' | 'id'> & { id?: string; apiKey?: string };
+export type ModelProviderSettings = Omit<ModelProvider, 'hasKey' | 'keyUnavailable' | 'id'> & { id?: string; apiKey?: string };

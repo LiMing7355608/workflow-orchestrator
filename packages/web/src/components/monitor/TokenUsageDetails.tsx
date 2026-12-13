@@ -3,6 +3,7 @@ import { fetchRunTokenUsage } from '../../lib/api';
 import type { TokenUsagePage, TokenUsageView } from '../../types/operations';
 import type { WorkflowNode } from '../../types/workflow';
 import { formatDateTime } from '../../lib/format';
+import { TokenCallEvidence } from '../run/CallEvidence';
 
 const sourceNames = { opencode: 'OpenCode', codebuddy: 'CodeBuddy CLI', gemini: 'Gemini CLI', 'dsh-sdk': 'DeepSeek Harness (SDK)', http: '网页 API' };
 const statuses = { pending: '尚未结算', completed: '完成', failed: '失败', interrupted: '已中断' };
@@ -38,6 +39,7 @@ export function TokenUsageDetails({ runId, usage, nodes, onNode, reload, loading
   const nodeNames = useMemo(() => new Map(nodes.map(node => [node.id,node.title])), [nodes]);
   const tasks = facets?.nodes.map(({id,title})=>[id,nodeNames.get(id)??title] as const) ??
     [...new Map(usage?.rows.filter(row => row.nodeId).map(row => [row.nodeId!, nodeNames.get(row.nodeId!) ?? row.title])).entries()];
+  const [selected, setSelected] = useState<string>();
   const shown = rows?.filter(row => !!runId || ((!agent || row.agentId === agent) && (!task || row.nodeId === task) &&
     (!status || row.status===status))) ?? [];
   const change=(set:(s:string)=>void,value:string)=>{set(value);setCursors(['']);};
@@ -98,6 +100,11 @@ export function TokenUsageDetails({ runId, usage, nodes, onNode, reload, loading
                   {row.source ? ' · ' + sourceNames[row.source] : ''}
                   {row.tokens && row.status !== 'completed' ? ' · 可能仅部分用量' : !row.tokens && row.finishedAt ? ' · 未回报用量' : ''}
                 </div>
+                {runId && row.nodeId && (row.outputBinding === 'admission-v1'
+                  ? <><button type="button" aria-expanded={selected === row.id} className="mt-1 rounded-lg border border-line px-2 py-1 text-accent hover:bg-subtle"
+                      onClick={() => setSelected(selected === row.id ? undefined : row.id)}>{selected === row.id ? '收起本次调用' : '查看本次调用'}</button>
+                    {selected === row.id && <TokenCallEvidence key={row.status} runId={runId} nodeId={row.nodeId} id={row.id} agentId={row.agentId} />}</>
+                  : <span className="text-muted">输出未绑定</span>)}
               </td>
               <td className="tabular-nums">{formatTokens(row.tokens?.input)}</td>
               <td className="tabular-nums">{formatTokens(row.tokens?.output)}</td>

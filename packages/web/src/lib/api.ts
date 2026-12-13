@@ -268,6 +268,21 @@ export function removeModelProvider(id: string) {
   return operation<ModelProvider[]>('/api/model-providers/' + encodeURIComponent(id), 'DELETE');
 }
 
+export interface CallEvidence {
+  runId: string; nodeId: string; callId: string; agentId: string;
+  binding: 'admission-v1' | 'unassigned'; truncated: boolean;
+  events: import('../types/workflow').WorkflowEvent[];
+}
+
+export async function fetchCallEvidence(runId: string, nodeId: string, callId: string, agentId: string, signal: AbortSignal) {
+  const path = '/api/runs/' + encodeURIComponent(runId) + '/nodes/' + encodeURIComponent(nodeId) + '/calls/' + encodeURIComponent(callId);
+  const data = await requestJson<CallEvidence>(path, { signal });
+  if (!data || data.runId !== runId || data.nodeId !== nodeId || data.agentId !== agentId || data.callId !== callId ||
+      !Array.isArray(data.events) || !data.events.every(e => e?.nodeId === nodeId && e.callId === callId) ||
+      !(data.binding === 'admission-v1' || (data.binding === 'unassigned' && !data.events.length))) return null;
+  return data;
+}
+
 async function requestJson<T>(
   path: string,
   init?: RequestInit,

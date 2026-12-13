@@ -5,13 +5,16 @@ import { ownedPath, readOptional, writeAtomic } from './project-files.js';
 import { httpTokens } from './token-usage.js';
 import { activeKey, belongsToRun } from './runner-key.js';
 import { reasoningIdSchema, reasoningOptions } from './reasoning.js';
+import type { ProviderKeyProtector } from './provider-key-protector.js';
+
+const apiKeySchema = z.string().trim().min(1).max(2048).regex(/^[\x21-\x7e]+$/);
 
 export const externalModelId = z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,255}$/, '请输入服务商提供的模型 ID。');
 export const providerInput = z.object({
   label: z.string().trim().min(1).max(60),
   protocol: z.enum(['openai', 'anthropic']),
   baseUrl: z.string().trim().url().max(600),
-  apiKey: z.string().trim().min(1).max(2048).regex(/^[\x21-\x7e]+$/).optional(),
+  apiKey: apiKeySchema.optional(),
   model: externalModelId.optional(),
   timeoutSeconds: z.number().int().min(30).max(900).optional(),
   maxOutputTokens: z.number().int().min(64).max(32768).optional(),
@@ -23,7 +26,10 @@ export const providerInput = z.object({
 });
 
 export type ProviderInput = z.infer<typeof providerInput>;
-interface Provider extends ProviderInput { id: string }
+interface Provider extends ProviderInput { id: string; protectedApiKey?: string }
+const encryptedKey = z.string().min(1).max(16_384);
+const storedProviders = z.array(providerInput.extend({ id: z.string(), protectedApiKey: encryptedKey.optional() })
+  .refine((provider) => !provider.apiKey || !provider.protectedApiKey));
 export interface ReasoningLevel { id: string; label: string }
 export interface ModelReasoning { levels: ReasoningLevel[]; defaultId?: string }
 export interface ModelOption { id: string; name: string; group?: string; reasoning?: ModelReasoning }
@@ -60,8 +66,17 @@ function normalize(input: ProviderInput): ProviderInput {
   return { ...input, baseUrl: url.toString().replace(/\/$/, '') };
 }
 
-function publicProvider({ apiKey, ...provider }: Provider) {
-  return { ...provider, hasKey: Boolean(apiKey) };
+function publicProvider({ apiKey, protectedApiKey, ...provider }: Provider, desktop: boolean) {
+  const keyUnavailable = desktop ? Boolean(apiKey) : Boolean(protectedApiKey);
+  return { ...provider, hasKey: Boolean(apiKey || protectedApiKey), ...(keyUnavailable ? { keyUnavailable } : {}) };
+}
+
+function keyScope(provider: Provider) {
+  return [provider.id, provider.protocol, provider.baseUrl];
+}
+
+function unavailableKey() {
+  return new ProviderError('系统密钥保护不可用或原密钥无法解锁。请使用保存时的桌面账户重试，或在系统密钥保护可用后重新录入密钥。', 503);
 }
 
 function requestId(response: Response): string | undefined {
@@ -174,21 +189,56 @@ export async function listProviderModels(input: ProviderInput): Promise<ModelDir
 export class ModelProviders {
   private items: Provider[] = [];
   private pending: Promise<unknown> = Promise.resolve();
-  constructor(private readonly root: string) {}
+  constructor(private readonly root: string, private readonly protector?: ProviderKeyProtector) {}
 
   async load() {
     const raw = await readOptional(await ownedPath(this.root, 'model-providers.json'));
-    if (raw) this.items = z.array(providerInput.extend({ id: z.string() })).parse(JSON.parse(raw)).map(({ id, ...entry }) => ({ id, ...normalize(entry) }));
+    if (!raw) return;
+    try {
+      const parsed = storedProviders.parse(JSON.parse(raw));
+      this.items = parsed.map(({ id, ...entry }) => ({ id, ...normalize(entry) }));
+    } catch {
+      // Never include a parse error: malformed JSON can embed a credential in error text.
+      throw new ProviderError('模型接口配置文件无效。原文件未修改。');
+    }
+    if (!this.protector || !this.items.some(({ apiKey }) => apiKey)) return;
+    try {
+      this.items = await this.persist(this.items);
+    } catch {
+      // Keep the original file and allow other features to launch. An unmigrated key
+      // cannot be used in the desktop path; a later successful save/start retries protection.
+    }
   }
 
-  list() { return this.items.map(publicProvider); }
+  list() { return this.items.map((provider) => publicProvider(provider, Boolean(this.protector))); }
   get(id: string) { return this.items.find((item) => item.id === id); }
 
-  withStoredKey(id: string | undefined, input: ProviderInput): ProviderInput {
+  private async resolveKey(provider: Provider): Promise<string | undefined> {
+    if (provider.protectedApiKey) {
+      try {
+        if (!this.protector) throw unavailableKey();
+        const envelope: unknown = JSON.parse(await this.protector.open(provider.protectedApiKey));
+        const [id, protocol, baseUrl, key] = z.tuple([z.string(), z.string(), z.string(), apiKeySchema]).parse(envelope);
+        if (id !== provider.id || protocol !== provider.protocol || baseUrl !== provider.baseUrl) throw unavailableKey();
+        return key;
+      } catch { throw unavailableKey(); }
+    }
+    if (this.protector && provider.apiKey) throw unavailableKey();
+    return provider.apiKey;
+  }
+
+  async resolveProvider(id: string): Promise<ProviderInput | undefined> {
+    const stored = this.get(id);
+    if (!stored) return undefined;
+    const { id: _id, protectedApiKey: _protected, ...provider } = stored;
+    return { ...provider, apiKey: await this.resolveKey(stored) };
+  }
+
+  async withStoredKey(id: string | undefined, input: ProviderInput): Promise<ProviderInput> {
     const config = normalize(input);
     const previous = id ? this.get(id) : undefined;
     const sameService = previous?.baseUrl === config.baseUrl && previous.protocol === config.protocol;
-    return { ...config, apiKey: config.apiKey ?? (sameService ? previous.apiKey : undefined) };
+    return { ...config, apiKey: config.apiKey ?? (sameService ? await this.resolveKey(previous) : undefined) };
   }
 
   profiles(): AgentProfile[] {
@@ -203,11 +253,24 @@ export class ModelProviders {
     }));
   }
 
+  private async persist(items: Provider[]): Promise<Provider[]> {
+    const protectedItems: Provider[] = [];
+    for (const entry of items) {
+      if (!entry.apiKey || !this.protector) { protectedItems.push(entry); continue; }
+      const { apiKey, ...metadata } = entry;
+      try {
+        const cipher = encryptedKey.parse(await this.protector.seal(JSON.stringify([...keyScope(entry), apiKey])));
+        protectedItems.push({ ...metadata, protectedApiKey: cipher });
+      } catch { throw unavailableKey(); }
+    }
+    // Rename only once every plaintext key has been sealed. No migration backups.
+    await writeAtomic(await ownedPath(this.root, 'model-providers.json'), JSON.stringify(protectedItems, null, 2) + '\n', 0o600);
+    return protectedItems;
+  }
+
   private change(mutate: (items: Provider[]) => Provider[]) {
     const next = this.pending.catch(() => {}).then(async () => {
-      const items = mutate(this.items);
-      await writeAtomic(await ownedPath(this.root, 'model-providers.json'), JSON.stringify(items, null, 2) + '\n', 0o600);
-      this.items = items;
+      this.items = await this.persist(mutate(this.items));
       return this.list();
     });
     this.pending = next;
@@ -217,13 +280,15 @@ export class ModelProviders {
   save(id: string | undefined, input: ProviderInput) {
     const provider = normalize(input);
     return this.change((items) => {
+      if (!this.protector && provider.apiKey && items.some((entry) => entry.protectedApiKey)) throw unavailableKey();
       if (!id) return [...items, { ...provider, id: 'provider-' + randomUUID() }];
       const previous = items.find((entry) => entry.id === id);
       if (!previous) throw new ProviderError('没有找到该模型接口。', 404);
       // A key may be reused only for the exact protocol and service URL.
       const sameService = previous.baseUrl === provider.baseUrl && previous.protocol === provider.protocol;
       return items.map((entry) => entry.id === id
-        ? { ...provider, id, apiKey: provider.apiKey ?? (sameService ? previous.apiKey : undefined) }
+        ? { ...provider, id, apiKey: provider.apiKey ?? (sameService ? previous.apiKey : undefined),
+            protectedApiKey: !provider.apiKey && sameService ? previous.protectedApiKey : undefined }
         : entry);
     });
   }
@@ -420,12 +485,12 @@ export async function testProviderReply(provider: ProviderInput) {
 
 export class HttpModelRunner implements AgentRunner {
   private readonly active = new Map<string, { abort: AbortController; settled: Promise<void> }>();
-  constructor(private readonly providers: ModelProviders) {}
+  constructor(private readonly providers: Pick<ModelProviders, 'get' | 'resolveProvider'>) {}
 
   async run(job: AgentRunRequest, onChunk: (chunk: string) => void): Promise<AgentRunResult> {
-    const provider = this.providers.get(job.agentId);
-    const model = job.model || provider?.model;
-    if (!provider || !model) return { ok: false, exitCode: null, output: '', error: '请先在模型接口选择模型。' };
+    const stored = this.providers.get(job.agentId);
+    const model = job.model || stored?.model;
+    if (!stored || !model) return { ok: false, exitCode: null, output: '', error: '请先在模型接口选择模型。' };
     const abort = new AbortController();
     const timeout = AbortSignal.timeout(job.timeoutMs);
     const signal = AbortSignal.any([abort.signal, timeout, ...(job.signal ? [job.signal] : [])]);
@@ -436,6 +501,9 @@ export class HttpModelRunner implements AgentRunner {
     let output = '';
     let upstreamRequestId: string | undefined;
     try {
+      const provider = await this.providers.resolveProvider(job.agentId);
+      if (!provider) throw new ProviderError('未找到模型接口。', 404);
+      signal.throwIfAborted();
       const response = await requestCompletion(provider, model, job.stdin ?? job.prompt ?? '', signal, undefined, job.reasoningEffort, Boolean(job.onUsage));
       upstreamRequestId = requestId(response);
       await readReply(response, provider.protocol, (part) => {

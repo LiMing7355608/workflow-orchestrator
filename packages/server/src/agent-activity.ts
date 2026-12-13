@@ -136,7 +136,10 @@ export class AgentActivity {
             started = Date.now();
             interval.startedAt = new Date(started).toISOString();
             const parser = agent ? createParser(agent.launch.parser) : undefined;
-            const monitored: AgentRunRequest = { ...input, onProcessStatus: phase => {
+            const { onCallStart, ...transportInput } = input;
+            let accepting = true;
+            const monitored: AgentRunRequest = { ...transportInput, onProcessStatus: phase => {
+              if (!accepting) return;
               interval.progress = cliProcessStatusText[phase];
               notify();
               input.onProcessStatus?.(phase);
@@ -145,6 +148,7 @@ export class AgentActivity {
             const actualNode = Object.hasOwn(run.nodes, input.nodeId);
             const row: UsageWithActivity = {
               id: interval.id, agentId: interval.agentId, title: interval.title,
+              ...(actualNode && onCallStart ? { outputBinding: 'admission-v1' as const } : {}),
               activityRole: interval.role, roleScope: interval.roleScope, reasoning: interval.reasoning,
               nodeId: actualNode ? input.nodeId : undefined,
               attempt: actualNode && (details.role === 'implement' || details.role === 'review')
@@ -160,14 +164,17 @@ export class AgentActivity {
             // transport for the slot. The final row is a complete replacement.
             const opening = ledger?.write(run.id, row).then(() => true, () => false);
             try {
+              onCallStart?.(interval.id);
               const result = await transport.run({
                 ...(agent ? withReasoning(agent, monitored, interval.reasoning?.level) : monitored),
                 onUsage: report => {
+                  if (!accepting) return;
                   if (ledger && (parts.has(report.key) || parts.size < 10_000)) parts.set(report.key,report);
                   else if (ledger) incomplete = true;
                   input.onUsage?.(report);
                 },
               }, (chunk) => {
+                if (!accepting) return;
                 onChunk(chunk);
                 if (parser) consume(interval, parser.push(chunk));
               });
@@ -179,6 +186,7 @@ export class AgentActivity {
               }
               return result;
             } finally {
+              accepting = false;
               interval.status = status;
               interval.finishedAt = new Date().toISOString();
               this.prune();

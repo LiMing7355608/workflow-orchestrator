@@ -34,6 +34,8 @@ export interface AgentUsageReport {
 }
 
 export interface AgentUsageRow {
+  /** Present only when the host bound a node output relay at admission. */
+  outputBinding?: 'admission-v1';
   id: string;
   agentId: string;
   nodeId?: string;
@@ -71,6 +73,8 @@ export interface AgentRunRequest {
    * timeoutMs remains the maximum idle interval; unsupported runners ignore this.
    */
   progressGraceMs?: number;
+  /** Host admission only. Never derived from provider data or passed to a transport. */
+  onCallStart?: (callId: string) => void;
   onUsage?: (report: AgentUsageReport) => void;
   onProcessStatus?: (phase: keyof typeof cliProcessStatusText) => void;
   /** 权限档位。审查节点固定用 default，不追加任何提权参数 */

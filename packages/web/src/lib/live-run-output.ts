@@ -15,7 +15,7 @@ export function mergeRunEvents(snapshot:readonly WorkflowEvent[], replay:readonl
   const active=new Map<string,WorkflowEvent|null>();
   return [...rows.values()].sort((a,b)=>a.at<b.at?-1:a.at>b.at?1:0).map(row=>{
     if(row.kind!=='tool'||!row.toolCallId||!row.toolPhase)return row;
-    const key=JSON.stringify([row.nodeId??null,row.agent??null,row.toolCallId]);
+    const key=JSON.stringify([row.nodeId??null,row.agent??null,row.callId??null,row.toolCallId]);
     if(row.toolPhase==='tool_started'){active.set(key,active.has(key)?null:row);return row;}
     const start=active.get(key);active.delete(key);
     const duration=start?Date.parse(row.at)-Date.parse(start.at):NaN;

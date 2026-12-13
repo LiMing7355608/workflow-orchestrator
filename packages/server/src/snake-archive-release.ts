@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import { z } from 'zod';
 import { projectRunPath, readOptional, writeAtomic } from './project-files.js';
+import { runFixedBrowserBehavior } from './snake-live-behavior.js';
 import { browserChecks, browserSnapshotSha256, snakeBehaviorEvidence } from './snake-behavior-comparison.js';
 
 export const SNAKE_ARCHIVE_RUN = 'run-mxgb631f-1a923e1b';
@@ -19,6 +20,10 @@ const stored = z.object({
 type Stored = z.infer<typeof stored>;
 type Binding = z.infer<typeof binding>;
 type Candidate = { root: string; runId: string; revision?: string; integrationCommit?: string };
+type LiveReceipt = Awaited<ReturnType<typeof runFixedBrowserBehavior>> & {
+  schema: 'workflow-browser-evidence/v1'; source: 'fresh-windows-edge'; profile: typeof profile;
+  finishedAt: string; humanApproval: 'unchanged';
+};
 export type ReleaseGateStatus = {
   status: 'disabled' | 'pending' | 'blocked' | 'failed' | 'stale' | 'passed';
   profile: typeof profile; message: string; eligible: boolean;
@@ -62,6 +67,8 @@ async function boundedZip(path: string) {
 
 export class SnakeArchiveReleaseGate {
   private changing = new Set<string>();
+  private liveBusy = false;
+  private liveReceipt?: { binding: Binding } & LiveReceipt;
   constructor(private readonly trusted: Binding = trustedFixture) {}
 
   private async file(input: Candidate) {
@@ -109,7 +116,28 @@ export class SnakeArchiveReleaseGate {
     if (input.runId !== SNAKE_ARCHIVE_RUN) return undefined;
     const { binding } = await this.snapshot(input);
     if (!sameBinding(trustedFixture, binding)) return undefined;
-    return { binding, ...snakeBehaviorEvidence(), archiveMatchedAt: new Date().toISOString() };
+    const live = this.liveReceipt;
+    return { binding, ...snakeBehaviorEvidence(), archiveMatchedAt: new Date().toISOString(),
+      live: live && sameBinding(live.binding, binding) ? live : undefined };
+  }
+
+  async runFixedBehavior(input: Candidate) {
+    if (input.runId !== SNAKE_ARCHIVE_RUN || this.liveBusy) return undefined;
+    this.liveBusy = true;
+    try {
+      const { bytes, binding } = await this.snapshot(input);
+      if (!sameBinding(trustedFixture, binding)) return undefined;
+      // Never launch a browser for a non-pinned ZIP or read from its pathname again.
+      const live = await runFixedBrowserBehavior(bytes);
+      const current = await this.snapshot(input);
+      if (!sameBinding(current.binding, binding)) return undefined;
+      const receipt: LiveReceipt & { binding: Binding } = { schema: 'workflow-browser-evidence/v1' as const, source: 'fresh-windows-edge' as const,
+        binding, profile, finishedAt: new Date().toISOString(), ...live, humanApproval: 'unchanged' as const };
+      this.liveReceipt = receipt;
+      return receipt;
+    } finally {
+      this.liveBusy = false;
+    }
   }
 
   async apply(input: Candidate, action: 'enable' | 'verify') {

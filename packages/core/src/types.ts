@@ -566,6 +566,8 @@ export type OrchestratorEvent =
     })
   | (BaseEvent & {
       type: 'agent.output';
+      /** 调度宿主签发的调用标识，对应本次运行的用量记录；旧事件可缺省。 */
+      callId?: string;
       /** 任务图生成期间的输出由运行持有，此时还没有节点。 */
       nodeId?: string;
       agentId: string;
@@ -754,6 +756,8 @@ export interface EdgeView {
 }
 
 export interface EventView {
+  /** 调度宿主签发的调用标识，对应本次运行的用量记录；旧事件可缺省。 */
+  callId?: string;
   /** 节点的状态边界，不从模型输出或本地化展示文案推断。 */
   lifecycle?: 'node.started' | 'node.completed' | 'node.interrupted' | 'node.reset' | 'node.failed' | 'node.artifact';
   id: string;

@@ -37,7 +37,9 @@ it.each(['abort','cancel','admit'])('observes the transport, not the waiting tic
   const observed = activity.observe(pool, () => undefined, async () => undefined);
   const signal = new AbortController();
   const first = observed.run(request('a'), () => {});
-  const second = observed.run({ ...request('b'), signal: signal.signal }, () => {});
+  const onCallStart = vi.fn();
+  const second = observed.run({ ...request('b'), signal: signal.signal, onCallStart }, () => {});
+  expect(onCallStart).not.toHaveBeenCalled();
   expect(pool.snapshot()).toMatchObject({ busy: 1, queued: 1 });
   expect(activity.entries).toMatchObject([{ nodeId: 'a', status: 'running' }]);
   expect(deriveTokenUsage(events).rows).toMatchObject([{ id: activity.entries[0]!.id, status: 'pending' }]);
@@ -50,6 +52,13 @@ it.each(['abort','cancel','admit'])('observes the transport, not the waiting tic
   expect(!!result.cancelled).toBe(action !== 'admit');
   const expected = action === 'admit' ? 2 : 1;
   expect(transport).toHaveBeenCalledTimes(expected);
+  expect(onCallStart).toHaveBeenCalledTimes(expected - 1);
+  if (action === 'admit') {
+    const id = activity.entries[1]!.id;
+    expect(onCallStart).toHaveBeenCalledWith(id);
+    expect(deriveTokenUsage(events).rows.find(row => row.id === id)).toMatchObject({ outputBinding: 'admission-v1' });
+    expect(transport.mock.calls[1]![0].onCallStart).toBeUndefined();
+  }
   expect(deriveTokenUsage(events).tracked).toBe(expected);
   expect(activity.entries).toHaveLength(expected);
   if (expected === 2) expect(activity.entries[1]!.startedAt >= barrier).toBe(true);
@@ -120,3 +129,37 @@ it.each(['delivery-only','business-failure','queue-cancel'])('reopens the real j
     } finally { await host.app.close(); }
   } finally { vi.unstubAllEnvs(); await rm(root, {recursive:true,force:true}); }
 }, 20_000);
+
+it('scopes admitted public output by ledger identity across a same-ms reset and restart', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'workflow-call-'));
+  try {
+    const logPath = join(root, 'events.jsonl');
+    const store = await RunStore.open(logPath);
+    const output = { type:'agent.output', runId, nodeId:'a', at, agentId, kind:'text', chunk:'first', callId:'one' } as const;
+    const record = (id:string) => usage({...completed,id,outputBinding:'admission-v1'});
+    await store.emitAll([
+      { type:'run.created', runId, at, run:{...run,workspaceRoot:root} },
+      record('one'), output, {...output,kind:'thinking',chunk:'private'},
+      {...output,agentId:'other',chunk:'wrong'}, {...output, nodeId:'b', chunk:'wrong'},
+      {...output,kind:'tool',chunk:'raw args',toolCallId:'secret'},
+      { type:'node.reset', runId, at, nodeId:'a',reason:'retry' },
+      record('two'), {...output,callId:'two',chunk:'second'}, usage(completed), {...output,callId:undefined,chunk:'legacy'},
+      record('empty'), record('large'), {...output,callId:'large',chunk:'x'.repeat(128001)},
+    ]);
+    const { app } = await buildApp({ logPath, catalog:[], logger:false });
+    try {
+      const read = (id:string,node='a',run=runId) => app.inject('/api/runs/'+run+'/nodes/'+node+'/calls/'+id);
+      const one = await read('one');
+      expect(one.statusCode).toBe(200);
+      expect(one.json().events.map((e:{message:string}) => e.message)).toEqual(['first','工具调用']);
+      expect(one.body).not.toMatch(/secret|private|wrong|second|legacy|raw args/);
+      expect((await read('two')).json().events).toMatchObject([{callId:'two',message:'second'}]);
+      expect((await read('call-a')).json()).toMatchObject({binding:'unassigned',events:[]});
+      expect((await read('empty')).json()).toMatchObject({binding:'admission-v1',events:[],truncated:false});
+      expect((await read('large')).json()).toMatchObject({truncated:true});
+      expect((await read('one','b')).statusCode).toBe(404);
+      expect((await read('one','a','other')).statusCode).toBe(404);
+      expect((await read('absent')).statusCode).toBe(404);
+    } finally { await app.close(); }
+  } finally { await rm(root,{ recursive:true, force:true }); }
+});

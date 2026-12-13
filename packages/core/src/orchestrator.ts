@@ -520,7 +520,10 @@ export function createAgentEventRelay(
   let buffered: { kind: 'text' | 'thinking' | 'summary'; at: string; chunk: string } | undefined;
   let flushTimer: ReturnType<typeof setTimeout> | undefined;
 
+  let callId: string | undefined;
   const dispatch = (event: OrchestratorEvent): void => {
+    // Snapshot before queueing. A reasoning upgrade may be admitted while the old write waits.
+    if (callId && event.type === 'agent.output') event = { ...event, callId };
     queue = queue
       .then(() => deps.emit(event))
       .catch((error: unknown) => {
@@ -626,7 +629,11 @@ export function createAgentEventRelay(
     drain();
     dispatch({ type: 'agent.output', at: deps.now(), runId, nodeId, agentId, kind: 'status', chunk: cliProcessStatusText[phase], processPhase: phase });
   };
-  return { forward, flush, processStatus };
+  const beginCall = (id: string) => {
+    drain();
+    callId = id;
+  };
+  return { forward, flush, processStatus, beginCall };
 }
 
 /**
@@ -1158,7 +1165,8 @@ async function executeNode(
 
   // profile 里声明的 parser 就是「这台 CLI 的输出怎么读」的唯一事实源。
   // 解析器与事件转发在启动前后建好，Agent 一开口就能按结构入流。
-  const parser = createParser(agent.launch.parser);
+  let parser = createParser(agent.launch.parser);
+  let admitted = false;
   const relay = createAgentEventRelay(deps, { runId, nodeId: node.id, agentId: agent.id });
   const timeoutMode = node.type === 'implement' && agent.transport !== 'http-model' ? 'idle' as const : undefined;
 
@@ -1194,6 +1202,15 @@ async function executeNode(
       cwd,
       timeoutMs: agent.timeoutMs,
       timeoutMode,
+      onCallStart: (id) => {
+        // One node execution can make two independent calls after a reasoning upgrade.
+        if (admitted) {
+          forward(parser.finish());
+          parser = createParser(agent.launch.parser);
+        }
+        relay.beginCall(id);
+        admitted = true;
+      },
       onProcessStatus: relay.processStatus,
       policy,
       // CLI 那条路已经从 argv 里拿到了（`--resume <id>`）；这个字段是给

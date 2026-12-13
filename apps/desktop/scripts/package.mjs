@@ -27,6 +27,7 @@ const useRemoteChecksums = process.env.electron_use_remote_checksums ||
 const extraResources = ['server', 'web'].map((name) => join(desktopRoot, 'resources', name));
 if (process.platform === 'win32') extraResources.push(
   join(desktopRoot, 'dist', 'launch-glyph.exe'),
+  join(desktopRoot, 'dist', 'provider-key-protection.exe'),
   join(desktopRoot, 'branding', 'workflow-waveball-mono.ico'),
 );
 
@@ -93,7 +94,7 @@ const appPaths = await packager({
     /^\/src($|\/)/,
     /^\/scripts($|\/)/,
     /^\/branding($|\/)/,
-    /^\/dist\/launch-glyph\.exe$/,
+    /^\/dist\/(?:launch-glyph|provider-key-protection)\.exe$/,
     /^\/resources($|\/)/,
     /^\/out($|\/)/,
     /^\/forge\.config\.ts$/,
