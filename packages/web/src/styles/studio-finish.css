@@ -1,16 +1,16 @@
 
 /* Product-wide light surfaces. Status colors, content and controls remain opaque. */
 :root {
-  --studio-control-radius: 10px;
+  --studio-control-radius: var(--radius-sm);
   --studio-edge: #d8e0e8;
-  --studio-nav-selection: linear-gradient(105deg, #e3ebf4, #eef2f6);
+  --studio-nav-selection: linear-gradient(105deg, #e2edfb, #eff4fb);
   --studio-nav-selection-solid: #e3ebf4;
   --studio-surface-shadow: 0 1px 2px rgb(33 47 65 / 5%), 0 6px 20px -12px rgb(33 47 65 / 14%);
   --studio-chrome-shadow: 0 1px 0 rgb(255 255 255 / 70%) inset, 0 3px 12px rgb(35 52 70 / 4%);
   --studio-glass: rgb(248 250 252 / .88);
   --studio-wash:
-    radial-gradient(ellipse at 100% 0, #eef1f8 0%, transparent 44rem),
-    radial-gradient(ellipse at 0 52%, #edf4f3 0%, transparent 39rem);
+    radial-gradient(ellipse at 100% 0, #f0f1fa 0%, transparent 44rem),
+    radial-gradient(ellipse at 0 52%, #eff5fb 0%, transparent 39rem);
 }
 @layer components {
   .studio-card { box-shadow: var(--studio-surface-shadow); }
@@ -18,7 +18,7 @@
 .studio-shell { background-image: var(--studio-wash); }
 .studio-shell .studio-sidebar {
   border-color: var(--studio-edge);
-  background-image: linear-gradient(158deg, #f8fafb 0%, #f2f5f8 58%, #f4f7f7);
+  background-image: linear-gradient(158deg, #fcfdff 0%, #f4f7fb 58%, #f7f9fc);
 }
 .studio-shell .studio-topbar {
   border-color: var(--studio-edge);
@@ -29,7 +29,7 @@
 .studio-shell .studio-nav-item:hover { background-color: rgb(255 255 255 / .74); }
 .studio-shell .studio-nav-item[aria-current=page] {
   background: var(--studio-nav-selection);
-  box-shadow: none;
+  box-shadow: inset 0 0 0 1px rgb(55 96 150 / 9%);
 }
 .studio-shell .studio-nav-marker { inset-inline-start: 2px; }
 .studio-shell .studio-button { border-radius: var(--studio-control-radius); }
@@ -68,7 +68,7 @@
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .studio-shell, .studio-shell .studio-sidebar { background-image: none; }
   .studio-shell .studio-sidebar, .studio-shell .studio-topbar { backdrop-filter: none; background-color: #fff; }
-  .studio-shell .studio-nav-item[aria-current=page] { background: var(--studio-nav-selection-solid); }
+  .studio-shell .studio-nav-item[aria-current=page] { background: var(--studio-nav-selection-solid); box-shadow: none; }
   .studio-shell .studio-button.bg-primary:not(:disabled), .studio-shell .studio-button.bg-primary:not(:disabled):hover { background-image: none; }
 }
 @media (forced-colors: active) {

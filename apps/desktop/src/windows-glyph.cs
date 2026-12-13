@@ -65,24 +65,47 @@ sealed class LaunchGlyph : Form {
         if(dc==IntPtr.Zero || dib==IntPtr.Zero || bits==IntPtr.Zero) throw new InvalidOperationException("DIB unavailable");
         previous=SelectObject(dc,dib);
         surface=new Bitmap(pixels,pixels,pixels*4,PixelFormat.Format32bppPArgb,bits);
-        // Rasterize the transparent glyph once. Every later frame only changes the native constant alpha.
-        using(var g=Graphics.FromImage(surface)) using(var attr=new ImageAttributes()) {
+        Rasterize(1);
+        elapsed.Start();
+        Render();
+    }
+
+    // Match the 64-unit workflowShellMarkSvg. Keep the outline and small smile
+    // pixel-stable; only the two eyes close. Restore the exact ICO at rest.
+    void Rasterize(double openness) {
+        using(var g=Graphics.FromImage(surface)) {
             g.CompositingMode=CompositingMode.SourceCopy;
             g.Clear(Color.Transparent);
             g.InterpolationMode=InterpolationMode.HighQualityBicubic;
             g.PixelOffsetMode=PixelOffsetMode.HighQuality;
-            var m=new ColorMatrix(); m.Matrix00=1.26f; m.Matrix11=1.26f; m.Matrix22=1.26f;
-            attr.SetColorMatrix(m);
-            g.DrawImage(glyph,new Rectangle(0,0,pixels,pixels),0,0,glyph.Width,glyph.Height,GraphicsUnit.Pixel,attr);
+            g.DrawImage(glyph,new Rectangle(0,0,pixels,pixels),0,0,glyph.Width,glyph.Height,GraphicsUnit.Pixel);
+            if(openness>=1) return;
+            g.ScaleTransform(pixels/64f,pixels/64f);
+            g.FillRectangle(Brushes.Transparent,18,25,28,9);
+            g.CompositingMode=CompositingMode.SourceOver;
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            float h=(float)openness;
+            using(var ink=new SolidBrush(Color.FromArgb(32,33,36))) {
+                foreach(float x in new float[]{23,41}) {
+                    g.FillEllipse(ink,x-3,29.5f-3*h,6,6*h);
+                    g.FillEllipse(Brushes.White,x-2.15f,29.5f-2.15f*h,4.3f,4.3f*h);
+                }
+            }
         }
-        elapsed.Start();
-        Render();
+    }
+
+    double lastOpen=1;
+    static double EyeOpen(double ms) {
+        double t=ms%3000;
+        if(t<=150 || t>=330) return 1;
+        double u=t<225 ? (225-t)/75 : (t-225)/105;
+        return .32+.68*u*u*(3-2*u);
     }
     void Render() {
-        double phase=(elapsed.Elapsed.TotalMilliseconds%1200.0)/1200.0;
-        var brightness=animate ? (byte)Math.Round(148+107*(.5-.5*Math.Cos(phase*2*Math.PI))) : (byte)255;
+        double open=animate ? EyeOpen(elapsed.Elapsed.TotalMilliseconds) : 1;
+        if(open!=lastOpen) { Rasterize(open); lastOpen=open; }
         var at=new POINT(Left,Top); var zero=new POINT(0,0); var size=new SIZE{w=pixels,h=pixels};
-        var blend=new BLEND{opacity=brightness,format=1};
+        var blend=new BLEND{opacity=255,format=1};
         if(!UpdateLayeredWindow(Handle,IntPtr.Zero,ref at,ref size,dc,ref zero,0,ref blend,2))
             throw new InvalidOperationException("Layered window unavailable");
     }
@@ -96,12 +119,16 @@ sealed class LaunchGlyph : Form {
             const double step=1000.0/60.0;
             while(!closing) {
                 var now=elapsed.Elapsed.TotalMilliseconds;
+                // No repaint loop between blinks, including slow server starts.
+                double phase=now%3000;
                 var next=(Math.Floor(now/step)+1)*step;
+                if(phase>=350) next=now+3150-phase;
+                else if(phase<150) next=now+150-phase;
                 var remaining=Math.Max(.1,next-now);
                 long due=-(long)Math.Ceiling(remaining*10000);
                 if(timer==IntPtr.Zero || !SetWaitableTimer(timer,ref due,0,IntPtr.Zero,IntPtr.Zero,false))
                     Thread.Sleep((int)Math.Ceiling(remaining));
-                else WaitForSingleObject(timer,35);
+                else WaitForSingleObject(timer,(uint)Math.Ceiling(remaining)+35);
                 if(closing || Interlocked.CompareExchange(ref framePending,1,0)!=0) continue;
                 try {
                     BeginInvoke(new Action(()=>{
@@ -116,7 +143,7 @@ sealed class LaunchGlyph : Form {
         base.OnShown(e);
         elapsed.Restart();
         Render();
-        if(animate) new Thread(DriveFrames){IsBackground=true,Name="Launch pulse"}.Start();
+        if(animate) new Thread(DriveFrames){IsBackground=true,Name="Launch blink"}.Start();
         Console.Out.WriteLine("VISIBLE"); Console.Out.Flush();
         // EOF covers clean handoff and an unexpectedly exiting parent.
         new Thread(()=>{try {Console.In.ReadLine(); BeginInvoke(new Action(Close));} catch(InvalidOperationException){} }){IsBackground=true}.Start();
