@@ -458,6 +458,21 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
     note: '使用本机 CLI 的 ACP 标准输入输出；交互授权请求默认拒绝。请先安装并在终端登录；探测到可执行文件不代表登录或调用成功。',
   },
   {
+    id: 'kiro-acp', label: 'Kiro CLI（ACP）', vendor: 'AWS', logo: '/logos/kiro-acp.svg',
+    transport: 'acp',
+    launch: {
+      bin: 'kiro-cli',
+      args: ['acp', '--agent-engine', 'v3', '--workspace-trust=untrusted'],
+      stdin: true, parser: 'dsh-json',
+    },
+    capabilities: { streaming: true, structured: true, resume: false, tools: true },
+    availability: 'missing', enabled: false, timeoutMs: 300_000,
+    permissionArgs: { default: [], 'accept-edits': [], auto: [], 'bypass-permissions': [] },
+    session: { derive: 'none', resumeArgs: [] },
+    source: 'https://kiro.dev/docs/cli/reference/cli-commands/',
+    note: '需要 Kiro CLI 3.9.0 或更高版本。请先在终端登录，再测试连接。使用 V3，不信任项目内配置，不代批工具请求。',
+  },
+  {
     id: 'zcode',
     label: 'Z Code',
     vendor: '智谱',
