@@ -192,7 +192,7 @@ it.each(abnormalTerminations)('不把有正文的异常终态计为成功：%s %
   const sse = (value: unknown) => 'data: ' + JSON.stringify(value) + '\n\n';
   for (const streaming of [false, true]) {
     const input = { label: '测试', protocol, baseUrl: 'https://model-fixture.invalid/v1', model: 'sample', streaming };
-    const providers = { get: () => input } as unknown as ModelProviders;
+    const providers = { get: () => ({ id: 'model', ...input }), resolveProvider: async () => input };
     const fetchMock = vi.fn(async () => new Response(streaming
       ? sse(text) + sse(end) + (anth ? sse({ type: 'message_stop' }) : 'data: [DONE]\n\n') + sse(lateUsage)
       : JSON.stringify(packet), { headers: { 'content-type': streaming ? 'text/event-stream' : 'application/json', 'x-request-id':'fixture-abnormal' } }));
@@ -214,8 +214,8 @@ it.each(abnormalTerminations)('不把有正文的异常终态计为成功：%s %
 });
 
 it('Anthropic 流只有正常原因和 message_stop 同时可确认才完成', async () => {
-  const input = { label: '测试', protocol: 'anthropic', baseUrl: 'https://model-fixture.invalid/v1', model: 'sample', streaming: true };
-  const providers = { get: () => input } as unknown as ModelProviders;
+  const input = { label: '测试', protocol: 'anthropic' as const, baseUrl: 'https://model-fixture.invalid/v1', model: 'sample', streaming: true };
+  const providers = { get: () => ({ id: 'model', ...input }), resolveProvider: async () => input };
   const sse = (value: unknown) => 'data: ' + JSON.stringify(value) + '\n\n';
   const start = sse({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'OK' } });
   const ended = sse({ type: 'message_delta', delta: { stop_reason: 'end_turn' } });

@@ -6,9 +6,12 @@ import { resolveJournalRoot } from './journal-file.js';
 import { DataDirLock, type LockHandle } from './locks.js';
 import { repoRoot, resolveDataDir, resolveRunningFile } from './paths.js';
 import { ProcessRegistry } from './registry.js';
+import { desktopProviderKeyProtector } from './provider-key-protector.js';
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '127.0.0.1';
+const desktopCredentials = process.env.ORCHESTRATOR_DESKTOP_CREDENTIALS === '1';
+delete process.env.ORCHESTRATOR_DESKTOP_CREDENTIALS;
 
 /**
  * 编排器的数据根目录：**仓库自己的 `data/`**（源码运行时）。
@@ -94,6 +97,7 @@ const { app } = await buildApp({
   logger: { level: process.env.LOG_LEVEL ?? 'info' },
   registry,
   lock: lockHandle,
+  providerKeyProtector: desktopCredentials ? desktopProviderKeyProtector() : undefined,
 });
 
 try {

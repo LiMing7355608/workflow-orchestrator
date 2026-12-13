@@ -70,6 +70,7 @@ import { ArtifactStore } from './artifacts.js';
 import { archiveFilename } from './project-launch.js';
 import { attachment, deliveryDirectory, deliveryFile, saveIntegratedDelivery, saveTaskDelivery } from './deliveries.js';
 import { HttpModelRunner, ModelProviders } from './model-providers.js';
+import type { ProviderKeyProtector } from './provider-key-protector.js';
 import { registerModelRoutes } from './model-routes.js';
 import { registerMeetingRoutes } from './meeting-routes.js';
 import { earlyExecutionSpec, MeetingError, Meetings } from './meetings.js';
@@ -102,6 +103,7 @@ import { GitWorktreeWorkspace, TempDirWorkspace, isGitWorkTree } from './workspa
 const execFileAsync = promisify(execFile);
 
 export interface AppOptions {
+  providerKeyProtector?: ProviderKeyProtector;
   /** 事件日志路径，JSONL 追加写 */
   logPath: string;
   /** Read-only public PR metadata transport (injectable for offline regression). */
@@ -526,7 +528,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
 
   const runnerMode = process.env.AGENT_RUNNER ?? 'real';
   const workspaceMode = process.env.AGENT_WORKSPACE ?? 'git';
-  const modelProviders = new ModelProviders(dirname(resolve(options.logPath)));
+  const modelProviders = new ModelProviders(dirname(resolve(options.logPath)), options.providerKeyProtector);
   await modelProviders.load();
   const agentSettingsFile = () => ownedPath(dirname(resolve(options.logPath)), 'agent-settings.json');
   const agentSettingsSchema = z.object({

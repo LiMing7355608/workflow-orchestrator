@@ -31,7 +31,7 @@ export function registerModelRoutes(app: FastifyInstance, providers: ModelProvid
 
   async function modelList(agent: AgentProfile, workspace?: string, selected?: string): Promise<ModelDirectory> {
     if (agent.transport === 'http-model') {
-      const provider = providers.get(agent.id);
+      const provider = await providers.resolveProvider(agent.id);
       if (!provider) throw new ProviderError('未找到模型接口。', 404);
       return listProviderModels(provider);
     }
@@ -69,17 +69,17 @@ export function registerModelRoutes(app: FastifyInstance, providers: ModelProvid
     invalidate();
     return records;
   }));
-  app.post('/api/model-providers/discover', (request, reply) => respond(reply, () => {
+  app.post('/api/model-providers/discover', (request, reply) => respond(reply, async () => {
     const parsed = writeModel.safeParse(request.body);
     if (!parsed.success) throw new ProviderError('请先检查模型接口配置。', 400);
     const { id, ...input } = parsed.data;
-    return listProviderModels(providers.withStoredKey(id, input));
+    return listProviderModels(await providers.withStoredKey(id, input));
   }));
-  app.post('/api/model-providers/check', (request, reply) => respond(reply, () => {
+  app.post('/api/model-providers/check', (request, reply) => respond(reply, async () => {
     const parsed = writeModel.safeParse(request.body);
     if (!parsed.success) throw new ProviderError('请检查接口配置及所选模型。', 400);
     const { id, ...input } = parsed.data;
-    return testProviderReply(providers.withStoredKey(id, input));
+    return testProviderReply(await providers.withStoredKey(id, input));
   }));
   async function getDirectory(agent: AgentProfile, requestedRoot?: string, refresh = false, requestedModel?: string) {
       let workspace: string | undefined;
