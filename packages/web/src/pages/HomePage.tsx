@@ -1,6 +1,5 @@
 import { ArrowRight, History, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { PipelineStrip } from '../components/home/PipelineStrip';
 import { RecentRunItem } from '../components/home/RecentRunItem';
 import { RunOverview } from '../components/home/RunOverview';
 import { WorkbenchInbox } from '../components/home/WorkbenchInbox';
@@ -17,7 +16,6 @@ export function HomePage() {
   const { runs, source, lastReadAt, reload, path } = useRunListSource();
   const hasData = source === 'demo' || lastReadAt !== undefined;
   const recentRuns = [...runs].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, 5);
-  const guideRun = source === 'live' ? recentRuns[0] : undefined;
 
   return (
     <div className="studio-page max-w-[1260px] workspace-enter" data-workspace="home">
@@ -42,15 +40,13 @@ export function HomePage() {
             } />
             {!recentRuns.length && <div className="workbench-empty">
               <History aria-hidden="true" />
-              <p>还没有运行记录</p>
-              <Link to="/new" className={buttonStyles({ variant: 'secondary', size: 'sm' })}>创建第一次运行</Link>
+              <p>{source === 'live' ? '点击「新建运行」写下目标，再确认任务拆解与编排。' : '暂无可显示的运行记录'}</p>
             </div>}
             {recentRuns.map(run => <RecentRunItem key={run.id} run={run} demo={source === 'demo'} />)}
           </section>
           {source !== 'demo' && <WorkbenchInbox runs={runs} live={source === 'live'} />}
         </div>
       </>}
-      <PipelineStrip runId={guideRun?.id} hasPlan={Boolean(guideRun?.nodeCount)} recordsHref={path('/runs')} />
     </div>
   );
 }

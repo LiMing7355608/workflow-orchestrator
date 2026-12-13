@@ -150,15 +150,17 @@ export function RunHeader({
           <ArrowLeft className="size-4" strokeWidth={1.8} aria-hidden="true" />
         </Link>
 
-        <h1 className="run-header-title" title={run.title}>{run.title}</h1>
-
-        <div className="run-header-actions">
+        <div className="run-header-name">
+          <h1 className="run-header-title" title={run.title}>{run.title}</h1>
           <RunStatusBadge
             status={run.status}
             recoveryHold={Boolean(run.recoveryIssue)}
             hasGraph={run.nodes.length > 0}
             className="shrink-0 whitespace-nowrap"
           />
+        </div>
+
+        <div className="run-header-actions">
           {canStop ? (
             <Button
               variant="secondary"

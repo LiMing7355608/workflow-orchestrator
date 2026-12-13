@@ -2128,6 +2128,52 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       rows:result.rows.map(row=>({...row,agentLabel:label(row.agentId)}))};
   });
 
+  // Read-only call evidence, independent of the live timeline's reset cutoff and retention.
+  app.get<{ Params: { id: string; nodeId: string; callId: string } }>(
+    '/api/runs/:id/nodes/:nodeId/calls/:callId', async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const { id, nodeId, callId } = request.params;
+      const run = Object.hasOwn(store.snapshot.runs, id) ? store.snapshot.runs[id] : undefined;
+      const missing = () => reply.code(404).send({ error: 'call_not_found' });
+      if (!run || !Object.hasOwn(run.nodes, nodeId)) return missing();
+      const events = store.eventsForRun(id);
+      let owner: string | undefined;
+      let bound = false;
+      for (const e of events) {
+        if (e.runId !== id || e.type !== 'agent.usage' || e.record.id !== callId) continue;
+        if (e.record.nodeId !== nodeId || !e.record.agentId || (owner && owner !== e.record.agentId)) return missing();
+        owner = e.record.agentId;
+        bound ||= e.record.outputBinding === 'admission-v1';
+      }
+      if (!owner) return missing();
+      const scope = { runId: id, nodeId, callId, agentId: owner };
+      if (!bound) return { ...scope, binding: 'unassigned', events: [], truncated: false };
+      const selected: OrchestratorEvent[] = [];
+      let remaining = 128_000;
+      let truncated = false;
+      for (let i = events.length - 1; i >= 0; i--) {
+        const e = events[i]!;
+        if (e.type !== 'agent.output' || e.runId !== id || e.nodeId !== nodeId ||
+            e.callId !== callId || e.agentId !== owner) continue;
+        if (e.kind !== 'text' && e.kind !== 'summary' && e.kind !== 'result' && e.kind !== 'tool' &&
+            e.kind !== 'error' && !(e.kind === 'status' && e.processPhase)) continue;
+        // Model-authored public text is preserved. Never forward raw tool arguments or diagnostics.
+        const chunk = e.kind === 'tool' ? '工具调用' : e.kind === 'error' ? '调用错误' :
+          e.kind === 'status' ? '进程状态更新' : e.chunk;
+        if (!chunk.trim()) continue;
+        // Do not split JSON before the legacy public-output classifier can inspect it.
+        if (selected.length >= 200 || chunk.length > remaining) { truncated = true; break; }
+        remaining -= chunk.length;
+        selected.push({ type: 'agent.output', runId: id, nodeId, agentId: owner, callId, at: e.at,
+          kind: e.kind, chunk, toolPhase: e.kind === 'tool' ? e.toolPhase : undefined });
+      }
+      const output = deriveEvents(run, selected.reverse(), resolveAgent)
+        .filter(row => row.kind && row.kind !== 'thinking' && row.kind !== 'session')
+        .map(({ id, at, type, message, kind, toolPhase }) => ({ id, at, type, message, kind, toolPhase, nodeId, callId }));
+      return { ...scope, binding: 'admission-v1', events: output, truncated };
+    },
+  );
+
   const specRoot = z.string().trim().min(1).refine(isAbsolute);
   const startSpec = z.object({
     workspaceRoot: specRoot,

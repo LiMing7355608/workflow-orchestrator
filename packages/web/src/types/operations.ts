@@ -139,6 +139,7 @@ export interface TokenUsageView {
   total?: number;
   rows: Array<{
     id: string; agentId: string; agentLabel?: string; nodeId?: string; title: string; attempt?: number;
+    outputBinding?: 'admission-v1';
     requestedModel?: string; reportedModel?: string; startedAt: string; finishedAt?: string;
     status: 'pending' | 'completed' | 'failed' | 'interrupted';
     source?: 'opencode' | 'codebuddy' | 'gemini' | 'dsh-sdk' | 'http';
