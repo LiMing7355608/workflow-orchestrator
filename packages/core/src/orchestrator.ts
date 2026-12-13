@@ -983,9 +983,21 @@ async function executeNode(
   async function finishDelivery(cwd: string, startedAt: string, publishedCommit?: string) {
     let delivery: SavedTaskFiles | undefined;
     if (node.type === 'implement') {
+      const stopped = new Error('本轮执行已结束，未发布。');
+      const checkActive = () => {
+        if (deps.signal?.aborted || deps.getRun(runId)?.nodes[node.id]?.startedAt !== startedAt) throw stopped;
+      };
       try {
         if (!publishedCommit) {
-          publishedCommit = (await workspace.publish?.(runId, node.id)) || undefined;
+          // Record the exact ref transition before Git can make it visible.
+          // A prepared transition is not a receipt and never skips verification.
+          publishedCommit = (await workspace.publish?.(runId, node.id,
+            fingerprint && workspace.reconcilePublication ? async plan => {
+              checkActive();
+              await deps.emit({ type: 'node.publication.prepared', runId, nodeId: node.id, at: deps.now(),
+                intent: { ...plan, fingerprint, attempt: node.attempts } });
+              checkActive();
+            } : undefined)) || undefined;
           if (deps.getRun(runId)?.nodes[node.id]?.startedAt !== startedAt) return;
           if (publishedCommit && fingerprint) {
             await deps.emit({ type:'node.published', runId, nodeId:node.id, at:deps.now(), commit:publishedCommit, fingerprint });
@@ -997,6 +1009,10 @@ async function executeNode(
         await captureArtifact(runId, node.id, workspace, deps, publishedCommit);
       } catch (error) {
         if (deps.getRun(runId)?.nodes[node.id]?.startedAt !== startedAt) return;
+        if (error === stopped) {
+          await deps.emit({ type: 'node.interrupted', runId, nodeId: node.id, at: deps.now(), reason: stopped.message });
+          return;
+        }
         await saveRecovery(cwd);
         const verification=run!.artifactGate ? await checkDelivery(run!,node,deps.now(),publishedCommit) : undefined;
         await deps.emit({
@@ -1028,7 +1044,15 @@ async function executeNode(
     try {
       if (!workspace.resumePublished || !fingerprint || fingerprint !== node.publication.fingerprint)
         throw new Error('任务、人工要求或依赖已变化，请核对后重置任务。');
-      restored = await workspace.resumePublished(runId, node.id, commit);
+      const intent = node.publication.prepared;
+      if (intent) {
+        if (!workspace.reconcilePublication || intent.attempt !== node.attempts)
+          throw new Error('发布轮次或工作区能力已变化，请人工核对。');
+        if (deps.signal?.aborted) return 'interrupted';
+        restored = await workspace.reconcilePublication(runId, node.id, intent);
+      } else {
+        restored = await workspace.resumePublished(runId, node.id, commit);
+      }
     } catch (error) {
       await deps.emit({ type:'node.failed', at:deps.now(), runId, nodeId:node.id, beforeDispatch:true,
         reason:'无法安全续交：'+(error as Error).message });
@@ -1037,6 +1061,10 @@ async function executeNode(
     if (deps.signal?.aborted) return 'interrupted';
     const resumeAt = deps.now();
     await deps.emit({ type:'node.started', at:resumeAt, runId, nodeId:node.id, handoff, restoring:true });
+    if (node.publication.prepared) {
+      await deps.emit({ type: 'node.published', runId, nodeId: node.id, at: deps.now(),
+        commit, fingerprint: node.publication.fingerprint });
+    }
     await finishDelivery(restored, resumeAt, commit);
     return;
   }

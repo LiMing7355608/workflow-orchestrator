@@ -173,7 +173,7 @@ it('recovers after real SSE disconnection and hard process death; duplicate resu
   } finally { await host?.kill(); await rm(base, { recursive: true, force: true, maxRetries: 6, retryDelay: 120 }); }
 }, 120_000);
 
-it('after a hard exit at publication, validates the existing Git commit without asking the producer again', async () => {
+it.each(['published', 'pre-receipt', 'pre-ref', 'changed-ref', 'changed-base', 'dirty-worktree', 'changed-input'])('recovers Git publication after hard exit (%s) without repeating the producer', async phase => {
   const base = await mkdtemp(join(tmpdir(), 'wo-publish-')), repo = join(base, 'repo');
   let host: Awaited<ReturnType<typeof boot>> | undefined;
   async function post(path: string, data: object) {
@@ -188,21 +188,57 @@ it('after a hard exit at publication, validates the existing Git commit without 
     git(repo,'config','user.name','Recovery Fixture');
     git(repo,'config','user.email','fixture@example.invalid');
     git(repo,'-c','commit.gpgsign=false','commit','--allow-empty','-qm','seed');
-    host = await boot(base, 'published');
+    host = await boot(base, phase === 'published' || phase === 'pre-ref' ? phase : 'pre-receipt');
     const run = await post('/api/runs',{workspaceRoot:repo,title:cases.title,goal:'Save first.txt',dag:cases,
       implementAgentId:'codex',reviewAgentId:'codex',concurrency:1,artifactGate:'nonempty-files-v1'});
     const checkpoint = await vi.waitFor(async () => JSON.parse(await readFile(join(base,'checkpoint'),'utf8')),
       {timeout:20000,interval:80});
     expect(checkpoint.nodeId).toBe('first');
+    const ref = 'refs/orchestrator/published/' + run.id + '/first/commit';
+    const baseRef = 'refs/orchestrator/node-base/' + run.id + '/first';
+    const branch = 'refs/heads/node/' + run.id + '/first';
+    const originalBase = git(repo, 'rev-parse', baseRef);
+    expect(git(repo, 'rev-parse', branch)).toBe(checkpoint.commit);
+    if (phase === 'pre-ref') expect(git(repo, 'for-each-ref', ref)).toBe('');
+    else expect(git(repo, 'rev-parse', ref)).toBe(checkpoint.commit);
     await host.kill();
+    if (phase === 'changed-ref') git(repo, 'update-ref', ref, 'HEAD', checkpoint.commit);
+    if (phase === 'changed-base') git(repo, 'update-ref', baseRef, checkpoint.commit, originalBase);
+    const worktree = git(repo, 'for-each-ref', '--format=%(worktreepath)', branch);
+    if (phase === 'dirty-worktree') await writeFile(join(worktree,'first.txt'), 'manual change');
     host = await boot(base,'restored');
     const path='/api/runs/'+run.id;
     const read=async()=> (await (await fetch(host!.url+path)).json() as {nodes:unknown[]}).nodes[0];
-    expect(await read()).toMatchObject({pendingPublication:checkpoint.commit});
+    const facts = async () => (await (await fetch(host!.url + '/fixture/facts/' + run.id)).json()) as Facts;
+    const receipts = async () => (await facts()).events.filter(e => e.nodeId === 'first' && e.type === 'node.published');
+    expect(await receipts()).toHaveLength(phase === 'published' ? 1 : 0);
+    if (phase === 'published') expect(await read()).toMatchObject({pendingPublication:checkpoint.commit});
+    else {
+      expect(await read()).not.toHaveProperty('pendingPublication');
+      const first = (await facts()).run.nodes.first!;
+      expect(first).toMatchObject({ publication: { prepared: {
+        commit: checkpoint.commit, fingerprint: checkpoint.fingerprint, base: originalBase, previous: null,
+        attempt: 0,
+      } } });
+    }
+    if (phase === 'changed-input') {
+      await post(path+'/nodes/first/messages', {text:'Change the requested deliverable',applyOnNextRun:true});
+    }
     await post(path+'/resume',{});
-    await vi.waitFor(async()=>expect(await read()).toMatchObject({
-      publishedCommit:checkpoint.commit,status:'completed',verification:{status:'passed',commit:checkpoint.commit}
-    }),{timeout:15000,interval:100});
+    if (['changed-ref', 'changed-base', 'dirty-worktree', 'changed-input'].includes(phase)) {
+      await vi.waitFor(async()=>expect(await read()).toMatchObject({status:'failed'}),{timeout:15000,interval:100});
+      expect(git(repo, 'rev-parse', ref)).toBe(phase === 'changed-ref' ? originalBase : checkpoint.commit);
+      expect(git(repo, 'rev-parse', baseRef)).toBe(phase === 'changed-base' ? checkpoint.commit : originalBase);
+      if (phase === 'dirty-worktree') expect(await readFile(join(worktree,'first.txt'),'utf8')).toBe('manual change');
+      expect(await receipts()).toHaveLength(0);
+    } else {
+      await vi.waitFor(async()=>expect(await read()).toMatchObject({
+        publishedCommit:checkpoint.commit,status:'completed',verification:{status:'passed',commit:checkpoint.commit}
+      }),{timeout:15000,interval:100});
+      expect(await receipts()).toHaveLength(1);
+      expect(git(repo,'rev-parse',ref)).toBe(checkpoint.commit);
+    }
+    expect(git(repo, 'rev-parse', branch)).toBe(checkpoint.commit);
     const calls=(await readFile(join(base,'calls'),'utf8')).trim().split('\n');
     expect(calls.filter(id=>id==='first')).toHaveLength(1);
   } finally {

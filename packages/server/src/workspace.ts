@@ -8,6 +8,7 @@ import type {
   MergeRequest,
   MergeResult,
   NodeArtifact,
+  PublicationPlan,
   WorkspacePort,
 } from '@orchestrator/core';
 import { assertRunId, isMissing, ownedPath } from './project-files.js';
@@ -375,7 +376,27 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     return dir;
   }
 
-  async publish(runId: string, nodeId: string): Promise<string> {
+  async reconcilePublication(runId: string, nodeId: string, plan: PublicationPlan): Promise<string> {
+    const dir = await ownedPath(this.worktreeRoot, runId, nodeId);
+    const ref = this.publishedRef(runId, nodeId);
+    const current = await this.commitAt(ref) ?? null;
+    const sha = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+    if (!sha.test(plan.commit) || !sha.test(plan.base) || (plan.previous !== null && !sha.test(plan.previous)) ||
+        (current !== plan.commit && current !== plan.previous) ||
+        await this.commitAt(this.baseRef(runId, nodeId)) !== plan.base ||
+        await this.gitValue(['symbolic-ref', '--short', 'HEAD'], dir) !== this.branchOf(runId, nodeId) ||
+        await this.gitValue(['rev-parse', 'HEAD'], dir) !== plan.commit ||
+        await this.gitValue(['status', '--porcelain', '--untracked-files=normal'], dir)) {
+      throw new Error('发布目标、基线或工作区与预备记录不一致，已保留现场，请人工核对。');
+    }
+    if (current !== plan.commit) {
+      // Only finish this exact interrupted ref transition; never move the user's branch.
+      await this.gitValue(['update-ref', ref, plan.commit, plan.previous ?? '']);
+    }
+    return this.resumePublished(runId, nodeId, plan.commit);
+  }
+
+  async publish(runId: string, nodeId: string, beforePublish?: (plan: PublicationPlan) => Promise<void>): Promise<string> {
     const dir = this.dirOf(runId, nodeId);
     const branch = await this.gitValue(['symbolic-ref', '--short', 'HEAD'], dir);
     if (branch !== this.branchOf(runId, nodeId)) {
@@ -386,7 +407,16 @@ export class GitWorktreeWorkspace implements WorkspacePort {
       throw new Error(committed.reason);
     }
     const head = await this.gitValue(['rev-parse', 'HEAD'], dir);
-    await this.gitValue(['update-ref', this.publishedRef(runId, nodeId), head]);
+    const ref = this.publishedRef(runId, nodeId);
+    if (beforePublish) {
+      const base = await this.commitAt(this.baseRef(runId, nodeId));
+      if (!base) throw new Error('缺少节点发布基线，已保留现场。');
+      const previous = await this.commitAt(ref) ?? null;
+      await beforePublish({ base, previous, commit: head });
+      await this.gitValue(['update-ref', ref, head, previous ?? '']);
+    } else {
+      await this.gitValue(['update-ref', ref, head]);
+    }
     return head;
   }
 

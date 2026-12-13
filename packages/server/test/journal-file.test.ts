@@ -105,6 +105,17 @@ describe('EventJournal', () => {
     expect(events.map(indexOf)).toEqual(Array.from({ length: 15 }, (_, index) => index));
   });
 
+  it('发布预备记录缺少意图时隔离该运行，不影响其余日志回放', async () => {
+    const root = await createRoot();
+    const runId = 'run-broken-intent';
+    await mkdir(join(root,runId));
+    await writeFile(join(root,runId,'events.jsonl'),
+      JSON.stringify({...event(runId,0), type:'node.publication.prepared'}) + '\n');
+    const store = await RunStore.open(join(root,'events.jsonl'));
+    expect(store.recoveryIssue(runId)).toEqual({kind:'invalid-record',shard:'events.jsonl',line:1});
+    expect(store.eventsForRun(runId)).toHaveLength(0);
+  });
+
   it('损坏行被跳过而不是抛异常', async () => {
     const root = await createRoot();
     const journal = new EventJournal({ rootDir: root });

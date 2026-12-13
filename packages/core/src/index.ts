@@ -142,6 +142,7 @@ export type {
   MergeResult,
   NodeArtifact,
   WorkspacePort,
+  PublicationPlan,
   AgentUsageReport,
   AgentUsageRow,
   TokenUsage,
