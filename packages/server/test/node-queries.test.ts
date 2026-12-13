@@ -181,7 +181,7 @@ describe('GET /api/runs/:id/nodes/:nodeId/artifact', () => {
 });
 
 describe('GET /api/runs/:id/nodes/:nodeId/events', () => {
-  it('只读历史按日志顺序切分同毫秒重置，不暴露旧输出或执行人，不改变默认事件接口', async () => {
+  it('默认与只读历史按同一日志位置切分同毫秒重置，不泄露或重复旧输出', async () => {
     const root = await mkdtemp(join(tmpdir(), 'orchestrator-timeline-'));
     tempDirs.push(root);
     const { app, store } = await buildApp({ logPath: join(root, 'events.jsonl'), catalog: [], logger: false });
@@ -202,8 +202,11 @@ describe('GET /api/runs/:id/nodes/:nodeId/events', () => {
       const { states, overlap } = result.json();
       expect(states.slice(-2).map((s: { lifecycle: string }) => s.lifecycle)).toEqual(['node.started', 'node.failed']);
       expect(result.body).not.toContain('hidden-');
-      expect(overlap).toEqual(before.slice(-5, -2).map((s: { id: string }) => s.id));
-      expect(before.at(-1).lifecycle).toBe('node.started');
+      expect(overlap).toEqual([]);
+      expect(before.map((s: { lifecycle: string }) => s.lifecycle)).toEqual(['node.reset', 'node.started']);
+      expect(JSON.stringify(before)).not.toContain('hidden-');
+      const currentIds = new Set(before.map((s: { id: string }) => s.id));
+      expect(states.every((s: { id: string }) => !currentIds.has(s.id))).toBe(true);
       expect((await app.inject({ method: 'GET', url })).json()).toEqual(before);
     } finally { await app.close(); }
   });

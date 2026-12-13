@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentRunRequest, AgentRunResult, AgentRunner } from '@orchestrator/core';
@@ -33,6 +34,55 @@ function planFor(issues: Array<{ id: string; input?: string; kind: string }> = [
 }
 
 const answer = (value: object): AgentRunResult => ({ ok: true, exitCode: 0, output: JSON.stringify(value) });
+
+it('交接预览与失效确认只读：不初始化目录、不提交空仓库，也不重建已移走的项目', async () => {
+  vi.stubEnv('AGENT_RUNNER', 'mock');
+  vi.stubEnv('AGENT_WORKSPACE', 'git');
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'workflow-preview-')));
+  const project = join(root, 'project');
+  const ctx = await buildApp({ logPath: join(root, 'runtime', 'events.jsonl'), logger: false });
+  try {
+    await mkdir(project);
+    const agent = { agentId: 'codex' };
+    const made = await ctx.app.inject({ method: 'POST', url: '/api/meetings', payload: {
+      title: '离线课表', agenda: '做一页可以断网查看的课程表。', workspaceRoot: project, mode: 'manual', host: agent,
+      roles: ['前端', '验收'].map((name) => ({ ...agent, name, responsibility: name, prompt: '' })),
+    } });
+    expect(made.statusCode, made.body).toBe(201);
+    const url = '/api/meetings/' + made.json().id;
+    const preview = () => ctx.app.inject(url + '/draft-preview');
+    const confirm = (token: string) => ctx.app.inject({ method: 'POST', url: url + '/start-execution', payload: { token } });
+    const initial = await preview();
+    expect(initial.statusCode).toBe(200);
+    await expect(stat(join(project, '.git'))).rejects.toMatchObject({ code: 'ENOENT' });
+
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: project, windowsHide: true, encoding: 'utf8' });
+    git('init', '-q');
+    const exclude = join(project, '.git', 'info', 'exclude');
+    await mkdir(join(project, '.git', 'info'), { recursive: true });
+    await writeFile(exclude, 'local-only\n');
+    expect((await preview()).statusCode).toBe(200);
+    expect((await confirm('stale')).statusCode).toBe(409);
+    expect(git('branch', '--list')).toBe('');
+    expect(await readFile(exclude, 'utf8')).toBe('local-only\n');
+
+    const moved = join(root, 'moved');
+    await rename(project, moved);
+    expect((await preview()).statusCode).toBe(400);
+    expect((await confirm(initial.json().token)).statusCode).toBe(400);
+    await expect(stat(project)).rejects.toMatchObject({ code: 'ENOENT' });
+    await rename(moved, project);
+    const ready = await preview();
+    const created = await confirm(ready.json().token);
+    expect(created.statusCode, created.body).toBe(201);
+    expect(git('rev-parse', '--verify', 'HEAD').trim()).toBeTruthy();
+    expect(await readFile(exclude, 'utf8')).toContain('local-only\n.worktrees/');
+    await vi.waitFor(() => expect(ctx.store.snapshot.runs[created.json().id]?.planDraft).toBeDefined(), { timeout: 7000 });
+  } finally {
+    await ctx.app.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 15000);
 
 it('会议交接校验预览，重启后仍等待人工确认草案，重复请求复用运行', async () => {
   vi.stubEnv('AGENT_RUNNER', 'mock');

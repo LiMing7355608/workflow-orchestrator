@@ -44,6 +44,7 @@ export type {
   TaskDeliverable,
 } from './types.js';
 
+export { reviveLegacyAgentText } from './legacy-text.js';
 export { upstreamGateBlock } from './artifact-gate.js';
 export { boardLaneOrder } from './types.js';
 export { isWorkspaceFilePath, WORKFLOW_OUTPUT } from './workspace-file.js';

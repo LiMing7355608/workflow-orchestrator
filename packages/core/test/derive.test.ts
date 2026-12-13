@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   deriveBoard,
   deriveEdges,
+  deriveEvents,
   deriveNodeStatus,
   deriveNodes,
   deriveProgress,
@@ -57,6 +58,17 @@ function event(
 ): OrchestratorEvent {
   return { at: AT, runId: 'run-1', ...partial } as OrchestratorEvent;
 }
+
+it('uses journal order across a node reset, even when all facts share one timestamp', () => {
+  const run = buildRun([node({id:'a',type:'implement'}),node({id:'b',type:'implement'})]);
+  const view = deriveEvents(run, [
+    event({type:'agent.output',agentId:'codex',nodeId:'a',kind:'text',chunk:'prior attempt'}),
+    event({type:'agent.output',agentId:'codex',nodeId:'b',kind:'text',chunk:'independent attempt'}),
+    event({type:'node.reset',nodeId:'a',reason:'retry'}),
+    event({type:'agent.output',agentId:'codex',nodeId:'a',kind:'text',chunk:'next attempt'}),
+  ]);
+  expect(view.map(row => row.lifecycle ?? row.message)).toEqual(['independent attempt','node.reset','next attempt']);
+});
 
 describe('派生状态：不读任何 status 字段', () => {
   it('并行执行不掩盖待审分支，放行后摘要立即清除提示', () => {
