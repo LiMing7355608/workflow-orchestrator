@@ -7,6 +7,7 @@ import {
   Square,
 } from 'lucide-react';
 import { useState } from 'react';
+import { useRunRecordsBack } from '../../lib/run-record-return';
 import { Link } from 'react-router-dom';
 import { cn } from '../../lib/cn';
 import { formatRelativeTime } from '../../lib/format';
@@ -54,6 +55,7 @@ export function RunHeader({
   onRunChanged?: () => void;
   className?: string;
 }) {
+  const recordsBack = useRunRecordsBack();
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
 
@@ -142,7 +144,7 @@ export function RunHeader({
     <div className={cn('run-header bg-surface', className)}>
       <div className="run-header-identity">
         <Link
-          to="/runs"
+          {...recordsBack}
           aria-label="返回运行记录"
           title="返回运行记录"
           className="grid size-8 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-subtle hover:text-ink"

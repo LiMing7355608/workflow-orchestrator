@@ -42,6 +42,11 @@ it.each(['abort','cancel','admit'])('observes the transport, not the waiting tic
   expect(onCallStart).not.toHaveBeenCalled();
   expect(pool.snapshot()).toMatchObject({ busy: 1, queued: 1 });
   expect(activity.entries).toMatchObject([{ nodeId: 'a', status: 'running' }]);
+  const prior = usage({ ...completed, id: 'evicted' });
+  const history = [prior, ...events];
+  const scoped = activity.entriesForRun(run, history, deriveTokenUsage(history).rows);
+  expect(scoped).toMatchObject([{ id: 'evicted', status: 'completed' }, { id: activity.entries[0]!.id, status: 'running' }]);
+  expect(activity.entries).toHaveLength(1);
   expect(deriveTokenUsage(events).rows).toMatchObject([{ id: activity.entries[0]!.id, status: 'pending' }]);
   const barrier = new Date().toISOString();
   if (action === 'abort') signal.abort();

@@ -11,10 +11,10 @@ const select='rounded-lg border border-line bg-surface px-2 py-1 text-xs';
 async function read<T>(path:string,signal:AbortSignal):Promise<T>{
   const r=await fetch(path,{signal}); if(!r.ok)throw Error('读取失败'); return r.json() as Promise<T>;
 }
-export function AttemptHistory({runId,nodeId,revision,failure}:{runId:string;nodeId:string;revision:string;failure?:{at?:string}}) {
+export function AttemptHistory({runId,nodeId,revision,failure,historyOnly=false}:{runId:string;nodeId:string;revision:string;failure?:{at?:string};historyOnly?:boolean}) {
   const failureView=Boolean(failure), failureAt=failure?.at;
   const [open,setOpen]=useState(failureView),[list,setList]=useState<List>(),[unavailable,setUnavailable]=useState(false);
-  const [left,setLeft]=useState(0),[right,setRight]=useState(0),[patch,setPatch]=useState<Patch|null>(),[reload,setReload]=useState(0);
+  const [left,setLeft]=useState(0),[right,setRight]=useState(0),[loadedPatch,setPatch]=useState<{key:string; value:Patch|null}>(),[reload,setReload]=useState(0);
   const base='/api/runs/'+encodeURIComponent(runId)+'/nodes/'+encodeURIComponent(nodeId)+'/attempts';
   useEffect(()=>{
     if(!open)return;const controller=new AbortController();setList(undefined);setUnavailable(false);
@@ -23,16 +23,20 @@ export function AttemptHistory({runId,nodeId,revision,failure}:{runId:string;nod
     return ()=>controller.abort();
   },[base,open,revision,reload,failureView,failureAt]);
   const compare=!failureView&&!!left&&left<right;
+  const patchPath = base+(compare?'/compare?from='+left+'&to='+right:'/'+right+'/diff');
+  const patchKey = JSON.stringify([patchPath,revision,reload]);
+  const patch = loadedPatch?.key === patchKey ? loadedPatch.value : undefined;
   useEffect(()=>{
-    setPatch(undefined);if(!list||!right||!open)return;
+    if(!list||!right||!open)return;
     const ctrl=new AbortController();
-    void read<Patch>(base+(compare?'/compare?from='+left+'&to='+right:'/'+right+'/diff'),ctrl.signal)
-      .then(v=>{if(!ctrl.signal.aborted)setPatch(v);},()=>{if(!ctrl.signal.aborted)setPatch(null);});
+    void read<Patch>(patchPath,ctrl.signal).then(
+      value=>{if(!ctrl.signal.aborted)setPatch({key:patchKey,value});},
+      ()=>{if(!ctrl.signal.aborted)setPatch({key:patchKey,value:null});});
     return ()=>ctrl.abort();
-  },[base,list,right,left,compare,open]);
+  },[patchPath,patchKey,list,right,open]);
   const shown=patch?.diff.slice(0,128_000).split('\n',2000).join('\n');
   return <details open={open} data-attempt-history data-failed-attempt={failureView&&right>0 ? right : undefined} className="rounded-xl border border-line bg-surface p-3 text-xs" onToggle={e=>setOpen(e.currentTarget.open)}>
-    <summary className="cursor-pointer font-medium">{failureView ? '失败轮次与保存的差异' : '执行轮次 · 版本对比与会话恢复'}</summary>
+    <summary className="cursor-pointer font-medium">{failureView ? '失败轮次与保存的差异' : (historyOnly ? '执行轮次与版本差异' : '执行轮次 · 版本对比与会话恢复')}</summary>
     {open&&<div className="mt-3 space-y-3" aria-live="polite">
       {!list&&<p>{unavailable?'无法读取轮次记录。':'正在读取轮次…'} {unavailable&&<button onClick={()=>setReload(x=>x+1)}>重试</button>}</p>}
       {list&&<>
@@ -50,7 +54,7 @@ export function AttemptHistory({runId,nodeId,revision,failure}:{runId:string;nod
             <pre className="max-h-56 overflow-auto rounded-lg bg-subtle p-2 text-xs">{shown||'这两个提交之间没有文本差异。'}</pre>
             {shown!==patch.diff&&<p className="text-muted">仅展示前 128,000 个字符或 2,000 行；展示截断不会改变保存的原始差异。</p>}</>}</>}
         </>}
-        {!failureView && <div className="space-y-1 border-t border-line pt-2"><strong>恢复当前节点</strong><p className="text-muted">仅针对节点当前绑定的客户端，不会续接上方选中的历史轮次。</p><p>{list.recovery.reason}</p>
+        {!failureView && !historyOnly && <div className="space-y-1 border-t border-line pt-2"><strong>恢复当前节点</strong><p className="text-muted">仅针对节点当前绑定的客户端，不会续接上方选中的历史轮次。</p><p>{list.recovery.reason}</p>
           {list.recovery.mode==='native-eligible'&&<><p>当前客户端：{list.recovery.agentId}</p><NodeRetryPreviewButton runId={runId} nodeId={nodeId}/></>}
           <Link to="/new" className="text-accent underline">新开独立运行</Link><p className="text-muted">以上差异只读。新开运行请选独立目录；不会将原项目回滚到历史版本。</p>
         </div>}

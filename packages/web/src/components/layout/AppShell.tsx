@@ -6,6 +6,9 @@ import { SidebarSplitter } from './SidebarSplitter';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import { useWorkspaceShortcuts, WorkspaceShortcuts } from './WorkspaceShortcuts';
+import { InboxContext, useInboxData } from '../home/WorkbenchInbox';
+import { RunListContext, useRunListSource } from '../../lib/run-list-source';
+import { GlobalInbox, useGlobalInbox } from './GlobalInbox';
 import './desktop-chrome.css';
 
 declare global {
@@ -24,12 +27,17 @@ declare global {
 export function AppShell() {
   const { pathname } = useLocation();
   const shortcuts = useWorkspaceShortcuts();
+  const runList = useRunListSource();
+  const inbox = useInboxData(runList.runs, runList.source === 'live');
+  const drawer = useGlobalInbox();
   const isRunDetail = /^\/runs\/[^/]+\/?$/.test(pathname);
 
   const windowsChrome = typeof window !== 'undefined'
     && window.orchestratorDesktop?.windowChrome === 'windows-overlay';
 
   return (
+    <RunListContext.Provider value={runList}>
+    <InboxContext.Provider value={{ data: inbox, open: drawer.open }}>
     <div className="studio-shell min-h-screen bg-canvas" data-window-chrome={windowsChrome ? 'windows' : undefined}>
       {windowsChrome ? (
         // Electron paints the native buttons to the right of this draggable region.
@@ -41,7 +49,9 @@ export function AppShell() {
         </div>
       ) : null}
       <a href="#workspace-content" className="studio-skip sr-only rounded-lg bg-surface p-2 text-accent focus:not-sr-only focus:fixed focus:left-4 focus:top-4">跳到主要内容</a>
-      <Sidebar openShortcuts={shortcuts.open} />
+      <Sidebar openShortcuts={shortcuts.open} openInbox={runList.source === 'demo' ? undefined : drawer.open}
+        inboxCount={inbox.ready ? inbox.entries.length : undefined}
+        runs={runList.source === 'demo' ? [] : runList.runs} />
       <SidebarSplitter />
       <div className="studio-shell-body">
         {isRunDetail ? null : <Topbar openShortcuts={shortcuts.open} />}
@@ -59,7 +69,10 @@ export function AppShell() {
           </Suspense>
         </main>
         <WorkspaceShortcuts {...shortcuts} />
+        <GlobalInbox data={inbox} state={drawer} reload={runList.reload} />
       </div>
     </div>
+    </InboxContext.Provider>
+    </RunListContext.Provider>
   );
 }

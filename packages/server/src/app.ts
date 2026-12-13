@@ -96,7 +96,7 @@ import { buildSeedEvents } from './seed.js';
 import { SESSION_NAMESPACE, createSessionIdDeriver } from './session-id.js';
 import { InterviewConflict, SpecInterviews } from './spec-interviews.js';
 import { RunStore } from './store.js';
-import { WorkflowTemplates, templateIdSchema } from './workflow-templates.js';
+import { WorkflowTemplates, templateIdSchema, templatePreview, templateRevision } from './workflow-templates.js';
 import { modelIdSchema, runTextTurn, supportsModel } from './text-turn.js';
 import { GitWorktreeWorkspace, TempDirWorkspace, isGitWorkTree } from './workspace.js';
 
@@ -169,6 +169,7 @@ const createRunBodySchema = z.object({
   goal: z.string().min(1),
   specId: runIdSchema.optional(),
   templateId: templateIdSchema.optional(),
+  templateRevision: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   sourceMeetingId: runIdSchema.optional(),
   iterateFrom: runIdSchema.optional(),
   sourceMeetingRound: z.number().int().positive().optional(),
@@ -2088,7 +2089,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   app.get<{ Querystring: { runId?: string; summary?: string; active?: string; usageRows?: string } }>('/api/agents/activity', async (request) => {
     const pool = baseRunner.snapshot(request.query.runId);
     const queued = new Set(pool.waiting.map(t=>JSON.stringify([t.runId,t.nodeId,t.agentId])));
-    const intervals = [...activity.entries, ...interviews.activity, ...meetings.activity]
+    const { runId, active, summary } = request.query;
+    const events = runId && active !== 'true' && summary !== 'true' ? store.eventsForRun(runId) : undefined;
+    const usage = events ? deriveTokenUsage(events) : undefined;
+    const run = events && runId && Object.hasOwn(store.snapshot.runs, runId) ? store.snapshot.runs[runId] : undefined;
+    const entries = run && events && usage ? activity.entriesForRun(run, events, usage.rows) : activity.entries;
+    const intervals = [...entries, ...interviews.activity, ...meetings.activity]
       .filter(entry => {
         if (entry.status !== 'running' || !queued.size || (entry.role !== 'meeting' && entry.role !== 'spec')) return true;
         const key = entry.role === 'meeting' ? entry.id : entry.id.slice(entry.runId.length+1);
@@ -2097,8 +2103,6 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       .filter((entry) => entry.agentId !== 'orchestrator' && (!request.query.runId || entry.runId === request.query.runId)
         && (request.query.active !== 'true' || entry.status === 'running'))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-    const usage = request.query.runId && request.query.active !== 'true' && request.query.summary !== 'true'
-      ? deriveTokenUsage(store.eventsForRun(request.query.runId)) : undefined;
     return {
       mode: runnerMode,
       ...(usage ? {tokenUsage:{...usage,rows:request.query.usageRows==='none' ? [] : usage.rows.map(row => ({...row,agentLabel:findAgent(row.agentId,catalog)?.label}))}} : {}),
@@ -2917,6 +2921,14 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
 
   const templates = new WorkflowTemplates(dirname(resolve(options.logPath)));
   app.get('/api/workflow-templates', async () => templates.list());
+  app.get<{Params:{id:string}}>('/api/workflow-templates/:id', async (request,reply) => {
+    reply.header('Cache-Control','no-store');
+    const template = await templates.get(request.params.id);
+    if (!template) return reply.code(404).send({message:'模板不存在或无法读取。'});
+    const preview = templatePreview(template);
+    if (!preview) return reply.code(422).send({message:'模板的任务依赖无效，无法预览。'});
+    return preview;
+  });
   app.post<{ Params: { id: string } }>('/api/runs/:id/workflow-template', async (request, reply) => {
     const form = z.object({ name: z.string().trim().min(1).max(80) }).safeParse(request.body);
     if (!form.success) return reply.code(400).send({ message: '请填写 1–80 字的模板名称。' });
@@ -3047,6 +3059,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     let templateDag: Dag | undefined;
     let strictTemplate = false;
     const templateId = input.templateId;
+    if (input.templateRevision && !templateId) {
+      return reply.code(400).send({message:'模板预览版本必须与模板一起提交。'});
+    }
     if (templateId) {
       if (input.specId || input.sourceMeetingId || input.dag !== undefined ||
           !input.workspaceRoot?.trim() || !isAbsolute(input.workspaceRoot.trim())) {
@@ -3054,6 +3069,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       }
       const template = await templates.get(templateId);
       if (!template) return reply.code(404).send({ message: '工作流模板不存在或无法读取。' });
+      if (input.templateRevision && input.templateRevision !== templateRevision(template)) {
+        return reply.code(409).send({error:'template_preview_changed',message:'模板已变化，请重读预览后再创建草案。'});
+      }
       strictTemplate = template.requireDeliverables || Boolean(input.requireDeliverables);
       templateDag = applyRoleAgents(template.dag, {
         implementAgentId: input.implementAgentId,
