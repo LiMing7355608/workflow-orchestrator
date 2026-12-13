@@ -5,7 +5,8 @@ import { RunOverview } from '../src/components/home/RunOverview';
 import { RunSourceNotice } from '../src/components/runs/RunSourceNotice';
 import { RunFailurePanel } from '../src/components/run/RunFailurePanel';
 import { getRunDetail } from '../src/data/run-detail';
-import { latestFailedNode, matchingFailedAttempt, runRecordHref } from '../src/lib/failure-location';
+import { failureFocusParams, latestFailedNode, matchingFailedAttempt, runRecordHref } from '../src/lib/failure-location';
+import { runCue } from '../src/lib/run-focus';
 import type { RunStatus } from '../src/types/workflow';
 
 const run = getRunDetail('run-collab-core')!;
@@ -41,6 +42,22 @@ describe('P1 dashboard and failure triage', () => {
     expect(html).toContain('结果不一致');
     expect(html).toContain('检查未通过');
     expect(html).toContain('200.1');
+  });
+  it('keeps a clicked failure separate from the modal and newer parallel failures', () => {
+    const base = run.nodes[0]!;
+    const a = { ...base, id: 'a', title: '任务 A', status: 'failed' as const, failureReason:'A 的原因', finishedAt:finish };
+    const b = { ...a, id: 'b', title: '任务 B', failureReason:'B 的原因', finishedAt:later };
+    const snapshot = { ...run, status:'failed' as const, nodes:[a,b] };
+    expect(runCue(snapshot)).toMatchObject({ title:'最近失败', detail:'任务 B', nodeId:'b' });
+    const params = failureFocusParams(new URLSearchParams('node=modal&demo=1'), 'a');
+    expect(params.toString()).toBe('demo=1&view=events&focus=failure&failedNode=a');
+    const render = (selectedId: string) => renderToStaticMarkup(<StaticRouter><RunFailurePanel run={snapshot}
+      selectedId={selectedId} onNode={noop} onSelectFailure={noop} /></StaticRouter>);
+    expect(render('a')).toContain('A 的原因');
+    expect(render('a')).not.toContain('B 的原因');
+    expect(render('recovered')).toContain('不会自动切到其他节点');
+    expect(render('recovered')).not.toContain('B 的原因');
+    expect(latestFailedNode([{ ...b, finishedAt:finish },a])?.id).toBe('a');
   });
   it('labels offline data without calling it an empty workspace; examples require a link', () => {
     const html = renderToStaticMarkup(<StaticRouter location="/runs?status=failed"><RunSourceNotice source="offline" reload={noop} /></StaticRouter>);

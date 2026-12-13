@@ -118,6 +118,8 @@ export {
   advanceRun,
   createAgentEventRelay,
   nodeInFlightKey,
+  nodePublishedInputs,
+  nodeRequestedModel,
   parseVerdict,
   reworkTarget,
   runNode,

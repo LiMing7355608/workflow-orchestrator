@@ -109,7 +109,7 @@ export class SnakeArchiveReleaseGate {
     if (input.runId !== SNAKE_ARCHIVE_RUN) return undefined;
     const { binding } = await this.snapshot(input);
     if (!sameBinding(trustedFixture, binding)) return undefined;
-    return { binding, ...snakeBehaviorEvidence(), checkedAt: new Date().toISOString() };
+    return { binding, ...snakeBehaviorEvidence(), archiveMatchedAt: new Date().toISOString() };
   }
 
   async apply(input: Candidate, action: 'enable' | 'verify') {

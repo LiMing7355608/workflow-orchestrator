@@ -16,10 +16,15 @@ async function open(runner?:AgentRunner){
   vi.stubEnv('AGENT_WORKTREE_DIR',join(root,'worktrees'));
   ctx=await buildApp({logger:false,logPath:join(root,'journal.jsonl'),runner,...(!runner&&{catalog:[]})});return ctx;
 }
-async function seed(){
+async function seed(withUpstream=false){
   const {store}=ctx!;
   const run:RunFacts={id,title:'回执测试',summary:'',goal:'本地回归',workspaceRoot:root,specVersion:'v1',createdAt:at(),stage:'execute',
     nodeOrder:[nodeId],nodes:{[nodeId]:{id:nodeId,type:'implement',title:'fix',description:'',agentId:'codex',files:[],dependsOn:[],attempts:0,maxAttempts:3}}};
+  if(withUpstream){
+    run.nodes.base={id:'base',type:'implement',title:'Upstream',description:'',files:[],dependsOn:[],attempts:0,maxAttempts:1};
+    run.nodes.fix!.dependsOn=['base'];
+    run.nodeOrder.unshift('base');
+  }
   await store.emit({type:'run.created',at:at(),runId:id,run});await store.emit({type:'run.frozen',at:at(),runId:id});
   await store.emit({type:'node.failed',at:at(),runId:id,nodeId,reason:'fixture failure'});
 }
@@ -43,6 +48,21 @@ it('HTTP: concurrent confirmations and post-restart replays never start a second
   expect((await post(url+'/retry-failed',body)).json()).toMatchObject({reused:true,receipt});
   expect(calls).toBe(1);expect(ctx!.store.eventsForRun(id).filter(e=>e.type==='node.reset')).toHaveLength(1);
 },15000);
+it('HTTP: a read-only preview becomes stale when a published input changes',async()=>{
+  let calls=0;
+  await open({async run(){calls++;return {ok:true,output:'unexpected',exitCode:0};}});await seed(true);
+  const path=url+'/nodes/'+nodeId+'/retry-preview';
+  await ctx!.store.emit({type:'node.completed',runId:id,nodeId:'base',at:at(),publishedCommit:'a'.repeat(40)});
+  const count=ctx!.store.eventsForRun(id).length;
+  const shown=(await ctx!.app.inject(path)).json();
+  expect(shown).toMatchObject({allowed:true,execution:{previousInputsRecorded:false,inputs:[{id:'base',currentCommit:'a'.repeat(40)}]}});
+  expect(ctx!.store.eventsForRun(id)).toHaveLength(count);
+  await ctx!.store.emit({type:'node.completed',runId:id,nodeId:'base',at:at(),publishedCommit:'b'.repeat(40)});
+  const result=await post(url+'/retry-failed',{nodeId,previewToken:shown.token,requestId:randomUUID()});
+  expect(result.json()).toMatchObject({ok:false,receipt:{state:'failed',message:'运行已变化，请重新预览。'}});
+  expect(ctx!.store.eventsForRun(id).some(e=>e.type==='node.reset')).toBe(false);
+  expect(calls).toBe(0);
+});
 it('removed GitHub routes cannot read PRs or dispatch local retries',async()=>{
   await open();await seed();
   expect((await ctx!.app.inject('/api/github/pr-checks?url=https://github.com/org/project/pull/7')).statusCode).toBe(404);

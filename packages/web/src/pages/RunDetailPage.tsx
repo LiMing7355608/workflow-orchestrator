@@ -12,6 +12,7 @@ import { roleForCall } from '../components/run/RoleDialogue';
 import { RunBoard } from '../components/run/RunBoard';
 import { RunBlackboard } from '../components/run/RunBlackboard';
 import { RunFailurePanel } from '../components/run/RunFailurePanel';
+import { failureFocusParams } from '../lib/failure-location';
 import { RunFocus } from '../components/run/RunFocus';
 import { RunHeader } from '../components/run/RunHeader';
 import '../components/run/run-surfaces.css';
@@ -243,10 +244,8 @@ function LocalRunDetail() {
         className="shrink-0 border-b border-line"
       />
 
-      <RunFocus run={run} showActions={source === 'live'} onNode={selectNode} onFailure={() => {
-        const next = new URLSearchParams(params);
-        next.set('view', 'events'); next.set('focus', 'failure'); next.delete('node');
-        setParams(next, { replace: true });
+      <RunFocus run={run} showActions={source === 'live'} onNode={selectNode} onFailure={id => {
+        setParams(previous => failureFocusParams(previous, id), { replace: true });
       }} onView={view => {
         const next = new URLSearchParams(params);
         next.set('view', view);
@@ -267,7 +266,7 @@ function LocalRunDetail() {
         contextOpen={contextOpen}
         onChange={(view) => {
           const next = new URLSearchParams(params);
-          if (view !== 'events') next.delete('focus');
+          if (view !== 'events') { next.delete('focus'); next.delete('failedNode'); }
           if (view === 'graph') next.delete('view');
           else next.set('view', view);
           setParams(next, { replace: true });
@@ -282,7 +281,8 @@ function LocalRunDetail() {
         <div className="run-main" role="tabpanel" id={'run-panel-' + visibleView} aria-labelledby={'run-tab-' + visibleView} tabIndex={0}>
           {visibleView === 'events' && failureFocus ? (
             <div className="flex h-full min-h-0 flex-col">
-              <RunFailurePanel run={run} onNode={selectNode} />
+              <RunFailurePanel run={run} onNode={selectNode} selectedId={params.get('failedNode')}
+                onSelectFailure={id => setParams(previous => failureFocusParams(previous, id), { replace: true })} />
               <div className="min-h-0 flex-1"><EventStream events={run.events} nodes={run.nodes} onSelectNode={selectNode} /></div>
             </div>
           ) : visibleView === 'monitor' ? (

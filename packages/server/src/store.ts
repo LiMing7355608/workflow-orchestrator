@@ -12,6 +12,7 @@ import {
   EventJournal,
   resolveJournalRoot,
   type JournalOptions,
+  type JournalIssue,
 } from './journal-file.js';
 import { silentLog, type LogSink } from './log.js';
 import {
@@ -58,6 +59,8 @@ export class RunStore {
     /** runId → 该 run 的事件，顺序与落盘顺序一致 */
     private readonly byRun: Map<string, OrchestratorEvent[]>,
     readonly bus: EventBus,
+    private readonly recoveryHolds: ReadonlyMap<string, JournalIssue>,
+    readonly legacyJournalIssues: number,
   ) {}
 
   /**
@@ -86,7 +89,18 @@ export class RunStore {
       return local;
     };
 
-    const grouped = await journal.readAll();
+    const recoveryHolds = new Map<string, JournalIssue>();
+    let legacyJournalIssues = 0;
+    const flag = (runId: string, issue: JournalIssue) => {
+      if (recoveryHolds.has(runId)) return;
+      recoveryHolds.set(runId, issue);
+      log.warn('运行日志记录不完整', { runId, ...issue });
+    };
+    const grouped = await journal.readAll((runId, issue) => {
+      if (runId) flag(runId, issue);
+      else legacyJournalIssues++;
+    });
+    if (legacyJournalIssues) log.warn('旧共享日志含有无法归属的记录', { count: legacyJournalIssues });
     const locations = new Map<string, RunLocation>();
     const indexDir = await ownedPath(indexRoot, INDEX_DIR);
     const files = await readdir(indexDir, { withFileTypes: true }).catch((error: unknown) => {
@@ -104,6 +118,7 @@ export class RunStore {
         locations.set(runId, location);
         if (location.deleted) {
           grouped.delete(runId);
+          recoveryHolds.delete(runId);
           if (location.workspaceRoot) {
             await projectRunPath(location.workspaceRoot, runId);
             await projectJournal(location.workspaceRoot).removeRun(runId);
@@ -111,7 +126,7 @@ export class RunStore {
           await journal.removeRun(runId);
         } else if (location.workspaceRoot) {
           await projectRunPath(location.workspaceRoot, runId);
-          const events = await projectJournal(location.workspaceRoot).readRun(runId);
+          const events = await projectJournal(location.workspaceRoot).readRun(runId, issue => flag(runId, issue));
           if (events.length > 0) grouped.set(runId, events);
         }
       } catch (error) {
@@ -122,7 +137,7 @@ export class RunStore {
     // 回放以每条运行的落盘顺序为准。
     const events = [...grouped.values()].flat();
 
-    const loaded = events.length > 0 || locations.size > 0 ? events : seed(new Date());
+    const loaded = events.length > 0 || locations.size > 0 || recoveryHolds.size > 0 || legacyJournalIssues > 0 ? events : seed(new Date());
     if (events.length === 0 && loaded.length > 0) {
       // 首次启动才播种：已有事实时再写一遍示例运行等于伪造历史
       log.debug('事件日志为空，写入播种事件', { count: loaded.length });
@@ -143,8 +158,14 @@ export class RunStore {
       }
     }
 
-    return new RunStore(journal, indexRoot, locations, projectJournal, replay(loaded), all, byRun, new EventBus());
+    return new RunStore(journal, indexRoot, locations, projectJournal, replay(loaded), all, byRun, new EventBus(), recoveryHolds, legacyJournalIssues);
   }
+
+  recoveryIssue(runId: string): JournalIssue | undefined {
+    return this.recoveryHolds.get(runId);
+  }
+
+  get heldRunCount(): number { return this.recoveryHolds.size; }
 
   get snapshot(): ProjectState {
     return this.state;
@@ -219,6 +240,7 @@ export class RunStore {
   async emit(event: OrchestratorEvent): Promise<void> {
     const location = this.locations.get(event.runId);
     if (location?.deleted) return;
+    if (this.recoveryIssue(event.runId)) throw new Error('运行日志待核验，不追加事件。');
     const journal = location?.workspaceRoot ? this.projectJournal(location.workspaceRoot) : this.journal;
     await journal.append(event);
     this.state = reduce(this.state, event);

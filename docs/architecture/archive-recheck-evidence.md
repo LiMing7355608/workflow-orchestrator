@@ -8,6 +8,6 @@
 
 - [Vibe Kanban 的改动审阅](https://github.com/BloopAI/vibe-kanban/blob/main/docs/reviewing-code.mdx) 将代码差异和审阅纳入任务。这里解决接续的问题：审阅后，哪份交付归档按哪套数据规则重新计算过。
 - [Sim 的部署快照](https://docs.sim.ai/workflows/deployment) 把草稿与发布版本分开。这里附加的是同一归档字节、规则和结果的对应关系。
-- [Playwright Trace Viewer](https://playwright.dev/docs/trace-viewer) 对浏览器行为提供独立追踪。下一步可以绑定受控测试产生的行为证据；本次静态复验不宣称拥有这种证据。
+- [Playwright Trace Viewer](https://playwright.dev/docs/trace-viewer) 对浏览器行为提供独立追踪。静态复验不等同于行为测试。目前只有固定 tcs2 边界试点展示历史浏览器证据：服务匹配原版交付修订、提交和 ZIP 哈希，读取已有的原版与故障对照观测。页面将本次归档核对时间和历史浏览器实测分开，不把读取时刻当作新测试时间；其他项目不自动获得此证据。
 
 以相同归档为例：其中总额是 220，按 220 规则通过，改用 219 规则失败。两次 ZIP 指纹相同、规则指纹不同；测试不运行任何交付脚本。

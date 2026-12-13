@@ -85,7 +85,12 @@ function parseLine(line: string): OrchestratorEvent | undefined {
   }
 }
 
-async function readShardEvents(filePath: string): Promise<OrchestratorEvent[]> {
+export type JournalIssue = { shard: string; line: number; kind: 'truncated-tail' | 'invalid-record' | 'foreign-run' };
+type IssueSink = (issue: JournalIssue) => void;
+
+async function readShardEvents(filePath: string, options?: {
+  report: IssueSink; active: boolean; owner?: string;
+}): Promise<OrchestratorEvent[]> {
   let raw: string;
   try {
     raw = await readFile(filePath, 'utf8');
@@ -97,11 +102,19 @@ async function readShardEvents(filePath: string): Promise<OrchestratorEvent[]> {
   }
 
   const events: OrchestratorEvent[] = [];
-  for (const line of raw.split('\n')) {
+  const lines = raw.split('\n');
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index]!;
+    if (!line.trim()) continue;
     const event = parseLine(line);
-    if (event) {
+    if (event && (!options?.owner || event.runId === options.owner)) {
       events.push(event);
+      continue;
     }
+    options?.report({
+      shard: basename(filePath), line: index + 1,
+      kind: event ? 'foreign-run' : options.active && index === lines.length - 1 ? 'truncated-tail' : 'invalid-record',
+    });
   }
   return events;
 }
@@ -169,15 +182,15 @@ export class EventJournal {
   }
 
   /** 读回一次运行的全部事件（含旧单文件里的同 run 事件），按时间顺序拼接。 */
-  async readRun(runId: string): Promise<OrchestratorEvent[]> {
+  async readRun(runId: string, onIssue?: IssueSink): Promise<OrchestratorEvent[]> {
     const legacy = (await this.readLegacy()).filter(
       (event) => event.runId === runId,
     );
-    return [...legacy, ...(await this.readShards(runId))];
+    return [...legacy, ...(await this.readShards(runId, onIssue))];
   }
 
   /** 载入全部运行的事件，返回按 runId 分组的 Map。 */
-  async readAll(): Promise<Map<string, OrchestratorEvent[]>> {
+  async readAll(onIssue?: (runId: string | undefined, issue: JournalIssue) => void): Promise<Map<string, OrchestratorEvent[]>> {
     const grouped = new Map<string, OrchestratorEvent[]>();
     const add = (runId: string, event: OrchestratorEvent): void => {
       const bucket = grouped.get(runId);
@@ -189,12 +202,12 @@ export class EventJournal {
     };
 
     // 旧数据优先：单文件里的时间戳一定早于分片里的（升级前 vs 升级后）
-    for (const event of await this.readLegacy()) {
+    for (const event of await this.readLegacy(issue => onIssue?.(undefined, issue))) {
       add(event.runId, event);
     }
 
     for (const runId of await this.listRunDirs()) {
-      for (const event of await this.readShards(runId)) {
+      for (const event of await this.readShards(runId, issue => onIssue?.(runId, issue))) {
         add(runId, event);
       }
     }
@@ -343,14 +356,17 @@ export class EventJournal {
    * 升级不能读不到历史：用户机器上那份单文件里躺着全部旧 run，丢它等于丢事实。
    * 这里只读不搬——搬迁会重写事实源，一旦中途失败就两头不完整。
    */
-  private async readLegacy(): Promise<OrchestratorEvent[]> {
-    return readShardEvents(join(this.rootDir, ACTIVE_SHARD));
+  private async readLegacy(report: IssueSink = () => {}): Promise<OrchestratorEvent[]> {
+    return readShardEvents(join(this.rootDir, ACTIVE_SHARD), { active: true, report });
   }
 
-  private async readShards(runId: string): Promise<OrchestratorEvent[]> {
+  private async readShards(runId: string, report: IssueSink = () => {}): Promise<OrchestratorEvent[]> {
     const events: OrchestratorEvent[] = [];
-    for (const path of await this.shards(runId)) {
-      events.push(...(await readShardEvents(path)));
+    const files = await this.shards(runId);
+    for (const path of files) {
+      events.push(...(await readShardEvents(path, {
+        owner: runId, active: basename(path) === ACTIVE_SHARD, report,
+      })));
     }
     return events;
   }

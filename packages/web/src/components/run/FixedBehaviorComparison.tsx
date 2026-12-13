@@ -5,14 +5,14 @@ import { Button } from '../ui/Button';
 
 type Observation = { over: boolean; score: string };
 type Row = { name: string; expected: Observation; original: Observation; control: Observation | null;
-  result: 'unchanged' | 'regressed' | 'unverified' };
+  result: 'unchanged' | 'regressed' | 'unverified' | 'original-failed' };
 type Evidence = {
-  profile: string; browser: string; checkedAt: string;
+  profile: string; browser: string; source: 'recorded-browser-run'; archiveMatchedAt: string;
   binding: { commit: string; revision: string; zipSha256: string };
   originalSnapshotSha256: string; controlSnapshotSha256: string; rows: Row[];
 };
 
-const labels = { unchanged: '均通过', regressed: '退化', unverified: '未验证' };
+const labels = { unchanged: '均通过', regressed: '退化', unverified: '未验证', 'original-failed': '原版未通过' };
 const describe = (value: Observation | null) => value ? `${value.score} 分 · ${value.over ? '已结束' : '未结束'}` : '前置用例失败，未继续执行';
 
 export function FixedBehaviorEvidence({ evidence }: { evidence: Evidence }) {
@@ -22,7 +22,7 @@ export function FixedBehaviorEvidence({ evidence }: { evidence: Evidence }) {
         <details className="rounded-lg border border-line px-3 py-2 text-xs">
           <summary className="cursor-pointer">
             {row.name}{' '}
-            <Badge tone={row.result === 'regressed' ? 'red' : row.result === 'unverified' ? 'amber' : 'green'}>{labels[row.result]}</Badge>
+            <Badge tone={row.result === 'regressed' || row.result === 'original-failed' ? 'red' : row.result === 'unverified' ? 'amber' : 'green'}>{labels[row.result]}</Badge>
           </summary>
           <dl className="mt-2 grid gap-1.5 sm:grid-cols-3">
             <div><dt className="text-muted">预期</dt><dd>{describe(row.expected)}</dd></div>
@@ -35,6 +35,8 @@ export function FixedBehaviorEvidence({ evidence }: { evidence: Evidence }) {
     <details className="text-xs text-muted">
       <summary className="cursor-pointer">核验依据 · {evidence.browser} · {evidence.profile}</summary>
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 [overflow-wrap:anywhere]">
+        <dt>行为证据</dt><dd>历史浏览器实测，本次未运行浏览器</dd>
+        <dt>原版归档核对时间</dt><dd><time dateTime={evidence.archiveMatchedAt}>{new Date(evidence.archiveMatchedAt).toLocaleString()}</time></dd>
         <dt>集成提交</dt><dd><code>{evidence.binding.commit}</code></dd>
         <dt>原版产物</dt><dd><code>{evidence.binding.revision}</code></dd>
         <dt>原版 ZIP 指纹</dt><dd><code>{evidence.binding.zipSha256}</code></dd>
@@ -61,7 +63,7 @@ export function FixedBehaviorComparison({ runId, revision }: { runId: string; re
         '/fixed-behavior-comparison?revision=' + encodeURIComponent(revision), { signal: controller.signal, cache: 'no-store' });
       if (!response.ok) throw new Error('unavailable');
       const result: Evidence = await response.json();
-      if (result.binding.revision !== revision || !result.rows.length) throw new Error('stale evidence');
+      if (result.source !== 'recorded-browser-run' || result.binding.revision !== revision || !result.rows.length) throw new Error('stale evidence');
       if (controller.signal.aborted) return;
       setEvidence(result);
       setState('idle');

@@ -13,6 +13,7 @@ const statusMap: Record<RunStatus, { label: string; tone: BadgeTone }> = {
 
 interface RunStatusBadgeProps {
   status: RunStatus;
+  recoveryHold?: boolean;
   /**
    * 已经拆出图了没有。
    *
@@ -30,8 +31,10 @@ interface RunStatusBadgeProps {
 export function RunStatusBadge({
   status,
   hasGraph,
+  recoveryHold,
   className,
 }: RunStatusBadgeProps) {
+  if (recoveryHold) return <Badge tone="amber" dot className={className}>恢复待核验</Badge>;
   const item = statusMap[status];
   const label =
     status === 'failed' ? (hasGraph ? '执行受阻' : '拆解失败') : item.label;

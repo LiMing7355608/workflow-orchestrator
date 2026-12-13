@@ -5,18 +5,32 @@ const controlSnapshotSha256 = '9e73824c05e7411d48392901fb1b8f5b9eeaaf12be489cd67
 export const browserChecks = ['开始时为 0 分且未结束', '吃到固定食物后得 10 分', '撞墙结束并保留分数',
   '结束后继续推进或按方向键不会改变分数', '重新开始后计分归零'] as const;
 
+type Observation = { over: boolean; score: string };
+const matches = (expected: Observation, observed: Observation) =>
+  expected.over === observed.over && expected.score === observed.score;
+
+export function compareRecordedBehavior(expected: Observation, original: Observation, control: Observation | null) {
+  if (!matches(expected, original)) return 'original-failed';
+  if (!control) return 'unverified';
+  return matches(expected, control) ? 'unchanged' : 'regressed';
+}
+
 export function snakeBehaviorEvidence() {
-  const expected = [{ over: false, score: '0' }, { over: false, score: '10' }, { over: true, score: '10' },
+  const expected: Observation[] = [{ over: false, score: '0' }, { over: false, score: '10' }, { over: true, score: '10' },
     { over: true, score: '10' }, { over: false, score: '0' }];
-  const control = [expected[0], expected[1], { over: false, score: '10' }];
+  // Historical Edge observations, stored independently of expected assertions.
+  const original: Observation[] = [{ over: false, score: '0' }, { over: false, score: '10' }, { over: true, score: '10' },
+    { over: true, score: '10' }, { over: false, score: '0' }];
+  const control: Observation[] = [{ over: false, score: '0' }, { over: false, score: '10' }, { over: false, score: '10' }];
   return {
     profile: 'snake-browser-wall-v1',
     browser: 'Microsoft Edge',
+    source: 'recorded-browser-run' as const,
     originalSnapshotSha256: browserSnapshotSha256,
     controlSnapshotSha256,
     rows: browserChecks.map((name, i) => ({
-      name, expected: expected[i]!, original: expected[i]!, control: control[i] ?? null,
-      result: i === 2 ? 'regressed' : i > 2 ? 'unverified' : 'unchanged',
+      name, expected: expected[i]!, original: original[i]!, control: control[i] ?? null,
+      result: compareRecordedBehavior(expected[i]!, original[i]!, control[i] ?? null),
     })),
   };
 }
