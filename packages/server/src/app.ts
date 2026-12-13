@@ -2797,12 +2797,36 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
    * 复用 deriveEvents 后按 nodeId 过滤，而不是另写一套翻译：文案只有一处，
    * 前端详情面板与事件流看到的同一件事必然说同一句话。
    */
-  app.get<{ Params: { id: string; nodeId: string } }>(
+  app.get<{ Params: { id: string; nodeId: string }; Querystring: { scope?: string } }>(
     '/api/runs/:id/nodes/:nodeId/events',
     async (request, reply) => {
       const run = store.snapshot.runs[request.params.id];
       if (!run || !run.nodes[request.params.nodeId]) {
         return reply.code(404).send({ error: 'node_not_found' });
+      }
+      if (request.query.scope === 'before-reset') {
+        // 独立只读投影：仅补回被默认事件流过滤的状态，不读取旧输出、当前执行人或文件。
+        const nodeId = request.params.nodeId;
+        const events = runEvents(run.id);
+        let border = -1;
+        for (const [index, event] of events.entries()) {
+          if ((event.type === 'node.reset' && event.nodeId === nodeId) ||
+              (event.type === 'review.verdict' && event.rework?.nodeId === nodeId) ||
+              (event.type === 'approval.decided' && event.resetNodeId === nodeId)) border = index;
+        }
+        const states = [];
+        // 默认流以时间为界。相同毫秒内已出现的旧事件仅带 ID 排重，不重复返回正文。
+        const overlap: string[] = [];
+        for (let i = 0; i < border; i++) {
+          const event = events[i]!;
+          if (!('nodeId' in event) || event.nodeId !== nodeId) continue;
+          if (event.at >= events[border]!.at && event.type !== 'node.reset') overlap.push(identifyEvent(event));
+          if (event.type === 'node.started' || event.type === 'node.completed' ||
+              event.type === 'node.failed' || event.type === 'node.interrupted') {
+            states.push({ id: identifyEvent(event), at: event.at, lifecycle: event.type });
+          }
+        }
+        return { states, overlap };
       }
       return deriveEventsWithIds(run, runEvents(run.id), resolveAgent).filter(
         (event) => event.nodeId === request.params.nodeId,

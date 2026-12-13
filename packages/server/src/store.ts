@@ -38,6 +38,41 @@ export interface RunStoreOptions {
 /** 没有该 run 的事件时返回的常量，避免每次分配空数组 */
 const NO_EVENTS: readonly OrchestratorEvent[] = Object.freeze([]);
 
+// A missing whole record has no physical shard/line to identify. Point at the
+// conflicting completion in the run's readable history (one-based) instead.
+type RecoveryIssue = JournalIssue | { kind: 'inconsistent-completion'; eventNumber: number };
+
+function conflictingCompletion(run: ProjectState['runs'][string], history: readonly OrchestratorEvent[]): number | undefined {
+  if (!run.completedAt) return;
+  // Only check an explicit completion of the current run, not an imported
+  // snapshot or an older round superseded by a reset.
+  let end = history.length - 1;
+  while (end >= 0 && history[end]?.type !== 'run.completed') {
+    if (history[end]?.type === 'run.created') return;
+    end--;
+  }
+  if (end < 0) return;
+  const nodes = Object.values(run.nodes);
+  // Approval decisions can supply terminal facts without a node.completed
+  // event. Never infer an absent receipt just from event counts.
+  if (nodes.some(node => !node.finishedAt && !node.failureReason)) return end + 1;
+  if (run.nodeOrder.some(id => !run.nodes[id])) return end + 1;
+  // Empty historical archives can contain session metadata but no task graph.
+  // For failures require an actual event matching the still-current failure:
+  // don't reinterpret imported snapshots or superseded attempts.
+  if (!nodes.length || nodes.some(node => node.failureReason)) {
+    for (let i = end - 1; i >= 0; i--) {
+      const event = history[i]!;
+      if (event.type === 'run.created') break;
+      if (!nodes.length && (event.type === 'node.started' || event.type === 'node.completed')) return end + 1;
+      if (event.type === 'node.failed') {
+        const node = run.nodes[event.nodeId];
+        if (node?.failureReason && node.failureReason === event.reason && node.finishedAt === event.at) return end + 1;
+      }
+    }
+  }
+}
+
 /**
  * 事实存储：分片 JSONL 事件日志是唯一事实源，内存投影只是读缓存。
  *
@@ -59,7 +94,7 @@ export class RunStore {
     /** runId → 该 run 的事件，顺序与落盘顺序一致 */
     private readonly byRun: Map<string, OrchestratorEvent[]>,
     readonly bus: EventBus,
-    private readonly recoveryHolds: ReadonlyMap<string, JournalIssue>,
+    private readonly recoveryHolds: ReadonlyMap<string, RecoveryIssue>,
     readonly legacyJournalIssues: number,
   ) {}
 
@@ -89,9 +124,9 @@ export class RunStore {
       return local;
     };
 
-    const recoveryHolds = new Map<string, JournalIssue>();
+    const recoveryHolds = new Map<string, RecoveryIssue>();
     let legacyJournalIssues = 0;
-    const flag = (runId: string, issue: JournalIssue) => {
+    const flag = (runId: string, issue: RecoveryIssue) => {
       if (recoveryHolds.has(runId)) return;
       recoveryHolds.set(runId, issue);
       log.warn('运行日志记录不完整', { runId, ...issue });
@@ -158,10 +193,16 @@ export class RunStore {
       }
     }
 
-    return new RunStore(journal, indexRoot, locations, projectJournal, replay(loaded), all, byRun, new EventBus(), recoveryHolds, legacyJournalIssues);
+    const state = replay(loaded);
+    for (const [id, run] of Object.entries(state.runs)) {
+      if (recoveryHolds.has(id)) continue;
+      const eventNumber = conflictingCompletion(run, byRun.get(id) ?? NO_EVENTS);
+      if (eventNumber) flag(id, { kind: 'inconsistent-completion', eventNumber });
+    }
+    return new RunStore(journal, indexRoot, locations, projectJournal, state, all, byRun, new EventBus(), recoveryHolds, legacyJournalIssues);
   }
 
-  recoveryIssue(runId: string): JournalIssue | undefined {
+  recoveryIssue(runId: string): RecoveryIssue | undefined {
     return this.recoveryHolds.get(runId);
   }
 

@@ -22,6 +22,7 @@ import {
   useId,
   useMemo,
   useRef,
+  useReducer,
   useState,
   type DragEvent,
 } from 'react';
@@ -31,6 +32,7 @@ import { AgentAvatar } from '../components/agents/AgentIdentity';
 import { ReasoningBadge } from '../components/agents/ReasoningBadge';
 import { Notice, PageHeading } from '../components/ui/Workspace';
 import { RecentInterviews } from '../components/run/RecentInterviews';
+import { currentProbe, probeHints, updateProbes, workspaceKey } from '../lib/workspace-probes';
 import { WorkspaceReadinessPanel } from '../components/run/WorkspaceReadinessPanel';
 import { SpecMeetings } from '../components/run/SpecMeetings';
 import { SpecInterviewPanel } from '../components/run/SpecInterviewPanel';
@@ -39,7 +41,7 @@ import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { MarkdownText } from '../components/ui/MarkdownDocument';
 import { Segmented } from '../components/ui/Segmented';
-import { createRun, fetchAgents, fetchMeeting, fetchInterview, fetchRuntime, fetchWorkflowTemplates, pickDirectory, startInterview, submitInterviewAnswer } from '../lib/api';
+import { createRun, fetchWorkspaceReadiness, fetchAgents, fetchMeeting, fetchInterview, fetchRuntime, fetchWorkflowTemplates, pickDirectory, startInterview, submitInterviewAnswer } from '../lib/api';
 import { cn } from '../lib/cn';
 import { formatFileSize } from '../lib/format';
 import { useApiResource } from '../lib/use-api';
@@ -452,8 +454,17 @@ export function NewRunPage() {
    * 而用户以为自己指定了地方——成果落在错的地方，他很久之后才会发现。
    */
   const trimmedWorkspaceRoot = workspaceRoot.trim();
-  const [blockedWorkspace, setBlockedWorkspace] = useState<string>();
-  const preflightBlocked = Boolean(trimmedWorkspaceRoot && blockedWorkspace === trimmedWorkspaceRoot);
+  const [probes, dispatchProbe] = useReducer(updateProbes, new Map());
+  const probeSequence = useRef(0);
+  const probe = currentProbe(probes, trimmedWorkspaceRoot);
+  const preflightBlocked = probe.blocked || probe.phase === 'checking';
+  async function inspectWorkspace() {
+    const key = workspaceKey(trimmedWorkspaceRoot);
+    const request = ++probeSequence.current;
+    dispatchProbe({ type: 'begin', key, request });
+    const result = await fetchWorkspaceReadiness(trimmedWorkspaceRoot).catch(() => null);
+    dispatchProbe({ type: 'finish', key, request, result });
+  }
   const workspaceRootError =
     trimmedWorkspaceRoot.length === 0
       ? '请选择目标目录：这是 Agent 干活的地方，成果会落在这里'
@@ -463,12 +474,16 @@ export function NewRunPage() {
 
   const readyItems = [
     { label: '规格', ready: Boolean(specification && !readingFiles), hint: readingFiles ? '附件正在读取。' : templateId ? '请选择可用的工作流模板。' : fromMeeting ? '需要一份可用的会议方案。' : mode === 'interview' ? '完成访谈并确认设计规格。' : '填写目标，或添加包含规格的文档。' },
-    { label: '目录', ready: !workspaceRootError && !preflightBlocked, hint: workspaceRootError ?? (preflightBlocked ? '目录预检未通过。请更换目录或修复后重新检查。' : null) },
+    { label: '目录', ready: !workspaceRootError && probe.phase === 'observed',
+      hint: workspaceRootError ?? (probe.blocked && probe.phase === 'unavailable'
+        ? '复查不可用，目录仍受阻。请稍后重新检查。' : probeHints[probe.phase]) },
     { label: '角色', ready: Boolean((templateId || plannerAgentId) && implementAgentId && reviewAgentId), hint: '在执行 Agent 中补齐本次需要的角色。' },
     { label: '服务', ready: Boolean(runtime), hint: '等待本地编排服务连接。' },
     ...(caseEnabled?[{label:'验收用例',ready:!caseInput.error,hint:caseInput.error}]:[]),
   ];
-  const firstUnready = readyItems.find((item) => !item.ready);
+  // 可选的预检提示不遮住缺少角色、规格等实际阻塞原因。
+  const firstUnready = readyItems.find(item => !item.ready && (item.label !== '目录' || workspaceRootError || preflightBlocked))
+    ?? readyItems.find(item => !item.ready);
 
   function resetInterview() {
     setParams({}, { replace: true });
@@ -784,8 +799,8 @@ export function NewRunPage() {
                   规格保存在 .workflow-orchestrator，交付文件自动保存到 workflow-output。
                 </p>
               )}
-              <WorkspaceReadinessPanel key={trimmedWorkspaceRoot} root={trimmedWorkspaceRoot} disabled={Boolean(workspaceRootError)}
-                onBlocked={(root, blocked) => setBlockedWorkspace(current => blocked ? root : current === root ? undefined : current)} />
+              <WorkspaceReadinessPanel probe={probe} disabled={Boolean(workspaceRootError) || submitting || interviewBusy}
+                onInspect={() => void inspectWorkspace()} />
             </div>
           </Card>
 

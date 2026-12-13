@@ -683,6 +683,8 @@ export interface RunView {
   /** 已完成节点占比，读时算 */
   progress: number;
   nodeCount: number;
+  /** Discovery only. A decision still requires the current approval from run detail. */
+  pendingApprovalNodeIds?: string[];
   specVersion: string;
   updatedAt: string;
 }
@@ -749,6 +751,8 @@ export interface EdgeView {
 }
 
 export interface EventView {
+  /** 节点的状态边界，不从模型输出或本地化展示文案推断。 */
+  lifecycle?: 'node.started' | 'node.completed' | 'node.interrupted' | 'node.reset' | 'node.failed' | 'node.artifact';
   id: string;
   at: string;
   type: 'stage' | 'agent' | 'review' | 'approval' | 'system';

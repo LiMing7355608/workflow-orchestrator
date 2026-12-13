@@ -268,6 +268,11 @@ export function deriveEdges(run: RunFacts): EdgeView[] {
 }
 
 export function deriveRunView(run: RunFacts): RunView {
+  // A parallel worker can keep the run running while a different branch waits for a person.
+  const pendingApprovalNodeIds = run.nodeOrder.filter(id => {
+    const node = run.nodes[id];
+    return node && (node.type === 'approval' || node.escalated) && deriveNodeStatus(run, node) === 'waiting_approval';
+  });
   return {
     id: run.id,
     title: run.title,
@@ -288,6 +293,7 @@ export function deriveRunView(run: RunFacts): RunView {
     ...(run.planDraft ? { planDraft: run.planDraft } : {}),
     progress: deriveProgress(run),
     nodeCount: run.nodeOrder.length,
+    ...(pendingApprovalNodeIds.length ? { pendingApprovalNodeIds } : {}),
     specVersion: run.specVersion,
     updatedAt: deriveUpdatedAt(run),
   };
@@ -556,6 +562,9 @@ export function deriveEvents(
       id: resolveEventId?.(event) ?? `ev-${views.length}`,
       at: event.at,
       type: eventKind(event),
+      ...(event.type === 'node.started' || event.type === 'node.completed' || event.type === 'node.failed' ||
+          event.type === 'node.interrupted' || event.type === 'node.reset' || event.type === 'node.artifact'
+        ? { lifecycle: event.type } : {}),
       message,
       nodeId,
       agent: output ? resolve(output.agentId) ?? output.agentId : node ? nodeAgentLabel(node, resolve) : undefined,

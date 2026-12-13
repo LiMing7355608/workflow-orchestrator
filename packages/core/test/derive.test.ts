@@ -6,6 +6,7 @@ import {
   deriveNodes,
   deriveProgress,
   deriveRunStatus,
+  deriveRunView,
   deriveUpdatedAt,
   emptyState,
   filesConflict,
@@ -58,6 +59,18 @@ function event(
 }
 
 describe('派生状态：不读任何 status 字段', () => {
+  it('并行执行不掩盖待审分支，放行后摘要立即清除提示', () => {
+    const a = node({ id: 'a', type: 'approval', startedAt: AT });
+    const b = node({ id: 'b', type: 'implement', startedAt: AT });
+    const before = deriveRunView(buildRun([a, b]));
+    expect(before.artifactGate).toBeUndefined();
+    expect(before.status).toBe('running');
+    expect(before.pendingApprovalNodeIds).toEqual(['a']);
+    const after = deriveRunView(buildRun([{ ...a, finishedAt: LATER }, b]));
+    expect(after.status).toBe('running');
+    expect(after.pendingApprovalNodeIds ?? []).toEqual([]);
+  });
+
   it('依赖未完成时是 pending，依赖完成后变 ready', () => {
     const implement = node({ id: 'a', type: 'implement' });
     const review = node({ id: 'b', type: 'review', dependsOn: ['a'] });
