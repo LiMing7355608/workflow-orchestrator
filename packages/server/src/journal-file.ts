@@ -24,6 +24,7 @@ import {
   stat,
 } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
+import { z } from 'zod';
 import type { OrchestratorEvent } from '@orchestrator/core';
 import { silentLog, type LogSink } from './log.js';
 import { assertRunId, ownedPath, readOptional, writeAtomic } from './project-files.js';
@@ -49,6 +50,15 @@ const ACTIVE_SHARD = 'events.jsonl';
 function archiveShard(index: number): string {
   return `events.${index}.jsonl`;
 }
+
+const commitHash = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
+const preparedPublication = z.object({
+  nodeId: z.string().min(1),
+  intent: z.object({
+    base: commitHash, previous: commitHash.nullable(), commit: commitHash,
+    fingerprint: z.string().regex(/^[a-f0-9]{64}$/), attempt: z.number().int().nonnegative(),
+  }),
+});
 
 function isMissing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
@@ -78,6 +88,7 @@ function parseLine(line: string): OrchestratorEvent | undefined {
     ) {
       return undefined;
     }
+    if (candidate['type'] === 'node.publication.prepared' && !preparedPublication.safeParse(value).success) return undefined;
     return value as OrchestratorEvent;
   } catch {
     // 损坏行跳过，不让一行坏数据把整次运行的读回全部葬送

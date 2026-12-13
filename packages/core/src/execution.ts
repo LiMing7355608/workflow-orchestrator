@@ -8,6 +8,12 @@
 
 import type { PermissionPolicy } from './agents.js';
 
+export interface PublicationPlan {
+  base: string;
+  previous: string | null;
+  commit: string;
+}
+
 export const cliProcessStatusText = { cli_started: 'CLI 子进程已启动。', cli_waiting_result: 'CLI 已有输出；此接口仅在结束时提供可展示的结果。', cli_quiet: 'CLI 进程仍在运行，暂未观察到新进展；不会自动停止。', cli_active: 'CLI 已恢复输出。' } as const;
 
 export interface TokenUsage {
@@ -193,8 +199,10 @@ export interface WorkspacePort {
   prepare(runId: string, nodeId: string, upstreamIds?: string[], expectedCommits?: Readonly<Record<string, string>>): Promise<string>;
   /** Read-only reconciliation. Never create, reset or republish a worktree here. */
   resumePublished?(runId: string, nodeId: string, commit: string): Promise<string>;
+  /** Only reconcile a recorded intent after checking its registered base and target. */
+  reconcilePublication?(runId: string, nodeId: string, plan: PublicationPlan): Promise<string>;
   /** 提交节点改动并保留分支，供下游节点读取。 */
-  publish?(runId: string, nodeId: string): Promise<string | void>;
+  publish?(runId: string, nodeId: string, beforePublish?: (plan: PublicationPlan) => Promise<void>): Promise<string | void>;
   /** 释放工作目录。清理失败不应让编排器崩溃。 */
   release(runId: string, nodeId: string): Promise<void>;
   /**

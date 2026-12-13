@@ -265,6 +265,40 @@ describe('POST /api/runs：立即返回，图随后由事件推出来', () => {
     }
   });
 
+  it('运行列表发现并行中的待审分支，审批完成后移除提示而另一分支仍运行', async () => {
+    const { app, store } = await createFixture();
+    try {
+      const at = '2026-01-01T00:00:00.000Z', runId = 'parallel-approval';
+      const common = { description: '', dependsOn: [], files: [], attempts: 0, maxAttempts: 3 };
+      await store.emit({ type: 'run.created', at, runId, run: {
+        id: runId, title: '并行审批', summary: '', goal: '验证摘要', workspaceRoot: process.env.AGENT_TARGET_DIR!,
+        specVersion: 'v1.0', stage: 'execute', createdAt: at, frozenAt: at, nodeOrder: ['a', 'b'],
+        nodes: {
+          a: { ...common, id: 'a', type: 'approval', title: '放行' },
+          b: { ...common, id: 'b', type: 'implement', title: '独立任务', agentId: 'claude' },
+        },
+      } });
+      await store.emit({ type: 'node.started', at, runId, nodeId: 'b' });
+      await store.emit({ type: 'approval.requested', at, runId,
+        record: { id: 'approval-1', nodeId: 'a', status: 'pending', runId, requestedAt: at } });
+      const read = async () => (await app.inject('/api/runs')).json().find((row: { id: string }) => row.id === runId);
+      const before = await read();
+      expect(before).toMatchObject({ id: runId, status: 'running', pendingApprovalNodeIds: ['a'] });
+      expect(before.artifactGate).toBeUndefined();
+      expect(before.pendingApprovals).toBeUndefined();
+      const detail = (await app.inject('/api/runs/' + runId)).json();
+      expect(detail.pendingApprovals).toMatchObject([{ nodeId: 'a' }]);
+      const approved = await app.inject({ method: 'POST', url: '/api/runs/' + runId + '/nodes/a/approval',
+        payload: { expectedApprovalId: detail.pendingApprovals[0].id, decision: 'approve', actor: 'fixture' } });
+      expect(approved.statusCode, approved.body).toBe(200);
+      const after = await read();
+      expect(after.status).toBe('running');
+      expect(after.pendingApprovalNodeIds ?? []).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('审批转交后仍阻塞下游，并在接收人批准后推进', async () => {
     const { app, store } = await createFixture();
     try {

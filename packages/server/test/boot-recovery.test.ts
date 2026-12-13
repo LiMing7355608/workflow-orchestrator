@@ -73,7 +73,7 @@ async function seedStaleRun(logPath: string): Promise<void> {
 }
 
 describe('启动自愈', () => {
-  it.each(['mid', 'tail', 'archive'] as const)('隔离受损运行但保留历史与健康运行 (%s)', async (damage) => {
+  it.each(['mid', 'tail', 'archive', 'missing-event'] as const)('隔离受损运行但保留历史与健康运行 (%s)', async (damage) => {
     const logPath = await tempLogPath();
     await seedStaleRun(logPath);
     const prepared = await buildApp({ logPath, logger: false });
@@ -89,7 +89,9 @@ describe('启动自愈', () => {
     const corrupt = '{"type":"node.completed","unsafe":"MUST_NOT_LEAK"';
     const terminal = JSON.stringify({ type: 'run.completed', at: AT, runId: RUN_ID }) + '\n';
     const line = intact.split('\n').length;
-    const bytes = intact + corrupt + (damage === 'mid' ? '\n' + terminal : '');
+    const bytes = damage === 'missing-event'
+      ? intact + terminal // 整条 node.completed 缺失，其余各行仍是完整 JSON。
+      : intact + corrupt + (damage === 'mid' ? '\n' + terminal : '');
     await writeFile(path, bytes);
     let evidencePath = path;
     if (damage === 'archive') {
@@ -107,7 +109,9 @@ describe('启动自愈', () => {
         runner: { async run() { calls++; return { ok: true, output: '', exitCode: 0 }; } } });
       try {
         const url = '/api/runs/' + RUN_ID;
-        const issue = { shard: damage === 'archive' ? 'events.1.jsonl' : 'events.jsonl',
+        const issue = damage === 'missing-event'
+          ? { kind: 'inconsistent-completion', eventNumber: bytes.split('\n').filter(Boolean).length }
+          : { shard: damage === 'archive' ? 'events.1.jsonl' : 'events.jsonl',
           line, kind: damage === 'tail' ? 'truncated-tail' : 'invalid-record' };
         const detail = await app.inject(url);
         expect(detail.json()).toMatchObject({ status: 'paused', recoveryIssue: issue });
@@ -136,6 +140,48 @@ describe('启动自愈', () => {
       } finally { await app.close(); }
     }
   });
+  it('区分缺失任务图的执行与空归档、正常终态和重置后的旧完成事件', async () => {
+    const logPath = await tempLogPath();
+    await seedStaleRun(logPath);
+    const prepared = await buildApp({ logPath, logger: false });
+    const baseline = prepared.store.snapshot.runs[RUN_ID]!;
+    const nodeId = 'impl-a';
+    try {
+      for (const runId of ['lost-graph', 'archive', 'draft', 'healthy', 'reset', 'failed', 'contradiction', 'retried']) {
+        const empty = ['lost-graph', 'archive', 'draft'].includes(runId);
+        await prepared.store.emit({ type: 'run.created', runId, at: AT, run: {
+          ...baseline, id: runId, ...(empty ? { nodes: {}, nodeOrder: [], frozenAt: undefined } : {}),
+        } });
+        if (runId === 'draft') continue;
+        if (runId !== 'archive') {
+          await prepared.store.emit({ type: 'node.started', runId, nodeId, at: AT });
+          if (['failed', 'contradiction', 'retried'].includes(runId)) {
+            await prepared.store.emit({ type: 'node.failed', runId, nodeId, at: AT, reason: '测试失败' });
+            if (runId === 'failed') continue;
+            if (runId === 'retried') await prepared.store.emit({ type: 'node.started', runId, nodeId, at: AT });
+          }
+          if (runId !== 'contradiction') await prepared.store.emit({ type: 'node.completed', runId, nodeId, at: AT });
+        }
+        await prepared.store.emit({ type: 'run.completed', runId, at: AT });
+        if (runId === 'reset') {
+          await prepared.store.emit({ type: 'node.reset', runId, nodeId, at: AT, reason: '明确重置' });
+        }
+      }
+    } finally { await prepared.app.close(); }
+    const { app, store } = await buildApp({ logPath, logger: false });
+    try {
+      expect(store.heldRunCount).toBe(2);
+      expect(store.recoveryIssue('contradiction')).toEqual({ kind: 'inconsistent-completion', eventNumber: 4 });
+      expect((await app.inject('/api/runs/lost-graph')).json()).toMatchObject({
+        status: 'paused', recoveryIssue: { kind: 'inconsistent-completion', eventNumber: 4 },
+      });
+      expect((await app.inject('/api/runs/healthy')).json().status).toBe('completed');
+      for (const id of ['archive', 'draft', 'healthy', 'reset', 'failed', 'retried']) {
+        expect(store.recoveryIssue(id), id).toBeUndefined();
+      }
+    } finally { await app.close(); }
+  });
+
   it('把没有进程在跑的运行中节点收敛成可恢复的中断', async () => {
     const logPath = await tempLogPath();
     await seedStaleRun(logPath);

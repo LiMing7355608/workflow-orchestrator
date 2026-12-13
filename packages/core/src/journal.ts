@@ -295,6 +295,11 @@ export function reduce(
         run.completedAt = event.at;
       });
 
+    case 'node.publication.prepared':
+      return withNode(state, event.runId, event.nodeId, (node) => {
+        if (node.type === 'implement' && node.startedAt && !node.finishedAt)
+          node.publication = {commit:event.intent.commit, fingerprint:event.intent.fingerprint, prepared:event.intent};
+      });
     case 'node.published':
       return withNode(state, event.runId, event.nodeId, (node) => {
         if (node.type === 'implement' && node.startedAt && !node.finishedAt)
