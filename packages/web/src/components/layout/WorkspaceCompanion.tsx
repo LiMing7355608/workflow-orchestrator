@@ -1,4 +1,5 @@
-import { useContext, useId, useRef, useState } from 'react';
+import { LopPet } from './LopPet';
+import { createContext, useLayoutEffect, useContext, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, CornerDownRight, Cable, Terminal, Workflow, MessagesSquare, FileCheck2, X } from 'lucide-react';
 import { hasActiveModal, restorePanelFocus } from '../../lib/focus-trap';
@@ -44,13 +45,39 @@ const guides = [
 
 type Current = { run: WorkflowRunSummary; monitor: boolean; onOpen: () => void };
 
-function LopGuide({ current }: { current?: Current }) {
+const RegisterRun = createContext<((context?: Current) => void) | null>(null);
+
+// Keep the reminder reader mounted across route changes. Only the detail page knows
+// how to navigate its planning/monitor tabs without losing the current draft.
+export function CompanionHost({ children }: { children: React.ReactNode }) {
+  const [current, register] = useState<Current>();
+  return <RegisterRun.Provider value={register}>
+    {children}
+    <WorkspaceCompanion current={current} />
+  </RegisterRun.Provider>;
+}
+
+export function RunCompanion({ run, monitor, onOpen }: Current) {
+  const register = useContext(RegisterRun);
+  const latest = useRef(onOpen);
+  useLayoutEffect(() => { latest.current = onOpen; });
+  useLayoutEffect(() => {
+    register?.({ run, monitor, onOpen: () => latest.current() });
+    return () => register?.();
+  }, [run, monitor, register]);
+  return null;
+}
+
+export function WorkspaceCompanion({ current }: { current?: Current }) {
   const list = useContext(RunListContext);
   const inbox = useContext(InboxContext);
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
-  const [selected, setSelected] = useState<number>(current?.run.status === 'failed' ? guides.length - 1 : 0);
+  const [choice, setChoice] = useState<{ runId?: string; index: number }>();
+  const selected = choice && choice.runId === current?.run.id ? choice.index
+    : current?.run.status === 'failed' ? guides.length - 1 : 0;
+  const setSelected = (index: number) => setChoice({ runId: current?.run.id, index });
   function navigate(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? guides.length - 1
@@ -70,9 +97,8 @@ function LopGuide({ current }: { current?: Current }) {
   const mood = offline ? checking ? 'waiting' : 'interrupted'
     : current ? current.run.recoveryIssue ? 'interrupted' : !live && list ? 'idle' : moods[current.run.status]
     : active.length ? 'running' : pending ? 'waiting' : 'idle';
-  const status = current ? '' : offline ? checking ? '检测中…' : '服务离线'
-    : active.length ? active.length + ' 运行中' : pending ? pending + ' 待处理' : '';
-  const label = 'Lop 操作手册与快捷跳转' + (status ? '，' + status : '');
+  const status = offline ? checking ? '检测中…' : '服务离线'
+    : current ? '' : active.length ? active.length + ' 运行中' : pending ? pending + ' 待处理' : '';
   const close = () => dialog.current?.close();
   async function recheck() {
     if (checking || !list) return;
@@ -83,17 +109,14 @@ function LopGuide({ current }: { current?: Current }) {
   function open() {
     const panel = dialog.current;
     if (!panel || hasActiveModal()) return;
+    setSelected(selected);
     panel.showModal();
     panel.scrollTop = 0;
     const activeTab = panel.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
     (activeTab?.offsetWidth ? activeTab : panel.querySelector('select'))?.focus({ preventScroll: true });
   }
   return <>
-    <button ref={trigger} className="workspace-companion" data-dot-trigger="" type="button" onClick={open}
-      title={label} aria-label={label} aria-haspopup="dialog" aria-controls={id}>
-      <span className="companion-face" aria-hidden="true"><AgentMood state={mood} /></span>
-      {status && <span className="companion-count">{status}</span>}
-    </button>
+    <LopPet trigger={trigger} guideId={id} onGuide={open} mood={mood} status={status} runId={current?.run.id} />
     <dialog id={id} ref={dialog} className="dot-guide" data-dot-guide="" aria-labelledby={id + '-title'}
       onClose={() => { if (!dialog.current?.open) restorePanelFocus(trigger.current, dialog.current); }}>
       <div className="dot-guide-head">
@@ -144,12 +167,4 @@ function LopGuide({ current }: { current?: Current }) {
       {offline && error && <p role="status">未能连接，请检查本地服务后重试。</p>}
     </dialog>
   </>;
-}
-
-export function WorkspaceCompanion() {
-  return useContext(RunListContext) ? <LopGuide /> : null;
-}
-
-export function RunCompanion(props: Current) {
-  return <LopGuide current={props} />;
 }

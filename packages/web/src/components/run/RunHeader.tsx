@@ -19,7 +19,6 @@ import { Button } from '../ui/Button';
 import { Progress } from '../ui/Progress';
 import { RunStatusBadge } from './RunStatusBadge';
 import { StageProgress } from './StageProgress';
-import { RunCompanion } from '../layout/WorkspaceCompanion';
 import './run-header.css';
 
 function progressTone(
@@ -46,7 +45,6 @@ export function RunHeader({
   run,
   onRunChanged,
   onInspectFailure,
-  companion,
   className,
 }: {
   run: WorkflowRunDetail;
@@ -58,7 +56,6 @@ export function RunHeader({
    */
   onRunChanged?: () => void;
   onInspectFailure?: (nodeId?: string) => void;
-  companion?: { monitor: boolean; onOpen: () => void };
   className?: string;
 }) {
   const recordsBack = useRunRecordsBack();
@@ -147,7 +144,6 @@ export function RunHeader({
         </div>
 
         <div className="run-header-actions">
-          {companion && <RunCompanion run={run} {...companion} />}
           {canStop ? (
             <Button
               variant="secondary"

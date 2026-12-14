@@ -170,6 +170,15 @@ try {
   const evaluate=async(expression)=>{const x=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(x.exceptionDetails)throw Error(x.exceptionDetails.exception?.description??x.exceptionDetails.text);return x.result.value;};
   const click=async(selector)=>await evaluate('(()=>{const x=document.querySelector('+JSON.stringify(selector)+');if(!x)return false;x.click();return true;})()');
   const has=(selector)=>evaluate('Boolean(document.querySelector('+JSON.stringify(selector)+'))');
+  const lopTrigger='[data-lop-pet] [data-lop-trigger]';
+  const lopGuideEntry='[data-lop-panel] [data-lop-jump="guide"]';
+  const openLopGuide=async()=>{
+    if(!await has(lopGuideEntry)) assert(await click(lopTrigger),'bottom-right Lop missing');
+    await until(()=>has(lopGuideEntry),'bottom-right Lop did not offer the operation manual');
+    assert(await click(lopGuideEntry));
+    await until(()=>has('dialog[data-dot-guide][open]'),'Lop operation manual did not open');
+  };
+  const oneLop=()=>evaluate('document.querySelectorAll("[data-lop-trigger]").length===1 && !document.querySelector(".studio-topbar [data-dot-trigger],.run-header-actions .workspace-companion")');
   const hasText=(str)=>evaluate('document.body.innerText.includes('+JSON.stringify(str)+')');
   const viewport=async(width,height=910)=>cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
   const screenshot=async()=>{if(!process.argv[4])return; const pic=await cdp('Page.captureScreenshot',{format:'jpeg',quality:78});await writeFile(process.argv[4],Buffer.from(pic.data,'base64'));};
@@ -885,7 +894,8 @@ if (process.argv.includes('after') && !captureOnly) {
     await until(()=>has(session+' .studio-source-indicator[role=status]'),'sidebar did not render local service status');
     assert(await evaluate('Boolean(document.querySelector("#studio-navigation .studio-rail-session .studio-actor")?.textContent.trim())'));
     assert(!await has('.studio-topbar .studio-source-indicator,.studio-topbar .studio-actor'),'session status duplicated in the top bar');
-    await until(()=>has('.studio-topbar .workspace-companion'),'desktop header did not render the companion');
+    await until(()=>has(lopTrigger),'desktop bottom-right Lop missing');
+    assert(await oneLop(),'desktop header retained a companion duplicate');
     const pin='.studio-recent-entry button[data-pinned=false]';
     await until(()=>has(pin),'sidebar did not show recent run pin controls');
     const selected=await evaluate('document.querySelector(\'.studio-recent-entry button[data-pinned=false]\').closest(".studio-recent-entry").querySelector("a").getAttribute("href")');
@@ -912,17 +922,20 @@ if (process.argv.includes('after') && !captureOnly) {
     })()`});
   try {
     await cdp('Page.navigate',{url:base+'/runs/'+insightId+'?view=graph'});
-    const companion='.run-header-actions .workspace-companion';
+    const companion=lopTrigger;
     await until(()=>has(companion+' .agent-mood[data-mood=running]'),'run companion did not reflect the actual running fixture');
+    assert(await oneLop(),'run page retained two Lop launchers');
     assert(await hasText('需求版本'),'run header did not explain the requirements revision');
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+    assert.equal(await evaluate('getComputedStyle(document.querySelector("[data-lop-trigger] [data-mood=running] .agent-mood-eyes")).animationName'),'lop-scan','running Lop did not show the focused eye movement');
     await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
-    assert(await evaluate('[...document.querySelectorAll(".run-header-actions .workspace-companion .agent-mood, .run-header-actions .workspace-companion .agent-mood *")].every(x=>getComputedStyle(x).animationDuration.split(",").every(s=>{const ms=parseFloat(s)*(s.trim().endsWith("ms")?1:1000);return ms<=1}))'),'run companion animated with reduced motion');
+    assert(await evaluate('[...document.querySelectorAll("[data-lop-pet] .agent-mood, [data-lop-pet] .agent-mood *")].every(x=>getComputedStyle(x).animationDuration.split(",").every(s=>{const ms=parseFloat(s)*(s.trim().endsWith("ms")?1:1000);return ms<=1}))'),'run companion animated with reduced motion');
     await cdp('Emulation.setEmulatedMedia',{features:[]});
-    assert(await click(companion));
+    await openLopGuide();
     await until(()=>has('dialog[data-dot-guide][open] [data-guide-jump="monitor"]'),'missing monitor shortcut in guide');
     assert(await click('dialog[data-dot-guide][open] [data-guide-jump="monitor"]'));
     await until(()=>evaluate('new URL(location.href).searchParams.get("view")==="monitor"'),'companion did not open the run monitor');
-    assert(await click(companion));
+    await openLopGuide();
     await until(()=>has('dialog[data-dot-guide][open] [data-guide-jump="events"]'),'missing events shortcut in guide');
     assert(await click('dialog[data-dot-guide][open] [data-guide-jump="events"]'));
     await until(()=>evaluate('new URL(location.href).searchParams.get("view")==="events"'),'companion did not open the run events');
@@ -1022,11 +1035,11 @@ if (process.argv.includes('after') && !captureOnly) {
   })()`});
   try {
     await cdp('Page.navigate',{url:base+'/'});
-    const trigger='.studio-topbar button[data-dot-trigger]';
+    const trigger=lopTrigger;
     const retry='dialog[data-dot-guide][open] [data-guide-jump="recheck"]';
     await until(()=>evaluate('window.__localRefreshCount>0'),'offline fixture did not intercept the local catalogue');
-    await until(()=>has(trigger),'offline guide trigger missing');
-    assert(await click(trigger));
+    await until(()=>has(trigger),'offline Lop trigger missing');
+    await openLopGuide();
     await until(()=>has(retry),'offline guide did not offer retry');
     const before=await evaluate('window.__localRefreshCount');
     await evaluate('window.__allowLocalRefresh=true');
@@ -1042,10 +1055,12 @@ if (process.argv.includes('after') && !captureOnly) {
 if (process.argv.includes('after') && !captureOnly) {
   try {
     await cdp('Page.navigate',{url:base+'/'});
-    const trigger='.studio-topbar button[data-dot-trigger]';
+    const trigger=lopTrigger;
     const dialog='dialog[data-dot-guide][open]';
     await until(()=>has(trigger),'Lop help launcher missing');
-    assert(await evaluate('(()=>{const el=document.querySelector(".studio-topbar button[data-dot-trigger]");el.focus();el.click();return true;})()'));
+    assert(await oneLop(),'home retained two Lop launchers');
+    await evaluate('document.querySelector('+JSON.stringify(trigger)+')?.focus()');
+    await openLopGuide();
     await until(()=>has(dialog),'Lop help did not open');
     assert(await evaluate('Boolean(document.querySelector("dialog[data-dot-guide][open]")?.contains(document.activeElement))'),'initial focus escaped the guide');
     const topic=(id)=>dialog+' [data-guide-topic="'+id+'"]';
@@ -1072,8 +1087,8 @@ if (process.argv.includes('after') && !captureOnly) {
       await key('Escape',27);
       await until(async()=>!await has(dialog),'Lop help remained open after Escape');
     } finally {await cdp('Emulation.clearDeviceMetricsOverride');}
-    assert(await evaluate('document.activeElement?.matches(".studio-topbar button[data-dot-trigger]")'),'closing the guide did not restore focus');
-    assert(await click(trigger));
+    assert(await evaluate('document.activeElement?.matches("[data-lop-trigger]")'),'closing the guide did not restore focus');
+    await openLopGuide();
     await until(()=>has(link),'Lop help did not reopen on API');
     assert(await click(link));
     await until(()=>evaluate('location.pathname==="/settings"'),'guide did not navigate to web API settings');
@@ -1144,8 +1159,7 @@ if (process.argv.includes('after') && !captureOnly) {
     await until(()=>has(pet),'live workbench did not provide Lop');
     await until(()=>evaluate('window.__lopReads > 0'),'Lop did not read the failure summary');
     assert(await evaluate('!document.querySelector("[data-lop-panel]") && !document.querySelector(".lop-whisper")?.textContent.trim()'),'initial snapshot unexpectedly opened a reminder');
-    const guide='.studio-topbar [data-dot-trigger]';
-    assert(await click(guide));
+    await openLopGuide();
     await until(()=>has('dialog[data-dot-guide][open]'),'help modal did not open for overlap check');
     assert(await evaluate('!document.querySelector("[data-lop-pet]")?.getClientRects().length'),'Lop should move out of the way of an active modal');
     await cdp('Input.dispatchKeyEvent',{type:'rawKeyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
@@ -1160,7 +1174,18 @@ if (process.argv.includes('after') && !captureOnly) {
     await until(()=>evaluate('location.pathname==='+JSON.stringify('/runs/'+longId)+'&&new URLSearchParams(location.search).get("view")==="events"'),'Lop failure did not reach the event stream');
     await cdp('Page.navigate',{url:base+'/?demo=1'});
     await until(()=>evaluate('location.search.includes("demo=1")'),'demo navigation did not finish');
-    await until(async()=>!await has(pet),'demo should not show live operational alerts');
+    await until(()=>has(pet),'demo lost the only Lop help entry');
+    assert(await oneLop(),'demo retained two Lop launchers');
+    assert(await click(pet));
+    await until(()=>has(lopGuideEntry),'demo did not offer the manual');
+    assert(!(await has(failureLink)) && !(await has('[data-lop-panel] [data-lop-jump="inbox"]')),'demo displayed live alerts');
+    assert.equal(await evaluate('window.__lopReads'),0,'demo queried the live failure feed');
+    await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:375,deviceScaleFactor:1,mobile:false});
+    try {
+      assert(await evaluate('Boolean(document.querySelector("[data-lop-trigger]")?.getClientRects().length)'),'short window hid the sole help entry');
+      await openLopGuide();
+      assert(await evaluate('Boolean(document.querySelector("dialog[open] select[data-guide-select]")?.getClientRects().length)'),'short demo guide did not fit its compact mode');
+    } finally {await cdp('Emulation.clearDeviceMetricsOverride');}
     console.log('UI_PAGE_OK lop-pet-structured-failure-and-inbox');
   } catch(error){ failures.push('Lop notification pet: '+error.message); }
   finally { await cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier:install.identifier}); }

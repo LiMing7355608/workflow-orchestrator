@@ -1,3 +1,4 @@
+import { RunCompanion } from '../components/layout/WorkspaceCompanion';
 import { AlertTriangle, GitBranch, Loader2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -251,9 +252,10 @@ function LocalRunDetail() {
   return (
     <div className="run-workspace">
     <div className="run-surface flex min-h-0 flex-col">
+      <RunCompanion run={run} monitor={visibleView === 'monitor'}
+        onOpen={() => changeView(visibleView === 'monitor' ? 'events' : 'monitor')} />
       <RunHeader
         run={run}
-        companion={{ monitor: visibleView === 'monitor', onOpen: () => changeView(visibleView === 'monitor' ? 'events' : 'monitor') }}
         // 停止 / 继续成功后回读一次：状态由后端派生，前端不自己猜结果
         onRunChanged={reload}
         onInspectFailure={id => id ? selectNode(id) : changeView('events')}
