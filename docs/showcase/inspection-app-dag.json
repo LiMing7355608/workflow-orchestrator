@@ -1,0 +1,143 @@
+{
+  "title": "巡点｜离线设备巡检演示",
+  "summary": "虚构项目。确认契约后并行实现现场端、离线队列和模拟接口；集成后独立审查，经人工审批才合并。",
+  "specVersion": "demo-v1",
+  "nodes": [
+    {
+      "id": "contract",
+      "type": "approval",
+      "title": "确认范围与同步契约",
+      "executor": "需求负责人",
+      "description": "审阅演示需求与状态契约，确认只使用虚构工单与模拟接口。",
+      "dependsOn": []
+    },
+    {
+      "id": "field-ui",
+      "type": "implement",
+      "title": "现场工单界面",
+      "agentId": "codex",
+      "description": "实现移动优先的工单列表、草稿编辑及同步状态；不改动队列和服务端实现。",
+      "dependsOn": [
+        "contract"
+      ],
+      "files": [
+        "apps/field/**"
+      ],
+      "deliverables": [
+        {
+          "path": "apps/field/src/inspection.tsx",
+          "description": "现场端交互与状态入口"
+        }
+      ],
+      "acceptance": [
+        "区分本机已保存、待同步、已同步和需要处理；无服务端回执不得显示已同步。"
+      ]
+    },
+    {
+      "id": "offline-queue",
+      "type": "implement",
+      "title": "离线草稿与补传队列",
+      "agentId": "workbuddy",
+      "description": "持久化草稿和稳定操作 ID，实现重启恢复、掉线入队、明确的重试策略。",
+      "dependsOn": [
+        "contract"
+      ],
+      "files": [
+        "modules/offline/**"
+      ],
+      "deliverables": [
+        {
+          "path": "modules/offline/src/queue.ts",
+          "description": "可持久化的补传队列"
+        }
+      ],
+      "acceptance": [
+        "离线编辑重启后保留；补传使用原来的操作 ID，不创建新的业务附件。"
+      ]
+    },
+    {
+      "id": "mock-sync",
+      "type": "implement",
+      "title": "模拟接口与上传回执",
+      "agentId": "opencode",
+      "description": "构造合成工单 API、同操作 ID 幂等回执、工单版本冲突及会话过期模拟。",
+      "dependsOn": [
+        "contract"
+      ],
+      "files": [
+        "services/mock-sync/**"
+      ],
+      "deliverables": [
+        {
+          "path": "services/mock-sync/src/handlers.ts",
+          "description": "可重放的模拟上传与冲突处理"
+        }
+      ],
+      "acceptance": [
+        "首次响应丢失后再次上传返回同一个附件 ID；旧版本写入不覆盖新版本。"
+      ]
+    },
+    {
+      "id": "replay",
+      "type": "implement",
+      "title": "串联原型与五条故障回放",
+      "agentId": "codex",
+      "description": "将现场端、队列、模拟接口相接，准备合成数据、可运行的回归脚本和交付说明。",
+      "dependsOn": [
+        "field-ui",
+        "offline-queue",
+        "mock-sync"
+      ],
+      "files": [
+        "examples/inspection/**",
+        "tests/inspection/**"
+      ],
+      "deliverables": [
+        {
+          "path": "examples/inspection/README.md",
+          "description": "回放与启动方式"
+        },
+        {
+          "path": "tests/inspection/field-flow.test.ts",
+          "description": "五条可复验场景的入口"
+        }
+      ],
+      "acceptance": [
+        "提供离线重启、补传、丢回执重试、版本冲突、会话过期五个测试入口；仅用模拟服务。"
+      ]
+    },
+    {
+      "id": "review",
+      "type": "review",
+      "title": "独立核验候选交付",
+      "agentId": "claude",
+      "description": "核对结果与本轮提交；区分接口接收、端上显示、可复验和审批。",
+      "dependsOn": [
+        "replay"
+      ],
+      "acceptance": [
+        "逐条记录五个场景的结果，并核对重复上传最终只有一条附件记录。"
+      ]
+    },
+    {
+      "id": "release-decision",
+      "type": "approval",
+      "title": "人工复核是否允许交付",
+      "executor": "验收负责人",
+      "description": "确认当前候选版本的审查证据，不将回执视作人审通过。",
+      "dependsOn": [
+        "review"
+      ]
+    },
+    {
+      "id": "merge",
+      "type": "route",
+      "title": "合并经审批的演示交付",
+      "description": "仅把已经审查并批准的工作汇入集成分支。",
+      "dependsOn": [
+        "release-decision"
+      ],
+      "action": "merge"
+    }
+  ]
+}

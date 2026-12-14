@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { StaticRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { InboxContext } from '../src/components/home/WorkbenchInbox';
-import { LopPet, failureNotices, trackArrivals, failureReader } from '../src/components/layout/LopPet';
+import { WorkspaceCompanion } from '../src/components/layout/WorkspaceCompanion';
+import { failureNotices, trackArrivals, failureReader } from '../src/components/layout/LopPet';
 import { seedRuns } from '../src/data/seed';
 import { RunListContext } from '../src/lib/run-list-source';
 
@@ -14,7 +15,7 @@ function render(source: 'live' | 'demo' | 'checking' | 'offline', ready = true) 
     <RunListContext.Provider value={{ runs:[run], source, reload:async()=>{}, path:p=>p }}>
       <InboxContext.Provider value={{open:()=>true, data:{entries:[{kind:'meeting',at:'',evidence:'',title:'讨论',id:'x',href:'/meetings/x'}],
         message:null,ready,loading:false,unavailable:false,refresh:()=>{} }}}>
-        <LopPet/>
+        <WorkspaceCompanion/>
       </InboxContext.Provider>
     </RunListContext.Provider>
   </StaticRouter>);
@@ -22,7 +23,11 @@ function render(source: 'live' | 'demo' | 'checking' | 'offline', ready = true) 
 
 describe('Lop 工作提醒', () => {
   it('never surfaces a stale local count or invented failure', () => {
-    for (const mode of ['demo','checking','offline'] as const) expect(render(mode)).toBe('');
+    for (const mode of ['demo','checking','offline'] as const) {
+      expect(render(mode)).toContain('data-lop-trigger');
+      expect(render(mode)).not.toContain('项待处理');
+      expect(render(mode)).not.toContain('data-guide-jump="inbox"');
+    }
     expect(render('live',false)).not.toContain('项待处理');
     expect(render('live')).toContain('1 项待处理');
     expect(render('live')).not.toContain('调用失败');

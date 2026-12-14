@@ -47,23 +47,67 @@
 .lop-pet p { margin:.5rem; }
 .lop-pet [data-lop-jump=failure] strong { color:var(--color-danger); }
 .lop-pet button[data-lop-jump] { width:100%; padding:.55rem .5rem; color:var(--color-accent); border-radius:.5rem; }
-body:has(dialog[open],[aria-modal=true]:not([hidden]),.studio-toast,.workflow-canvas[data-fullscreen=true],
-  input:focus,textarea:focus,select:focus,[contenteditable=true]:focus) .lop-pet { display:none; }
-body:has(.workflow-minimap,.react-flow__minimap,.workflow-selected-overlay) .lop-pet { bottom:calc(var(--studio-bottom-nav,0px) + 9rem); }
+body:has(dialog[open],[aria-modal=true]:not([hidden]),.studio-toast,.workflow-canvas[data-fullscreen=true]) .lop-pet { display:none; }
+body:has(input:focus,textarea:focus,select:focus,[contenteditable=true]:focus) .lop-whisper { display:none; }
+body:has(.workflow-minimap,.react-flow__minimap,.workflow-selected-overlay) .lop-pet {
+  bottom:calc(var(--studio-bottom-nav,0px) + 9rem);
+}
 @media (max-width:46rem),(max-height:34rem) {
   .lop-pet { --lop-gap:.6rem; }
   .lop-pet [data-lop-trigger] { width:2.45rem; height:2.45rem; }
   .lop-whisper { display:none; }
 }
-@media (max-height:25rem) { .lop-pet { display:none; } }
+@media (max-height:34rem) {
+  /* Keep the guide reachable even when the minimap takes most of the height. */
+  body:has(.workflow-minimap,.react-flow__minimap,.workflow-selected-overlay) .lop-pet {
+    bottom:calc(var(--studio-bottom-nav,0px) + var(--lop-gap));
+    right:min(13rem,calc(100vw - 3.5rem));
+  }
+  .lop-pet [data-lop-panel] {
+    position:fixed; bottom:calc(var(--studio-bottom-nav,0px) + 3.3rem); right:var(--lop-gap);
+    max-height:calc(100dvh - var(--studio-bottom-nav,0px) - var(--studio-titlebar-height,0px) - 4rem);
+  }
+}
 @media (prefers-reduced-motion:no-preference) {
-  .lop-pet [data-lop-trigger]:hover .agent-mood { transform:rotate(-7deg) translateY(-2px); }
   .lop-pet [data-lop-panel],.lop-whisper:not(:empty) {
     animation:lop-receive .2s cubic-bezier(.22,.8,.3,1); transform-origin:bottom right;
   }
-  .lop-pet:has(.lop-whisper:not(:empty)) .agent-mood { animation:lop-call .5s ease-in-out; }
+  /* Separate body, eyelids and gaze so a blink can't interrupt a status gesture. */
+  .lop-pet .agent-mood-eyes { transform-box:fill-box; transform-origin:center; }
+  .lop-pet [data-lop-trigger]:is(:hover,:focus-visible) .lop-gaze {
+    transform-box:fill-box; transform-origin:center; animation:agent-blink .42s ease-in-out;
+  }
+  .lop-pet [aria-expanded=true] .lop-gaze { transform:translate(-.9px,-.8px); }
+  .lop-pet [data-mood=idle] .agent-mood-eyes { animation:lop-peek 1.8s ease-in-out; }
+  .lop-pet [data-lop-trigger] [data-mood=running] { animation:lop-focus .64s ease-out; }
+  .lop-pet [data-lop-trigger] [data-mood=running] .agent-mood-eyes { animation:lop-scan 1.6s ease-in-out; }
+  .lop-pet:has(.lop-whisper[data-notice=waiting]:not(:empty)) [data-mood=waiting] {
+    animation:agent-listen .68s ease-in-out;
+  }
+  .lop-pet [data-arrival=failed][data-mood=failed],
+  .lop-pet:has(.lop-whisper[data-notice=failed]:not(:empty)) [data-mood=failed] {
+    animation:lop-inspect .82s ease-in-out;
+  }
   @keyframes lop-receive { from { opacity:0; transform:translateY(4px) scale(.96); } }
-  @keyframes lop-call { 35% { transform:translateY(-5px) rotate(-7deg); } 72% { transform:translateY(1px) scale(1.04,.96); } }
+  @keyframes lop-peek {
+    0%,26%,38%,100% { transform:none; }
+    32% { transform:scaleY(.12); }
+    52%,71% { transform:translate(-1px,-.6px); }
+  }
+  @keyframes lop-focus {
+    22% { transform:scale(1.04,.94); }
+    54% { transform:translateY(-3px) rotate(-5deg); }
+  }
+  @keyframes lop-scan {
+    20%,32% { transform:translateX(-1.1px); }
+    48%,62% { transform:translateX(.85px); }
+    74% { transform:scaleY(.12); }
+  }
+  @keyframes lop-inspect {
+    18% { transform:translateY(-4px) scale(.96,1.06); }
+    39% { transform:scale(1.05,.94); }
+    62%,78% { transform:rotate(-9deg); }
+  }
 }
 @media (forced-colors:active) {
   .lop-pet .agent-mood > path:first-child { fill:Canvas; }
