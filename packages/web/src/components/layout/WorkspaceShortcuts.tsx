@@ -60,8 +60,12 @@ export function WorkspaceShortcuts({ dialog, input }: Shortcuts) {
   const { pathname } = useLocation();
   const { pages, matches, total } = quickMatches(query, list?.source === 'live' ? list.runs : []);
   const first = pages[0]?.to ?? (matches[0] && '/runs/' + encodeURIComponent(matches[0].id));
-  const go = (to: string) => {
+  const close = () => {
+    setQuery('');
     dialog.current?.close();
+  };
+  const go = (to: string) => {
+    close();
     if (pathname !== to) navigate(to);
   };
   const handleKeys = (event: KeyboardEvent<HTMLDialogElement>) => {
@@ -69,7 +73,7 @@ export function WorkspaceShortcuts({ dialog, input }: Shortcuts) {
     // Search inputs otherwise consume Escape to clear text before the dialog can close.
     if (event.key === 'Escape') {
       event.preventDefault();
-      dialog.current?.close();
+      close();
       return;
     }
     if (event.key === 'Enter' && event.target === input.current && first) {
@@ -87,11 +91,11 @@ export function WorkspaceShortcuts({ dialog, input }: Shortcuts) {
     (items[next] ?? input.current)?.focus();
   };
   return <dialog ref={dialog} className="studio-quick-dialog" aria-labelledby={title} onKeyDown={handleKeys}
-    onClose={() => setQuery('')} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+    onClose={() => { if (!dialog.current?.open) setQuery(''); }} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
     <div className="studio-quick-inner">
       <header className="studio-quick-header">
         <h2 id={title}>快速跳转</h2>
-        <button type="button" aria-label="关闭快速跳转" className="studio-quick-close" onClick={() => dialog.current?.close()}>
+        <button type="button" aria-label="关闭快速跳转" className="studio-quick-close" onClick={close}>
           <X size={17} aria-hidden="true" />
         </button>
       </header>
