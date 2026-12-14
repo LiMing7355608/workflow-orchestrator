@@ -62,7 +62,7 @@ sealed class LaunchGlyph : Form {
         penPoints=Signature(out penVerbs,out penWidth,out penLength);
         using(var stream=typeof(LaunchGlyph).Assembly.GetManifestResourceStream("workflow.png"))
         using(var source=new Bitmap(stream)) glyph=new Bitmap(source);
-        int enabled; animate=!SystemParametersInfo(0x1042,0,out enabled,0) || enabled!=0;
+        int enabled; animate=SystemParametersInfo(0x1042,0,out enabled,0) && enabled!=0;
 
     }
     protected override void OnHandleCreated(EventArgs e) {
@@ -124,6 +124,13 @@ sealed class LaunchGlyph : Form {
         float strength=(float)(Ease(Math.Min(1,phase/.28))*Ease(Math.Min(1,(1-phase)/.37)));
         float travel=(float)Ease(Math.Min(1,phase/.73));
         float spread=4.1f*(float)Ease(Math.Min(1,phase/.51));
+        // Carry one pulse down each lane, then reunite them as the wordmark finishes.
+        // The cubic has horizontal handles of 53% span and zero vertical slope at each end.
+        double pulse=2*Ease(Math.Max(0,Math.Min(1,(phase-.12)/.72)));
+        double u=Math.Min(pulse,2-pulse), v=1-u;
+        double along=u*u*u+3*u*v*(.53*v+.47*u);
+        float offset=(float)(pulse<=1 ? along : 2-along);
+        float rise=spread*(float)Ease(u);
         using(var rails=new GraphicsPath())
         using(var nodes=new GraphicsPath())
         using(var halo=new Pen(Color.FromArgb((int)(228*strength),255,255,255),1.5f))
@@ -142,8 +149,10 @@ sealed class LaunchGlyph : Form {
                     rails.StartFigure();
                     rails.AddBezier(fork,y,fork+bend,y,mid-bend,branch,mid,branch);
                     rails.AddBezier(mid,branch,mid+bend,branch,join-bend,y,join,y);
+                    if(rise<.4f && lane<0) continue;
+                    float x=fork+offset*(mid-fork), cy=rise<.4f ? y : y+lane*rise;
                     nodes.StartFigure();
-                    nodes.AddEllipse(mid-1.1f,branch-1.1f,2.2f,2.2f);
+                    nodes.AddEllipse(x-1.1f,cy-1.1f,2.2f,2.2f);
                 }
                 rails.StartFigure();
                 rails.AddLine(join,y,tip,y);

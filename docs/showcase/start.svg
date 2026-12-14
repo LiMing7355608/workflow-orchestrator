@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1160" height="217" viewBox="0 0 1160 217" role="img" aria-labelledby="title desc">
 <title id="title">第一次打开工作台</title>
-<desc id="desc">用 pnpm demo 运行模拟执行器，打开本机 5173 端口，再点右下角的 Lop 看操作手册。</desc>
+<desc id="desc">用 pnpm demo 运行模拟执行器，打开本机 5173 端口，再点左侧栏底部的 Lop 看操作手册。</desc>
 <defs><pattern id="paper" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r="1.15" fill="#dce5f4"/></pattern><linearGradient id="bg" x2="1" y2=".4"><stop stop-color="#f9fcff"/><stop offset="1" stop-color="#eef5ff"/></linearGradient></defs>
 <rect width="1160" height="217" rx="26" fill="url(#bg)"/><rect width="1160" height="217" rx="26" fill="url(#paper)"/>
 <g font-family="Segoe UI,Arial,Microsoft YaHei,sans-serif" fill="#192b49" stroke-linejoin="round" stroke-linecap="round">

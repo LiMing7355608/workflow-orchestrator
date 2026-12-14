@@ -35,6 +35,8 @@ export function AgentMood({ state, companion = false }: { state: Mood; companion
         </g>}
     </g>
     {state === 'waiting' ? <circle cx="14" cy="15" r=".8" strokeWidth="1.2" />
+      : companion && state === 'completed'
+        ? <path className="lop-smile" d="M12.1 14.3Q14 14.8 15.9 14.3Q14 18 12.1 14.3Z" fill="currentColor" strokeWidth=".85" />
       : <path d={state === 'failed' ? 'M12.7 15.5q1.3-1.6 2.6 0' : quiet ? 'M13 15h2' : 'M12.7 14.5q1.3 1.8 2.6 0'} strokeWidth="1.4" />}
   </svg>;
 }

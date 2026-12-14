@@ -1,11 +1,24 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StaticRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
+import { AgentMood } from '../src/components/agents/AgentMood';
 import { InboxContext } from '../src/components/home/WorkbenchInbox';
 import { WorkspaceCompanion } from '../src/components/layout/WorkspaceCompanion';
 import { collaborationSummary, failureNotices, trackArrivals, failureReader } from '../src/components/layout/LopPet';
 import { seedRuns } from '../src/data/seed';
 import { RunListContext } from '../src/lib/run-list-source';
+
+it('keeps the Lop smile accent exclusive to completion without replay on first view', () => {
+  const done = renderToStaticMarkup(<AgentMood state="completed" companion />);
+  expect(done).toContain('lop-smile');
+  expect(done).not.toContain('data-arrival');
+  expect(renderToStaticMarkup(<AgentMood state="completed" />)).not.toContain('lop-smile');
+  for (const state of ['idle','running','waiting','failed','pending','interrupted'] as const) {
+    const markup = renderToStaticMarkup(<AgentMood state={state} companion />);
+    expect(markup).not.toContain('lop-smile');
+    expect(markup).not.toContain('data-arrival');
+  }
+});
 
 const run = { ...seedRuns[0]!, id: 'r/1', status: 'failed' as const };
 const call = { id: 'abc', runId: run.id, nodeId: 'n&1', agentId: 'opencode', finishedAt: '2026-01-01T00:00:00Z' };
