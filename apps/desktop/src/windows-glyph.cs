@@ -45,6 +45,9 @@ sealed class LaunchGlyph : Form {
     readonly byte[] penVerbs;
     readonly float penWidth,penLength;
     readonly bool animate;
+    // Use the same paired Windows colors for the handwriting and the slow-start notice.
+    // Contrast themes and the motion preference are independent settings.
+    readonly bool contrastTheme=SystemInformation.HighContrast;
     IntPtr dc,dib,previous;
     Bitmap surface;
 
@@ -234,8 +237,8 @@ sealed class LaunchGlyph : Form {
         if(u<=0) return;
         float left=penLength*(float)(.75*u+.25*Ease(u));
         using(var path=new GraphicsPath())
-        using(var outline=new Pen(Color.FromArgb(245,255,255,255),3.25f))
-        using(var ink=new Pen(Color.FromArgb(32,33,36),1.65f)) {
+        using(var outline=new Pen(contrastTheme ? SystemColors.Window : Color.FromArgb(245,255,255,255),contrastTheme ? 4f : 3.25f))
+        using(var ink=new Pen(contrastTheme ? SystemColors.WindowText : Color.FromArgb(32,33,36),1.65f)) {
             for(int i=1;i<penPoints.Length && left>0;i++) {
                 if((penVerbs[i] & (byte)PathPointType.PathTypeMask)==0) {path.StartFigure();continue;}
                 var a=penPoints[i-1]; var b=penPoints[i];
@@ -266,7 +269,7 @@ sealed class LaunchGlyph : Form {
         // Use a small, high-contrast capsule on either dark or light wallpaper.
         // The mascot and the four corners remain genuinely transparent.
         using(var bubble=new GraphicsPath())
-        using(var background=new SolidBrush(Color.FromArgb(232,30,36,49)))
+        using(var background=new SolidBrush(contrastTheme ? SystemColors.Window : Color.FromArgb(232,30,36,49)))
         using(var font=new Font("Microsoft YaHei UI",7f,FontStyle.Regular,GraphicsUnit.Pixel))
         using(var center=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap}) {
             bubble.AddArc(-6,72,12,12,90,180);
@@ -274,7 +277,7 @@ sealed class LaunchGlyph : Form {
             bubble.CloseFigure();
             g.FillPath(background,bubble);
             g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAlias;
-            g.DrawString(label,font,Brushes.White,new RectangleF(-6,72,76,12),center);
+            g.DrawString(label,font,contrastTheme ? SystemBrushes.WindowText : Brushes.White,new RectangleF(-6,72,76,12),center);
         }
     }
     void Rasterize(double ms, bool motion) {
