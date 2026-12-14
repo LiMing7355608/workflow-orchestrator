@@ -10,6 +10,7 @@
  */
 
 import type { AgentEventKind } from './parsers.js';
+import type { ToolEvidence, ToolEventPhase } from './tool-evidence.js';
 
 export type RunStage = 'spec' | 'decompose' | 'orchestrate' | 'execute';
 
@@ -587,6 +588,7 @@ export type OrchestratorEvent =
       toolName?: string;
       toolPhase?: ToolEventPhase;
       toolCallId?: string;
+      toolEvidence?: ToolEvidence;
       processPhase?: AgentProcessPhase;
     })
   | (BaseEvent & {
@@ -647,7 +649,7 @@ export type OrchestratorEvent =
 
 export type AgentProcessPhase = 'cli_started' | 'cli_waiting_result' | 'cli_quiet' | 'cli_active';
 
-export type ToolEventPhase = 'tool_started' | 'tool_completed' | 'tool_failed';
+export type { ToolEventPhase } from './tool-evidence.js';
 
 export type EventType = OrchestratorEvent['type'];
 
@@ -785,6 +787,7 @@ export interface EventView {
   toolName?: string;
   toolPhase?: ToolEventPhase;
   toolCallId?: string;
+  toolEvidence?: ToolEvidence;
   processPhase?: AgentProcessPhase;
 }
 
@@ -829,6 +832,8 @@ export interface ConversationOutput {
   kind?: string;
   text: string;
   toolName?: string;
+  toolPhase?: ToolEventPhase;
+  toolEvidence?: ToolEvidence;
 }
 
 export interface RunDetailView extends RunView {

@@ -32,7 +32,7 @@ import type { ModelDirectory, ModelOption } from '../model-providers.js';
 import { reasoningOptions } from '../reasoning.js';
 import type { Readable, Writable } from 'node:stream';
 import { JsonRpcLineTransport, JsonRpcResponseError } from '@deepseek-ai/dsh-sdk-protocol';
-import { createParser } from '@orchestrator/core';
+import { createParser, leadingCommand, safeToolCallId, safeToolName, toolEvidence } from '@orchestrator/core';
 import type {
   AgentCancelRequest,
   AgentEvent,
@@ -983,12 +983,17 @@ export class CodexAppServerWire {
       return;
     }
     if (STARTED_ITEM_TYPES.has(String(item.type))) {
-      const toolName = item.type === 'commandExecution' ? 'command_execution' : item.type === 'fileChange' ? '文件修改' : nativeToolName(item.tool ?? item.name);
-      const toolCallId = typeof item.id === 'string' && /^[a-zA-Z0-9_.:/-]{1,128}$/.test(item.id) ? item.id : undefined;
+      const toolName = item.type === 'commandExecution' ? 'command_execution' :
+        item.type === 'fileChange' ? '文件修改' : safeToolName(item.tool ?? item.name) ?? 'mcp_tool_call';
+      const toolCallId = safeToolCallId(item.id);
       const failed = ['failed', 'declined', 'cancelled', 'canceled'].includes(String(item.status)) ||
         (typeof item.exitCode === 'number' && item.exitCode !== 0) || !!item.error;
-      this.emitLine({type:'orchestrator.tool', toolName, toolCallId,
-        toolPhase: event === 'started' ? 'tool_started' : failed ? 'tool_failed' : 'tool_completed'});
+      const toolPhase = event === 'started' ? 'tool_started' : failed ? 'tool_failed' : 'tool_completed';
+      const evidence = item.type === 'commandExecution'
+        ? toolEvidence('codex', toolName, toolCallId, toolPhase,
+          { command: leadingCommand(item.command), exitCode: item.exitCode, durationMs: item.durationMs })
+        : item.type === 'fileChange' ? toolEvidence('codex', toolName, toolCallId, toolPhase, {}) : undefined;
+      this.emitLine({ type: 'orchestrator.tool', toolName, toolCallId, toolPhase, toolEvidence: evidence });
       return;
     }
     const wireItem = toWireItem(item);

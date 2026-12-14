@@ -4,9 +4,8 @@ import { modelLabel } from '../agents/AgentModelField';
 import { compactOutput, replyFromOutput } from '../../lib/agent-output';
 import { fetchAgentActivity } from '../../lib/api';
 import { callObservation } from '../../lib/call-observation';
-import { phaseLabel, toolDuration } from './event-display';
+import { ToolEventRow } from './ToolEventRow';
 import { formatDateTime } from '../../lib/format';
-import { eventToolLabel } from '../../lib/workflow-meta';
 import { useLiveRefresh } from '../../lib/use-api';
 import { useLiveSnapshot } from '../../lib/use-live-snapshot';
 import type { AgentInterval } from '../../types/operations';
@@ -89,12 +88,11 @@ export function CallTranscript({ initial, run, onShowAll, allLabel = '编排器�
       <summary className="cursor-pointer text-xs font-medium text-ink">工具与运行状态 · {trace.length} 条</summary>
       <ul className="mt-2 divide-y divide-line">
         {visible.map((item) => <li key={item.id} className="py-1.5">
-          <details open={item.kind === 'summary'}>
-            <summary className="cursor-pointer text-[11px] text-muted">{item.kind === 'tool'
-              ? phaseLabel(item) + ' · ' + eventToolLabel(item) + (toolDuration(item) ? ' · '+toolDuration(item) : '') : item.kind === 'summary' ? '模型公开摘要' : item.kind === 'error' ? '调用错误' : item.kind === 'status' ? '工作流状态' : '过程输出'}
+          {item.kind === 'tool' ? <ToolEventRow event={item} /> : <details open={item.kind === 'summary'}>
+            <summary className="cursor-pointer text-[11px] text-muted">{item.kind === 'summary' ? '模型公开摘要' : item.kind === 'error' ? '调用错误' : item.kind === 'status' ? '工作流状态' : '过程输出'}
               {' · ' + formatDateTime(item.at)}</summary>
-            {item.kind === 'summary' ? <AgentReply text={item.message}/> : <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-ink [overflow-wrap:anywhere]">{item.kind === 'tool' ? eventToolLabel(item) : item.message}</p>}
-          </details>
+            {item.kind === 'summary' ? <AgentReply text={item.message}/> : <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-ink [overflow-wrap:anywhere]">{item.message}</p>}
+          </details>}
         </li>)}
       </ul>
       {trace.length > 24 && !fullTrace && <Button size="sm" variant="ghost" onClick={() => setFullTrace(true)}>显示更早记录</Button>}

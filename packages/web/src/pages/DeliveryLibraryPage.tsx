@@ -52,7 +52,10 @@ function DeliveryRow({ item }: { item: DeliveryItem }) {
           <dt>任务</dt><dd><code>{item.runId} / {item.nodeId}</code></dd>
         </dl>
         <div className="flex flex-wrap gap-2">
-          <Link data-delivery-jump="evidence" className={buttonStyles({ size: 'sm' })} to={deliveryLink(item, 'evidence')}>
+          <Link data-delivery-jump="workbench" className={buttonStyles({ size: 'sm' })} to={deliveryLink(item, 'workbench')}>
+            <PackageOpen aria-hidden="true" className="size-3.5" />打开成果工作台
+          </Link>
+          <Link data-delivery-jump="evidence" className={buttonStyles({ size: 'sm', variant: 'secondary' })} to={deliveryLink(item, 'evidence')}>
             查看交付证据<ArrowUpRight aria-hidden="true" className="size-3.5" />
           </Link>
           <Link data-delivery-jump="review" className={buttonStyles({ size: 'sm', variant: 'secondary' })} to={deliveryLink(item, 'review')}>
@@ -122,7 +125,7 @@ function LocalDeliveries() {
   useLiveRefresh(connected, refresh, { refreshIntervalMs: 750,
     accepts: ({ raw }) => affectsDeliveryIndex(raw?.type) });
   return <>
-    <PageHeading title="交付档案" detail="每个任务只展示当前已发布版本。展开核对文件数量、提交和规则检查结果。"
+    <PageHeading title="交付档案" detail="展开任务，查看本次发布的代码、图片和静态页面，或核对验收证据。每个任务只展示当前已发布版本。"
       actions={data && <Button size="sm" variant="secondary" disabled={refreshing} onClick={async () => {
         setRefreshing(true);
         try { await reload(); } finally { setRefreshing(false); }

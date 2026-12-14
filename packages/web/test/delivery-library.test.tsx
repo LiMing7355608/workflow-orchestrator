@@ -50,6 +50,8 @@ describe('交付档案', () => {
       expect(page).toContain(text);
     expect(page.match(/data-delivery-item=/g)).toHaveLength(items.length);
     expect(page).toContain('<summary>');
+    expect(page).toContain('data-delivery-jump="workbench"');
+    expect(page).toContain(deliveryLink(items[0]!, 'workbench').replaceAll('&', '&amp;'));
     expect(page).not.toMatch(/已批准|<form|重跑任务/);
   });
 

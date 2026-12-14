@@ -13,7 +13,6 @@ import {
   ScrollText,
   ShieldCheck,
   UserCheck,
-  Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -28,7 +27,7 @@ import type {
   WorkflowNode,
 } from '../../types/workflow';
 import { compactOutput } from '../../lib/agent-output';
-import { toolDuration } from './event-display';
+import { ToolEventRow } from './ToolEventRow';
 import { AgentReply } from './AgentReply';
 import './node-runtime.css';
 import { observedActivity } from './observed-activity';
@@ -920,18 +919,9 @@ export function NodeTimeline({
         }
 
         if (item.kind === 'tool') {
-          const rawName = item.event.toolName ?? '';
-          const name = /^[\p{L}\p{N}_./:-]{1,40}$/u.test(rawName) ? rawName : '工具调用';
           return (
             <TimelineRow key={item.key} at={item.at} tone="bg-review" density={density}>
-              <details className={density.body}>
-                <summary className="cursor-pointer text-review">
-                  <Wrench aria-hidden="true" className="mr-1 inline size-3" />{item.event.toolPhase === 'tool_completed' ? '工具已完成：' : item.event.toolPhase === 'tool_failed' ? '工具失败：' : item.event.toolPhase === 'tool_started' ? '工具开始：' : '工具调用：'}{name}{toolDuration(item.event) ? ' · '+toolDuration(item.event) : ''}
-                </summary>
-                <pre className="mt-1 whitespace-pre-wrap break-words rounded-md border border-line bg-subtle p-2 text-[11px] text-ink">
-                  已收到工具调用事件：{name}
-                </pre>
-              </details>
+              <ToolEventRow event={item.event} />
             </TimelineRow>
           );
         }

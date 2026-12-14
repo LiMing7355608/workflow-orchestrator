@@ -5,7 +5,6 @@ import {
   CornerDownRight,
   Info,
   Sparkles,
-  Wrench,
 } from 'lucide-react';
 import { useState } from 'react';
 import { compactOutput } from '../../lib/agent-output';
@@ -13,6 +12,7 @@ import { cn } from '../../lib/cn';
 import { formatClock } from '../../lib/format';
 import type { ConversationEntry } from '../../types/workflow';
 import { AgentReply } from './AgentReply';
+import { ToolEventRow } from './ToolEventRow';
 
 /**
  * 会话气泡的唯一实现：编排器面板与节点面板共用这一份。
@@ -201,19 +201,7 @@ function PlanOutputs({
           );
         }
         if (output.kind === 'tool') {
-          return (
-            <li key={output.id} className="flex min-w-0 items-center gap-1.5 text-[11px]">
-              <Wrench
-                aria-hidden="true"
-                className="h-3 w-3 shrink-0 text-review"
-                strokeWidth={1.8}
-              />
-              <span className="shrink-0 font-mono text-ink">
-                {output.toolName ?? '工具'}
-              </span>
-
-            </li>
-          );
+          return <li key={output.id}><ToolEventRow event={output} /></li>;
         }
         if (output.kind === 'usage') {
           return (

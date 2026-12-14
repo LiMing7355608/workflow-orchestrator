@@ -31,5 +31,6 @@ export function routeSection(path: string) {
 export function routeLabel(path: string) {
   if (path === '/new') return '新建运行';
   if (path.startsWith('/runs/')) return '运行详情';
+  if (path.startsWith('/deliveries/')) return '成果工作台';
   return navigation.flatMap(({ items }) => items).find(({ to }) => matchesNavigation(path, to))?.label ?? '页面未找到';
 }

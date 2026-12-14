@@ -1,4 +1,4 @@
-import type { AgentRunRequest } from '@orchestrator/core';
+import { leadingCommand, safeToolCallId, safeToolName, toolEvidence, type AgentRunRequest } from '@orchestrator/core';
 import { openCodeTokens } from '../token-usage.js';
 
 // CLI formats are not interchangeable: emit only fields from that CLI's public contract.
@@ -36,9 +36,18 @@ export class OpenCodePublicStream {
       }
       if (r.type==='tool_use') {
         // OpenCode ToolPart.state is a tagged union. Some CLI versions only deliver the completed state.
-        const status=obj(p.state).status;
-        const toolPhase=status==='running'?'tool_started':status==='completed'?'tool_completed':status==='error'?'tool_failed':undefined;
-        send({type:'tool_use',part:{tool:token(p.tool ?? r.tool) ?? 'tool',toolPhase,toolCallId:token(p.callID)}}, toolPhase !== undefined);
+        const state = obj(p.state), status = state.status;
+        const toolPhase = status === 'running' ? 'tool_started' : status === 'completed' ? 'tool_completed' :
+          status === 'error' ? 'tool_failed' : undefined;
+        const tool = safeToolName(p.tool ?? r.tool) ?? 'tool';
+        const toolCallId = safeToolCallId(p.callID);
+        const { start, end } = obj(state.time);
+        const durationMs = typeof start === 'number' && Number.isSafeInteger(start) && start >= 0 &&
+          typeof end === 'number' && Number.isSafeInteger(end) && end >= start ? end - start : undefined;
+        const evidence = toolEvidence('opencode', tool, toolCallId, toolPhase, {
+          command: leadingCommand(obj(state.input).command), exitCode: obj(state.metadata).exit, durationMs,
+        });
+        send({ type: 'tool_use', part: { tool, toolPhase, toolCallId, toolEvidence: evidence } }, toolPhase !== undefined);
       }
       if (r.type==='step_finish') {
         const id = token(p.id);

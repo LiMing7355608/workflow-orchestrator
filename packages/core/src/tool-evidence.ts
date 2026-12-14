@@ -1,0 +1,112 @@
+export type ToolEventPhase = 'tool_started' | 'tool_completed' | 'tool_failed';
+
+/** Public protocol facts only. No input/output blobs, file names, argv, environment or provider text. */
+export interface ToolEvidence {
+  source: 'codebuddy' | 'qoder' | 'codex' | 'opencode';
+  operation: 'shell' | 'read' | 'write' | 'search' | 'other';
+  /** A fixed label for the leading command, never a replayable copy of the input. */
+  command?: string;
+  exitCode?: number;
+  durationMs?: number;
+}
+
+const toolGroups: Record<ToolEvidence['operation'], string[]> = {
+  shell: ['powershell', 'pwsh', 'bash', 'sh', 'cmd', 'shell', 'execute', 'command_execution',
+    'run_command', 'run_shell_command', 'execute_command', 'exec_command', 'terminal', '执行命令', '终端'],
+  read: ['read', 'read_file', 'read_many_files', 'read_image', 'view_image', 'list', 'list_directory', 'ls', '读取文件'],
+  write: ['write', 'edit', 'multiedit', 'apply_patch', 'write_file', 'edit_file', 'patch', 'file_change',
+    'replace', 'notebookedit', '写入文件', '修改文件', '文件修改'],
+  search: ['glob', 'grep', 'search', 'websearch', 'web_search', 'search_file_content', '查找文件', '搜索工程', '查找资料'],
+  other: ['build', 'tool', 'task', 'agent', 'skill', 'webfetch', 'web_fetch', 'todowrite', 'todoread', 'askuserquestion',
+    'update_plan', 'mcp_tool_call', '加载技能', '文件操作', '工具操作', '工具', '工具调用'],
+};
+const operations = new Map(Object.entries(toolGroups).flatMap(([operation, names]) =>
+  names.map(name => [name, operation as ToolEvidence['operation']] as const)));
+
+export function safeToolName(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length <= 48 && operations.has(value.toLowerCase()) ? value : undefined;
+}
+
+export function safeToolCallId(value: unknown): string | undefined {
+  // An identifier, never a URL, absolute/relative path, authorization header, or invocation.
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value) &&
+    !/^(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA|secret|token|bearer|password|api[_-]?key)/i.test(value)
+    ? value : undefined;
+}
+
+const commands = [
+  'Get-ChildItem', 'Get-Content', 'Get-Location', 'Get-Item', 'Resolve-Path', 'Test-Path', 'Select-String',
+  'Set-Content', 'Add-Content', 'New-Item', 'Copy-Item', 'Move-Item', 'Remove-Item', 'Set-Location', 'Write-Output',
+  'git status', 'git diff', 'git log', 'git show', 'git ls-files', 'git grep', 'git',
+  'npm test', 'npm run build', 'npm run test', 'npm run lint', 'npm', 'pnpm test', 'pnpm build', 'pnpm typecheck',
+  'pnpm lint', 'pnpm run build', 'pnpm', 'yarn test', 'yarn build', 'yarn', 'node', 'npx', 'python', 'python3',
+  'pytest', 'tsc', 'vitest', 'cargo test', 'cargo build', 'cargo check', 'cargo', 'go test', 'go build', 'go',
+  'rg', 'grep', 'find', 'ls', 'pwd', 'cat', 'head', 'tail', 'sed', 'mkdir', 'cp', 'mv', 'rm', 'echo',
+  'bash', 'sh', 'pwsh', 'powershell', 'cmd',
+];
+const commandLabels = new Map(commands.map(label => [label.toLowerCase(), label]));
+
+/** Inspect only the start of a structured command field, never shell-parse arbitrary prose or output. */
+export function leadingCommand(input: unknown): string | undefined {
+  if (typeof input !== 'string' || input.length > 8192) return;
+  const words = input.trimStart().split(/[ \t]+/, 3);
+  while (words.length) {
+    const label = commandLabels.get(words.join(' ').toLowerCase());
+    if (label) return label;
+    words.pop();
+  }
+}
+
+const bounded = (value: unknown, min: number, max: number) =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max ? value : undefined;
+
+/** The shared UI boundary also handles call receipts that intentionally omit provider IDs. */
+export function sanitizeToolEvidence(name: unknown, phase: unknown, value: unknown): ToolEvidence | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+  const facts = value as Record<string, unknown>;
+  const source = facts.source;
+  if (source !== 'codebuddy' && source !== 'qoder' && source !== 'codex' && source !== 'opencode') return;
+  const tool = safeToolName(name);
+  if (!tool || (phase !== 'tool_started' && phase !== 'tool_completed' && phase !== 'tool_failed')) return;
+  const operation = operations.get(tool.toLowerCase())!;
+  if (facts.operation !== operation) return;
+  const result: ToolEvidence = { source, operation };
+  if (operation === 'shell' && typeof facts.command === 'string' && commands.includes(facts.command)) {
+    result.command = facts.command;
+  }
+  if (phase !== 'tool_started' && (source === 'codex' || source === 'opencode')) {
+    const exit = bounded(facts.exitCode, -2147483648, 2147483647);
+    const duration = bounded(facts.durationMs, 0, 86_400_000);
+    if (operation === 'shell' && exit !== undefined) result.exitCode = exit;
+    if (duration !== undefined) result.durationMs = duration;
+  }
+  return result;
+}
+
+/** Only runners with a concrete provider call can create evidence. */
+export function toolEvidence(source: ToolEvidence['source'], name: unknown, id: unknown, phase: unknown,
+  facts: {command?: unknown; exitCode?: unknown; durationMs?: unknown}): ToolEvidence | undefined {
+  const tool = safeToolName(name);
+  if (!tool || !safeToolCallId(id)) return;
+  return sanitizeToolEvidence(tool, phase, { source, operation: operations.get(tool.toLowerCase()),
+    command: facts.command, exitCode: facts.exitCode, durationMs: facts.durationMs });
+}
+
+type Fields = { toolName?: string; toolPhase?: ToolEventPhase; toolCallId?: string; toolEvidence?: ToolEvidence };
+
+export function publicToolFields(event: Fields, agentId: string, callId?: string): Fields {
+  const toolName = safeToolName(event.toolName);
+  const toolCallId = safeToolCallId(event.toolCallId);
+  const phase = event.toolPhase;
+  const fields: Fields = { toolName, toolCallId };
+  if (phase !== 'tool_started' && phase !== 'tool_completed' && phase !== 'tool_failed') return fields;
+  fields.toolPhase = phase;
+  // Source follows the *host* runner identity, never the CLI's claimed provider.
+  const source = agentId === 'workbuddy' ? 'codebuddy' :
+    agentId === 'qoder' || agentId === 'opencode' || agentId === 'codex' ? agentId : undefined;
+  const facts = event.toolEvidence;
+  if (!callId || !toolCallId || !source || !facts || facts.source !== source) return fields;
+  const evidence = sanitizeToolEvidence(toolName, phase, facts);
+  if (evidence) fields.toolEvidence = evidence;
+  return fields;
+}

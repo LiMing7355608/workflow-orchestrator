@@ -1,45 +1,32 @@
-import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { extname } from 'node:path';
-import { promisify } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import type { RunFacts } from '@orchestrator/core';
+import { checkedText, checkPublishedRef, fileKind, imageType, publishedBlobs, readPublishedBlob, SnapshotChanged, SnapshotError as PreviewError } from './published-snapshot.js';
+import { localWorkbench, publishedSelection } from './published-files.js';
+import type { RunStore } from './store.js';
 
-const exec = promisify(execFile);
+type Scope = { path: string; bytes: number }[];
 const mime: Readonly<Record<string, string>> = {
   '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif', '.ico': 'image/x-icon',
 };
 const oid = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
-const part = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,119}$/;
 const assetPath = /^(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
 const cap = 1024 * 1024;
 const ttl = 5 * 60_000;
-class PreviewError extends Error {}
 
-async function git(root: string, ...args: string[]): Promise<Buffer> {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)));
-  const { stdout } = await exec('git', ['--no-replace-objects', ...args], {
-    cwd: root, windowsHide: true, timeout: 3000, maxBuffer: cap + 1024, encoding: 'buffer',
-    env: { ...env, GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0', GIT_NO_OPTIONAL_LOCKS: '1' },
-  });
-  return stdout;
-}
-
-async function readSnapshot(root: string, ref: string, commit: string) {
-  if ((await git(root, 'rev-parse', '--verify', ref + '^{commit}')).toString().trim() !== commit) {
-    throw new PreviewError('已发布版本发生变化，请刷新后重新预览。');
-  }
-  const entries = (await git(root, 'ls-tree', '-r', '-l', '-z', commit, '--')).toString('utf8').split('\0');
+async function readSnapshot(root: string, runId: string, nodeId: string, commit: string, scope?: Scope) {
+  const sizes = scope && new Map(scope.map(file => [file.path, file.bytes]));
+  const entries = await publishedBlobs(root, runId, nodeId, commit, scope?.map(file => file.path));
   const blobs: { path: string; hash: string; size: number }[] = [];
   let bytes = 0;
-  for (const entry of entries) {
-    const match = /^100(?:644|755) blob ([a-f0-9]+) +(\d+)\t([^\r\n]+)$/.exec(entry);
-    if (!match) continue;
-    const hash = match[1]!, size = Number(match[2]), path = match[3]!;
-    if (!oid.test(hash) || !assetPath.test(path) || path.includes('..') || path.length > 240 ||
+  for (const [path, { hash, size }] of entries) {
+    if (!assetPath.test(path) || path.includes('..') || path.length > 240 ||
         (path !== 'index.html' && !mime[extname(path).toLowerCase()])) continue;
+    if (sizes && !['text', 'image'].includes(fileKind(path, size))) continue;
+    if (sizes && sizes.get(path) !== size) throw new PreviewError('静态资源与交付记录不一致。');
     bytes += size;
     if (size > cap || bytes > 8 * cap || blobs.length >= 64) {
       throw new PreviewError('这个静态候选超出预览限制（64 个资源、单文件 1 MiB、总计 8 MiB）。');
@@ -52,8 +39,10 @@ async function readSnapshot(root: string, ref: string, commit: string) {
   const assets = new Map<string, Buffer>();
   for (let offset = 0; offset < blobs.length; offset += 4) {
     await Promise.all(blobs.slice(offset, offset + 4).map(async ({ path, hash, size }) => {
-      const data = await git(root, 'cat-file', 'blob', hash);
-      if (data.length !== size) throw new PreviewError('静态候选读取不完整，请重试。');
+      const data = await readPublishedBlob(root, { hash, size });
+      const ext = extname(path).toLowerCase();
+      if (ext === '.css') checkedText(data);
+      else if (ext !== '.ico' && path !== 'index.html') imageType(path, data);
       assets.set(path, data);
     }));
   }
@@ -75,15 +64,14 @@ export class WorkspacePreviews {
   private pending = 0;
   private closed = false;
 
-  async open(root: string, runId: string, nodeId: string, commit: string) {
+  async open(root: string, runId: string, nodeId: string, commit: string, scope?: Scope) {
     if (this.closed || this.active.size + this.pending >= 4) throw new PreviewError('预览已达上限，请关闭其他预览后重试。');
-    if (!oid.test(commit) || ![runId, nodeId].every((value) => part.test(value) && !value.includes('..') &&
-        !value.endsWith('.') && !value.endsWith('.lock'))) throw new PreviewError('该节点没有可读取的发布版本。');
     this.pending++;
     let server: Server | undefined;
     try {
-      const assets = await readSnapshot(root, 'refs/orchestrator/published/' + runId + '/' + nodeId + '/commit', commit);
-      const html = new TextDecoder('utf-8', { fatal: true }).decode(assets.get('index.html'));
+      const assets = await readSnapshot(root, runId, nodeId, commit, scope);
+      const html = checkedText(assets.get('index.html')!);
+      await checkPublishedRef(root, runId, nodeId, commit);
       assets.delete('index.html'); // Never make raw documents navigable.
       const id = randomBytes(24).toString('hex');
       const prefix = '/' + id + '/';
@@ -139,14 +127,18 @@ export function registerWorkspacePreviews(
   app: FastifyInstance,
   snapshot: (id: string) => RunFacts | undefined,
   workspace: (id: string) => string | undefined,
+  store?: RunStore,
 ) {
   const previews = new WorkspacePreviews();
   app.addHook('onClose', () => previews.close());
-  app.post<{ Params: { id: string; nodeId: string }; Body: { commit?: unknown } }>(
+  app.post<{ Params: { id: string; nodeId: string }; Body: { commit?: unknown; revision?: unknown } }>(
     '/api/runs/:id/nodes/:nodeId/preview',
     async (request, reply) => {
       const { id, nodeId } = request.params;
+      reply.header('Cache-Control', 'no-store');
+      if (!localWorkbench(request)) return reply.code(403).send({ message: '请在本机工作台打开预览。' });
       const commit = request.body?.commit;
+      const revision = request.body?.revision;
       const current = () => {
         const node = snapshot(id)?.nodes[nodeId];
         return node?.type === 'implement' && node.finishedAt && !node.failureReason ? node.publishedCommit : undefined;
@@ -155,16 +147,26 @@ export function registerWorkspacePreviews(
       if (typeof commit !== 'string' || !oid.test(commit) || current() !== commit || !root) {
         return reply.code(409).send({ message: '该节点没有对应的本地发布版本，请刷新节点后重试。' });
       }
+      // Existing node previews may predate receipts. An explicit revision must
+      // never fall back to the legacy whole-commit asset list.
+      const receipt = store && snapshot(id)?.nodes[nodeId]?.delivery;
+      const expected = revision === undefined ? receipt?.revision : revision;
+      const selected = () => store && typeof expected === 'string' ? publishedSelection(store, id, nodeId, commit, expected) : undefined;
+      const selection = selected();
+      if ((receipt || revision !== undefined) && (!selection || selection.root !== root)) {
+        return reply.code(409).send({ message: '交付版本已变化，请返回交付档案重新选择。' });
+      }
       try {
-        const result = await previews.open(root, id, nodeId, commit);
-        if (current() !== commit || workspace(id) !== root) {
+        const result = await previews.open(root, id, nodeId, commit, selection?.files);
+        if (current() !== commit || workspace(id) !== root || selection?.fingerprint !== selected()?.fingerprint ||
+            (store && !selection && snapshot(id)?.nodes[nodeId]?.delivery)) {
           previews.dispose(result.id);
           return reply.code(409).send({ message: '已发布版本发生变化，请刷新后重新预览。' });
         }
-        return reply.header('Cache-Control', 'no-store').send(result);
+        return reply.send(selection ? { ...result, revision: selection.entry.revision } : result);
       } catch (error) {
         if (!(error instanceof PreviewError)) throw error;
-        return reply.code(422).send({ message: error.message });
+        return reply.code(revision !== undefined && error instanceof SnapshotChanged ? 409 : 422).send({ message: error.message });
       }
     },
   );

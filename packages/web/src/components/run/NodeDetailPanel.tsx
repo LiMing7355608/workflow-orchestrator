@@ -15,7 +15,7 @@ import {
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router-dom';
-import { deliveryDeskQuery } from '../../lib/delivery-library';
+import { deliveryDeskQuery, nodeWorkbenchLink } from '../../lib/delivery-library';
 import { AttemptHistory } from './AttemptHistory';
 import { NodeCallLog } from './NodeCallLog';
 import { deliveryReviewNodes } from './DeliveryReviewDesk';
@@ -131,6 +131,7 @@ function PanelSurface({
   const scope = JSON.stringify([run.id,node.id]);
   const [section, setSection] = useState<{scope:string; key: NodeSection}>();
   const activeSection = section?.scope === scope ? section.key : initialSection;
+  const workbench = activeSection === 'delivery' && !params.getAll('demo').includes('1') ? nodeWorkbenchLink(run, node) : undefined;
   // 入场淡入用：首帧透明、下一帧补上，靠 CSS transition 完成，不起动画库
   const [entered, setEntered] = useState(false);
 
@@ -366,6 +367,7 @@ function PanelSurface({
           {activeSection === 'delivery' && <section aria-label="交付证据" className="space-y-3 px-5 py-3">
             <div className="rounded-xl border border-line bg-subtle/35 px-3 py-2 text-xs text-muted">
               <p>版本差异说明改了什么；规则校验、实际行为复验和人工审批是不同的记录。</p>
+              {workbench && <Link to={workbench} className="mt-1 mr-3 inline-block text-accent underline">打开成果工作台</Link>}
               {deliveryReviewNodes(run).some(item=>item.id===node.id) &&
                 <Link to={'/runs/' + encodeURIComponent(run.id) + deliveryDeskQuery(params, node.id)}
                   className="mt-1 inline-block text-accent underline">前往交付验收台查看复验与审查</Link>}

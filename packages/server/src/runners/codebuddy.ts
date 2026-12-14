@@ -1,4 +1,5 @@
-import type { AgentRunRequest } from '@orchestrator/core';
+import { leadingCommand, safeToolCallId, safeToolName, toolEvidence,
+  type AgentRunRequest, type ToolEvidence } from '@orchestrator/core';
 import { codeBuddyTokens } from '../token-usage.js';
 import { execFile } from 'node:child_process';
 interface CodeBuddyCliFeatures { partials: boolean; tools: boolean; maxTurns: boolean }
@@ -24,7 +25,10 @@ export class CodeBuddyPublicStream {
   private pending = '';
   private skipping = false;
   private partial = new Map<string, string>();
-  private tools = new Map<string,string>();
+  // Keep only projected facts. Null marks a duplicate or consumed ID; never join by name or position.
+  private tools = new Map<string, {
+    tool: string; evidence?: ToolEvidence; session?: string; parent?: string;
+  } | null>();
   constructor(private readonly emit: (line: string, progress: boolean) => void, private readonly label = 'CodeBuddy', private readonly onUsage?: AgentRunRequest['onUsage']) {}
   push(chunk: string): void {
     const parts = chunk.split('\n');
@@ -84,13 +88,28 @@ export class CodeBuddyPublicStream {
           if(tail)text(tail); if(k)this.partial.delete(k);
         }
         if (r.type === 'assistant' && b?.type === 'tool_use') {
-          const id=name(b.id), tool=name(b.name)??'tool';
-          if(id && this.tools.size<512)this.tools.set(id,tool);
-          send({ type:'assistant', message:{content:[{type:'tool_use',name:tool,toolCallId:id,toolPhase:'tool_started'}]} });
+          const tool = safeToolName(b.name) ?? 'tool';
+          const parent = safeToolCallId(r.parent_tool_use_id);
+          const id = (r.session_id != null && !session_id) || (r.parent_tool_use_id != null && !parent)
+            ? undefined : safeToolCallId(b.id);
+          const duplicate = id && this.tools.has(id);
+          const toolCallId = !duplicate && this.tools.size < 4096 ? id : undefined;
+          const evidence = toolEvidence(this.label === 'Qoder' ? 'qoder' : 'codebuddy', tool, toolCallId,
+            'tool_started', { command: leadingCommand(b.input?.command) });
+          if (id && duplicate) this.tools.set(id, null);
+          if (toolCallId) this.tools.set(toolCallId, { tool, evidence, session: session_id, parent });
+          send({ type: 'assistant', message: { content: [{ type: 'tool_use', name: tool,
+            toolCallId, toolPhase: 'tool_started', toolEvidence: evidence }] } });
         }
-        if (b?.type === 'tool_result') {
-          const id=name(b.tool_use_id), tool=id?this.tools.get(id):undefined;
-          send({type:'status',phase:b.is_error?'tool_failed':'tool_finished',toolCallId:id,toolName:tool??'tool'});if(id)this.tools.delete(id);
+        if (r.type === 'user' && b?.type === 'tool_result') {
+          const id = safeToolCallId(b.tool_use_id);
+          const active = id && this.tools.get(id);
+          const match = active && active.session === (r.session_id ?? undefined) &&
+            active.parent === (r.parent_tool_use_id ?? undefined) ? active : undefined;
+          if (id && match) this.tools.set(id, null);
+          // is_error describes the tool, not a process exit code. Do not parse result content.
+          send({ type: 'status', phase: b.is_error ? 'tool_failed' : 'tool_finished',
+            toolCallId: match ? id : undefined, toolName: match?.tool ?? 'tool', toolEvidence: match?.evidence });
         }
       }
     } else if (r.type === 'result') {

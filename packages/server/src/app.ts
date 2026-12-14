@@ -4,6 +4,7 @@ import { verifyArchiveIntegrity } from './archive-integrity.js';
 import { releaseRuleDigest, verifyReleaseContract } from './release-contract.js';
 import { compareReleaseContracts, frozenReleaseCases } from './release-regression.js';
 import { SnakeArchiveReleaseGate, SNAKE_ARCHIVE_RUN } from './snake-archive-release.js';
+import { registerPublishedFiles } from './published-files.js';
 import { registerWorkspacePreviews } from './workspace-preview.js';
 import { readExpectedField, expectationApplies, acceptanceCaseOwners } from './field-check.js';
 import { registerDiffComments, executionReviewEvents } from './diff-comments.js';
@@ -636,13 +637,18 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return { dispatchQueue: preview };
   }
 
-  const deriveRunDetailWithIds = (...args: Parameters<typeof deriveRunDetail>) => ({
-    ...deriveRunDetail(args[0], args[1], args[2], identifyEvent),
-    ...dispatchView(args[0]),
-    // Bind what is shown and what may be decided to this exact durable request.
-    pendingApprovals: pendingApprovals(args[0].id)
-      .map(({id,nodeId,requestedAt,verifiedInputs,handedOffTo}) => ({id,nodeId,requestedAt,verifiedInputs,handedOffTo})),
-  });
+  const deriveRunDetailWithIds = (...args: Parameters<typeof deriveRunDetail>) => {
+    const detail = deriveRunDetail(args[0], args[1], args[2], identifyEvent);
+    return {
+      ...detail,
+      // Resume uses private NodeFacts on the server. The reader needs the status, not the provider handle.
+      nodes: detail.nodes.map(({ nativeSessionId: _session, ...node }) => node),
+      ...dispatchView(args[0]),
+      // Bind what is shown and what may be decided to this exact durable request.
+      pendingApprovals: pendingApprovals(args[0].id)
+        .map(({id,nodeId,requestedAt,verifiedInputs,handedOffTo}) => ({id,nodeId,requestedAt,verifiedInputs,handedOffTo})),
+    };
+  };
   const deriveEventsWithIds = (...args: Parameters<typeof deriveEvents>) =>
     deriveEvents(args[0], args[1], args[2], identifyEvent);
 
@@ -2205,18 +2211,23 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         if (e.kind !== 'text' && e.kind !== 'summary' && e.kind !== 'result' && e.kind !== 'tool' &&
             e.kind !== 'error' && !(e.kind === 'status' && e.processPhase)) continue;
         // Model-authored public text is preserved. Never forward raw tool arguments or diagnostics.
-        const chunk = e.kind === 'tool' ? '工具调用' : e.kind === 'error' ? '调用错误' :
+        const visible = publicRun.project(e);
+        if (visible?.type !== 'agent.output') continue;
+        const chunk = e.kind === 'tool' ? visible.chunk : e.kind === 'error' ? '调用错误' :
           e.kind === 'status' ? '进程状态更新' : e.chunk;
         if (!chunk.trim()) continue;
         // Do not split JSON before the legacy public-output classifier can inspect it.
         if (selected.length >= 200 || chunk.length > remaining) { truncated = true; break; }
         remaining -= chunk.length;
         selected.push({ type: 'agent.output', runId: id, nodeId, agentId: owner, callId, at: e.at,
-          kind: e.kind, chunk, toolPhase: e.kind === 'tool' ? e.toolPhase : undefined });
+          kind: e.kind, chunk, ...(visible.kind === 'tool' ? {
+            toolName: visible.toolName, toolPhase: visible.toolPhase, toolEvidence: visible.toolEvidence,
+          } : {}) });
       }
       const output = deriveEvents(run, selected.reverse(), resolveAgent)
         .filter(row => row.kind && row.kind !== 'thinking' && row.kind !== 'session')
-        .map(({ id, at, type, message, kind, toolPhase }) => ({ id, at, type, message, kind, toolPhase, nodeId, callId }));
+        .map(({ id, at, type, message, kind, toolName, toolPhase, toolEvidence }) =>
+          ({ id, at, type, message, kind, toolName, toolPhase, toolEvidence, nodeId, callId }));
       return { ...scope, binding: 'admission-v1', events: output, truncated };
     },
   );
@@ -3624,7 +3635,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     },
   );
 
-  registerWorkspacePreviews(app, (id) => store.snapshot.runs[id], (id) => store.projectWorkspace(id));
+  registerPublishedFiles(app, store, runnerMode === 'real' ? 'real' : 'mock');
+  registerWorkspacePreviews(app, (id) => store.snapshot.runs[id], (id) => store.projectWorkspace(id), store);
   registerDiffComments(app,store,artifactsFor,(run,id)=>resetHasWorker(run,id)||retrying.has(run.id)||advancing.has(run.id)||deletingRuns.has(run.id),resolveActor);
   const resumeTransitions = new Map<string, Promise<void>>();
   app.post<{ Params: { id: string } }>(
@@ -4387,7 +4399,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if (!raw) return;
     const view = run ? deriveEventsWithIds(run, [raw], resolveAgent)[0] : undefined;
     if (raw.type === 'agent.output' && (!view || view.kind === 'thinking')) return;
-    const wire = replayStream.append({ runId: event.runId, event: view, raw }, event.runId);
+    const notice = raw.type === 'agent.session' || raw.type === 'node.resumed_session'
+      ? { type: raw.type, runId: raw.runId, nodeId: raw.nodeId, agentId: raw.agentId, at: raw.at } : raw;
+    const wire = replayStream.append({ runId: event.runId, event: view, raw: notice }, event.runId);
     for (const response of eventStreams) writeFrame(response, wire);
   });
   app.addHook('preClose', async () => {

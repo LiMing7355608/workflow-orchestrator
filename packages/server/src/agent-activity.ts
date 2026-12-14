@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { cliProcessStatusText, buildAgentArgv, createParser, type AgentEvent, type AgentProfile, type AgentRunRequest, type AgentRunResult, type AgentRunner, type AgentUsageReport, type AgentUsageRow, type OrchestratorEvent, type RunFacts, type RunRole } from '@orchestrator/core';
+import { safeToolName, cliProcessStatusText, buildAgentArgv, createParser, type AgentEvent, type AgentProfile, type AgentRunRequest, type AgentRunResult, type AgentRunner, type AgentUsageReport, type AgentUsageRow, type OrchestratorEvent, type RunFacts, type RunRole } from '@orchestrator/core';
 import { ModelPool } from './model-pool.js';
 import { cleanTokens, collectTokens } from './token-usage.js';
 import { chooseReasoning, offerReasoning, raiseReasoning, reasoningRequest, withReasoning, type ReasoningReceipt, type ResolveReasoning } from './reasoning.js';
@@ -173,8 +173,8 @@ export class AgentActivity {
             if (event.kind === 'session' && event.sessionId) sessionId = event.sessionId;
             if (event.kind === 'tool') {
               usedTool = true;
-              const name = event.toolName ?? '';
-              interval.progress = /^[\p{L}\p{N}_./:-]{1,40}$/u.test(name) ? '正在调用 ' + name : '正在执行工具操作';
+              const name = safeToolName(event.toolName);
+              interval.progress = name ? '正在调用 ' + name : '正在执行工具操作';
             }
             if (event.kind === 'error' && event.text?.trim()) interval.progress = event.text.trim().slice(0, 150);
             if (event.kind === 'text' && event.text?.trim()) {
