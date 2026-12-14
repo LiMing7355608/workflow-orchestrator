@@ -63,7 +63,9 @@ function useCallFailures(runs: WorkflowRunSummary[]) {
   const reader = useRef<ReturnType<typeof failureReader>>();
   const empty = !runs.length;
   useEffect(() => {
-    if (empty) { setCalls([]); return; }
+    // No live run catalogue yet is not a successful empty failure read.
+    // Otherwise first startup/reconnect would announce persisted failures as new.
+    if (empty) { setCalls(null); return; }
     const active = failureReader(setCalls);
     reader.current = active;
     return () => { active.stop(); reader.current = undefined; };
@@ -169,8 +171,8 @@ export function LopPet({ trigger, guideId, onGuide, mood, status, runId }: PetPr
         <strong>{inboxLabels[item.kind]}</strong><span>{item.title}</span><ArrowUpRight size={15} aria-hidden="true"/>
       </Link>)}
       {live && !ready && <p>待办尚未核实</p>}
-      {live && calls === null && <p>暂无可核实的调用记录</p>}
-      {ready && !entries.length && calls !== null && !failures.length && <p>现在没有需要你处理的提醒。</p>}
+      {live && runs.length > 0 && calls === null && <p>暂无可核实的调用记录</p>}
+      {ready && !entries.length && (!runs.length || calls !== null) && !failures.length && <p>现在没有需要你处理的提醒。</p>}
       {live && inbox && <button type="button" data-lop-jump="inbox" aria-haspopup="dialog" onClick={() => {
         trigger.current?.focus(); if (inbox.open()) setExpanded(false);
       }}><Inbox size={15} aria-hidden="true"/>全局待处理{ready ? ' · ' + entries.length : ''}</button>}

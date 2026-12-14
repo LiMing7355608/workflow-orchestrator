@@ -894,7 +894,8 @@ if (process.argv.includes('after') && !captureOnly) {
     await until(()=>has(session+' .studio-source-indicator[role=status]'),'sidebar did not render local service status');
     assert(await evaluate('Boolean(document.querySelector("#studio-navigation .studio-rail-session .studio-actor")?.textContent.trim())'));
     assert(!await has('.studio-topbar .studio-source-indicator,.studio-topbar .studio-actor'),'session status duplicated in the top bar');
-    await until(()=>has('.studio-topbar .workspace-companion'),'desktop header did not render the companion');
+    await until(()=>has(lopTrigger),'desktop bottom-right Lop missing');
+    assert(await oneLop(),'desktop header retained a companion duplicate');
     const pin='.studio-recent-entry button[data-pinned=false]';
     await until(()=>has(pin),'sidebar did not show recent run pin controls');
     const selected=await evaluate('document.querySelector(\'.studio-recent-entry button[data-pinned=false]\').closest(".studio-recent-entry").querySelector("a").getAttribute("href")');
