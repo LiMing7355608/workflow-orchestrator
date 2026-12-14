@@ -63,22 +63,30 @@ export function collectTokens(parts: TokenUsage[]): TokenUsage {
 
 type TokenUsageView = ReturnType<typeof usageView>;
 const projections = new WeakMap<readonly OrchestratorEvent[], {
-  offset: number; calls: Map<string, AgentUsageRow>; view?: TokenUsageView;
+  offset: number;
+  // Admission order is stable: settlement replaces a slot without reordering the cursor.
+  positions: Map<string, number>;
+  rows: AgentUsageRow[];
+  view?: TokenUsageView;
 }>();
 
 function usageProjection(events: readonly OrchestratorEvent[]) {
   let state = projections.get(events);
   if (!state || state.offset > events.length) {
-    state = {offset:0,calls:new Map()};
+    state = {offset:0,positions:new Map(),rows:[]};
     projections.set(events,state);
   }
   for (; state.offset < events.length; state.offset++) {
     const e = events[state.offset]!;
     if (e.type !== 'agent.usage' || typeof e.record?.id !== 'string') continue;
-    const previous = state.calls.get(e.record.id);
+    const position = state.positions.get(e.record.id);
     // Replays replace an existing row, not a delta. A duplicate start cannot overwrite settlement.
-    if (!previous?.finishedAt || e.record.finishedAt) {
-      state.calls.set(e.record.id,e.record);
+    if (position === undefined) {
+      state.positions.set(e.record.id,state.rows.length);
+      state.rows.push(e.record);
+      state.view = undefined;
+    } else if (!state.rows[position]!.finishedAt || e.record.finishedAt) {
+      state.rows[position] = e.record;
       state.view = undefined;
     }
   }
@@ -87,21 +95,22 @@ function usageProjection(events: readonly OrchestratorEvent[]) {
 
 export function deriveTokenUsage(events: readonly OrchestratorEvent[]) {
   const state = usageProjection(events);
-  return state.view ??= usageView([...state.calls.values()].reverse(), 200);
+  return state.view ??= usageView(state.rows, 200);
 }
 
 export function queryTokenUsage(events: readonly OrchestratorEvent[], query: {
   agentId?: string; nodeId?: string; status?: AgentUsageRow['status']; after?: string; limit: number;
 }) {
-  const records = usageProjection(events).calls;
-  if (query.after && !records.has(query.after)) return null;
+  const { positions, rows } = usageProjection(events);
+  if (query.after && !positions.has(query.after)) return null;
   const agents = new Set<string>();
   const nodes = new Map<string, string>();
   const page: AgentUsageRow[] = [];
   const stats = usageAccumulator();
   let pastCursor = !query.after;
   let start = 0;
-  for (const row of [...records.values()].reverse()) {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i]!;
     agents.add(row.agentId);
     if (row.nodeId && !nodes.has(row.nodeId)) nodes.set(row.nodeId,row.title);
     // Locate the anchor before filtering: settlement can change its status between pages.
@@ -131,16 +140,18 @@ function usageAccumulator() {
     if (Object.hasOwn(calls,entry.status)) calls[entry.status]++;
     const tokens = entry.tokens;
     if (!tokens) return;
-    if (Object.keys(tokens).length) reported++;
+    let hasMeasurement = false;
     for (const key of keys) {
       const value = count(tokens[key]);
       if (value === undefined) continue;
+      hasMeasurement = true;
       const field = sums.get(key);
       if (field) {
         field.reported++;
         field.subtotal += value;
       } else sums.set(key,{reported:1,subtotal:value});
     }
+    if (hasMeasurement) reported++;
   }
   function finish() {
     const total = sums.get('total');
@@ -158,5 +169,5 @@ function usageAccumulator() {
 function usageView(entries: AgentUsageRow[], limit: number) {
   const stats = usageAccumulator();
   for (const entry of entries) stats.add(entry);
-  return { ...stats.finish(), rows:entries.slice(0,limit) };
+  return { ...stats.finish(), rows:entries.slice(-limit).reverse() };
 }

@@ -66,6 +66,24 @@ describe('workspace companion', () => {
     </StaticRouter>);
     expect(output).toMatch(/data-guide-topic="verify"[^>]*aria-selected="true"/);
     expect(output).not.toContain('retry-failed');
+    expect(output).toContain('data-guide-jump="verify" href="/runs"');
+  });
+  it.each([
+    ['/agents', 'cli'], ['/settings?demo=1', 'api'], ['/new', 'new'], ['/meetings/abc', 'meeting'],
+  ])('starts on the relevant article at %s and returns without navigating away', (path, topic) => {
+    const output = renderToStaticMarkup(<StaticRouter location={path}><WorkspaceCompanion /></StaticRouter>);
+    expect(output).toMatch(new RegExp('data-guide-topic="' + topic + '"[^>]*aria-selected="true"'));
+    expect(output).toContain('data-guide-return="' + topic + '"');
+    expect(output).not.toContain('data-guide-jump="' + topic + '"');
+    expect(output).toContain('返回当前页');
+  });
+  it('explains recovery holds without calling them failures or claiming a healthy run failed', () => {
+    const held = { ...running, recoveryIssue: { kind: 'inconsistent-completion' as const, eventNumber: 3 } };
+    const guide = (run: typeof held | typeof running) => renderToStaticMarkup(<StaticRouter location="/runs/a">
+      <WorkspaceCompanion current={{ run, monitor: false, onOpen: () => {} }} />
+    </StaticRouter>);
+    expect(guide(held)).toMatch(/data-guide-topic="verify"[^>]*aria-selected="true"/);
+    expect(guide(running)).not.toContain('data-contextual=');
   });
   it('centers the eyes and distinguishes attention from a paused, resting face', () => {
     const alert = render('live', []);

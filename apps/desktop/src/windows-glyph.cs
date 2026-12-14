@@ -73,7 +73,7 @@ sealed class LaunchGlyph : Form {
         if(dc==IntPtr.Zero || dib==IntPtr.Zero || bits==IntPtr.Zero) throw new InvalidOperationException("DIB unavailable");
         previous=SelectObject(dc,dib);
         surface=new Bitmap(canvasWidth,canvasHeight,canvasWidth*4,PixelFormat.Format32bppPArgb,bits);
-        elapsed.Start();
+        // Prime the surface at t=0. Only OnShown starts the clock.
         Render();
     }
 
@@ -132,7 +132,7 @@ sealed class LaunchGlyph : Form {
         float offset=(float)(pulse<=1 ? along : 2-along);
         float rise=spread*(float)Ease(u);
         using(var rails=new GraphicsPath())
-        using(var nodes=new GraphicsPath())
+        using(var nodes=new GraphicsPath(FillMode.Winding)) // Overlapping pulses must merge, not cut a hole.
         using(var halo=new Pen(Color.FromArgb((int)(228*strength),255,255,255),1.5f))
         using(var line=new Pen(Color.FromArgb((int)(211*strength),57,102,162),.66f))
         using(var ink=new SolidBrush(Color.FromArgb((int)(240*strength),57,102,162))) {
@@ -149,8 +149,8 @@ sealed class LaunchGlyph : Form {
                     rails.StartFigure();
                     rails.AddBezier(fork,y,fork+bend,y,mid-bend,branch,mid,branch);
                     rails.AddBezier(mid,branch,mid+bend,branch,join-bend,y,join,y);
-                    if(rise<.4f && lane<0) continue;
-                    float x=fork+offset*(mid-fork), cy=rise<.4f ? y : y+lane*rise;
+                    if(rise<.05f && lane<0) continue;
+                    float x=fork+offset*(mid-fork), cy=rise<.05f ? y : y+lane*rise;
                     nodes.StartFigure();
                     nodes.AddEllipse(x-1.1f,cy-1.1f,2.2f,2.2f);
                 }
@@ -267,14 +267,14 @@ sealed class LaunchGlyph : Form {
         // The mascot and the four corners remain genuinely transparent.
         using(var bubble=new GraphicsPath())
         using(var background=new SolidBrush(Color.FromArgb(232,30,36,49)))
-        using(var font=new Font("Microsoft YaHei UI",5.5f,FontStyle.Regular,GraphicsUnit.Pixel))
+        using(var font=new Font("Microsoft YaHei UI",7f,FontStyle.Regular,GraphicsUnit.Pixel))
         using(var center=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap}) {
-            bubble.AddArc(5,72.4f,9.4f,9.4f,90,180);
-            bubble.AddArc(49.6f,72.4f,9.4f,9.4f,270,180);
+            bubble.AddArc(-6,72,12,12,90,180);
+            bubble.AddArc(58,72,12,12,270,180);
             bubble.CloseFigure();
             g.FillPath(background,bubble);
             g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAlias;
-            g.DrawString(label,font,Brushes.White,new RectangleF(5,72.4f,54,9.4f),center);
+            g.DrawString(label,font,Brushes.White,new RectangleF(-6,72,76,12),center);
         }
     }
     void Rasterize(double ms, bool motion) {
@@ -368,7 +368,6 @@ sealed class LaunchGlyph : Form {
     protected override void OnShown(EventArgs e) {
         base.OnShown(e);
         elapsed.Restart();
-        Render();
         new Thread(DriveFrames){IsBackground=true,Name="Launch feedback"}.Start();
         Console.Out.WriteLine("VISIBLE"); Console.Out.Flush();
         // EOF covers clean handoff and an unexpectedly exiting parent.

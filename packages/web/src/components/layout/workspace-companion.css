@@ -28,11 +28,15 @@ dialog.dot-guide {
 .lop-index button[aria-selected=true] {
   background:white; color:#234f92; font-weight:650; box-shadow:0 1px 4px #2d4d8020,inset 0 0 0 1px #d8e4f6;
 }
+.lop-index button[data-contextual] small {
+  margin-left:auto; font-size:.7rem; font-weight:500; color:#355987;
+}
+.lop-index button[data-contextual] { gap:.4rem; padding-inline:.55rem; }
 .lop-page { padding:1.4rem 1.7rem; overflow-wrap:anywhere; }
 .lop-page-title { flex-wrap:wrap; margin-bottom:1.1rem; }
 .lop-page-title h3 { font-size:1.2rem; font-weight:650; }
-.lop-page-title a { background:#2b538a; color:white; padding:.48rem .8rem; border-radius:.55rem; font-size:.82rem; font-weight:550; }
-.lop-page-title a:hover { background:#1f4375; }
+.lop-page-title :is(a,button) { background:#2b538a; color:white; padding:.48rem .8rem; border-radius:.55rem; font-size:.82rem; font-weight:550; }
+.dot-guide .lop-page-title :is(a,button:enabled):hover { background:#1f4375; }
 .lop-page ol { counter-reset:step; list-style:none; }
 .lop-page li { position:relative; padding-left:2.1rem; margin-bottom:.9rem; counter-increment:step; }
 .lop-page li::before {

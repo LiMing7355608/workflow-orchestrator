@@ -270,6 +270,16 @@ export const seedAgents: AgentProfile[] = [
     note: '需要 Kiro CLI 3.9.0 或更高版本。请先在终端登录，再测试连接。使用 V3，不信任项目内配置，不代批工具请求。',
   },
   {
+    id: 'vibe-acp', label: 'Mistral Vibe（ACP）', vendor: 'Mistral AI', logo: '/logos/vibe-acp.svg',
+    transport: 'acp', launch: { bin: 'vibe-acp', args: [], stdin: true, parser: 'dsh-json' },
+    capabilities: { streaming: true, structured: true, resume: false, tools: true },
+    availability: 'missing', enabled: false, timeoutMs: 300_000,
+    permissionArgs: { default: [], 'accept-edits': [], auto: [], 'bypass-permissions': [] },
+    session: { derive: 'none', resumeArgs: [] },
+    source: 'https://github.com/mistralai/mistral-vibe/blob/main/docs/acp-setup.md',
+    note: '请先在终端配置 Vibe，确认能运行 vibe-acp --version。工作台拒绝交互授权，不代为登录或信任项目。已有工具授权仍由 Vibe 管理，请先核对本机配置。不支持断点续跑。',
+  },
+  {
     id: 'zcode',
     label: 'Z Code',
     vendor: '智谱',
