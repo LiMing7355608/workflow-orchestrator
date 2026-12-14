@@ -30,7 +30,9 @@ interface Plotted extends Span {
 }
 
 const steps = [2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 43200, 86400, 172800, 604800];
-const spanLabel = (span: Span) => span.call?.skipped ? '已跳过' : span.state === 'completed' ? '已返回' : span.state === 'waiting' ? (span.current ? '等待审批' : '审批等待已结束') : monitorStatus[span.state];
+const spanLabel = (span: Span) => span.call?.skipped ? '已跳过' :
+  span.call?.queue && span.call.status === 'running' ? span.call.queue.reason === 'model' ? '等待模型名额' : '等待全局名额' :
+  span.state === 'completed' ? '已返回' : span.state === 'waiting' ? (span.current ? '等待审批' : '审批等待已结束') : monitorStatus[span.state];
 
 function spanDuration(span: Span) {
   return span.unknownEnd ? '时长未记录' : formatDuration(Math.max(0, span.end - span.start));
@@ -57,8 +59,10 @@ function timelineLanes(agents: MonitorAgent[], nodes: WorkflowNode[], now: numbe
   const lanes = agents.map((agent) => ({
     id: agent.id, label: agent.label, model: agent.model, brand: agent.brand, state: agent.state,
     spans: agent.calls.map<Span>((call) => ({
-      id: call.id, title: call.title, state: call.skipped ? 'interrupted' : call.status, current: !call.skipped && call.status === 'running', call,
-      start: Date.parse(call.startedAt),
+      id: call.id, title: call.title,
+      state: call.skipped ? 'interrupted' : call.status === 'running' && call.queue ? 'waiting' : call.status,
+      current: !call.skipped && call.status === 'running', call,
+      start: Date.parse(call.status === 'running' && call.queue && !call.skipped ? call.queue.queuedAt : call.startedAt),
       end: call.finishedAt ? Date.parse(call.finishedAt) : !call.skipped && call.status === 'running' ? now : Date.parse(call.startedAt),
       unknownEnd: !call.finishedAt && (call.skipped || call.status !== 'running'),
       model: call.model, detail: call.status === 'failed' ? call.error ?? call.progress : undefined,
@@ -134,6 +138,7 @@ export function MonitorTimeline({ agents, nodes = [], now, live = false, availab
     .find(({ span }) => span.id === (localSelection ?? picked));
   const spans = lanes.flatMap((lane) => lane.spans);
   const runningCount = spans.filter((span) => span.current && span.state === 'running').length;
+  const queuedCount = spans.filter((span) => span.current && span.state === 'waiting' && span.call?.queue).length;
   const returnedCount = spans.filter((span) => span.call && span.state === 'completed').length;
   const blockedCount = agents.filter(agent => !focusAgent || focusAgent === agent.id).reduce((sum, agent) => sum + agent.tasks.filter((task) => task.state === 'waiting' && task.statusLabel === '等待依赖').length, 0);
   const current = spans.some((span) => span.current);
@@ -202,6 +207,7 @@ export function MonitorTimeline({ agents, nodes = [], now, live = false, availab
     <div className="monitor-timeline-summary" aria-label="调用与依赖概览">
       {availability !== 'ready' ? <span role="status">{availability === 'loading' ? '正在读取调用记录…' : '调用记录暂不可用'}</span> : <>
       <span data-tone={runningCount ? 'active' : 'quiet'}><i />{runningCount ? runningCount + ' 个调用进行中 · ' + lanes.filter(lane => lane.spans.some(s => s.current && s.state === 'running')).map(lane => lane.label).join('、') : '暂无进行中的调用'}</span>
+      {queuedCount > 0 && <span data-tone="blocked"><i />{queuedCount} 个调用排队</span>}
       <span data-tone="returned"><i />{returnedCount} 个调用已返回</span></>}
       {blockedCount > 0 && <span data-tone="blocked"><i />{blockedCount} 个节点等待依赖</span>}
     </div>

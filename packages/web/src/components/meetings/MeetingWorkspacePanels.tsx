@@ -28,27 +28,32 @@ function activityLabel(call: AgentInterval, host: boolean) {
   return host ? '主持处理中' : '正在处理';
 }
 
-export function MeetingMembers({ room, agents, intervals, selected, onSelect }: {
-  room: MeetingView; agents: AgentProfile[]; intervals: AgentInterval[]; selected: MeetingSpeaker | null;
+export function MeetingMembers({ room, agents, intervals, selected, onSelect, stale = false }: {
+  stale?: boolean; room: MeetingView; agents: AgentProfile[]; intervals: AgentInterval[]; selected: MeetingSpeaker | null;
   onSelect: (speaker: MeetingSpeaker | null) => void;
 }) {
+  const pending = intervals.filter(call => call.status === 'running' && !call.skipped && !call.finishedAt);
+  const queued = pending.filter(call => call.queue).length;
   const host: MeetingRole = { ...room.host, name: '主持人', responsibility: '整理提案、主持复核和交付', prompt: '' };
   return <Card className="meeting-side workspace-scroll divide-y divide-line" aria-label="成员与工作状态">
     <div className="px-3 py-3"><PanelHeading title={<span className="flex items-center gap-2"><UsersRound className="size-4 text-accent" />成员</span>}
-      detail={`${room.roles.length} 位角色 · ${intervals.filter((turn) => turn.status === 'running').length} 项进行中`} /></div>
+      detail={stale ? "上次读取的成员信息" : [room.roles.length + " 位角色", pending.length > queued && (pending.length - queued) + " 项处理中", queued > 0 && queued + " 项排队"].filter(Boolean).join(" · ")} /></div>
     <div className="meeting-roster-list p-2" role="region" aria-label="角色列表" tabIndex={0}>
       {[host, ...room.roles].map((role, index) => {
         const voice: MeetingSpeaker = index === 0 ? 'host' : `role:${role.name}`;
         const calls = intervals.filter((entry) => index === 0 ? isMeetingHost(entry) : !isMeetingHost(entry) && entry.lane === role.name);
-        const call = calls.find(entry => entry.status === 'running' && !entry.skipped) ?? calls[0];
+        const call = calls.find(entry => pending.includes(entry) && !entry.queue) ?? calls.find(entry => pending.includes(entry)) ?? calls[0];
+        const queued = !stale && Boolean(call?.queue && pending.includes(call));
         const profile = agents.find(({ id }) => id === role.agentId);
         const model = call?.model ?? role.model ?? profile?.defaultModel;
         const waiting = room.needsAdjudication && call?.status !== 'running';
-        const state = call?.skipped ? { label: '已跳过', tone: 'neutral' as const } :
+        const state = stale && call?.status === 'running' ? { label: '状态待同步', tone: 'neutral' as const } :
+          queued ? { label: call?.queue?.reason === 'model' ? '等待模型名额' : '等待总并发名额', tone: 'amber' as const } :
+          call?.skipped ? { label: '已跳过', tone: 'neutral' as const } :
           waiting ? { label: '等待裁决', tone: 'amber' as const } :
           call ? { ...turnStatus[call.status], label: activityLabel(call, index === 0) } :
             { label: role.agentId ? '待命' : '待配置', tone: 'neutral' as const };
-        return <div key={voice} className="meeting-member agent-brand-surface" data-active={call?.status === 'running' && !call.skipped} data-agent-tone={agentTone(call?.agentId ?? role.agentId)} data-selected={selected === voice}>
+        return <div key={voice} className="meeting-member agent-brand-surface" data-queued={queued} data-active={!stale && !queued && Boolean(call && pending.includes(call))} data-agent-tone={agentTone(call?.agentId ?? role.agentId)} data-selected={selected === voice}>
           <button type="button" className="meeting-member-button" aria-pressed={selected === voice} onClick={() => onSelect(selected === voice ? null : voice)}>
             <AgentAvatar agentId={call?.agentId ?? role.agentId} src={call?.agentLogo ?? (call && call.agentId !== role.agentId ? undefined : profile?.logo)} label={call?.agentLabel ?? profile?.label ?? role.name} />
             <span className="min-w-0 flex-1">
@@ -57,7 +62,7 @@ export function MeetingMembers({ room, agents, intervals, selected, onSelect }: 
                 {call?.agentLabel ?? profile?.label ?? (role.agentId || '待分配客户端')}
               </span>
             </span>
-            <AgentMood state={call?.skipped ? 'interrupted' : waiting ? 'waiting' : call?.status ?? 'pending'} />
+            <AgentMood state={stale ? 'pending' : call?.skipped ? 'interrupted' : waiting || queued ? 'waiting' : call?.status ?? 'pending'} />
           </button>
           <div className="meeting-member-body space-y-1.5 px-2.5 pb-2">
             {model && <p className="truncate text-[11px] text-muted" title={model}>{modelLabel(model)}</p>}
@@ -79,8 +84,8 @@ export function MeetingMembers({ room, agents, intervals, selected, onSelect }: 
   </Card>;
 }
 
-export function MeetingBriefPanel({ room, onReview, onDelivery, onAdjudicate }: {
-  room: MeetingView; onReview: () => void; onDelivery: () => void; onAdjudicate: () => void;
+export function MeetingBriefPanel({ room, onReview, onDelivery, onAdjudicate, children }: {
+  room: MeetingView; onReview: () => void; onDelivery: () => void; onAdjudicate: () => void; children?: React.ReactNode;
 }) {
   const round = room.reviewRounds?.at(-1);
   const decision = round?.decision;
@@ -126,6 +131,7 @@ export function MeetingBriefPanel({ room, onReview, onDelivery, onAdjudicate }: 
       <div className="studio-actions">
         {room.needsAdjudication && <Button size="sm" variant="secondary" onClick={onAdjudicate}>打开人工裁决<ArrowUpRight className="size-3.5" /></Button>}
         {(round || room.focused) && <Button size="sm" variant="ghost" onClick={onReview}>查看复核<ArrowUpRight className="size-3.5" /></Button>}
+        {children}
         {room.report && <Button size="sm" variant="secondary" onClick={onDelivery}>阅读方案<ArrowUpRight className="size-3.5" /></Button>}
       </div>
     </section>

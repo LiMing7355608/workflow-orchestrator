@@ -264,6 +264,7 @@ function LocalRunDetail() {
         onOpen={() => changeView(visibleView === 'monitor' ? 'events' : 'monitor')} />
       <RunHeader
         run={run}
+        allowCompare={snapshot !== null}
         // 停止 / 继续成功后回读一次：状态由后端派生，前端不自己猜结果
         onRunChanged={reload}
         onInspectFailure={id => id ? selectNode(id) : changeView('events')}

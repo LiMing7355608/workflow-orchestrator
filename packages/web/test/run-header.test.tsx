@@ -7,10 +7,10 @@ import type { WorkflowRunDetail } from '../src/types/workflow';
 
 const fixture = getRunDetail('run-collab-core')!;
 
-function renderHeader(overrides: Partial<WorkflowRunDetail>) {
+function renderHeader(overrides: Partial<WorkflowRunDetail>, allowCompare = false) {
   return renderToStaticMarkup(
     <StaticRouter location="/runs/run-collab-core">
-      <RunHeader run={{ ...fixture, ...overrides }} onInspectFailure={() => {}} />
+      <RunHeader run={{ ...fixture, ...overrides }} allowCompare={allowCompare} onInspectFailure={() => {}} />
     </StaticRouter>,
   );
 }
@@ -33,6 +33,16 @@ describe('RunHeader', () => {
     expect(html).toContain('role="progressbar"');
     expect(html).toContain('aria-valuenow="36"');
     expect(html).toContain('aria-label="运行阶段"');
+  });
+
+
+  it('preselects the recorded parent only on a real run with a task graph', () => {
+    expect(renderHeader({})).not.toContain('data-run-compare-entry');
+    const real = renderHeader({ iteration: { parentRunId: 'run-parent', generation: 2, baseCommit: 'a'.repeat(40) } }, true);
+    expect(real).toContain('/runs/run-collab-core/compare?baseline=run-parent');
+    expect(renderHeader({ iteration: undefined }, true)).toContain('/runs/run-collab-core/compare');
+    expect(renderHeader({ nodes: [] }, true)).not.toContain('data-run-compare-entry');
+    expect(renderHeader({ recoveryIssue: { kind: 'inconsistent-completion', eventNumber: 3 } }, true)).not.toContain('data-run-compare-entry');
   });
 
   it('retains the distinct retry actions and has no stop button when complete', () => {

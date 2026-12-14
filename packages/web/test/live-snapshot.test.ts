@@ -92,3 +92,24 @@ it('a superseding read wins even if a previous response arrives later; effect re
   await reader.start();
   expect(publish).toHaveBeenCalledTimes(2);
 });
+
+it('keeps the last good snapshot read-only after a failure until a new read succeeds', async () => {
+  vi.useFakeTimers();
+  const get = vi.fn<() => Promise<string | null>>()
+    .mockResolvedValueOnce(null).mockResolvedValueOnce('meeting revision 1')
+    .mockResolvedValueOnce(null).mockResolvedValueOnce('meeting revision 2')
+    .mockResolvedValueOnce(null);
+  const publish = vi.fn();
+  const reader = createSnapshotReader(get, publish, { retainOnError: true });
+  await reader.start();
+  expect(publish).toHaveBeenLastCalledWith(null, false, false);
+  await reader.reload();
+  expect(publish).toHaveBeenLastCalledWith('meeting revision 1', true, false);
+  await reader.refresh();
+  expect(publish).toHaveBeenLastCalledWith('meeting revision 1', true, true);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(publish).toHaveBeenLastCalledWith('meeting revision 2', true, false);
+  reader.invalidate();
+  await reader.start();
+  expect(publish).toHaveBeenLastCalledWith(null, false, false);
+});

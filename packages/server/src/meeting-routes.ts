@@ -1,13 +1,35 @@
 import { realpath } from 'node:fs/promises';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { ModelPool } from './model-pool.js';
 import { createMeetingSchema, MeetingError, meetingInviteSchema, meetingNoteSchema, updateMeetingSchema, type Meetings } from './meetings.js';
 import { adjudicationReplySchema } from './meeting-adjudication.js';
 
 const turnDecision = z.object({ decision: z.enum(['retry', 'skip']) });
 
 export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, actor: (headers: FastifyRequest['headers']) => string, specRoot: (id: string) => string | undefined,
-  executionLinks: (room: ReturnType<Meetings['get']>) => { linkedRunId?: string; earlyExecutionRunId?: string }) {
+  executionLinks: (room: ReturnType<Meetings['get']>) => { linkedRunId?: string; earlyExecutionRunId?: string },
+  waitingFor: (id: string) => ReturnType<ModelPool['snapshot']>['waiting']) {
+  // A meeting turn spans the entire logical request, including time spent waiting
+  // for a slot. Project live ticket facts only; never persist a queue on a turn
+  // or expose its private provider session to the renderer.
+  function roomView({ id }: { id: string }) {
+    const room = meetings.get(id);
+    const tickets = new Map(waitingFor(id).filter(ticket => ticket.runId === id)
+      .map(ticket => [ticket.nodeId, ticket]));
+    const turns = room.turns.map(({ sessionId: _session, ...turn }) => {
+      const ticket = tickets.get(turn.id);
+      const queue = turn.runId === id && turn.status === 'running' && !turn.skipped && ticket?.agentId === turn.agentId
+        ? { queuedAt: ticket.queuedAt, reason: ticket.reason } : undefined;
+      return { ...turn, queue, progress: queue ? undefined : turn.progress };
+    });
+    return { ...room, ...executionLinks(room), turns };
+  }
+
+  function roomReply(reply: FastifyReply, action: () => Promise<{ id: string }>) {
+    return respond(reply, async () => roomView(await action()));
+  }
+
   async function respond<T>(reply: FastifyReply, action: () => T | Promise<T>) {
     try { return await action(); }
     catch (error) {
@@ -15,7 +37,10 @@ export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, 
       throw error;
     }
   }
-  app.get<{ Querystring: { specId?: string } }>('/api/meetings', (request) => meetings.list(request.query.specId));
+  app.get<{ Querystring: { specId?: string } }>('/api/meetings', (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return meetings.list(request.query.specId);
+  });
   app.post('/api/meetings', async (request, reply) => {
     const input = createMeetingSchema.safeParse(request.body);
     if (!input.success) return reply.code(400).send({ message: '请检查议题、产物目录、主持人及成员设置。' });
@@ -26,14 +51,13 @@ export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, 
           throw new MeetingError('规格访谈与会议的项目目录必须一致。', 422);
         }
       }
-      return reply.code(201).send(await meetings.create(input.data));
+      return reply.code(201).send(roomView(await meetings.create(input.data)));
     });
   });
-  app.get<{ Params: { id: string } }>('/api/meetings/:id', (request, reply) =>
-    respond(reply, () => {
-      const room = meetings.get(request.params.id);
-      return { ...room, ...executionLinks(room) };
-    }));
+  app.get<{ Params: { id: string } }>('/api/meetings/:id', (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return respond(reply, () => roomView(request.params));
+  });
   app.delete<{ Params: { id: string } }>('/api/meetings/:id', (request, reply) =>
     respond(reply, async () => {
       await meetings.remove(request.params.id);
@@ -42,17 +66,17 @@ export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, 
   app.post<{ Params: { id: string } }>('/api/meetings/:id/settings', (request, reply) => {
     const input = updateMeetingSchema.safeParse(request.body);
     if (!input.success) return reply.code(400).send({ message: '请检查会议议题和成员设置。' });
-    return respond(reply, () => meetings.configure(request.params.id, input.data));
+    return roomReply(reply, () => meetings.configure(request.params.id, input.data));
   });
   app.post<{ Params: { id: string } }>('/api/meetings/:id/note', (request, reply) => {
     const input = meetingNoteSchema.safeParse(request.body);
     if (!input.success) return reply.code(400).send({ message: '请先输入发言。' });
-    return respond(reply, () => meetings.note(request.params.id, actor(request.headers), input.data.text));
+    return roomReply(reply, () => meetings.note(request.params.id, actor(request.headers), input.data.text));
   });
   app.post<{ Params: { id: string } }>('/api/meetings/:id/interrupt', (request, reply) => {
     const input = meetingNoteSchema.safeParse(request.body);
     if (!input.success) return reply.code(400).send({ message: '请先输入要插入的指令。' });
-    return respond(reply, async () => {
+    return roomReply(reply, async () => {
       await meetings.note(request.params.id, actor(request.headers), input.data.text);
       return meetings.pause(request.params.id);
     });
@@ -60,19 +84,19 @@ export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, 
   app.post<{ Params: { id: string } }>('/api/meetings/:id/adjudicate', (request, reply) => {
     const input = adjudicationReplySchema.safeParse(request.body);
     if (!input.success) return reply.code(400).send({ message: '请提交完整的裁决回复。' });
-    return respond(reply, () => meetings.adjudicate(request.params.id, actor(request.headers), input.data));
+    return roomReply(reply, () => meetings.adjudicate(request.params.id, actor(request.headers), input.data));
   });
   app.post<{ Params: { id: string } }>('/api/meetings/:id/invite', (request, reply) => {
     const input = meetingInviteSchema.safeParse(request.body);
     if (!input.success) return reply.code(400).send({ message: '请选择成员并填写定向提问。' });
-    return respond(reply, () => meetings.start(request.params.id, 'invite', { ...input.data, actor: actor(request.headers) }));
+    return roomReply(reply, () => meetings.start(request.params.id, 'invite', { ...input.data, actor: actor(request.headers) }));
   });
   for (const action of ['organize', 'discuss', 'summarize', 'clarify'] as const) {
     app.post<{ Params: { id: string } }>(`/api/meetings/:id/${action}`, (request, reply) =>
-      respond(reply, () => meetings.start(request.params.id, action)));
+      roomReply(reply, () => meetings.start(request.params.id, action)));
   }
   app.post<{ Params: { id: string } }>('/api/meetings/:id/pause', (request, reply) =>
-    respond(reply, () => meetings.pause(request.params.id)));
+    roomReply(reply, () => meetings.pause(request.params.id)));
   app.post<{ Params: { id: string; turnId: string } }>('/api/meetings/:id/turns/:turnId/decision', (request, reply) => {
     const input = turnDecision.safeParse(request.body);
     if (!input.success) return reply.code(400).send({ message: '请选择重试或跳过该调用。' });

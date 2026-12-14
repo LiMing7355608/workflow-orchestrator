@@ -10,7 +10,7 @@ import { MonitorConnections } from '../monitor/MonitorConnections';
 import { MonitorOutlets } from '../monitor/MonitorOutlets';
 import { MonitorStatus } from '../monitor/MonitorStatus';
 import { MonitorTimeline, useMonitorClock } from '../monitor/MonitorTimeline';
-import { brandOf, type MonitorAgent } from '../monitor/monitor-data';
+import { brandOf, type MonitorAgent, type MonitorState } from '../monitor/monitor-data';
 import { Button } from '../ui/Button';
 import { phaseTitles } from './FocusedReviewPanel';
 import '../monitor/monitor.css';
@@ -21,10 +21,12 @@ export const isMeetingHost = (turn: AgentInterval) => turn.speakerKind ? turn.sp
 const stateLabels: Record<AgentInterval['status'], string> = {
   running: '进行中', completed: '已返回', interrupted: '已暂停', failed: '调用失败',
 };
-const callState = (turn?: AgentInterval): AgentInterval['status'] | 'pending' => turn?.skipped ? 'interrupted' : turn?.status ?? 'pending';
-const callLabel = (turn: AgentInterval) => turn.skipped ? '已跳过' : stateLabels[turn.status];
+const callState = (turn?: AgentInterval): MonitorState => turn?.skipped ? 'interrupted' :
+  turn?.status === 'running' && turn.queue ? 'waiting' : turn?.status ?? 'pending';
+const callLabel = (turn: AgentInterval) => turn.skipped ? '已跳过' : turn.status === 'running' && turn.queue
+  ? turn.queue.reason === 'model' ? '等待模型名额' : '等待全局名额' : stateLabels[turn.status];
 
-export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpeaker, onTurn, onDecision, onDelivery, onReview }: {
+export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpeaker, onTurn, onDecision, onDelivery, onReview, stale = false }: {
   room: MeetingView;
   catalogue: AgentProfile[];
   intervals: AgentInterval[];
@@ -35,6 +37,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
   onDecision: (id: string, decision: MeetingTurnDecision) => Promise<void>;
   onDelivery: () => void;
   onReview: () => void;
+  stale?: boolean;
 }) {
   const topology = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState<string>();
@@ -43,7 +46,8 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
   const live = intervals.filter((turn) => callState(turn) === 'running');
   const inProgress = room.status === 'running' || room.status === 'organizing' || live.length > 0;
   const waiting = intervals.filter((turn) => turn.canRetry).length;
-  const now = useMonitorClock(inProgress);
+  const queued = intervals.filter((turn) => callState(turn) === 'waiting').length;
+  const now = useMonitorClock(inProgress && !stale);
   const host = catalogue.find((agent) => agent.id === room.host.agentId);
   const hostLabel = host?.label ?? room.host.agentId;
 
@@ -74,7 +78,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
   ];
   const selected = intervals.find((turn) => turn.id === picked);
   const runningSummary = room.status === 'running' && (review?.phase === 'revision' ||
-    latestHost?.status === 'running' && latestHost.title === '汇总会议方案');
+    callState(latestHost) === 'running' && latestHost?.title === '汇总会议方案');
   const reportState = runningSummary ? 'running' : room.reportStale ? 'waiting' : room.report ? 'completed' : 'pending';
   const decision = round?.decision;
   const moderating = room.status === 'running' && round?.phase === 'moderating';
@@ -84,6 +88,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
     decision?.outcome === 'needs_human' || decision?.outcome === 'unresolved' ? 'waiting' : decision ? 'completed' : 'pending';
 
   async function decide(turnId: string, decision: MeetingTurnDecision) {
+    if (stale) return;
     setDeciding(turnId);
     setError('');
     try { await onDecision(turnId, decision); }
@@ -96,9 +101,9 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
     return <div className="space-y-1 px-3 pb-2">
       {turn.error && <p className="break-words text-[11px] text-muted">{turn.error}</p>}
       <div className="flex flex-wrap items-center gap-1">
-        <Button size="sm" variant="secondary" disabled={Boolean(deciding)} aria-label={'重试 ' + turn.title}
+        <Button size="sm" variant="secondary" disabled={stale || Boolean(deciding)} aria-label={'重试 ' + turn.title}
           onClick={() => void decide(turn.id, 'retry')}><RotateCcw className="size-3.5" />重试</Button>
-        <Button size="sm" variant="ghost" disabled={Boolean(deciding)} aria-label={'跳过 ' + turn.title}
+        <Button size="sm" variant="ghost" disabled={stale || Boolean(deciding)} aria-label={'跳过 ' + turn.title}
           onClick={() => void decide(turn.id, 'skip')}>跳过</Button>
       </div>
     </div>;
@@ -108,11 +113,16 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
     <header className="monitor-header">
       <div>
         <h2><Waypoints aria-hidden="true" />会议编排</h2>
-        <p className="monitor-live"><span data-live={live.length > 0} aria-hidden="true" />
-          {review ? phaseTitles[review.phase] + ' · ' : room.round ? '第 ' + room.round + ' 轮 · ' : ''}{live.length ? live.length + ' 项调用进行中' : waiting ? '等待处理失败调用' :
-            room.status === 'paused' ? '等待人工决定或继续' : room.report ? '方案已落盘' : '待讨论'}
+        <p className="monitor-live" data-meeting-monitor-state={stale ? 'stale' : 'current'}>
+          <span data-live={!stale && live.length > 0} aria-hidden="true" />
+          {stale ? '上次记录 · 当前状态未确认' : review ? phaseTitles[review.phase] : room.round ? '第 ' + room.round + ' 轮' : '会议状态'}
+          {' · '}{live.length + queued > 0
+            ? [live.length && live.length + ' 项调用进行中', queued && queued + ' 项排队'].filter(Boolean).join(' · ')
+            : waiting ? '等待处理失败调用'
+              : room.status === 'paused' ? '等待人工决定或继续' : room.report ? '方案已落盘' : inProgress ? '正在调度' : '待讨论'}
           {waiting > 0 && ' · ' + waiting + ' 项待重试或跳过'}
         </p>
+        {intervals.length > 0 && <p className="monitor-muted mt-1 text-[11px]">耗时从调度计起，可能包含排队等待。</p>}
       </div>
     </header>
     {error && <p role="alert" className="px-3 pb-2 text-xs text-danger">{error}</p>}
@@ -167,7 +177,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
               </span>
               <ArrowUpRight aria-hidden="true" />
             </button>
-            {latestHost?.status === 'running' && <MonitorStatus face state="running" />}
+            {latestHost?.status === 'running' && <MonitorStatus face state={callState(latestHost)} label={callLabel(latestHost)} />}
           </div>
           <div className="monitor-objective">
             <p className="monitor-muted">会议议题</p><h4 title={room.agenda}>{room.agenda}</h4>
@@ -230,7 +240,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
         </div>
       </section>
     </div>
-    <MonitorTimeline agents={lanes} live={inProgress} now={now} picked={picked ?? undefined} onCall={(turn) => onTurn(turn.id)} />
+    <MonitorTimeline agents={lanes} live={inProgress && !stale} now={now} picked={picked ?? undefined} onCall={(turn) => onTurn(turn.id)} />
     {selected && <p className="mt-2 flex flex-wrap gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-[11px] text-muted">
       <span className="font-medium text-ink">{selected.title}</span><time dateTime={selected.startedAt}>{formatClock(selected.startedAt)}</time>
       <span>{callLabel(selected)}</span>

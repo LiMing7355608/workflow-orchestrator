@@ -3,6 +3,7 @@ import {
   Boxes,
   CalendarClock,
   FileText,
+  GitCompareArrows,
   SearchCheck,
   Play,
   Square,
@@ -15,7 +16,7 @@ import { formatRelativeTime } from '../../lib/format';
 import { resumeRun, stopRun } from '../../lib/api';
 import type { WorkflowRunDetail } from '../../types/workflow';
 import { Badge, type BadgeTone } from '../ui/Badge';
-import { Button } from '../ui/Button';
+import { Button, buttonStyles } from '../ui/Button';
 import { Progress } from '../ui/Progress';
 import { RunStatusBadge } from './RunStatusBadge';
 import { StageProgress } from './StageProgress';
@@ -45,6 +46,7 @@ export function RunHeader({
   run,
   onRunChanged,
   onInspectFailure,
+  allowCompare = false,
   className,
 }: {
   run: WorkflowRunDetail;
@@ -56,6 +58,7 @@ export function RunHeader({
    */
   onRunChanged?: () => void;
   onInspectFailure?: (nodeId?: string) => void;
+  allowCompare?: boolean;
   className?: string;
 }) {
   const recordsBack = useRunRecordsBack();
@@ -144,6 +147,14 @@ export function RunHeader({
         </div>
 
         <div className="run-header-actions">
+          {allowCompare && !run.recoveryIssue && run.nodes.length > 0 && <Link
+            data-run-compare-entry
+            to={'/runs/' + encodeURIComponent(run.id) + '/compare' + (run.iteration?.parentRunId
+              ? '?baseline=' + encodeURIComponent(run.iteration.parentRunId) : '')}
+            className={buttonStyles({ variant: 'secondary', size: 'sm' })}
+            title="只读对比两次运行的任务结果与交付证据">
+            <GitCompareArrows className="size-3.5" aria-hidden="true" />运行对比
+          </Link>}
           {canStop ? (
             <Button
               variant="secondary"
