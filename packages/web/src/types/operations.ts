@@ -87,6 +87,8 @@ export interface AgentInterval {
   lane?: string;
   round?: number;
   speakerKind?: 'host' | 'member';
+  /** Live scheduler overlay only; a queued turn has not started a provider call yet. */
+  queue?: { queuedAt: string; reason: 'model' | 'total' };
   model?: string;
   reasoning?: ReasoningReceipt;
   error?: string;

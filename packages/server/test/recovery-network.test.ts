@@ -133,6 +133,108 @@ it('reconnects after deletion with only the tombstone and the other run’s orde
   }
 }, 20_000);
 
+it('keeps a queued meeting turn distinct across rooms, reconnect and slot admission', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'wo-meeting-live-'));
+  vi.stubEnv('AGENT_DATA_DIR', root);
+  vi.stubEnv('AGENT_RUNNER', 'mock');
+  vi.stubEnv('AGENT_WORKSPACE', 'temp');
+  const releases = new Map<string, () => void>();
+  const calls: string[] = [];
+  const { buildApp } = await import('../src/app.js');
+  const { app } = await buildApp({ logPath: join(root, 'events.jsonl'), logger: false, runner: {
+    async run({ runId, signal }, send) {
+      calls.push(runId);
+      send(JSON.stringify({ type: 'step_start', sessionID: 'ses_private_fixture' }) + '\n');
+      send(JSON.stringify({ type: 'text', part: { type: 'reasoning', text: 'private_fixture' } }) + '\n');
+      const output = JSON.stringify({ text: '公开答复：断网时保留草稿。' });
+      send(JSON.stringify({ type: 'text', part: { type: 'text', text: output } }) + '\n');
+      await new Promise<void>(resolve => {
+        releases.set(runId, resolve);
+        if (signal?.aborted) resolve();
+        else signal?.addEventListener('abort', () => resolve(), { once: true });
+      });
+      return { ok: true, exitCode: 0, output };
+    },
+  } });
+  try {
+    const base = await app.listen({ port: 0, host: '127.0.0.1' });
+    const post = async (path: string, data: object, method = 'POST') => {
+      const response = await fetch(base + path, { method, headers: { 'content-type': 'application/json', origin: base },
+        body: JSON.stringify(data), signal: AbortSignal.timeout(5000) });
+      const body = await response.text();
+      expect(response.ok, body).toBe(true);
+      expect(body).not.toContain('private_fixture');
+      return JSON.parse(body);
+    };
+    await post('/api/agents/model-pool', { total: 1, perModel: 1 }, 'PUT');
+    const create = async (title: string, agentId: string) => (await post('/api/meetings', {
+      workspaceRoot: root, title, agenda: '检查断网时保存行为', mode: 'manual', host: { agentId },
+      roles: [{ name: '验收', responsibility: '复核草稿', prompt: '', agentId }],
+    })).id as string;
+    const a = await create('持有名额', 'opencode'), b = await create('同模型候补', 'opencode');
+    const c = await create('其他模型候补', 'codex');
+    const invite = (id: string) => post('/api/meetings/' + id + '/invite', { role: '验收', text: '如何保留草稿？' });
+    const snapshot = async (id: string) => {
+      const response = await fetch(base + '/api/meetings/' + id, { signal: AbortSignal.timeout(5000) });
+      expect(response.headers.get('cache-control')).toContain('no-store');
+      const body = await response.text();
+      expect(body).not.toContain('private_fixture');
+      return JSON.parse(body);
+    };
+    await invite(a);
+    await vi.waitFor(() => expect(calls).toEqual([a]), { timeout: 4000 });
+    const cursor = (await catchUp(base)).at(-1)!.id;
+    await invite(b);
+    await invite(c);
+    await vi.waitFor(async () => {
+      expect((await snapshot(b)).turns[0]?.queue).toEqual({ reason: 'model', queuedAt: expect.any(String) });
+      expect((await snapshot(c)).turns[0]?.queue?.reason).toBe('total');
+    }, { timeout: 4000 });
+    expect((await snapshot(a)).turns[0].progress).toContain('公开答复');
+    expect((await snapshot(a)).turns[0]).not.toHaveProperty('queue');
+    const note = await post('/api/meetings/' + b + '/note', { text: '不能丢失草稿。' });
+    expect(note.turns[0].queue.reason).toBe('model');
+    expect(note.turns[0]).not.toHaveProperty('progress');
+    const activity = async (id: string) => (await app.inject('/api/agents/activity?runId=' + id)).json();
+    expect(await activity(b)).toMatchObject({ active: 0, pool: { waiting: [{ runId: b, nodeId: note.turns[0].id }] } });
+    const disk = (id: string) => readFile(join(root, '.workflow-orchestrator', 'meetings', id, 'meeting.json'), 'utf8');
+    expect(JSON.parse(await disk(b)).turns[0]).not.toHaveProperty('queue');
+    const missed = await catchUp(base, cursor);
+    expect(missed.filter(f => f.data.runId === b).map(f => f.data.raw?.type)).toEqual(
+      expect.arrayContaining(['agent.activity', 'meeting.updated']));
+    expect(JSON.stringify(missed)).not.toContain('不能丢失草稿');
+    const dropped = await post('/api/meetings/' + c + '/pause', {});
+    expect(dropped.turns[0].status).toBe('interrupted');
+    expect(dropped.turns[0]).not.toHaveProperty('queue');
+    releases.get(a)!();
+    await vi.waitFor(async () => {
+      expect(calls).toEqual([a, b]);
+      expect((await snapshot(a)).status).toBe('paused');
+      expect((await snapshot(b)).turns[0].progress).toContain('公开答复');
+    }, { timeout: 4000 });
+    expect((await snapshot(b)).turns[0]).not.toHaveProperty('queue');
+    expect((await activity(b)).active).toBe(1);
+    expect(await disk(a)).toContain('ses_private_fixture');
+    expect(JSON.stringify(await activity(a))).not.toContain('private_fixture');
+    await post('/api/meetings/' + a + '/note', { text: '补充结论。' });
+    const admitted = await catchUp(base, missed.at(-1)!.id);
+    expect(admitted.some(f => f.data.runId === b && f.data.raw?.type === 'agent.activity')).toBe(true);
+    releases.get(b)!();
+    await vi.waitFor(async () => {
+      const room = await snapshot(b);
+      expect(room.status).toBe('paused');
+      expect(room.messages.at(-1)).toMatchObject({ kind: 'agent', text: '公开答复：断网时保留草稿。' });
+    }, { timeout: 4000 });
+    expect(calls).toEqual([a, b]);
+  } finally {
+    for (const release of releases.values()) release();
+    app.server.closeAllConnections();
+    await app.close();
+    vi.unstubAllEnvs();
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 });
+  }
+}, 20_000);
+
 const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', windowsHide: true }).trim();
 const impl = (id: string, deps: string[]) => ({ id, title: id, type: 'implement', agentId: 'codex', dependsOn: deps,
   files: [id + '.txt'], deliverables: [{ path: id + '.txt', description: id }], acceptance: ['Inspect file'] });

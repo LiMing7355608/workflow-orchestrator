@@ -1,0 +1,78 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import type { AgentInterval, MeetingView } from '../src/types/operations';
+import { MeetingActivity, MeetingConnection, MeetingMessage } from '../src/components/meetings/MeetingChat';
+import { MeetingMembers } from '../src/components/meetings/MeetingWorkspacePanels';
+import { meetingTab, meetingTabs } from '../src/components/meetings/meeting-records';
+
+const time = '2026-12-01T13:34:11Z';
+const running: AgentInterval = {
+  id: 'first', runId: 'r', runTitle: '方案讨论', role: 'meeting', lane: '架构师', agentId: 'codex',
+  agentLabel: 'Codex', title: '独立评审', description: '', startedAt: time, status: 'running', progress: '不显示局部输出',
+};
+const queued: AgentInterval = { ...running, id: 'second', lane: '质检员', queue: { queuedAt: time, reason: 'model' } };
+const room = {
+  host: { agentId: 'codex' }, status: 'running', roles: ['架构师', '质检员'].map(name => ({ name, agentId: 'codex', responsibility: '核验草稿', prompt: '' })),
+} as MeetingView;
+
+describe('会议工作区', () => {
+  it('按工作顺序排列，角色未分配或未确认时先引导配置，保留用户指定入口', () => {
+    expect(meetingTabs.map(tab => tab.id)).toEqual(['roles', 'discussion', 'flow', 'review', 'adjudication', 'delivery']);
+    expect(meetingTab(null, null, { status: 'draft', roles: [] })).toBe('roles');
+    expect(meetingTab(null, null, { status: 'failed', roles: [] })).toBe('roles');
+    expect(meetingTab(null, null, { status: 'paused', roles: [] })).toBe('discussion');
+    expect(meetingTab(null, null, { ...room, status: 'failed' })).toBe('discussion');
+    expect(meetingTab(null, null, { ...room, status: 'organizing' })).toBe('roles');
+    expect(meetingTab(null, null, { ...room, rosterNeedsReview: true })).toBe('roles');
+    expect(meetingTab(null, null, room)).toBe('discussion');
+    expect(meetingTab('review', 'report', room)).toBe('delivery');
+    for (const tab of meetingTabs) expect(meetingTab(tab.id, null, { ...room, rosterNeedsReview: true })).toBe(tab.id);
+  });
+
+  it('只展示真实活跃、排队和主持活动，不推测未开始的主持调用', () => {
+    const host = { ...running, id: 'host', lane: '主席', speakerKind: 'host' as const };
+    const html = renderToStaticMarkup(<MeetingActivity visible organizing={false} intervals={[
+      host, queued, running, { ...running, id: 'bad', lane: '跳过', skipped: true },
+      { ...running, id: 'old', lane: '结束', finishedAt: time },
+    ]} onMonitor={() => {}} />);
+    expect(html).toContain('2 项处理中 · 1 项排队');
+    expect(html).toContain('主持人');
+    expect(html).toContain('等待模型名额');
+    expect(html).toContain('已收到输出片段');
+    expect(html).not.toMatch(/不显示局部输出|跳过|结束/);
+    const pending = renderToStaticMarkup(<MeetingActivity visible organizing={false} intervals={[]} onMonitor={() => {}} />);
+    expect(pending).toContain('等待下一项活动');
+    expect(pending).not.toContain('主持人');
+  });
+
+  it('排队在成员卡和状态栏单独显示，快照中断时不继续显示活动', () => {
+    const render = (stale: boolean) => renderToStaticMarkup(<MeetingMembers room={room} intervals={[running, queued]}
+      agents={[]} selected={null} stale={stale} onSelect={() => {}} />);
+    const roster = render(false);
+    expect(roster).toContain('1 项处理中 · 1 项排队');
+    expect(roster).toContain('data-queued="true" data-active="false"');
+    expect(roster).toContain('等待模型名额');
+    const frozen = render(true);
+    expect(frozen).toContain('状态待同步');
+    expect(frozen).not.toMatch(/data-queued="true"|data-active="true"|独立评审中|等待模型名额/);
+    const connection = renderToStaticMarkup(<MeetingConnection stale lastSuccessAt={Date.parse(time)} reload={() => {}} />);
+    expect(connection).toContain('会议更新中断');
+    expect(connection).toContain('上次读取');
+    expect(connection).not.toContain('事件流已连接');
+  });
+
+  it('保留角色、提案和复核证据，人工发言不冒充模型', () => {
+    const html = renderToStaticMarkup(<MeetingMessage divider message={{ id: 'm', kind: 'agent', at: time, speaker: 'role:架构师',
+      author: '架构师', text: '**先保存**，再同步。', phase: '复核', stance: '有异议', attempts: 2, requestId: 'req-1', round: 2 }} />);
+    expect(html).toContain('第 2 轮');
+    expect(html).toContain('<strong>先保存</strong>');
+    expect(html).toContain('有异议');
+    expect(html).toContain('本阶段调用 2 次');
+    expect(html).toContain('req-1');
+    const mine = renderToStaticMarkup(<MeetingMessage divider={false} message={{
+      id: 'h', kind: 'human', at: time, speaker: null, author: '负责人', text: '补充条件',
+    }} />);
+    expect(mine).toContain('data-author="human"');
+    expect(mine).not.toMatch(/调用明细|agent-brand-avatar|meeting-round-divider/);
+  });
+});

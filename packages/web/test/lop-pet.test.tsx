@@ -20,6 +20,15 @@ it('keeps the Lop smile accent exclusive to completion without replay on first v
   }
 });
 
+it('reserves the two decorative paws for the dock, not tiny agent badges or sleeping Lop', () => {
+  for (const state of ['idle','running','waiting','failed','completed','interrupted','pending'] as const) {
+    expect(renderToStaticMarkup(<AgentMood state={state} />)).not.toContain('lop-paws');
+    const face = renderToStaticMarkup(<AgentMood state={state} companion />);
+    expect(face).toContain('aria-hidden="true"');
+    expect(face.match(/<ellipse /g) ?? []).toHaveLength(['pending','interrupted'].includes(state) ? 0 : 2);
+  }
+});
+
 const run = { ...seedRuns[0]!, id: 'r/1', status: 'failed' as const };
 const call = { id: 'abc', runId: run.id, nodeId: 'n&1', agentId: 'opencode', finishedAt: '2026-01-01T00:00:00Z' };
 
