@@ -11,6 +11,7 @@ import { registerDiffComments, executionReviewEvents } from './diff-comments.js'
 import { retryPreview } from './retry-preview.js';
 import {RetryReceipts,registerRetryReceipts} from './retry-receipts.js';
 import { journalAttempts, registerAttemptHistory } from './attempt-history.js';
+import { registerRunComparison } from './run-comparison.js';
 import { registerNodeDialogueRoutes } from './node-dialogue.js';
 import { sessionControls } from './session-controls.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -1697,6 +1698,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   });
 
   registerAttemptHistory(app, store, artifactsFor, id => findAgent(id,catalog), runnerMode !== 'real' && !options.runner);
+  registerRunComparison(app, store, runIdSchema);
   const nodeDialogues = registerNodeDialogueRoutes(app, {
     store, runner, getCatalog: () => catalog, scratchRoot, simulated: runnerMode !== 'real' && !options.runner,
     isDeleting: (id) => deletingRuns.has(id),

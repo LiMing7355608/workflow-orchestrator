@@ -52,6 +52,23 @@ const previewCopy='<link rel="stylesheet" href="./layout.css"><main><h1>巡点�
 const previewCss='h1 { color: #234578 }';
 let previewCommit='';
 
+const compareBase='run-desktop-compare-v1', compareCurrent='run-desktop-compare-v2';
+const compareTask=(id,title)=>({...nodes.core,id,title,dependsOn:[],files:[]});
+const compareBefore={stable:compareTask('stable','同一任务的执行变化'),old:compareTask('old','仅基准的任务')};
+const compareAfter={stable:compareTask('stable','同一任务的执行变化'),next:compareTask('next','仅本次的任务')};
+const compareFixture=(id,planned,iteration)=>({type:'run.created',at,runId:id,run:{id,
+  title:id===compareBase?'隔离验收 · 基准运行':'隔离验收 · 本次运行',
+  goal:'核对两次运行记录',summary:'运行对比测试夹具',specVersion:'v1',createdAt:at,frozenAt:at,stage:'execute',
+  nodeOrder:Object.keys(planned),nodes:planned, ...(iteration?{iteration}:{})}});
+const comparisonEvents=[
+  compareFixture(compareBase,compareBefore),
+  ...Object.keys(compareBefore).map(nodeId=>({type:'node.completed',at,runId:compareBase,nodeId})),
+  {type:'run.completed',at,runId:compareBase},
+  compareFixture(compareCurrent,compareAfter,{parentRunId:compareBase,baseCommit:'e'.repeat(40),generation:2}),
+  {type:'node.failed',at,runId:compareCurrent,nodeId:'stable',reason:'隔离夹具：失败结果'},
+  {type:'node.completed',at,runId:compareCurrent,nodeId:'next'},
+];
+
 const archiveRun='run-desktop-delivery-library';
 const archiveCommit='e'.repeat(40);
 const archiveRevision='9ac04fb4-ed12-4023-987d-ff1000000001';
@@ -73,7 +90,7 @@ const archiveEvents=[
  {type:'node.failed',at,runId:archiveRun,nodeId:'candidate',reason:'候选件不属于正式交付'},
 ];
 await writeFile(join(data,'events.jsonl'),[
- ...(process.argv.includes('after') ? archiveEvents : []),
+ ...(process.argv.includes('after') ? [...archiveEvents,...comparisonEvents] : []),
  {type:'run.created',at,runId:longId,run:{id:longId,title:'长链与跨层依赖验收',summary:'15 节点 · 30 条真实依赖',goal:'核验分层、主链和跨层依赖',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(layeredNodes),nodes:layeredNodes}},
  ...['step1','step2','step3','step4'].map(nodeId=>({type:'node.completed',at,runId:longId,nodeId})),
  ...['step5','step6','step8'].map(nodeId=>({type:'node.failed',at,runId:longId,nodeId,reason:'隔离验收：并行分支失败样例'})),
@@ -1607,6 +1624,32 @@ if (process.argv.includes('after') && process.env.WORKFLOW_CANVAS_CAPTURE_ONLY !
     console.log('UI_PAGE_OK artifact-workbench-pinned-git-code-preview-review');
   } catch(err) { failures.push('artifact workbench: '+err.message); }
 
+
+  try {
+    await cdp('Page.navigate',{url:base+'/runs/'+compareCurrent+'?view=graph'});
+    const entry='[data-run-compare-entry]';
+    await until(()=>has(entry),'new read-only comparison is not reachable from run detail');
+    assert(await evaluate('document.querySelector('+JSON.stringify(entry)+')?.getAttribute("href")==='+JSON.stringify('/runs/'+compareCurrent+'/compare?baseline='+compareBase)));
+    assert(await click(entry));
+    const ready='[data-run-comparison] [data-comparison-state="ready"]';
+    await until(()=>has(ready),'recorded parent did not load in comparison');
+    const row=(id,match)=>'[data-comparison-row="'+id+'"][data-comparison-match="'+match+'"]';
+    for(const test of [['stable','changed'],['old','removed'],['next','added']])
+      assert(await has(row(...test)),'missing comparison row '+test.join(':'));
+    await viewport(720,800);
+    await until(()=>evaluate('innerWidth===720'),'compare compact viewport not active');
+    assert(await noOverflow(),'run comparison overflowed compact window');
+    assert(await click('[data-comparison-swap]'));
+    await until(()=>has(row('old','added')),'swapping scope did not swap before/after changes');
+    assert(await has(row('next','removed')));
+    assert(await evaluate('location.pathname==='+JSON.stringify('/runs/'+compareBase+'/compare')));
+    await cdp('Page.navigate',{url:base+'/runs/'+compareCurrent+'/compare?baseline='+graphId});
+    const unavailable='[data-run-comparison] [data-comparison-state="unavailable"]';
+    await until(()=>has(unavailable),'unrelated historical ID was not rejected');
+    assert(!(await has(ready+', [data-comparison-row]')),'unrelated link showed comparison facts');
+    console.log('UI_PAGE_OK run-comparison-related-version-swap-and-unavailable');
+  } catch(err) { failures.push('run comparison: '+err.message); }
+  finally { await cdp('Emulation.clearDeviceMetricsOverride'); }
   try {
     await cdp('Page.navigate',{url:base+'/runs/'+toolAuditRun+'?view=events'});
     await until(()=>has('[data-event-tools]'),'event stream tool view missing');
