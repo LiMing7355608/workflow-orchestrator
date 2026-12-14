@@ -1,23 +1,18 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { moveNavigationMarker } from './nav-motion';
 import { BrandMark } from './BrandMark';
-import { Activity, CircleCheck, CirclePause, FilePenLine, Hand, Inbox, OctagonAlert, Pin, Plus, Search, UserRound } from 'lucide-react';
+import { Inbox, Pin, Plus, Search, UserRound } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { buttonStyles } from '../ui/Button';
 import { cn } from '../../lib/cn';
 import type { WorkflowRunSummary } from '../../types/workflow';
-import { matchesNavigation, navigation } from './navigation';
+import { matchesNavigation, navigation, recentStatus } from './navigation';
 
 import { fetchRuntime } from '../../lib/api';
 import { useIdentity } from '../../lib/identity-store';
 import { useApiResource } from '../../lib/use-api';
 import '../home/workbench-design.css';
 import './navigation-chrome.css';
-
-const recentStatus = {
-  running: [Activity, '运行中'], waiting_for_boss: [Hand, '待处理'], failed: [OctagonAlert, '失败'],
-  completed: [CircleCheck, '已完成'], paused: [CirclePause, '已暂停'], draft: [FilePenLine, '草稿'],
-} as const;
 
 export function SidebarSession({ companion }: { companion?: React.ReactNode }) {
   const actor = useIdentity((state) => state.actor);

@@ -1,4 +1,9 @@
-import { Bot, Files, History, LayoutDashboard, SlidersHorizontal, UsersRound } from 'lucide-react';
+import { Activity, CircleCheck, CirclePause, FilePenLine, Hand, OctagonAlert, Bot, Files, History, LayoutDashboard, SlidersHorizontal, UsersRound } from 'lucide-react';
+
+export const recentStatus = {
+  running: [Activity, '运行中'], waiting_for_boss: [Hand, '待处理'], failed: [OctagonAlert, '失败'],
+  completed: [CircleCheck, '已完成'], paused: [CirclePause, '已暂停'], draft: [FilePenLine, '草稿'],
+} as const;
 
 export const navigation = [
   { label: '工作流程', items: [
