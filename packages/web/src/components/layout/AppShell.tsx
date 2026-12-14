@@ -1,3 +1,4 @@
+import { LopPet } from './LopPet';
 import { BrandMark } from './BrandMark';
 import { Suspense } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
@@ -68,6 +69,7 @@ export function AppShell() {
             <Outlet />
           </Suspense>
         </main>
+        <LopPet />
         <WorkspaceShortcuts {...shortcuts} />
         <GlobalInbox data={inbox} state={drawer} reload={runList.reload} />
       </div>

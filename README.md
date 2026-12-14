@@ -1,158 +1,173 @@
 # Workflow Orchestrator
 
-Workflow Orchestrator 是第二组开发的通用、可定制软件工程工作流原型。输入产品想法或设计规格，设计 Agent 可逐轮澄清需求，PM Agent 将规格拆成带依赖、交付路径和验收条件的开发任务。编排器校验后生成可视化 DAG（有向无环图），用节点表示任务，用连线表示执行依赖。
+![Lop 举着笔核对计算器：200 加 10%，要交付的是 220，不是 200.1。](docs/showcase/lop.svg)
 
-**需求访谈 → PM 任务拆解 → 编排图与人工确认 → 实现、审查和交付**
+**一款在本机运行的多 Agent 软件开发工作台。** 把想法交给不同角色讨论，确认任务图，再让编程 Agent 分头实现。你可以随时打开一个节点，查它在等谁、改了哪些文件，以及谁验收了哪个版本。
 
-已有明确规格时可以直接进入 PM 拆解。确认任务草案后，执行 Agent 在各自的 Git 工作区中完成任务，经过审查和审批后集成交付。
+[快速开始](#快速开始) · [跟着做一个计算器](#跟着做一个计算器) · [接入模型](#接入模型) · [排查中断](#排查中断) · [开发与打包](#开发与打包)
 
-- 设计基线：[docs/design/第二组设计文档.md](docs/design/第二组设计文档.md)
-- 需求确认过程：[docs/requirements/第二组-软件工程项目需求确认工作流.md](docs/requirements/第二组-软件工程项目需求确认工作流.md)
+## 两个都能启动的计算器，你会交付哪一个？
 
-- 迭代记录：[中文提交记录](docs/COMMIT_HISTORY_ZH.md)
+假设产品经理说：「商品 200 元，加收 10% 服务费。」用户在计算器里依次按下 **200 → + → 10 → % → =**。
 
-## 目录结构
+| 交付包 | 进程退出码 | 屏幕读数 | 符合这条需求吗？ |
+| :--- | :---: | ---: | :--- |
+| A，把百分号换成小数 | 0 | 200.1 | 不符合。它算的是 200 + 0.1。 |
+| B，以原价为基数计费 | 0 | 220 | 符合。服务费是 20 元。 |
 
-```text
-.
-├── apps/desktop/      # Electron 桌面端与打包脚本
-├── packages/
-│   ├── core/          # 图调度、节点状态机、事件总线、worktree 管理
-│   ├── planner/       # Planner 调用与 DAG schema 校验
-│   ├── server/        # Fastify HTTP 服务、SSE、REST
-│   └── web/           # React + React Flow 监督看板
-├── tests/             # 跨包端到端测试（vitest）
-├── docs/
-│   ├── requirements/  # 需求确认工作流与需求材料
-│   ├── design/        # 设计文档与架构决策
-│   ├── diagrams/      # 架构图、流程图源文件
-│   ├── meetings/      # 会议记录
-│   └── reports/       # 阶段报告、周报
-├── scripts/           # 演示、数据初始化等辅助脚本
-├── data/              # 本地开发与回放数据（不入库）
-└── .github/workflows/ # CI
-```
+这组对照来自仓库的[黑盒验收测试](packages/server/test/project-launch.test.ts)。**程序能启动、Agent 说完成、用户验收通过，是三件不同的事。** 这个项目把它们分开记录，让你可以沿着同一张图找到证据。
 
-每个 package 内部统一为 `src/`（源码）+ `test/`（单元测试）。
+![Windows 桌面端任务图：百分比运算与数字键盘并行，交互和验证分支汇入审查与人工验收。](docs/showcase/graph.png)
 
-## 从想法到任务图
-
-- **规格访谈**在「新建运行」中进行。填入产品想法和目标目录，选择设计 Agent 和模型，再逐轮回答带建议的问题。切换页面后，可从「运行记录」继续未完成的访谈。遇到需要讨论的规格问题，可以发起多 Agent 会议并将方案纳入访谈。生成的规格可直接排版阅读、看源文或下载 Markdown。检查规格后，点击「确认规格并开始拆解」。已有规格可选「直接使用规格」。访谈方式参考 [grill-me](https://github.com/mattpocock/skills/blob/main/skills/productivity/grill-me/SKILL.md) 和 [grilling](https://github.com/mattpocock/skills/blob/main/skills/productivity/grilling/SKILL.md)。
-- **PM 拆解与核对**生成交付路径、验收条件和任务依赖。确认草案前可进入「临时编辑」，拖拽卡片调整画布位置，修改任务名称、说明和依赖。保存后校验结构和依赖，提交确认后才派发。DeepSeek Harness 在规划时直接回复任务图 JSON，由编排器校验和保存。重试原因可在事件流中查看。
-- **模型并发与交付验收**在「Agent 工作台 → 全局模型并发」设置跨运行的调用上限。在「新建运行 → 验收用例卡」核对 JSON 路径、数组数量及整数合计。服务在实现节点发布 Git 提交后意外退出时，可在检查点校验通过后接着交付。详见[配置与复验示例](docs/architecture/resources-and-recovery.md)。
-- **调度队列**在确认前预览首批可派发任务。运行时到「任务拆解」查看谁正在占用名额、哪个路径有写入冲突、哪些任务需要等到下一批。点任务名可定位节点。独立实现任务释放名额后，编排器会重新检查依赖，提前启动符合条件的任务。详见[调度设计、项目对比与复现实验](docs/architecture/dispatch-and-comparison.md)。
-- **流程对话**分为总控与产品经理、工程师、审查员三个角色。可查看角色调用和回复，并把建议带到总控发送。总控用于补充要求、重新拆解及调整尚未开始的任务。节点详情提供时间线、交付与控制操作。
-- 「任务拆解」可按依赖层展开，查看计划文件、验收条件和已落盘的文件。「编排图」支持定位正在执行或待审批的节点，放大、缩小、全屏以及在画布上展开卡片。活动连线关联真实执行状态，节点显示开始、结束和停止时间。
-- **运行监控**位于单次运行的「Agent 监控」页。左侧 Agent 的任务行与中央同一任务的端口对应。中央产物汇总和任务报告各有一个出口，连到右侧落盘产物和报告。活动调用的虚线缓慢流动，悬停任务可突出关联。底部时间轴按 Agent 展示调用、审批等待与异常。总控对话、运行概览与协作黑板可从监控页顶部打开。
-- **协作黑板**用于查看和发布项目决定。实现和审查 Agent 在开始执行时取得最近的共享消息和自己的续跑摘要，可以用 `BLACKBOARD:` 在最终答复中分享决定、问题或结果。续跑摘要按运行、Agent 工具和节点分开。
-- **Agent 工作台**汇总进行中的任务和客户端。在「模型设置」可接入 OpenAI Chat Completions 或 Anthropic Messages 接口，读取模型目录并发送独立的短回复检查。高级参数控制单次时限、输出 Token 上限和流式输出。自定义接口可用于规格访谈、会议、任务拆解和文本审查。 模型设置含 Gemini、Kimi、MiMo、DeepSeek、百炼 Qwen、GLM、MiniMax 和 OpenRouter 的可选预设；[Agent 接入与流式能力](docs/AGENT_INTEGRATION_MATRIX.md)列出本机客户端和接口的区别。
-- Windows 桌面版可以检测 OpenCode Desktop 内置的 CLI。腾讯客户端在「Agent 工作台 → 客户端」显示为 **CodeBuddy CLI**，安装 `@tencent-ai/codebuddy-code` 后用 `codebuddy` 的 `/login` 登录。「仅安装」表示已发现 CLI，点击「测试调用」收到模型回复后会显示「可直接调用」。进入管理页或点击「重新探测」会读取当前版本。版本变化后可重新测试。启用开关会应用到新建运行和会议的 Agent 选择。 [OpenCode CLI 文档](https://opencode.ai/docs/cli/commands/) · [CodeBuddy CLI 安装](https://www.codebuddy.cn/docs/cli/installation)
-- OpenCode 和 CodeBuddy CLI 的模型选择器读取本机模型目录，支持刷新、搜索和填写模型 ID。OpenCode 会读取所选项目可用的提供商和模型，CodeBuddy 会读取当前 CLI 支持的模型。
-- **运行记录**可单独删除规格访谈聊天，也可删除运行及其产物。删除时会同步清理编排器记录的受支持本地 CLI 会话。运行中的任务需要先停止，访谈可以在删除时取消当前轮。会议列表、会议详情和访谈的关联会议区可删除会议记录、发言与方案文件。
-
-运行记录位于目标工程的 `.workflow-orchestrator/`。新运行的产物自动保存到目标工程的 `workflow-output/<项目名>/`，同名项目自动区分。历史运行沿用原目录。两个目录都由 Git 本地忽略规则排除。
-
-- `runs/<运行 ID>/` 下有访谈记录、确认规格 `spec.md`、任务草案 `plan-draft.json`、确认后的任务图 `plan.json`、事件日志、节点 diff 和 `memory/`。交付文件按运行保存到 `workflow-output/` 下。新运行中，节点已完成的文件在 `任务交付/<节点名>/<版本>/`，失败或中断后已写出的待验收文件在 `恢复草稿/<节点名>/<版本>/`，审批合并后的成品在 `集成成品/V1/` 等版本目录。目录可以在「任务拆解」中直接查看或复制，ZIP 可另行下载。
-- **自动分配角色**由主持模型拟定角色定位、职责和人格提示词，预留客户端和模型。用户可以逐个配置 CLI、接口和模型，也可以将同一模型分配给多个角色。每个角色有独立会话和工作目录。
-- **思考深度**从选定模型的能力读取。支持 Codex 原生档位、OpenCode 变体、CodeBuddy 会话档位、DeepSeek ACP 协商设置以及 Claude Code SDK 报告的档位。自定义 API 可读取供应商声明的档位。仅提供对话接口的服务可在「模型设置 → 高级参数」为指定模型配置档位和请求格式。可固定深度或由系统自适应选择，自动模式下 Agent 可针对具体难点申请一次升档，调用记录会显示档位和依据。
-- **会议研判**按独立评审、关键争议、方案修订、差异复验和交付判定推进。成员先依据同一材料分别评审，主持人归并重合意见。一次研判集中调查最多四项关键争议，优先处理阻断项，差异复验只检查关联任务。后续研判可复用无关争议的复验结果。交付依据是任务的验收步骤、证据以及关键争议的处理情况。会议没有总时长和总调用次数限制，人工可暂停、继续或补充要求。本机 CLI、ACP 和 SDK 的实现任务跟随实际进程或会话：监听可公开的事件；超过默认五分钟未见进展只提示检查，不因静默自动停止。只能在结束时输出的客户端会明确标注。进程退出、用户停止和服务返回超时分别记录；规划、审查和单次 API 请求仍按各自的配置处理。
-- **会议工作区**把成员状态、讨论时间线和议题证据放在同一页。正文按 Markdown 阅读，长回复可展开。选中成员后可邀请定向回答。格式错误有一次定向修复机会，时间线区分格式问题、接口超时、断开和主动中断。
-- **人工裁决**在专用标签页展示待确认问题、依据和可编辑的推荐。存在阻断项时按现有材料落盘有条件方案，并保留受影响的任务。补充裁决后可继续研判相关争议。达到交接条件的方案可在会议详情或规格访谈中采纳。
-- `meetings/<会议 ID>/solution.md` 是可独立阅读的完整方案，包含范围、流程、实现步骤、交付文件、依赖、验收操作及预期结果。点击「用方案新建运行」可带入完整规格、预填目录，并按需要选择独立的实验目录。仍有待确认条件时，可用当前规格试运行，由 PM 先拆出可验证的实验，确认任务草案后再派发。正文纳入 PM 的 `spec.md`，结构化任务与证据保存在 `meeting-handoff.json`。
-
-会议的独立评审参考 [Agora 的独立核对](https://github.com/xbiba/agora)，关键分歧的分流参考 [Consensus 的 Double Crux](https://github.com/hherb/consensus)，争议证据账本参考 [Critical Debater](https://github.com/xwxga/critical-debater)。复核依据来自会议议题、用户提供的材料、人工裁决和角色评审。
-
-### 复用工作流模板
-
-运行完成后，在运行详情点「另存为工作流模板」。模板是本地独立的结构快照，保存任务标题、说明、依赖、工程相对交付文件和验收条件，不携带旧运行目录、Agent、审批、会话或执行记录。在「新建运行 → 工作流模板」选用，填写本次目标，重新选择目录和角色；系统直接生成可编辑草案，不会先调用 Agent。确认草案后才执行，不会改变源运行或模板。想更新模板，完成新运行后另存一份。
-
-### 交付按版本核验
-
-实现节点成功发布后，事件记录确切的 Git 提交；审查、人工审批和审批转交都保留各自核对的上游提交。节点详情的「交付版本凭据」可以看清所验收的版本。严格交付流程若发现当前实现缺少对应版本的审查或审批，合并前会明确阻断。执行与合并在更新工作区前也会比对已发布提交，不会把变更后的分支引用误当成此前核对的版本。旧历史缺少凭据时仍可读取；不补写不存在的历史证据。
-
-设计参考 [dsh Visual Workflow](https://github.com/GZX2211/dsh-Visual-Workflow) 的画布与运行事实联动、[Argo Workflows](https://argo-workflows.readthedocs.io/en/latest/enhanced-depends-logic/) 的显式依赖条件。这里把通用工作流的检查落实到代码交付的 Git 版本，不迁移现有调度引擎。通过审查和审批证明的是「谁确认了哪个版本」，不替代项目测试本身。
-
-工作台、配置、会议和历史共用设计令牌和基础控件。窄窗口使用带文字的导航，长发言、评审和时间轴可在各自区域滚动。见 [设计系统](docs/DESIGN_SYSTEM.md) · [审计报告](docs/UI_AUDIT_REPORT.md) · [整改日志](docs/UI_REDESIGN_CHANGELOG.md) · [浏览器验收和截图](docs/UI_ACCEPTANCE_REPORT.md)。
-- `worktrees/<运行 ID>/` 下是实际执行目录和集成工作区。显式配置的 `AGENT_WORKTREE_DIR` 有优先级。
-- 应用的数据根保存运行位置索引，早期版本的旧日志仍可读取。删除运行会清理本轮创建的文件和工作区，并保留已并入正式分支的代码和在其他工作区签出的分支。
-
-## 技术栈
-
-| 层 | 选型 |
-|---|---|
-| 运行时 | Node.js 20+、pnpm workspace |
-| 语言 | TypeScript 5.x（严格模式） |
-| 后端 | Fastify、Zod、SSE |
-| 持久化 | 分片 JSONL 事件日志与 Git 产物 |
-| 进程与 Git | Node.js child_process、Git 2.38+ |
-| 前端 | React 18 + Vite、React Flow、Zustand、Tailwind CSS |
-| 测试 | Vitest |
+*图中是 Windows 桌面端的隔离回放。任务、角色、时间和用量均为演示数据，和上面的黑盒测试是两套独立示例，不代表真实模型的性能。*
 
 ## 快速开始
 
-需要 Node.js 20 及以上、Git 2.38 及以上，以及项目声明的 pnpm 版本。安装并登录本地 CLI Agent，例如 Codex CLI，然后启动编排器。
+准备 **Node.js 20+、Git、pnpm 10.15.0**。使用 Git 2.38 或更新版本更方便。已有源码可以跳过前两行；以下命令针对当前版本；如果正在预览功能分支，克隆后请先切换到对应分支。没有 pnpm 时，可先用已安装的 Corepack 执行 `corepack enable`，或自行安装对应版本的 pnpm。
 
 ```bash
-corepack enable
+git clone https://github.com/LiMing7355608/workflow-orchestrator.git
+cd workflow-orchestrator
 pnpm install --frozen-lockfile
-pnpm local
+pnpm demo
 ```
 
-打开 [本地看板](http://localhost:5173)，点击「新建运行」，输入需求并选择目标仓库和执行 Agent。服务会探测 PATH 中的 CLI，macOS 也可以使用 ChatGPT 应用自带的 Codex CLI。只有一个 Agent 时，规划、实现和审查可以使用同一个 CLI 的不同会话。
+打开 [http://127.0.0.1:5173](http://127.0.0.1:5173)。首次启动需要构建，前端占用 `5173`，后端占用 `3000`。如果端口已占用，请先关闭相应实例。
 
-实现节点在独立的 Git worktree 内写入文件。审批和合并完成后，请查看运行详情中的 `run/<运行ID>` 分支。默认目标仓库是 `data/local/project`，可在新建运行页面改为本机项目路径。后端端口为 3000，前端端口为 5173。
+- **先逛一圈**：演示模式使用模拟执行器，不需要给模拟 Agent 配置模型密钥。点右上角 **Lop → 新建运行** 看操作步骤。回放不会凭空生成上面那张计算器任务图。
+- **想先验证 220**：在另一终端的仓库根目录运行下方测试。它使用两份本地测试包，不调用模型。输出里的 `intentionally-wrong` 应为 `verified: false`，`correct` 应为 `verified: true`。
+- **准备接真实 Agent**：按 `Ctrl+C` 结束演示，按照[接入模型](#接入模型)准备客户端，再用 `pnpm local` 启动。真实请求可能计费，首次试运行建议选空目录。
 
-`pnpm demo` 启动回放模式，使用单独的 `data/demo`。
-
-## 常用命令
-
-| 命令 | 说明 |
-|---|---|
-| `pnpm local` | 构建并启动真实 Agent 模式，数据保存在 `data/local` |
-| `pnpm demo` | 构建并启动回放演示，演示数据放在 `data/demo` |
-| `pnpm dev` | 并行启动 API 服务与前端 |
-| `pnpm dev:server` | 只启动后端（tsx watch） |
-| `pnpm dev:web` | 只启动前端（Vite） |
-| `pnpm build` | 构建全部 package |
-| `pnpm typecheck` | 全仓库类型检查 |
-| `pnpm test` | 运行各 package 单元测试与 `tests/` 集成测试 |
-| `pnpm test:e2e` | 只运行 `tests/` 端到端测试 |
-
-### Windows 本机桌面同步
-
-在仓库根目录运行以下命令，构建并更新日常使用的桌面目录。关闭该目录里运行的应用后再同步。
-
-```powershell
-.\scripts\sync-desktop.ps1 -Destination 'D:\projects\WorkflowOrchestrator-win32-x64'
+```bash
+pnpm --filter @orchestrator/server exec vitest run test/project-launch.test.ts -t "a black-box acceptance oracle"
 ```
 
-脚本暂存并校验新包，替换安装目录时会保留上一版作为备份。本机设置和运行索引默认位于用户目录的 `.workflow-orchestrator`，工程产物各自保存在运行选择的目标目录。
+> **目录要自己选。** 演示和真实模式的服务日志分别使用 `data/demo` 和 `data/local` 下的目录；它们不是默认交付目录。新建运行需要指定目标工程，除非启动环境已预设 `AGENT_TARGET_DIR`。请使用你有权限修改的目录；非 Git 工程可能会被初始化为 Git 仓库。
 
-### macOS 桌面打包
+## 跟着做一个计算器
 
-在目标架构的 Mac 上使用 Node.js 20 和 pnpm 10.15.0。Apple Silicon 使用 arm64 版 Node，Intel Mac 使用 x64 版。
+### 1 · 先把“算对”写清楚
+
+在「新建运行」里粘贴这段需求。有明确规格就用「直接使用规格」；还在想功能边界，可以先做规格访谈。
+
+> 做一个可离线打开的网页计算器。请交付 index.html、计算逻辑和自动化测试。加减百分数时，以第一个操作数为基数。验收时按键输入 200 + 10% 应得到 220，200 − 10% 应得到 180。再检查清空后能否从零重新计算。请写明如何运行测试。
+
+如果团队对百分号有不同理解，先到「会议协作」让成员独立评审。打开争议的「查看依据」，核对发言和材料，再写下裁决。「议题背景」仅表示最初需求，不能当成新的实验证明。方案明确后，可用它新建运行。
+
+### 2 · 让能并行的任务并行
+
+PM 根据规格生成草案。确认前，检查每张卡片的负责人、写入路径、依赖和验收条件。上图里，计算逻辑与键盘可以分别做；接入按键前，两边要先完成。若两个角色都要改同一个文件，先调整分工，或让调度器等待写入冲突解除。
+
+任务草案确认后才派发实现工作。运行中点「任务拆解」看等待原因；点「编排图」查上下游，双击节点打开详情。成功的流程还能另存为模板，复用任务结构，不带走旧审批、会话和工作目录。
+
+### 3 · 看见谁在忙，也看见谁在等
+
+![Agent 监控回放：从左侧成员定位中央任务，再检查右侧产物及尚未验证的项目。](docs/showcase/monitor.png)
+
+读这张图可以从右边开始：**任务进度 6/6，交付验证却还有 4 项未验证。** 这正是需要继续核对的地方。顺着任务回看左侧 Agent，定位调用时间轴，再到事件流搜索相关任务或只看异常。顶部 Token 数字只汇总已上报的数据，缺失值不按零计算。
+
+| 你想知道 | 打开这里 | 优先核对 |
+| --- | --- | --- |
+| 为什么任务没动？ | 任务拆解 → 队列 | 上游依赖、写入冲突、并发名额 |
+| 这一轮改了什么？ | 节点详情 → 交付版本 | 发布提交、差异、之前的尝试 |
+| 想让审查员再看一次？ | 角色对话 / 交付审查 | 说明具体版本、问题与预期结果；确认交接不等于已经修复 |
+| 哪些事在等我？ | 全局待处理 | 草案、会议裁决、审批与验收问题 |
+
+**右下角的 Lop 有话说。** 工作台内的小桌宠会提醒待办和已记录的任务调用失败。点提醒可以去看待处理事项或对应运行的事件流，气泡不展示原始日志。编辑内容、窗口太小或打开对话框时，它会让出位置。它只负责提醒，不会调用模型、代你审批或擅自重跑。
+
+### 4 · 别用“文件存在”代替验收
+
+先运行交付物，再检查行为。计算器要真正按键看结果；若交付的是 JSON 报表，则可以给「验收用例卡」配置字段类型、数组数量和整数合计。[这里有一份能照着复验的订单示例](docs/architecture/resources-and-recovery.md)。
+
+审查和审批要对应当前发布的 Git 提交。改动后要复核新版本，不能拿旧截图给新版本当证明。运行结束后，从「查看交付」检查产物；严格交付流程要求相应版本的凭据，**不会据此替你把代码推到远端主分支**。
+
+## 接入模型
+
+| 手里有什么 | 在哪里设置 | 可以做什么 |
+| --- | --- | --- |
+| 本机已安装的编程客户端 | Agent 工作台 → 客户端 | 依客户端能力执行任务、写工作区、上报工具状态。先在终端登录，再探测、启用并测试调用。 |
+| 服务地址、API 密钥、模型 ID | 模型设置 → 网页 API | 规格访谈、会议、规划和文本审查。支持 OpenAI Chat Completions 或 Anthropic Messages 兼容接口；单有一个聊天接口不会赋予本机写文件能力。 |
+
+本机接入包括 Codex、Claude Code、OpenCode、CodeBuddy、Gemini CLI 等。不同客户端可提供的流式输出、会话恢复和思考深度不同，详见[接入能力矩阵](docs/AGENT_INTEGRATION_MATRIX.md)。只有一个可用客户端时，可以给不同角色分配同一客户端的不同会话。
+
+<details>
+<summary><strong>第一次接网页 API？展开看 Lop 的四步手册</strong></summary>
+
+![Lop 操作手册：选择服务商、填写连接信息、指定默认模型、验证并保存。](docs/showcase/help.png)
+
+Base URL 要填服务商文档给出的接口地址，不是聊天网页。测试连接可能计费；保存配置不等于测试通过。需要更换协议或服务地址时重新填写密钥。Windows 桌面版使用当前系统账户保护密钥，独立 Web 服务的存储方式不同，详见[桌面密钥说明](docs/architecture/desktop-provider-key-storage.md)。
+
+</details>
+
+## 排查中断
+
+假设执行者已经写好了 `index.html`，但回执还没送到，CLI 就退出了。立刻重跑，可能覆盖刚才的工作。
+
+1. **看事件**：在「事件流」搜索任务，核对进程退出、连接中断、主动停止或接口超时。没有公开输出不等于卡死，进程还在也不等于模型已交付。
+2. **看文件**：对已记为失败的 Git 实现节点，点「核对失败节点 → 预览重跑」。预览只读检查声明范围内的产物，包括 Git 忽略项。未发现未提交变更时，也要检查文件是否已经提交。
+3. **再决定**：存在冲突或无法完整核验时先处理原因，再刷新；文件变过就重新预览。旧任务可能没有声明范围。手动暂停后的「继续」和这里的单节点重跑是不同操作。
+
+中断后先看「操作回执」，不要因为页面没收到响应就重复提交。更多边界见[调用存活判断](docs/architecture/agent-call-liveness.md)和[交付证据](docs/architecture/evidence-first-delivery.md)。
+
+<details>
+<summary><strong>数据和成品保存在什么地方？</strong></summary>
+
+目标工程中的 `.workflow-orchestrator/` 用于保存项目运行记录；`workflow-output/<项目名>/` 存放可交付内容。按运行阶段，可能看到：
+
+- **任务交付**：各节点成功发布的版本。
+- **恢复草稿**：中断或失败后保留的待验收文件，不能直接当正式交付。
+- **集成成品**：经审批、合并后的版本，例如 `V1/`。
+
+历史项目可能沿用早期路径。删除运行前请阅读清理预览，确认是否还需要保留产物和本机会话。Git worktree 用于隔离不同改动，不是操作系统安全沙箱。
+
+</details>
+
+## 开发与打包
+
+| 入口 | 实现 |
+| --- | --- |
+| [桌面壳](apps/desktop/) · [前端](packages/web/) | Electron、React、Vite 与 React Flow；桌面和浏览器共用主要工作流界面 |
+| [本地服务](packages/server/) | Fastify 接收操作，SSE 推送公开事件；管理 Git 工作树、运行日志与交付 |
+| [任务规划](packages/planner/) · [调度核心](packages/core/) | 校验任务图，按依赖和状态推进，处理审查、暂停与人工审批 |
+| [集成测试](tests/) · [桌面验收](scripts/verify-desktop-design.mjs) | 跨包回归、隔离页面与窗口交互检查 |
+
+```bash
+pnpm build
+pnpm typecheck
+pnpm test
+```
+
+`pnpm dev` 同时启动前后端；`pnpm dev:web` 和 `pnpm dev:server` 可分开调试。只跑跨包测试用 `pnpm test:e2e`。构建依赖包后再进行类型检查，和[仓库 CI](.github/workflows/ci.yml)的顺序一致。
+
+<details>
+<summary><strong>Windows / macOS 桌面运行和打包</strong></summary>
+
+在完成依赖安装与 `pnpm build` 后，运行 `pnpm desktop` 启动桌面开发版。运行 `pnpm desktop:make` 在 `apps/desktop/out/` 生成当前系统的本地包，首次可能需要联网下载 Electron。
+
+Windows 更新安装目录前先退出应用。[同步脚本](scripts/sync-desktop.ps1)要求目标是仓库外的 `WorkflowOrchestrator-win32-x64` 目录；使用前先检查其备份和替换策略。
+
+macOS 请用目标架构的 Node.js。遇到依赖通过 SSH 下载却没有 GitHub SSH 密钥时，可为这一次安装改用 HTTPS：
 
 ```sh
 GIT_CONFIG_COUNT=1 \
 GIT_CONFIG_KEY_0=url.https://github.com/.insteadOf \
 GIT_CONFIG_VALUE_0=git@github.com: \
 pnpm install --frozen-lockfile
-
-pnpm desktop:make
 ```
 
-临时 Git 配置让锁文件中的 Electron 依赖通过 HTTPS 下载。首次打包需要联网下载 Electron。产物位于 `apps/desktop/out/`，包含按架构命名的目录和 `WorkflowOrchestrator-mac-<arch>.zip`。解压 ZIP 后可在本机打开 `WorkflowOrchestrator.app`。
+本地测试包不等于已签名、公证的发行版。向其他 Mac 分发前还需处理 Apple 签名与公证。
 
-此命令生成本地测试包。面向其他 Mac 分发时，需要另做 Developer ID 签名与 Apple 公证。应用内运行真实 Agent 还需要在本机安装并配置对应 CLI。
+</details>
 
+### 继续了解
 
-## 协作约定
+[第二组设计文档](docs/design/第二组设计文档.md) · [需求确认过程](docs/requirements/第二组-软件工程项目需求确认工作流.md) · [调度策略](docs/architecture/dispatch-and-comparison.md) · [桌面设计系统](docs/architecture/desktop-design-system.md) · [中文提交记录](docs/COMMIT_HISTORY_ZH.md)
 
-- 分支：`feat/<主题>`、`fix/<主题>`、`docs/<主题>`，不直接改 `main`。
-- 提交信息建议使用 Conventional Commits：`feat(core): 调度就绪集合`。
-- 运行期产物一律不提交：`node_modules/`、`dist/`、`data/`、`.worktrees/`（历史遗留）、`.env`。
-- 新增设计决策写入 `docs/design/`，新增需求材料写入 `docs/requirements/`。
+协作请从 `feat/`、`fix/` 或 `docs/` 工作分支提交。说明改动解决的问题、复现步骤与测试结果。不要提交密钥、真实运行数据、工作树或构建产物。
 
-## 当前进度
+<details>
+<summary>设计参考与致谢</summary>
 
-本地原型已贯通需求访谈、会议协作、任务图规划、依赖调度、Git 工作区隔离、审查回修、人工审批、分支合并和运行恢复。运行详情通过 SSE（服务端事件流）实时更新。
+规格访谈参考 [grill-me](https://github.com/mattpocock/skills/blob/main/skills/productivity/grill-me/SKILL.md) 和 [grilling](https://github.com/mattpocock/skills/blob/main/skills/productivity/grilling/SKILL.md)。会议的独立评审、分歧处理和证据组织分别参考 [Agora](https://github.com/xbiba/agora)、[Consensus](https://github.com/hherb/consensus)、[Critical Debater](https://github.com/xwxga/critical-debater)。画布和依赖规则参考 [dsh Visual Workflow](https://github.com/GZX2211/dsh-Visual-Workflow) 和 [Argo Workflows](https://argo-workflows.readthedocs.io/en/latest/enhanced-depends-logic/)。
+
+</details>

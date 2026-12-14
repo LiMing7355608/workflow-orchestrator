@@ -2112,6 +2112,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return write;
   });
 
+  // Bounded projection only: no journal scans, model calls, raw messages or provider payloads.
+  app.get('/api/agents/recent-failures', async (_request,reply) => {
+    reply.header('Cache-Control','no-store');
+    return { failures: runnerMode === 'real' ? activity.recentFailures(id => Boolean(store.recoveryIssue(id))) : [] };
+  });
+
   app.get<{ Querystring: { runId?: string; summary?: string; active?: string; usageRows?: string } }>('/api/agents/activity', async (request) => {
     const pool = baseRunner.snapshot(request.query.runId);
     const queued = new Set(pool.waiting.map(t=>JSON.stringify([t.runId,t.nodeId,t.agentId])));
@@ -4345,6 +4351,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const stopBroadcast = store.bus.subscribe((event: OrchestratorEvent) => {
     if (event.type === 'role.preview') return; // Broadcast as a bounded role snapshot, not workflow activity.
     const run = store.snapshot.runs[event.runId];
+    if (run && event.type === 'agent.usage' && event.record.nodeId && !run.nodes[event.record.nodeId]?.finishedAt) {
+      activity.recordOutcome(run,event.record);
+    }
     // RunStore publishes the tombstone only after durable removal. Retire prior
     // frames now, not at DELETE start (a refused cleanup must stay replayable).
     if (event.type === 'run.deleted') replayStream.forgetRun(event.runId);

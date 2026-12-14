@@ -68,6 +68,39 @@ export class AgentActivity {
     },
   ) {}
 
+  // Match a committed call to the exact dispatch, not its timestamp. A reset and
+  // fresh start may share one millisecond. Never derive a transport failure from
+  // a failed delivery, interrupted process or the content of an output chunk.
+  private readonly lastFailed = new WeakMap<NonNullable<RunFacts['nodes'][string]['dispatch']>,string>();
+
+  recordOutcome(run:RunFacts, row:UsageWithActivity) {
+    const node = row.nodeId && Object.hasOwn(run.nodes,row.nodeId) ? run.nodes[row.nodeId] : undefined;
+    if (!node?.dispatch || !row?.id || !row.finishedAt || row.agentId !== node.dispatch.agentId ||
+        (row.activityRole && row.activityRole !== node.type) || !['failed','completed','interrupted'].includes(row.status)) return;
+    if (row.status === 'failed') {
+      this.lastFailed.set(node.dispatch,row.id);
+    } else this.lastFailed.delete(node.dispatch);
+  }
+
+  recentFailures(held:(runId:string)=>boolean, now=Date.now()) {
+    const failures: {id:string;runId:string;nodeId:string;agentId:string;finishedAt:string}[] = [];
+    for (const entry of this.intervals.values()) {
+      const { id, runId, nodeId, agentId, finishedAt, startedAt, status } = entry;
+      if (status !== 'failed' || !nodeId || !finishedAt || agentId === 'orchestrator') continue;
+      const end=Date.parse(finishedAt);
+      if (!(end <= now && end >= now-86_400_000)) continue;
+      const run=this.getRun(runId);
+      if (!run || run.completedAt || held(runId) || !Object.hasOwn(run.nodes,nodeId)) continue;
+      const node=run.nodes[nodeId]!;
+      if ((node.type!=='implement' && node.type!=='review') || entry.role!==node.type || !node.failureReason || !node.dispatch ||
+          this.lastFailed.get(node.dispatch)!==id || node.dispatch.agentId!==agentId ||
+          !(Date.parse(node.startedAt ?? '')<=Date.parse(startedAt) && Date.parse(startedAt)<=end &&
+            end<=Date.parse(node.finishedAt ?? ''))) continue;
+      failures.push({id,runId,nodeId,agentId,finishedAt});
+    }
+    return failures.sort((a,b)=>Date.parse(b.finishedAt)-Date.parse(a.finishedAt) || a.id.localeCompare(b.id)).slice(0,5);
+  }
+
   get entries(): AgentInterval[] {
     return [...this.intervals.values()];
   }
@@ -249,7 +282,7 @@ export class AgentActivity {
   restore(run: RunFacts, events: readonly OrchestratorEvent[]): void {
     if (run.id === 'run-collab-core' && !run.workspaceRoot) return;
     this.forget(run.id);
-    for (const entry of this.projectHistory(run, events).sort(byEnd).slice(-historyLimit)) this.intervals.set(entry.id, entry);
+    for (const entry of this.projectHistory(run, events, !this.tokenLedger, true).sort(byEnd).slice(-historyLimit)) this.intervals.set(entry.id, entry);
     this.prune();
   }
 
@@ -269,7 +302,8 @@ export class AgentActivity {
     return [...ended, ...running];
   }
 
-  private projectHistory(run: RunFacts, events: readonly OrchestratorEvent[], inferLegacy = !this.tokenLedger): AgentInterval[] {
+  private projectHistory(run: RunFacts, events: readonly OrchestratorEvent[], inferLegacy = !this.tokenLedger, indexFailures = false): AgentInterval[] {
+    const currentDispatch = new Set<string>();
     const calls = new Map<string, AgentInterval>();
     const open = new Map<string, AgentInterval>();
     const matched = new Map<AgentInterval, AgentInterval>();
@@ -316,6 +350,7 @@ export class AgentActivity {
           if (!record?.id || !record.startedAt) break;
           const prior = calls.get(record.id);
           if (prior && record.status === 'pending') break;
+          if (record.nodeId && currentDispatch.has(record.nodeId)) this.recordOutcome(run,record);
           const details = describe(run, record.nodeId);
           const role = record.activityRole ?? (record.nodeId ? details.role
             : record.title === '任务草案交叉核对' ? 'check'
@@ -353,6 +388,8 @@ export class AgentActivity {
         case 'plan.failed': finish('', event.at, 'failed'); break;
         case 'run.paused': finish('', event.at, 'interrupted'); break;
         case 'node.started': {
+          // The reducer retains the journal dispatch by reference. Only index the current attempt on boot.
+          if (indexFailures && event.dispatch && event.dispatch === run.nodes[event.nodeId]?.dispatch) currentDispatch.add(event.nodeId);
           if (event.restoring) break;
           const node = run.nodes[event.nodeId];
           if (node?.agentId && (node.type === 'implement' || node.type === 'review')) {
@@ -361,7 +398,9 @@ export class AgentActivity {
           break;
         }
         case 'node.completed': finish(event.nodeId, event.at, 'completed'); break;
-        case 'node.failed': finish(event.nodeId, event.at, 'failed'); break;
+        case 'node.failed':
+          currentDispatch.delete(event.nodeId);
+          finish(event.nodeId, event.at, 'failed'); break;
         case 'node.interrupted':
         case 'node.reset': finish(event.nodeId, event.at, 'interrupted'); break;
         case 'review.verdict':

@@ -75,3 +75,75 @@ it('keeps historical call outcomes and older filters independent of the global t
     await rm(dir,{recursive:true,force:true});
   }
 },20_000);
+
+it('Lop only surfaces bounded, current failed calls; reset, stale generations and delivery errors stay quiet',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'workflow-reminder-'));
+  const path=join(dir,'events.jsonl');
+  vi.stubEnv('AGENT_RUNNER','real');
+  let host:Awaited<ReturnType<typeof buildApp>>|undefined;
+  const runner={run:vi.fn(async()=>({ok:true,exitCode:0,output:''}))};
+  const boot=()=>buildApp({logPath:path,logger:false,catalog:[],runner});
+  const url='/api/agents/recent-failures';
+  const read=async()=>{
+    const response=await host!.app.inject(url);
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    return response.json();
+  };
+  try{
+    const store=await RunStore.open(path);
+    const base=Date.now()-10_000;
+    const ids=['one','two','three','four','five','six','expired','delivery','cancel','reset','old','missing','later'];
+    const runId='run-preview';
+    const run:RunFacts={id:runId,title:'private title',goal:'private goal',summary:'',specVersion:'v1',workspaceRoot:dir,
+      stage:'execute',createdAt:new Date(base-90_000_000).toISOString(),nodeOrder:ids,nodes:{}};
+    for(const id of ids)run.nodes[id]={id,type:'implement',title:'secret',description:'private',dependsOn:[],files:[],
+      attempts:0,maxAttempts:3,agentId:'local'};
+    await store.emit({type:'run.created',at:run.createdAt,runId,run});
+    for(const [i,nodeId] of ids.entries()){
+      const at=new Date(nodeId==='expired'?base-90_000_000:base+i).toISOString();
+      const start=():OrchestratorEvent=>({type:'node.started',at,runId,nodeId,dispatch:{at,trigger:'automatic',
+        agentId:'local',agentLabel:'private label',modelSource:'profile',policy:'default',resumed:false}});
+      const usage=(id:string,status:AgentUsageRow['status']):OrchestratorEvent=>({type:'agent.usage',at,runId,
+        record:{id,nodeId,agentId:'local',title:'private payload',reportedModel:'redacted',startedAt:at,finishedAt:at,status}});
+      const fail:OrchestratorEvent={type:'node.failed',runId,nodeId,at,reason:'private provider error'};
+      await store.emit(start());
+      if(nodeId!=='missing')await store.emit(usage('call-'+nodeId,nodeId==='delivery'?'completed':nodeId==='cancel'?'interrupted':'failed'));
+      if(nodeId==='later')await store.emit(usage('replacement','completed'));
+      if(nodeId==='six'){
+        await store.emit(usage('call-six','pending'));
+        await store.emit(usage('other-pending','pending'));
+        const auxiliary={...entry('auxiliary','local',nodeId),activityRole:'dialogue',startedAt:at,finishedAt:at};
+        await store.emit({type:'agent.usage',at,runId,record:auxiliary});
+        await store.emit({type:'agent.usage',at,runId,record:{...auxiliary,id:'different-agent',agentId:'unrelated'}});
+      }
+      await store.emit(fail);
+      if(nodeId==='reset'||nodeId==='old'){
+        await store.emit({type:'node.reset',runId,nodeId,at,reason:'retry'});
+        if(nodeId==='old')await store.emitAll([start(),fail]); // same-ms fresh failure without a call receipt
+      }
+    }
+    host=await boot();
+    const expected=ids.slice(0,6).map((nodeId,i)=>({nodeId,runId,id:'call-'+nodeId,agentId:'local',finishedAt:new Date(base+i).toISOString()})).reverse();
+    const before=host.store.history.length;
+    expect(await read()).toEqual({failures:expected.slice(0,5)});
+    expect(await read()).toEqual({failures:expected.slice(0,5)});
+    expect(host.store.history).toHaveLength(before);
+    const late={...entry('late','local','six','pending'),startedAt:new Date(base+5).toISOString()};
+    await host.store.emit({type:'agent.usage',runId,at:new Date().toISOString(),record:late});
+    await host.store.emit({type:'agent.usage',runId,at:new Date().toISOString(),
+      record:{...late,status:'completed',finishedAt:new Date().toISOString()}});
+    expect(await read()).toEqual({failures:expected.slice(0,5)});
+    await host.store.emit({type:'node.reset',runId,nodeId:'six',at:new Date().toISOString(),reason:'user'});
+    expect(await read()).toEqual({failures:expected.slice(1)});
+    await host.app.close();
+    vi.stubEnv('AGENT_RUNNER','mock');
+    host=await boot();
+    expect(await read()).toEqual({failures:[]});
+    expect(runner.run).not.toHaveBeenCalled();
+  }finally{
+    await host?.app.close();
+    vi.unstubAllEnvs();
+    await rm(dir,{recursive:true,force:true});
+  }
+},20_000);
