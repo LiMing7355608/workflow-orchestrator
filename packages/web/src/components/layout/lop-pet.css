@@ -103,6 +103,22 @@ body:has(input:focus,textarea:focus,select:focus,[contenteditable=true]:focus) .
   }
   .lop-pet [data-failure] { transition: background-color .16s ease; }
 
+  /* Live handoffs only: old runs keep the same expression without replaying. */
+  .lop-pet [data-arrival=completed] .lop-smile {
+    transform-box:fill-box; transform-origin:center;
+    animation:lop-grin .72s ease-out;
+  }
+  .lop-pet [data-arrival=waiting] > circle:last-child {
+    transform-box:fill-box; transform-origin:center;
+    animation:lop-oh .6s ease-in-out;
+  }
+  @keyframes lop-grin {
+    0%,18% { transform:scale(.7,.48); }
+    55% { transform:scale(1.13,1.15); }
+  }
+  @keyframes lop-oh {
+    30%,55% { transform:scale(1.22,1.45); }
+  }
   @keyframes lop-focus {
     22% { transform:scale(1.04,.94); }
     54% { transform:translateY(-3px) rotate(-5deg); }
