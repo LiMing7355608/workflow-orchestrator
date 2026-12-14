@@ -22,6 +22,12 @@ function render(source: 'live' | 'demo' | 'checking' | 'offline', ready = true) 
 }
 
 describe('Lop 工作提醒', () => {
+  it('keeps a single fixed session dock without a move control', () => {
+    const html = render('live');
+    expect(html).toContain('data-lop-dock="rail-session"');
+    expect(html).not.toContain('data-lop-corner');
+    expect(html).not.toContain('换个角落');
+  });
   it('counts actual parallel nodes and a separate approval, not distinct clients or queued work', () => {
     const node = { id: '1', title: '现场端', agent: '同一客户端', status: 'running' as const,
       description: '', type: 'implement' as const, dependsOn: [], files: [], attempts: 1 };

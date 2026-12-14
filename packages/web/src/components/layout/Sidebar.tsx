@@ -19,7 +19,7 @@ const recentStatus = {
   completed: [CircleCheck, '已完成'], paused: [CirclePause, '已暂停'], draft: [FilePenLine, '草稿'],
 } as const;
 
-export function SidebarSession() {
+export function SidebarSession({ companion }: { companion?: React.ReactNode }) {
   const actor = useIdentity((state) => state.actor);
   const { data: runtime, loading, reload } = useApiResource(fetchRuntime, null);
   useEffect(() => {
@@ -34,7 +34,8 @@ export function SidebarSession() {
   const [label, short] = runtime
     ? runtime.runner === 'mock' ? ['本地服务 · 回放模式', '回放'] : ['本地服务已连接', '已连接']
     : loading ? ['正在连接本地服务', '连接中'] : ['本地服务未连接', '未连接'];
-  return <footer className="studio-rail-session">
+  return <footer className="studio-rail-session" data-has-companion={companion ? '' : undefined}>
+    <div className="studio-rail-identity">
     <span className="studio-actor" title={`当前审批人：${actor}（可在审批卡片修改）`}>
       <UserRound aria-hidden="true" />
       <span className="sr-only">当前审批人：</span><span className="truncate">{actor}</span>
@@ -44,6 +45,8 @@ export function SidebarSession() {
       <span className="studio-source-dot" aria-hidden="true" />
       <span className="studio-service-full">{label}</span><span className="studio-service-short" aria-hidden="true">{short}</span>
     </span>
+    </div>
+    {companion}
   </footer>;
 }
 
@@ -68,8 +71,9 @@ export function sidebarRuns(runs: WorkflowRunSummary[], pinned: string[], path: 
   return result.concat([...remaining.values()].sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 4));
 }
 
-export function Sidebar({ openShortcuts, openInbox, inboxCount, runs, showBrand = true }: {
+export function Sidebar({ openShortcuts, openInbox, inboxCount, runs, companion, showBrand = true }: {
   showBrand?: boolean;
+  companion?: React.ReactNode;
   openShortcuts: () => void;
   openInbox?: () => boolean;
   inboxCount?: number;
@@ -159,6 +163,6 @@ export function Sidebar({ openShortcuts, openInbox, inboxCount, runs, showBrand 
         })}
       </nav>}
     </div>
-    <SidebarSession />
+    <SidebarSession companion={companion} />
   </aside>;
 }

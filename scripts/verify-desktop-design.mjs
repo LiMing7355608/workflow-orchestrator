@@ -936,7 +936,7 @@ if (process.argv.includes('after') && !captureOnly) {
     assert(await evaluate(`(() => {
       const panel=document.querySelector('[data-lop-panel]'), rect=panel.getBoundingClientRect();
       const size=document.querySelector('[data-lop-trigger]').offsetWidth;
-      return size>=54 && rect.top>=0 && rect.bottom<=innerHeight && panel.scrollWidth<=panel.clientWidth+1;
+      return size>=32 && rect.top>=0 && rect.bottom<=innerHeight && panel.scrollWidth<=panel.clientWidth+1;
     })()`),'Lop size or panel geometry regressed');
     await openLopGuide();
     await until(()=>has('dialog[data-dot-guide][open] [data-guide-jump="monitor"]'),'missing monitor shortcut in guide');
@@ -1112,6 +1112,34 @@ if (process.argv.includes('after') && !captureOnly) {
     await until(()=>has('[data-provider-panel]'),'web API settings did not render');
     console.log('UI_PAGE_OK lop-help-responsive-keyboard-and-api-jump');
   } catch(error){failures.push('Lop help center: '+error.message);}
+}
+
+if (process.argv.includes('after') && !captureOnly) {
+  try {
+    await cdp('Page.navigate',{url:base+'/'});
+    const fixed='.studio-rail-session [data-lop-dock="rail-session"]';
+    await until(()=>has(fixed),'Lop was not rendered inside the session footer');
+    await evaluate("localStorage.setItem('studio.lop.corner.v1','top-right')");
+    await cdp('Page.navigate',{url:base+'/runs'});
+    await until(()=>has(fixed),'obsolete drag preference moved Lop');
+    await cdp('Emulation.setDeviceMetricsOverride',{width:1100,height:725,deviceScaleFactor:1,mobile:false});
+    const inSession=()=>evaluate(`(()=>{const b=document.querySelector('[data-lop-trigger]'),r=b.getBoundingClientRect(),footer=b.closest('.studio-rail-session'),rail=footer.getBoundingClientRect();return !!footer.querySelector('.studio-actor')&&!!footer.querySelector('.studio-source-indicator')&&r.x>=rail.left&&r.right<=rail.right+1&&r.y>=rail.top&&r.bottom<=rail.bottom+1&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('[data-lop-trigger]')===b})()`);
+    await until(inSession,'Lop was not clickable inside the group and connection footer');
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+    assert(await click(lopTrigger));
+    await until(()=>has('[data-lop-panel]'),'Lop did not open reminders on click');
+    assert(await evaluate("getComputedStyle(document.querySelector('[data-lop-trigger]')).animationName==='lop-present'"),'open gesture missing');
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:375,deviceScaleFactor:1,mobile:false});
+    await until(()=>evaluate("innerWidth===390"),'compact viewport was not ready');
+    assert(await evaluate(`(()=>{const d=document.querySelector('[data-lop-panel]'),r=d.getBoundingClientRect();return getComputedStyle(d).animationName==='none'&&r.x>=0&&r.y>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight})()`),'compact/reduced-motion Lop panel was not safe');
+    console.log('UI_PAGE_OK lop-in-session-footer-and-motion');
+  } catch(error) { failures.push('Lop fixed dock: '+error.message); }
+  finally {
+    await cdp('Emulation.clearDeviceMetricsOverride');
+    await cdp('Emulation.setEmulatedMedia',{features:[]});
+    await evaluate("localStorage.removeItem('studio.lop.corner.v1')");
+  }
 }
 
 if (process.argv.includes('after') && !captureOnly) {
