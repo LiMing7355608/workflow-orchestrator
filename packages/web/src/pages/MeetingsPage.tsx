@@ -13,7 +13,7 @@ import { isMeetingHost, MeetingFlow, type MeetingSpeaker } from '../components/m
 import { MeetingReview } from '../components/meetings/MeetingReview';
 import { MeetingRunProgress } from '../components/meetings/MeetingRunProgress';
 import { MeetingBriefPanel, MeetingMembers } from '../components/meetings/MeetingWorkspacePanels';
-import { inMeetingQueue, meetingWindow, type MeetingQueue } from '../components/meetings/meeting-records';
+import { inMeetingQueue, meetingQueueLink, meetingWindow, type MeetingQueue } from '../components/meetings/meeting-records';
 import { meetingTimeline } from '../components/meetings/meeting-timeline';
 import { AgentAvatar, agentTone } from '../components/agents/AgentIdentity';
 import { ReasoningBadge } from '../components/agents/ReasoningBadge';
@@ -127,7 +127,8 @@ function MeetingIndex({ agents, sourceSpecId, canBrowse, directory }: {
           <option value="">全部状态</option>
           {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </RoundedSelect>
-        <span className="ml-auto text-xs tabular-nums text-muted">{filtered.length} 场会议</span>
+        {(query || status || queue !== 'all') && <Button size="sm" variant="ghost" className="ml-auto"
+          onClick={() => { setQuery(''); setStatus(''); setQueue('all'); }}>清除筛选</Button>}
       </div>
       <div className="meeting-queue" role="group" aria-label="按待办筛选会议">
         {queueItems.map((item) => <button key={item.key} type="button" aria-pressed={queue === item.key}
@@ -136,7 +137,7 @@ function MeetingIndex({ agents, sourceSpecId, canBrowse, directory }: {
       {deleteError && <Notice tone="error">{deleteError}</Notice>}
       {!filtered.length && <p className="p-5 text-sm text-muted">{loading ? '正在读取会议…' : meetings.length ? '没有符合筛选条件的会议。' : '这里还没有会议记录。'}</p>}
       {filtered.map((room) => <div key={room.id} className="flex min-w-0 items-center gap-1 pr-2">
-        <Link to={'/meetings/' + room.id} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-subtle/50">
+        <Link to={meetingQueueLink(room.id, queue)} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-subtle/50">
           <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-ink"><UsersRound className="size-4 shrink-0 text-accent" />
             <span className="[overflow-wrap:anywhere]">{room.title}</span>
           </span>
@@ -297,16 +298,19 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
         </>}
         <DeleteMeetingButton room={room} onDeleted={() => navigate('/meetings', { replace: true })} onError={setError} disabled={busy} />
     </>} />
-    <ConfirmDialog open={Boolean(handoff)} title="确认生成任务草案" action={handoff?.replay ? '生成回放草案' : '生成草案'} busy={busy}
+    <ConfirmDialog confirmVariant="primary" open={Boolean(handoff)} title="确认生成任务草案" action={handoff?.replay ? '生成回放草案' : '生成草案'} busy={busy}
       onCancel={() => setHandoff(undefined)} onConfirm={() => void startExecution()}>
-      {handoff && <>
-        <strong className="block break-words">{handoff.title} · 第 {handoff.round} 轮</strong>
-        <span className="block break-all">{handoff.workspaceRoot}</span>
-        <span className="my-2 block">暂停讨论，将议题、人工补充与已有评审写入项目。{handoff.replay ? '回放模式，不调用真实模型。' : '拆解与核对可能产生模型用量。'}</span>
-        <span className="block">拆解：{handoff.planner} · 核对：{handoff.checker}</span>
-        {handoff.needsAdjudication && <strong className="block">仍有待裁决事项，转为草案不代表通过。</strong>}
-        <span className="mt-2 block">草案需要你确认。确认前不会向 {handoff.implementer} 派发实施任务。</span>
-      </>}
+      {handoff && <span className="meeting-draft-preview">
+        <strong className="text-ink">{handoff.title} · 第 {handoff.round} 轮</strong>
+        <span className="meeting-draft-fields">
+          <span>项目目录</span><span>{handoff.workspaceRoot}</span>
+          <span>任务拆解</span><span>{handoff.planner}</span>
+          <span>方案核对</span><span>{handoff.checker}</span>
+        </span>
+        <span>将暂停讨论，把议题、人工补充与评审记录写入项目。{handoff.replay ? '回放模式，不调用真实模型。' : '拆解与核对可能产生模型用量。'}</span>
+        {handoff.needsAdjudication && <strong className="text-warning">仍有待裁决事项，转为草案不代表通过。</strong>}
+        <span className="text-ink">草案需要你确认。确认前不会向 {handoff.implementer} 派发实施任务。</span>
+      </span>}
     </ConfirmDialog>
     {(error || room.error) && <Notice tone="error">{error || room.error}</Notice>}
     {!room.focused && room.status === 'paused' && room.discussionBudget?.stopReason && !room.needsAdjudication && <Notice tone="warning">

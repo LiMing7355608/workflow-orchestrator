@@ -53,12 +53,12 @@
 @media (min-width: 68.75rem) {
   .studio-recent { display: grid; gap: .14rem; padding: .6rem .78rem 1rem; }
   .studio-recent > p { padding: 0 .63rem .2rem; color: var(--color-muted); font-size: .69rem; font-weight: 600; }
-  .studio-recent > a {
+  .studio-recent-entry > a {
     display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .55rem;
     min-height: 2rem; padding: .28rem .63rem; border-radius: 9px; color: var(--color-muted); font-size: .76rem;
   }
-  .studio-recent > a > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .studio-recent > a:hover, .studio-recent > a[aria-current=page] { background: #e9eef6; color: var(--color-ink); }
+  .studio-recent-entry > a > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .studio-recent-entry > a:hover, .studio-recent-entry > a[aria-current=page] { background: #e9eef6; color: var(--color-ink); }
 }
 .run-main { background-color: var(--color-surface); }
 .studio-shell .run-view-bar { container-type: inline-size; }
@@ -116,7 +116,7 @@
   .studio-shell :is(.studio-sidebar, .studio-topbar, .studio-titlebar, .run-header, .run-view-bar, .monitor-context, .monitor-context-body) {
     background: Canvas; color: CanvasText; border-color: CanvasText; box-shadow: none; backdrop-filter: none;
   }
-  .studio-shell .studio-nav-item[aria-current=page], .studio-recent > a[aria-current=page] {
+  .studio-shell .studio-nav-item[aria-current=page], .studio-recent-entry > a[aria-current=page] {
     background: Canvas; color: LinkText; outline: 1px solid Highlight; outline-offset: -1px;
   }
 }

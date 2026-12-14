@@ -63,7 +63,7 @@ function RunDemoDetails() {
       <Link {...recordsBack} className="text-sm text-accent underline">返回示例记录</Link>
     </header>
     {run && <div className="h-[65vh] min-h-[300px] overflow-hidden rounded-xl border border-line">
-      <EventStream events={run.events} />
+      <EventStream key={run.id} events={run.events} />
     </div>}
   </div>;
 }
@@ -179,6 +179,7 @@ function LocalRunDetail() {
       setParams((previous) => {
         const next = new URLSearchParams(previous);
         next.delete('node');
+        next.delete('section');
         return next;
       }, { replace: true, state });
     }
@@ -238,13 +239,24 @@ function LocalRunDetail() {
     ? run.planDraft && !draftLogOpen && !failureFocus ? 'plan' : 'events'
     : activeView;
 
+  function changeView(view: RunView) {
+    const next = new URLSearchParams(params);
+    if (view !== 'events') { next.delete('focus'); next.delete('failedNode'); }
+    if (view === 'graph') next.delete('view');
+    else next.set('view', view);
+    setParams(next, { replace: true, state });
+    if (planning && view !== 'monitor') setDraftLogOpen(view === 'events');
+  }
+
   return (
     <div className="run-workspace">
     <div className="run-surface flex min-h-0 flex-col">
       <RunHeader
         run={run}
+        companion={{ monitor: visibleView === 'monitor', onOpen: () => changeView(visibleView === 'monitor' ? 'events' : 'monitor') }}
         // 停止 / 继续成功后回读一次：状态由后端派生，前端不自己猜结果
         onRunChanged={reload}
+        onInspectFailure={id => id ? selectNode(id) : changeView('events')}
         className="shrink-0 border-b border-line"
       />
 
@@ -268,14 +280,7 @@ function LocalRunDetail() {
           setContextOpen(true);
         }}
         contextOpen={contextOpen}
-        onChange={(view) => {
-          const next = new URLSearchParams(params);
-          if (view !== 'events') { next.delete('focus'); next.delete('failedNode'); }
-          if (view === 'graph') next.delete('view');
-          else next.set('view', view);
-          setParams(next, { replace: true, state });
-          if (planning && view !== 'monitor') setDraftLogOpen(view === 'events');
-        }}
+        onChange={changeView}
         nodeCount={run.nodes.length}
         eventCount={run.events.length}
       />
@@ -287,7 +292,7 @@ function LocalRunDetail() {
             <div className="flex h-full min-h-0 flex-col">
               <RunFailurePanel run={run} onNode={selectNode} selectedId={params.get('failedNode')}
                 onSelectFailure={id => setParams(previous => failureFocusParams(previous, id), { replace: true, state })} />
-              <div className="min-h-0 flex-1"><EventStream events={run.events} nodes={run.nodes} onSelectNode={selectNode} /></div>
+              <div className="min-h-0 flex-1"><EventStream key={run.id} events={run.events} nodes={run.nodes} onSelectNode={selectNode} /></div>
             </div>
           ) : visibleView === 'monitor' ? (
             <div className="workspace-scroll run-monitor-scroll h-full min-h-0 outline-offset-[-2px]"
@@ -330,7 +335,7 @@ function LocalRunDetail() {
                 </div>
               </div>
               <div className="min-h-0 flex-1">
-                <EventStream events={run.events} nodes={run.nodes} onSelectNode={selectNode} />
+                <EventStream key={run.id} events={run.events} nodes={run.nodes} onSelectNode={selectNode} />
               </div>
             </div>
           ) : visibleView === 'graph' ? (
@@ -344,7 +349,7 @@ function LocalRunDetail() {
               onSelectNode={selectNode}
             />
           ) : (
-            <EventStream
+            <EventStream key={run.id}
               events={run.events}
               nodes={run.nodes}
               onSelectNode={selectNode}
@@ -384,6 +389,7 @@ function LocalRunDetail() {
         onClose={() => setMemberChat(null)} onRunChanged={reload} />}
 
       <NodeDetailPanel
+        initialSection={linkedNodeId && linkedNodeId === detailNodeId && params.get('section') === 'delivery' ? 'delivery' : 'overview'}
         run={run}
         node={detailNode}
         onClose={closeDetail}

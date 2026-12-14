@@ -56,7 +56,7 @@ export function MeetingReview({ room, onIntervene }: { room: MeetingView; onInte
         </Badge>}
       </div>
     </header>
-    <ol className="grid grid-cols-2 gap-px bg-line sm:grid-cols-4" aria-label="会议复核阶段">
+    <ol className="meeting-review-stages grid gap-px bg-line" aria-label="会议复核阶段">
       {phases.map(({ title, Icon, id }, index) => {
         const completed = phaseIndex > index || Boolean(decision);
         const active = phaseIndex === index && running && !decision;

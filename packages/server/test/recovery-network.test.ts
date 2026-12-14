@@ -24,7 +24,7 @@ async function boot(base: string, phase: string) {
   } catch (error) { await kill(); throw error; }
   finally { clearTimeout(deadline); }
 }
-type Frame = { id: string; data: { checkpoint?: true; reset?: true; runId: string; raw?: { type: string; nodeId?: string } } };
+type Frame = { id: string; data: { checkpoint?: true; reset?: true; runId: string; raw?: { type: string; nodeId?: string }; event?: {id:string;message:string} } };
 // Read exactly the replay up to the live checkpoint. Abort the actual HTTP socket (not just a callback).
 async function catchUp(url: string, lastId?: string): Promise<Frame[]> {
   const controller = new AbortController();
@@ -50,6 +50,41 @@ async function catchUp(url: string, lastId?: string): Promise<Frame[]> {
     }
   } finally { controller.abort(); clearTimeout(timer); }
 }
+it('replays same-millisecond output and reset in wire order and projects only the new attempt', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'wo-sse-order-'));
+  vi.stubEnv('AGENT_DATA_DIR', root);
+  vi.stubEnv('AGENT_RUNNER', 'mock');
+  vi.stubEnv('AGENT_WORKSPACE', 'temp');
+  try {
+    const { buildApp } = await import('../src/app.js');
+    const { app, store } = await buildApp({logPath:join(root,'events.jsonl'),logger:false,catalog:[]});
+    try {
+      const url = await app.listen({port:0,host:'127.0.0.1'});
+      const runId='run-fixture-sse-order', at=new Date().toISOString();
+      const node={id:'task',type:'implement' as const,title:'fixture',description:'',dependsOn:[],files:[],attempts:0,maxAttempts:2};
+      await store.emit({type:'run.created',at,runId,run:{id:runId,title:'event ordering fixture',summary:'',goal:'test',workspaceRoot:root,
+        specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:[node.id],nodes:{[node.id]:node}}});
+      const cursor=(await catchUp(url)).at(-1)!.id;
+      const append=(chunk:string)=>store.emit({type:'agent.output',at,runId,nodeId:node.id,agentId:'codex',kind:'text',chunk});
+      await append('previous attempt');
+      await store.emit({type:'node.reset',at,runId,nodeId:node.id,reason:'fixture'});
+      await append('current attempt');
+      const replay=(await catchUp(url,cursor)).filter(frame=>frame.data.runId===runId);
+      expect(replay.map(f=>f.data.raw?.type)).toEqual(['agent.output','node.reset','agent.output']);
+      expect(replay.map(f=>Number(f.id.split(':').at(-1)))).toEqual([1,2,3].map(i=>Number(cursor.split(':').at(-1))+i));
+      const res=await fetch(url+'/api/runs/'+runId+'/events');
+      expect(res.ok).toBe(true);
+      const snapshot=await res.json() as {id:string;message:string}[];
+      expect(snapshot.map(row=>row.message)).not.toContain('previous attempt');
+      expect(snapshot.filter(row=>row.message==='current attempt')).toEqual([expect.objectContaining({id:replay[2]!.data.event!.id})]);
+      expect((await catchUp(url,replay[2]!.id)).filter(frame=>frame.data.runId===runId)).toEqual([]);
+    } finally { app.server.closeAllConnections(); await app.close(); }
+  } finally {
+    vi.unstubAllEnvs();
+    await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:120});
+  }
+},20_000);
+
 it('reconnects after deletion with only the tombstone and the other run’s ordered frames', async () => {
   const root = await mkdtemp(join(tmpdir(), 'wo-sse-delete-'));
   vi.stubEnv('AGENT_DATA_DIR', root);

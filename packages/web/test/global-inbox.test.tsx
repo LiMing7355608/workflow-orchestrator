@@ -8,9 +8,9 @@ const approval: InboxEntry = {
   id: 'approval:fixture:release', kind: 'approval', title: '确认版本 A', evidence: '交付待确认',
   href: '/runs/fixture?view=graph&node=release', at: '2026-12-13T10:00:00Z',
 };
-function markup(data: ReturnType<typeof useInboxData>) {
+function markup(data: ReturnType<typeof useInboxData>, selected?: string) {
   function View() {
-    return <GlobalInbox state={useGlobalInbox()} data={data} reload={async () => {}} />;
+    return <GlobalInbox state={{ ...useGlobalInbox(), selected }} data={data} reload={async () => {}} />;
   }
   return renderToStaticMarkup(<StaticRouter><View /></StaticRouter>);
 }
@@ -31,6 +31,16 @@ it('degrades unavailable details to a run link and never reports offline as empt
   const offline = markup({ ...failed, entries: [] });
   expect(offline).toContain('待办状态尚未核实');
   expect(offline).not.toMatch(/0 项待处理|暂时没有需要你决定/);
+});
+
+it('withholds the action while a missing selection is being checked', () => {
+  const data = { entries: [approval], message: null, loading: false, unavailable: false, ready: true, refresh() {} };
+  const pending = markup({ ...data, ready: false, loading: true }, 'old');
+  expect(pending).toContain('暂未核实这项待办');
+  expect(pending).not.toMatch(/已不在|查看审批|href=/);
+  const gone = markup(data, 'old');
+  expect(gone).toContain('这项已不在待处理列表');
+  expect(gone).not.toContain('href=');
 });
 
 it('never replaces an explicitly selected item with another action after an update', () => {

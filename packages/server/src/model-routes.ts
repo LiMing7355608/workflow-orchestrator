@@ -53,21 +53,28 @@ export function registerModelRoutes(app: FastifyInstance, providers: ModelProvid
     changed();
   }
 
-  app.get('/api/model-providers', (_request, reply) => respond(reply, () => providers.list()));
+  // Read the same persisted switch as the runtime, without loading credentials
+  // or introducing a second enabled flag in model-providers.json.
+  function publicDirectory() {
+    const switches = new Map(catalog().filter(agent => agent.transport === 'http-model')
+      .map(agent => [agent.id, agent.enabled]));
+    return providers.list().map(record => ({ ...record, enabled: switches.get(record.id) ?? false }));
+  }
+  app.get('/api/model-providers', (_request, reply) => respond(reply, publicDirectory));
   app.post('/api/model-providers', (request, reply) => respond(reply, async () => {
     const parsed = writeModel.safeParse(request.body);
     if (!parsed.success) throw new ProviderError('请检查名称、服务地址、密钥或默认模型 ID。', 400);
     const { id, ...input } = parsed.data;
-    const records = await providers.save(id, input);
+    await providers.save(id, input);
     invalidate();
-    return records;
+    return publicDirectory();
   }));
   app.delete<{ Params: { id: string } }>('/api/model-providers/:id', (request, reply) => respond(reply, async () => {
     const parsed = profileId.safeParse(request.params.id);
     if (!parsed.success || !providers.get(parsed.data)) throw new ProviderError('未找到模型接口。', 404);
-    const records = await providers.remove(parsed.data);
+    await providers.remove(parsed.data);
     invalidate();
-    return records;
+    return publicDirectory();
   }));
   app.post('/api/model-providers/discover', (request, reply) => respond(reply, async () => {
     const parsed = writeModel.safeParse(request.body);

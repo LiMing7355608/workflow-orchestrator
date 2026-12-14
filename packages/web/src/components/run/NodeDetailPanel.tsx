@@ -67,6 +67,7 @@ export interface NodeDetailPanelProps {
   run: WorkflowRunDetail;
   /** 空值即关闭：不额外维护 open 布尔值，避免「有节点但没打开」的中间态 */
   node: WorkflowNode | null;
+  initialSection?: 'overview' | 'delivery';
   onClose: () => void;
   /** 点上游依赖时原地换成那个节点，不叠第二层浮层 */
   onSelectNode: (nodeId: string) => void;
@@ -80,6 +81,7 @@ export interface NodeDetailPanelProps {
 }
 
 export function NodeDetailPanel({
+  initialSection = 'overview',
   run,
   node,
   onClose,
@@ -93,6 +95,7 @@ export function NodeDetailPanel({
   // 这样它们天然与「打开」同生命周期，不必手写 open 判断。
   return createPortal(
     <ReplyScope run={run}><PanelSurface
+      initialSection={initialSection}
       run={run}
       node={node}
       onClose={onClose}
@@ -104,12 +107,14 @@ export function NodeDetailPanel({
 }
 
 function PanelSurface({
+  initialSection,
   run,
   node,
   onClose,
   onSelectNode,
   onRunChanged,
 }: {
+  initialSection: 'overview' | 'delivery';
   run: WorkflowRunDetail;
   node: WorkflowNode;
   onClose: () => void;
@@ -122,7 +127,7 @@ function PanelSurface({
   const bodyRef = useRef<HTMLDivElement>(null);
   const scope = JSON.stringify([run.id,node.id]);
   const [section, setSection] = useState<{scope:string; key: NodeSection}>();
-  const activeSection = section?.scope === scope ? section.key : 'overview';
+  const activeSection = section?.scope === scope ? section.key : initialSection;
   // 入场淡入用：首帧透明、下一帧补上，靠 CSS transition 完成，不起动画库
   const [entered, setEntered] = useState(false);
 
@@ -188,7 +193,7 @@ function PanelSurface({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5">
+    <div className="run-modal-layer fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5">
       {/* 遮罩自己吞掉点击：浮层外的每一寸都是「关掉」，不是「点到背后的东西」 */}
       <div
         aria-hidden="true"
@@ -208,7 +213,7 @@ function PanelSurface({
         onClick={(event) => event.stopPropagation()}
         style={{
           width: 'min(880px, 92vw)',
-          height: 'min(92dvh, 780px)',
+          height: 'min(92dvh, 780px, 100%)',
           // 只有这一层抬升：其余面板一律靠边框分层，浮层需要一点影子把
           // 「盖在上面」这件事说清楚
           boxShadow: '0 24px 64px -32px rgba(31, 35, 40, 0.45)',

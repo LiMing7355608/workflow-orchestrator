@@ -9,7 +9,7 @@ import { AgentChip } from '../agents/AgentChip';
 import { NodeTimes } from './TaskBreakdown';
 
 export const NODE_WIDTH = 266;
-export const NODE_HEIGHT = 92;
+export const NODE_HEIGHT = 100;
 export const EXPANDED_HEIGHT = 218;
 export const COMPACT_WIDTH = 234;
 export const COMPACT_HEIGHT = 65;
@@ -35,15 +35,15 @@ export const WorkflowNodeCard = memo(function WorkflowNodeCard({ data, selected 
   const width = compact ? COMPACT_WIDTH : NODE_WIDTH;
 
   return (
-    <div data-state={state} data-selected={Boolean(selected)} data-expanded={expanded} data-node-type={node.type} className={cn('workflow-node relative overflow-hidden rounded-xl border bg-surface shadow-sm transition-colors',
+    <div data-state={state} data-selected={Boolean(selected)} data-expanded={expanded} data-compact={compact} data-node-type={node.type} className={cn('workflow-node relative overflow-hidden rounded-xl border bg-surface shadow-sm transition-colors',
       selected ? 'border-accent ring-2 ring-accent/20' : 'border-line hover:border-line-strong',
       state === 'running' && !selected && 'border-accent/55',
     )} style={{ width, height, '--step-tint': typeMeta.color } as CSSProperties}>
       <Handle type="target" position={Position.Top} className="!size-1.5 !border-0 !bg-line-strong" />
       <div className="workflow-card-body flex h-full min-w-0 flex-col gap-1 px-3 py-2">
-        <div className="flex items-center gap-1.5">
+        <div className="workflow-step-heading flex shrink-0 items-center gap-1.5">
           <span className="workflow-step-glyph" aria-hidden="true"><Icon className="size-3.5" /></span>
-          <span className="text-[10px] font-semibold text-muted">{typeMeta.label}</span>
+          <span className="workflow-step-kind text-[10px] font-semibold text-muted">{typeMeta.label}</span>
           <span className={cn('workflow-step-status ml-auto inline-flex shrink-0 items-center gap-1 text-[10px]', statusMeta.text)}>
             <span className={cn('size-1.5 rounded-full motion-reduce:animate-none', statusMeta.dot)} />{statusMeta.label}
           </span>

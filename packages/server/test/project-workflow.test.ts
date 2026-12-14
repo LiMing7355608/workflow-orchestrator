@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentRunner } from '@orchestrator/core';
@@ -615,6 +615,60 @@ describe('项目级运行与规格访谈', () => {
     expect((await RunStore.open(logPath)).snapshot.runs[runId]).toBeUndefined();
     expect((await app.inject('/api/runs/' + runId)).statusCode).toBe(404);
   }, 45_000);
+
+  it('CLI 写文件后异常退出：只读核验声明产物，现场变化拒绝旧确认，不自动派发', async () => {
+    vi.stubEnv('AGENT_RUNNER','mock');
+    vi.stubEnv('AGENT_WORKSPACE','git');
+    vi.stubEnv('AGENT_WORKTREE_DIR',undefined);
+    const root=await temp(), data=await temp();
+    let calls=0, cwd='';
+    const runner:AgentRunner={async run(request){
+      calls++;
+      cwd=request.cwd;
+      const child=spawnSync(process.execPath,['-e',
+        "const fs=require('node:fs');fs.writeFileSync('index.html','draft-one');fs.writeFileSync('other.txt','private');process.exit(23)"],
+        {cwd,windowsHide:true,encoding:'utf8'});
+      return {ok:false,exitCode:child.status,output:child.stdout};
+    }};
+    const ctx=await buildApp({logPath:join(data,'events.jsonl'),logger:false,runner});
+    apps.push(ctx);
+    const {app}=ctx;
+    const start=await app.inject({method:'POST',url:'/api/runs',payload:{
+      title:'中断核验',goal:'核验声明产物',workspaceRoot:root,dag:{title:'中断核验',nodes:[dag.nodes[0]]},
+    }});
+    expect(start.statusCode,start.body).toBe(201);
+    const url='/api/runs/'+start.json().id;
+    const preview=async()=> (await app.inject(url+'/nodes/implement/retry-preview')).json();
+    await vi.waitFor(async()=>expect((await preview()).allowed).toBe(true),{timeout:10000});
+    const first=await preview();
+    expect(first.interruptedArtifacts).toEqual({status:'changes',count:1});
+    expect(JSON.stringify(first)).not.toMatch(/draft-one|other\.txt|index\.html/);
+    expect((await preview()).token).toBe(first.token);
+    // Ignored build outputs are still real files. Narrow the query to declared
+    // paths, including when a broader ignore rule also hides unrelated files.
+    await writeFile(join(cwd,'.gitignore'),'index.html\nother.txt\n');
+    const ignored=await preview();
+    expect(ignored.interruptedArtifacts).toEqual({status:'changes',count:1});
+    expect(JSON.stringify(ignored)).not.toMatch(/draft-one|other\.txt|index\.html/);
+    expect(ignored.token).not.toBe(first.token);
+    expect(git(cwd,'ls-files','--stage','--','index.html')).toBe('');
+    await truncate(join(cwd,'index.html'),32*1024*1024+1);
+    const oversized=await preview();
+    expect(oversized).toMatchObject({allowed:false,interruptedArtifacts:{status:'unavailable'}});
+    const blocked=await app.inject({method:'POST',url:url+'/retry-failed',payload:{nodeId:'implement',previewToken:oversized.token}});
+    expect(blocked.statusCode).toBe(409);
+    expect(blocked.json().error).toBe('retry_blocked');
+    await writeFile(join(cwd,'index.html'),'draft-two');
+    const retry=await app.inject({method:'POST',url:url+'/retry-failed',payload:{nodeId:'implement',previewToken:ignored.token}});
+    expect(retry.statusCode,retry.body).toBe(409);
+    expect(retry.json().error).toBe('retry_preview_stale');
+    await rename(join(cwd,'index.html'),join(cwd,'saved.html'));
+    expect((await preview()).interruptedArtifacts).toEqual({status:'clean',count:0});
+    git(cwd,'switch','-q','-c','manual');
+    expect(await preview()).toMatchObject({allowed:false,interruptedArtifacts:{status:'conflict'}});
+    expect(await readFile(join(cwd,'saved.html'),'utf8')).toBe('draft-two');
+    expect(calls).toBe(1);
+  },25000);
 
   it('恢复失败节点已写出的文件，续跑从原工作区补齐剩余交付', async () => {
     vi.stubEnv('AGENT_RUNNER', 'mock');

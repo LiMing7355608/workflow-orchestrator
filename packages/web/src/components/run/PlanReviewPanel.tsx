@@ -165,7 +165,7 @@ function TaskPlan({
       </div>
     </details>
     {plan.unresolved.length > 0 && <p role="alert" className="text-warning">有 {plan.unresolved.length} 项无法确定顺序。{plan.missing.length ? '引用了不存在的节点：' + plan.missing.join('、') : '请检查循环依赖或重复编号。'}</p>}
-    {query.trim() && <p role="status" className="text-xs text-muted">{matches.length ? '匹配 ' + matches.reduce((sum, layer) => sum + layer.tasks.length, 0) + ' 项匹配任务' : '没有匹配的任务。试试任务名称、负责人或文件名。'}</p>}
+    {query.trim() && <p role="status" className="text-xs text-muted">{matches.length ? '匹配 ' + matches.reduce((sum, layer) => sum + layer.tasks.length, 0) + ' 项任务' : '没有匹配的任务。试试任务名称、负责人或文件名。'}</p>}
     {matches.map(({ tasks: group, index }) => {
       const shown = !collapsed.has(index);
       const layerId = focusId + '-layer-' + index;

@@ -13,6 +13,7 @@ import { registerNodeDialogueRoutes } from './node-dialogue.js';
 import { sessionControls } from './session-controls.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { RunEventReplay } from './run-event-replay.js';
+import { createPublicRunProjection } from './public-run-projection.js';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { lstat, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
@@ -637,9 +638,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const deriveEventsWithIds = (...args: Parameters<typeof deriveEvents>) =>
     deriveEvents(args[0], args[1], args[2], identifyEvent);
 
-  const runEvents = (runId: string): OrchestratorEvent[] => [
-    ...store.eventsForRun(runId),
-  ];
+  const publicRun = createPublicRunProjection();
+  const runEvents = (runId: string) => publicRun.history(store.eventsForRun(runId));
 
   /* ---------------------------------------------------------------- *
    * 执行层：Agent 执行器与工作区
@@ -935,6 +935,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
    */
   async function checkWorkspaceRoot(
     requested: string | undefined,
+    purpose: 'create' | 'meeting-preview' | 'meeting-confirm' = 'create',
   ): Promise<WorkspaceCheck> {
     const raw = requested?.trim() ? requested.trim() : defaultWorkspaceRoot;
     if (!raw) {
@@ -955,6 +956,14 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     } catch {
       // 权限不足、路径中间有普通文件等情况 statSync 会抛：一律按「不可用」处理
       isDirectory = false;
+    }
+    // 会议保存的是创建时的真实路径。预览不写项目文件；确认也不能重建已移走的会议目录。
+    if (purpose !== 'create') {
+      const actual = isDirectory ? await realpath(root).catch(() => undefined) : undefined;
+      if (actual !== root) {
+        return { ok: false, code: 'workspace_not_found', message: '会议目录不可用或位置已变更，请恢复原目录后重试。' };
+      }
+      if (purpose === 'meeting-preview') return { ok: true, root };
     }
     if (!isDirectory) {
       // 新目录：编排器自己建好并初始化仓库。
@@ -1988,7 +1997,19 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
    * Agent 目录
    * ---------------------------------------------------------------- */
 
-  app.get('/api/agents', async () => catalog);
+  // Scope is a management projection, not a second runtime registry. Legacy
+  // clients and role pickers still receive the complete catalog without it.
+  const agentQuery = z.object({ scope: z.enum(['local', 'api']).optional() });
+  function catalogFor(scope?: 'local' | 'api') {
+    return scope === undefined ? catalog
+      : catalog.filter(agent => (agent.transport === 'http-model') === (scope === 'api'));
+  }
+  app.get('/api/agents', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const query = agentQuery.safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ message: '未知的 Agent 目录。' });
+    return catalogFor(query.data.scope);
+  });
   let agentSettingsWrites: Promise<unknown> = Promise.resolve();
   function saveAgentSettings(update: (previous: AgentSettings) => AgentSettings) {
     const write = agentSettingsWrites.catch(() => {}).then(async () => {
@@ -2004,17 +2025,22 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const { id } = request.params;
     const parsed = z.object({ enabled: z.boolean() }).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ message: 'Agent 启用设置无效。' });
-    if (!findAgent(id, catalog)) return reply.code(404).send({ message: '未找到 Agent。' });
+    const query = agentQuery.safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ message: '未知的 Agent 目录。' });
+    if (!findAgent(id, catalogFor(query.data.scope))) return reply.code(404).send({ message: '未找到 Agent。' });
     await saveAgentSettings((previous) => ({
       ...previous, enabled: { ...previous.enabled, [id]: parsed.data.enabled },
     }));
-    return catalog;
+    return catalogFor(query.data.scope);
   });
+  const localQuery = z.object({ scope: z.literal('local').optional() });
   const checkingAgents = new Set<string>();
   app.post<{ Params: { id: string } }>('/api/agents/:id/check', async (request, reply) => {
     const { id } = request.params;
-    const agent = findAgent(id, catalog);
-    if (!agent || agent.availability === 'missing' || agent.transport === 'http-model') {
+    const query = localQuery.safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ message: '仅支持测试本机客户端。' });
+    const agent = findAgent(id, catalogFor('local'));
+    if (!agent || agent.availability === 'missing') {
       return reply.code(422).send({ message: '请先安装并探测这个客户端。' });
     }
     if (runnerMode === 'mock') return reply.code(409).send({ message: '请在真实模式下测试调用。' });
@@ -2047,7 +2073,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return { ...previous, verified };
       });
       if (failure) return reply.code(422).send({ message: failure });
-      return catalog;
+      return catalogFor(query.data.scope);
     } finally {
       checkingAgents.delete(id);
     }
@@ -2321,11 +2347,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     canPickDirectory: process.platform === 'win32',
   }));
 
-  app.post('/api/agents/probe', async () => {
+  app.post('/api/agents/probe', async (request, reply) => {
+    const query = localQuery.safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ message: '仅支持探测本机客户端。' });
     // 始终基于基线重新探测：拿上一次探测结果当输入会把 ready 磨成 installed
     builtinCatalog = await loadCatalog();
     refreshCatalog();
-    return catalog;
+    return catalogFor(query.data.scope);
   });
 
   /* ---------------------------------------------------------------- *
@@ -2896,18 +2924,18 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
               (event.type === 'approval.decided' && event.resetNodeId === nodeId)) border = index;
         }
         const states = [];
-        // 默认流以时间为界。相同毫秒内已出现的旧事件仅带 ID 排重，不重复返回正文。
-        const overlap: string[] = [];
+        // Default and historical views now split at the same journal position.
+        // Keep the overlap response field for older clients; no superseded
+        // lifecycle event shares the current window merely on wall-clock time.
         for (let i = 0; i < border; i++) {
           const event = events[i]!;
           if (!('nodeId' in event) || event.nodeId !== nodeId) continue;
-          if (event.at >= events[border]!.at && event.type !== 'node.reset') overlap.push(identifyEvent(event));
           if (event.type === 'node.started' || event.type === 'node.completed' ||
               event.type === 'node.failed' || event.type === 'node.interrupted') {
             states.push({ id: identifyEvent(event), at: event.at, lifecycle: event.type });
           }
         }
-        return { states, overlap };
+        return { states, overlap: [] };
       }
       return deriveEventsWithIds(run, runEvents(run.id), resolveAgent).filter(
         (event) => event.nodeId === request.params.nodeId,
@@ -2958,7 +2986,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const implementer = pickPlannerAgent(engineering, preferences.implement?.agentId) ?? pickPlannerAgent(engineering);
     if (!planner || !implementer) throw new MeetingError('请先启用可用的规划 Agent 和支持工程工具的实现 Agent。', 422);
     const reviewer = preferences.review && findAgent(preferences.review.agentId, available);
-    const checked = await checkWorkspaceRoot(room.workspaceRoot);
+    const checked = await checkWorkspaceRoot(room.workspaceRoot, 'meeting-preview');
     if (!checked.ok) throw new MeetingError(checked.message, 400);
     const plannerModel = supportsModel(planner) ? preferences.plan?.models[planner.id] ??
       (planner.id === room.host.agentId ? room.host.model : undefined) : undefined;
@@ -3007,6 +3035,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         if (confirmation.data.token !== preview.token) {
           return reply.code(409).send({ message: '会议内容或执行配置已变更，请重新确认交接范围。' });
         }
+        const prepared = await checkWorkspaceRoot(preview.workspaceRoot, 'meeting-confirm');
+        if (!prepared.ok) throw new MeetingError(prepared.message, 400);
         const snapshot = await meetings.pause(id);
         return createRun({
           title: snapshot.title,
@@ -3015,7 +3045,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           ...assignment,
           requireDeliverables: true,
           reviewPlan: true,
-        }, request.headers, reply, { room: snapshot, workspaceRoot: preview.workspaceRoot });
+        }, request.headers, reply, { room: snapshot, workspaceRoot: prepared.root });
       });
     } catch (error) {
       if (error instanceof MeetingError) return reply.code(error.code).send({ message: error.message });
@@ -3331,12 +3361,31 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const previewSelected=(run:RunFacts,id:string)=>retryPreview(store.snapshot,run,id,
     advancing.has(run.id)||retrying.has(run.id)||[id,...downstreamIds(run,id)].some(n=>resetHasWorker(run,n)),
     'retry',findAgent(run.nodes[id]?.agentId,catalog));
+  async function evidencePreview(run:RunFacts,id:string) {
+    const preview=previewSelected(run,id);
+    const node=run.nodes[id]!;
+    if(!preview.allowed || workspaceMode!=='git' || node.type!=='implement' ||
+       !node.dispatch || node.dispatch.at!==node.startedAt || !run.workspaceRoot) return preview;
+    const workspace=workspaceFor(run);
+    if(!(workspace instanceof GitWorktreeWorkspace))return preview;
+    const paths=node.deliverables?.length?node.deliverables.map(d=>d.path):node.files;
+    // Historical nodes may have no declared scope at all. This is not an I/O failure.
+    if(!paths?.length)return preview;
+    const evidence=await workspace.retryEvidence(run.id,id,[...new Set(paths)]);
+    const interruptedArtifacts={status:evidence.status,...('count' in evidence && {count:evidence.count})};
+    const token=createHash('sha256').update(JSON.stringify([preview.token,evidence])).digest('hex');
+    if(evidence.status==='conflict')return {...preview,token,interruptedArtifacts,allowed:false,blockReason:'工作区归属或文件状态存在冲突，请人工核对后再试。'};
+    // Without a complete fingerprint an unchanged token cannot attest to unchanged files.
+    if(evidence.status==='unavailable')return {...preview,token,interruptedArtifacts,allowed:false,
+      blockReason:'无法完整核验声明产物，已暂停重跑。请检查工作区、文件权限和核验范围（最多 128 个文件、合计 32 MiB）后刷新。'};
+    return {...preview,token,interruptedArtifacts};
+  }
   app.get<{Params:{id:string;nodeId:string}}>('/api/runs/:id/nodes/:nodeId/retry-preview',async (request,reply)=>{
     if (store.recoveryIssue(request.params.id)) return reply.code(409).send(recoveryConflict);
     const run=store.snapshot.runs[request.params.id];
     if(!run) return reply.code(404).send({error:'run_not_found'});
     if(!Object.hasOwn(run.nodes,request.params.nodeId)) return reply.code(404).send({error:'node_not_found'});
-    return previewSelected(run,request.params.nodeId);
+    return evidencePreview(run,request.params.nodeId);
   });
   app.post<{ Params: { id: string } }>(
     '/api/runs/:id/retry-failed',
@@ -3371,7 +3420,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return {receipt:result.receipt,reused:result.kind==='existing',ok:result.receipt.state==='succeeded'};
       }
       if(selected){
-        const preview=previewSelected(run,selected);
+        const preview=await evidencePreview(run,selected);
+        if(store.snapshot.runs[runId]!==run)
+          return reply.code(409).send({error:'retry_preview_stale',message:'运行已变化，请重新预览。'});
         if(options.data.previewToken && options.data.previewToken!==preview.token)
           return reply.code(409).send({error:'retry_preview_stale',message:'运行已变化，请重新预览。'});
         if(!preview.allowed)
@@ -4298,9 +4349,11 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     // frames now, not at DELETE start (a refused cleanup must stay replayable).
     if (event.type === 'run.deleted') replayStream.forgetRun(event.runId);
     else if (!run && store.wasDeleted(event.runId)) return;
-    const view = run ? deriveEventsWithIds(run, [event], resolveAgent)[0] : undefined;
-    if (event.type === 'agent.output' && (!view || view.kind === 'thinking' || event.kind === 'thinking')) return;
-    const wire = replayStream.append({ runId: event.runId, event: view, raw: event }, event.runId);
+    const raw = publicRun.project(event);
+    if (!raw) return;
+    const view = run ? deriveEventsWithIds(run, [raw], resolveAgent)[0] : undefined;
+    if (raw.type === 'agent.output' && (!view || view.kind === 'thinking')) return;
+    const wire = replayStream.append({ runId: event.runId, event: view, raw }, event.runId);
     for (const response of eventStreams) writeFrame(response, wire);
   });
   app.addHook('preClose', async () => {

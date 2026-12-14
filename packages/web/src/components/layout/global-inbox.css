@@ -48,11 +48,13 @@ body:has(.global-inbox[open]) { overflow: hidden; }
   border: 1px solid transparent;
   border-radius: var(--studio-control-radius);
 }
-.global-inbox-list button:is(:hover, [aria-pressed=true]) {
+.global-inbox-list button:hover { background: var(--color-subtle); }
+.global-inbox-list button[aria-pressed=true] {
   color: var(--color-accent);
-  border-color: var(--color-line);
-  background: var(--color-subtle);
+  background: var(--color-accent-soft);
+  box-shadow: inset 3px 0 var(--color-accent);
 }
+.global-inbox-list button[aria-pressed=true] small { color: inherit; }
 .global-inbox-list button:focus-visible { outline-offset: -2px; }
 .global-inbox-list :is(strong, small) { display: block; overflow-wrap: anywhere; }
 .global-inbox-list strong { font-size: .82rem; }

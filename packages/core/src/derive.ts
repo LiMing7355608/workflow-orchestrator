@@ -486,9 +486,9 @@ function eventMessage(run: RunFacts, event: OrchestratorEvent): string {
 function lastResetOf(
   events: OrchestratorEvent[],
   runId: string,
-): Map<string, string> {
-  const borders = new Map<string, string>();
-  for (const event of events) {
+): Map<string, number> {
+  const borders = new Map<string, number>();
+  for (const [index, event] of events.entries()) {
     if (event.runId !== runId) {
       continue;
     }
@@ -496,7 +496,7 @@ function lastResetOf(
       : event.type === 'review.verdict' ? event.rework?.nodeId
         : event.type === 'approval.decided' ? event.resetNodeId : undefined;
     if (resetId) {
-      borders.set(resetId, event.at);
+      borders.set(resetId, index);
     }
   }
   return borders;
@@ -513,7 +513,7 @@ export function deriveEvents(
 
   const views: EventView[] = [];
 
-  for (const event of scoped) {
+  for (const [index, event] of scoped.entries()) {
     // 对话不进事件流：它有自己的视图（deriveConversation / deriveNodeConversation）。
     // 放进流水会让同一句话在界面上出现两次，而流水里没有「谁在跟谁说话」这个
     // 位置——一条用户消息夹在节点事件中间，读起来像是系统自己发出的。
@@ -536,7 +536,8 @@ export function deriveEvents(
     // 要留下——它是「从这里重新开始」的标记。
     if (nodeId !== undefined && event.type !== 'node.reset') {
       const border = resetBorders.get(nodeId);
-      if (border !== undefined && event.at < border) {
+      // The journal order, not millisecond timestamps, identifies the attempt.
+      if (border !== undefined && index < border) {
         continue;
       }
     }

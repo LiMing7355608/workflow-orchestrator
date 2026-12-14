@@ -57,7 +57,9 @@ function DecisionForm({ batch, room, busy, onSaved }: { batch: Batch; room: Meet
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
-  const remaining = batch.questions.filter((question) => !answers[question.id]?.trim()).length;
+  const unanswered = batch.questions.filter((question) => !answers[question.id]?.trim());
+  const remaining = unanswered.length;
+  const firstMissing = unanswered[0];
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -115,8 +117,8 @@ function DecisionForm({ batch, room, busy, onSaved }: { batch: Batch; room: Meet
             </div>
             <MarkdownText text={question.recommendation} />
           </aside>}
-          <label htmlFor={field} className="space-y-1 text-xs font-medium text-muted">
-            <span>你的裁决 · {question.title}</span>
+          <label htmlFor={field} className="block min-w-0 space-y-1 text-xs font-medium text-muted">
+            <span>你的裁决<span className="sr-only"> · {question.title}</span></span>
             <textarea className="studio-control w-full" id={field} value={answers[question.id] ?? ''} rows={3} required maxLength={1500}
               placeholder="输入或修改回复" disabled={sending || busy}
               onChange={(event) => {
@@ -131,6 +133,14 @@ function DecisionForm({ batch, room, busy, onSaved }: { batch: Batch; room: Meet
       {error && <Notice tone="error">{error}</Notice>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Badge tone={remaining ? 'amber' : 'green'} dot>{remaining ? `还有 ${remaining} 项待填写` : '已填写全部裁决'}</Badge>
+        {firstMissing && batch.questions.length > 1 && <Button variant="secondary" size="sm" disabled={sending || busy}
+          aria-controls={'adjudication-' + firstMissing.id}
+          onClick={() => {
+            const input = document.getElementById('adjudication-' + firstMissing.id);
+            input?.focus({ preventScroll: true });
+            input?.closest('.decision-question')?.scrollIntoView({ block: 'center' });
+            input?.scrollIntoView({ block: 'nearest' });
+          }}>定位未答题</Button>}
         <Button type="submit" disabled={remaining > 0 || sending || busy}>{sending ? '正在提交…' : '提交裁决'}</Button>
       </div>
     </footer>

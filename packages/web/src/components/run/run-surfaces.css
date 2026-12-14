@@ -61,3 +61,14 @@
 }
 @media (hover:hover) { .run-view-tabs button:not(:disabled):hover { background:var(--color-subtle); } }
 @media (prefers-reduced-motion:no-preference) { .run-view-tabs button::after { transition:transform 140ms ease-out; } .run-view-tabs button { transition:background-color 120ms,color 120ms; } }
+
+/* Portals live outside .studio-shell, so do not inherit its titlebar variable. */
+body:has(.studio-shell[data-window-chrome=windows]) > .run-modal-layer {
+  top:calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 36px));
+}
+.run-board-surface .run-lane > header {
+  position:sticky; top:0; z-index:1; background:var(--color-subtle);
+  border-radius:inherit; border-end-start-radius:0; border-end-end-radius:0;
+}
+.run-board-surface [data-board-task] { scroll-margin-block-start:4.5rem; }
+.run-board-surface [data-board-task]:focus-visible { outline:2px solid var(--color-accent); outline-offset:1px; }

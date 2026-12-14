@@ -1,0 +1,28 @@
+.agent-mood {
+  display:inline-block; flex:none; width:1.15rem; height:1.15rem;
+  vertical-align:middle; color:var(--color-ink); transform-origin:50% 70%;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .agent-mood[data-mood=running] { animation:agent-greet 480ms ease-out 1; }
+  .agent-mood[data-mood=running] .agent-mood-eyes {
+    transform-box:fill-box; transform-origin:center; animation:agent-blink 540ms ease-in-out 1;
+  }
+  .agent-mood[data-arrival=completed][data-mood=completed] { animation:agent-nod 460ms ease-in-out 1; }
+  .agent-mood[data-arrival=waiting][data-mood=waiting] { animation:agent-listen 600ms ease-in-out 1; }
+  @keyframes agent-nod {
+    0%,100% { transform:none; }
+    26% { transform:translateY(1px) scale(1.04,.9); }
+    60% { transform:translateY(-1px) scale(.98,1.04); }
+  }
+  @keyframes agent-listen {
+    0%,100% { transform:none; }
+    32%,56% { transform:translateY(-1px) rotate(11deg); }
+  }
+  @keyframes agent-greet {
+    0%,100% { transform:none; }
+    35% { transform:translateY(-1.5px) rotate(-8deg); }
+    70% { transform:rotate(4deg); }
+  }
+  @keyframes agent-blink { 0%,42%,74%,100% { transform:none; } 58% { transform:scaleY(.12); } }
+}
+@media (forced-colors:active) { .agent-mood { color:CanvasText; } }

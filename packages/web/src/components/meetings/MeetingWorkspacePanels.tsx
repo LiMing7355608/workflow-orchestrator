@@ -4,6 +4,7 @@ import type { AgentInterval, MeetingRole, MeetingView } from '../../types/operat
 import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
 import { modelLabel } from '../agents/AgentModelField';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
+import { AgentMood } from '../agents/AgentMood';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
@@ -38,31 +39,33 @@ export function MeetingMembers({ room, agents, intervals, selected, onSelect }: 
     <div className="meeting-roster-list p-2" role="region" aria-label="角色列表" tabIndex={0}>
       {[host, ...room.roles].map((role, index) => {
         const voice: MeetingSpeaker = index === 0 ? 'host' : `role:${role.name}`;
-        const call = intervals.find((entry) => index === 0 ? isMeetingHost(entry) : !isMeetingHost(entry) && entry.lane === role.name);
+        const calls = intervals.filter((entry) => index === 0 ? isMeetingHost(entry) : !isMeetingHost(entry) && entry.lane === role.name);
+        const call = calls.find(entry => entry.status === 'running' && !entry.skipped) ?? calls[0];
         const profile = agents.find(({ id }) => id === role.agentId);
         const model = call?.model ?? role.model ?? profile?.defaultModel;
         const waiting = room.needsAdjudication && call?.status !== 'running';
-        const state = waiting ? { label: '等待裁决', tone: 'amber' as const } :
+        const state = call?.skipped ? { label: '已跳过', tone: 'neutral' as const } :
+          waiting ? { label: '等待裁决', tone: 'amber' as const } :
           call ? { ...turnStatus[call.status], label: activityLabel(call, index === 0) } :
             { label: role.agentId ? '待命' : '待配置', tone: 'neutral' as const };
-        return <div key={voice} className="meeting-member agent-brand-surface" data-agent-tone={agentTone(call?.agentId ?? role.agentId)} data-selected={selected === voice}>
+        return <div key={voice} className="meeting-member agent-brand-surface" data-active={call?.status === 'running' && !call.skipped} data-agent-tone={agentTone(call?.agentId ?? role.agentId)} data-selected={selected === voice}>
           <button type="button" className="meeting-member-button" aria-pressed={selected === voice} onClick={() => onSelect(selected === voice ? null : voice)}>
             <AgentAvatar agentId={call?.agentId ?? role.agentId} src={call?.agentLogo ?? (call && call.agentId !== role.agentId ? undefined : profile?.logo)} label={call?.agentLabel ?? profile?.label ?? role.name} />
             <span className="min-w-0 flex-1">
               <strong className="block truncate text-xs text-ink" title={role.name}>{role.name}</strong>
-              <span className="block truncate text-[11px] text-muted" title={profile?.label ?? role.agentId}>
+              <span className="block truncate text-[11px] text-muted" title={call?.agentLabel ?? profile?.label ?? role.agentId}>
                 {call?.agentLabel ?? profile?.label ?? (role.agentId || '待分配客户端')}
               </span>
             </span>
-            <span className="meeting-member-dot" data-status={call?.status ?? 'idle'} aria-hidden="true" />
+            <AgentMood state={call?.skipped ? 'interrupted' : waiting ? 'waiting' : call?.status ?? 'pending'} />
           </button>
-          <div className="space-y-1.5 px-2.5 pb-2">
+          <div className="meeting-member-body space-y-1.5 px-2.5 pb-2">
             {model && <p className="truncate text-[11px] text-muted" title={model}>{modelLabel(model)}</p>}
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge tone={state.tone}>{state.label}</Badge><ReasoningBadge value={call?.reasoning} />
             </div>
             <details className="text-[11px] leading-5 text-muted">
-              <summary className="cursor-pointer truncate" title={call?.title ?? role.responsibility}>{call?.title ?? role.responsibility}</summary>
+              <summary className="cursor-pointer truncate" title={call?.title ?? role.responsibility}>{call?.title ?? '职责与提示词'}</summary>
               {role.positioning && <p className="mt-1 [overflow-wrap:anywhere]">{role.positioning}</p>}
               <p className="mt-1 [overflow-wrap:anywhere]">{role.responsibility}</p>
               {role.prompt && <p className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{role.prompt}</p>}

@@ -536,16 +536,22 @@ export function fetchAgents(): Promise<AgentProfile[] | null> {
   return requestJson<AgentProfile[]>('/api/agents');
 }
 
-export function setAgentEnabled(id: string, enabled: boolean) {
-  return operation<AgentProfile[]>('/api/agents/' + encodeURIComponent(id) + '/enabled', 'POST', { enabled });
+/** Older servers may ignore the scope, so never trust it as the only UI boundary. */
+export async function fetchLocalClients(): Promise<AgentProfile[] | null> {
+  const entries = await requestJson<AgentProfile[]>('/api/agents?scope=local');
+  return entries?.filter(profile => profile.transport !== 'http-model') ?? null;
+}
+
+export function setAgentEnabled(id: string, enabled: boolean, scope: 'local' | 'api') {
+  return operation<AgentProfile[]>('/api/agents/' + encodeURIComponent(id) + '/enabled?scope=' + scope, 'POST', { enabled });
 }
 
 export function checkAgent(id: string) {
-  return operation<AgentProfile[]>('/api/agents/' + encodeURIComponent(id) + '/check', 'POST');
+  return operation<AgentProfile[]>('/api/agents/' + encodeURIComponent(id) + '/check?scope=local', 'POST');
 }
 
 export function probeAgents(): Promise<AgentProfile[] | null> {
-  return requestJson<AgentProfile[]>('/api/agents/probe', { method: 'POST' });
+  return requestJson<AgentProfile[]>('/api/agents/probe?scope=local', { method: 'POST' });
 }
 
 /** 后端认定当前请求的审批人是谁。用于核对本地身份是否被网关注入的头覆盖。 */
@@ -572,6 +578,10 @@ export function resumeRun(runId: string): Promise<unknown> {
  * 失败的节点重置回可调度状态，再推进一次。
  */
 export interface NodeRetryPreview {
+  interruptedArtifacts?: {
+    status: 'changes' | 'clean' | 'conflict' | 'unavailable';
+    count?: number;
+  };
   nodeId: string;
   token: string;
   allowed: boolean;
@@ -609,12 +619,6 @@ export function getRetryReceipts(runId:string,nodeId:string){
 export function getRetryReceipt(runId:string,nodeId:string,requestId:string){
   return operation<{receipt:NodeRetryReceipt}>('/api/runs/'+encodeURIComponent(runId)+'/nodes/'+encodeURIComponent(nodeId)+'/retry-receipts/'+encodeURIComponent(requestId),'GET');
 }
-export function retryFailedNodes(runId: string): Promise<unknown> {
-  return requestJson(`/api/runs/${encodeURIComponent(runId)}/retry-failed`, {
-    method: 'POST',
-  });
-}
-
 /**
  * 强制停止的结果。
  *
@@ -898,6 +902,23 @@ export interface RunEventPayload {
 
 const runEventListeners = new Set<(payload: RunEventPayload) => void>();
 let runEventSource: EventSource | undefined;
+export type RunEventConnection = 'idle' | 'connecting' | 'syncing' | 'live' | 'reconnecting' | 'unavailable';
+let runEventConnection: RunEventConnection = 'idle';
+const connectionWatchers = new Set<() => void>();
+
+export function watchRunEventConnection(listener: () => void): () => void {
+  connectionWatchers.add(listener);
+  return () => { connectionWatchers.delete(listener); };
+}
+export const getRunEventConnection = () => runEventConnection;
+
+function setRunEventConnection(next: RunEventConnection) {
+  if (runEventConnection === next) return;
+  runEventConnection = next;
+  for (const listener of [...connectionWatchers]) {
+    try { listener(); } catch { /* A disconnected view must not affect the transport. */ }
+  }
+}
 
 /**
  * 订阅事件流。`onEvent` 可能被高频调用，调用方自己决定要不要防抖。
@@ -915,6 +936,7 @@ export function subscribeRunEvents(
   if (!runEventSource) {
     const source = new EventSource(`${API_BASE}/events`);
     runEventSource = source;
+    setRunEventConnection('connecting');
     const notify = (payload: RunEventPayload) => {
       for (const listener of [...runEventListeners]) {
         try { listener(payload); }
@@ -923,22 +945,35 @@ export function subscribeRunEvents(
     };
     let opened = false;
     source.onopen = () => {
+      if (runEventSource !== source) return;
+      setRunEventConnection('syncing');
       if (opened) notify({ runId: '', reconnected: true });
       opened = true;
     };
+    source.onerror = () => {
+      if (runEventSource !== source) return;
+      setRunEventConnection(source.readyState === 2 ? 'unavailable' : 'reconnecting');
+    };
     source.onmessage = (message) => {
+      if (runEventSource !== source) return;
       let payload: RunEventPayload;
       try { payload = JSON.parse(message.data) as RunEventPayload; }
       catch { return; }
       if (!payload || typeof payload.runId !== 'string') return;
+      // A role-preview checkpoint is not a transport checkpoint. The latter
+      // means missed retained frames have already been sent, not that the
+      // durable run snapshot or provider is confirmed healthy.
+      if (payload.runId === '' && payload.checkpoint === true) setRunEventConnection('live');
       notify(payload);
     };
   }
   return () => {
     runEventListeners.delete(onEvent);
     if (!runEventListeners.size) {
-      runEventSource?.close();
+      const closed = runEventSource;
       runEventSource = undefined;
+      closed?.close();
+      setRunEventConnection('idle');
     }
   };
 }

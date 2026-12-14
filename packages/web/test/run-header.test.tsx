@@ -10,12 +10,19 @@ const fixture = getRunDetail('run-collab-core')!;
 function renderHeader(overrides: Partial<WorkflowRunDetail>) {
   return renderToStaticMarkup(
     <StaticRouter location="/runs/run-collab-core">
-      <RunHeader run={{ ...fixture, ...overrides }} />
+      <RunHeader run={{ ...fixture, ...overrides }} onInspectFailure={() => {}} />
     </StaticRouter>,
   );
 }
 
 describe('RunHeader', () => {
+  it('identifies the requirements revision used by the run, not a software release', () => {
+    const html = renderHeader({ specVersion: 'v1.0' });
+    expect(html).toContain('需求版本 v1.0');
+    expect(html).toContain('本次运行采用的需求文档版本');
+    expect(renderHeader({ specVersion: '' })).toContain('需求版本 未记录');
+  });
+
   it('keeps a long title identifiable and renders progress and the stop action separately', () => {
     const title = '简易计算器（Windows 标准模式 · 前后端分离）设计规格及验收方案';
     const html = renderHeader({ title, status: 'running', progress: 36 });
@@ -29,7 +36,8 @@ describe('RunHeader', () => {
   });
 
   it('retains the distinct retry actions and has no stop button when complete', () => {
-    expect(renderHeader({ status: 'failed' })).toContain('>重试失败节点</button>');
+    expect(renderHeader({ status: 'failed' })).toContain('>核对失败节点</button>');
+    expect(renderHeader({ status: 'failed' })).not.toContain('>重试失败节点</button>');
     expect(renderHeader({ status: 'failed', nodes: [] })).toContain('>重新拆解</button>');
     expect(renderHeader({ status: 'paused' })).toContain('>继续</button>');
     expect(renderHeader({ status: 'completed' })).not.toContain('>停止</button>');

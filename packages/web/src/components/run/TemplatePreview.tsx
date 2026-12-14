@@ -32,13 +32,13 @@ export function TemplatePreview({ preview, reload }: { preview?: WorkflowTemplat
   }
   const count = (type: typeof preview.nodes[number]['type']) => preview.nodes.filter(node=>node.type===type).length;
   return <section aria-label="模板预览" data-template-preview className="mt-3 overflow-hidden rounded-xl border border-line bg-surface">
-    <header className="space-y-1 bg-subtle/40 px-3 py-2.5">
+    <header className="space-y-1 [overflow-wrap:anywhere] bg-subtle/40 px-3 py-2.5">
       <h3 className="break-words text-sm font-semibold">{preview.name}</h3>
       <p className="text-xs text-muted">{preview.nodeCount} 个任务 · {layers.size} 个依赖层
         {' · '}{count('implement')} 个实现 · {count('review')} 个审查 · {count('approval')} 个人工审批</p>
-      <p className="text-xs text-muted">同层不代表一定并行。先选新目录和本次角色，创建后仍需确认草案。</p>
+      <p className="text-xs text-muted">同层不保证并行。请重新选择目录和角色，确认草案后才会派发。</p>
     </header>
-    <ol className="workspace-scroll max-h-80 divide-y divide-line overflow-y-auto" aria-label="按依赖层排列的模板任务">
+    <ol className="workspace-scroll max-h-80 overscroll-contain divide-y divide-line overflow-y-auto" aria-label="按依赖层排列的模板任务">
       {[...layers].sort(([a],[b])=>a-b).map(([rank,nodes]) => <li key={rank} className="px-3 py-2.5">
         <p className="mb-1 text-xs font-medium text-muted">第 {rank} 层</p>
         <ul className="space-y-1">{nodes.map(node => {

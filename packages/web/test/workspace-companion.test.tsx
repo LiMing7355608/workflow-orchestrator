@@ -1,0 +1,82 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { StaticRouter } from 'react-router-dom';
+import { describe, expect, it } from 'vitest';
+import { InboxContext } from '../src/components/home/WorkbenchInbox';
+import { RunCompanion, WorkspaceCompanion } from '../src/components/layout/WorkspaceCompanion';
+import { seedRuns } from '../src/data/seed';
+import { RunListContext } from '../src/lib/run-list-source';
+
+const running = { ...seedRuns[0]!, id: 'a/b', status: 'running' as const };
+function render(source: 'live' | 'demo' | 'checking' | 'offline', runs = [running]) {
+  return renderToStaticMarkup(<StaticRouter location="/">
+    <RunListContext.Provider value={{ runs, source, reload: async () => {}, path: p => source === 'demo' ? p + '?demo=1' : p }}>
+      <InboxContext.Provider value={{ open: () => true, data: {
+        entries: [{ kind: 'meeting', at: '', evidence: '', title: '讨论', id: 'x', href: '/meetings/x' }],
+        message: null, ready: true, loading: false, unavailable: false, refresh: () => {},
+      } }}>
+        <WorkspaceCompanion />
+      </InboxContext.Provider>
+    </RunListContext.Provider>
+  </StaticRouter>);
+}
+
+describe('workspace companion', () => {
+  it('opens one monitor directly or the running list when there are several', () => {
+    expect(render('live')).toContain('href="/runs/a%2Fb?view=monitor"');
+    expect(render('live', [running, { ...running, id: 'next' }])).toContain('href="/runs?status=running"');
+    expect(render('live', [])).toContain('aria-haspopup="dialog"');
+  });
+  it('never presents demo, stale snapshots or recovery holds as running', () => {
+    for (const source of ['offline', 'checking', 'demo'] as const) {
+      expect(render(source)).not.toContain('data-mood="running"');
+      expect(render(source)).toContain('aria-haspopup="dialog"');
+      expect(render(source)).not.toContain('data-guide-jump="active"');
+    }
+    expect(render('offline')).toContain('本地服务未连接，点击重新检测');
+    expect(render('offline')).toContain('data-guide-jump="recheck"');
+    expect(render('demo')).toContain('href="/runs?demo=1"');
+    expect(render('live', [{ ...running, recoveryIssue: { kind: 'inconsistent-completion', eventNumber: 3 } }])).not.toContain('data-mood="running"');
+  });
+  it('explains real provider controls and uses internal links only', () => {
+    const markup = render('live');
+    expect(markup).toContain('data-dot-trigger');
+    expect(markup).toContain('data-dot-guide');
+    expect(markup).toContain('data-guide-jump="inbox"');
+    for (const text of ['添加接口', '服务地址（Base URL）', '读取模型', '模型 ID', '测试连接', '可能计费', '保存接口']) {
+      expect(markup).toContain(text);
+    }
+    for (const path of ['/settings', '/agents', '/new', '/meetings', '/runs']) expect(markup).toContain('href="' + path + '"');
+    expect(markup).not.toContain('href="http');
+  });
+  it('shows the API article immediately and keeps five labelled pages reachable', () => {
+    const markup = render('live', []);
+    expect(markup).toContain('Lop 操作手册');
+    expect(markup).not.toContain('<details');
+    expect(markup).toMatch(/data-guide-topic="api"[^>]*aria-selected="true"/);
+    expect(markup.match(/role="tab"/g)).toHaveLength(5);
+    expect(markup.match(/role="tabpanel"[^>]*hidden/g)).toHaveLength(4);
+    expect(markup).toContain('data-guide-select');
+    expect(markup).toContain('核对失败节点');
+  });
+  it('opens the verification article for a failed run without dispatching a retry', () => {
+    const output = renderToStaticMarkup(<StaticRouter location="/runs/a">
+      <RunCompanion onOpen={() => {}} run={{ ...running, status: 'failed' }} monitor={false} />
+    </StaticRouter>);
+    expect(output).toMatch(/data-guide-topic="verify"[^>]*aria-selected="true"/);
+    expect(output).not.toContain('retry-failed');
+  });
+  it('centers the eyes and distinguishes attention from a paused, resting face', () => {
+    const alert = render('live', []);
+    expect(alert).toContain('data-mood="waiting"');
+    expect(alert).toContain('cx="10" cy="11.7"');
+    expect(alert).toContain('cx="18" cy="11.7"');
+    expect(alert).toContain('cx="14" cy="15"');
+    expect(render('offline')).not.toContain('cx="14" cy="15"');
+  });
+  it('links the current run to monitoring and events without issuing a command', () => {
+    const face = (monitor: boolean) => renderToStaticMarkup(<StaticRouter location="/runs/a"><RunCompanion onOpen={() => {}} run={running} monitor={monitor} /></StaticRouter>);
+    expect(face(false)).toContain('data-guide-jump="monitor"');
+    expect(face(true)).toContain('data-guide-jump="events"');
+    expect(face(true)).toContain('data-mood="running"');
+  });
+});

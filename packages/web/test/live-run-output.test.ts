@@ -1,5 +1,5 @@
 import { expect,it } from 'vitest';
-import { mergeRunEvents, outputTimes, safeLiveEvent,visibleRunEvents } from '../src/lib/live-run-output';
+import { discardPriorNodeOutput, mergeRunEvents, outputTimes, safeLiveEvent,visibleRunEvents } from '../src/lib/live-run-output';
 import type {WorkflowEvent} from '../src/types/workflow';
 const ev=(id:string,kind:WorkflowEvent['kind'],at:string,extra:Partial<WorkflowEvent>={}):WorkflowEvent=>({id,at:'2026-12-10T00:00:'+at+'Z',type:'agent',kind,message:id,...extra});
 it('keeps snapshot history, appends only novel SSE chunks, preserves whitespace and ignores hidden reasoning',()=>{
@@ -21,6 +21,12 @@ it('pairs observed tool boundaries only within same agent/node/call and omits am
 it('epoch reset hides the stale snapshot until replaced; scoped reset retains newer and other-node events',()=>{
   const old=ev('old','text','01',{nodeId:'n'}),peer=ev('peer','text','01',{nodeId:'p'}),next=ev('new','text','03',{nodeId:'n'});
   expect(visibleRunEvents([old,peer],[next],true,new Map()).map(e=>e.id)).toEqual(['new']);
-  const borders=new Map([['n',old.at]]);
-  expect(visibleRunEvents([old,peer],[old,next],false,borders).map(e=>e.id)).toEqual(['peer','new']);
+  const marker=ev('reset',undefined,'01',{nodeId:'n',lifecycle:'node.reset'});
+  const sameTick=ev('same-tick','text','01',{nodeId:'n'});
+  const borders=new Map([['n',marker.id]]);
+  const observed=discardPriorNodeOutput([old,peer],'n');
+  expect(visibleRunEvents([old,peer],[...observed,marker,sameTick,next],false,borders).map(e=>e.id))
+    .toEqual(['peer','reset','same-tick','new']);
+  expect(visibleRunEvents([peer,marker,sameTick],[marker,sameTick,next],false,borders).map(e=>e.id))
+    .toEqual(['peer','reset','same-tick','new']);
 });

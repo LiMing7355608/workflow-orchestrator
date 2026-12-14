@@ -27,3 +27,11 @@
   .tooling-live-row:is(:hover,:focus-visible) .tooling-arrow { transform:none; }
   .tooling-reveal,.tooling-confirmation { animation:none; }
 }
+.client-catalogue {
+  display:grid; gap:.75rem; align-items:start;
+  grid-template-columns:repeat(auto-fit,minmax(min(23rem,100%),1fr));
+}
+.client-catalogue > * { min-width:0; overflow-wrap:anywhere; }
+.client-catalogue .tooling-client-details > summary { padding-block:.5rem; }
+.client-catalogue .tooling-client-details { padding-block:0; }
+.client-catalogue .tooling-client-details[open] { padding-bottom:.6rem; }

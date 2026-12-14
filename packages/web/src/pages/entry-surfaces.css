@@ -36,3 +36,26 @@
  .entry-stat > div,.entry-stat-arrow { transition:none; }
  .entry-stat:is(:hover,:focus-visible) .entry-stat-arrow { transform:none; }
 }
+
+/* Keep labels and records aligned as the desktop navigation rail is resized. */
+.record-list { container: records / inline-size; }
+.record-columns {
+  display:grid; align-items:center; gap:1rem; padding-inline:1.25rem 3.5rem;
+  grid-template-columns:minmax(0,1fr) 6.5rem 6rem 9rem 4rem 6rem 1.25rem;
+}
+@container records (width < 56rem) {
+  .record-columns { grid-template-columns:minmax(0,1fr) 6.5rem 8rem 4rem 6rem 1.25rem; gap:.75rem; }
+  .record-stage { display:none; }
+}
+@container records (width < 45rem) {
+  .record-columns { grid-template-columns:minmax(0,1fr) 6.5rem 3rem 6rem 1.25rem; }
+  .record-nodes, .record-progress [role=progressbar] { display:none; }
+}
+@container records (width < 35rem) {
+  .record-columns { padding-inline-start:.875rem; grid-template-columns:minmax(0,1fr) max-content 2.5rem 1rem; gap:.45rem; }
+  .record-labels, .record-date { display:none; }
+}
+@container records (width < 22rem) {
+  .record-columns { grid-template-columns:minmax(0,1fr) max-content 1rem; }
+  .record-progress { display:none; }
+}

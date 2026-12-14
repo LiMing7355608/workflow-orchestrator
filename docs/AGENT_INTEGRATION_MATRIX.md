@@ -13,6 +13,7 @@
 | OpenCode、CodeBuddy、Qoder | 各客户端公开 JSON 事件 | 协议不同，不能把一种 JSONL 形状当作全部客户端的格式 |
 | Gemini CLI、Qwen Code | 官方非交互 JSONL | 不启用绕过工具审批的启动参数 |
 | Kimi Code CLI、GitHub Copilot CLI | 官方 ACP（JSON-RPC） | 需要本机受支持的客户端先完成登录；默认不替用户批准未授权的工具 |
+| Kiro CLI 3.9.0+ | V3 ACP（JSON-RPC） | 默认停用，先在终端登录并测试。显式指定不信任工作区；不加载项目内的自定义 Agent 等配置，不代批授权。此设置不是文件系统沙箱。 |
 | Trae、Z Code | 版本现有协议下的进程状态和可识别回复 | 不把聚合结果或普通终端输出冒充逐词流 |
 
 连接更多模型时，可用当前 Agent CLI 自身的模型目录（例如 OpenCode 的提供商配置），或在本产品的 API 设置加兼容端点。云端预设与本机 CLI 不共享登录，也不会自动安装 CLI。对于仅有交互界面、不能可靠区分公开输出和工具数据的客户端，先不标为原生流式。
@@ -27,4 +28,5 @@
 官方协议参考：
 - [Gemini CLI Headless](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/headless.md) · [Qwen Code Headless](https://qwenlm.github.io/qwen-code-docs/en/users/features/headless/)
 - [Kimi Code CLI ACP](https://moonshotai.github.io/kimi-code/en/reference/kimi-acp.html) · [GitHub Copilot CLI ACP](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server)
+- [Kiro CLI ACP 启动参数](https://kiro.dev/docs/cli/reference/cli-commands/) · [工作区信任范围](https://kiro.dev/docs/cli/chat/permissions/)
 - [更多模型 API 预设](model-provider-presets.md)

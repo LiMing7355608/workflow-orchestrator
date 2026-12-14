@@ -7,10 +7,11 @@ import './workflow-motion.css';
 import { WorkflowSequence } from './WorkflowSequence';
 import { shortcutIds, localChannels } from './workflow-readable-links';
 import { Activity, ChevronRight, GitBranch, Expand, Focus, Maximize2, Minus, Pause, Play, Plus, Shrink, X } from 'lucide-react';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { hasActiveModal } from '../../lib/focus-trap';
 import { cn } from '../../lib/cn';
 import { dependencyState, edgeMeta, prerequisitesFor, layoutTopology, topologyKey, type DependencyState } from './workflow-graph-model';
-import { forwardDependencyCurve, sharedDependencyRails, type SharedRail } from './workflow-edge-geometry';
+import { bypassDependencyPath, crossingWindow, focusedDependencyPath, focusedRails, forwardDependencyCurve, railY, rankGap, sharedDependencyRails, type SharedRail } from './workflow-edge-geometry';
 import { formatClock, formatDateTime } from '../../lib/format';
 import { displayNodeStatus, nodeStatusMeta } from '../../lib/workflow-meta';
 import type { WorkflowRunDetail } from '../../types/workflow';
@@ -30,32 +31,36 @@ function ZoomReadout({ reset }: { reset: () => void }) {
 }
 type DependencyEdge = Edge<{ state: DependencyState; related: boolean; dim: boolean; rail?: SharedRail; detour?: { x:number; top:number; bottom:number } }, 'dependency'>;
 
-function outerDependencyPath(x: number, y: number, tx: number, ty: number, channel: { x:number; top:number; bottom:number }) {
-  const corridor=channel.x;
-  const out = Math.sign(corridor - x) * 8;
-  const back = Math.sign(tx - corridor) * 8;
-  const { top, bottom } = channel;
-  return `M${x},${y} V${top-8} Q${x},${top} ${x+out},${top} H${corridor-out} Q${corridor},${top} ${corridor},${top+8} V${bottom-8} Q${corridor},${bottom} ${corridor+back},${bottom} H${tx-back} Q${tx},${bottom} ${tx},${bottom+8} V${ty}`;
-}
-
 function WorkflowDependency({ id, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, data, markerEnd }: EdgeProps<DependencyEdge>) {
+  const clipId = useId();
   const path = data?.detour !== undefined && targetY - sourceY > 54
-    ? outerDependencyPath(sourceX, sourceY, targetX, targetY, data.detour)
-    : (forwardDependencyCurve(sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition)
+    ? bypassDependencyPath(sourceX, sourceY, targetX, targetY, data.detour)
+    : ((data?.related && sourcePosition === 'bottom' && targetPosition === 'top'
+        ? focusedDependencyPath(sourceX, sourceY, targetX, targetY) : undefined)
+      ?? forwardDependencyCurve(sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition)
       ?? getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, borderRadius: 12 })[0]);
   const rail = data?.rail;
   if (rail) {
-    const mid = (sourceY + targetY) / 2;
-    return <g className="workflow-dependency" data-rail="true" data-state={data?.state}>
+    const mid = railY(targetY);
+    return <g className="workflow-dependency" data-rail="true" data-related={data?.related} data-dim={data?.dim} data-state={data?.state}>
       <title>{data && edgeMeta[data.state].label}</title>
       {rail.span && <path className="workflow-dependency-base workflow-rail-spine" d={`M${sourceX+rail.span[0]},${mid} H${sourceX+rail.span[1]}`} />}
-      {rail.from && <path className="workflow-dependency-base" d={`M${sourceX},${sourceY} V${mid}`} />}
-      {rail.to && <path className="workflow-dependency-base" markerEnd={markerEnd} d={`M${targetX},${mid} V${targetY}`} />}
+      {rail.from && <path className="workflow-dependency-base workflow-rail-from" d={`M${sourceX},${sourceY} V${mid}`} />}
+      {rail.to && <path className="workflow-dependency-base workflow-rail-to" markerEnd={markerEnd} d={`M${targetX},${mid} V${targetY}`} />}
     </g>;
   }
+  const crossing = !data?.related && crossingWindow(sourceY, targetY, data?.detour);
+  const laneX = data?.detour?.x ?? sourceX;
+  const left = Math.min(sourceX, targetX, laneX) - 4;
+  const right = Math.max(sourceX, targetX, laneX) + 4;
   return <g className="workflow-dependency" data-state={data?.state} data-related={data?.related} data-dim={data?.dim} data-route={data?.detour !== undefined ? 'bypass' : 'adjacent'}>
-    <path aria-hidden="true" className="workflow-edge-knockout" d={path} />
-    {(data?.related || data?.state === 'running') && <path aria-hidden="true" className="workflow-dependency-halo" d={path} />}
+    {crossing && <>
+      <clipPath id={clipId}>
+        <rect x={left} y={crossing.top} width={right - left} height={crossing.bottom - crossing.top} />
+      </clipPath>
+      <path aria-hidden="true" className="workflow-edge-knockout" clipPath={`url(#${clipId})`} d={path} />
+    </>}
+    {(!data?.related && data?.state === 'running') && <path aria-hidden="true" className="workflow-dependency-halo" d={path} />}
     <BaseEdge id={id} path={path} markerEnd={markerEnd} className="workflow-dependency-base" />
   </g>;
 }
@@ -101,7 +106,7 @@ function Graph({ run, onInspectNode, onSequence }: WorkflowCanvasProps & { onSeq
   }, []);
   useEffect(() => {
     if (!fullscreen) return;
-    const exit = (event: KeyboardEvent) => { if (event.key === 'Escape') setFullscreen(false); };
+    const exit = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && !event.repeat && !event.defaultPrevented && !hasActiveModal()) setFullscreen(false); };
     window.addEventListener('keydown', exit);
     return () => window.removeEventListener('keydown', exit);
   }, [fullscreen]);
@@ -176,7 +181,7 @@ function Graph({ run, onInspectNode, onSequence }: WorkflowCanvasProps & { onSeq
     selected === e.source || selected === e.target || !shortcuts.has(JSON.stringify([e.source,e.target]))
   ), [allLinks,edges,selected,shortcuts]);
   const positions = useMemo(() => layoutTopology(shape, {
-      nodeWidth: width, nodeHeight: compactHeight, horizontalGap: 48, verticalGap: 44,
+      nodeWidth: width, nodeHeight: compactHeight, horizontalGap: 36, verticalGap: rankGap,
       heightByNode: expanded ? new Map([[expanded, EXPANDED_HEIGHT]]) : undefined,
   }), [shape, width, compactHeight, expanded]);
   const flowNodes = useMemo<WorkflowFlowNode[]>(() => {
@@ -201,14 +206,14 @@ function Graph({ run, onInspectNode, onSequence }: WorkflowCanvasProps & { onSeq
     const bounds = outerRoutes.size ? { ...currentBounds, x: currentBounds.x - 46, width: currentBounds.width + 92 } : currentBounds;
     const transform = getViewportForBounds(bounds, panel.clientWidth, panel.clientHeight,
       graphZoom.minimum, graphZoom.fitMaximum, 0.12);
-    const displayWidth = panel.clientWidth - 36;
+    const displayWidth = panel.clientWidth - 48;
     const readingZoom = currentBounds.width <= (width * 3 + 100)
-      ? Math.min(.88, Math.max(.58, displayWidth / bounds.width)) : .88;
+      ? Math.min(1, Math.max(.68, displayWidth / bounds.width)) : .92;
     if (!overview && transform.zoom < readingZoom) {
       void setViewport({
         zoom: readingZoom,
         x: panel.clientWidth / 2 - (currentBounds.x + currentBounds.width / 2) * readingZoom,
-        y: 36 - currentBounds.y * readingZoom,
+        y: 24 - currentBounds.y * readingZoom,
       });
     } else void setViewport(transform);
   }, [setViewport, currentBounds, outerRoutes.size, width]);
@@ -240,18 +245,21 @@ function Graph({ run, onInspectNode, onSequence }: WorkflowCanvasProps & { onSeq
     const state = dependencyState(source && displayNodeStatus(source), target && displayNodeStatus(target));
     return {
       ...edge, type: 'dependency', data: { state, related, detour: outerRoutes.get(edge.id), dim: Boolean(focusId && !related && state !== 'running' && !onlyRelated) },
-      markerEnd: { type: MarkerType.Arrow, color: allLinks || related || state === 'running' ? edgeMeta[state].color : '#8498b4', width: 10, height: 10, markerUnits: 'userSpaceOnUse', strokeWidth: 1.45 },
+      markerEnd: { type: MarkerType.Arrow, color: related ? '#456fa9' : allLinks || state === 'running' ? edgeMeta[state].color : '#8498b4', width: 10, height: 10, markerUnits: 'userSpaceOnUse', strokeWidth: 1.45 },
       ariaLabel: (source?.title ?? edge.source) + ' → ' + (target?.title ?? edge.target) + '：' + edgeMeta[state].label,
       zIndex: related ? 2 : state === 'running' ? 1 : 0, selectable: false,
     };
     });
-    if (selected) return logical;
-    const rails = sharedDependencyRails(logical.map(e=>({id:e.id, source:e.source, target:e.target, state:e.data!.state})),positions);
+    // A virtualised off-screen edge cannot own a rail shared by visible siblings.
+    if (run.nodes.length > 80) return logical;
+    const rails = focusId
+      ? focusedRails(logical.map(e => ({id:e.id, source:e.source, target:e.target, detour:e.data?.detour})), focusId, positions)
+      : sharedDependencyRails(logical.map(e=>({id:e.id, source:e.source, target:e.target, state:e.data!.state})),positions,!allLinks);
     return logical.map(e=> e.data?.detour === undefined && rails.has(e.id) ? {...e, data:{...e.data!, rail:rails.get(e.id)}} : e);
-  }, [drawable, byId, selected, onlyRelated, positions, active?.id, outerRoutes, allLinks]);
+  }, [drawable, byId, selected, onlyRelated, positions, active?.id, outerRoutes, allLinks, run.nodes.length]);
   const visibleStates = useMemo(() => new Set(flowEdges.map(e => e.data!.state)), [flowEdges]);
 
-  return <section className={cn('workflow-canvas rounded-2xl border border-line bg-surface relative flex h-full min-h-0 w-full flex-col overflow-hidden', fullscreen && 'fixed inset-0 z-40 !h-screen')}
+  return <section className={cn('workflow-canvas rounded-2xl border border-line bg-surface relative flex h-full min-h-0 w-full flex-col overflow-hidden', fullscreen && 'fixed inset-0 z-40')} data-fullscreen={fullscreen}
     data-links={allLinks ? 'all' : 'structure'} data-motion={motionOff || run.status !== 'running' ? 'paused' : 'active'} data-detail={minimal ? 'minimal' : 'normal'} aria-label="编排图">
     <div className="workflow-graph-header">
       <div className="workflow-graph-caption"><span className="workflow-graph-sign"><GitBranch size={15} aria-hidden="true" /></span><strong>任务依赖图</strong></div>
@@ -295,7 +303,7 @@ function Graph({ run, onInspectNode, onSequence }: WorkflowCanvasProps & { onSeq
         proOptions={flowOptions}
         onlyRenderVisibleElements={run.nodes.length > 80}
       >
-        <Background variant={BackgroundVariant.Dots} gap={24} size={0.8} color="#c7d1e2" />
+        <Background variant={BackgroundVariant.Dots} gap={24} size={0.7} color="#ccd7e5" />
         {run.nodes.length > 12 && !current && <MiniMap<WorkflowFlowNode> position="bottom-right" pannable zoomable
           nodeColor={(node) => nodeStatusMeta[displayNodeStatus(node.data.node)].color}
           className="workflow-minimap !m-3 !h-[96px] !w-[140px] overflow-hidden rounded-lg border border-line !bg-surface/90" />}
