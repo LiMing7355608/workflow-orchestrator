@@ -1,10 +1,9 @@
-import { LopPet } from './LopPet';
+import { LopPet, type LopRunContext } from './LopPet';
 import { createContext, useLayoutEffect, useContext, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, CornerDownRight, Cable, Terminal, Workflow, MessagesSquare, FileCheck2, X } from 'lucide-react';
 import { hasActiveModal, restorePanelFocus } from '../../lib/focus-trap';
 import { RunListContext } from '../../lib/run-list-source';
-import type { WorkflowRunSummary } from '../../types/workflow';
 import { AgentMood } from '../agents/AgentMood';
 import { InboxContext } from '../home/WorkbenchInbox';
 import './workspace-companion.css';
@@ -43,7 +42,7 @@ const guides = [
   ], note: '缺少回执不代表没有写文件。发现文件变化，也不代表验收通过。' },
 ] as const;
 
-type Current = { run: WorkflowRunSummary; monitor: boolean; onOpen: () => void };
+type Current = LopRunContext;
 
 const RegisterRun = createContext<((context?: Current) => void) | null>(null);
 
@@ -116,7 +115,7 @@ export function WorkspaceCompanion({ current }: { current?: Current }) {
     (activeTab?.offsetWidth ? activeTab : panel.querySelector('select'))?.focus({ preventScroll: true });
   }
   return <>
-    <LopPet trigger={trigger} guideId={id} onGuide={open} mood={mood} status={status} runId={current?.run.id} />
+    <LopPet trigger={trigger} guideId={id} onGuide={open} mood={mood} status={status} current={current} active={active} />
     <dialog id={id} ref={dialog} className="dot-guide" data-dot-guide="" aria-labelledby={id + '-title'}
       onClose={() => { if (!dialog.current?.open) restorePanelFocus(trigger.current, dialog.current); }}>
       <div className="dot-guide-head">
