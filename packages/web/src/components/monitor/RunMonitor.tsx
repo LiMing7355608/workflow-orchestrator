@@ -50,7 +50,8 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
     call.role === 'plan' || call.role === 'check' || call.role === 'amend' || call.role === 'spec').slice(0, 6) : noCalls;
   const current = calls.filter((call) => call.status === 'running').length;
   const working = new Set(calls.filter((call) => call.status === 'running').map((call) => call.agentId)).size;
-  const clockRunning = current > 0 || tasks.some((task) =>
+  const live = run.status === 'running' || run.status === 'waiting_for_boss';
+  const clockRunning = live || current > 0 || tasks.some((task) =>
     task.state === 'running' || task.node?.status === 'waiting_approval');
   const now = useMonitorClock(clockRunning);
   const draftRevision = run.planDraft?.revision;
@@ -132,7 +133,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
       {delivery}
     </div>} />
     <div ref={timeline} tabIndex={-1} aria-label="成员调用追踪">
-      <MonitorTimeline agents={agents} nodes={run.nodes} now={now} picked={picked?.id} focusAgent={timelineAgent}
+      <MonitorTimeline live={live} agents={agents} nodes={run.nodes} now={now} picked={picked?.id} focusAgent={timelineAgent}
         onFocusAgent={(id) => { setTimelineAgent(id); setSelected(id); }} onCall={openCall} onNode={onNode} />
     </div>
   </div>;

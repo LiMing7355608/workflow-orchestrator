@@ -105,8 +105,8 @@ export function useMonitorClock(running: boolean) {
   return now;
 }
 
-export function MonitorTimeline({ agents, nodes = [], now, picked, focusAgent, onFocusAgent, onCall, onNode }: {
-  agents: MonitorAgent[]; nodes?: WorkflowNode[]; now: number; picked?: string;
+export function MonitorTimeline({ agents, nodes = [], now, live = false, picked, focusAgent, onFocusAgent, onCall, onNode }: {
+  agents: MonitorAgent[]; nodes?: WorkflowNode[]; now: number; live?: boolean; picked?: string;
   focusAgent?: string; onFocusAgent?: (id?: string) => void;
   onCall: (call: AgentInterval) => void; onNode?: (id: string) => void;
 }) {
@@ -120,13 +120,15 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, focusAgent, o
   const allLanes = timelineLanes(agents, nodes, now);
   const members = focusAgent ? allLanes.filter(lane => lane.id === focusAgent) : allLanes;
   const valid = members.flatMap(lane => lane.spans).filter(span => Number.isFinite(span.start) && Number.isFinite(span.end));
-  const last = valid.length ? Math.max(...valid.map((span) => span.end)) : now;
+  // Live filters share wall time. Replay and full history fit the selected member’s actual activity.
+  const followNow = live && range === 'recent';
+  const last = followNow ? now : valid.length ? Math.max(...valid.map((span) => span.end)) : now;
   const earliest = Math.min(last - 15_000, ...valid.map((span) => span.start));
   const visibleStart = range === 'recent' ? Math.max(earliest, last - 900_000) : earliest;
   // Tick rounding is for labels only. All views and details share the exact time window.
   const lanes = members.map(lane => ({
     ...lane,
-    spans: lane.spans.filter(span => Number.isFinite(span.start) && Number.isFinite(span.end) && span.end >= visibleStart),
+    spans: lane.spans.filter(span => Number.isFinite(span.start) && Number.isFinite(span.end) && span.end >= visibleStart && (!followNow || span.start <= last)),
   }));
   const [localSelection, selectSpan] = useState<string>();
   const selection = lanes.flatMap(lane => lane.spans.map(span => ({ span, lane })))
@@ -171,7 +173,7 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, focusAgent, o
   return <section className="monitor-surface monitor-timeline" aria-label="多 Agent 时间轴">
     <header className="monitor-timeline-heading">
       <h3><Clock3 aria-hidden="true" />多 Agent 时间轴</h3>
-      {(spans.length > 0 || (onFocusAgent && allLanes.length > 0)) && <div className="monitor-timeline-actions">
+      {(valid.length > 0 || (onFocusAgent && allLanes.length > 0)) && <div className="monitor-timeline-actions">
         {onFocusAgent && allLanes.length > 0 && <RoundedSelect aria-label="筛选时间轴成员" value={focusAgent ?? ''}
           onChange={(e) => { selectSpan(undefined); setHover(undefined); setLimit(12); onFocusAgent(e.target.value || undefined); }}>
           <option value="">全部成员</option>{allLanes.map(lane => <option key={lane.id} value={lane.id}>{lane.label}</option>)}
@@ -189,7 +191,7 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, focusAgent, o
           setLimit(12);
           setRange(event.target.value === 'all' ? 'all' : 'recent');
         }}>
-          <option value="recent">最近 15 分钟</option><option value="all">完整时间范围</option>
+          <option value="recent">{live ? '最近 15 分钟' : '最后 15 分钟'}</option><option value="all">完整时间范围</option>
         </RoundedSelect>
         {view === 'chart' && <div className="monitor-timeline-zoom" aria-label="时间轴缩放">
           <button type="button" title="缩小时间轴" aria-label="缩小时间轴" disabled={zoom === 1} onClick={() => setZoom((value) => Math.max(1, value - .5))}><Minus /></button>
@@ -266,7 +268,7 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, focusAgent, o
         <div><dt>{spanLabel(selection.span)}</dt><dd>{spanDuration(selection.span)}</dd></div></dl>
       <button type="button" onClick={() => openDetail(selection.span)}>{selection.span.call ? '查看调用日志' : '查看节点详情'} <MoveRight aria-hidden="true" /></button>
     </div>}
-    {!spans.length && <p className="monitor-empty">{focusAgent ? '这位成员暂无可用的时间记录' : 'Agent 开始执行后显示时间记录'}</p>}
+    {!spans.length && <p className="monitor-empty">{valid.length > 0 ? '最近 15 分钟没有记录，切换到完整时间范围查看历史。' : focusAgent ? '这位成员暂无可用的时间记录' : 'Agent 开始执行后显示时间记录'}</p>}
     {hover && hovered && createPortal(<div id={tooltipId} role="tooltip" className="monitor-tooltip" data-above={hover.above}
       style={{ left: hover.x, top: hover.y }}>
       <strong>{hovered.title}</strong>

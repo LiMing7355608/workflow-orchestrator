@@ -38,7 +38,7 @@ describe('workspace companion', () => {
     expect(render('demo')).toContain('href="/runs?demo=1"');
     expect(render('live', [{ ...running, recoveryIssue: { kind: 'inconsistent-completion', eventNumber: 3 } }])).not.toContain('data-mood="running"');
   });
-  it('explains real provider controls and uses internal links only', () => {
+  it('explains real provider controls and keeps navigation internal except the Google migration reference', () => {
     const markup = render('live');
     expect(markup).not.toContain('data-dot-trigger');
     expect(markup.match(/data-lop-trigger/g)).toHaveLength(1);
@@ -48,12 +48,24 @@ describe('workspace companion', () => {
       expect(markup).toContain(text);
     }
     for (const path of ['/settings', '/agents', '/new', '/meetings', '/runs']) expect(markup).toContain('href="' + path + '"');
-    expect(markup).not.toContain('href="http');
+    const links = markup.match(/href="https?:[^"]+"/g);
+    expect(links).toEqual(['href="https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/"']);
+  });
+  it('keeps Google client selection optional, with no login or configuration side effects', () => {
+    const markup = renderToStaticMarkup(<StaticRouter location="/agents"><WorkspaceCompanion /></StaticRouter>);
+    const choice = markup.match(/<details data-guide-google-cli[^>]*>[\s\S]*?<\/details>/g);
+    expect(choice).toHaveLength(1);
+    const panel = choice![0]!;
+    expect(panel).not.toMatch(/<details[^>]* open|<button|<form/);
+    expect(panel).toContain('<summary>Gemini CLI 与 Antigravity CLI 怎么选？</summary>');
+    expect(panel).toMatch(/<code>agy<\/code>.*Antigravity CLI.*个人免费版.*<code>gemini<\/code>.*Gemini CLI.*Enterprise/);
+    expect(panel).toContain('检测到命令不代表已登录');
+    expect(panel).toContain('target="_blank" rel="noopener noreferrer"');
   });
   it('shows the API article immediately and keeps five labelled pages reachable', () => {
     const markup = render('live', []);
     expect(markup).toContain('Lop 操作手册');
-    expect(markup).not.toContain('<details');
+    expect(markup.match(/<details[^>]*>/g)).toEqual(['<details data-guide-google-cli="" class="lop-cli-choice">']);
     expect(markup).toMatch(/data-guide-topic="api"[^>]*aria-selected="true"/);
     expect(markup.match(/role="tab"/g)).toHaveLength(5);
     expect(markup.match(/role="tabpanel"[^>]*hidden/g)).toHaveLength(4);

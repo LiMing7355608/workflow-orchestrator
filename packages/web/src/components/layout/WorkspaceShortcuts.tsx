@@ -39,16 +39,20 @@ type Shortcuts = ReturnType<typeof useWorkspaceShortcuts>;
 
 // Search only the already-loaded navigation metadata. No prompts, paths, or model output.
 export function quickMatches(query: string, runs: readonly WorkflowRunSummary[]) {
-  const text = query.trim().toLowerCase();
+  const raw = query.trim().toLowerCase();
+  const prefix = /^(监控|事件流?|monitor|events)\s*[:：]\s*/.exec(raw);
+  const view = prefix ? (prefix[1] === '监控' || prefix[1] === 'monitor' ? 'monitor' : 'events') : undefined;
+  const text = raw.slice(prefix?.[0].length ?? 0);
   const terms = text.split(/\s+/);
-  const pages = commands.filter(({ to, label, short, group }) =>
+  const pages = view ? [] : commands.filter(({ to, label, short, group }) =>
     terms.every(term => `${label} ${short} ${group} ${to}`.toLowerCase().includes(term)));
-  const matches = text ? runs.filter(({ title, id, status }) => {
+  const matches = text || view ? runs.filter(({ title, id, status }) => {
     const haystack = `${title} ${id} ${recentStatus[status][1]}`.toLowerCase();
     return terms.every(term => haystack.includes(term));
   }).sort((a, b) => Number(b.id.toLowerCase() === text) - Number(a.id.toLowerCase() === text)
     || b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id)) : [];
-  return { pages, matches: matches.slice(0, 8), total: matches.length };
+  const destination = (id: string) => '/runs/' + encodeURIComponent(id) + (view ? '?view=' + view : '');
+  return { pages, destination, view, matches: matches.slice(0, 8), total: matches.length };
 }
 
 export function WorkspaceShortcuts({ dialog, input }: Shortcuts) {
@@ -57,16 +61,16 @@ export function WorkspaceShortcuts({ dialog, input }: Shortcuts) {
   const title = useId();
   const hint = useId();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
-  const { pages, matches, total } = quickMatches(query, list?.source === 'live' ? list.runs : []);
-  const first = pages[0]?.to ?? (matches[0] && '/runs/' + encodeURIComponent(matches[0].id));
+  const { pathname, search } = useLocation();
+  const { pages, matches, total, destination, view } = quickMatches(query, list?.source === 'live' ? list.runs : []);
+  const first = pages[0]?.to ?? (matches[0] && destination(matches[0].id));
   const close = () => {
     setQuery('');
     dialog.current?.close();
   };
   const go = (to: string) => {
     close();
-    if (pathname !== to) navigate(to);
+    if ((view ? pathname + search : pathname) !== to) navigate(to);
   };
   const handleKeys = (event: KeyboardEvent<HTMLDialogElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -102,7 +106,7 @@ export function WorkspaceShortcuts({ dialog, input }: Shortcuts) {
       <div className="studio-search studio-quick-search">
         <Search size={17} aria-hidden="true" />
         <input ref={input} type="search" aria-label="搜索页面、操作或运行" autoComplete="off" spellCheck={false} maxLength={160} aria-describedby={hint}
-          placeholder={list?.source === 'live' ? '搜索页面、运行名称、状态或 ID…' : '搜索页面或操作…'} value={query} onChange={(event) => setQuery(event.target.value)} />
+          placeholder={list?.source === 'live' ? '搜页面或运行，试试「监控：巡点」「事件：失败」' : '搜索页面或操作…'} value={query} onChange={(event) => setQuery(event.target.value)} />
       </div>
       <ul className="studio-quick-results" aria-label="可跳转页面和运行">
         {pages.map(({ to, label, group, icon: Icon }) => <li key={to}>
@@ -115,20 +119,20 @@ export function WorkspaceShortcuts({ dialog, input }: Shortcuts) {
           </button>
         </li>)}
         {total > 0 && <li className="studio-quick-group" role="presentation">
-          运行记录 · {total} 条{total > matches.length && '，仅显示前 8 条，请补充关键词'}
+          {view === 'monitor' ? 'Agent 监控' : view === 'events' ? '事件流' : '运行记录'} · {total} 条{total > matches.length && '，仅显示前 8 条，请补充关键词'}
         </li>}
         {matches.map(({ id, title: name, status }) => {
           const [Icon, label] = recentStatus[status];
-          const to = '/runs/' + encodeURIComponent(id);
+          const to = destination(id);
           return <li key={id}>
-            <button type="button" data-quick-result data-quick-run={id} aria-current={pathname === to ? 'page' : undefined}
+            <button type="button" data-quick-result data-quick-run={id} aria-current={(view ? pathname + search : pathname) === to ? 'page' : undefined}
               onClick={() => go(to)} title={name + ' · ' + id}>
               <Icon size={16} aria-hidden="true" />
               <span className="studio-quick-run-label">
                 <span className="truncate">{name}</span>
                 <small className="truncate">{id}</small>
               </span>
-              <small>{label}</small>
+              <small>{label}{view && (view === 'monitor' ? ' · 监控' : ' · 事件')}</small>
               <ArrowUpRight size={14} aria-hidden="true" />
             </button>
           </li>;

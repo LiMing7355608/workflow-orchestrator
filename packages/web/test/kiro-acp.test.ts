@@ -18,3 +18,22 @@ it('Vibe exposes a disabled, stdio-only client without automatic trust, setup or
     expect(formatCommand(profile, policy)).toBe('vibe-acp');
   }
 });
+
+it.each([
+  ['antigravity-acp', 'agy acp'],
+  ['junie-acp', 'junie --acp true'],
+])('%s is opt-in and keeps the same ACP command under every policy', (id, command) => {
+  const profile = findAgent(id)!;
+  expect(profile).toMatchObject({ enabled: false, availability: 'missing', transport: 'acp', capabilities: { resume: false } });
+  for (const policy of ['default', 'auto', 'accept-edits', 'bypass-permissions'] as const) {
+    expect(formatCommand(profile, policy)).toBe(command);
+  }
+  expect(profile.note).toContain('拒绝交互授权');
+});
+
+it('keeps Gemini CLI settings separate from the Antigravity CLI transition', () => {
+  const gemini = findAgent('gemini')!;
+  expect(gemini).toMatchObject({ transport: 'cli', launch: { bin: 'gemini' } });
+  expect(gemini.note).toContain('不会自动迁移');
+  expect(findAgent('antigravity-acp')!.note).toContain('1.5.0');
+});

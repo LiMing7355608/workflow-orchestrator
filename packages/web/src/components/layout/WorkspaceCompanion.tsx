@@ -182,6 +182,19 @@ export function WorkspaceCompanion({ current: override }: { current?: Current })
                   前往{destination}<ArrowRight size={15} aria-hidden="true" />
                 </Link>}
             </div>
+            {topic === 'cli' && <details data-guide-google-cli="" className="lop-cli-choice">
+              <summary>Gemini CLI 与 Antigravity CLI 怎么选？</summary>
+              <dl>
+                <dt><code>agy</code></dt>
+                <dd><strong>Antigravity CLI</strong> · 个人免费版、Google AI Pro 或 Ultra 用户请选这项。先在终端运行 agy 登录，再在工作台启用。</dd>
+                <dt><code>gemini</code></dt>
+                <dd><strong>Gemini CLI</strong> · 使用 Gemini Code Assist Standard、Enterprise 或受支持的付费 API 密钥时，仍可沿用。</dd>
+              </dl>
+              <p>检测到命令不代表已登录。工作台不会自动迁移配置。{' '}
+                <a href="https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/"
+                  target="_blank" rel="noopener noreferrer">Google 迁移说明（英文，另开窗口）</a>
+              </p>
+            </details>}
             <ol>{steps.map(([heading, detail]) => <li key={heading}><strong>{heading}</strong><p>{detail}</p></li>)}</ol>
             <p className="lop-note"><CornerDownRight size={16} aria-hidden="true" />{note}</p>
           </section>)}
