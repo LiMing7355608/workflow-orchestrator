@@ -1115,6 +1115,34 @@ if (process.argv.includes('after') && !captureOnly) {
 }
 
 if (process.argv.includes('after') && !captureOnly) {
+  try {
+    await cdp('Page.navigate',{url:base+'/'});
+    const fixed='[data-lop-dock="bottom-left"]';
+    await until(()=>has(fixed),'Lop missing fixed lower-left dock');
+    await evaluate("localStorage.setItem('studio.lop.corner.v1','top-right')");
+    await cdp('Page.navigate',{url:base+'/runs'});
+    await until(()=>has(fixed),'obsolete drag preference moved Lop');
+    await cdp('Emulation.setDeviceMetricsOverride',{width:1100,height:725,deviceScaleFactor:1,mobile:false});
+    const inContent=()=>evaluate(`(()=>{const b=document.querySelector('[data-lop-trigger]'),r=b.getBoundingClientRect(),rail=document.querySelector('.studio-sidebar').getBoundingClientRect();return r.x>=rail.right&&r.x<innerWidth/2&&r.y>innerHeight/2&&r.bottom<=innerHeight&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('[data-lop-trigger]')===b})()`);
+    await until(inContent,'fixed Lop was not clickable beside the sidebar');
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+    assert(await click(lopTrigger));
+    await until(()=>has('[data-lop-panel]'),'Lop did not open reminders on click');
+    assert(await evaluate("getComputedStyle(document.querySelector('[data-lop-trigger]')).animationName==='lop-present'"),'open gesture missing');
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:375,deviceScaleFactor:1,mobile:false});
+    await until(()=>evaluate("innerWidth===390"),'compact viewport was not ready');
+    assert(await evaluate(`(()=>{const d=document.querySelector('[data-lop-panel]'),r=d.getBoundingClientRect();return getComputedStyle(d).animationName==='none'&&r.x>=0&&r.y>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight})()`),'compact/reduced-motion Lop panel was not safe');
+    console.log('UI_PAGE_OK lop-fixed-left-dock-and-motion');
+  } catch(error) { failures.push('Lop fixed dock: '+error.message); }
+  finally {
+    await cdp('Emulation.clearDeviceMetricsOverride');
+    await cdp('Emulation.setEmulatedMedia',{features:[]});
+    await evaluate("localStorage.removeItem('studio.lop.corner.v1')");
+  }
+}
+
+if (process.argv.includes('after') && !captureOnly) {
   const nodeId='step5';
   const path='/api/runs/'+longId+'/nodes/'+nodeId;
   const install=await cdp('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{

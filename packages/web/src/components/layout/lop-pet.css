@@ -1,7 +1,7 @@
 .lop-pet {
   --lop-gap: 1.1rem; --lop-bottom: var(--lop-gap); --lop-size: 3.75rem;
-  position:fixed; right:var(--lop-gap); bottom:calc(var(--studio-bottom-nav,0px) + var(--lop-bottom));
-  z-index:19; color:var(--color-ink); font-size:.8125rem;
+  position:fixed; left:calc(var(--studio-rail,0px) + var(--lop-gap)); bottom:calc(var(--studio-bottom-nav,0px) + var(--lop-bottom));
+  z-index:calc(var(--z-studio-navigation,30) + 2); color:var(--color-ink); font-size:.8125rem;
   -webkit-app-region:no-drag; pointer-events:none;
 }
 .lop-pet :is(button,a) { cursor:pointer; }
@@ -21,8 +21,8 @@
 }
 .lop-pet [data-lop-trigger] b[data-failure] { background:#a53548; }
 .lop-pet [data-lop-panel],.lop-whisper:not(:empty) {
-  position:absolute; bottom:calc(100% + .42rem); right:0;
-  border:1px solid #d6e1f0; border-radius:1rem 1rem .35rem 1rem;
+  position:absolute; bottom:calc(100% + .42rem); left:0;
+  border:1px solid #d6e1f0; border-radius:1rem 1rem 1rem .35rem;
   background:linear-gradient(155deg,#f6faff,#fff 56%); box-shadow:0 8px 28px #2742711c;
   width:min(20.5rem,calc(100vw - 2 * var(--lop-gap))); overflow-wrap:anywhere;
 }
@@ -63,27 +63,13 @@
 }
 body:has(dialog[open],[aria-modal=true]:not([hidden]),.studio-toast,.workflow-canvas[data-fullscreen=true]) .lop-pet { display:none; }
 body:has(input:focus,textarea:focus,select:focus,[contenteditable=true]:focus) .lop-whisper { display:none; }
-body:has(.workflow-minimap,.react-flow__minimap,.workflow-selected-overlay) .lop-pet {
-  --lop-bottom:9rem;
-}
 @media (max-width:46rem),(max-height:34rem) {
   .lop-pet { --lop-gap:.6rem; --lop-size:2.75rem; }
   .lop-whisper { display:none; }
 }
-@media (max-height:34rem) {
-  /* Keep the guide reachable even when the minimap takes most of the height. */
-  body:has(.workflow-minimap,.react-flow__minimap,.workflow-selected-overlay) .lop-pet {
-    --lop-bottom:var(--lop-gap);
-    right:min(13rem,calc(100vw - 3.5rem));
-  }
-  .lop-pet [data-lop-panel] {
-    position:fixed; bottom:calc(var(--studio-bottom-nav,0px) + 3.7rem); right:var(--lop-gap);
-    max-height:calc(100dvh - var(--studio-bottom-nav,0px) - var(--studio-titlebar-height,0px) - 4.3rem);
-  }
-}
 @media (prefers-reduced-motion:no-preference) {
   .lop-pet [data-lop-panel],.lop-whisper:not(:empty) {
-    animation:lop-receive .2s cubic-bezier(.22,.8,.3,1); transform-origin:bottom right;
+    animation:lop-receive .2s cubic-bezier(.22,.8,.3,1); transform-origin:bottom left;
   }
   /* Separate body, eyelids and gaze so a blink can't interrupt a status gesture. */
   .lop-pet .agent-mood-eyes { transform-box:fill-box; transform-origin:center; }
@@ -93,11 +79,11 @@ body:has(.workflow-minimap,.react-flow__minimap,.workflow-selected-overlay) .lop
   /* Tip towards the sheet on open, independently of a live status gesture. */
   .lop-pet [data-lop-trigger][aria-expanded=true] { animation:lop-present .42s ease-out; }
   @keyframes lop-present {
-    30% { transform:translate(-1px,-3px) rotate(-7deg); }
-    65% { transform:translateY(1px) rotate(2deg); }
+    26% { transform:translate(1px,-2px) rotate(6deg); }
+    62% { transform:translateY(.5px) rotate(-1.5deg); }
   }
-  .lop-pet [aria-expanded=true] .lop-gaze { transform:translate(-.9px,-.8px); }
-  .lop-pet [data-mood=idle] .agent-mood-eyes { animation:lop-peek 1.8s ease-in-out; }
+  .lop-pet [aria-expanded=true] .lop-gaze { transform:translate(.8px,-.8px); }
+  .lop-pet [data-mood=idle] .agent-mood-eyes { animation:lop-calm-blink 11s ease-in-out infinite; }
   .lop-pet [data-lop-trigger] [data-mood=running] { animation:lop-focus .64s ease-out; }
   .lop-pet [data-lop-trigger] [data-mood=running] .agent-mood-eyes { animation:lop-scan 1.6s ease-in-out; }
   .lop-pet:has(.lop-whisper[data-notice=waiting]:not(:empty)) [data-mood=waiting] {
@@ -108,11 +94,16 @@ body:has(.workflow-minimap,.react-flow__minimap,.workflow-selected-overlay) .lop
     animation:lop-inspect .82s ease-in-out;
   }
   @keyframes lop-receive { from { opacity:0; transform:translateY(4px) scale(.96); } }
-  @keyframes lop-peek {
-    0%,26%,38%,100% { transform:none; }
-    32% { transform:scaleY(.12); }
-    52%,71% { transform:translate(-1px,-.6px); }
+  /* A rare blink, no floating loop; arrival and status gestures stay one-shot. */
+  @keyframes lop-calm-blink {
+    0%,10%,12.2%,100% { transform:none; }
+    11.1% { transform:scaleY(.12); }
   }
+  .lop-pet[data-lop-dock] [data-lop-trigger]:active .agent-mood > path:first-child {
+    fill:#eef5ff;
+  }
+  .lop-pet [data-failure] { transition: background-color .16s ease; }
+
   @keyframes lop-focus {
     22% { transform:scale(1.04,.94); }
     54% { transform:translateY(-3px) rotate(-5deg); }
