@@ -133,6 +133,6 @@ dialog.dot-guide {
     100% { opacity:0; transform:scaleX(1); }
   }
   @keyframes lop-topic-in {
-    from { opacity:0; transform:translateX(4px); }
+    from { opacity:0; transform:translateY(3px); }
   }
 }
