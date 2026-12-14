@@ -123,7 +123,7 @@ export function LopPet({ trigger, guideId, onGuide, mood, status, current, activ
   const entries = ready && inbox ? inbox.data.entries : [];
   const calls = useCallFailures(runs);
   const failures = failureNotices(runs, calls ?? []);
-  const [expanded, setExpanded] = useState(false);
+  const [expandedLocation, setExpandedLocation] = useState<ReturnType<typeof useLocation>>();
   const [arrival, setArrival] = useState<string>();
   const pending = ready ? entries.filter(entry => entry.exact !== false) : [];
   const previous = useRef<Set<string>>();
@@ -131,6 +131,8 @@ export function LopPet({ trigger, guideId, onGuide, mood, status, current, activ
   const root = useRef<HTMLElement>(null);
   const id = useId();
   const location = useLocation();
+  // Tie expansion to this visit, so even popping back to a previous key stays closed.
+  const expanded = expandedLocation === location;
   const key = JSON.stringify(pending.map(entry => entry.id));
   const first = failures[0];
   const ended = first?.ended;
@@ -153,10 +155,10 @@ export function LopPet({ trigger, guideId, onGuide, mood, status, current, activ
     const timer = window.setTimeout(() => setArrival(undefined), 8_000);
     return () => window.clearTimeout(timer);
   }, [arrival]);
-  useEffect(() => { setExpanded(false); setArrival(undefined); }, [location.key]);
+  useEffect(() => { setArrival(undefined); }, [location.key]);
   useEffect(() => {
     if (!expanded) return;
-    const closeOutside = (event: Event) => { if (!root.current?.contains(event.target as Node)) setExpanded(false); };
+    const closeOutside = (event: Event) => { if (!root.current?.contains(event.target as Node)) setExpandedLocation(undefined); };
     document.addEventListener('pointerdown', closeOutside, true);
     document.addEventListener('focusin', closeOutside, true);
     return () => {
@@ -170,18 +172,18 @@ export function LopPet({ trigger, guideId, onGuide, mood, status, current, activ
   const face = runId ? mood : first ? 'failed' : mood;
   const context = live && current ? collaborationSummary(current.run) : undefined;
   const summary = [first?.label, context?.heading || (!status.includes('待处理') && status), ready && entries.length ? entries.length + ' 项待处理' : ''].filter(Boolean).join('，');
-  const close = () => { setExpanded(false); trigger.current?.focus(); };
+  const close = () => { setExpandedLocation(undefined); trigger.current?.focus(); };
   const target = active.length === 1 ? '/runs/' + encodeURIComponent(active[0]!.id) + '?view=monitor' : '/runs?status=running';
   return <aside className="lop-pet" ref={root} data-lop-pet="" aria-label="Lop 提醒"
     onKeyDown={event => {
       if (expanded && event.key === 'Escape' && !event.nativeEvent.isComposing) {
-        event.preventDefault(); event.stopPropagation(); setExpanded(false); trigger.current?.focus();
+        event.preventDefault(); event.stopPropagation(); setExpandedLocation(undefined); trigger.current?.focus();
       }
     }}>
     <button type="button" data-lop-trigger="" ref={trigger} aria-expanded={expanded}
       aria-label={'Lop 工作提醒与操作手册' + (summary ? '，' + summary : '')} aria-controls={expanded ? id : undefined}
       title={summary || '工作提醒与操作手册'} onClick={() => {
-        if (!hasActiveModal()) { setArrival(undefined); setExpanded(!expanded); }
+        if (!hasActiveModal()) { setArrival(undefined); setExpandedLocation(open => open === location ? undefined : location); }
       }}>
       <AgentMood key={runId} state={face} companion />
       {first ? <b aria-hidden="true" data-failure="">!</b> : ready && entries.length > 0 &&
@@ -225,7 +227,7 @@ export function LopPet({ trigger, guideId, onGuide, mood, status, current, activ
           <BookOpen size={15} aria-hidden="true"/>操作手册
         </button>
         {live && inbox && <button type="button" data-lop-jump="inbox" aria-haspopup="dialog" onClick={() => {
-          trigger.current?.focus(); if (inbox.open()) setExpanded(false);
+          trigger.current?.focus(); if (inbox.open()) setExpandedLocation(undefined);
         }}><Inbox size={15} aria-hidden="true"/>全局待处理{ready && entries.length ? ' · ' + entries.length : ''}</button>}
       </div>
     </section>}

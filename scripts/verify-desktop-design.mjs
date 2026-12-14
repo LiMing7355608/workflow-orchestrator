@@ -946,6 +946,12 @@ if (process.argv.includes('after') && !captureOnly) {
     await until(()=>has('dialog[data-dot-guide][open] [data-guide-jump="events"]'),'missing events shortcut in guide');
     assert(await click('dialog[data-dot-guide][open] [data-guide-jump="events"]'));
     await until(()=>evaluate('new URL(location.href).searchParams.get("view")==="events"'),'companion did not open the run events');
+    await until(()=>evaluate(`(() => {
+      const trigger=document.querySelector('[data-lop-trigger][aria-expanded=false]');
+      return !!trigger?.getClientRects().length && !document.querySelector('dialog[open],[aria-modal=true]:not([hidden])')
+        && !!document.querySelector('dialog[data-dot-guide] [data-guide-jump=monitor]')
+        && !!document.querySelector('#run-panel-events:not([hidden])');
+    })()`),'Lop did not become actionable after the guide closed');
     assert(await click(lopTrigger));
     await until(()=>has('[data-lop-panel] [data-lop-jump="monitor"]'),'Lop failed to switch back to monitoring');
     assert(await click('[data-lop-panel] [data-lop-jump="monitor"]'));
