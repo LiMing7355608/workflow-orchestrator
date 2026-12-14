@@ -98,10 +98,11 @@ function PlanFiles({ runId, draft, directory, archive }: { runId: string; draft?
 }
 
 function TaskPlan({
-  runId, tasks, liveNodes, onDetails, directories, focusRequest,
+  runId, tasks, liveNodes, onDetails, directories, focusRequest, live = false,
 }: {
   runId: string; tasks: PlanTask[];
   liveNodes?: WorkflowNode[];
+  live?: boolean;
   directories?: Record<string, {task?: string; recovery?: string}>;
   onDetails?: (id: string) => void;
   focusRequest?: {id:string};
@@ -206,8 +207,9 @@ function TaskPlan({
                 {node && <NodeTimes node={node} />}
                 {node?.failureReason && <p className="break-words rounded bg-red-50 px-2 py-1.5 text-xs text-danger">{node.failureReason}</p>}
                 <TaskBreakdown directories={directories?.[task.id]} task={task} runId={runId} dependencies={labels} onSelectNode={onDetails} />
-                {node?.type === 'implement' && node.status === 'completed' && node.publishedCommit &&
-                  <WorkspacePreviewPanel key={node.publishedCommit} runId={runId} nodeId={task.id} commit={node.publishedCommit} />}
+                {live && node?.type === 'implement' && node.status === 'completed' && node.publishedCommit &&
+                  (!node.delivery || node.delivery.files.some(f => f.path === 'index.html' && f.bytes > 0)) &&
+                  <WorkspacePreviewPanel runId={runId} nodeId={task.id} commit={node.publishedCommit} revision={node.delivery?.revision} />}
                 {onDetails && <Button size="sm" variant="secondary" onClick={() => onDetails(task.id)}>打开节点记录</Button>}
               </div>}
             </article>;
@@ -428,7 +430,7 @@ export function RunPlanPanel({ run, live, onSelectNode }: { run: WorkflowRunDeta
         fixedBehaviorRevision={board?.releaseGate?.eligible ? integration?.delivery?.revision : undefined} />
       {live ? <AcceptanceMatrix run={run} /> : <FrozenCases cases={run.acceptanceCases} />}
       {live && run.iteration && <AcceptanceComparison key={run.id} run={run} />}
-      <TaskPlan directories={board?.nodeDirectories} tasks={run.nodes} liveNodes={run.nodes} runId={run.id} onDetails={onSelectNode} />
+      <TaskPlan live={live} directories={board?.nodeDirectories} tasks={run.nodes} liveNodes={run.nodes} runId={run.id} onDetails={onSelectNode} />
     </div>
   </section>;
 }

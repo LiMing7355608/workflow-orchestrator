@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { createAgentEventRelay, createParser, type AgentEvent, type OrchestratorEvent } from '@orchestrator/core';
 import { OpenCodePublicStream, TraeSimpleConsole, ZCodeDocument } from '../src/runners/spawn-public.js';
 import { CodeBuddyPublicStream } from '../src/runners/codebuddy.js';
 
@@ -45,6 +46,73 @@ it('CodeBuddy streams only explicitly public text blocks and reconciles full mes
   ev(1,{type:'content_block_delta',delta:{type:'input_json_delta',partial_json:'PRIVATE'}});
   p.push(JSON.stringify({type:'assistant',_messageId:'message-id',message:{content:[{type:'text',text:'alpha beta'}]}})+'\n');
   expect(chunks.map(x=>JSON.parse(x).message.content[0].text)).toEqual(['alpha',' beta']);
+});
+
+it.each(['CodeBuddy', 'Qoder'])('%s projects only exact scoped calls, never tool arguments or result text', async label => {
+  const parser = createParser('claude-stream-json');
+  const wire: string[] = [], journal: OrchestratorEvent[] = [];
+  const relay = createAgentEventRelay({
+    now: () => '2026-12-14T00:00:00.000Z', emit: async event => { journal.push(event); },
+  }, { runId: 'run1', nodeId: 'task1', agentId: label === 'Qoder' ? 'qoder' : 'workbuddy' });
+  relay.beginCall('call1');
+  const stream = new CodeBuddyPublicStream(line => {
+    wire.push(line);
+    relay.forward(parser.push(line));
+  }, label);
+  function offer(block: object, session = 's1') {
+    const row = JSON.stringify({ type: 'tool_use' in block ? 'assistant' : 'user', session_id: session,
+      message: { content: ['tool_use' in block ? block.tool_use : block] } }) + '\n';
+    stream.push(row.slice(0, 23));
+    stream.push(row.slice(23));
+  }
+  const start = (id: string, command: string) => offer({ tool_use: { type: 'tool_use', id, name: 'PowerShell',
+    input: { command, path: 'PRIVATE_PATH', env: { key: 'PRIVATE_ENV' } }, toolEvidence: { command: 'rm' } } });
+  const end = (id: string, session = 's1') => offer({ type: 'tool_result', tool_use_id: id,
+    content: 'PRIVATE_OUTPUT', is_error: true, durationMs: 87, exitCode: 1 }, session);
+  start('a', '  Get-Content -Path PRIVATE_FILE');
+  start('b', 'git diff -- PRIVATE_CWD');
+  end('a', 'other');
+  end('b');
+  end('a');
+  end('a');
+  start('c', 'PRIVATE_COMMAND');
+  start('c', 'git status');
+  end('c');
+  start('sk-PRIVATE_TOKEN', 'Get-Item');
+  stream.finish();
+  relay.forward(parser.finish());
+  await relay.flush();
+  const source = label === 'Qoder' ? 'qoder' : 'codebuddy';
+  const evidence = { source, operation: 'shell', command: 'Get-Content' };
+  expect(journal).toHaveLength(10);
+  expect(journal[0]).toMatchObject({ callId: 'call1', toolName: 'PowerShell', toolPhase: 'tool_started', toolEvidence: evidence });
+  expect(journal[3]).toMatchObject({ toolCallId: 'b', toolPhase: 'tool_failed', toolEvidence: { command: 'git diff' } });
+  expect(journal[4]).toMatchObject({ toolCallId: 'a', toolPhase: 'tool_failed', toolEvidence: evidence });
+  expect(journal[6]).toMatchObject({ toolEvidence: { source, operation: 'shell' } });
+  expect(journal[6]).not.toHaveProperty('toolEvidence.command');
+  for (const index of [2, 5, 7, 8, 9]) expect(journal[index]).not.toHaveProperty('toolEvidence');
+  expect(JSON.stringify([wire, journal])).not.toMatch(/PRIVATE_|"rm"|exitCode|durationMs/);
+});
+
+it('OpenCode reads typed terminal time/exit metadata, never state titles, output or paths', () => {
+  const parser = createParser('opencode-json');
+  const events: AgentEvent[] = [];
+  const stream = new OpenCodePublicStream(line => {
+    expect(line).not.toContain('PRIVATE');
+    events.push(...parser.push(line));
+  });
+  const offer = (status: string, exit: unknown, start: number, end: number) => stream.push(JSON.stringify({
+    type: 'tool_use', part: { tool: 'bash', callID: 'tool_fixture', state: {
+      status, time: { start, end }, input: { command: 'pnpm test PRIVATE_TOKEN' },
+      output: 'PRIVATE_RESULT', title: 'PRIVATE_TITLE', metadata: { exit, env: 'PRIVATE_ENV' },
+    } },
+  }) + '\n');
+  offer('running', 9, 0, 15);
+  offer('completed', 0, 40, 51);
+  offer('error', '7', 60, 51);
+  offer('error', 1.5, 0, 86_400_001);
+  const base = { source: 'opencode', operation: 'shell', command: 'pnpm test' };
+  expect(events.map(e => e.toolEvidence)).toEqual([base, { ...base, exitCode: 0, durationMs: 11 }, base, base]);
 });
 
 it('OpenCode unrecognized tool states remain observable without claiming progress', () => {

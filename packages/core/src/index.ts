@@ -44,6 +44,8 @@ export type {
   TaskDeliverable,
 } from './types.js';
 
+export type { ToolEvidence } from './tool-evidence.js';
+export { leadingCommand, publicToolFields, safeToolCallId, safeToolName, sanitizeToolEvidence, toolEvidence } from './tool-evidence.js';
 export { reviveLegacyAgentText } from './legacy-text.js';
 export { upstreamGateBlock } from './artifact-gate.js';
 export { boardLaneOrder } from './types.js';

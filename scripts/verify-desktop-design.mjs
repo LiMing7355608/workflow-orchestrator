@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, mkdir, mkdtemp, rm, realpath, writeFile, lstat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const exe = process.argv[2];
@@ -43,6 +43,15 @@ const layeredNodes=Object.fromEntries(ranksDependencies.map((pre,i)=>{
   return [id,{...nodes.core,id,title:'T'+(i+1)+' '+rankNames[i],type:i===12?'review':i===13?'approval':i===14?'route':'implement',dependsOn:pre.map(n=>'step'+n)}];
 }));
 
+
+const toolAuditRun='run-desktop-public-tool-audit';
+const previewRun='run-desktop-published-preview';
+const previewNode='web-page';
+const previewRevision='ae3367d2-1ca1-47d0-b9dc-b10000000001';
+const previewCopy='<link rel="stylesheet" href="./layout.css"><main><h1>巡点交付版 · 网页实机验证</h1><p>仅来自发布的 Git 对象</p><details><summary>现场检查项</summary><p>报告可读</p></details></main>';
+const previewCss='h1 { color: #234578 }';
+let previewCommit='';
+
 const archiveRun='run-desktop-delivery-library';
 const archiveCommit='e'.repeat(40);
 const archiveRevision='9ac04fb4-ed12-4023-987d-ff1000000001';
@@ -79,6 +88,15 @@ await writeFile(join(data,'events.jsonl'),[
  {type:'node.failed',at,runId:acceptanceId,nodeId:'core',reason:'隔离测试：验收未通过',verification:{
    rule:'nonempty-files-v1',status:'failed',at,checks:[{path:'result.json',status:'failed',reason:'结果字段与约定不符。',field:'result',expected:220,actual:200}]}},
  {type:'run.created',at,runId:nodeEvidenceId,run:{id:nodeEvidenceId,title:'节点凭据验收',summary:'隔离的同毫秒调用',goal:'准确核对调用',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(nodes),nodes}},
+
+ {type:'run.created',at,runId:toolAuditRun,run:{id:toolAuditRun,title:'工具公开明细验收',summary:'公开上报和旧日志分离',goal:'核验安全操作信息',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:['core','render'],nodes:{
+   core:{...nodes.core,agentId:'workbuddy'},render:{...nodes.render,agentId:'codex'}}}},
+ {type:'agent.usage',at,runId:toolAuditRun,record:{id:'public-tool-run',agentId:'workbuddy',nodeId:'core',title:'PowerShell 本机隔离测试',startedAt:at,finishedAt:at,status:'completed',outputBinding:'admission-v1'}},
+ {type:'agent.usage',at,runId:toolAuditRun,record:{id:'public-tool-codex',agentId:'codex',nodeId:'render',title:'编译完成隔离测试',startedAt:at,finishedAt:at,status:'completed',outputBinding:'admission-v1'}},
+ {type:'agent.output',at,runId:toolAuditRun,nodeId:'render',agentId:'codex',callId:'public-tool-codex',kind:'tool',chunk:'command_execution',toolName:'command_execution',toolCallId:'git-tool-fixture',toolPhase:'tool_completed',toolEvidence:{source:'codex',operation:'shell',command:'git status',durationMs:237,exitCode:0}},
+ {type:'agent.output',at,runId:toolAuditRun,nodeId:'core',agentId:'workbuddy',callId:'public-tool-run',kind:'tool',chunk:'PowerShell',toolName:'PowerShell',toolCallId:'read-tool-fixture',toolPhase:'tool_started',toolEvidence:{source:'codebuddy',operation:'shell',command:'Get-Content'}},
+ {type:'agent.output',at,runId:toolAuditRun,nodeId:'core',agentId:'workbuddy',callId:'public-tool-run',kind:'tool',chunk:'PowerShell',toolName:'PowerShell',toolCallId:'read-tool-fixture',toolPhase:'tool_completed',toolEvidence:{source:'codebuddy',operation:'shell',command:'Get-Content'}},
+ {type:'agent.output',at,runId:toolAuditRun,nodeId:'core',agentId:'workbuddy',callId:'public-tool-old',kind:'tool',chunk:'OLDER_PRIVATE_MARKER_FIXTURE',toolName:'Bash',toolCallId:'old-tool-fixture',toolPhase:'tool_completed'},
  {type:'agent.usage',at,runId:nodeEvidenceId,record:{id:'tracked-core',agentId:'claude',nodeId:'core',title:'旧记录',startedAt:at,finishedAt:at,status:'completed'}},
  {type:'agent.usage',at,runId:nodeEvidenceId,record:{id:'tracked-render',agentId:'claude',nodeId:'render',title:'其他任务记录',startedAt:at,finishedAt:at,status:'completed'}},
  {type:'agent.usage',at,runId:nodeEvidenceId,record:{id:'bound-core-first',agentId:'claude',nodeId:'core',title:'第一次调用',attempt:1,startedAt:at,finishedAt:at,status:'failed',outputBinding:'admission-v1'}},
@@ -105,6 +123,37 @@ if (process.argv.includes('after')) {
   const reviewDir = join(root,'.workflow-orchestrator','runs',reviewId);
   await mkdir(reviewDir,{recursive:true});
   await mkdir(join(data,'.project-runs'),{recursive:true});
+
+  if (process.env.WORKFLOW_READONLY_MEETING_ONLY !== '1') {
+    const fixtureRoot=join(temp,'published-review');
+    await mkdir(fixtureRoot);
+    const previewRoot=await realpath(fixtureRoot);
+    const gitEnv=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
+    const git=(...args)=>execFileSync('git',['-c','commit.gpgSign=false','-c','user.name=Local preview test','-c','user.email=local-preview@example.test',...args],{
+      cwd:previewRoot,encoding:'utf8',windowsHide:true,timeout:10_000,
+      env:{...gitEnv,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:join(previewRoot,'unused-git-config'),GIT_TERMINAL_PROMPT:'0'}
+    }).trim();
+    git('init','-q','--template=');
+    const files=[{path:'index.html',content:previewCopy},{path:'layout.css',content:previewCss}];
+    for (const file of [...files,{path:'outside-delivery.txt',content:'未列入交付的测试文字'}])
+      await writeFile(join(previewRoot,file.path),file.content,'utf8');
+    git('add','--','index.html','layout.css','outside-delivery.txt');
+    git('commit','-qm','Published UI fixture');
+    previewCommit=git('rev-parse','HEAD');
+    git('update-ref','refs/orchestrator/published/'+previewRun+'/'+previewNode+'/commit',previewCommit);
+    await writeFile(join(previewRoot,'index.html'),'<h1>只在工作树里的未发布文字</h1>','utf8');
+    const dir=join(previewRoot,'.workflow-orchestrator','runs',previewRun);
+    await mkdir(dir,{recursive:true});
+    await writeFile(join(data,'.project-runs',previewRun+'.json'),JSON.stringify({workspaceRoot:previewRoot,createdHere:true}));
+    await writeFile(join(dir,'events.jsonl'),[
+      {type:'run.created',at,runId:previewRun,run:{id:previewRun,title:'本地网页成果 · 发布快照',summary:'验收固定版本',goal:'浏览已发布源码并实机显示静态页面',specVersion:'v1',frozenAt:at,stage:'execute',createdAt:at,workspaceRoot:previewRoot,
+        nodeOrder:[previewNode],nodes:{[previewNode]:{...nodes.core,id:previewNode,title:'巡点 · 可核对网页',dependsOn:[],files:files.map(file=>file.path),deliverables:files.map(({path})=>({path}))}}}},
+      {type:'node.started',at,runId:previewRun,nodeId:previewNode},
+      {type:'node.completed',at,runId:previewRun,nodeId:previewNode,publishedCommit:previewCommit,
+        delivery:{revision:previewRevision,files:files.map(file=>({path:file.path,bytes:Buffer.byteLength(file.content)})),fileCount:files.length,removed:[]}},
+      {type:'run.completed',at,runId:previewRun}
+    ].map(entry=>JSON.stringify(entry)+'\n').join(''));
+  }
   await writeFile(join(data,'.project-runs',offlineId+'.json'),JSON.stringify({workspaceRoot:offlineWorkspace,createdHere:true}));
   await writeFile(join(data,'.project-runs',reviewId+'.json'),JSON.stringify({workspaceRoot:root,createdHere:true}));
   await writeFile(join(reviewDir,'events.jsonl'),[
@@ -1418,6 +1467,78 @@ if (process.argv.includes('after') && process.env.WORKFLOW_CANVAS_CAPTURE_ONLY !
     assert(!(await has('[aria-label="交付证据"]:not([hidden])')),'stale archive link displayed another version as its own');
     console.log('UI_PAGE_OK delivery-library-filter-search-version-guard');
   } catch(error) { failures.push('delivery library: '+error.message); }
+}
+
+if (process.argv.includes('after') && process.env.WORKFLOW_CANVAS_CAPTURE_ONLY !== '1') {
+  try {
+    await cdp('Page.navigate',{url:base+'/deliveries'});
+    const row='[data-delivery-item]';
+    const findRow='[...document.querySelectorAll('+JSON.stringify(row)+')].find(row=>row.textContent.includes("巡点 · 可核对网页"))';
+    await until(()=>evaluate('Boolean('+findRow+')'),'real Git publication not shown in archive');
+    assert(await evaluate('Boolean(('+findRow+').querySelector("summary").click() || true)'));
+    const jump='[data-delivery-item][open] [data-delivery-jump="workbench"]';
+    await until(()=>has(jump),'published delivery did not link to the artifact workbench');
+    const destination=new URL(await evaluate('document.querySelector('+JSON.stringify(jump)+').getAttribute("href")'),base);
+    assert.equal(destination.searchParams.get('expectedCommit'),previewCommit);
+    assert.equal(destination.searchParams.get('expectedRevision'),previewRevision);
+    assert(await click(jump));
+    const pane='[data-artifact-workbench]';
+    await until(()=>has(pane+' [data-artifact-path="index.html"]'),'immutable file list did not render');
+    assert(!(await has(pane+' [data-artifact-path="outside-delivery.txt"]')),'unlisted file leaked into workbench');
+    assert(!(await has(pane+' iframe')),'preview started without a human click');
+    assert(await click(pane+' [data-artifact-path="index.html"]'));
+    const source=pane+' [data-artifact-source]';
+    await until(()=>evaluate('document.querySelector('+JSON.stringify(source)+')?.textContent.includes("巡点交付版 · 网页实机验证")'),'literal committed HTML not shown as code');
+    assert(!(await hasText('只在工作树里的未发布文字')),'uncommitted content replaced the published Git blob');
+    assert(!(await has(source+' h1')),'source code interpreted as workbench HTML');
+    const toggle=pane+' [data-artifact-preview]';
+    assert(await click(toggle));
+    const frame=pane+' iframe[title="已发布页面的隔离预览"]';
+    await until(()=>has(frame),'explicit static preview did not open');
+    await until(()=>evaluate('document.querySelector('+JSON.stringify(frame)+')?.contentDocument===null'),'preview frame did not become opaque');
+    assert(await evaluate('(()=>{const f=document.querySelector('+JSON.stringify(frame)+');return f.getAttribute("sandbox")==="" && f.srcdoc.includes("巡点交付版 · 网页实机验证") && f.srcdoc.includes("<summary>现场检查项</summary>") && !f.srcdoc.includes("只在工作树里的未发布文字") && f.contentDocument===null;})()'),'published preview unpinned or iframe not isolated');
+    // Opaque iframe requests may be reported on a separate Chromium debugging
+    // target. Check the installed frame and live asset listener here; the
+    // independent browser smoke observes Chromium's actual stylesheet request.
+    const doc=await evaluate('document.querySelector('+JSON.stringify(frame)+')?.srcdoc');
+    const asset=doc?.match(/http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{48}\/layout\.css/)?.[0];
+    assert(asset,'isolated preview did not reference the pinned stylesheet');
+    const loadStyle=()=>fetch(asset,{headers:{'Sec-Fetch-Dest':'style'}});
+    const style=await loadStyle();
+    assert.equal(style.status,200);
+    assert.equal(await style.text(),previewCss);
+    assert(await click(toggle));
+    await until(async()=>!(await has(frame)),'static preview stayed mounted after close');
+    await until(async()=>{try { await loadStyle(); return false; } catch { return true; }},'preview asset listener was not released');
+    assert(await click(pane+' [data-artifact-review]'));
+    await until(()=>has('[data-delivery-review][open]'),'could not return to this version’s review');
+    assert.equal(await evaluate('new URLSearchParams(location.search).get("expectedRevision")'),previewRevision);
+    destination.searchParams.set('expectedRevision','mismatched-fixture');
+    await cdp('Page.navigate',{url:destination.toString()});
+    await until(()=>has(pane+' [data-artifact-state="stale"]'),'old version did not produce a clear stale state');
+    assert(!(await has(pane+' [data-artifact-source], '+pane+' iframe')),'stale workbench exposed a different snapshot');
+    console.log('UI_PAGE_OK artifact-workbench-pinned-git-code-preview-review');
+  } catch(err) { failures.push('artifact workbench: '+err.message); }
+
+  try {
+    await cdp('Page.navigate',{url:base+'/runs/'+toolAuditRun+'?view=events'});
+    await until(()=>has('[data-event-tools]'),'event stream tool view missing');
+    assert(await click('[data-event-tools]'));
+    const completed='[data-tool-event="tool_completed"] > summary';
+    const toolSummary='[...document.querySelectorAll('+JSON.stringify(completed)+')].find(s=>s.textContent.includes("Get-Content"))';
+    await until(()=>evaluate('Boolean('+toolSummary+')'),'safe verb not rendered for the admitted tool call');
+    assert(await evaluate('(()=>{const item='+toolSummary+'; const group=item.closest(".event-group"); if(group&&!group.open)group.querySelector(":scope>summary").click(); item.click(); return true;})()'));
+    await until(()=>evaluate('[...document.querySelectorAll("[data-tool-detail]")].some(p=>p.getClientRects().length && p.textContent.includes("Get-Content"))'),'safe command evidence not expanded');
+    const codexSummary='[...document.querySelectorAll('+JSON.stringify(completed)+')].find(s=>s.textContent.includes("git status"))';
+    await until(()=>evaluate('Boolean('+codexSummary+')'),'Codex tool action was missing or incorrectly attributed to the other call');
+    assert(await evaluate('(()=>{const item='+codexSummary+'; const group=item.closest(".event-group"); if(group&&!group.open)group.querySelector(":scope>summary").click(); item.click(); return true;})()'));
+    await until(()=>evaluate('[...document.querySelectorAll("[data-tool-detail]")].some(p=>p.getClientRects().length && p.textContent.includes("git status") && p.textContent.includes("237") && [...p.querySelectorAll("dt")].some(x=>x.textContent.includes("退出码") && x.nextElementSibling?.textContent==="0"))'),'reported tool duration or zero exit code was not shown');
+    const oldSummary='[...document.querySelectorAll('+JSON.stringify(completed)+')].find(s=>s.textContent.includes("Bash"))';
+    assert(await evaluate('Boolean(('+oldSummary+')?.click() || '+oldSummary+')'));
+    await until(()=>evaluate('[...document.querySelectorAll("[data-tool-missing]")].some(x=>x.getClientRects().length)'),'older tool event implied details that were never collected');
+    assert(!(await hasText('OLDER_PRIVATE_MARKER_FIXTURE')),'untrusted old tool payload leaked into UI');
+    console.log('UI_PAGE_OK tool-stream-public-evidence-and-honest-missing');
+  } catch(err) { failures.push('tool stream details: '+err.message); }
 }
 console.log('PAGE_ERRORS',JSON.stringify(failures),JSON.stringify(errors));
 if(failures.length||errors.length)process.exitCode=1;

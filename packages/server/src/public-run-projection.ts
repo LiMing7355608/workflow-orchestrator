@@ -1,4 +1,4 @@
-import { reviveLegacyAgentText, type OrchestratorEvent } from '@orchestrator/core';
+import { publicToolFields, reviveLegacyAgentText, type OrchestratorEvent } from '@orchestrator/core';
 
 type Output = Extract<OrchestratorEvent, { type: 'agent.output' }>;
 
@@ -32,12 +32,11 @@ function projectOutput(event: Output): Output | null {
   if (event.kind === 'thinking' || event.kind === 'session') return null;
   if (event.kind === 'tool') {
     // Older transports stored arbitrary arguments in chunk and occasionally
-    // a full shell command in toolName. Forward just the tool lifecycle.
-    const { type, at, runId, agentId, nodeId, callId, toolPhase, toolCallId } = event;
-    const toolName = event.toolName && /^[\p{L}\p{N}_./:-]{1,120}$/u.test(event.toolName)
-      ? event.toolName : undefined;
+    // a full shell command in toolName. Re-project even new evidence on replay.
+    const { type, at, runId, agentId, nodeId, callId } = event;
+    const fields = publicToolFields(event, agentId, callId);
     return { type, at, runId, agentId, nodeId, callId, kind: 'tool',
-      chunk: toolName ?? '工具调用', toolName, toolPhase, toolCallId };
+      chunk: fields.toolName ?? '工具调用', ...fields };
   }
   // Also catch a recognized legacy JSON line recorded as plain text,
   // including truncated reasoning. Do not classify ordinary model prose.

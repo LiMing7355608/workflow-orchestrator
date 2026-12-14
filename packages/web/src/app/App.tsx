@@ -16,6 +16,7 @@ const RunRecordsPage = lazy(() => import('../pages/RunRecordsPage').then((module
 const MeetingsPage = lazy(() => import('../pages/MeetingsPage').then((module) => ({ default: module.MeetingsPage })));
 const ModelSettingsPage = lazy(() => import('../pages/ModelSettingsPage').then((module) => ({ default: module.ModelSettingsPage })));
 const DeliveryLibraryPage = lazy(() => import('../pages/DeliveryLibraryPage').then((module) => ({ default: module.DeliveryLibraryPage })));
+const ArtifactWorkbenchPage = lazy(() => import('../pages/ArtifactWorkbenchPage').then((module) => ({ default: module.ArtifactWorkbenchPage })));
 const ProposalCenterPage = lazy(() => import('../pages/ProposalCenterPage').then((module) => ({ default: module.ProposalCenterPage })));
 
 function ScrollToTop() {
@@ -44,6 +45,7 @@ export default function App() {
           <Route path="meetings/:meetingId?" element={<MeetingsPage />} />
           <Route path="proposals" element={<ProposalCenterPage />} />
           <Route path="deliveries" element={<DeliveryLibraryPage />} />
+          <Route path="deliveries/:runId/:nodeId" element={<ArtifactWorkbenchPage />} />
           <Route path="settings" element={<ModelSettingsPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
