@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1160" height="292" viewBox="0 0 1160 292" role="img" aria-labelledby="title desc">
-<title id="title">Workflow Orchestrator · 折扣计算器的一次验收</title>
-<desc id="desc">Lop 拿着验收笔，看着 200 加 10% 的计算结果从错误的 200.1 修正为 220。</desc>
+<title id="title">Workflow Orchestrator · 巡点 App 的一次验收</title>
+<desc id="desc">Lop 核对巡检单：提交两次，附件仍然只有一份。</desc>
 <defs>
  <pattern id="paper" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r="1.15" fill="#dce5f4"/></pattern>
  <linearGradient id="bg" x2="1" y2=".4"><stop stop-color="#f9fcff"/><stop offset="1" stop-color="#eef5ff"/></linearGradient>
@@ -23,10 +23,10 @@
   <path d="M0 3Q110 0 228 1L230 211Q116 208 0 214Q-2 101 0 3Z" stroke="#243858" stroke-width="3" fill="#fff"/>
   <path d="M19 79H209M19 143H209" stroke="#d6e3f7" stroke-width="2"/>
   <path d="M65 -6L157 -10L161 13L68 16Z" fill="#ffdb83" fill-opacity=".9"/>
-  <g font-size="32" font-weight="600" text-anchor="middle">
-   <text x="115" y="56">200 + 10%</text>
-   <text x="96" y="123" fill="#9e4557">200.1</text>
-   <text x="96" y="191" fill="#13705d" font-size="41">220</text>
+  <g font-size="24" font-weight="600" text-anchor="middle">
+   <text x="115" y="56">巡点 · 离线同步</text>
+   <text x="96" y="123" fill="#9e4557">重复入库</text>
+   <text x="96" y="191" fill="#13705d" font-size="30">附件 × 1</text>
   </g>
   <path d="M42 118L142 102M167 101l20 19M187 99l-20 23" stroke="#cf5b63" stroke-width="4" fill="none"/>
   <path d="M158 175l11 13 27-31M54 197Q92 191 131 195" stroke="#25997e" stroke-width="4" fill="none"/>

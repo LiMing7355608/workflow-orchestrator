@@ -1,4 +1,4 @@
-import { LopPet } from './LopPet';
+import { CompanionHost } from './WorkspaceCompanion';
 import { BrandMark } from './BrandMark';
 import { Suspense } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
@@ -56,6 +56,7 @@ export function AppShell() {
       <SidebarSplitter />
       <div className="studio-shell-body">
         {isRunDetail ? null : <Topbar openShortcuts={shortcuts.open} />}
+        <CompanionHost>
         <main
           id="workspace-content"
           tabIndex={-1}
@@ -69,7 +70,7 @@ export function AppShell() {
             <Outlet />
           </Suspense>
         </main>
-        <LopPet />
+        </CompanionHost>
         <WorkspaceShortcuts {...shortcuts} />
         <GlobalInbox data={inbox} state={drawer} reload={runList.reload} />
       </div>

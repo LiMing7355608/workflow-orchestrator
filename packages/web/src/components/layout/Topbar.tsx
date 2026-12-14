@@ -1,6 +1,5 @@
 import { ChevronRight, Plus, Search } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
-import { WorkspaceCompanion } from './WorkspaceCompanion';
 import { buttonStyles } from '../ui/Button';
 import { routeLabel, routeSection } from './navigation';
 import './navigation-chrome.css';
@@ -24,7 +23,6 @@ export function Topbar({ openShortcuts }: { openShortcuts: () => void }) {
         {pathname !== '/new' && <Link to="/new" className={buttonStyles({ size: 'sm', variant: 'secondary', className: 'studio-mobile-create' })}>
           <Plus className="size-3.5" aria-hidden="true" />新建运行
         </Link>}
-        <WorkspaceCompanion />
       </div>
     </header>
   );
