@@ -115,3 +115,39 @@ it.each(['foreign','duplicate'])('blocks %s receipt histories without rewriting 
   expect(work).toHaveBeenCalledTimes(1);
   expect(await readFile(file,'utf8')).toBe(raw);
 });
+
+it.each(['truncated','invalid-shape','node-drift','operation-drift'])('blocks %s receipt evidence without dispatch or overwrite',async mode=>{
+  root=await mkdtemp(join(tmpdir(),'wf-inconsistent-receipt-'));
+  const file=join(root,'ledger.json'),db=new RetryReceipts(async()=>file),requestId=randomUUID();
+  const action={nodeId,previewToken:'a'.repeat(64)},work=vi.fn(async()=>({state:'succeeded' as const,message:'fixture'}));
+  await db.execute(id,requestId,action,work);
+  const ledger=JSON.parse(await readFile(file,'utf8'));
+  if(mode==='invalid-shape')ledger.rows[0].state='invalid-evidence';
+  if(mode==='node-drift')ledger.rows[0].nodeId='other';
+  if(mode==='operation-drift')ledger.rows[0].operation='reset';
+  const raw=mode==='truncated'?'{"version":1,"rows":[':JSON.stringify(ledger);
+  await writeFile(file,raw);
+  const restarted=new RetryReceipts(async()=>file);
+  const conflict={statusCode:409,code:'inconsistent_retry_receipts'};
+  if(mode==='truncated'||mode==='invalid-shape'){
+    await expect(restarted.list(id,nodeId)).rejects.toMatchObject(conflict);
+    await expect(restarted.get(id,nodeId,requestId)).rejects.toMatchObject(conflict);
+  }
+  await expect(restarted.execute(id,requestId,action,work)).rejects.toMatchObject(conflict);
+  expect(work).toHaveBeenCalledTimes(1);
+  expect(await readFile(file,'utf8')).toBe(raw);
+});
+
+it('does not overwrite a changed binding when a worker returns',async()=>{
+  root=await mkdtemp(join(tmpdir(),'wf-receipt-binding-'));
+  const file=join(root,'ledger.json'),db=new RetryReceipts(async()=>file);
+  let changed='';
+  await expect(db.execute(id,randomUUID(),{nodeId,previewToken:'a'.repeat(64)},async()=>{
+    const ledger=JSON.parse(await readFile(file,'utf8'));
+    ledger.rows[0].nodeId='other';
+    changed=JSON.stringify(ledger);
+    await writeFile(file,changed);
+    return {state:'succeeded',message:'fixture'};
+  })).rejects.toMatchObject({statusCode:409,code:'inconsistent_retry_receipts'});
+  expect(await readFile(file,'utf8')).toBe(changed);
+});

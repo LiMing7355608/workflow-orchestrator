@@ -27,8 +27,6 @@ export function AgentMood({ state, companion = false }: { state: Mood; companion
     fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
     className="agent-mood" data-mood={state}>
     <path d="M14 3Q12.8 1 11 3Q6.6 1.9 6.4 6Q2.2 6.7 3.2 10.9Q.9 14 3.5 17Q4.3 17.2 5.9 19Q8.6 22.9 12 20Q14 18.4 16 20Q19.4 22.9 22.1 19Q23.7 17.2 24.5 17Q27.1 14 24.8 10.9Q25.8 6.7 21.6 6Q21.4 1.9 17 3Q15.2 1 14 3Z" />
-    {companion && state === 'running' && <path d="M8 8.2l2.9.7m6.2 0 2.9-.7" strokeWidth="1.1" />}
-    {alert && <path d="M8.1 8.8q1.1-1.3 2.6-1.3m6.6 0q1.5 0 2.6 1.3" strokeWidth="1.2" />}
     <g className="agent-mood-eyes">
       {quiet ? <path d="M8.8 12h2.4m5.6 0h2.4" /> : state === 'completed'
         ? <path d="M8.5 12q1.5-2.6 3 0m5 0q1.5-2.6 3 0" />
