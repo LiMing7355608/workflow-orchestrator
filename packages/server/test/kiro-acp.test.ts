@@ -6,6 +6,8 @@ import { RoutingAgentRunner, transportResolver } from '../src/runners/routing.js
 
 vi.mock('../src/probe.js', () => ({ resolveExecutable: vi.fn() }));
 const cases = [
+  { id: 'antigravity-acp', bin: 'agy', args: ['acp'] },
+  { id: 'junie-acp', bin: 'junie', args: ['--acp', 'true'] },
   { id: 'kiro-acp', bin: 'kiro-cli', args: ['acp', '--agent-engine', 'v3', '--workspace-trust=untrusted'] },
   { id: 'vibe-acp', bin: 'vibe-acp', args: [] },
 ];

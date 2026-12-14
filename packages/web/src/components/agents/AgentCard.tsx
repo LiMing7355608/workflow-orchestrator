@@ -41,7 +41,10 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
   const command = formatCommand(profile);
   const canTest = onCheck && profile.availability !== 'missing' && profile.transport !== 'http-model';
   const protocol = profile.transport === 'acp' ? 'ACP' : profile.transport === 'codex-app-server' ? 'App Server'
-    : profile.transport === 'dsh-sdk' || profile.transport === 'claude-sdk' ? 'SDK' : parserLabels[profile.launch.parser];
+    : profile.transport === 'dsh-sdk' || profile.transport === 'claude-sdk' ? 'SDK'
+    : profile.id === 'gemini' && profile.launch.parser === 'claude-stream-json' ? 'Gemini 流式 JSON' : parserLabels[profile.launch.parser];
+  const agyVersion = profile.id === 'antigravity-acp' && profile.version?.match(/^v?(\d+)\.(\d+)\./);
+  const outdated = agyVersion && (Number(agyVersion[1]) === 0 || (Number(agyVersion[1]) === 1 && Number(agyVersion[2]) < 5));
 
   async function copyCommand() {
     try {
@@ -97,6 +100,7 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
         />
       </div>
 
+      {outdated && <p className="px-4 pb-2 text-xs text-muted">当前版本不支持 ACP，请将 agy 升级至 1.5.0 或更高版本。</p>}
       <details className="tooling-client-details">
         <summary>命令、能力与权限</summary>
       <div className="px-4">

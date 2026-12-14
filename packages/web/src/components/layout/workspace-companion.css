@@ -37,6 +37,14 @@ dialog.dot-guide {
 .lop-page-title h3 { font-size:1.2rem; font-weight:650; }
 .lop-page-title :is(a,button) { background:#2b538a; color:white; padding:.48rem .8rem; border-radius:.55rem; font-size:.82rem; font-weight:550; }
 .dot-guide .lop-page-title :is(a,button:enabled):hover { background:#1f4375; }
+.lop-cli-choice { margin-bottom:1rem; border:1px solid #dae4f4; border-radius:.65rem; background:#f6f9ff; font-size:.87rem; }
+.lop-cli-choice summary { cursor:pointer; padding:.65rem .8rem; color:#284f88; font-weight:600; border-radius:inherit; }
+.lop-cli-choice summary:hover { background:#ebf2ff; }
+.lop-cli-choice dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:.6rem; padding:.25rem .8rem .65rem; }
+.lop-cli-choice code { display:block; padding:.08rem .35rem; text-align:center; border-radius:.35rem; background:#e5edfb; color:#244b82; }
+.lop-cli-choice dd { margin:0; }
+.lop-cli-choice p { margin-inline:.8rem; padding:.6rem 0; border-top:1px solid #dae4f4; }
+.lop-cli-choice a { color:#285491; text-decoration:underline; text-underline-offset:.18em; }
 .lop-page ol { counter-reset:step; list-style:none; }
 .lop-page li { position:relative; padding-left:2.1rem; margin-bottom:.9rem; counter-increment:step; }
 .lop-page li::before {
