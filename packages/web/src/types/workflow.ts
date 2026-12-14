@@ -200,6 +200,9 @@ export type AgentEventKind =
   | 'session'
   | 'error';
 
+/** 与服务端共享纯数据投影；不接收原始命令、参数或工具输出。 */
+export type ToolEvidence = import('../../../core/src/tool-evidence').ToolEvidence;
+
 export interface WorkflowEvent {
   /** 调度宿主签发的调用标识，对应本次运行的用量记录；旧事件可缺省。 */
   callId?: string;
@@ -217,9 +220,12 @@ export interface WorkflowEvent {
   toolName?: string;
   toolPhase?: 'tool_started' | 'tool_completed' | 'tool_failed';
   toolCallId?: string;
+  toolEvidence?: ToolEvidence;
   processPhase?: 'cli_started' | 'cli_waiting_result' | 'cli_quiet' | 'cli_active';
   /** Derived only from a matching observed start + completion in this run. */
   toolElapsedMs?: number;
+  /** Evidence from the matching observed start; never inferred from tool names or row position. */
+  toolStart?: { toolName: string; toolEvidence?: ToolEvidence };
 }
 
 export interface DispatchPreview {
@@ -294,6 +300,7 @@ export interface ConversationOutput {
   toolName?: string;
   toolPhase?: 'tool_started' | 'tool_completed' | 'tool_failed';
   toolCallId?: string;
+  toolEvidence?: ToolEvidence;
   processPhase?: 'cli_started' | 'cli_waiting_result' | 'cli_quiet' | 'cli_active';
   /** Derived only from a matching observed start + completion in this run. */
   toolElapsedMs?: number;

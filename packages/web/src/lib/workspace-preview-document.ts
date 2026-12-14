@@ -1,4 +1,4 @@
-const tags = new Set(('article aside blockquote br button canvas caption code dd div dl dt em figcaption figure footer ' +
+const tags = new Set(('article aside blockquote br button canvas caption code dd details summary div dl dt em figcaption figure footer ' +
   'h1 h2 h3 h4 h5 h6 header hr img kbd li link main nav ol p pre s samp section small span strong style sub sup ' +
   'table tbody td th thead tfoot time tr ul var').split(' '));
 const globals = ['class', 'id', 'title', 'role', 'aria-label', 'lang', 'dir', 'style'];
@@ -31,6 +31,8 @@ export function isolatedPreview(html: string, assetBase: string): string {
       node.setAttribute(attribute, new URL(path, assetBase).href);
     }
     if (tag === 'button') node.setAttribute('type', 'button');
+    // Native disclosure works in an opaque, scriptless frame. No event handlers or form controls.
+    if (tag === 'details' && source.hasAttribute('open')) node.setAttribute('open', '');
     if (tag === 'style') node.textContent = source.textContent;
     else for (const child of source.childNodes) copy(child, node, depth + 1);
     to.append(node);

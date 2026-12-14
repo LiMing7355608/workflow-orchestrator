@@ -470,7 +470,12 @@ describe('SSE 活动增量', () => {
       await emit('summary', 'public summary');
       await emit('text', '\n two');
       await store.emit({ type: 'agent.output', at: AT, runId, nodeId:'impl-a', agentId: 'codex', kind: 'tool', chunk: 'PRIVATE_ARGS',
-        toolName: '终端', toolPhase: 'tool_completed', toolCallId: 'same-call' });
+        toolName: '终端', toolPhase: 'tool_completed', toolCallId: 'same-call', callId: 'host-call',
+        toolEvidence: {source:'codex',operation:'shell',command:'git status',exitCode:0,durationMs:28,
+          ...{private:'PRIVATE_ARGS'}} });
+      const session = { runId, at: AT, nodeId:'impl-a', agentId:'codex', sessionId:'PRIVATE_SESSION' };
+      await store.emit({ ...session, type:'agent.session' });
+      await store.emit({ ...session, type:'node.resumed_session' });
       const resumed = await open(retry.signal, first.cursor);
       const summary = await resumed();
       const second = await resumed();
@@ -479,7 +484,17 @@ describe('SSE 活动增量', () => {
       const tool = await resumed();
       expect(tool.data.event).toMatchObject({ kind:'tool', toolName:'终端', toolPhase:'tool_completed', toolCallId:'same-call' });
       expect(tool.data.raw).toMatchObject({ type:'agent.output', nodeId:'impl-a', agentId:'codex', toolPhase:'tool_completed', toolCallId:'same-call' });
+      const expectedEvidence = {source:'codex',operation:'shell',command:'git status',exitCode:0,durationMs:28};
+      expect(tool.data.raw.toolEvidence).toEqual(expectedEvidence);
+      expect(tool.data.event.toolEvidence).toEqual(expectedEvidence);
       expect.soft(JSON.stringify(tool.data)).not.toContain('PRIVATE_ARGS');
+      for (const type of ['agent.session', 'node.resumed_session']) {
+        const notice = (await resumed()).data;
+        expect(notice.raw).toEqual({ type, runId, nodeId:'impl-a', agentId:'codex', at:AT });
+        expect(notice.event.message).toContain('会话');
+        expect(JSON.stringify(notice)).not.toContain('PRIVATE_SESSION');
+      }
+      expect(store.snapshot.runs[runId]?.nodes['impl-a']?.nativeSessionId).toBe('PRIVATE_SESSION');
       expect((await resumed()).data.checkpoint).toBe(true);
       const history = (await app.inject('/api/runs/' + runId + '/events')).json();
       expect(history.find((event: { message: string }) => event.message === 'one ').id).toBe(first.data.event.id);
@@ -493,10 +508,12 @@ describe('SSE 活动增量', () => {
       for (const suffix of ['', '/events', '/nodes/impl-a/events']) {
         const response = await app.inject('/api/runs/' + runId + suffix);
         expect(response.statusCode).toBe(200);
-        expect.soft(response.body, suffix).not.toMatch(/never stream|private legacy|private detail|truncated private|PRIVATE_ARGS|PRIVATE_CMD/);
+        expect.soft(response.body, suffix).not.toMatch(/never stream|private legacy|private detail|truncated private|PRIVATE_ARGS|PRIVATE_CMD|PRIVATE_SESSION/);
         expect(response.body).toContain('visible response');
         const rows = suffix ? response.json() : response.json().events;
-        expect(rows.find((row: {toolCallId?:string}) => row.toolCallId==='same-call').id).toBe(tool.data.event.id);
+        const replayed = rows.find((row: {toolCallId?:string}) => row.toolCallId==='same-call');
+        expect(replayed.id).toBe(tool.data.event.id);
+        expect(replayed.toolEvidence).toEqual(expectedEvidence);
       }
       // Display cleanup is not a rewrite of the local journal.
       expect(store.eventsForRun(runId).some(e=>e.type==='agent.output' && e.chunk==='PRIVATE_ARGS')).toBe(true);

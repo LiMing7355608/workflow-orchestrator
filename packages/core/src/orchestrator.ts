@@ -1,3 +1,4 @@
+import { publicToolFields } from './tool-evidence.js';
 import { downstreamIds } from './journal.js';
 import { cliProcessStatusText } from './execution.js';
 import { buildAgentArgv, type AgentProfile } from './agents.js';
@@ -600,9 +601,19 @@ export function createAgentEventRelay(
         continue;
       }
 
+      if (item.kind === 'tool') {
+        // Legacy parsers may put a whole shell command in toolName or arbitrary output in text.
+        // Drop both before persistence; bind the closed, validated field set to this admission only.
+        const fields = publicToolFields(item, agentId, callId);
+        drain();
+        dispatch({ type: 'agent.output', at, runId, nodeId, agentId, kind: 'tool',
+          chunk: fields.toolName ?? '工具调用', ...fields });
+        continue;
+      }
+
       // 空正文不发：`{"type":"thinking","text":""}` 这类空思考块一个字都没说，
       // 落进事实就是凭空占掉时间线的一条
-      const chunk = (item.text ?? item.toolName ?? formatUsage(item.usage) ?? '').trim();
+      const chunk = (item.text ?? formatUsage(item.usage) ?? '').trim();
       if (!chunk) {
         continue;
       }
@@ -615,9 +626,6 @@ export function createAgentEventRelay(
         agentId,
         chunk: chunk.slice(0, item.kind === 'result' ? 280_000 : OUTPUT_CHUNK_LIMIT),
         kind: item.kind,
-        toolName: item.toolName?.slice(0, OUTPUT_CHUNK_LIMIT),
-        ...(item.toolPhase ? { toolPhase: item.toolPhase } : {}),
-        ...(item.toolCallId ? { toolCallId: item.toolCallId } : {}),
       });
     }
   };

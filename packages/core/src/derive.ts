@@ -474,10 +474,10 @@ function eventMessage(run: RunFacts, event: OrchestratorEvent): string {
         ? `调用工具 ${event.toolName}`
         : event.kind === 'text' || event.kind === 'summary' ? event.chunk : event.chunk.trim();
     case 'agent.session':
-      return `原生会话已建立：${event.sessionId}`;
+      return '原生会话已建立';
     case 'node.resumed_session':
       // 与「原生会话已建立」区分开：那条是平台给的 id，这条是我们复用了它
-      return `${nodeTitleOf(run, event.nodeId)} 复用会话续跑：${event.sessionId}`;
+      return `${nodeTitleOf(run, event.nodeId)} 复用会话续跑`;
     case 'node.message':
       // 正常走不到：deriveEvents 会先把它整个跳过（它有自己那条会话视图）。
       // 留这一行是为了「跳过的那行被谁删掉」时不至于渲染出一条空消息——
@@ -587,6 +587,7 @@ export function deriveEvents(
       ...(output?.callId ? { callId: output.callId } : {}),
       toolName: output?.toolName,
       ...(output?.toolPhase ? { toolPhase: output.toolPhase } : {}),
+      ...(output?.kind === 'tool' && output.toolEvidence ? { toolEvidence: output.toolEvidence } : {}),
       ...(output?.toolCallId ? { toolCallId: output.toolCallId } : {}),
       ...(output?.processPhase ? { processPhase: output.processPhase } : {}),
     });
@@ -695,6 +696,8 @@ export function deriveConversation(
             kind: event.kind,
             text: event.chunk,
             toolName: event.toolName,
+            ...(event.toolPhase ? { toolPhase: event.toolPhase } : {}),
+            ...(event.kind === 'tool' && event.toolEvidence ? { toolEvidence: event.toolEvidence } : {}),
           };
           if (planEntry?.outputs) {
             planEntry.outputs.push(output);
@@ -870,6 +873,8 @@ export function deriveNodeConversation(
           kind: event.kind,
           text: event.chunk,
           toolName: event.toolName,
+          ...(event.toolPhase ? { toolPhase: event.toolPhase } : {}),
+          ...(event.kind === 'tool' && event.toolEvidence ? { toolEvidence: event.toolEvidence } : {}),
         });
         break;
       }

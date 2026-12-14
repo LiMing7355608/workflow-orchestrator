@@ -3,13 +3,15 @@ import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { getRunEventConnection, watchRunEventConnection, type RunEventConnection } from '../../lib/api';
 import { compactOutput } from '../../lib/agent-output';
 import { formatDateTime } from '../../lib/format';
-import { displayNodeStatus, eventToolLabel, nodeStatusMeta } from '../../lib/workflow-meta';
+import { displayNodeStatus, nodeStatusMeta } from '../../lib/workflow-meta';
 import type { WorkflowEvent, WorkflowNode } from '../../types/workflow';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
 import { Segmented } from '../ui/Segmented';
 import { AgentReply } from './AgentReply';
+import { toolFields, toolSummary } from './event-display';
+import { ToolEventRow } from './ToolEventRow';
 
 type EventFilter = 'all' | WorkflowEvent['type'];
 const initialConnection = (): RunEventConnection => 'idle';
@@ -26,7 +28,7 @@ const options: Array<{ value: EventFilter; label: string }> = [
 
 function eventLabel(event: WorkflowEvent): string {
   switch (event.kind) {
-    case 'tool': return (event.toolPhase === 'tool_completed' ? '工具已完成：' : event.toolPhase === 'tool_failed' ? '工具失败：' : event.toolPhase === 'tool_started' ? '工具开始：' : '调用 ') + eventToolLabel(event);
+    case 'tool': return toolSummary(event);
     case 'thinking': return '未展示';
     case 'summary': return '模型公开摘要';
     case 'result': return '返回结果';
@@ -46,16 +48,16 @@ function compact(event: WorkflowEvent) {
 
 // Only index public fields. A failed tool is an event, not a verdict on the run.
 export function filterPublicEvents(events: WorkflowEvent[], nodes: ReadonlyMap<string, Pick<WorkflowNode, 'title' | 'agent'>>,
-  filter: EventFilter, query: string, issuesOnly: boolean) {
+  filter: EventFilter, query: string, issuesOnly: boolean, toolsOnly = false) {
   const term = query.trim().toLowerCase();
   let issueCount = 0;
   const matched = events.filter(event => {
     if (event.kind === 'thinking' || event.kind === 'session') return false;
-    if (filter !== 'all' && event.type !== filter) return false;
+    if ((toolsOnly && event.kind !== 'tool') || (filter !== 'all' && event.type !== filter)) return false;
     if (term) {
       const node = event.nodeId ? nodes.get(event.nodeId) : undefined;
       const fields = [event.nodeId, node?.title, event.agent ?? node?.agent, eventLabel(event),
-        event.kind === 'tool' ? undefined : event.message];
+        event.kind === 'tool' ? toolFields(event).map(f => f.label + ' ' + f.value).join(' · ') : event.message];
       if (!fields.some(field => field?.toLowerCase().includes(term))) return false;
     }
     const issue = event.kind === 'error' || event.toolPhase === 'tool_failed' ||
@@ -91,7 +93,8 @@ export function EventStream({ events, nodes = [], onSelectNode, replay = false }
   const [filter, setFilter] = useState<EventFilter>('all');
   const [query, setQuery] = useState('');
   const [issuesOnly, setIssuesOnly] = useState(false);
-  const filtered = filter !== 'all' || query.trim() !== '' || issuesOnly;
+  const [toolsOnly, setToolsOnly] = useState(false);
+  const filtered = filter !== 'all' || query.trim() !== '' || issuesOnly || toolsOnly;
   const [limits, setLimits] = useState<Record<string, number>>({});
   const viewport = useRef<HTMLDivElement>(null);
   // Freeze the *view*, never the subscription. The owning run continues to
@@ -105,11 +108,11 @@ export function EventStream({ events, nodes = [], onSelectNode, replay = false }
     if (viewport.current) viewport.current.scrollTop = 0;
   };
   const toTop = () => { if (viewport.current) viewport.current.scrollTop = 0; };
-  const clear = () => { setFilter('all'); setQuery(''); setIssuesOnly(false); toTop(); };
+  const clear = () => { setFilter('all'); setQuery(''); setIssuesOnly(false); setToolsOnly(false); toTop(); };
   const publicEvents = useMemo(() => compactOutput(visibleEvents.filter(e => e.kind !== 'thinking' && e.kind !== 'session'), 'message'), [visibleEvents]);
   const byId = useMemo(() => new Map(visibleNodes.map(node => [node.id, node])), [visibleNodes]);
   const { groups, count, issueCount } = useMemo(() => {
-    const { matched, issueCount } = filterPublicEvents(publicEvents, byId, filter, query, issuesOnly);
+    const { matched, issueCount } = filterPublicEvents(publicEvents, byId, filter, query, issuesOnly, toolsOnly);
     const grouped = new Map<string, EventGroup>();
     for (const event of matched.reverse().sort((left, right) => right.at.localeCompare(left.at))) {
       const key = event.nodeId ? 'node:' + event.nodeId : event.agent || event.kind ? 'planner' : 'run';
@@ -118,7 +121,7 @@ export function EventStream({ events, nodes = [], onSelectNode, replay = false }
       grouped.set(key, group);
     }
     return { groups: [...grouped.values()], count: matched.length, issueCount };
-  }, [publicEvents, byId, filter, query, issuesOnly]);
+  }, [publicEvents, byId, filter, query, issuesOnly, toolsOnly]);
 
   return <div className="flex h-full min-h-0 flex-col bg-canvas">
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-4 py-2.5">
@@ -142,9 +145,13 @@ export function EventStream({ events, nodes = [], onSelectNode, replay = false }
         <label className="flex h-8 min-w-0 flex-1 basis-40 items-center gap-2 rounded-lg border border-line bg-subtle/40 px-2.5 focus-within:border-accent">
           <Search className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
           <input type="search" data-event-search aria-label="搜索当前事件" autoComplete="off" spellCheck={false}
-            className="min-w-0 flex-1 bg-transparent text-xs text-ink outline-none" placeholder="搜索节点、Agent 或消息"
+            className="min-w-0 flex-1 bg-transparent text-xs text-ink outline-none" placeholder="搜索节点、Agent、指令前缀或消息"
             value={query} onChange={e => { setQuery(e.target.value); toTop(); }} />
         </label>
+        <Button type="button" data-event-tools aria-pressed={toolsOnly} size="sm" variant={toolsOnly ? 'primary' : 'secondary'}
+          title="仅看工具事件，可按工具名或公开的指令前缀搜索" onClick={() => { setToolsOnly(!toolsOnly); toTop(); }}>
+          仅工具
+        </Button>
         <Button type="button" data-event-issues aria-pressed={issuesOnly} size="sm" variant={issuesOnly ? 'primary' : 'secondary'}
           title="仅显示明确记录的节点失败、中断、执行错误和工具失败" onClick={() => { setIssuesOnly(!issuesOnly); toTop(); }}>
           仅异常 <span className="tabular-nums">{issueCount}</span>
@@ -185,12 +192,13 @@ export function EventStream({ events, nodes = [], onSelectNode, replay = false }
                 <MessageSquare className="size-3.5" />打开节点记录
               </Button>}
               {entries.slice(0, limit).map((event) => {
+                if (event.kind === 'tool') return <ToolEventRow key={event.id} event={event} bordered />;
                 const meta = <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink">
                   {eventLabel(event)}<time className="text-[10px] text-muted" dateTime={event.at}>{formatDateTime(event.at)}</time>
                 </span>;
                 const message = event.kind === 'text' || event.kind === 'summary' || event.kind === 'result' ? <AgentReply text={event.message} /> :
                   <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-ink [overflow-wrap:anywhere]">
-                  {event.kind === 'tool' ? eventToolLabel(event) : event.message}
+                  {event.message}
                 </p>;
                 return event.kind || event.message.length > 150
                   ? <details open={event.kind==='text' || event.kind==='summary' || event.kind==='result'} className="rounded-lg border border-line bg-subtle/25" key={event.id}>

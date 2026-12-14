@@ -179,6 +179,8 @@ it('scopes admitted public output by ledger identity across a same-ms reset and 
       record('one'), output, {...output,kind:'thinking',chunk:'private'},
       {...output,agentId:'other',chunk:'wrong'}, {...output, nodeId:'b', chunk:'wrong'},
       {...output,kind:'tool',chunk:'raw args',toolCallId:'secret'},
+      {...output,kind:'tool',chunk:'raw args',toolName:'PowerShell',toolCallId:'tool-a',toolPhase:'tool_completed',
+        toolEvidence: {source:'codebuddy',operation:'shell',command:'Get-Content'}},
       { type:'node.reset', runId, at, nodeId:'a',reason:'retry' },
       record('two'), {...output,callId:'two',chunk:'second'}, usage(completed), {...output,callId:undefined,chunk:'legacy'},
       record('empty'), record('large'), {...output,callId:'large',chunk:'x'.repeat(128001)},
@@ -188,8 +190,9 @@ it('scopes admitted public output by ledger identity across a same-ms reset and 
       const read = (id:string,node='a',run=runId) => app.inject('/api/runs/'+run+'/nodes/'+node+'/calls/'+id);
       const one = await read('one');
       expect(one.statusCode).toBe(200);
-      expect(one.json().events.map((e:{message:string}) => e.message)).toEqual(['first','工具调用']);
-      expect(one.body).not.toMatch(/secret|private|wrong|second|legacy|raw args/);
+      expect(one.json().events.map((e:{message:string}) => e.message)).toEqual(['first','工具调用','调用工具 PowerShell']);
+      expect(one.json().events[2].toolEvidence).toEqual({source:'codebuddy',operation:'shell',command:'Get-Content'});
+      expect(one.body).not.toMatch(/secret|private|wrong|second|legacy|raw args|toolCallId/);
       expect((await read('two')).json().events).toMatchObject([{callId:'two',message:'second'}]);
       expect((await read('call-a')).json()).toMatchObject({binding:'unassigned',events:[]});
       expect((await read('empty')).json()).toMatchObject({binding:'admission-v1',events:[],truncated:false});

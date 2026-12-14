@@ -1,7 +1,7 @@
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import { ClipboardCheck, FileDiff } from 'lucide-react';
-import { deliveryDeskQuery } from '../../lib/delivery-library';
+import { deliveryDeskQuery, nodeWorkbenchLink } from '../../lib/delivery-library';
 import { fetchNodeArtifact, type NodeArtifactView } from '../../lib/api';
 import type { WorkflowNode, WorkflowRunDetail } from '../../types/workflow';
 import { Badge } from '../ui/Badge';
@@ -106,6 +106,7 @@ function LiveDeliveryDesk({ run, fixedBehaviorRevision }: DeskProps) {
     ? nodes.find(n => n.id === requested[0]) : undefined;
   // Once per navigation, not on stream updates or while a node modal is open.
   const reveal = scoped && !params.has('node');
+  const workbench = node && !params.getAll('demo').includes('1') && nodeWorkbenchLink(run, node);
   useEffect(() => {
     if (!reveal) return;
     const frame = requestAnimationFrame(() => {
@@ -145,8 +146,11 @@ function LiveDeliveryDesk({ run, fixedBehaviorRevision }: DeskProps) {
           </label>
           <Button type="submit" size="sm" variant="secondary">查看验收</Button>
         </form>
-        {node && <Link className={buttonStyles({ size: 'sm', variant: 'secondary' })} replace state={state}
-          to={deliveryDeskQuery(params, node.id, true)}>查看节点记录</Link>}
+        <div className="flex flex-wrap gap-2">
+          {workbench && <Link className={buttonStyles({ size: 'sm', variant: 'secondary' })} to={workbench}>打开成果工作台</Link>}
+          {node && <Link className={buttonStyles({ size: 'sm', variant: 'secondary' })} replace state={state}
+            to={deliveryDeskQuery(params, node.id, true)}>查看节点记录</Link>}
+        </div>
       </header>}
       {node && <DeliveryEvidence key={JSON.stringify([run.id, node.id])} run={run} node={node} fixedBehaviorRevision={fixedBehaviorRevision} />}
     </div>

@@ -1,4 +1,4 @@
-import type { WorkflowRunDetail } from '../types/workflow';
+import type { WorkflowNode, WorkflowRunDetail } from '../types/workflow';
 
 export type DeliveryEvidence = 'passed' | 'failed' | 'stale' | 'unverified';
 
@@ -23,13 +23,27 @@ export interface DeliveryIndex {
   runner: 'mock' | 'real';
 }
 
-export function deliveryLink(item: DeliveryItem, target: 'evidence' | 'review') {
+export type DeliveryPin = Pick<DeliveryItem, 'runId' | 'nodeId' | 'commit' | 'revision'>;
+
+export function deliveryLink(item: DeliveryPin, target: 'evidence' | 'review' | 'workbench') {
+  if (target === 'workbench') {
+    return '/deliveries/' + encodeURIComponent(item.runId) + '/' + encodeURIComponent(item.nodeId) + '?' +
+      new URLSearchParams({ expectedCommit: item.commit, expectedRevision: item.revision });
+  }
   const params = target === 'review'
     ? new URLSearchParams({ view: 'plan', deliveryNode: item.nodeId })
     : new URLSearchParams({ view: 'graph', node: item.nodeId, section: 'delivery' });
   params.set('expectedCommit', item.commit);
   params.set('expectedRevision', item.revision);
   return '/runs/' + encodeURIComponent(item.runId) + '?' + params;
+}
+
+export function nodeWorkbenchLink(run: WorkflowRunDetail, node: WorkflowNode) {
+  const commit = node.publishedCommit, revision = node.delivery?.revision;
+  if (!commit || !revision || !matchesDeliveryVersion(run, new URLSearchParams({
+    node: node.id, expectedCommit: commit, expectedRevision: revision,
+  }))) return undefined;
+  return deliveryLink({ runId: run.id, nodeId: node.id, commit, revision }, 'workbench');
 }
 
 // A reset can replace the same node between the index read and route load.

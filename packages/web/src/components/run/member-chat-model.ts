@@ -1,4 +1,5 @@
 import { compactOutput } from '../../lib/agent-output';
+import { toolSummary } from './event-display';
 import type { MemberChannel } from '../../lib/api';
 import type { WorkflowEvent } from '../../types/workflow';
 
@@ -27,8 +28,7 @@ export function memberRows(channel:MemberChannel, messages:MemberMessage[], even
       rows.push({id:'e:'+e.id,at:e.at,kind:e.kind==='summary'?'summary':'reply',
         message:{id:e.id,at:e.at,role:'agent',author:e.agent,text:e.message}});
     }else{
-      const tool=e.toolName && /^[\p{L}\p{N}_.:/-]{1,48}$/u.test(e.toolName)?e.toolName:'工具';
-      const text=e.kind==='tool'?(e.toolPhase==='tool_completed'?'完成：':e.toolPhase==='tool_failed'?'失败：':'调用：')+tool:
+      const text=e.kind==='tool'?toolSummary(e):
         e.kind==='error'?'执行报告错误，请在节点记录中核对。':e.processPhase==='cli_quiet'?'进程存活，暂无新进展':
         e.processPhase==='cli_started'?'进程启动':e.processPhase==='cli_active'?'收到新进展':'运行状态更新';
       rows.push({id:'e:'+e.id,at:e.at,kind:'activity',items:[{id:e.id,at:e.at,text}]});
