@@ -51,3 +51,20 @@ it('keeps chart, count and selection inside the exact 15-minute window, includin
   expect(markup).toContain('跨界调用');
   expect(render('edge')).toContain('所选时间记录');
 });
+
+it('expires idle members in live time but keeps their last activity available in replay', () => {
+  const idle = { ...agent, calls: [{ ...call, finishedAt: '2026-12-01T00:01:00Z' }] };
+  const render = (live: boolean, time: string) => renderToStaticMarkup(
+    <MonitorTimeline agents={[idle]} live={live} focusAgent="a" picked={call.id}
+      now={Date.parse('2026-12-01T' + time + 'Z')} onCall={() => {}} />
+  );
+  expect(render(true, '00:16:00')).toContain('所选时间记录');
+  const expired = render(true, '00:16:01');
+  expect(expired).not.toContain('所选时间记录');
+  expect(expired).toContain('0 个调用已返回');
+  expect(expired).toContain('最近 15 分钟没有记录');
+  expect(expired).toContain('时间图谱范围');
+  const replay = render(false, '18:00:00');
+  expect(replay).toContain('所选时间记录');
+  expect(replay).toContain('1 个调用已返回');
+});
