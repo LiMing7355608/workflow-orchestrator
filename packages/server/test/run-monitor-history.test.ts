@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { AgentUsageRow, OrchestratorEvent, RunFacts } from '@orchestrator/core';
 import { expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
+import { AgentActivity } from '../src/agent-activity.js';
 import { RunStore } from '../src/store.js';
 import { queryTokenUsage } from '../src/token-usage.js';
 
@@ -76,7 +77,7 @@ it('keeps historical call outcomes and older filters independent of the global t
   }
 },20_000);
 
-it('Lop only surfaces bounded, current failed calls; reset, stale generations and delivery errors stay quiet',async()=>{
+it.each([0,305])('Lop keeps only current call failures after %i unrelated successes',async(busyCount)=>{
   const dir=await mkdtemp(join(tmpdir(),'workflow-reminder-'));
   const path=join(dir,'events.jsonl');
   vi.stubEnv('AGENT_RUNNER','real');
@@ -115,6 +116,8 @@ it('Lop only surfaces bounded, current failed calls; reset, stale generations an
         await store.emit(usage('other-pending','pending'));
         const auxiliary={...entry('auxiliary','local',nodeId),activityRole:'dialogue',startedAt:at,finishedAt:at};
         await store.emit({type:'agent.usage',at,runId,record:auxiliary});
+        const planning={...auxiliary,id:'unrelated-planning',activityRole:'plan',status:'failed'} as const;
+        await store.emit({type:'agent.usage',at,runId,record:planning});
         await store.emit({type:'agent.usage',at,runId,record:{...auxiliary,id:'different-agent',agentId:'unrelated'}});
       }
       await store.emit(fail);
@@ -123,7 +126,21 @@ it('Lop only surfaces bounded, current failed calls; reset, stale generations an
         if(nodeId==='old')await store.emitAll([start(),fail]); // same-ms fresh failure without a call receipt
       }
     }
+    // A busy, unrelated workflow can fill the entire activity chart with successful
+    // calls. This must not resolve an outstanding failure or require a journal scan.
+    const busy='run-busy';
+    await store.emit({type:'run.created',at:run.createdAt,runId:busy,run:{...run,id:busy,nodeOrder:[],nodes:{}}});
+    await store.emitAll(Array.from({length:busyCount},(_,i)=>{
+      const time=new Date(base+100+i).toISOString();
+      return {type:'agent.usage' as const,runId:busy,at:time,
+        record:{...entry('busy-'+i),startedAt:time,finishedAt:time}};
+    }));
     host=await boot();
+    const activity=(await host.app.inject('/api/agents/activity')).json().intervals;
+    if(busyCount){
+      expect(activity).toHaveLength(300);
+      expect(activity.every((row:{runId:string})=>row.runId===busy)).toBe(true);
+    }
     const expected=ids.slice(0,6).map((nodeId,i)=>({nodeId,runId,id:'call-'+nodeId,agentId:'local',finishedAt:new Date(base+i).toISOString()})).reverse();
     const before=host.store.history.length;
     expect(await read()).toEqual({failures:expected.slice(0,5)});
@@ -147,3 +164,30 @@ it('Lop only surfaces bounded, current failed calls; reset, stale generations an
     await rm(dir,{recursive:true,force:true});
   }
 },20_000);
+
+it('bounds live failure candidates by receipt time and retires forgotten runs', () => {
+  const now = Date.parse(at);
+  const runs = new Map<string, RunFacts>();
+  const activity = new AgentActivity(id => runs.get(id), () => {});
+  // Restore order need not match arrival time. The oldest call arrives last.
+  for (let i = 0; i <= 300; i++) {
+    const time = new Date(now - i).toISOString();
+    const run: RunFacts = {
+      id: 'r' + i, title: '', goal: '', summary: '', specVersion: 'v1', stage: 'execute', workspaceRoot: '',
+      createdAt: time, nodeOrder: ['task'], nodes: {
+        task: { id: 'task', type: 'implement', title: '', description: '', dependsOn: [], files: [],
+          attempts: 1, maxAttempts: 3, agentId: 'local', startedAt: time, finishedAt: time, failureReason: 'error',
+          dispatch: { at: time, trigger: 'automatic', agentId: 'local', agentLabel: 'local',
+            modelSource: 'profile', policy: 'default', resumed: false } },
+      },
+    };
+    runs.set(run.id, run);
+    activity.recordOutcome(run, { ...entry('c' + i, 'local', 'task', 'failed'), startedAt: time, finishedAt: time });
+  }
+  const read = (skip: (id: string) => boolean) => activity.recentFailures(skip, now).map(row => row.id);
+  expect(read(() => false)).toEqual(['c0', 'c1', 'c2', 'c3', 'c4']);
+  expect(read(id => id !== 'r299' && id !== 'r300')).toEqual(['c299']);
+  activity.forget('r299');
+  expect(read(id => id !== 'r299' && id !== 'r300')).toEqual([]);
+  expect(activity.recentFailures(() => false, now + 86_400_001)).toEqual([]);
+});

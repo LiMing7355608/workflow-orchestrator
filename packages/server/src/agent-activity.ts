@@ -30,6 +30,8 @@ export interface AgentInterval {
   status: 'running' | 'completed' | 'failed' | 'interrupted';
 }
 
+type FailureCandidate = Required<Pick<AgentInterval, 'id' | 'runId' | 'nodeId' | 'agentId' | 'startedAt' | 'finishedAt' | 'role'>>;
+
 type UsageWithActivity = AgentUsageRow & {
   activityRole?: AgentInterval['role'];
   roleScope?: RunRole;
@@ -71,34 +73,51 @@ export class AgentActivity {
   // Match a committed call to the exact dispatch, not its timestamp. A reset and
   // fresh start may share one millisecond. Never derive a transport failure from
   // a failed delivery, interrupted process or the content of an output chunk.
-  private readonly lastFailed = new WeakMap<NonNullable<RunFacts['nodes'][string]['dispatch']>,string>();
+  private readonly lastFailed = new WeakMap<NonNullable<RunFacts['nodes'][string]['dispatch']>, FailureCandidate>();
+  // Keep the reminder window separate from the chart. A burst of successful
+  // calls in another run must not evict an actionable failure. One small row per
+  // run/node, rebuilt during the existing journal replay; no output or titles.
+  private readonly failureCandidates = new Map<string, FailureCandidate>();
 
-  recordOutcome(run:RunFacts, row:UsageWithActivity) {
-    const node = row.nodeId && Object.hasOwn(run.nodes,row.nodeId) ? run.nodes[row.nodeId] : undefined;
-    if (!node?.dispatch || !row?.id || !row.finishedAt || row.agentId !== node.dispatch.agentId ||
-        (row.activityRole && row.activityRole !== node.type) || !['failed','completed','interrupted'].includes(row.status)) return;
-    if (row.status === 'failed') {
-      this.lastFailed.set(node.dispatch,row.id);
-    } else this.lastFailed.delete(node.dispatch);
+  recordOutcome(run: RunFacts, row: UsageWithActivity) {
+    const { nodeId, id, agentId, startedAt, finishedAt, status } = row;
+    if (!nodeId || !Object.hasOwn(run.nodes, nodeId)) return;
+    const node = run.nodes[nodeId]!;
+    // Same legacy fallback as projectHistory for a node-bound receipt.
+    const role = row.activityRole ?? describe(run, nodeId).role;
+    if (!node.dispatch || !id || !finishedAt || agentId !== node.dispatch.agentId ||
+        (node.type !== 'implement' && node.type !== 'review') || role !== node.type ||
+        !['failed', 'completed', 'interrupted'].includes(status)) return;
+    const key = JSON.stringify([run.id, nodeId]);
+    this.lastFailed.delete(node.dispatch);
+    this.failureCandidates.delete(key);
+    if (status !== 'failed' || agentId === 'orchestrator' || !(Date.parse(startedAt) <= Date.parse(finishedAt))) return;
+    const candidate = { id, runId: run.id, nodeId, agentId, startedAt, finishedAt, role };
+    this.lastFailed.set(node.dispatch, candidate);
+    this.failureCandidates.set(key, candidate);
+    if (this.failureCandidates.size > historyLimit) {
+      // Runs can be replayed in any order. Evict by receipt time, not insertion order.
+      const oldest = [...this.failureCandidates].reduce((a, b) =>
+        Date.parse(a[1].finishedAt) <= Date.parse(b[1].finishedAt) ? a : b);
+      this.failureCandidates.delete(oldest[0]);
+    }
   }
 
-  recentFailures(held:(runId:string)=>boolean, now=Date.now()) {
-    const failures: {id:string;runId:string;nodeId:string;agentId:string;finishedAt:string}[] = [];
-    for (const entry of this.intervals.values()) {
-      const { id, runId, nodeId, agentId, finishedAt, startedAt, status } = entry;
-      if (status !== 'failed' || !nodeId || !finishedAt || agentId === 'orchestrator') continue;
-      const end=Date.parse(finishedAt);
-      if (!(end <= now && end >= now-86_400_000)) continue;
-      const run=this.getRun(runId);
-      if (!run || run.completedAt || held(runId) || !Object.hasOwn(run.nodes,nodeId)) continue;
-      const node=run.nodes[nodeId]!;
-      if ((node.type!=='implement' && node.type!=='review') || entry.role!==node.type || !node.failureReason || !node.dispatch ||
-          this.lastFailed.get(node.dispatch)!==id || node.dispatch.agentId!==agentId ||
-          !(Date.parse(node.startedAt ?? '')<=Date.parse(startedAt) && Date.parse(startedAt)<=end &&
-            end<=Date.parse(node.finishedAt ?? ''))) continue;
-      failures.push({id,runId,nodeId,agentId,finishedAt});
+  recentFailures(held: (runId: string) => boolean, now = Date.now()) {
+    const failures: Omit<FailureCandidate, 'startedAt' | 'role'>[] = [];
+    for (const entry of this.failureCandidates.values()) {
+      const { id, runId, nodeId, agentId, finishedAt, startedAt } = entry;
+      const end = Date.parse(finishedAt);
+      if (!(end <= now && end >= now - 86_400_000)) continue;
+      const run = this.getRun(runId);
+      if (!run || run.completedAt || held(runId) || !Object.hasOwn(run.nodes, nodeId)) continue;
+      const node = run.nodes[nodeId]!;
+      if ((node.type !== 'implement' && node.type !== 'review') || entry.role !== node.type || !node.failureReason || !node.dispatch ||
+          this.lastFailed.get(node.dispatch) !== entry || node.dispatch.agentId !== agentId ||
+          !(Date.parse(node.startedAt ?? '') <= Date.parse(startedAt) && end <= Date.parse(node.finishedAt ?? ''))) continue;
+      failures.push({ id, runId, nodeId, agentId, finishedAt });
     }
-    return failures.sort((a,b)=>Date.parse(b.finishedAt)-Date.parse(a.finishedAt) || a.id.localeCompare(b.id)).slice(0,5);
+    return failures.sort((a, b) => Date.parse(b.finishedAt) - Date.parse(a.finishedAt) || a.id.localeCompare(b.id)).slice(0, 5);
   }
 
   get entries(): AgentInterval[] {
@@ -106,6 +125,9 @@ export class AgentActivity {
   }
 
   forget(runId: string): void {
+    for (const [key, row] of this.failureCandidates) {
+      if (row.runId === runId) this.failureCandidates.delete(key);
+    }
     for (const [key, entry] of this.intervals) {
       if (entry.runId === runId) this.intervals.delete(key);
     }

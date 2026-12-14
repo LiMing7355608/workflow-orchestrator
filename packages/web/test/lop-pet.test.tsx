@@ -3,7 +3,7 @@ import { StaticRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { InboxContext } from '../src/components/home/WorkbenchInbox';
 import { WorkspaceCompanion } from '../src/components/layout/WorkspaceCompanion';
-import { failureNotices, trackArrivals, failureReader } from '../src/components/layout/LopPet';
+import { collaborationSummary, failureNotices, trackArrivals, failureReader } from '../src/components/layout/LopPet';
 import { seedRuns } from '../src/data/seed';
 import { RunListContext } from '../src/lib/run-list-source';
 
@@ -22,6 +22,17 @@ function render(source: 'live' | 'demo' | 'checking' | 'offline', ready = true) 
 }
 
 describe('Lop 工作提醒', () => {
+  it('counts actual parallel nodes and a separate approval, not distinct clients or queued work', () => {
+    const node = { id: '1', title: '现场端', agent: '同一客户端', status: 'running' as const,
+      description: '', type: 'implement' as const, dependsOn: [], files: [], attempts: 1 };
+    const current = { ...run, status: 'running' as const, nodes: [node, { ...node, id: '2', title: '离线队列' },
+      { ...node, id: '3', title: '待命', status: 'ready' as const },
+      { ...node, id: '4', title: '批准', status: 'waiting_approval' as const, type: 'approval' as const }] };
+    expect(collaborationSummary(current)).toEqual({ heading: '2 个任务并行中 · 1 项待审批', detail: '现场端、离线队列' });
+    expect(collaborationSummary({ ...current, status: 'paused' }).heading).toBe('本次已暂停');
+    expect(collaborationSummary({ ...current, recoveryIssue: { kind: 'inconsistent-completion', eventNumber: 1 } }).heading).toBe('恢复待核验');
+    expect(collaborationSummary({ ...current, nodes: [] })).toEqual({ heading: '本次运行中', detail: current.title });
+  });
   it('never surfaces a stale local count or invented failure', () => {
     for (const mode of ['demo','checking','offline'] as const) {
       expect(render(mode)).toContain('data-lop-trigger');
