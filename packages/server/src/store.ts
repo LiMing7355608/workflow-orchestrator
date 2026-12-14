@@ -94,6 +94,7 @@ export class RunStore {
     /** runId → 该 run 的事件，顺序与落盘顺序一致 */
     private readonly byRun: Map<string, OrchestratorEvent[]>,
     readonly bus: EventBus,
+    private readonly unavailable: ReadonlySet<string>,
     private readonly recoveryHolds: ReadonlyMap<string, RecoveryIssue>,
     readonly legacyJournalIssues: number,
   ) {}
@@ -136,6 +137,7 @@ export class RunStore {
       else legacyJournalIssues++;
     });
     if (legacyJournalIssues) log.warn('旧共享日志含有无法归属的记录', { count: legacyJournalIssues });
+    const unavailable = new Set<string>();
     const locations = new Map<string, RunLocation>();
     const indexDir = await ownedPath(indexRoot, INDEX_DIR);
     const files = await readdir(indexDir, { withFileTypes: true }).catch((error: unknown) => {
@@ -160,9 +162,15 @@ export class RunStore {
           }
           await journal.removeRun(runId);
         } else if (location.workspaceRoot) {
+          // The project journal is authoritative. Never schedule a stale global copy.
+          grouped.delete(runId);
+          unavailable.add(runId);
           await projectRunPath(location.workspaceRoot, runId);
           const events = await projectJournal(location.workspaceRoot).readRun(runId, issue => flag(runId, issue));
-          if (events.length > 0) grouped.set(runId, events);
+          if (events.some(e => e.type === 'run.created' && e.run.id === runId)) {
+            grouped.set(runId, events);
+            unavailable.delete(runId);
+          }
         }
       } catch (error) {
         log.warn('项目运行目录暂时无法读取', { runId, error });
@@ -199,7 +207,24 @@ export class RunStore {
       const eventNumber = conflictingCompletion(run, byRun.get(id) ?? NO_EVENTS);
       if (eventNumber) flag(id, { kind: 'inconsistent-completion', eventNumber });
     }
-    return new RunStore(journal, indexRoot, locations, projectJournal, state, all, byRun, new EventBus(), recoveryHolds, legacyJournalIssues);
+    return new RunStore(journal, indexRoot, locations, projectJournal, state, all, byRun, new EventBus(), unavailable, recoveryHolds, legacyJournalIssues);
+  }
+
+  unavailableRunIds(): string[] { return [...this.unavailable].sort(); }
+
+  isUnavailable(id: string): boolean { return this.unavailable.has(id); }
+
+  // Never hot-load into the running scheduler. Startup performs full recovery checks.
+  async checkUnavailable(id: string): Promise<boolean> {
+    const location = this.locations.get(id);
+    if (!this.isUnavailable(id) || !location?.workspaceRoot || location.deleted) return false;
+    try {
+      await projectRunPath(location.workspaceRoot, id);
+      const events = await this.projectJournal(location.workspaceRoot).readRun(id);
+      return events.some(e => e.type === 'run.created' && e.run.id === id);
+    } catch {
+      return false;
+    }
   }
 
   recoveryIssue(runId: string): RecoveryIssue | undefined {
@@ -222,9 +247,14 @@ export class RunStore {
     return this.byRun.get(runId) ?? NO_EVENTS;
   }
 
+  // For the existing detail 409 response only. Never pass this path to writers.
+  unavailableWorkspace(runId: string): string | undefined {
+    return this.isUnavailable(runId) ? this.locations.get(runId)?.workspaceRoot : undefined;
+  }
+
   projectWorkspace(runId: string): string | undefined {
     const location = this.locations.get(runId);
-    return location?.deleted ? undefined : location?.workspaceRoot;
+    return location?.deleted || this.isUnavailable(runId) ? undefined : location?.workspaceRoot;
   }
 
   wasDeleted(runId: string): boolean {
@@ -238,7 +268,7 @@ export class RunStore {
 
   async registerProjectRun(runId: string, workspaceRoot: string, createdHere = false): Promise<void> {
     const existing = this.locations.get(runId);
-    if (existing?.deleted || (existing && existing.workspaceRoot !== workspaceRoot)) {
+    if (this.isUnavailable(runId) || existing?.deleted || (existing && existing.workspaceRoot !== workspaceRoot)) {
       throw new Error('运行编号已占用');
     }
     await projectRunPath(workspaceRoot, runId, 'events.jsonl');
@@ -248,6 +278,7 @@ export class RunStore {
   }
 
   async removeRun(runId: string, at: string): Promise<void> {
+    if (this.isUnavailable(runId)) throw new Error('未载入的项目记录只读');
     const previous = this.locations.get(runId);
     const location: RunLocation = { ...previous, deleted: true };
     if (location.workspaceRoot) await projectRunPath(location.workspaceRoot, runId);
@@ -281,7 +312,7 @@ export class RunStore {
   async emit(event: OrchestratorEvent): Promise<void> {
     const location = this.locations.get(event.runId);
     if (location?.deleted) return;
-    if (this.recoveryIssue(event.runId)) throw new Error('运行日志待核验，不追加事件。');
+    if (this.isUnavailable(event.runId) || this.recoveryIssue(event.runId)) throw new Error('运行日志待核验，不追加事件。');
     const journal = location?.workspaceRoot ? this.projectJournal(location.workspaceRoot) : this.journal;
     await journal.append(event);
     this.state = reduce(this.state, event);

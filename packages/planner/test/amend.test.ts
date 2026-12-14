@@ -8,6 +8,7 @@ import {
   PLAN_FILENAME,
   PLANNER_AMEND_MARKER,
   amendDag,
+  generateDag,
   buildAmendmentPrompt,
   extractCurrentDagFromPrompt,
   parseDag,
@@ -280,5 +281,44 @@ describe('amendDag', () => {
         workspace,
       }),
     ).rejects.toThrow(/没有可用的 Agent/);
+  });
+});
+
+describe.each(['generate','amend'] as const)('%s 的一次性工作区', mode => {
+  it.each(['abort','runner','relay'] as const)('发生 %s 时只释放一次；取消后不再启动', async failure => {
+    const controller = new AbortController();
+    const prepared: string[] = [];
+    const released: string[] = [];
+    let calls = 0;
+    const execution = {
+      workspace: {
+        async prepare(runId: string, nodeId: string) {
+          prepared.push(runId + '/' + nodeId);
+          if (failure === 'abort') controller.abort(new Error(failure));
+          return '/fixture';
+        },
+        async release(runId: string, nodeId: string) {
+          released.push(runId + '/' + nodeId);
+          throw new Error('清理故障不得掩盖原始原因');
+        },
+      } satisfies WorkspacePort,
+      runner: {
+        async run(_request, onChunk) {
+          calls++;
+          if (failure === 'runner') throw new Error(failure);
+          onChunk('demo');
+          return {ok:true, exitCode:0, output:'demo'};
+        },
+      } satisfies AgentRunner,
+      onEvents() { throw new Error('relay'); },
+    };
+    const options = {signal:controller.signal};
+    const task = mode === 'generate'
+      ? generateDag('新建',catalog,execution,options)
+      : amendDag('改图',currentDag,'更新',catalog,execution,options);
+    await expect(task).rejects.toThrow(failure);
+    expect(calls).toBe(failure === 'abort' ? 0 : 1);
+    expect(prepared).toHaveLength(1);
+    expect(released).toEqual(prepared);
   });
 });

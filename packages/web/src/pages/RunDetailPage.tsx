@@ -15,6 +15,7 @@ import { RunBlackboard } from '../components/run/RunBlackboard';
 import { RunFailurePanel } from '../components/run/RunFailurePanel';
 import { failureFocusParams } from '../lib/failure-location';
 import { RunFocus } from '../components/run/RunFocus';
+import { clearDeliveryPin, matchesDeliveryVersion } from '../lib/delivery-library';
 import { useRunRecordsBack } from '../lib/run-record-return';
 import { RunHeader } from '../components/run/RunHeader';
 import '../components/run/run-surfaces.css';
@@ -27,7 +28,8 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { WorkspaceLoading } from '../components/ui/WorkspaceLoading';
 import { getRunDetail } from '../data/run-detail';
 import { fetchRunDetailState } from '../lib/api';
-import { useApiResource, useLiveRefresh } from '../lib/use-api';
+import { useLiveRefresh } from '../lib/use-api';
+import { useLiveSnapshot } from '../lib/use-live-snapshot';
 import { useRunOutput } from '../lib/use-run-output';
 import { usePageTitle } from '../lib/use-page-title';
 import type { AgentInterval, RunRole } from '../types/operations';
@@ -64,7 +66,7 @@ function RunDemoDetails() {
       <Link {...recordsBack} className="text-sm text-accent underline">返回示例记录</Link>
     </header>
     {run && <div className="h-[65vh] min-h-[300px] overflow-hidden rounded-xl border border-line">
-      <EventStream key={run.id} events={run.events} />
+      <EventStream key={run.id} events={run.events} nodes={run.nodes} replay />
     </div>}
   </div>;
 }
@@ -72,14 +74,15 @@ function RunDemoDetails() {
 function LocalRunDetail() {
   const { runId } = useParams();
   const navigate = useNavigate();
-  const { state } = useLocation();
+  const { state, key: entryKey } = useLocation();
   const [params, setParams] = useSearchParams();
   const {
     data: runState,
-    source,
+    connected,
     loading,
     reload,
-  } = useApiResource(() => fetchRunDetailState(runId ?? ''), null);
+    refresh,
+  } = useLiveSnapshot(() => fetchRunDetailState(runId ?? ''));
   const unavailable = runState && 'error' in runState && runState.error === 'run_workspace_unavailable' ? runState : null;
   const readFailed = !loading && runState === null;
   const snapshot = runState && !('error' in runState) ? runState : null;
@@ -103,13 +106,17 @@ function LocalRunDetail() {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   // 面板自己记住「正在看哪个节点」而不仅仅依赖 selectedNodeId：关掉面板时
   // 高亮要留在图上（用户还在看这个节点），两者的生命周期并不相同。
-  const [detailNodeId, setDetailNodeId] = useState<string | null>(null);
+  // Local selections belong to one history entry. A link within the same run
+  // (e.g. evidence → delivery desk) must release the modal and its inert lock.
+  const [selection, setSelection] = useState<{ entry: string; id: string | null }>();
+  const setDetailNodeId = (id: string | null) => setSelection({ entry: entryKey, id });
   const viewParam = params.get('view');
   const failureFocus = params.get('focus') === 'failure' && viewParam === 'events';
   const recordsBack = useRunRecordsBack(failureFocus ? '/runs?status=failed' : '/runs');
   const requestedNodeId = params.get('node');
   const linkedNodeId = run?.id === runId && run?.nodes.some((candidate) => candidate.id === requestedNodeId)
     ? requestedNodeId : null;
+  const detailNodeId = selection?.entry === entryKey ? selection.id : linkedNodeId;
   const activeView: RunView = viewParam === 'monitor' || viewParam === 'plan' || viewParam === 'board' || viewParam === 'events'
     ? viewParam : 'graph';
   const [memberChat, setMemberChat] = useState<{ id: string; label: string; preferredNodeId?: string } | null>(null);
@@ -125,7 +132,6 @@ function LocalRunDetail() {
   useEffect(() => {
     setMemberChat(null);
     setSelectedNodeId(null);
-    setDetailNodeId(null);
     setFocusCall(null);
     setDraftLogOpen(false);
     setOrchestratorOpen(false);
@@ -133,10 +139,8 @@ function LocalRunDetail() {
     setContextOpen(false);
   }, [runId]);
   useEffect(() => {
-    if (!linkedNodeId) return;
-    setSelectedNodeId(linkedNodeId);
-    setDetailNodeId(linkedNodeId);
-  }, [runId, linkedNodeId]);
+    if (linkedNodeId) setSelectedNodeId(linkedNodeId);
+  }, [entryKey, linkedNodeId]);
 
   /**
    * 拆解期间的兜底轮询。
@@ -145,13 +149,8 @@ function LocalRunDetail() {
    * enabled），从跳进详情页到那一刻有几十毫秒的窗口。规划要几十秒，落在那个
    * 窗口里的概率很低——但真落进去，用户就会永远停在「正在拆解」。所以这一段
    * 自己再拉一次：图一到手（或失败）planning 变 false，定时器立刻停。
-   *
-   * 走 ref 而不是把 reload 塞进依赖：useApiResource 每次渲染都返回一个新函数，
-   * 直接依赖它等于每渲染一次就重建一个定时器。
    */
-  const reloadRef = useRef(reload);
-  reloadRef.current = reload;
-  useLiveRefresh(source === 'live', reload, { runId,replayBacked:true,
+  useLiveRefresh(connected, refresh, { runId, replayBacked: !readFailed,
     accepts: ({ raw }) => raw?.type !== 'agent.output' && raw?.type !== 'agent.activity' });
   useEffect(() => {
     setDraftLogOpen(false);
@@ -160,9 +159,9 @@ function LocalRunDetail() {
     if (!planningActive) {
       return;
     }
-    const timer = window.setInterval(() => reloadRef.current(), 2_000);
+    const timer = window.setInterval(refresh, 2_000);
     return () => window.clearInterval(timer);
-  }, [planningActive]);
+  }, [planningActive, refresh]);
 
   // 点节点即打开详情面板：拓扑图、泳道卡片、事件流、右栏概览里的条目都走
   // 这一条。详情足够大，遮住的是「宽高都很宽裕的画布」而不是用户正在读的
@@ -181,6 +180,7 @@ function LocalRunDetail() {
         const next = new URLSearchParams(previous);
         next.delete('node');
         next.delete('section');
+        if (!next.has('deliveryNode')) clearDeliveryPin(next);
         return next;
       }, { replace: true, state });
     }
@@ -226,6 +226,14 @@ function LocalRunDetail() {
     );
   }
 
+  if (!matchesDeliveryVersion(run, params)) {
+    return <div className="studio-page max-w-[900px]" data-delivery-mismatch="">
+      <Card><EmptyState icon={GitBranch} title="交付版本已变更或不存在"
+        description="这个链接与当前任务的交付记录不一致。请返回档案重新选择，避免查看其他版本的证据。"
+        action={<Link to="/deliveries" className={buttonStyles({ variant: 'secondary', size: 'sm' })}>返回交付档案</Link>} /></Card>
+    </div>;
+  }
+
   const selectedNode = selectedNodeId
     ? (run.nodes.find((node) => node.id === selectedNodeId) ?? null)
     : null;
@@ -241,7 +249,7 @@ function LocalRunDetail() {
     : activeView;
 
   function changeView(view: RunView) {
-    const next = new URLSearchParams(params);
+    const next = clearDeliveryPin(new URLSearchParams(params));
     if (view !== 'events') { next.delete('focus'); next.delete('failedNode'); }
     if (view === 'graph') next.delete('view');
     else next.set('view', view);
@@ -262,10 +270,10 @@ function LocalRunDetail() {
         className="shrink-0 border-b border-line"
       />
 
-      <RunFocus run={run} showActions={source === 'live'} onNode={selectNode} onFailure={id => {
-        setParams(previous => failureFocusParams(previous, id), { replace: true, state });
+      <RunFocus run={run} showActions={snapshot !== null} onNode={selectNode} onFailure={id => {
+        setParams(previous => clearDeliveryPin(failureFocusParams(previous, id)), { replace: true, state });
       }} onView={view => {
-        const next = new URLSearchParams(params);
+        const next = clearDeliveryPin(new URLSearchParams(params));
         next.set('view', view);
         setParams(next, { replace: true, state });
         if (planning && view !== 'monitor') setDraftLogOpen(view === 'events');
@@ -293,7 +301,7 @@ function LocalRunDetail() {
           {visibleView === 'events' && failureFocus ? (
             <div className="flex h-full min-h-0 flex-col">
               <RunFailurePanel run={run} onNode={selectNode} selectedId={params.get('failedNode')}
-                onSelectFailure={id => setParams(previous => failureFocusParams(previous, id), { replace: true, state })} />
+                onSelectFailure={id => setParams(previous => clearDeliveryPin(failureFocusParams(previous, id)), { replace: true, state })} />
               <div className="min-h-0 flex-1"><EventStream key={run.id} events={run.events} nodes={run.nodes} onSelectNode={selectNode} /></div>
             </div>
           ) : visibleView === 'monitor' ? (
@@ -343,7 +351,7 @@ function LocalRunDetail() {
           ) : visibleView === 'graph' ? (
             <WorkflowCanvas key={run.id} run={run} onInspectNode={selectNode} />
           ) : visibleView === 'plan' ? (
-            <RunPlanPanel run={run} live={source === 'live'} onSelectNode={selectNode} />
+            <RunPlanPanel run={run} live={snapshot !== null} onSelectNode={selectNode} />
           ) : visibleView === 'board' ? (
             <RunBoard
               run={run}

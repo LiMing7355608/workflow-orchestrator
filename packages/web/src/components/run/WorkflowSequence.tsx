@@ -3,11 +3,11 @@ import {
   type Edge, type Node, type NodeProps, type NodeTypes,
 } from '@xyflow/react';
 import { ArrowDown, ChevronRight, Focus, GitBranch, ListTree, Maximize2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { displayNodeStatus, nodeStatusMeta, nodeTypeMeta } from '../../lib/workflow-meta';
 import type { WorkflowNode, WorkflowRunDetail } from '../../types/workflow';
 import { Button } from '../ui/Button';
-import { layoutTopology, topologyKey } from './workflow-graph-model';
+import { canvasTargets, layoutTopology, nextCanvasTarget, topologyKey } from './workflow-graph-model';
 import { AgentChip } from '../agents/AgentChip';
 import { formatDuration } from '../../lib/format';
 import './workflow-sequence.css';
@@ -17,13 +17,13 @@ const height = 95;
 type TaskCardData = { task: WorkflowNode; onInspect: (id: string) => void };
 type TaskCardNode = Node<TaskCardData, 'taskCard'>;
 
-function TaskCard({ data }: NodeProps<TaskCardNode>) {
+function TaskCard({ data, selected }: NodeProps<TaskCardNode>) {
   const { task, onInspect } = data;
   const state = displayNodeStatus(task);
   const status = nodeStatusMeta[state];
   const type = nodeTypeMeta[task.type];
   const Icon = type.icon;
-  return <article className="workflow-node workflow-sequence-card" data-state={state} style={{ '--step-tint': type.color } as CSSProperties}>
+  return <article className="workflow-node workflow-sequence-card" data-state={state} data-selected={selected} style={{ '--step-tint': type.color } as CSSProperties}>
     <Handle type="target" position={Position.Top} isConnectable={false} />
     <button type="button" className="workflow-sequence-task nodrag nopan" data-sequence-task={task.id}
       aria-label={task.title + ' · ' + status.label + ' · 查看任务'} title={task.title} onClick={() => onInspect(task.id)}>
@@ -45,8 +45,9 @@ function TaskCard({ data }: NodeProps<TaskCardNode>) {
 
 const nodeTypes = { taskCard: TaskCard } satisfies NodeTypes;
 const proOptions = { hideAttribution: true };
-export function WorkflowSequence({ run, onInspectNode, onDependencies }: {
-  run: WorkflowRunDetail; onInspectNode: (id: string) => void; onDependencies: () => void;
+const targetKinds = ['running', 'waiting_approval', 'failed', 'interrupted'] as const;
+export function WorkflowSequence({ run, onInspectNode, onDependencies, pauseMotion }: {
+  run: WorkflowRunDetail; onInspectNode: (id: string) => void; onDependencies: () => void; pauseMotion: boolean;
 }) {
   const surface = useRef<HTMLDivElement>(null);
   const manual = useRef(false);
@@ -61,21 +62,22 @@ export function WorkflowSequence({ run, onInspectNode, onDependencies }: {
     }
     return [...ranks].sort(([a], [b]) => a - b).map(([, ids]) => ids);
   }, [shape]);
-  const { nodes, edges, active } = useMemo(() => {
+  const [target, setTarget] = useState<{ id: string; status: typeof targetKinds[number] }>();
+  const { nodes, edges, targets } = useMemo(() => {
     const byId = new Map(run.nodes.map(node => [node.id, node]));
     const nodes = groups.flat().flatMap<TaskCardNode>((id,index) => {
       const task = byId.get(id);
       return task ? [{ id: task.id, type: 'taskCard', position: { x: 0, y: index * (height + 31) }, width, height,
+        selected: task.id === target?.id && displayNodeStatus(task) === target.status,
         data: { task, onInspect: onInspectNode }, selectable: false, draggable: false, focusable: false }] : [];
     });
     const edges: Edge[] = nodes.slice(1).map((node,i) => ({
       id: 'sequence-' + i, source: nodes[i]!.id, target: node.id, type: 'straight',
       selectable: false, focusable: false, ariaLabel: '下一张任务卡（浏览顺序，不是依赖）', className: 'workflow-sequence-link',
     }));
-    const active = nodes.find(node => node.data.task.status === 'running')
-      ?? nodes.find(node => node.data.task.status === 'failed');
-    return { nodes, edges, active };
-  }, [groups, run.nodes, onInspectNode]);
+    return { nodes, edges, targets: canvasTargets(nodes.map(node => node.data.task)) };
+  }, [groups, run.nodes, onInspectNode, target]);
+  const current = nodes.find(node => node.selected);
 
   function locate(y: number) {
     const size = surface.current;
@@ -93,14 +95,32 @@ export function WorkflowSequence({ run, onInspectNode, onDependencies }: {
   }, [setViewport]);
 
   return <section className="workflow-canvas workflow-sequence relative flex h-full min-h-0 w-full flex-col overflow-hidden"
-    data-links="sequence" data-motion={run.status === 'running' ? 'active' : 'paused'} aria-label="编排图">
+    data-links="sequence" data-motion={!pauseMotion && run.status === 'running' ? 'active' : 'paused'} aria-label="编排图">
     <div className="workflow-graph-header workflow-sequence-header">
       <div className="workflow-graph-caption"><span className="workflow-graph-sign"><ListTree size={15} aria-hidden="true"/></span><strong>流程顺序</strong></div>
       <span className="workflow-sequence-count">{run.nodes.length} 项任务 · {run.nodes.filter(n => n.status === 'completed').length}/{run.nodes.length} 已完成</span>
       <div className="workflow-sequence-tools">
-        {active && <Button size="sm" variant="ghost" onClick={() => { manual.current = true; locate(active.position.y); }}>
-          <Focus size={14} />定位{active.data.task.status === 'running' ? '运行中' : '失败'}
-        </Button>}
+        {targetKinds.map(status => {
+          const group = targets[status];
+          const next = nextCanvasTarget(group, current?.id ?? null);
+          if (!next) return null;
+          const index = group.findIndex(task => task.id === current?.id);
+          const label = nodeStatusMeta[status].label;
+          return <Button key={status} type="button" size="sm" variant="ghost" data-sequence-locate={status}
+            title={'仅定位，不执行操作。下一项：' + next.title}
+            aria-label={'定位' + label + '节点，共 ' + group.length + ' 项，下一项：' + next.title}
+            onClick={() => {
+              const row = nodes.find(node => node.id === next.id);
+              if (!row) return;
+              manual.current = true;
+              setTarget({ id: row.id, status });
+              locate(row.position.y);
+            }}>
+            <Focus size={14} aria-hidden="true" />{label}
+            <span className="tabular-nums">{index >= 0 && group.length > 1 ? (index + 1) + '/' : ''}{group.length}</span>
+          </Button>;
+        })}
+        <span className="sr-only" role="status">{current && '已定位：' + current.data.task.title}</span>
         <Button size="sm" variant="secondary" aria-label="返回流程图" onClick={onDependencies}><GitBranch size={14} />返回流程图</Button>
       </div>
     </div>
@@ -115,7 +135,7 @@ export function WorkflowSequence({ run, onInspectNode, onDependencies }: {
     </div>
     <div className="workflow-graph-footer workflow-sequence-footer">
       <div className="workflow-graph-tools" role="group" aria-label="流程画布视图控制">
-        <Button size="sm" variant="ghost" onClick={() => { manual.current = false; locate(0); }}>回到起点</Button>
+        <Button size="sm" variant="ghost" onClick={() => { manual.current = false; setTarget(undefined); locate(0); }}>回到起点</Button>
         <Button size="icon" variant="ghost" aria-label="适应流程画布" onClick={() => { manual.current = true; void fitView({ padding: .12 }); }}>
           <Maximize2 size={15} />
         </Button>

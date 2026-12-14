@@ -44,6 +44,47 @@ const dag = {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 describe('项目级运行与规格访谈', () => {
+  it('离线项目只读复查，重启后载入，不重派、不重建目录、不恢复已删除项', async () => {
+    const parent = await realpath(await temp());
+    const root = join(parent, 'private-volume');
+    const away = join(parent, 'disconnected');
+    const logPath = join(await temp(), 'events.jsonl');
+    const at = '2026-12-11T00:00:00.000Z';
+    const source = await RunStore.open(logPath);
+    for (const runId of ['online-later', 'deleted']) {
+      await source.registerProjectRun(runId, root);
+      await source.emit({ type: 'run.created', at, runId, run: {
+        id: runId, title: '私有项目', summary: '', goal: '', workspaceRoot: root,
+        specVersion: 'v1', stage: 'execute', createdAt: at, nodeOrder: [], nodes: {},
+      } });
+      await source.emit({ type: 'run.completed', at, runId });
+    }
+    await source.removeRun('deleted', at);
+    await rename(root, away);
+    const ctx = await buildApp({ logPath, logger: false });
+    apps.push(ctx);
+    const { app, store } = ctx;
+    const endpoint = '/api/unavailable-runs';
+    const check = endpoint + '/online-later/check';
+    expect((await app.inject(endpoint)).json()).toEqual(['online-later']);
+    expect((await app.inject('/api/runs')).json()).toEqual([]);
+    expect((await app.inject(check)).json()).toEqual({ readable: false });
+    expect((await app.inject(endpoint + '/deleted/check')).statusCode).toBe(404);
+    expect((await app.inject({ method: 'POST', url: '/api/runs/online-later/plan-review/retry' })).statusCode).toBe(409);
+    await expect(store.emit({ type: 'run.completed', runId: 'online-later', at })).rejects.toThrow();
+    expect(await readdir(parent)).toEqual(['disconnected']);
+    await rename(away, root);
+    expect((await app.inject(check)).json()).toEqual({ readable: true });
+    expect(store.history).toEqual([]);
+    await app.close();
+    apps.pop();
+    const restarted = await buildApp({ logPath, logger: false });
+    apps.push(restarted);
+    expect((await restarted.app.inject(endpoint)).json()).toEqual([]);
+    expect(Object.keys(restarted.store.snapshot.runs)).toEqual(['online-later']);
+    expect(restarted.store.history.map(e => e.type)).toEqual(['run.created', 'run.completed']);
+  });
+
   it.each(['archive', 'orphaned-worktree', 'unreadable-repository'] as const)(
     '正确处理没有可用 Git 仓库的运行删除：%s',
     async (scenario) => {

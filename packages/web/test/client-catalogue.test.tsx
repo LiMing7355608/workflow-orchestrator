@@ -1,7 +1,18 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ModelProviderPanel } from '../src/components/agents/ModelProviderPanel';
+import { updateProviderDraft, ModelProviderPanel } from '../src/components/agents/ModelProviderPanel';
 import { checkAgent, fetchAgents, fetchLocalClients, probeAgents, setAgentEnabled } from '../src/lib/api';
+
+it('drops unsaved credentials on any endpoint or protocol change, not on unrelated edits', () => {
+  const draft = Object.freeze({ label: '巡点', protocol: 'openai' as const, baseUrl: 'https://example.org/v1', apiKey: 'test-only' });
+  expect(updateProviderDraft(draft, { model: 'new' })).toMatchObject({ model: 'new', apiKey: draft.apiKey });
+  for (const patch of [{ baseUrl: 'https://other.example/v1' }, { baseUrl: 'https://example.org/v2' }, { protocol: 'anthropic' as const }]) {
+    const moved = updateProviderDraft(draft, patch);
+    expect(moved).not.toHaveProperty('apiKey');
+    expect(updateProviderDraft(moved, { baseUrl: draft.baseUrl, protocol: draft.protocol })).not.toHaveProperty('apiKey');
+    expect(updateProviderDraft(moved, { apiKey: 'next-test' }).apiKey).toBe('next-test');
+  }
+});
 
 const view = vi.hoisted(() => ({ enabled: false as boolean | undefined }));
 vi.mock('../src/lib/use-api', () => ({

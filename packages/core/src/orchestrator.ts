@@ -273,6 +273,31 @@ async function reviewChangesSection(
   return lines;
 }
 
+function latestReviewRequest(events: readonly OrchestratorEvent[], runId: string, reviewer: NodeFacts) {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const verdict = events[i]!;
+    if (verdict.runId !== runId || verdict.type !== 'review.verdict' || verdict.nodeId !== reviewer.id) continue;
+    if (verdict.verdict !== 'changes_requested') return;
+
+    // 旧裁决未记录调用 ID：保留驳回事实，但不能把同节点任意一轮正文当成这次意见。
+    const callId = verdict.callId;
+    if (!callId) return { verdict, body: '' };
+    const chunks: string[] = [];
+    let result: string | undefined;
+    for (let j = i - 1; j >= 0; j--) {
+      const event = events[j]!;
+      if (event.runId !== runId || !('nodeId' in event) || event.nodeId !== reviewer.id) continue;
+      if (event.type === 'node.started' || event.type === 'review.verdict' || event.type === 'node.reset') break;
+      if (event.type !== 'agent.output' || event.callId !== callId || event.agentId !== reviewer.agentId) continue;
+      if (event.kind === 'result') result ??= event.chunk;
+      else if (event.kind === 'text') chunks.push(event.chunk);
+    }
+    // 完整结果通常包含已流式显示的正文；仅有裁决行时，回退到同一次调用的公开文本。
+    const withoutVerdict = (value: string) => value.trim().replace(/(?:^|\r?\n)[ \t]*VERDICT:\s*CHANGES_REQUESTED$/i, '').trim();
+    return { verdict, body: withoutVerdict(result ?? '') || withoutVerdict(chunks.reverse().join('')) };
+  }
+}
+
 /**
  * 上一轮审查意见。
  *
@@ -301,33 +326,18 @@ function reviewFeedbackSection(
 
   const blocks: string[] = [];
   for (const reviewer of reviewers) {
-    // 最近一次判决是「要求修改」才有意见可给；通过的那次不该继续挂在提示词里
-    const latest = events
-      .filter(
-        (event): event is Extract<OrchestratorEvent, { type: 'review.verdict' }> =>
-          event.type === 'review.verdict' &&
-          event.runId === run.id &&
-          event.nodeId === reviewer.id,
-      )
-      .at(-1);
-    if (latest?.verdict !== 'changes_requested') {
+    // 先锁定裁决，再按调用回引。时间戳可能相同，同一节点也可能因升级而发起两次调用。
+    const latest = latestReviewRequest(events, run.id, reviewer);
+    if (!latest || (latest.verdict.rework?.nodeId && latest.verdict.rework.nodeId !== node.id)) {
       continue;
     }
 
-    // 审查的正文就是它说的话。取最近一轮的输出，拼成一段引用。
-    const body = events
-      .filter(
-        (event) =>
-          event.type === 'agent.output' &&
-          event.runId === run.id &&
-          event.nodeId === reviewer.id,
-      )
-      .map((event) => (event.type === 'agent.output' ? event.chunk : ''))
-      .join('\n')
-      .trim();
+    const body = latest.body;
     if (!body) {
       // 审查没留下正文时不要凭空编一段「它说……」，只报事实
-      blocks.push(`### ${reviewer.title}（${reviewer.id}）`, '（审查没有留下文字意见）');
+      blocks.push(`### ${reviewer.title}（${reviewer.id}）`, latest.verdict.callId
+        ? '（审查没有留下文字意见）'
+        : '（旧记录缺少调用标识，无法确认本轮文字意见）');
       continue;
     }
 
@@ -1098,6 +1108,53 @@ async function executeNode(
   const deriveId = deps.deriveSessionId;
   const session = resolveSession(agent, node, deriveId, runId);
 
+  let cwd: string;
+  try {
+    const upstreamIds = upstream
+      .filter((item) => item.type === 'implement' && item.finishedAt && !item.failureReason)
+      .map((item) => item.id);
+    cwd = inputs.length
+      ? await workspace.prepare(runId, node.id, upstreamIds, commitMap(inputs))
+      : await workspace.prepare(runId, node.id, upstreamIds);
+  } catch (error) {
+    await deps.emit({
+      type: 'node.failed',
+      at: deps.now(),
+      runId,
+      nodeId: node.id,
+      beforeDispatch: true,
+      reason: `工作区准备失败：${(error as Error).message}`,
+    });
+    return;
+  }
+
+  const releaseUnused = async () => {
+    // A persistent implementation worktree may contain unacknowledged work.
+    if (node.type !== 'implement' || !workspace.publish) {
+      await workspace.release(runId, node.id).catch(() => {});
+    }
+  };
+  if (deps.signal?.aborted) {
+    await releaseUnused();
+    return 'interrupted';
+  }
+  const { model, modelSource } = nodeRequestedModel(run, node, agent);
+  let argv: string[];
+  try {
+    argv = buildAgentArgv(agent, {
+      prompt, workdir: cwd, policy, model,
+      session: session.resumable ? session.sessionId : session.plannedSessionId,
+      resume: session.resumable,
+    });
+  } catch {
+    await releaseUnused();
+    await deps.emit({
+      type: 'node.failed', at: deps.now(), runId, nodeId: node.id, beforeDispatch: true,
+      reason: '未启动客户端：请检查模型标识和启动参数。',
+    });
+    return;
+  }
+
   if (session.resumable && session.sessionId) {
     // 先落一条「复用会话」事实再启动：CLI 一旦起来，看板就该能解释
     // 这一轮的上下文是接来的还是新开的
@@ -1121,32 +1178,7 @@ async function executeNode(
     });
   }
 
-  let cwd: string;
-  try {
-    const upstreamIds = upstream
-      .filter((item) => item.type === 'implement' && item.finishedAt && !item.failureReason)
-      .map((item) => item.id);
-    cwd = inputs.length
-      ? await workspace.prepare(runId, node.id, upstreamIds, commitMap(inputs))
-      : await workspace.prepare(runId, node.id, upstreamIds);
-  } catch (error) {
-    await deps.emit({
-      type: 'node.failed',
-      at: deps.now(),
-      runId,
-      nodeId: node.id,
-      beforeDispatch: true,
-      reason: `工作区准备失败：${(error as Error).message}`,
-    });
-    return;
-  }
-
-  if (deps.signal?.aborted) {
-    return 'interrupted';
-  }
   const startedAt = deps.now();
-
-  const { model, modelSource } = nodeRequestedModel(run, node, agent);
   await deps.emit({
     type: 'node.started', at: startedAt, runId, nodeId: node.id, handoff: freezeNodeHandoff(node, inputs),
     dispatch: {
@@ -1154,19 +1186,10 @@ async function executeNode(
       modelSource, policy, resumed: session.resumable,
     },
   });
-  const argv = buildAgentArgv(agent, {
-    prompt,
-    workdir: cwd,
-    policy,
-    model,
-    session: session.resumable ? session.sessionId : session.plannedSessionId,
-    resume: session.resumable,
-  });
-
   // profile 里声明的 parser 就是「这台 CLI 的输出怎么读」的唯一事实源。
   // 解析器与事件转发在启动前后建好，Agent 一开口就能按结构入流。
   let parser = createParser(agent.launch.parser);
-  let admitted = false;
+  let activeCallId: string | undefined;
   const relay = createAgentEventRelay(deps, { runId, nodeId: node.id, agentId: agent.id });
   const timeoutMode = node.type === 'implement' && agent.transport !== 'http-model' ? 'idle' as const : undefined;
 
@@ -1204,12 +1227,13 @@ async function executeNode(
       timeoutMode,
       onCallStart: (id) => {
         // One node execution can make two independent calls after a reasoning upgrade.
-        if (admitted) {
+        if (activeCallId !== undefined) {
           forward(parser.finish());
+          reviewOutput = '';
           parser = createParser(agent.launch.parser);
         }
         relay.beginCall(id);
-        admitted = true;
+        activeCallId = id;
       },
       onProcessStatus: relay.processStatus,
       policy,
@@ -1312,7 +1336,7 @@ async function executeNode(
       return;
     }
     if (verdict === 'approved') {
-      await deps.emit({ type: 'review.verdict', at: deps.now(), runId, nodeId: node.id, verdict, verifiedInputs: inputs });
+      await deps.emit({ type: 'review.verdict', at: deps.now(), runId, nodeId: node.id, verdict, callId: activeCallId, verifiedInputs: inputs });
       await deps.emit({ type: 'node.completed', at: deps.now(), runId, nodeId: node.id, handoff: freezeNodeHandoff(node, inputs) });
       return;
     }
@@ -1321,7 +1345,7 @@ async function executeNode(
     const attempt = node.attempts + 1;
     const at = deps.now();
     await deps.emit({
-      type: 'review.verdict', at, runId, nodeId: node.id, verdict,
+      type: 'review.verdict', at, runId, nodeId: node.id, verdict, callId: activeCallId,
       rework: target && attempt <= node.maxAttempts ? { nodeId: target.id } : {},
     });
     if (!target || attempt > node.maxAttempts) {

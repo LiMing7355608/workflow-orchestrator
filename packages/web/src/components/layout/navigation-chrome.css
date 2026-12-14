@@ -63,3 +63,12 @@
   .studio-rail-session[data-has-companion] { grid-template-columns:minmax(0,1fr); }
   .studio-rail-session[data-has-companion] .lop-pet { justify-self:center; }
 }
+
+.studio-recent > [data-sidebar-pins] {
+  display:flex; align-items:center; gap:.45rem; min-height:1.85rem; padding:0 .63rem;
+  font-size:.69rem; font-weight:600; color:var(--color-muted); border-radius:var(--radius-sm);
+}
+.studio-recent > [data-sidebar-pins]:is(:hover,:focus-visible) { background:var(--color-accent-soft); color:var(--color-accent); }
+.studio-recent > [data-sidebar-pins] svg { margin-inline-start:auto; }
+.studio-recent > [data-sidebar-pins][aria-expanded=false] svg { transform:rotate(-90deg); }
+#sidebar-fixed-runs:not([hidden]) { display:grid; gap:.14rem; min-width:0; }

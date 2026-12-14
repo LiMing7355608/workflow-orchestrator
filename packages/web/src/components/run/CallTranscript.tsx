@@ -7,7 +7,8 @@ import { callObservation } from '../../lib/call-observation';
 import { phaseLabel, toolDuration } from './event-display';
 import { formatDateTime } from '../../lib/format';
 import { eventToolLabel } from '../../lib/workflow-meta';
-import { useApiResource, useLiveRefresh } from '../../lib/use-api';
+import { useLiveRefresh } from '../../lib/use-api';
+import { useLiveSnapshot } from '../../lib/use-live-snapshot';
 import type { AgentInterval } from '../../types/operations';
 import type { WorkflowRunDetail } from '../../types/workflow';
 import { Button } from '../ui/Button';
@@ -16,11 +17,13 @@ import { evidenceNotice, useCallEvidence } from './CallEvidence';
 import { AgentReply } from './AgentReply';
 
 export function scopedCallEvents(run: Pick<WorkflowRunDetail, 'id' | 'events'>, call: AgentInterval) {
-  if (run.id !== call.runId) return [];
-  return run.events.filter(item => item.kind && (call.nodeId
-    ? item.nodeId === call.nodeId && item.callId === call.id && (item.agent === call.agentLabel || item.agent === call.agentId)
-    : !item.callId && !item.nodeId && (item.agent === call.agentLabel || item.agent === call.agentId) &&
-      item.at >= call.startedAt && (!call.finishedAt || item.at <= call.finishedAt)));
+  // Planning, checking and amendments also carry a dispatch id, even without a node.
+  // A late result is valid; an unbound message in the same millisecond is not evidence.
+  if (run.id !== call.runId || !call.id) return [];
+  return run.events.filter(item =>
+    item.kind && item.kind !== 'thinking' && item.kind !== 'session' && item.kind !== 'usage' &&
+    item.nodeId === call.nodeId && item.callId === call.id && item.agent &&
+    (item.agent === call.agentLabel || item.agent === call.agentId));
 }
 
 export function CallTranscript({ initial, run, onShowAll, allLabel = '编排器全部对话' }: {
@@ -29,16 +32,15 @@ export function CallTranscript({ initial, run, onShowAll, allLabel = '编排器�
   onShowAll: () => void;
   allLabel?: string;
 }) {
-  const { data, reload, source } = useApiResource(
-    () => fetchAgentActivity(run.id), null,
-  );
-  const call = data?.intervals.find((item) => item.id === initial.id && item.runId === initial.runId && item.nodeId === initial.nodeId && item.agentId === initial.agentId) ?? initial;
-  useLiveRefresh(!call.finishedAt && source === 'live', reload, { runId: run.id, refreshIntervalMs: 750 });
+  const { data, reload, refresh, loading, connected } = useLiveSnapshot(() => fetchAgentActivity(run.id));
+  const matched = data?.intervals.find((item) => item.id === initial.id && item.runId === initial.runId && item.nodeId === initial.nodeId && item.agentId === initial.agentId);
+  const call = matched ?? initial;
+  useLiveRefresh(!call.finishedAt && connected, refresh, { runId: run.id, refreshIntervalMs: 750 });
   const [fullTrace, setFullTrace] = useState(false);
   const readLedger = !!call.nodeId && !!call.finishedAt && call.runId === run.id;
   const evidence = useCallEvidence(run.id, call.nodeId, call.id, call.agentId, readLedger);
   const output = evidence?.events ?? scopedCallEvents(run, call);
-  const observed = callObservation(call, output, source === 'live');
+  const observed = callObservation(call, output, Boolean(matched));
   const reply = replyFromOutput(output);
   const emitted = compactOutput(output, 'message').filter(e => e.kind === 'text');
   const final = output.filter(e => e.kind === 'result').at(-1)?.message;
@@ -69,6 +71,9 @@ export function CallTranscript({ initial, run, onShowAll, allLabel = '编排器�
           <time dateTime={observed.process.at}>{formatDateTime(observed.process.at)}</time></dd></div>}
       </dl>
       <p className="mt-1.5 text-[11px] text-muted">调用返回不代表产物通过验收。</p>
+      {!call.finishedAt && !matched && !loading && <p className="mt-2 text-xs text-muted" role="status">
+        暂时无法更新调用状态。<Button variant="ghost" size="sm" onClick={reload}>重新读取</Button>
+      </p>}
       <CollapsibleText text={call.role === 'plan' ? run.goal : call.description} lines={3}
         className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-muted" />
     </div>
@@ -94,8 +99,9 @@ export function CallTranscript({ initial, run, onShowAll, allLabel = '编排器�
       </ul>
       {trace.length > 24 && !fullTrace && <Button size="sm" variant="ghost" onClick={() => setFullTrace(true)}>显示更早记录</Button>}
     </details>}
-    {!call.nodeId && <p className="text-xs text-muted">按时间范围展示，未精确绑定调用。</p>}
+    {!call.nodeId && !output.length && <p className="text-xs text-muted">暂无与本次调用准确关联的公开输出。可在「{allLabel}」中查看上下文。</p>}
     {readLedger && (!output.length || evidence?.truncated) && <p className="text-xs text-muted">{evidenceNotice(evidence)}</p>}
-    {!readLedger && !reply && !trace.length && <p className="py-2 text-xs text-muted">{call.finishedAt ? '本次调用没有上报公开进展或回复。不能从耗时还原模型的处理步骤。' : (call.progress || '正在等 Agent 返回。')}</p>}
+    {!readLedger && !reply && !trace.length && (call.progress || (!call.finishedAt && matched)) &&
+      <p className="py-2 text-xs text-muted">{call.progress || '正在等 Agent 返回。'}</p>}
   </section>;
 }

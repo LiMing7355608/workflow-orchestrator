@@ -286,6 +286,8 @@ export function diffDag(current: Dag, next: Dag, run: RunFacts): AmendmentPlan {
 
     applied.push({
       kind: 'update-node',
+      ...(fields.some(({ field }) => field === 'deliverables' || field === 'acceptance')
+        ? { contractVersion: 1 as const } : {}),
       nodeId: node.id,
       fields,
       node: factsFromNode(merged, facts),

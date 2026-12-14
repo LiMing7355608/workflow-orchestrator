@@ -3,7 +3,7 @@ import { isMeetingHost, type MeetingSpeaker } from './MeetingFlow';
 
 type TimelineEntry = MeetingView['messages'][number] & {
   speaker: MeetingSpeaker | null;
-  phase?: '提案' | '复核' | '主持判断' | '人工裁决' | '已中断' | '回复格式' | '接口超时' | '连接中断' | '输出截断' | '接口错误' | '调用失败';
+  phase?: '提案' | '复核' | '主持判断' | '人工裁决' | '已中断' | '已跳过' | '回复格式' | '接口超时' | '连接中断' | '输出截断' | '接口错误' | '调用失败';
   tone?: 'blue' | 'violet' | 'green' | 'red' | 'amber' | 'neutral';
   stance?: '支持' | '有异议' | '暂不表态';
   requestId?: string;
@@ -18,8 +18,9 @@ export function meetingTimeline(room: MeetingView, turns: AgentInterval[]): Time
     const speaker = message.kind === 'human' ? null : message.kind === 'host' ? 'host' : `role:${message.author}` as const;
     const matches = turns.filter((turn) => turn.round === message.round && turn.finishedAt && turn.finishedAt <= message.at &&
       (speaker === 'host' ? isMeetingHost(turn) : Boolean(speaker) && !isMeetingHost(turn) && turn.lane === message.author));
-    const call = matches[0];
-    const matchingModel = matches.filter(turn => turn.status === 'completed' && (!message.model || turn.model === message.model));
+    const matchingModel = matches.filter(turn => turn.status === 'completed' && !turn.skipped && (!message.model || turn.model === message.model));
+    // A nearby failure, skip or sibling turn is not evidence of a reply's model or effort.
+    const call = matchingModel.length === 1 ? matchingModel[0] : undefined;
     const identity = new Set(matchingModel.map(turn => turn.agentId)).size === 1 ? matchingModel[0] : undefined;
     const phase = message.kind === 'host' ? '主持判断' : message.kind === 'human' && message.text.startsWith('### 人工裁决\n') ? '人工裁决' : undefined;
     return { ...message, speaker, model: message.model ?? call?.model, reasoning: call?.reasoning, agentId: identity?.agentId, agentLogo: identity?.agentLogo,
@@ -49,8 +50,8 @@ export function meetingTimeline(room: MeetingView, turns: AgentInterval[]): Time
     const interrupted = turn.status === 'interrupted';
     entries.push({ id: turn.id, at: turn.finishedAt, kind: host ? 'host' : 'agent', author: name, speaker: host ? 'host' : `role:${name}`,
       text: turn.error ?? turn.title, round: turn.round, model: turn.model, agentId: turn.agentId, agentLogo: turn.agentLogo, reasoning: turn.reasoning,
-      phase: interrupted ? '已中断' : kind ? labels[kind] : '调用失败',
-      tone: interrupted ? 'neutral' : kind === 'format' || kind === 'timeout' || kind === 'truncated' ? 'amber' : 'red',
+      phase: turn.skipped ? '已跳过' : interrupted ? '已中断' : kind ? labels[kind] : '调用失败',
+      tone: turn.skipped || interrupted ? 'neutral' : kind === 'format' || kind === 'timeout' || kind === 'truncated' ? 'amber' : 'red',
       requestId: turn.diagnostic?.requestId, attempts: turn.attempts });
   }
   return entries.sort((left, right) => left.at.localeCompare(right.at));

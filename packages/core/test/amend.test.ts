@@ -279,3 +279,31 @@ describe('dag.amended 投影', () => {
     expect(amendEvent?.message).toContain('agentId：opencode → codex');
   });
 });
+
+it('只对新版改图投影交付物和验收条件，重放不改变历史执行所用的契约', () => {
+  const run = baseRun();
+  const original = run.nodes['impl-chat']!;
+  original.deliverables = [{path:'src/chat/old.ts'}];
+  original.acceptance = ['原始要求'];
+  const updated = { ...original, deliverables: [{path:'src/chat/new.ts'}], acceptance: ['验证收件箱'] };
+  const change = { kind: 'update-node' as const, nodeId: original.id, node: updated,
+    fields: [{field:'deliverables'}, {field:'acceptance'}] };
+  const oldEvent: OrchestratorEvent = { type:'dag.amended', runId: RUN_ID, at: AT, actor:'test',
+    reason:'变更交付', changes: [change] };
+  expect(apply(seeded(run), oldEvent).runs[RUN_ID]?.nodes[original.id]).toEqual(original);
+  const amendment: OrchestratorEvent = {...oldEvent, changes:[{...change,contractVersion:1}]};
+  const current = apply(seeded(run), amendment).runs[RUN_ID]!;
+  expect(current.nodes[original.id]).toEqual(updated);
+  const events: OrchestratorEvent[] = [{ type: 'run.created', at: AT, runId: RUN_ID, run }, amendment];
+  expect(replay(JSON.parse(JSON.stringify(events))).runs[RUN_ID]).toEqual(current);
+  expect(deriveRunDetail(current, events, () => undefined).nodes[0]).toMatchObject({
+    deliverables: updated.deliverables, acceptance: updated.acceptance,
+  });
+  expect(original.acceptance).toEqual(['原始要求']);
+  // JSON omits a deleted optional field. This must not resurrect an old requirement.
+  const clear: OrchestratorEvent = {...oldEvent, changes:[{...change,contractVersion:1,
+    node:{ ...updated, acceptance:undefined,deliverables:undefined }}]};
+  const cleared = replay(JSON.parse(JSON.stringify([...events,clear]))).runs[RUN_ID]!.nodes[original.id]!;
+  expect(cleared.acceptance).toBeUndefined();
+  expect(cleared.deliverables).toBeUndefined();
+});

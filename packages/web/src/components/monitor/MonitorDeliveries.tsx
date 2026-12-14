@@ -20,8 +20,8 @@ function fileKind(path: string) {
   return { name, extension, Icon };
 }
 
-export function MonitorDeliveries({ run, board, onNode, onEvents, renderTopology }: {
-  run: WorkflowRunDetail; board: BlackboardView | null;
+export function MonitorDeliveries({ run, board, boardLoading, onNode, onEvents, renderTopology }: {
+  run: WorkflowRunDetail; board: BlackboardView | null; boardLoading?: boolean;
   onNode: (id: string) => void; onEvents: () => void; renderTopology: (delivery: ReactNode, open: (kind: 'files' | 'reports') => void) => ReactNode;
 }) {
   const evidence = run.nodes.filter((node) => node.type === 'implement' && (node.delivery || node.recovery || node.verification ||
@@ -51,6 +51,7 @@ export function MonitorDeliveries({ run, board, onNode, onEvents, renderTopology
   const deliveryState = board?.resultDirectory || board?.hasOutput ? 'completed' : deliveryActive ? 'running' :
     run.nodes.some((node) => node.action === 'merge' && node.status === 'failed') ? 'failed' : 'pending';
 
+  const missingBoard = !board && (boardLoading ? '读取中…' : '记录未读取');
   const [detail, setDetail] = useState<'files' | 'reports'>();
   const detailId = useId();
   const detailHeading = useRef<HTMLHeadingElement>(null);
@@ -74,7 +75,7 @@ export function MonitorDeliveries({ run, board, onNode, onEvents, renderTopology
     <header className="monitor-section-heading">
       <h3><Folder aria-hidden="true" />产物与报告</h3>
       <span className="monitor-glass-status" data-state={deliveryState}>{deliveryState === 'completed' ? '已交付' :
-        deliveryState === 'running' ? '交付中' : deliveryState === 'failed' ? '交付失败' : '待集成'}</span>
+        deliveryState === 'running' ? '交付中' : deliveryState === 'failed' ? '交付失败' : missingBoard || '待集成'}</span>
     </header>
     {evidence.length > 0 && <div className="monitor-evidence" aria-label="实现节点验收证据">
       <span>交付验证</span>
@@ -90,7 +91,7 @@ export function MonitorDeliveries({ run, board, onNode, onEvents, renderTopology
         aria-expanded={detail === 'files'} aria-controls={detailId} onClick={() => showDetail('files')}>
         <span className="monitor-port monitor-port-target" data-flow-end="files" aria-hidden="true" />
         <Folder aria-hidden="true" /><strong>产物</strong>
-        <small>{board?.hasOutput && !fileCount ? 'ZIP' : fileCount + ' 个文件'}</small><ArrowDownRight aria-hidden="true" />
+        <small>{fileCount ? fileCount + ' 个文件' : board?.hasOutput ? 'ZIP' : missingBoard || '0 个文件'}</small><ArrowDownRight aria-hidden="true" />
       </button>
       <button ref={reportButton} type="button" className="monitor-surface monitor-delivery-summary" data-flow-row="reports"
         data-delivery-port="reports" data-brand="teal"
@@ -99,7 +100,7 @@ export function MonitorDeliveries({ run, board, onNode, onEvents, renderTopology
         aria-expanded={detail === 'reports'} aria-controls={detailId} onClick={() => showDetail('reports')}>
         <span className="monitor-port monitor-port-target" data-flow-end="reports" aria-hidden="true" />
         <FileText aria-hidden="true" /><strong>任务报告</strong>
-        <small>{failures.length || run.planFailure ? '有待复核项' : reports.length || highlights.length ? '查看记录' : '暂无记录'}</small><ArrowDownRight aria-hidden="true" />
+        <small>{failures.length || run.planFailure ? '有待复核项' : reports.length || highlights.length ? '查看记录' : missingBoard || '暂无记录'}</small><ArrowDownRight aria-hidden="true" />
       </button>
     </div>
     {board?.resultDirectory && integrated?.delivery && <div className="mt-2">
@@ -158,7 +159,7 @@ export function MonitorDeliveries({ run, board, onNode, onEvents, renderTopology
         {files.length > fileLimit && <button type="button" className="monitor-reveal"
           onClick={() => setFileLimit((visible) => visible + 8)}>显示更多文件（{files.length - fileLimit}）</button>}
         {files.length === 0 && <p className="monitor-empty">{board?.resultDirectory ? '已生成成品目录' :
-          board?.hasOutput ? '可下载历史集成包' : '等待落盘文件'}</p>}
+          board?.hasOutput ? '可下载历史集成包' : missingBoard || '等待落盘文件'}</p>}
         {fileCount > files.length && <p className="monitor-file-limit">列出 {files.length} 个，其余文件可在本地目录查看</p>}
         {board?.archiveStatus === 'held' && <p className="monitor-empty">{board.releaseGate?.message ?? 'ZIP 归档核验未通过。'}</p>}
         {board?.archiveStatus === 'unavailable' && <p className="monitor-empty">已集成源码，但 ZIP 不可用。请查看本地成品目录。</p>}
@@ -184,7 +185,7 @@ export function MonitorDeliveries({ run, board, onNode, onEvents, renderTopology
             <span>{event.message}</span><time dateTime={event.at}>{formatClock(event.at)}</time>
           </button>)}
           {!reports.length && !highlights.length && !failures.length && !run.planFailure &&
-            <p className="monitor-empty">等待任务摘要与审查结果</p>}
+            <p className="monitor-empty">{missingBoard || '等待任务摘要与审查结果'}</p>}
         </div>}
     </section>
   </>;

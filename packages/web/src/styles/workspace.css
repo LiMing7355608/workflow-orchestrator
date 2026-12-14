@@ -92,7 +92,7 @@
   .studio-mobile-create { display: inline-flex; }
   .studio-sidebar { inset: auto 0 0; width: 100%; border: 0; border-top: var(--line-width) solid var(--color-line); background: var(--color-surface); }
   .studio-sidebar-header { display: none; }
-  .studio-nav { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--gap-1); padding: var(--gap-1) var(--gap-1) calc(var(--gap-1) + env(safe-area-inset-bottom)); }
+  .studio-nav { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--gap-1); padding: var(--gap-1) var(--gap-1) calc(var(--gap-1) + env(safe-area-inset-bottom)); }
   .studio-nav-group { display: contents; }
   .studio-nav-item { padding-inline: 0; }
   .studio-toast { bottom: calc(var(--studio-bottom-nav) + var(--gap-2)); }

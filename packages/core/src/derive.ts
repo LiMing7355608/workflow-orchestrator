@@ -1,3 +1,4 @@
+import { boardFlow } from './board-flow.js';
 import { writeScopeConflict } from './write-scope.js';
 import type {
   BoardLane,
@@ -132,7 +133,7 @@ export function deriveRunStatus(run: RunFacts): RunStatus {
 
   // 有失败、且没有任何节点还能被调度：卡死了。
   // `ready` 要算进来——只要还有一个能跑的节点，就不是死局。
-  if (nodes.some((node) => node.failureReason) && !statuses.includes('ready')) {
+  if (statuses.includes('failed') && !statuses.includes('ready')) {
     return 'failed';
   }
 
@@ -251,18 +252,29 @@ export function deriveNodes(run: RunFacts, resolve: AgentLabelResolver): NodeVie
 /** 依赖边由节点事实直接生成，图结构冻结后不再变化。 */
 export function deriveEdges(run: RunFacts): EdgeView[] {
   const edges: EdgeView[] = [];
+  const ids = new Set<string>();
+  const collisions = new Set<string>();
   for (const id of run.nodeOrder) {
     const node = run.nodes[id];
     if (!node) {
       continue;
     }
-    for (const dependency of node.dependsOn) {
+    for (const dependency of new Set(node.dependsOn)) {
+      const edgeId = 'e-' + dependency + '-' + node.id;
+      if (ids.has(edgeId)) collisions.add(edgeId);
+      ids.add(edgeId);
       edges.push({
-        id: `e-${dependency}-${node.id}`,
+        id: edgeId,
         source: dependency,
         target: node.id,
       });
     }
+  }
+  // “design-mobile → review” and “design → mobile-review” share the
+  // same legacy key. Keep all other IDs stable; make collisions independent
+  // of node order by recording the boundary between source and target.
+  for (const edge of edges) {
+    if (collisions.has(edge.id)) edge.id += '~' + edge.source.length;
   }
   return edges;
 }
@@ -972,38 +984,7 @@ export function deriveBoard(
     if (implement.type !== 'implement') {
       continue;
     }
-    const direct = downstream(implement.id);
-    const review = direct.find((node) => node.type === 'review');
-    const approval =
-      (review?.status === 'waiting_approval' ? review : undefined) ??
-      direct.find((node) => node.type === 'approval') ??
-      (review
-        ? downstream(review.id).find((node) => node.type === 'approval')
-        : undefined);
-
-    let lane: BoardLane = 'working';
-    if (approval?.status === 'waiting_approval') {
-      lane = 'needs_you';
-    } else if (
-      review?.status === 'running' ||
-      (implement.status === 'completed' && review && review.status !== 'completed')
-    ) {
-      lane = 'in_review';
-    } else if (
-      implement.status === 'completed' &&
-      (!review || review.status === 'completed') &&
-      (!approval || approval.status === 'completed')
-    ) {
-      lane = 'ready';
-    }
-
-    const focus =
-      lane === 'needs_you' && approval
-        ? approval
-        : lane === 'in_review' && review
-          ? review
-          : implement;
-
+    const { lane, review, approval, focus } = boardFlow(implement, downstream);
     lanes[lane].push({
       id: implement.id,
       lane,

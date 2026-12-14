@@ -233,3 +233,36 @@ it('Anthropic 流只有正常原因和 message_stop 同时可确认才完成', a
     }
   }
 });
+
+
+it('按 SSE 事件而非网络分片读取，兼容 CR、分片 CRLF 和多字节正文，缺少完整结束帧不算成功', async () => {
+  const input = { label: '测试', protocol: 'openai' as const, baseUrl: 'https://model-fixture.invalid/v1', model: 'sample', streaming: true };
+  const providers = { get: () => ({ id: 'model', ...input }), resolveProvider: async () => input };
+  const body = 'data: {"choices":[{"delta":{"content":"核验"}}]}';
+  const encoder = new TextEncoder();
+  const crlf = encoder.encode('data: {"choices":\r\ndata: [{"delta":{"content":"核验"}}]}\r\n\r\ndata: [DONE]\r\n\r\n');
+  const ok = { ok: true, output: '核验' };
+  const cases = [
+    { chunks: [encoder.encode(body + '\r\rdata: [DONE]\r\r')], expected: ok },
+    { chunks: Array.from(crlf, byte => Uint8Array.of(byte)), contentType: 'Text/Event-Stream; charset=utf-8', expected: ok },
+    { chunks: [encoder.encode((': ' + 'x'.repeat(1024) + '\n\n').repeat(1024) + body + '\n\ndata: [DONE]\n\n')], expected: ok },
+    { chunks: [encoder.encode(body + '\n\ndata: [DONE]\n')], expected: { ok: false, diagnostic: { kind: 'connection' } } },
+    { chunks: [encoder.encode('data: ' + 'x'.repeat(1024 * 1024) + '\r\r')], expected: { ok: false, error: expect.stringContaining('过长') } },
+  ];
+  for (const [i, { chunks, expected, contentType = 'text/event-stream' }] of cases.entries()) {
+    const stream = new ReadableStream<Uint8Array>({ start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    } });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(stream, { headers: { 'content-type': contentType } })));
+    try {
+      const parts: string[] = [];
+      const result = await new HttpModelRunner(providers).run({
+        runId: 'fixture', nodeId: 'node', agentId: 'model', bin: 'http-model', argv: [],
+        cwd: tmpdir(), policy: 'default', timeoutMs: 3000, stdin: '测试',
+      }, part => parts.push(part));
+      expect(result, 'fixture ' + i).toMatchObject(expected);
+      expect(parts.join('')).toBe(result.output);
+    } finally { vi.unstubAllGlobals(); }
+  }
+});

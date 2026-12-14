@@ -1,3 +1,4 @@
+import { taskCode } from '../../lib/task-code';
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
 import { AgentReply, ReplyScope } from './AgentReply';
 import { SessionControls } from './SessionControls';
@@ -13,7 +14,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { deliveryDeskQuery } from '../../lib/delivery-library';
 import { AttemptHistory } from './AttemptHistory';
 import { NodeCallLog } from './NodeCallLog';
 import { deliveryReviewNodes } from './DeliveryReviewDesk';
@@ -121,6 +123,7 @@ function PanelSurface({
   onSelectNode: (nodeId: string) => void;
   onRunChanged?: () => void;
 }) {
+  const [params] = useSearchParams();
   const [approvalNotice,setApprovalNotice] = useState<{nodeId:string;message:string}>();
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -272,6 +275,7 @@ function PanelSurface({
               activeSection===key ? 'bg-surface font-semibold text-accent ring-1 ring-line' : 'text-muted hover:bg-surface hover:text-ink')}>
             {label}
           </button>)}
+          <CopyTaskCode key={scope + activeSection} runId={run.id} nodeId={node.id} section={activeSection} />
         </nav>
         <div ref={bodyRef} className="flex-1 overflow-y-auto workspace-scroll min-h-0">
           <section aria-label="任务概览" hidden={activeSection !== 'overview'}>
@@ -363,7 +367,7 @@ function PanelSurface({
             <div className="rounded-xl border border-line bg-subtle/35 px-3 py-2 text-xs text-muted">
               <p>版本差异说明改了什么；规则校验、实际行为复验和人工审批是不同的记录。</p>
               {deliveryReviewNodes(run).some(item=>item.id===node.id) &&
-                <Link to={'/runs/' + encodeURIComponent(run.id) + '?view=plan&deliveryNode=' + encodeURIComponent(node.id)}
+                <Link to={'/runs/' + encodeURIComponent(run.id) + deliveryDeskQuery(params, node.id)}
                   className="mt-1 inline-block text-accent underline">前往交付验收台查看复验与审查</Link>}
             </div>
             <NodeArtifactEvidence node={node} gate={run.artifactGate} expectation={run.artifactExpectation} />
@@ -696,4 +700,26 @@ function ApprovalActions({
       </div>
     </div>
   );
+}
+
+function CopyTaskCode({ runId, nodeId, section }: { runId: string; nodeId: string; section: NodeSection }) {
+  const [state, setState] = useState<'ready' | 'copied' | 'manual'>('ready');
+  const code = taskCode(runId, nodeId, section === 'delivery' ? 'delivery' : 'overview');
+  if (!code) return null;
+  const label = section === 'delivery' ? '当前交付证据' : '任务概览';
+  return <>
+    <button type="button" data-copy-task-code className="ml-auto rounded-md px-2 py-1.5 text-xs text-accent hover:bg-surface"
+      title={'在本机用 Ctrl+K 打开' + label + '，不固定历史版本'}
+      onClick={async () => {
+        try { await navigator.clipboard.writeText(code); setState('copied'); }
+        catch { setState('manual'); }
+      }}>
+      {section === 'execution' ? '复制概览定位码' : '复制定位码'}
+    </button>
+    {state !== 'ready' && <div role="status" className="w-full px-2 py-1 text-xs text-muted">
+      {state === 'copied' ? '已复制' : '请手动复制下方定位码'} · 本机 Ctrl+K 粘贴，打开{label}，不固定版本
+      {state === 'manual' && <input readOnly aria-label="任务定位码" className="mt-1 w-full rounded border border-line p-1"
+        value={code} onFocus={event => event.currentTarget.select()} />}
+    </div>}
+  </>;
 }

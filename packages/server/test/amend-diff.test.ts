@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { NodeFacts, RunFacts } from '@orchestrator/core';
+import { freezeNodeHandoff, replay, type NodeFacts, type RunFacts } from '@orchestrator/core';
 import { parseDag, type Dag } from '@orchestrator/planner';
 import { buildAmendmentReply, dagFromFacts, diffDag } from '../src/amend';
 
@@ -306,4 +306,24 @@ describe('buildAmendmentReply', () => {
     expect(text).toContain('这些改动没有生效');
     expect(text).toContain('impl-chat：节点已经开始执行');
   });
+});
+
+it('改图回显、重启后任务图和下一次派发的验收契约一致', () => {
+  const task = node({id:'impl-chat', type:'implement', agentId:'claude', files:['src/chat/**'],
+    deliverables:[{path:'src/chat/old.ts'}], acceptance:['旧的测试']});
+  const draft = {...run, nodes: {...run.nodes, [task.id]:task}};
+  const next = dagFromFacts(draft);
+  const acceptance = ['发送两条离线消息，联网后按原始顺序同步'];
+  const deliverables = [{path:'src/chat/inbox.ts'}, {path:'src/chat/old.ts',kind:'remove' as const}];
+  Object.assign(next.nodes[0]!, {deliverables, acceptance});
+  const {applied, rejected} = diffDag(dagFromFacts(draft), parseDag(next), draft);
+  expect(rejected).toEqual([]);
+  expect(applied[0]?.contractVersion).toBe(1);
+  const restored = replay(JSON.parse(JSON.stringify([
+    {type:'run.created', at:AT, runId:draft.id, run:draft},
+    {type:'dag.amended', at:AT, runId:draft.id, actor:'YG', reason:'增加离线测试', changes:applied},
+  ]))).runs[run.id]!;
+  expect(dagFromFacts(restored).nodes[0]).toMatchObject({deliverables,acceptance});
+  expect(freezeNodeHandoff(restored.nodes[task.id]!, []).declared).toMatchObject({deliverables,acceptance});
+  expect(diffDag(dagFromFacts(restored),parseDag(next),restored).applied).toEqual([]);
 });

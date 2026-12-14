@@ -2,7 +2,8 @@ import { ArrowUpRight, GitBranch } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fetchRunDetail, resumeRun, stopRun } from '../../lib/api';
-import { useApiResource, useLiveRefresh } from '../../lib/use-api';
+import { useLiveRefresh } from '../../lib/use-api';
+import { useLiveSnapshot } from '../../lib/use-live-snapshot';
 import { displayNodeStatus, nodeStatusMeta } from '../../lib/workflow-meta';
 import { RunStatusBadge } from '../run/RunStatusBadge';
 import { NodeDetailPanel } from '../run/NodeDetailPanel';
@@ -12,8 +13,8 @@ import { Button, buttonStyles } from '../ui/Button';
 import { Card } from '../ui/Card';
 
 export function MeetingRunProgress({ id }: { id: string }) {
-  const { data: run, source, loading, reload } = useApiResource(() => fetchRunDetail(id), null);
-  useLiveRefresh(source === 'live', reload, { runId: id, refreshIntervalMs: 500 });
+  const { data: run, connected, loading, reload, refresh } = useLiveSnapshot(() => fetchRunDetail(id));
+  useLiveRefresh(connected, refresh, { runId: id, refreshIntervalMs: 500 });
   const [discuss, setDiscuss] = useState(false);
   const [nodeId, setNodeId] = useState<string | null>(null);
   const [review, setReview] = useState(false);
@@ -37,7 +38,7 @@ export function MeetingRunProgress({ id }: { id: string }) {
       <h2 className="flex items-center gap-2 text-sm font-semibold text-ink"><GitBranch className="size-4 text-accent" />关联任务拆解</h2>
       <Link to={'/runs/' + id} className={buttonStyles({ variant: 'ghost', size: 'sm' })}>运行详情<ArrowUpRight className="size-3.5" /></Link>
     </div>
-    {!run ? <p className="text-xs text-muted">{loading ? '正在读取运行进度…' : '无法读取关联运行。'}</p> : <>
+    {!run ? <p className="text-xs text-muted">{loading ? '正在读取运行进度…' : <>无法读取关联运行。<Button size="sm" variant="ghost" onClick={reload}>重新读取</Button></>}</p> : <>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
         <strong className="min-w-0 flex-1 break-words text-ink">{run.title}</strong>
         <RunStatusBadge status={run.status} hasGraph={run.nodes.length > 0} /><span>{run.progress}%</span>

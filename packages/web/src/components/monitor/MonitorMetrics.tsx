@@ -73,7 +73,7 @@ export function MonitorMetrics({ calls, available, events = [], usage }: {
         <div className="monitor-insight-track" data-settled={success !== undefined} aria-hidden="true">
           {success !== undefined && <span style={{ width: success + '%' }} />}
         </div>
-        <span>{success === undefined ? '暂无已结算调用' : `成功 ${completed} / ${settled} 次 · ${success}%${ledger ? "" : "（时间轴记录）"}`}</span>
+        <span>{!available ? '调用记录未读取' : success === undefined ? '暂无已结算调用' : `成功 ${completed} / ${settled} 次 · ${success}%${ledger ? "" : "（时间轴记录）"}`}</span>
       </footer>
     </section>
     <section className="monitor-insight-card monitor-insight-usage" aria-label="Token 用量概览">

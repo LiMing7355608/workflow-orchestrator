@@ -33,7 +33,7 @@ it.skipIf(!py)('preserves project paths and runs a trusted calculator from the e
   const args=process.platform==='win32'?['/d','/c',m.launch]:['workflow-launch/launch.py'];
   const result=execFileSync(process.platform==='win32'?process.env.ComSpec||'cmd.exe':py!,args,{cwd:extracted,encoding:'utf8',timeout:15000});
   expect(result).toContain('CALC: 42');
-});
+}, 20_000); // Real Python extraction and launcher startup can exceed 5 s on Windows CI.
 /** Controlled mutations exercise the launch path, not a model's self-reported test result. */
 it.skipIf(!py)('a black-box acceptance oracle distinguishes a runnable incorrect ZIP from a correct ZIP', async()=>{
   const expectation='220';

@@ -1,5 +1,6 @@
-import type { NodeStatus, WorkflowEdge, WorkflowNode } from '../../types/workflow';
+import type { RunStatus, NodeStatus, WorkflowEdge, WorkflowNode } from '../../types/workflow';
 import { layoutDag, type DagLayoutOptions } from '../../lib/dag-layout';
+import { displayNodeStatus } from '../../lib/workflow-meta';
 
 export type DependencyState = 'satisfied' | 'ready' | 'running' | 'passed' | 'waiting' | 'failed' | 'pending' | 'interrupted' | 'retry';
 
@@ -38,14 +39,37 @@ export const edgeMeta: Record<DependencyState, { color: string; label: string }>
 };
 
 // Display the incoming prerequisites, not an inferred scheduler state.
-export function prerequisitesFor(id: string, declared: readonly string[], edges: ReadonlyArray<Pick<WorkflowEdge, 'source' | 'target'>>, nodes: ReadonlyMap<string, Pick<WorkflowNode, 'status'>>) {
+export function prerequisitesFor(id: string, declared: readonly string[], edges: ReadonlyArray<Pick<WorkflowEdge, 'source' | 'target'>>, nodes: ReadonlyMap<string, Pick<WorkflowNode, 'status' | 'interruptedAt'>>) {
   const ids = new Set([...declared, ...edges.filter(edge => edge.target === id).map(edge => edge.source)]);
   let met = 0, stopped = 0, unknown = 0;
   for (const key of ids) {
     const upstream = nodes.get(key);
     if (!upstream) unknown++;
     else if (upstream.status === 'completed') met++;
-    else if (upstream.status === 'failed' || upstream.status === 'interrupted') stopped++;
+    else if (upstream.status === 'failed' || displayNodeStatus(upstream) === 'interrupted') stopped++;
   }
   return { total: ids.size, met, stopped, unknown };
+}
+// Use the displayed state in both layouts; stopped tasks are often still scheduler-ready.
+export function canvasTargets(tasks: readonly WorkflowNode[]) {
+  const groups: Record<'running' | 'waiting_approval' | 'failed' | 'interrupted', WorkflowNode[]> = {
+    running: [], waiting_approval: [], failed: [], interrupted: [],
+  };
+  for (const task of tasks) {
+    const state = displayNodeStatus(task);
+    if (state === 'running' || state === 'waiting_approval' || state === 'failed' || state === 'interrupted')
+      groups[state].push(task);
+  }
+  return groups;
+}
+
+/** Cycle within one status across the whole run, independent of the visible subgraph. */
+export function nextCanvasTarget<T extends Pick<WorkflowNode, 'id'>>(group: readonly T[], selected: string | null) {
+  if (!group.length) return undefined;
+  return group[(group.findIndex(node => node.id === selected) + 1) % group.length];
+}
+
+export function canvasActivityLabel(status: RunStatus, running: number, waiting: number) {
+  const primary = status === 'failed' ? '运行失败' : status === 'paused' ? '运行已暂停' : running ? running + ' 个执行中' : '';
+  return [primary, waiting ? waiting + ' 个待审批' : ''].filter(Boolean).join(' · ');
 }

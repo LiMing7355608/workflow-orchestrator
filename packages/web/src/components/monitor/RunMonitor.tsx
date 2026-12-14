@@ -1,7 +1,8 @@
 import { Activity, ArrowUpRight } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchAgentActivity, fetchBlackboard, fetchPlanDraft } from '../../lib/api';
-import { useApiResource, useLiveRefresh } from '../../lib/use-api';
+import { useLiveRefresh } from '../../lib/use-api';
+import { useLiveSnapshot } from '../../lib/use-live-snapshot';
 import type { AgentInterval, PlanDraftView } from '../../types/operations';
 import type { WorkflowRunDetail } from '../../types/workflow';
 import { TaskChainSync } from './TaskChainSync';
@@ -27,11 +28,13 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
   onPlan: () => void;
   onEvents: () => void;
 }) {
-  const { data, source, reload, loading } = useApiResource(() => fetchAgentActivity(run.id,false,true), null);
-  const { data: board, reload: reloadBoard } = useApiResource(() => fetchBlackboard(run.id), null);
-  useLiveRefresh(true, reload, { runId: run.id, refreshIntervalMs: 150,
+  // RunMonitor is keyed by run id. Coalesce event bursts: a slow read must
+  // complete even if the next SSE invalidation arrives before its response.
+  const { data, reload, refresh, loading } = useLiveSnapshot(() => fetchAgentActivity(run.id, false, true));
+  const { data: board, refresh: refreshBoard, loading: boardLoading } = useLiveSnapshot(() => fetchBlackboard(run.id));
+  useLiveRefresh(true, refresh, { runId: run.id, refreshIntervalMs: 150,
     accepts: ({ raw }) => !raw?.type || (raw.type === 'agent.activity' || raw.type === 'agent.usage') });
-  useLiveRefresh(source === 'live', reloadBoard, { runId: run.id, refreshIntervalMs: 400,
+  useLiveRefresh(true, refreshBoard, { runId: run.id, refreshIntervalMs: 400,
     accepts: ({ raw }) => !raw?.type || raw.type === 'blackboard.updated' ||
       raw.type === 'node.completed' || raw.type === 'node.recovery.saved' || raw.type === 'node.merged' });
   const [draft, setDraft] = useState<PlanDraftView | null>(null);
@@ -97,6 +100,10 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
             {!!waiting?.length && <span> · {waiting.length} 项等待模型名额</span>}</>}
         </p>
       </div>
+      {((!loading && !data) || (!boardLoading && !board)) && <div className="monitor-actions">
+        {!data && !loading && <button type="button" data-monitor-retry="activity" onClick={refresh}>重读调用记录</button>}
+        {!board && !boardLoading && <button type="button" data-monitor-retry="board" onClick={refreshBoard}>重读交付记录</button>}
+      </div>}
     </header>
     <MonitorMetrics calls={calls} events={run.events} available={Boolean(data)} usage={data?.tokenUsage} />
     <TokenUsageDetails key={run.id} runId={run.id} usage={data?.tokenUsage} nodes={run.nodes} onNode={onNode} reload={reload} loading={loading} />
@@ -112,7 +119,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
 
       </div>
     </div>
-    <MonitorDeliveries key={run.id} run={run} board={board} onNode={onNode} onEvents={onEvents} renderTopology={(delivery, openDelivery) => <div ref={topology} className="monitor-topology monitor-topology-quiet"
+    <MonitorDeliveries key={run.id} run={run} board={board} boardLoading={boardLoading} onNode={onNode} onEvents={onEvents} renderTopology={(delivery, openDelivery) => <div ref={topology} className="monitor-topology monitor-topology-quiet"
       onPointerOver={(event) => setFocused((event.target as Element).closest<HTMLElement>('[data-flow-row]')?.dataset.flowRow)}
       onPointerLeave={() => setFocused(undefined)}
       onFocusCapture={(event) => setFocused(event.target.closest<HTMLElement>('[data-flow-row]')?.dataset.flowRow)}
@@ -133,7 +140,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
       {delivery}
     </div>} />
     <div ref={timeline} tabIndex={-1} aria-label="成员调用追踪">
-      <MonitorTimeline live={live} agents={agents} nodes={run.nodes} now={now} picked={picked?.id} focusAgent={timelineAgent}
+      <MonitorTimeline live={live} availability={data ? 'ready' : loading ? 'loading' : 'unavailable'} agents={agents} nodes={run.nodes} now={now} picked={picked?.id} focusAgent={timelineAgent}
         onFocusAgent={(id) => { setTimelineAgent(id); setSelected(id); }} onCall={openCall} onNode={onNode} />
     </div>
   </div>;

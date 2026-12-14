@@ -186,8 +186,10 @@ export class ProcessRegistry {
    * 或者下一次启动的 reap。比「退出时清空整个目录」重要得多——后者会在
    * 多实例部署下把另一个 server 正在跑的 Agent 登记一起抹掉。
    */
-  async unregisterTracked(): Promise<number[]> {
-    const pids = [...this.tracked];
+  async unregisterTracked({ keepLive = false } = {}): Promise<number[]> {
+    // Closing the desktop doesn't prove a CLI worker exited. Retain live or
+    // uncertain records for the existing startup recovery, not a false cleanup.
+    const pids = [...this.tracked].filter(pid => !keepLive || !isAlive(pid));
     for (const pid of pids) {
       await this.unregister(pid);
     }

@@ -1,7 +1,23 @@
 import { describe, expect, it } from 'vitest';
+import type { AgentInterval, MeetingView } from '../src/types/operations';
+import { meetingTimeline } from '../src/components/meetings/meeting-timeline';
 import { inMeetingQueue, meetingQueueLink, meetingWindow } from '../src/components/meetings/meeting-records';
 
 describe('meeting room queues and timeline', () => {
+  it('does not use failed, skipped or ambiguous attempts to describe a speaker’s reply', () => {
+    const at = '2026-12-01T10:00:00Z';
+    const room = { messages: [{ id: 'reply', author: '研发', kind: 'agent', round: 1, at, text: '有条件通过' }] } as MeetingView;
+    const ok: AgentInterval = { id: 'ok', runId: 'r', runTitle: '讨论', role: 'meeting', round: 1, lane: '研发',
+      agentId: 'a', agentLabel: 'A', title: '发言', description: '', startedAt: at, finishedAt: at, status: 'completed', model: 'Alpha', attempts: 2 };
+    const skipped = { ...ok, id: 'skip', status: 'failed' as const, skipped: true, attempts: 6, model: 'Beta' };
+    const rows = meetingTimeline(room, [skipped, ok]);
+    expect(rows.find(row => row.id === 'skip')).toMatchObject({ phase: '已跳过', tone: 'neutral' });
+    expect(rows.find(row => row.id === 'reply')).toMatchObject({ model: 'Alpha', attempts: 2, agentId: 'a' });
+    const [uncertain] = meetingTimeline(room, [ok, { ...ok, id: 'other', attempts: 3, agentId: 'b' }]);
+    expect(uncertain.attempts).toBeUndefined();
+    expect(uncertain.agentId).toBeUndefined();
+    expect(meetingTimeline(room, [skipped]).find(row => row.id === 'reply')?.model).toBeUndefined();
+  });
   it('keeps independent work queues and does not infer pending actions from room status', () => {
     const both = { needsAdjudication: true, reportStale: true };
     expect(inMeetingQueue(both, 'decision')).toBe(true);

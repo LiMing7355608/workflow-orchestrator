@@ -9,6 +9,7 @@ import type {
   WorkflowRunSummary,
 } from '../types/workflow';
 import { getActor } from './identity';
+import type { DeliveryIndex } from './delivery-library';
 
 /**
  * 后端接口封装。
@@ -86,6 +87,19 @@ export interface RunDeletePreview {
   eligible: number;
   retained: number;
   token?: string;
+}
+
+export function fetchDeliveryIndex() {
+  return requestJson<DeliveryIndex>('/api/deliveries', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+}
+
+export function fetchUnavailableRuns() {
+  return requestJson<string[]>('/api/unavailable-runs', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+}
+
+export function checkUnavailableRun(id: string) {
+  return requestJson<{ readable: boolean }>('/api/unavailable-runs/' + encodeURIComponent(id) + '/check',
+    { cache: 'no-store', signal: AbortSignal.timeout(8000) });
 }
 
 export function previewRunDeletion(id: string) {
