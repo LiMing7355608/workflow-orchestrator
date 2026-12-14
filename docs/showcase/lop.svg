@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="292" viewBox="0 0 1160 292" role="img" aria-labelledby="title desc">
+<title id="title">Workflow Orchestrator · 折扣计算器的一次验收</title>
+<desc id="desc">Lop 拿着验收笔，看着 200 加 10% 的计算结果从错误的 200.1 修正为 220。</desc>
+<defs>
+ <pattern id="paper" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r="1.15" fill="#dce5f4"/></pattern>
+ <linearGradient id="bg" x2="1" y2=".4"><stop stop-color="#f9fcff"/><stop offset="1" stop-color="#eef5ff"/></linearGradient>
+</defs>
+<rect width="1160" height="292" rx="26" fill="url(#bg)"/><rect width="1160" height="292" rx="26" fill="url(#paper)"/>
+<g font-family="Segoe UI,Arial,Microsoft YaHei,sans-serif" fill="#192b49" stroke-linejoin="round" stroke-linecap="round">
+ <g transform="translate(42 33)">
+  <path d="M3 11h30M3 18h18" stroke="#3670bd" stroke-width="3.5"/><text x="46" y="20" font-size="16" fill="#4268a0" letter-spacing="3" font-weight="700">MULTI-AGENT WORKBENCH</text>
+  <text x="0" y="90" font-size="48" font-weight="750" letter-spacing="-1.6">Workflow Orchestrator</text>
+  <path d="M228 103 Q341 95 487 102 Q413 101 301 108" stroke="#82adf7" fill="none" stroke-width="3.3"/>
+  <text x="1" y="155" font-size="23" font-weight="600">从一句需求，到一份经得起复验的交付。</text>
+  <g transform="translate(4 210)" stroke="#385e96" stroke-width="2.6" fill="none">
+   <path d="M1 0Q24 1 37 0 C57 0 47 -18 68 -18 L123 -18 C144 -18 135 1 154 1L201 1M37 0 C58 0 47 19 68 19 L123 19 C143 19 135 1 154 1M201 1Q249 0 278 1"/>
+   <g fill="#fff"><circle cx="1" cy="0" r="7"/><circle cx="96" cy="-18" r="7"/><circle cx="96" cy="19" r="7"/><circle cx="201" cy="1" r="7"/></g>
+   <circle cx="281" cy="1" r="13" stroke="#167560" fill="#ddf7eb"/><path d="m275 1 4 4 8 -9" stroke="#167560"/>
+  </g>
+ </g>
+ <g transform="translate(676 36) rotate(-5 115 110)">
+  <path d="M5 13Q110 8 235 12L240 220Q120 218 9 224Z" fill="#c5d6f1"/>
+  <path d="M0 3Q110 0 228 1L230 211Q116 208 0 214Q-2 101 0 3Z" stroke="#243858" stroke-width="3" fill="#fff"/>
+  <path d="M19 79H209M19 143H209" stroke="#d6e3f7" stroke-width="2"/>
+  <path d="M65 -6L157 -10L161 13L68 16Z" fill="#ffdb83" fill-opacity=".9"/>
+  <g font-size="32" font-weight="600" text-anchor="middle">
+   <text x="115" y="56">200 + 10%</text>
+   <text x="96" y="123" fill="#9e4557">200.1</text>
+   <text x="96" y="191" fill="#13705d" font-size="41">220</text>
+  </g>
+  <path d="M42 118L142 102M167 101l20 19M187 99l-20 23" stroke="#cf5b63" stroke-width="4" fill="none"/>
+  <path d="M158 175l11 13 27-31M54 197Q92 191 131 195" stroke="#25997e" stroke-width="4" fill="none"/>
+ </g>
+ <g transform="translate(942 87) rotate(7 79 68)" stroke="#1c2b43" stroke-width="4.5">
+  <path d="M7 103C-6 91 0 74 7 68C-1 54 10 35 26 33C27 16 44 9 59 14C69 0 84 3 91 13C113 6 126 18 127 33C146 35 155 48 151 66C162 77 158 97 149 104C141 110 139 127 117 128C101 128 91 116 80 118C67 116 55 130 42 128C22 127 21 111 7 103Z" fill="#fff"/>
+  <path d="M29 100l9 1m76-1 9-1" stroke="#f2abac" stroke-width="6"/>
+  <circle cx="47" cy="73" r="5" stroke="none"/><path d="M100 72q8-8 15 0m-44 13q6 9 14 0" fill="none"/>
+  <path d="M-13 133L0 105L46 63L60 79L15 122Z" fill="#ffcf72" stroke-width="3.2"/><path d="M0 105l15 17M34 75l14 14" fill="none" stroke-width="3"/>
+  <path d="M-13 133l5-11 6 6Z"/><path d="M35 118q19-8 8-22q-8-10-18 2" fill="white" stroke-width="3.5"/>
+  <path d="M117-7l5-12m14 20 12-11m-3 23 14-3" fill="none" stroke="#416fc1" stroke-width="3.8"/>
+ </g>
+</g></svg>
