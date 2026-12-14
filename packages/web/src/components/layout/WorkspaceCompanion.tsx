@@ -44,6 +44,7 @@ const guides = [
 
 type Current = LopRunContext;
 
+const CurrentRun = createContext<Current | undefined>(undefined);
 const RegisterRun = createContext<((context?: Current) => void) | null>(null);
 
 // Keep the reminder reader mounted across route changes. Only the detail page knows
@@ -51,8 +52,7 @@ const RegisterRun = createContext<((context?: Current) => void) | null>(null);
 export function CompanionHost({ children }: { children: React.ReactNode }) {
   const [current, register] = useState<Current>();
   return <RegisterRun.Provider value={register}>
-    {children}
-    <WorkspaceCompanion current={current} />
+    <CurrentRun.Provider value={current}>{children}</CurrentRun.Provider>
   </RegisterRun.Provider>;
 }
 
@@ -67,7 +67,9 @@ export function RunCompanion({ run, monitor, onOpen }: Current) {
   return null;
 }
 
-export function WorkspaceCompanion({ current }: { current?: Current }) {
+export function WorkspaceCompanion({ current: override }: { current?: Current }) {
+  const registered = useContext(CurrentRun);
+  const current = override ?? registered;
   const list = useContext(RunListContext);
   const inbox = useContext(InboxContext);
   const dialog = useRef<HTMLDialogElement>(null);
