@@ -167,3 +167,9 @@
 - 右上角 Lop 打开应用内帮助中心。宽窗口左侧为主题目录，右侧直接显示步骤；窄窗口用主题选择器，从首页打开默认显示网页 API，从失败运行打开优先显示中断核验。在说明中提供网页 API、本机 CLI、新建运行、会议裁决及中断核对的操作步骤；链接跳到原功能，不另做一套配置。已有监控、事件、待处理和离线重新检测保留为当前状态相关的快捷项。关闭时把键盘焦点交还按钮；参照 [Apple HIG 侧栏](https://developer.apple.com/design/human-interface-guidelines/sidebars)、[Windows 列表与详情布局](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/list-details)、[WAI-ARIA 模态对话框模式](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)与 [标签页模式](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/)。
 - 启动时逐步绘出 Workflow Orchestrator 字标，与 Lop 一起呈现；正常窗口就绪不等待字标绘完，减少动态模式直接显示静态字标。参照 [Microsoft Windows 动画指南](https://learn.microsoft.com/en-us/windows/win32/uxguide/vis-animations)。页面内只在真实状态从运行转为完成或等待时播放短反馈，历史状态、静态回放和减少动态效果不借动效暗示发生了新任务。
 - 已记录失败的实现节点，在「预览重跑」里只读检查其注册 Git 工作树的已声明产物；区分存在变更、未见未提交变更、冲突、无法核验。运行页的「核对失败节点」先打开节点详情，不直接批量重跑。预览不发布、不补写成功回执，也不派发。确认使用绑定的证据，变化时先刷新。声明范围内被 Git 忽略的文件仍参与核验；有可核验声明但证据无法完整读取时，不允许单节点确认。无变更不代表没产物，发现文件也不代表验收通过。保留现有审批和整轮暂停/继续语义。用隔离 CLI 子进程和临时 Git 工作树核对写完文件后异常退出场景，不使用真实模型。
+
+### Lop 桌宠：提醒，不接管工作流
+
+- 右下角的 Lop 是应用内提醒入口，不是系统桌面浮窗。待办仍由全局待处理统一判定；调用失败有独立的只读摘要，点开跳到对应运行的事件流。不开工具、不重跑、不批准，也不读取供应商日志或密钥。
+- 快捷入口之外不重复弹系统通知，不把旧历史、暂停和无数据当作新失败。全屏或使用其他弹层时让出空间，减少动态效果下保留静态状态和按键操作。参考 [Windows 信息徽章](https://learn.microsoft.com/en-us/windows/apps/design/controls/info-badge)与 [Apple 动效指南](https://developer.apple.com/design/human-interface-guidelines/motion)。
+- 启动保留短暂展开的两条信号描线，手册入场保留单次细线。它们都不是进度、也不改变就绪时机。

@@ -1,0 +1,72 @@
+.lop-pet {
+  --lop-gap: 1.1rem;
+  position:fixed; right:var(--lop-gap); bottom:calc(var(--studio-bottom-nav,0px) + var(--lop-gap));
+  z-index:19; color:var(--color-ink); font-size:.8125rem;
+  -webkit-app-region:no-drag; pointer-events:none;
+}
+.lop-pet :is(button,a) { cursor:pointer; }
+.lop-pet :is(button,a):focus-visible { outline:2px solid var(--color-accent); outline-offset:2px; }
+.lop-pet [data-lop-trigger] {
+  display:grid; place-items:center; position:relative; pointer-events:auto;
+  width:3rem; height:3rem; border-radius:50%;
+}
+.lop-pet .agent-mood {
+  width:100%; height:100%; filter:drop-shadow(0 3px 4px #172c5129); color:#223756;
+}
+.lop-pet .agent-mood > path:first-child { fill:#f9fcff; stroke-width:1.35; }
+.lop-pet [data-lop-trigger] b {
+  position:absolute; top:-.16rem; right:-.18rem; min-width:1.24rem; height:1.24rem;
+  padding-inline:.18rem; border:2px solid white; background:#365e9c; color:white;
+  display:grid; place-items:center; font:650 .68rem/1 system-ui; border-radius:1rem;
+}
+.lop-pet [data-mood=failed] + b { background:#a53548; }
+.lop-pet [data-lop-panel],.lop-whisper:not(:empty) {
+  position:absolute; bottom:calc(100% + .42rem); right:0;
+  border:1px solid #d6e1f0; border-radius:1rem 1rem .35rem 1rem;
+  background:linear-gradient(155deg,#f6faff,#fff 56%); box-shadow:0 8px 28px #2742711c;
+  width:min(18rem,calc(100vw - 2 * var(--lop-gap))); overflow-wrap:anywhere;
+}
+.lop-whisper:not(:empty) {
+  width:max-content; max-width:min(17rem,calc(100vw - 2 * var(--lop-gap)));
+  padding:.62rem .85rem; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+}
+.lop-pet [data-lop-panel] {
+  max-height:min(24rem,calc(100dvh - var(--studio-bottom-nav,0px) - var(--studio-titlebar-height,0px) - 8rem));
+  overflow:auto; overscroll-behavior:contain; pointer-events:auto; padding:.55rem;
+}
+.lop-pet header,.lop-pet button[data-lop-jump] {
+  display:flex; gap:.5rem; align-items:center; padding:.35rem .5rem;
+}
+.lop-pet header { justify-content:space-between; }
+.lop-pet header button { padding:.32rem; border-radius:.45rem; }
+.lop-pet a { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; padding:.55rem .5rem; border-radius:.55rem; }
+.lop-pet a svg { grid-area:1/2/3/3; color:var(--color-muted); }
+.lop-pet :is(a,header button,button[data-lop-jump]):hover { background:#e9f2ff; }
+.lop-pet :is(a span,p) { font-size:.76rem; color:var(--color-muted); }
+.lop-pet a span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lop-pet p { margin:.5rem; }
+.lop-pet [data-lop-jump=failure] strong { color:var(--color-danger); }
+.lop-pet button[data-lop-jump] { width:100%; padding:.55rem .5rem; color:var(--color-accent); border-radius:.5rem; }
+body:has(dialog[open],[aria-modal=true]:not([hidden]),.studio-toast,.workflow-canvas[data-fullscreen=true],
+  input:focus,textarea:focus,select:focus,[contenteditable=true]:focus) .lop-pet { display:none; }
+body:has(.workflow-minimap,.react-flow__minimap,.workflow-selected-overlay) .lop-pet { bottom:calc(var(--studio-bottom-nav,0px) + 9rem); }
+@media (max-width:46rem),(max-height:34rem) {
+  .lop-pet { --lop-gap:.6rem; }
+  .lop-pet [data-lop-trigger] { width:2.45rem; height:2.45rem; }
+  .lop-whisper { display:none; }
+}
+@media (max-height:25rem) { .lop-pet { display:none; } }
+@media (prefers-reduced-motion:no-preference) {
+  .lop-pet [data-lop-trigger]:hover .agent-mood { transform:rotate(-7deg) translateY(-2px); }
+  .lop-pet [data-lop-panel],.lop-whisper:not(:empty) {
+    animation:lop-receive .2s cubic-bezier(.22,.8,.3,1); transform-origin:bottom right;
+  }
+  .lop-pet:has(.lop-whisper:not(:empty)) .agent-mood { animation:lop-call .5s ease-in-out; }
+  @keyframes lop-receive { from { opacity:0; transform:translateY(4px) scale(.96); } }
+  @keyframes lop-call { 35% { transform:translateY(-5px) rotate(-7deg); } 72% { transform:translateY(1px) scale(1.04,.96); } }
+}
+@media (forced-colors:active) {
+  .lop-pet .agent-mood > path:first-child { fill:Canvas; }
+  .lop-pet .agent-mood { color:CanvasText; }
+  .lop-pet [data-lop-panel] { background:Canvas; }
+}

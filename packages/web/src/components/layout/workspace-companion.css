@@ -113,7 +113,26 @@ dialog.dot-guide {
   .dot-guide nav { max-height:none; }
 }
 @media (prefers-reduced-motion:no-preference) {
-  .dot-guide[open] { animation:lop-enter .17s ease-out; }
-  .lop-page:not([hidden]) { animation:lop-enter .14s ease-out; }
-  @keyframes lop-enter { from { opacity:0; transform:translateY(4px); } }
+  .dot-guide[open] {
+    animation:lop-dock-in .24s cubic-bezier(.17,.75,.24,1);
+  }
+  .dot-guide[open] .dot-guide-head::after {
+    content:""; position:absolute; inset:auto 1rem 0; height:1px; pointer-events:none;
+    background:linear-gradient(90deg,transparent,#7299d2 24%,#4677b9 54%,transparent);
+    transform-origin:0 50%;
+    animation:lop-signal .36s ease-out both;
+  }
+  .dot-guide-head { position:relative; }
+  .lop-page:not([hidden]) { animation:lop-topic-in .16s ease-out; }
+  @keyframes lop-dock-in {
+    from { opacity:0; transform:translateY(7px) scale(.975); }
+  }
+  @keyframes lop-signal {
+    0% { opacity:0; transform:scaleX(.08); }
+    47% { opacity:.85; }
+    100% { opacity:0; transform:scaleX(1); }
+  }
+  @keyframes lop-topic-in {
+    from { opacity:0; transform:translateX(4px); }
+  }
 }
