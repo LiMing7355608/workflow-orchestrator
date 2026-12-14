@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { moveNavigationMarker } from './nav-motion';
 import { BrandMark } from './BrandMark';
-import { Inbox, Pin, Plus, Search, UserRound } from 'lucide-react';
+import { ChevronDown, Inbox, Pin, Plus, Search, UserRound } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { buttonStyles } from '../ui/Button';
 import { cn } from '../../lib/cn';
@@ -78,7 +78,24 @@ export function Sidebar({ openShortcuts, openInbox, inboxCount, runs, companion,
   const navRef = useRef<HTMLElement>(null);
   const [pinned, setPinned] = useState(readPins);
   const recent = useMemo(() => sidebarRuns(runs, pinned, pathname), [runs, pinned, pathname]);
+  const [folded, setFolded] = useState(false);
+  const pinnedIds = useMemo(() => new Set(pinned), [pinned]);
+  const fixedRuns = recent.filter(run => pinnedIds.has(run.id));
+  const others = recent.slice(fixedRuns.length);
+  const pendingFocus = useRef<string | null>(null);
+  const recentRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const id = pendingFocus.current;
+    pendingFocus.current = null;
+    if (id === null || !recentRef.current) return;
+    const buttons = recentRef.current.querySelectorAll<HTMLButtonElement>('button[data-run-pin]');
+    const target = Array.from(buttons).find(button => button.dataset.runPin === id);
+    // An older unpinned run might not fit among the four recent entries.
+    (target ?? recentRef.current.querySelector<HTMLButtonElement>('button'))?.focus();
+  }, [pinned]);
   function togglePin(id: string) {
+    pendingFocus.current = id;
+    if (!pinnedIds.has(id) || fixedRuns.length === 1) setFolded(false);
     const next = pinned.includes(id) ? pinned.filter((item) => item !== id) : [id, ...pinned];
     setPinned(next);
     try { sessionStorage.setItem(pinKey, JSON.stringify(next)); } catch { /* in-memory pins still work */ }
@@ -96,6 +113,25 @@ export function Sidebar({ openShortcuts, openInbox, inboxCount, runs, companion,
     previousMarker.current = marker;
   }, [section]);
   useLayoutEffect(() => () => flight.current?.cancel(), []);
+
+  function renderRun(run: WorkflowRunSummary) {
+    const to = '/runs/' + encodeURIComponent(run.id);
+    const [Icon, label] = recentStatus[run.status];
+    const fixed = pinnedIds.has(run.id);
+    const action = fixed ? '取消固定' : '在此窗口固定';
+    return <div key={run.id} className="studio-recent-entry">
+      <Link to={to} data-recent-state={run.status} title={run.title + ' · ' + label}
+        aria-label={run.title + ' · ' + label}
+        aria-current={pathname === to ? 'page' : undefined}>
+        <Icon size={14} strokeWidth={1.7} aria-hidden="true" />
+        <span>{run.title}</span>
+      </Link>
+      <button type="button" title={action + '：' + run.title} aria-label={action + '：' + run.title}
+        data-run-pin={run.id} data-pinned={fixed} onClick={() => togglePin(run.id)}>
+        <Pin size={13} aria-hidden="true" fill={fixed ? 'currentColor' : 'none'} />
+      </button>
+    </div>;
+  }
 
   return <aside id="studio-navigation" className="studio-sidebar">
     <div className="studio-rail-scroll">
@@ -136,26 +172,18 @@ export function Sidebar({ openShortcuts, openInbox, inboxCount, runs, companion,
           </Link>)}
         </div>)}
       </nav>
-      {recent.length > 0 && <nav className="studio-recent" aria-label="最近运行">
-        <p>最近运行</p>
-        {recent.map((run) => {
-          const to = '/runs/' + encodeURIComponent(run.id);
-          const [Icon, label] = recentStatus[run.status];
-          const fixed = pinned.includes(run.id);
-          const action = fixed ? '取消固定' : '在此窗口固定';
-          return <div key={run.id} className="studio-recent-entry">
-            <Link to={to} data-recent-state={run.status} title={run.title + ' · ' + label}
-              aria-label={run.title + ' · ' + label}
-              aria-current={pathname === to ? 'page' : undefined}>
-              <Icon size={14} strokeWidth={1.7} aria-hidden="true" />
-              <span>{run.title}</span>
-            </Link>
-            <button type="button" title={action + '：' + run.title} aria-label={action + '：' + run.title}
-              data-pinned={fixed} onClick={() => togglePin(run.id)}>
-              <Pin size={13} aria-hidden="true" fill={fixed ? 'currentColor' : 'none'} />
-            </button>
-          </div>;
-        })}
+      {recent.length > 0 && <nav ref={recentRef} className="studio-recent" aria-label="运行快捷访问">
+        {fixedRuns.length > 0 && <>
+          <button type="button" data-sidebar-pins="" aria-expanded={!folded}
+            aria-controls="sidebar-fixed-runs" onClick={() => setFolded(!folded)}>
+            本窗口固定 <span>{fixedRuns.length}</span>
+            <ChevronDown size={14} aria-hidden="true" />
+          </button>
+          <div id="sidebar-fixed-runs" hidden={folded}>{!folded && fixedRuns.map(renderRun)}</div>
+          {folded && fixedRuns.filter(run => pathname === '/runs/' + encodeURIComponent(run.id)).map(renderRun)}
+        </>}
+        {others.length > 0 && <p>最近运行</p>}
+        {others.map(renderRun)}
       </nav>}
     </div>
     <SidebarSession companion={companion} />

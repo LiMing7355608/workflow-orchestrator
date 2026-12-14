@@ -59,6 +59,24 @@ describe('application chrome', () => {
     expect(desktop).toContain('aria-label="新建运行"');
   });
 
+  it('separates window pins from recent runs and omits stale or absent entries', () => {
+    const runs = Array.from({ length: 7 }, (_, i) => ({ ...seedRuns[0]!, id: 'r' + i, updatedAt: String(i) }));
+    const render = () => renderToStaticMarkup(<StaticRouter location="/runs/r0">
+      <Sidebar runs={runs} openShortcuts={() => {}} />
+    </StaticRouter>);
+    try {
+      vi.stubGlobal('sessionStorage', { getItem: () => '["r0","r0","removed","r1"]' });
+      const markup = render();
+      expect(markup).toContain('aria-controls="sidebar-fixed-runs"');
+      expect(markup.match(/data-pinned="true"/g)).toHaveLength(2);
+      expect(markup.match(/href="\/runs\/r0"/g)).toHaveLength(1);
+      expect(markup.indexOf('data-run-pin="r1"')).toBeLessThan(markup.indexOf('>最近运行<'));
+      expect(markup).not.toContain('removed');
+      vi.stubGlobal('sessionStorage', { getItem: () => '["removed"]' });
+      expect(render()).not.toContain('data-sidebar-pins');
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('keeps pinned and current runs reachable without duplicating or reviving deleted records', () => {
     const runs = Array.from({ length: 7 }, (_, i) => ({ ...seedRuns[0]!, id: 'run-' + i, updatedAt: String(i) }));
     const rows = (pins: string[], path = '/') => sidebarRuns(runs, pins, path).map(run => run.id);
