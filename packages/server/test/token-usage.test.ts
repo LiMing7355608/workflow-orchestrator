@@ -8,7 +8,7 @@ import { RunStore } from '../src/store.js';
 import { CodeBuddyPublicStream } from '../src/runners/codebuddy.js';
 import { OpenCodePublicStream } from '../src/runners/spawn-public.js';
 import { HeadlessPublicStream } from '../src/runners/headless-public.js';
-import { collectTokens, deriveTokenUsage, httpTokens, openCodeTokens } from '../src/token-usage.js';
+import { collectTokens, deriveTokenUsage, queryTokenUsage, httpTokens, openCodeTokens } from '../src/token-usage.js';
 import { buildApp } from '../src/app.js';
 
 const at = '2026-12-11T08:00:00.000Z';
@@ -97,4 +97,19 @@ it('aggregates per-field usage over the full journal, not the display limit', ()
   expect(view.fields).toEqual({ input: { reported: 201, subtotal: 250 }, cacheRead: { reported: 201, subtotal: 4 } });
   expect(view.rows).toHaveLength(200);
   expect(view).toMatchObject({ total: 100, totalsReported: 1, tracked: 201 });
+});
+
+it('reads token payloads once per match even when the cursor has settled outside the filter', () => {
+  let reads = 0;
+  const events = Array.from({length:1000}, (_, i) => ev({...row, id:String(i),
+    get tokens() { reads++; return {input:0, total:Number.MAX_SAFE_INTEGER}; }
+  }));
+  events.push(ev({...row,id:'4',status:'completed',finishedAt:at}));
+  const result = queryTokenUsage(events,{status:'pending',after:'4',limit:2});
+  expect(result?.rows.map(r => r.id)).toEqual(['3','2']);
+  expect(result).toMatchObject({matched:999,start:996,end:997,next:'2',totalsReported:999,
+    fields:{input:{reported:999,subtotal:0}}});
+  expect(result?.total).toBeUndefined();
+  expect(reads).toBe(999);
+  expect(queryTokenUsage(events,{after:'missing',limit:1})).toBeNull();
 });
