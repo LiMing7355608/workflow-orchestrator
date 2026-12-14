@@ -342,7 +342,7 @@ function PanelSurface({
     : '给总控发消息…';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5">
+    <div className="run-modal-layer fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5">
       {/* 遮罩自己吞掉点击：浮层外的每一寸都是「关掉」，不是「点到背后的东西」 */}
       <div
         aria-hidden="true"
@@ -362,7 +362,7 @@ function PanelSurface({
         onClick={(event) => event.stopPropagation()}
         style={{
           width: 'min(1050px, 95vw)',
-          height: 'min(92dvh, 780px)',
+          height: 'min(92dvh, 780px, 100%)',
           // 与节点详情同一层抬升：其余面板靠边框分层，浮层需要一点影子把
           // 「盖在上面」这件事说清楚
           boxShadow: '0 24px 64px -32px rgba(31, 35, 40, 0.45)',

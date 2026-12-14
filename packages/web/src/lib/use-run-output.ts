@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { WorkflowEvent, WorkflowRunDetail } from '../types/workflow';
 import { subscribeRunEvents } from './api';
-import { afterNodeReset, mergeRunEvents, safeLiveEvent, visibleRunEvents } from './live-run-output';
+import { discardPriorNodeOutput, mergeRunEvents, safeLiveEvent, visibleRunEvents } from './live-run-output';
 
 /** Install the stream while the first snapshot is in flight. Batch UI updates,
  * never issue a full GET to display an output chunk. EventSource handles replay. */
@@ -16,24 +16,28 @@ export function useRunOutput(id:string|undefined,snapshot:WorkflowRunDetail|null
     let timer:number|undefined;
     let buffer:WorkflowEvent[]=[];
     let firstCheckpoint=true;
-    const resetAt=new Map<string,string>();
+    const resetIds = new Map<string, string>();
     const unsubscribe=subscribeRunEvents(p=>{
       if(p.reset){
-        firstCheckpoint=false; resetAt.clear(); setBorders(null); buffer=[];
+        firstCheckpoint=false; resetIds.clear(); setBorders(null); buffer=[];
         if(timer!==undefined)window.clearTimeout(timer);timer=undefined;
         setInvalidated(snapshotRef.current);setOverlay(null);fetchRef.current();return;
       }
       if(p.checkpoint && firstCheckpoint){firstCheckpoint=false;fetchRef.current();return;}
       if(p.runId!==id)return;
       if(p.raw?.type==='node.reset' && p.event?.nodeId){
-        const {nodeId,at}=p.event;
-        const border=resetAt.get(nodeId);
-        if(border && border>=at)return;
-        resetAt.set(nodeId,at);setBorders({id,times:new Map(resetAt)});buffer=afterNodeReset(buffer,nodeId,at);
-        setOverlay(old=>old?.id===id?{...old,rows:afterNodeReset(old.rows,nodeId,at)}:old);return;
+        const {nodeId, id: marker} = p.event;
+        if (resetIds.get(nodeId) === marker) return;
+        resetIds.set(nodeId, marker);
+        setBorders({id,times:new Map(resetIds)});
+        buffer = discardPriorNodeOutput(buffer, nodeId);
+        setOverlay(old => ({id, rows: mergeRunEvents(
+          old?.id===id ? discardPriorNodeOutput(old.rows,nodeId) : [], [p.event!],
+        )}));
+        return;
       }
       if(p.raw?.type!=='agent.output')return;
-      const event=safeLiveEvent(p.event);if(!event || (event.nodeId && (resetAt.get(event.nodeId)??'')>=event.at))return;
+      const event=safeLiveEvent(p.event);if(!event)return;
       buffer.push(event);
       if(timer===undefined)timer=window.setTimeout(()=>{
         const batch=buffer;buffer=[];timer=undefined;

@@ -465,20 +465,41 @@ describe('SSE 活动增量', () => {
       expect(first.data.event.message).toBe('one ');
       stream.abort();
       await emit('thinking', 'never stream');
+      await emit('text', '{"type":"reasoning","text":"private legacy"}');
+      await emit('text', '{"type":"thinking","text":"truncated private');
       await emit('summary', 'public summary');
       await emit('text', '\n two');
-      await store.emit({ type: 'agent.output', at: AT, runId, agentId: 'codex', kind: 'tool', chunk: '终端',
+      await store.emit({ type: 'agent.output', at: AT, runId, nodeId:'impl-a', agentId: 'codex', kind: 'tool', chunk: 'PRIVATE_ARGS',
         toolName: '终端', toolPhase: 'tool_completed', toolCallId: 'same-call' });
       const resumed = await open(retry.signal, first.cursor);
       const summary = await resumed();
       const second = await resumed();
       expect(summary.data.event.kind).toBe('summary');
       expect(second.data.event.message).toBe('\n two');
-      expect((await resumed()).data.event).toMatchObject({ kind: 'tool', toolPhase: 'tool_completed', toolCallId: 'same-call' });
+      const tool = await resumed();
+      expect(tool.data.event).toMatchObject({ kind:'tool', toolName:'终端', toolPhase:'tool_completed', toolCallId:'same-call' });
+      expect(tool.data.raw).toMatchObject({ type:'agent.output', nodeId:'impl-a', agentId:'codex', toolPhase:'tool_completed', toolCallId:'same-call' });
+      expect.soft(JSON.stringify(tool.data)).not.toContain('PRIVATE_ARGS');
       expect((await resumed()).data.checkpoint).toBe(true);
       const history = (await app.inject('/api/runs/' + runId + '/events')).json();
       expect(history.find((event: { message: string }) => event.message === 'one ').id).toBe(first.data.event.id);
       expect(history.find((event: { message: string }) => event.message === '\n two').id).toBe(second.data.event.id);
+      await store.emit({type:'node.started', runId, at:AT, nodeId:'impl-a'});
+      const output = {type:'agent.output', runId, at:AT, nodeId:'impl-a', agentId:'codex'} as const;
+      await store.emit({...output, kind:'thinking', chunk:'private detail'});
+      await store.emit({...output, kind:'text', chunk:'{"type":"thinking","text":"private legacy"}'});
+      await store.emit({...output, kind:'tool', toolName:'pwsh --token PRIVATE_CMD', chunk:'PRIVATE_ARGS'});
+      await store.emit({...output, kind:'text', chunk:'visible response'});
+      for (const suffix of ['', '/events', '/nodes/impl-a/events']) {
+        const response = await app.inject('/api/runs/' + runId + suffix);
+        expect(response.statusCode).toBe(200);
+        expect.soft(response.body, suffix).not.toMatch(/never stream|private legacy|private detail|truncated private|PRIVATE_ARGS|PRIVATE_CMD/);
+        expect(response.body).toContain('visible response');
+        const rows = suffix ? response.json() : response.json().events;
+        expect(rows.find((row: {toolCallId?:string}) => row.toolCallId==='same-call').id).toBe(tool.data.event.id);
+      }
+      // Display cleanup is not a rewrite of the local journal.
+      expect(store.eventsForRun(runId).some(e=>e.type==='agent.output' && e.chunk==='PRIVATE_ARGS')).toBe(true);
       const invalid = await open(old.signal, 'expired-epoch:1');
       expect((await invalid()).data).toMatchObject({ reset: true, reconnected: true });
     } finally {

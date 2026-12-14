@@ -68,3 +68,12 @@ it('uses run-scoped outcomes even when the timeline no longer contains those cal
   expect(view).toMatch(/失败调用<\/dt><dd data-issue="true">1<\/dd>/);
   expect(view).not.toContain('时间轴记录');
 });
+
+it('separates tool identifiers reused by different model calls', () => {
+  const entry={at:'2026-12-13T08:00:00Z',agent:'agent',nodeId:'x',type:'agent' as const,kind:'tool' as const,
+    message:'read',toolPhase:'tool_started' as const,toolCallId:'same-id'};
+  const html=renderToStaticMarkup(<MonitorMetrics calls={[]} available events={[
+    {...entry,id:'1',callId:'first'}, {...entry,id:'2',callId:'second'},
+  ]}/>);
+  expect(html).toMatch(/已观测工具调用<\/dt><dd>2<\/dd>/);
+});

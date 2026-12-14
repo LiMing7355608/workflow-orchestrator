@@ -12,6 +12,8 @@ describe('workspace loading feedback', () => {
     expect(html).toContain('alt="" aria-hidden="true"');
     expect(html).not.toContain('progressbar');
     expect(html).toContain(encodeURIComponent(workflowOrbitSvg));
+    expect(html).toContain('class="workspace-loading-mark"');
+    expect(html.match(/<img /g)).toHaveLength(2);
     expect(workflowOrbitSvg).toContain('prefers-reduced-motion:reduce');
     expect(workflowOrbitSvg).toContain('animation:none');
   });

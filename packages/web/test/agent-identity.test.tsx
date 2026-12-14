@@ -40,3 +40,23 @@ it('shares branded meeting cards and attributes a recorded call to its actual cl
     expect(html).toContain('gemini-fixture');
   }
 });
+
+it('decorates actual live work without losing the provider or using a second status point', () => {
+  const at='2026-12-13T08:03:13Z';
+  const room:MeetingView={id:'test',title:'回放',status:'running',updatedAt:at,round:1,agenda:'确认方案',
+    mode:'manual',workspaceRoot:'fixture',revision:1,turns:[],messages:[],host:{agentId:'codex'},
+    roles:[{name:'研发',responsibility:'核验',prompt:'',agentId:'claude'}]};
+  const call:AgentInterval={id:'a',agentId:'gemini',agentLabel:'Gemini',lane:'研发',role:'meeting',
+    runId:room.id,runTitle:room.title,title:'复核',status:'running',startedAt:at};
+  const markup=(calls:AgentInterval[])=>renderToStaticMarkup(<MeetingMembers room={room} intervals={calls} agents={seedAgents}
+    selected={null} onSelect={()=>{}}/>);
+  const live=markup([{...call,id:'b',status:'completed'},call]);
+  expect(live).toContain('data-mood="running"');
+  expect(live).toContain('正在处理');
+  expect(live).toContain('/logos/gemini.svg');
+  expect(live).not.toContain('meeting-member-dot');
+  const skipped=markup([{...call,status:'failed',skipped:true}]);
+  expect(skipped).toContain('已跳过');
+  expect(skipped).not.toContain('调用失败');
+  expect(skipped).not.toContain('data-mood="running"');
+});

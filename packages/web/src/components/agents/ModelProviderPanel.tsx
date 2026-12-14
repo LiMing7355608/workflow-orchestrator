@@ -3,11 +3,12 @@ import { providerPresets, settingsForPreset } from '../../lib/provider-presets';
 import { KeyRound, Radio, Plus, ExternalLink } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import './model-provider-settings.css';
-import { checkModelProvider, discoverModelProvider, fetchModelProviders, removeModelProvider, saveModelProvider } from '../../lib/api';
+import { checkModelProvider, discoverModelProvider, fetchModelProviders, removeModelProvider, saveModelProvider, setAgentEnabled } from '../../lib/api';
 import { useApiResource } from '../../lib/use-api';
 import type { ModelDirectory, ModelProvider, ModelProviderSettings } from '../../types/agent';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
+import { Toggle } from '../ui/Toggle';
 import { EmptyState } from '../ui/EmptyState';
 import { ConfirmDialog, Notice, PanelHeading } from '../ui/Workspace';
 
@@ -15,7 +16,7 @@ const empty: ModelProviderSettings = { label: '', protocol: 'openai', baseUrl: '
 const field = 'studio-control w-full text-xs';
 const label = 'block min-w-0 space-y-1.5 text-xs font-medium text-muted';
 const protocols = { openai: 'OpenAI Chat Completions', anthropic: 'Anthropic Messages' };
-type Action = 'read' | 'check' | 'save' | 'delete';
+type Action = 'read' | 'check' | 'save' | 'delete' | 'toggle';
 
 export function providerHost(value: string) {
   try { return new URL(value).host; } catch { return '地址不可读'; }
@@ -46,7 +47,7 @@ export function ModelProviderPanel() {
   function edit(profile?: ModelProvider) {
     setPresetLabel('');
     if (profile) {
-      const { hasKey: _hasKey, keyUnavailable: _keyUnavailable, ...settings } = profile;
+      const { enabled: _enabled, hasKey: _hasKey, keyUnavailable: _keyUnavailable, ...settings } = profile;
       setForm(settings);
     } else setForm({ ...empty });
     setSavedNotice('');
@@ -57,7 +58,22 @@ export function ModelProviderPanel() {
     setError('');
   }
 
-  async function action(kind: Action, id?: string) {
+  async function toggleProvider(id: string, enabled: boolean) {
+    if (pending || loading || source !== 'live') return;
+    setActionType('toggle');
+    setError('');
+    setSavedNotice('');
+    try {
+      await setAgentEnabled(id, enabled, 'api');
+      await reload();
+    } catch (failure) {
+      setError((failure as Error).message);
+    } finally {
+      setActionType(undefined);
+    }
+  }
+
+  async function action(kind: Exclude<Action, 'toggle'>, id?: string) {
     if (pending || kind !== 'delete' && !form) return;
     setActionType(kind);
     setError('');
@@ -83,7 +99,7 @@ export function ModelProviderPanel() {
         setChecked(await checkModelProvider(settings));
         return;
       }
-      reload();
+      await reload();
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
@@ -106,7 +122,7 @@ export function ModelProviderPanel() {
   return <Card className="provider-panel" data-provider-panel>
     <PanelHeading title={form ? (form.id ? '编辑接口' : '添加模型接口') : '模型接口'}
       detail={!form && source === 'live' ? profiles.length + ' 个已配置接口' : undefined}
-      actions={!form && <Button type="button" onClick={() => edit()} disabled={source !== 'live'} ref={originRef}>
+      actions={!form && <Button type="button" onClick={() => edit()} disabled={source !== 'live' || pending || loading} ref={originRef}>
         <Plus className="size-4" aria-hidden="true" />添加接口
       </Button>} />
     {savedNotice && <div className="tooling-confirmation"><Notice tone="success">{savedNotice}</Notice></div>}
@@ -129,6 +145,11 @@ export function ModelProviderPanel() {
             {profile.hasKey && <span title={profile.keyUnavailable ? "请通过原桌面账户打开，或恢复系统密钥保护" : "密钥已保存，不代表连接已验证"}><KeyRound className="size-3" aria-hidden="true" />{profile.keyUnavailable ? "密钥不可用" : "已存密钥"}</span>}
           </div>
           <div className="provider-row-actions">
+            {typeof profile.enabled === 'boolean'
+              ? <Toggle checked={profile.enabled} disabled={pending || loading} className="mr-2"
+                  label={(profile.enabled ? '停用接口 ' : '启用接口 ') + profile.label}
+                  onChange={next => void toggleProvider(profile.id, next)} />
+              : <span className="text-xs text-muted">启用状态未知</span>}
             <Button type="button" variant="secondary" size="sm" disabled={pending} aria-label={`编辑 ${profile.label}`} onClick={() => edit(profile)}>编辑</Button>
             <Button type="button" variant="ghost" size="sm" disabled={pending} aria-label={`移除 ${profile.label}`} onClick={() => setDeleting(profile.id)}>移除</Button>
           </div>

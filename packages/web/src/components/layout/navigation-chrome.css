@@ -2,26 +2,51 @@
    splitter still owns the rail width; mobile keeps six directly reachable links. */
 .studio-nav-group + .studio-nav-group { border-block-start:1px solid var(--color-line); padding-block-start:.85rem; }
 .studio-session-context { display:flex; align-items:center; justify-content:flex-end; gap:.85rem; min-width:0; }
-.studio-source-indicator,.studio-actor { display:inline-flex; align-items:center; gap:.36rem; color:var(--color-muted); font-size:.75rem; line-height:1.25; white-space:nowrap; }
-.studio-source-indicator { flex:none; }
-.studio-source-dot { width:.42rem; height:.42rem; border:1px solid currentColor; border-radius:50%; }
+.studio-sidebar { display:flex; flex-direction:column; }
+.studio-rail-scroll { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
+.studio-rail-session {
+  display:grid; flex:none; gap:.35rem; margin-inline:.8rem; padding:.78rem .6rem .95rem;
+  grid-template-columns:minmax(0,1fr); border-block-start:1px solid var(--color-line);
+}
+.studio-source-indicator,.studio-actor { display:inline-flex; align-items:center; min-width:0; gap:.45rem; white-space:nowrap; }
+.studio-actor { color:var(--color-ink); font-size:.82rem; font-weight:600; }
+.studio-actor > svg { flex:none; width:1rem; height:1rem; color:var(--color-muted); }
+.studio-source-indicator { font-size:.72rem; color:var(--color-muted); line-height:1.3; }
+.studio-source-dot { flex:none; margin-inline:.28rem; width:.44rem; height:.44rem; border:1px solid currentColor; border-radius:50%; }
 .studio-source-indicator[data-live="true"] .studio-source-dot { background:var(--color-success); border-color:var(--color-success); }
-.studio-actor { min-width:0; max-width:10rem; padding-inline-start:.85rem; border-inline-start:1px solid var(--color-line); }
-.studio-actor > svg { flex:none; width:.92rem; height:.92rem; }
-
+.studio-service-short { display:none; }
+.studio-recent-entry { display:grid; grid-template-columns:minmax(0,1fr) 1.75rem; align-items:center; min-width:0; }
+.studio-recent-entry > button { display:grid; place-items:center; width:1.75rem; height:1.75rem; border-radius:var(--radius-sm); color:var(--color-muted); }
+.studio-recent-entry > button:is(:hover,:focus-visible) { background:var(--color-accent-soft); color:var(--color-accent); }
+.studio-recent-entry > button[data-pinned=true] { color:var(--color-accent); }
+.studio-recent-entry :is(a,button):focus-visible { outline:2px solid var(--color-accent); outline-offset:-2px; }
+@media (hover:hover) and (forced-colors:none) {
+  .studio-recent-entry:not(:hover,:focus-within) > button[data-pinned=false] { opacity:.55; }
+}
+@media (40rem <= width < 68.75rem) {
+  .studio-rail-session { margin-inline:.3rem; padding:.6rem 0; }
+  .studio-actor,.studio-source-indicator { justify-content:center; font-size:.68rem; gap:.15rem; }
+  .studio-actor > svg { display:none; }
+  .studio-source-dot { margin-inline:0; }
+  .studio-service-full { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .studio-service-short { display:inline; }
+}
+@media (width < 40rem) {
+  .studio-shell.studio-shell { --studio-bottom-nav:calc(5.3rem + env(safe-area-inset-bottom)); }
+  .studio-rail-scroll { flex:none; order:1; }
+  .studio-rail-session { display:flex; justify-content:space-between; margin:0; padding:.25rem .85rem; border:0; }
+  .studio-rail-session :is(.studio-actor,.studio-source-indicator) { font-size:.7rem; }
+  .studio-rail-session .studio-source-indicator { flex:none; }
+}
 .studio-project-mark { width:2rem; height:2rem; flex:none; }
 @media (max-width:39.99rem) {
   .studio-nav-group + .studio-nav-group { border:0; padding:0; }
   .studio-nav .studio-nav-item { min-height:2.8rem; gap:.12rem; }
   .studio-nav .studio-nav-short { display:inline; font-size:.68rem; line-height:1.15; }
   .studio-session-context { gap:.5rem; }
-  .studio-actor { max-width:6rem; padding-inline-start:.5rem; }
 }
 @media (max-width:25rem) {
   .studio-session-context { gap:.35rem; }
-  .studio-actor { padding-inline-start:.35rem; max-width:4.1rem; }
-  .studio-actor svg { display:none; }
-  .studio-source-indicator,.studio-actor { font-size:.67rem; }
 }
 @media (forced-colors:active) {
   .studio-source-indicator[data-live="true"] .studio-source-dot { background:CanvasText; border-color:CanvasText; }

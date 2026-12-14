@@ -27,7 +27,7 @@
 .studio-shell .studio-nav-item[aria-current=page] { background: var(--color-accent-soft); color: var(--color-accent); }
 .studio-shell .studio-nav-item::before { background: currentColor; }
 .studio-shell .studio-nav-caption { text-transform: none; }
-.studio-shell .studio-recent > a { border-radius: var(--radius-md); }
+.studio-shell .studio-recent-entry > a { border-radius: var(--radius-md); }
 .studio-shell .studio-new-run { box-shadow: none; background-image: none; border-radius: var(--radius-md); }
 .studio-shell :is(.studio-button, .studio-control, .studio-search) { border-radius: var(--radius-md); }
 .studio-shell :is(.studio-dialog, .studio-popover, .run-context-panel, .meeting-shell, .monitor-atlas) { border-radius: var(--radius-studio-overlay); }

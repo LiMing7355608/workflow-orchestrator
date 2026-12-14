@@ -1,4 +1,3 @@
-import { RoundedSelect } from '../components/ui/RoundedSelect';
 import { ArrowUpRight, FileCheck2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -12,6 +11,7 @@ import { useApiResource, useLiveRefresh } from '../lib/use-api';
 import { usePageTitle } from '../lib/use-page-title';
 import type { MeetingSummary } from '../types/operations';
 import './tooling-surfaces.css';
+import './proposal-center.css';
 
 type ProposalFilter = '' | 'decide' | 'refresh' | 'draft' | 'report';
 
@@ -21,10 +21,10 @@ function groupOf(meeting: MeetingSummary): Exclude<ProposalFilter, ''> {
   return meeting.reportOutcome ? 'report' : 'draft';
 }
 const groups = [
-  { id: 'decide', title: '待你裁决', detail: '需要人工选择或确认' },
-  { id: 'refresh', title: '待更新', detail: '现有交付需重新核对' },
-  { id: 'draft', title: '未交付', detail: '已有提案，尚未生成报告' },
-  { id: 'report', title: '有交付', detail: '可查阅报告与复核结果' },
+  { id: 'decide', title: '待裁决' },
+  { id: 'refresh', title: '待更新' },
+  { id: 'draft', title: '未交付' },
+  { id: 'report', title: '有交付' },
 ] as const;
 
 export function ProposalEmpty({ filtered, onClear }: { filtered: boolean; onClear: () => void }) {
@@ -52,26 +52,22 @@ export function ProposalCenterPage() {
   const [status, setStatus] = useState<ProposalFilter>('');
   const search = query.trim().toLocaleLowerCase();
   const proposals = data.filter((meeting) => meeting.hasProposal || meeting.reportOutcome);
-  const visible = proposals.filter((meeting) => meeting.title.toLocaleLowerCase().includes(search) &&
-    (!status || groupOf(meeting) === status));
+  const matching = proposals.filter((meeting) => meeting.title.toLocaleLowerCase().includes(search));
+  const visible = matching.filter(meeting => !status || groupOf(meeting) === status);
+  const categories = [{ id: '', title: '全部方案' }, ...groups] as const;
 
   return <div className="studio-page max-w-[1150px]">
     <PageHeading title="方案中心" detail="查阅会议提案、人工裁决状态和已经保存的交付。" />
-    {source === 'live' && <section className="tooling-stat-grid mb-4" aria-label="方案处理状态">
-      {groups.map((item) => <button type="button" key={item.id} className="tooling-stat"
-        aria-pressed={status === item.id} onClick={() => setStatus(status === item.id ? '' : item.id)}>
-        <span className="tooling-stat-number">{proposals.filter((entry) => groupOf(entry) === item.id).length}</span>
-        <strong>{item.title}</strong><small>{item.detail}</small>
-      </button>)}
-    </section>}
     <Card>
-      <div className="studio-toolbar">
+      {source === 'live' && proposals.length > 0 && <div className="proposal-tools">
+        <div className="proposal-filters" role="group" aria-label="方案状态">
+          {categories.map(item => <button type="button" key={item.id}
+            aria-pressed={status === item.id} onClick={() => setStatus(item.id)}>
+            {item.title} <span>{item.id ? matching.filter(entry => groupOf(entry) === item.id).length : matching.length}</span>
+          </button>)}
+        </div>
         <SearchControl label="搜索提案所属会议" value={query} onChange={setQuery} />
-        <RoundedSelect className="studio-control text-xs" aria-label="方案状态" value={status} onChange={(event) => setStatus(event.target.value as ProposalFilter)}>
-          <option value="">全部方案</option>{groups.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
-        </RoundedSelect>
-        <span className="ml-auto text-xs tabular-nums text-muted">{visible.length} 场会议</span>
-      </div>
+      </div>}
       {loading && !data.length ? <div className="p-3"><Notice tone="loading">正在读取方案…</Notice></div> :
         source !== 'live' ? <div className="p-4"><Notice tone="warning">暂时无法读取方案。<Button size="sm" variant="ghost" onClick={reload}>重试</Button></Notice></div> :
         !visible.length ? <ProposalEmpty filtered={proposals.length > 0} onClear={() => { setQuery(''); setStatus(''); }} /> :

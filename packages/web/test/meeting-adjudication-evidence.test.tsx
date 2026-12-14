@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { ConfirmDialog } from '../src/components/ui/Workspace';
 import { MeetingAdjudication } from '../src/components/meetings/MeetingAdjudication';
 import { adjudicationRecords } from '../src/components/meetings/decision-desk';
 import type { FocusedMeetingReview, MeetingAdjudication as Batch, MeetingView } from '../src/types/operations';
@@ -57,5 +58,27 @@ describe('人工裁决的依据入口', () => {
     expect(html).toContain('仅有原始议题，尚无补充材料。');
     expect(html).not.toContain('查看依据 ·');
     expect(html).not.toContain('至少要保留专辑草稿');
+  });
+});
+
+describe('会议中的操作层级', () => {
+  it('只在多题时提供未答定位，并保留每个输入框的题名', () => {
+    expect(render({ focused })).not.toContain('定位未答题');
+    const questions = [question, { ...question, id: 'q2', title: '下一项' }];
+    const html = renderToStaticMarkup(<MeetingAdjudication room={{ focused, adjudications: [{ ...batch, questions }] } as MeetingView}
+      busy={false} clarifying={false} onClarify={() => {}} onSaved={() => {}} />);
+    expect(html).toContain('定位未答题');
+    expect(html).toContain('aria-controls="adjudication-q"');
+    expect(html).toContain('for="adjudication-q2"');
+    expect(html).toContain('id="adjudication-q2"');
+    expect(html).toContain('下一项');
+  });
+
+  it('草案确认使用主色，删除确认保留危险色', () => {
+    const dialog = (confirmVariant?: 'primary') => renderToStaticMarkup(
+      <ConfirmDialog open title="核对" action="确认" onCancel={() => {}} onConfirm={() => {}} confirmVariant={confirmVariant}>内容</ConfirmDialog>);
+    expect(dialog()).toContain('bg-danger');
+    expect(dialog('primary')).toContain('bg-primary');
+    expect(dialog('primary')).not.toContain('bg-danger');
   });
 });

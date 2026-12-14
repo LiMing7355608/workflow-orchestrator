@@ -47,7 +47,7 @@ it('atomically migrates and reloads a desktop key; no API ciphertext or key copy
     expect((await readdir(data)).filter(file => file.startsWith('model-providers'))).toEqual(['model-providers.json']);
     const response = await app.inject('/api/model-providers');
     expect(response.headers['cache-control']).toBe('no-store');
-    expect(response.json()).toEqual([{ ...sample, hasKey: true }]);
+    expect(response.json()).toEqual([{ ...sample, hasKey: true, enabled: true }]);
     expect(response.body).not.toContain(protectedApiKey);
     expect(response.body).not.toContain(secret);
     const reloaded = new ModelProviders(data, protector);

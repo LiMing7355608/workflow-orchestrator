@@ -143,8 +143,10 @@ export interface ModelProvider {
   maxOutputTokens?: number;
   streaming?: boolean;
   reasoning?: { format: 'openai' | 'deepseek' | 'anthropic' | 'toggle'; levels: string[] };
+  /** 调度开关独立于接口配置，不随编辑提交。 */
+  enabled?: boolean;
   hasKey: boolean;
   keyUnavailable?: boolean;
 }
 
-export type ModelProviderSettings = Omit<ModelProvider, 'hasKey' | 'keyUnavailable' | 'id'> & { id?: string; apiKey?: string };
+export type ModelProviderSettings = Omit<ModelProvider, 'enabled' | 'hasKey' | 'keyUnavailable' | 'id'> & { id?: string; apiKey?: string };

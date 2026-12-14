@@ -12,6 +12,25 @@ const groups = [
   { effect: 'preserve', label: '保持不变', detail: '不修改这些节点的现有状态。', tone: 'bg-subtle' },
 ] as const;
 
+type ArtifactCheck = NonNullable<NodeRetryPreview['interruptedArtifacts']>;
+
+export function InterruptedArtifactSummary({ evidence }: { evidence: ArtifactCheck }) {
+  const { status, count } = evidence;
+  const changes = typeof count === 'number' && Number.isSafeInteger(count) && count > 0
+    ? ' ' + count + ' 项未提交变更' : '未提交变更';
+  const [finding, guidance] = {
+    changes: ['声明范围内发现' + changes, '先检查工作区差异，确认是否已有本轮产物，避免重跑覆盖文件。'],
+    clean: ['声明范围内未发现未提交变更', '文件可能已经提交。请对照提交记录与任务要求，再决定是否重跑。'],
+    conflict: ['工作区归属不明或存在冲突', '先确认工作区属于本次任务并处理冲突，再刷新核验结果。'],
+    unavailable: ['暂时无法核验', '请检查工作区是否可访问，再刷新。无法读取不代表没有产物。'],
+  }[status] ?? ['核验状态未知', '请先手动检查工作区。'];
+  return <section className="mt-3 rounded-xl border border-border px-3 py-2.5 text-xs" aria-label="中断后产物核验" data-interrupted-artifacts={status}>
+    <h3 className="font-semibold">中断后产物核验</h3>
+    <p role="status" className="!my-1.5 text-xs"><strong>{finding}。</strong>{guidance}</p>
+    <div className="leading-5 text-muted">只检查任务声明范围内的文件。文件存在不代表内容正确，也不代表已通过验收。</div>
+  </section>;
+}
+
 export function RetryExecutionSummary({execution}: {execution:NonNullable<NodeRetryPreview['execution']>}) {
   const {previous,current,inputs}=execution;
   const labels={same:'一致',changed:'已变化',unknown:'无法比较'};
@@ -156,7 +175,7 @@ export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled, reset 
   }
 
   async function submit() {
-    if (!preview?.allowed || loading || posting.current || preview.nodeId !== nodeId) return;
+    if (disabled || !preview?.allowed || loading || posting.current || preview.nodeId !== nodeId) return;
     posting.current = true;
     setSubmitting(true);
     setError(undefined);
@@ -203,15 +222,16 @@ export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled, reset 
       {loading && <p role="status" className="!mb-1 text-xs">正在读取影响范围…</p>}
       {error && <p role="alert" className="!mb-1 !text-danger text-xs">{error}</p>}
       {preview && !preview.allowed && <p role="status" className="!mb-1 !text-warning text-xs">{preview.blockReason || '当前状态不能'+action+'。'}</p>}
+      {!reset && preview?.interruptedArtifacts && <InterruptedArtifactSummary evidence={preview.interruptedArtifacts} />}
       {!reset && preview?.execution && <RetryExecutionSummary execution={preview.execution} />}
       {preview && <RetryScopeSummary preview={preview} />}
       <div className="studio-actions mt-4 justify-end">
         <Button size="sm" variant="secondary" autoFocus onClick={close} disabled={submitting}>返回</Button>
-        {(!preview || !preview.allowed) && !loading &&
+        {(!preview || !preview.allowed || (!reset && preview.interruptedArtifacts)) && !loading &&
           <Button size="sm" variant="secondary" onClick={() => void refresh()} disabled={submitting}>
-            刷新范围<ArrowRight className="size-3" aria-hidden="true" />
+            {!reset && preview?.interruptedArtifacts ? '刷新核验' : '刷新范围'}<ArrowRight className="size-3" aria-hidden="true" />
           </Button>}
-        {preview?.allowed && <Button size="sm" variant={reset?'danger':'primary'} onClick={() => void submit()} disabled={submitting || loading}>
+        {preview?.allowed && <Button size="sm" variant={reset?'danger':'primary'} onClick={() => void submit()} disabled={disabled || submitting || loading}>
           {reset?<RotateCcw className="size-3" aria-hidden="true" />:<Play className="size-3" aria-hidden="true" />}{submitting ? '正在处理…' : reset ? '确认重置' : '确认重跑此节点'}
         </Button>}
       </div>

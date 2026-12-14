@@ -35,7 +35,7 @@ export function inboxEntries(runs:WorkflowRunSummary[],details:Record<string,Wor
    const state=artifactEvidenceState(n,r.artifactGate,r.artifactExpectation);
    if(state!=='failed'&&state!=='unavailable')continue;
    const check=n.verification.checks.find(item=>item.status!=='passed'&&item.blocking!==false);
-   entries.push({id:'acceptance:'+r.id+':'+n.id,kind:'acceptance',title:n.title,evidence:r.title+' · '+(check?(check.path+'：'+check.reason):state==='failed'?'已配置的检查未通过。':'未取得足够证据。'),href:link,at:n.verification.at});
+   entries.push({id:'acceptance:'+r.id+':'+n.id,kind:'acceptance',title:n.title,evidence:r.title+' · '+(check?(check.path+'：'+check.reason):state==='failed'?'已配置的检查未通过。':'未取得足够证据。'),href:link+'&section=delivery',at:n.verification.at});
   }
  }
  return entries.sort((a,b)=>b.at.localeCompare(a.at)||a.id.localeCompare(b.id));

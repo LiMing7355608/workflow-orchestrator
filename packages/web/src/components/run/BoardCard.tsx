@@ -1,5 +1,4 @@
 import {
-  GitBranch,
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
@@ -24,6 +23,7 @@ export function BoardCard({ card, selected, onSelect }: BoardCardProps) {
     <button
       type="button"
       aria-haspopup="dialog"
+      data-board-task={card.implement.id}
       onClick={() => onSelect(card.focusNode.id)}
       className={cn(
         'w-full rounded-lg border bg-surface p-3 text-left transition-colors duration-150 motion-reduce:transition-none',
@@ -33,10 +33,10 @@ export function BoardCard({ card, selected, onSelect }: BoardCardProps) {
       )}
     >
       <div className="flex items-start justify-between gap-2">
-        <p className="min-w-0 text-[12px] font-medium leading-4 text-ink">
+        <p className="min-w-0 text-[13px] font-semibold leading-5 text-ink [overflow-wrap:anywhere]">
           {card.implement.title}
         </p>
-        <Badge tone={statusMeta.tone} dot>
+        <Badge tone={statusMeta.tone} className="shrink-0 whitespace-nowrap">
           {statusMeta.label}
         </Badge>
       </div>
@@ -44,19 +44,12 @@ export function BoardCard({ card, selected, onSelect }: BoardCardProps) {
       <AgentChip
         agentId={card.implement.agentId}
         label={card.implement.agent}
-        className="mt-1 text-[10px] text-muted"
+        className="mt-1 max-w-full text-[11px] text-muted"
         iconClassName="h-3 w-3"
       />
 
-      <div className="mt-2 flex items-center gap-1.5 text-[10px] text-passive">
-        <GitBranch className="h-3 w-3 shrink-0" strokeWidth={1.8} />
-        <span className="truncate font-mono">
-          node/{card.implement.id}
-        </span>
-      </div>
-
       <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-passive">
-        <span className="truncate font-mono">
+        <span className="truncate font-mono" title={card.implement.files[0]}>
           {card.implement.files[0] ?? '无独占文件'}
         </span>
         <span className="shrink-0 tabular-nums">

@@ -1,0 +1,119 @@
+.workspace-companion {
+  display:inline-flex; align-items:center; justify-content:center; flex:none; gap:.2rem;
+  min-width:2.25rem; min-height:2.25rem; padding-inline:.25rem; border-radius:.8rem;
+  color:var(--color-ink); cursor:pointer; line-height:1; -webkit-app-region:no-drag;
+}
+.workspace-companion:is(:hover,:focus-visible) { background:var(--color-subtle); }
+.workspace-companion:focus-visible { outline:2px solid var(--color-accent); outline-offset:-2px; }
+.companion-face { display:grid; place-items:center; transform-origin:50% 75%; }
+.companion-face .agent-mood { width:1.72rem; height:1.72rem; }
+.companion-count {
+  font-size:.75rem; font-weight:500; color:var(--color-muted); white-space:nowrap;
+  padding-inline-end:.35rem; font-variant-numeric:tabular-nums;
+}
+@media (max-width:36rem) { .companion-count { display:none; } }
+@media (prefers-reduced-motion:no-preference) {
+  .workspace-companion:is(:hover,:focus-visible) .companion-face { animation:companion-nod .55s ease-in-out; }
+  .workspace-companion:active .companion-face { scale:.91; }
+  .workspace-companion:is(:hover,:focus-visible) .agent-mood[data-mood=idle] .agent-mood-eyes {
+    transform-box:fill-box; transform-origin:center; animation:companion-blink .48s ease-in-out 1;
+  }
+  @keyframes companion-blink {
+    0%,35%,74%,100% { transform:none; }
+    55% { transform:scaleY(.1); }
+  }
+  .companion-face .agent-mood[data-mood=running] .agent-mood-eyes {
+    animation:companion-look 3.6s ease-in-out 2;
+  }
+  @keyframes companion-look {
+    0%,12%,20%,100% { transform:none; }
+    16% { transform:scaleY(.1); }
+    43%,65% { transform:translateX(1.4px); }
+  }
+  @keyframes companion-nod {
+    0%,100% { transform:none; }
+    22% { transform:scale(1.04,.94); }
+    55% { transform:translateY(-2px) rotate(10deg); }
+    82% { transform:rotate(-4deg); }
+  }
+}
+dialog.dot-guide {
+  position:fixed; inset:0; margin:auto; padding:0; width:min(50rem,94vw);
+  height:min(35rem,calc(100dvh - 6rem)); max-height:calc(100dvh - 6rem); overflow:hidden;
+  background:white; color:var(--color-ink); border:1px solid var(--color-line);
+  border-radius:1.15rem; box-shadow:0 18px 65px #23345330,0 3px 10px #2334530d;
+  font-size:.875rem; font-weight:400; text-align:left; white-space:normal; line-height:1.55;
+  -webkit-app-region:no-drag;
+}
+.dot-guide[open] { display:flex; flex-direction:column; }
+.dot-guide::backdrop { background:#20345929; backdrop-filter:blur(3px); }
+.dot-guide-head,.dot-guide-head h2,.dot-guide a,.dot-guide button,.dot-guide nav,.lop-page-title {
+  display:flex; align-items:center; gap:.6rem;
+}
+.dot-guide-head,.lop-page-title { justify-content:space-between; }
+.dot-guide-head { padding:.75rem 1.15rem .75rem 1.4rem; border-bottom:1px solid var(--color-line); }
+.dot-guide-head h2 { font-size:1rem; font-weight:650; }
+.dot-guide-head .agent-mood { width:1.65rem; height:1.65rem; }
+.dot-guide-head button { padding:.5rem; border-radius:.6rem; }
+.lop-reader { display:grid; grid-template-columns:11.5rem minmax(0,1fr); flex:1; min-height:0; }
+.lop-index,.lop-page { overflow:auto; overscroll-behavior:contain; }
+.lop-index {
+  background:linear-gradient(150deg,#f1f5fc,#f8fafd); border-right:1px solid var(--color-line); padding:1.25rem .75rem;
+}
+.lop-index select,.lop-page[hidden] { display:none; }
+.lop-index button {
+  width:100%; margin-bottom:.3rem; padding:.7rem .85rem; border-radius:.6rem; color:#475975; font-weight:500;
+}
+.lop-index button[aria-selected=true] {
+  background:white; color:#234f92; font-weight:650; box-shadow:0 1px 4px #2d4d8020,inset 0 0 0 1px #d8e4f6;
+}
+.lop-page { padding:1.4rem 1.7rem; overflow-wrap:anywhere; }
+.lop-page-title { flex-wrap:wrap; margin-bottom:1.1rem; }
+.lop-page-title h3 { font-size:1.2rem; font-weight:650; }
+.lop-page-title a { background:#2b538a; color:white; padding:.48rem .8rem; border-radius:.55rem; font-size:.82rem; font-weight:550; }
+.lop-page-title a:hover { background:#1f4375; }
+.lop-page ol { counter-reset:step; list-style:none; }
+.lop-page li { position:relative; padding-left:2.1rem; margin-bottom:.9rem; counter-increment:step; }
+.lop-page li::before {
+  content:counter(step); position:absolute; top:.02rem; left:0; width:1.38rem; height:1.38rem;
+  display:grid; place-items:center; background:#edf3ff; color:#325c97; font-size:.76rem; font-weight:650; border-radius:50%;
+}
+.lop-page strong { font-weight:620; }
+.lop-page p { margin-top:.15rem; color:#4c5e78; }
+.lop-page .lop-note { display:flex; gap:.55rem; padding-top:.8rem; border-top:1px solid var(--color-line); font-size:.81rem; }
+.lop-note svg { flex:none; margin-top:.1rem; color:#45699d; }
+.dot-guide nav {
+  flex-wrap:wrap; gap:.25rem; border-top:1px solid var(--color-line); padding:.6rem 1.3rem;
+  font-size:.81rem; max-height:25%; overflow:auto; flex:none;
+}
+.dot-guide nav span { color:var(--color-muted); margin-right:.5rem; }
+.dot-guide nav > :is(a,button) {
+  display:block; max-width:min(100%,22rem); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  border-radius:.45rem; padding:.4rem .6rem; font-weight:500; color:#295594;
+}
+.dot-guide [role=status] { font-size:.8rem; color:#994223; padding:0 1.4rem .55rem; }
+.dot-guide button:enabled,.dot-guide select { cursor:pointer; }
+.dot-guide button:enabled:hover:not([aria-selected=true]),.dot-guide nav a:hover { background:#e8effb; }
+.dot-guide :focus-visible { outline:2px solid var(--color-accent); outline-offset:-2px; }
+@media (max-width:43rem) {
+  .dot-guide-head { padding:.45rem .8rem .45rem 1rem; }
+  .lop-reader { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+  .lop-index { padding:.6rem 1rem; border-right:0; }
+  .lop-index [role=tablist] { display:none; }
+  .lop-index select { display:block; padding:.35rem .5rem; width:100%; background:white; border:1px solid #d4dfef; border-radius:.45rem; }
+  .lop-page { padding:.9rem 1rem; }
+  .lop-page-title h3 { font-size:1.05rem; }
+  .dot-guide nav { padding:.4rem .65rem; }
+  .dot-guide nav span { display:none; }
+}
+@media (max-height:28rem) {
+  dialog.dot-guide { overflow:auto; }
+  .lop-reader { flex:none; }
+  .lop-page,.lop-index { overflow:visible; }
+  .dot-guide nav { max-height:none; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .dot-guide[open] { animation:lop-enter .17s ease-out; }
+  .lop-page:not([hidden]) { animation:lop-enter .14s ease-out; }
+  @keyframes lop-enter { from { opacity:0; transform:translateY(4px); } }
+}

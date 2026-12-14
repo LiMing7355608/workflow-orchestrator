@@ -853,8 +853,7 @@ export function NewRunPage() {
             {templates.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.nodeCount} 个节点</option>)}
           </RoundedSelect>
         </label>
-        <p className="entry-template-hint text-xs text-muted">{template ? '只复用任务、依赖和验收条件。请为本次运行重新选目录、确认角色，再核对草案。'
-          : '可从已完成的运行详情另存模板，在这里开启下一次运行。'}</p>
+        {!templateId && <p className="mt-2 text-xs text-muted">可从已完成的运行详情另存模板。</p>}
         {templateId && <TemplatePreview preview={templatePreview} reload={reloadTemplatePreview} />}
       </div></details>}
 

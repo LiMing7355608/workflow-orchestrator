@@ -1,3 +1,4 @@
+import { ReasoningStrength } from './ReasoningBadge';
 import { RoundedSelect } from '../ui/RoundedSelect';
 import { Check, ChevronDown, CircleHelp, Loader2, RefreshCw } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -50,6 +51,7 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
   const modelId = catalog?.forModel === value ? directory?.selectedModel ?? value : value;
   const selected = directory?.models.find((model) => model.id === modelId);
   const depths = (selected ?? directory?.models.find((model) => !value && model.id === defaultModel))?.reasoning?.levels ?? [];
+  const selectedDepth = depths.find(({ id }) => id === reasoning?.value)?.id;
   const filter = query.trim().toLocaleLowerCase();
   const matching = directory?.models.filter((model) =>
     [model.name, modelLabel(model.id), model.group].some((word) => word?.toLocaleLowerCase().includes(filter)),
@@ -163,9 +165,9 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
       </p>}
     </div>}
     {reasoning && (depths.length > 0 ? <label className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg bg-subtle px-2.5 py-1.5">
-      <span className="text-xs font-medium text-muted">思考深度</span>
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted"><ReasoningStrength level={selectedDepth} />思考深度</span>
       <RoundedSelect aria-label={label + '思考深度'} className="studio-control studio-control-small max-w-full" disabled={disabled}
-        value={depths.some(({ id }) => id === reasoning.value) ? reasoning.value : ''}
+        value={selectedDepth ?? ''}
         onChange={(event) => reasoning.onChange(event.target.value || undefined)}>
         <option value="">自动调度</option>
         {depths.map((option) => <option key={option.id} value={option.id}>{option.label} · {option.id}</option>)}

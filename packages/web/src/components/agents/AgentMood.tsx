@@ -1,0 +1,34 @@
+import { useEffect, useRef } from 'react';
+import './agent-mood.css';
+
+type Mood = 'idle' | 'running' | 'completed' | 'waiting' | 'failed' | 'pending' | 'interrupted';
+
+/** An accent beside a text status, never the provider identity or the only state signal. */
+export function AgentMood({ state }: { state: Mood }) {
+  // React only to a live handoff. Opening a finished run must not replay the celebration.
+  const face = useRef<SVGSVGElement>(null);
+  const previous = useRef(state);
+  useEffect(() => {
+    const element = face.current;
+    const wasRunning = previous.current === 'running';
+    previous.current = state;
+    if (!element || !wasRunning || (state !== 'completed' && state !== 'waiting')) return;
+    element.dataset.arrival = state;
+    return () => { delete element.dataset.arrival; };
+  }, [state]);
+  const quiet = state === 'pending' || state === 'interrupted';
+  return <svg ref={face} aria-hidden="true" focusable="false" viewBox="0 0 28 24" width="20" height="20"
+    fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
+    className="agent-mood" data-mood={state}>
+    <path d="M14 3Q12.8 1 11 3Q6.6 1.9 6.4 6Q2.2 6.7 3.2 10.9Q.9 14 3.5 17Q4.3 17.2 5.9 19Q8.6 22.9 12 20Q14 18.4 16 20Q19.4 22.9 22.1 19Q23.7 17.2 24.5 17Q27.1 14 24.8 10.9Q25.8 6.7 21.6 6Q21.4 1.9 17 3Q15.2 1 14 3Z" />
+    <g className="agent-mood-eyes">
+      {quiet ? <path d="M8.8 12h2.4m5.6 0h2.4" /> : state === 'completed'
+        ? <path d="M8.5 12q1.5-2.6 3 0m5 0q1.5-2.6 3 0" />
+        : <g fill="currentColor" stroke="none">
+          <circle cx="10" cy="11.7" r="1.1" /><circle cx="18" cy="11.7" r="1.1" />
+        </g>}
+    </g>
+    {state === 'waiting' ? <circle cx="14" cy="15" r=".8" strokeWidth="1.2" />
+      : <path d={state === 'failed' ? 'M12.7 15.5q1.3-1.6 2.6 0' : quiet ? 'M13 15h2' : 'M12.7 14.5q1.3 1.8 2.6 0'} strokeWidth="1.4" />}
+  </svg>;
+}

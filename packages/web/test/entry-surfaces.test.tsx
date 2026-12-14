@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HomePage } from '../src/pages/HomePage';
 import { NewRunPage } from '../src/pages/NewRunPage';
 import { RunRecordsPage } from '../src/pages/RunRecordsPage';
+import { RecentRunItem } from '../src/components/home/RecentRunItem';
+import { RunRecordRow } from '../src/components/runs/RunRecordRow';
 import { seedRuns } from '../src/data/seed';
 
 const fixture = vi.hoisted(() => ({ empty: false, offline: false }));
@@ -36,8 +38,20 @@ describe('entry surfaces', () => {
     fixture.empty = true;
     const records = renderToStaticMarkup(<StaticRouter location="/runs"><RunRecordsPage /></StaticRouter>);
     expect(records).toContain('还没有运行记录');
+    expect(records).not.toContain('record-labels');
     expect(records).not.toContain('清除筛选');
     expect(records).toContain('href="/new"');
+  });
+
+  it('keeps compact and expanded records consistent about failure stage and recovery', () => {
+    const failed = { ...seedRuns[0]!, status: 'failed' as const, nodeCount: 4 };
+    for (const Item of [RecentRunItem, RunRecordRow]) {
+      const render = (run: typeof seedRuns[number]) =>
+        renderToStaticMarkup(<StaticRouter><Item run={run} /></StaticRouter>);
+      expect(render(failed)).toContain('执行受阻');
+      expect(render({ ...failed, nodeCount: 0 })).toContain('拆解失败');
+      expect(render({ ...failed, recoveryIssue: { kind: 'inconsistent-completion', eventNumber: 1 } })).toContain('恢复待核验');
+    }
   });
 
   it('keeps first-load failure separate from a known empty workspace', () => {

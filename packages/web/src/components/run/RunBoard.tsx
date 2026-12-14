@@ -20,7 +20,7 @@ export function RunBoard({
   return (
     <div className="run-board-surface workspace-scroll h-full p-3 sm:p-4" role="region" aria-label="任务泳道滚动区域" tabIndex={0}>
       <header className="mb-3"><h2 className="text-base font-semibold tracking-tight text-ink">任务泳道</h2>
-        <p className="mt-0.5 text-xs text-muted">按当前环节查看实现任务；选择卡片，打开对应节点的记录。</p>
+        <p className="mt-0.5 text-xs text-muted">按实现任务分组，点开卡片查看当前环节。</p>
       </header>
       <div className="run-lanes">
         {columns.map((column) => (
@@ -28,7 +28,7 @@ export function RunBoard({
             key={column.key}
             className="run-lane flex flex-col" data-attention={column.key === 'needs_you' && column.cards.length > 0}
           >
-            <div className="border-b border-line px-3 py-2.5">
+            <header className="border-b border-line px-3 py-2.5">
               <div className="flex items-center gap-2">
                 <span
                   className={cn('h-1.5 w-1.5 rounded-full', column.dot)}
@@ -40,10 +40,10 @@ export function RunBoard({
                   {column.cards.length}
                 </span>
               </div>
-              <p className="mt-1 text-[10px] text-passive">
+              <p className="mt-1 text-[11px] text-muted">
                 {column.description}
               </p>
-            </div>
+            </header>
 
             <div className="flex-1 space-y-2 p-2">
               {column.cards.length > 0 ? (

@@ -111,7 +111,7 @@
   #studio-navigation .studio-nav-item { font-size:14px; }
   #studio-navigation .studio-recent { min-width:0; }
   #studio-navigation .studio-recent > p { padding-block-start:12px; border-top:1px solid var(--color-line); }
-  #studio-navigation .studio-recent > a { min-width:0; font-size:13px; }
+  #studio-navigation .studio-recent-entry > a { min-width:0; font-size:13px; }
   #studio-navigation [data-recent-state=running] svg { color:var(--color-accent); }
   #studio-navigation [data-recent-state=failed] svg { color:var(--color-danger); }
   #studio-navigation [data-recent-state=waiting_for_boss] svg { color:var(--color-warning); }

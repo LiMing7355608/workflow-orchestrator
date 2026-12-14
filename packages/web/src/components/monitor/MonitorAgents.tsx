@@ -50,7 +50,7 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onTime
               <span title={model}>{model || (currentCall ? '模型未记录' : '等待模型调用')}</span>
               <ReasoningBadge value={currentCall?.reasoning} />
             </span>
-            <MonitorStatus state={state} label={agent.stageLabel} />
+            <MonitorStatus face state={state} label={agent.stageLabel} />
             <MessageCircle className="monitor-agent-open" aria-hidden="true" />
           </button>
           {onTimeline && agent.calls.length > 0 && <button type="button" className="monitor-trace-link"

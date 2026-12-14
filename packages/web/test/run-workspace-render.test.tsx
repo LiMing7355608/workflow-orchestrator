@@ -64,3 +64,27 @@ it('uses the shared secondary button for expanding meeting disputes', () => {
   expect(html).toMatch(/<button[^>]*class="[^"]*studio-button[^"]*"[^>]*>查看全部 5 项/);
   expect(html).not.toContain('争议 4');
 });
+
+it('renders public stream controls and merges only adjacent public fragments from the same call', () => {
+  const frame = { at: '2026-12-01T12:00:00Z', type: 'agent' as const, kind: 'text' as const, agent: 'cli', callId: 'one' };
+  const html = renderToStaticMarkup(<EventStream events={[
+    { ...frame, id: '1', message: '开始' },
+    { ...frame, id: '2', message: '检查' },
+    { ...frame, id: '3', callId: 'two', message: '已验证' },
+    { ...frame, id: '4', kind: 'thinking', message: '不应展示的内部片段' },
+  ]} />);
+  expect(html).toContain('暂停跟随');
+  expect(html).toContain('1 组 · 2 条事件');
+  expect(html).toContain('开始检查');
+  expect(html).toContain('已验证');
+  expect(html).not.toContain('不应展示的内部片段');
+});
+
+it('keeps a long task identifier inside the swimlane without printing a fabricated branch', () => {
+  const title = 'LongIdentifier'.repeat(15);
+  const run = { ...example, nodes: example.nodes.map(n => n.type === 'implement' ? { ...n, title } : n) };
+  const html = renderToStaticMarkup(<RunBoard run={run} selectedNodeId={null} onSelectNode={noop} />);
+  expect(html).toContain(title);
+  expect(html).toContain('data-board-task=');
+  expect(html).not.toContain('node/');
+});

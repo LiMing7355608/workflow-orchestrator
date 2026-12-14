@@ -16,7 +16,7 @@ function observedTools(events: readonly WorkflowEvent[]) {
   const ids = new Set<string>();
   for (const event of events) {
     if (event.type !== 'agent' || event.kind !== 'tool' || !event.toolCallId || !event.toolPhase) continue;
-    ids.add(JSON.stringify([event.agent, event.nodeId, event.toolCallId]));
+    ids.add(JSON.stringify([event.agent, event.nodeId, event.callId, event.toolCallId]));
   }
   return ids.size || undefined;
 }
@@ -27,12 +27,12 @@ function UsageBar({ usage }: { usage?: TokenUsageView }) {
   const sum = (input?.subtotal ?? 0) + (output?.subtotal ?? 0);
   if (usage?.tracked && input?.reported === usage.tracked && output?.reported === usage.tracked &&
     input.subtotal !== undefined && output.subtotal !== undefined && Number.isSafeInteger(sum) && sum > 0) {
-    return <div className="monitor-insight-mix" role="img" aria-label={`输入 ${formatTokens(input.subtotal)}，输出 ${formatTokens(output.subtotal)}`}>
+    return <div className="monitor-insight-mix" role="img" title="按输入和输出 Token 分布，不重复计入缓存" aria-label={`输入 ${formatTokens(input.subtotal)}，输出 ${formatTokens(output.subtotal)}`}>
       <span style={{ width: 100 * input.subtotal / sum + '%' }} />
     </div>;
   }
   return usage?.tracked
-    ? <meter className="monitor-insight-meter" min={0} max={usage.tracked} value={usage.reported} aria-label="用量明细上报覆盖率" />
+    ? <meter title={`有用量明细的调用：${usage.reported} / ${usage.tracked}`} className="monitor-insight-meter" min={0} max={usage.tracked} value={usage.reported} aria-label="用量明细上报覆盖率" />
     : <div className="monitor-insight-track" aria-hidden="true" />;
 }
 
@@ -70,7 +70,7 @@ export function MonitorMetrics({ calls, available, events = [], usage }: {
         </div>)}
       </dl>
       <footer>
-        <div className="monitor-insight-track" aria-hidden="true">
+        <div className="monitor-insight-track" data-settled={success !== undefined} aria-hidden="true">
           {success !== undefined && <span style={{ width: success + '%' }} />}
         </div>
         <span>{success === undefined ? '暂无已结算调用' : `成功 ${completed} / ${settled} 次 · ${success}%${ledger ? "" : "（时间轴记录）"}`}</span>
@@ -84,7 +84,7 @@ export function MonitorMetrics({ calls, available, events = [], usage }: {
         {contextFields.map(({ key, label, Icon }) => {
           const stat = usage?.fields?.[key];
           return <div key={key}>
-            <dt><Icon size={14} aria-hidden="true" />{label}</dt>
+            <dt data-field={key}><Icon size={14} aria-hidden="true" />{label}</dt>
             <dd title={stat && usage && stat.reported < usage.tracked ? `来自 ${stat.reported} / ${usage.tracked} 次调用` : undefined}
               >{formatTokens(stat?.subtotal)}</dd>
           </div>;

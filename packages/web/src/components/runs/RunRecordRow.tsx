@@ -44,7 +44,7 @@ export function RunRecordRow({ recordEntry, onOpen, run, onDelete, deleting, dem
       }}
       to={runRecordHref(run, demo)}
       aria-label={run.status === 'failed' && !demo ? run.title + ' · 查看失败原因与证据' : undefined}
-      className="group grid focus:bg-subtle/70 focus:ring-1 focus:ring-inset focus:ring-accent/40 grid-cols-[minmax(0,1fr)_96px_96px_150px_64px_88px_20px] items-center gap-4 py-3.5 pl-5 pr-14 transition-colors duration-150 hover:bg-subtle/50 max-[1100px]:grid-cols-[minmax(0,1fr)_96px_150px_64px_88px_20px] max-[900px]:grid-cols-[minmax(0,1fr)_96px_88px_20px] max-[580px]:grid-cols-[minmax(0,1fr)_80px_14px] max-[580px]:gap-2"
+      className="record-columns group focus:bg-subtle/70 focus:ring-1 focus:ring-inset focus:ring-accent/40 py-3.5 transition-colors duration-150 hover:bg-subtle/50"
     >
       <div className="min-w-0">
         <p className="truncate text-[13px] font-medium text-ink" title={run.title}>
@@ -52,15 +52,15 @@ export function RunRecordRow({ recordEntry, onOpen, run, onDelete, deleting, dem
         </p>
       </div>
 
-      <RunStatusBadge status={run.status} recoveryHold={Boolean(run.recoveryIssue)} />
+      <RunStatusBadge status={run.status} className="justify-self-start whitespace-nowrap" hasGraph={run.nodeCount > 0} recoveryHold={Boolean(run.recoveryIssue)} />
 
-      <div className="max-[1100px]:hidden">
+      <div className="record-stage">
         <span className="inline-flex items-center rounded-md border border-line bg-subtle/60 px-2 py-0.5 text-[10px] text-muted">
           {stageLabels[run.stage]}
         </span>
       </div>
 
-      <div className="max-[900px]:hidden">
+      <div className="record-progress">
         <div className="flex items-center gap-2">
           <Progress
             value={run.progress}
@@ -68,18 +68,18 @@ export function RunRecordRow({ recordEntry, onOpen, run, onDelete, deleting, dem
             label={`${run.title} 运行进度`}
             className="flex-1"
           />
-          <span className="w-7 text-right text-[10px] tabular-nums text-passive">
+          <span className="min-w-8 text-right text-[10px] tabular-nums text-passive">
             {run.progress}%
           </span>
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 text-[11px] text-muted max-[900px]:hidden">
+      <div className="flex items-center gap-1.5 text-[11px] text-muted record-nodes">
         <Boxes className="h-3.5 w-3.5 text-passive" strokeWidth={1.8} />
         <span className="tabular-nums">{run.nodeCount}</span>
       </div>
 
-      <div className="flex items-center gap-1.5 text-[11px] text-passive max-[580px]:hidden">
+      <div className="flex items-center gap-1.5 text-[11px] text-passive record-date">
         <Clock className="h-3.5 w-3.5" strokeWidth={1.8} />
         <span className="truncate">{formatRelativeTime(run.updatedAt)}</span>
       </div>

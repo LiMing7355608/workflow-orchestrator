@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { ArrowRight, Inbox, RefreshCw, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { hasActiveModal, restorePanelFocus } from '../../lib/focus-trap';
@@ -6,10 +6,13 @@ import { inboxIcons, inboxLabels, type InboxEntry, type useInboxData } from '../
 import { Button, buttonStyles } from '../ui/Button';
 import './global-inbox.css';
 
+const useSelectionEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
 export function useGlobalInbox() {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const [visible, setVisible] = useState(false);
   const [selected, setSelected] = useState<string>();
   const open = useCallback(() => {
     const panel = dialog.current;
@@ -17,14 +20,17 @@ export function useGlobalInbox() {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setSelected(undefined);
     panel.showModal();
+    setVisible(true);
     closeButton.current?.focus({ preventScroll: true });
     return true;
   }, []);
   function closed() {
+    if (dialog.current?.open) return;
+    setVisible(false);
     restorePanelFocus(opener.current, dialog.current);
     opener.current = null;
   }
-  return { dialog, closeButton, selected, setSelected, open, closed };
+  return { visible, dialog, closeButton, selected, setSelected, open, closed };
 }
 
 export function currentInboxItem(entries: readonly InboxEntry[], selected?: string) {
@@ -42,6 +48,13 @@ export function GlobalInbox({ state, data, reload }: {
 }) {
   const title = useId();
   const item = currentInboxItem(data.entries, state.selected);
+  // Pin the first actual row once per opening, not a temporary run placeholder.
+  useSelectionEffect(() => {
+    if (state.visible && state.selected === undefined && item &&
+      (item.exact !== false || (data.unavailable && !data.loading))) {
+      state.setSelected(item.id);
+    }
+  }, [state.visible, state.selected, state.setSelected, item, data.unavailable, data.loading]);
   const close = () => state.dialog.current?.close();
   function navigate(event: MouseEvent<HTMLAnchorElement>) {
     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -87,7 +100,7 @@ export function GlobalInbox({ state, data, reload }: {
             <Link to={item.href} className={buttonStyles({ size: 'sm' })} onClick={navigate}>
               {item.exact === false ? '查看运行' : action[item.kind]} <ArrowRight size={14} aria-hidden="true" />
             </Link>
-          </> : <p role="status">这项已不在待处理列表。请选择另一项。</p>}
+          </> : <p role="status">{data.ready ? '这项已不在待处理列表。请选择另一项。' : '暂未核实这项待办。'}</p>}
         </div>
       </div> : <div className="global-inbox-empty">
         <Inbox size={22} aria-hidden="true" />

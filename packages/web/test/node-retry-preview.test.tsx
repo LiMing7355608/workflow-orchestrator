@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import { NodeRetryPreviewButton, RetryExecutionSummary, RetryScopeSummary } from '../src/components/run/NodeRetryPreview';
+import { InterruptedArtifactSummary, NodeRetryPreviewButton, RetryExecutionSummary, RetryScopeSummary } from '../src/components/run/NodeRetryPreview';
 
 it('distinguishes the selected task, invalid evidence, waiting dependants and independent task', () => {
   const markup = renderToStaticMarkup(<RetryScopeSummary preview={{ nodeId: 'calculator', token: 'server-token', allowed: true, nodes: [
@@ -25,6 +25,21 @@ it('renders read-only comparison with previous version gaps marked explicitly', 
   expect(mark).toContain('a'.repeat(12));
   expect(mark).not.toContain('确认重跑');
 });
+it.each([
+  ['changes', '发现 3 项未提交变更', '避免重跑覆盖文件'],
+  ['clean', '未发现未提交变更', '文件可能已经提交'],
+  ['conflict', '工作区归属不明或存在冲突', '处理冲突'],
+  ['unavailable', '暂时无法核验', '无法读取不代表没有产物'],
+] as const)('shows only read-only workspace signals: %s', (status, finding, guidance) => {
+  const evidence = { status, count: 3, path: 'private-file.txt' };
+  const html = renderToStaticMarkup(<InterruptedArtifactSummary evidence={evidence} />);
+  expect(html).toContain(finding);
+  expect(html).toContain(guidance);
+  expect(html).toContain('文件存在不代表内容正确，也不代表已通过验收');
+  expect(html).not.toMatch(/private-file|<button|<form/);
+  if (status !== 'changes') expect(html).not.toContain('3 项');
+});
+
 it('has no confirm action before an authoritative preview', () => {
   const markup = renderToStaticMarkup(<NodeRetryPreviewButton runId="example" nodeId="calculator" />);
   expect(markup).toContain('预览重跑');

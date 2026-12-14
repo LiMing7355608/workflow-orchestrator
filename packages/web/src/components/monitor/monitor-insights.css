@@ -62,3 +62,18 @@
 @media (max-width: 960px) {
   .monitor-insight-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Only complete, comparable inputs/outputs share a scale. Partial ledgers show coverage. */
+.monitor-insight-card { --input-ink:var(--color-accent); --output-ink:#238477; }
+.monitor-insight-mix, .monitor-insight-track { height:5px; }
+.monitor-insight-track[data-settled=true] { background:color-mix(in srgb,var(--color-danger) 46%,var(--color-surface)); }
+.monitor-insight-mix { background:var(--output-ink); }
+.monitor-insight-usage:has(.monitor-insight-mix) dt[data-field=input] svg { color:var(--input-ink); }
+.monitor-insight-usage:has(.monitor-insight-mix) dt[data-field=output] svg { color:var(--output-ink); }
+@media (prefers-reduced-motion:no-preference) {
+  .monitor-insight-mix > span, .monitor-insight-track > span { transition:width 220ms ease-out; }
+}
+@media (forced-colors: active) {
+  .monitor-insight-mix, .monitor-insight-track { outline:1px solid CanvasText; }
+  .monitor-insight-mix > span, .monitor-insight-track > span { background:Highlight; forced-color-adjust:none; }
+}
