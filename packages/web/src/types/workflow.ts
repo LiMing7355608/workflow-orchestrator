@@ -54,7 +54,7 @@ export type NodeStatus =
 export type ArtifactScalar = string | number | boolean | null;
 export type ArtifactGate = 'nonempty-files-v1';
 export interface AcceptanceCase { check?:'pointer'|'count'|'sum';path:string;field:string;equals:ArtifactScalar;scenario:string;blocking:boolean }
-export interface ArtifactExpectation { nodeId: string; path: string; field: string; equals: ArtifactScalar }
+export interface ArtifactExpectation { check?: AcceptanceCase['check']; nodeId: string; path: string; field: string; equals: ArtifactScalar }
 export type ArtifactCheckStatus = 'passed' | 'failed' | 'unavailable';
 export interface ArtifactVerification {
   rule: ArtifactGate;
@@ -62,7 +62,7 @@ export interface ArtifactVerification {
   at: string;
   commit?: string;
   revision?: string;
-  checks: Array<{ path: string; status: ArtifactCheckStatus; bytes?: number; reason: string;
+  checks: Array<{ check?: AcceptanceCase['check']; path: string; status: ArtifactCheckStatus; bytes?: number; reason: string;
     field?: string; expected?: ArtifactScalar; actual?: ArtifactScalar; scenario?:string; blocking?:boolean }>;
 }
 
