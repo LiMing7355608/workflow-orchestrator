@@ -15,6 +15,7 @@ import { RunBlackboard } from '../components/run/RunBlackboard';
 import { RunFailurePanel } from '../components/run/RunFailurePanel';
 import { failureFocusParams } from '../lib/failure-location';
 import { RunFocus } from '../components/run/RunFocus';
+import { clearDeliveryPin, matchesDeliveryVersion } from '../lib/delivery-library';
 import { useRunRecordsBack } from '../lib/run-record-return';
 import { RunHeader } from '../components/run/RunHeader';
 import '../components/run/run-surfaces.css';
@@ -179,6 +180,7 @@ function LocalRunDetail() {
         const next = new URLSearchParams(previous);
         next.delete('node');
         next.delete('section');
+        if (!next.has('deliveryNode')) clearDeliveryPin(next);
         return next;
       }, { replace: true, state });
     }
@@ -224,6 +226,14 @@ function LocalRunDetail() {
     );
   }
 
+  if (!matchesDeliveryVersion(run, params)) {
+    return <div className="studio-page max-w-[900px]" data-delivery-mismatch="">
+      <Card><EmptyState icon={GitBranch} title="交付版本已变更或不存在"
+        description="这个链接与当前任务的交付记录不一致。请返回档案重新选择，避免查看其他版本的证据。"
+        action={<Link to="/deliveries" className={buttonStyles({ variant: 'secondary', size: 'sm' })}>返回交付档案</Link>} /></Card>
+    </div>;
+  }
+
   const selectedNode = selectedNodeId
     ? (run.nodes.find((node) => node.id === selectedNodeId) ?? null)
     : null;
@@ -239,7 +249,7 @@ function LocalRunDetail() {
     : activeView;
 
   function changeView(view: RunView) {
-    const next = new URLSearchParams(params);
+    const next = clearDeliveryPin(new URLSearchParams(params));
     if (view !== 'events') { next.delete('focus'); next.delete('failedNode'); }
     if (view === 'graph') next.delete('view');
     else next.set('view', view);
@@ -261,9 +271,9 @@ function LocalRunDetail() {
       />
 
       <RunFocus run={run} showActions={snapshot !== null} onNode={selectNode} onFailure={id => {
-        setParams(previous => failureFocusParams(previous, id), { replace: true, state });
+        setParams(previous => clearDeliveryPin(failureFocusParams(previous, id)), { replace: true, state });
       }} onView={view => {
-        const next = new URLSearchParams(params);
+        const next = clearDeliveryPin(new URLSearchParams(params));
         next.set('view', view);
         setParams(next, { replace: true, state });
         if (planning && view !== 'monitor') setDraftLogOpen(view === 'events');
@@ -291,7 +301,7 @@ function LocalRunDetail() {
           {visibleView === 'events' && failureFocus ? (
             <div className="flex h-full min-h-0 flex-col">
               <RunFailurePanel run={run} onNode={selectNode} selectedId={params.get('failedNode')}
-                onSelectFailure={id => setParams(previous => failureFocusParams(previous, id), { replace: true, state })} />
+                onSelectFailure={id => setParams(previous => clearDeliveryPin(failureFocusParams(previous, id)), { replace: true, state })} />
               <div className="min-h-0 flex-1"><EventStream key={run.id} events={run.events} nodes={run.nodes} onSelectNode={selectNode} /></div>
             </div>
           ) : visibleView === 'monitor' ? (

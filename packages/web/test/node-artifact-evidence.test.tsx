@@ -13,6 +13,16 @@ function show(node:Partial<WorkflowNode>, gate?:'nonempty-files-v1', expectation
   return renderToStaticMarkup(<NodeArtifactEvidence node={{...base,...node}} gate={gate} expectation={expectation}/>);
 }
 describe('user-facing artifact evidence',()=>{
+  it('never upgrades partial passes or malformed records on the way from the library', () => {
+    expect(show({ verification: receipt, deliveryEvidence: 'unverified' })).toContain('证据不足');
+    expect(show({ verification: receipt, deliveryEvidence: 'stale' })).toContain('旧版本凭证');
+    expect(show({ deliveryEvidence: 'passed' })).not.toContain('已通过配置的检查');
+    for (const checks of [[null], null, 'private-field']) {
+      const html = show({ verification: { ...receipt, checks } as unknown as ArtifactVerification });
+      expect(html).toContain('证据不足');
+      expect(html).not.toMatch(/已通过配置的检查|private-field/);
+    }
+  });
   it('does not promote file creation, completed status or self-report into a pass',()=>{
     const html=show({});expect(html).toContain('产物已保存');expect(html).toContain('data-artifact-verification="unverified"');expect(html).not.toContain('已通过配置的检查');
   });

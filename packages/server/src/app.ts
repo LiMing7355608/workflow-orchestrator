@@ -1,3 +1,4 @@
+import { deliveryLibrary, publishedForRun } from './delivery-library.js';
 import { deliveryHandoff } from './delivery-handoff.js';
 import { verifyArchiveIntegrity } from './archive-integrity.js';
 import { releaseRuleDigest, verifyReleaseContract } from './release-contract.js';
@@ -2390,6 +2391,11 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return { readable: await store.checkUnavailable(id) };
   });
 
+  app.get('/api/deliveries', async (_request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return deliveryLibrary(store, runnerMode === 'real' ? 'real' : 'mock');
+  });
+
   app.get('/api/runs', async () => {
     return Object.values(store.snapshot.runs)
       .map(run => recoveryView(run.id, deriveRunView(run)))
@@ -2847,8 +2853,11 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       return reply.code(404).send({ error: 'run_not_found' });
     }
     const planner = run.plannerAgentId ? findAgent(run.plannerAgentId, catalog) : undefined;
+    const detail = deriveRunDetailWithIds(run, runEvents(run.id), resolveAgent);
+    const evidence = new Map(Array.from(publishedForRun(store, run), item => [item.nodeId, item.evidence] as const));
     return {
-      ...recoveryView(run.id, deriveRunDetailWithIds(run, runEvents(run.id), resolveAgent)),
+      ...recoveryView(run.id, detail),
+      nodes: detail.nodes.map(node => evidence.has(node.id) ? { ...node, deliveryEvidence: evidence.get(node.id) } : node),
       ...(run.plannerAgentId && { coordinator: {
         agentId: run.plannerAgentId,
         agentLabel: planner?.label ?? run.plannerAgentId,

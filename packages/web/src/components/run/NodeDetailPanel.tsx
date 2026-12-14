@@ -14,7 +14,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { deliveryDeskQuery } from '../../lib/delivery-library';
 import { AttemptHistory } from './AttemptHistory';
 import { NodeCallLog } from './NodeCallLog';
 import { deliveryReviewNodes } from './DeliveryReviewDesk';
@@ -122,6 +123,7 @@ function PanelSurface({
   onSelectNode: (nodeId: string) => void;
   onRunChanged?: () => void;
 }) {
+  const [params] = useSearchParams();
   const [approvalNotice,setApprovalNotice] = useState<{nodeId:string;message:string}>();
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -365,7 +367,7 @@ function PanelSurface({
             <div className="rounded-xl border border-line bg-subtle/35 px-3 py-2 text-xs text-muted">
               <p>版本差异说明改了什么；规则校验、实际行为复验和人工审批是不同的记录。</p>
               {deliveryReviewNodes(run).some(item=>item.id===node.id) &&
-                <Link to={'/runs/' + encodeURIComponent(run.id) + '?view=plan&deliveryNode=' + encodeURIComponent(node.id)}
+                <Link to={'/runs/' + encodeURIComponent(run.id) + deliveryDeskQuery(params, node.id)}
                   className="mt-1 inline-block text-accent underline">前往交付验收台查看复验与审查</Link>}
             </div>
             <NodeArtifactEvidence node={node} gate={run.artifactGate} expectation={run.artifactExpectation} />

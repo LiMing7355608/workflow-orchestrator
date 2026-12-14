@@ -42,7 +42,29 @@ const layeredNodes=Object.fromEntries(ranksDependencies.map((pre,i)=>{
   const id='step'+(i+1);
   return [id,{...nodes.core,id,title:'T'+(i+1)+' '+rankNames[i],type:i===12?'review':i===13?'approval':i===14?'route':'implement',dependsOn:pre.map(n=>'step'+n)}];
 }));
+
+const archiveRun='run-desktop-delivery-library';
+const archiveCommit='e'.repeat(40);
+const archiveRevision='9ac04fb4-ed12-4023-987d-ff1000000001';
+const archiveStaleRevision='9ac04fb4-ed12-4023-987d-ff1000000002';
+const archiveNodes=Object.fromEntries([
+ ['published','巡点 · 离线提交'],['stale','巡点 · 旧校验'],['candidate','巡点 · 拒绝候选']
+].map(([id,title])=>[id,{...nodes.core,id,title,deliverables:[{path:'report.json'}]}]));
+const archiveEvents=[
+ {type:'run.created',at,runId:archiveRun,run:{id:archiveRun,title:'巡点交付档案测试',summary:'历史版本校验',goal:'核验跨运行交付窗口',specVersion:'v1',artifactGate:'nonempty-files-v1',frozenAt:at,stage:'execute',createdAt:at,nodeOrder:Object.keys(archiveNodes),nodes:archiveNodes}},
+ ...['published','stale'].flatMap((nodeId,i)=>{
+   const commit=i?'f'.repeat(40):archiveCommit,revision=i?archiveStaleRevision:archiveRevision;
+   const delivery={revision,files:[{path:'report.json',bytes:20}],fileCount:1,removed:[]};
+   return [{type:'node.started',at,runId:archiveRun,nodeId},
+     {type:'node.completed',at,runId:archiveRun,nodeId,publishedCommit:commit,delivery,verification:{
+       rule:'nonempty-files-v1',status:'passed',at,commit:i?'d'.repeat(40):commit,revision,
+       checks:[{path:'report.json',status:'passed',reason:'隔离档案记录：版本已核验。',bytes:20}]
+     }}];
+ }),
+ {type:'node.failed',at,runId:archiveRun,nodeId:'candidate',reason:'候选件不属于正式交付'},
+];
 await writeFile(join(data,'events.jsonl'),[
+ ...(process.argv.includes('after') ? archiveEvents : []),
  {type:'run.created',at,runId:longId,run:{id:longId,title:'长链与跨层依赖验收',summary:'15 节点 · 30 条真实依赖',goal:'核验分层、主链和跨层依赖',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(layeredNodes),nodes:layeredNodes}},
  ...['step1','step2','step3','step4'].map(nodeId=>({type:'node.completed',at,runId:longId,nodeId})),
  ...['step5','step6','step8'].map(nodeId=>({type:'node.failed',at,runId:longId,nodeId,reason:'隔离验收：并行分支失败样例'})),
@@ -1349,6 +1371,54 @@ if (process.argv.includes('after') && !captureOnly) {
   finally { await cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier:install.identifier}); }
 }
 
+
+if (process.argv.includes('after') && process.env.WORKFLOW_CANVAS_CAPTURE_ONLY !== '1') {
+  try {
+    await cdp('Page.navigate',{url:base+'/'});
+    const nav='nav a[href="/deliveries"]';
+    await until(()=>has(nav),'delivery library sidebar entry missing');
+    assert(await click(nav));
+    await until(()=>has('[data-delivery-library] [data-delivery-item]'),'published deliveries not rendered');
+    assert(!(await hasText('巡点 · 拒绝候选')),'failed candidate appeared in published library');
+    const selectorFor=(title)=>'Array.from(document.querySelectorAll("[data-delivery-item]")).find(row=>row.textContent.includes('+JSON.stringify(title)+'))';
+    const hasRow=(title)=>evaluate('Boolean('+selectorFor(title)+')');
+    assert(await hasRow('巡点 · 离线提交'),'verified fixture missing');
+    assert(await hasRow('巡点 · 旧校验'),'stale evidence fixture missing');
+    assert(await click('[data-delivery-filter=stale]'));
+    await until(()=>hasRow('巡点 · 旧校验'),'stale filter did not include older proof');
+    assert(!(await hasRow('巡点 · 离线提交')),'valid proof leaked into stale filter');
+    assert(await click('[data-delivery-filter=all]'));
+    assert(await evaluate('(()=>{const input=document.querySelector("[data-delivery-library] input[type=search]"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"离线提交"); input.dispatchEvent(new Event("input",{bubbles:true}));return true;})()'));
+    await until(async()=>await hasRow('巡点 · 离线提交') && !(await hasRow('巡点 · 旧校验')),'delivery title search did not isolate the row');
+    assert(await evaluate('(()=>{const summary=document.querySelector("[data-delivery-item] > summary"); summary?.focus(); return document.activeElement===summary;})()'));
+    await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:' ',code:'Space',text:' ',windowsVirtualKeyCode:32});
+    await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:' ',code:'Space',windowsVirtualKeyCode:32});
+    await until(()=>has('[data-delivery-item][open]'),'delivery disclosure did not activate by keyboard');
+    const evidence='[data-delivery-item] [data-delivery-jump=evidence]';
+    await until(()=>evaluate('Boolean(document.querySelector('+JSON.stringify(evidence)+')?.getClientRects().length)'),'no evidence link from opened delivery');
+    const exact=await evaluate('document.querySelector('+JSON.stringify(evidence)+').getAttribute("href")');
+    const pointer=new URL(exact,base);
+    assert.equal(pointer.pathname,'/runs/'+archiveRun);
+    assert.equal(pointer.searchParams.get('node'),'published');
+    assert.equal(pointer.searchParams.get('expectedCommit'),archiveCommit);
+    assert.equal(pointer.searchParams.get('expectedRevision'),archiveRevision);
+    assert(await click(evidence));
+    await until(()=>has('[aria-label="交付证据"]:not([hidden])'),'latest verified evidence did not open');
+    const visibleProof='[aria-label="交付证据"]:not([hidden]) [data-artifact-verification="passed"]';
+    await until(()=>has(visibleProof),'current version was not classified as an actual rule pass');
+    assert(await click(visibleProof+' details > summary'),'could not expand rule evidence');
+    await until(()=>hasText('report.json'),'correct report did not appear after expanding the receipt');
+    assert(await click('[aria-label="交付证据"] a[href*="deliveryNode"]'));
+    await until(()=>has('[data-delivery-review][open]'),'pinned evidence did not open the review desk');
+    assert.equal(await evaluate('new URLSearchParams(location.search).get("expectedCommit")'),archiveCommit);
+    assert.equal(await evaluate('new URLSearchParams(location.search).get("expectedRevision")'),archiveRevision);
+    pointer.searchParams.set('expectedCommit','b'.repeat(40));
+    await cdp('Page.navigate',{url:pointer.toString()});
+    await until(()=>has('[data-delivery-mismatch]'),'stale library link did not show version mismatch');
+    assert(!(await has('[aria-label="交付证据"]:not([hidden])')),'stale archive link displayed another version as its own');
+    console.log('UI_PAGE_OK delivery-library-filter-search-version-guard');
+  } catch(error) { failures.push('delivery library: '+error.message); }
+}
 console.log('PAGE_ERRORS',JSON.stringify(failures),JSON.stringify(errors));
 if(failures.length||errors.length)process.exitCode=1;
 else console.log('DESKTOP_UI_SMOKE_OK');

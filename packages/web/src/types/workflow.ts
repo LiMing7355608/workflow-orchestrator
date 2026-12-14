@@ -135,6 +135,7 @@ export interface WorkflowNode {
   dispatch?: NodeDispatch;
   reviewVerdict?: string;
   verification?: ArtifactVerification;
+  deliveryEvidence?: 'passed' | 'failed' | 'stale' | 'unverified';
   handoff?: NodeHandoff;
   id: string;
   title: string;

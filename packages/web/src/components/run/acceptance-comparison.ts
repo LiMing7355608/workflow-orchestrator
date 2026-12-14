@@ -1,5 +1,5 @@
 import type { AcceptanceCase, ArtifactExpectation, ArtifactScalar, ArtifactVerification, WorkflowNode, WorkflowRunDetail } from '../../types/workflow';
-import { artifactEvidenceState, matchingFieldCheck } from './NodeArtifactEvidence';
+import { artifactEvidenceState, matchingFieldCheck, readableReceipt } from './NodeArtifactEvidence';
 
 type Check = ArtifactVerification['checks'][number];
 type State = 'passed' | 'failed' | 'unverified' | 'missing';
@@ -37,7 +37,7 @@ function entries(run:WorkflowRunDetail) {
     const blocking=rule && 'blocking' in rule ? rule.blocking : undefined;
     const key=JSON.stringify([path,field ?? null]);
     const items=map.get(key)??[];
-    const files=rule ? undefined : node.verification?.checks.filter(c=>c.path===path && c.field===undefined && c.check===undefined && c.scenario===undefined && c.blocking===undefined);
+    const files=rule || !node.verification || !readableReceipt(node.verification) ? undefined : node.verification.checks.filter(c=>c.path===path && c.field===undefined && c.check===undefined && c.scenario===undefined && c.blocking===undefined);
     const check=rule ? matchingFieldCheck(node.verification,rule) : files?.length===1 ? files[0] : undefined;
     items.push({path,kind,field,expected,scenario,blocking,check:rule?.check,result:checked(run,node,check)});
     map.set(key,items);

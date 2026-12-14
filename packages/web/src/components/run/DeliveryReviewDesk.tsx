@@ -1,6 +1,7 @@
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import { ClipboardCheck, FileDiff } from 'lucide-react';
+import { deliveryDeskQuery } from '../../lib/delivery-library';
 import { fetchNodeArtifact, type NodeArtifactView } from '../../lib/api';
 import type { WorkflowNode, WorkflowRunDetail } from '../../types/workflow';
 import { Badge } from '../ui/Badge';
@@ -145,7 +146,7 @@ function LiveDeliveryDesk({ run, fixedBehaviorRevision }: DeskProps) {
           <Button type="submit" size="sm" variant="secondary">查看验收</Button>
         </form>
         {node && <Link className={buttonStyles({ size: 'sm', variant: 'secondary' })} replace state={state}
-          to={'?view=plan&deliveryNode=' + encodeURIComponent(node.id) + '&node=' + encodeURIComponent(node.id)}>查看节点记录</Link>}
+          to={deliveryDeskQuery(params, node.id, true)}>查看节点记录</Link>}
       </header>}
       {node && <DeliveryEvidence key={JSON.stringify([run.id, node.id])} run={run} node={node} fixedBehaviorRevision={fixedBehaviorRevision} />}
     </div>

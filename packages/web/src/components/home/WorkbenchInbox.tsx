@@ -4,7 +4,7 @@ import { ArrowRight, CircleCheck, ClipboardCheck, FileCheck2, Hand, MessagesSqua
 import { createSnapshotReader } from '../../lib/use-live-snapshot';
 import { useLiveRefresh } from '../../lib/use-api';
 import { fetchMeetings, fetchRunDetail } from '../../lib/api';
-import { artifactEvidenceState } from '../run/NodeArtifactEvidence';
+import { artifactEvidenceState, readableReceipt } from '../run/NodeArtifactEvidence';
 import type { MeetingSummary } from '../../types/operations';
 import type { WorkflowRunDetail,WorkflowRunSummary } from '../../types/workflow';
 
@@ -36,7 +36,7 @@ export function inboxEntries(runs:WorkflowRunSummary[],details:Record<string,Wor
    if(n.status!=='failed'||!n.verification)continue;
    const state=artifactEvidenceState(n,r.artifactGate,r.artifactExpectation);
    if(state!=='failed'&&state!=='unavailable')continue;
-   const check=n.verification.checks.find(item=>item.status!=='passed'&&item.blocking!==false);
+   const check=readableReceipt(n.verification) ? n.verification.checks.find(item=>item.status!=='passed'&&item.blocking!==false) : undefined;
    entries.push({id:'acceptance:'+r.id+':'+n.id,kind:'acceptance',title:n.title,evidence:r.title+' · '+(check?(check.path+'：'+check.reason):state==='failed'?'已配置的检查未通过。':'未取得足够证据。'),href:link+'&section=delivery',at:n.verification.at});
   }
  }
