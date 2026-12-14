@@ -265,6 +265,7 @@ function LocalRunDetail() {
       <RunHeader
         run={run}
         allowCompare={snapshot !== null}
+        allowRecovery={snapshot !== null}
         // 停止 / 继续成功后回读一次：状态由后端派生，前端不自己猜结果
         onRunChanged={reload}
         onInspectFailure={id => id ? selectNode(id) : changeView('events')}

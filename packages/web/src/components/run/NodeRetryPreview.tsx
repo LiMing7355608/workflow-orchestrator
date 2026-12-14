@@ -101,14 +101,42 @@ function forgetKey(key:string,id:string){
   try{if(JSON.parse(localStorage.getItem(key)??'null')?.id===id)localStorage.removeItem(key);}catch{/* optional */}
 }
 
+// Reject the entire list before rendering: a misplaced or duplicated receipt
+// must never look like evidence about the currently selected task.
+export function validReceiptList(value: unknown, runId: string, nodeId: string): value is NodeRetryReceipt[] {
+  if (!Array.isArray(value) || value.length > 20) return false;
+  const seen = new Set<string>();
+  for (const row of value) {
+    if (!row || typeof row !== 'object' || row.runId !== runId || row.nodeId !== nodeId ||
+        typeof row.requestId !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(row.requestId) ||
+        typeof row.state !== 'string' || !Object.hasOwn(phaseLabel, row.state) ||
+        (row.operation !== undefined && row.operation !== 'reset') ||
+        typeof row.message !== 'string' || typeof row.createdAt !== 'string' || typeof row.updatedAt !== 'string' ||
+        !Number.isFinite(Date.parse(row.createdAt)) || !Number.isFinite(Date.parse(row.updatedAt))) return false;
+    const id = row.requestId.toLowerCase();
+    if (seen.has(id)) return false;
+    seen.add(id);
+  }
+  return true;
+}
+
 export function NodeRetryReceiptHistory({runId,nodeId}:{runId:string;nodeId:string}){
   const dialog=useRef<HTMLDialogElement>(null),title=useId(),request=useRef(0);
   const [list,setList]=useState<NodeRetryReceipt[]|null>(null),[error,setError]=useState('');
   useEffect(()=>{request.current++;setList(null);setError('');dialog.current?.close();},[runId,nodeId]);
   async function refresh(){
     const seq=++request.current;setList(null);setError('');
-    try{const page=await getRetryReceipts(runId,nodeId);if(seq===request.current)setList(page.receipts);}
-    catch(e){if(seq===request.current)setError(e instanceof Error?e.message:'读取失败');}
+    try {
+      const page = await getRetryReceipts(runId, nodeId);
+      if (seq !== request.current) return;
+      if (!validReceiptList(page?.receipts, runId, nodeId)) {
+        setError('回执内容或归属无法核实，请检查节点事件和交付证据。');
+        return;
+      }
+      setList(page.receipts);
+    } catch {
+      if (seq === request.current) setError('未能读取操作回执，请刷新后重试。');
+    }
   }
   return <><Button size="sm" variant="secondary" aria-haspopup="dialog" onClick={()=>{dialog.current?.showModal();void refresh();}}>操作回执</Button>
     <dialog ref={dialog} className="studio-dialog !w-[min(33rem,calc(100%-1.75rem))]" aria-labelledby={title} data-node-retry-receipts>

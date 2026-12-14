@@ -12,6 +12,7 @@ import { NotFoundPage } from '../pages/NotFoundPage';
 const AgentsPage = lazy(() => import('../pages/AgentsPage').then((module) => ({ default: module.AgentsPage })));
 const NewRunPage = lazy(() => import('../pages/NewRunPage').then((module) => ({ default: module.NewRunPage })));
 const RunDetailPage = lazy(() => import('../pages/RunDetailPage').then((module) => ({ default: module.RunDetailPage })));
+const RecoveryWorkbenchPage = lazy(() => import('../pages/RecoveryWorkbenchPage').then((module) => ({ default: module.RecoveryWorkbenchPage })));
 const RunComparisonPage = lazy(() => import('../pages/RunComparisonPage').then((module) => ({ default: module.RunComparisonPage })));
 const RunRecordsPage = lazy(() => import('../pages/RunRecordsPage').then((module) => ({ default: module.RunRecordsPage })));
 const MeetingsPage = lazy(() => import('../pages/MeetingsPage').then((module) => ({ default: module.MeetingsPage })));
@@ -43,6 +44,7 @@ export default function App() {
           <Route path="runs" element={<RunRecordsPage />} />
           <Route path="runs/:runId" element={<RunDetailPage />} />
           <Route path="runs/:runId/compare" element={<RunComparisonPage />} />
+          <Route path="runs/:runId/recovery" element={<RecoveryWorkbenchPage />} />
           <Route path="agents" element={<AgentsPage />} />
           <Route path="meetings/:meetingId?" element={<MeetingsPage />} />
           <Route path="proposals" element={<ProposalCenterPage />} />

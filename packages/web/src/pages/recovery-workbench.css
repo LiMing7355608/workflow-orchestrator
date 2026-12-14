@@ -1,0 +1,53 @@
+[data-recovery-workbench] { container-type: inline-size; overflow-wrap: anywhere; }
+[data-recovery-state="ready"] { --recovery-pad: clamp(.9rem, 2cqi, 1.25rem); font-size: var(--text-ui-body); font-variant-numeric: tabular-nums; }
+.recovery-overview { padding: 1rem var(--recovery-pad); background-image: linear-gradient(110deg, var(--color-panel-highlight), transparent 85%); }
+.recovery-topline, .recovery-group, .recovery-columns h2, .recovery-links { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.recovery-topline > strong, .recovery-topline h3 { min-width: 0; font-weight: 640; }
+.recovery-overview .recovery-topline > strong { font-size: 1.05rem; }
+.recovery-overview .recovery-topline > span:last-child, .recovery-columns small, .recovery-columns p,
+.recovery-columns h2 span { color: var(--color-muted); font-size: var(--text-ui-label); }
+.recovery-overview .recovery-topline > span:last-child { margin-inline-start: auto; }
+.recovery-overview p, .recovery-blockers > ol > li p { margin-top: .4rem; line-height: 1.65; }
+.recovery-columns { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; gap: 1rem; }
+.recovery-columns svg { width: 1rem; height: 1rem; flex: none; }
+.recovery-columns h2 { font-weight: 650; min-height: 2rem; }
+.recovery-columns h2 svg { color: var(--color-accent); }
+.recovery-group, .recovery-blockers > h2 { padding: .6rem var(--recovery-pad); justify-content: space-between; }
+.recovery-blockers > h2 { min-height: 3.2rem; justify-content: start; }
+.recovery-blockers > ol > li, .recovery-columns ul li { border-top: 1px solid var(--color-line); }
+.recovery-blockers > ol > li, .recovery-empty { padding: 1rem var(--recovery-pad); }
+.recovery-blockers > ol > li:has([aria-pressed="true"]) { background-color: var(--color-panel-highlight); }
+.recovery-blockers > ol > li:last-child { border-radius: 0 0 var(--radius-md) var(--radius-md); }
+.recovery-columns a, .recovery-links, [data-recovery-filter] { min-height: 2rem; }
+.recovery-columns a, [data-recovery-filter] { display: inline-flex; align-items: center; gap: .3rem; color: var(--color-accent); }
+.recovery-columns a:hover { text-decoration: underline; text-underline-offset: .2em; }
+.recovery-links { gap: .25rem 1rem; margin: .55rem 0; font-size: var(--text-ui-label); font-weight: 550; }
+.recovery-links svg { width: .85rem; height: .85rem; }
+.recovery-links button { min-height: 2rem; }
+[data-recovery-filter] { padding: .35rem .6rem; border-radius: var(--radius-md); font-size: var(--text-ui-label); background-color: var(--color-subtle); }
+[data-recovery-filter]:hover, [data-recovery-filter][aria-pressed="true"] { background-color: var(--color-accent-soft); box-shadow: inset 0 0 0 1px var(--color-accent); }
+.recovery-scope { padding: 0 var(--recovery-pad) .8rem; }
+.recovery-columns ul li { padding: .55rem var(--recovery-pad); }
+.recovery-columns ul li a { display: flex; gap: .6rem; color: var(--color-ink); }
+.recovery-columns ul li a > span:first-child { min-width: 0; flex: 1; }
+.recovery-columns ul li a > span:nth-child(2) { flex: none; }
+.recovery-columns ul li svg { color: var(--color-muted); }
+.recovery-columns ul li a:hover, .recovery-columns ul li a:hover svg { color: var(--color-accent); }
+.recovery-columns ul li strong { font-weight: 570; }
+.recovery-columns ul li small { display: block; margin-top: .15rem; }
+.recovery-columns ul li p { line-height: 1.6; }
+.recovery-columns summary { color: var(--color-accent); cursor: pointer; font-size: var(--text-ui-label); padding-block: .25rem; }
+.recovery-columns .recovery-more { text-align: center; }
+.recovery-columns :is(button, a, summary, h2[tabindex]):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .recovery-blockers > ol > li, [data-recovery-filter] { transition: background-color var(--motion-fast) var(--ease-settle); }
+}
+@container (max-width: 48rem) {
+  .recovery-columns { grid-template-columns: minmax(0, 1fr); }
+  .recovery-overview .recovery-topline > span:last-child { margin-inline-start: 0; }
+}
+@container (max-width: 23rem) {
+  .recovery-columns ul li a { flex-wrap: wrap; }
+  .recovery-columns ul li a > span:first-child { flex: 1 0 100%; }
+  .recovery-links { gap: .25rem .6rem; }
+}
