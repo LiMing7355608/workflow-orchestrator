@@ -1,7 +1,6 @@
 .lop-pet {
-  --lop-gap: 1.1rem; --lop-bottom: var(--lop-gap); --lop-size: 3.75rem;
-  position:fixed; left:calc(var(--studio-rail,0px) + var(--lop-gap)); bottom:calc(var(--studio-bottom-nav,0px) + var(--lop-bottom));
-  z-index:calc(var(--z-studio-navigation,30) + 2); color:var(--color-ink); font-size:.8125rem;
+  --lop-gap: .8rem; --lop-size: 2.65rem;
+  flex:none; align-self:center; justify-self:end; color:var(--color-ink); font-size:.8125rem;
   -webkit-app-region:no-drag; pointer-events:none;
 }
 .lop-pet :is(button,a) { cursor:pointer; }
@@ -24,14 +23,14 @@
   position:absolute; bottom:calc(100% + .42rem); left:0;
   border:1px solid #d6e1f0; border-radius:1rem 1rem 1rem .35rem;
   background:linear-gradient(155deg,#f6faff,#fff 56%); box-shadow:0 8px 28px #2742711c;
-  width:min(20.5rem,calc(100vw - 2 * var(--lop-gap))); overflow-wrap:anywhere;
+  width:min(20.5rem,calc(100vw - 2.1rem)); overflow-wrap:anywhere;
 }
 .lop-whisper:not(:empty) {
   width:max-content; max-width:min(17rem,calc(100vw - 2 * var(--lop-gap)));
   padding:.62rem .85rem; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
 }
 .lop-pet [data-lop-panel] {
-  max-height:min(25rem,calc(100dvh - var(--studio-bottom-nav,0px) - var(--studio-titlebar-height,0px) - var(--lop-bottom) - var(--lop-size) - 1.5rem));
+  max-height:min(25rem,calc(100dvh - var(--studio-bottom-nav,0px) - var(--studio-titlebar-height,0px) - var(--lop-size) - 1.8rem));
   display:flex; flex-direction:column; overflow:auto; overscroll-behavior:contain;
   pointer-events:auto; padding:.55rem; line-height:1.45;
 }
@@ -64,7 +63,7 @@
 body:has(dialog[open],[aria-modal=true]:not([hidden]),.studio-toast,.workflow-canvas[data-fullscreen=true]) .lop-pet { display:none; }
 body:has(input:focus,textarea:focus,select:focus,[contenteditable=true]:focus) .lop-whisper { display:none; }
 @media (max-width:46rem),(max-height:34rem) {
-  .lop-pet { --lop-gap:.6rem; --lop-size:2.75rem; }
+  .lop-pet { --lop-gap:.6rem; --lop-size:2.1rem; }
   .lop-whisper { display:none; }
 }
 @media (prefers-reduced-motion:no-preference) {

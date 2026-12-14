@@ -22,9 +22,9 @@ function render(source: 'live' | 'demo' | 'checking' | 'offline', ready = true) 
 }
 
 describe('Lop 工作提醒', () => {
-  it('keeps a single fixed left dock without a move control', () => {
+  it('keeps a single fixed session dock without a move control', () => {
     const html = render('live');
-    expect(html).toContain('data-lop-dock="bottom-left"');
+    expect(html).toContain('data-lop-dock="rail-session"');
     expect(html).not.toContain('data-lop-corner');
     expect(html).not.toContain('换个角落');
   });

@@ -51,3 +51,15 @@
 @media (forced-colors:active) {
   .studio-source-indicator[data-live="true"] .studio-source-dot { background:CanvasText; border-color:CanvasText; }
 }
+
+/* The footer owns the dock. The reminder opens above it; the inner rail still scrolls. */
+.studio-shell .studio-sidebar:has(.studio-rail-session[data-has-companion]) { overflow:visible; }
+.studio-rail-session[data-has-companion] {
+  position:relative; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+}
+.studio-rail-identity { display:grid; gap:.35rem; min-width:0; }
+.studio-rail-identity > .studio-actor { min-width:0; }
+@media (40rem <= width < 68.75rem) {
+  .studio-rail-session[data-has-companion] { grid-template-columns:minmax(0,1fr); }
+  .studio-rail-session[data-has-companion] .lop-pet { justify-self:center; }
+}

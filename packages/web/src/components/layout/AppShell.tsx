@@ -1,4 +1,4 @@
-import { CompanionHost } from './WorkspaceCompanion';
+import { CompanionHost, WorkspaceCompanion } from './WorkspaceCompanion';
 import { BrandMark } from './BrandMark';
 import { Suspense } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
@@ -39,6 +39,7 @@ export function AppShell() {
   return (
     <RunListContext.Provider value={runList}>
     <InboxContext.Provider value={{ data: inbox, open: drawer.open }}>
+    <CompanionHost>
     <div className="studio-shell min-h-screen bg-canvas" data-window-chrome={windowsChrome ? 'windows' : undefined}>
       {windowsChrome ? (
         // Electron paints the native buttons to the right of this draggable region.
@@ -50,13 +51,12 @@ export function AppShell() {
         </div>
       ) : null}
       <a href="#workspace-content" className="studio-skip sr-only rounded-lg bg-surface p-2 text-accent focus:not-sr-only focus:fixed focus:left-4 focus:top-4">跳到主要内容</a>
-      <Sidebar showBrand={!windowsChrome} openShortcuts={shortcuts.open} openInbox={runList.source === 'demo' ? undefined : drawer.open}
+      <Sidebar companion={<WorkspaceCompanion />} showBrand={!windowsChrome} openShortcuts={shortcuts.open} openInbox={runList.source === 'demo' ? undefined : drawer.open}
         inboxCount={inbox.ready ? inbox.entries.length : undefined}
         runs={runList.source === 'demo' ? [] : runList.runs} />
       <SidebarSplitter />
       <div className="studio-shell-body">
         {isRunDetail ? null : <Topbar openShortcuts={shortcuts.open} />}
-        <CompanionHost>
         <main
           id="workspace-content"
           tabIndex={-1}
@@ -70,11 +70,11 @@ export function AppShell() {
             <Outlet />
           </Suspense>
         </main>
-        </CompanionHost>
         <WorkspaceShortcuts {...shortcuts} />
         <GlobalInbox data={inbox} state={drawer} reload={runList.reload} />
       </div>
     </div>
+    </CompanionHost>
     </InboxContext.Provider>
     </RunListContext.Provider>
   );

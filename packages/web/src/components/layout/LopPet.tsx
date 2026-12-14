@@ -174,7 +174,7 @@ export function LopPet({ trigger, guideId, onGuide, mood, status, current, activ
   const summary = [first?.label, context?.heading || (!status.includes('待处理') && status), ready && entries.length ? entries.length + ' 项待处理' : ''].filter(Boolean).join('，');
   const close = () => { setExpandedLocation(undefined); trigger.current?.focus(); };
   const target = active.length === 1 ? '/runs/' + encodeURIComponent(active[0]!.id) + '?view=monitor' : '/runs?status=running';
-  return <aside className="lop-pet" ref={root} data-lop-pet="" data-lop-dock="bottom-left" aria-label="Lop 提醒"
+  return <aside className="lop-pet" ref={root} data-lop-pet="" data-lop-dock="rail-session" aria-label="Lop 提醒"
     onKeyDown={event => {
       if (expanded && event.key === 'Escape' && !event.nativeEvent.isComposing) {
         event.preventDefault(); event.stopPropagation(); setExpandedLocation(undefined); trigger.current?.focus();
