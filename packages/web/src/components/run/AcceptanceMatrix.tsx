@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ListChecks } from 'lucide-react';
 import type { AcceptanceCase, ArtifactExpectation, ArtifactScalar, WorkflowNode, WorkflowRunDetail } from '../../types/workflow';
 import { Badge } from '../ui/Badge';
@@ -56,9 +57,24 @@ export function acceptanceMatrix(run: WorkflowRunDetail) {
   return rules.map(rule => ({ rule, ...assess(run, rule) }));
 }
 
+const filters = ['全部', '必过待处理', '仅记录待查'] as const;
+const required = (rule: Rule) => !('blocking' in rule && rule.blocking === false);
+
+export function groupAcceptanceRows(rows: ReturnType<typeof acceptanceMatrix>) {
+  const open = rows.filter(row => row.state !== 'passed');
+  return {
+    全部: rows,
+    必过待处理: open.filter(row => required(row.rule)),
+    仅记录待查: open.filter(row => !required(row.rule)),
+  };
+}
+
 export function AcceptanceMatrix({ run }: { run: WorkflowRunDetail }) {
+  const [filter, setFilter] = useState<typeof filters[number]>('全部');
   const rows = acceptanceMatrix(run);
   if (!rows.length) return null;
+  const groups = groupAcceptanceRows(rows);
+  const visible = groups[filter];
   const passed = rows.filter(r => r.state === 'passed').length;
   return <details data-acceptance-matrix="" data-frozen-acceptance-cases="" className="rounded-xl border border-line bg-surface p-3">
     <summary className="cursor-pointer rounded text-sm font-semibold text-ink">
@@ -66,12 +82,20 @@ export function AcceptanceMatrix({ run }: { run: WorkflowRunDetail }) {
       <span className="ml-2 text-xs font-normal text-muted">本版通过 {passed} / {rows.length}</span>
     </summary>
     <p className="mt-2 text-xs leading-5 text-muted">按各节点的交付版本核对冻结的 JSON 规则。这里只汇总数据检查，不代表功能测试、整包复验或人工批准。</p>
-    <ul className="mt-2 divide-y divide-line text-xs leading-5">
-      {rows.map(({ rule, owner, state, note, actual, commit, revision }, index) =>
+    <div role="group" aria-label="筛选验收用例" className="mt-3 flex flex-wrap gap-1 text-xs">
+      {filters.map(name => <button key={name} type="button" aria-pressed={filter === name}
+        onClick={() => setFilter(name)}
+        className="rounded-lg border border-transparent px-2 py-1.5 text-muted hover:text-ink aria-pressed:border-line aria-pressed:bg-surface aria-pressed:text-accent">
+        {name} · {groups[name].length}
+      </button>)}
+    </div>
+    {!visible.length && <p role="status" className="mt-3 text-xs text-muted">此筛选下暂无用例，选择“全部”查看完整清单。</p>}
+    <ul key={filter} className="mt-2 divide-y divide-line text-xs leading-5">
+      {visible.map(({ rule, owner, state, note, actual, commit, revision }, index) =>
         <li key={index} data-case-state={state} className="min-w-0 space-y-1 py-2.5 [overflow-wrap:anywhere]">
           <div className="flex flex-wrap items-center gap-2">
             <strong className="text-ink">{'scenario' in rule ? rule.scenario : '固定结果检查'}</strong>
-            <span className="text-muted">{'blocking' in rule && !rule.blocking ? '仅记录' : '必过'}</span>
+            <span className="text-muted">{required(rule) ? '必过' : '仅记录'}</span>
             <Badge className="ml-auto" tone={state === 'passed' ? 'green' : state === 'failed' || state === 'rejected' ? 'red' : state === 'unverified' ? 'neutral' : 'amber'}>{labels[state]}</Badge>
           </div>
           <p><code>{rule.path}</code> · {rule.check ? checkLabels[rule.check] : '顶层字段'} <code>{rule.field}</code>

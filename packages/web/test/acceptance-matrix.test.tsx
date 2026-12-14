@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import type { WorkflowRunDetail, WorkflowNode, AcceptanceCase } from '../src/types/workflow';
-import { AcceptanceMatrix, acceptanceMatrix } from '../src/components/run/AcceptanceMatrix';
+import { AcceptanceMatrix, acceptanceMatrix, groupAcceptanceRows } from '../src/components/run/AcceptanceMatrix';
 import { compareAcceptance } from '../src/components/run/acceptance-comparison';
 
 const rule: AcceptanceCase = { scenario: '离线重传只生成一条记录', check: 'count', path: 'checks/log.json', field: '/records', equals: 1, blocking: true };
@@ -96,4 +96,19 @@ it('includes legacy fixed results only for their explicitly identified owner', (
   expect(state(run)).toBe('passed');
   run.artifactExpectation.nodeId = 'missing';
   expect(state(run)).toBe('unassigned');
+});
+
+it('keeps mandatory and advisory attention lists separate without changing evidence or totals', () => {
+  const run = fixture();
+  run.acceptanceCases!.push({ ...rule, path: 'missing.json' }, { ...rule, path: 'optional.json', blocking: false });
+  const rows = acceptanceMatrix(run);
+  const groups = groupAcceptanceRows(rows);
+  expect(groups.全部).toBe(rows);
+  expect(groups.必过待处理).toEqual([rows[1]]);
+  expect(groups.仅记录待查).toEqual([rows[2]]);
+  expect(render(run)).toContain('本版通过 1 / 3');
+  expect(render(run)).toContain('必过待处理 · 1');
+  expect(render(run)).toContain('仅记录待查 · 1');
+  expect(render(run)).toContain('aria-pressed="true"');
+  expect(groupAcceptanceRows(acceptanceMatrix(fixture())).必过待处理).toEqual([]);
 });
