@@ -6,7 +6,7 @@ import './agent-identity.css';
 
 const tones: Record<string, string> = {
   codex: 'ocean', claude: 'clay', opencode: 'gold', gemini: 'sky', qwen: 'violet',
-  'kimi-acp': 'indigo', 'copilot-acp': 'slate', 'kiro-acp': 'violet', qoder: 'green', workbuddy: 'mint',
+  'kimi-acp': 'indigo', 'copilot-acp': 'slate', 'kiro-acp': 'violet', 'vibe-acp': 'clay', qoder: 'green', workbuddy: 'mint',
   codebuddy: 'mint', 'dsh-acp': 'indigo', zcode: 'violet', trae: 'green',
 };
 

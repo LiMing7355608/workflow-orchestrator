@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useContext, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowUpRight, Plus, Search, X } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { hasActiveModal } from '../../lib/focus-trap';
-import { matchesNavigation, navigation } from './navigation';
+import { RunListContext } from '../../lib/run-list-source';
+import type { WorkflowRunSummary } from '../../types/workflow';
+import { navigation, recentStatus } from './navigation';
 
 const commands = [
   { to: '/new', label: '新建运行', short: '新建 创建 任务', icon: Plus, group: '快速操作' },
@@ -12,11 +14,9 @@ const commands = [
 export function useWorkspaceShortcuts() {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const [query, setQuery] = useState('');
   const open = useCallback(() => {
     const element = dialog.current;
     if (!element || element.open || hasActiveModal()) return false;
-    setQuery('');
     element.showModal();
     input.current?.focus();
     return true;
@@ -25,26 +25,47 @@ export function useWorkspaceShortcuts() {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229 || event.altKey || event.shiftKey
         || !(event.ctrlKey || event.metaKey) || (event.code !== 'KeyK' && event.key.toLowerCase() !== 'k')) return;
+      if (event.composedPath().some(node => node instanceof HTMLElement && (node.isContentEditable ||
+        node.matches('input, textarea, select, [role="textbox"], [role="searchbox"], [role="combobox"]')))) return;
       if (open()) event.preventDefault();
     };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, [open]);
-  return { dialog, input, query, setQuery, open };
+  return { dialog, input, open };
 }
 
 type Shortcuts = ReturnType<typeof useWorkspaceShortcuts>;
 
-export function WorkspaceShortcuts({ dialog, input, query, setQuery }: Shortcuts) {
+// Search only the already-loaded navigation metadata. No prompts, paths, or model output.
+export function quickMatches(query: string, runs: readonly WorkflowRunSummary[]) {
+  const text = query.trim().toLowerCase();
+  const terms = text.split(/\s+/);
+  const pages = commands.filter(({ to, label, short, group }) =>
+    terms.every(term => `${label} ${short} ${group} ${to}`.toLowerCase().includes(term)));
+  const matches = text ? runs.filter(({ title, id, status }) => {
+    const haystack = `${title} ${id} ${recentStatus[status][1]}`.toLowerCase();
+    return terms.every(term => haystack.includes(term));
+  }).sort((a, b) => Number(b.id.toLowerCase() === text) - Number(a.id.toLowerCase() === text)
+    || b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id)) : [];
+  return { pages, matches: matches.slice(0, 8), total: matches.length };
+}
+
+export function WorkspaceShortcuts({ dialog, input }: Shortcuts) {
+  const [query, setQuery] = useState('');
+  const list = useContext(RunListContext);
   const title = useId();
   const hint = useId();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const filter = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const visible = commands.filter(({ to, label, short, group }) =>
-    filter.every((term) => `${label} ${short} ${group} ${to}`.toLowerCase().includes(term)));
-  const go = (to: string) => {
+  const { pages, matches, total } = quickMatches(query, list?.source === 'live' ? list.runs : []);
+  const first = pages[0]?.to ?? (matches[0] && '/runs/' + encodeURIComponent(matches[0].id));
+  const close = () => {
+    setQuery('');
     dialog.current?.close();
+  };
+  const go = (to: string) => {
+    close();
     if (pathname !== to) navigate(to);
   };
   const handleKeys = (event: KeyboardEvent<HTMLDialogElement>) => {
@@ -52,12 +73,12 @@ export function WorkspaceShortcuts({ dialog, input, query, setQuery }: Shortcuts
     // Search inputs otherwise consume Escape to clear text before the dialog can close.
     if (event.key === 'Escape') {
       event.preventDefault();
-      dialog.current?.close();
+      close();
       return;
     }
-    if (event.key === 'Enter' && event.target === input.current && visible[0]) {
+    if (event.key === 'Enter' && event.target === input.current && first) {
       event.preventDefault();
-      go(visible[0].to);
+      go(first);
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     const target = event.target;
@@ -70,22 +91,22 @@ export function WorkspaceShortcuts({ dialog, input, query, setQuery }: Shortcuts
     (items[next] ?? input.current)?.focus();
   };
   return <dialog ref={dialog} className="studio-quick-dialog" aria-labelledby={title} onKeyDown={handleKeys}
-    onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+    onClose={() => { if (!dialog.current?.open) setQuery(''); }} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
     <div className="studio-quick-inner">
       <header className="studio-quick-header">
         <h2 id={title}>快速跳转</h2>
-        <button type="button" aria-label="关闭快速跳转" className="studio-quick-close" onClick={() => dialog.current?.close()}>
+        <button type="button" aria-label="关闭快速跳转" className="studio-quick-close" onClick={close}>
           <X size={17} aria-hidden="true" />
         </button>
       </header>
       <div className="studio-search studio-quick-search">
         <Search size={17} aria-hidden="true" />
-        <input ref={input} type="search" aria-label="搜索页面或操作" aria-describedby={hint}
-          placeholder="搜索页面或操作…" value={query} onChange={(event) => setQuery(event.target.value)} />
+        <input ref={input} type="search" aria-label="搜索页面、操作或运行" autoComplete="off" spellCheck={false} maxLength={160} aria-describedby={hint}
+          placeholder={list?.source === 'live' ? '搜索页面、运行名称、状态或 ID…' : '搜索页面或操作…'} value={query} onChange={(event) => setQuery(event.target.value)} />
       </div>
-      <ul className="studio-quick-results" aria-label="可跳转页面">
-        {visible.map(({ to, label, group, icon: Icon }) => <li key={to}>
-          <button type="button" data-quick-result aria-current={matchesNavigation(pathname, to) ? 'page' : undefined}
+      <ul className="studio-quick-results" aria-label="可跳转页面和运行">
+        {pages.map(({ to, label, group, icon: Icon }) => <li key={to}>
+          <button type="button" data-quick-result aria-current={pathname === to ? 'page' : undefined}
             onClick={() => go(to)}>
             <Icon size={16} aria-hidden="true" />
             <span>{label}</span>
@@ -93,8 +114,29 @@ export function WorkspaceShortcuts({ dialog, input, query, setQuery }: Shortcuts
             <ArrowUpRight size={14} aria-hidden="true" />
           </button>
         </li>)}
+        {total > 0 && <li className="studio-quick-group" role="presentation">
+          运行记录 · {total} 条{total > matches.length && '，仅显示前 8 条，请补充关键词'}
+        </li>}
+        {matches.map(({ id, title: name, status }) => {
+          const [Icon, label] = recentStatus[status];
+          const to = '/runs/' + encodeURIComponent(id);
+          return <li key={id}>
+            <button type="button" data-quick-result data-quick-run={id} aria-current={pathname === to ? 'page' : undefined}
+              onClick={() => go(to)} title={name + ' · ' + id}>
+              <Icon size={16} aria-hidden="true" />
+              <span className="studio-quick-run-label">
+                <span className="truncate">{name}</span>
+                <small className="truncate">{id}</small>
+              </span>
+              <small>{label}</small>
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </button>
+          </li>;
+        })}
       </ul>
-      {visible.length === 0 && <p className="studio-quick-empty" role="status">没有匹配的页面或操作。</p>}
+      {!first && <p className="studio-quick-empty" role="status">
+        {list?.source === 'live' ? '没有匹配的页面或运行。' : '没有匹配的页面。当前仅搜索页面和操作。'}
+      </p>}
       <p id={hint} className="studio-quick-hint">↑ ↓ 选择 <span>Enter 打开</span> <span>Esc 关闭</span></p>
     </div>
   </dialog>;

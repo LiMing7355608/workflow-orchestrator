@@ -1,6 +1,6 @@
 import { LopPet, type LopRunContext } from './LopPet';
-import { createContext, useLayoutEffect, useContext, useId, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { createContext, useEffect, useLayoutEffect, useContext, useId, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { ArrowRight, CornerDownRight, Cable, Terminal, Workflow, MessagesSquare, FileCheck2, X } from 'lucide-react';
 import { hasActiveModal, restorePanelFocus } from '../../lib/focus-trap';
 import { RunListContext } from '../../lib/run-list-source';
@@ -44,6 +44,22 @@ const guides = [
 
 type Current = LopRunContext;
 
+function onGuidePage(pathname: string, path: string) {
+  return pathname === path || pathname === path + '/' || (path === '/meetings' && pathname.startsWith('/meetings/'));
+}
+
+function contextualTopic(pathname: string, run?: Current['run']) {
+  if (run?.recoveryIssue || run?.status === 'failed') return 'verify';
+  if (run?.status === 'draft') return 'new';
+  return guides.find(({ path }) => path !== '/runs' &&
+    onGuidePage(pathname, path))?.id;
+}
+
+function focusTopic(panel: HTMLDialogElement) {
+  const tab = panel.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+  (tab?.offsetWidth ? tab : panel.querySelector('select'))?.focus({ preventScroll: true });
+}
+
 const CurrentRun = createContext<Current | undefined>(undefined);
 const RegisterRun = createContext<((context?: Current) => void) | null>(null);
 
@@ -75,10 +91,27 @@ export function WorkspaceCompanion({ current: override }: { current?: Current })
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
-  const [choice, setChoice] = useState<{ runId?: string; index: number }>();
-  const selected = choice && choice.runId === current?.run.id ? choice.index
-    : current?.run.status === 'failed' ? guides.length - 1 : 0;
-  const setSelected = (index: number) => setChoice({ runId: current?.run.id, index });
+  const { pathname } = useLocation();
+  const recommended = contextualTopic(pathname, current?.run);
+  // Freeze the article for this reading session, even if a live run fails while reading.
+  const [choice, setChoice] = useState<number>();
+  const selected = choice ?? Math.max(0, guides.findIndex(topic => topic.id === recommended));
+  const setSelected = (index: number) => {
+    setChoice(index);
+    const page = dialog.current?.querySelectorAll<HTMLElement>('[role="tabpanel"]')[index];
+    if (page) page.scrollTop = 0;
+  };
+  useEffect(() => {
+    const compact = window.matchMedia('(max-width:43rem)');
+    const resize = () => {
+      const panel = dialog.current;
+      if (!panel?.open) return;
+      const focused = document.activeElement;
+      if (focused === document.body || focused === panel || focused?.closest('.lop-index')) focusTopic(panel);
+    };
+    compact.addEventListener('change', resize);
+    return () => compact.removeEventListener('change', resize);
+  }, []);
   function navigate(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? guides.length - 1
@@ -113,13 +146,12 @@ export function WorkspaceCompanion({ current: override }: { current?: Current })
     setSelected(selected);
     panel.showModal();
     panel.scrollTop = 0;
-    const activeTab = panel.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-    (activeTab?.offsetWidth ? activeTab : panel.querySelector('select'))?.focus({ preventScroll: true });
+    focusTopic(panel);
   }
   return <>
     <LopPet trigger={trigger} guideId={id} onGuide={open} mood={mood} status={status} current={current} active={active} />
     <dialog id={id} ref={dialog} className="dot-guide" data-dot-guide="" aria-labelledby={id + '-title'}
-      onClose={() => { if (!dialog.current?.open) restorePanelFocus(trigger.current, dialog.current); }}>
+      onClose={() => { if (!dialog.current?.open) { setChoice(undefined); restorePanelFocus(trigger.current, dialog.current); } }}>
       <div className="dot-guide-head">
         <h2 id={id + '-title'}><AgentMood state="idle" />Lop 操作手册</h2>
         <button type="button" aria-label="关闭操作手册" onClick={close}><X size={18} /></button>
@@ -128,15 +160,15 @@ export function WorkspaceCompanion({ current: override }: { current?: Current })
         <div className="lop-index">
           <div role="tablist" aria-label="操作主题" aria-orientation="vertical">
             {guides.map(({ id: topic, icon: Icon, label: name }, i) =>
-              <button key={topic} type="button" role="tab" data-guide-topic={topic}
+              <button key={topic} type="button" role="tab" data-guide-topic={topic} data-contextual={topic === recommended || undefined}
                 id={id + '-tab-' + topic} aria-controls={id + '-page-' + topic}
                 aria-selected={selected === i} tabIndex={selected === i ? 0 : -1}
                 onClick={() => setSelected(i)} onKeyDown={event => navigate(event, i)}>
-                <Icon size={17} aria-hidden="true" />{name}
+                <Icon size={17} aria-hidden="true" />{name}{topic === recommended && <small>当前相关</small>}
               </button>)}
           </div>
           <select data-guide-select="" aria-label="操作主题" value={selected} onChange={event => setSelected(Number(event.target.value))}>
-            {guides.map(({ id: topic, label: name }, i) => <option key={topic} value={i}>{name}</option>)}
+            {guides.map(({ id: topic, label: name }, i) => <option key={topic} value={i}>{name}{topic === recommended ? ' · 当前相关' : ''}</option>)}
           </select>
         </div>
         {guides.map(({ id: topic, title, path, destination, steps, note }, i) =>
@@ -144,9 +176,11 @@ export function WorkspaceCompanion({ current: override }: { current?: Current })
             hidden={selected !== i} tabIndex={0} className="lop-page">
             <div className="lop-page-title">
               <h3>{title}</h3>
-              <Link data-guide-jump={topic} to={list?.path(path) ?? path} onClick={close}>
-                前往{destination}<ArrowRight size={15} aria-hidden="true" />
-              </Link>
+              {onGuidePage(pathname, path) ?
+                <button type="button" data-guide-return={topic} onClick={close}>返回当前页<ArrowRight size={15} aria-hidden="true" /></button> :
+                <Link data-guide-jump={topic} to={list?.path(path) ?? path} onClick={close}>
+                  前往{destination}<ArrowRight size={15} aria-hidden="true" />
+                </Link>}
             </div>
             <ol>{steps.map(([heading, detail]) => <li key={heading}><strong>{heading}</strong><p>{detail}</p></li>)}</ol>
             <p className="lop-note"><CornerDownRight size={16} aria-hidden="true" />{note}</p>

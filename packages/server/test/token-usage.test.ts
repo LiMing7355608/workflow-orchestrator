@@ -113,3 +113,23 @@ it('reads token payloads once per match even when the cursor has settled outside
   expect(reads).toBe(999);
   expect(queryTokenUsage(events,{after:'missing',limit:1})).toBeNull();
 });
+
+it('does not count invalid-only token reports as coverage, but accepts explicit zero', () => {
+  const events = [
+    ev({...row,id:'a',tokens:{input:-1,total:1.2}}),
+    ev({...row,id:'b',tokens:{total:Number.MAX_SAFE_INTEGER + 1}}),
+    ev({...row,id:'c',tokens:{input:0,total:-1}}),
+  ];
+  const expected = { tracked:3, reported:1, totalsReported:0, fields:{input:{reported:1,subtotal:0}} };
+  expect(deriveTokenUsage(events)).toMatchObject(expected);
+  expect(queryTokenUsage(events,{limit:1})).toMatchObject(expected);
+});
+
+it('keeps admission order through late settlements without mutating prior snapshots', () => {
+  const events = ['a','b','c'].map(id => ev({...row,id}));
+  const first = deriveTokenUsage(events);
+  events.push(ev({...row,id:'a',status:'completed',finishedAt:at,tokens:{total:12}}), ev({...row,id:'a'}), ev({...row,id:'d'}));
+  expect(deriveTokenUsage(events)).toMatchObject({tracked:4,total:12,rows:[{id:'d'},{id:'c'},{id:'b'},{id:'a',status:'completed'}]});
+  expect(queryTokenUsage(events,{after:'c',limit:2})?.rows.map(r=>r.id)).toEqual(['b','a']);
+  expect(first.rows.map(r=>r.status)).toEqual(['pending','pending','pending']);
+});
