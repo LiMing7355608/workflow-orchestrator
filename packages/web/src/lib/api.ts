@@ -319,6 +319,11 @@ export function fetchWorkspaceReadiness(workspaceRoot: string): Promise<Workspac
   return requestJson('/api/workspace/readiness', { method: 'POST', body: JSON.stringify({ workspaceRoot }), signal: AbortSignal.timeout(8_000) });
 }
 
+export interface RecentFailure { id: string; runId: string; nodeId: string; agentId: string; finishedAt: string }
+export function fetchRecentFailures(signal: AbortSignal) {
+  return requestJson<{ failures: RecentFailure[] }>('/api/agents/recent-failures', { signal, cache: 'no-store' });
+}
+
 export function fetchRuns(): Promise<WorkflowRunSummary[] | null> {
   return requestJson<WorkflowRunSummary[]>('/api/runs', { signal: AbortSignal.timeout(8_000) });
 }

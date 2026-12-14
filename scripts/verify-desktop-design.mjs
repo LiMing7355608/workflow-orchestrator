@@ -1054,6 +1054,11 @@ if (process.argv.includes('after') && !captureOnly) {
     await cdp('Emulation.setDeviceMetricsOverride',{width:1100,height:725,deviceScaleFactor:1,mobile:false});
     try {
       await until(()=>selected('api'),'API should be visible with no expansion click');
+      const entrance=dialog+' .dot-guide-head';
+      assert.equal(await evaluate('getComputedStyle(document.querySelector('+JSON.stringify(entrance)+'),"::after").animationName'),'lop-signal');
+      await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+      try { assert.equal(await evaluate('getComputedStyle(document.querySelector('+JSON.stringify(dialog)+')).animationName'),'none'); }
+      finally { await cdp('Emulation.setEmulatedMedia',{features:[]}); }
       assert.equal(await evaluate('document.querySelector('+JSON.stringify(link)+')?.getAttribute("href")'),'/settings');
       await evaluate('document.querySelector('+JSON.stringify(topic('api'))+').focus()');
       const key=async(key,code)=>{await cdp('Input.dispatchKeyEvent',{type:'rawKeyDown',key,code:key,windowsVirtualKeyCode:code});await cdp('Input.dispatchKeyEvent',{type:'keyUp',key,code:key,windowsVirtualKeyCode:code});};
@@ -1118,6 +1123,46 @@ if (process.argv.includes('after') && !captureOnly) {
     await until(async()=>!await has(dialog),'preview did not close');
     console.log('UI_PAGE_OK interrupted-artifact-preview-read-only');
   } catch(error){failures.push('interrupted artifact read-only preview: '+error.message);}
+  finally { await cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier:install.identifier}); }
+}
+
+if (process.argv.includes('after') && !captureOnly) {
+  const failure={id:'fixture-lop-call',runId:longId,nodeId:'step5',agentId:'claude',finishedAt:new Date().toISOString()};
+  const install=await cdp('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+    const original=window.fetch;window.__lopReads=0;
+    window.fetch=(...args)=>{
+      const path=new URL(String(args[0]),location.href).pathname;
+      if(path!=='/api/agents/recent-failures')return original(...args);
+      window.__lopReads++;
+      return Promise.resolve(new Response(JSON.stringify({failures:[${JSON.stringify(failure)}]}),{headers:{'content-type':'application/json'}}));
+    };
+  })()`});
+  try {
+    const pet='[data-lop-pet] [data-lop-trigger]';
+    const failureLink='[data-lop-panel] [data-lop-jump="failure"]';
+    await cdp('Page.navigate',{url:base+'/'});
+    await until(()=>has(pet),'live workbench did not provide Lop');
+    await until(()=>evaluate('window.__lopReads > 0'),'Lop did not read the failure summary');
+    assert(await evaluate('!document.querySelector("[data-lop-panel]") && !document.querySelector(".lop-whisper")?.textContent.trim()'),'initial snapshot unexpectedly opened a reminder');
+    const guide='.studio-topbar [data-dot-trigger]';
+    assert(await click(guide));
+    await until(()=>has('dialog[data-dot-guide][open]'),'help modal did not open for overlap check');
+    assert(await evaluate('!document.querySelector("[data-lop-pet]")?.getClientRects().length'),'Lop should move out of the way of an active modal');
+    await cdp('Input.dispatchKeyEvent',{type:'rawKeyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await until(()=>evaluate('Boolean(document.querySelector("[data-lop-trigger]")?.getClientRects().length)'),'Lop did not return after the modal closed');
+    assert(await click(pet));
+    await until(()=>has(failureLink),'Lop did not render the structured call failure');
+    assert(await evaluate('Boolean(document.querySelector(\'[data-lop-panel] [data-lop-jump="pending"], [data-lop-panel] [data-lop-jump="inbox"]\'))'),'Lop lost its inbox entry');
+    const target=await evaluate('document.querySelector('+JSON.stringify(failureLink)+')?.getAttribute("href")');
+    assert.equal(new URL(target,base).pathname,'/runs/'+longId);
+    assert(await click(failureLink));
+    await until(()=>evaluate('location.pathname==='+JSON.stringify('/runs/'+longId)+'&&new URLSearchParams(location.search).get("view")==="events"'),'Lop failure did not reach the event stream');
+    await cdp('Page.navigate',{url:base+'/?demo=1'});
+    await until(()=>evaluate('location.search.includes("demo=1")'),'demo navigation did not finish');
+    await until(async()=>!await has(pet),'demo should not show live operational alerts');
+    console.log('UI_PAGE_OK lop-pet-structured-failure-and-inbox');
+  } catch(error){ failures.push('Lop notification pet: '+error.message); }
   finally { await cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier:install.identifier}); }
 }
 

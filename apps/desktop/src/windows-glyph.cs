@@ -115,6 +115,32 @@ sealed class LaunchGlyph : Form {
         }
         g.Restore(saved);
     }
+    // Two thin signal traces open out from Lop and disappear in the same
+    // entrance. This is decoration, not a probe, loop, or progress indicator.
+    static void OpenCircuit(Graphics g,double ms) {
+        double phase=(ms-65)/745;
+        if(phase<=0 || phase>=1) return;
+        float open=(float)Ease(Math.Min(1,phase/.70));
+        float strength=(float)Math.Sin(Math.PI*phase);
+        using(var contrast=new Pen(Color.FromArgb((int)(210*strength),255,255,255),1.35f))
+        using(var signal=new Pen(Color.FromArgb((int)(225*strength),57,102,162),.70f))
+        using(var end=new SolidBrush(Color.FromArgb((int)(245*strength),57,102,162))) {
+            contrast.StartCap=contrast.EndCap=signal.StartCap=signal.EndCap=LineCap.Round;
+            contrast.LineJoin=signal.LineJoin=LineJoin.Round;
+            foreach(int side in new int[]{-1,1}) {
+                float x=32+side*27.8f, y=side<0?40:29;
+                float tip=x+side*open*13;
+                var points=new[]{new PointF(x,y),new PointF(x+side*open*3.5f,y),
+                    new PointF(x+side*open*7.5f,y-4.0f*open),new PointF(tip,y-4.0f*open)};
+                g.DrawLines(contrast,points);
+                g.DrawLines(signal,points);
+                if(open>.25f) {
+                    g.DrawEllipse(contrast,tip-1.3f,y-4*open-1.3f,2.6f,2.6f);
+                    g.FillEllipse(end,tip-1.15f,y-4*open-1.15f,2.3f,2.3f);
+                }
+            }
+        }
+    }
     // Two tiny outlined dimples, drawn in face coordinates so they follow the
     // head tilt. Only appear at the landing; never paint a solid face/backplate.
     static void Dimples(Graphics g,double ms) {
@@ -270,6 +296,7 @@ sealed class LaunchGlyph : Form {
             g.SmoothingMode=SmoothingMode.AntiAlias;
             Spark(g,56.5f,10.2f,(t-210)/460,3.5f);
             Spark(g,7.2f,12.1f,(t-450)/470,2.7f);
+            OpenCircuit(g,t);
             DrawSignature(g,ms,motion);
             DrawWait(g,WaitLabel(ms,motion));
         }

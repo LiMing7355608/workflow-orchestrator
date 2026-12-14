@@ -1,0 +1,75 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { StaticRouter } from 'react-router-dom';
+import { describe, expect, it, vi } from 'vitest';
+import { InboxContext } from '../src/components/home/WorkbenchInbox';
+import { LopPet, failureNotices, trackArrivals, failureReader } from '../src/components/layout/LopPet';
+import { seedRuns } from '../src/data/seed';
+import { RunListContext } from '../src/lib/run-list-source';
+
+const run = { ...seedRuns[0]!, id: 'r/1', status: 'failed' as const };
+const call = { id: 'abc', runId: run.id, nodeId: 'n&1', agentId: 'opencode', finishedAt: '2026-01-01T00:00:00Z' };
+
+function render(source: 'live' | 'demo' | 'checking' | 'offline', ready = true) {
+  return renderToStaticMarkup(<StaticRouter location="/">
+    <RunListContext.Provider value={{ runs:[run], source, reload:async()=>{}, path:p=>p }}>
+      <InboxContext.Provider value={{open:()=>true, data:{entries:[{kind:'meeting',at:'',evidence:'',title:'讨论',id:'x',href:'/meetings/x'}],
+        message:null,ready,loading:false,unavailable:false,refresh:()=>{} }}}>
+        <LopPet/>
+      </InboxContext.Provider>
+    </RunListContext.Provider>
+  </StaticRouter>);
+}
+
+describe('Lop 工作提醒', () => {
+  it('never surfaces a stale local count or invented failure', () => {
+    for (const mode of ['demo','checking','offline'] as const) expect(render(mode)).toBe('');
+    expect(render('live',false)).not.toContain('项待处理');
+    expect(render('live')).toContain('1 项待处理');
+    expect(render('live')).not.toContain('调用失败');
+  });
+  it('does not announce existing items on first read or repeated updates', () => {
+    expect(trackArrivals(undefined,['a']).added).toBeUndefined();
+    expect(trackArrivals(new Set(['a','b']),['b','a']).added).toBeUndefined();
+    expect(trackArrivals(new Set(['a']),['a','b']).added).toBe('b');
+    const empty = trackArrivals(new Set(['a']),[]);
+    expect(trackArrivals(empty.seen, ['a']).added).toBeUndefined();
+    expect(trackArrivals(new Set(Array.from({length:300},(_,i)=>String(i))),[]).seen.size).toBe(128);
+  });
+  it('opens only the precise failed node and projects no raw text', () => {
+    const extra = {...call, error:'DO_NOT_DISPLAY'};
+    const result=failureNotices([run],[extra]);
+    expect(result[0]?.href).toBe('/runs/r%2F1?view=events&focus=failure&failedNode=n%261');
+    expect(result[0]?.label).toBe('OpenCode 调用失败');
+    expect(failureNotices([run],[{...call,agentId:'codebuddy'}])[0]?.label).toBe('CodeBuddy CLI 调用失败');
+    expect(JSON.stringify(result)).not.toContain('DO_NOT_DISPLAY');
+  });
+  it('preserves one slow read and queues one follow-up, then ignores late replies on teardown', async () => {
+    vi.useFakeTimers();
+    const publish = vi.fn();
+    const requests: AbortSignal[] = [];
+    const reader = failureReader(publish, async signal => {
+      requests.push(signal);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      return {failures:[call]};
+    });
+    try {
+      reader.refresh();
+      await vi.advanceTimersByTimeAsync(1);
+      for (let i=0; i<20; i++) reader.refresh();
+      await vi.advanceTimersByTimeAsync(3001);
+      expect(publish).toHaveBeenCalledTimes(1);
+      expect(requests).toHaveLength(2);
+      expect(requests[0]?.aborted).toBe(false);
+      reader.stop();
+      expect(requests[1]?.aborted).toBe(true);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(publish).toHaveBeenCalledTimes(1);
+    } finally { reader.stop(); vi.useRealTimers(); }
+  });
+  it('drops deleted, recovered and completion-conflict runs', () => {
+    expect(failureNotices([], [call])).toEqual([]);
+    expect(failureNotices([{...run,status:'completed'}], [call])).toEqual([]);
+    expect(failureNotices([{...run,recoveryIssue:{kind:'inconsistent-completion',eventNumber:3}}], [call])).toEqual([]);
+    expect(failureNotices([run],[{...call,finishedAt:'bad'}])).toEqual([]);
+  });
+});
