@@ -7,7 +7,16 @@ const phases=['accepted','running','succeeded','failed','unknown'] as const;
 const row=z.object({requestId:z.string().uuid(),runId:z.string(),nodeId:z.string(),fingerprint:z.string(),owner:z.string().uuid(),
   operation:z.literal('reset').optional(),invalidatedNodes:z.number().int().nonnegative().optional(),
   state:z.enum(phases),createdAt:z.string(),updatedAt:z.string(),message:z.string(),signal:z.enum(['ci','review','conflict']).optional()});
+const ledger=z.object({version:z.literal(1),rows:z.array(row).max(2000)});
+function inconsistent(){
+  return Object.assign(new Error('操作回执记录不完整或归属不符，请先核对节点事件和产物。'),
+    {statusCode:409,code:'inconsistent_retry_receipts'});
+}
 type Row=z.infer<typeof row>;
+type Binding=Pick<Row,'nodeId'|'operation'|'fingerprint'>;
+function assertBinding(r:Row,expected:Binding){
+  if(r.fingerprint!==expected.fingerprint||r.nodeId!==expected.nodeId||r.operation!==expected.operation)throw inconsistent();
+}
 type Public=Omit<Row,'owner'|'fingerprint'>;
 export type Result={state:'succeeded'|'failed'|'unknown';message:string;invalidatedNodes?:number};
 type Payload={nodeId:string;previewToken:string;operation?:'reset';reason?:string};
@@ -27,13 +36,16 @@ export class RetryReceipts{
   private async rows(id:string){
     const raw=await readOptional(await this.file(id));
     if(raw===undefined)return [];
-    const rows=z.object({version:z.literal(1),rows:z.array(row).max(2000)}).parse(JSON.parse(raw)).rows;
+    let value:unknown;
+    try{value=JSON.parse(raw);}catch{throw inconsistent();}
+    const parsed=ledger.safeParse(value);
+    if(!parsed.success)throw inconsistent();
+    const {rows}=parsed.data;
     const seen=new Set<string>();
     for(const entry of rows){
       const key=requestKey(entry.requestId);
       if(entry.runId!==id||seen.has(key)){
-        throw Object.assign(new Error('重试回执所属运行不符或请求编号重复，请先核对记录。'),
-          {statusCode:409,code:'inconsistent_retry_receipts'});
+        throw inconsistent();
       }
       seen.add(key);
     }
@@ -47,10 +59,11 @@ export class RetryReceipts{
   }
   async list(id:string,nodeId:string){return (await this.rows(id)).filter(r=>r.nodeId===nodeId).reverse().slice(0,20).map(r=>this.visible(r));}
   async get(id:string,nodeId:string,requestId:string){const r=(await this.rows(id)).find(r=>requestKey(r.requestId)===requestKey(requestId)&&r.nodeId===nodeId);return r?this.visible(r):null;}
-  private async mark(id:string,rid:string,state:Row['state'],message:string,invalidatedNodes?:number){
+  private async mark(id:string,rid:string,binding:Binding,state:Row['state'],message:string,invalidatedNodes?:number){
     return this.serial(id,async()=>{
       const rows=await this.rows(id),r=rows.find(v=>requestKey(v.requestId)===requestKey(rid));
       if(!r||r.owner!==this.owner)throw Error('retry_receipt_lost');
+      assertBinding(r,binding);
       if(invalidatedNodes!==undefined)r.invalidatedNodes=invalidatedNodes;
       r.state=state;r.message=message;r.updatedAt=new Date().toISOString();await this.persist(id,rows);return this.visible(r);
     });
@@ -59,9 +72,15 @@ export class RetryReceipts{
     // Keep the local-action fingerprint stable so pre-existing local receipts still deduplicate.
     const scope=action.operation==='reset'?['reset',action.reason]:null;
     const fingerprint=createHash('sha256').update(JSON.stringify([id,action.nodeId,action.previewToken,scope])).digest('hex');
+    const binding={nodeId:action.nodeId,operation:action.operation,fingerprint};
     const reserved=await this.serial(id,async()=>{
       const rows=await this.rows(id),found=rows.find(r=>requestKey(r.requestId)===requestKey(requestId));
-      if(found)return found.fingerprint!==fingerprint?{kind:'conflict'} as const:{kind:'existing',receipt:this.visible(found)} as const;
+      if(found){
+        if(found.fingerprint!==fingerprint)return {kind:'conflict'} as const;
+        // Matching inputs cannot legitimately describe a different operation or node.
+        assertBinding(found,binding);
+        return {kind:'existing',receipt:this.visible(found)} as const;
+      }
       if(rows.length>=2000)return {kind:'limit'} as const;
       const at=new Date().toISOString();
       const next:Row={requestId,runId:id,nodeId:action.nodeId,state:'accepted',operation:action.operation,
@@ -71,10 +90,10 @@ export class RetryReceipts{
     });
     if(reserved.kind!=='new')return reserved;
     // The running record must reach durable storage before the worker may execute any effect.
-    await this.mark(id,requestId,'running','正在核验并处理这次确认。');
+    await this.mark(id,requestId,binding,'running','正在核验并处理这次确认。');
     let outcome:Result;
     try{outcome=await work();}catch{outcome={state:'unknown',message:'无法确认本次操作的最终结果，请检查节点历史；不会自动重试。'};}
-    const receipt=await this.mark(id,requestId,outcome.state,outcome.message,outcome.invalidatedNodes);
+    const receipt=await this.mark(id,requestId,binding,outcome.state,outcome.message,outcome.invalidatedNodes);
     return {kind:'done',receipt} as const;
   }
 }

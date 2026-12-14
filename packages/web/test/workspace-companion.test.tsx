@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StaticRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
+import { AgentMood } from '../src/components/agents/AgentMood';
 import { InboxContext } from '../src/components/home/WorkbenchInbox';
 import { WorkspaceCompanion } from '../src/components/layout/WorkspaceCompanion';
 import { seedRuns } from '../src/data/seed';
@@ -74,6 +75,20 @@ describe('workspace companion', () => {
     expect(alert).toContain('cx="14" cy="15"');
     expect(render('offline')).not.toContain('cx="14" cy="15"');
   });
+  it('keeps every Lop face browless while retaining its eyes and mouth', () => {
+    for (const state of ['idle', 'running', 'completed', 'waiting', 'failed', 'pending', 'interrupted'] as const) {
+      const face = renderToStaticMarkup(<AgentMood state={state} companion />);
+      const eyes = face.match(/<g class="agent-mood-eyes">.*?<\/g>(?:<\/g>)?/);
+      expect(eyes, state).not.toBeNull();
+      // Only the outline and mouth may remain outside the eye group.
+      expect(face.replace(eyes![0], '').match(/<(?:path|circle)\b/g), state).toHaveLength(2);
+      if (state === 'running' || state === 'failed') {
+        expect(eyes![0]).toContain('class="lop-gaze"');
+        expect(eyes![0].match(/<circle /g)).toHaveLength(2);
+      }
+    }
+  });
+
   it('links the current run to monitoring and events without issuing a command', () => {
     const face = (monitor: boolean) => renderToStaticMarkup(<StaticRouter location="/runs/a"><WorkspaceCompanion current={{ onOpen: () => {}, run: running, monitor }} /></StaticRouter>);
     expect(face(false)).toContain('data-guide-jump="monitor"');

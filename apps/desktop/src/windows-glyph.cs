@@ -115,30 +115,43 @@ sealed class LaunchGlyph : Form {
         }
         g.Restore(saved);
     }
-    // Two thin signal traces open out from Lop and disappear in the same
-    // entrance. This is decoration, not a probe, loop, or progress indicator.
+    // One short fork/join gesture echoes the task graph. The mirrored paths
+    // unfold together, then disappear without holding up the startup handoff.
+    // Each fork has a single spine, so no doubled strokes at the junctions.
     static void OpenCircuit(Graphics g,double ms) {
-        double phase=(ms-65)/745;
+        double phase=(ms-95)/735;
         if(phase<=0 || phase>=1) return;
-        float open=(float)Ease(Math.Min(1,phase/.70));
-        float strength=(float)Math.Sin(Math.PI*phase);
-        using(var contrast=new Pen(Color.FromArgb((int)(210*strength),255,255,255),1.35f))
-        using(var signal=new Pen(Color.FromArgb((int)(225*strength),57,102,162),.70f))
-        using(var end=new SolidBrush(Color.FromArgb((int)(245*strength),57,102,162))) {
-            contrast.StartCap=contrast.EndCap=signal.StartCap=signal.EndCap=LineCap.Round;
-            contrast.LineJoin=signal.LineJoin=LineJoin.Round;
+        float strength=(float)(Ease(Math.Min(1,phase/.28))*Ease(Math.Min(1,(1-phase)/.37)));
+        float travel=(float)Ease(Math.Min(1,phase/.73));
+        float spread=4.1f*(float)Ease(Math.Min(1,phase/.51));
+        using(var rails=new GraphicsPath())
+        using(var nodes=new GraphicsPath())
+        using(var halo=new Pen(Color.FromArgb((int)(228*strength),255,255,255),1.5f))
+        using(var line=new Pen(Color.FromArgb((int)(211*strength),57,102,162),.66f))
+        using(var ink=new SolidBrush(Color.FromArgb((int)(240*strength),57,102,162))) {
+            halo.StartCap=halo.EndCap=line.StartCap=line.EndCap=LineCap.Round;
+            halo.LineJoin=line.LineJoin=LineJoin.Round;
+            const float y=32;
             foreach(int side in new int[]{-1,1}) {
-                float x=32+side*27.8f, y=side<0?40:29;
-                float tip=x+side*open*13;
-                var points=new[]{new PointF(x,y),new PointF(x+side*open*3.5f,y),
-                    new PointF(x+side*open*7.5f,y-4.0f*open),new PointF(tip,y-4.0f*open)};
-                g.DrawLines(contrast,points);
-                g.DrawLines(signal,points);
-                if(open>.25f) {
-                    g.DrawEllipse(contrast,tip-1.3f,y-4*open-1.3f,2.6f,2.6f);
-                    g.FillEllipse(end,tip-1.15f,y-4*open-1.15f,2.3f,2.3f);
+                float start=32+side*31, fork=start+side*3;
+                float mid=fork+side*(3+5*travel), join=2*mid-fork, tip=join+side*3;
+                rails.StartFigure();
+                rails.AddLine(start,y,fork,y);
+                foreach(int lane in new int[]{-1,1}) {
+                    float branch=y+lane*spread, bend=(mid-fork)*.53f;
+                    rails.StartFigure();
+                    rails.AddBezier(fork,y,fork+bend,y,mid-bend,branch,mid,branch);
+                    rails.AddBezier(mid,branch,mid+bend,branch,join-bend,y,join,y);
+                    nodes.StartFigure();
+                    nodes.AddEllipse(mid-1.1f,branch-1.1f,2.2f,2.2f);
                 }
+                rails.StartFigure();
+                rails.AddLine(join,y,tip,y);
             }
+            g.DrawPath(halo,rails);
+            g.DrawPath(line,rails);
+            g.DrawPath(halo,nodes);
+            g.FillPath(ink,nodes);
         }
     }
     // Two tiny outlined dimples, drawn in face coordinates so they follow the

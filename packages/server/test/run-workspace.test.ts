@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -23,6 +23,9 @@ import type { RunStore } from '../src/store';
 
 const execFileAsync = promisify(execFile);
 const g = { windowsHide: true, timeout: 120_000 } as const;
+// These cases run multiple real Git subprocesses. The test verifies results,
+// not a 5-second timing SLA on a shared Windows CI runner.
+const gitWorkspaceTestTimeoutMs = 20_000;
 
 const tempDirs: string[] = [];
 const originalEnv = {
@@ -264,7 +267,7 @@ describe('POST /api/runs：目标目录的解析与校验', () => {
     expect(store.snapshot.runs[runId]?.workspaceRoot).toBe(await realpath(missing));
 
     await app.close();
-  });
+  }, gitWorkspaceTestTimeoutMs);
 
   it('已存在但不是 git 的目录：就地初始化，不卡住用户', async () => {
     const { app, store, root } = await createFixture('git');
@@ -288,12 +291,16 @@ describe('POST /api/runs：目标目录的解析与校验', () => {
     expect(store.snapshot.runs[runId]?.workspaceRoot).toBe(await realpath(plain));
 
     await app.close();
-  });
+  }, gitWorkspaceTestTimeoutMs);
 
-  it('已存在的普通目录：就地 git init，run 记下这个目录', async () => {
+  it('已有文件的普通目录：就地 git init，保留原有文件并记录目录', async () => {
     const { app, store, root } = await createFixture('git');
     const plain = join(root, 'plain-dir');
     await mkdir(plain, { recursive: true });
+    const originalFile = join(plain, 'notes.txt');
+    const originalText = 'keep this pre-existing file';
+    await writeFile(originalFile, originalText, 'utf8');
+    expect(existsSync(join(plain, '.git'))).toBe(false);
 
     const response = await createRun(app, {
       title: '不是仓库',
@@ -306,9 +313,10 @@ describe('POST /api/runs：目标目录的解析与校验', () => {
     expect(existsSync(join(plain, '.git'))).toBe(true);
     const runId = (response.json() as { id: string }).id;
     expect(store.snapshot.runs[runId]?.workspaceRoot).toBe(await realpath(plain));
+    expect(readFileSync(originalFile, 'utf8')).toBe(originalText);
 
     await app.close();
-  });
+  }, gitWorkspaceTestTimeoutMs);
 
   it('合法 git 目录：201，/api/runs/:id 读得回 workspaceRoot，且节点真的在那个仓库里跑', async () => {
     const { app, root } = await createFixture('git');
