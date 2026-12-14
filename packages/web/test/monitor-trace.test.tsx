@@ -31,3 +31,23 @@ it('filters lanes and active counts to the chosen member', () => {
   const view=renderToStaticMarkup(<MonitorTimeline focusAgent="b" agents={[agent,b]} now={Date.parse('2026-12-01T00:00:05Z')} onCall={()=>{}} />);
   expect(view).toContain('1 个调用进行中 · Beta');expect(view).not.toContain('Atlas');
 });
+
+it('keeps chart, count and selection inside the exact 15-minute window, including the boundary', () => {
+  const at = (time: string) => '2026-12-01T' + time + 'Z';
+  const calls = [
+    { ...call, id: 'past', title: '过期调用', startedAt: at('00:00:10'), finishedAt: at('00:01:59') },
+    { ...call, id: 'edge', title: '边界调用', startedAt: at('00:00:20'), finishedAt: at('00:02:00') },
+    { ...call, id: 'cross', title: '跨界调用', startedAt: at('00:00:30'), finishedAt: at('00:04:00') },
+    { ...call, id: 'latest', title: '最新调用', startedAt: at('00:16:00'), finishedAt: at('00:17:00') },
+  ];
+  const render = (picked: string) => renderToStaticMarkup(
+    <MonitorTimeline agents={[{ ...agent, calls }]} picked={picked} now={Date.parse(at('00:17:00'))} onCall={() => {}} />
+  );
+  const markup = render('past');
+  expect(markup).not.toContain('过期调用');
+  expect(markup).not.toContain('所选时间记录');
+  expect(markup).toContain('3 个调用已返回');
+  expect(markup).toContain('边界调用');
+  expect(markup).toContain('跨界调用');
+  expect(render('edge')).toContain('所选时间记录');
+});

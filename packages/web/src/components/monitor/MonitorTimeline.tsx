@@ -118,18 +118,24 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, focusAgent, o
   const scroll = useRef<HTMLDivElement>(null);
   const tooltipId = useId();
   const allLanes = timelineLanes(agents, nodes, now);
-  const lanes = focusAgent ? allLanes.filter(lane => lane.id === focusAgent) : allLanes;
+  const members = focusAgent ? allLanes.filter(lane => lane.id === focusAgent) : allLanes;
+  const valid = members.flatMap(lane => lane.spans).filter(span => Number.isFinite(span.start) && Number.isFinite(span.end));
+  const last = valid.length ? Math.max(...valid.map((span) => span.end)) : now;
+  const earliest = Math.min(last - 15_000, ...valid.map((span) => span.start));
+  const visibleStart = range === 'recent' ? Math.max(earliest, last - 900_000) : earliest;
+  // Tick rounding is for labels only. All views and details share the exact time window.
+  const lanes = members.map(lane => ({
+    ...lane,
+    spans: lane.spans.filter(span => Number.isFinite(span.start) && Number.isFinite(span.end) && span.end >= visibleStart),
+  }));
   const [localSelection, selectSpan] = useState<string>();
   const selection = lanes.flatMap(lane => lane.spans.map(span => ({ span, lane })))
-    .find(({ span }) => span.id === (localSelection ?? picked) && Number.isFinite(span.start) && Number.isFinite(span.end));
-  const spans = lanes.flatMap((lane) => lane.spans).filter(({ start, end }) => Number.isFinite(start) && Number.isFinite(end));
+    .find(({ span }) => span.id === (localSelection ?? picked));
+  const spans = lanes.flatMap((lane) => lane.spans);
   const runningCount = spans.filter((span) => span.current && span.state === 'running').length;
   const returnedCount = spans.filter((span) => span.call && span.state === 'completed').length;
   const blockedCount = agents.filter(agent => !focusAgent || focusAgent === agent.id).reduce((sum, agent) => sum + agent.tasks.filter((task) => task.state === 'waiting' && task.statusLabel === '等待依赖').length, 0);
   const current = spans.some((span) => span.current);
-  const last = spans.length ? Math.max(...spans.map((span) => span.end)) : now;
-  const earliest = Math.min(last - 15_000, ...spans.map((span) => span.start));
-  const visibleStart = range === 'recent' ? Math.max(earliest, last - 900_000) : earliest;
   const step = (steps.find((value) => value * 1000 >= (last - visibleStart) / 6) ??
     Math.ceil((last - visibleStart) / 518_400_000) * 86_400) * 1000;
   const start = Math.floor(visibleStart / step) * step;
@@ -140,7 +146,6 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, focusAgent, o
 
   // Only materialize/sort the event list when the user chooses it; the chart keeps its original render path.
   const events = view === 'list' ? lanes.flatMap((lane) => lane.spans
-    .filter((span) => Number.isFinite(span.start) && Number.isFinite(span.end) && span.end >= visibleStart)
     .map((span) => ({ span, lane })))
     .sort((a, b) => b.span.start - a.span.start || a.span.id.localeCompare(b.span.id)) : [];
 
@@ -162,6 +167,7 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, focusAgent, o
     setHover({ span, x, y: above ? rect.top - 9 : rect.bottom + 9, above });
   }
 
+  const hovered = hover && spans.find(span => span.id === hover.span.id);
   return <section className="monitor-surface monitor-timeline" aria-label="多 Agent 时间轴">
     <header className="monitor-timeline-heading">
       <h3><Clock3 aria-hidden="true" />多 Agent 时间轴</h3>
@@ -222,8 +228,8 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, focusAgent, o
           </div>
         </div>
         {lanes.map((lane) => {
-          const plotted = lane.spans.filter((span) => Number.isFinite(span.start) && span.end >= start).map((span) => {
-            const left = Math.max(0, scale(span.start));
+          const plotted = lane.spans.map((span) => {
+            const left = scale(Math.max(visibleStart, span.start));
             return { ...span, left, width: Math.min(100 - left, Math.max(.85, scale(span.end) - left)) };
           });
           return <div className="monitor-chart-row" key={lane.id} data-brand={lane.brand}>
@@ -261,15 +267,15 @@ export function MonitorTimeline({ agents, nodes = [], now, picked, focusAgent, o
       <button type="button" onClick={() => openDetail(selection.span)}>{selection.span.call ? '查看调用日志' : '查看节点详情'} <MoveRight aria-hidden="true" /></button>
     </div>}
     {!spans.length && <p className="monitor-empty">{focusAgent ? '这位成员暂无可用的时间记录' : 'Agent 开始执行后显示时间记录'}</p>}
-    {hover && createPortal(<div id={tooltipId} role="tooltip" className="monitor-tooltip" data-above={hover.above}
+    {hover && hovered && createPortal(<div id={tooltipId} role="tooltip" className="monitor-tooltip" data-above={hover.above}
       style={{ left: hover.x, top: hover.y }}>
-      <strong>{hover.span.title}</strong>
-      <span>{spanLabel(hover.span)} · {spanDuration(hover.span)}
-        {hover.span.model && ' · ' + modelLabel(hover.span.model)}</span>
-      <ReasoningBadge value={hover.span.call?.reasoning} />
-      <span>开始 {tooltipTime(hover.span.start)}</span>
-      {!hover.span.current && <span>结束 {hover.span.unknownEnd ? '未记录' : tooltipTime(hover.span.end)}</span>}
-      {hover.span.detail && <p>{hover.span.detail}</p>}
+      <strong>{hovered.title}</strong>
+      <span>{spanLabel(hovered)} · {spanDuration(hovered)}
+        {hovered.model && ' · ' + modelLabel(hovered.model)}</span>
+      <ReasoningBadge value={hovered.call?.reasoning} />
+      <span>开始 {tooltipTime(hovered.start)}</span>
+      {!hovered.current && <span>结束 {hovered.unknownEnd ? '未记录' : tooltipTime(hovered.end)}</span>}
+      {hovered.detail && <p>{hovered.detail}</p>}
     </div>, document.body)}
   </section>;
 }
