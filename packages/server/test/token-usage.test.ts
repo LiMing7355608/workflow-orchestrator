@@ -133,3 +133,17 @@ it('keeps admission order through late settlements without mutating prior snapsh
   expect(queryTokenUsage(events,{after:'c',limit:2})?.rows.map(r=>r.id)).toEqual(['b','a']);
   expect(first.rows.map(r=>r.status)).toEqual(['pending','pending','pending']);
 });
+
+it('returns an empty range when all pending calls after the cursor settle between pages', () => {
+  const events = ['a','b','c'].map(id => ev({...row,id}));
+  const filter = {status:'pending' as const, limit:2};
+  const first = queryTokenUsage(events,filter)!;
+  expect(first).toMatchObject({start:1,end:2,matched:3,next:'b'});
+  events.push(ev({...row,id:'a',status:'completed',finishedAt:at,tokens:{total:12}}));
+  for (const history of [events, [...events]]) {
+    const page = queryTokenUsage(history,{...filter,after:first.next})!;
+    expect(page).toMatchObject({start:0,end:0,matched:2,rows:[],reported:0});
+    expect(page.next).toBeUndefined();
+    expect(queryTokenUsage(history,filter)?.rows.map(r=>r.id)).toEqual(['c','b']);
+  }
+});

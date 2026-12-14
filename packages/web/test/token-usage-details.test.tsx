@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import { TokenUsageDetails } from '../src/components/monitor/TokenUsageDetails';
+import { TokenPageSummary, TokenUsageDetails } from '../src/components/monitor/TokenUsageDetails';
 import { MonitorMetrics } from '../src/components/monitor/MonitorMetrics';
 
 it('shows unknown as a dash and observed zero as zero, with coverage rather than costs', () => {
@@ -76,4 +76,13 @@ it('separates tool identifiers reused by different model calls', () => {
     {...entry,id:'1',callId:'first'}, {...entry,id:'2',callId:'second'},
   ]}/>);
   expect(html).toMatch(/已观测工具调用<\/dt><dd>2<\/dd>/);
+});
+
+it('distinguishes a settled page from zero matches and a populated range', () => {
+  const summary = (start:number, end:number, matched:number) =>
+    renderToStaticMarkup(<TokenPageSummary page={{start,end,matched}} filtered />);
+  expect(summary(0,0,2)).toContain('仍有 2 次调用，请返回上一页查看');
+  expect(summary(0,0,2)).not.toContain('显示');
+  expect(summary(0,0,0)).toBe('');
+  expect(summary(1,2,2)).toContain('显示 1–2 / 2 次 · 当前筛选');
 });
