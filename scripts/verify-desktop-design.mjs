@@ -931,6 +931,13 @@ if (process.argv.includes('after') && !captureOnly) {
     await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
     assert(await evaluate('[...document.querySelectorAll("[data-lop-pet] .agent-mood, [data-lop-pet] .agent-mood *")].every(x=>getComputedStyle(x).animationDuration.split(",").every(s=>{const ms=parseFloat(s)*(s.trim().endsWith("ms")?1:1000);return ms<=1}))'),'run companion animated with reduced motion');
     await cdp('Emulation.setEmulatedMedia',{features:[]});
+    assert(await click(lopTrigger));
+    await until(()=>has('[data-lop-panel] [data-lop-jump="monitor"]'),'Lop did not offer the current monitor directly');
+    assert(await evaluate(`(() => {
+      const panel=document.querySelector('[data-lop-panel]'), rect=panel.getBoundingClientRect();
+      const size=document.querySelector('[data-lop-trigger]').offsetWidth;
+      return size>=54 && rect.top>=0 && rect.bottom<=innerHeight && panel.scrollWidth<=panel.clientWidth+1;
+    })()`),'Lop size or panel geometry regressed');
     await openLopGuide();
     await until(()=>has('dialog[data-dot-guide][open] [data-guide-jump="monitor"]'),'missing monitor shortcut in guide');
     assert(await click('dialog[data-dot-guide][open] [data-guide-jump="monitor"]'));
@@ -939,6 +946,10 @@ if (process.argv.includes('after') && !captureOnly) {
     await until(()=>has('dialog[data-dot-guide][open] [data-guide-jump="events"]'),'missing events shortcut in guide');
     assert(await click('dialog[data-dot-guide][open] [data-guide-jump="events"]'));
     await until(()=>evaluate('new URL(location.href).searchParams.get("view")==="events"'),'companion did not open the run events');
+    assert(await click(lopTrigger));
+    await until(()=>has('[data-lop-panel] [data-lop-jump="monitor"]'),'Lop failed to switch back to monitoring');
+    assert(await click('[data-lop-panel] [data-lop-jump="monitor"]'));
+    await until(()=>evaluate('new URL(location.href).searchParams.get("view")==="monitor" && !document.querySelector("[data-lop-panel]")'),'direct monitoring action failed');
     console.log('UI_PAGE_OK active-run-companion-and-revision');
   } catch(error) {
     await cdp('Emulation.setEmulatedMedia',{features:[]}).catch(()=>{});
