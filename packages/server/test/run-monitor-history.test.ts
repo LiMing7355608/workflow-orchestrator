@@ -191,3 +191,67 @@ it('bounds live failure candidates by receipt time and retires forgotten runs', 
   expect(read(id => id !== 'r299' && id !== 'r300')).toEqual([]);
   expect(activity.recentFailures(() => false, now + 86_400_001)).toEqual([]);
 });
+
+it('replays metadata by admission, not by whichever check or retry was open when output arrived', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'workflow-admission-history-'));
+  const path = join(dir, 'events.jsonl');
+  vi.stubEnv('AGENT_RUNNER', 'real');
+  let host: Awaited<ReturnType<typeof buildApp>> | undefined;
+  const runner = { run: vi.fn(async () => ({ ok: true, exitCode: 0, output: '' })) };
+  try {
+    const store = await RunStore.open(path);
+    const runId = 'run-replay';
+    const agentId = 'local';
+    const nodeId = 'task';
+    const run: RunFacts = { id: runId, title: '', goal: '', summary: '', specVersion: 'v1', workspaceRoot: dir,
+      stage: 'execute', createdAt: at, nodeOrder: [nodeId], nodes: {
+        task: { id: nodeId, type: 'implement', title: '实现', description: '', dependsOn: [], files: [],
+          attempts: 0, maxAttempts: 3, agentId },
+      } };
+    const receipt = (id: string, requestedModel?: string) => emit(runId, {
+      ...entry(id, agentId, nodeId), outputBinding: 'admission-v1', requestedModel,
+    });
+    const output = (callId: string, label: string): Extract<OrchestratorEvent, { type: 'agent.output' }> => ({
+      type: 'agent.output', at, runId, nodeId, agentId, callId, kind: 'usage', chunk: label,
+      reasoning: { label, mode: 'fixed' }, model: label,
+    });
+    await store.emit({ type: 'run.created', runId, at, run });
+    await store.emitAll([
+      { type: 'node.started', at, runId, nodeId },
+      receipt('first'),
+      { type: 'node.failed', at, runId, nodeId, reason: 'retry' },
+      { type: 'node.reset', at, runId, nodeId, reason: 'retry' },
+      { type: 'node.started', at, runId, nodeId },
+      output('first', 'old'),
+      output('unknown', 'orphan'),
+      { ...output('second', 'wrong-agent'), agentId: 'other' },
+      { ...output('second', 'wrong-node'), nodeId: 'other' },
+      receipt('second'),
+      output('third', 'new'),
+      receipt('third', 'explicit'),
+      { type: 'node.failed', at, runId, nodeId, reason: 'stop' },
+      { type: 'plan.checking', at, runId, agentId },
+      emit(runId, { id: 'check', agentId, title: '任务草案交叉核对', startedAt: at, finishedAt: at, status: 'failed' }),
+      { type: 'agent.output', at, runId, agentId, kind: 'error', chunk: '真实校对诊断' },
+      { ...output('first', 'old'), kind: 'error', chunk: '旧节点诊断' },
+      { type: 'agent.output', at, runId, agentId, nodeId, kind: 'error', chunk: '无编号节点诊断' },
+      { type: 'plan.failed', at, runId, message: 'stop' },
+    ]);
+    host = await buildApp({ logPath: path, logger: false, catalog: [], runner });
+    const response = await host.app.inject('/api/agents/activity?runId=' + runId);
+    expect(response.statusCode).toBe(200);
+    const rows = response.json().intervals as { id: string; model?: string; reasoning?: unknown }[];
+    expect(rows).toHaveLength(4);
+    const byId = Object.fromEntries(rows.map(row => [row.id, row]));
+    expect(byId.second?.reasoning).toBeUndefined();
+    expect(byId.second?.model).toBeUndefined();
+    expect(byId.first).toMatchObject({ model: 'old', reasoning: { label: 'old' } });
+    expect(byId.third).toMatchObject({ model: 'explicit', reasoning: { label: 'new' } });
+    expect(byId.check).toMatchObject({ status: 'failed', progress: '真实校对诊断' });
+    expect(runner.run).not.toHaveBeenCalled();
+  } finally {
+    await host?.app.close();
+    vi.unstubAllEnvs();
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 20_000);

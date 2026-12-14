@@ -325,6 +325,14 @@ export class AgentActivity {
   }
 
   private projectHistory(run: RunFacts, events: readonly OrchestratorEvent[], inferLegacy = !this.tokenLedger, indexFailures = false): AgentInterval[] {
+    // A queued output can arrive before its receipt or after a reset. Index only
+    // the small metadata we display, never output text or an entire event per chunk.
+    const bound = new Map<string, Pick<AgentInterval, 'reasoning' | 'model'>>();
+    const key = (id: string, nodeId: string, agentId: string) => JSON.stringify([id, nodeId, agentId]);
+    for (const event of events) {
+      if (event.type !== 'agent.output' || event.runId !== run.id || !event.callId || !event.nodeId || !event.reasoning) continue;
+      bound.set(key(event.callId, event.nodeId, event.agentId), { reasoning: event.reasoning, model: event.model });
+    }
     const currentDispatch = new Set<string>();
     const calls = new Map<string, AgentInterval>();
     const open = new Map<string, AgentInterval>();
@@ -351,9 +359,13 @@ export class AgentActivity {
       });
     }
     for (const event of events) {
+      if (event.runId !== run.id) continue;
       switch (event.type) {
         case 'agent.output': {
-          const interval = (event.nodeId ? open.get(event.nodeId) : undefined) ?? open.get('');
+          // Identified outputs must never fall back to the currently open call.
+          // A closed node is not a planning/checking channel, even for the same agent.
+          if (event.callId !== undefined) break;
+          const interval = open.get(event.nodeId ?? '');
           if (interval?.agentId === event.agentId) {
             if (event.reasoning) {
               interval.reasoning = event.reasoning;
@@ -380,12 +392,15 @@ export class AgentActivity {
             : record.title?.endsWith('对话') ? 'dialogue' : 'plan');
           const context = open.get(record.nodeId ?? '');
           const matches = context?.agentId === record.agentId && context.role === role;
+          const metadata = record.outputBinding === 'admission-v1'
+            ? (record.nodeId ? bound.get(key(record.id, record.nodeId, record.agentId)) : undefined)
+            : matches ? context : undefined;
           const entry: AgentInterval = {
             ...details, role, roleScope: record.roleScope, title: record.title, id: record.id,
             description: matches ? context.description : record.nodeId ? details.description : record.title,
             runId: run.id, runTitle: run.title, agentId: record.agentId,
-            reasoning: record.reasoning ?? (matches ? context.reasoning : undefined),
-            model: record.requestedModel ?? record.reportedModel ?? (matches ? context.model : undefined),
+            reasoning: record.reasoning ?? metadata?.reasoning,
+            model: record.requestedModel ?? record.reportedModel ?? metadata?.model,
             startedAt: record.startedAt, finishedAt: record.finishedAt,
             status: record.status === 'pending' ? 'interrupted' : record.status,
             progress: record.status === 'pending' ? '缺少调用结束回执' : matches ? context.progress : undefined,
