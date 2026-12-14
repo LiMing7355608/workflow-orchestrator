@@ -184,7 +184,7 @@ async function shutdown(signal: string): Promise<void> {
   }
 
   try {
-    const cleaned = await registry.unregisterTracked();
+    const cleaned = await registry.unregisterTracked({ keepLive: desktopCredentials });
     if (cleaned.length > 0) {
       console.log(`[shutdown] 已清理本进程登记的 ${cleaned.length} 条子进程记录：${cleaned.join(', ')}`);
     }
@@ -203,6 +203,13 @@ async function shutdown(signal: string): Promise<void> {
     );
   }
   process.exit(0);
+}
+
+// Only an Electron-owned server follows its parent's private IPC lifetime.
+// A close can arrive during startup, before all Fastify hooks are registered.
+if (desktopCredentials && typeof process.send === 'function') {
+  process.once('disconnect', () => { void shutdown('desktop-disconnect'); });
+  if (!process.connected) void shutdown('desktop-disconnect');
 }
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

@@ -2,7 +2,7 @@ import { RoundedSelect } from '../ui/RoundedSelect';
 import { Clock3, GanttChart, List, MoveRight, Minus, Plus } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { formatClock, formatDateTime, formatDuration } from '../../lib/format';
+import { formatClock, formatDuration } from '../../lib/format';
 import type { AgentInterval } from '../../types/operations';
 import type { WorkflowNode } from '../../types/workflow';
 import { modelLabel } from '../agents/AgentModelField';
@@ -30,7 +30,7 @@ interface Plotted extends Span {
 }
 
 const steps = [2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 43200, 86400, 172800, 604800];
-const spanLabel = (span: Span) => span.state === 'completed' ? '已返回' : span.state === 'waiting' ? (span.current ? '等待审批' : '审批等待已结束') : monitorStatus[span.state];
+const spanLabel = (span: Span) => span.call?.skipped ? '已跳过' : span.state === 'completed' ? '已返回' : span.state === 'waiting' ? (span.current ? '等待审批' : '审批等待已结束') : monitorStatus[span.state];
 
 function spanDuration(span: Span) {
   return span.unknownEnd ? '时长未记录' : formatDuration(Math.max(0, span.end - span.start));
@@ -49,19 +49,18 @@ function pack(plotted: Plotted[]) {
   return tracks;
 }
 
-function tooltipTime(value: number) {
-  const time = new Date(value).toISOString();
-  return formatDateTime(time) + ' · ' + formatClock(time);
-}
+const axisTime = { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false } as const;
+const dateTicks = new Intl.DateTimeFormat('zh-CN', axisTime);
+const tooltipTime = new Intl.DateTimeFormat('zh-CN', { ...axisTime, second: '2-digit' }).format;
 
 function timelineLanes(agents: MonitorAgent[], nodes: WorkflowNode[], now: number) {
   const lanes = agents.map((agent) => ({
     id: agent.id, label: agent.label, model: agent.model, brand: agent.brand, state: agent.state,
     spans: agent.calls.map<Span>((call) => ({
-      id: call.id, title: call.title, state: call.status, current: call.status === 'running', call,
+      id: call.id, title: call.title, state: call.skipped ? 'interrupted' : call.status, current: !call.skipped && call.status === 'running', call,
       start: Date.parse(call.startedAt),
-      end: call.finishedAt ? Date.parse(call.finishedAt) : call.status === 'running' ? now : Date.parse(call.startedAt),
-      unknownEnd: !call.finishedAt && call.status !== 'running',
+      end: call.finishedAt ? Date.parse(call.finishedAt) : !call.skipped && call.status === 'running' ? now : Date.parse(call.startedAt),
+      unknownEnd: !call.finishedAt && (call.skipped || call.status !== 'running'),
       model: call.model, detail: call.status === 'failed' ? call.error ?? call.progress : undefined,
     })),
   }));
@@ -105,8 +104,8 @@ export function useMonitorClock(running: boolean) {
   return now;
 }
 
-export function MonitorTimeline({ agents, nodes = [], now, live = false, picked, focusAgent, onFocusAgent, onCall, onNode }: {
-  agents: MonitorAgent[]; nodes?: WorkflowNode[]; now: number; live?: boolean; picked?: string;
+export function MonitorTimeline({ agents, nodes = [], now, live = false, availability = 'ready', picked, focusAgent, onFocusAgent, onCall, onNode }: {
+  agents: MonitorAgent[]; nodes?: WorkflowNode[]; now: number; live?: boolean; availability?: 'loading' | 'ready' | 'unavailable'; picked?: string;
   focusAgent?: string; onFocusAgent?: (id?: string) => void;
   onCall: (call: AgentInterval) => void; onNode?: (id: string) => void;
 }) {
@@ -144,7 +143,6 @@ export function MonitorTimeline({ agents, nodes = [], now, live = false, picked,
   const end = Math.ceil((last + step / 8) / step) * step;
   const scale = (at: number) => (at - start) / (end - start) * 100;
   const ticks = Array.from({ length: Math.round((end - start) / step) + 1 }, (_, index) => start + index * step);
-  const dateTicks = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
 
   // Only materialize/sort the event list when the user chooses it; the chart keeps its original render path.
   const events = view === 'list' ? lanes.flatMap((lane) => lane.spans
@@ -202,8 +200,9 @@ export function MonitorTimeline({ agents, nodes = [], now, live = false, picked,
       </div>}
     </header>
     <div className="monitor-timeline-summary" aria-label="调用与依赖概览">
+      {availability !== 'ready' ? <span role="status">{availability === 'loading' ? '正在读取调用记录…' : '调用记录暂不可用'}</span> : <>
       <span data-tone={runningCount ? 'active' : 'quiet'}><i />{runningCount ? runningCount + ' 个调用进行中 · ' + lanes.filter(lane => lane.spans.some(s => s.current && s.state === 'running')).map(lane => lane.label).join('、') : '暂无进行中的调用'}</span>
-      <span data-tone="returned"><i />{returnedCount} 个调用已返回</span>
+      <span data-tone="returned"><i />{returnedCount} 个调用已返回</span></>}
       {blockedCount > 0 && <span data-tone="blocked"><i />{blockedCount} 个节点等待依赖</span>}
     </div>
     {spans.length > 0 && view === 'list' && <div className="monitor-event-list" role="region" aria-label="按开始时间倒序排列的事件">
@@ -268,7 +267,7 @@ export function MonitorTimeline({ agents, nodes = [], now, live = false, picked,
         <div><dt>{spanLabel(selection.span)}</dt><dd>{spanDuration(selection.span)}</dd></div></dl>
       <button type="button" onClick={() => openDetail(selection.span)}>{selection.span.call ? '查看调用日志' : '查看节点详情'} <MoveRight aria-hidden="true" /></button>
     </div>}
-    {!spans.length && <p className="monitor-empty">{valid.length > 0 ? '最近 15 分钟没有记录，切换到完整时间范围查看历史。' : focusAgent ? '这位成员暂无可用的时间记录' : 'Agent 开始执行后显示时间记录'}</p>}
+    {availability === 'ready' && !spans.length && <p className="monitor-empty">{valid.length > 0 ? '最近 15 分钟没有记录，切换到完整时间范围查看历史。' : focusAgent ? '这位成员暂无可用的时间记录' : 'Agent 开始执行后显示时间记录'}</p>}
     {hover && hovered && createPortal(<div id={tooltipId} role="tooltip" className="monitor-tooltip" data-above={hover.above}
       style={{ left: hover.x, top: hover.y }}>
       <strong>{hovered.title}</strong>

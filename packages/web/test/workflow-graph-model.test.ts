@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { dependencyState, layoutTopology, topologyKey } from '../src/components/run/workflow-graph-model';
+import type { WorkflowNode } from '../src/types/workflow';
+import { canvasActivityLabel, canvasTargets, nextCanvasTarget, dependencyState, layoutTopology, topologyKey } from '../src/components/run/workflow-graph-model';
 
 it('highlights only a real handoff into a running node', () => {
   expect(dependencyState('completed', 'running')).toBe('running');
@@ -40,4 +41,34 @@ it('deduplicates prerequisites and never infers readiness from partial or missin
   expect(prerequisitesFor('x', ['a','missing'], [{source:'a',target:'x'},{source:'b',target:'x'}], states))
     .toEqual({total:3, met:1, stopped:1, unknown:1});
   expect(prerequisitesFor('start', [], [], states)).toEqual({total:0, met:0, stopped:0, unknown:0});
+});
+it('cycles pending approvals from another branch and skips resolved nodes', () => {
+  const approvals = [{ id: 'review1' }, { id: 'review2' }];
+  expect(nextCanvasTarget(approvals, 'running')?.id).toBe('review1');
+  expect(nextCanvasTarget(approvals, 'review1')?.id).toBe('review2');
+  expect(nextCanvasTarget(approvals, 'review2')?.id).toBe('review1');
+  expect(nextCanvasTarget(approvals.slice(1), 'review1')?.id).toBe('review2');
+  expect(nextCanvasTarget([], 'review2')).toBeUndefined();
+});
+
+it('reports both parallel activities without masking a paused or failed run', () => {
+  expect(canvasActivityLabel('running', 1, 2)).toBe('1 个执行中 · 2 个待审批');
+  expect(canvasActivityLabel('running', 1, 0)).toBe('1 个执行中');
+  expect(canvasActivityLabel('running', 0, 1)).toBe('1 个待审批');
+  expect(canvasActivityLabel('paused', 1, 1)).toBe('运行已暂停 · 1 个待审批');
+  expect(canvasActivityLabel('failed', 0, 1)).toBe('运行失败 · 1 个待审批');
+  expect(canvasActivityLabel('completed', 0, 0)).toBe('');
+});
+
+it('uses the same display state for locating every parallel card and for prerequisite counts', () => {
+  const statuses = ['running', 'waiting_approval', 'failed', 'pending', 'ready', 'completed', 'failed'] as const;
+  const tasks = statuses.map((status, i) => ({ id: 't' + i, status, interruptedAt: i >= 3 ? '2026-12-10' : undefined } as WorkflowNode));
+  const targets = canvasTargets(tasks);
+  expect(targets.running.map(n => n.id)).toEqual(['t0']);
+  expect(targets.waiting_approval.map(n => n.id)).toEqual(['t1']);
+  expect(targets.interrupted.map(n => n.id)).toEqual(['t3', 't4']);
+  expect(nextCanvasTarget(targets.failed, 't2')?.id).toBe('t6');
+  expect(nextCanvasTarget(targets.failed, 't6')?.id).toBe('t2');
+  expect(prerequisitesFor('downstream', ['t3', 't4', 't5'], [], new Map(tasks.map(task => [task.id, task]))))
+    .toEqual({ total: 3, met: 1, stopped: 2, unknown: 0 });
 });

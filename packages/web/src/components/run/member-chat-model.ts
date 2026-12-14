@@ -2,10 +2,15 @@ import { compactOutput } from '../../lib/agent-output';
 import type { MemberChannel } from '../../lib/api';
 import type { WorkflowEvent } from '../../types/workflow';
 
-export type MemberMessage = {id:string;at:string;role:'user'|'agent'|'system';text:string;author?:string};
+export type MemberMessage = {id:string;at:string;role:'user'|'agent'|'system';text:string;author?:string;model?:string;interrupted?:boolean;savedPartial?:string};
 export type MemberRow = {id:string;at:string;kind:'message'|'reply'|'summary';message:MemberMessage} |
   {id:string;at:string;kind:'activity';items:Array<{id:string;at:string;text:string}>};
 export const channelKey=(c:MemberChannel)=>c.kind+':'+c.id;
+// Unsent text lives only for the lifetime of the open dialog. Never move a
+// draft across a reassignment, a role / task switch, or a different run.
+export function memberDraftKey(runId:string, memberId:string, channel:MemberChannel) {
+  return JSON.stringify([runId, memberId, channel.kind, channel.id]);
+}
 export function chooseMemberChannel(channels:MemberChannel[], selected:string, preferredNodeId?:string) {
   return channels.find(c=>channelKey(c)===selected) ??
     channels.find(c=>c.kind==='node'&&c.id===preferredNodeId) ?? channels.find(c=>c.available) ?? channels[0];

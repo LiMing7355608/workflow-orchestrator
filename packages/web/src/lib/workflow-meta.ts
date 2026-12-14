@@ -128,7 +128,7 @@ export const nodeStatusMeta: Record<NodeStatus, NodeStatusMeta> = {
  * ready/pending）时显示为 interrupted。刻意不回写进 status，也不参与任何调度
  * 判断——一旦它成为真状态值，节点就会被踢出就绪集合，停止之后再也继续不上。
  */
-export function displayNodeStatus(node: WorkflowNode): NodeStatus {
+export function displayNodeStatus(node: Pick<WorkflowNode, 'status' | 'interruptedAt'>): NodeStatus {
   if (
     node.interruptedAt &&
     (node.status === 'ready' || node.status === 'pending')

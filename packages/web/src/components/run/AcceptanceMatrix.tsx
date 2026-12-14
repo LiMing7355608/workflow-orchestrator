@@ -1,10 +1,10 @@
 import { useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { ListChecks } from 'lucide-react';
 import type { AcceptanceCase, ArtifactExpectation, ArtifactScalar, WorkflowNode, WorkflowRunDetail } from '../../types/workflow';
 import { Badge } from '../ui/Badge';
 import { checkLabels } from './AcceptanceCaseEditor';
-import { artifactEvidenceState } from './NodeArtifactEvidence';
-import { matchingFieldCheck } from './acceptance-comparison';
+import { artifactEvidenceState, matchingFieldCheck } from './NodeArtifactEvidence';
 
 type Rule = AcceptanceCase | ArtifactExpectation;
 const labels = {
@@ -71,6 +71,7 @@ export function groupAcceptanceRows(rows: ReturnType<typeof acceptanceMatrix>) {
 
 export function AcceptanceMatrix({ run }: { run: WorkflowRunDetail }) {
   const [filter, setFilter] = useState<typeof filters[number]>('全部');
+  const { state: routeState } = useLocation();
   const rows = acceptanceMatrix(run);
   if (!rows.length) return null;
   const groups = groupAcceptanceRows(rows);
@@ -102,7 +103,8 @@ export function AcceptanceMatrix({ run }: { run: WorkflowRunDetail }) {
             {' · 预期 '}<code>{JSON.stringify(rule.equals)}</code>{actual !== undefined && <> · 实际 <code>{JSON.stringify(actual)}</code></>}</p>
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-muted">
             <span>{note}</span>
-            {owner && <a data-case-owner="" className="text-accent underline" href={'?view=plan&deliveryNode=' + encodeURIComponent(owner.id)}>查看验收 · {owner.title}</a>}
+            {owner && <Link data-case-owner="" className="text-accent underline" replace state={routeState}
+              to={'?view=plan&deliveryNode=' + encodeURIComponent(owner.id)}>查看验收 · {owner.title}</Link>}
           </div>
           {commit && <details className="text-muted"><summary className="cursor-pointer">版本凭证 · {commit.slice(0, 8)}</summary>
             <p>提交 <code className="select-all">{commit}</code> · 产物 <code className="select-all">{revision}</code></p>

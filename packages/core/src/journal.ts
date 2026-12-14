@@ -174,6 +174,11 @@ function applyAmendments(run: RunFacts, amendments: DagAmendment[]): void {
       title: updated.title,
       description: updated.description,
       files: updated.files,
+      // Old events recorded a requested contract change without applying it.
+      // Replaying those requests now would rewrite already-approved work.
+      ...(amendment.contractVersion === 1
+        ? { deliverables: updated.deliverables, acceptance: updated.acceptance }
+        : {}),
       agentId: updated.agentId,
       maxAttempts: updated.maxAttempts,
     };

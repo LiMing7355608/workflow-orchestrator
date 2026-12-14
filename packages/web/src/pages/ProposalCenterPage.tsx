@@ -7,7 +7,8 @@ import { Card } from '../components/ui/Card';
 
 import { Notice, PageHeading, SearchControl } from '../components/ui/Workspace';
 import { fetchMeetings } from '../lib/api';
-import { useApiResource, useLiveRefresh } from '../lib/use-api';
+import { useLiveRefresh } from '../lib/use-api';
+import { useLiveSnapshot } from '../lib/use-live-snapshot';
 import { usePageTitle } from '../lib/use-page-title';
 import type { MeetingSummary } from '../types/operations';
 import './tooling-surfaces.css';
@@ -46,12 +47,12 @@ export function ProposalEmpty({ filtered, onClear }: { filtered: boolean; onClea
 
 export function ProposalCenterPage() {
   usePageTitle('方案中心');
-  const { data, loading, source, reload } = useApiResource(fetchMeetings, []);
-  useLiveRefresh(source === 'live', reload, { refreshIntervalMs: 500, accepts: ({ raw }) => !raw?.type || raw.type === 'meeting.updated' });
+  const { data, loading, connected, reload, refresh } = useLiveSnapshot(() => fetchMeetings(AbortSignal.timeout(8_000)));
+  useLiveRefresh(connected, refresh, { refreshIntervalMs: 500, accepts: ({ raw }) => !raw?.type || raw.type === 'meeting.updated' });
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<ProposalFilter>('');
   const search = query.trim().toLocaleLowerCase();
-  const proposals = data.filter((meeting) => meeting.hasProposal || meeting.reportOutcome);
+  const proposals = (data ?? []).filter((meeting) => meeting.hasProposal || meeting.reportOutcome);
   const matching = proposals.filter((meeting) => meeting.title.toLocaleLowerCase().includes(search));
   const visible = matching.filter(meeting => !status || groupOf(meeting) === status);
   const categories = [{ id: '', title: '全部方案' }, ...groups] as const;
@@ -59,7 +60,7 @@ export function ProposalCenterPage() {
   return <div className="studio-page max-w-[1150px]">
     <PageHeading title="方案中心" detail="查阅会议提案、人工裁决状态和已经保存的交付。" />
     <Card>
-      {source === 'live' && proposals.length > 0 && <div className="proposal-tools">
+      {proposals.length > 0 && <div className="proposal-tools">
         <div className="proposal-filters" role="group" aria-label="方案状态">
           {categories.map(item => <button type="button" key={item.id}
             aria-pressed={status === item.id} onClick={() => setStatus(item.id)}>
@@ -68,14 +69,14 @@ export function ProposalCenterPage() {
         </div>
         <SearchControl label="搜索提案所属会议" value={query} onChange={setQuery} />
       </div>}
-      {loading && !data.length ? <div className="p-3"><Notice tone="loading">正在读取方案…</Notice></div> :
-        source !== 'live' ? <div className="p-4"><Notice tone="warning">暂时无法读取方案。<Button size="sm" variant="ghost" onClick={reload}>重试</Button></Notice></div> :
+      {loading ? <div className="p-3"><Notice tone="loading">正在读取方案…</Notice></div> :
+        !data ? <div className="p-4"><Notice tone="warning">暂时无法读取方案。<Button size="sm" variant="ghost" onClick={reload}>重试</Button></Notice></div> :
         !visible.length ? <ProposalEmpty filtered={proposals.length > 0} onClear={() => { setQuery(''); setStatus(''); }} /> :
           <ul className="divide-y divide-line">
             {visible.map((meeting) => {
               const target = meeting.needsAdjudication ? 'adjudication' : 'review' + (meeting.reportOutcome ? '&section=report' : '');
               return <li key={meeting.id}>
-                <Link className="studio-list-row tooling-live-row" to={`/meetings/${meeting.id}?tab=${target}`}>
+                <Link className="studio-list-row tooling-live-row" to={`/meetings/${encodeURIComponent(meeting.id)}?tab=${target}`}>
                   <FileCheck2 className="size-4 shrink-0 text-accent" aria-hidden="true" />
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold [overflow-wrap:anywhere]">{meeting.title}</p>

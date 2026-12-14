@@ -70,6 +70,9 @@ body:has(input:focus,textarea:focus,select:focus,[contenteditable=true]:focus) .
   .lop-pet [data-lop-panel],.lop-whisper:not(:empty) {
     animation:lop-receive .2s cubic-bezier(.22,.8,.3,1); transform-origin:bottom left;
   }
+  /* Keep the reminder solid while moving across the resize divider. */
+  .lop-pet [data-lop-panel] { animation-name:lop-sheet-in; }
+  @keyframes lop-sheet-in { from { transform:translateY(4px) scale(.96); } }
   /* Separate body, eyelids and gaze so a blink can't interrupt a status gesture. */
   .lop-pet .agent-mood-eyes { transform-box:fill-box; transform-origin:center; }
   .lop-pet [data-lop-trigger]:is(:hover,:focus-visible) .lop-gaze {

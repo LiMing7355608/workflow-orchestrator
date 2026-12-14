@@ -1,6 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
+import { MonitorMetrics } from '../src/components/monitor/MonitorMetrics';
 import { MonitorTimeline } from '../src/components/monitor/MonitorTimeline';
 import { summarizeMonitorFlow, type MonitorAgent } from '../src/components/monitor/monitor-data';
 import type { WorkflowNode, WorkflowRunDetail } from '../src/types/workflow';
@@ -26,6 +27,21 @@ it('preserves unknown end time rather than fabricating a duration for a finished
   const view=renderToStaticMarkup(<MonitorTimeline agents={[agent]} picked={call.id} now={Date.parse('2026-12-01T18:00:00Z')} onCall={()=>{}} />);
   expect(view).toContain('所选时间记录');expect(view).toContain('时长未记录');expect(view).toContain('查看调用日志');
 });
+it('does not claim zero calls or a settled result when the activity snapshot is missing', () => {
+  const metrics = renderToStaticMarkup(<MonitorMetrics available={false} calls={[]} />);
+  expect(metrics).not.toContain('暂无已结算调用');
+  const view = renderToStaticMarkup(<MonitorTimeline availability="unavailable" agents={[agent]} now={Date.now()} onCall={()=>{}} />);
+  expect(view).not.toMatch(/暂无进行中的调用|0 个调用已返回/);
+  expect(view).toContain('调用记录暂不可用');
+});
+
+it('shows a skipped meeting call as skipped rather than an unresolved failure', () => {
+  const skipped = { ...call, skipped:true, status:'failed' as const };
+  const view = renderToStaticMarkup(<MonitorTimeline agents={[{ ...agent, calls:[skipped] }]} picked={call.id} now={Date.now()} onCall={()=>{}} />);
+  expect(view).toContain('已跳过');
+  expect(view).not.toContain('data-state="failed"');
+});
+
 it('filters lanes and active counts to the chosen member', () => {
   const b = { ...agent, id:'b', label:'Beta', calls:[{...call,id:'active',title:'部署',agentId:'b',agentLabel:'Beta',status:'running' as const}] };
   const view=renderToStaticMarkup(<MonitorTimeline focusAgent="b" agents={[agent,b]} now={Date.parse('2026-12-01T00:00:05Z')} onCall={()=>{}} />);

@@ -41,3 +41,11 @@ it('能检索跨片段文本，但不同调用的片段不拼接', () => {
   expect(filterPublicEvents(compact, nodes, 'all', '项目基线', false).matched).toHaveLength(1);
   expect(filterPublicEvents(compact, nodes, 'all', '基线完成', false).matched).toHaveLength(0);
 });
+
+it('示例回放仍可检索，不提供实时连接与暂停跟随', () => {
+  const html = renderToStaticMarkup(<EventStream events={events} replay />);
+  expect(html).toContain('示例回放');
+  expect(html).not.toMatch(/暂停跟随|data-event-connection/);
+  const hidden = ['thinking', 'session'].map(kind => item(kind, { kind: kind as 'thinking' | 'session', message: 'private' }));
+  expect(filterPublicEvents(hidden, nodes, 'all', 'private', false).matched).toEqual([]);
+});

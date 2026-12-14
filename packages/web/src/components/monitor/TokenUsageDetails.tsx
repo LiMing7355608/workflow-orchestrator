@@ -9,6 +9,14 @@ const sourceNames = { opencode: 'OpenCode', codebuddy: 'CodeBuddy CLI', gemini: 
 const statuses = { pending: '尚未结算', completed: '完成', failed: '失败', interrupted: '已中断' };
 export const formatTokens = (value?: number) => value === undefined ? '—' : value.toLocaleString('zh-CN');
 
+export function TokenPageSummary({ page, filtered }: {
+  page: Pick<TokenUsagePage, 'start' | 'end' | 'matched'>; filtered: boolean;
+}) {
+  if (!page.matched) return null;
+  if (!page.start) return <p role="status" className="text-muted">本页记录已更新，仍有 {page.matched} 次调用，请返回上一页查看。</p>;
+  return <p className="text-muted">显示 {page.start}–{page.end} / {page.matched} 次{filtered ? ' · 当前筛选' : ''}</p>;
+}
+
 export function TokenUsageDetails({ runId, usage, nodes, onNode, reload, loading }: {
   runId?: string; usage?: TokenUsageView; nodes: WorkflowNode[]; onNode: (id: string) => void; reload?: () => void; loading?: boolean;
 }) {
@@ -58,7 +66,7 @@ export function TokenUsageDetails({ runId, usage, nodes, onNode, reload, loading
           已采集 {view.reported}/{view.tracked} 次 · 有总量 {view.totalsReported}/{view.tracked} 次
           {view.total !== undefined && <> · 已上报总量小计 <strong className="text-ink tabular-nums">{formatTokens(view.total)}</strong></>}
         </p>}
-        {activePage && <p className="text-muted">显示 {activePage.start}–{activePage.end} / {activePage.matched} 次{agent || task || status ? ' · 当前筛选' : ''}</p>}
+        {activePage && <TokenPageSummary page={activePage} filtered={!!(agent || task || status)} />}
         {!runId && view && view.tracked > (rows?.length ?? 0) && <p className="text-muted">仅显示最近 {rows?.length} 次</p>}
         {(!!view || !!facets) && <div className="flex flex-wrap gap-2">
           <label className="flex items-center gap-2">Agent
@@ -77,7 +85,7 @@ export function TokenUsageDetails({ runId, usage, nodes, onNode, reload, loading
             </select>
           </label>
         </div>}
-        {view && (shown.length === 0 ? <p className="text-muted">没有符合筛选条件的调用。</p> :
+        {view && (shown.length === 0 ? (activePage?.matched ? null : <p className="text-muted">没有符合筛选条件的调用。</p>) :
         <div className="workspace-scroll max-h-96 overflow-auto" tabIndex={0} role="region" aria-label="Token 调用记录">
           <table className="w-full min-w-[620px] text-left">
             <thead className="sticky top-0 bg-subtle text-muted"><tr className="[&>th]:p-2">

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { deliveryDiffScope, deliveryReviewNodes, reviewsForDelivery } from '../src/components/run/DeliveryReviewDesk';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { StaticRouter } from 'react-router-dom';
+import { DeliveryReviewDesk, deliveryDiffScope, deliveryReviewNodes, reviewsForDelivery } from '../src/components/run/DeliveryReviewDesk';
 import type { WorkflowNode, WorkflowRunDetail } from '../src/types/workflow';
 
 const item = (id: string, extra: Partial<WorkflowNode>): WorkflowNode => ({
@@ -38,5 +41,41 @@ describe('delivery review desk', () => {
       item('claim', { type: 'review', reviewVerdict: 'approved' }),
     ]);
     expect(reviewsForDelivery(data, target).map(row => [row.id, row.current])).toEqual([['old', false], ['new', true]]);
+  });
+});
+
+describe('delivery review deep links', () => {
+  const nodes = [item('first', { delivery, publishedCommit: sha }), item('second', { publishedCommit: 'c'.repeat(40) })];
+  const render = (query: string, available = nodes) => renderToStaticMarkup(createElement(
+    StaticRouter, { location: '/runs/example?view=plan' + query },
+    createElement(DeliveryReviewDesk, { run: run(available), live: true, fixedBehaviorRevision: 'v1' }),
+  ));
+
+  it('follows the current URL and defaults only when no node was requested', () => {
+    expect(render('')).toContain('a.js');
+    const second = render('&deliveryNode=second');
+    expect(second).toContain('c'.repeat(40));
+    expect(second).not.toContain('a.js');
+    expect(render('&deliveryNode=first')).toContain('a.js');
+    expect(render('', [])).toBe('');
+  });
+
+  it.each(['&deliveryNode=missing', '&deliveryNode=', '&deliveryNode=second&deliveryNode=first'])(
+    'requires an explicit replacement for %s instead of leaking another task', query => {
+      const html = render(query);
+      expect(html).toContain('指定的交付节点不可用');
+      expect(html).toContain('请选择交付节点');
+      expect(html).toMatch(/<select[^>]*required/);
+      expect(html).toContain('查看验收');
+      for (const text of [sha, 'a.js', 'data-delivery-diff', '查看节点记录', '审查记录', '当前交付提交']) {
+        expect(html).not.toContain(text);
+      }
+    });
+
+  it('removes evidence when a selected node disappears, even if no other deliveries remain', () => {
+    expect(render('&deliveryNode=second', nodes.slice(0, 1))).toContain('data-delivery-unavailable');
+    const html = render('&deliveryNode=second', []);
+    expect(html).toContain('暂无可验收的节点');
+    expect(html).not.toContain('<select');
   });
 });

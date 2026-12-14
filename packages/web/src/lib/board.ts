@@ -1,3 +1,4 @@
+import { boardFlow } from '../../../core/src/board-flow';
 import type {
   WorkflowNode,
   WorkflowRunDetail,
@@ -12,6 +13,7 @@ export interface BoardCard {
   focusNode: WorkflowNode;
   review?: WorkflowNode;
   approval?: WorkflowNode;
+  checks: WorkflowNode[];
 }
 
 export interface BoardColumn {
@@ -72,48 +74,10 @@ export function deriveBoard(run: WorkflowRunDetail): BoardColumn[] {
   const cards: BoardCard[] = run.nodes
     .filter((node) => node.type === 'implement')
     .map((implement) => {
-      const direct = downstream(implement.id);
-      const review = direct.find((node) => node.type === 'review');
-      const approval =
-        direct.find((node) => node.type === 'approval') ??
-        (review
-          ? downstream(review.id).find((node) => node.type === 'approval')
-          : undefined);
-
-      let lane: BoardLane = 'working';
-
-      if (approval?.status === 'waiting_approval') {
-        lane = 'needs_you';
-      } else if (
-        review?.status === 'running' ||
-        (implement.status === 'completed' &&
-          review &&
-          review.status !== 'completed')
-      ) {
-        lane = 'in_review';
-      } else if (
-        implement.status === 'completed' &&
-        (!review || review.status === 'completed') &&
-        (!approval || approval.status === 'completed')
-      ) {
-        lane = 'ready';
-      }
-
-      const focusNode =
-        lane === 'needs_you' && approval
-          ? approval
-          : lane === 'in_review' && review
-            ? review
-            : implement;
-
-      return {
-        id: implement.id,
-        lane,
-        implement,
-        focusNode,
-        review,
-        approval,
-      };
+      const { lane, focus, review, approval, reviews, approvals } = boardFlow(implement, downstream);
+      // An escalated review can also be the active human gate. Render it once.
+      const checks = [...reviews, ...approvals.filter(item => item.type === 'approval')];
+      return { id: implement.id, lane, implement, focusNode: focus, review, approval, checks };
     });
 
   return (Object.keys(boardLaneMeta) as BoardLane[]).map((key) => ({

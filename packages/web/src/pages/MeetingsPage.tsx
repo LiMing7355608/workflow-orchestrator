@@ -26,6 +26,7 @@ import { ConfirmDialog, Notice, PageHeading, PanelHeading, SearchControl, Worksp
 import { createMeeting, decideMeetingTurn, fetchAgents, fetchInterview, fetchMeeting, fetchMeetings, fetchRuntime, inviteMeetingMember, meetingAction, sendMeetingNote, previewMeetingDraft, startMeetingExecution, updateMeeting } from '../lib/api';
 import { cn } from '../lib/cn';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
+import { useLiveSnapshot } from '../lib/use-live-snapshot';
 import { usePageTitle } from '../lib/use-page-title';
 import type { AgentProfile } from '../types/agent';
 import type { AgentInterval, InterviewView, MeetingSettings, MeetingSummary, MeetingView } from '../types/operations';
@@ -66,8 +67,9 @@ function meetingBrief(spec: InterviewView): MeetingSettings {
 function MeetingIndex({ agents, sourceSpecId, canBrowse, directory }: {
   agents: AgentProfile[]; sourceSpecId: string | null; canBrowse: boolean; directory?: string;
 }) {
-  const { data: meetings, loading, source, reload } = useApiResource(() => fetchMeetings(undefined, sourceSpecId ?? undefined), []);
-  useLiveRefresh(source === 'live', reload, { refreshIntervalMs: 700 });
+  const { data: records, loading, connected, reload, refresh } = useLiveSnapshot(() => fetchMeetings(undefined, sourceSpecId ?? undefined));
+  useLiveRefresh(connected, refresh, { refreshIntervalMs: 700, accepts: ({ raw }) => !raw?.type || raw.type === 'meeting.updated' });
+  const meetings = records ?? [];
   const [spec, setSpec] = useState<InterviewView | null>();
   useEffect(() => {
     if (!sourceSpecId) return;
@@ -132,10 +134,13 @@ function MeetingIndex({ agents, sourceSpecId, canBrowse, directory }: {
       </div>
       <div className="meeting-queue" role="group" aria-label="按待办筛选会议">
         {queueItems.map((item) => <button key={item.key} type="button" aria-pressed={queue === item.key}
-          onClick={() => setQueue(item.key)}>{item.label}<span>{item.total}</span></button>)}
+          onClick={() => setQueue(item.key)}>{item.label}<span>{records ? item.total : '—'}</span></button>)}
       </div>
       {deleteError && <Notice tone="error">{deleteError}</Notice>}
-      {!filtered.length && <p className="p-5 text-sm text-muted">{loading ? '正在读取会议…' : meetings.length ? '没有符合筛选条件的会议。' : '这里还没有会议记录。'}</p>}
+      {!records && !loading ? <div role="status" className="flex flex-wrap items-center gap-3 p-5 text-sm text-muted">
+        暂时无法读取会议记录。
+        <Button variant="secondary" size="sm" onClick={refresh} data-meeting-retry>重新读取</Button>
+      </div> : !filtered.length && <p className="p-5 text-sm text-muted">{loading ? '正在读取会议…' : meetings.length ? '没有符合筛选条件的会议。' : '这里还没有会议记录。'}</p>}
       {filtered.map((room) => <div key={room.id} className="flex min-w-0 items-center gap-1 pr-2">
         <Link to={meetingQueueLink(room.id, queue)} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-subtle/50">
           <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-ink"><UsersRound className="size-4 shrink-0 text-accent" />
@@ -159,8 +164,8 @@ type Action = 'organize' | 'discuss' | 'summarize' | 'pause' | 'clarify';
 
 function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
   const navigate = useNavigate();
-  const { data: room, source, loading, reload } = useApiResource(() => fetchMeeting(id), null);
-  useLiveRefresh(source === 'live', reload, { runId: id, refreshIntervalMs: 300 });
+  const { data: room, connected, loading, reload, refresh } = useLiveSnapshot(() => fetchMeeting(id));
+  useLiveRefresh(connected, refresh, { runId: id, refreshIntervalMs: 300 });
   const [picked, setPicked] = useState<string | null>(null);
   const [speaker, setSpeaker] = useState<MeetingSpeaker | null>(null);
   const [query, setQuery] = useSearchParams();
@@ -193,9 +198,9 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
   const active = intervals.filter((turn) => turn.status === 'running' && !isMeetingHost(turn));
   useEffect(() => {
     if (!inProgress) return;
-    const timer = window.setInterval(reload, 2500);
+    const timer = window.setInterval(refresh, 2500);
     return () => window.clearInterval(timer);
-  }, [inProgress, reload]);
+  }, [inProgress, refresh]);
   useEffect(() => {
     if (!saved) return;
     const timer = window.setTimeout(() => setSaved(false), 2800);
@@ -248,7 +253,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
     }
   }
 
-  if (!room) return <Notice tone={loading ? 'loading' : 'error'}>{loading ? '正在读取会议…' : '无法读取这场会议。'}</Notice>;
+  if (!room) return <Notice tone={loading ? 'loading' : 'error'}>{loading ? '正在读取会议…' : <>无法读取这场会议。<Button size="sm" variant="ghost" onClick={reload}>重新读取</Button></>}</Notice>;
   const reportUrl = '/api/meetings/' + id + '/report';
   const hasFailedCall = room.turns.some((turn) => turn.canRetry);
   const tabs = rooms.map((tab) => (tab.id === 'adjudication' && room.needsAdjudication) || (tab.id === 'flow' && hasFailedCall)
@@ -441,7 +446,8 @@ function MeetingChat({ room, intervals, inProgress, active, reload, visible, spe
     try {
       if (invite && speaker?.startsWith('role:')) await inviteMeetingMember(room.id, speaker.slice(5), note.trim());
       else await sendMeetingNote(room.id, note.trim(), interrupt);
-      setNote('');
+      // The user may already be composing the next note when the previous POST resolves.
+      setNote(current => current === note ? '' : current);
     }
     catch (failure) { setError((failure as Error).message); }
     finally { setSending(false); reload(); }

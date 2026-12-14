@@ -400,3 +400,43 @@ describe('四泳道派生', () => {
     expect(lanes.needs_you.map((card) => card.id)).toEqual(['a']);
   });
 });
+
+it('连字符组成的不同依赖有独立连线；重复依赖只绘制一次', () => {
+  const run = buildRun([
+    node({id:'design', type:'implement'}),
+    node({id:'design-mobile', type:'implement'}),
+    node({id:'mobile-review', type:'review',dependsOn:['design','design']}),
+    node({id:'review', type:'review',dependsOn:['design-mobile']}),
+  ]);
+  const edges = deriveEdges(run);
+  expect(edges.map(edge => [edge.source,edge.target])).toEqual([['design','mobile-review'],['design-mobile','review']]);
+  expect(new Set(edges.map(edge => edge.id)).size).toBe(2);
+  expect(deriveEdges({...run,nodeOrder:[...run.nodeOrder].reverse()}).reverse()).toEqual(edges);
+});
+
+it('交付凭证失效导致任务失败时，即使没有进程报错，运行也不能永远显示执行中', () => {
+  const run = buildRun([
+    node({id:'app',type:'implement',startedAt:AT,finishedAt:LATER}),
+    node({id:'qa',type:'review',dependsOn:['app']}),
+  ]);
+  run.artifactGate = 'nonempty-files-v1';
+  expect(deriveNodeStatus(run,run.nodes.app!)).toBe('failed');
+  expect(deriveRunStatus(run)).toBe('failed');
+});
+
+it('四泳道覆盖所有并行审查与审批；不能被第一个已完成分支掩盖', () => {
+  const impl = node({id:'ui', type:'implement', finishedAt:AT});
+  const first = node({id:'qa', type:'review', finishedAt:AT, dependsOn:['ui']});
+  const second = node({id:'accessibility', type:'review', startedAt:AT, dependsOn:['ui']});
+  const signed = node({id:'sign', type:'approval', finishedAt:AT, dependsOn:['qa']});
+  const pending = node({id:'pending', type:'approval', startedAt:AT, dependsOn:['qa','accessibility']});
+  const board = (...extra: NodeFacts[]) => {
+    const run = buildRun([impl, first, signed, ...extra]);
+    return deriveBoard(deriveNodes(run, () => undefined), deriveEdges(run));
+  };
+  expect(board(second).in_review[0]?.focus.id).toBe(second.id);
+  expect(board({...second, escalated:true}).needs_you[0]?.focus.id).toBe(second.id);
+  const reviewed = {...second,finishedAt:LATER};
+  expect(board(reviewed, pending).needs_you[0]?.focus.id).toBe(pending.id);
+  expect(board(reviewed, {...pending,finishedAt:LATER}).ready[0]?.focus.id).toBe(impl.id);
+});

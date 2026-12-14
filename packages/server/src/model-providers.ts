@@ -358,7 +358,8 @@ async function readReply(response: Response, protocol: ProviderInput['protocol']
       if (Object.keys(tokens).length) onUsage({ key:'final',source:'http',tokens,model:observedModel });
     }
   }
-  if (!response.headers.get('content-type')?.includes('text/event-stream')) {
+  const mediaType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+  if (mediaType !== 'text/event-stream') {
     const data = await readJson(response);
     observe(obj(data));
     const text = completion(data, protocol, false);
@@ -372,11 +373,16 @@ async function readReply(response: Response, protocol: ProviderInput['protocol']
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let pending = '';
+  let trailingCR = false;
+  const maxFrameLength = 1024 * 1024;
   let data: string[] = [];
   let eventLength = 0;
   let doneFrame = false;
   let completed = false;
   let incomplete: ProviderError | undefined;
+  function checkLength(length: number) {
+    if (length > maxFrameLength) throw new ProviderError('模型返回了过长的流式数据块。', 502, { kind: 'response' });
+  }
   function dispatch() {
     if (!data.length) return;
     const event = data.join('\n');
@@ -399,7 +405,7 @@ async function readReply(response: Response, protocol: ProviderInput['protocol']
   function line(value: string) {
     if (value.startsWith('data:')) {
       eventLength += value.length;
-      if (eventLength > 1024 * 1024) throw new ProviderError('模型返回了过长的流式数据块。', 502, { kind: 'response' });
+      checkLength(eventLength);
       data.push(value.slice(5).trimStart());
     }
     else if (!value) dispatch();
@@ -409,19 +415,30 @@ async function readReply(response: Response, protocol: ProviderInput['protocol']
     // marker before flushing usage/accounting and report early cancellation.
     for (;;) {
       const { value, done } = await reader.read();
-      pending += done ? decoder.decode() : decoder.decode(value, { stream: true });
-      if (pending.length > 1024 * 1024) throw new ProviderError('模型返回了过长的流式数据块。', 502);
-      let next: number;
-      while ((next = pending.indexOf('\n')) >= 0) {
-        line(pending.slice(0, next).replace(/\r$/, ''));
-        pending = pending.slice(next + 1);
+      const text = done ? decoder.decode() : decoder.decode(value, { stream: true });
+      // WHATWG SSE §9.2.5: LF, CR and CRLF are all line breaks. A CRLF split
+      // across two reads must not terminate an event between its data lines.
+      let start = 0;
+      for (const match of text.matchAll(/\r\n?|\n/g)) {
+        const end = match.index!;
+        if (!(trailingCR && end === 0 && match[0] === '\n')) {
+          checkLength(pending.length + end - start);
+          line(pending + text.slice(start, end));
+          pending = '';
+        }
+        start = end + match[0].length;
       }
-      if (done) { if (pending) line(pending.replace(/\r$/, '')); dispatch(); break; }
+      if (text.length) trailingCR = text.endsWith('\r');
+      checkLength(pending.length + text.length - start);
+      pending += text.slice(start);
+      if (done) break;
     }
     if (incomplete) throw incomplete;
     // Some OpenAI-compatible gateways send only [DONE]; Anthropic must close the
     // message and report why it ended.
-    if (protocol === 'openai' ? !doneFrame && !completed : !doneFrame || !completed) {
+    // EOF is not an event boundary. An unfinished data field must not certify success.
+    const unflushed = data.length > 0 || pending.startsWith('data:');
+    if (unflushed || (protocol === 'openai' ? !doneFrame && !completed : !doneFrame || !completed)) {
       throw new ProviderError('模型回复未收到完整的正常结束标记。可检查网络或尝试关闭流式输出。', 502, { kind: 'connection' });
     }
   } catch (error) {

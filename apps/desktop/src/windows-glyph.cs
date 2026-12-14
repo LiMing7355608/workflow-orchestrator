@@ -38,6 +38,10 @@ sealed class LaunchGlyph : Form {
     readonly Stopwatch elapsed = new Stopwatch();
     volatile bool closing;
     int framePending;
+    // Wall-clock time can advance while a paint callback is queued.
+    // Only a successfully presented frame counts as a settled greeting.
+    volatile int paintedMs;
+    const int SettledMs=930, NoticeMs=3000;
     readonly Bitmap glyph;
     const string WordmarkText="Workflow Orchestrator";
     readonly int pixels,canvasWidth,canvasHeight;
@@ -93,7 +97,7 @@ sealed class LaunchGlyph : Form {
     // A short glance follows two little stars. After settling, repaint only the
     // elapsed-seconds badge; the helper has no signal about server progress.
     static double Glance(double ms) {
-        if(ms < 250 || ms >= 930) return 0;
+        if(ms < 250 || ms >= SettledMs) return 0;
         if(ms < 440) return 1.35*Ease((ms-250)/190);
         if(ms < 690) return 1.35-2.4*Ease((ms-440)/250);
         return -1.05+1.05*Ease((ms-690)/240);
@@ -261,7 +265,7 @@ sealed class LaunchGlyph : Form {
         }
     }
     static string WaitLabel(double ms,bool motion) {
-        if(ms<3000) return null;
+        if(ms<NoticeMs) return null;
         return motion ? "启动中 · "+(int)(ms/1000)+" 秒" : "正在启动，请稍候";
     }
     void DrawWait(Graphics g,string label) {
@@ -299,15 +303,18 @@ sealed class LaunchGlyph : Form {
             g.DrawImage(glyph,new Rectangle(0,0,pixels,pixels),0,0,glyph.Width,glyph.Height,GraphicsUnit.Pixel);
             g.ScaleTransform(pixels/64f,pixels/64f);
             if(openness<1 || gaze!=0) {
-                g.FillRectangle(Brushes.Transparent,18,25,28,8.5f);
+                // Clear only the original eyes, not the upper edge of Lop's smile.
+                g.FillRectangle(Brushes.Transparent,18,25,10,9);
+                g.FillRectangle(Brushes.Transparent,36,25,10,9);
                 g.CompositingMode=CompositingMode.SourceOver;
                 g.SmoothingMode=SmoothingMode.AntiAlias;
-                float h=(float)openness;
+                // Keep a dark rim even at maximum blink on pale desktops.
+                float iris=2.15f*(float)openness, outer=iris+.85f;
                 using(var ink=new SolidBrush(Color.FromArgb(32,33,36))) {
                     foreach(float cx in new float[]{23,41}) {
                         float x=cx+(float)gaze, y=29.5f-.65f*Math.Abs((float)gaze);
-                        g.FillEllipse(ink,x-3,y-3*h,6,6*h);
-                        g.FillEllipse(Brushes.White,x-2.15f,y-2.15f*h,4.3f,4.3f*h);
+                        g.FillEllipse(ink,x-3,y-outer,6,2*outer);
+                        g.FillEllipse(Brushes.White,x-2.15f,y-iris,4.3f,2*iris);
                     }
                 }
             }
@@ -332,11 +339,21 @@ sealed class LaunchGlyph : Form {
         return .24+.76*Ease(u);
     }
     void Render() {
-        Rasterize(elapsed.Elapsed.TotalMilliseconds,animate);
+        double now=elapsed.Elapsed.TotalMilliseconds;
+        Rasterize(now,animate);
         var at=new POINT(Left,Top); var zero=new POINT(0,0); var size=new SIZE{w=canvasWidth,h=canvasHeight};
         var blend=new BLEND{opacity=255,format=1};
         if(!UpdateLayeredWindow(Handle,IntPtr.Zero,ref at,ref size,dc,ref zero,0,ref blend,2))
             throw new InvalidOperationException("Layered window unavailable");
+        paintedMs=(int)now;
+    }
+    static double NextFrame(double now,int shown,bool motion) {
+        const double step=1000.0/60.0;
+        if(motion && shown<SettledMs) return (Math.Floor(now/step)+1)*step;
+        // If a deadline passed while the UI was busy, retry on the next frame
+        // instead of freezing the previous pose or spinning on a past deadline.
+        if(shown<NoticeMs) return Math.Max(now+step,NoticeMs);
+        return motion ? Math.Max(now+step,(Math.Floor(shown/1000.0)+1)*1000) : -1;
     }
     void DriveFrames() {
         // Wait on absolute frame deadlines relative to the same stopwatch. Skip late frames;
@@ -345,26 +362,25 @@ sealed class LaunchGlyph : Form {
         try {
             try { timer=CreateWaitableTimerEx(IntPtr.Zero,null,2,0x00100002); }
             catch(EntryPointNotFoundException) {}
-            const double step=1000.0/60.0;
             while(!closing) {
                 var now=elapsed.Elapsed.TotalMilliseconds;
-                // Wake exactly for the slow notice, then at most once a second.
-                // Reduced motion needs a single delayed, static label, no frames.
-                double next=animate && now<950 ? (Math.Floor(now/step)+1)*step
-                    : now<3000 ? 3000 : (Math.Floor(now/1000)+1)*1000;
+                int scheduledFrom=paintedMs;
+                double next=NextFrame(now,scheduledFrom,animate);
+                if(next<0) break;
                 var remaining=Math.Max(.1,next-now);
                 long due=-(long)Math.Ceiling(remaining*10000);
                 if(timer==IntPtr.Zero || !SetWaitableTimer(timer,ref due,0,IntPtr.Zero,IntPtr.Zero,false))
                     Thread.Sleep((int)Math.Ceiling(remaining));
                 else WaitForSingleObject(timer,(uint)Math.Ceiling(remaining)+35);
-                if(closing || Interlocked.CompareExchange(ref framePending,1,0)!=0) continue;
+                if(closing) break;
+                if(paintedMs!=scheduledFrom && paintedMs>=SettledMs) continue;
+                if(Interlocked.CompareExchange(ref framePending,1,0)!=0) continue;
                 try {
                     BeginInvoke(new Action(()=>{
                         try { if(!closing) Render(); }
                         finally { Interlocked.Exchange(ref framePending,0); }
                     }));
                 } catch(InvalidOperationException) { break; }
-                if(!animate && elapsed.Elapsed.TotalMilliseconds>=3000) break;
             }
         } finally { if(timer!=IntPtr.Zero) CloseHandle(timer); }
     }

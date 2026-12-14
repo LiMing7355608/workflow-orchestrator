@@ -10,7 +10,7 @@ import { Activity, ChevronRight, GitBranch, Expand, Focus, Maximize2, Minus, Pau
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { hasActiveModal } from '../../lib/focus-trap';
 import { cn } from '../../lib/cn';
-import { dependencyState, edgeMeta, prerequisitesFor, layoutTopology, topologyKey, type DependencyState } from './workflow-graph-model';
+import { canvasActivityLabel, canvasTargets, nextCanvasTarget, dependencyState, edgeMeta, prerequisitesFor, layoutTopology, topologyKey, type DependencyState } from './workflow-graph-model';
 import { bypassDependencyPath, crossingWindow, focusedDependencyPath, focusedRails, forwardDependencyCurve, railY, rankGap, sharedDependencyRails, type SharedRail } from './workflow-edge-geometry';
 import { formatClock, formatDateTime } from '../../lib/format';
 import { displayNodeStatus, nodeStatusMeta } from '../../lib/workflow-meta';
@@ -79,11 +79,16 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
 
 function WorkflowView(props: WorkflowCanvasProps) {
   const [dependencies, setDependencies] = useState(true);
-  return dependencies ? <ReactFlowProvider key="dependencies"><Graph {...props} onSequence={() => setDependencies(false)} /></ReactFlowProvider>
-    : <ReactFlowProvider key="sequence"><WorkflowSequence {...props} onDependencies={() => setDependencies(true)} /></ReactFlowProvider>;
+  const [pauseMotion, setPauseMotion] = useState(false);
+  return dependencies ? <ReactFlowProvider key="dependencies"><Graph {...props} pauseMotion={pauseMotion}
+    onToggleMotion={() => setPauseMotion(value => !value)} onSequence={() => setDependencies(false)} /></ReactFlowProvider>
+    : <ReactFlowProvider key="sequence"><WorkflowSequence {...props} pauseMotion={pauseMotion}
+        onDependencies={() => setDependencies(true)} /></ReactFlowProvider>;
 }
 
-function Graph({ run, onInspectNode, onSequence }: WorkflowCanvasProps & { onSequence: () => void }) {
+function Graph({ run, onInspectNode, onSequence, pauseMotion, onToggleMotion }: WorkflowCanvasProps & {
+  onSequence: () => void; pauseMotion: boolean; onToggleMotion: () => void;
+}) {
   const [selected, setSelected] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [compact, setCompact] = useState(run.nodes.length > 18);
@@ -93,7 +98,6 @@ function Graph({ run, onInspectNode, onSequence }: WorkflowCanvasProps & { onSeq
   const viewport = useRef<HTMLDivElement>(null);
   const { setViewport, zoomIn, zoomOut, zoomTo, setCenter, getNode, getZoom } = useReactFlow<WorkflowFlowNode, DependencyEdge>();
   const minimal = useStore(minimalDetail);
-  const [pauseMotion, setPauseMotion] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const motionOff = pauseMotion || reducedMotion;
   const manualView = useRef(false);
@@ -113,8 +117,7 @@ function Graph({ run, onInspectNode, onSequence }: WorkflowCanvasProps & { onSeq
 
 
   const current = run.nodes.find((node) => node.id === selected);
-  const running = run.nodes.filter((node) => node.status === 'running');
-  const waiting = run.nodes.filter((node) => node.status === 'waiting_approval');
+  const { running, waiting_approval: waiting, failed, interrupted } = canvasTargets(run.nodes);
   const active = running[0] ?? waiting[0];
   const completed = run.nodes.filter((node) => node.status === 'completed').length;
   const byId = useMemo(() => new Map(run.nodes.map((node) => [node.id, node])), [run.nodes]);
@@ -160,6 +163,17 @@ function Graph({ run, onInspectNode, onSequence }: WorkflowCanvasProps & { onSeq
     setSelected(id);
     setExpanded((previous) => previous === id ? null : id);
   }, []);
+  function jumpTo(group: typeof running) {
+    const target = nextCanvasTarget(group, selected);
+    if (!target) return;
+    if (onlyRelated || (expanded && expanded !== target.id)) {
+      // Center only after the full graph has restored its coordinates.
+      pendingLocate.current = target.id;
+      setOnlyRelated(false);
+      setExpanded(null);
+      setSelected(target.id);
+    } else locate(target.id);
+  }
   function locate(id: string) {
     const node = getNode(id);
     if (!node) return;
@@ -227,7 +241,7 @@ function Graph({ run, onInspectNode, onSequence }: WorkflowCanvasProps & { onSeq
     if (!id || onlyRelated) return;
     const frame = requestAnimationFrame(() => { pendingLocate.current = null; locate(id); });
     return () => cancelAnimationFrame(frame);
-  }, [onlyRelated, selected]);
+  }, [onlyRelated, selected, expanded]);
 
   useEffect(() => {
     if (!viewport.current) return;
@@ -265,7 +279,8 @@ function Graph({ run, onInspectNode, onSequence }: WorkflowCanvasProps & { onSeq
       <div className="workflow-graph-caption"><span className="workflow-graph-sign"><GitBranch size={15} aria-hidden="true" /></span><strong>任务依赖图</strong></div>
       <div className="workflow-graph-activity flex items-center gap-2 text-xs font-semibold text-ink">
         <Activity className={cn('size-4', active ? 'text-accent' : 'text-muted')} aria-hidden="true" />
-        <span role="status" aria-live="polite">{run.status === 'failed' ? '运行失败' : run.status === 'paused' ? '运行已暂停' : running.length ? running.length + ' 个执行中' : waiting.length ? waiting.length + ' 个待审批' : run.nodes.some(n => n.status === 'failed') ? '存在失败节点' : run.nodes.length === 0 ? '暂无节点' : completed === run.nodes.length ? '已完成' : '等待调度'}</span>
+        <span role="status" aria-live="polite">{canvasActivityLabel(run.status, running.length, waiting.length) ||
+          (run.nodes.some(n => n.status === 'failed') ? '存在失败节点' : run.nodes.length === 0 ? '暂无节点' : completed === run.nodes.length ? '已完成' : '等待调度')}</span>
       </div>
       <span className="text-[11px] tabular-nums text-muted">{completed} / {run.nodes.length} 个已完成</span>
       {run.updatedAt && <time dateTime={run.updatedAt} title={formatDateTime(run.updatedAt)} className="workflow-graph-updated font-mono text-[10px] tabular-nums text-muted">更新 {formatClock(run.updatedAt)}</time>}
@@ -282,8 +297,21 @@ function Graph({ run, onInspectNode, onSequence }: WorkflowCanvasProps & { onSeq
         <button type="button" aria-pressed={allLinks} aria-label="显示全部依赖" onClick={() => setAllLinks(true)}>全部依赖</button>
       </div>
       <span className="workflow-link-count" title="当前绘制的依赖线 / 当前视图真实依赖总数">{drawable.length} / {edges.length} 条线</span>
-      {active && <Button variant="ghost" size="sm" className="h-6 px-1.5 text-accent" onClick={() => { if (shownIds && !shownIds.has(active.id)) { pendingLocate.current = active.id; setOnlyRelated(false); setSelected(active.id); } else locate(active.id); }}>
-        <Focus className="size-3.5" />定位{running.length ? '运行中' : '待审批'}节点
+      {running.length > 0 && <Button type="button" variant="ghost" size="sm" className="h-6 px-1.5 text-accent" onClick={() => jumpTo(running)}
+        title={running.length > 1 ? '依次定位 ' + running.length + ' 个运行中节点' : '定位运行中节点'}>
+        <Focus className="size-3.5" aria-hidden="true" />定位运行中节点
+      </Button>}
+      {waiting.length > 0 && <Button type="button" variant="ghost" size="sm" className="h-6 px-1.5 text-amber-800" onClick={() => jumpTo(waiting)}
+        title={waiting.length > 1 ? '依次定位各待审批节点，不执行审批' : '仅定位，不执行审批'}>
+        <Focus className="size-3.5" aria-hidden="true" />定位待审批节点
+      </Button>}
+      {failed.length > 0 && <Button type="button" variant="ghost" size="sm" className="h-6 px-1.5 text-danger"
+        onClick={() => jumpTo(failed)} title="依次定位失败节点，不会重跑">
+        <Focus className="size-3.5" aria-hidden="true" />定位失败 · {failed.length}
+      </Button>}
+      {interrupted.length > 0 && <Button type="button" variant="ghost" size="sm" className="h-6 px-1.5 text-amber-800"
+        onClick={() => jumpTo(interrupted)} title="依次定位已停止节点，不会恢复执行">
+        <Focus className="size-3.5" aria-hidden="true" />定位已停止 · {interrupted.length}
       </Button>}
     </div>
     <div ref={viewport} className="workflow-graph-stage relative min-h-0 min-w-0 flex-1">
@@ -342,7 +370,7 @@ function Graph({ run, onInspectNode, onSequence }: WorkflowCanvasProps & { onSeq
       <Button size="sm" variant="ghost" aria-pressed={compact} onClick={() => { setCompact(!compact); fitAfterChange(); }}>{compact ? '标准卡片' : '紧凑卡片'}</Button>
       <Button size="icon" variant="ghost" aria-label="暂停流动动画" aria-pressed={motionOff} disabled={reducedMotion}
         title={reducedMotion ? '系统已开启减少动态效果' : pauseMotion ? '恢复流动动画' : '暂停流动动画（不暂停任务）'}
-        onClick={() => setPauseMotion(v => !v)}>{motionOff ? <Play className="size-4" /> : <Pause className="size-4" />}</Button>
+        onClick={onToggleMotion}>{motionOff ? <Play className="size-4" /> : <Pause className="size-4" />}</Button>
       <Button size="icon" variant="ghost" aria-label={fullscreen ? '退出全屏编排图' : '全屏编排图'} title={fullscreen ? '退出全屏' : '全屏查看'} onClick={() => { setFullscreen(!fullscreen); }}>
         {fullscreen ? <Shrink className="size-4" /> : <Maximize2 className="size-4" />}
       </Button>

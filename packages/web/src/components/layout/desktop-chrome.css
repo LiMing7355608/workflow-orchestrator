@@ -92,6 +92,11 @@
 .studio-sidebar-splitter { display: none; }
 @media (min-width: 68.75rem) {
   .studio-shell.studio-shell { --studio-rail: var(--studio-preferred-rail, 13rem); }
+  /* Lop is inside the fixed rail. Lift that stacking context, not just the
+     sheet, so the sibling resize handle cannot paint or take clicks through it. */
+  .studio-shell .studio-sidebar:has([data-lop-panel], .lop-whisper:not(:empty)) {
+    z-index: var(--z-studio-popover);
+  }
   .studio-sidebar-splitter {
     display: block; position: fixed; inset-block: var(--studio-titlebar-height, 0px) 0;
     inset-inline-start: calc(var(--studio-rail) - 5px); width: 10px;

@@ -1,5 +1,5 @@
 import type { AcceptanceCase, ArtifactExpectation, ArtifactScalar, ArtifactVerification, WorkflowNode, WorkflowRunDetail } from '../../types/workflow';
-import { artifactEvidenceState } from './NodeArtifactEvidence';
+import { artifactEvidenceState, matchingFieldCheck, readableReceipt } from './NodeArtifactEvidence';
 
 type Check = ArtifactVerification['checks'][number];
 type State = 'passed' | 'failed' | 'unverified' | 'missing';
@@ -12,14 +12,6 @@ export type ComparisonRow = { key: string; path: string; field?: string; kind: K
   before?: Entry; after?: Entry; change: Change };
 
 const sha = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
-
-export function matchingFieldCheck(receipt: ArtifactVerification | undefined, rule: AcceptanceCase | ArtifactExpectation) {
-  const found = receipt?.checks.filter(c => c.path === rule.path && c.field === rule.field &&
-    c.check === rule.check && c.expected === rule.equals &&
-    c.scenario === ('scenario' in rule ? rule.scenario : undefined) &&
-    c.blocking === ('blocking' in rule ? rule.blocking : undefined));
-  return found?.length === 1 ? found[0] : undefined;
-}
 
 function checked(run:WorkflowRunDetail,node:WorkflowNode,check?:Check):Result {
   const state=artifactEvidenceState(node,run.artifactGate,run.artifactExpectation);
@@ -45,7 +37,7 @@ function entries(run:WorkflowRunDetail) {
     const blocking=rule && 'blocking' in rule ? rule.blocking : undefined;
     const key=JSON.stringify([path,field ?? null]);
     const items=map.get(key)??[];
-    const files=rule ? undefined : node.verification?.checks.filter(c=>c.path===path && c.field===undefined && c.check===undefined && c.scenario===undefined && c.blocking===undefined);
+    const files=rule || !node.verification || !readableReceipt(node.verification) ? undefined : node.verification.checks.filter(c=>c.path===path && c.field===undefined && c.check===undefined && c.scenario===undefined && c.blocking===undefined);
     const check=rule ? matchingFieldCheck(node.verification,rule) : files?.length===1 ? files[0] : undefined;
     items.push({path,kind,field,expected,scenario,blocking,check:rule?.check,result:checked(run,node,check)});
     map.set(key,items);

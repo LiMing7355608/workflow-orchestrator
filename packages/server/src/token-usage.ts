@@ -125,7 +125,7 @@ export function queryTokenUsage(events: readonly OrchestratorEvent[], query: {
   }
   const summary = stats.finish();
   return { ...summary, rows:page,
-    matched:summary.tracked, start:page.length ? start+1 : 0, end:start+page.length,
+    matched:summary.tracked, start:page.length ? start+1 : 0, end:page.length ? start+page.length : 0,
     next: start+page.length < summary.tracked ? page.at(-1)?.id : undefined,
     agents: [...agents], nodes: [...nodes].map(([id,title])=>({id,title})),
   };

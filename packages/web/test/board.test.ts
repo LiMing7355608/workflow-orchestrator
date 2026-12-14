@@ -192,3 +192,33 @@ describe('看板四泳道派生', () => {
     expect(board.flatMap((column) => column.cards)).toHaveLength(2);
   });
 });
+
+describe('并行审查与人工闸门', () => {
+  it('直接审批已结束时仍能定位另一路审查下的待审批任务，共用闸门只出现一次', () => {
+    const data = run([
+      node('i', 'implement', 'completed'), node('g0', 'approval', 'completed'),
+      node('r1', 'review', 'completed'), node('r2', 'review', 'completed'),
+      node('g1', 'approval', 'waiting_approval'), node('g2', 'approval', 'waiting_approval'),
+    ], [['i','g0'], ['i','r1'], ['i','r2'], ['r1','g1'], ['r2','g1'], ['r2','g2']]);
+    const card = cardOf(deriveBoard(data), 'i');
+    expect([card.lane, card.focusNode.id]).toEqual(['needs_you', 'g1']);
+    expect(card.checks.map(n => n.id)).toEqual(['r1', 'r2', 'g0', 'g1', 'g2']);
+    data.nodes[4]!.status = 'completed';
+    expect(cardOf(deriveBoard(data), 'i').focusNode.id).toBe('g2');
+    data.nodes[5]!.status = 'completed';
+    expect(cardOf(deriveBoard(data), 'i').lane).toBe('ready');
+  });
+
+  it('升级人工的审查本身也是待处理项，不被已完成的同级审查遮蔽', () => {
+    const data = run([
+      node('i', 'implement', 'completed'), node('ok', 'review', 'completed'),
+      node('blocked', 'review', 'waiting_approval'),
+    ], [['i','ok'], ['i','blocked']]);
+    const card = cardOf(deriveBoard(data), 'i');
+    expect(card.lane).toBe('needs_you');
+    expect(card.focusNode.id).toBe('blocked');
+    expect(card.checks).toHaveLength(2);
+    data.nodes[2]!.status = 'failed';
+    expect(cardOf(deriveBoard(data), 'i').lane).toBe('in_review');
+  });
+});

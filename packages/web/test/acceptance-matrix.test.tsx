@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import { StaticRouter } from 'react-router-dom';
 import { expect, it } from 'vitest';
 import type { WorkflowRunDetail, WorkflowNode, AcceptanceCase } from '../src/types/workflow';
 import { AcceptanceMatrix, acceptanceMatrix, groupAcceptanceRows } from '../src/components/run/AcceptanceMatrix';
@@ -18,7 +19,7 @@ function fixture(): WorkflowRunDetail {
   return { id: 'v1', nodes: [node], artifactGate: 'nonempty-files-v1', acceptanceCases: [{ ...rule }] } as WorkflowRunDetail;
 }
 const state = (run: WorkflowRunDetail) => acceptanceMatrix(run)[0]!.state;
-const render = (run: WorkflowRunDetail) => renderToStaticMarkup(<AcceptanceMatrix run={run} />);
+const render = (run: WorkflowRunDetail) => renderToStaticMarkup(<StaticRouter location="/runs/example?view=plan"><AcceptanceMatrix run={run} /></StaticRouter>);
 
 it('first generation exposes only a matching published result, owner link and exact version', () => {
   const run = fixture();

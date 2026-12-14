@@ -574,13 +574,6 @@ export function findAgentByLabel(
   return catalog.find((agent) => agent.label === label);
 }
 
-const PLACEHOLDER_TOKENS = ['prompt', 'model', 'session', 'workdir'] as const;
-
-/** 是否残留未被替换的已知占位符。 */
-function hasUnresolvedPlaceholder(value: string): boolean {
-  return PLACEHOLDER_TOKENS.some((token) => value.includes(`{${token}}`));
-}
-
 /**
  * 拼出实际要执行的 argv。
  *
@@ -615,60 +608,44 @@ export function buildAgentArgv(
     '{workdir}': options.workdir,
   };
 
-  const expand = (value: string): string => {
-    let out = value;
-    for (const [token, replacement] of Object.entries(replacements)) {
-      if (replacement !== undefined) {
-        out = out.split(token).join(replacement);
-      }
-    }
-    return out;
+  // Only scan the profile template. Arguments may contain literal examples
+  // such as "{model}" or "$1"; never re-interpret substituted user text.
+  const expand = (template: string): string | undefined => {
+    let missing = false;
+    const result = template.replace(/\{(?:prompt|model|session|workdir)\}/g, (token) => {
+      const value = replacements[token];
+      if (value === undefined) missing = true;
+      return value ?? '';
+    });
+    return missing ? undefined : result;
   };
 
   const argv = [profile.launch.bin];
   for (const arg of profile.launch.args) {
-    // stdin 模式下提示词不进参数表
-    if (profile.launch.stdin && arg === '{prompt}') {
-      continue;
-    }
-    const expanded = expand(arg);
-    // 只看已知占位符是否残留。不能判断「是否含 {」——提示词正文里就可能有
-    // 花括号（比如要求 Agent 输出 JSON），那会把整条参数误判成未替换。
-    if (hasUnresolvedPlaceholder(expanded)) {
-      continue;
-    }
-    argv.push(expanded);
+    if (profile.launch.stdin && arg === '{prompt}') continue;
+    const value = expand(arg);
+    if (value !== undefined) argv.push(value);
   }
+
+  // Optional groups are atomic: never emit --resume without its value.
+  const appendGroup = (templates: string[]) => {
+    const group = templates.map(expand);
+    if (group.every((arg): arg is string => arg !== undefined)) argv.push(...group);
+  };
 
   if (options.model && profile.transport !== 'acp' && profile.transport !== 'http-model') {
     if ((profile.id === 'gemini' || profile.id === 'qwen') && !/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,240}$/.test(options.model)) {
       throw new Error('模型标识包含无效字符。');
     }
-    argv.push(...(profile.launch.modelArgs ?? ['--model', '{model}']).map(expand));
+    appendGroup(profile.launch.modelArgs ?? ['--model', '{model}']);
   }
 
   argv.push(...profile.permissionArgs[policy]);
 
   if (options.resume) {
-    for (const arg of profile.session.resumeArgs) {
-      const expanded = expand(arg);
-      // {session} 没给就整条丢掉：拼出字面量 `--resume {session}` 只会让
-      // CLI 在参数解析阶段就失败，那比「这一轮没续上」糟糕得多。
-      if (hasUnresolvedPlaceholder(expanded)) {
-        continue;
-      }
-      argv.push(expanded);
-    }
+    appendGroup(profile.session.resumeArgs);
   } else if (options.session) {
-    // 首轮就把会话 id 钉住。不定期指定的话平台侧根本不存在这个会话，
-    // 后面重跑时的 --resume 自然是接不上的。
-    for (const arg of profile.session.newSessionArgs ?? []) {
-      const expanded = expand(arg);
-      if (hasUnresolvedPlaceholder(expanded)) {
-        continue;
-      }
-      argv.push(expanded);
-    }
+    appendGroup(profile.session.newSessionArgs ?? []);
   }
 
   return argv;

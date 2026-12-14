@@ -116,6 +116,35 @@ describe('EventJournal', () => {
     expect(store.eventsForRun(runId)).toHaveLength(0);
   });
 
+  it('旧共享日志只隔离能归属的坏事件，缺少新版可选字段的健康运行仍能继续', async () => {
+    const root = await createRoot();
+    const at = new Date(START).toISOString();
+    const path = join(root, 'events.jsonl');
+    const created = (id: string) => ({ type: 'run.created', runId: id, at,
+      run: { id, title: id, createdAt: at, nodeOrder: [], nodes: {} } });
+    const original = [
+      created('run-a'), { type: 'run.frozen', runId: 'run-a', at }, created('run-b'),
+      { type: 'approval.requested', runId: 'run-b', at },
+    ].map(item => JSON.stringify(item) + '\n').join('') + 'unattributed\n';
+    await writeFile(path, original);
+
+    const store = await RunStore.open(path);
+    const issue = { kind: 'invalid-record', shard: 'events.jsonl', line: 4 };
+    expect(store.legacyJournalIssues).toBe(1);
+    expect(store.heldRunCount).toBe(1);
+    expect(store.recoveryIssue('run-b')).toEqual(issue);
+    expect(store.snapshot.runs['run-a']).toMatchObject({ workspaceRoot: '', frozenAt: at });
+    await store.emit({ type: 'run.paused', runId: 'run-a', at });
+    await expect(store.emit({ type: 'run.paused', runId: 'run-b', at })).rejects.toThrow('待核验');
+    const issues: unknown[] = [];
+    const journal = new EventJournal({ rootDir: root });
+    await journal.readRun('run-a', entry => issues.push(entry));
+    expect(issues).toEqual([]);
+    await journal.readRun('run-b', entry => issues.push(entry));
+    expect(issues).toEqual([issue]);
+    expect(await readFile(path, 'utf8')).toBe(original);
+  });
+
   it('损坏行被跳过而不是抛异常', async () => {
     const root = await createRoot();
     const journal = new EventJournal({ rootDir: root });

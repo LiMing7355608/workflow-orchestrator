@@ -50,6 +50,7 @@ export function filterPublicEvents(events: WorkflowEvent[], nodes: ReadonlyMap<s
   const term = query.trim().toLowerCase();
   let issueCount = 0;
   const matched = events.filter(event => {
+    if (event.kind === 'thinking' || event.kind === 'session') return false;
     if (filter !== 'all' && event.type !== filter) return false;
     if (term) {
       const node = event.nodeId ? nodes.get(event.nodeId) : undefined;
@@ -71,12 +72,22 @@ interface EventGroup {
   entries: WorkflowEvent[];
 }
 
-export function EventStream({ events, nodes = [], onSelectNode }: {
+function EventConnection() {
+  const connection = useSyncExternalStore(watchRunEventConnection, getRunEventConnection, initialConnection);
+  return connection !== 'idle' && <span data-event-connection={connection} role="status"
+    className="inline-flex items-center gap-1.5 rounded-md border border-line bg-subtle/40 px-1.5 py-0.5">
+    <i aria-hidden="true" className={'size-1.5 rounded-full '+(connection === 'live' ? 'bg-emerald-600' :
+      connection === 'unavailable' ? 'bg-red-600' : connection === 'reconnecting' ? 'bg-amber-600' : 'bg-slate-400')} />
+    {connectionLabel[connection]}
+  </span>;
+}
+
+export function EventStream({ events, nodes = [], onSelectNode, replay = false }: {
+  replay?: boolean;
   events: WorkflowEvent[];
   nodes?: WorkflowNode[];
   onSelectNode?: (nodeId: string) => void;
 }) {
-  const connection = useSyncExternalStore(watchRunEventConnection, getRunEventConnection, initialConnection);
   const [filter, setFilter] = useState<EventFilter>('all');
   const [query, setQuery] = useState('');
   const [issuesOnly, setIssuesOnly] = useState(false);
@@ -118,19 +129,14 @@ export function EventStream({ events, nodes = [], onSelectNode }: {
       }} ariaLabel="按事件类型筛选" /></div>
       <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums text-muted">
         <span>{groups.length} 组 · {count} 条事件</span>
-        {connection !== 'idle' && <span data-event-connection={connection} role="status"
-          className="inline-flex items-center gap-1.5 rounded-md border border-line bg-subtle/40 px-1.5 py-0.5">
-          <i aria-hidden="true" className={'size-1.5 rounded-full '+(connection === 'live' ? 'bg-emerald-600' :
-            connection === 'unavailable' ? 'bg-red-600' : connection === 'reconnecting' ? 'bg-amber-600' : 'bg-slate-400')} />
-          {connectionLabel[connection]}
-        </span>}
+        {replay ? <span>示例回放</span> : <EventConnection />}
         {snapshot && <span role="status">已暂停跟随</span>}
-        <Button type="button" size="sm" variant="secondary" disabled={!snapshot && !count}
+        {!replay && <Button type="button" size="sm" variant="secondary" disabled={!snapshot && !count}
           title={snapshot ? '回到顶部，显示最新事件' : '仅暂停列表更新，不会暂停运行'}
           onClick={snapshot ? resume : pause}>
           {snapshot ? <ArrowUp aria-hidden="true" className="size-3.5" /> : <Pause aria-hidden="true" className="size-3.5" />}
           {snapshot ? '回到最新' : '暂停跟随'}
-        </Button>
+        </Button>}
       </div>
       <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
         <label className="flex h-8 min-w-0 flex-1 basis-40 items-center gap-2 rounded-lg border border-line bg-subtle/40 px-2.5 focus-within:border-accent">
@@ -147,7 +153,7 @@ export function EventStream({ events, nodes = [], onSelectNode }: {
       </div>
     </div>
     <div ref={viewport} onScroll={event => {
-      if (!snapshot && event.currentTarget.scrollTop > 48) pause();
+      if (!replay && !snapshot && event.currentTarget.scrollTop > 48) pause();
     }} role="region" aria-label="事件流滚动区域" tabIndex={0} className="workspace-scroll min-h-0 flex-1 px-3 py-3 sm:px-4 [overflow-anchor:none]">
       {!groups.length && <EmptyState icon={ScrollText} title={!filtered ? '暂无可展示的事件' : '没有匹配的事件'}
         description={!filtered ? '收到阶段、审查或 Agent 消息后，会按来源显示在这里。' : '请调整搜索内容或筛选条件。'}

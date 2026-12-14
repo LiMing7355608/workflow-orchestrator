@@ -2,6 +2,7 @@ import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildSeedEvents } from '../src/seed.js';
 import { deriveRunStatus } from '@orchestrator/core';
 import { buildApp } from '../src/app.js';
 
@@ -73,6 +74,62 @@ async function seedStaleRun(logPath: string): Promise<void> {
 }
 
 describe('启动自愈', () => {
+  it('单条形状损坏的 JSON 不得阻塞工作台启动、串入别的运行或留下可执行的审批', async () => {
+    const logPath = await tempLogPath();
+    const seed = buildSeedEvents(new Date(AT));
+    const healthy = seed[0]!.runId;
+    const errors = [
+      { type: 'run.created' },
+      { type: 'run.created', run: { id: healthy, title: '错误归属', nodeOrder: [], nodes: {}, createdAt: AT } },
+      { type: 'run.frozen', nodes: [{ id: 'bad', files: [] }] },
+      { type: 'dag.amended', changes: [null] },
+      { type: 'approval.requested' },
+      { type: 'approval.decided', approvalId: 'bad', nodeId: 'approval-contacts' },
+      { type: 'node.failed', nodeId: 'approval-contacts' },
+      { type: 'approval.requested', record: { id: 'wrong', runId: healthy, nodeId: 'approval-contacts', status: 'pending', requestedAt: AT } },
+      { type: 'agent.output', agentId: 'test', kind: 'error', chunk: 42, callId: 'test' },
+    ];
+    const line = (value: unknown) => JSON.stringify(value) + '\n';
+    const write = async (id: string, bytes: string) => {
+      const root = join(dirname(logPath), id);
+      await mkdir(root);
+      await writeFile(join(root, 'events.jsonl'), bytes);
+    };
+    const original = seed.map(line).join('');
+    await write(healthy, original);
+    const broken = errors.map((entry, i) => {
+      const id = 'run-invalid-' + i;
+      const bytes = original.replaceAll(healthy, id).replaceAll('ap-contacts-1', 'ap-held-' + i)
+        + line({ ...entry, runId: id, at: AT });
+      return { id, bytes };
+    });
+    for (const { id, bytes } of broken) await write(id, bytes);
+    const runner = { run: vi.fn() };
+    const { app, store } = await buildApp({ logPath, logger: false, runner });
+    try {
+      expect((await app.inject('/api/health')).json()).toMatchObject({ recoveryHeldRuns: broken.length, approvals: 1 });
+      expect((await app.inject('/api/approvals')).json()).toEqual([expect.objectContaining({ runId: healthy })]);
+      expect((await app.inject('/api/runs/' + healthy)).json()).toMatchObject({
+        title: '团队协作平台 · 首期核心体验', pendingApprovals: [{ id: 'ap-contacts-1' }],
+      });
+      for (const { id, bytes } of broken) {
+        const detail = (await app.inject('/api/runs/' + id)).json();
+        expect(detail).toMatchObject({
+          status: 'paused', recoveryIssue: { kind: 'invalid-record', line: seed.length + 1 },
+          pendingApprovals: [],
+        });
+        expect(detail).not.toHaveProperty('dispatchQueue');
+        expect(store.eventsForRun(id)).toHaveLength(seed.length);
+        expect(store.snapshot.approvals.some(a => a.runId === id)).toBe(true); // history is intact
+        expect((await app.inject('/api/runs/' + id + '/events')).statusCode).toBe(200);
+        expect((await app.inject({ method: 'POST', url: '/api/runs/' + id + '/nodes/approval-contacts/approval',
+          payload: { decision: 'approve' } })).json().error).toBe('run_recovery_required');
+        expect(await readFile(join(dirname(logPath), id, 'events.jsonl'), 'utf8')).toBe(bytes);
+      }
+      expect(runner.run).not.toHaveBeenCalled();
+    } finally { await app.close(); }
+  });
+
   it.each(['mid', 'tail', 'archive', 'missing-event'] as const)('隔离受损运行但保留历史与健康运行 (%s)', async (damage) => {
     const logPath = await tempLogPath();
     await seedStaleRun(logPath);

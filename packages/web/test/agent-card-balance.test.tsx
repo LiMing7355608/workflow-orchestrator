@@ -2,9 +2,26 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { ReasoningBadge } from '../src/components/agents/ReasoningBadge';
+import { typedModelId } from '../src/components/agents/AgentModelField';
 import { AgentCard } from '../src/components/agents/AgentCard';
 import { seedAgents } from '../src/data/agents';
 import type { ReasoningReceipt } from '../src/types/operations';
+
+it('prefers exact IDs over aliases and refuses ambiguous model names on Enter', () => {
+  const models = [{ id:'one', name:'two' }, { id:'two', name:'同名' }, { id:'three', name:'同名' }, { id:'four', name:'唯一' }];
+  expect(typedModelId(' two ', models)).toBe('two');
+  expect(typedModelId('同名', models)).toBeUndefined();
+  expect(typedModelId('唯一', models)).toBe('four');
+  expect(typedModelId('manual/model', models)).toBe('manual/model');
+});
+
+it('shows the actual time limit and prevents calls to an incompatible ACP client', () => {
+  const profile = { ...seedAgents[0]!, id:'antigravity-acp', version:'v1.4.9', availability:'installed' as const, timeoutMs:90_000 };
+  const html = renderToStaticMarkup(<AgentCard profile={profile} onToggle={()=>{}} onCheck={async()=>{}} />);
+  expect(html).toContain('超时 1 分钟 30 秒');
+  expect(html).toContain('当前版本不支持 ACP');
+  expect(html.slice(html.indexOf('agent-client-footer'))).toMatch(/<button[^>]*disabled/);
+});
 
 const render = (value?: ReasoningReceipt) => renderToStaticMarkup(<ReasoningBadge value={value} />);
 
