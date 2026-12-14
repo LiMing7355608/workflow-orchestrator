@@ -845,6 +845,81 @@ if (process.argv.includes('after') && !captureOnly) {
     assert(facts.planDraft && facts.nodes.length===0,'meeting handoff dispatched unattended work');
     console.log('UI_PAGE_OK meeting-guarded-draft');
   } catch(error) {failures.push('meeting handoff: '+error.message); console.log('GUARD_DEBUG', await evaluate('JSON.stringify([location.pathname,location.search,document.body.innerText.slice(-1400)])'));}
+
+  try {
+    const newRoom=title=>post('/api/meetings',{workspaceRoot:project,title,agenda:'用隔离会议检查发言、协作监控与重连。',
+      mode:'manual',host:{agentId:profileId},roles:[member('产品经理','明确验收范围'),member('审查员','复核证据')]});
+    const meeting=await newRoom('会议导航与实时发言实机验收');
+    const other=await newRoom('隔离对照会议');
+    const route='/api/meetings/'+meeting.id;
+    const composer='[data-meeting-composer] textarea';
+    const send='[data-meeting-send="note"]';
+    const feed='.meeting-chat-feed[role="log"]';
+    const attr=(selector,name)=>evaluate('document.querySelector('+JSON.stringify(selector)+')?.getAttribute('+JSON.stringify(name)+')');
+    const visibleTab=(name)=>evaluate('(()=>{const tab=[...document.querySelectorAll(".meeting-shell [role=tab]")].find(x=>x.textContent.includes('+JSON.stringify(name)+'));if(!tab)return false;tab.click();return true})()');
+    const draft=(value)=>evaluate('(()=>{const input=document.querySelector('+JSON.stringify(composer)+');if(!input)return false;Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(input,'+JSON.stringify(value)+');input.dispatchEvent(new Event("input",{bubbles:true}));return true})()');
+    const inFeed=(text)=>evaluate('Boolean(document.querySelector('+JSON.stringify(feed)+')?.textContent.includes('+JSON.stringify(text)+'))');
+    await viewport(920, 800);
+    await cdp('Page.navigate',{url:base+'/meetings/'+meeting.id});
+    const expected=['分配角色','会议讨论','协作监控','方案与复核','人工裁决','交付与运行'];
+    for (const label of expected) {
+      await until(()=>evaluate('[...document.querySelectorAll(".meeting-shell [role=tab]")].some(x=>x.textContent.includes('+JSON.stringify(label)+'))'),'missing step '+label);
+    }
+    const titles=await evaluate('[...document.querySelectorAll(".meeting-shell [role=tab]")].map(e=>e.textContent.trim())');
+    assert.deepEqual(titles.flatMap(t=>expected.filter(e=>t.includes(e))),expected,'meeting navigation did not follow the actual workflow');
+    assert(await visibleTab('分配角色'));
+    await until(()=>evaluate('[...document.querySelectorAll(".meeting-shell [role=tab]")].some(e=>e.ariaSelected==="true"&&e.textContent.includes("分配角色"))'),'roles were not the selected task');
+    assert(await visibleTab('会议讨论'));
+    await until(()=>has(composer),'discussion composer not reachable');
+    await until(()=>has('[data-meeting-connection="live"]'),'installed meeting did not reach a live SSE checkpoint');
+    await viewport(720,800);
+    await until(()=>evaluate('innerWidth===720'),'720px meeting viewport did not apply');
+    assert(await noOverflow(),'compact meeting caused whole-page horizontal overflow');
+    await until(()=>evaluate('(()=>{const roster=document.querySelector(".meeting-left .meeting-roster-list");return roster&&roster.scrollWidth<=roster.clientWidth+2;})()'),'compact meeting roster needs horizontal scrolling');
+    await viewport(920,800);
+
+    const typed='来自已安装客户端的验收发言';
+    assert(await draft(typed));
+    await until(()=>evaluate('document.querySelector('+JSON.stringify(send)+')?.disabled===false'),'meeting composer did not accept input');
+    assert(await click(send));
+    await until(()=>inFeed(typed),'posted message did not show within the same room');
+    const recorded=JSON.stringify(await(await fetch(base+route)).json());
+    assert.equal(recorded.split(typed).length,2,'the user gesture persisted a duplicate note');
+    const liveNote='来自第二客户端的实时发言';
+    const foreign='其他会议不可串入的编号';
+    await post('/api/meetings/'+other.id+'/note',{text:foreign});
+    await post(route+'/note',{text:liveNote});
+    await until(()=>inFeed(liveNote),'second client note did not arrive via the live event stream');
+    assert(!(await inFeed(foreign)),'another room leaked into the active chat');
+
+    // Inject a failure on this room's GET only. The real POST and event stream
+    // still use the isolated local server and keep the browser document intact.
+    const pending='网络闪断不应清除的会议草稿';
+    assert(await draft(pending));
+    await evaluate('(()=>{const original=window.fetch;const state=window.__meetingProof={original,block:true,hits:0};window.fetch=function(input,options){if(state.block&&String(input)==='+JSON.stringify(route)+'&&(!options?.method||options.method==="GET")){state.hits++;return Promise.resolve(new Response("{}",{status:503}));}return original.apply(this,arguments);};})()');
+    const caughtUp='断线期间已在另一端落盘';
+    try {
+      await post(route+'/note',{text:caughtUp});
+      await until(()=>has('[data-meeting-chat][data-stale="true"]'),'meeting did not mark a failed snapshot stale');
+      assert(await evaluate('window.__meetingProof.hits>0 && document.querySelector('+JSON.stringify(composer)+')?.value==='+JSON.stringify(pending)),'transient 503 discarded the in-progress draft');
+      assert(await evaluate('document.querySelector('+JSON.stringify(send)+')?.disabled===true'),'an old snapshot allowed another POST');
+      assert(await inFeed(liveNote),'offline state threw away the last reliable transcript');
+    } finally { await evaluate('window.__meetingProof.block=false'); }
+    await until(()=>inFeed(caughtUp),'meeting did not catch up automatically after recovery',12000);
+    assert.equal(await attr('[data-meeting-chat]','data-stale'),'false');
+    assert(await evaluate('document.querySelector('+JSON.stringify(composer)+')?.value==='+JSON.stringify(pending)),'recovery discarded the meeting draft');
+    await evaluate('window.fetch=window.__meetingProof.original');
+    assert(await visibleTab('协作监控'));
+    await until(()=>has('[aria-label="会议编排"]'),'real-time monitor tab did not open');
+    await post(route+'/invite',{role:'产品经理',text:'请核对这项离线验收条件'});
+    await until(async()=>{const current=await(await fetch(base+route)).json();return current.turns?.some(turn=>turn.lane==='产品经理'&&turn.status==='completed');},'fixture member did not answer');
+    await until(()=>has('[aria-label="会议调用"] [data-state="completed"]'),'monitor did not update the finished call');
+    assert(await visibleTab('会议讨论'));
+    await until(()=>has(feed+' article[data-author="agent"]'),'finished call was not shown as a public discussion reply');
+    assert(await evaluate('location.pathname==='+JSON.stringify('/meetings/'+meeting.id)),'the meeting changed after navigating workflow tabs');
+    console.log('UI_PAGE_OK meeting-ordered-navigation-live-room-and-stale-draft');
+  } catch (error) {failures.push('meeting navigation/live recovery: '+error.message);}
+  finally { await viewport(1440,910); }
   try {
     await cdp('Page.navigate',{url:base+'/runs/'+graphId+'?view=monitor'});
     const chatButton='[data-agent-port="claude"] .monitor-agent-top';
@@ -1388,6 +1463,18 @@ if (process.argv.includes('after') && !captureOnly) {
     await until(()=>has(pet),'live workbench did not provide Lop');
     await until(()=>evaluate('window.__lopReads > 0'),'Lop did not read the failure summary');
     assert(await evaluate('!document.querySelector("[data-lop-panel]") && !document.querySelector(".lop-whisper")?.textContent.trim()'),'initial snapshot unexpectedly opened a reminder');
+     await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+     await viewport(390, 375);
+     try {
+       await until(()=>has('[data-lop-trigger] [data-failure]'),'compact Lop lost the error badge');
+       assert(await evaluate('(()=>{const pet=document.querySelector("[data-lop-trigger]");const face=pet.querySelector(".agent-mood");const eyes=face.querySelector(".agent-mood-eyes");const badge=pet.querySelector("[data-failure]").getBoundingClientRect();return face.querySelectorAll(".lop-paws ellipse").length===2&&eyes.getBoundingClientRect().top>=badge.bottom&&getComputedStyle(face).animationName==="none";})()'),
+         'compact/reduced Lop obscures its eyes or lost its static action pose');
+       console.log('UI_PAGE_OK lop-action-pose-compact-reduced-motion');
+     } finally {
+       await cdp('Emulation.clearDeviceMetricsOverride');
+       await cdp('Emulation.setEmulatedMedia',{features:[]});
+     }
+
     await openLopGuide();
     await until(()=>has('dialog[data-dot-guide][open]'),'help modal did not open for overlap check');
     assert(await evaluate('!document.querySelector("[data-lop-pet]")?.getClientRects().length'),'Lop should move out of the way of an active modal');

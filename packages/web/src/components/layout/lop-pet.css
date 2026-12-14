@@ -7,16 +7,34 @@
 .lop-pet :is(button,a):focus-visible { outline:2px solid var(--color-accent); outline-offset:2px; }
 .lop-pet [data-lop-trigger] {
   display:grid; place-items:center; position:relative; pointer-events:auto;
-  width:var(--lop-size); height:var(--lop-size); border-radius:50%;
+  width:var(--lop-size); height:var(--lop-size); border-radius:50%; color:#223756;
 }
 .lop-pet .agent-mood {
-  width:100%; height:100%; filter:drop-shadow(0 3px 4px #172c5129); color:#223756;
+  width:100%; height:100%; filter:drop-shadow(0 3px 4px #172c5129); color:inherit; pointer-events:none;
 }
 .lop-pet .agent-mood > path:first-child { fill:#f9fcff; stroke-width:1.35; }
+/* The pose stays legible after the entrance and with reduced motion.
+   Keep the icon clean at rest; the little paws belong only to the dock. */
+.lop-pet .lop-paws { fill:#f9fcff; }
+.lop-pet .lop-paws ellipse { transform-box:fill-box; transform-origin:center; }
+.lop-pet [data-mood=idle] .lop-paws { opacity:0; }
+.lop-pet [data-mood=running] { rotate:4deg; }
+.lop-pet [data-mood=running] .lop-gaze { translate:.7px 0; }
+.lop-pet [data-mood=waiting] { rotate:-7deg; }
+.lop-pet [data-mood=waiting] .lop-paws ellipse:first-child { translate:2.6px -.4px; }
+.lop-pet [data-mood=waiting] .lop-paws ellipse:last-child { translate:-2.6px -.4px; }
+.lop-pet [data-mood=failed] { rotate:-3deg; }
+.lop-pet [data-mood=failed] .lop-gaze { translate:0 .4px; }
+.lop-pet [data-mood=failed] .lop-paws ellipse:first-child { translate:-1.5px -2.6px; }
+.lop-pet [data-mood=failed] .lop-paws ellipse:last-child { translate:1.5px -2.6px; }
+.lop-pet [data-mood=interrupted] { scale:1.03 .9; translate:0 1px; }
+.lop-pet [data-lop-trigger]:is(:hover,:focus-visible,[aria-expanded=true]) [data-mood=idle] .lop-paws { opacity:1; }
+.lop-pet [data-lop-trigger][aria-expanded=true] .lop-gaze { translate:-.65px -.9px; }
 .lop-pet [data-lop-trigger] b {
-  position:absolute; top:-.16rem; right:-.18rem; min-width:1.24rem; height:1.24rem;
+  /* Anchor the lower edge above the eyes, including a three-character count. */
+  position:absolute; bottom:70%; right:-.35rem; min-width:1.125rem; height:1.125rem;
   padding-inline:.18rem; border:2px solid white; background:#365e9c; color:white;
-  display:grid; place-items:center; font:650 .68rem/1 system-ui; border-radius:1rem;
+  display:grid; place-items:center; font:650 .66rem/1 system-ui; border-radius:1rem;
 }
 .lop-pet [data-lop-trigger] b[data-failure] { background:#a53548; }
 .lop-pet [data-lop-panel],.lop-whisper:not(:empty) {
@@ -64,6 +82,7 @@ body:has(dialog[open],[aria-modal=true]:not([hidden]),.studio-toast,.workflow-ca
 body:has(input:focus,textarea:focus,select:focus,[contenteditable=true]:focus) .lop-whisper { display:none; }
 @media (max-width:46rem),(max-height:34rem) {
   .lop-pet { --lop-gap:.6rem; --lop-size:2.1rem; }
+  .lop-pet [data-lop-trigger] b { min-width:.94rem; height:.94rem; font-size:.625rem; border-width:1px; }
   .lop-whisper { display:none; }
 }
 @media (prefers-reduced-motion:no-preference) {
@@ -78,16 +97,30 @@ body:has(input:focus,textarea:focus,select:focus,[contenteditable=true]:focus) .
   .lop-pet [data-lop-trigger]:is(:hover,:focus-visible) .lop-gaze {
     transform-box:fill-box; transform-origin:center; animation:agent-blink .42s ease-in-out;
   }
-  /* Tip towards the sheet on open, independently of a live status gesture. */
-  .lop-pet [data-lop-trigger][aria-expanded=true] { animation:lop-present .42s ease-out; }
-  @keyframes lop-present {
-    26% { transform:translate(1px,-2px) rotate(6deg); }
-    62% { transform:translateY(.5px) rotate(-1.5deg); }
+  /* Animate only the character, never the hit target, focus ring or counter. */
+  .lop-pet [data-lop-trigger][aria-expanded=true] { animation:lop-present .48s ease-out; }
+  @keyframes lop-present { 34% { color:var(--color-accent); } }
+  .lop-pet .agent-mood { transition:translate .2s ease,rotate .25s ease,scale .15s ease; }
+  .lop-pet .lop-gaze { transition:translate .18s ease; }
+  .lop-pet .lop-paws { transition:opacity .14s ease; }
+  .lop-pet .lop-paws ellipse { transition:translate .2s ease; }
+  .lop-pet [data-lop-trigger]:is(:hover,:focus-visible) [data-mood=idle] { rotate:-6deg; translate:0 -2px; }
+  .lop-pet [data-lop-trigger]:is(:hover,:focus-visible) [data-mood=idle] .lop-paws ellipse:first-child {
+    animation:lop-wave .84s ease-in-out;
   }
-  .lop-pet [aria-expanded=true] .lop-gaze { transform:translate(.8px,-.8px); }
+  @keyframes lop-wave {
+    22%,56% { transform:translate(-4.7px,-5px) rotate(66deg); }
+    39%,73% { transform:translate(-3px,-5.7px) rotate(115deg); }
+  }
+  .lop-pet [data-lop-trigger][aria-expanded=true] .agent-mood { rotate:-8deg; translate:0 -2px; }
+  .lop-pet [data-lop-trigger][aria-expanded=true]:has(b) .agent-mood { translate:none; }
+  .lop-pet [data-lop-trigger]:active .agent-mood { scale:1.04 .9; }
   .lop-pet [data-mood=idle] .agent-mood-eyes { animation:lop-calm-blink 11s ease-in-out infinite; }
   .lop-pet [data-lop-trigger] [data-mood=running] { animation:lop-focus .64s ease-out; }
   .lop-pet [data-lop-trigger] [data-mood=running] .agent-mood-eyes { animation:lop-scan 1.6s ease-in-out; }
+  .lop-pet [data-mood=running] .lop-paws ellipse { animation:lop-tap .38s .4s ease-in-out 2; }
+  .lop-pet [data-mood=running] .lop-paws ellipse:last-child { animation-delay:.59s; }
+  @keyframes lop-tap { 50% { transform:translateY(-1.8px); } }
   .lop-pet:has(.lop-whisper[data-notice=waiting]:not(:empty)) [data-mood=waiting] {
     animation:agent-listen .68s ease-in-out;
   }
@@ -107,6 +140,12 @@ body:has(input:focus,textarea:focus,select:focus,[contenteditable=true]:focus) .
   .lop-pet [data-failure] { transition: background-color .16s ease; }
 
   /* Live handoffs only: old runs keep the same expression without replaying. */
+  .lop-pet [data-arrival=completed] .lop-paws ellipse { animation:lop-cheer .72s ease-out; }
+  .lop-pet [data-arrival=completed] .lop-paws ellipse:first-child { --lop-out:-4px; }
+  @keyframes lop-cheer {
+    18% { transform:translateY(.8px); }
+    43%,62% { transform:translate(var(--lop-out,4px),-5.4px); }
+  }
   .lop-pet [data-arrival=completed] .lop-smile {
     transform-box:fill-box; transform-origin:center;
     animation:lop-grin .72s ease-out;
@@ -132,13 +171,13 @@ body:has(input:focus,textarea:focus,select:focus,[contenteditable=true]:focus) .
     74% { transform:scaleY(.12); }
   }
   @keyframes lop-inspect {
-    18% { transform:translateY(-4px) scale(.96,1.06); }
+    18% { transform:translateY(-2.5px) scale(.96,1.06); }
     39% { transform:scale(1.05,.94); }
     62%,78% { transform:rotate(-9deg); }
   }
 }
 @media (forced-colors:active) {
-  .lop-pet .agent-mood > path:first-child { fill:Canvas; }
+  .lop-pet .agent-mood > path:first-child,.lop-pet .lop-paws { fill:Canvas; }
   .lop-pet .agent-mood { color:CanvasText; }
   .lop-pet [data-lop-panel] { background:Canvas; }
 }

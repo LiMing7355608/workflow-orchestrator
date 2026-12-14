@@ -243,7 +243,7 @@ export class Meetings {
     const turns = [...this.meetings.values()].flatMap((room) => room.turns);
     const recent = turns.filter((turn) => turn.status !== 'running').sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 200);
     return [...turns.filter((turn) => turn.status === 'running'), ...recent]
-      .map((turn) => ({ ...turn, progress: this.progress.get(turn.id) }));
+      .map(({ sessionId: _session, ...turn }) => ({ ...turn, progress: this.progress.get(turn.id) }));
   }
 
   async create(input: z.infer<typeof createMeetingSchema>): Promise<Meeting> {

@@ -185,7 +185,9 @@ export function LopPet({ trigger, guideId, onGuide, mood, status, current, activ
       title={summary || '工作提醒与操作手册'} onClick={() => {
         if (!hasActiveModal()) { setArrival(undefined); setExpandedLocation(open => open === location ? undefined : location); }
       }}>
-      <AgentMood key={runId} state={face} companion />
+      {/* An overview can load an old failure after a live run. Only the same run
+          may animate a handoff; the overview uses verified fresh notices below. */}
+      <AgentMood key={runId ? 'run:' + runId : 'overview:' + face} state={face} companion />
       {first ? <b aria-hidden="true" data-failure="">!</b> : ready && entries.length > 0 &&
         <b aria-hidden="true">{entries.length > 99 ? '99+' : entries.length}</b>}
     </button>

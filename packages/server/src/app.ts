@@ -825,7 +825,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const linkedRunId = earlyExecutionRunId ?? specRunId ?? Object.values(store.snapshot.runs)
       .filter((run) => run.sourceMeetingId === room.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.id;
     return { linkedRunId, earlyExecutionRunId };
-  });
+  }, (id) => baseRunner.snapshot(id).waiting);
   const handingOff = new Set<string>();
 
   /**
