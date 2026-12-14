@@ -5,19 +5,22 @@ import { resolveExecutable } from '../src/probe.js';
 import { RoutingAgentRunner, transportResolver } from '../src/runners/routing.js';
 
 vi.mock('../src/probe.js', () => ({ resolveExecutable: vi.fn() }));
-const profile = DEFAULT_AGENT_PROFILES.find(agent => agent.id === 'kiro-acp')!;
-const args = ['acp', '--agent-engine', 'v3', '--workspace-trust=untrusted'];
+const cases = [
+  { id: 'kiro-acp', bin: 'kiro-cli', args: ['acp', '--agent-engine', 'v3', '--workspace-trust=untrusted'] },
+  { id: 'vibe-acp', bin: 'vibe-acp', args: [] },
+];
 
-it('Kiro retains untrusted workspace mode and never forwards user text, model or automatic approvals on argv', () => {
+it.each(cases)('$id never forwards user text, model or automatic approvals on argv', ({ id, bin, args }) => {
+  const profile = DEFAULT_AGENT_PROFILES.find(agent => agent.id === id)!;
   expect(profile).toMatchObject({ enabled: false, availability: 'missing', transport: 'acp',
-    launch: { bin: 'kiro-cli', stdin: true }, capabilities: { resume: false } });
+    launch: { bin, stdin: true }, capabilities: { resume: false } });
   for (const policy of ['default', 'auto', 'accept-edits', 'bypass-permissions'] as const) {
-    expect(buildAgentArgv(profile, { policy, prompt: 'PRIVATE_TASK', model: 'MODEL' })).toEqual(['kiro-cli', ...args]);
+    expect(buildAgentArgv(profile, { policy, prompt: 'PRIVATE_TASK', model: 'MODEL' })).toEqual([bin, ...args]);
   }
 });
 
 // Local JSON-RPC peer only: no provider binary, login, account or network.
-const peer = String.raw`
+const peer = (args: string[]) => String.raw`
 const send = data => console.log(JSON.stringify({ jsonrpc: '2.0', ...data }));
 let pending;
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
@@ -40,15 +43,16 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 });
 `;
 
-it('routes Kiro through ACP, rejects permissions and publishes only the public reply', async () => {
-  vi.mocked(resolveExecutable).mockResolvedValue({ command: process.execPath, prefixArgs: ['-e', peer, '--'], path: process.execPath });
+it.each(cases)('routes $id through ACP, denies permission and publishes only public text', async ({ id, bin, args }) => {
+  const profile = DEFAULT_AGENT_PROFILES.find(agent => agent.id === id)!;
+  vi.mocked(resolveExecutable).mockResolvedValue({ command: process.execPath, prefixArgs: ['-e', peer(args), '--'], path: process.execPath });
   const runner = new RoutingAgentRunner(transportResolver(() => [profile]));
   let output = '';
   const result = await runner.run({
     runId: 'offline', nodeId: 'sample', agentId: profile.id, bin: profile.launch.bin, cwd: tmpdir(),
     timeoutMs: 4500, policy: 'default', argv: buildAgentArgv(profile), stdin: 'PRIVATE_TASK',
   }, chunk => { output += chunk; });
-  expect(resolveExecutable).toHaveBeenCalledWith('kiro-cli');
+  expect(resolveExecutable).toHaveBeenCalledWith(bin);
   expect(result.ok, result.error).toBe(true);
   expect(output).toContain('public');
   expect(output + result.output).not.toMatch(/HIDDEN|PRIVATE_TASK/);
