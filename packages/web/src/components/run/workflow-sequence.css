@@ -1,5 +1,9 @@
 .workflow-sequence.workflow-canvas { border:1px solid var(--graph-keyline); }
-.workflow-sequence-tools { display:flex; align-items:center; gap:.45rem; margin-inline-start:auto; }
+.workflow-sequence-tools { display:flex; flex-wrap:wrap; align-items:center; gap:.3rem; margin-inline-start:auto; }
+.workflow-sequence-tools [data-sequence-locate] { padding-inline:.45rem; font-size:.75rem; }
+.workflow-sequence-tools [data-sequence-locate=running] { color:var(--color-accent); }
+.workflow-sequence-tools [data-sequence-locate=failed] { color:var(--color-danger); }
+.workflow-sequence-tools :is([data-sequence-locate=waiting_approval],[data-sequence-locate=interrupted]) { color:#895307; }
 .workflow-sequence-count { color:#4e6380; font-size:12px; font-variant-numeric:tabular-nums; }
 .workflow-sequence-card { position:relative; width:100%; height:100%; box-sizing:border-box; }
 .workflow-sequence-task { display:flex; flex-direction:column; align-items:stretch; gap:4px; height:100%; width:100%;

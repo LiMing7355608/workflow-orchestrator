@@ -76,7 +76,7 @@ import { registerModelRoutes } from './model-routes.js';
 import { registerMeetingRoutes } from './meeting-routes.js';
 import { earlyExecutionSpec, MeetingError, Meetings } from './meetings.js';
 import { ModelPool, poolLimits } from './model-pool.js';
-import { AgentActivity } from './agent-activity.js';
+import { AgentActivity, bindPlanningRelay } from './agent-activity.js';
 import { deriveTokenUsage, queryTokenUsage } from './token-usage.js';
 import { reasoningIdSchema, type ResolveReasoning } from './reasoning.js';
 import { cleanNativeSessions, supportsSessionCleanup, type NativeSession } from './native-sessions.js';
@@ -500,6 +500,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const handle = route.handler;
     route.handler = async function (request, reply) {
       const { id } = request.params as { id: string };
+      if (store.isUnavailable(id)) return reply.code(409).send({ message: '项目记录尚未载入，暂不能修改。' });
       if (store.recoveryIssue(id)) return reply.code(409).send(recoveryConflict);
       if (deletingRuns.has(id)) return reply.code(409).send({ message: '正在删除这个运行。' });
       const reset = route.url === resetRoute;
@@ -619,9 +620,15 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }
     return id;
   };
+  // A recovery hold preserves historical approvals, but none of them can be acted on.
+  function pendingApprovals(runId?: string) {
+    return store.snapshot.approvals.filter(a => a.status === 'pending' &&
+      (runId === undefined || a.runId === runId) && !store.recoveryIssue(a.runId));
+  }
+
   // The queue is a read-time projection. Never append estimated starts to the journal.
   function dispatchView(run: RunFacts) {
-    if (!run.frozenAt || run.completedAt || run.pausedAt || amendChains.has(run.id) ||
+    if (!run.frozenAt || run.completedAt || run.pausedAt || store.recoveryIssue(run.id) || amendChains.has(run.id) ||
         advancing.get(run.id)?.controller.signal.aborted) return {};
     const workers = activeNodes(run, { nodeInFlight });
     const { preview } = planAdmission(readyNodes(run), workers, run.concurrency ?? serviceConcurrency());
@@ -632,7 +639,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     ...deriveRunDetail(args[0], args[1], args[2], identifyEvent),
     ...dispatchView(args[0]),
     // Bind what is shown and what may be decided to this exact durable request.
-    pendingApprovals: store.snapshot.approvals.filter(a => a.runId === args[0].id && a.status === 'pending')
+    pendingApprovals: pendingApprovals(args[0].id)
       .map(({id,nodeId,requestedAt,verifiedInputs,handedOffTo}) => ({id,nodeId,requestedAt,verifiedInputs,handedOffTo})),
   });
   const deriveEventsWithIds = (...args: Parameters<typeof deriveEvents>) =>
@@ -690,6 +697,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     (runId, scope) => store.bus.publish({ type: 'agent.activity', runId, at: now(), scope }),
     (interval) => store.emit({ type: 'agent.output', at: now(), runId: interval.runId, nodeId: interval.nodeId,
       agentId: interval.agentId, kind: 'usage', model: interval.model, reasoning: interval.reasoning,
+      ...(runnerMode !== 'mock' ? { callId: interval.id } : {}),
       chunk: '思考深度 · ' + interval.reasoning?.label + (interval.reasoning?.reason ? ' · ' + interval.reasoning.reason : '') }),
     runnerMode !== 'mock' ? {
       write: (runId, record) => store.emit({type:'agent.usage',at:now(),runId,record})
@@ -1340,7 +1348,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           request.goal,
           catalog,
           {
-            runner,
+            runner: bindPlanningRelay(runner, relay),
             /**
              * 拆解也在同一个目标目录里进行。
              *
@@ -1406,7 +1414,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         const checkerRelay = createAgentEventRelay({ emit: (event) => store.emit(event), now },
           { runId, agentId: checker?.id ?? 'orchestrator' });
         const verification = checker
-          ? await verifyPlan({ runId, goal: request.goal, dag, agent: checker, runner, signal,
+          ? await verifyPlan({ runId, goal: request.goal, dag, agent: checker, runner: bindPlanningRelay(runner, checkerRelay), signal,
               workspace: workspaceFor(run), onEvents: checkerRelay.forward,
               model: (checker.id === run.reviewAgentId ? run.roleModels?.review : undefined) ?? checker.defaultModel,
             }).finally(checkerRelay.flush)
@@ -1574,7 +1582,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       await store.emit({ type: 'plan.checking', at: now(), runId, agentId: checker.id });
       const relay = createAgentEventRelay({ emit: (event) => store.emit(event), now }, { runId, agentId: checker.id });
       const verification = await verifyPlan({ runId, goal: currentPlanningGoal(run), dag: parsed.data, agent: checker,
-        runner, signal: controller.signal, workspace: workspaceFor(run), onEvents: relay.forward, model,
+        runner: bindPlanningRelay(runner, relay), signal: controller.signal, workspace: workspaceFor(run), onEvents: relay.forward, model,
       }).finally(relay.flush);
       controller.signal.throwIfAborted();
       const updated: PlanDraft = { ...draft, revision: randomUUID(), verification: { ...verification, model } };
@@ -2371,6 +2379,17 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return recoveryIssue ? { ...view, status: 'paused' as const, recoveryIssue } : view;
   }
 
+  app.get('/api/unavailable-runs', async (_request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return store.unavailableRunIds();
+  });
+  app.get<{ Params: { id: string } }>('/api/unavailable-runs/:id/check', async (request, reply) => {
+    const { id } = request.params;
+    if (!store.isUnavailable(id)) return reply.code(404).send({ message: '没有对应的未载入记录。' });
+    reply.header('Cache-Control', 'no-store');
+    return { readable: await store.checkUnavailable(id) };
+  });
+
   app.get('/api/runs', async () => {
     return Object.values(store.snapshot.runs)
       .map(run => recoveryView(run.id, deriveRunView(run)))
@@ -2821,7 +2840,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const run = store.snapshot.runs[request.params.id];
     if (!run) {
       if (store.recoveryIssue(request.params.id)) return reply.code(409).send(recoveryConflict);
-      const workspaceRoot = store.projectWorkspace(request.params.id);
+      const workspaceRoot = store.unavailableWorkspace(request.params.id) ?? store.projectWorkspace(request.params.id);
       if (workspaceRoot) {
         return reply.code(409).send({ error: 'run_workspace_unavailable', workspaceRoot });
       }
@@ -4109,7 +4128,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           ),
           catalog,
           {
-            runner,
+            runner: bindPlanningRelay(runner, amendRelay),
             // 改图同样在运行自己的目标目录里做：它要读的是这个工程的代码
             workspace: planningWorkspace(runId, workspaceFor(current)),
             onEvents: amendRelay.forward,
@@ -4242,10 +4261,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
    * ---------------------------------------------------------------- */
 
   app.get('/api/approvals', async () => {
-    const pending = store.snapshot.approvals.filter(
-      (record) => record.status === 'pending',
-    );
-    return pending.map((record) => ({
+    return pendingApprovals().map((record) => ({
       ...record,
       runTitle: store.snapshot.runs[record.runId]?.title ?? record.runId,
       nodeTitle:
@@ -4524,7 +4540,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   app.get('/api/health', async () => ({
     ok: true,
     runs: Object.keys(store.snapshot.runs).length,
-    approvals: store.snapshot.approvals.filter((record) => record.status === 'pending').length,
+    approvals: pendingApprovals().length,
     events: store.history.length,
     /** 本次启动自愈收敛了几个僵死节点、几个未完成的运行、几个中断的拆解 */
     recoveredNodes: recovery.recovered,

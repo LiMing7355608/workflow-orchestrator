@@ -50,9 +50,8 @@ export function RunBoard({
                 column.cards.map((card) => {
                   const chainIds = [
                     card.implement.id,
-                    card.review?.id,
-                    card.approval?.id,
-                  ].filter((id): id is string => Boolean(id));
+                    ...card.checks.map(task => task.id),
+                  ];
 
                   return (
                     <BoardCard

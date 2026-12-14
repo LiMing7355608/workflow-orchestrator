@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { it,expect } from 'vitest';
-import { chooseMemberChannel, memberRows } from '../src/components/run/member-chat-model';
+import { chooseMemberChannel, memberDraftKey, memberRows } from '../src/components/run/member-chat-model';
 import { MemberChatRow } from '../src/components/run/MemberChatPanel';
 import type { MemberChannel } from '../src/lib/api';
 import type { WorkflowEvent } from '../src/types/workflow';
@@ -8,6 +8,22 @@ import type { WorkflowEvent } from '../src/types/workflow';
 const node:MemberChannel={kind:'node',id:'task',available:true,title:'实作'};
 const role:MemberChannel={kind:'role',id:'engineering',available:true,title:'工程师'};
 const at='2026-01-01T14:11:12Z';
+it('keeps unsent notes isolated by run, member, role and task even when ids match',()=>{
+  const sameId={...node,id:role.id};
+  const key=memberDraftKey('r','a',role);
+  expect(memberDraftKey('r','a',{...role,title:'已改名'})).toBe(key);
+  expect([memberDraftKey('other','a',role), memberDraftKey('r','b',role), memberDraftKey('r','a',sameId)])
+    .not.toContain(key);
+});
+it('displays a recovered incomplete role answer without treating it as a completed reply',()=>{
+  const message={id:'prompt',at,text:'我的问题',role:'user' as const,interrupted:true,savedPartial:'这是已保留的半句'};
+  const rows=memberRows(role,[message],[]);
+  const html=renderToStaticMarkup(<MemberChatRow row={rows[0]!} member="模型" scope="role"/>);
+  expect(html).toContain('未完成回复');
+  expect(html).toContain('这是已保留的半句');
+  expect(html).toContain('不会自动重发');
+  expect(html).not.toContain('data-agent-reply');
+});
 it('prefers explicit node, lets the user switch to a verified role, never fabricates bindings',()=>{
   expect(chooseMemberChannel([role,node],'','task')).toBe(node);
   expect(chooseMemberChannel([role,node],'role:engineering','task')).toBe(role);

@@ -11,7 +11,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Segmented } from '../components/ui/Segmented';
 import { ConfirmDialog, Notice, PageHeading, SearchControl } from '../components/ui/Workspace';
 import { RunSourceNotice } from '../components/runs/RunSourceNotice';
-import { deleteRun, previewRunDeletion, type RunDeletePreview } from '../lib/api';
+import { checkUnavailableRun, fetchUnavailableRuns, deleteRun, previewRunDeletion, type RunDeletePreview } from '../lib/api';
 import { useRunListSource } from '../lib/run-list-source';
 import { usePageTitle } from '../lib/use-page-title';
 import type { RunStatus, WorkflowRunSummary } from '../types/workflow';
@@ -45,6 +45,27 @@ function getDateGroup(iso: string): DateGroup {
     return '昨天';
   }
   return '更早';
+}
+
+function UnavailableRecord({ id, stale }: { id: string; stale: boolean }) {
+  const [state, setState] = useState<'idle' | 'checking' | 'missing' | 'readable' | 'error'>('idle');
+  async function check() {
+    setState('checking');
+    const result = await checkUnavailableRun(id);
+    setState(typeof result?.readable !== 'boolean' ? 'error' : result.readable ? 'readable' : 'missing');
+  }
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 border-t border-line py-2">
+      <span className="min-w-0 flex-1 break-all font-mono text-xs">{id}</span>
+      <span role="status" className="text-xs text-passive">
+        {stale ? '上次读取的记录' : state === 'readable' ? '已读到日志，请重启工作台载入并核验' :
+          state === 'missing' ? '仍未读到运行日志' : state === 'error' ? '无法确认，请刷新记录' : ''}
+      </span>
+      <Button size="sm" variant="secondary" disabled={stale || state === 'checking'} onClick={check}>
+        {state === 'checking' ? '检查中…' : '重新检查'}
+      </Button>
+    </li>
+  );
 }
 
 export function RunRecordsPage() {
@@ -88,6 +109,23 @@ export function RunRecordsPage() {
   }
 
   const { runs, source, lastReadAt, reload } = useRunListSource();
+  const [unavailable, setUnavailable] = useState<string[]>([]);
+  const [indexError, setIndexError] = useState(false);
+  useEffect(() => {
+    if (source !== 'live') return;
+    let active = true;
+    void fetchUnavailableRuns().then(ids => {
+      if (!active) return;
+      if (Array.isArray(ids) && ids.every(id => typeof id === 'string')) {
+        setUnavailable(ids);
+        setIndexError(false);
+      } else {
+        setIndexError(true);
+      }
+    });
+    return () => { active = false; };
+  }, [source, lastReadAt]);
+  const missing = source === 'demo' ? [] : unavailable.filter(id => !runs.some(run => run.id === id));
   const hasData = source === 'demo' || lastReadAt !== undefined;
 
   useRestoreRecord(origin, source !== 'checking' && hasData);
@@ -184,6 +222,14 @@ export function RunRecordsPage() {
         actions={<Link to="/new" className={buttonStyles()}><Plus className="size-4" />新建运行</Link>} />
 
       <RunSourceNotice source={source} lastReadAt={lastReadAt} reload={reload} />
+      {source === 'live' && indexError && <p role="status" className="mt-3 text-sm text-passive">暂时无法核对未载入的项目记录。</p>}
+      {missing.length > 0 && (
+        <Card className="mt-4 px-5 py-3">
+          <h2 className="text-sm font-semibold">项目记录未载入 · {missing.length} 条只读</h2>
+          <p className="mb-3 mt-1 text-xs text-passive">启动时未能读取项目日志。请确认原项目目录可用，再重新检查。检查不会重跑任务。</p>
+          <ul>{missing.map(id => <UnavailableRecord key={id} id={id} stale={source !== 'live' || indexError} />)}</ul>
+        </Card>
+      )}
       {hasData && <><Card className="entry-history-toolbar mt-6 p-3">
         <div className="flex flex-wrap items-center gap-2">
           <SearchControl label="搜索运行" value={query} onChange={setQuery} />
@@ -220,7 +266,7 @@ export function RunRecordsPage() {
       {deleteNotice && <div className="mt-3"><Notice tone="success">{deleteNotice}</Notice></div>}
       {source === 'live' && <div className="mt-4 empty:hidden"><RecentInterviews includeLinked /></div>}
       <div className="mt-3 flex items-center justify-between text-[11px] text-muted">
-        <span role="status">共 {filteredRuns.length} 个运行{hasFilters ? ` / 总计 ${runs.length}` : ''}</span>
+        <span role="status">{missing.length ? '已载入' : '共'} {filteredRuns.length} 个运行{hasFilters ? ` / 总计 ${runs.length}` : ''}</span>
         <span className="text-passive">
           {hasFilters ? <button type="button" className="entry-clear" onClick={resetFilters}>清除筛选</button> : '全部记录'}
         </span>
@@ -269,8 +315,8 @@ export function RunRecordsPage() {
         ) : (
           <EmptyState
             icon={SearchX}
-            title={hasFilters ? "没有匹配的运行" : "还没有运行记录"}
-            description={hasFilters ? "调整搜索关键词或状态筛选后再试。" : "从一份规格新建运行，任务和执行进度会保存在这里。"}
+            title={hasFilters ? "没有匹配的运行" : missing.length || indexError ? "暂无已载入的运行" : "还没有运行记录"}
+            description={hasFilters ? "调整搜索关键词或状态筛选后再试。" : missing.length ? "未载入的项目记录单独列在上方。" : "从一份规格新建运行，任务和执行进度会保存在这里。"}
             action={
               hasFilters ? <Button variant="secondary" size="sm" onClick={resetFilters}>
                 清除筛选

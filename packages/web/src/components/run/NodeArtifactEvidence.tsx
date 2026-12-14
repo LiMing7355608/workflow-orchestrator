@@ -1,5 +1,6 @@
 import { ClipboardCheck, FileText } from 'lucide-react';
-import type { ArtifactExpectation, ArtifactGate, WorkflowNode } from '../../types/workflow';
+import { checkLabels as operationLabels } from './AcceptanceCaseEditor';
+import type { AcceptanceCase, ArtifactExpectation, ArtifactGate, ArtifactVerification, WorkflowNode } from '../../types/workflow';
 import { formatDateTime, formatFileSize } from '../../lib/format';
 import { Badge, type BadgeTone } from '../ui/Badge';
 
@@ -23,6 +24,14 @@ const descriptions: Record<State,string> = {
 };
 const value = (v: unknown) => JSON.stringify(v);
 
+export function matchingFieldCheck(receipt: ArtifactVerification | undefined, rule: AcceptanceCase | ArtifactExpectation) {
+  const found = receipt?.checks.filter(c => c.path === rule.path && c.field === rule.field &&
+    c.check === rule.check && c.expected === rule.equals &&
+    c.scenario === ('scenario' in rule ? rule.scenario : undefined) &&
+    c.blocking === ('blocking' in rule ? rule.blocking : undefined));
+  return found?.length === 1 ? found[0] : undefined;
+}
+
 export function artifactEvidenceState(node: WorkflowNode, gate?: ArtifactGate, expectation?: ArtifactExpectation): State {
   const receipt = node.verification;
   const delivery = node.handoff?.observed.delivery ?? node.delivery;
@@ -31,10 +40,11 @@ export function artifactEvidenceState(node: WorkflowNode, gate?: ArtifactGate, e
   const stale = Boolean((receipt?.commit && commit && receipt.commit !== commit)
     || (receipt?.revision && delivery && receipt.revision !== delivery.revision));
   // A pass for mere file presence does not cover a frozen business-field expectation.
-  const incompletePass = receipt?.status === 'passed' && (!commit || !delivery?.revision || !receipt.commit || !receipt.revision || !receipt.checks.length ||
+  const fieldCheck = expected && matchingFieldCheck(receipt, expected);
+  const incompletePass = receipt?.status === 'passed' && (node.status !== 'completed' || (gate && gate !== receipt.rule) ||
+    !commit || !delivery?.revision || !receipt.commit || !receipt.revision || !receipt.checks.length ||
     receipt.checks.some(check => check.blocking !== false && check.status !== 'passed') ||
-    (expected && !receipt.checks.some(check => check.path === expected.path && check.field === expected.field &&
-      check.expected === expected.equals && check.actual === expected.equals)));
+    (expected && (fieldCheck?.status !== 'passed' || fieldCheck.actual !== expected.equals)));
   return receipt ? (stale ? 'stale' : incompletePass ? 'unavailable' : receipt.status) : gate ? 'pending' : 'unverified';
 }
 
@@ -58,7 +68,7 @@ export function NodeArtifactEvidence({ node, gate, expectation }: {
       {delivery && <span>· {delivery.fileCount} 个文件</span>}
     </p>
     <p className="mt-1 text-ink">{descriptions[state]}</p>
-    {expected && <p className="mt-2 break-words text-ink [overflow-wrap:anywhere]">约定结果：<code>{expected.path}</code> 的 <code>{expected.field}</code> 应等于 <code>{value(expected.equals)}</code>。</p>}
+    {expected && <p className="mt-2 break-words text-ink [overflow-wrap:anywhere]">约定结果：<code>{expected.path}</code> 的 <code>{expected.field}</code> 的{expected.check ? operationLabels[expected.check] : '值'}应等于 <code>{value(expected.equals)}</code>。</p>}
     {receipt && <details className="mt-2 border-t border-line pt-2" open={state==='failed' || state==='unavailable' || undefined}>
       <summary className="cursor-pointer font-medium text-accent">查看检查依据（{receipt.checks.length} 项）</summary>
       <div className="mt-2 space-y-2">
@@ -71,7 +81,7 @@ export function NodeArtifactEvidence({ node, gate, expectation }: {
         <ul className="space-y-1.5">{receipt.checks.map((c,i)=><li key={i} className="rounded-lg bg-subtle/60 px-2.5 py-1.5 [overflow-wrap:anywhere]">
           <p><strong className={c.status==='failed'?'text-danger':'text-ink'}>{checkLabels[c.status]}</strong>{c.path && <> · <code>{c.path}</code></>}</p>
           {c.scenario && <p>{c.scenario} · {c.blocking===false?'仅记录，不阻断':'未通过时阻断'}</p>}
-          {c.field && <p>字段 <code>{c.field}</code>{c.expected !== undefined && <> · 期望 <code>{value(c.expected)}</code></>}{c.actual !== undefined && <> · 实际 <code>{value(c.actual)}</code></>}</p>}
+          {c.field && <p>{c.check ? operationLabels[c.check] : '字段'} <code>{c.field}</code>{c.expected !== undefined && <> · 期望 <code>{value(c.expected)}</code></>}{c.actual !== undefined && <> · 实际 <code>{value(c.actual)}</code></>}</p>}
           <p className="text-muted">{c.reason}{typeof c.bytes === 'number' && <> · {formatFileSize(c.bytes)}</>}</p>
         </li>)}</ul>
       </div>

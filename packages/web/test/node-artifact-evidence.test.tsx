@@ -48,3 +48,16 @@ describe('user-facing artifact evidence',()=>{
     expect(show({},'nonempty-files-v1',{...expected,nodeId:'unrelated'})).not.toContain('约定结果');
   });
 });
+it('验收凭证必须绑定同一运算、唯一核对条目和已完成的交付', () => {
+  const rule = { ...expected, check: 'sum' as const };
+  const field = { ...receipt.checks[0], field: expected.field, check: rule.check, expected: 0, actual: 0 };
+  for (const checks of [[{ ...field, check: 'count' as const }], [field, field], [{ ...field, blocking: false }]]) {
+    const html = show({ verification: { ...receipt, checks } }, 'nonempty-files-v1', rule);
+    expect(html).toContain('data-artifact-verification="unavailable"');
+  }
+  const verification = { ...receipt, checks: [field] };
+  expect(show({ verification, status: 'running' }, 'nonempty-files-v1', rule)).toContain('data-artifact-verification="unavailable"');
+  const html = show({ verification }, 'nonempty-files-v1', rule);
+  expect(html).toContain('整数数组求和');
+  expect(html).toContain('data-artifact-verification="passed"');
+});

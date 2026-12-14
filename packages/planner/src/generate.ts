@@ -355,72 +355,35 @@ function truncate(text: string, limit: number): string {
   return trimmed.length > limit ? `${trimmed.slice(0, limit)}…` : trimmed;
 }
 
-/**
- * 用 Agent 生成并校验一张 DAG。
- *
- * 不合格就把校验问题原样回灌给同一个 Agent 重写——这是它区别于「一次性生成」
- * 的地方：闸门不是为了拒单，而是为了给出可执行的修改指令。
+/** Both planning and amendment own one temporary workspace per attempt.
+ * Never hand a cancelled attempt to a model, and always release after reading
+ * the result, including argument, transport and callback failures.
  */
-export async function generateDag(
-  goal: string,
-  catalog: AgentProfile[],
+export async function runPlannerAttempt(
+  operation: 'generate' | 'amend',
+  agent: AgentProfile,
   execution: PlannerExecution,
-  options: PlannerOptions = {},
-): Promise<GeneratedPlan> {
-  const agent = pickPlannerAgent(catalog, options.agentId);
-  if (!agent) {
-    throw new DagGenerationError(
-      options.agentId
-        ? `指定的 Agent 不在目录里：${options.agentId}`
-        : '目录里没有可用的 Agent，先装一个 CLI Agent 或在 Agent 管理页启用',
-      0,
-      [],
-    );
-  }
-  if (!agent.enabled) {
-    throw new DagGenerationError(`Agent ${agent.label} 未启用`, 0, []);
-  }
-  if (agent.availability === 'missing') {
-    throw new DagGenerationError(`Agent ${agent.label} 在本机未安装`, 0, []);
-  }
-
-  const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+  options: PlannerOptions,
+  workspaceRunId: string,
+  attempt: number,
+  prompt: string,
+  issues: DagIssue[],
+  boundedCodeBuddy = false,
+) {
   const textOnly = replyPlan(agent);
   const policy = textOnly ? 'default' : PLANNER_POLICY;
-  const boundedCodeBuddy = !textOnly && agent.id === 'workbuddy' && (agent.transport ?? 'cli') === 'cli';
-  const files = textOnly ? await execution.workspaceFiles?.() ?? [] : [];
-  const feedback = new PlanFeedback();
-  const issues = feedback.history;
-
-  // 每次规划用一套独立的工作目录。
-  //
-  // 之前固定用 planner/plan-N，目录会在多次运行之间复用：上一轮 Agent 写下的
-  // 交付文件还留在那里，新一轮若因为模型没写文件（或还没来得及写），
-  // readSubmittedPlan 就会把上一次的计划读回来——用户看到「写计算器」
-  // 展开成「起草 README」。用一次性目录从根上避免这种事。
-  const workspaceRunId = `planner-${Date.now().toString(36)}-${Math.random()
-    .toString(36)
-    .slice(2, 8)}`;
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const prompt = [buildPlannerPrompt(goal, catalog, feedback.current, textOnly, files, boundedCodeBuddy),
-      ...(feedback.draft ? ['## 上一轮候选图（仅修复当前问题，保留无关节点）', feedback.draft] : []),
-    ].join('\n');
-    const nodeId = `attempt-${attempt}`;
+  const nodeId = 'attempt-' + attempt;
+  options.signal?.throwIfAborted();
+  let cwd: string;
+  try {
+    cwd = await execution.workspace.prepare(workspaceRunId, nodeId);
+  } catch (error) {
+    const phase = operation === 'generate' ? '规划' : '改图';
+    throw new DagGenerationError(phase + '工作区准备失败：' + (error as Error).message,
+      attempt, issues, { cause: error });
+  }
+  try {
     options.signal?.throwIfAborted();
-
-    let cwd: string;
-    try {
-      cwd = await execution.workspace.prepare(workspaceRunId, nodeId);
-    } catch (error) {
-      throw new DagGenerationError(
-        `规划工作区准备失败：${(error as Error).message}`,
-        attempt,
-        issues,
-        { cause: error },
-      );
-    }
-
     const argv = buildAgentArgv(agent, {
       prompt,
       workdir: cwd,
@@ -453,7 +416,7 @@ export async function generateDag(
         // Agent 从 stdin 读提示词时才有这一项，否则走 argv 里的位置参数
         stdin: agent.launch.stdin ? prompt : undefined,
         prompt,
-        ...(options.requireDeliverables && { requireDeliverables: true }),
+        ...(operation === 'generate' && options.requireDeliverables && { requireDeliverables: true }),
         cwd,
         timeoutMs: agent.timeoutMs,
         ...(boundedCodeBuddy ? { progressGraceMs: 60_000 } : {}),
@@ -467,12 +430,75 @@ export async function generateDag(
     );
     collect(parser.finish());
 
-    const candidate = final || answer.trim() || result.output;
-    const fromReply = draftFromReplies(final, answer, result.output);
-    const raw = textOnly && fromReply !== undefined ? fromReply
-      : await readSubmittedPlan(cwd) ?? fromReply;
-
+    options.signal?.throwIfAborted();
+    // An amendment must not infer a changed graph from CLI status output.
+    if (operation === 'amend') {
+      const reply = textOnly && result.ok ? draftFromReplies(final, answer, result.output) : undefined;
+      const raw = reply ?? (agent.transport === 'http-model' ? undefined : await readSubmittedPlan(cwd));
+      return { result, answer, final, raw };
+    }
+    const reply = draftFromReplies(final, answer, result.output);
+    const raw = textOnly && reply !== undefined ? reply : await readSubmittedPlan(cwd) ?? reply;
+    return { result, answer, final, raw };
+  } finally {
     await execution.workspace.release(workspaceRunId, nodeId).catch(() => {});
+  }
+}
+
+/**
+ * 用 Agent 生成并校验一张 DAG。
+ *
+ * 不合格就把校验问题原样回灌给同一个 Agent 重写——这是它区别于「一次性生成」
+ * 的地方：闸门不是为了拒单，而是为了给出可执行的修改指令。
+ */
+export async function generateDag(
+  goal: string,
+  catalog: AgentProfile[],
+  execution: PlannerExecution,
+  options: PlannerOptions = {},
+): Promise<GeneratedPlan> {
+  const agent = pickPlannerAgent(catalog, options.agentId);
+  if (!agent) {
+    throw new DagGenerationError(
+      options.agentId
+        ? `指定的 Agent 不在目录里：${options.agentId}`
+        : '目录里没有可用的 Agent，先装一个 CLI Agent 或在 Agent 管理页启用',
+      0,
+      [],
+    );
+  }
+  if (!agent.enabled) {
+    throw new DagGenerationError(`Agent ${agent.label} 未启用`, 0, []);
+  }
+  if (agent.availability === 'missing') {
+    throw new DagGenerationError(`Agent ${agent.label} 在本机未安装`, 0, []);
+  }
+
+  const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+  const textOnly = replyPlan(agent);
+  const boundedCodeBuddy = !textOnly && agent.id === 'workbuddy' && (agent.transport ?? 'cli') === 'cli';
+  const files = textOnly ? await execution.workspaceFiles?.() ?? [] : [];
+  const feedback = new PlanFeedback();
+  const issues = feedback.history;
+
+  // 每次规划用一套独立的工作目录。
+  //
+  // 之前固定用 planner/plan-N，目录会在多次运行之间复用：上一轮 Agent 写下的
+  // 交付文件还留在那里，新一轮若因为模型没写文件（或还没来得及写），
+  // readSubmittedPlan 就会把上一次的计划读回来——用户看到「写计算器」
+  // 展开成「起草 README」。用一次性目录从根上避免这种事。
+  const workspaceRunId = `planner-${Date.now().toString(36)}-${Math.random()
+    .toString(36)
+    .slice(2, 8)}`;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const prompt = [buildPlannerPrompt(goal, catalog, feedback.current, textOnly, files, boundedCodeBuddy),
+      ...(feedback.draft ? ['## 上一轮候选图（仅修复当前问题，保留无关节点）', feedback.draft] : []),
+    ].join('\n');
+    const { result, raw, final, answer } = await runPlannerAttempt(
+      'generate', agent, execution, options, workspaceRunId, attempt, prompt, issues, boundedCodeBuddy,
+    );
+    const candidate = final || answer.trim() || result.output;
     options.signal?.throwIfAborted();
     if (result.cancelled) {
       throw new DagGenerationError('规划执行已取消', attempt, issues);

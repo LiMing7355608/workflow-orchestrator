@@ -60,6 +60,59 @@ const preparedPublication = z.object({
   }),
 });
 
+// Only validate the fields dereferenced at boot or during history projection.
+// Keep the original event object, including older optional and newer unknown fields.
+const replayNode = z.object({
+  id: z.string().min(1), dependsOn: z.array(z.string()), files: z.array(z.string()),
+});
+const replayRun = z.object({
+  id: z.string().min(1), createdAt: z.string(), nodeOrder: z.array(z.string()), nodes: z.record(replayNode),
+});
+const frozenNodes = z.array(replayNode);
+const changes = z.array(z.object({
+  nodeId: z.string().min(1), kind: z.string(), node: replayNode.optional(),
+  fields: z.array(z.object({ field: z.string() })).optional(),
+}));
+const pendingApproval = z.object({
+  id: z.string().min(1), nodeId: z.string().min(1), runId: z.string(), requestedAt: z.string(),
+  verifiedInputs: z.array(z.object({ nodeId: z.string(), commit: z.string() })).optional(),
+});
+
+function hasReplayPayload(event: OrchestratorEvent): boolean {
+  switch (event.type) {
+    case 'run.created':
+      return replayRun.safeParse(event.run).success && event.run.id === event.runId &&
+        Object.entries(event.run.nodes).every(([id, node]) => id === node.id);
+    case 'run.frozen':
+      return event.nodes === undefined || frozenNodes.safeParse(event.nodes).success;
+    case 'dag.amended':
+      return changes.safeParse(event.changes).success;
+    case 'review.escalated':
+      if (event.record === undefined) return true;
+      return pendingApproval.safeParse(event.record).success &&
+        event.record.runId === event.runId && event.record.nodeId === event.nodeId;
+    case 'approval.requested':
+      return pendingApproval.safeParse(event.record).success && event.record.runId === event.runId;
+    case 'approval.decided':
+      if (typeof event.approvalId !== 'string' || !['approve', 'reject', 'handoff'].includes(event.decision)) return false;
+      return event.nextRecord === undefined || (pendingApproval.safeParse(event.nextRecord).success &&
+        event.nextRecord.runId === event.runId && event.nextRecord.nodeId === event.nodeId);
+    case 'agent.output':
+      return typeof event.chunk === 'string';
+    case 'agent.usage':
+      return typeof event.record?.id === 'string' && typeof event.record.startedAt === 'string' &&
+        typeof event.record.title === 'string' && (event.record.nodeId === undefined || typeof event.record.nodeId === 'string');
+    // Without a reason, replaying a failure sets finishedAt and looks like a success.
+    case 'node.failed': return typeof event.reason === 'string' && event.reason.length > 0;
+    case 'node.artifact': return Array.isArray(event.files);
+    case 'node.merged': return Array.isArray(event.merged);
+    case 'node.merge_conflict': return Array.isArray(event.conflicts);
+    case 'node.recovery.saved': return typeof event.delivery?.fileCount === 'number';
+    case 'node.published': return typeof event.commit === 'string';
+    default: return true;
+  }
+}
+
 function isMissing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
 }
@@ -97,7 +150,7 @@ function parseLine(line: string): OrchestratorEvent | undefined {
 }
 
 export type JournalIssue = { shard: string; line: number; kind: 'truncated-tail' | 'invalid-record' | 'foreign-run' };
-type IssueSink = (issue: JournalIssue) => void;
+type IssueSink = (issue: JournalIssue, runId?: string) => void;
 
 async function readShardEvents(filePath: string, options?: {
   report: IssueSink; active: boolean; owner?: string;
@@ -119,7 +172,8 @@ async function readShardEvents(filePath: string, options?: {
     if (!line.trim()) continue;
     const event = parseLine(line);
     if (event && (!options?.owner || event.runId === options.owner)) {
-      events.push(event);
+      if (hasReplayPayload(event)) events.push(event);
+      else options?.report({ shard: basename(filePath), line: index + 1, kind: 'invalid-record' }, event.runId);
       continue;
     }
     options?.report({
@@ -194,7 +248,9 @@ export class EventJournal {
 
   /** 读回一次运行的全部事件（含旧单文件里的同 run 事件），按时间顺序拼接。 */
   async readRun(runId: string, onIssue?: IssueSink): Promise<OrchestratorEvent[]> {
-    const legacy = (await this.readLegacy()).filter(
+    const legacy = (await this.readLegacy((issue, id) => {
+      if (id === runId) onIssue?.(issue);
+    })).filter(
       (event) => event.runId === runId,
     );
     return [...legacy, ...(await this.readShards(runId, onIssue))];
@@ -213,7 +269,7 @@ export class EventJournal {
     };
 
     // 旧数据优先：单文件里的时间戳一定早于分片里的（升级前 vs 升级后）
-    for (const event of await this.readLegacy(issue => onIssue?.(undefined, issue))) {
+    for (const event of await this.readLegacy((issue, id) => onIssue?.(id, issue))) {
       add(event.runId, event);
     }
 

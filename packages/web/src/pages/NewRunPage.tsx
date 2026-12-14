@@ -10,7 +10,7 @@ import {
   Bot,
   FileText,
   FolderOpen,
-  ImagePlus,
+  FilePlus,
   Info,
   Paperclip,
   SlidersHorizontal,
@@ -65,7 +65,6 @@ interface Attachment {
   id: string;
   file: File;
   content: string;
-  previewUrl?: string;
 }
 
 const MAX_FILES = 6;
@@ -122,17 +121,9 @@ function AttachmentCard({
 }) {
   return (
     <div className="flex items-center gap-2 rounded-lg border border-line bg-subtle/40 p-2">
-      {item.previewUrl ? (
-        <img
-          src={item.previewUrl}
-          alt={item.file.name}
-          className="h-9 w-9 shrink-0 rounded-md object-cover"
-        />
-      ) : (
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-line bg-surface text-muted">
-          <FileText className="h-4 w-4" strokeWidth={1.8} />
-        </span>
-      )}
+      <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-line bg-surface text-muted">
+        <FileText className="h-4 w-4" strokeWidth={1.8} />
+      </span>
 
       <div className="min-w-0 flex-1">
         <p className="truncate text-[11px] font-medium text-ink">
@@ -354,19 +345,6 @@ export function NewRunPage() {
   const reviewModel = chosenModel('review', reviewAgentId);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const attachmentsRef = useRef<Attachment[]>([]);
-  attachmentsRef.current = attachments;
-
-  useEffect(
-    () => () => {
-      attachmentsRef.current.forEach((item) => {
-        if (item.previewUrl) {
-          URL.revokeObjectURL(item.previewUrl);
-        }
-      });
-    },
-    [],
-  );
 
   const loadingFiles = useRef(false);
   const [readingFiles, setReadingFiles] = useState(false);
@@ -401,34 +379,22 @@ export function NewRunPage() {
         nextError = file.name + '：' + (error instanceof Error ? error.message : '读取失败');
         continue;
       }
-      accepted.push({
-        content,
-        id: createId(),
-        file,
-        previewUrl: file.type.startsWith('image/')
-          ? URL.createObjectURL(file)
-          : undefined,
-      });
+      accepted.push({ content, id: createId(), file });
     }
 
+    loadingFiles.current = false;
+    if (!mounted.current) return;
     if (accepted.length > 0) {
       setMode('direct');
       setAttachments((prev) => [...prev, ...accepted]);
     }
-    loadingFiles.current = false;
     setReadingFiles(false);
     setError(nextError);
   }
 
   function removeAttachment(id: string) {
     setSubmitError(null);
-    setAttachments((prev) => {
-      const target = prev.find((item) => item.id === id);
-      if (target?.previewUrl) {
-        URL.revokeObjectURL(target.previewUrl);
-      }
-      return prev.filter((item) => item.id !== id);
-    });
+    setAttachments((prev) => prev.filter((item) => item.id !== id));
   }
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
@@ -495,7 +461,7 @@ export function NewRunPage() {
   }
 
   async function beginInterview() {
-    if (interviewBusy || !designerId || workspaceRootError || preflightBlocked || !text.trim()) return;
+    if (loadingFiles.current || interviewBusy || !designerId || workspaceRootError || preflightBlocked || !text.trim()) return;
     setInterviewBusy(true);
     setSubmitError(null);
     try {
@@ -564,6 +530,7 @@ export function NewRunPage() {
       roleReasoning: { plan: effort('plan', plannerAgentId, plannerModel).value,
         implement: effort('implement', implementAgentId, implementModel).value, review: effort('review', reviewAgentId, reviewModel).value },
     });
+    if (!mounted.current) return;
     setSubmitting(false);
 
     if (!outcome.ok) {
@@ -673,11 +640,15 @@ export function NewRunPage() {
               )}
             >
               <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
-                <ImagePlus
+                <FilePlus
                   className="h-4 w-4 text-passive"
                   strokeWidth={1.8}
                 />
-                <span>拖入规格即可直接创建，无需重复填写描述</span>
+                <span role="status" data-spec-read-status="">{readingFiles
+                  ? '正在读取规格文件…'
+                  : mode === 'interview' && attachments.length > 0
+                    ? '已添加的文件用于「直接使用规格」，不会发送到访谈。'
+                    : '拖入规格即可直接创建，无需重复填写描述'}</span>
                 <span className="text-passive">
                   · 支持 UTF-8 .md / .txt（单份最多 96 KiB）
                 </span>
@@ -686,7 +657,7 @@ export function NewRunPage() {
 
             </>}
             {error ? (
-              <p className="mt-2 text-[11px] text-danger">{error}</p>
+              <p role="alert" className="mt-2 text-[11px] text-danger">{error}</p>
             ) : null}
 
             {submitError ? (
@@ -815,7 +786,7 @@ export function NewRunPage() {
             session={interview?.id === interviewId ? interview : null}
             locating={Boolean(interviewId)}
             busy={interviewBusy}
-            canStart={Boolean(text.trim() && designerId && !workspaceRootError && !preflightBlocked)}
+            canStart={Boolean(!readingFiles && text.trim() && designerId && !workspaceRootError && !preflightBlocked)}
             settings={<details className="new-run-disclosure"><summary>访谈模型 <small>{designer?.label??'未配置'}</small></summary><div className="mt-3 grid gap-3 sm:grid-cols-2">
               <label className="space-y-1.5 text-[12px] font-medium text-muted">
                 <span>设计 Agent</span>

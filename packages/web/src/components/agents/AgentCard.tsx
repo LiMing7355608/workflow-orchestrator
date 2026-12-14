@@ -1,5 +1,5 @@
 import { Check, Copy, FlaskConical } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { formatCommand } from '../../data/agents';
 import {
   availabilityMeta,
@@ -28,12 +28,13 @@ interface AgentCardProps {
 }
 
 function formatTimeout(ms: number): string {
-  const minutes = Math.round(ms / 60_000);
-  return minutes >= 1 ? `超时 ${minutes} 分钟` : `超时 ${Math.round(ms / 1000)} 秒`;
+  const seconds = Math.ceil(ms / 1000);
+  if (seconds < 60) return `超时 ${seconds} 秒`;
+  return `超时 ${Math.floor(seconds / 60)} 分钟` + (seconds % 60 ? ` ${seconds % 60} 秒` : '');
 }
 
 export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentCardProps) {
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<'copied' | 'manual'>();
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState('');
   const availability = availabilityMeta[profile.availability];
@@ -46,13 +47,18 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
   const agyVersion = profile.id === 'antigravity-acp' && profile.version?.match(/^v?(\d+)\.(\d+)\./);
   const outdated = agyVersion && (Number(agyVersion[1]) === 0 || (Number(agyVersion[1]) === 1 && Number(agyVersion[2]) < 5));
 
+  useEffect(() => {
+    if (copyState !== 'copied') return;
+    const timer = window.setTimeout(() => setCopyState(undefined), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copyState]);
+
   async function copyCommand() {
     try {
       await navigator.clipboard.writeText(command);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      setCopyState('copied');
     } catch {
-      setCopied(false);
+      setCopyState('manual');
     }
   }
 
@@ -115,13 +121,16 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
             title="复制命令"
             className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-md border border-transparent text-passive transition-colors hover:border-line hover:bg-surface hover:text-ink"
           >
-            {copied ? (
+            {copyState === 'copied' ? (
               <Check className="h-3.5 w-3.5 text-success" strokeWidth={2} />
             ) : (
               <Copy className="h-3.5 w-3.5" strokeWidth={1.8} />
             )}
           </button>
         </div>
+        {copyState && <p role="status" className="mt-1 text-[11px] text-muted">
+          {copyState === 'copied' ? '命令已复制' : '复制失败，请选中上方命令手动复制。'}
+        </p>}
       </div>
 
       <div className="flex flex-wrap gap-1.5 px-4 pt-3">
@@ -206,7 +215,7 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
           {session.label}<span aria-hidden="true"> · </span>{formatTimeout(profile.timeoutMs)}
         </span>
         {canTest ? (
-          <Button type="button" size="sm" variant="secondary" disabled={checking} onClick={() => void testConnection()}>
+          <Button type="button" size="sm" variant="secondary" disabled={checking || Boolean(outdated)} onClick={() => void testConnection()}>
             {checking ? <AgentMood state="running" /> : <FlaskConical className="size-3.5" aria-hidden="true" />}
             {checking ? '测试中…' : '测试调用'}
           </Button>

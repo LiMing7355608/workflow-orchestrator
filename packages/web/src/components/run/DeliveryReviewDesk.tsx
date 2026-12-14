@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
 import { ClipboardCheck, FileDiff } from 'lucide-react';
 import { fetchNodeArtifact, type NodeArtifactView } from '../../lib/api';
 import type { WorkflowNode, WorkflowRunDetail } from '../../types/workflow';
@@ -87,41 +88,77 @@ function DeliveryDiff({ runId, node, live }: { runId: string; node: WorkflowNode
   </section>;
 }
 
-export function DeliveryReviewDesk({ run, live, fixedBehaviorRevision }: {
-  run: WorkflowRunDetail; live: boolean; fixedBehaviorRevision?: string;
-}) {
-  if (!live) return null;
-  const chosen = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('deliveryNode');
+type DeskProps = { run: WorkflowRunDetail; live: boolean; fixedBehaviorRevision?: string };
+
+export function DeliveryReviewDesk(props: DeskProps) {
+  return props.live ? <LiveDeliveryDesk {...props} /> : null;
+}
+
+function LiveDeliveryDesk({ run, fixedBehaviorRevision }: DeskProps) {
+  const [params, setParams] = useSearchParams();
+  const { key, state } = useLocation();
+  const heading = useRef<HTMLElement>(null);
+  const requested = params.getAll('deliveryNode');
   const nodes = deliveryReviewNodes(run);
-  const node = nodes.find(n => n.id === chosen) ?? nodes[0];
-  if (!node) return null;
+  const scoped = requested.length > 0;
+  const node = !scoped ? nodes[0] : requested.length === 1 && requested[0]
+    ? nodes.find(n => n.id === requested[0]) : undefined;
+  // Once per navigation, not on stream updates or while a node modal is open.
+  const reveal = scoped && !params.has('node');
+  useEffect(() => {
+    if (!reveal) return;
+    const frame = requestAnimationFrame(() => {
+      const target = heading.current;
+      if (!target || target.closest('[inert]') || document.querySelector('dialog[open]')) return;
+      target.closest('details')?.setAttribute('open', '');
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [key, reveal]);
+  if (!scoped && !node) return null;
   const blocked = nodes.filter(n => n.status === 'failed' || artifactEvidenceState(n, run.artifactGate, run.artifactExpectation) === 'failed').length;
-  const reviews = reviewsForDelivery(run, node);
-  const delivery = node.handoff?.observed.delivery ?? node.delivery;
-  const commit = node.handoff?.observed.publishedCommit ?? node.publishedCommit;
-  const criteria = node.handoff?.declared.acceptance ?? node.acceptance ?? [];
-  return <details className="rounded-2xl border border-line bg-surface p-3.5" data-delivery-review="" open={chosen ? true : undefined}>
-    <summary className="cursor-pointer rounded text-sm font-semibold text-ink">
+  return <details key={JSON.stringify([run.id, requested])} className="rounded-2xl border border-line bg-surface p-3.5" data-delivery-review="" open={scoped || undefined}>
+    <summary ref={heading} className="scroll-mt-4 cursor-pointer rounded text-sm font-semibold text-ink focus-visible:outline-accent">
       <ClipboardCheck className="mx-1 inline size-4 text-accent" aria-hidden="true" />交付验收台
       <span className="ml-2 text-xs font-normal text-muted">{nodes.length} 个节点{blocked > 0 ? ' · ' + blocked + ' 个受阻' : ''}</span>
     </summary>
     <div className="mt-3 space-y-3">
-      {fixedBehaviorRevision && <FixedBehaviorComparison key={fixedBehaviorRevision} runId={run.id} revision={fixedBehaviorRevision} />}
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <form method="get" className="flex min-w-0 flex-wrap items-center gap-2">
+      {!node && <p role="status" data-delivery-unavailable="" className="rounded-xl bg-subtle px-3 py-2 text-sm text-ink">
+        指定的交付节点不可用。{nodes.length ? '请选择其他节点查看验收。' : '本次运行暂无可验收的节点。'}
+      </p>}
+      {nodes.length > 0 && <header className="flex flex-wrap items-center justify-between gap-2">
+        <form method="get" className="flex min-w-0 flex-wrap items-center gap-2" onSubmit={event => {
+          event.preventDefault();
+          const id = new FormData(event.currentTarget).get('deliveryNode');
+          if (typeof id === 'string' && id) setParams({ view: 'plan', deliveryNode: id }, { replace: true, state });
+        }}>
           <input type="hidden" name="view" value="plan" />
           <label className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-medium">
             交付节点
-            <select name="deliveryNode" defaultValue={node.id}
+            <select key={node?.id ?? null} name="deliveryNode" required defaultValue={node?.id ?? ''}
               className="min-w-0 max-w-full rounded-xl border border-line bg-surface px-2.5 py-1.5 text-sm focus-visible:outline-accent">
+              {!node && <option value="" disabled>请选择交付节点</option>}
               {nodes.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
             </select>
           </label>
           <Button type="submit" size="sm" variant="secondary">查看验收</Button>
         </form>
-        <a className={buttonStyles({ size: 'sm', variant: 'secondary' })}
-          href={'?view=plan&deliveryNode=' + encodeURIComponent(node.id) + '&node=' + encodeURIComponent(node.id)}>查看节点记录</a>
-      </header>
+        {node && <Link className={buttonStyles({ size: 'sm', variant: 'secondary' })} replace state={state}
+          to={'?view=plan&deliveryNode=' + encodeURIComponent(node.id) + '&node=' + encodeURIComponent(node.id)}>查看节点记录</Link>}
+      </header>}
+      {node && <DeliveryEvidence key={JSON.stringify([run.id, node.id])} run={run} node={node} fixedBehaviorRevision={fixedBehaviorRevision} />}
+    </div>
+  </details>;
+}
+
+function DeliveryEvidence({ run, node, fixedBehaviorRevision }: Omit<DeskProps, 'live'> & { node: WorkflowNode }) {
+  const reviews = reviewsForDelivery(run, node);
+  const delivery = node.handoff?.observed.delivery ?? node.delivery;
+  const commit = node.handoff?.observed.publishedCommit ?? node.publishedCommit;
+  const criteria = node.handoff?.declared.acceptance ?? node.acceptance ?? [];
+  return <>
+      {fixedBehaviorRevision && <FixedBehaviorComparison key={fixedBehaviorRevision} runId={run.id} revision={fixedBehaviorRevision} />}
       <div className="rounded-xl bg-subtle px-3 py-2 text-xs text-muted [overflow-wrap:anywhere]">
         当前交付提交 <code className="select-all text-ink">{commit ?? '未取得'}</code>
         {' · '}产物版本 <code className="select-all text-ink">{delivery?.revision ?? '未取得'}</code>
@@ -129,7 +166,7 @@ export function DeliveryReviewDesk({ run, live, fixedBehaviorRevision }: {
       <AttemptHistory key={node.id} runId={run.id} nodeId={node.id} revision={JSON.stringify([node.attempts,node.status,node.finishedAt,commit])} />
       <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
         <DeliveryDiff key={JSON.stringify([node.id, commit, delivery?.revision, node.verification?.commit, node.attempts, node.finishedAt, node.status])}
-          runId={run.id} node={node} live={live} />
+          runId={run.id} node={node} live />
         <div className="min-w-0 space-y-2">
           {node.failureReason && <section aria-label="退回理由" className="rounded-xl border border-line p-3 text-xs [overflow-wrap:anywhere]">
             <h3 className="font-semibold text-danger">退回理由</h3>
@@ -154,6 +191,5 @@ export function DeliveryReviewDesk({ run, live, fixedBehaviorRevision }: {
           </details>}
         </div>
       </div>
-    </div>
-  </details>;
+  </>;
 }

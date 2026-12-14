@@ -22,6 +22,13 @@ export function providerHost(value: string) {
   try { return new URL(value).host; } catch { return '地址不可读'; }
 }
 
+// Typed secrets belong to this draft endpoint, just as saved keys are scoped on the server.
+export function updateProviderDraft(form: ModelProviderSettings, change: Partial<ModelProviderSettings>) {
+  const next = { ...form, ...change };
+  if (form.baseUrl !== next.baseUrl || form.protocol !== next.protocol) delete next.apiKey;
+  return next;
+}
+
 export function ModelProviderPanel() {
   const { data: profiles, source, reload, loading } = useApiResource(fetchModelProviders, []);
   const [form, setForm] = useState<ModelProviderSettings>();
@@ -32,7 +39,8 @@ export function ModelProviderPanel() {
   const [savedNotice, setSavedNotice] = useState('');
   const [checked, setChecked] = useState<Awaited<ReturnType<typeof checkModelProvider>>>();
   const [levels, setLevels] = useState('');
-  const [deleting, setDeleting] = useState<string>();
+  const [deleting, setDeleting] = useState<ModelProvider>();
+  const [keyCleared, setKeyCleared] = useState(false);
   const [presetLabel,setPresetLabel] = useState('');
   const selectedPreset = providerPresets.find(item => item.label === presetLabel);
   const testHint = useId();
@@ -46,6 +54,7 @@ export function ModelProviderPanel() {
 
   function edit(profile?: ModelProvider) {
     setPresetLabel('');
+    setKeyCleared(false);
     if (profile) {
       const { enabled: _enabled, hasKey: _hasKey, keyUnavailable: _keyUnavailable, ...settings } = profile;
       setForm(settings);
@@ -83,6 +92,7 @@ export function ModelProviderPanel() {
       if (kind === 'delete' && id) {
         await removeModelProvider(id);
         if (form?.id === id) setForm(undefined);
+        setSavedNotice('已移除「' + deleting?.label + '」的接口设置。');
         setDeleting(undefined);
       } else if (kind === 'save' && settings) {
         if (!settings.model?.trim()) throw new Error('请选择默认模型或填写模型 ID。');
@@ -108,7 +118,11 @@ export function ModelProviderPanel() {
   }
 
   function patch(change: Partial<ModelProviderSettings>) {
-    if (form) setForm({ ...form, ...change });
+    if (!form) return;
+    const next = updateProviderDraft(form, change);
+    if ('apiKey' in change) setKeyCleared(false);
+    else if (form.apiKey && !next.apiKey) setKeyCleared(true);
+    setForm(next);
     setChecked(undefined);
     setError('');
     if ('baseUrl' in change || 'protocol' in change || 'apiKey' in change) setDirectory(undefined);
@@ -151,7 +165,7 @@ export function ModelProviderPanel() {
                   onChange={next => void toggleProvider(profile.id, next)} />
               : <span className="text-xs text-muted">启用状态未知</span>}
             <Button type="button" variant="secondary" size="sm" disabled={pending} aria-label={`编辑 ${profile.label}`} onClick={() => edit(profile)}>编辑</Button>
-            <Button type="button" variant="ghost" size="sm" disabled={pending} aria-label={`移除 ${profile.label}`} onClick={() => setDeleting(profile.id)}>移除</Button>
+            <Button type="button" variant="ghost" size="sm" disabled={pending} aria-label={`移除 ${profile.label}`} onClick={() => { setError(''); setSavedNotice(''); setDeleting(profile); }}>移除</Button>
           </div>
         </li>)}</ul>)}
     {form && <form onSubmit={save} aria-label={form.id ? '编辑模型接口' : '添加模型接口'} aria-busy={pending} className="provider-editor">
@@ -162,6 +176,7 @@ export function ModelProviderPanel() {
             setPresetLabel(next);
             const preset = providerPresets.find(item => item.label === next);
             if (!preset) return;
+            setKeyCleared(Boolean(form.apiKey));
             setForm(settingsForPreset(preset));
             setLevels(''); setDirectory(undefined); setChecked(undefined); setError('');
           }}>
@@ -188,7 +203,8 @@ export function ModelProviderPanel() {
             placeholder={hasSavedKey ? '已保存，留空沿用' : '填写服务商密钥'}
             onChange={(event) => patch({ apiKey: event.target.value || undefined })} /></label>
       </fieldset>
-      {original?.hasKey && !sameService && <p className="provider-hint">服务地址或协议已更改，请为新接口填写密钥。</p>}
+      {keyCleared ? <p role="status" className="provider-hint">接口已更改，已清空刚才输入的密钥。请核对地址后再填写。</p>
+        : original?.hasKey && !sameService && !form.apiKey && <p className="provider-hint">服务地址或协议已更改，请为新接口填写密钥。</p>}
       {original?.keyUnavailable && sameService && <p className="provider-hint">密钥暂不可用。请通过原桌面账户打开，或恢复系统密钥保护后重新录入。</p>}
       {selectedPreset && !selectedPreset.baseUrl && <p className="provider-hint">请从服务商控制台复制当前工作空间和地域的地址。</p>}
       <fieldset disabled={pending} className="provider-form-section provider-model-section">
@@ -233,7 +249,7 @@ export function ModelProviderPanel() {
             </RoundedSelect>
           </label>
           {form.reasoning && <label className={label}><span>服务商支持的档位 ID</span>
-            <input className={field} value={levels} placeholder="例如 low, high, max" onChange={(event) => setLevels(event.target.value)} />
+            <input className={field} value={levels} placeholder="例如 low, high, max" onChange={(event) => { setLevels(event.target.value); setChecked(undefined); setError(''); }} />
           </label>}
         </fieldset>
       </details>
@@ -252,10 +268,12 @@ export function ModelProviderPanel() {
         </div>
       </div>
     </form>}
-    {!form && error && <Notice tone="error">{error}</Notice>}
+    {!form && !deleting && error && <Notice tone="error">{error}</Notice>}
     <ConfirmDialog open={Boolean(deleting)} action="移除接口" busy={pending} title="移除模型接口"
-      onCancel={() => setDeleting(undefined)} onConfirm={() => void action('delete', deleting)}>
-      使用该接口的历史记录仍可读取。继续调用时需要选择可用的模型接口。
+      onCancel={() => { setDeleting(undefined); setError(''); }} onConfirm={() => void action('delete', deleting?.id)}>
+      {deleting && <>确认移除 <strong>{deleting.label}</strong>（{providerHost(deleting.baseUrl)}）吗？</>}
+      历史记录仍可读取，后续调用需改用其他接口。
+      {deleting && error && <span role="alert" className="mt-2 block text-danger">{error}</span>}
     </ConfirmDialog>
   </Card>;
 }

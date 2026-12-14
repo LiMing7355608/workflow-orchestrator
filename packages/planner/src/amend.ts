@@ -1,16 +1,11 @@
 import { PlanFeedback, schemaFeedback } from './feedback.js';
-import {
-  buildAgentArgv,
-  createParser,
-  type AgentProfile,
-} from '@orchestrator/core';
+import type { AgentProfile } from '@orchestrator/core';
 import {
   DagGenerationError,
-  draftFromReplies,
+  runPlannerAttempt,
   replyPlan,
   PLAN_FILENAME,
   pickPlannerAgent,
-  readSubmittedPlan,
   usablePlannerAgents,
   type PlannerExecution,
   type PlannerOptions,
@@ -270,7 +265,6 @@ export async function amendDag(
 
   const maxAttempts = options.maxAttempts ?? 3;
   const textOnly = replyPlan(agent);
-  const policy = textOnly ? 'default' : 'accept-edits';
   const feedback = new PlanFeedback();
   const issues = feedback.history;
 
@@ -286,65 +280,9 @@ export async function amendDag(
       previousIssues: feedback.current,
       textOnly,
     });
-    const nodeId = `attempt-${attempt}`;
-    options.signal?.throwIfAborted();
-
-    let cwd: string;
-    try {
-      cwd = await execution.workspace.prepare(workspaceRunId, nodeId);
-    } catch (error) {
-      throw new DagGenerationError(
-        `改图工作区准备失败：${(error as Error).message}`,
-        attempt,
-        issues,
-        { cause: error },
-      );
-    }
-
-    const argv = buildAgentArgv(agent, {
-      prompt,
-      workdir: cwd,
-      policy,
-      model: options.model,
-    });
-
-    const parser = createParser(agent.launch.parser);
-    let answer = '';
-    let final = '';
-    const collect = (events: ReturnType<typeof parser.push>): void => {
-      execution.onEvents?.(events);
-      for (const event of events) {
-        if (event.kind === 'text') answer += event.text ?? '';
-        if (event.kind === 'result' && event.text) final = event.text;
-      }
-    };
-
-    const result = await execution.runner.run(
-      {
-        runId: options.runId ?? workspaceRunId,
-        nodeId,
-        agentId: agent.id,
-        model: options.model,
-        bin: agent.launch.bin,
-        argv,
-        stdin: agent.launch.stdin ? prompt : undefined,
-        prompt,
-        cwd,
-        timeoutMs: agent.timeoutMs,
-        signal: options.signal,
-        policy,
-      },
-      (chunk) => {
-        collect(parser.push(chunk));
-        execution.onOutput?.(chunk);
-      },
+    const { result, raw: submitted, answer } = await runPlannerAttempt(
+      'amend', agent, execution, options, workspaceRunId, attempt, prompt, issues,
     );
-    collect(parser.finish());
-
-    const fromReply = textOnly && result.ok ? draftFromReplies(final, answer, result.output) : undefined;
-    const submitted = fromReply ?? (agent.transport === 'http-model' ? undefined : await readSubmittedPlan(cwd));
-    // 读完再释放工作区，顺序不能反
-    await execution.workspace.release(workspaceRunId, nodeId).catch(() => {});
     options.signal?.throwIfAborted();
     if (result.cancelled) {
       throw new DagGenerationError('规划执行已取消', attempt, issues);

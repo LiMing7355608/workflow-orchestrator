@@ -88,3 +88,14 @@ it('keeps a long task identifier inside the swimlane without printing a fabricat
   expect(html).toContain('data-board-task=');
   expect(html).not.toContain('node/');
 });
+
+it('keeps parallel approvals individually reachable without duplicating the implementation card', () => {
+  const task = example.nodes.find(n => n.type === 'implement')!;
+  const gates = ['资料审批', '上线审批'].map(id => ({...task, id, title:id, type:'approval' as const, status:'waiting_approval' as const}));
+  const run = {...example, nodes: [{...task, status:'completed' as const}, ...gates],
+    edges: gates.map(item => ({id:item.id, source:task.id, target:item.id}))};
+  const html = renderToStaticMarkup(<RunBoard run={run} selectedNodeId="上线审批" onSelectNode={noop} />);
+  expect(html.match(/data-board-task=/g)).toHaveLength(1);
+  expect(html).toContain('2 项待审批');
+  for (const gate of gates) expect(html).toContain('data-board-check="' + gate.id + '"');
+});

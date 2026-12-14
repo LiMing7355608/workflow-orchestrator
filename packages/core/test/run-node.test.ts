@@ -424,3 +424,22 @@ it.each(['cancel','error'] as const)('drains outstanding workers without refilli
   expect(h.deps.nodeInFlight?.size).toBe(0);
   expect(h.state().runs[run.id]?.nodes.c?.startedAt).toBeUndefined();
 });
+
+it('模型参数无效时不伪造执行中或模型调用，修正配置后可以直接重试', async () => {
+  const run = buildRun([node({id:'ui',type:'implement',agentId:'gemini'})]);
+  run.implementAgentId = 'gemini';
+  run.roleModels = {implement:'invalid model'};
+  const h = harness(run);
+  const runner = vi.spyOn(h.deps.runner,'run');
+  const release = vi.fn(async () => {});
+  h.deps.workspaceFor = () => ({prepare:async () => '/fixture', release});
+  await runNode(run.id,'ui',h.deps);
+  expect(h.events).toEqual([expect.objectContaining({type:'node.failed',beforeDispatch:true,reason:expect.stringContaining('模型')})]);
+  expect(runner).not.toHaveBeenCalled();
+  expect(release).toHaveBeenCalledTimes(1);
+  expect(h.deps.nodeInFlight?.size).toBe(0);
+  h.state().runs[run.id]!.roleModels = {implement:'valid'};
+  await runNode(run.id,'ui',h.deps);
+  expect(runner).toHaveBeenCalledTimes(1);
+  expect(h.state().runs[run.id]!.nodes.ui?.failureReason).toBeUndefined();
+});

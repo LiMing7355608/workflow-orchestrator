@@ -101,3 +101,15 @@ describe('会话参数拼装', () => {
     expect(argv.some((arg) => arg.includes('nodes'))).toBe(false);
   });
 });
+
+it('只替换启动模板，用户讨论占位符时原样保留提示词，不二次替换也不整段丢失', () => {
+  const agent = DEFAULT_AGENT_PROFILES.find(a => a.id === 'trae')!;
+  const prompt = '文档列出 {prompt}、{model}、{workdir} 和 {session}，保留 $&、$1。';
+  expect(buildAgentArgv(agent, {prompt,model:'demo',session:'s',workdir:'workspace'}))
+    .toEqual(['trae-cli','run',prompt,'--model','demo']);
+  expect(buildAgentArgv(agent, {prompt})).toEqual(['trae-cli','run',prompt]);
+});
+
+it('不把缺失的会话参数变成孤立的续跑开关', () => {
+  expect(buildAgentArgv(claude!, {resume:true})).not.toContain('--resume');
+});

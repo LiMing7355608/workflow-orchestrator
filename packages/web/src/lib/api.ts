@@ -88,6 +88,15 @@ export interface RunDeletePreview {
   token?: string;
 }
 
+export function fetchUnavailableRuns() {
+  return requestJson<string[]>('/api/unavailable-runs', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+}
+
+export function checkUnavailableRun(id: string) {
+  return requestJson<{ readable: boolean }>('/api/unavailable-runs/' + encodeURIComponent(id) + '/check',
+    { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+}
+
 export function previewRunDeletion(id: string) {
   return operation<RunDeletePreview>('/api/runs/' + encodeURIComponent(id) + '/delete-preview', 'GET');
 }

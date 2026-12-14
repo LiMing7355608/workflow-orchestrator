@@ -1,5 +1,5 @@
 import type { AcceptanceCase, ArtifactExpectation, ArtifactScalar, ArtifactVerification, WorkflowNode, WorkflowRunDetail } from '../../types/workflow';
-import { artifactEvidenceState } from './NodeArtifactEvidence';
+import { artifactEvidenceState, matchingFieldCheck } from './NodeArtifactEvidence';
 
 type Check = ArtifactVerification['checks'][number];
 type State = 'passed' | 'failed' | 'unverified' | 'missing';
@@ -12,14 +12,6 @@ export type ComparisonRow = { key: string; path: string; field?: string; kind: K
   before?: Entry; after?: Entry; change: Change };
 
 const sha = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
-
-export function matchingFieldCheck(receipt: ArtifactVerification | undefined, rule: AcceptanceCase | ArtifactExpectation) {
-  const found = receipt?.checks.filter(c => c.path === rule.path && c.field === rule.field &&
-    c.check === rule.check && c.expected === rule.equals &&
-    c.scenario === ('scenario' in rule ? rule.scenario : undefined) &&
-    c.blocking === ('blocking' in rule ? rule.blocking : undefined));
-  return found?.length === 1 ? found[0] : undefined;
-}
 
 function checked(run:WorkflowRunDetail,node:WorkflowNode,check?:Check):Result {
   const state=artifactEvidenceState(node,run.artifactGate,run.artifactExpectation);

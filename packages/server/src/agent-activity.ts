@@ -57,6 +57,17 @@ function describe(run: RunFacts, nodeId?: string): Pick<AgentInterval, 'role' | 
   return { role: 'plan', title: 'PM 任务分解', description: '读取规格并生成任务、执行角色和依赖' };
 }
 
+/** Only bind a relay owned by one planning turn. Never pass a host callback to the CLI. */
+export function bindPlanningRelay(runner: AgentRunner, relay: { beginCall(id: string): void }): AgentRunner {
+  return {
+    cancel: runner.cancel?.bind(runner),
+    run: (request, onChunk) => runner.run({ ...request, onCallStart: id => {
+      relay.beginCall(id);
+      request.onCallStart?.(id);
+    } }, onChunk),
+  };
+}
+
 export class AgentActivity {
   private readonly intervals = new Map<string, AgentInterval>();
 
@@ -209,7 +220,7 @@ export class AgentActivity {
             const actualNode = Object.hasOwn(run.nodes, input.nodeId);
             const row: UsageWithActivity = {
               id: interval.id, agentId: interval.agentId, title: interval.title,
-              ...(actualNode && onCallStart ? { outputBinding: 'admission-v1' as const } : {}),
+              ...(onCallStart && (actualNode || interval.role === 'plan' || interval.role === 'check' || interval.role === 'amend') ? { outputBinding: 'admission-v1' as const } : {}),
               activityRole: interval.role, roleScope: interval.roleScope, reasoning: interval.reasoning,
               nodeId: actualNode ? input.nodeId : undefined,
               attempt: actualNode && (details.role === 'implement' || details.role === 'review')
@@ -328,15 +339,19 @@ export class AgentActivity {
     // A queued output can arrive before its receipt or after a reset. Index only
     // the small metadata we display, never output text or an entire event per chunk.
     const bound = new Map<string, Pick<AgentInterval, 'reasoning' | 'model'>>();
-    const key = (id: string, nodeId: string, agentId: string) => JSON.stringify([id, nodeId, agentId]);
+    const diagnostics = new Map<string, string>();
+    const key = (id: string, nodeId: string | undefined, agentId: string) => JSON.stringify([id, nodeId, agentId]);
     for (const event of events) {
-      if (event.type !== 'agent.output' || event.runId !== run.id || !event.callId || !event.nodeId || !event.reasoning) continue;
-      bound.set(key(event.callId, event.nodeId, event.agentId), { reasoning: event.reasoning, model: event.model });
+      if (event.type !== 'agent.output' || event.runId !== run.id || !event.callId) continue;
+      if (event.reasoning) bound.set(key(event.callId, event.nodeId, event.agentId), { reasoning: event.reasoning, model: event.model });
+      if (event.nodeId === undefined && event.kind === 'error' && event.chunk)
+        diagnostics.set(key(event.callId, undefined, event.agentId), event.chunk.slice(0, 150));
     }
     const currentDispatch = new Set<string>();
     const calls = new Map<string, AgentInterval>();
     const open = new Map<string, AgentInterval>();
     const matched = new Map<AgentInterval, AgentInterval>();
+    const strict = new Set<string>();
     const reconstructed: AgentInterval[] = [];
     function finish(key: string, at: string, status: AgentInterval['status']) {
       const current = open.get(key);
@@ -374,7 +389,7 @@ export class AgentActivity {
             if (interval.role === 'check' && event.kind === 'error' && event.chunk) {
               interval.progress = event.chunk.slice(0, 150);
               const call = matched.get(interval);
-              if (call) call.progress = interval.progress;
+              if (call && !strict.has(call.id)) call.progress = interval.progress;
             }
           }
           break;
@@ -392,8 +407,11 @@ export class AgentActivity {
             : record.title?.endsWith('对话') ? 'dialogue' : 'plan');
           const context = open.get(record.nodeId ?? '');
           const matches = context?.agentId === record.agentId && context.role === role;
-          const metadata = record.outputBinding === 'admission-v1'
-            ? (record.nodeId ? bound.get(key(record.id, record.nodeId, record.agentId)) : undefined)
+          const identified = record.outputBinding === 'admission-v1';
+          if (identified) strict.add(record.id);
+          const identity = key(record.id, record.nodeId, record.agentId);
+          const metadata = identified
+            ? bound.get(identity)
             : matches ? context : undefined;
           const entry: AgentInterval = {
             ...details, role, roleScope: record.roleScope, title: record.title, id: record.id,
@@ -403,7 +421,8 @@ export class AgentActivity {
             model: record.requestedModel ?? record.reportedModel ?? metadata?.model,
             startedAt: record.startedAt, finishedAt: record.finishedAt,
             status: record.status === 'pending' ? 'interrupted' : record.status,
-            progress: record.status === 'pending' ? '缺少调用结束回执' : matches ? context.progress : undefined,
+            progress: record.status === 'pending' ? '缺少调用结束回执' :
+              identified ? (role === 'check' ? diagnostics.get(identity) : undefined) : matches ? context.progress : undefined,
           };
           calls.set(record.id, entry);
           // Keep any later diagnostic output linked to this check, never to the next attempt.

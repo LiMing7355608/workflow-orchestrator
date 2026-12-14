@@ -1,6 +1,7 @@
 import { ArrowUpRight, Radio, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useId, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useLiveSnapshot } from '../lib/use-live-snapshot';
 import { ModelPoolPanel } from '../components/agents/ModelPoolPanel';
 import { AgentCard } from '../components/agents/AgentCard';
 import { AgentLogo } from '../components/agents/AgentLogo';
@@ -30,8 +31,8 @@ function activityLink(entry: AgentInterval): string {
 }
 
 function WorkingAgents() {
-  const { data, loading, source, reload } = useApiResource(() => fetchAgentActivity(undefined, true), null);
-  useLiveRefresh(source === 'live', reload, { refreshIntervalMs: 500, accepts: ({ raw }) => !raw?.type || raw.type === 'agent.activity' });
+  const { data, loading, connected, reload, refresh } = useLiveSnapshot(() => fetchAgentActivity(undefined, true));
+  useLiveRefresh(connected, refresh, { refreshIntervalMs: 500, accepts: ({ raw }) => !raw?.type || raw.type === 'agent.activity' });
   const entries = data?.intervals ?? [];
   const agents = new Set(entries.map((entry) => entry.agentId)).size;
   return <Card className="overflow-hidden">
@@ -60,19 +61,27 @@ function WorkingAgents() {
       </li>)}
     </ul> : loading && !data ? <div className="p-3"><Notice tone="loading">正在读取活动…</Notice></div> :
       <EmptyState icon={Radio} title={data?.pool?.queued ? '正在等待模型名额' : data ? '当前没有正在执行的工作' : '暂时无法读取运行状态'}
-        description={data ? '会议发言、规格访谈和开发任务开始后会显示在这里。' : '连接本地服务后即可查看。'} className="py-10" />}
+        description={data ? '会议发言、规格访谈和开发任务开始后会显示在这里。' : '请检查本地服务，重新读取活动。'}
+        action={!data && <Button variant="secondary" size="sm" onClick={() => void reload()}>重新读取</Button>} className="py-10" />}
   </Card>;
 }
 
 export function AgentsPage() {
   usePageTitle('Agent 工作台');
-  const { data: profiles, source, reload } = useApiResource(fetchLocalClients, seedAgents);
+  const { data: profiles, source, reload, loading } = useApiResource(fetchLocalClients, seedAgents);
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
   const [availability, setAvailability] = useState<AgentAvailability | ''>('');
   const [probing, setProbing] = useState(false);
   const [probeError, setProbeError] = useState('');
-  const [view, setView] = useState<(typeof tabs)[number]['id']>('activity');
+  const [params, setParams] = useSearchParams();
+  const view = params.get('view') === 'clients' ? 'catalogue' : 'activity';
+  function setView(next: (typeof tabs)[number]['id']) {
+    const search = new URLSearchParams(params);
+    if (next === 'catalogue') search.set('view', 'clients');
+    else search.delete('view');
+    setParams(search, { replace: true });
+  }
   const panel = useId();
   const keyword = query.trim().toLowerCase();
   const groups: Array<{id: AgentAvailability; title: string; detail: string}> = [
@@ -93,9 +102,13 @@ export function AgentsPage() {
     } finally { setProbing(false); }
   }, [reload]);
 
+  const scanned = useRef(false);
   useEffect(() => {
-    if (source === 'live') void probe();
-  }, [source, probe]);
+    if (source !== 'live') { scanned.current = false; return; }
+    if (view !== 'catalogue' || scanned.current) return;
+    scanned.current = true;
+    void probe();
+  }, [source, probe, view]);
 
   async function toggleAgent(id: string, enabled: boolean) {
     setSaving(true);
@@ -119,6 +132,8 @@ export function AgentsPage() {
       <WorkspaceTabs items={tabs} active={view} onChange={setView} label="Agent 管理视图" panel={panel} />
       <div id={panel} role="tabpanel" aria-labelledby={`${panel}-${view}`} className="space-y-3 bg-subtle/30 p-3 sm:p-4">
       {view === 'activity' ? <WorkingAgents /> : <>
+        {source !== 'live' && (loading ? <Notice tone="loading">正在读取客户端…</Notice> :
+          <Notice tone="warning">本机状态暂不可读，以下仅为示例。 <Button size="sm" variant="ghost" onClick={reload}>重试</Button></Notice>)}
         <section aria-label="客户端验证状态" className="tooling-stat-grid">
           {groups.map((item) => <button type="button" key={item.id} className="tooling-stat"
             aria-pressed={availability === item.id} onClick={() => setAvailability(availability === item.id ? '' : item.id)}>
@@ -126,13 +141,13 @@ export function AgentsPage() {
             <strong>{item.title}</strong><small>{item.detail}</small>
           </button>)}
         </section>
-        {source !== 'live' && <Notice>当前显示示例客户端，不代表本机实际安装状态。</Notice>}
         <div className="flex flex-wrap items-center gap-2">
           <SearchControl label="搜索客户端" value={query} onChange={setQuery} />
           <Button variant="secondary" size="sm" disabled={probing || source !== 'live'} onClick={() => void probe()}>
             <RefreshCw className={cn('size-3.5', probing && 'animate-spin motion-reduce:animate-none')} />{probing ? '探测中' : '重新探测'}
           </Button>
         </div>
+        {source === 'live' && <p className="text-xs text-muted">探测只检查安装状态。点「测试调用」会发送一条短请求，可能计费。</p>}
         {probeError && <Notice tone="error">{probeError}</Notice>}
         <div className="client-catalogue">
           {filtered.map((agent) => <AgentCard key={agent.id} profile={agent}

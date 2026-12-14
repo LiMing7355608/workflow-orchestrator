@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentRunRequest, AgentUsageRow, OrchestratorEvent, RunFacts } from '@orchestrator/core';
 import { expect, it, vi } from 'vitest';
-import { AgentActivity } from '../src/agent-activity.js';
+import { createAgentEventRelay } from '@orchestrator/core';
+import { AgentActivity, bindPlanningRelay } from '../src/agent-activity.js';
 import { ModelPool } from '../src/model-pool.js';
 import { deriveTokenUsage } from '../src/token-usage.js';
 import { RunStore } from '../src/store.js';
@@ -70,6 +71,37 @@ it.each(['abort','cancel','admit'])('observes the transport, not the waiting tic
   const live = activity.entries.map(({id, status}) => ({id, status}));
   activity.restore(run, events);
   expect(activity.entries).toMatchObject(live);
+});
+
+it('binds planning and checking output at admission and replays late diagnostics only for their own check', async () => {
+  const draft = { ...run, frozenAt: undefined, nodes: {}, nodeOrder: [] };
+  const events: OrchestratorEvent[] = [{ type: 'plan.started', runId, agentId, at }];
+  const activity = new AgentActivity(() => draft, () => {}, undefined, {
+    write: async (_, row) => { events.push(usage(row)); }, attempt: () => undefined,
+  });
+  const relay = createAgentEventRelay({ now: () => at, emit: async e => { events.push(e); } }, { runId, agentId });
+  const observed = activity.observe({ run: async input => {
+    expect(input.onCallStart).toBeUndefined();
+    relay.forward([{ kind: 'text', text: input.nodeId }]);
+    return { ok: true, output: '', exitCode: 0 };
+  } }, () => undefined, async () => undefined);
+  const runner = bindPlanningRelay(observed, relay);
+  for (const role of ['plan', 'check-first', 'check-second']) {
+    if (role !== 'plan') events.push({ type: 'plan.checking', at, runId, agentId });
+    await runner.run(request(role), () => {});
+  }
+  await relay.flush();
+  const ids = activity.entries.map(row => row.id);
+  expect(new Set(ids).size).toBe(3);
+  expect(events.filter(e => e.type === 'agent.output').map(e => e.callId)).toEqual(ids);
+  const error = { type: 'agent.output', kind: 'error', at, runId, agentId, chunk: 'first error' } as const;
+  events.push({ ...error, callId: ids[1] }, { ...error, callId: ids[2], agentId: 'other' },
+    { ...error, callId: ids[2], nodeId: 'other' }, { ...error, callId: ids[2], kind: 'thinking' },
+    { ...error, chunk: 'legacy noise' });
+  activity.restore(draft, events);
+  expect(activity.entries.find(r => r.id === ids[1])).toMatchObject({ role: 'check', progress: 'first error' });
+  expect(activity.entries.find(r => r.id === ids[2])?.progress).toBeUndefined();
+  expect(activity.entries.find(r => r.id === ids[0])?.role).toBe('plan');
 });
 
 it('holds the slot after a rejected pending write and notifies after final persistence', async () => {

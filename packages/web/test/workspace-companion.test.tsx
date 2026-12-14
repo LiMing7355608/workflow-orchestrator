@@ -47,12 +47,14 @@ describe('workspace companion', () => {
     for (const text of ['添加接口', '服务地址（Base URL）', '读取模型', '模型 ID', '测试连接', '可能计费', '保存接口']) {
       expect(markup).toContain(text);
     }
-    for (const path of ['/settings', '/agents', '/new', '/meetings', '/runs']) expect(markup).toContain('href="' + path + '"');
+    for (const path of ['/settings', '/agents?view=clients', '/new', '/meetings', '/runs']) expect(markup).toContain('href="' + path + '"');
     const links = markup.match(/href="https?:[^"]+"/g);
     expect(links).toEqual(['href="https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/"']);
   });
   it('keeps Google client selection optional, with no login or configuration side effects', () => {
     const markup = renderToStaticMarkup(<StaticRouter location="/agents"><WorkspaceCompanion /></StaticRouter>);
+    expect(markup).toContain('data-guide-jump="cli" href="/agents?view=clients"');
+    expect(markup).toMatch(/复制定位码.*Ctrl\+K/);
     const choice = markup.match(/<details data-guide-google-cli[^>]*>[\s\S]*?<\/details>/g);
     expect(choice).toHaveLength(1);
     const panel = choice![0]!;
@@ -81,7 +83,7 @@ describe('workspace companion', () => {
     expect(output).toContain('data-guide-jump="verify" href="/runs"');
   });
   it.each([
-    ['/agents', 'cli'], ['/settings?demo=1', 'api'], ['/new', 'new'], ['/meetings/abc', 'meeting'],
+    ['/agents?view=clients', 'cli'], ['/settings?demo=1', 'api'], ['/new', 'new'], ['/meetings/abc', 'meeting'],
   ])('starts on the relevant article at %s and returns without navigating away', (path, topic) => {
     const output = renderToStaticMarkup(<StaticRouter location={path}><WorkspaceCompanion /></StaticRouter>);
     expect(output).toMatch(new RegExp('data-guide-topic="' + topic + '"[^>]*aria-selected="true"'));

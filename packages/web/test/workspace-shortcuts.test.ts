@@ -1,3 +1,5 @@
+import { parseTaskCode, taskCode, verifiedTaskRoute } from '../src/lib/task-code';
+import type { WorkflowRunDetail } from '../src/types/workflow';
 import { describe, expect, it } from 'vitest';
 import { quickMatches } from '../src/components/layout/WorkspaceShortcuts';
 import { seedRuns } from '../src/data/seed';
@@ -41,5 +43,27 @@ describe('workspace quick jump', () => {
     expect(matches).toHaveLength(8);
     expect(matches[0]).toBe(runs[11]);
     expect(runs[0]?.id).toBe('run-0');
+  });
+});
+
+describe('local task codes', () => {
+  it('preserves case and current delivery scope without a desktop port', () => {
+    const code = taskCode('run-2', '任务_A.1', 'delivery')!;
+    expect(quickMatches(code, runs).matches).toEqual([runs[2]]);
+    const target = parseTaskCode(code)!;
+    const detail = { id: 'run-2', nodes: [{ id: '任务_A.1' }] } as WorkflowRunDetail;
+    expect(verifiedTaskRoute(target, detail)).toBe('/runs/run-2?view=graph&node=' + encodeURIComponent('任务_A.1') + '&section=delivery');
+    expect(verifiedTaskRoute(target, null)).toBeNull();
+    expect(verifiedTaskRoute(target, { ...detail, nodes: [] })).toBeNull();
+    expect(verifiedTaskRoute(target, { ...detail, id: 'other' })).toBeNull();
+    expect(verifiedTaskRoute(target, { ...detail, nodes: detail.nodes.concat(detail.nodes) })).toBeNull();
+    expect(quickMatches(code, []).total).toBe(0);
+  });
+  it('never treats unknown versions, URLs or injected routes as commands', () => {
+    for (const code of ['WO2:run-2:A:overview','WO1:run-2:../foo:overview','WO1:run-2:A:approve','WO1:run-2:A:delivery&retry=1','WO1:https://example.com:A:overview']) {
+      expect(parseTaskCode(code)).toBeNull();
+      expect(quickMatches(code, runs).pages).toEqual([]);
+      expect(quickMatches(code, runs).total).toBe(0);
+    }
   });
 });

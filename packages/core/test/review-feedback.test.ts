@@ -82,10 +82,10 @@ const workspace: WorkspacePort = {
 };
 
 function verdictEvent(verdict: 'approved' | 'changes_requested'): OrchestratorEvent {
-  return { type: 'review.verdict', at: AT, runId: RUN, nodeId: 'review-a', verdict };
+  return { type: 'review.verdict', at: AT, runId: RUN, nodeId: 'review-a', verdict, callId: 'last' };
 }
 
-function reviewOutput(text: string): OrchestratorEvent {
+function reviewOutput(text: string, fields: Partial<Extract<OrchestratorEvent, { type: 'agent.output' }>> = {}): OrchestratorEvent {
   return {
     type: 'agent.output',
     at: AT,
@@ -94,6 +94,8 @@ function reviewOutput(text: string): OrchestratorEvent {
     agentId: 'dsh-acp',
     chunk: text,
     kind: 'text',
+    callId: 'last',
+    ...fields,
   };
 }
 
@@ -115,8 +117,8 @@ async function promptFor(events: OrchestratorEvent[]): Promise<string> {
 describe('审查驳回后，实现节点的提示词带上审查意见', () => {
   it('驳回 + 审查正文：提示词里有那段意见', async () => {
     const prompt = await promptFor([
-      verdictEvent('changes_requested'),
       reviewOutput('缺边界条件：输入为空时没处理，除零没拦住。'),
+      verdictEvent('changes_requested'),
     ]);
 
     expect(prompt).toContain('上一轮审查意见');
@@ -126,8 +128,8 @@ describe('审查驳回后，实现节点的提示词带上审查意见', () => {
 
   it('审查通过时不出现这一段（通过的那次不该继续挂在提示词里）', async () => {
     const prompt = await promptFor([
-      verdictEvent('approved'),
       reviewOutput('看起来没问题。'),
+      verdictEvent('approved'),
     ]);
 
     expect(prompt).not.toContain('上一轮审查意见');
@@ -153,8 +155,8 @@ describe('审查驳回后，实现节点的提示词带上审查意见', () => {
 
   it('审查意见排在人类补充要求之前（人说的话更靠近末尾）', async () => {
     const prompt = await promptFor([
-      verdictEvent('changes_requested'),
       reviewOutput('把重试次数调小一点。'),
+      verdictEvent('changes_requested'),
       {
         type: 'node.message',
         at: AT,
@@ -169,6 +171,84 @@ describe('审查驳回后，实现节点的提示词带上审查意见', () => {
     const humanAt = prompt.indexOf('别用 vue，改成 react');
     expect(reviewAt).toBeGreaterThan(-1);
     expect(humanAt).toBeGreaterThan(reviewAt);
+  });
+
+  it('多轮审查和调用升级后，只采用最后裁决绑定的公开正文，完整结果不重复', async () => {
+    const prompt = await promptFor([
+      reviewOutput('旧意见'.repeat(1800), { callId: 'first' }),
+      { type: 'review.verdict', at: AT, runId: RUN, nodeId: 'review-a', verdict: 'changes_requested', callId: 'first' },
+      reviewOutput('另一调用', { callId: 'upgraded' }),
+      reviewOutput('仅内部', { kind: 'thinking' }),
+      reviewOutput('工具入参', { kind: 'tool' }),
+      reviewOutput('另一代理', { agentId: 'other' }),
+      reviewOutput('另一节点', { nodeId: 'other' }),
+      reviewOutput('另一运行', { runId: 'other' }),
+      reviewOutput('只修最新问题'),
+      reviewOutput('只修最新问题\nVERDICT: CHANGES_REQUESTED', { kind: 'result' }),
+      verdictEvent('changes_requested'),
+      reviewOutput('裁决后到达'),
+    ]);
+    expect(prompt.match(/只修最新问题/g)).toHaveLength(1);
+    expect(prompt).not.toMatch(/旧意见|另一|仅内部|工具入参|裁决后到达/);
+  });
+
+  it('不拼接私有输出，只有裁决的结果保留同一次调用的分片原文', async () => {
+    const prompt = await promptFor([
+      reviewOutput('不能复用', { kind: 'summary' }),
+      reviewOutput('缺少'),
+      reviewOutput('边界检查'),
+      reviewOutput('VERDICT: CHANGES_REQUESTED', { kind: 'result' }),
+      verdictEvent('changes_requested'),
+    ]);
+    expect(prompt).toContain('缺少边界检查');
+    expect(prompt).not.toContain('不能复用');
+  });
+
+  it('无调用标识的旧裁决保留事实，但不猜测意见归属', async () => {
+    const prompt = await promptFor([
+      reviewOutput('无法归因', { callId: undefined }),
+      { type: 'review.verdict', at: AT, runId: RUN, nodeId: 'review-a', verdict: 'changes_requested' },
+    ]);
+    expect(prompt).toContain('上一轮审查意见');
+    expect(prompt).toContain('缺少调用标识');
+    expect(prompt).not.toContain('无法归因');
+  });
+
+  it('共用审查节点时，不转发明确退回其他实现的意见', async () => {
+    const prompt = await promptFor([
+      reviewOutput('其他实现的问题'),
+      { type: 'review.verdict', at: AT, runId: RUN, nodeId: 'review-a', verdict: 'changes_requested',
+        callId: 'last', rework: { nodeId: 'impl-b' } },
+    ]);
+    expect(prompt).not.toContain('上一轮审查意见');
+  });
+
+  it('真实执行路径写入升级后的调用标识', async () => {
+    const events: OrchestratorEvent[] = [];
+    const run = buildRun();
+    run.nodes[impl.id] = { ...impl, finishedAt: AT };
+    await runSingleNode(RUN, reviewer, {
+      getRun: () => run,
+      emit: async event => {
+        events.push(event);
+        if (event.type === 'node.started') run.nodes[reviewer.id] = { ...reviewer, startedAt: event.at };
+      },
+      runner: {
+        async run(request, onChunk) {
+          request.onCallStart?.('first');
+          onChunk('旧反馈\nVERDICT: APPROVED\n');
+          request.onCallStart?.('last');
+          return { ok: true, exitCode: 0, output: 'VERDICT: CHANGES_REQUESTED' };
+        },
+      },
+      workspaceFor: () => workspace,
+      resolveAgent: () => agent,
+      now: () => AT,
+      concurrency: 1,
+    });
+    expect(events).toContainEqual(expect.objectContaining({
+      type: 'review.verdict', verdict: 'changes_requested', callId: 'last',
+    }));
   });
 
   it('没有下游审查节点时，整段消失而不是留空标题', async () => {

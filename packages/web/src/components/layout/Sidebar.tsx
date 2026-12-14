@@ -153,7 +153,7 @@ export function Sidebar({ openShortcuts, openInbox, inboxCount, runs, companion,
           <kbd aria-hidden="true">Ctrl K</kbd>
         </button>
         {openInbox && <button type="button" className="studio-quick-trigger" aria-haspopup="dialog"
-          aria-label="全局待处理" title={inboxCount === undefined ? '全局待处理 · 状态待确认' : '全局待处理 · ' + inboxCount + ' 项'}
+          aria-label="全局待处理" aria-description={inboxCount === undefined ? '状态待确认' : inboxCount + ' 项待处理'} title={inboxCount === undefined ? '全局待处理 · 状态待确认' : '全局待处理 · ' + inboxCount + ' 项'}
           onClick={openInbox}>
           <Inbox className="size-4 shrink-0" aria-hidden="true" />
           <span className="studio-nav-label">待处理</span>

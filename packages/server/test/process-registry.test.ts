@@ -142,6 +142,16 @@ describe('ProcessRegistry', () => {
     await expect(registry.list()).resolves.toEqual([]);
   });
 
+  it('桌面关停不会把仍存活的 Agent 标记为已回收', async () => {
+    const { registry } = await createRegistry();
+    const live = recordOf(process.pid);
+    await registry.register(live);
+    await registry.register(recordOf(DEAD_PID));
+    await expect(registry.unregisterTracked({ keepLive: true })).resolves.toEqual([DEAD_PID]);
+    await expect(registry.unregisterTracked({ keepLive: true })).resolves.toEqual([]);
+    await expect(registry.list()).resolves.toEqual([live]);
+  });
+
   it('unregisterTracked 只清本实例登记过的记录', async () => {
     const { registry, dir } = await createRegistry();
     const own = recordOf(DEAD_PID);

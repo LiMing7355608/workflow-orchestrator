@@ -4,7 +4,7 @@ import { lstat, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, shell, systemPreferences } from 'electron';
-import { launchScreenUrl, launchSize } from './launch-screen';
+import { launchBounds, launchScreenUrl } from './launch-screen';
 import { bindProviderKeyBroker } from './provider-key-broker';
 import { openNativeGlyph, type LaunchSurface } from './windows-glyph';
 import { prepareWindowsCliPath, repairWindowsShortcuts, windowsAppId, windowsDisplayName, windowsIcon, windowsIconPath } from './windows-shell';
@@ -235,13 +235,20 @@ const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, m
 // Let the compositor animate the already-laid-out workbench. The native surface
 // changes opacity only at the handoff, never once per animation frame.
 async function revealWorkbench(win: BrowserWindow, splash: LaunchSurface) {
-  const reduced = await win.webContents.executeJavaScript("matchMedia('(prefers-reduced-motion: reduce)').matches").catch(() => true);
+  // ready-to-show may precede did-finish-load. A renderer JS query here can
+  // otherwise keep an already painted window hidden until every resource loads.
+  let animate = false;
+  try {
+    const motion = systemPreferences.getAnimationSettings();
+    animate = motion.shouldRenderRichAnimation && !motion.prefersReducedMotion;
+  } catch { /* If the platform cannot report its preference, use a static handoff. */ }
   // Never hold a ready workbench for an animation or a late glyph process.
   if (win.isDestroyed() || quittingOnPurpose) return;
   const finishSplash = () => { if (!splash.isDestroyed()) splash.destroy(); };
-  if (process.platform !== 'win32' || reduced || splash.isDestroyed() || !splash.isVisible()) {
+  if (process.platform !== 'win32' || !animate || splash.isDestroyed() ||
+      !splash.isVisible() || win.webContents.isLoadingMainFrame()) {
     win.show();
-    if (!reduced && process.platform !== 'win32') win.webContents.send('orchestrator:launch-reveal');
+    if (animate && process.platform !== 'win32') win.webContents.send('orchestrator:launch-reveal');
     finishSplash(); return;
   }
   try {
@@ -251,6 +258,7 @@ async function revealWorkbench(win: BrowserWindow, splash: LaunchSurface) {
     win.show();
     await Promise.race([
       win.webContents.executeJavaScript(`new Promise(resolve => {
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return resolve(false);
         if (!document.documentElement.hasAttribute('data-workflow-launch-started')) {
           document.documentElement.setAttribute('data-workflow-launch-prepare', '');
         }
@@ -272,8 +280,7 @@ function openLaunchWindow(): LaunchSurface {
     return { isDestroyed: () => true, isVisible: () => false, destroy() {}, focus() {} };
   }
   const splash = new BrowserWindow({
-    width: launchSize,
-    height: launchSize,
+    ...launchBounds,
     frame: false,
     transparent: true,
     thickFrame: false,
@@ -373,6 +380,7 @@ function createWindow(url: string, splash?: LaunchSurface): void {
   }
   void window.loadURL(url).catch(async () => {
     if (window.isDestroyed() || quittingOnPurpose) return;
+    if (splash && !splash.isDestroyed()) splash.destroy();
     await dialog.showMessageBox({
       type: 'error',
       title: '无法打开工作台',
@@ -430,10 +438,12 @@ if (isPackagedWindows && process.argv.includes('--repair-windows-shortcuts')) {
       const child = startServer();
       serverProcess = child;
       const url = await waitForServer(child, 30_000);
+      if (quittingOnPurpose) return;
       serverReady = true;
       createWindow(url, splash.isDestroyed() ? undefined : splash);
     } catch (error) {
       if (quittingOnPurpose) return;
+      if (process.platform === 'win32' && startupWindow && !startupWindow.isDestroyed()) startupWindow.destroy();
       await dialog.showMessageBox({
         type: 'error',
         title: '启动失败',
@@ -462,12 +472,9 @@ if (isPackagedWindows && process.argv.includes('--repair-windows-shortcuts')) {
  *
  * 反过来先杀进程会留下没释放的锁与半截 journal，下一次启动就得靠人工删锁文件。
  */
-async function shutdown(): Promise<void> {
-  const child = serverProcess;
-  if (!child || child.killed) {
-    return;
-  }
-  serverProcess = undefined;
+let stopping = false;
+async function shutdown(child: ChildProcess): Promise<void> {
+  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
   await new Promise<void>((done) => {
     const timer = setTimeout(() => {
       try {
@@ -481,27 +488,35 @@ async function shutdown(): Promise<void> {
       clearTimeout(timer);
       done();
     });
+    // Windows SIGTERM is an abrupt termination. Closing our private IPC
+    // channel instead lets the server stop SSE and release its own data lock.
     try {
-      child.kill('SIGTERM');
+      if (child.connected) child.disconnect();
+      else if (process.platform !== 'win32') child.kill('SIGTERM');
     } catch {
-      clearTimeout(timer);
-      done();
+      // The server may be exiting concurrently. Keep the hard deadline.
     }
   });
 }
 
 app.on('window-all-closed', () => {
   // macOS 惯例是窗口关掉应用不退；但我们的服务跟着窗口走，退了才不留孤儿
-  if (process.platform !== 'darwin') {
-    void shutdown().then(() => app.quit());
+  // Destroying the last splash inside before-quit must not re-enter app.quit().
+  if (process.platform !== 'darwin' && !quittingOnPurpose) {
+    app.quit();
   }
 });
 
 app.on('before-quit', (event) => {
   quittingOnPurpose = true;
   if (startupWindow && !startupWindow.isDestroyed()) startupWindow.destroy();
-  if (serverProcess) {
-    event.preventDefault();
-    void shutdown().then(() => app.quit());
-  }
+  if (!serverProcess) return;
+  event.preventDefault();
+  // A second close request must not skip the first one's cleanup or run it twice.
+  if (stopping) return;
+  stopping = true;
+  void shutdown(serverProcess).then(() => {
+    serverProcess = undefined;
+    app.quit();
+  });
 });

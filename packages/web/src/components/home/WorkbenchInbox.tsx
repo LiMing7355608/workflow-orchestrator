@@ -1,6 +1,8 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, CircleCheck, ClipboardCheck, FileCheck2, Hand, MessagesSquare } from 'lucide-react';
+import { createSnapshotReader } from '../../lib/use-live-snapshot';
+import { useLiveRefresh } from '../../lib/use-api';
 import { fetchMeetings, fetchRunDetail } from '../../lib/api';
 import { artifactEvidenceState } from '../run/NodeArtifactEvidence';
 import type { MeetingSummary } from '../../types/operations';
@@ -48,7 +50,23 @@ export function useInboxData(runs: WorkflowRunSummary[], live: boolean, enabled 
  const [miss,setMiss]=useState(false),[loading,setLoading]=useState(false);
  const [refresh,setRefresh]=useState(0);
  useEffect(()=>{if(!live||!enabled)return;const timer=window.setInterval(()=>{if(!document.hidden)setRefresh(x=>x+1)},30000);return()=>clearInterval(timer)},[live,enabled]);
- useEffect(()=>{if(!live||!enabled){setMeetings(undefined);return;}const controller=new AbortController();void fetchMeetings(AbortSignal.any([controller.signal,AbortSignal.timeout(8_000)])).then(ms=>{if(!controller.signal.aborted)setMeetings(ms)});return()=>controller.abort()},[live,enabled,refresh]);
+ // A meeting can be decided without changing any run. Use the existing SSE connection,
+ // not a second stream, and do not cancel a slow read for every incoming turn.
+ const meetingReader = useRef<ReturnType<typeof createSnapshotReader<MeetingSummary[]>>>();
+ useEffect(() => {
+   if (!live || !enabled) { setMeetings(undefined); return; }
+   const controller = new AbortController();
+   const reader = createSnapshotReader(
+     () => fetchMeetings(AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)])),
+     rows => setMeetings(rows),
+   );
+   meetingReader.current = reader;
+   void reader.start();
+   return () => { reader.invalidate(); controller.abort(); meetingReader.current = undefined; };
+ }, [live, enabled, refresh]);
+ useLiveRefresh(live && enabled, () => { void meetingReader.current?.refresh(); }, {
+   refreshIntervalMs: 500, accepts: ({ raw }) => raw?.type === 'meeting.updated',
+ });
  const key=JSON.stringify((live&&enabled?runs:[]).filter(inboxCandidate).map(r=>[r.id,revision(r)]).sort());
  useEffect(()=>{const controller=new AbortController();const pairs=JSON.parse(key) as [string,string][];if(!live||!enabled)return;
   const todo=pairs.filter(([id,at])=>records[id]?.at!==at);setLoading(todo.length>0);setMiss(false);

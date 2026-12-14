@@ -20,15 +20,16 @@ const guides = [
     ['指定默认模型', '点「读取模型」选择模型。没有目录时，手动输入模型 ID。'],
     ['验证并保存', '「测试连接」可能计费。收到回复后点「保存接口」，确认已启用。'],
   ], note: '仅保存不代表已连通。更换地址或协议后，需要重新填写密钥。' },
-  { id: 'cli', icon: Terminal, label: '本机 CLI', title: '接入本机 CLI', destination: 'Agent 工作台', path: '/agents', steps: [
+  { id: 'cli', icon: Terminal, label: '本机 CLI', title: '接入本机 CLI', destination: '客户端列表', path: '/agents', steps: [
     ['准备客户端', '在电脑上安装客户端，在终端按服务商的说明登录，确认命令可以运行。'],
-    ['核对执行权限', '打开「Agent 工作台」，在客户端列表找到它，展开「命令、能力与权限」核对配置。'],
-    ['确认能收到回复', '启用客户端后点「测试调用」。调用可能计费，请先确认账号和模型。'],
+    ['核对执行权限', '在「客户端」找到它，展开「命令、能力与权限」核对配置。'],
+    ['确认能收到回复', '核对账号和模型后点「测试调用」，这可能计费。通过后打开开关，允许工作流调度。'],
   ], note: '如果手里的是服务地址和 API 密钥，请改用「网页 API」。' },
   { id: 'new', icon: Workflow, label: '新建运行', title: '从目标开始一次运行', destination: '新建运行', path: '/new', steps: [
     ['说明交付目标', '写清要做什么、产出哪些文件，以及怎样才算完成。'],
     ['确认工作范围', '核对工作目录和各角色使用的模型，再生成任务草案。'],
     ['检查分工与依赖', '在「任务拆解」核对分工，在「编排图」看哪些任务能并行、哪些需要等待，确认后再派发。'],
+    ['回到某项任务', '打开节点，点「复制定位码」。下次按 Ctrl+K，粘贴并回车，直达本机的任务概览或当前交付证据。'],
   ], note: '例如：生成一份销售月报，交付 PDF 和明细表，表中合计必须与原始数据一致。' },
   { id: 'meeting', icon: MessagesSquare, label: '会议裁决', title: '处理会议分歧', destination: '会议', path: '/meetings', steps: [
     ['找到争议', '打开需要裁决的会议，逐项阅读争议，确认每个选项会改变什么。'],
@@ -91,7 +92,8 @@ export function WorkspaceCompanion({ current: override }: { current?: Current })
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const inCatalogue = new URLSearchParams(search).get('view') === 'clients';
   const recommended = contextualTopic(pathname, current?.run);
   // Freeze the article for this reading session, even if a live run fails while reading.
   const [choice, setChoice] = useState<number>();
@@ -123,7 +125,8 @@ export function WorkspaceCompanion({ current: override }: { current?: Current })
     dialog.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
   }
   const [checking, setChecking] = useState(false);
-  const [error, setError] = useState(false);
+  const [rechecked, setRechecked] = useState(false);
+  useEffect(() => { if (list?.source === 'live') setRechecked(false); }, [list?.source]);
   const live = list?.source === 'live';
   const offline = list?.source === 'offline';
   const active = live && list ? list.runs.filter(run => run.status === 'running' && !run.recoveryIssue) : [];
@@ -137,12 +140,15 @@ export function WorkspaceCompanion({ current: override }: { current?: Current })
   async function recheck() {
     if (checking || !list) return;
     setChecking(true);
-    setError(false);
-    try { await list.reload(); } catch { setError(true); } finally { setChecking(false); }
+    setRechecked(false);
+    // reload resolves even on a failed read. Only show the result if still offline.
+    try { await list.reload(); } catch { /* The connection state is authoritative. */ }
+    finally { setRechecked(true); setChecking(false); }
   }
   function open() {
     const panel = dialog.current;
     if (!panel || hasActiveModal()) return;
+    setRechecked(false);
     setSelected(selected);
     panel.showModal();
     panel.scrollTop = 0;
@@ -176,9 +182,9 @@ export function WorkspaceCompanion({ current: override }: { current?: Current })
             hidden={selected !== i} tabIndex={0} className="lop-page">
             <div className="lop-page-title">
               <h3>{title}</h3>
-              {onGuidePage(pathname, path) ?
+              {onGuidePage(pathname, path) && (topic !== 'cli' || inCatalogue) ?
                 <button type="button" data-guide-return={topic} onClick={close}>返回当前页<ArrowRight size={15} aria-hidden="true" /></button> :
-                <Link data-guide-jump={topic} to={list?.path(path) ?? path} onClick={close}>
+                <Link data-guide-jump={topic} to={topic === 'cli' ? '/agents?view=clients' : list?.path(path) ?? path} onClick={close}>
                   前往{destination}<ArrowRight size={15} aria-hidden="true" />
                 </Link>}
             </div>
@@ -212,7 +218,7 @@ export function WorkspaceCompanion({ current: override }: { current?: Current })
           全局待处理{pending ? ' · ' + pending : ''}</button>}
         <Link data-guide-jump="runs" to={list?.path('/runs') ?? '/runs'} onClick={close}>运行记录</Link>
       </nav>
-      {offline && error && <p role="status">未能连接，请检查本地服务后重试。</p>}
+      {offline && rechecked && <p role="status">未能连接，请检查本地服务后重试。</p>}
     </dialog>
   </>;
 }

@@ -303,6 +303,8 @@ export interface NodeFacts {
  * 就被拒了，见 packages/server/src/amend.ts 的白名单。
  */
 export interface DagAmendment {
+  /** Absent in legacy updates: their deliverables and acceptance were never applied. */
+  contractVersion?: 1;
   kind: 'update-node' | 'add-node' | 'remove-node';
   nodeId: string;
   /** 改了哪些字段，以及新旧值，用于审计与界面回显 */
@@ -546,6 +548,8 @@ export type OrchestratorEvent =
   | (BaseEvent & {
       type: 'review.verdict';
       nodeId: string;
+      /** 只用于回引本次审查的公开正文；旧记录缺省不影响裁决与验收。 */
+      callId?: string;
       verdict: ReviewVerdict;
       verifiedInputs?: PublishedInput[];
       /** 有此字段表示驳回仍阻塞下游。可与退回上游在同一事件生效。 */

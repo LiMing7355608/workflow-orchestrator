@@ -1,9 +1,15 @@
-# 脚本
+# 构建与验收
 
-放置演示与运维辅助脚本，例如：
+在仓库根目录运行。已安装依赖时，先用 `corepack pnpm -r build` 更新跨包编译产物，再用 `corepack pnpm -r typecheck` 和 `corepack pnpm -r test` 验证类型与行为。
 
-- `demo-<阶段>.ts`：按设计文档第 13 节的原型实施路径，端到端演示单节点闭环、串并行 DAG、交叉审查、人工审批。
-- `seed.ts`：写入演示用的工作流与节点数据。
-- `reset-data.ts`：清理 `data/` 下的本地 SQLite 与事件日志。
+| 核验范围 | 建议入口 | 能核对什么 |
+| --- | --- | --- |
+| 核心与服务端 | `packages/core`、`packages/planner`、`packages/server`、`tests` 的测试 | 任务图投影、规划与调度、审批、历史恢复、事件流、交付验收；默认使用模拟执行 |
+| 前端 | `corepack pnpm --filter @orchestrator/web test` | 首页、新建运行、运行记录、任务拆解、编排图、四泳道、事件流、监控、会议、方案中心、Agent 和模型设置的组件与数据状态 |
+| Windows 桌面资源 | `node scripts/verify-desktop-resources.mjs "<安装目录>"` | 当前构建与安装包的启动动画、图标、密钥保护程序、主进程、预加载、网页和服务文件是否一致，运行依赖是否完整 |
+| Windows 桌面交互 | `node scripts/verify-desktop-design.mjs "<exe 路径>" "<截图目录>" after` | 用安装的可执行文件及隔离数据，检查页面、图表、键盘操作、并行任务定位、错误与恢复路径，不读取正式运行数据 |
+| 桌面依赖冻结 | `node --test apps/desktop/scripts/production-graph.test.mjs` | 防止打包载入外部依赖、错误 SDK 版本或缺失入口 |
 
-脚本通过 `tsx` 运行，依赖安装后可直接执行：`pnpm exec tsx scripts/<name>.ts`。
+桌面资源校验应在同一次构建后运行。Windows 原生工具由编译器生成，重新编译会改变二进制哈希；用上次安装的二进制与本次构建直接比较，不能证明源码发生变化。
+
+`launch.mjs` 用于本地启动，`benchmark-dispatch.mjs` 与 `benchmark-role-chat.mjs` 用于专项基准，`verify-snake-browser.mjs` 用于登记过的贪吃蛇交付包。自动验收不会替代真实供应商账号、系统环境差异和完整人工视觉审查。

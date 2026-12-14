@@ -19,17 +19,21 @@ export function BoardCard({ card, selected, onSelect }: BoardCardProps) {
   // 卡片上的「已停止」来自 displayNodeStatus，泳道归属仍按调度状态算
   const statusMeta = nodeStatusMeta[displayNodeStatus(card.focusNode)];
 
+  const linked = card.focusNode.id === card.implement.id ? card.approval ?? card.review : card.focusNode;
+  const waiting = card.checks.filter(check => check.status === 'waiting_approval').length;
+  const isGate = linked?.type === 'approval' || linked?.status === 'waiting_approval';
+  const DetailIcon = isGate ? UserCheck : ShieldCheck;
+
   return (
+    <article className={cn('rounded-lg border bg-surface', selected ? 'border-accent' : 'border-line hover:border-line-strong')} data-board-group={card.id}>
     <button
       type="button"
       aria-haspopup="dialog"
       data-board-task={card.implement.id}
       onClick={() => onSelect(card.focusNode.id)}
       className={cn(
-        'w-full rounded-lg border bg-surface p-3 text-left transition-colors duration-150 motion-reduce:transition-none',
-        selected
-          ? 'border-accent ring-2 ring-accent/15'
-          : 'border-line hover:border-line-strong hover:bg-subtle/20',
+        'w-full rounded-lg p-3 text-left transition-colors duration-150 motion-reduce:transition-none',
+        selected ? 'ring-2 ring-accent/30' : 'hover:bg-subtle/40',
       )}
     >
       <div className="flex items-start justify-between gap-2">
@@ -57,19 +61,30 @@ export function BoardCard({ card, selected, onSelect }: BoardCardProps) {
         </span>
       </div>
 
-      {card.approval ? (
-        <div className="mt-2 flex items-center gap-1.5 rounded-md border border-warning/15 bg-warning-soft/50 px-2 py-1 text-[10px] text-warning">
-          <UserCheck className="h-3 w-3 shrink-0" strokeWidth={1.8} />
-          <span className="truncate">{card.approval.title}</span>
-        </div>
-      ) : card.review ? (
-        <div className="mt-2 flex items-center gap-1.5 rounded-md border border-line bg-subtle/50 px-2 py-1 text-[10px] text-muted">
-          <ShieldCheck className="h-3 w-3 shrink-0" strokeWidth={1.8} />
-          <span className="truncate">
-            {card.review.title} · {nodeStatusMeta[displayNodeStatus(card.review)].label}
-          </span>
-        </div>
-      ) : null}
+      {linked && (
+        <span className={cn('mt-2 flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px]',
+          linked.status === 'waiting_approval' ? 'border-warning/15 bg-warning-soft/50 text-warning' : 'border-line bg-subtle/50 text-muted')}>
+          <DetailIcon className="h-3 w-3 shrink-0" strokeWidth={1.8} />
+          <span className="truncate" title={linked.title}>{linked.title}</span>
+          {linked.id !== card.focusNode.id && <span className="ml-auto shrink-0">{nodeStatusMeta[displayNodeStatus(linked)].label}</span>}
+        </span>
+      )}
     </button>
+    {card.checks.length > 1 && <details className="border-t border-line px-3 py-2 text-xs">
+      <summary className="cursor-pointer rounded text-muted focus-visible:outline-accent">
+        审查与审批 · {card.checks.length}{waiting ? '（' + waiting + ' 项待审批）' : ''}
+      </summary>
+      <ul className="mt-1.5 space-y-1">{card.checks.map(item => {
+        const meta = nodeStatusMeta[displayNodeStatus(item)];
+        return <li key={item.id}>
+          <button type="button" data-board-check={item.id} aria-haspopup="dialog" onClick={() => onSelect(item.id)}
+            className="flex w-full items-center justify-between gap-1.5 rounded-md px-1 py-1.5 text-left hover:bg-subtle focus-visible:outline-accent">
+            <span className="min-w-0 [overflow-wrap:anywhere]">{item.title}</span>
+            <span className={cn('shrink-0 text-[11px]', meta.text)}>{meta.label}</span>
+          </button>
+        </li>;
+      })}</ul>
+    </details>}
+    </article>
   );
 }

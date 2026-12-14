@@ -1,3 +1,4 @@
+import { taskCode } from '../../lib/task-code';
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
 import { AgentReply, ReplyScope } from './AgentReply';
 import { SessionControls } from './SessionControls';
@@ -272,6 +273,7 @@ function PanelSurface({
               activeSection===key ? 'bg-surface font-semibold text-accent ring-1 ring-line' : 'text-muted hover:bg-surface hover:text-ink')}>
             {label}
           </button>)}
+          <CopyTaskCode key={scope + activeSection} runId={run.id} nodeId={node.id} section={activeSection} />
         </nav>
         <div ref={bodyRef} className="flex-1 overflow-y-auto workspace-scroll min-h-0">
           <section aria-label="任务概览" hidden={activeSection !== 'overview'}>
@@ -696,4 +698,26 @@ function ApprovalActions({
       </div>
     </div>
   );
+}
+
+function CopyTaskCode({ runId, nodeId, section }: { runId: string; nodeId: string; section: NodeSection }) {
+  const [state, setState] = useState<'ready' | 'copied' | 'manual'>('ready');
+  const code = taskCode(runId, nodeId, section === 'delivery' ? 'delivery' : 'overview');
+  if (!code) return null;
+  const label = section === 'delivery' ? '当前交付证据' : '任务概览';
+  return <>
+    <button type="button" data-copy-task-code className="ml-auto rounded-md px-2 py-1.5 text-xs text-accent hover:bg-surface"
+      title={'在本机用 Ctrl+K 打开' + label + '，不固定历史版本'}
+      onClick={async () => {
+        try { await navigator.clipboard.writeText(code); setState('copied'); }
+        catch { setState('manual'); }
+      }}>
+      {section === 'execution' ? '复制概览定位码' : '复制定位码'}
+    </button>
+    {state !== 'ready' && <div role="status" className="w-full px-2 py-1 text-xs text-muted">
+      {state === 'copied' ? '已复制' : '请手动复制下方定位码'} · 本机 Ctrl+K 粘贴，打开{label}，不固定版本
+      {state === 'manual' && <input readOnly aria-label="任务定位码" className="mt-1 w-full rounded border border-line p-1"
+        value={code} onFocus={event => event.currentTarget.select()} />}
+    </div>}
+  </>;
 }

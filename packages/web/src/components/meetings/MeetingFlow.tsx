@@ -21,6 +21,7 @@ export const isMeetingHost = (turn: AgentInterval) => turn.speakerKind ? turn.sp
 const stateLabels: Record<AgentInterval['status'], string> = {
   running: '进行中', completed: '已返回', interrupted: '已暂停', failed: '调用失败',
 };
+const callState = (turn?: AgentInterval): AgentInterval['status'] | 'pending' => turn?.skipped ? 'interrupted' : turn?.status ?? 'pending';
 const callLabel = (turn: AgentInterval) => turn.skipped ? '已跳过' : stateLabels[turn.status];
 
 export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpeaker, onTurn, onDecision, onDelivery, onReview }: {
@@ -39,9 +40,10 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
   const [focused, setFocused] = useState<string>();
   const [deciding, setDeciding] = useState<string>();
   const [error, setError] = useState('');
-  const live = intervals.filter((turn) => turn.status === 'running');
+  const live = intervals.filter((turn) => callState(turn) === 'running');
+  const inProgress = room.status === 'running' || room.status === 'organizing' || live.length > 0;
   const waiting = intervals.filter((turn) => turn.canRetry).length;
-  const now = useMonitorClock(live.length > 0);
+  const now = useMonitorClock(inProgress);
   const host = catalogue.find((agent) => agent.id === room.host.agentId);
   const hostLabel = host?.label ?? room.host.agentId;
 
@@ -65,10 +67,10 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
   const lanes: MonitorAgent[] = [
     ...roles.map(({ role, calls, latest, brand, model }) => ({
       id: 'role:' + role.name, label: role.name, brand, model, tasks: [], calls,
-      state: latest?.status ?? 'pending' as const,
+      state: callState(latest),
     })),
     { id: 'host', label: '主持人', brand: brandOf(room.host.agentId), model: hostModel,
-      tasks: [], calls: hostCalls, state: latestHost?.status ?? 'pending' },
+      tasks: [], calls: hostCalls, state: callState(latestHost) },
   ];
   const selected = intervals.find((turn) => turn.id === picked);
   const runningSummary = room.status === 'running' && (review?.phase === 'revision' ||
@@ -124,7 +126,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
           {roles.map(({ role, current, latest, profile, model, brand }) => {
             const voice = `role:${role.name}` as const;
             return <article className="monitor-agent-card" key={role.name} data-brand={brand} data-agent-port={voice}
-              data-selected={speaker === voice} data-state={latest?.skipped ? 'interrupted' : latest?.status ?? 'pending'}>
+              data-selected={speaker === voice} data-state={callState(latest)}>
               <button className="monitor-agent-top agent-brand-surface" data-agent-tone={agentTone(latest?.agentId ?? role.agentId)} type="button" onClick={() => onSpeaker(voice)} aria-label={'查看' + role.name + '的发言'}>
                 <AgentAvatar agentId={latest?.agentId ?? role.agentId} src={latest?.agentLogo ?? (latest && latest.agentId !== role.agentId ? undefined : profile?.logo)} label={latest?.agentLabel ?? profile?.label ?? role.name} />
                 <span className="monitor-agent-identity">
@@ -132,16 +134,16 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
                   <span title={role.positioning ?? role.responsibility}>{latest?.agentLabel ?? profile?.label ?? (role.agentId || '待分配客户端')}{model && ' · ' + modelLabel(model)}</span>
                   <ReasoningBadge value={latest?.reasoning} />
                 </span>
-                <MonitorStatus face state={latest?.skipped ? 'interrupted' : latest?.status ?? 'pending'}
+                <MonitorStatus face state={callState(latest)}
                   label={latest ? callLabel(latest) : role.agentId ? '待命' : '待配置'} />
                 <ArrowUpRight className="monitor-agent-open" aria-hidden="true" />
               </button>
               <div className="monitor-agent-jobs">
                 {current.map((turn) => <div key={turn.id} className="border-b border-line last:border-b-0">
                   <button type="button" className="monitor-agent-job-row"
-                  data-flow-row={'meeting:' + turn.id} data-state={turn.status} data-brand={brand} onClick={() => onTurn(turn.id)} title={turn.title}>
+                  data-flow-row={'meeting:' + turn.id} data-state={callState(turn)} data-brand={brand} onClick={() => onTurn(turn.id)} title={turn.title}>
                   <span className="monitor-agent-job-name">{turn.title}</span>
-                  {current.length > 1 && <MonitorStatus state={turn.skipped ? 'interrupted' : turn.status} label={callLabel(turn)} />}
+                  {current.length > 1 && <MonitorStatus state={callState(turn)} label={callLabel(turn)} />}
                   <span className="monitor-port monitor-port-source" data-flow-start={'meeting:' + turn.id} aria-hidden="true" />
                   </button>
                   {retryActions(turn)}
@@ -173,17 +175,17 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
           <header className="monitor-task-heading"><h4>发言与复核</h4></header>
           <div className="monitor-task-list" role="region" tabIndex={0} aria-label="会议调用">
             {roles.flatMap(({ role, brand, current }) => current.map((turn) => <button key={turn.id} type="button" className="monitor-task"
-              data-state={turn.status} data-brand={brand} data-flow-row={'meeting:' + turn.id} onClick={() => onTurn(turn.id)}>
+              data-state={callState(turn)} data-brand={brand} data-flow-row={'meeting:' + turn.id} onClick={() => onTurn(turn.id)}>
               <span className="monitor-port monitor-port-target" data-flow-end={'meeting:' + turn.id} aria-hidden="true" />
               <span className="monitor-task-description"><strong title={turn.title}>{turn.title}</strong>
                 <span className="monitor-task-owner">{role.name}</span></span>
-              <MonitorStatus state={turn.status} label={callLabel(turn)} />
+              <MonitorStatus state={callState(turn)} label={callLabel(turn)} />
             </button>))}
             {roundTurns(hostCalls).map((turn) => <div key={turn.id} className="border-b border-line last:border-b-0">
               <button type="button" className="monitor-task"
-              data-state={turn.status} onClick={() => onTurn(turn.id)}><span className="monitor-port monitor-port-target" aria-hidden="true" />
+              data-state={callState(turn)} onClick={() => onTurn(turn.id)}><span className="monitor-port monitor-port-target" aria-hidden="true" />
               <span className="monitor-task-description"><strong title={turn.title}>{turn.title}</strong><span className="monitor-task-owner">主持人</span></span>
-              <MonitorStatus state={turn.status} label={callLabel(turn)} />
+              <MonitorStatus state={callState(turn)} label={callLabel(turn)} />
               </button>
               {retryActions(turn)}
             </div>)}
@@ -228,7 +230,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
         </div>
       </section>
     </div>
-    <MonitorTimeline agents={lanes} now={now} picked={picked ?? undefined} onCall={(turn) => onTurn(turn.id)} />
+    <MonitorTimeline agents={lanes} live={inProgress} now={now} picked={picked ?? undefined} onCall={(turn) => onTurn(turn.id)} />
     {selected && <p className="mt-2 flex flex-wrap gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-[11px] text-muted">
       <span className="font-medium text-ink">{selected.title}</span><time dateTime={selected.startedAt}>{formatClock(selected.startedAt)}</time>
       <span>{callLabel(selected)}</span>

@@ -7,7 +7,8 @@ import { SessionControls } from './SessionControls';
 import { customerReply,readableCopy } from '../../lib/customer-reply';
 import { cn } from '../../lib/cn';
 import { formatDateTime } from '../../lib/format';
-import { useApiResource, useLiveRefresh } from '../../lib/use-api';
+import { useLiveRefresh } from '../../lib/use-api';
+import { useLiveSnapshot } from '../../lib/use-live-snapshot';
 import type { AgentInterval, RoleDialogueView, RunRole } from '../../types/operations';
 import type { WorkflowRunDetail } from '../../types/workflow';
 import { chatModelId, chatModelLabel } from '../../lib/chat-presentation';
@@ -33,12 +34,12 @@ export function RoleDialogue({ run, scope, initialCall, onForward, draft, setDra
   run: WorkflowRunDetail; scope: RunRole; initialCall?: AgentInterval | null; onForward: (text: string) => void;
   draft: string; setDraft: (update: SetStateAction<string>) => void;
 }) {
-  const { data: latest, loading, reload } = useApiResource(() => fetchRoleMessages(run.id, scope), null);
+  const { data: latest, loading, reload, refresh } = useLiveSnapshot(() => fetchRoleMessages(run.id, scope));
   const [cached, setCached] = useState(latest);
   useEffect(() => { if (latest) setCached(latest); }, [latest]);
   const data = latest ?? cached;
   const connectedOnce = Boolean(data);
-  const { data: activity, reload: reloadActivity } = useApiResource(() => fetchAgentActivity(run.id), null);
+  const { data: activity, refresh: reloadActivity } = useLiveSnapshot(() => fetchAgentActivity(run.id, false, true));
   const [livePreview, setLivePreview] = useState<RoleDialogueView['preview']>();
   useEffect(() => {
     if (!connectedOnce) return;
@@ -50,7 +51,7 @@ export function RoleDialogue({ run, scope, initialCall, onForward, draft, setDra
   }, [connectedOnce, run.id, scope]);
   // Reply/stop facts update promptly. Model progress (including other roles) does
   // not reload the conversation snapshot. The task list has its own refresh budget.
-  useLiveRefresh(connectedOnce, reload, {
+  useLiveRefresh(connectedOnce, refresh, {
     runId: run.id, refreshIntervalMs: 16,
     accepts: ({ raw }) => raw?.scope === scope &&
       (raw.type === 'role.message' || raw.type === 'agent.activity' && raw.roleControl === true),
@@ -71,8 +72,9 @@ export function RoleDialogue({ run, scope, initialCall, onForward, draft, setDra
   const follow = useRef(true);
   const [stopping, setStopping] = useState(false);
   async function interrupt() {
+    if (stopping || !latest?.agent || !latest.capabilities?.canStop) return;
     setStopping(true); setError('');
-    try { await stopRoleTurn(run.id, scope, data?.agent?.id, data?.capabilities?.stopTurnId); } catch (failure) { setError((failure as Error).message); }
+    try { await stopRoleTurn(run.id, scope, latest.agent.id, latest.capabilities.stopTurnId); } catch (failure) { setError((failure as Error).message); }
     finally { setStopping(false); reload(); }
   }
   const progress = run.events.filter(e=>e.nodeId?.startsWith('role-'+scope+'-') && e.kind && e.kind!=='thinking');
@@ -84,7 +86,7 @@ export function RoleDialogue({ run, scope, initialCall, onForward, draft, setDra
   const currentPreview = snapshotPreview && (!livePreview ||
     snapshotPreview.turnId === livePreview.turnId && snapshotPreview.text.length > livePreview.text.length)
     ? snapshotPreview : livePreview ?? snapshotPreview;
-  const preview = currentPreview && !messages.some(m => m.turnId === currentPreview.turnId &&
+  const preview = latest && currentPreview && !messages.some(m => m.turnId === currentPreview.turnId &&
     (m.role !== 'user' || m.interrupted)) ? currentPreview : undefined;
 
   // Resolve an ambiguous transport failure from the persisted user message, even if the POST response was lost.
@@ -96,10 +98,10 @@ export function RoleDialogue({ run, scope, initialCall, onForward, draft, setDra
   }, [latest, scope, unconfirmed, setDraft]);
   // A receipt can arrive before the initial SSE subscription, or while the socket is down.
   useEffect(() => {
-    if (!(receiptWaiting || unconfirmed || data?.pending)) return;
-    const timer = window.setInterval(reload, 1500);
+    if (!latest || !(receiptWaiting || unconfirmed || latest.pending)) return;
+    const timer = window.setInterval(refresh, 1500);
     return () => window.clearInterval(timer);
-  }, [receiptWaiting, unconfirmed, data?.pending, reload]);
+  }, [receiptWaiting, unconfirmed, Boolean(latest), latest?.pending, refresh]);
   const calls = (activity?.intervals ?? []).filter((item) => roleForCall(item) === scope && item.role !== 'dialogue');
   const legacy = run.nodes.filter((node) => (scope === 'engineering' && node.type === 'implement') ||
     (scope === 'review' && node.type === 'review')).flatMap((node) =>
@@ -111,7 +113,7 @@ export function RoleDialogue({ run, scope, initialCall, onForward, draft, setDra
   }, [messages.length, call, busy, preview?.text]);
 
   async function send(retry?: PendingSend) {
-    if (sendingLock.current) return;
+    if (sendingLock.current || !latest?.agent || (retry && retry.expectedAgentId !== latest.agent.id)) return;
     const text = draft.trim();
     let request = retry;
     if (!request) {
@@ -147,9 +149,9 @@ export function RoleDialogue({ run, scope, initialCall, onForward, draft, setDra
   }
 
   return <>
-    {(calls.length > 0 || data?.capabilities?.canStop || data?.capabilities?.stopping) &&
+    {(calls.length > 0 || latest?.capabilities?.canStop || latest?.capabilities?.stopping) &&
     <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-b border-line px-4 py-2">
-      <SessionControls compact surface="role" value={data?.capabilities} requesting={stopping} onStop={() => void interrupt()} />
+      <SessionControls compact surface="role" value={latest?.capabilities} requesting={stopping} onStop={() => void interrupt()} />
       {calls.length > 0 && <details className="max-w-full rounded-lg border border-line px-2.5 py-1.5 text-[11px]">
         <summary className="cursor-pointer font-medium text-ink">任务调用 · {calls.length}</summary>
         <div className="workspace-scroll mt-1.5 max-h-40">
@@ -233,11 +235,14 @@ export function RoleDialogue({ run, scope, initialCall, onForward, draft, setDra
         <Button size="sm" type="submit" disabled={!latest?.available || busy || !!unconfirmed || !draft.trim()}><Send className="size-3.5" />发送</Button>
       </div>
       <div className="workflow-composer-meta">
-        <span>{data?.available ? '独立问答 · Enter 发送 · Shift+Enter 换行' : '会话不可发送，仍可查看历史'}</span>
-        {(busy || error) && <span role="status" className={cn(error ? 'text-danger' : 'text-muted')}>
+        {!latest && !loading ? <span role="status">会话状态暂不可用，发送已暂停。<Button type="button" variant="link" size="sm" onClick={refresh}>重新读取</Button></span>
+          : <span>{loading ? '正在读取会话…' : latest?.available ? '独立问答 · Enter 发送 · Shift+Enter 换行' : '会话不可发送，仍可查看历史'}</span>}
+        {((busy && latest) || error) && <span role="status" className={cn(error ? 'text-danger' : 'text-muted')}>
           {error || (sending ? '正在发送…' : '已发送 · ' + label + '正在回复…')}
         </span>}
-        {unconfirmed && <Button type="button" size="sm" variant="ghost" disabled={sending} onClick={() => void send(unconfirmed)}>重试发送</Button>}
+        {unconfirmed && (latest && unconfirmed.expectedAgentId !== latest.agent?.id
+          ? <span role="status">角色绑定已变化，无法向其他成员重发此消息。</span>
+          : <Button type="button" size="sm" variant="ghost" disabled={sending || !latest?.agent} onClick={() => void send(unconfirmed)}>重试发送</Button>)}
       </div>
       </div>
     </form>
