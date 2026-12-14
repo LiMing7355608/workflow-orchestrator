@@ -256,6 +256,7 @@ function LocalRunDetail() {
         companion={{ monitor: visibleView === 'monitor', onOpen: () => changeView(visibleView === 'monitor' ? 'events' : 'monitor') }}
         // 停止 / 继续成功后回读一次：状态由后端派生，前端不自己猜结果
         onRunChanged={reload}
+        onInspectFailure={id => id ? selectNode(id) : changeView('events')}
         className="shrink-0 border-b border-line"
       />
 

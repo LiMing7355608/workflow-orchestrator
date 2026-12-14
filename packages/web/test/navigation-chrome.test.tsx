@@ -1,10 +1,16 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StaticRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import { sidebarRuns, SidebarSession } from '../src/components/layout/Sidebar';
+import { Sidebar, sidebarRuns, SidebarSession } from '../src/components/layout/Sidebar';
 import { seedRuns } from '../src/data/seed';
 import { Topbar } from '../src/components/layout/Topbar';
 import { navigation, routeLabel, routeSection } from '../src/components/layout/navigation';
+
+// Rendering the sidebar to HTML does not measure its animated marker.
+vi.mock('react', async (importOriginal) => {
+  const react = await importOriginal<typeof import('react')>();
+  return { ...react, useLayoutEffect: react.useEffect };
+});
 
 const fixture = vi.hoisted(() => ({ runner: null as string | null, actor: '检测用审批人' }));
 vi.mock('../src/lib/use-api', () => ({ useApiResource: () => ({ data: fixture.runner ? { runner: fixture.runner } : null, loading: false, reload() {} }) }));
@@ -39,6 +45,18 @@ describe('application chrome', () => {
     fixture.runner = 'real';
     expect(render()).toContain('本地服务已连接');
     expect(render()).toContain('data-live="true"');
+  });
+
+  it('omits duplicate Windows branding without losing the home destination or primary action', () => {
+    const rail = (showBrand: boolean) => renderToStaticMarkup(<StaticRouter location="/runs">
+      <Sidebar runs={[]} showBrand={showBrand} openShortcuts={() => {}} />
+    </StaticRouter>);
+    expect(rail(true)).toContain('class="studio-brand"');
+    const desktop = rail(false);
+    expect(desktop).not.toMatch(/studio-brand|studio-project-mark|Orchestrator/);
+    expect(desktop).toContain('aria-label="工作台"');
+    expect(desktop).toContain('href="/"');
+    expect(desktop).toContain('aria-label="新建运行"');
   });
 
   it('keeps pinned and current runs reachable without duplicating or reviving deleted records', () => {

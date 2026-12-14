@@ -10,7 +10,7 @@ const fixture = getRunDetail('run-collab-core')!;
 function renderHeader(overrides: Partial<WorkflowRunDetail>) {
   return renderToStaticMarkup(
     <StaticRouter location="/runs/run-collab-core">
-      <RunHeader run={{ ...fixture, ...overrides }} />
+      <RunHeader run={{ ...fixture, ...overrides }} onInspectFailure={() => {}} />
     </StaticRouter>,
   );
 }
@@ -36,7 +36,8 @@ describe('RunHeader', () => {
   });
 
   it('retains the distinct retry actions and has no stop button when complete', () => {
-    expect(renderHeader({ status: 'failed' })).toContain('>重试失败节点</button>');
+    expect(renderHeader({ status: 'failed' })).toContain('>核对失败节点</button>');
+    expect(renderHeader({ status: 'failed' })).not.toContain('>重试失败节点</button>');
     expect(renderHeader({ status: 'failed', nodes: [] })).toContain('>重新拆解</button>');
     expect(renderHeader({ status: 'paused' })).toContain('>继续</button>');
     expect(renderHeader({ status: 'completed' })).not.toContain('>停止</button>');

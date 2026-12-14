@@ -536,16 +536,22 @@ export function fetchAgents(): Promise<AgentProfile[] | null> {
   return requestJson<AgentProfile[]>('/api/agents');
 }
 
-export function setAgentEnabled(id: string, enabled: boolean) {
-  return operation<AgentProfile[]>('/api/agents/' + encodeURIComponent(id) + '/enabled', 'POST', { enabled });
+/** Older servers may ignore the scope, so never trust it as the only UI boundary. */
+export async function fetchLocalClients(): Promise<AgentProfile[] | null> {
+  const entries = await requestJson<AgentProfile[]>('/api/agents?scope=local');
+  return entries?.filter(profile => profile.transport !== 'http-model') ?? null;
+}
+
+export function setAgentEnabled(id: string, enabled: boolean, scope: 'local' | 'api') {
+  return operation<AgentProfile[]>('/api/agents/' + encodeURIComponent(id) + '/enabled?scope=' + scope, 'POST', { enabled });
 }
 
 export function checkAgent(id: string) {
-  return operation<AgentProfile[]>('/api/agents/' + encodeURIComponent(id) + '/check', 'POST');
+  return operation<AgentProfile[]>('/api/agents/' + encodeURIComponent(id) + '/check?scope=local', 'POST');
 }
 
 export function probeAgents(): Promise<AgentProfile[] | null> {
-  return requestJson<AgentProfile[]>('/api/agents/probe', { method: 'POST' });
+  return requestJson<AgentProfile[]>('/api/agents/probe?scope=local', { method: 'POST' });
 }
 
 /** 后端认定当前请求的审批人是谁。用于核对本地身份是否被网关注入的头覆盖。 */
@@ -572,6 +578,10 @@ export function resumeRun(runId: string): Promise<unknown> {
  * 失败的节点重置回可调度状态，再推进一次。
  */
 export interface NodeRetryPreview {
+  interruptedArtifacts?: {
+    status: 'changes' | 'clean' | 'conflict' | 'unavailable';
+    count?: number;
+  };
   nodeId: string;
   token: string;
   allowed: boolean;
@@ -609,12 +619,6 @@ export function getRetryReceipts(runId:string,nodeId:string){
 export function getRetryReceipt(runId:string,nodeId:string,requestId:string){
   return operation<{receipt:NodeRetryReceipt}>('/api/runs/'+encodeURIComponent(runId)+'/nodes/'+encodeURIComponent(nodeId)+'/retry-receipts/'+encodeURIComponent(requestId),'GET');
 }
-export function retryFailedNodes(runId: string): Promise<unknown> {
-  return requestJson(`/api/runs/${encodeURIComponent(runId)}/retry-failed`, {
-    method: 'POST',
-  });
-}
-
 /**
  * 强制停止的结果。
  *

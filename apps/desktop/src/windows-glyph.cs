@@ -39,7 +39,11 @@ sealed class LaunchGlyph : Form {
     volatile bool closing;
     int framePending;
     readonly Bitmap glyph;
-    readonly int pixels;
+    const string WordmarkText="Workflow Orchestrator";
+    readonly int pixels,canvasWidth,canvasHeight;
+    readonly PointF[] penPoints;
+    readonly byte[] penVerbs;
+    readonly float penWidth,penLength;
     readonly bool animate;
     IntPtr dc,dib,previous;
     Bitmap surface;
@@ -48,10 +52,14 @@ sealed class LaunchGlyph : Form {
     protected override bool ShowWithoutActivation { get { return true; } }
 
     LaunchGlyph(int size) {
-        pixels=size; Text="Workflow Orchestrator · 启动中"; FormBorderStyle=FormBorderStyle.None;
+        Text=WordmarkText+" · 启动中"; FormBorderStyle=FormBorderStyle.None;
         ShowInTaskbar=false; StartPosition=FormStartPosition.Manual; AutoScaleMode=AutoScaleMode.None;
         var area=Screen.PrimaryScreen.WorkingArea;
-        Bounds=new Rectangle(area.Left+(area.Width-size)/2,area.Top+(area.Height-size)/2,size,size);
+        pixels=Math.Min(size,Math.Min(area.Width/2,area.Height*64/86));
+        canvasWidth=pixels*2;
+        canvasHeight=pixels*86/64;
+        Bounds=new Rectangle(area.Left+(area.Width-canvasWidth)/2,area.Top+(area.Height-canvasHeight)/2,canvasWidth,canvasHeight);
+        penPoints=Signature(out penVerbs,out penWidth,out penLength);
         using(var stream=typeof(LaunchGlyph).Assembly.GetManifestResourceStream("workflow.png"))
         using(var source=new Bitmap(stream)) glyph=new Bitmap(source);
         int enabled; animate=!SystemParametersInfo(0x1042,0,out enabled,0) || enabled!=0;
@@ -60,12 +68,11 @@ sealed class LaunchGlyph : Form {
     protected override void OnHandleCreated(EventArgs e) {
         base.OnHandleCreated(e);
         dc=CreateCompatibleDC(IntPtr.Zero);
-        var info=new DIB {headerSize=(uint)Marshal.SizeOf(typeof(DIB)),width=pixels,height=-pixels,planes=1,bpp=32};
+        var info=new DIB {headerSize=(uint)Marshal.SizeOf(typeof(DIB)),width=canvasWidth,height=-canvasHeight,planes=1,bpp=32};
         IntPtr bits; dib=CreateDIBSection(dc,ref info,0,out bits,IntPtr.Zero,0);
         if(dc==IntPtr.Zero || dib==IntPtr.Zero || bits==IntPtr.Zero) throw new InvalidOperationException("DIB unavailable");
         previous=SelectObject(dc,dib);
-        surface=new Bitmap(pixels,pixels,pixels*4,PixelFormat.Format32bppPArgb,bits);
-        Rasterize(1,0);
+        surface=new Bitmap(canvasWidth,canvasHeight,canvasWidth*4,PixelFormat.Format32bppPArgb,bits);
         elapsed.Start();
         Render();
     }
@@ -75,53 +82,206 @@ sealed class LaunchGlyph : Form {
     static double Lift(double ms) {
         if(ms<0 || ms>=620) return 0;
         if(ms<110) return -1.2*Ease(ms/110);
-        if(ms<320) return -1.2+3.45*Ease((ms-110)/210);
-        if(ms<510) return 2.25-2.85*Ease((ms-320)/190);
+        if(ms<320) return -1.2+3.15*Ease((ms-110)/210);
+        if(ms<510) return 1.95-2.55*Ease((ms-320)/190);
         return -.6+.6*Ease((ms-510)/110);
     }
     static double Ease(double t) { return t*t*(3-2*t); }
-    void Rasterize(double openness, double lift) {
+    // A short glance follows two little stars. After settling, repaint only the
+    // elapsed-seconds badge; the helper has no signal about server progress.
+    static double Glance(double ms) {
+        if(ms < 250 || ms >= 930) return 0;
+        if(ms < 440) return 1.35*Ease((ms-250)/190);
+        if(ms < 690) return 1.35-2.4*Ease((ms-440)/250);
+        return -1.05+1.05*Ease((ms-690)/240);
+    }
+    static void Spark(Graphics g, float x, float y, double phase, float radius) {
+        if(phase<=0 || phase>=1) return;
+        float amount=(float)Math.Sin(Math.PI*phase);
+        var saved=g.Save();
+        g.TranslateTransform(x+(x<32?-1:1)*.85f*amount,y-2*(float)phase);
+        g.RotateTransform((x<32?-1:1)*(float)(phase-.5)*65);
+        g.ScaleTransform(radius*amount,radius*amount);
+        using(var star=new GraphicsPath())
+        using(var stroke=new Pen(Color.FromArgb((int)(240*amount),32,33,36),.38f))
+        using(var fill=new SolidBrush(Color.FromArgb((int)(255*amount),255,255,255))) {
+            stroke.LineJoin=LineJoin.Round;
+            star.AddBezier(0,-1,.12f,-.25f,.22f,-.14f,.85f,0);
+            star.AddBezier(.85f,0,.22f,.14f,.12f,.25f,0,1);
+            star.AddBezier(0,1,-.12f,.25f,-.22f,.14f,-.85f,0);
+            star.AddBezier(-.85f,0,-.22f,-.14f,-.12f,-.25f,0,-1);
+            star.CloseFigure();
+            g.DrawPath(stroke,star);g.FillPath(fill,star);
+        }
+        g.Restore(saved);
+    }
+    // Two tiny outlined dimples, drawn in face coordinates so they follow the
+    // head tilt. Only appear at the landing; never paint a solid face/backplate.
+    static void Dimples(Graphics g,double ms) {
+        if(ms<=350 || ms>=870) return;
+        float amount=(float)Math.Sin(Math.PI*(ms-350)/520);
+        using(var edge=new Pen(Color.FromArgb((int)(215*amount),32,33,36),1.55f))
+        using(var light=new Pen(Color.FromArgb((int)(255*amount),255,255,255),.75f)) {
+            edge.StartCap=edge.EndCap=light.StartCap=light.EndCap=LineCap.Round;
+            foreach(float x in new float[]{18,20.7f,43.3f,46}) {
+                float dx=.46f*amount, dy=.92f*amount;
+                g.DrawLine(edge,x+dx,35-dy,x-dx,35+dy);
+                g.DrawLine(light,x+dx,35-dy,x-dx,35+dy);
+            }
+        }
+    }
+    // Lop's signature is a single-line drawing, not a font reveal or a progress bar.
+    // Coordinates use a 12-unit cap height. Keep subpaths apart across pen lifts.
+    static PointF[] Signature(out byte[] verbs, out float width, out float length) {
+        using(var p=new GraphicsPath()) {
+            float x=0;
+            foreach(char c in WordmarkText) {
+                p.StartFigure();
+                switch(c) {
+                    case 'W': p.AddLines(new[]{new PointF(x,0),new PointF(x+3,12),new PointF(x+7,1),
+                        new PointF(x+11,12),new PointF(x+14,0)}); x+=16; break;
+                    case 'O': p.AddEllipse(x,0,10,12); x+=13; break;
+                    case 'o': p.AddEllipse(x,4,7,8); x+=10; break;
+                    case 'r': p.AddLine(x,12,x,4); p.StartFigure();
+                        p.AddBezier(x,8,x,5,x+2,4,x+4,4); x+=6.5f; break;
+                    case 'k': p.AddLine(x,0,x,12); p.StartFigure(); p.AddLine(x+6,4,x,9);
+                        p.StartFigure(); p.AddLine(x+2.5f,7,x+6.5f,12); x+=9; break;
+                    case 'f': p.AddBezier(x+5.5f,0,x+3,-.4f,x+1.5f,.5f,x+1.5f,3);
+                        p.AddLine(x+1.5f,3,x+1.5f,12); p.StartFigure(); p.AddLine(x,4,x+5,4); x+=8; break;
+                    case 'l': p.AddLine(x,0,x,12); x+=3.5f; break;
+                    case 'w': p.AddLines(new[]{new PointF(x,4),new PointF(x+2.6f,12),new PointF(x+5.5f,4.5f),
+                        new PointF(x+8.4f,12),new PointF(x+11,4)}); x+=11; break;
+                    case ' ': x+=8; break;
+                    case 'c': p.AddArc(x,4,7,8,-43,-274); x+=9; break;
+                    case 'h': p.AddLine(x,0,x,12); p.StartFigure();
+                        p.AddBezier(x,8,x,3,x+6.5f,2.5f,x+6.5f,7.5f);
+                        p.AddLine(x+6.5f,7.5f,x+6.5f,12); x+=9.5f; break;
+                    case 'e': p.AddLine(x,8,x+7,8);
+                        p.AddBezier(x+7,8,x+7,2.4f,x,2.6f,x,8);
+                        p.AddBezier(x,8,x,12,x+4,13,x+6.5f,11); x+=10; break;
+                    case 's': p.AddBezier(x+5.8f,4.8f,x+2.5f,2.6f,x-3,5.8f,x+3,7.8f);
+                        p.AddBezier(x+3,7.8f,x+9,9.4f,x+4,13.8f,x,11); x+=8.5f; break;
+                    case 't': p.AddLine(x+1.8f,1.5f,x+1.8f,9.5f);
+                        p.AddBezier(x+1.8f,9.5f,x+1.8f,11.5f,x+3,12.5f,x+5,11.8f);
+                        p.StartFigure(); p.AddLine(x,4,x+4.8f,4); x+=8; break;
+                    case 'a': p.AddEllipse(x,4,7,8); p.StartFigure(); p.AddLine(x+7,4,x+7,12); x+=9.5f; break;
+                }
+            }
+            width=p.GetBounds().Width;
+            p.Flatten(null,.08f);
+            var points=p.PathPoints;
+            verbs=p.PathTypes;
+            length=0;
+            for(int i=1;i<points.Length;i++) if((verbs[i] & (byte)PathPointType.PathTypeMask)!=0) length+=Distance(points[i-1],points[i]);
+            return points;
+        }
+    }
+    static float Distance(PointF a,PointF b) {
+        float dx=b.X-a.X,dy=b.Y-a.Y;
+        return (float)Math.Sqrt(dx*dx+dy*dy);
+    }
+    void DrawSignature(Graphics g,double ms,bool motion) {
+        // Fast launches may end at any point. Motion disabled shows the complete mark immediately.
+        double u=motion ? Math.Min(1,Math.Max(0,(ms-35)/700)) : 1;
+        if(u<=0) return;
+        float left=penLength*(float)(.75*u+.25*Ease(u));
+        using(var path=new GraphicsPath())
+        using(var outline=new Pen(Color.FromArgb(245,255,255,255),3.25f))
+        using(var ink=new Pen(Color.FromArgb(32,33,36),1.65f)) {
+            for(int i=1;i<penPoints.Length && left>0;i++) {
+                if((penVerbs[i] & (byte)PathPointType.PathTypeMask)==0) {path.StartFigure();continue;}
+                var a=penPoints[i-1]; var b=penPoints[i];
+                float d=Distance(a,b);
+                if(d==0) continue;
+                if(left<d) b=new PointF(a.X+(b.X-a.X)*left/d,a.Y+(b.Y-a.Y)*left/d);
+                path.AddLine(a,b);
+                left-=d;
+            }
+            var saved=g.Save();
+            g.ResetTransform();
+            float scale=pixels/112f;
+            g.TranslateTransform((canvasWidth-penWidth*scale)/2,pixels*.94f);
+            g.ScaleTransform(scale,scale);
+            outline.LineJoin=ink.LineJoin=LineJoin.Round;
+            outline.StartCap=outline.EndCap=ink.StartCap=ink.EndCap=LineCap.Round;
+            g.DrawPath(outline,path);
+            g.DrawPath(ink,path);
+            g.Restore(saved);
+        }
+    }
+    static string WaitLabel(double ms,bool motion) {
+        if(ms<3000) return null;
+        return motion ? "启动中 · "+(int)(ms/1000)+" 秒" : "正在启动，请稍候";
+    }
+    void DrawWait(Graphics g,string label) {
+        if(label==null) return;
+        // Use a small, high-contrast capsule on either dark or light wallpaper.
+        // The mascot and the four corners remain genuinely transparent.
+        using(var bubble=new GraphicsPath())
+        using(var background=new SolidBrush(Color.FromArgb(232,30,36,49)))
+        using(var font=new Font("Microsoft YaHei UI",5.5f,FontStyle.Regular,GraphicsUnit.Pixel))
+        using(var center=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap}) {
+            bubble.AddArc(5,72.4f,9.4f,9.4f,90,180);
+            bubble.AddArc(49.6f,72.4f,9.4f,9.4f,270,180);
+            bubble.CloseFigure();
+            g.FillPath(background,bubble);
+            g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAlias;
+            g.DrawString(label,font,Brushes.White,new RectangleF(5,72.4f,54,9.4f),center);
+        }
+    }
+    void Rasterize(double ms, bool motion) {
+        double t=motion ? ms : 0;
+        double openness=EyeOpen(t), lift=Lift(t), gaze=Glance(t);
         using(var g=Graphics.FromImage(surface)) {
             g.CompositingMode=CompositingMode.SourceCopy;
             g.Clear(Color.Transparent);
             g.InterpolationMode=InterpolationMode.HighQualityBicubic;
             g.PixelOffsetMode=PixelOffsetMode.HighQuality;
-            if(lift!=0) {
-                float anchor=pixels*50f/64;
+            g.TranslateTransform((canvasWidth-pixels)/2f,0);
+            if(lift!=0 || gaze!=0) {
+                float anchor=pixels*42f/64;
                 g.TranslateTransform(pixels*.5f,anchor-(float)lift*pixels/64);
+                g.RotateTransform((float)gaze*3.5f);
                 g.ScaleTransform(1-(float)lift*.012f,1+(float)lift*.008f);
                 g.TranslateTransform(-pixels*.5f,-anchor);
             }
             g.DrawImage(glyph,new Rectangle(0,0,pixels,pixels),0,0,glyph.Width,glyph.Height,GraphicsUnit.Pixel);
-            if(openness>=1) return;
             g.ScaleTransform(pixels/64f,pixels/64f);
-            g.FillRectangle(Brushes.Transparent,18,25,28,8);
-            g.CompositingMode=CompositingMode.SourceOver;
-            g.SmoothingMode=SmoothingMode.AntiAlias;
-            float h=(float)openness;
-            using(var ink=new SolidBrush(Color.FromArgb(32,33,36))) {
-                foreach(float x in new float[]{23,41}) {
-                    g.FillEllipse(ink,x-3,29.5f-3*h,6,6*h);
-                    g.FillEllipse(Brushes.White,x-2.15f,29.5f-2.15f*h,4.3f,4.3f*h);
+            if(openness<1 || gaze!=0) {
+                g.FillRectangle(Brushes.Transparent,18,25,28,8.5f);
+                g.CompositingMode=CompositingMode.SourceOver;
+                g.SmoothingMode=SmoothingMode.AntiAlias;
+                float h=(float)openness;
+                using(var ink=new SolidBrush(Color.FromArgb(32,33,36))) {
+                    foreach(float cx in new float[]{23,41}) {
+                        float x=cx+(float)gaze, y=29.5f-.65f*Math.Abs((float)gaze);
+                        g.FillEllipse(ink,x-3,y-3*h,6,6*h);
+                        g.FillEllipse(Brushes.White,x-2.15f,y-2.15f*h,4.3f,4.3f*h);
+                    }
                 }
             }
+            g.CompositingMode=CompositingMode.SourceOver;
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            Dimples(g,t);
+            g.ResetTransform();
+            g.TranslateTransform((canvasWidth-pixels)/2f,0);
+            g.ScaleTransform(pixels/64f,pixels/64f);
+            g.CompositingMode=CompositingMode.SourceOver;
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            Spark(g,56.5f,10.2f,(t-210)/460,3.5f);
+            Spark(g,7.2f,12.1f,(t-450)/470,2.7f);
+            DrawSignature(g,ms,motion);
+            DrawWait(g,WaitLabel(ms,motion));
         }
     }
-
-    double lastOpen=1, lastLift=0;
     static double EyeOpen(double ms) {
-        double t=ms%3000;
-        if(t<=150 || t>=330) return 1;
-        double u=t<225 ? (225-t)/75 : (t-225)/105;
-        return .32+.68*u*u*(3-2*u);
+        if(ms<=145 || ms>=330) return 1;
+        double u=ms<225 ? (225-ms)/80 : (ms-225)/105;
+        return .24+.76*Ease(u);
     }
     void Render() {
-        double ms=animate ? elapsed.Elapsed.TotalMilliseconds : 0;
-        double open=EyeOpen(ms), lift=Lift(ms);
-        if(open!=lastOpen || lift!=lastLift) {
-            Rasterize(open,lift); lastOpen=open; lastLift=lift;
-        }
-        var at=new POINT(Left,Top); var zero=new POINT(0,0); var size=new SIZE{w=pixels,h=pixels};
+        Rasterize(elapsed.Elapsed.TotalMilliseconds,animate);
+        var at=new POINT(Left,Top); var zero=new POINT(0,0); var size=new SIZE{w=canvasWidth,h=canvasHeight};
         var blend=new BLEND{opacity=255,format=1};
         if(!UpdateLayeredWindow(Handle,IntPtr.Zero,ref at,ref size,dc,ref zero,0,ref blend,2))
             throw new InvalidOperationException("Layered window unavailable");
@@ -136,13 +296,10 @@ sealed class LaunchGlyph : Form {
             const double step=1000.0/60.0;
             while(!closing) {
                 var now=elapsed.Elapsed.TotalMilliseconds;
-                // No repaint loop between blinks, including slow server starts.
-                double phase=now%3000;
-                var next=(Math.Floor(now/step)+1)*step;
-                if(now>=650) {
-                    if(phase>=350) next=now+3150-phase;
-                    else if(phase<150) next=now+150-phase;
-                }
+                // Wake exactly for the slow notice, then at most once a second.
+                // Reduced motion needs a single delayed, static label, no frames.
+                double next=animate && now<950 ? (Math.Floor(now/step)+1)*step
+                    : now<3000 ? 3000 : (Math.Floor(now/1000)+1)*1000;
                 var remaining=Math.Max(.1,next-now);
                 long due=-(long)Math.Ceiling(remaining*10000);
                 if(timer==IntPtr.Zero || !SetWaitableTimer(timer,ref due,0,IntPtr.Zero,IntPtr.Zero,false))
@@ -155,6 +312,7 @@ sealed class LaunchGlyph : Form {
                         finally { Interlocked.Exchange(ref framePending,0); }
                     }));
                 } catch(InvalidOperationException) { break; }
+                if(!animate && elapsed.Elapsed.TotalMilliseconds>=3000) break;
             }
         } finally { if(timer!=IntPtr.Zero) CloseHandle(timer); }
     }
@@ -162,7 +320,7 @@ sealed class LaunchGlyph : Form {
         base.OnShown(e);
         elapsed.Restart();
         Render();
-        if(animate) new Thread(DriveFrames){IsBackground=true,Name="Launch blink"}.Start();
+        new Thread(DriveFrames){IsBackground=true,Name="Launch feedback"}.Start();
         Console.Out.WriteLine("VISIBLE"); Console.Out.Flush();
         // EOF covers clean handoff and an unexpectedly exiting parent.
         new Thread(()=>{try {Console.In.ReadLine(); BeginInvoke(new Action(Close));} catch(InvalidOperationException){} }){IsBackground=true}.Start();

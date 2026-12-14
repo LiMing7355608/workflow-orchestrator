@@ -3,6 +3,7 @@ import {
   Boxes,
   CalendarClock,
   FileText,
+  SearchCheck,
   Play,
   Square,
 } from 'lucide-react';
@@ -11,7 +12,7 @@ import { useRunRecordsBack } from '../../lib/run-record-return';
 import { Link } from 'react-router-dom';
 import { cn } from '../../lib/cn';
 import { formatRelativeTime } from '../../lib/format';
-import { resumeRun, retryFailedNodes, stopRun } from '../../lib/api';
+import { resumeRun, stopRun } from '../../lib/api';
 import type { WorkflowRunDetail } from '../../types/workflow';
 import { Badge, type BadgeTone } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -44,6 +45,7 @@ interface Notice {
 export function RunHeader({
   run,
   onRunChanged,
+  onInspectFailure,
   companion,
   className,
 }: {
@@ -55,6 +57,7 @@ export function RunHeader({
    * 徽标改成「已暂停」，会在请求失败时留下一个谎。所以一律回读。
    */
   onRunChanged?: () => void;
+  onInspectFailure?: (nodeId?: string) => void;
   companion?: { monitor: boolean; onOpen: () => void };
   className?: string;
 }) {
@@ -65,21 +68,10 @@ export function RunHeader({
   // 待人工处理的运行同样允许停止：审批节点在等人，但别的节点可能还在跑。
   // 已完成的运行不给操作按钮——那已经没有「正在跑的东西」可停了。
   const canStop = !run.recoveryIssue && ['draft', 'running', 'waiting_for_boss'].includes(run.status);
-  /**
-   * 继续的入口有两种来路，别混成一件事：
-   * - `paused`：用户按过停止，图上一切就绪，继续就是接着跑
-   * - `failed` 且**已经拆出图**：执行阶段卡死（有节点挂了、也没有就绪节点）。
-   *   这时候「继续」的实质是「把挂掉的节点重置后重来」，否则点一万次也没有
-   *   任何节点会被调度——原来这里只认「没有图」的失败，导致执行受阻的运行
-   *   一颗按钮都没有。
-   */
-  const canResume = !run.recoveryIssue && (run.status === 'paused' || run.status === 'failed');
-  const resumeLabel =
-    run.status === 'failed'
-      ? run.nodes.length > 0
-        ? '重试失败节点'
-        : '重新拆解'
-      : '继续';
+  const needsInspection = !run.recoveryIssue && run.status === 'failed' && run.nodes.length > 0;
+  // Failed implementations open a read-only inspection rather than a bulk rerun.
+  const canResume = !run.recoveryIssue && (run.status === 'paused' || (run.status === 'failed' && !needsInspection));
+  const resumeLabel = run.status === 'failed' ? '重新拆解' : '继续';
 
   async function handleStop(): Promise<void> {
     if (pending) {
@@ -114,31 +106,20 @@ export function RunHeader({
     setPending('resume');
     setNotice(null);
 
-    // 执行受阻的运行：光「继续」没用——没有就绪节点可调度，得先把它挂掉的
-    // 节点重置回去。没有图的那种失败才是真的重新拆解。
-    const result =
-      run.status === 'failed' && run.nodes.length > 0
-        ? await retryFailedNodes(run.id)
-        : await resumeRun(run.id);
+    const result = await resumeRun(run.id);
     setPending(null);
 
     if (!result) {
       setNotice({
         tone: 'red',
-        text:
-          run.status === 'failed' && run.nodes.length > 0
-            ? '重试请求没有成功，失败的节点没有被重置'
-            : '继续请求没有成功，运行仍是暂停状态',
+        text: run.status === 'failed' ? '重新拆解请求没有成功' : '继续请求没有成功，运行仍是暂停状态',
       });
       return;
     }
 
     setNotice({
       tone: 'blue',
-      text:
-        run.status === 'failed' && run.nodes.length > 0
-          ? '已重置失败的节点，编排器正在重新推进'
-          : '已继续，编排器正在往下推进',
+      text: run.status === 'failed' ? '已请求重新拆解' : '已继续，编排器正在往下推进',
     });
     onRunChanged?.();
   }
@@ -179,6 +160,11 @@ export function RunHeader({
               <Square className="size-3" strokeWidth={2} aria-hidden="true" />
               {pending === 'stop' ? '停止中…' : '停止'}
             </Button>
+          ) : needsInspection && onInspectFailure ? (
+            <Button size="sm" title="先查看失败节点和已有产物，再决定是否重跑"
+              onClick={() => onInspectFailure(run.nodes.find(node => node.status === 'failed')?.id)}>
+              <SearchCheck className="size-3.5" aria-hidden="true" />核对失败节点
+            </Button>
           ) : canResume ? (
             <Button
               size="sm"
@@ -186,7 +172,7 @@ export function RunHeader({
               disabled={pending !== null}
               title={
                 run.status === 'failed'
-                  ? '把失败的节点重置回去，再推进一次'
+                  ? '重新生成任务图'
                   : '从中断处继续推进'
               }
             >

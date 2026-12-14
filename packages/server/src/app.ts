@@ -1997,7 +1997,19 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
    * Agent 目录
    * ---------------------------------------------------------------- */
 
-  app.get('/api/agents', async () => catalog);
+  // Scope is a management projection, not a second runtime registry. Legacy
+  // clients and role pickers still receive the complete catalog without it.
+  const agentQuery = z.object({ scope: z.enum(['local', 'api']).optional() });
+  function catalogFor(scope?: 'local' | 'api') {
+    return scope === undefined ? catalog
+      : catalog.filter(agent => (agent.transport === 'http-model') === (scope === 'api'));
+  }
+  app.get('/api/agents', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const query = agentQuery.safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ message: '未知的 Agent 目录。' });
+    return catalogFor(query.data.scope);
+  });
   let agentSettingsWrites: Promise<unknown> = Promise.resolve();
   function saveAgentSettings(update: (previous: AgentSettings) => AgentSettings) {
     const write = agentSettingsWrites.catch(() => {}).then(async () => {
@@ -2013,17 +2025,22 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const { id } = request.params;
     const parsed = z.object({ enabled: z.boolean() }).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ message: 'Agent 启用设置无效。' });
-    if (!findAgent(id, catalog)) return reply.code(404).send({ message: '未找到 Agent。' });
+    const query = agentQuery.safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ message: '未知的 Agent 目录。' });
+    if (!findAgent(id, catalogFor(query.data.scope))) return reply.code(404).send({ message: '未找到 Agent。' });
     await saveAgentSettings((previous) => ({
       ...previous, enabled: { ...previous.enabled, [id]: parsed.data.enabled },
     }));
-    return catalog;
+    return catalogFor(query.data.scope);
   });
+  const localQuery = z.object({ scope: z.literal('local').optional() });
   const checkingAgents = new Set<string>();
   app.post<{ Params: { id: string } }>('/api/agents/:id/check', async (request, reply) => {
     const { id } = request.params;
-    const agent = findAgent(id, catalog);
-    if (!agent || agent.availability === 'missing' || agent.transport === 'http-model') {
+    const query = localQuery.safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ message: '仅支持测试本机客户端。' });
+    const agent = findAgent(id, catalogFor('local'));
+    if (!agent || agent.availability === 'missing') {
       return reply.code(422).send({ message: '请先安装并探测这个客户端。' });
     }
     if (runnerMode === 'mock') return reply.code(409).send({ message: '请在真实模式下测试调用。' });
@@ -2056,7 +2073,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return { ...previous, verified };
       });
       if (failure) return reply.code(422).send({ message: failure });
-      return catalog;
+      return catalogFor(query.data.scope);
     } finally {
       checkingAgents.delete(id);
     }
@@ -2330,11 +2347,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     canPickDirectory: process.platform === 'win32',
   }));
 
-  app.post('/api/agents/probe', async () => {
+  app.post('/api/agents/probe', async (request, reply) => {
+    const query = localQuery.safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ message: '仅支持探测本机客户端。' });
     // 始终基于基线重新探测：拿上一次探测结果当输入会把 ready 磨成 installed
     builtinCatalog = await loadCatalog();
     refreshCatalog();
-    return catalog;
+    return catalogFor(query.data.scope);
   });
 
   /* ---------------------------------------------------------------- *
@@ -3342,12 +3361,31 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const previewSelected=(run:RunFacts,id:string)=>retryPreview(store.snapshot,run,id,
     advancing.has(run.id)||retrying.has(run.id)||[id,...downstreamIds(run,id)].some(n=>resetHasWorker(run,n)),
     'retry',findAgent(run.nodes[id]?.agentId,catalog));
+  async function evidencePreview(run:RunFacts,id:string) {
+    const preview=previewSelected(run,id);
+    const node=run.nodes[id]!;
+    if(!preview.allowed || workspaceMode!=='git' || node.type!=='implement' ||
+       !node.dispatch || node.dispatch.at!==node.startedAt || !run.workspaceRoot) return preview;
+    const workspace=workspaceFor(run);
+    if(!(workspace instanceof GitWorktreeWorkspace))return preview;
+    const paths=node.deliverables?.length?node.deliverables.map(d=>d.path):node.files;
+    // Historical nodes may have no declared scope at all. This is not an I/O failure.
+    if(!paths?.length)return preview;
+    const evidence=await workspace.retryEvidence(run.id,id,[...new Set(paths)]);
+    const interruptedArtifacts={status:evidence.status,...('count' in evidence && {count:evidence.count})};
+    const token=createHash('sha256').update(JSON.stringify([preview.token,evidence])).digest('hex');
+    if(evidence.status==='conflict')return {...preview,token,interruptedArtifacts,allowed:false,blockReason:'工作区归属或文件状态存在冲突，请人工核对后再试。'};
+    // Without a complete fingerprint an unchanged token cannot attest to unchanged files.
+    if(evidence.status==='unavailable')return {...preview,token,interruptedArtifacts,allowed:false,
+      blockReason:'无法完整核验声明产物，已暂停重跑。请检查工作区、文件权限和核验范围（最多 128 个文件、合计 32 MiB）后刷新。'};
+    return {...preview,token,interruptedArtifacts};
+  }
   app.get<{Params:{id:string;nodeId:string}}>('/api/runs/:id/nodes/:nodeId/retry-preview',async (request,reply)=>{
     if (store.recoveryIssue(request.params.id)) return reply.code(409).send(recoveryConflict);
     const run=store.snapshot.runs[request.params.id];
     if(!run) return reply.code(404).send({error:'run_not_found'});
     if(!Object.hasOwn(run.nodes,request.params.nodeId)) return reply.code(404).send({error:'node_not_found'});
-    return previewSelected(run,request.params.nodeId);
+    return evidencePreview(run,request.params.nodeId);
   });
   app.post<{ Params: { id: string } }>(
     '/api/runs/:id/retry-failed',
@@ -3382,7 +3420,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return {receipt:result.receipt,reused:result.kind==='existing',ok:result.receipt.state==='succeeded'};
       }
       if(selected){
-        const preview=previewSelected(run,selected);
+        const preview=await evidencePreview(run,selected);
+        if(store.snapshot.runs[runId]!==run)
+          return reply.code(409).send({error:'retry_preview_stale',message:'运行已变化，请重新预览。'});
         if(options.data.previewToken && options.data.previewToken!==preview.token)
           return reply.code(409).send({error:'retry_preview_stale',message:'运行已变化，请重新预览。'});
         if(!preview.allowed)

@@ -68,7 +68,8 @@ export function sidebarRuns(runs: WorkflowRunSummary[], pinned: string[], path: 
   return result.concat([...remaining.values()].sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 4));
 }
 
-export function Sidebar({ openShortcuts, openInbox, inboxCount, runs }: {
+export function Sidebar({ openShortcuts, openInbox, inboxCount, runs, showBrand = true }: {
+  showBrand?: boolean;
   openShortcuts: () => void;
   openInbox?: () => boolean;
   inboxCount?: number;
@@ -100,12 +101,12 @@ export function Sidebar({ openShortcuts, openInbox, inboxCount, runs }: {
   return <aside id="studio-navigation" className="studio-sidebar">
     <div className="studio-rail-scroll">
       <div className="studio-sidebar-header">
-        <Link to="/" className="studio-brand" aria-label="Workflow Orchestrator 工作台">
+        {showBrand && <Link to="/" className="studio-brand" aria-label="Workflow Orchestrator 工作台">
           <BrandMark className="studio-project-mark" />
           <span className="studio-nav-label studio-brand-copy min-w-0">
             <span>Orchestrator</span><small>多 Agent 工作台</small>
           </span>
-        </Link>
+        </Link>}
         <Link to="/new" className={cn(buttonStyles(), 'studio-new-run')} title="新建运行" aria-label="新建运行" aria-current={pathname === '/new' ? 'page' : undefined}>
           <Plus className="size-4" aria-hidden="true" />
           <span className="studio-nav-label">新建运行</span>

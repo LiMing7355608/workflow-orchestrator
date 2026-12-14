@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import type {AgentRunner,RunFacts} from '@orchestrator/core';
@@ -84,4 +84,34 @@ it('a new process treats an orphaned running receipt as unknown, never runs work
     expect(await b.execute(id,requestId,action,other)).toMatchObject({kind:'existing',receipt:{requestId,state:'unknown'}});
     expect(other).not.toHaveBeenCalled();
   }finally{release();await first;}
+});
+
+it('reuses UUIDs across case changes after restart without changing original receipt spelling',async()=>{
+  root=await mkdtemp(join(tmpdir(),'wf-uuid-receipt-'));
+  const path=async()=>join(root,'ledger.json'),requestId='AAAABBBB-CCCC-4DDD-8EEE-FFFFFFFFFFFF';
+  const action={nodeId,previewToken:'a'.repeat(64)},work=vi.fn(async()=>({state:'succeeded' as const,message:'fixture'}));
+  await new RetryReceipts(path).execute(id,requestId,action,work);
+  const db=new RetryReceipts(path),alias=requestId.toLowerCase();
+  const replay=await db.execute(id,alias,action,work);
+  expect(work).toHaveBeenCalledTimes(1);
+  expect(replay).toMatchObject({kind:'existing',receipt:{requestId,state:'succeeded'}});
+  expect(await db.get(id,nodeId,alias)).toMatchObject({requestId});
+  expect(await db.execute(id,alias,{...action,operation:'reset'},work)).toEqual({kind:'conflict'});
+  expect(work).toHaveBeenCalledTimes(1);
+});
+it.each(['foreign','duplicate'])('blocks %s receipt histories without rewriting the ledger',async mode=>{
+  root=await mkdtemp(join(tmpdir(),'wf-ambiguous-receipt-'));
+  const file=join(root,'ledger.json'),db=new RetryReceipts(async()=>file),requestId='aaaabbbb-cccc-4ddd-8eee-ffffffffffff';
+  const action={nodeId,previewToken:'a'.repeat(64)},work=vi.fn(async()=>({state:'succeeded' as const,message:'fixture'}));
+  await db.execute(id,requestId,action,work);
+  const ledger=JSON.parse(await readFile(file,'utf8'));
+  if(mode==='foreign')ledger.rows[0].runId='other';
+  else ledger.rows.push({...ledger.rows[0],requestId:requestId.toUpperCase()});
+  const raw=JSON.stringify(ledger);
+  await writeFile(file,raw);
+  await expect(db.list(id,nodeId)).rejects.toMatchObject({statusCode:409});
+  await expect(db.get(id,nodeId,requestId)).rejects.toMatchObject({statusCode:409});
+  await expect(db.execute(id,randomUUID(),action,work)).rejects.toMatchObject({statusCode:409});
+  expect(work).toHaveBeenCalledTimes(1);
+  expect(await readFile(file,'utf8')).toBe(raw);
 });

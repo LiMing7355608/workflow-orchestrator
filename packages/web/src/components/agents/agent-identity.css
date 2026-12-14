@@ -97,3 +97,36 @@ button.agent-brand-surface[data-agent-tone]:hover {
     background:linear-gradient(114deg,hsl(var(--agent-h) var(--agent-s) 91%),var(--color-surface));
   }
 }
+
+/* Match the action and information baselines even when no test call is possible. */
+.agent-client-card .agent-client-footer { min-height:calc(3.25rem + 1px); }
+.agent-client-card .agent-client-switch { padding-inline:calc(.1875rem - 1px); }
+.agent-client-card .agent-client-switch > span { translate:0; }
+.agent-client-card .agent-client-switch[aria-checked=true] > span { translate:1rem; }
+.agent-client-card .agent-client-footer .agent-mood { width:.875rem; height:.875rem; }
+@media (prefers-reduced-motion:reduce) {
+  .agent-client-card .agent-client-switch > span { transition:none; }
+}
+/* A model and its request depth share one metadata line when space permits.
+   Wrap at the item boundary, never between the icon and its short label. */
+.monitor-agent-top .monitor-agent-identity,
+.monitor-coordinator-identity > span:last-child {
+  display:flex; align-items:center; flex-wrap:wrap; gap:.15rem .45rem;
+}
+.monitor-agent-top .monitor-agent-identity strong,
+.monitor-coordinator-identity > span:last-child strong { flex-basis:100%; }
+.monitor-agent-top .monitor-agent-identity > span:not(.reasoning-badge),
+.monitor-coordinator-identity > span:last-child > span:not(.reasoning-badge) { max-width:100%; }
+.monitor-agent-top .monitor-agent-identity .reasoning-badge,
+.monitor-coordinator-identity > span:last-child .reasoning-badge {
+  gap:.23rem; padding:.08rem .3rem; border-radius:.36rem;
+  color:var(--color-ink); background:rgb(255 255 255 / .74);
+  white-space:normal; text-align:left; font-size:.66rem;
+}
+.reasoning-badge .reasoning-strength { display:block; flex:none; }
+.reasoning-badge > span { min-width:0; overflow-wrap:anywhere; }
+.reasoning-badge .reasoning-strength[data-strength] { color:var(--color-accent); }
+@media (forced-colors:active) {
+  .reasoning-badge .reasoning-strength[data-strength] { color:CanvasText; }
+  .reasoning-badge .reasoning-strength rect[opacity="0.2"] { visibility:hidden; }
+}

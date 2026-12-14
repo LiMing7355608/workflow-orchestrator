@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, rmdirSync } from 'node:fs';
-import { mkdir, readdir, rm } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { lstat, mkdir, open, realpath, readdir, rm } from 'node:fs/promises';
+import { dirname, resolve, relative } from 'node:path';
 import { promisify } from 'node:util';
 import type {
   MergeRequest,
@@ -12,6 +12,8 @@ import type {
   WorkspacePort,
 } from '@orchestrator/core';
 import { assertRunId, isMissing, ownedPath } from './project-files.js';
+
+import { archiveSafePath } from './project-zip.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -362,6 +364,62 @@ export class GitWorktreeWorkspace implements WorkspacePort {
       }
     }
     return dir;
+  }
+
+  /** Inspect only the declared outputs; never prepare, stage or publish on a read. */
+  async retryEvidence(runId:string,nodeId:string,paths:string[]) {
+    const conflict = {status:'conflict'} as const;
+    const unavailable = {status:'unavailable'} as const;
+    if (!paths.length || paths.length>128 || paths.some(path=>!archiveSafePath(path))) return unavailable;
+    try {
+      const dir = await ownedPath(this.worktreeRoot, runId, nodeId);
+      const git = async (cwd:string,...args:string[]) => (await execFileAsync('git',
+        ['--no-optional-locks','--literal-pathspecs','-c','core.fsmonitor=false',...args],
+        {cwd,timeout:5000,windowsHide:true,maxBuffer:1024*1024,encoding:'utf8'})).stdout;
+      const canonical = await realpath(dir);
+      const branch = 'refs/heads/'+this.branchOf(runId,nodeId);
+      const records = (await git(this.repoRoot,'-c','core.quotepath=false','worktree','list','--porcelain')).split(/\r?\n\r?\n/);
+      const record = records.map(item=>item.split(/\r?\n/)).find(lines=>lines.includes('branch '+branch));
+      if (!record || relative(canonical, await realpath(record[0]!.slice('worktree '.length))) ||
+          !(await lstat(resolve(dir,'.git'))).isFile()) return conflict;
+      const identity = (await git(dir,'rev-parse','--git-common-dir','--symbolic-full-name','HEAD')).trim().split(/\r?\n/);
+      if (identity[1]!==branch || relative(await realpath(resolve(dir,identity[0]!)),await realpath(resolve(this.repoRoot,
+        (await git(this.repoRoot,'rev-parse','--git-common-dir')).trim())))) return conflict;
+      const hash=createHash('sha256').update(JSON.stringify([canonical,record,paths]));
+      let remaining=32*1024*1024;
+      for (const path of paths) {
+        let entry=dir;
+        const parts=path.split('/');
+        for (const [index,part] of parts.entries()) {
+          entry=resolve(entry,part);
+          const info=await lstat(entry).catch((e:unknown)=>{if(!isMissing(e))throw e;});
+          if (!info) { hash.update('missing;'); break; }
+          if (info.isSymbolicLink()) return conflict;
+          if (index<parts.length-1) { if (!info.isDirectory()) return conflict; continue; }
+          if (!info.isFile() || info.nlink!==1) return conflict;
+          remaining-=info.size;
+          if (remaining<0) return unavailable;
+          const file=await open(entry,'r');
+          try {
+            const stat=await file.stat();
+            if (stat.ino!==info.ino || stat.dev!==info.dev || stat.size!==info.size) return conflict;
+            hash.update(String(info.size)+':');
+            if(info.size) for await(const chunk of file.createReadStream({autoClose:false,end:info.size-1})) hash.update(chunk);
+          } finally { await file.close(); }
+        }
+      }
+      // A failed CLI can leave a declared build output under an ignored directory.
+      // Traditional + all reports each file, not just the ignored parent.
+      const status=await git(dir,'status','--porcelain=v1','-z','--no-renames',
+        '--untracked-files=all','--ignored=traditional','--ignore-submodules=all','--',...paths);
+      const changes=status.split('\0').filter(Boolean);
+      if(changes.some(line=>/^(?:AA|DD|.U|U.)/.test(line) || !paths.includes(line.slice(3))))return conflict;
+      const index=await git(dir,'ls-files','--stage','-z','--',...paths);
+      // A staged deletion and an untracked replacement can name the same output.
+      const count=new Set(changes.map(line=>line.slice(3))).size;
+      return {status:count?'changes' as const:'clean' as const,count,
+        fingerprint:hash.update(status).update(index).digest('hex')};
+    } catch { return unavailable; }
   }
 
   async resumePublished(runId: string, nodeId: string, commit: string): Promise<string> {

@@ -1,4 +1,4 @@
-import { ChevronRight, MessageSquare, Pause, ArrowUp, ScrollText } from 'lucide-react';
+import { ChevronRight, MessageSquare, Pause, Search, ArrowUp, ScrollText } from 'lucide-react';
 import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { getRunEventConnection, watchRunEventConnection, type RunEventConnection } from '../../lib/api';
 import { compactOutput } from '../../lib/agent-output';
@@ -44,6 +44,27 @@ function compact(event: WorkflowEvent) {
   return eventLabel(event);
 }
 
+// Only index public fields. A failed tool is an event, not a verdict on the run.
+export function filterPublicEvents(events: WorkflowEvent[], nodes: ReadonlyMap<string, Pick<WorkflowNode, 'title' | 'agent'>>,
+  filter: EventFilter, query: string, issuesOnly: boolean) {
+  const term = query.trim().toLowerCase();
+  let issueCount = 0;
+  const matched = events.filter(event => {
+    if (filter !== 'all' && event.type !== filter) return false;
+    if (term) {
+      const node = event.nodeId ? nodes.get(event.nodeId) : undefined;
+      const fields = [event.nodeId, node?.title, event.agent ?? node?.agent, eventLabel(event),
+        event.kind === 'tool' ? undefined : event.message];
+      if (!fields.some(field => field?.toLowerCase().includes(term))) return false;
+    }
+    const issue = event.kind === 'error' || event.toolPhase === 'tool_failed' ||
+      event.lifecycle === 'node.failed' || event.lifecycle === 'node.interrupted';
+    if (issue) issueCount++;
+    return !issuesOnly || issue;
+  });
+  return { matched, issueCount };
+}
+
 interface EventGroup {
   id: string;
   node?: WorkflowNode;
@@ -57,6 +78,9 @@ export function EventStream({ events, nodes = [], onSelectNode }: {
 }) {
   const connection = useSyncExternalStore(watchRunEventConnection, getRunEventConnection, initialConnection);
   const [filter, setFilter] = useState<EventFilter>('all');
+  const [query, setQuery] = useState('');
+  const [issuesOnly, setIssuesOnly] = useState(false);
+  const filtered = filter !== 'all' || query.trim() !== '' || issuesOnly;
   const [limits, setLimits] = useState<Record<string, number>>({});
   const viewport = useRef<HTMLDivElement>(null);
   // Freeze the *view*, never the subscription. The owning run continues to
@@ -69,9 +93,12 @@ export function EventStream({ events, nodes = [], onSelectNode }: {
     setSnapshot(null);
     if (viewport.current) viewport.current.scrollTop = 0;
   };
-  const { groups, count } = useMemo(() => {
-    const matched = compactOutput(visibleEvents.filter((e) => e.kind !== 'thinking'), 'message').filter((event) => filter === 'all' || event.type === filter);
-    const byId = new Map(visibleNodes.map((node) => [node.id, node]));
+  const toTop = () => { if (viewport.current) viewport.current.scrollTop = 0; };
+  const clear = () => { setFilter('all'); setQuery(''); setIssuesOnly(false); toTop(); };
+  const publicEvents = useMemo(() => compactOutput(visibleEvents.filter(e => e.kind !== 'thinking' && e.kind !== 'session'), 'message'), [visibleEvents]);
+  const byId = useMemo(() => new Map(visibleNodes.map(node => [node.id, node])), [visibleNodes]);
+  const { groups, count, issueCount } = useMemo(() => {
+    const { matched, issueCount } = filterPublicEvents(publicEvents, byId, filter, query, issuesOnly);
     const grouped = new Map<string, EventGroup>();
     for (const event of matched.reverse().sort((left, right) => right.at.localeCompare(left.at))) {
       const key = event.nodeId ? 'node:' + event.nodeId : event.agent || event.kind ? 'planner' : 'run';
@@ -79,8 +106,8 @@ export function EventStream({ events, nodes = [], onSelectNode }: {
       group.entries.push(event);
       grouped.set(key, group);
     }
-    return { groups: [...grouped.values()], count: matched.length };
-  }, [visibleEvents, visibleNodes, filter]);
+    return { groups: [...grouped.values()], count: matched.length, issueCount };
+  }, [publicEvents, byId, filter, query, issuesOnly]);
 
   return <div className="flex h-full min-h-0 flex-col bg-canvas">
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-4 py-2.5">
@@ -105,17 +132,30 @@ export function EventStream({ events, nodes = [], onSelectNode }: {
           {snapshot ? '回到最新' : '暂停跟随'}
         </Button>
       </div>
+      <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
+        <label className="flex h-8 min-w-0 flex-1 basis-40 items-center gap-2 rounded-lg border border-line bg-subtle/40 px-2.5 focus-within:border-accent">
+          <Search className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+          <input type="search" data-event-search aria-label="搜索当前事件" autoComplete="off" spellCheck={false}
+            className="min-w-0 flex-1 bg-transparent text-xs text-ink outline-none" placeholder="搜索节点、Agent 或消息"
+            value={query} onChange={e => { setQuery(e.target.value); toTop(); }} />
+        </label>
+        <Button type="button" data-event-issues aria-pressed={issuesOnly} size="sm" variant={issuesOnly ? 'primary' : 'secondary'}
+          title="仅显示明确记录的节点失败、中断、执行错误和工具失败" onClick={() => { setIssuesOnly(!issuesOnly); toTop(); }}>
+          仅异常 <span className="tabular-nums">{issueCount}</span>
+        </Button>
+        {filtered && <Button type="button" size="sm" variant="ghost" onClick={clear}>清空筛选</Button>}
+      </div>
     </div>
     <div ref={viewport} onScroll={event => {
       if (!snapshot && event.currentTarget.scrollTop > 48) pause();
     }} role="region" aria-label="事件流滚动区域" tabIndex={0} className="workspace-scroll min-h-0 flex-1 px-3 py-3 sm:px-4 [overflow-anchor:none]">
-      {!groups.length && <EmptyState icon={ScrollText} title={filter === 'all' ? '暂无可展示的事件' : '没有匹配的事件'}
-        description={filter === 'all' ? '收到阶段、审查或 Agent 消息后，会按来源显示在这里。' : '当前类型没有记录，其他类型可能有更新。'}
-        action={filter !== 'all' && <Button size="sm" variant="secondary" onClick={() => setFilter('all')}>查看全部事件</Button>} />}
+      {!groups.length && <EmptyState icon={ScrollText} title={!filtered ? '暂无可展示的事件' : '没有匹配的事件'}
+        description={!filtered ? '收到阶段、审查或 Agent 消息后，会按来源显示在这里。' : '请调整搜索内容或筛选条件。'}
+        action={filtered && <Button size="sm" variant="secondary" onClick={clear}>查看全部事件</Button>} />}
       <div className="space-y-2">
         {groups.map(({ id, node, entries }) => {
           const latest = entries[0]!;
-          const agent = node?.agent ?? entries.find((event) => event.agent)?.agent;
+          const agent = entries.find((event) => event.agent)?.agent ?? node?.agent;
           const status = node && nodeStatusMeta[displayNodeStatus(node)];
           const useful = entries.find((entry) => !['usage', 'session', 'thinking'].includes(entry.kind ?? '')) ?? latest;
           const limit = limits[id] ?? 25;

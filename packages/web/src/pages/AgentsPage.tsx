@@ -12,7 +12,7 @@ import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Notice, PageHeading, SearchControl, WorkspaceTabs } from '../components/ui/Workspace';
 import { seedAgents } from '../data/agents';
-import { checkAgent, fetchAgentActivity, fetchAgents, probeAgents, setAgentEnabled } from '../lib/api';
+import { checkAgent, fetchAgentActivity, fetchLocalClients, probeAgents, setAgentEnabled } from '../lib/api';
 import { cn } from '../lib/cn';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
 import { usePageTitle } from '../lib/use-page-title';
@@ -66,7 +66,7 @@ function WorkingAgents() {
 
 export function AgentsPage() {
   usePageTitle('Agent 工作台');
-  const { data: profiles, source, reload } = useApiResource(fetchAgents, seedAgents);
+  const { data: profiles, source, reload } = useApiResource(fetchLocalClients, seedAgents);
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
   const [availability, setAvailability] = useState<AgentAvailability | ''>('');
@@ -101,7 +101,7 @@ export function AgentsPage() {
     setSaving(true);
     setProbeError('');
     try {
-      await setAgentEnabled(id, enabled);
+      await setAgentEnabled(id, enabled, 'local');
       await reload();
     } catch (error) { setProbeError((error as Error).message); }
     finally { setSaving(false); }
@@ -114,7 +114,7 @@ export function AgentsPage() {
 
   return <div className="studio-page max-w-[1260px] space-y-4">
     <PageHeading title="Agent 工作台" detail="查看当前工作、思考档位和本机客户端。"
-      actions={<Link to="/settings" className={buttonStyles({ variant: 'secondary' })}>模型设置<ArrowUpRight className="size-3.5" aria-hidden="true" /></Link>} />
+      actions={<Link to="/settings" className={buttonStyles({ variant: 'secondary' })}>网页 API<ArrowUpRight className="size-3.5" aria-hidden="true" /></Link>} />
     <Card className="overflow-hidden">
       <WorkspaceTabs items={tabs} active={view} onChange={setView} label="Agent 管理视图" panel={panel} />
       <div id={panel} role="tabpanel" aria-labelledby={`${panel}-${view}`} className="space-y-3 bg-subtle/30 p-3 sm:p-4">

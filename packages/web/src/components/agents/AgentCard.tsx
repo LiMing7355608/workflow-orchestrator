@@ -39,6 +39,9 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
   const availability = availabilityMeta[profile.availability];
   const session = sessionDeriveMeta[profile.session.derive];
   const command = formatCommand(profile);
+  const canTest = onCheck && profile.availability !== 'missing' && profile.transport !== 'http-model';
+  const protocol = profile.transport === 'acp' ? 'ACP' : profile.transport === 'codex-app-server' ? 'App Server'
+    : profile.transport === 'dsh-sdk' || profile.transport === 'claude-sdk' ? 'SDK' : parserLabels[profile.launch.parser];
 
   async function copyCommand() {
     try {
@@ -64,28 +67,29 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
       className="agent-client-card flex flex-col"
       data-client={profile.id} data-enabled={profile.enabled} data-agent-tone={agentTone(profile.id)}
     >
-      <div className="agent-client-head flex items-center gap-3 p-4 pb-3">
+      <div className="agent-client-head flex items-center gap-3 px-4 py-3">
         <AgentAvatar agentId={profile.id} src={profile.logo} label={profile.label} />
 
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <div className="flex min-w-0 items-center gap-2">
             <h3 title={profile.label} className="truncate text-sm font-semibold text-ink">
               {profile.label}
             </h3>
-            <Badge tone={profile.enabled ? availability.tone : 'neutral'} title={availability.description}>
+            <Badge className="shrink-0" tone={profile.enabled ? availability.tone : 'neutral'} title={availability.description}>
               {profile.enabled ? profile.availability === 'ready' ? '已验证' : availability.label : '已停用'}
             </Badge>
           </div>
-          <p className="mt-1 break-words text-[11px] text-muted">
+          <p className="mt-1 truncate text-[11px] text-muted" title={[profile.vendor, protocol, profile.version].filter(Boolean).join(' · ')}>
             {profile.vendor}
             <span aria-hidden="true"> · </span>
-            {parserLabels[profile.launch.parser]}
-            {profile.version ? ` · v${profile.version}`
+            {protocol}
+            {profile.version ? ` · ${/^v/i.test(profile.version) ? profile.version : 'v' + profile.version}`
               : profile.availability !== 'missing' && profile.transport !== 'http-model' ? ' · 版本待识别' : ''}
           </p>
         </div>
 
         <Toggle
+          className="agent-client-switch"
           checked={profile.enabled}
           disabled={toggleDisabled}
           onChange={(next) => onToggle(profile.id, next)}
@@ -134,7 +138,7 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
         })}
       </div>
 
-      <div className="flex items-center gap-1.5 px-4 pt-2.5">
+      <div className="flex flex-wrap items-center gap-1.5 px-4 pt-2.5">
         <span className="shrink-0 text-[10px] text-passive">权限</span>
         <div className="flex flex-wrap items-center gap-1">
           {permissionOrder.map((policy) => {
@@ -187,31 +191,25 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
         </p>
       ) : null}
 
+      {profile.source && <p className="px-4 pt-2 text-[11px] text-muted">来源：{profile.source}</p>}
+      {profile.verifiedAt && <p className="px-4 pt-2 text-[11px] text-muted">
+        最近验证 <time dateTime={profile.verifiedAt}>{formatDateTime(profile.verifiedAt)}</time>
+      </p>}
       </details>
-      {onCheck && profile.availability !== 'missing' && profile.transport !== 'http-model' && (
-        <div className="flex flex-wrap items-center justify-between gap-1 px-4 py-2.5">
-          <span className="text-[11px] text-muted">
-            {profile.verifiedAt && <time dateTime={profile.verifiedAt}>最近验证 {formatDateTime(profile.verifiedAt)}</time>}
-          </span>
-          <Button type="button" size="sm" variant="secondary" disabled={checking} onClick={() => void testConnection()}>
-            {checking ? <AgentMood state="running" /> : <FlaskConical className="size-3.5" />}{checking ? '测试中…' : '测试调用'}
-          </Button>
-          {checkError && <p role="alert" className="basis-full break-words text-[11px] text-danger">{checkError}</p>}
-        </div>
-      )}
 
-      <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line px-4 py-2.5">
-        <span
-          className="min-w-0 truncate text-[11px] text-muted"
-          title={profile.source ?? availability.description}
-        >
-          {profile.source ?? availability.description}
-        </span>
+      <div className="agent-client-footer mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5">
         <span className="text-[11px] text-muted" title={session.description}>
-          {session.label}
-          <span aria-hidden="true"> · </span>
-          {formatTimeout(profile.timeoutMs)}
+          {session.label}<span aria-hidden="true"> · </span>{formatTimeout(profile.timeoutMs)}
         </span>
+        {canTest ? (
+          <Button type="button" size="sm" variant="secondary" disabled={checking} onClick={() => void testConnection()}>
+            {checking ? <AgentMood state="running" /> : <FlaskConical className="size-3.5" aria-hidden="true" />}
+            {checking ? '测试中…' : '测试调用'}
+          </Button>
+        ) : profile.availability === 'missing' && !profile.enabled ? (
+          <span className="text-[11px] text-muted">{availability.label}</span>
+        ) : null}
+        {checkError && <p role="alert" className="basis-full break-words text-[11px] text-danger">{checkError}</p>}
       </div>
     </Card>
   );

@@ -145,3 +145,25 @@
 - 小波浪团的表情和入口跟随已知的运行状态，和本地服务是否在线是两回事。运行页可直接打开监控和事件流。启动和加载只展示当前阶段，不伪造百分比，不为了播完动效拖延可用界面。参考 [Apple 动效](https://developer.apple.com/design/human-interface-guidelines/motion)和 [Apple 加载状态](https://developer.apple.com/design/human-interface-guidelines/loading)。
 - 左侧栏底部显示本地服务状态和审批署名，后者不是登录账户。最近的运行可固定在前，固定只保存在当前窗口会话，不改运行记录。参考 [VS Code 固定标签](https://code.visualstudio.com/docs/editing/userinterface#_tabs)。
 - 同状态的相邻分支可以共用一段主干；不同状态和跨层依赖仍单独走线。只给路径中段的真正交叉加隔离留白，不在分流、汇合或卡片端口制造断缝。一个任务仍对应一张卡，真实依赖和箭头数量不变。页头的「需求版本」指当前运行采用的需求规格版本，不是软件发行版本。
+
+### 客户端与网页 API 目录
+
+- 「Agent 工作台 → 客户端」只管理本机接入，不用远程 API 凑客户端数量。网页接口在「网页 API」查看模型、编辑与切换启用状态。执行选择仍可使用符合相应能力要求的本机或网页接口；已有接口 ID、凭据与运行历史不迁移。
+- 厂商图标负责识别身份；思考图标只呈现已报告的档位，不暗示模型能力、任务成败或实测质量。默认、开关式与未知档不套用虚假的强度刻度。
+- Windows 已有标题栏品牌，侧栏不再显示第二排相同品牌，但保留「工作台」导航。吉祥物只在需要反馈或可操作处增加表情；减少动态效果时保留静态状态和文字。
+
+### 本轮成熟度对标：诊断、恢复与启动
+
+| 对标做法 | 我们的缺口 | 本轮落点与边界 |
+| --- | --- | --- |
+| [n8n 执行筛选](https://docs.n8n.io/workflows/executions/all-executions/) | 事件流只有来源切换，单次运行里找失败和特定任务费时。 | 当前运行支持按任务、公开内容等搜索，并与异常筛选组合。暂停只冻结视图；不搜索原始私有片段，也不承诺跨运行历史全文索引。 |
+| [Temporal 幂等处理](https://docs.temporal.io/develop/python/best-practices/error-handling)与 [RFC 9562 UUID](https://www.rfc-editor.org/rfc/rfc9562.html#section-4) | 同一请求编号仅换大小写，重启后可能不能命中已有回执；错属或歧义账本也不能作为执行依据。 | 按 UUID 值匹配且保持历史拼写，发现重复编号或归属错误时拒绝读写并保留原件。回执去重不是分布式外部副作用的恰好一次保证。 |
+| [Apple 加载反馈](https://developer.apple.com/design/human-interface-guidelines/loading) | 原生启动对短等待和更长等待给出相同反馈。 | 轻量透明吉祥物在短启动做单次表情反馈，长等待只提示已等待，不估算完成时间。界面就绪即交接，不等待动画；遵循减少动态效果。 |
+
+下一步先补证据链，而非引入云端调度：用真实 CLI 异常样本覆盖「进程退出前已产物落盘、回执未写、重启后核对」等边界；遇到证据不足就标记待核验。单次运行筛选足够稳定后，再评估跨运行检索的收益和数据保留范围。
+
+### Lop 帮助中心与中断产物核验
+
+- 右上角 Lop 打开应用内帮助中心。宽窗口左侧为主题目录，右侧直接显示步骤；窄窗口用主题选择器，从首页打开默认显示网页 API，从失败运行打开优先显示中断核验。在说明中提供网页 API、本机 CLI、新建运行、会议裁决及中断核对的操作步骤；链接跳到原功能，不另做一套配置。已有监控、事件、待处理和离线重新检测保留为当前状态相关的快捷项。关闭时把键盘焦点交还按钮；参照 [Apple HIG 侧栏](https://developer.apple.com/design/human-interface-guidelines/sidebars)、[Windows 列表与详情布局](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/list-details)、[WAI-ARIA 模态对话框模式](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)与 [标签页模式](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/)。
+- 启动时逐步绘出 Workflow Orchestrator 字标，与 Lop 一起呈现；正常窗口就绪不等待字标绘完，减少动态模式直接显示静态字标。参照 [Microsoft Windows 动画指南](https://learn.microsoft.com/en-us/windows/win32/uxguide/vis-animations)。页面内只在真实状态从运行转为完成或等待时播放短反馈，历史状态、静态回放和减少动态效果不借动效暗示发生了新任务。
+- 已记录失败的实现节点，在「预览重跑」里只读检查其注册 Git 工作树的已声明产物；区分存在变更、未见未提交变更、冲突、无法核验。运行页的「核对失败节点」先打开节点详情，不直接批量重跑。预览不发布、不补写成功回执，也不派发。确认使用绑定的证据，变化时先刷新。声明范围内被 Git 忽略的文件仍参与核验；有可核验声明但证据无法完整读取时，不允许单节点确认。无变更不代表没产物，发现文件也不代表验收通过。保留现有审批和整轮暂停/继续语义。用隔离 CLI 子进程和临时 Git 工作树核对写完文件后异常退出场景，不使用真实模型。

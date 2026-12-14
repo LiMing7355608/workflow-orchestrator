@@ -1,5 +1,7 @@
-import { useContext } from 'react';
+import { useContext, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ArrowRight, CornerDownRight, Cable, Terminal, Workflow, MessagesSquare, FileCheck2, X } from 'lucide-react';
+import { hasActiveModal, restorePanelFocus } from '../../lib/focus-trap';
 import { RunListContext } from '../../lib/run-list-source';
 import type { WorkflowRunSummary } from '../../types/workflow';
 import { AgentMood } from '../agents/AgentMood';
@@ -11,45 +13,143 @@ const moods = {
   waiting_for_boss: 'waiting', draft: 'pending', paused: 'interrupted',
 } as const;
 
-type Mood = typeof moods[keyof typeof moods] | 'idle';
+const guides = [
+  { id: 'api', icon: Cable, label: '网页 API', title: '配置网页 API', destination: '网页 API', path: '/settings', steps: [
+    ['选择服务商', '点「添加接口」，选择服务商预设。没有预设就选「手动配置」。'],
+    ['填写连接信息', '按服务商文档选择协议，粘贴服务地址（Base URL），不要填聊天网页的网址。密钥只填在「API 密钥」栏。'],
+    ['指定默认模型', '点「读取模型」选择模型。没有目录时，手动输入模型 ID。'],
+    ['验证并保存', '「测试连接」可能计费。收到回复后点「保存接口」，确认已启用。'],
+  ], note: '仅保存不代表已连通。更换地址或协议后，需要重新填写密钥。' },
+  { id: 'cli', icon: Terminal, label: '本机 CLI', title: '接入本机 CLI', destination: 'Agent 工作台', path: '/agents', steps: [
+    ['准备客户端', '在电脑上安装客户端，在终端按服务商的说明登录，确认命令可以运行。'],
+    ['核对执行权限', '打开「Agent 工作台」，在客户端列表找到它，展开「命令、能力与权限」核对配置。'],
+    ['确认能收到回复', '启用客户端后点「测试调用」。调用可能计费，请先确认账号和模型。'],
+  ], note: '如果手里的是服务地址和 API 密钥，请改用「网页 API」。' },
+  { id: 'new', icon: Workflow, label: '新建运行', title: '从目标开始一次运行', destination: '新建运行', path: '/new', steps: [
+    ['说明交付目标', '写清要做什么、产出哪些文件，以及怎样才算完成。'],
+    ['确认工作范围', '核对工作目录和各角色使用的模型，再生成任务草案。'],
+    ['检查分工与依赖', '在「任务拆解」核对分工，在「编排图」看哪些任务能并行、哪些需要等待，确认后再派发。'],
+  ], note: '例如：生成一份销售月报，交付 PDF 和明细表，表中合计必须与原始数据一致。' },
+  { id: 'meeting', icon: MessagesSquare, label: '会议裁决', title: '处理会议分歧', destination: '会议', path: '/meetings', steps: [
+    ['找到争议', '打开需要裁决的会议，逐项阅读争议，确认每个选项会改变什么。'],
+    ['检查依据', '查看当前争议对应的发言和材料，区分已核实的信息与尚未验证的建议。'],
+    ['写明裁决', '说明选哪个方案、怎么验收。核对修订后的方案，再交给执行者。'],
+  ], note: '「议题背景」是最初的需求，不是支持某个选项的证据。' },
+  { id: 'verify', icon: FileCheck2, label: '中断核验', title: '中断后，先核对产物', destination: '运行记录', path: '/runs', steps: [
+    ['定位中断', '打开对应运行，在「事件流」找到中断时间，再到「Agent 监控」核对这次调用。'],
+    ['查看本轮变更', '已失败的任务可点「核对失败节点」，选中对应任务后点「预览重跑」。如果有产物核验结果，先与本轮文件对照。'],
+    ['决定是否重跑', '逐项检查交付内容和验收结果。确认没有任务仍在写入，再决定是否重新执行。'],
+  ], note: '缺少回执不代表没有写文件。发现文件变化，也不代表验收通过。' },
+] as const;
 
-function Face({ mood }: { mood: Mood }) {
-  return <span className="companion-face" aria-hidden="true">
-    <AgentMood state={mood} />
-  </span>;
+type Current = { run: WorkflowRunSummary; monitor: boolean; onOpen: () => void };
+
+function LopGuide({ current }: { current?: Current }) {
+  const list = useContext(RunListContext);
+  const inbox = useContext(InboxContext);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  const [selected, setSelected] = useState<number>(current?.run.status === 'failed' ? guides.length - 1 : 0);
+  function navigate(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? guides.length - 1
+      : event.key === 'ArrowDown' ? (index + 1) % guides.length
+      : event.key === 'ArrowUp' ? (index + guides.length - 1) % guides.length : null;
+    if (next === null) return;
+    event.preventDefault();
+    setSelected(next);
+    dialog.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+  }
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState(false);
+  const live = list?.source === 'live';
+  const offline = list?.source === 'offline';
+  const active = live && list ? list.runs.filter(run => run.status === 'running' && !run.recoveryIssue) : [];
+  const pending = live && inbox?.data.ready ? inbox.data.entries.length : 0;
+  const mood = offline ? checking ? 'waiting' : 'interrupted'
+    : current ? current.run.recoveryIssue ? 'interrupted' : !live && list ? 'idle' : moods[current.run.status]
+    : active.length ? 'running' : pending ? 'waiting' : 'idle';
+  const status = current ? '' : offline ? checking ? '检测中…' : '服务离线'
+    : active.length ? active.length + ' 运行中' : pending ? pending + ' 待处理' : '';
+  const label = 'Lop 操作手册与快捷跳转' + (status ? '，' + status : '');
+  const close = () => dialog.current?.close();
+  async function recheck() {
+    if (checking || !list) return;
+    setChecking(true);
+    setError(false);
+    try { await list.reload(); } catch { setError(true); } finally { setChecking(false); }
+  }
+  function open() {
+    const panel = dialog.current;
+    if (!panel || hasActiveModal()) return;
+    panel.showModal();
+    panel.scrollTop = 0;
+    const activeTab = panel.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    (activeTab?.offsetWidth ? activeTab : panel.querySelector('select'))?.focus({ preventScroll: true });
+  }
+  return <>
+    <button ref={trigger} className="workspace-companion" data-dot-trigger="" type="button" onClick={open}
+      title={label} aria-label={label} aria-haspopup="dialog" aria-controls={id}>
+      <span className="companion-face" aria-hidden="true"><AgentMood state={mood} /></span>
+      {status && <span className="companion-count">{status}</span>}
+    </button>
+    <dialog id={id} ref={dialog} className="dot-guide" data-dot-guide="" aria-labelledby={id + '-title'}
+      onClose={() => { if (!dialog.current?.open) restorePanelFocus(trigger.current, dialog.current); }}>
+      <div className="dot-guide-head">
+        <h2 id={id + '-title'}><AgentMood state="idle" />Lop 操作手册</h2>
+        <button type="button" aria-label="关闭操作手册" onClick={close}><X size={18} /></button>
+      </div>
+      <div className="lop-reader">
+        <div className="lop-index">
+          <div role="tablist" aria-label="操作主题" aria-orientation="vertical">
+            {guides.map(({ id: topic, icon: Icon, label: name }, i) =>
+              <button key={topic} type="button" role="tab" data-guide-topic={topic}
+                id={id + '-tab-' + topic} aria-controls={id + '-page-' + topic}
+                aria-selected={selected === i} tabIndex={selected === i ? 0 : -1}
+                onClick={() => setSelected(i)} onKeyDown={event => navigate(event, i)}>
+                <Icon size={17} aria-hidden="true" />{name}
+              </button>)}
+          </div>
+          <select data-guide-select="" aria-label="操作主题" value={selected} onChange={event => setSelected(Number(event.target.value))}>
+            {guides.map(({ id: topic, label: name }, i) => <option key={topic} value={i}>{name}</option>)}
+          </select>
+        </div>
+        {guides.map(({ id: topic, title, path, destination, steps, note }, i) =>
+          <section key={topic} role="tabpanel" id={id + '-page-' + topic} aria-labelledby={id + '-tab-' + topic}
+            hidden={selected !== i} tabIndex={0} className="lop-page">
+            <div className="lop-page-title">
+              <h3>{title}</h3>
+              <Link data-guide-jump={topic} to={list?.path(path) ?? path} onClick={close}>
+                前往{destination}<ArrowRight size={15} aria-hidden="true" />
+              </Link>
+            </div>
+            <ol>{steps.map(([heading, detail]) => <li key={heading}><strong>{heading}</strong><p>{detail}</p></li>)}</ol>
+            <p className="lop-note"><CornerDownRight size={16} aria-hidden="true" />{note}</p>
+          </section>)}
+      </div>
+      <nav aria-label="快捷跳转">
+        <span>快捷入口</span>
+        {offline && <button type="button" data-guide-jump="recheck" disabled={checking} aria-busy={checking}
+          onClick={() => void recheck()}>{checking ? '正在检测本地服务' : '本地服务未连接，点击重新检测'}</button>}
+        {current && <button type="button" data-guide-jump={current.monitor ? 'events' : 'monitor'}
+          onClick={() => { close(); current.onOpen(); }}>{current.monitor ? '打开本次事件流' : '打开本次 Agent 监控'}</button>}
+        {!current && active.length > 0 && <Link data-guide-jump="active" onClick={close}
+          to={active.length === 1 ? '/runs/' + encodeURIComponent(active[0]!.id) + '?view=monitor' : '/runs?status=running'}>
+          {active.length === 1 ? '查看 Agent 监控：' + active[0]!.title : '查看 ' + active.length + ' 个正在运行的工作流'}</Link>}
+        {live && inbox && <button type="button" data-guide-jump="inbox" onClick={() => { close(); inbox.open(); }}>
+          全局待处理{pending ? ' · ' + pending : ''}</button>}
+        <Link data-guide-jump="runs" to={list?.path('/runs') ?? '/runs'} onClick={close}>运行记录</Link>
+      </nav>
+      {offline && error && <p role="status">未能连接，请检查本地服务后重试。</p>}
+    </dialog>
+  </>;
 }
 
 export function WorkspaceCompanion() {
-  const list = useContext(RunListContext);
-  const inbox = useContext(InboxContext);
-  if (!list) return null;
-  // Never animate an offline snapshot, demo run or incomplete recovery as live work.
-  const active = list.source === 'live' ? list.runs.filter(run => run.status === 'running' && !run.recoveryIssue) : [];
-  if (active.length) {
-    const target = active.length === 1 ? '/runs/' + encodeURIComponent(active[0]!.id) + '?view=monitor' : '/runs?status=running';
-    const label = active.length === 1 ? '查看 Agent 监控：' + active[0]!.title : '查看 ' + active.length + ' 个正在运行的工作流';
-    return <Link className="workspace-companion" to={target} aria-label={label} title={label}>
-      <Face mood="running" /><span className="companion-count">{active.length} 运行中</span>
-    </Link>;
-  }
-  if (list.source === 'live' && inbox?.data.ready && inbox.data.entries.length) {
-    const label = '查看 ' + inbox.data.entries.length + ' 项待处理事项';
-    return <button className="workspace-companion" type="button" aria-label={label} title={label}
-      aria-haspopup="dialog" onClick={inbox.open}>
-      <Face mood="waiting" /><span className="companion-count">{inbox.data.entries.length} 待处理</span>
-    </button>;
-  }
-  const label = list.source === 'offline' ? '本地服务未连接，查看运行记录' : '查看运行记录';
-  return <Link className="workspace-companion" to={list.path('/runs')} aria-label={label} title={label}>
-    <Face mood={list.source === 'offline' ? 'interrupted' : 'idle'} />
-  </Link>;
+  return useContext(RunListContext) ? <LopGuide /> : null;
 }
 
-export function RunCompanion({ run, monitor, onOpen }: {
-  run: WorkflowRunSummary; monitor: boolean; onOpen: () => void;
-}) {
-  const label = monitor ? '打开本次事件流' : '打开本次 Agent 监控';
-  return <button className="workspace-companion" type="button" onClick={onOpen} title={label} aria-label={label}>
-    <Face mood={run.recoveryIssue ? 'interrupted' : moods[run.status]} />
-  </button>;
+export function RunCompanion(props: Current) {
+  return <LopGuide current={props} />;
 }

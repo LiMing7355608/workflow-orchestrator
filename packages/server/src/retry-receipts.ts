@@ -12,6 +12,8 @@ type Public=Omit<Row,'owner'|'fingerprint'>;
 export type Result={state:'succeeded'|'failed'|'unknown';message:string;invalidatedNodes?:number};
 type Payload={nodeId:string;previewToken:string;operation?:'reset';reason?:string};
 type Params={id:string;nodeId:string};
+// Compare UUIDs by value while preserving original spelling on disk and in responses.
+const requestKey=(value:string)=>value.toLowerCase();
 export class RetryReceipts{
   private readonly owner=randomUUID();
   private readonly queues=new Map<string,Promise<unknown>>();
@@ -22,8 +24,21 @@ export class RetryReceipts{
     void job.finally(()=>{if(this.queues.get(id)===job)this.queues.delete(id);}).catch(()=>{});
     return job;
   }
-  private async rows(id:string){const raw=await readOptional(await this.file(id));
-    return raw===undefined?[]:z.object({version:z.literal(1),rows:z.array(row).max(2000)}).parse(JSON.parse(raw)).rows;}
+  private async rows(id:string){
+    const raw=await readOptional(await this.file(id));
+    if(raw===undefined)return [];
+    const rows=z.object({version:z.literal(1),rows:z.array(row).max(2000)}).parse(JSON.parse(raw)).rows;
+    const seen=new Set<string>();
+    for(const entry of rows){
+      const key=requestKey(entry.requestId);
+      if(entry.runId!==id||seen.has(key)){
+        throw Object.assign(new Error('重试回执所属运行不符或请求编号重复，请先核对记录。'),
+          {statusCode:409,code:'inconsistent_retry_receipts'});
+      }
+      seen.add(key);
+    }
+    return rows;
+  }
   private async persist(id:string,rows:Row[]){await writeAtomic(await this.file(id),JSON.stringify({version:1,rows})+'\n',0o600);}
   private visible(r:Row):Public{
     const {owner,fingerprint:_,...value}=r;
@@ -31,10 +46,10 @@ export class RetryReceipts{
       {...value,state:'unknown',message:'服务曾中断，无法证明本次执行结果。请核对节点事件和产物；不会自动重跑。'}:value;
   }
   async list(id:string,nodeId:string){return (await this.rows(id)).filter(r=>r.nodeId===nodeId).reverse().slice(0,20).map(r=>this.visible(r));}
-  async get(id:string,nodeId:string,requestId:string){const r=(await this.rows(id)).find(r=>r.requestId===requestId&&r.nodeId===nodeId);return r?this.visible(r):null;}
+  async get(id:string,nodeId:string,requestId:string){const r=(await this.rows(id)).find(r=>requestKey(r.requestId)===requestKey(requestId)&&r.nodeId===nodeId);return r?this.visible(r):null;}
   private async mark(id:string,rid:string,state:Row['state'],message:string,invalidatedNodes?:number){
     return this.serial(id,async()=>{
-      const rows=await this.rows(id),r=rows.find(v=>v.requestId===rid);
+      const rows=await this.rows(id),r=rows.find(v=>requestKey(v.requestId)===requestKey(rid));
       if(!r||r.owner!==this.owner)throw Error('retry_receipt_lost');
       if(invalidatedNodes!==undefined)r.invalidatedNodes=invalidatedNodes;
       r.state=state;r.message=message;r.updatedAt=new Date().toISOString();await this.persist(id,rows);return this.visible(r);
@@ -45,7 +60,7 @@ export class RetryReceipts{
     const scope=action.operation==='reset'?['reset',action.reason]:null;
     const fingerprint=createHash('sha256').update(JSON.stringify([id,action.nodeId,action.previewToken,scope])).digest('hex');
     const reserved=await this.serial(id,async()=>{
-      const rows=await this.rows(id),found=rows.find(r=>r.requestId===requestId);
+      const rows=await this.rows(id),found=rows.find(r=>requestKey(r.requestId)===requestKey(requestId));
       if(found)return found.fingerprint!==fingerprint?{kind:'conflict'} as const:{kind:'existing',receipt:this.visible(found)} as const;
       if(rows.length>=2000)return {kind:'limit'} as const;
       const at=new Date().toISOString();

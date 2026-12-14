@@ -67,3 +67,56 @@ it('requires a model reply and invalidates an earlier check when the CLI version
     await rm(data, { recursive: true, force: true });
   }
 });
+
+it('keeps one runtime catalog but scopes reads and switches to only the intended management surface', async () => {
+  vi.stubEnv('AGENT_RUNNER', 'mock');
+  const data = await mkdtemp(join(tmpdir(), 'agent-scope-'));
+  const options = { logger: false as const, logPath: join(data, 'events.jsonl') };
+  let ctx = await buildApp(options);
+  try {
+    const get = async (url: string) => (await ctx.app.inject(url)).json();
+    const post = (url: string, payload?: object) => ctx.app.inject({ method: 'POST', url, payload });
+    const original = await get('/api/agents');
+    const input = { label: 'workbuddy', protocol: 'openai', baseUrl: 'https://example.org/v1', model: 'fixture' };
+    const saved = await post('/api/model-providers', { ...input, apiKey: 'fixture-only-key' });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.body).not.toContain('fixture-only-key');
+    const [{ id }] = saved.json();
+    expect(saved.json()).toMatchObject([{ id, enabled: true, hasKey: true }]);
+    const mixed = await get('/api/agents');
+    expect(mixed).toHaveLength(original.length + 1);
+    expect(await get('/api/agents?scope=local')).toEqual(original);
+    expect(await get('/api/agents?scope=api')).toEqual([mixed.at(-1)]);
+    expect((await post('/api/agents/probe?scope=local')).json()).toEqual(original);
+    expect((await post('/api/agents/probe?scope=api')).statusCode).toBe(400);
+    for (const query of ['scope=', 'scope=other', 'scope=local&scope=api']) {
+      expect((await ctx.app.inject('/api/agents?' + query)).statusCode).toBe(400);
+      expect((await post('/api/agents/' + id + '/enabled?' + query, { enabled: false })).statusCode).toBe(400);
+    }
+    expect((await post('/api/agents/' + id + '/enabled?scope=local', { enabled: false })).statusCode).toBe(404);
+    expect((await post('/api/agents/workbuddy/enabled?scope=api', { enabled: false })).statusCode).toBe(404);
+    expect((await post('/api/agents/' + id + '/check?scope=local')).statusCode).toBe(422);
+    expect(await get('/api/agents')).toEqual(mixed);
+    expect((await post('/api/agents/workbuddy/enabled?scope=local', { enabled: false })).json()).toHaveLength(original.length);
+    const change = '/api/agents/' + id + '/enabled';
+    expect((await post(change + '?scope=api', { enabled: false })).json()).toMatchObject([{ id, enabled: false }]);
+    const renamed = await post('/api/model-providers', { ...input, label: '改名', id, enabled: true });
+    expect(renamed.json()).toMatchObject([{ id, enabled: false, hasKey: true }]);
+    await ctx.app.close();
+    ctx = await buildApp(options);
+    expect(await get('/api/model-providers')).toEqual(renamed.json());
+    expect(await get('/api/agents?scope=api')).toMatchObject([{ id, enabled: false }]);
+    expect((await get('/api/agents?scope=local')).find((a: {id:string}) => a.id === 'workbuddy').enabled).toBe(false);
+    expect((await ctx.app.inject('/api/agents/' + id + '/models')).statusCode).toBe(404);
+    const legacy = await post(change, { enabled: true });
+    expect(legacy.json()).toHaveLength(mixed.length);
+    expect(legacy.body).not.toContain('fixture-only-key');
+    expect(await get('/api/model-providers')).toMatchObject([{ id, enabled: true }]);
+    expect((await post('/api/new-run/agents', { role:'design', agentId:id })).json().design.agentId).toBe(id);
+    expect((await ctx.app.inject({ method: 'DELETE', url: '/api/model-providers/' + id })).json()).toEqual([]);
+    expect(await get('/api/agents?scope=api')).toEqual([]);
+  } finally {
+    await ctx.app.close();
+    await rm(data, { recursive: true, force: true });
+  }
+});

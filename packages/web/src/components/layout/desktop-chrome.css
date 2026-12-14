@@ -34,6 +34,17 @@
   app-region: drag;
 }
 
+/* The overlay already names the app. Put the primary action first in the rail. */
+.studio-titlebar-drag .studio-caption-mark {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  translate: 0 1px;
+}
+.studio-shell[data-window-chrome='windows'] .studio-sidebar-header > .studio-new-run:first-child {
+  margin-block-start: 0;
+}
+
 .studio-shell[data-window-chrome='windows'] .studio-topbar {
   top: var(--studio-titlebar-height);
 }

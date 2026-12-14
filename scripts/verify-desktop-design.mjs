@@ -782,7 +782,7 @@ if (process.argv.includes('after') && !captureOnly) {
   } catch(error){failures.push('monitor full history: '+error.message);}
   try {
     const fixtureCall={id:'fixture-live-agent',runId:longId,runTitle:'长链与跨层依赖验收',nodeId:'step13',
-      agentId:'claude',agentLabel:'Claude Code',role:'review',status:'running',title:'核验工作流',description:'隔离动效回放',startedAt:new Date().toISOString()};
+      agentId:'claude',agentLabel:'Claude Code',role:'review',status:'running',title:'核验工作流',description:'隔离动效回放',reasoning:{level:'high',label:'高',mode:'fixed'},startedAt:new Date().toISOString()};
     const install=await cdp('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
       const nativeFetch=window.fetch;
       const reply=data=>new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
@@ -809,6 +809,7 @@ if (process.argv.includes('after') && !captureOnly) {
       const list='.monitor-task-list[data-task-chain]';
       const mood='.monitor-agent-top .monitor-status svg.agent-mood[data-mood="running"]';
       await until(()=>has(mood),'running Agent card did not render its status icon');
+      await until(()=>has('.monitor-agent-top .reasoning-strength[data-strength="4"]'),'high thinking tier missing from monitor card');
       await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
       assert.equal(await evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(mood)})).animationName`),'none');
       assert(await evaluate(`document.querySelector(${JSON.stringify(mood)})?.parentElement.textContent.trim().length>0`),'running status lacks text');
@@ -918,8 +919,12 @@ if (process.argv.includes('after') && !captureOnly) {
     assert(await evaluate('[...document.querySelectorAll(".run-header-actions .workspace-companion .agent-mood, .run-header-actions .workspace-companion .agent-mood *")].every(x=>getComputedStyle(x).animationDuration.split(",").every(s=>{const ms=parseFloat(s)*(s.trim().endsWith("ms")?1:1000);return ms<=1}))'),'run companion animated with reduced motion');
     await cdp('Emulation.setEmulatedMedia',{features:[]});
     assert(await click(companion));
+    await until(()=>has('dialog[data-dot-guide][open] [data-guide-jump="monitor"]'),'missing monitor shortcut in guide');
+    assert(await click('dialog[data-dot-guide][open] [data-guide-jump="monitor"]'));
     await until(()=>evaluate('new URL(location.href).searchParams.get("view")==="monitor"'),'companion did not open the run monitor');
     assert(await click(companion));
+    await until(()=>has('dialog[data-dot-guide][open] [data-guide-jump="events"]'),'missing events shortcut in guide');
+    assert(await click('dialog[data-dot-guide][open] [data-guide-jump="events"]'));
     await until(()=>evaluate('new URL(location.href).searchParams.get("view")==="events"'),'companion did not open the run events');
     console.log('UI_PAGE_OK active-run-companion-and-revision');
   } catch(error) {
@@ -935,6 +940,185 @@ if (process.argv.includes('after') && !captureOnly) {
     assert.equal((await fetch(base+'/logos/kiro-acp.svg')).headers.get('content-type')?.split(';')[0],'image/svg+xml');
     console.log('UI_PAGE_OK kiro-cli-catalog-opt-in');
   } catch(error) {failures.push('installed Kiro catalog: '+error.message);}
+}
+
+if (process.argv.includes('after') && !captureOnly) {
+  try {
+    const label='隔离网页模型 · 不应出现在本机客户端';
+    const added=await fetch(base+'/api/model-providers',{method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({label,protocol:'openai',baseUrl:'http://127.0.0.1:1/v1',model:'offline-fixture'})});
+    assert.equal(added.status,200,await added.clone().text());
+    const fixture=(await added.json()).find(row=>row.label===label);
+    assert(fixture?.id);
+    async function catalog(q='') {
+      const response=await fetch(base+'/api/agents'+q);
+      assert.equal(response.status,200);
+      return response.json();
+    }
+    assert((await catalog()).some(row=>row.id===fixture.id),'runtime catalogue lost saved provider');
+    assert((await catalog('?scope=api')).some(row=>row.id===fixture.id));
+    assert(!(await catalog('?scope=local')).some(row=>row.id===fixture.id));
+    await viewport(1440,960);
+    await cdp('Page.navigate',{url:base+'/agents'});
+    await until(()=>evaluate('[...document.querySelectorAll("[role=tab]")].find(e=>e.textContent.includes("客户端"))?.id'),'missing client tab');
+    const tab=await evaluate('[...document.querySelectorAll("[role=tab]")].find(e=>e.textContent.includes("客户端"))?.id');
+    assert(await evaluate('(()=>{const x=document.getElementById('+JSON.stringify(tab)+');if(!x)return false;x.click();return true;})()'));
+    await until(()=>has('.client-catalogue .agent-client-footer'),'client card footer missing');
+    assert(!await evaluate('document.querySelector(".client-catalogue")?.textContent.includes('+JSON.stringify(label)+')'));
+    await cdp('Page.navigate',{url:base+'/settings'});
+    const providerRowExpr='[...document.querySelectorAll("[data-provider-panel] .provider-row")].find(e=>e.textContent.includes('+JSON.stringify(label)+'))';
+    await until(()=>evaluate('Boolean('+providerRowExpr+')'),'API page omitted saved provider');
+    const before=(await catalog('?scope=api')).find(row=>row.id===fixture.id)?.enabled;
+    assert.equal(typeof before,'boolean');
+    assert(await evaluate('(()=>{const x=('+providerRowExpr+')?.querySelector("[role=switch]"); if (!x || x.disabled) return false; x.click(); return true;})()'));
+    await until(async()=> (await catalog('?scope=api')).find(row=>row.id===fixture.id)?.enabled===!before,'API-page switch did not persist');
+    await cdp('Page.navigate',{url:base+'/'});
+    await until(()=>has('.studio-titlebar .studio-titlebar-drag img'),'missing title-bar branding');
+    assert(!await has('#studio-navigation .studio-brand'),'title-bar mascot duplicated in sidebar branding');
+    assert(await has('#studio-navigation .studio-nav a[href="/"]'),'home route unavailable from sidebar');
+    console.log('UI_PAGE_OK separated-provider-catalog-and-brand');
+  } catch(error) {failures.push('separated provider catalog and brand: '+error.message);}
+}
+
+if (process.argv.includes('after') && !captureOnly) {
+  try {
+    await cdp('Page.navigate',{url:base+'/runs/'+longId+'?view=events'});
+    const field = 'input[data-event-search],[data-event-search] input';
+    const groups = '.event-group summary strong';
+    const chooseSearch = term=>evaluate(`(() => {
+      const input=document.querySelector(${JSON.stringify(field)});
+      if(!input) return false;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(term)});
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      return true;
+    })()`);
+    await until(()=>has(field),'event search control missing');
+    assert(await chooseSearch('实施内容安全边界'));
+    await until(()=>evaluate(`[...document.querySelectorAll(${JSON.stringify(groups)})].map(el=>el.textContent.trim()).join('|').includes('实施内容安全边界') && document.querySelectorAll(${JSON.stringify(groups)}).length===1`),
+      'node title search did not isolate the expected event group');
+    assert(await click('[data-event-issues]'));
+    await until(()=>evaluate(`[...document.querySelectorAll(${JSON.stringify(groups)})].some(el=>el.textContent.includes('实施内容安全边界'))`),
+      'known node failure excluded by issue filter');
+    assert(await chooseSearch('建立桌面工程基线'));
+    await until(async()=>!(await has(groups)),'success retained under combined issue and search filter');
+    console.log('UI_PAGE_OK event-keyword-and-issue-filter');
+  } catch(error) {failures.push('search and issues: '+error.message);}
+}
+
+if (process.argv.includes('after') && !captureOnly) {
+  const install=await cdp('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+    const original=window.fetch;
+    window.__allowLocalRefresh=false;
+    window.__localRefreshCount=0;
+    window.fetch=async(...args)=>{
+      const path=new URL(String(args[0]),location.href).pathname;
+      if(path==='/api/runs' && (args[1]?.method??'GET')==='GET') {
+        window.__localRefreshCount++;
+        if(!window.__allowLocalRefresh) return new Response('{}',{status:503});
+        await new Promise(resolve=>setTimeout(resolve,500));
+      }
+      return original(...args);
+    };
+  })()`});
+  try {
+    await cdp('Page.navigate',{url:base+'/'});
+    const trigger='.studio-topbar button[data-dot-trigger]';
+    const retry='dialog[data-dot-guide][open] [data-guide-jump="recheck"]';
+    await until(()=>evaluate('window.__localRefreshCount>0'),'offline fixture did not intercept the local catalogue');
+    await until(()=>has(trigger),'offline guide trigger missing');
+    assert(await click(trigger));
+    await until(()=>has(retry),'offline guide did not offer retry');
+    const before=await evaluate('window.__localRefreshCount');
+    await evaluate('window.__allowLocalRefresh=true');
+    assert(await click(retry));
+    await until(()=>evaluate('window.__localRefreshCount>'+JSON.stringify(before)),'retry did not refresh the read-only run catalogue');
+    await until(async()=>!await has(retry),'companion did not return to normal after recovery');
+    assert.equal(await evaluate('location.pathname'),'/','retry navigated away from the current page');
+    console.log('UI_PAGE_OK companion-offline-recheck');
+  } catch(error){ failures.push('companion offline recheck: '+error.message); }
+  finally { await cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier:install.identifier}); }
+}
+
+if (process.argv.includes('after') && !captureOnly) {
+  try {
+    await cdp('Page.navigate',{url:base+'/'});
+    const trigger='.studio-topbar button[data-dot-trigger]';
+    const dialog='dialog[data-dot-guide][open]';
+    await until(()=>has(trigger),'Lop help launcher missing');
+    assert(await evaluate('(()=>{const el=document.querySelector(".studio-topbar button[data-dot-trigger]");el.focus();el.click();return true;})()'));
+    await until(()=>has(dialog),'Lop help did not open');
+    assert(await evaluate('Boolean(document.querySelector("dialog[data-dot-guide][open]")?.contains(document.activeElement))'),'initial focus escaped the guide');
+    const topic=(id)=>dialog+' [data-guide-topic="'+id+'"]';
+    const link=dialog+' [role="tabpanel"]:not([hidden]) [data-guide-jump="api"]';
+    const selected=(id)=>evaluate('document.querySelector('+JSON.stringify(topic(id))+')?.getAttribute("aria-selected")==="true"');
+    await cdp('Emulation.setDeviceMetricsOverride',{width:1100,height:725,deviceScaleFactor:1,mobile:false});
+    try {
+      await until(()=>selected('api'),'API should be visible with no expansion click');
+      assert.equal(await evaluate('document.querySelector('+JSON.stringify(link)+')?.getAttribute("href")'),'/settings');
+      await evaluate('document.querySelector('+JSON.stringify(topic('api'))+').focus()');
+      const key=async(key,code)=>{await cdp('Input.dispatchKeyEvent',{type:'rawKeyDown',key,code:key,windowsVirtualKeyCode:code});await cdp('Input.dispatchKeyEvent',{type:'keyUp',key,code:key,windowsVirtualKeyCode:code});};
+      await key('ArrowDown',40);
+      await until(()=>selected('cli'),'keyboard did not switch to CLI');
+      await key('Home',36);
+      await until(()=>selected('api'),'keyboard did not return to API');
+      await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:680,deviceScaleFactor:1,mobile:false});
+      await until(()=>evaluate('Boolean(document.querySelector("dialog[open] select[data-guide-select]")?.getClientRects().length)'),'narrow viewport did not expose the topic selector');
+      assert(await evaluate('(()=>{const d=document.querySelector("dialog[data-dot-guide][open]");return d.scrollWidth<=d.clientWidth+1&&d.getBoundingClientRect().right<=innerWidth+1;})()'),'narrow guide overflowed the window');
+      await key('Escape',27);
+      await until(async()=>!await has(dialog),'Lop help remained open after Escape');
+    } finally {await cdp('Emulation.clearDeviceMetricsOverride');}
+    assert(await evaluate('document.activeElement?.matches(".studio-topbar button[data-dot-trigger]")'),'closing the guide did not restore focus');
+    assert(await click(trigger));
+    await until(()=>has(link),'Lop help did not reopen on API');
+    assert(await click(link));
+    await until(()=>evaluate('location.pathname==="/settings"'),'guide did not navigate to web API settings');
+    await until(()=>has('[data-provider-panel]'),'web API settings did not render');
+    console.log('UI_PAGE_OK lop-help-responsive-keyboard-and-api-jump');
+  } catch(error){failures.push('Lop help center: '+error.message);}
+}
+
+if (process.argv.includes('after') && !captureOnly) {
+  const nodeId='step5';
+  const path='/api/runs/'+longId+'/nodes/'+nodeId;
+  const install=await cdp('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+    const original=window.fetch;
+    window.__evidenceReads=0; window.__retryWrites=0;
+    window.fetch=async(...args)=>{
+      const url=new URL(String(args[0]),location.href);
+      if((url.pathname.startsWith(${JSON.stringify(path+'/')}) || url.pathname===${JSON.stringify('/api/runs/'+longId+'/retry-failed')}) && (args[1]?.method??'GET')!=='GET') window.__retryWrites++;
+      const response=await original(...args);
+      if(!response.ok||url.pathname!==${JSON.stringify(path+'/retry-preview')})return response;
+      const body=await response.json();
+      const read=++window.__evidenceReads;
+      body.interruptedArtifacts=read===1?{status:'unavailable'}:read===2?{status:'changes',count:2}:{status:'clean',count:0};
+      if(read===1){body.allowed=false;body.blockReason='无法完整核验声明产物，已暂停重跑。';}
+      return new Response(JSON.stringify(body),{status:200,headers:{'Content-Type':'application/json'}});
+    };
+  })()`});
+  try {
+    await cdp('Page.navigate',{url:base+'/runs/'+longId+'?view=graph'});
+    const action=(label,scope='body')=>evaluate(`(()=>{
+      const button=[...document.querySelectorAll(${JSON.stringify(scope+' button')})].find(e=>e.textContent.trim()===${JSON.stringify(label)}&&!e.disabled);
+      if(!button)return false;button.click();return true;
+    })()`);
+    await until(()=>action('核对失败节点','.run-header-actions'),'failed run did not provide a safe inspection action');
+    await until(()=>action('预览重跑'),'node retry preview not reachable');
+    const dialog='dialog[data-node-retry-preview][open]';
+    await until(()=>has(dialog+' [data-interrupted-artifacts=unavailable]'),'missing unavailable artifact evidence');
+    assert(await evaluate('document.querySelector("dialog[data-node-retry-preview][open]")?.textContent.includes("已暂停重跑")'));
+    assert(!(await evaluate('[...document.querySelectorAll("dialog[data-node-retry-preview][open] button")].some(b=>!b.disabled&&b.textContent.trim()==="确认重跑此节点")')),'unverified artifacts exposed an enabled retry action');
+    await until(()=>action('刷新核验',dialog),'unavailable evidence did not offer refresh');
+    await until(()=>has(dialog+' [data-interrupted-artifacts=changes]'),'interrupted artifact evidence not rendered');
+    assert(await evaluate('document.querySelector("[data-interrupted-artifacts=changes]")?.textContent.includes("2 项未提交变更")'));
+    await until(()=>action('刷新核验',dialog),'evidence refresh not reachable');
+    await until(()=>has(dialog+' [data-interrupted-artifacts=clean]'),'refreshed evidence did not replace prior observation');
+    assert.equal(await evaluate('window.__evidenceReads'),3);
+    assert.equal(await evaluate('window.__retryWrites'),0,'opening or refreshing showed a retry mutation');
+    assert(await action('返回',dialog));
+    await until(async()=>!await has(dialog),'preview did not close');
+    console.log('UI_PAGE_OK interrupted-artifact-preview-read-only');
+  } catch(error){failures.push('interrupted artifact read-only preview: '+error.message);}
+  finally { await cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier:install.identifier}); }
 }
 
 console.log('PAGE_ERRORS',JSON.stringify(failures),JSON.stringify(errors));

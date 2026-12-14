@@ -43,13 +43,13 @@ export function AppShell() {
         // Electron paints the native buttons to the right of this draggable region.
         <div className="studio-titlebar" aria-hidden="true">
           <div className="studio-titlebar-drag">
-            <BrandMark className="size-4 shrink-0" />
+            <BrandMark className="studio-caption-mark" />
             <span className="truncate">Workflow Orchestrator</span>
           </div>
         </div>
       ) : null}
       <a href="#workspace-content" className="studio-skip sr-only rounded-lg bg-surface p-2 text-accent focus:not-sr-only focus:fixed focus:left-4 focus:top-4">跳到主要内容</a>
-      <Sidebar openShortcuts={shortcuts.open} openInbox={runList.source === 'demo' ? undefined : drawer.open}
+      <Sidebar showBrand={!windowsChrome} openShortcuts={shortcuts.open} openInbox={runList.source === 'demo' ? undefined : drawer.open}
         inboxCount={inbox.ready ? inbox.entries.length : undefined}
         runs={runList.source === 'demo' ? [] : runList.runs} />
       <SidebarSplitter />
