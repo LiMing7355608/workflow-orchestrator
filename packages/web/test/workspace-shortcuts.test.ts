@@ -24,6 +24,17 @@ describe('workspace quick jump', () => {
     expect(quickMatches('RUN-1', runs).matches.map(run => run.id)).toEqual(['run-1', 'run-11', 'run-10']);
   });
 
+  it('routes scoped searches to the requested view without leaking other commands', () => {
+    const events = quickMatches(' 事件：失败 巡点', runs);
+    expect(events.pages).toEqual([]);
+    expect(events.matches).toEqual([runs[2]]);
+    expect(events.destination('a/b?#')).toBe('/runs/a%2Fb%3F%23?view=events');
+    expect(quickMatches('监控: ', runs).total).toBe(12);
+    expect(quickMatches('MONITOR:run-1', runs).destination('run-1')).toBe('/runs/run-1?view=monitor');
+    expect(quickMatches('事件流：内部摘要', runs).total).toBe(0);
+    expect(quickMatches('监控', runs).destination('run-1')).toBe('/runs/run-1');
+  });
+
   it('limits results without reordering the original list or hiding the count', () => {
     const { matches, total } = quickMatches('巡点', Object.freeze(runs));
     expect(total).toBe(12);
