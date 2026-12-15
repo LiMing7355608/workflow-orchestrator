@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="404" viewBox="0 0 1160 404" role="img" aria-labelledby="title desc">
+  <title id="title">巡点 · 拍了一张，为什么出现两张？</title>
+  <desc id="desc">示例：手机用 OP-07 发送两次，规则要求交付记录只有一项附件。再由人复现丢失回执，核对服务端实际写入和界面提示。</desc>
+  <defs>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1.15" fill="#d9e5f6"/>
+    </pattern>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#fbfdff"/><stop offset="1" stop-color="#edf4ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="1160" height="404" fill="url(#paper)" rx="26"/>
+  <rect width="1160" height="404" fill="url(#dots)" rx="26"/>
+  <g font-family="Segoe UI,Arial,Microsoft YaHei,PingFang SC,Noto Sans CJK SC,sans-serif" fill="#203453" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M37 46l43-4" stroke="#ffdd8a" stroke-width="22"/>
+    <text x="58" y="52" text-anchor="middle" font-size="22" font-weight="700">01</text>
+    <text x="105" y="55" font-size="30" font-weight="700">一张照片传了两次，应该留下几份？</text>
+    <path d="M104 67q98-4 184-1" stroke="#82aaf5" stroke-width="3" fill="none"/>
+    <g stroke="#253b5f" stroke-width="3.5" fill="none">
+      <!-- The field worker makes the same request twice. -->
+      <g transform="translate(71 94) rotate(-6 54 92)">
+        <path d="M14 6L100 4Q116 5 116 21L114 175Q114 191 97 191L19 192Q4 192 4 177L3 24Q2 7 14 6" fill="#c1d5f1" stroke="none"/>
+        <path d="M15 0Q-1 1 0 18L2 169Q2 184 18 183L95 183Q110 182 110 164L109 15Q109-1 94-1Z" fill="white"/>
+        <path d="M40 11h27M47 172h17" stroke-width="4"/>
+        <path d="M11 26L99 25L99 111L12 112Z" fill="#e2efff"/>
+        <path d="M12 88L39 58L57 80L70 68L98 91L99 111L12 112Z" fill="#98decb"/>
+        <circle cx="76" cy="45" r="9" fill="#ffd778" stroke="none"/>
+        <text x="55" y="147" text-anchor="middle" font-weight="700" font-size="22" fill="#253b5f" stroke="none">OP-07</text>
+      </g>
+      <path d="M208 140q47-12 96-2l-13-13m13 13-16 9M208 234q44 7 95-4l-15-8m15 8-11 14" stroke="#386abc" stroke-width="4"/>
+      <path d="M300 182l-65 1" stroke="#bd545a" stroke-dasharray="7 8" stroke-width="3.5"/>
+      <path d="M249 168l23 27m-22-1 23-25" stroke="#c54954" stroke-width="5"/>
+      <g stroke="none" fill="#315eab" font-size="20" text-anchor="middle" font-weight="600">
+        <text x="247" y="120">首次</text><text x="251" y="267">重试</text>
+      </g>
+      <!-- A test card pinned to the same committed snapshot. -->
+      <g transform="translate(453 100) rotate(2 127 90)">
+        <path d="M6 13L259 6L260 184L7 191Z" fill="#c7d8f1" stroke="none"/>
+        <path d="M0 6L251 0L253 177L0 182Z" fill="white"/>
+        <path d="M67 -2l103-5" stroke="#ffda7c" stroke-width="20" opacity=".85"/>
+        <text x="125" y="52" font-size="24" font-weight="700" text-anchor="middle" stroke="none" fill="#253b5f">retry.json</text>
+        <path d="M17 65Q135 61 236 63" stroke="#c7d8f1" stroke-width="2.5"/>
+        <text x="126" y="97" font-size="22" text-anchor="middle" stroke="none" fill="#40597d">/attachments</text>
+        <path d="M43 147l124-3" stroke="#bceedd" stroke-width="17"/>
+        <text x="106" y="150" font-size="28" text-anchor="middle" font-weight="700" stroke="none" fill="#126b5c">数量 = 1</text>
+        <path d="M183 132l12 12 26-32" stroke="#12836a" stroke-width="6"/>
+      </g>
+      <path d="M339 189q37-13 76-3l-14-14m14 14-18 9M742 184q31 12 73-2l-17-8m17 8-11 16" stroke="#6288bc" stroke-width="3.5"/>
+      <!-- A reviewer checks the recorded observation against the real action. -->
+      <g transform="translate(865 103) rotate(-5 98 74)">
+        <path d="M4 11L191 6L193 147L7 151Z" fill="#cedcf0" stroke="none"/>
+        <path d="M0 4L185 0L187 140L1 143Z" fill="#fffdf4"/>
+        <path d="M14 30L172 27" stroke="#c0d4ee" stroke-width="2.5"/>
+        <circle cx="18" cy="16" r="3" fill="#386abc" stroke="none"/>
+        <circle cx="30" cy="16" r="3" fill="#ffcf66" stroke="none"/>
+        <path d="M21 48h22v22H21zM21 90h22v22H21z" fill="#fff"/>
+        <path d="M24 56l8 9 17-23" stroke="#138065" stroke-width="4"/>
+        <text x="58" y="66" font-size="20" fill="#253b5f" stroke="none">服务记录</text>
+        <text x="58" y="108" font-size="20" fill="#253b5f" stroke="none">页面提示</text>
+      </g>
+      <g transform="translate(1002 196) scale(1.02)">
+        <path d="M5 39Q-1 24 17 18Q21 4 38 8Q49-3 60 8Q76 3 83 20Q100 23 96 41Q108 54 95 68Q88 86 71 83Q59 81 54 76Q49 72 41 77Q24 90 13 77Q-4 69 5 57Q-4 50 5 39Z" fill="#fff" stroke="#203453" stroke-width="4.2"/>
+        <g fill="#203453" stroke="none"><circle cx="33" cy="43" r="4.5"/><circle cx="67" cy="43" r="4.5"/></g>
+        <path d="M44 53q6 8 12 0" stroke="#203453" stroke-width="3.7" fill="none"/>
+        <path d="M19 53h6m50 0h6" stroke="#ffa597" stroke-width="4.5"/>
+      </g>
+      <circle cx="895" cy="209" r="26" fill="#eaf5ff" fill-opacity=".32" stroke-width="5"/>
+      <path d="M914 229l37 38" stroke-width="13"/><path d="M919 234l31 32" stroke="#8eb4fc" stroke-width="6"/>
+      <path d="M1090 177l10-14m1 24 17-4" stroke="#416fc0" stroke-width="4"/>
+    </g>
+    <g text-anchor="middle">
+      <text x="193" y="329" font-size="27" font-weight="700">重试时不换编号</text>
+      <text x="193" y="367" font-size="21" fill="#40597d">第一次上传，回执丢了</text>
+      <text x="580" y="329" font-size="27" font-weight="700">验收卡核对数据</text>
+      <text x="580" y="367" font-size="21" fill="#40597d">预期：附件数组只有一项</text>
+      <text x="967" y="329" font-size="27" font-weight="700">手动重现断网</text>
+      <text x="967" y="367" font-size="21" fill="#40597d">再查实际写入和页面提示</text>
+    </g>
+  </g>
+</svg>

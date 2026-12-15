@@ -1,32 +1,60 @@
-# Agent 和模型的接入方式
+# 本机客户端接入对照表
 
-## 先选接口类型
+[项目首页](../README.md) · [启动与实操](guide/setup.md) · [网页 API 预设与密钥](model-provider-presets.md)
 
-- **Agent CLI 或 SDK**：编排器启动本机客户端，在项目工作区执行；客户端必须已安装、按自身流程登录并具有适当权限。安装探测、可用模型和实际模型调用是三件不同的事。
-- **云模型 API**：负责推理、规划、审查和输出文本，不等于可以直接运行本机工具或修改工程。在模型设置中选择预设，或填写自己的 OpenAI Chat Completions / Anthropic Messages 兼容接口。选择预设仅填表，需显式保存或测试；账户、额度、区域、模型可用性由提供商决定。
+![本机 CLI 可按授权操作工程；网页 API 用于文字协作。](showcase/model-routing-guide.svg)
 
-## 按协议区分流式能力
+在「Agent 工作台 → 客户端」查本机程序，在「网页 API」管理远程或本机 HTTP 接口。两边各自配置凭据，最后在「新建运行 → 调整角色与模型」汇合。**本机**指客户端进程从本机启动，不表示模型在本机推理，也不保证离线可用。
 
-| 接入 | 公开输出来源 | 注意事项 |
+## 16 个内置客户端预设
+
+下表来自[本机预设](../packages/core/src/agents.ts)和[执行器路由](../packages/server/src/runners/routing.ts)，不是厂商实测榜单。「默认」指未保存过开关时的配置，已有设置优先。默认启用的 5 项也要逐一核对安装和登录。
+
+| 客户端 | 查找的命令 | 默认 | 接入路径与核对要点 |
+| --- | --- | --- | --- |
+| Claude Code | `claude` | 开 | Claude Agent SDK；实际接入走 SDK，不要照着命令模板推断启动参数 |
+| DeepSeek Harness（ACP） | `dsh` | 开 | `--profile acp`；目录采用 ACP，不是另一份 DSH SDK 客户端 |
+| Codex CLI | `codex` | 开 | App Server 的线程与轮次事件；本路径不是一次性解析 `exec` 文本 |
+| OpenCode | `opencode` | 开 | `run` 的 JSON 事件；读取模型时可受目标工作区配置影响 |
+| Qoder CLI | `qoder` | 关 | 流式 JSON；会话按运行和节点派生，另见下文 |
+| CodeBuddy CLI | `codebuddy` | 开 | 流式 JSON；内部标识为 `workbuddy`，要核对的是 `codebuddy` 命令 |
+| Antigravity CLI（ACP） | `agy` | 关 | `agy acp`；工作台对识别到的低于 1.5.0 版本禁用测试按钮 |
+| Junie CLI（ACP） | `junie` | 关 | `--acp true`；先在终端登录并检查已有允许列表 |
+| Gemini CLI | `gemini` | 关 | 非交互流式 JSON；与 `agy` 是两个条目，不自动迁移账户或设置 |
+| Qwen Code | `qwen` | 关 | 通过标准输入提交任务，使用默认审批模式解析流式 JSON |
+| Kimi Code（ACP） | `kimi` | 关 | `kimi acp`；与网页 API 的 Kimi 预设分开 |
+| GitHub Copilot CLI（ACP） | `copilot` | 关 | `--acp --stdio`；仅发现系统启动占位程序且无版本时仍显示未安装 |
+| Kiro CLI（ACP） | `kiro-cli` | 关 | 预设要求 3.9.0+，选择 V3 与不信任工作区配置；这不等于文件系统隔离 |
+| Mistral Vibe（ACP） | `vibe-acp` | 关 | 直接启动 `vibe-acp`；先核对该命令及本机已有工具授权 |
+| Z Code | `zcode` | 关 | 读取聚合 JSON 结果，不作为逐段流式回复显示 |
+| Trae CLI | `trae-cli` | 关 | 开源命令 `trae-cli`，不是 `traecli`；按纯文本取回最终回复 |
+
+**选模型时**，Claude SDK、Codex App Server、ACP、OpenCode 和 CodeBuddy 各走自己的目录读取路径。并非每个客户端都返回模型列表或思考档位；目录为空不代表订阅失效。可选模型以实际返回值和本地配置为准。
+
+**选权限时**，先看卡片里的「命令、能力与权限」。同名权限档可能映射到不同客户端参数，例如 CodeBuddy 的非默认档可能跳过权限询问。ACP 接到交互授权请求会拒绝或取消，但客户端原有的自动设置、已信任目录和允许列表仍可能生效。前几个任务请使用独立的测试工程和最低必要权限。
+
+## 如何读懂验证结果
+
+| 操作 | 实际检查 | 没有证明的事 |
 | --- | --- | --- |
-| Claude Code、Codex、DSH | SDK、Codex App Server 或 ACP 结构化事件 | 只显示公开文本和经过筛选的状态 |
-| OpenCode、CodeBuddy、Qoder | 各客户端公开 JSON 事件 | 协议不同，不能把一种 JSONL 形状当作全部客户端的格式 |
-| Gemini CLI、Qwen Code | 官方非交互 JSONL | 不启用绕过工具审批的启动参数 |
-| Kimi Code CLI、GitHub Copilot CLI | 官方 ACP（JSON-RPC） | 需要本机受支持的客户端先完成登录；默认不替用户批准未授权的工具 |
-| Kiro CLI 3.9.0+ | V3 ACP（JSON-RPC） | 默认停用，先在终端登录并测试。显式指定不信任工作区；不加载项目内的自定义 Agent 等配置，不代批授权。此设置不是文件系统沙箱。 |
-| Trae、Z Code | 版本现有协议下的进程状态和可识别回复 | 不把聚合结果或普通终端输出冒充逐词流 |
+| 重新探测 | 定位可执行文件，尝试读取版本；探测子命令通常以 5 秒为限 | 账号、套餐、具体模型、工程权限 |
+| 测试调用 | 真实模式、临时目录、默认模型，要求回复 `WORKFLOW_OK`；调用时限 45 秒，可能计费 | 其他模型能用、能改文件、能跑完整项目 |
+| 选择模型与档位 | 读取目录或使用客户端配置；角色选择器的目录可缓存 120 秒 | 任务已分配名额，或厂商一定接受该参数 |
+| 执行任务 | 观察实际事件、文件差异、验收结果和对应版本 | 未上报的命令参数、终端全文或模型内部思考过程 |
 
-连接更多模型时，可用当前 Agent CLI 自身的模型目录（例如 OpenCode 的提供商配置），或在本产品的 API 设置加兼容端点。云端预设与本机 CLI 不共享登录，也不会自动安装 CLI。对于仅有交互界面、不能可靠区分公开输出和工具数据的客户端，先不标为原生流式。
+「已验证」记录对应客户端标识与探测到的版本。版本变化后要重新核对；若一直识别不出版本，不能据此判定程序未换过。测试失败会清除该客户端的成功记录。模拟回放可把预设显示为就绪，但不执行真实客户端测试。
 
-## 测试和诊断
+## 重跑、续接和对话是三件事
 
-1. 版本探测只证明客户端可运行，不证明订阅和密钥可用。
-2. 观察公开回复、工具名称/状态和终态；缺少成功回执、断流、用户取消不可混成成功。
-3. 正在运行但暂时无新输出只作为提示，不自动推断进程卡死。对短规划/API 调用仍按其执行策略处理。
-4. JSONL、ACP 和 HTTP 回归均可用本地模拟协议；不要把本地测试绿灯当作每家真实模型已联通。
+- **工作流重跑**会重新调度任务。先核对已有产物和回执，尤其是写文件之后发生中断的任务。
+- **接回原生会话**还要核对适配器能力。实现或审查节点保留了同一客户端的原生会话标识，且该客户端启用又可用时，Claude Code、OpenCode 才有条件尝试接回；DeepSeek Harness 还要等 ACP 握手确认。客户端拒绝或本机状态已丢失时不能保证成功。
+- **特殊情况**：内置 Codex 配置走 App Server，但当前预设把执行续跑标记为关闭，不能仅凭底层有 `thread/resume` 就承诺自动续接。Qoder 使用派生会话标识，不等于在历史窗口找到了可确认归属的原生会话。
+- **节点或角色问答**是单独一轮交流。停止问答不等于停止正在执行的节点；写给下次执行的备注也不会修改当前调用。
 
-官方协议参考：
-- [Gemini CLI Headless](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/headless.md) · [Qwen Code Headless](https://qwenlm.github.io/qwen-code-docs/en/users/features/headless/)
-- [Kimi Code CLI ACP](https://moonshotai.github.io/kimi-code/en/reference/kimi-acp.html) · [GitHub Copilot CLI ACP](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server)
-- [Kiro CLI ACP 启动参数](https://kiro.dev/docs/cli/reference/cli-commands/) · [工作区信任范围](https://kiro.dev/docs/cli/chat/permissions/)
-- [更多模型 API 预设](model-provider-presets.md)
+实现依据：[安装探测](../packages/server/src/probe.ts) · [连接测试](../packages/server/src/app.ts) · [模型目录](../packages/server/src/model-routes.ts) · [ACP 权限与握手](../packages/server/src/runners/acp.ts) · [会话解析](../packages/core/src/session.ts) · [窗口可用操作](../packages/server/src/session-controls.ts)
+
+### 预设引用的协议文档
+
+- [Antigravity CLI](https://antigravity.google/docs/cli/acp/) · [Junie CLI](https://junie.jetbrains.com/docs/junie-cli-acp.html) · [Mistral Vibe](https://github.com/mistralai/mistral-vibe/blob/main/docs/acp-setup.md)
+- [Gemini CLI](https://geminicli.com/docs/cli/headless/) · [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/headless/)
+- [Kimi Code](https://moonshotai.github.io/kimi-code/en/reference/kimi-acp) · [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server) · [Kiro CLI](https://kiro.dev/docs/cli/reference/cli-commands/)

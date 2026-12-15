@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="350" viewBox="0 0 1160 350" role="img" aria-labelledby="title desc">
+  <title id="title">给巡点项目分配两个角色</title>
+  <desc id="desc">在 Agent 工作台的客户端页签测试本机 CLI，有授权后用于实现；在网页 API 添加接口、选择模型、测试连接，用于文本审查。启用不等于验证。</desc>
+  <defs>
+    <pattern id="grid" width="23" height="23" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1.1" fill="#d7e2f2"/>
+    </pattern>
+  </defs>
+  <rect width="1160" height="350" rx="26" fill="#f7faff"/>
+  <rect width="1160" height="350" rx="26" fill="url(#grid)"/>
+  <g font-family="'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif" fill="#1b304f" stroke-linecap="round" stroke-linejoin="round">
+    <!-- The left page: on-device tools and the local client's own permissions. -->
+    <path d="M47 42 Q239 45 464 39 L467 315 Q222 317 48 320Z" fill="#ccdef9"/>
+    <path d="M38 33 Q214 36 456 29 L458 306 Q229 310 39 308Z" fill="#fff" stroke="#243d61" stroke-width="3.3"/>
+    <path d="M109 26 L181 16 L185 39 L112 47Z" fill="#ffdb7b" opacity=".82"/>
+    <g transform="translate(65 67) rotate(-5 48 34)" stroke="#234060" stroke-width="3.2">
+      <rect width="94" height="69" rx="9" fill="#e4edff"/>
+      <path d="M2 19 Q46 21 93 19" fill="none"/>
+      <path d="M18 32 L32 44 L18 56 M43 56 L68 56" fill="none" stroke="#3569ba" stroke-width="4"/>
+      <circle cx="13" cy="10" r="3.2" fill="#eea93b" stroke="none"/>
+      <circle cx="24" cy="10" r="3.2" fill="#3978cb" stroke="none"/>
+    </g>
+    <text x="185" y="91" font-size="29" font-weight="700" fill="#295fae">本机客户端</text>
+    <text x="185" y="128" font-size="21">Agent 工作台 → 客户端</text>
+    <path d="M60 156 Q249 151 435 155" stroke="#bdcfe8" fill="none" stroke-width="2.5" stroke-dasharray="5 8"/>
+    <g fill="none" stroke="#366bc0" stroke-width="3.4">
+      <path d="M70 183 L77 191 L92 173 M70 223 L77 231 L92 213"/>
+    </g>
+    <text x="112" y="191" font-size="23">终端登录，重新探测</text>
+    <text x="112" y="231" font-size="23">测试调用，核对写入权限</text>
+    <path d="M78 256 Q256 253 416 256 L414 292 L78 291Z" fill="#e2edff"/>
+    <text x="247" y="282" text-anchor="middle" font-weight="700" font-size="23" fill="#24539b">实现：编写离线队列</text>
+    <!-- A pair of hand-drawn arrows marks two independent assignments. -->
+    <g stroke="#24426c" stroke-width="3.7" fill="none">
+      <path d="M551 87 Q518 69 481 92 M491 75 L480 93 L501 96"/>
+      <path d="M607 87 Q646 68 679 92 M668 75 L680 93 L659 96"/>
+    </g>
+    <g transform="translate(510 123) rotate(-3 70 45)" stroke="#22395b" stroke-width="4" fill="#fff">
+      <path d="M15 75 Q-2 66 7 44 Q1 27 20 21 Q24 2 44 7 Q56 -5 70 6 Q86 -6 99 9 Q118 5 122 25 Q140 29 135 48 Q147 66 127 79 Q114 99 95 89 Q77 76 60 88 Q39 102 25 88Z"/>
+      <g fill="#1e3658" stroke="none">
+        <circle cx="49" cy="42" r="5.2"/><circle cx="93" cy="42" r="5.2"/>
+      </g>
+      <path d="M64 53 Q70 61 78 53" fill="none"/>
+      <path d="M29 56 H37 M105 56 H113" stroke="#efae9e" stroke-width="4.6"/>
+      <path d="M90 82 L120 52 L133 65 L101 95 L85 99Z" fill="#ffdc80" stroke-width="3.3"/>
+      <path d="M117 56 L129 68 M91 84 L99 93" fill="none" stroke-width="3"/>
+      <path d="M85 99 L89 91 L94 97Z" fill="#22395b" stroke-width="2"/>
+    </g>
+    <text x="580" y="264" font-size="24" font-weight="700" text-anchor="middle">巡点项目</text>
+    <path d="M527 276 Q582 271 634 276" fill="none" stroke="#e8b84c" stroke-width="3.8"/>
+    <!-- The right page: a text-only HTTP request, not a local tool call. -->
+    <path d="M713 39 Q929 42 1127 43 L1129 316 Q900 319 712 315Z" fill="#cce9e2"/>
+    <path d="M704 30 Q907 34 1120 33 L1118 306 Q915 312 704 305Z" fill="#fff" stroke="#243d61" stroke-width="3.3"/>
+    <path d="M950 17 L1030 24 L1028 46 L948 39Z" fill="#ffdb7b" opacity=".82"/>
+    <g transform="translate(727 61) rotate(4 50 37)" stroke="#233d60" stroke-width="3.3">
+      <path d="M19 65 Q4 64 5 49 Q4 37 18 33 Q17 16 34 15 Q46 -3 66 10 Q80 7 86 26 Q107 28 106 46 Q107 65 87 65 H61 L45 78 L46 65Z" fill="#d9f5ea"/>
+      <path d="M32 37 Q54 35 80 37 M33 49 H67" fill="none" stroke="#167968" stroke-width="4"/>
+    </g>
+    <text x="853" y="91" font-size="29" font-weight="700" fill="#106e5b">网页 API</text>
+    <text x="853" y="128" font-size="21">网页 API → 添加接口</text>
+    <path d="M729 155 Q918 152 1094 156" stroke="#add6cc" fill="none" stroke-width="2.5" stroke-dasharray="5 8"/>
+    <g fill="none" stroke="#177961" stroke-width="3.4">
+      <path d="M736 183 L743 191 L758 173 M736 223 L743 231 L758 213"/>
+    </g>
+    <text x="778" y="191" font-size="23">核对地址，选择模型</text>
+    <text x="778" y="231" font-size="23">测试连接，保存接口</text>
+    <path d="M742 255 Q927 252 1081 256 L1081 292 L742 291Z" fill="#d9f5ea"/>
+    <text x="912" y="282" text-anchor="middle" font-weight="700" font-size="23" fill="#11634f">审查：核对同步规则</text>
+  </g>
+</svg>

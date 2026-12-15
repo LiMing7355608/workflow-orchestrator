@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="350" viewBox="0 0 1160 350" role="img" aria-labelledby="title desc">
+  <title id="title">巡点中断排查：文件写完了，回执没到怎么办？</title>
+  <desc id="desc">补传队列与模拟接口共同影响同一回放任务。先查看操作回执、文件差异和提交；证据不足时停下来核对，确认影响后才能决定是否重跑。</desc>
+  <defs>
+    <linearGradient id="sheet" x2="1" y2=".55"><stop stop-color="#f9fcff"/><stop offset="1" stop-color="#edf4ff"/></linearGradient>
+    <pattern id="paper" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r="1.15" fill="#dce5f4"/></pattern>
+    <g id="arrow" stroke="#3868af" stroke-width="4" fill="none"><path d="M0 3Q30 -4 60 1M47 -10L61 1 47 12"/></g>
+  </defs>
+  <rect width="1160" height="350" rx="26" fill="url(#sheet)"/>
+  <rect width="1160" height="350" rx="26" fill="url(#paper)"/>
+  <g font-family="Segoe UI,Arial,Microsoft YaHei,Noto Sans CJK SC,sans-serif" fill="#1d3050" font-size="24" font-weight="600" stroke-linejoin="round" stroke-linecap="round">
+    <text x="44" y="50" font-size="30">文件写完了，回执没到怎么办？</text>
+    <path d="M255 61Q350 56 468 62" fill="none" stroke="#709cec" stroke-width="4"/>
+    <text x="1118" y="48" text-anchor="end" font-size="22" fill="#46648c">巡点 · 中断排查示例</text>
+    <!-- Two blockers, one shared descendant. -->
+    <g transform="translate(35 95)">
+      <path d="M6 4Q86 0 149 4L150 58 5 60Z M5 93L148 92 149 147 4 146Z" fill="#fae7e1"/>
+      <path d="M1 1Q72 -3 144 0L143 52 0 55Z M1 87Q91 85 144 88L145 139 0 141Z" fill="#fffaf8" stroke="#ab4555" stroke-width="3"/>
+      <g stroke="#ab4555" stroke-width="4" fill="none"><path d="M14 18v17m8-17v17M14 105v17m8-17v17"/></g>
+      <text x="35" y="35" fill="#a03e50" font-size="23">补传队列</text>
+      <text x="35" y="122" fill="#a03e50" font-size="23">模拟接口</text>
+      <path d="M145 27Q184 27 183 39L183 103Q184 113 145 113M183 70H220M209 60l12 10 -12 10" fill="none" stroke="#3b6ab0" stroke-width="3.5"/>
+      <circle cx="183" cy="70" r="5" fill="#3b6ab0"/>
+      <g transform="translate(228 39) rotate(3 50 37)">
+        <path d="M0 3Q45 -1 101 1L99 64 1 63Z" fill="#fff" stroke="#243759" stroke-width="3"/>
+        <text x="50" y="40" text-anchor="middle">回放</text>
+      </g>
+    </g>
+    <use href="#arrow" x="378" y="164"/>
+    <!-- A magnifier is over the differences, not over the text. -->
+    <g transform="translate(465 83) rotate(-3 112 83)">
+      <path d="M8 8H228V173H8Z" fill="#d4e4fa"/>
+      <path d="M2 0L221 1 219 166 0 165Z" fill="#fffdf6" stroke="#253b5f" stroke-width="3"/>
+      <path d="M61 -7L155 -12 158 8 64 14Z" fill="#ffd477" opacity=".8"/>
+      <g fill="none" stroke="#b6cae6" stroke-width="2"><path d="M12 61H203M13 109H202"/></g>
+      <path d="M17 32h18v17H17ZM17 79h18v17H17ZM17 127h18v17H17Z" stroke="#3565a8" stroke-width="2.8" fill="#eef4ff"/>
+      <text x="49" y="50" font-size="23">操作回执</text>
+      <text x="49" y="97" font-size="23">文件差异</text>
+      <text x="49" y="145" font-size="23">本轮提交</text>
+    </g>
+    <g transform="translate(676 173) rotate(-5)">
+      <circle r="43" fill="#e4f2ff" stroke="#243759" stroke-width="4"/>
+      <path d="M31 31L68 72" stroke="#253b5f" stroke-width="14"/>
+      <path d="M31 31L68 72" stroke="#f8c258" stroke-width="7"/>
+      <path d="M-27 -9Q-24 -23 -10 -26" fill="none" stroke="#fff" stroke-width="6"/>
+      <path d="M-15 -14H13M-14 0H25M-15 14H7" stroke="#436da7" stroke-width="3.5"/>
+    </g>
+    <path d="M733 170H755Q766 170 766 159V126Q766 115 777 115H804M766 161V204Q766 215 777 215H804M792 104L805 115 792 126M792 204L805 215 792 226" fill="none" stroke="#3b6ab0" stroke-width="3.5"/>
+    <g transform="translate(816 81)">
+      <path d="M0 1Q160 -2 298 1L297 71 1 70Z" fill="#fff5d8" stroke="#a7661e" stroke-width="2.8"/>
+      <path d="M0 101Q172 103 299 100L298 170 1 171Z" fill="#e5f6ef" stroke="#187761" stroke-width="2.8"/>
+      <path d="M24 23v25m11-25v25" fill="none" stroke="#935712" stroke-width="6"/>
+      <path d="M18 135l9 10 17-21" fill="none" stroke="#187761" stroke-width="4.5"/>
+      <text x="57" y="44" font-size="23" fill="#80501c">还不确定？先停手</text>
+      <text x="57" y="144" font-size="23" fill="#14644f">已查清？再看影响</text>
+    </g>
+    <g text-anchor="middle" font-size="25">
+      <text x="199" y="288">找共同影响</text>
+      <text x="592" y="288">查已有产物</text>
+      <text x="966" y="288">决定是否重跑</text>
+    </g>
+    <g text-anchor="middle" fill="#455e83" font-size="21">
+      <text x="199" y="322">同一项回放只计一次</text>
+      <text x="592" y="322">没有回执不等于没写文件</text>
+      <text x="966" y="322">查看预览不会执行任务</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="342" viewBox="0 0 1040 342" role="img" aria-labelledby="title desc">
+  <title id="title">工作台地图：从问题到可以复验的交付</title>
+  <desc id="desc">冰蓝手绘图。左侧从规格访谈到任务图，右侧从事件回传到人工验收。蓝色箭头表示过程，脚注提醒确认和审批由人完成。</desc>
+  <defs>
+    <pattern id="dots" width="21" height="21" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.05" fill="#d2ddef"/></pattern>
+    <marker id="tip" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto"><path d="M1 1l6 3-6 4" fill="none" stroke="#3e63a0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>
+  </defs>
+  <rect width="1040" height="342" rx="27" fill="#f4f7fc"/>
+  <rect width="1040" height="342" rx="27" fill="url(#dots)"/>
+  <g font-family="system-ui, 'Microsoft YaHei','PingFang SC',sans-serif" fill="#203654">
+    <text x="44" y="59" font-size="28" font-weight="700">从一个问题，到一份可复验的交付</text>
+    <path d="M43 73q134 7 284-1m-233 8q112 2 192-2" fill="none" stroke="#7696cb" stroke-width="3" stroke-linecap="round" opacity=".75"/>
+    <text x="960" y="57" text-anchor="end" fill="#466895" font-size="16" font-weight="650" letter-spacing="2">WORKBENCH · 01</text>
+    <g stroke="#3e63a0" stroke-width="2.5" fill="none" marker-end="url(#tip)" stroke-linecap="round">
+      <path d="M247 197q17-3 40 0"/><path d="M494 197q15 4 39-1"/><path d="M741 196q17-4 39 0"/>
+    </g>
+    <g stroke="#334d74" stroke-width="2.2" stroke-linejoin="round">
+      <path d="M44 112q101-4 202 0l-2 156-199-1Z" fill="#e9f0fd"/>
+      <path d="M291 113q100 3 202-1l1 154-203 1Z" fill="#fdf7e8"/>
+      <path d="M539 111q95 3 199 0l2 156-201 1Z" fill="#e8f4f1"/>
+      <path d="M786 112q107-4 211 1l-3 154-207 1Z" fill="#f5ecf5"/>
+    </g>
+    <g fill="#3c5b83" font-size="15" font-weight="700"><text x="63" y="140">01</text><text x="311" y="140">02</text><text x="559" y="140">03</text><text x="806" y="140">04</text></g>
+    <g fill="none" stroke="#33547d" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M204 129h18v14h-10l-6 5 1-5h-3zM209 134h8m-8 4h5"/>
+      <path d="M450 129v15m0-7h12v7m-12-7h-12v7M435 146h6v6h-6zm12 0h6v6h-6zm12 0h6v6h-6z"/>
+      <path d="M687 143h9l3-8 5 15 3-7h7"/>
+      <path d="M951 130h17v21h-17zm4 10 3 3 6-7"/>
+    </g>
+    <g font-size="26" font-weight="750"><text x="63" y="189">先定需求</text><text x="311" y="189">再拆任务</text><text x="559" y="189">运行查证</text><text x="806" y="189">对版交付</text></g>
+    <g font-size="18" fill="#3e5675">
+      <text x="63" y="223">规格 · 会议 · 裁决</text><text x="63" y="249">把验收条件先写清</text>
+      <text x="311" y="223">草案 · 图 · 角色</text><text x="311" y="249">确认后才派发</text>
+      <text x="559" y="223">监控 · 事件 · 恢复</text><text x="559" y="249">分清在等与在跑</text>
+      <text x="806" y="223">提交 · 凭证 · 审批</text><text x="806" y="249">旧结果不替新版本</text>
+    </g>
+    <path d="M45 297q28 2 55-1" fill="none" stroke="#7398c5" stroke-width="3" stroke-linecap="round"/>
+    <text x="115" y="306" font-size="17" fill="#344c6e">人决定何时开工、如何验收。Agent 的回复不是交付凭证。</text>
+  </g>
+</svg>
