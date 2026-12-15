@@ -5,6 +5,7 @@ import './new-run-intake.css';
 import { composeRunGoal, readRunSpec } from '../lib/run-spec';
 import {
   ArrowRight,
+  ChevronRight,
   Circle,
   CircleCheck,
   Bot,
@@ -126,7 +127,7 @@ function AttachmentCard({
       </span>
 
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[11px] font-medium text-ink">
+        <p className="truncate text-[11px] font-medium text-ink" title={item.file.name}>
           {item.file.name}
         </p>
         <p className="text-[10px] text-passive">
@@ -144,6 +145,13 @@ function AttachmentCard({
       </button>
     </div>
   );
+}
+
+function IntakeSummary({ title, hint }: { title: string; hint?: string }) {
+  return <summary>
+    <span>{title}{hint && <small>{hint}</small>}</span>
+    <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
+  </summary>;
 }
 
 function AgentSelect({
@@ -568,12 +576,12 @@ export function NewRunPage() {
       <div className="new-run-grid mt-6">
         <div className="min-w-0 space-y-3">
         <Card className="overflow-hidden" data-new-run-goal="">
-          <div className="flex items-center gap-2 border-b border-line px-5 py-3">
-            <Sparkles className="h-4 w-4 text-accent" strokeWidth={1.8} />
-            <span className="text-[12px] font-medium text-ink">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3">
+            <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-ink">
+              <Sparkles aria-hidden="true" className="size-4 shrink-0 text-accent" strokeWidth={1.8} />
               {fromMeeting ? '会议设计规格' : '描述你的产品与本期目标'}
             </span>
-            <div className="ml-auto">
+            <div className="empty:hidden">
               {fromMeeting ? <Link className="text-xs text-accent hover:underline" to={'/meetings/' + encodeURIComponent(fromMeeting) + '?tab=review'}>返回会议方案</Link> : templateId ? null : <Segmented
                 ariaLabel="规格输入方式"
                 value={mode}
@@ -614,7 +622,7 @@ export function NewRunPage() {
 
             {!fromMeeting && !interviewId && !interviewBusy && <>
             {attachments.length > 0 ? (
-              <div className="mt-3 grid grid-cols-2 gap-2 max-[700px]:grid-cols-1">
+              <div className="new-run-attachments mt-3 grid gap-2">
                 {attachments.map((item) => (
                   <AttachmentCard
                     key={item.id}
@@ -648,9 +656,9 @@ export function NewRunPage() {
                   ? '正在读取规格文件…'
                   : mode === 'interview' && attachments.length > 0
                     ? '已添加的文件用于「直接使用规格」，不会发送到访谈。'
-                    : '拖入规格即可直接创建，无需重复填写描述'}</span>
+                    : '拖入规格文件即可切换为「直接使用规格」'}</span>
                 <span className="text-passive">
-                  · 支持 UTF-8 .md / .txt（单份最多 96 KiB）
+                  UTF-8 .md / .txt · 最多 6 个，每个不超过 96 KiB
                 </span>
               </div>
             </div>
@@ -661,7 +669,7 @@ export function NewRunPage() {
             ) : null}
 
             {submitError ? (
-              <div className="mt-3 flex items-start gap-2 rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-[11px] leading-5 text-danger">
+              <div role="alert" className="mt-3 flex items-start gap-2 rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-[11px] leading-5 text-danger">
                 <Info
                   className="mt-0.5 h-3.5 w-3.5 shrink-0"
                   strokeWidth={1.8}
@@ -671,7 +679,7 @@ export function NewRunPage() {
             ) : null}
           </div>
 
-          <div className="flex items-center justify-between gap-3 border-t border-line px-5 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
             <div className="flex items-center gap-2">
               <input
                 ref={fileInputRef}
@@ -692,9 +700,6 @@ export function NewRunPage() {
                 <Paperclip className="h-3.5 w-3.5" strokeWidth={1.8} />
                 添加规格文件
               </Button>
-              <span className="text-[10px] text-passive max-[700px]:hidden">
-                最多 6 个，单个不超过 96 KiB
-              </span>
             </div>
             <span className="text-[10px] tabular-nums text-passive">
               {text.length} 字符
@@ -721,7 +726,7 @@ export function NewRunPage() {
                       setWorkspaceRoot(event.target.value);
                       setSubmitError(null);
                     }}
-                    placeholder="D:\projects\calculator"
+                    placeholder="D:\projects\inspection"
                     id={workspaceInput} required data-new-run-destination=""
                     aria-invalid={Boolean(trimmedWorkspaceRoot && workspaceRootError)}
                     aria-describedby={`${workspaceInput}-hint`}
@@ -787,7 +792,7 @@ export function NewRunPage() {
             locating={Boolean(interviewId)}
             busy={interviewBusy}
             canStart={Boolean(!readingFiles && text.trim() && designerId && !workspaceRootError && !preflightBlocked)}
-            settings={<details className="new-run-disclosure"><summary>访谈模型 <small>{designer?.label??'未配置'}</small></summary><div className="mt-3 grid gap-3 sm:grid-cols-2">
+            settings={<details className="new-run-disclosure"><IntakeSummary title="访谈模型" hint={designer?.label ?? '未配置'} /><div className="new-run-designer mt-3 grid gap-3">
               <label className="space-y-1.5 text-[12px] font-medium text-muted">
                 <span>设计 Agent</span>
                 <RoundedSelect value={designerId} onChange={(event) => choose('design', event.target.value)}
@@ -812,7 +817,7 @@ export function NewRunPage() {
         </div>
 
         <div className="space-y-3">
-      {!fromMeeting && !interviewId && <details className="new-run-disclosure" data-new-run-templates="" open={templateId ? true : undefined}><summary>复用工作流模板 <small>{template?.name ?? '可选'}</small></summary><div className="p-4">
+      {!fromMeeting && !interviewId && <details className="new-run-disclosure" data-new-run-templates="" open={templateId ? true : undefined}><IntakeSummary title="复用工作流模板" hint={template?.name ?? '可选'} /><div className="pt-3">
         <label className="block text-sm font-semibold text-ink">
           工作流模板
           <RoundedSelect value={templateId ?? ''} onChange={(event) => chooseTemplate(event.target.value)}
@@ -859,7 +864,7 @@ export function NewRunPage() {
                 </li>;
               })}
             </ul>
-            <details className="new-run-disclosure" data-new-run-models=""><summary>调整角色与模型</summary><div className="mt-3 space-y-3">
+            <details className="new-run-disclosure" data-new-run-models=""><IntakeSummary title="调整角色与模型" /><div className="mt-3 space-y-3">
               <AgentSelect
                 label="编排器"
                 hint="拆解任务图"
@@ -912,7 +917,7 @@ export function NewRunPage() {
               <li>{template || trial || reviewPlan || caseEnabled?'派发前确认':'不经人工确认'}</li>
               {caseEnabled&&<li>{caseDrafts.length} 项验收用例</li>}
             </ul>
-            <details className="new-run-disclosure" data-new-run-settings=""><summary>调整拆解、并行与验收</summary><div className="mt-4 space-y-4">
+            <details className="new-run-disclosure" data-new-run-settings=""><IntakeSummary title="调整拆解、并行与验收" /><div className="mt-4 space-y-4">
               {!templateId && <Field label="分解粒度" hint="规划偏好，不固定任务数量">
                 <Segmented
                   options={granularityOptions}
@@ -934,7 +939,7 @@ export function NewRunPage() {
               </Field>
 
               <details className="new-run-parallel-advanced" data-new-run-parallel-advanced>
-                <summary>高并行选项{advancedParallel?' · 已选 '+parallelism:''}</summary>
+                <IntakeSummary title="高并行选项" hint={advancedParallel ? '已选 ' + parallelism : undefined} />
                 <div className="mt-2">
                   <Segmented options={parallelismOptions.filter(option=>Number(option.value)>8)} value={parallelism}
                     onChange={setParallelism} ariaLabel="高并行上限" fill />

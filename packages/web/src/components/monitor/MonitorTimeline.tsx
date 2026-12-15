@@ -8,7 +8,7 @@ import type { WorkflowNode } from '../../types/workflow';
 import { modelLabel } from '../agents/AgentModelField';
 import { MonitorStatus } from './MonitorStatus';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
-import { brandOf, monitorStatus, type MonitorAgent, type MonitorState } from './monitor-data';
+import { brandOf, callLabel, callState, monitorStatus, type MonitorAgent, type MonitorState } from './monitor-data';
 
 interface Span {
   id: string;
@@ -24,15 +24,34 @@ interface Span {
   nodeId?: string;
 }
 
-interface Plotted extends Span {
-  left: number;
-  width: number;
-}
+type Plotted = Span & ReturnType<typeof timelinePlacement>;
 
 const steps = [2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 43200, 86400, 172800, 604800];
-const spanLabel = (span: Span) => span.call?.skipped ? '已跳过' :
-  span.call?.queue && span.call.status === 'running' ? span.call.queue.reason === 'model' ? '等待模型名额' : '等待全局名额' :
-  span.state === 'completed' ? '已返回' : span.state === 'waiting' ? (span.current ? '等待审批' : '审批等待已结束') : monitorStatus[span.state];
+const spanLabel = (span: Span) => span.call ? callLabel(span.call) :
+  span.state === 'waiting' ? (span.current ? '等待审批' : '审批等待已结束') : monitorStatus[span.state];
+
+// Pack the actual 24px hit boxes, not just the painted intervals. A short
+// call keeps its true position inside the target, even at either boundary.
+export function timelinePlacement(from: number, to: number, trackWidth: number, instant: boolean) {
+  const unit = 100 / Math.max(1, trackWidth);
+  const ink = Math.min(100, instant ? 8 * unit : Math.max(5 * unit, to - from));
+  const origin = Math.max(0, Math.min(100 - ink, instant ? from - ink / 2 : from));
+  const width = Math.min(100, Math.max(24 * unit, ink));
+  const left = Math.max(0, Math.min(100 - width, origin - (width - ink) / 2));
+  return { left, width, inkPixels: ink / unit, inkLeft: (origin - left) * 100 / width, inkWidth: ink * 100 / width };
+}
+
+// End labels sit inside the axis. Keep the full grid even when some
+// intermediate labels must be suppressed to avoid collisions.
+export function timelineTickLabels(count: number, trackWidth: number, dated: boolean) {
+  const labels = new Set([0, count - 1]);
+  const spacing = trackWidth / Math.max(1, count - 1);
+  const labelWidth = dated ? 108 : 66;
+  const step = Math.max(1, Math.ceil(labelWidth / spacing));
+  const inset = Math.ceil(1.5 * labelWidth / spacing);
+  for (let i = inset; i < count - inset; i += step) labels.add(i);
+  return labels;
+}
 
 function spanDuration(span: Span) {
   return span.unknownEnd ? '时长未记录' : formatDuration(Math.max(0, span.end - span.start));
@@ -60,7 +79,7 @@ function timelineLanes(agents: MonitorAgent[], nodes: WorkflowNode[], now: numbe
     id: agent.id, label: agent.label, model: agent.model, brand: agent.brand, state: agent.state,
     spans: agent.calls.map<Span>((call) => ({
       id: call.id, title: call.title,
-      state: call.skipped ? 'interrupted' : call.status === 'running' && call.queue ? 'waiting' : call.status,
+      state: callState(call),
       current: !call.skipped && call.status === 'running', call,
       start: Date.parse(call.status === 'running' && call.queue && !call.skipped ? call.queue.queuedAt : call.startedAt),
       end: call.finishedAt ? Date.parse(call.finishedAt) : !call.skipped && call.status === 'running' ? now : Date.parse(call.startedAt),
@@ -119,6 +138,8 @@ export function MonitorTimeline({ agents, nodes = [], now, live = false, availab
   const [limit, setLimit] = useState(12);
   const [hover, setHover] = useState<{ span: Span; x: number; y: number; above: boolean }>();
   const scroll = useRef<HTMLDivElement>(null);
+  const axis = useRef<HTMLDivElement>(null);
+  const [trackWidth, setTrackWidth] = useState(640);
   const tooltipId = useId();
   const allLanes = timelineLanes(agents, nodes, now);
   const members = focusAgent ? allLanes.filter(lane => lane.id === focusAgent) : allLanes;
@@ -137,6 +158,15 @@ export function MonitorTimeline({ agents, nodes = [], now, live = false, availab
   const selection = lanes.flatMap(lane => lane.spans.map(span => ({ span, lane })))
     .find(({ span }) => span.id === (localSelection ?? picked));
   const spans = lanes.flatMap((lane) => lane.spans);
+  const hasChart = spans.length > 0 && view === 'chart';
+  useEffect(() => {
+    if (!hasChart || !axis.current) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry?.contentRect.width) setTrackWidth(Math.floor(entry.contentRect.width));
+    });
+    observer.observe(axis.current);
+    return () => observer.disconnect();
+  }, [hasChart]);
   const runningCount = spans.filter((span) => span.current && span.state === 'running').length;
   const queuedCount = spans.filter((span) => span.current && span.state === 'waiting' && span.call?.queue).length;
   const returnedCount = spans.filter((span) => span.call && span.state === 'completed').length;
@@ -148,6 +178,9 @@ export function MonitorTimeline({ agents, nodes = [], now, live = false, availab
   const end = Math.ceil((last + step / 8) / step) * step;
   const scale = (at: number) => (at - start) / (end - start) * 100;
   const ticks = Array.from({ length: Math.round((end - start) / step) + 1 }, (_, index) => start + index * step);
+
+  const dated = end - start >= 86_400_000;
+  const labels = timelineTickLabels(ticks.length, trackWidth, dated);
 
   // Only materialize/sort the event list when the user chooses it; the chart keeps its original render path.
   const events = view === 'list' ? lanes.flatMap((lane) => lane.spans
@@ -222,22 +255,22 @@ export function MonitorTimeline({ agents, nodes = [], now, live = false, availab
       </li>)}</ol>
       {events.length > limit && <button type="button" className="monitor-more-events" onClick={() => setLimit((value) => value + 12)}>显示更多记录（还有 {events.length - limit} 条）</button>}
     </div>}
-    {spans.length > 0 && view === 'chart' && <div ref={scroll} className="monitor-chart-scroll" tabIndex={0} role="region" aria-label="调用时间泳道"
+    {hasChart && <div ref={scroll} className="monitor-chart-scroll" tabIndex={0} role="region" aria-label="调用时间泳道"
       onScroll={() => setHover(undefined)}>
       <div className="monitor-chart" style={{ width: (zoom * 100) + '%' }}>
         <div className="monitor-chart-row monitor-time-scale">
           <span className="monitor-lane-caption">成员 · 时间</span>
-          <div className="monitor-track">
-            {ticks.map((tick, index) => <time key={tick} dateTime={new Date(tick).toISOString()}
+          <div className="monitor-track" ref={axis}>
+            {ticks.map((tick, index) => labels.has(index) && <time title={tooltipTime(tick)} key={tick} dateTime={new Date(tick).toISOString()}
               data-edge={index === 0 ? 'start' : index === ticks.length - 1 ? 'end' : 'none'} style={{ left: scale(tick) + '%' }}>
-              {end - start >= 86_400_000 ? dateTicks.format(tick) : formatClock(new Date(tick).toISOString())}
+              {dated ? dateTicks.format(tick) : formatClock(new Date(tick).toISOString())}
             </time>)}
           </div>
         </div>
         {lanes.map((lane) => {
           const plotted = lane.spans.map((span) => {
             const left = scale(Math.max(visibleStart, span.start));
-            return { ...span, left, width: Math.min(100 - left, Math.max(.85, scale(span.end) - left)) };
+            return { ...span, ...timelinePlacement(left, scale(span.end), trackWidth, span.end === span.start) };
           });
           return <div className="monitor-chart-row" key={lane.id} data-brand={lane.brand}>
             <div className="monitor-lane-label">
@@ -258,7 +291,9 @@ export function MonitorTimeline({ agents, nodes = [], now, live = false, availab
                   onFocus={() => { setHover(undefined); selectSpan(span.id); }} onBlur={() => setHover(undefined)}
                   onKeyDown={(event) => { if (event.key === 'Escape') setHover(undefined); }}
                   onClick={() => openSpan(span)}>
-                  {span.width >= 9 && <span>{span.width >= 24 ? spanLabel(span) + ' · ' : ''}{span.title}</span>}
+                  <span className="monitor-span-mark" aria-hidden="true" style={{ left: span.inkLeft + '%', width: span.inkWidth + '%' }}>
+                    {span.inkPixels >= 64 && <span>{span.inkPixels >= 152 ? spanLabel(span) + ' · ' : ''}{span.title}</span>}
+                  </span>
                 </button>)}
               </div>)}
             </div>
@@ -271,7 +306,7 @@ export function MonitorTimeline({ agents, nodes = [], now, live = false, availab
       <dl><div><dt>开始</dt><dd>{tooltipTime(selection.span.start)}</dd></div>
         <div><dt>{selection.span.current ? '截至当前' : '结束'}</dt><dd>{selection.span.unknownEnd ? '未记录' : tooltipTime(selection.span.end)}</dd></div>
         <div><dt>{spanLabel(selection.span)}</dt><dd>{spanDuration(selection.span)}</dd></div></dl>
-      <button type="button" onClick={() => openDetail(selection.span)}>{selection.span.call ? '查看调用日志' : '查看节点详情'} <MoveRight aria-hidden="true" /></button>
+      {(selection.span.call || onNode) && <button type="button" onClick={() => openDetail(selection.span)}>{selection.span.call ? '查看调用日志' : '查看节点详情'} <MoveRight aria-hidden="true" /></button>}
     </div>}
     {availability === 'ready' && !spans.length && <p className="monitor-empty">{valid.length > 0 ? '最近 15 分钟没有记录，切换到完整时间范围查看历史。' : focusAgent ? '这位成员暂无可用的时间记录' : 'Agent 开始执行后显示时间记录'}</p>}
     {hover && hovered && createPortal(<div id={tooltipId} role="tooltip" className="monitor-tooltip" data-above={hover.above}

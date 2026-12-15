@@ -1,6 +1,6 @@
 import { RoundedSelect } from '../ui/RoundedSelect';
 import { providerPresets, settingsForPreset } from '../../lib/provider-presets';
-import { KeyRound, Radio, Plus, ExternalLink } from 'lucide-react';
+import { ChevronRight, KeyRound, Radio, Plus, ExternalLink } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import './model-provider-settings.css';
 import { checkModelProvider, discoverModelProvider, fetchModelProviders, removeModelProvider, saveModelProvider, setAgentEnabled } from '../../lib/api';
@@ -46,8 +46,20 @@ export function ModelProviderPanel() {
   const testHint = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const originRef = useRef<HTMLButtonElement>(null);
+  const rowRef = useRef<HTMLButtonElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const [returnTarget, setReturnTarget] = useState<{ id?: string }>();
   const editorOpen = Boolean(form);
   useEffect(() => { if (editorOpen) nameRef.current?.focus(); },[editorOpen]);
+  // Form and list never coexist. Wait for the new row to mount and become
+  // enabled, without stealing focus if the user has moved on during a save.
+  useEffect(() => {
+    if (!returnTarget || editorOpen || loading || pending) return;
+    if (document.activeElement === document.body) {
+      (rowRef.current ?? retryRef.current ?? originRef.current)?.focus();
+    }
+    setReturnTarget(undefined);
+  }, [returnTarget, editorOpen, loading, pending]);
   const original = profiles.find((item) => item.id === form?.id);
   const sameService = original?.baseUrl === form?.baseUrl && original?.protocol === form?.protocol;
   const hasSavedKey = original?.hasKey && sameService && !original.keyUnavailable;
@@ -64,6 +76,12 @@ export function ModelProviderPanel() {
     setDeleting(undefined);
     setDirectory(undefined);
     setChecked(undefined);
+    setError('');
+  }
+
+  function closeEditor() {
+    setReturnTarget({ id: form?.id });
+    setForm(undefined);
     setError('');
   }
 
@@ -99,8 +117,7 @@ export function ModelProviderPanel() {
         if (settings.reasoning && !settings.reasoning.levels.length) throw new Error('请填写服务商支持的思考档位。');
         await saveModelProvider(settings);
         setSavedNotice('已保存「' + settings.label + '」的接口设置。');
-        setForm(undefined);
-        requestAnimationFrame(() => originRef.current?.focus());
+        closeEditor();
       } else if (settings && kind === 'read') {
         setDirectory(await discoverModelProvider(settings));
         return;
@@ -141,14 +158,14 @@ export function ModelProviderPanel() {
       </Button>} />
     {savedNotice && <div className="tooling-confirmation"><Notice tone="success">{savedNotice}</Notice></div>}
     {!form && (loading && !profiles.length ? <Notice tone="loading">正在读取接口…</Notice>
-      : source !== 'live' ? <Notice tone="error">接口列表暂不可读。 <button type="button" className="underline" onClick={reload}>重试</button></Notice>
+      : source !== 'live' ? <Notice tone="error">接口列表暂不可读。 <Button ref={retryRef} size="sm" variant="ghost" onClick={reload}>重试</Button></Notice>
       : !profiles.length ? <EmptyState icon={Radio} title="还没有模型接口"
         description="添加接口后，即可选择默认模型。" className="py-8" />
       : <ul className="provider-list" aria-label="已保存的模型接口">{profiles.map(profile =>
         <li key={profile.id} className="provider-row">
           <span className="provider-glyph" aria-hidden="true"><Radio className="size-4" /></span>
           <div className="min-w-0">
-            <p className="break-words text-sm font-semibold">{profile.label}</p>
+            <p className="[overflow-wrap:anywhere] text-sm font-semibold">{profile.label}</p>
             <p className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs text-muted">
               <span className="[overflow-wrap:anywhere]">{profile.model || '未选默认模型'}</span>
               <span className="min-w-0 truncate" title={profile.baseUrl}>{providerHost(profile.baseUrl)}</span>
@@ -164,7 +181,8 @@ export function ModelProviderPanel() {
                   label={(profile.enabled ? '停用接口 ' : '启用接口 ') + profile.label}
                   onChange={next => void toggleProvider(profile.id, next)} />
               : <span className="text-xs text-muted">启用状态未知</span>}
-            <Button type="button" variant="secondary" size="sm" disabled={pending} aria-label={`编辑 ${profile.label}`} onClick={() => edit(profile)}>编辑</Button>
+            <Button ref={returnTarget?.id === profile.id ? rowRef : undefined} type="button" variant="secondary" size="sm"
+              disabled={pending} aria-label={`编辑 ${profile.label}`} onClick={() => edit(profile)}>编辑</Button>
             <Button type="button" variant="ghost" size="sm" disabled={pending} aria-label={`移除 ${profile.label}`} onClick={() => { setError(''); setSavedNotice(''); setDeleting(profile); }}>移除</Button>
           </div>
         </li>)}</ul>)}
@@ -223,7 +241,7 @@ export function ModelProviderPanel() {
           </RoundedSelect></label> : directory ? <p className="provider-hint">接口未列出模型，可直接填写 ID。</p> : null}
       </fieldset>
       <details className="provider-advanced">
-        <summary className="cursor-pointer font-medium">高级参数</summary>
+        <summary className="cursor-pointer font-medium">高级参数<ChevronRight aria-hidden="true" className="size-4" /></summary>
         <fieldset disabled={pending} className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className={label}><span>单次时限（秒）</span><input className={field} type="number" min={30} max={900}
             value={form.timeoutSeconds ?? ''} placeholder="240" onChange={(event) =>
@@ -263,7 +281,7 @@ export function ModelProviderPanel() {
           <span id={testHint} className="text-[11px] text-muted">发送短请求，可能计费</span>
         </div>
         <div className="provider-footer-actions">
-          <Button type="button" variant="ghost" disabled={pending} onClick={() => {setForm(undefined); setError(''); requestAnimationFrame(() => originRef.current?.focus());}}>取消</Button>
+          <Button type="button" variant="ghost" disabled={pending} onClick={closeEditor}>取消</Button>
           <Button type="submit" disabled={pending}>{actionType === 'save' ? '正在保存…' : '保存接口'}</Button>
         </div>
       </div>

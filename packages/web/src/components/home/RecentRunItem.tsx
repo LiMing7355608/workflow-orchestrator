@@ -6,17 +6,10 @@ import type { WorkflowRunSummary } from '../../types/workflow';
 import { Progress } from '../ui/Progress';
 import { RunStatusBadge } from '../run/RunStatusBadge';
 
-function progressTone(
-  status: WorkflowRunSummary['status'],
-): 'blue' | 'green' | 'amber' {
-  if (status === 'completed') {
-    return 'green';
-  }
-  if (status === 'waiting_for_boss') {
-    return 'amber';
-  }
-  return 'blue';
-}
+const progressTones = {
+  running: 'blue', waiting_for_boss: 'amber', completed: 'green',
+  failed: 'red', paused: 'neutral', draft: 'neutral',
+} as const satisfies Record<WorkflowRunSummary['status'], string>;
 
 export function RecentRunItem({ run, demo = false }: { run: WorkflowRunSummary; demo?: boolean }) {
   return (
@@ -35,7 +28,7 @@ export function RecentRunItem({ run, demo = false }: { run: WorkflowRunSummary; 
       <div className="workbench-progress">
         <Progress
           value={run.progress}
-          tone={progressTone(run.status)}
+          tone={run.recoveryIssue ? 'amber' : progressTones[run.status]}
           label={`${run.title} 进度`}
           className="flex-1"
         />
@@ -49,7 +42,7 @@ export function RecentRunItem({ run, demo = false }: { run: WorkflowRunSummary; 
       </time>
 
       <ChevronRight aria-hidden="true"
-        className="h-4 w-4 text-passive transition-colors group-hover:text-ink"
+        className="size-4 text-passive"
         strokeWidth={1.8}
       />
     </Link>

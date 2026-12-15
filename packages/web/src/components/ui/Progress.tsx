@@ -1,11 +1,13 @@
 import { cn } from '../../lib/cn';
 
-type ProgressTone = 'blue' | 'green' | 'amber';
+type ProgressTone = 'blue' | 'green' | 'amber' | 'red' | 'neutral';
 
 const fillStyles: Record<ProgressTone, string> = {
   blue: 'bg-accent',
   green: 'bg-success',
   amber: 'bg-warning',
+  red: 'bg-danger',
+  neutral: 'bg-passive',
 };
 
 interface ProgressProps {
@@ -31,7 +33,7 @@ export function Progress({
       aria-valuemax={100}
       aria-valuenow={clamped}
       className={cn(
-        'h-1.5 w-full overflow-hidden rounded-full bg-subtle',
+        'studio-progress h-1.5 w-full overflow-hidden rounded-full bg-subtle',
         className,
       )}
     >

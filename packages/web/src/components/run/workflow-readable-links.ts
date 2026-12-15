@@ -66,15 +66,25 @@ export function localChannels(edges: readonly Link[], pos: ReadonlyMap<string, P
     const i = index.get(a.y)!, j = index.get(b.y)!;
     if (j <= i+1) continue;
     const ax = a.x + width/2, bx = b.x + width/2, desired = (ax+bx)/2;
-    const spans = ys.slice(i+1,j).flatMap(y=>rows.get(y)!.map(p=>[p.x-20, p.x+width+20] as const)).sort((u,v)=>u[0]-v[0]);
-    let min=NaN,max=NaN,x=desired;
-    for(const [l,r] of spans) {
-      if (Number.isNaN(min) || l>max) {
-        if(min<desired && desired<max) break;
-        min=l; max=r;
-      } else max=Math.max(max,r);
+    // The standard 36px column gutter fits one route, but not two 20px
+    // exclusion zones. Reserve a centred lane there before going outside.
+    // Merge all intervening rows: an expanded sibling can still block it.
+    const spans = ys.slice(i+1,j).flatMap(y => rows.get(y)!.map(p => p.x)).sort((a,b) => a-b);
+    let x = spans[0]! - 20;
+    let right = spans[0]! + width;
+    function consider(candidate: number) {
+      if (Math.abs(candidate - desired) <= Math.abs(x - desired)) x = candidate;
     }
-    if (min<desired && desired<max) x=desired-min < max-desired ? min : max;
+    consider(Math.min(desired, x));
+    for (const left of spans.slice(1)) {
+      const gap = left - right;
+      if (gap >= 32) {
+        const margin = Math.min(20, gap / 2);
+        consider(Math.max(right + margin, Math.min(desired, left - margin)));
+      }
+      right = Math.max(right, left + width);
+    }
+    consider(Math.max(desired, right + 20));
     const top = a.y + (rows.get(a.y)!.some(n=>n.id===expanded) ? expandedHeight : height) + 17;
     result.set(e.id,{x,top,bottom:b.y-17});
   }

@@ -34,7 +34,10 @@
   font-size: 11px;
 }
 .monitor-insight-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
-.monitor-insight-stats > div { min-width: 0; padding-inline: .65rem; }
+.monitor-insight-stats > div {
+  min-width:0; padding-inline:.65rem; display:grid; grid-row:span 2;
+  grid-template-rows:subgrid;
+}
 .monitor-insight-stats > div:first-child { padding-inline-start: 0; }
 .monitor-insight-stats > div:last-child { padding-inline-end: 0; }
 .monitor-insight-stats > div + div { border-inline-start: 1px solid var(--color-line); }
@@ -76,4 +79,18 @@
 @media (forced-colors: active) {
   .monitor-insight-mix, .monitor-insight-track { outline:1px solid CanvasText; }
   .monitor-insight-mix > span, .monitor-insight-track > span { background:Highlight; forced-color-adjust:none; }
+}
+
+/* Keep both rows aligned within each card, including a narrow split pane. */
+@container (width < 860px) {
+  .monitor-insight-grid {grid-template-columns:minmax(0,1fr);}
+}
+@container (width < 420px) {
+  .monitor-insight-card {padding:.72rem;}
+  .monitor-insight-stats > div {padding-inline:.4rem;}
+  .monitor-insight-stats dt {align-items:flex-start; gap:.2rem;}
+  .monitor-insight-stats dd {font-size:clamp(15px,5cqw,20px);}
+}
+@container (width < 340px) {
+  .monitor-insight-stats dt svg {display:none;}
 }

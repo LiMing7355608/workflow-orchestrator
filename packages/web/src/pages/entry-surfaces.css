@@ -39,6 +39,7 @@
 
 /* Keep labels and records aligned as the desktop navigation rail is resized. */
 .record-list { container: records / inline-size; }
+.record-list a.record-columns:focus-visible { outline:2px solid var(--color-accent); outline-offset:-3px; }
 .record-columns {
   display:grid; align-items:center; gap:1rem; padding-inline:1.25rem 3.5rem;
   grid-template-columns:minmax(0,1fr) 6.5rem 6rem 9rem 4rem 6rem 1.25rem;

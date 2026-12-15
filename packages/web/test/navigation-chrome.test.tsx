@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { Sidebar, sidebarRuns, SidebarSession } from '../src/components/layout/Sidebar';
 import { seedRuns } from '../src/data/seed';
 import { Topbar } from '../src/components/layout/Topbar';
+import { WorkspaceShortcuts, useWorkspaceShortcuts } from '../src/components/layout/WorkspaceShortcuts';
+import { Button } from '../src/components/ui/Button';
 import { navigation, routeLabel, routeSection } from '../src/components/layout/navigation';
 
 // Rendering the sidebar to HTML does not measure its animated marker.
@@ -23,6 +25,7 @@ describe('application chrome', () => {
     ]);
     expect(new Set(navigation.flatMap(group => group.items.map(item => item.short))).size).toBe(7);
     expect(routeLabel('/deliveries')).toBe('交付档案');
+    expect(routeLabel('/settings')).toBe('网页 API');
     expect(routeSection('/new')).toBe('工作流程');
     expect(routeSection('/meetings/example')).toBe('工作流程');
     expect(routeSection('/agents')).toBe('管理');
@@ -58,6 +61,37 @@ describe('application chrome', () => {
     expect(desktop).toContain('aria-label="工作台"');
     expect(desktop).toContain('href="/"');
     expect(desktop).toContain('aria-label="新建运行"');
+  });
+
+  it('keeps one compact create action and names icon-only shortcuts', () => {
+    const top = (location: string) => renderToStaticMarkup(<StaticRouter location={location}>
+      <Topbar openShortcuts={() => {}} />
+    </StaticRouter>);
+    for (const route of ['/', '/runs', '/runs/', '/new']) {
+      expect(top(route)).not.toContain('href="/new"');
+      expect(top(route)).toContain('title="快速跳转 (Ctrl+K)"');
+    }
+    expect(top('/meetings')).toContain('href="/new"');
+    expect(renderToStaticMarkup(<Button size="icon" aria-label="关闭窗口" />)).toContain('title="关闭窗口"');
+    const hint = renderToStaticMarkup(<Button size="icon" aria-label="暂停" title="只暂停动画" />);
+    expect(hint).toContain('title="只暂停动画"');
+  });
+
+  it('shows the Enter destination separately from the selected route', () => {
+    function Palette() { return <WorkspaceShortcuts {...useWorkspaceShortcuts()} />; }
+    const html = renderToStaticMarkup(<StaticRouter location="/meetings"><Palette /></StaticRouter>);
+    expect(html.match(/data-quick-default=/g)).toHaveLength(1);
+    expect(html).toContain('首项：新建运行');
+    expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(html).not.toMatch(/data-quick-default="true"[^>]+aria-current="page"/);
+  });
+
+  it('limits only the visible badge and retains the real number of pending items', () => {
+    const html = renderToStaticMarkup(<StaticRouter>
+      <Sidebar runs={[]} openShortcuts={() => {}} openInbox={() => true} inboxCount={123} />
+    </StaticRouter>);
+    expect(html).toContain('aria-description="123 项待处理"');
+    expect(html).toContain('>99+<');
   });
 
   it('separates window pins from recent runs and omits stale or absent entries', () => {

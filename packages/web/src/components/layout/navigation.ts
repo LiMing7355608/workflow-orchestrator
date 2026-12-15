@@ -15,7 +15,7 @@ export const navigation = [
   ] },
   { label: '管理', items: [
     { to: '/agents', label: 'Agent 工作台', short: 'Agent', icon: Bot },
-    { to: '/settings', label: '模型设置', short: '模型', icon: SlidersHorizontal },
+    { to: '/settings', label: '网页 API', short: 'API', icon: SlidersHorizontal },
   ] },
 ];
 

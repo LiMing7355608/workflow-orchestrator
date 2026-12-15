@@ -36,6 +36,8 @@ describe('恢复工作台 · 只读呈现', () => {
   it('counts a join once, shows both causes and separates active branches from history', () => {
     const html = render(sample());
     expect(html).toContain('data-recovery-state="ready"');
+    expect(html).toContain('aria-label="查看影响 · 下游 2 项：first"');
+    expect(html).toContain('aria-label="查看影响 · 下游 1 项：gate"');
     expect(html.match(/data-recovery-blocker="/g)).toHaveLength(2);
     expect(html.match(/data-recovery-affected="/g)).toHaveLength(2);
     expect(html).toContain('data-recovery-affected="next" data-recovery-depth="direct"');

@@ -98,9 +98,7 @@
 .monitor-atlas .monitor-connection[data-aggregated=true] .monitor-link-base { stroke-dasharray: 5 3; }
 .monitor-map-legend [data-mark=group] { border-bottom-style: dashed; border-bottom-color: #64789b; }
 
-@container (max-width: 600px) {
-  .monitor-atlas .monitor-time-scale time[data-edge=none] { display: none; }
-}
+
 
 
 /* Keep the map a compact overview; let long records use the full content width. */

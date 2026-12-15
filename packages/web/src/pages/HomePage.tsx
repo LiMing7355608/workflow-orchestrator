@@ -1,4 +1,4 @@
-import { ArrowRight, History, Plus } from 'lucide-react';
+import { ArrowRight, History, Plus, UsersRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { RecentRunItem } from '../components/home/RecentRunItem';
 import { RunOverview } from '../components/home/RunOverview';
@@ -22,11 +22,15 @@ export function HomePage() {
       <PageHeading title="工作台"
         detail={<div className="flex flex-wrap items-center gap-2">
           <RunSourceNotice source={source} lastReadAt={lastReadAt} reload={reload} />
-          {hasData && <span className="text-xs">· 共 {runs.length} 个</span>}
+          {hasData && <span className="text-xs">· 共 {runs.length} 次运行</span>}
         </div>}
         actions={<>
-          <Link to="/meetings" className={buttonStyles({ variant: 'secondary' })}>会议协作</Link>
-          <Link to="/new" className={buttonStyles()}><Plus className="size-4" aria-hidden="true" />新建运行</Link>
+          <Link to="/meetings" className={buttonStyles({ variant: 'secondary' })}>
+            <UsersRound className="size-4" aria-hidden="true" />会议协作
+          </Link>
+          <Link to="/new" className={buttonStyles({ className: 'rail:hidden' })}>
+            <Plus className="size-4" aria-hidden="true" />新建运行
+          </Link>
         </>} />
 
       {hasData && <>

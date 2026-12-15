@@ -1,6 +1,6 @@
 import { buildRunPhases } from '../src/components/monitor/run-phases';
 import { expect, it } from 'vitest';
-import { buildAgents, buildTasks, deliveryNodes, summarizeMonitorFlow } from '../src/components/monitor/monitor-data';
+import { buildAgents, buildTasks, callState, monitorCalls, deliveryNodes, summarizeMonitorFlow } from '../src/components/monitor/monitor-data';
 import type { AgentInterval, PlanDraftView } from '../src/types/operations';
 import type { WorkflowNode, WorkflowRunDetail } from '../src/types/workflow';
 
@@ -88,4 +88,19 @@ it('displays a reserved node waiting for a model without masking terminal result
  const tasks=buildTasks({...run,nodes:[{...task,id:'a',status:'running'},{...task,id:'b',status:'failed'}]},null,new Set(['a','b']));
  expect(tasks[0]).toMatchObject({state:'waiting',statusLabel:'等待模型名额'});
  expect(tasks[1]?.state).toBe('failed');
+});
+
+it('binds waiting to the matching live task without counting queued time as model execution', () => {
+  const ticket = {runId:run.id,nodeId:task.id,agentId:task.agentId!,model:'test',reason:'total' as const,queuedAt:run.updatedAt};
+  const live: AgentInterval = {id:'live',role:'implement',agentId:task.agentId!,agentLabel:task.agent!,runId:run.id,runTitle:run.title,
+    nodeId:task.id,title:task.title,description:task.description,startedAt:run.updatedAt,status:'running'};
+  const list = [live,{...live,status:'completed' as const},{...live,agentId:'other'},{...live,nodeId:'other'},{...live,runId:'other'}];
+  const calls=monitorCalls(run.id,list,[ticket]);
+  expect(calls.map(callState)).toEqual(['waiting','completed','running','running','running']);
+  expect(live.queue).toBeUndefined();
+  const tasks=buildTasks({...run,nodes:[{...task,status:'running'}]},null,new Map([[task.id,'total']]));
+  expect(tasks[0]).toMatchObject({state:'waiting',statusLabel:'等待全局名额'});
+  expect(buildAgents(tasks,calls.slice(0,2))[0]).toMatchObject({state:'waiting',stageLabel:'等待全局名额'});
+  expect(buildAgents([],calls.slice(0,1))[0]).toMatchObject({state:'waiting',stageLabel:'等待全局名额'});
+  expect(buildAgents(tasks,[...calls.slice(0,1),calls[3]!])[0]?.state).toBe('running');
 });

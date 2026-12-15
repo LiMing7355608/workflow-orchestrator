@@ -5,7 +5,7 @@ import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
 import { modelLabel } from '../agents/AgentModelField';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { formatDuration } from '../../lib/format';
-import type { MonitorAgent, MonitorTask } from './monitor-data';
+import { callLabel, callState, type MonitorAgent, type MonitorTask } from './monitor-data';
 import { MonitorStatus } from './MonitorStatus';
 
 export function MonitorAgents({ agents, coordinationCalls, selected, now, onTimeline, onOpen, onTask, onCall }: {
@@ -36,7 +36,7 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onTime
         const coordination = coordinationCalls.filter((call) => call.agentId === agent.id)
           .map((call) => ({
             id: 'call:' + call.id, brand: agent.brand, title: call.title,
-            state: call.status, statusLabel: call.status === 'completed' ? '已返回' : undefined, call,
+            state: callState(call), statusLabel: callLabel(call), call,
             onOpen: () => onCall(call),
           }));
         const allRows = [...rows, ...coordination];
@@ -61,9 +61,9 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onTime
             data-agent-chain={agent.id} data-following={sync?.following ?? true}
             role="region" aria-label={agent.label + ' 的执行链'} {...sync?.handlers}>
             {allRows.map((row) => {
-              const start = row.call?.startedAt;
+              const start = row.state === 'waiting' ? row.call?.queue?.queuedAt : row.call?.startedAt;
               const end = row.call?.finishedAt;
-              const elapsed = start && (end || row.state === 'running')
+              const elapsed = start && (end || row.state === 'running' || row.call?.queue)
                 ? formatDuration(Math.max(0, (end ? Date.parse(end) : now) - Date.parse(start))) : undefined;
               return <button type="button" className="monitor-agent-job-row" key={row.id} data-flow-row={row.id}
                 aria-current={sync?.currentId === row.id ? 'step' : undefined}

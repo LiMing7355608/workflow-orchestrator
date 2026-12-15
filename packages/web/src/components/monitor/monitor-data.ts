@@ -1,6 +1,6 @@
 import { findAgent } from '../../data/agents';
 import { displayNodeStatus, nodeStatusMeta, nodeTypeMeta } from '../../lib/workflow-meta';
-import type { AgentInterval, PlanDraftView } from '../../types/operations';
+import type { AgentInterval, ModelPoolView, PlanDraftView } from '../../types/operations';
 import type { WorkflowNode, WorkflowRunDetail } from '../../types/workflow';
 
 export type MonitorState = 'running' | 'completed' | 'failed' | 'pending' | 'waiting' | 'interrupted';
@@ -9,6 +9,28 @@ export const monitorStatus: Record<MonitorState, string> = {
   running: '运行中', completed: '已完成', failed: '失败',
   pending: '待执行', waiting: '等待中', interrupted: '已停止',
 };
+
+/** An admitted task can be in the scheduler queue before the model starts.
+ * Match the run, node and agent; never apply live queue data to a receipt. */
+export function monitorCalls(runId: string, intervals: AgentInterval[], waiting: ModelPoolView['waiting'] = []) {
+  const tickets = new Map(waiting.filter(t => t.runId === runId).map(t => [JSON.stringify([t.nodeId, t.agentId]), t]));
+  return intervals.map(call => {
+    if (call.runId !== runId || !call.nodeId || call.status !== 'running' || call.queue || call.skipped) return call;
+    const ticket = tickets.get(JSON.stringify([call.nodeId, call.agentId]));
+    return ticket ? { ...call, queue: { queuedAt: ticket.queuedAt, reason: ticket.reason } } : call;
+  });
+}
+
+export function callState(call: AgentInterval): MonitorState {
+  return call.skipped ? 'interrupted' : call.status === 'running' && call.queue ? 'waiting' : call.status;
+}
+
+export function callLabel(call: AgentInterval) {
+  const state = callState(call);
+  if (call.skipped) return '已跳过';
+  if (state === 'waiting') return call.queue?.reason === 'total' ? '等待全局名额' : '等待模型名额';
+  return state === 'completed' ? '已返回' : monitorStatus[state];
+}
 
 export const callRoles: Record<AgentInterval['role'], string> = {
   spec: '规格访谈', plan: 'PM 分解', check: '草案核对', amend: '调整编排',
@@ -58,7 +80,7 @@ const priority: Record<MonitorState, number> = {
   running: 0, failed: 1, waiting: 2, interrupted: 3, pending: 4, completed: 5,
 };
 
-export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null, modelWait?: ReadonlySet<string>): MonitorTask[] {
+export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null, modelWait?: ReadonlySet<string> | ReadonlyMap<string, 'total' | 'model'>): MonitorTask[] {
   if (run.nodes.length === 0) {
     if (!run.planDraft || draft?.revision !== run.planDraft.revision) return [];
     return draft.dag.nodes.map((node) => {
@@ -79,6 +101,7 @@ export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null,
     const status = displayNodeStatus(node);
     const blocked = status === 'pending' && node.dependsOn.some((id) => byId.get(id)?.status !== 'completed');
     const queued = status === 'running' && modelWait?.has(node.id);
+    const queueLabel = modelWait && 'get' in modelWait && modelWait.get(node.id) === 'total' ? '等待全局名额' : '等待模型名额';
     const wait = status === 'ready' ? waits.get(node.id) : undefined;
     const state: MonitorState = queued || status === 'waiting_approval' || blocked || node.waitingOnWrite || wait
       ? 'waiting' : status === 'ready' || status === 'retry' ? 'pending' : status;
@@ -87,7 +110,7 @@ export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null,
       agentId: node.agentId, agentLabel: node.agent === node.id && node.type === 'approval' ? '人工审批' :
         node.agent === node.id && node.type === 'route' ? '编排器' : node.agent,
       dependencies: node.dependsOn, state, node,
-      statusLabel: queued ? '等待模型名额' : wait ? reasons[wait] : node.waitingOnWrite ? '等待写入范围' : blocked ? '等待依赖' : nodeStatusMeta[status].label,
+      statusLabel: queued ? queueLabel : wait ? reasons[wait] : node.waitingOnWrite ? '等待写入范围' : blocked ? '等待依赖' : nodeStatusMeta[status].label,
     };
   });
 }
@@ -109,22 +132,24 @@ export function buildAgents(tasks: MonitorTask[], calls: AgentInterval[]): Monit
   return [...groups].map(([id, { tasks, calls }]): MonitorAgent => {
     const orderedCalls = [...calls].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
     // Pool/dispatch snapshots can already report a wait while an older interval still looks active.
-    const active = orderedCalls.find((call) => call.status === 'running' &&
+    const active = orderedCalls.find((call) => callState(call) === 'running' &&
       !tasks.some(task => task.id === call.nodeId && task.state === 'waiting'));
-    const currentTask = tasks.find((task) => task.id === active?.nodeId) ??
+    const queued = orderedCalls.find(call => callState(call) === 'waiting');
+    const currentTask = tasks.find((task) => task.id === (active ?? queued)?.nodeId) ??
       [...tasks].sort((a, b) => priority[a.state] - priority[b.state] ||
         (b.node?.finishedAt ?? '').localeCompare(a.node?.finishedAt ?? ''))[0];
-    const currentCall = active ?? (currentTask
+    const currentCall = active ?? queued ?? (currentTask
       ? orderedCalls.find((call) => call.nodeId === currentTask.id)
       : orderedCalls[0]);
     const profile = findAgent(id);
-    const dispatching = !active && currentTask?.state === 'running';
+    const dispatching = !active && !queued && currentTask?.state === 'running';
+    const state = active ? 'running' : queued ? 'waiting' : dispatching ? 'pending' :
+      currentTask?.state ?? (currentCall ? callState(currentCall) : 'pending');
     return {
       id, label: orderedCalls[0]?.agentLabel ?? currentTask?.agentLabel ?? profile?.label ?? id,
       logo: orderedCalls[0]?.agentLogo ?? profile?.logo, brand: brandOf(id),
       model: currentCall?.model, tasks, calls: orderedCalls, currentCall, currentTask,
-      state: active ? 'running' : dispatching ? 'pending' : currentTask?.state ?? currentCall?.status ?? 'pending',
-      stageLabel: dispatching ? '调度中' : undefined,
+      state, stageLabel: dispatching ? '调度中' : !active && queued ? callLabel(queued) : undefined,
     };
   }).sort((a, b) => order(a) - order(b) || priority[a.state] - priority[b.state] || a.label.localeCompare(b.label));
 }

@@ -1,7 +1,7 @@
 import { fetchRunDetail } from '../../lib/api';
 import { parseTaskCode, verifiedTaskRoute } from '../../lib/task-code';
 import { useCallback, useContext, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowUpRight, Plus, Search, X } from 'lucide-react';
+import { ArrowUpRight, CornerDownLeft, Plus, Search, X } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { hasActiveModal } from '../../lib/focus-trap';
 import { RunListContext } from '../../lib/run-list-source';
@@ -53,7 +53,7 @@ export function quickMatches(query: string, runs: readonly WorkflowRunSummary[])
   const text = raw.slice(prefix?.[0].length ?? 0);
   const terms = text.split(/\s+/);
   const pages = view ? [] : commands.filter(({ to, label, short, group }) =>
-    terms.every(term => `${label} ${short} ${group} ${to}`.toLowerCase().includes(term)));
+    terms.every(term => `${label} ${short} ${group} ${to} ${to === '/settings' ? '模型设置 接口' : ''}`.toLowerCase().includes(term)));
   const matches = text || view ? runs.filter(({ title, id, status }) => {
     const haystack = `${title} ${id} ${recentStatus[status][1]}`.toLowerCase();
     return terms.every(term => haystack.includes(term));
@@ -72,6 +72,9 @@ export function WorkspaceShortcuts({ dialog, input }: Shortcuts) {
   const { pathname, search } = useLocation();
   const { pages, matches, total, destination, view } = quickMatches(query, list?.source === 'live' ? list.runs : []);
   const first = pages[0]?.to ?? (matches[0] && destination(matches[0].id));
+  const firstLabel = pages[0]?.label ?? matches[0]?.title;
+  const results = useRef<HTMLUListElement>(null);
+  const revealFirst = () => { if (results.current) results.current.scrollTop = 0; };
   const target = parseTaskCode(query);
   const request = useRef<AbortController | null>(null);
   const [notice, setNotice] = useState('');
@@ -137,23 +140,24 @@ export function WorkspaceShortcuts({ dialog, input }: Shortcuts) {
     <div className="studio-quick-inner">
       <header className="studio-quick-header">
         <h2 id={title}>快速跳转</h2>
-        <button type="button" aria-label="关闭快速跳转" className="studio-quick-close" onClick={close}>
+        <button type="button" aria-label="关闭快速跳转" title="关闭快速跳转 (Esc)" className="studio-quick-close" onClick={close}>
           <X size={17} aria-hidden="true" />
         </button>
       </header>
       <div className="studio-search studio-quick-search">
         <Search size={17} aria-hidden="true" />
         <input ref={input} type="search" aria-label="搜索页面、操作或运行" autoComplete="off" spellCheck={false} maxLength={512} aria-describedby={hint}
-          placeholder={list?.source === 'live' ? '搜页面或运行，试试「监控：巡点」「事件：失败」' : '搜索页面或操作…'} value={query} onChange={(event) => { resetLookup(); setQuery(event.target.value); }} />
+          placeholder={list?.source === 'live' ? '搜页面或运行，试试「监控：巡点」「事件：失败」' : '搜索页面或操作…'} value={query}
+          onFocus={revealFirst} onChange={(event) => { resetLookup(); revealFirst(); setQuery(event.target.value); }} />
       </div>
-      <ul className="studio-quick-results" aria-label="可跳转页面和运行">
+      <ul ref={results} className="studio-quick-results" aria-label="可跳转页面和运行">
         {pages.map(({ to, label, group, icon: Icon }) => <li key={to}>
-          <button type="button" data-quick-result aria-current={pathname === to ? 'page' : undefined}
+          <button type="button" data-quick-result data-quick-default={to === first || undefined} aria-current={pathname === to ? 'page' : undefined}
             onClick={() => go(to)}>
             <Icon size={16} aria-hidden="true" />
             <span>{label}</span>
             <small>{group}</small>
-            <ArrowUpRight size={14} aria-hidden="true" />
+            <QuickAction />
           </button>
         </li>)}
         {total > 0 && <li className="studio-quick-group" role="presentation">
@@ -163,7 +167,7 @@ export function WorkspaceShortcuts({ dialog, input }: Shortcuts) {
           const [Icon, label] = recentStatus[status];
           const to = destination(id);
           return <li key={id}>
-            <button type="button" data-quick-result data-quick-run={id} aria-current={(view ? pathname + search : pathname) === to ? 'page' : undefined}
+            <button type="button" data-quick-result data-quick-run={id} data-quick-default={to === first || undefined} aria-current={(view ? pathname + search : pathname) === to ? 'page' : undefined}
               onClick={() => go(to)} title={name + ' · ' + id}>
               <Icon size={16} aria-hidden="true" />
               <span className="studio-quick-run-label">
@@ -171,7 +175,7 @@ export function WorkspaceShortcuts({ dialog, input }: Shortcuts) {
                 <small className="truncate">{id}</small>
               </span>
               <small>{label}{view === 'task' ? (target?.section === 'delivery' ? ' · 当前交付证据' : ' · 任务概览') : view && (view === 'monitor' ? ' · 监控' : ' · 事件')}</small>
-              <ArrowUpRight size={14} aria-hidden="true" />
+              <QuickAction />
             </button>
           </li>;
         })}
@@ -183,7 +187,18 @@ export function WorkspaceShortcuts({ dialog, input }: Shortcuts) {
       {view !== 'task' && !first && <p className="studio-quick-empty" role="status">
         {list?.source === 'live' ? '没有匹配的页面或运行。' : '没有匹配的页面。当前仅搜索页面和操作。'}
       </p>}
-      <p id={hint} className="studio-quick-hint">可粘贴任务定位码 · ↑ ↓ 选择 <span>Enter 打开</span> <span>Esc 关闭</span></p>
+      <p id={hint} className="studio-quick-hint">
+        <span>可粘贴任务定位码</span>
+        <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+        <span><kbd>Enter</kbd> 打开{firstLabel && <span className="sr-only">首项：{firstLabel}</span>}</span>
+        <span><kbd>Esc</kbd> 关闭</span>
+      </p>
     </div>
   </dialog>;
+}
+function QuickAction() {
+  return <span className="studio-quick-action" aria-hidden="true">
+    <ArrowUpRight size={14} />
+    <CornerDownLeft size={15} />
+  </span>;
 }

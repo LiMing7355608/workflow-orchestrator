@@ -48,6 +48,18 @@ it('keeps automatic changes traceable and does not guess a depth for unranked se
   expect(html).toContain('data-strength="4"');
 });
 
+it('names repeated controls by client and identifies missing capabilities without color alone', () => {
+  const sample = seedAgents[0]!;
+  const profile = { ...sample, label:'巡点 CLI', availability:'installed' as const,
+    capabilities: { ...sample.capabilities, tools:false, streaming:true } };
+  const html = renderToStaticMarkup(<AgentCard profile={profile} onToggle={()=>{}} onCheck={async()=>{}} />);
+  for (const action of ['命令、能力与权限', '复制命令', '测试调用']) {
+    expect(html).toContain('aria-label="' + action + ' · 巡点 CLI"');
+  }
+  expect(html).toContain('工具<span class="sr-only">，不支持</span>');
+  expect(html).toContain('流式<span class="sr-only">，支持</span>');
+});
+
 it('keeps source details out of the footer and offers a test only for installed clients', () => {
   for (const availability of ['installed','missing'] as const) {
     const profile={...seedAgents[0]!, availability, version:'v1.2.3', source:'fixture-link', enabled:false};

@@ -7,6 +7,7 @@ import { useApiResource, useLiveRefresh } from '../../lib/use-api';
 import type { RunRole } from '../../types/operations';
 import type { WorkflowRunDetail } from '../../types/workflow';
 import { MemberThread } from './MemberChatPanel';
+import { ChatModel } from './ChatTurn';
 import { ReplyScope } from './AgentReply';
 
 export const roleDirectory=[
@@ -39,7 +40,7 @@ function RoleDirectory({run,initialRole,onClose,onRunChanged}:Props){
         {roleDirectory.map(r=>{const v=directory.data?.[r.id];return <button type="button" key={r.id} data-chat-role={r.id} aria-pressed={selected===r.id} onClick={()=>select(r.id)}
           className={'min-w-0 flex-1 rounded-xl px-3 py-2 text-left sm:flex-none '+(selected===r.id?'bg-accent-soft text-accent':'hover:bg-subtle')}><span className="flex min-w-0 items-center gap-1.5">{v?.agent&&<AgentAvatar agentId={v.agent.id} label={v.agent.label} className="size-5 shrink-0"/>}<strong className="truncate text-sm">{r.title}</strong></span><span className="block truncate text-xs text-muted">{v?.agent?.label??(v?'未配置':directory.loading?'读取中':'未能读取')}</span>
           {v?.agent&&<span className="text-[11px] text-muted">{v.pending?'正在回复':v.available?'可对话':'不可发送'}</span>}</button>})}</nav>
-      <section className="flex min-h-0 min-w-0 flex-1 flex-col"><div data-agent-tone={agentTone(agent?.id)} className="agent-brand-surface chat-identity-header flex items-center gap-3 border-b border-line px-5 py-3">{agent&&<AgentAvatar agentId={agent.id} label={agent.label} className="size-9 shrink-0"/>}<div className="min-w-0"><h3 className="text-sm font-semibold">{role.title}</h3>{agent&&<p className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted"><span>{agent.label}</span>{agent.model&&<span className="chat-model-chip" title={agent.model}>{agent.model}</span>}</p>}</div></div>
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col"><div data-agent-tone={agentTone(agent?.id)} className="agent-brand-surface chat-identity-header flex items-center gap-3 border-b border-line px-5 py-3">{agent&&<AgentAvatar agentId={agent.id} label={agent.label} className="size-9 shrink-0"/>}<div className="min-w-0"><h3 className="text-sm font-semibold">{role.title}</h3>{agent&&<p className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted"><span>{agent.label}</span><ChatModel model={agent.model} /></p>}</div></div>
       {agent&&assigned?<ReplyScope run={run}><MemberThread key={role.id+':'+agent.id} drafts={drafts} run={run} member={agent} channel={{kind:'role',id:role.id,title:role.title,available:assigned.available}} onBindingChanged={directory.reload} onRunChanged={()=>{directory.reload();onRunChanged?.();}}/></ReplyScope>
       :<div role="status" className="m-auto p-5 text-center text-sm text-muted">{directory.loading?'正在核对角色绑定…':assigned?'本次运行未给此角色分配 Agent。请在模型设置中配置对应角色，再核对运行配置。':'无法读取此角色的绑定，请检查本地服务。'}<button type="button" className="mx-auto mt-2 block text-accent" onClick={directory.reload}>重新检查</button></div>}</section>
       </div></div></dialog>;

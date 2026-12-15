@@ -275,6 +275,7 @@ try {
   ws.addEventListener('message',event=>{const msg=JSON.parse(event.data);if(msg.id&&tasks.has(msg.id)){const pair=tasks.get(msg.id);tasks.delete(msg.id);msg.error?pair[1](Error(msg.error.message)):pair[0](msg.result);} if(msg.method==='Runtime.exceptionThrown')errors.push(msg.params.exceptionDetails.text);});
   const cdp=(method,params={})=>new Promise((ok,bad)=>{const n=++id;tasks.set(n,[ok,bad]);ws.send(JSON.stringify({id:n,method,params}));});
   await cdp('Runtime.enable'); await cdp('Page.enable');
+  if(process.argv.includes('ui-inventory')) await cdp('Emulation.setFocusEmulationEnabled',{enabled:true});
   const evaluate=async(expression)=>{const x=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(x.exceptionDetails)throw Error(x.exceptionDetails.exception?.description??x.exceptionDetails.text);return x.result.value;};
   const click=async(selector)=>await evaluate('(()=>{const x=document.querySelector('+JSON.stringify(selector)+');if(!x)return false;x.click();return true;})()');
   const has=(selector)=>evaluate('Boolean(document.querySelector('+JSON.stringify(selector)+'))');
@@ -291,7 +292,35 @@ try {
   const viewport=async(width,height=910)=>cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
   const screenshot=async()=>{if(!process.argv[4])return; const pic=await cdp('Page.captureScreenshot',{format:'jpeg',quality:78});await writeFile(process.argv[4],Buffer.from(pic.data,'base64'));};
   const noOverflow=()=>evaluate('document.documentElement.scrollWidth <= window.innerWidth + 2');
+  const unnamedButtons=async()=>{
+    // Chromium computes accessible names, including aria-labelledby, SVG, and native names.
+    const {nodes}=await cdp('Accessibility.getFullAXTree');
+    const buttons=nodes.filter(node=>!node.ignored&&node.role?.value==='button');
+    const missing=buttons.filter(node=>!String(node.name?.value||'').trim());
+    const descriptors=await Promise.all(missing.slice(0,8).map(async item=>{
+      if(!item.backendDOMNodeId)return 'unknown';
+      const {node}=await cdp('DOM.describeNode',{backendNodeId:item.backendDOMNodeId});
+      const attrs=Object.fromEntries(Array.from({length:(node.attributes??[]).length/2},(_,i)=>node.attributes.slice(i*2,i*2+2)));
+      return {tag:node.localName,class:attrs.class?.split(' ').slice(0,4).join(' ')};
+    }));
+    return {buttons:buttons.length,missing:missing.length,descriptors};
+  };
+  const recordAx=async(name)=>{
+    if(!process.argv.includes('ui-inventory'))return;
+    const result=await unnamedButtons();
+    console.log('UI_AX_INVENTORY',name,JSON.stringify(result));
+    assert.equal(result.missing,0,'Chromium exposed a button without a name: '+name);
+  };
   await until(()=>has('main#workspace-content'),'app did not render');
+  if (process.platform==='win32' && process.argv.includes('ui-inventory')) {
+    await until(()=>evaluate('document.visibilityState==="visible"'),'desktop main window never became visible during startup');
+    assert(Number.isInteger(e.pid) && e.pid>0,'isolated desktop PID unavailable');
+    const reading=`@(Get-CimInstance -ClassName Win32_Process -Filter "Name='launch-glyph.exe' AND ParentProcessId=${e.pid}").Count`;
+    await until(()=>Number(execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',reading],
+      {encoding:'utf8',windowsHide:true,timeout:7000}).trim())===0,'native startup window outlived the visible isolated workbench');
+    console.log('UI_PAGE_OK native-startup-clears-on-visible-workbench');
+  }
+
   if (process.argv.includes('after') && process.env.WORKFLOW_CANVAS_CAPTURE_ONLY !== '1' &&
       await has('.studio-shell[data-window-chrome="windows"]')) {
     const launcher = '[aria-label="全局待处理"]';
@@ -356,6 +385,22 @@ try {
     await cdp('Page.navigate',{url:base+'/runs/'+acceptanceId+'?view=graph&node=render'});
     await until(()=>has('[role="dialog"][aria-modal="true"] [aria-label="任务概览"]:not([hidden])'),'ordinary node no longer defaults to overview');
     console.log('UI_PAGE_OK global-inbox-delivery-destination');
+
+    if(process.argv.includes('ui-inventory')) {
+      const panel='[role="dialog"][aria-modal="true"]:has([aria-label="关闭节点详情"])';
+      await until(()=>evaluate('Boolean(document.querySelector('+JSON.stringify(panel)+')?.contains(document.activeElement))'),
+        'deep-linked node did not finish focus setup');
+      // Deliver Escape to the portalled panel without moving the native test window to the foreground.
+      assert(await evaluate('Boolean(document.querySelector('+JSON.stringify(panel)+')?.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",code:"Escape",bubbles:true,cancelable:true})))'));
+      try {
+        await until(()=>evaluate('document.activeElement?.id==="run-tab-graph" && !document.querySelector('+JSON.stringify(panel)+')'),
+          'deep-linked node close lost keyboard focus',5000);
+      } catch(err) {
+        console.log('UI_FOCUS_DEBUG',await evaluate('({active:document.activeElement?.id||document.activeElement?.tagName,nodePresent:!!document.querySelector('+JSON.stringify(panel)+'),query:location.search})'));
+        throw err;
+      }
+      console.log('UI_PAGE_OK deep-linked-node-retains-return-focus');
+    }
 
     // The node dialog and desk share a run URL. A changed query alone must not leave an inert desk.
     await cdp('Page.navigate',{url:base+requested});
@@ -546,6 +591,11 @@ for(const [name,path,selector] of cases) {
  try {
   await cdp('Page.navigate',{url:base+path});
   await until(async()=>await has(selector)&&await evaluate('document.readyState === "complete"'),name+' failed to render',8000);
+  if(process.argv.includes('ui-inventory')) {
+    await viewport(1440,960);
+    await sleep(160);
+    await recordAx(name);
+  }
   for(const width of [1440,1100,900]) {
    await viewport(width,960);
    await sleep(width===1440?425:180);
@@ -569,8 +619,10 @@ for(const [name,path,selector] of cases) {
    }
    if (name==='monitor-insights' && process.argv.includes('after')) {
      const [left,right] = await evaluate('Array.from(document.querySelectorAll(".monitor-insight-card")).map(el=>el.getBoundingClientRect().toJSON())');
+     const contentWidth = await evaluate('document.querySelector(".monitor-insight-grid").getBoundingClientRect().width');
      assert(Math.abs(left.width-right.width)<1,'insight cards differ in width');
-     if (width>=1100) {
+     // The cards reflow by content width, not by the outer viewport before the sidebar.
+     if (width>960 && contentWidth>=860) {
        assert(Math.abs(left.y-right.y)<1 && Math.abs(left.height-right.height)<1 && right.x>=left.right,'insight panels are not aligned');
      } else {
        assert(right.y>=left.bottom && Math.abs(right.x-left.x)<1,'insight panels did not stack evenly');
@@ -806,7 +858,7 @@ for(const [name,path,selector] of cases) {
     if (name === 'graph-layered') {
       assert.equal(count,15);
       await until(()=>evaluate('document.querySelectorAll(".react-flow__edge").length === 17'),'15-node replay did not display the structural dependencies');
-      assert(await evaluate('(() => {const paths=[...document.querySelectorAll(".workflow-dependency[data-state=failed] .workflow-dependency-base")]; return paths.length>0 && paths.every(p=>getComputedStyle(p).stroke==="rgb(132, 152, 180)");})()'),'failed branches overwhelm the default workflow lines');
+      assert(await evaluate('(() => {const paths=[...document.querySelectorAll(".workflow-dependency[data-state=failed] .workflow-dependency-base")]; return paths.length>0 && paths.every(p=>getComputedStyle(p).stroke==="rgb(106, 126, 155)");})()'),'failed branches overwhelm the default workflow lines');
       assert(await evaluate(`(() => {
         const cards=[...document.querySelectorAll(".workflow-node")].map(card=>card.getBoundingClientRect());
         const paths=[...document.querySelectorAll(".workflow-dependency[data-route=bypass] .workflow-dependency-base")];
@@ -838,6 +890,16 @@ for(const [name,path,selector] of cases) {
       assert(await has('.workflow-selected-overlay'));
       await until(()=>evaluate('document.querySelectorAll(".workflow-dependency[data-related=true]").length === 3'),'selected node connections did not update after layout');
       assert(await has('.workflow-dependency[data-dim=true]'));
+      if(process.argv.includes('ui-inventory')) {
+        const clearHandles=await evaluate('[...document.querySelectorAll(".workflow-node")].every(card=>getComputedStyle(card).overflow==="visible"&&card.querySelector(".react-flow__handle"))');
+        assert(clearHandles,'outer task card still clips graph handles');
+        await viewport(560,840);
+        await until(()=>evaluate('innerWidth===560'),'graph compact viewport unavailable');
+        assert(await evaluate('(()=>{const check=document.querySelector("aside[aria-label=已选节点与直接依赖]"),canvas=document.querySelector(".workflow-graph-stage");if(!check||!canvas)return false;const a=check.getBoundingClientRect(),b=canvas.getBoundingClientRect();return a.width>0&&a.height>0&&a.top>=b.bottom-2&&a.right<=innerWidth+2;})()'),
+          'selected task inspection disappeared or overlays the compact canvas');
+        await viewport(900,960);
+        console.log('UI_PAGE_OK graph-visible-handles-and-narrow-selection');
+      }
     }
     await click('[aria-label="缩小编排图"]');
     assert(await has('.react-flow__node'));
@@ -1352,6 +1414,7 @@ if (process.argv.includes('after') && !captureOnly) {
     await evaluate('document.querySelector('+JSON.stringify(trigger)+')?.focus()');
     await openLopGuide();
     await until(()=>has(dialog),'Lop help did not open');
+    await recordAx('lop-guide');
     assert(await evaluate('Boolean(document.querySelector("dialog[data-dot-guide][open]")?.contains(document.activeElement))'),'initial focus escaped the guide');
     const topic=(id)=>dialog+' [data-guide-topic="'+id+'"]';
     const link=dialog+' [role="tabpanel"]:not([hidden]) [data-guide-jump="api"]';
@@ -1650,6 +1713,7 @@ if (process.argv.includes('after') && process.env.WORKFLOW_CANVAS_CAPTURE_ONLY !
     assert(await click(entry));
     const ready='[data-run-comparison] [data-comparison-state="ready"]';
     await until(()=>has(ready),'recorded parent did not load in comparison');
+    await recordAx('run-comparison');
     const row=(id,match)=>'[data-comparison-row="'+id+'"][data-comparison-match="'+match+'"]';
     for(const test of [['stable','changed'],['old','removed'],['next','added']])
       assert(await has(row(...test)),'missing comparison row '+test.join(':'));
@@ -1679,6 +1743,7 @@ if (process.argv.includes('after') && process.env.WORKFLOW_CANVAS_CAPTURE_ONLY !
     const workbench='[data-recovery-workbench]';
     const ready=workbench+' [data-recovery-state="ready"]';
     await until(()=>has(ready),'recovery did not open on recorded tasks');
+    await recordAx('recovery-workbench');
     const blocker='[data-recovery-blocker="failed-core"]';
     const direct='[data-recovery-affected="blocked-direct"][data-recovery-depth="direct"]';
     const downstream='[data-recovery-affected="blocked-transitive"][data-recovery-depth="transitive"]';
@@ -1726,6 +1791,44 @@ if (process.argv.includes('after') && process.env.WORKFLOW_CANVAS_CAPTURE_ONLY !
     assert(!(await hasText('OLDER_PRIVATE_MARKER_FIXTURE')),'untrusted old tool payload leaked into UI');
     console.log('UI_PAGE_OK tool-stream-public-evidence-and-honest-missing');
   } catch(err) { failures.push('tool stream details: '+err.message); }
+}
+if (process.argv.includes('ui-inventory') && !captureOnly) {
+
+  try {
+    await cdp('Page.navigate',{url:base+'/'});
+    await until(()=>has('nav[aria-label="主导航"] [aria-current="page"]'),'home navigation missing for contrast check');
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'},{name:'prefers-reduced-motion',value:'reduce'}]});
+    for(const width of [1440,720]) {
+      await viewport(width,860);
+      await until(()=>evaluate('innerWidth==='+width+'&&matchMedia("(forced-colors: active)").matches'),'contrast viewport not active');
+      await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+      await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+      const state=await evaluate("(() => {\n const el=document.querySelector('nav[aria-label=\"主导航\"] [aria-current=\"page\"]');\n if(!el)return null;\n el.focus();\n const r=el.getBoundingClientRect(),s=getComputedStyle(el),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);\n return {w:r.width,h:r.height,focused:el===document.activeElement,hit:el.contains(hit),outline:s.outlineStyle};\n})()");
+      assert(state && state.focused && state.hit && state.w>=24 && state.h>=24 && state.outline!=='none',
+        'active navigation lost focus, minimum target or hit test in forced colors at '+width+': '+JSON.stringify(state));
+      assert(await noOverflow(),'forced-colors workbench overflowed the window');
+    }
+    console.log('UI_PAGE_OK titlebar-nav-keyboard-forced-colors');
+    await viewport(1440,960);
+    await cdp('Page.navigate',{url:base+'/runs/'+longId+'?view=graph'});
+    await until(()=>has('.workflow-minimap .react-flow__minimap-node'),'high-contrast mini-map missing');
+    assert(await evaluate(`(() => {
+      const svg=document.querySelector('.workflow-minimap'), item=svg?.querySelector('.react-flow__minimap-node'), mask=svg?.querySelector('.react-flow__minimap-mask');
+      const swatch=document.createElement('span');
+      swatch.style.color='CanvasText'; swatch.style.backgroundColor='Canvas'; document.body.append(swatch);
+      try {
+        const theme=getComputedStyle(swatch);
+        return Boolean(item && mask && getComputedStyle(item).fill===theme.color &&
+          getComputedStyle(mask).fill===theme.backgroundColor);
+      } finally { swatch.remove(); }
+    })()`),'minimap did not use system colors in forced-colors mode');
+    console.log('UI_PAGE_OK graph-minimap-system-colors');
+
+  } catch(err) { failures.push('forced-colors keyboard: '+err.message); }
+  finally {
+    await cdp('Emulation.clearDeviceMetricsOverride');
+    await cdp('Emulation.setEmulatedMedia',{features:[]});
+  }
 }
 console.log('PAGE_ERRORS',JSON.stringify(failures),JSON.stringify(errors));
 if(failures.length||errors.length)process.exitCode=1;

@@ -128,7 +128,7 @@ export function Sidebar({ openShortcuts, openInbox, inboxCount, runs, companion,
       </Link>
       <button type="button" title={action + '：' + run.title} aria-label={action + '：' + run.title}
         data-run-pin={run.id} data-pinned={fixed} onClick={() => togglePin(run.id)}>
-        <Pin size={13} aria-hidden="true" fill={fixed ? 'currentColor' : 'none'} />
+        <Pin size={14} aria-hidden="true" fill={fixed ? 'currentColor' : 'none'} />
       </button>
     </div>;
   }
@@ -156,8 +156,8 @@ export function Sidebar({ openShortcuts, openInbox, inboxCount, runs, companion,
           aria-label="全局待处理" aria-description={inboxCount === undefined ? '状态待确认' : inboxCount + ' 项待处理'} title={inboxCount === undefined ? '全局待处理 · 状态待确认' : '全局待处理 · ' + inboxCount + ' 项'}
           onClick={openInbox}>
           <Inbox className="size-4 shrink-0" aria-hidden="true" />
-          <span className="studio-nav-label">待处理</span>
-          {inboxCount !== undefined && inboxCount > 0 && <span className="global-inbox-count" aria-hidden="true">{inboxCount}</span>}
+          <span className="studio-nav-label"><span className="studio-inbox-prefix">全局</span>待处理</span>
+          {inboxCount !== undefined && inboxCount > 0 && <span className="global-inbox-count" aria-hidden="true">{inboxCount > 99 ? '99+' : inboxCount}</span>}
         </button>}
       </div>
       <nav ref={navRef} className="studio-nav" aria-label="主导航">

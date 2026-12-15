@@ -1,7 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import { MonitorTimeline } from '../src/components/monitor/MonitorTimeline';
+import { MonitorTimeline, timelinePlacement, timelineTickLabels } from '../src/components/monitor/MonitorTimeline';
 import type { MonitorAgent } from '../src/components/monitor/monitor-data';
 
 it('does not present a waiting dependency or an unfinished task as a live CLI call', () => {
@@ -28,4 +28,22 @@ it('shows a queued meeting turn without counting it as a running model call or a
   expect(html).toContain('1 个调用排队');
   expect(html).toContain('等待模型名额');
   expect(html).not.toContain('等待审批');
+});
+
+it.each([140,318,522,966,2400])('reserves non-clipping 24px targets at both chart edges (%i px)', (width) => {
+  for (const x of [0,0.05,50,99.95,100]) {
+    const p=timelinePlacement(x,x,width,true);
+    expect(p.width*width/100).toBeCloseTo(24);
+    expect(p.left).toBeGreaterThanOrEqual(0);
+    expect(p.left+p.width).toBeLessThanOrEqual(100.00001);
+    expect(p.inkLeft).toBeGreaterThanOrEqual(0);
+    expect(p.inkWidth*p.width*width/10000).toBeCloseTo(8);
+    expect(p.inkLeft+p.inkWidth).toBeLessThanOrEqual(100.00001);
+  }
+});
+
+it('keeps the full axis boundaries without overlapping date stamps at compact widths', () => {
+  expect([...timelineTickLabels(9,240,true)]).toEqual([0,8]);
+  expect(timelineTickLabels(9,1600,true).size).toBe(9);
+  expect(timelineTickLabels(9,770,false).size).toBeGreaterThan(timelineTickLabels(9,770,true).size);
 });
