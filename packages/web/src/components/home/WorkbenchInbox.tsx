@@ -5,6 +5,7 @@ import { createSnapshotReader } from '../../lib/use-live-snapshot';
 import { useLiveRefresh } from '../../lib/use-api';
 import { fetchMeetings, fetchRunDetail } from '../../lib/api';
 import { artifactEvidenceState, readableReceipt } from '../run/NodeArtifactEvidence';
+import { Button } from '../ui/Button';
 import type { MeetingSummary } from '../../types/operations';
 import type { WorkflowRunDetail,WorkflowRunSummary } from '../../types/workflow';
 
@@ -97,12 +98,21 @@ export function WorkbenchInbox({runs,live}:{runs:WorkflowRunSummary[];live:boole
  const { entries, ready, message, unavailable, loading, refresh } = shared?.data ?? fallback;
  const [more,setMore]=useState(false);
  return (
-  <section data-workbench-inbox="" aria-label="需要确认" className="workbench-panel">
+  <section data-workbench-inbox="" aria-label="全局待办" className="workbench-panel">
     <header className="studio-panel-heading">
-      <h2>需要确认</h2>
-      <span className="workbench-count">
-        {ready ? entries.length + ' 项待处理' : entries.length ? '已读取 ' + entries.length + ' 项' : '—'}
-      </span>
+      <h2>全局待办</h2>
+      {shared && entries.length > 0 ? (
+        <Button variant="secondary" size="sm" aria-haspopup="dialog"
+          aria-label={ready ? '查看全部 ' + entries.length + ' 项待办' : '查看已读取的 ' + entries.length + ' 项待办'}
+          onClick={shared.open}>
+          {ready ? '查看全部 ' + entries.length + ' 项' : '已读取 ' + entries.length + ' 项'}
+          <ArrowRight className="size-3.5" aria-hidden="true" />
+        </Button>
+      ) : (
+        <span className="workbench-count">
+          {ready ? entries.length + ' 项待处理' : entries.length ? '已读取 ' + entries.length + ' 项' : '—'}
+        </span>
+      )}
     </header>
     {entries.length > 0 && <ul>
       {(more ? entries : entries.slice(0, 5)).map(item => {
@@ -120,7 +130,7 @@ export function WorkbenchInbox({runs,live}:{runs:WorkflowRunSummary[];live:boole
         </li>;
       })}
     </ul>}
-    {shared && entries.length > 5 ? <button type="button" className="workbench-more" aria-haspopup="dialog" onClick={shared.open}>查看全部 {entries.length} 项</button> : entries.length > 5 && <button type="button" className="workbench-more" aria-expanded={more}
+    {!shared && entries.length > 5 && <button type="button" className="workbench-more" aria-expanded={more}
       onClick={() => setMore(!more)}>{more ? '收起' : '查看全部 ' + entries.length + ' 项'}</button>}
     {message && <div role="status" className="workbench-empty">
       {ready && <CircleCheck aria-hidden="true" />}

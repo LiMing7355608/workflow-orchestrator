@@ -70,13 +70,10 @@
 @media(prefers-reduced-motion:no-preference) {
   .workspace-enter { animation:workspace-enter var(--motion-panel) var(--ease-settle) both; }
   .studio-dialog[open] { animation:workspace-enter var(--motion-panel) var(--ease-settle) both; }
-  .studio-button { transition-property:background-color,border-color,color,transform; }
-  .studio-button:not(:disabled):active { transform:translateY(1px); }
   @keyframes workspace-enter { from { opacity:.68; } to { opacity:1; } }
 }
 .studio-sidebar .studio-brand-copy > span { display:block; line-height:1.25; font-size:14px; }
 .studio-sidebar .studio-brand-copy > small { display:block; margin-top:2px; font-size:10px; color:var(--color-muted); font-weight:530; }
-.studio-shell .studio-search:focus-within { outline:1px solid var(--color-accent); outline-offset:1px; }
 .studio-shell .workflow-canvas.workflow-canvas, .studio-shell .workflow-canvas { border-radius:var(--radius-studio-overlay); }
 .workflow-canvas .workflow-node, .studio-shell .workflow-canvas .workflow-node { border-radius:var(--radius-studio); }
 .studio-shell .workflow-graph-tools, .studio-shell .workflow-graph-tools button { border-radius:var(--radius-md); }
@@ -100,5 +97,4 @@
 .studio-shell .meeting-shell > .studio-tabs { border-radius:var(--radius-studio); background:var(--color-surface); border:1px solid var(--color-line); }
 .studio-shell .meeting-shell .meeting-workspace { padding-inline:0; padding-block:var(--gap-3); gap:var(--gap-3); }
 .studio-shell .meeting-shell .meeting-chat-feed { background:var(--color-surface); }
-.studio-shell .studio-sidebar .studio-nav-item { min-height:36px; }
 .studio-shell .studio-heading { margin-block-end:var(--gap-5); }

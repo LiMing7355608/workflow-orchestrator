@@ -47,6 +47,7 @@ sealed class LaunchGlyph : Form {
     readonly int pixels,canvasWidth,canvasHeight;
     readonly PointF[] penPoints;
     readonly byte[] penVerbs;
+    readonly GraphicsPath wordmark;
     readonly float penWidth,penLength;
     readonly bool animate;
     // Use the same paired Windows colors for the handwriting and the slow-start notice.
@@ -67,6 +68,7 @@ sealed class LaunchGlyph : Form {
         canvasHeight=pixels*86/64;
         Bounds=new Rectangle(area.Left+(area.Width-canvasWidth)/2,area.Top+(area.Height-canvasHeight)/2,canvasWidth,canvasHeight);
         penPoints=Signature(out penVerbs,out penWidth,out penLength);
+        wordmark=new GraphicsPath(penPoints,penVerbs);
         using(var stream=typeof(LaunchGlyph).Assembly.GetManifestResourceStream("workflow.png"))
         using(var source=new Bitmap(stream)) glyph=new Bitmap(source);
         int enabled; animate=SystemParametersInfo(0x1042,0,out enabled,0) && enabled!=0;
@@ -236,13 +238,35 @@ sealed class LaunchGlyph : Form {
         return (float)Math.Sqrt(dx*dx+dy*dy);
     }
     void DrawSignature(Graphics g,double ms,bool motion) {
-        // Fast launches may end at any point. Motion disabled shows the complete mark immediately.
-        double u=motion ? Math.Min(1,Math.Max(0,(ms-35)/700)) : 1;
-        if(u<=0) return;
-        float left=penLength*(float)(.75*u+.25*Ease(u));
-        using(var path=new GraphicsPath())
+        // A fast handoff can interrupt any frame. Keep the complete name anchored
+        // in blue pencil from first paint; retrace it with ink, not a left-to-right wipe.
+        double u=motion && !contrastTheme ? Math.Min(1,Math.Max(0,(ms-35)/700)) : 1;
+        var saved=g.Save();
+        g.ResetTransform();
+        float scale=pixels/112f;
+        g.TranslateTransform((canvasWidth-penWidth*scale)/2,pixels*.94f);
+        g.ScaleTransform(scale,scale);
         using(var outline=new Pen(contrastTheme ? SystemColors.Window : Color.FromArgb(245,255,255,255),contrastTheme ? 4f : 3.25f))
         using(var ink=new Pen(contrastTheme ? SystemColors.WindowText : Color.FromArgb(32,33,36),1.65f)) {
+            outline.LineJoin=ink.LineJoin=LineJoin.Round;
+            outline.StartCap=outline.EndCap=ink.StartCap=ink.EndCap=LineCap.Round;
+            g.DrawPath(outline,wordmark);
+            if(u>=1) g.DrawPath(ink,wordmark);
+            else {
+                // Keep the underdrawing readable on 100% displays as well as high DPI.
+                float pencilWidth=Math.Min(1.5f,Math.Max(1.25f,1.7f/scale));
+                using(var pencil=new Pen(Color.FromArgb(79,111,155),pencilWidth)) {
+                    pencil.LineJoin=LineJoin.Round;
+                    pencil.StartCap=pencil.EndCap=LineCap.Round;
+                    g.DrawPath(pencil,wordmark);
+                }
+                if(u>0) TraceSignature(g,ink,penLength*(float)(.75*u+.25*Ease(u)));
+            }
+        }
+        g.Restore(saved);
+    }
+    void TraceSignature(Graphics g,Pen ink,float left) {
+        using(var path=new GraphicsPath()) {
             for(int i=1;i<penPoints.Length && left>0;i++) {
                 if((penVerbs[i] & (byte)PathPointType.PathTypeMask)==0) {path.StartFigure();continue;}
                 var a=penPoints[i-1]; var b=penPoints[i];
@@ -252,16 +276,7 @@ sealed class LaunchGlyph : Form {
                 path.AddLine(a,b);
                 left-=d;
             }
-            var saved=g.Save();
-            g.ResetTransform();
-            float scale=pixels/112f;
-            g.TranslateTransform((canvasWidth-penWidth*scale)/2,pixels*.94f);
-            g.ScaleTransform(scale,scale);
-            outline.LineJoin=ink.LineJoin=LineJoin.Round;
-            outline.StartCap=outline.EndCap=ink.StartCap=ink.EndCap=LineCap.Round;
-            g.DrawPath(outline,path);
-            g.DrawPath(ink,path);
-            g.Restore(saved);
+            if(path.PointCount!=0) g.DrawPath(ink,path);
         }
     }
     static string WaitLabel(double ms,bool motion) {
@@ -394,7 +409,11 @@ sealed class LaunchGlyph : Form {
     }
     protected override void Dispose(bool disposing) {
         closing=true;
-        if(disposing) {if(surface!=null)surface.Dispose(); if(glyph!=null)glyph.Dispose();}
+        if(disposing) {
+            if(surface!=null) surface.Dispose();
+            if(glyph!=null) glyph.Dispose();
+            if(wordmark!=null) wordmark.Dispose();
+        }
         if(dc!=IntPtr.Zero) {SelectObject(dc,previous);if(dib!=IntPtr.Zero)DeleteObject(dib);DeleteDC(dc);dc=IntPtr.Zero;}
         base.Dispose(disposing);
     }

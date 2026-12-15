@@ -87,6 +87,7 @@ export const MonitorConnections = memo(function MonitorConnections({ topology, s
   focused?: string;
   quiet?: boolean;
 }) {
+  const overlay = useRef<SVGSVGElement>(null);
   const [paths, setPaths] = useState<LinkPath[]>([]);
   const scope = useRef({ focused, quiet });
   const redraw = useRef<() => void>();
@@ -127,7 +128,15 @@ export const MonitorConnections = memo(function MonitorConnections({ topology, s
         rects.set(element, rect);
         return rect;
       };
-      const origin = bounds(root);
+      // The SVG starts inside the panel border. DOMRects are screen-space;
+      // subtracting the outer card rect drifts after a zoom or transform.
+      const matrix = overlay.current?.getScreenCTM();
+      if (!matrix || matrix.a * matrix.d === matrix.b * matrix.c) {
+        setPaths(previous => previous.length ? [] : previous);
+        return;
+      }
+      const inverse = matrix.inverse();
+      const anchor = (rect: DOMRect) => new DOMPoint(rect.left + rect.width / 2, rect.top + rect.height / 2).matrixTransform(inverse);
       const next: LinkPath[] = [];
 
       routes ??= collectRoutes(root);
@@ -137,10 +146,8 @@ export const MonitorConnections = memo(function MonitorConnections({ topology, s
         const source = bounds(start);
         const target = bounds(end);
         if (!visiblePort(start, source, bounds) || !visiblePort(end, target, bounds)) continue;
-        const x = source.left + source.width / 2 - origin.left;
-        const y = source.top + source.height / 2 - origin.top;
-        const toX = target.left + target.width / 2 - origin.left;
-        const toY = target.top + target.height / 2 - origin.top;
+        const { x, y } = anchor(source);
+        const { x: toX, y: toY } = anchor(target);
         const span = toX - x;
         const sourcePanel = start.closest(outlet ? '.monitor-coordinator' : '.monitor-agent-card,.monitor-agent-overflow');
         const targetPanel = end.closest(outlet ? '[data-delivery-port]' : '.monitor-coordinator');
@@ -189,7 +196,7 @@ export const MonitorConnections = memo(function MonitorConnections({ topology, s
   const tracer = activeMonitorLink(paths, focused, selected);
   const painted = quiet ? paths.filter(link => link.id === 'files' || link.id === 'reports' ||
     (focused ? link.members.includes(focused) : link.state === 'running' || link.state === 'failed')) : paths;
-  return <svg className="monitor-connections" aria-hidden="true">
+  return <svg ref={overlay} className="monitor-connections" aria-hidden="true">
     {painted.map((link) => <g key={link.id} data-link={link.id} data-brand={link.brand} data-state={link.state}
       data-aggregated={link.aggregated || undefined} data-link-count={link.members.length}
       data-selected={Boolean(focused && link.members.includes(focused)) || Boolean(selected && link.agent === selected)}

@@ -40,7 +40,7 @@ describe('entry surfaces', () => {
     expect(records).toContain('还没有运行记录');
     expect(records).not.toContain('record-labels');
     expect(records).not.toContain('清除筛选');
-    expect(records).toContain('href="/new"');
+    expect(records.match(/href="\/new"/g)).toHaveLength(1);
   });
 
   it('keeps compact and expanded records consistent about failure stage and recovery', () => {
@@ -66,7 +66,7 @@ describe('entry surfaces', () => {
     fixture.empty = true;
     const html = (status: string) => renderToStaticMarkup(<StaticRouter location={'/runs?status=' + status}><RunRecordsPage /></StaticRouter>);
     expect(html('running')).toContain('没有匹配的运行');
-    expect(html('running')).toContain('清除筛选');
+    expect(html('running').match(/清除筛选/g)).toHaveLength(1);
     expect(html('not-a-status')).toContain('还没有运行记录');
   });
 
@@ -79,6 +79,8 @@ describe('entry surfaces', () => {
     for(const id of ['templates','models','settings'])expect(plain.match(new RegExp('<details[^>]*data-new-run-'+id+'[^>]*>'))?.[0]).not.toContain('open=""');
     expect(markup('/new?template=missing')).toMatch(/<details[^>]*data-new-run-templates[^>]*open=""/);
     expect(plain).toContain('当前角色分配');
+    expect(plain.match(/96 KiB/g)).toHaveLength(1);
+    expect(plain).toContain('拖入规格文件即可切换为「直接使用规格」');
     expect(plain.match(/data-run-assignment=/g)).toHaveLength(3);
     expect(plain.match(/agent-brand-avatar/g)).toHaveLength(3);
     expect(plain).toContain('均衡拆解');

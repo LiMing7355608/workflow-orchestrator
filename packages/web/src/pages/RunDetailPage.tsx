@@ -405,6 +405,7 @@ function LocalRunDetail() {
         run={run}
         node={detailNode}
         onClose={closeDetail}
+        restoreFocusFallback={() => document.getElementById('run-tab-' + visibleView)}
         onSelectNode={selectNode}
         onRunChanged={reload}
       />

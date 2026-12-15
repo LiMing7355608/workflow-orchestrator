@@ -13,7 +13,7 @@ import { MonitorDeliveries } from './MonitorDeliveries';
 import { TokenUsageDetails } from './TokenUsageDetails';
 import { MonitorMetrics } from './MonitorMetrics';
 import { MonitorTimeline, useMonitorClock } from './MonitorTimeline';
-import { buildAgents, buildTasks, summarizeMonitorFlow, type MonitorAgent, type MonitorTask } from './monitor-data';
+import { buildAgents, buildTasks, callState, monitorCalls, summarizeMonitorFlow, type MonitorAgent, type MonitorTask } from './monitor-data';
 import './monitor.css';
 import './monitor-atlas.css';
 
@@ -44,17 +44,23 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
   const [timelineAgent, setTimelineAgent] = useState<string>();
   const timeline = useRef<HTMLDivElement>(null);
   const topology = useRef<HTMLDivElement>(null);
-  const calls = data?.intervals ?? noCalls;
+  const waiting = useMemo(() => data?.pool?.waiting.filter(t => t.runId === run.id) ?? [], [data?.pool, run.id]);
+  const calls = useMemo(() => monitorCalls(run.id, data?.intervals ?? noCalls, waiting), [run.id, data?.intervals, waiting]);
+  const started = useMemo(() => calls.filter(call => callState(call) !== 'waiting'), [calls]);
   const { blocked, blockedReason, blockedDependants } = useMemo(() => summarizeMonitorFlow(run), [run]);
-  const waiting = data?.pool?.waiting;
-  const tasks = useMemo(() => buildTasks(run, draft, new Set(waiting?.map(t=>t.nodeId))), [run, draft, waiting]);
+  const tasks = useMemo(() => {
+    const owners = new Map(run.nodes.map(n => [n.id,n.agentId]));
+    const reasons = new Map(waiting.filter(t => owners.get(t.nodeId) === t.agentId).map(t => [t.nodeId,t.reason]));
+    return buildTasks(run, draft, reasons);
+  }, [run, draft, waiting]);
   const agents = useMemo(() => buildAgents(tasks, calls), [tasks, calls]);
   const coordinationCalls = tasks.length === 0 ? calls.filter((call) =>
     call.role === 'plan' || call.role === 'check' || call.role === 'amend' || call.role === 'spec').slice(0, 6) : noCalls;
-  const current = calls.filter((call) => call.status === 'running').length;
-  const working = new Set(calls.filter((call) => call.status === 'running').map((call) => call.agentId)).size;
+  const active = started.filter(call => callState(call) === 'running');
+  const current = active.length;
+  const working = new Set(active.map(call => call.agentId)).size;
   const live = run.status === 'running' || run.status === 'waiting_for_boss';
-  const clockRunning = live || current > 0 || tasks.some((task) =>
+  const clockRunning = live || current > 0 || waiting.length > 0 || tasks.some((task) =>
     task.state === 'running' || task.node?.status === 'waiting_approval');
   const now = useMonitorClock(clockRunning);
   const draftRevision = run.planDraft?.revision;
@@ -97,7 +103,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
         <p className="monitor-live"><span data-live={current > 0} aria-hidden="true" />{label}
           {data && <><span className="monitor-header-divider" aria-hidden="true" />
             <strong>{working}</strong> 个 Agent 工作中 <strong>{current}</strong> 项调用
-            {!!waiting?.length && <span> · {waiting.length} 项等待模型名额</span>}</>}
+            {waiting.length > 0 && <span> · {waiting.length} 项排队</span>}</>}
         </p>
       </div>
       {((!loading && !data) || (!boardLoading && !board)) && <div className="monitor-actions">
@@ -105,7 +111,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
         {!board && !boardLoading && <button type="button" data-monitor-retry="board" onClick={refreshBoard}>重读交付记录</button>}
       </div>}
     </header>
-    <MonitorMetrics calls={calls} events={run.events} available={Boolean(data)} usage={data?.tokenUsage} />
+    <MonitorMetrics calls={started} events={run.events} available={Boolean(data)} usage={data?.tokenUsage} />
     <TokenUsageDetails key={run.id} runId={run.id} usage={data?.tokenUsage} nodes={run.nodes} onNode={onNode} reload={reload} loading={loading} />
     {blocked && <button type="button" className="monitor-phase-gate" onClick={() => onNode(blocked.id)}>
       <span className="monitor-phase-gate-mark" aria-hidden="true" />

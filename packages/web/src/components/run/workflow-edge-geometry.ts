@@ -35,7 +35,7 @@ type RailEdge = { id: string; source: string; target: string; state: string };
 type PositionXY = { x: number; y: number };
 
 /** Bundle only a complete bipartite fan between adjacent ranks. Never invent
- * A→Y because A→X and B→X/Y exist. Temporal/mixed states keep exact curves.
+ * A→Y because A→X and B→X/Y exist. Distinct inks keep exact curves.
  * Positions are top-lefts of equal-width cards. Span offsets are relative to
  * a real handle, so the renderer never needs to guess its absolute position.
  */
@@ -58,8 +58,11 @@ export function sharedDependencyRails(edges: readonly RailEdge[], positions: Rea
     // Structure view paints all non-running branches uniformly. In particular,
     // a stopped/failed fork must not fall back to overlaid individual curves.
     if (first.state === 'running' || (!structural && first.state !== 'passed' && first.state !== 'pending')) continue;
-    if (!row.every(e => e.state === first.state && positions.get(e.source)?.y === src.y)) continue;
-    const key = JSON.stringify([dst.y, first.state, row.map(e=>e.source).sort()]);
+    // In the structure view the *ink* is shared, not the node states.
+    // Preserve each edge's real status and never absorb a running stroke.
+    if (!row.every(e => (structural ? e.state !== 'running' : e.state === first.state) &&
+      positions.get(e.source)?.y === src.y)) continue;
+    const key = JSON.stringify([dst.y, structural ? null : first.state, row.map(e=>e.source).sort()]);
     const group = groups.get(key);
     if (group) group.push(row); else groups.set(key,[row]);
   }

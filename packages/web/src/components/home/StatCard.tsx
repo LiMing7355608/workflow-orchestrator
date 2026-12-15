@@ -7,8 +7,9 @@ export function StatCard({ to, status, label, value, total, icon: Icon }: {
 }) {
   return (
     <Link to={to} className="workbench-stat" data-run-state={status}
-      aria-label={label + ' ' + value + ' 个，查看运行记录'}>
-      <span><Icon size={15} aria-hidden="true" />{label}</span>
+      title={status === 'waiting_for_boss' ? '仅统计正在等待人工确认的运行，不含会议或仍在执行的并行任务' : undefined}
+      aria-label={label + ' · ' + value + ' 次运行，查看运行记录'}>
+      <span><Icon size={16} aria-hidden="true" />{label}</span>
       <strong>{value}</strong>
       <ArrowUpRight size={14} className="workbench-open" aria-hidden="true" />
       <span className="workbench-track" aria-hidden="true">

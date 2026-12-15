@@ -18,7 +18,7 @@ describe('P1 dashboard and failure triage', () => {
     const statuses: RunStatus[] = ['draft', 'running', 'waiting_for_boss', 'completed', 'paused', 'failed'];
     const html = renderToStaticMarkup(<StaticRouter><RunOverview runs={statuses.map(status => ({ ...run, status }))} /></StaticRouter>);
     for (const status of statuses) expect(html).toContain('href="/runs?status=' + status + '"');
-    expect(html).toContain('共 6 个');
+    expect(html).toContain('运行概览，共 6 次运行');
   });
   it('uses a stable failed route and leaves ordinary records alone', () => {
     expect(runRecordHref({ id: 'a ? /', status: 'failed' })).toBe('/runs/a%20%3F%20%2F?view=events&focus=failure');

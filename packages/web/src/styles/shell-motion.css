@@ -10,6 +10,10 @@
 }
 .studio-nav-item[aria-current=page] .studio-nav-marker { visibility: visible; }
 .studio-shell .studio-nav-item:focus-visible { outline-offset: -2px; }
+/* Skip-link offsets alone don't protect the next Tab stop from sticky chrome. */
+:where(.studio-topbar + #workspace-content) :focus-visible {
+  scroll-margin-block-start: calc(var(--studio-titlebar-height, 0px) + var(--studio-topbar) + var(--gap-2));
+}
 .studio-shell .studio-button:not(:disabled):not([aria-disabled=true]):active {
   background-image: linear-gradient(rgb(0 0 0 / 4%), rgb(0 0 0 / 4%));
 }
@@ -36,7 +40,7 @@
     inset-inline-start: calc(50% - .65rem); inset-block-start: 0;
     inline-size: 1.3rem; block-size: 3px;
   }
-  /* Keep keyboard targets clear of the persistent six-item bottom navigation. */
+  /* Keep keyboard targets clear of the persistent bottom navigation. */
   #workspace-content :focus-visible {
     scroll-margin-block-end: calc(var(--studio-bottom-nav) + var(--gap-2));
   }

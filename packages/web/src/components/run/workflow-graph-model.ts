@@ -26,13 +26,15 @@ export function layoutTopology(key: string, options: DagLayoutOptions) {
   return layoutDag(ids.map((id) => ({ id })), links.map(([source, target]) => ({ source, target })), options);
 }
 
+export const structureInk = '#6a7e9b';
+export const selectionInk = '#365e9a';
 export const edgeMeta: Record<DependencyState, { color: string; label: string }> = {
   satisfied: { color: '#54816e', label: '此前置已满足，下游尚未就绪' },
   ready: { color: '#36718c', label: '下游依赖已齐，等待调度' },
-  pending: { color: '#adb6c3', label: '依赖尚未执行' },
+  pending: { color: structureInk, label: '依赖尚未执行' },
   running: { color: '#2563eb', label: '下游执行中' },
-  passed: { color: '#599079', label: '依赖链已完成' },
-  waiting: { color: '#b26b14', label: '下游待审批' },
+  passed: { color: '#507d69', label: '依赖链已完成' },
+  waiting: { color: '#985b12', label: '下游待审批' },
   failed: { color: '#ba4750', label: '链路有失败节点' },
   interrupted: { color: '#687885', label: '链路已中断' },
   retry: { color: '#9d641f', label: '下游待重试' },

@@ -72,18 +72,16 @@
   display: flex; align-items: start; gap: 10px; max-width: none; width: 100%;
   padding: 0; border: 0; background: transparent; border-radius: 0;
 }
-.meeting-human-avatar {
-  flex: none; display: grid; place-items: center; width: 1.75rem; height: 1.75rem;
-  border-radius: 50%; color: var(--color-primary); background: var(--color-accent-soft); font-size: .8rem; font-weight: 650;
-}
+.meeting-message > .chat-face { --chat-face-size: 2rem; }
 .meeting-message-content {
-  min-width: 0; max-width: min(calc(100% - 1.75rem - 10px), 44rem);
+  min-width: 0; max-width: min(calc(100% - 2rem - 10px), 44rem);
   display: flex; flex-direction: column; align-items: start; gap: 5px; overflow-wrap: anywhere;
 }
 .meeting-message-content > * { min-width: 0; max-width: 100%; }
-.meeting-message .meeting-message-meta { margin: 0; min-height: 26px; align-items: center; gap: 4px 8px; }
+.meeting-message .meeting-message-meta { margin: 0; min-height: 30px; align-items: center; gap: 4px 8px; }
 .meeting-message-meta strong { font-size: var(--text-ui-body); font-weight: 650; color: var(--color-ink); }
 .meeting-message-meta time { color: var(--color-muted); }
+.meeting-message[data-author=host] .meeting-message-meta strong { color: var(--color-review); }
 .meeting-bubble {
   padding: .68rem .9rem; border-radius: 4px 14px 14px; background: var(--color-shell);
   border: 1px solid color-mix(in srgb, var(--color-line) 65%, transparent);
@@ -106,7 +104,7 @@
 .meeting-receipt { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; color: var(--color-muted); font-size: .72rem; }
 .meeting-receipt details { max-width: 100%; }
 .meeting-receipt details[open] { flex-basis: 100%; }
-.meeting-receipt summary { cursor: pointer; padding: 3px 1px; }
+.meeting-receipt summary { cursor: pointer; min-height: 24px; padding: 3px 1px; }
 .meeting-receipt summary:hover { color: var(--color-accent); }
 .meeting-composer {
   margin: 0 10px 10px; padding: 6px; display: grid; gap: 4px;
@@ -132,7 +130,9 @@
   .meeting-now li span { grid-column: 1; grid-row: 2; }
   .meeting-now li small { grid-column: 2; grid-row: 1; }
   .meeting-now time { justify-self: end; }
-  .meeting-chat .meeting-message { gap: 7px; }
+  .meeting-chat .meeting-line .meeting-message[data-author] { gap: 7px; }
+  .meeting-message > .chat-face { --chat-face-size: 1.75rem; }
+  .meeting-message-content { max-width: calc(100% - 1.75rem - 7px); }
   .meeting-bubble { padding: 8px 10px; }
   .meeting-composer-actions > span { flex: 1 0 calc(100% - 12px); }
 }

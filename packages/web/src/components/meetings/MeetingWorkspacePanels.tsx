@@ -38,7 +38,20 @@ export function MeetingMembers({ room, agents, intervals, selected, onSelect, st
   return <Card className="meeting-side workspace-scroll divide-y divide-line" aria-label="成员与工作状态">
     <div className="px-3 py-3"><PanelHeading title={<span className="flex items-center gap-2"><UsersRound className="size-4 text-accent" />成员</span>}
       detail={stale ? "上次读取的成员信息" : [room.roles.length + " 位角色", pending.length > queued && (pending.length - queued) + " 项处理中", queued > 0 && queued + " 项排队"].filter(Boolean).join(" · ")} /></div>
-    <div className="meeting-roster-list p-2" role="region" aria-label="角色列表" tabIndex={0}>
+    <div className="meeting-roster-list p-2" role="region" aria-label="角色列表" tabIndex={0}
+      onFocus={event => {
+        // Tab may leave a partially visible card at the edge. Scroll only the roster,
+        // not the page, the chat history, or a pointer user's target during a click.
+        const list = event.currentTarget;
+        if (list.scrollWidth <= list.clientWidth || !event.target.matches(':focus-visible')) return;
+        const card = event.target.closest('.meeting-member')?.getBoundingClientRect();
+        const inset = 6;
+        if (!card || card.width + inset * 2 > list.clientWidth) return;
+        const left = list.getBoundingClientRect().left + list.clientLeft;
+        const before = card.left - (left + inset);
+        const after = card.right - (left + list.clientWidth - inset);
+        if (before < 0 || after > 0) list.scrollLeft += before < 0 ? Math.floor(before) : Math.ceil(after);
+      }}>
       {[host, ...room.roles].map((role, index) => {
         const voice: MeetingSpeaker = index === 0 ? 'host' : `role:${role.name}`;
         const calls = intervals.filter((entry) => index === 0 ? isMeetingHost(entry) : !isMeetingHost(entry) && entry.lane === role.name);
@@ -70,7 +83,7 @@ export function MeetingMembers({ room, agents, intervals, selected, onSelect, st
               <Badge tone={state.tone}>{state.label}</Badge><ReasoningBadge value={call?.reasoning} />
             </div>
             <details className="text-[11px] leading-5 text-muted">
-              <summary className="cursor-pointer truncate" title={call?.title ?? role.responsibility}>{call?.title ?? '职责与提示词'}</summary>
+              <summary className="min-h-6 cursor-pointer truncate" title={call?.title ?? role.responsibility}>{call?.title ?? '职责与提示词'}</summary>
               {role.positioning && <p className="mt-1 [overflow-wrap:anywhere]">{role.positioning}</p>}
               <p className="mt-1 [overflow-wrap:anywhere]">{role.responsibility}</p>
               {role.prompt && <p className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{role.prompt}</p>}

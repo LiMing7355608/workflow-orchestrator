@@ -1,5 +1,5 @@
 import { ArrowUpRight, ChevronRight, FileStack, GitCommitHorizontal, PackageOpen, RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
@@ -69,11 +69,12 @@ function DeliveryRow({ item }: { item: DeliveryItem }) {
 
 function DeliveryResults({ index }: { index: DeliveryIndex }) {
   const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState<DeliveryEvidence | 'all'>('all');
   const [limit, setLimit] = useState(batchSize);
   const matching = deliveryMatches(index.items, query);
   const visible = matching.filter(item => filter === 'all' || item.evidence === filter);
-  const clear = () => { setQuery(''); setFilter('all'); setLimit(batchSize); };
+  const clear = () => { setQuery(''); setFilter('all'); setLimit(batchSize); searchRef.current?.focus(); };
   const excluded = [
     index.frozenCount && `${index.frozenCount} 条待核验运行`,
     index.unavailableCount && `${index.unavailableCount} 条未载入的项目运行`,
@@ -101,7 +102,7 @@ function DeliveryResults({ index }: { index: DeliveryIndex }) {
               <span>{category === 'all' ? matching.length : matching.filter(item => item.evidence === category).length}</span>
             </button>)}
           </div>
-          <SearchControl label="搜索运行、任务、提交或版本" value={query} onChange={value => { setQuery(value); setLimit(batchSize); }} />
+          <SearchControl inputRef={searchRef} label="搜索运行、任务、提交或版本" value={query} onChange={value => { setQuery(value); setLimit(batchSize); }} />
         </div>
         <p className="sr-only" role="status">匹配 {visible.length} 项，显示 {Math.min(visible.length, limit)} 项</p>
         {visible.length ? <ul aria-label="已发布的任务交付" className="divide-y divide-line">

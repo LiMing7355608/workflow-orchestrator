@@ -1,5 +1,5 @@
 import {
-  Background, BackgroundVariant, BaseEdge, MarkerType, MiniMap, Panel, ReactFlow, ReactFlowProvider,
+  Background, BackgroundVariant, BaseEdge, MarkerType, MiniMap, ReactFlow, ReactFlowProvider,
   getNodesBounds, getSmoothStepPath, getViewportForBounds, useReactFlow, useStore, type Edge, type EdgeProps, type EdgeTypes, type NodeTypes,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -7,10 +7,10 @@ import './workflow-motion.css';
 import { WorkflowSequence } from './WorkflowSequence';
 import { shortcutIds, localChannels } from './workflow-readable-links';
 import { Activity, ChevronRight, GitBranch, Expand, Focus, Maximize2, Minus, Pause, Play, Plus, Shrink, X } from 'lucide-react';
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { hasActiveModal } from '../../lib/focus-trap';
 import { cn } from '../../lib/cn';
-import { canvasActivityLabel, canvasTargets, nextCanvasTarget, dependencyState, edgeMeta, prerequisitesFor, layoutTopology, topologyKey, type DependencyState } from './workflow-graph-model';
+import { canvasActivityLabel, canvasTargets, nextCanvasTarget, dependencyState, edgeMeta, prerequisitesFor, layoutTopology, topologyKey, selectionInk, structureInk, type DependencyState } from './workflow-graph-model';
 import { bypassDependencyPath, crossingWindow, focusedDependencyPath, focusedRails, forwardDependencyCurve, railY, rankGap, sharedDependencyRails, type SharedRail } from './workflow-edge-geometry';
 import { formatClock, formatDateTime } from '../../lib/format';
 import { displayNodeStatus, nodeStatusMeta } from '../../lib/workflow-meta';
@@ -29,7 +29,7 @@ function ZoomReadout({ reset }: { reset: () => void }) {
   const percent = useStore(zoomPercent);
   return <button type="button" onClick={reset} className="workflow-scale" aria-label="画布缩放比例" aria-description={`${percent}%，点击恢复原始大小`} title="恢复 100% 阅读大小">{percent}%</button>;
 }
-type DependencyEdge = Edge<{ state: DependencyState; related: boolean; dim: boolean; rail?: SharedRail; detour?: { x:number; top:number; bottom:number } }, 'dependency'>;
+type DependencyEdge = Edge<{ state: DependencyState; ink: string; related: boolean; dim: boolean; rail?: SharedRail; detour?: { x:number; top:number; bottom:number } }, 'dependency'>;
 
 function WorkflowDependency({ id, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, data, markerEnd }: EdgeProps<DependencyEdge>) {
   const clipId = useId();
@@ -40,9 +40,10 @@ function WorkflowDependency({ id, sourceX, sourceY, sourcePosition, targetX, tar
       ?? forwardDependencyCurve(sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition)
       ?? getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, borderRadius: 12 })[0]);
   const rail = data?.rail;
+  const ink = { '--edge': data?.ink } as CSSProperties;
   if (rail) {
     const mid = railY(targetY);
-    return <g className="workflow-dependency" data-rail="true" data-related={data?.related} data-dim={data?.dim} data-state={data?.state}>
+    return <g className="workflow-dependency" style={ink} data-rail="true" data-related={data?.related} data-dim={data?.dim} data-state={data?.state}>
       <title>{data && edgeMeta[data.state].label}</title>
       {rail.span && <path className="workflow-dependency-base workflow-rail-spine" d={`M${sourceX+rail.span[0]},${mid} H${sourceX+rail.span[1]}`} />}
       {rail.from && <path className="workflow-dependency-base workflow-rail-from" d={`M${sourceX},${sourceY} V${mid}`} />}
@@ -53,7 +54,7 @@ function WorkflowDependency({ id, sourceX, sourceY, sourcePosition, targetX, tar
   const laneX = data?.detour?.x ?? sourceX;
   const left = Math.min(sourceX, targetX, laneX) - 4;
   const right = Math.max(sourceX, targetX, laneX) + 4;
-  return <g className="workflow-dependency" data-state={data?.state} data-related={data?.related} data-dim={data?.dim} data-route={data?.detour !== undefined ? 'bypass' : 'adjacent'}>
+  return <g className="workflow-dependency" style={ink} data-state={data?.state} data-related={data?.related} data-dim={data?.dim} data-route={data?.detour !== undefined ? 'bypass' : 'adjacent'}>
     {crossing && <>
       <clipPath id={clipId}>
         <rect x={left} y={crossing.top} width={right - left} height={crossing.bottom - crossing.top} />
@@ -96,11 +97,13 @@ function Graph({ run, onInspectNode, onSequence, pauseMotion, onToggleMotion }: 
   const [allLinks, setAllLinks] = useState(false);
   const [onlyRelated, setOnlyRelated] = useState(false);
   const viewport = useRef<HTMLDivElement>(null);
-  const { setViewport, zoomIn, zoomOut, zoomTo, setCenter, getNode, getZoom } = useReactFlow<WorkflowFlowNode, DependencyEdge>();
+  const { setViewport, zoomIn, zoomOut, zoomTo, getViewport, getZoom } = useReactFlow<WorkflowFlowNode, DependencyEdge>();
   const minimal = useStore(minimalDetail);
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const motionOff = pauseMotion || reducedMotion;
   const manualView = useRef(false);
+  const reveal = useRef<'nearest' | 'center'>();
+  const inspector = useRef<HTMLElement>(null);
   useEffect(() => {
     const query = window.matchMedia('(prefers-reduced-motion: reduce)');
     const sync = () => setReducedMotion(query.matches);
@@ -160,30 +163,25 @@ function Graph({ run, onInspectNode, onSequence, pauseMotion, onToggleMotion }: 
   const compactHeight = compact ? COMPACT_HEIGHT : NODE_HEIGHT;
   const width = compact ? COMPACT_WIDTH : NODE_WIDTH;
   const toggle = useCallback((id: string) => {
+    reveal.current = 'nearest';
+    manualView.current = true;
     setSelected(id);
     setExpanded((previous) => previous === id ? null : id);
   }, []);
   function jumpTo(group: typeof running) {
     const target = nextCanvasTarget(group, selected);
     if (!target) return;
-    if (onlyRelated || (expanded && expanded !== target.id)) {
-      // Center only after the full graph has restored its coordinates.
-      pendingLocate.current = target.id;
-      setOnlyRelated(false);
-      setExpanded(null);
-      setSelected(target.id);
-    } else locate(target.id);
+    locate(target.id, true);
   }
-  function locate(id: string) {
-    const node = getNode(id);
-    if (!node) return;
-    setSelected(id);
+  function locate(id: string, restore = false) {
+    if (!byId.has(id)) return;
+    if (restore) setOnlyRelated(false);
     if (expanded !== id) setExpanded(null);
-    const { x, y } = node.position;
-    const centerX = x + (node.measured?.width ?? width) / 2;
-    const centerY = y + (node.measured?.height ?? compactHeight) / 2 + 22;
     manualView.current = true;
-    void setCenter(centerX, centerY, { zoom: Math.min(1.2, Math.max(getZoom(), 0.72)), duration: motionOff ? 0 : 200 });
+    reveal.current = 'center';
+    setSelected(id);
+    // Locating the only item twice still recentres after a manual pan.
+    if (selected === id && !(restore && onlyRelated)) revealSelected();
   }
 
   const shape = useMemo(() => topologyKey(nodes, edges), [nodes, edges]);
@@ -235,13 +233,31 @@ function Graph({ run, onInspectNode, onSequence, pauseMotion, onToggleMotion }: 
   const latestFit = useRef(fit);
   useLayoutEffect(() => { latestFit.current = fit; }, [fit]);
   const fitAfterChange = () => { manualView.current = false; requestAnimationFrame(() => latestFit.current()); };
-  const pendingLocate = useRef<string | null>(null);
-  useEffect(() => {
-    const id = pendingLocate.current;
-    if (!id || onlyRelated) return;
-    const frame = requestAnimationFrame(() => { pendingLocate.current = null; locate(id); });
-    return () => cancelAnimationFrame(frame);
-  }, [onlyRelated, selected, expanded]);
+  // Read after the card expansion and the responsive inspector have both
+  // settled. Do not follow live updates or undo a user's manual pan.
+  function revealSelected() {
+    const mode = reveal.current;
+    const panel = viewport.current;
+    const position = selected && positions.get(selected);
+    if (!mode || !panel || !position || !panel.clientWidth || !panel.clientHeight) return;
+    reveal.current = undefined;
+    const view = getViewport();
+    const height = selected === expanded ? EXPANDED_HEIGHT : compactHeight;
+    const overlay = inspector.current;
+    const inset = overlay && getComputedStyle(overlay).position === 'absolute' ? overlay.offsetWidth + 24 : 0;
+    const space = panel.clientWidth - inset;
+    const x = position.x * view.zoom + view.x;
+    const y = position.y * view.zoom + view.y;
+    if (mode === 'nearest' && x >= 8 && y >= 8 && x + width * view.zoom <= space - 8 &&
+      y + height * view.zoom <= panel.clientHeight - 8) return;
+    const preferred = mode === 'center' ? Math.min(1.2, Math.max(getZoom(), .72)) : view.zoom;
+    const zoom = Math.max(graphZoom.minimum, Math.min(preferred, (space - 16) / width, (panel.clientHeight - 16) / height));
+    void setViewport({
+      zoom, x: space / 2 - (position.x + width / 2) * zoom,
+      y: panel.clientHeight / 2 - (position.y + height / 2) * zoom,
+    }, {duration: motionOff ? 0 : 170});
+  }
+  useLayoutEffect(() => { revealSelected(); }, [selected, expanded, onlyRelated, positions]);
 
   useEffect(() => {
     if (!viewport.current) return;
@@ -257,18 +273,25 @@ function Graph({ run, onInspectNode, onSequence, pauseMotion, onToggleMotion }: 
     const target = byId.get(edge.target);
     const related = Boolean(focusId && (edge.source === focusId || edge.target === focusId));
     const state = dependencyState(source && displayNodeStatus(source), target && displayNodeStatus(target));
+    const ink = related ? selectionInk : allLinks || state === 'running' ? edgeMeta[state].color : structureInk;
     return {
-      ...edge, type: 'dependency', data: { state, related, detour: outerRoutes.get(edge.id), dim: Boolean(focusId && !related && state !== 'running' && !onlyRelated) },
-      markerEnd: { type: MarkerType.Arrow, color: related ? '#456fa9' : allLinks || state === 'running' ? edgeMeta[state].color : '#8498b4', width: 10, height: 10, markerUnits: 'userSpaceOnUse', strokeWidth: 1.45 },
+      ...edge, type: 'dependency', data: { state, ink, related, detour: outerRoutes.get(edge.id), dim: Boolean(focusId && !related && state !== 'running' && !onlyRelated) },
+      markerEnd: { type: MarkerType.Arrow, color: ink, width: 10, height: 10, markerUnits: 'userSpaceOnUse', strokeWidth: 1.45 },
       ariaLabel: (source?.title ?? edge.source) + ' → ' + (target?.title ?? edge.target) + '：' + edgeMeta[state].label,
       zIndex: related ? 2 : state === 'running' ? 1 : 0, selectable: false,
     };
     });
     // A virtualised off-screen edge cannot own a rail shared by visible siblings.
     if (run.nodes.length > 80) return logical;
-    const rails = focusId
+    const focused = focusId
       ? focusedRails(logical.map(e => ({id:e.id, source:e.source, target:e.target, detour:e.data?.detour})), focusId, positions)
-      : sharedDependencyRails(logical.map(e=>({id:e.id, source:e.source, target:e.target, state:e.data!.state})),positions,!allLinks);
+      : undefined;
+    // A selection should not turn every other fork back into a spray of
+    // curves. Keep unrelated ranks bundled, never mix the two ink layers.
+    const reserved = new Set(logical.filter(e => e.data?.related && !e.data.detour).map(e => positions.get(e.target)?.y));
+    const context = logical.filter(e => !e.data?.related && !e.data?.detour && !reserved.has(positions.get(e.target)?.y));
+    const rails = sharedDependencyRails(context.map(e=>({id:e.id, source:e.source, target:e.target, state:e.data!.state})),positions,!allLinks);
+    focused?.forEach((rail, id) => rails.set(id, rail));
     return logical.map(e=> e.data?.detour === undefined && rails.has(e.id) ? {...e, data:{...e.data!, rail:rails.get(e.id)}} : e);
   }, [drawable, byId, selected, onlyRelated, positions, active?.id, outerRoutes, allLinks, run.nodes.length]);
   const visibleStates = useMemo(() => new Set(flowEdges.map(e => e.data!.state)), [flowEdges]);
@@ -314,10 +337,11 @@ function Graph({ run, onInspectNode, onSequence, pauseMotion, onToggleMotion }: 
         <Focus className="size-3.5" aria-hidden="true" />定位已停止 · {interrupted.length}
       </Button>}
     </div>
+    <div className="workflow-stage-layout">
     <div ref={viewport} className="workflow-graph-stage relative min-h-0 min-w-0 flex-1">
       <ReactFlow<WorkflowFlowNode, DependencyEdge>
         nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-        onNodeClick={(_, node) => { setSelected(node.id); if (expanded !== node.id) setExpanded(null); }}
+        onNodeClick={(_, node) => { reveal.current = 'nearest'; manualView.current = true; setSelected(node.id); if (expanded !== node.id) setExpanded(null); }}
         onNodeDoubleClick={(_, node) => onInspectNode(node.id)}
         onKeyDown={(event) => {
           if (event.target instanceof HTMLElement && event.target.closest('button, input, select, textarea')) return;
@@ -335,7 +359,9 @@ function Graph({ run, onInspectNode, onSequence, pauseMotion, onToggleMotion }: 
         {run.nodes.length > 12 && !current && <MiniMap<WorkflowFlowNode> position="bottom-right" pannable zoomable
           nodeColor={(node) => nodeStatusMeta[displayNodeStatus(node.data.node)].color}
           className="workflow-minimap !m-3 !h-[96px] !w-[140px] overflow-hidden rounded-lg border border-line !bg-surface/90" />}
-        {current && <Panel position="bottom-right" className="workflow-selected-overlay !m-3 max-w-[37%]">
+      </ReactFlow>
+    </div>
+    {current && <aside ref={inspector} className="workflow-selected-overlay" aria-label="已选节点与直接依赖">
           <div className="workflow-node-inspector min-w-0 rounded-xl border border-line bg-surface/95 px-3 py-2 shadow-sm">
             <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
               <span className="min-w-0 flex-1 truncate" title={current.title}>{current.title}</span>
@@ -359,8 +385,7 @@ function Graph({ run, onInspectNode, onSequence, pauseMotion, onToggleMotion }: 
               <Button size="sm" variant="secondary" onClick={() => onInspectNode(current.id)}>节点详情<ChevronRight className="size-3" /></Button>
             </div>
           </div>
-        </Panel>}
-      </ReactFlow>
+    </aside>}
     </div>
     <div className="workflow-graph-footer"><div className="workflow-graph-tools" role="group" aria-label="编排图视图控制">
       <Button size="icon" variant="ghost" aria-label="缩小编排图" title="缩小" onClick={() => { manualView.current = true; void zoomOut({ duration: motionOff ? 0 : 120 }); }}><Minus className="size-4" /></Button>

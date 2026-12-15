@@ -3,7 +3,8 @@ import { StaticRouter } from 'react-router-dom';
 import { expect, it } from 'vitest';
 import { RecentRunItem } from '../src/components/home/RecentRunItem';
 import { RunOverview } from '../src/components/home/RunOverview';
-import { inboxEntries, WorkbenchInbox } from '../src/components/home/WorkbenchInbox';
+import { InboxContext, inboxEntries, WorkbenchInbox } from '../src/components/home/WorkbenchInbox';
+import type { MeetingSummary } from '../src/types/operations';
 import type { WorkflowRunSummary, WorkflowRunDetail } from '../src/types/workflow';
 
 const failed = {
@@ -45,4 +46,31 @@ it('includes an actionable draft once, not paused or already completed runs', ()
     { kind: 'draft', href: '/runs/draft%201?view=plan' },
   ]);
   expect(inboxEntries([{ ...record, status: 'paused' }], details, [])).toHaveLength(0);
+});
+
+it('keeps failed and paused progress distinct from live execution and recovery checks', () => {
+  const render = (status: WorkflowRunSummary['status']) => renderToStaticMarkup(<StaticRouter>
+    <RecentRunItem run={{ ...failed, status }} />
+  </StaticRouter>);
+  for (const [status, tone] of [['paused', 'passive'], ['failed', 'danger'], ['running', 'accent']] as const) {
+    expect(render(status)).toMatch(new RegExp('role="progressbar"[^>]+><div class="[^"]*bg-' + tone));
+    expect(render(status)).toContain('aria-valuenow="10"');
+  }
+});
+
+it('opens the global list for even one meeting without changing the run count', () => {
+  const entries = inboxEntries([], {}, [
+    { id:'m1', title:'离线重试', round:2, updatedAt:failed.updatedAt, needsAdjudication:true } as MeetingSummary,
+  ]);
+  const data = { entries, ready:true, message:null, unavailable:false, loading:false, refresh() {} };
+  const html = renderToStaticMarkup(<StaticRouter>
+    <InboxContext.Provider value={{ data, open:() => true }}>
+      <RunOverview runs={[]} />
+      <WorkbenchInbox runs={[]} live />
+    </InboxContext.Provider>
+  </StaticRouter>);
+  expect(html).toContain('待确认 · 0 次运行');
+  expect(html).toContain('查看全部 1 项待办');
+  expect(html.match(/aria-haspopup="dialog"/g)).toHaveLength(1);
+  expect(html).toContain('/meetings/m1?tab=adjudication');
 });

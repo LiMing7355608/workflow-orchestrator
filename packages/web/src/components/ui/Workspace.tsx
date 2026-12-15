@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck, Search } from 'lucide-react';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode, type Ref } from 'react';
 import { cn } from '../../lib/cn';
 import { Button } from './Button';
 import { LoadingOrbit } from './WorkspaceLoading';
@@ -22,10 +22,12 @@ export function PanelHeading({ title, detail, actions }: { title: ReactNode; det
   </header>;
 }
 
-export function SearchControl({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
+export function SearchControl({ value, onChange, label, inputRef }: {
+  value: string; onChange: (value: string) => void; label: string; inputRef?: Ref<HTMLInputElement>;
+}) {
   return <div className="studio-search">
     <Search aria-hidden="true" className="size-4 shrink-0" />
-    <input type="search" value={value} onChange={(event) => onChange(event.target.value)} aria-label={label} placeholder={label} />
+    <input ref={inputRef} type="search" value={value} onChange={(event) => onChange(event.target.value)} aria-label={label} placeholder={label} />
   </div>;
 }
 

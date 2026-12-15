@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUpRight, GitBranch, ListChecks, RefreshCw } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Check, GitBranch, ListChecks, RefreshCw } from 'lucide-react';
 import { useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { NodeRetryReceiptHistory } from '../components/run/NodeRetryPreview';
@@ -191,9 +191,10 @@ export function RecoveryResults({ run }: { run: WorkflowRunDetail }) {
             {evidence.map((line, index) => <p key={index}>{line}</p>)}
             <Evidence runId={run.id} base={base} blocker={blocker} />
             {downstream.length ? <button type="button" data-recovery-filter={node.id} aria-controls="recovery-downstream"
-              aria-pressed={filter === node.id} aria-label={'查看影响：' + node.id + '，下游 ' + downstream.length + ' 项'}
+              aria-pressed={filter === node.id} aria-label={'查看影响 · 下游 ' + downstream.length + ' 项：' + node.id}
               onClick={event => selectBlocker(node.id, event.currentTarget)}>
-              <GitBranch aria-hidden="true" />{filter === node.id ? '已筛选' : '查看影响'} · 下游 {downstream.length} 项
+              {filter === node.id ? <Check aria-hidden="true" /> : <GitBranch aria-hidden="true" />}
+              查看影响 · 下游 {downstream.length} 项
             </button> : <small>没有等待此任务的下游</small>}
           </li>;
         }}</LimitedRows></ol> : <div className="recovery-empty">
@@ -207,7 +208,11 @@ export function RecoveryResults({ run }: { run: WorkflowRunDetail }) {
             <h2 ref={resultHeading} tabIndex={-1} aria-describedby={filter ? 'recovery-scope' : undefined}>
               受影响的下游 <span>{visible.length}</span>
             </h2>
-            {filter && <Button size="sm" variant="ghost" data-recovery-clear="" onClick={() => setFilter(undefined)}>显示全部</Button>}
+            {filter && <Button size="sm" variant="ghost" data-recovery-clear="" onClick={() => {
+              // The button disappears after clearing. Keep keyboard navigation in the results.
+              resultHeading.current?.focus({ preventScroll: true });
+              setFilter(undefined);
+            }}>显示全部</Button>}
           </div>
           {filter && <p id="recovery-scope" className="recovery-scope" role="status">{selected ? <>只看 <bdi>{selected.node.title || filter}</bdi> 的影响</> :
             '所选任务已不在阻塞列表。请重新选择或显示全部。'}</p>}

@@ -3,7 +3,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore
 import { getRunEventConnection, inviteMeetingMember, sendMeetingNote, watchRunEventConnection, type RunEventConnection } from '../../lib/api';
 import { formatClock } from '../../lib/format';
 import type { AgentInterval, MeetingView } from '../../types/operations';
-import { AgentAvatar } from '../agents/AgentIdentity';
+import { ChatAvatar } from '../run/ChatTurn';
 import { modelLabel } from '../agents/AgentModelField';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { useMonitorClock } from '../monitor/MonitorTimeline';
@@ -82,14 +82,13 @@ export function MeetingActivity({ intervals, visible, organizing, onMonitor }: {
 type Entry = ReturnType<typeof meetingTimeline>[number];
 
 export function MeetingMessage({ message, divider }: { message: Entry; divider: boolean }) {
-  const human = message.kind === 'human';
   const lead = message.phase === '提案' || message.phase === '主持判断';
   const receipt = Boolean(message.requestId || message.attempts);
   return <div className="meeting-line">
     {divider && <div className="meeting-round-divider">第 {message.round} 轮</div>}
     <article className="meeting-message" data-author={message.kind} data-tone={message.tone} aria-label={message.author + '的发言'}>
-      {human ? <span className="meeting-human-avatar" aria-hidden>{Array.from(message.author)[0]}</span> :
-        <AgentAvatar agentId={message.agentId} src={message.agentLogo} label={message.author} className="meeting-chat-avatar" />}
+      <ChatAvatar kind={message.kind === 'human' ? 'user' : message.kind} agentId={message.agentId}
+        logo={message.agentLogo} label={message.author} />
       <div className="meeting-message-content">
         <header className="meeting-message-meta">
           <strong>{message.author}</strong>
@@ -180,14 +179,17 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
       follow.current = atEnd;
       if (atEnd) seen.current = all.length;
       setReadingHistory(!atEnd);
-    }} className="meeting-chat-feed" role="log" aria-live={readingHistory || stale || !visible ? 'off' : 'polite'} aria-label="会议发言" tabIndex={0}>
+    }} className="meeting-chat-feed" role="log" aria-relevant="additions" aria-live={readingHistory || stale || !visible ? 'off' : 'polite'} aria-label="会议发言" tabIndex={0}>
       {!messages.length && <div className="meeting-empty" data-meeting-empty>
         <MessagesSquare size={24} aria-hidden />
         <strong>{name ? '这个角色还没有发言' : '还没有发言'}</strong>
         <span>{name ? '切回群聊，查看其他成员的讨论。' : inProgress ? '收到完整回复后，会按轮次显示在这里。' : '你可以先补充约束，或在分配角色后开始研判。'}</span>
       </div>}
       {windowed.start > 0 && <Button size="sm" variant="secondary" onClick={() => { const feed = scroll.current;
-        if (feed) prepend.current = { height: feed.scrollHeight, top: feed.scrollTop };
+        if (feed) {
+          prepend.current = { height: feed.scrollHeight, top: feed.scrollTop };
+          feed.focus({ preventScroll: true });
+        }
         if (follow.current) seen.current = all.length;
         follow.current = false; setReadingHistory(true); setLimit(limit + 80); }}>查看更早的记录</Button>}
       {messages.map((message) => {

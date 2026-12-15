@@ -1,5 +1,5 @@
-import { ArrowLeft, File, FileCode2, FileMinus2, FolderOpen, GitCommitHorizontal, Image, LockKeyhole } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { ArrowLeft, ChevronRight, File, FileCode2, FileMinus2, FolderOpen, GitCommitHorizontal, Image, LockKeyhole } from 'lucide-react';
+import { useCallback, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { WorkspacePreviewPanel } from '../components/run/WorkspacePreviewPanel';
 import { Button, buttonStyles } from '../components/ui/Button';
@@ -22,21 +22,25 @@ function FileList({ item, selected, choose }: {
   item: ArtifactManifest; selected?: string; choose: (path: string) => void;
 }) {
   const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
   const term = query.toLowerCase().trim();
   const matches = (path: string) => path.toLowerCase().includes(term);
   const files = item.files.filter(file => matches(file.path));
   const removed = item.removed.filter(matches);
   return <section className="artifact-files" aria-label="本任务的文件">
     <div className="artifact-list-head">
-      <h2 className="flex items-center gap-2 text-sm font-semibold">
-        <FolderOpen aria-hidden="true" className="size-4 text-accent" />交付文件
-        <span className="text-xs font-normal text-muted">{item.fileCount} 个 · 删除 {item.removedCount} 个</span>
+      <h2 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold">
+        <span className="inline-flex items-center gap-2"><FolderOpen aria-hidden="true" className="size-4 text-accent" />交付文件</span>
+        <span role="status" className="text-xs font-normal tabular-nums text-muted">
+          {term ? '匹配 ' + (files.length + removed.length) + ' / ' + (item.fileCount + item.removedCount) + ' 个'
+            : item.fileCount + ' 个 · 删除 ' + item.removedCount + ' 个'}
+        </span>
       </h2>
-      <SearchControl label="搜索文件名或路径" value={query} onChange={setQuery} />
+      <SearchControl inputRef={searchRef} label="搜索文件名或路径" value={query} onChange={setQuery} />
     </div>
     <div className="artifact-list-scroll">
       {!files.length && !removed.length && <p role="status" className="p-3 text-xs text-muted">未找到匹配的文件。
-        <Button size="sm" variant="link" onClick={() => setQuery('')}>清除搜索</Button></p>}
+        <Button size="sm" variant="link" onClick={() => { setQuery(''); searchRef.current?.focus(); }}>清除搜索</Button></p>}
       {files.map(file => {
         const [Icon, label] = fileKinds[file.kind];
         const at = file.path.lastIndexOf('/');
@@ -70,7 +74,9 @@ export function ArtifactWorkspace({ item, onStale }: { item: ArtifactManifest; o
           <p>{item.runTitle || item.runId}</p>
         </div>
         <details>
-          <summary><GitCommitHorizontal className="size-4" aria-hidden="true" />固定版本 <code>{item.commit.slice(0, 8)}</code></summary>
+          <summary><GitCommitHorizontal className="size-4" aria-hidden="true" />固定版本 <code>{item.commit.slice(0, 8)}</code>
+            <ChevronRight className="size-4" aria-hidden="true" />
+          </summary>
           <p>提交 <code>{item.commit}</code></p><p>版本 <code>{item.revision}</code></p>
           <p>任务 <code>{item.runId} / {item.nodeId}</code></p>
         </details>

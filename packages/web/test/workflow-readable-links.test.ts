@@ -52,3 +52,18 @@ it('retains a clear middle corridor between branches', () => {
   const ch=localChannels([edge('A','D')],pos,120,92,null,218).get('A>D');
   expect(ch?.x).toBe(140);
 });
+
+it.each([[266,100],[234,65]])('uses the actual 36px branch gutter at width %i without crossing a card', (width, height) => {
+  const center=(width+36)/2;
+  const pos=new Map([
+    ['start',{x:center,y:0}], ['left',{x:0,y:height+48}], ['right',{x:width+36,y:height+48}],
+    ['end',{x:center,y:height+48+232+48}],
+  ]);
+  const route=localChannels([edge('start','end')],pos,width,height,'left',232).get('start>end')!;
+  expect(route.x).toBe(width+18);
+  expect(route.top).toBeGreaterThan(height);
+  expect(route.bottom).toBeGreaterThan(height+48+232);
+  pos.set('obstacle',{x:center,y:height+48+232+20});
+  const blocked=localChannels([edge('start','end')],pos,width,height,'left',232).get('start>end')!;
+  expect(blocked.x < 0 || blocked.x > width*2+36).toBe(true);
+});

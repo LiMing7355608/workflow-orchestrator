@@ -71,6 +71,7 @@ export interface NodeDetailPanelProps {
   node: WorkflowNode | null;
   initialSection?: 'overview' | 'delivery';
   onClose: () => void;
+  restoreFocusFallback?: () => HTMLElement | null;
   /** 点上游依赖时原地换成那个节点，不叠第二层浮层 */
   onSelectNode: (nodeId: string) => void;
   /**
@@ -87,6 +88,7 @@ export function NodeDetailPanel({
   run,
   node,
   onClose,
+  restoreFocusFallback,
   onSelectNode,
   onRunChanged,
 }: NodeDetailPanelProps) {
@@ -101,6 +103,7 @@ export function NodeDetailPanel({
       run={run}
       node={node}
       onClose={onClose}
+      restoreFocusFallback={restoreFocusFallback}
       onSelectNode={onSelectNode}
       onRunChanged={onRunChanged}
     /></ReplyScope>,
@@ -113,6 +116,7 @@ function PanelSurface({
   run,
   node,
   onClose,
+  restoreFocusFallback,
   onSelectNode,
   onRunChanged,
 }: {
@@ -120,6 +124,7 @@ function PanelSurface({
   run: WorkflowRunDetail;
   node: WorkflowNode;
   onClose: () => void;
+  restoreFocusFallback?: () => HTMLElement | null;
   onSelectNode: (nodeId: string) => void;
   onRunChanged?: () => void;
 }) {
@@ -138,9 +143,16 @@ function PanelSurface({
   // onClose 每次渲染都是新函数。挂进 document 的监听通过 ref 取最新的那个，
   // 否则父组件一重渲染就要解绑重建一次键盘监听。
   const closeRef = useRef(onClose);
+  const fallbackRef = useRef(restoreFocusFallback);
+  const explicitlyDismissed = useRef(false);
   useEffect(() => {
     closeRef.current = onClose;
-  }, [onClose]);
+    fallbackRef.current = restoreFocusFallback;
+  }, [onClose, restoreFocusFallback]);
+  function dismiss() {
+    explicitlyDismissed.current = true;
+    closeRef.current();
+  }
 
   useEffect(() => {
     const trigger =
@@ -156,7 +168,7 @@ function PanelSurface({
       if (event.key === 'Escape') {
         // 面板里可能还有正在输入的审批理由，Esc 只负责关面板，不往上冒
         event.stopPropagation();
-        closeRef.current();
+        dismiss();
         return;
       }
       // Tab 环与编排器大面板共用一份实现（见 lib/focus-trap）
@@ -175,6 +187,12 @@ function PanelSurface({
       unlock();
       setEntered(false);
       restorePanelFocus(trigger, panel);
+      const active = document.activeElement;
+      // URL entry has no opener; return to its run view only on a user dismissal.
+      if (explicitlyDismissed.current &&
+        (!active?.isConnected || active === document.body || active === document.documentElement || panel?.contains(active))) {
+        restorePanelFocus(fallbackRef.current?.() ?? null, panel);
+      }
     };
   }, []);
 
@@ -201,7 +219,7 @@ function PanelSurface({
       {/* 遮罩自己吞掉点击：浮层外的每一寸都是「关掉」，不是「点到背后的东西」 */}
       <div
         aria-hidden="true"
-        onClick={onClose}
+        onClick={dismiss}
         className={cn(
           'absolute inset-0 bg-ink/25 transition-opacity duration-150 motion-reduce:transition-none',
           entered ? 'opacity-100' : 'opacity-0',
@@ -250,7 +268,7 @@ function PanelSurface({
               type="button"
               aria-label="关闭节点详情"
               title="关闭（Esc）"
-              onClick={onClose}
+              onClick={dismiss}
               className="ml-auto grid h-7 w-7 shrink-0 place-items-center rounded-md text-passive transition-colors hover:bg-subtle hover:text-ink"
             >
               <X className="h-4 w-4" strokeWidth={1.8} />
