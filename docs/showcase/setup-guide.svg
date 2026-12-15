@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="350" viewBox="0 0 1160 350" role="img" aria-labelledby="title desc">
+  <title id="title">第一次启动，选择一种模式</title>
+  <desc id="desc">安装依赖后，pnpm demo 使用模拟执行器，pnpm local 使用真实客户端或接口。两种模式都可能向 Git 工作区写入文件，建议分别使用空目录。</desc>
+  <defs>
+    <pattern id="paper" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="5" cy="5" r="1.1" fill="#d9e5f6"/>
+    </pattern>
+  </defs>
+  <rect width="1160" height="350" rx="26" fill="#f4f8ff"/>
+  <rect width="1160" height="350" rx="26" fill="url(#paper)"/>
+  <g stroke-linecap="round" stroke-linejoin="round" font-family="'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif" fill="#1b304f">
+    <!-- The two routes share a Git warning, not a running process. -->
+    <g fill="none" stroke-width="4">
+      <path d="M237 158 Q262 159 276 157 Q290 157 291 144 L291 103 Q290 87 307 86 L350 86 M337 76 L351 86 L338 97" stroke="#366bc0"/>
+      <path d="M290 158 L291 234 Q292 251 309 251 L350 250 M338 239 L351 250 L338 261" stroke="#187c6a"/>
+      <circle cx="290" cy="157" r="6" fill="#fff1c5" stroke="#253b5f"/>
+      <path d="M767 86 Q792 85 807 86 Q824 86 824 103 L824 130 Q824 145 840 145 H876 M864 135 L877 145 L864 155" stroke="#366bc0"/>
+      <path d="M767 250 L806 249 Q824 249 824 233 L824 207 Q824 191 840 191 L876 192 M864 182 L877 192 L864 202" stroke="#187c6a"/>
+    </g>
+    <!-- A pencil-sketched terminal on the workbench. -->
+    <g transform="translate(54 83) rotate(-3 88 64)" stroke="#223c60" stroke-width="3.8">
+      <path d="M11 110 L13 19 Q13 10 22 10 Q100 6 154 10 Q165 10 165 21 L166 110" fill="#dbe9ff"/>
+      <path d="M25 99 Q24 50 26 23 Q106 21 153 23 L152 99 Z" fill="#fff"/>
+      <path d="M12 110 Q97 109 166 110 L181 122 Q186 127 175 129 Q91 132 1 129 Q-7 128 -2 122 Z" fill="#fff"/>
+      <path d="M75 117 L104 117" fill="none" stroke="#7496cf"/>
+      <path d="M44 48 L58 60 L43 71 M65 74 L91 74" fill="none" stroke="#356bc0" stroke-width="5"/>
+      <g fill="none" stroke="#d39229" stroke-width="4">
+        <path d="M111 -5 L109 -24 M127 -4 L135 -19 M140 1 L155 -6"/>
+      </g>
+    </g>
+    <text x="142" y="252" font-size="25" font-weight="700" text-anchor="middle">准备源码</text>
+    <text x="142" y="286" font-size="21" text-anchor="middle" fill="#485f81">装依赖，选一路</text>
+    <!-- Tape, punched ends and uneven edges make two detachable tickets. -->
+    <g transform="translate(371 26)">
+      <path d="M3 5 Q183 1 373 6 L376 117 Q161 124 3 120 Z" fill="#ccdefa"/>
+      <path d="M0 3 Q187 -2 368 2 L369 113 Q176 117 -1 114 Z" fill="#fff" stroke="#253b5f" stroke-width="3"/>
+      <path d="M90 7 Q93 51 91 108" fill="none" stroke="#91add8" stroke-dasharray="5 8" stroke-width="2.8"/>
+      <path d="M247 -6 L321 -12 L325 8 L250 14 Z" fill="#ffdb7b" opacity=".8"/>
+      <g transform="translate(45 57) rotate(-5)">
+        <circle r="28" fill="#e6f0ff" stroke="#376aba" stroke-width="3.2"/>
+        <path d="M-6 -12 L12 0 L-6 12 Z" fill="#386dc0"/>
+      </g>
+      <text x="115" y="46" font-family="Consolas,monospace" font-size="30" font-weight="700" fill="#2558aa">pnpm demo</text>
+      <text x="114" y="86" font-size="24" font-weight="600">先看模拟流程</text>
+    </g>
+    <g transform="translate(370 195)">
+      <path d="M4 5 L374 4 L373 121 Q180 117 5 123 Z" fill="#c8e9e0"/>
+      <path d="M0 1 Q142 4 369 -1 L368 113 Q157 112 0 116 Z" fill="#fff" stroke="#253b5f" stroke-width="3"/>
+      <path d="M90 8 L92 108" stroke="#84bcb0" stroke-dasharray="5 8" stroke-width="2.8"/>
+      <g transform="translate(46 55) rotate(9)" fill="none" stroke="#146f5e" stroke-width="3.8">
+        <path d="M-18 -8 L18 -8 V1 Q18 19 0 19 Q-18 19 -18 1 Z" fill="#d2f4e6"/>
+        <path d="M-9 -23 V-9 M9 -23 V-9 M0 20 Q3 34 -14 32"/>
+      </g>
+      <text x="115" y="46" font-family="Consolas,monospace" font-size="30" font-weight="700" fill="#126c59">pnpm local</text>
+      <text x="114" y="86" font-size="24" font-weight="600">再接真实模型</text>
+    </g>
+    <!-- Lop watches over the selected directory. -->
+    <g transform="translate(914 96) rotate(3 90 61)" stroke="#233b60" stroke-width="3.8">
+      <path d="M5 118 L5 32 Q6 24 13 24 L64 23 L80 37 L168 36 Q177 36 177 43 L176 118 Z" fill="#ffda7d"/>
+      <path d="M55 55 Q39 41 49 26 Q44 8 62 4 Q66 -12 83 -8 Q96 -22 108 -9 Q126 -13 130 2 Q145 4 144 19 Q159 33 144 47 Q135 60 115 52 Q102 45 91 54 Q75 63 55 55Z" fill="#fff"/>
+      <g fill="#203557" stroke="none">
+        <circle cx="79" cy="20" r="4.3"/><circle cx="110" cy="20" r="4.3"/>
+      </g>
+      <path d="M89 29 Q95 36 101 29" fill="none"/>
+      <path d="M5 119 L21 60 Q22 55 29 55 L184 56 Q192 56 189 64 L178 119 Q94 121 5 119Z" fill="#ffedba"/>
+      <path d="M45 69 Q47 63 57 64 Q68 65 66 72 M125 69 Q128 63 137 64 Q145 65 146 71" fill="#fff"/>
+      <g stroke="#b77418" fill="none" stroke-width="3.5">
+        <path d="M81 82 V104 M81 96 Q108 95 109 81"/>
+        <circle cx="81" cy="81" r="4.6" fill="#fff"/><circle cx="81" cy="105" r="4.6" fill="#fff"/><circle cx="109" cy="80" r="4.6" fill="#fff"/>
+      </g>
+    </g>
+    <text x="1004" y="253" font-size="25" font-weight="700" text-anchor="middle">都会写入工作区</text>
+    <text x="1004" y="287" font-size="21" text-anchor="middle" fill="#485f81">各选一个空目录</text>
+    <path d="M918 298 Q1003 293 1088 298" fill="none" stroke="#e7b549" stroke-width="3.6"/>
+  </g>
+</svg>

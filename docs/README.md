@@ -4,6 +4,16 @@
 
 先读：[运行状态图、项目目录边界和复杂链路验收](architecture/workflow-lifecycle.md)；[实时反馈的来源、断线恢复与验收](architecture/live-agent-feedback.md)；[多 Agent 编排审查与验收](architecture/multi-agent-coordination-review.md)；[从任务跑完到交付可验](architecture/evidence-first-delivery.md)。
 
+## 按操作查手册
+
+- [安装、模型接入与打包](guide/setup.md)
+- [方案、会议与工作流](guide/workflow.md)
+- [监控、历史记录与中断恢复](guide/runtime.md)
+- [验收、成果审查与交付](guide/delivery.md)
+- [返回项目首页与手绘功能地图](../README.md#功能地图)
+
+## 工程文档归档
+
 | 目录 | 用途 | 命名建议 |
 |---|---|---|
 | `requirements/` | 需求确认工作流、需求清单、变更记录 | `需求名称-v1.5.md` |
@@ -16,4 +26,4 @@
 
 - Markdown 使用 UTF-8、LF 换行。
 - 二进制文档（PDF、图片）保留原始版本，不放代码仓库的构建产物。
-- 文档中的图如果被 Markdown 引用，两个文件放在同一目录，便于相对路径渲染。
+- 产品指南统一使用仓库相对路径引用 `showcase/` 插图；归档文档也优先使用相对路径。

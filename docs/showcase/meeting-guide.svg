@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="400" viewBox="0 0 1160 400" role="img" aria-labelledby="title desc">
+  <title id="title">巡点示例：两人改了同一张工单，听谁的？</title>
+  <desc id="desc">巡检员手里是第 3 版草稿，服务端已到第 4 版。人决定先保留草稿、不覆盖远端，再复验受影响的任务。有效的完整计划书如果已收敛且无待裁决项，可以新建运行；仍有条件则先试运行。</desc>
+  <defs>
+    <linearGradient id="page" x2="1" y2=".65"><stop stop-color="#f9fcff"/><stop offset="1" stop-color="#edf4ff"/></linearGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r="1.2" fill="#dce5f4"/></pattern>
+  </defs>
+  <rect width="1160" height="400" rx="26" fill="url(#page)"/>
+  <rect width="1160" height="400" rx="26" fill="url(#dots)"/>
+  <g stroke-linecap="round" stroke-linejoin="round" font-family="Segoe UI,Arial,Microsoft YaHei,PingFang SC,sans-serif" fill="#1d304f">
+    <path d="M40 41L146 38" fill="none" stroke="#ffdb83" stroke-width="27"/>
+    <text x="93" y="48" text-anchor="middle" font-size="22" font-weight="700">巡点示例</text>
+    <text x="178" y="51" font-size="31" font-weight="700">两人改了同一张工单，听谁的？</text>
+    <path d="M488 64Q542 59 598 61M525 67L572 64" fill="none" stroke="#7fa8ee" stroke-width="3.3"/>
+    <!-- Different speakers, one disputed work order. -->
+    <g transform="translate(34 95) rotate(-2 148 52)">
+      <path d="M18 1Q139 3 280 0Q298 -1 298 17L296 69Q296 84 277 85L96 84L69 104L70 84L17 85Q0 84 0 68L1 18Q1 1 18 1Z" fill="#fff" stroke="#273e61" stroke-width="3"/>
+      <g transform="translate(22 12)" fill="#e2eeff" stroke="#345990" stroke-width="2.7">
+        <rect x="0" y="0" width="39" height="60" rx="7"/>
+        <path d="M14 6H25M17 54H22" fill="none"/>
+        <text x="19.5" y="40" text-anchor="middle" font-size="25" font-weight="700" stroke="none" fill="#224e8e">3</text>
+      </g>
+      <text x="82" y="32" font-size="20" font-weight="700" fill="#315eac">现场端</text>
+      <text x="82" y="66" font-size="22" font-weight="600">我还在改第 3 版。</text>
+    </g>
+    <g transform="translate(39 230) rotate(1.6 148 44)">
+      <path d="M17 1L203 2L235 -16L234 1L280 0Q297 0 298 16L298 69Q298 87 280 87L17 86Q0 86 0 70L1 18Q0 2 17 1Z" fill="#e2eeff" stroke="#273e61" stroke-width="3"/>
+      <g transform="translate(19 20)" stroke="#345990" stroke-width="2.8" fill="#fff">
+        <path d="M0 8V41C0 54 48 54 48 41V8Z"/>
+        <ellipse cx="24" cy="8" rx="24" ry="8"/>
+        <text x="24" y="40" font-size="24" text-anchor="middle" stroke="none" font-weight="700" fill="#224e8e">4</text>
+      </g>
+      <text x="82" y="33" font-size="20" font-weight="700" fill="#315eac">服务端</text>
+      <text x="82" y="66" font-size="22" font-weight="600">已收到第 4 版。</text>
+    </g>
+    <path d="M339 149Q368 151 369 187L369 251Q368 274 343 275M369 210L398 210M388 200L400 210L388 220" stroke="#396ebf" stroke-width="3.6" fill="none"/>
+    <!-- A decision in the meeting must be reassessed before handoff. -->
+    <g transform="translate(414 92) rotate(-1 142 120)">
+      <path d="M5 8L294 5L295 249L6 246Z" fill="#d6e2f3"/>
+      <path d="M0 0Q118 3 288 -1L287 241Q143 237 0 239Z" stroke="#253b5f" stroke-width="3" fill="#fffdf4"/>
+      <path d="M94 -9L186 -12L191 8L98 14Z" fill="#ffd773" opacity=".85"/>
+      <text x="23" y="45" font-size="23" font-weight="700" fill="#805411">人工裁决</text>
+      <text x="23" y="86" font-size="24" font-weight="700">保留本机草稿</text>
+      <text x="23" y="122" font-size="24" font-weight="700">不覆盖远端</text>
+      <path d="M22 138Q118 133 259 135" stroke="#e3bd5d" stroke-width="3.2" fill="none"/>
+      <text x="22" y="175" font-size="20">复验冲突提示</text>
+      <text x="22" y="207" font-size="20">更新计划书</text>
+      <g transform="translate(168 144) rotate(5 54 45)" stroke="#203552" stroke-width="3.2">
+        <path d="M9 70Q-4 60 4 46Q0 31 17 24Q18 8 35 11Q46 -1 58 9Q76 4 81 19Q100 20 98 38Q110 51 98 63Q94 81 78 81Q69 81 59 76Q50 72 40 78Q21 88 9 70Z" fill="#fff"/>
+        <circle cx="30" cy="45" r="3.8" stroke="none"/><circle cx="66" cy="45" r="3.8" stroke="none"/>
+        <path d="M43 53Q48 60 54 53" fill="none"/>
+        <path d="M21 57L26 57M71 57L76 57" stroke="#efa2a6" stroke-width="4.2"/>
+        <path d="M-10 87L-2 71L27 57L33 69L4 83Z" fill="#ffcf70"/><path d="M-10 87L-7 80L-2 84ZM-2 71L4 83M19 61L25 73" fill="none" stroke-width="2.5"/>
+        <path d="M8 76Q16 67 23 76Q27 84 17 87" fill="#fff"/>
+      </g>
+    </g>
+    <path d="M712 211L752 211M753 211L753 161Q753 141 771 141L799 141M788 131L800 141L788 151M753 211L753 262Q753 278 771 278L799 278M788 268L800 278L788 288" stroke="#396ebf" stroke-width="3.6" fill="none"/>
+    <circle cx="753" cy="211" r="6" fill="#396ebf"/>
+    <g transform="translate(817 92) rotate(1.1 151 51)">
+      <path d="M6 2L283 -1L311 52L284 102L3 100Z" stroke="#287866" stroke-width="2.8" fill="#e3f6ef"/>
+      <path d="M22 34L28 41L42 24" fill="none" stroke="#13725c" stroke-width="4"/>
+      <text x="56" y="42" font-size="21" font-weight="600" fill="#106751">已收敛且无待裁决项</text>
+      <text x="27" y="80" font-size="25" font-weight="700">用方案新建运行</text>
+    </g>
+    <g transform="translate(817 228) rotate(-.9 151 51)">
+      <path d="M5 0L283 1L311 51L282 101L4 100Z" stroke="#a97522" stroke-width="2.8" fill="#fff4d7"/>
+      <g stroke="#815413" stroke-width="2.8" fill="none"><circle cx="33" cy="34" r="12"/><path d="M33 27L33 34L39 37"/></g>
+      <text x="56" y="42" font-size="21" font-weight="600" fill="#805411">仍有待确认条件</text>
+      <text x="27" y="80" font-size="25" font-weight="700">用当前规格试运行</text>
+    </g>
+    <text x="580" y="373" text-anchor="middle" font-size="21" fill="#385274">这两条路都需要有效的完整计划书。会议里定下了规则，还要在运行中验收代码。</text>
+  </g>
+</svg>
