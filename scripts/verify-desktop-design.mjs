@@ -69,6 +69,23 @@ const comparisonEvents=[
   {type:'node.completed',at,runId:compareCurrent,nodeId:'next'},
 ];
 
+const recoveryRun='run-desktop-recovery-workbench';
+const recoveryNodes=Object.fromEntries([
+  ['failed-core','失败的上游任务',[]],
+  ['blocked-direct','直接受影响',['failed-core']],
+  ['blocked-transitive','传递受影响',['blocked-direct']],
+  ['parallel-safe','另一条并行支线',[]],
+  ['already-complete','已完成历史任务',[]],
+].map(([id,title,dependsOn])=>[id,{...nodes.core,id,title,dependsOn}]));
+const recoveryEvents=[
+  {type:'run.created',at,runId:recoveryRun,run:{id:recoveryRun,title:'恢复工作台 · 隔离验收',
+    goal:'核对失败、传递影响和独立分支',summary:'不执行任何恢复命令',specVersion:'v1',stage:'execute',
+    createdAt:at,frozenAt:at,nodeOrder:Object.keys(recoveryNodes),nodes:recoveryNodes}},
+  {type:'node.started',at,runId:recoveryRun,nodeId:'failed-core'},
+  {type:'node.failed',at,runId:recoveryRun,nodeId:'failed-core',reason:'隔离验收：上游任务未完成'},
+  {type:'node.completed',at,runId:recoveryRun,nodeId:'already-complete'},
+];
+
 const archiveRun='run-desktop-delivery-library';
 const archiveCommit='e'.repeat(40);
 const archiveRevision='9ac04fb4-ed12-4023-987d-ff1000000001';
@@ -90,7 +107,7 @@ const archiveEvents=[
  {type:'node.failed',at,runId:archiveRun,nodeId:'candidate',reason:'候选件不属于正式交付'},
 ];
 await writeFile(join(data,'events.jsonl'),[
- ...(process.argv.includes('after') ? [...archiveEvents,...comparisonEvents] : []),
+ ...(process.argv.includes('after') ? [...archiveEvents,...comparisonEvents,...recoveryEvents] : []),
  {type:'run.created',at,runId:longId,run:{id:longId,title:'长链与跨层依赖验收',summary:'15 节点 · 30 条真实依赖',goal:'核验分层、主链和跨层依赖',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(layeredNodes),nodes:layeredNodes}},
  ...['step1','step2','step3','step4'].map(nodeId=>({type:'node.completed',at,runId:longId,nodeId})),
  ...['step5','step6','step8'].map(nodeId=>({type:'node.failed',at,runId:longId,nodeId,reason:'隔离验收：并行分支失败样例'})),
@@ -1649,6 +1666,46 @@ if (process.argv.includes('after') && process.env.WORKFLOW_CANVAS_CAPTURE_ONLY !
     assert(!(await has(ready+', [data-comparison-row]')),'unrelated link showed comparison facts');
     console.log('UI_PAGE_OK run-comparison-related-version-swap-and-unavailable');
   } catch(err) { failures.push('run comparison: '+err.message); }
+  finally { await cdp('Emulation.clearDeviceMetricsOverride'); }
+
+  try {
+    const api='/api/runs/'+recoveryRun;
+    const getEvents=async()=>await(await fetch(base+api+'/events')).text();
+    const journal=await getEvents();
+    await cdp('Page.navigate',{url:base+'/runs/'+recoveryRun+'?view=graph'});
+    const recoveryEntry='[data-run-recovery-entry]';
+    await until(()=>has(recoveryEntry),'the failed run lacks a recovery workbench entry');
+    assert(await click(recoveryEntry));
+    const workbench='[data-recovery-workbench]';
+    const ready=workbench+' [data-recovery-state="ready"]';
+    await until(()=>has(ready),'recovery did not open on recorded tasks');
+    const blocker='[data-recovery-blocker="failed-core"]';
+    const direct='[data-recovery-affected="blocked-direct"][data-recovery-depth="direct"]';
+    const downstream='[data-recovery-affected="blocked-transitive"][data-recovery-depth="transitive"]';
+    const independent='[data-recovery-independent="parallel-safe"]';
+    for(const selector of [blocker,direct,downstream,independent]) assert(await has(selector),'recovery did not distinguish '+selector);
+    assert(!(await has('[data-recovery-affected="parallel-safe"], [data-recovery-affected="already-complete"]')),
+      'the recovery view overstated the failed task’s impact');
+    const link=blocker+' [data-recovery-failure]';
+    const href=await evaluate('document.querySelector('+JSON.stringify(link)+')?.getAttribute("href")');
+    const dest=new URL(href,base);
+    assert.equal(dest.pathname,'/runs/'+recoveryRun);
+    assert.equal(dest.searchParams.get('failedNode'),'failed-core');
+    assert.equal(dest.searchParams.get('focus'),'failure');
+    await viewport(720, 800);
+    await until(()=>evaluate('innerWidth===720'),'recovery compact viewport did not activate');
+    assert(await noOverflow(),'recovery view overflowed the compact viewport');
+    assert(await click('[data-recovery-filter="failed-core"]'));
+    await until(()=>has('[data-recovery-clear]'),'recovery did not let a user clear the blocker filter');
+    assert(await has(direct) && await has(downstream),'filtered cause lost its dependency chain');
+    assert(await click('[data-recovery-clear]'));
+    await until(()=>has(independent),'clearing the recovery focus lost the parallel work');
+    assert.equal(await getEvents(),journal,'read-only recovery view changed the run journal');
+    await cdp('Page.navigate',{url:base+'/runs/'+recoveryRun+'/recovery?demo=1'});
+    await until(()=>has(workbench+' [data-recovery-state="demo"]'),'demo recovery did not show a no-local-data state');
+    assert(!(await has(blocker+','+direct)),'demo leaked the local recovery report');
+    console.log('UI_PAGE_OK recovery-workbench-impact-and-readonly-evidence');
+  } catch(err) { failures.push('recovery workbench: '+err.message); }
   finally { await cdp('Emulation.clearDeviceMetricsOverride'); }
   try {
     await cdp('Page.navigate',{url:base+'/runs/'+toolAuditRun+'?view=events'});

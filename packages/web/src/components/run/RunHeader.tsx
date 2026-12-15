@@ -4,6 +4,7 @@ import {
   CalendarClock,
   FileText,
   GitCompareArrows,
+  LifeBuoy,
   SearchCheck,
   Play,
   Square,
@@ -47,6 +48,7 @@ export function RunHeader({
   onRunChanged,
   onInspectFailure,
   allowCompare = false,
+  allowRecovery = false,
   className,
 }: {
   run: WorkflowRunDetail;
@@ -59,6 +61,7 @@ export function RunHeader({
   onRunChanged?: () => void;
   onInspectFailure?: (nodeId?: string) => void;
   allowCompare?: boolean;
+  allowRecovery?: boolean;
   className?: string;
 }) {
   const recordsBack = useRunRecordsBack();
@@ -72,6 +75,10 @@ export function RunHeader({
   // Failed implementations open a read-only inspection rather than a bulk rerun.
   const canResume = !run.recoveryIssue && (run.status === 'paused' || (run.status === 'failed' && !needsInspection));
   const resumeLabel = run.status === 'failed' ? '重新拆解' : '继续';
+  const showRecovery = allowRecovery && !run.recoveryIssue && run.nodes.length > 0 &&
+    (['failed', 'paused', 'waiting_for_boss'].includes(run.status) ||
+      run.nodes.some(node => ['failed', 'retry', 'waiting_approval'].includes(node.status) ||
+        (node.interruptedAt && ['ready', 'pending'].includes(node.status))));
 
   async function handleStop(): Promise<void> {
     if (pending) {
@@ -147,6 +154,12 @@ export function RunHeader({
         </div>
 
         <div className="run-header-actions">
+          {showRecovery && <Link data-run-recovery-entry
+            to={'/runs/' + encodeURIComponent(run.id) + '/recovery'}
+            className={buttonStyles({ variant: 'secondary', size: 'sm' })}
+            title="只读核对当前阻塞和影响范围，不会重跑">
+            <LifeBuoy className="size-3.5" aria-hidden="true" />恢复工作台
+          </Link>}
           {allowCompare && !run.recoveryIssue && run.nodes.length > 0 && <Link
             data-run-compare-entry
             to={'/runs/' + encodeURIComponent(run.id) + '/compare' + (run.iteration?.parentRunId
