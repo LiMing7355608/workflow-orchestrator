@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="386" viewBox="0 0 1160 386" role="img" aria-labelledby="title desc">
+  <title id="title">巡点实操：派发任务之前，草案里要看什么？</title>
+  <desc id="desc">虚构示例：模拟首份回执丢失，重试沿用操作号 OP-07。草案中的联调任务 T5 等待 T2、T3、T4 交付，由它独立负责 checks/retry.json。解决阻断项、确认当前版本后再派发。</desc>
+  <defs>
+    <linearGradient id="page" x2="1" y2=".6"><stop stop-color="#f9fcff"/><stop offset="1" stop-color="#edf4ff"/></linearGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r="1.2" fill="#dce5f4"/></pattern>
+  </defs>
+  <rect width="1160" height="386" rx="26" fill="url(#page)"/>
+  <rect width="1160" height="386" rx="26" fill="url(#dots)"/>
+  <g stroke-linecap="round" stroke-linejoin="round" font-family="Segoe UI,Arial,Microsoft YaHei,PingFang SC,sans-serif" fill="#1d304f">
+    <path d="M40 41L146 38" fill="none" stroke="#ffdb83" stroke-width="27"/>
+    <text x="93" y="48" text-anchor="middle" font-size="22" font-weight="700">巡点示例</text>
+    <text x="178" y="51" font-size="31" font-weight="700">派发任务之前，草案里要看什么？</text>
+    <path d="M486 63Q553 58 639 62M531 67L611 64" fill="none" stroke="#7ea7ee" stroke-width="3.4"/>
+    <!-- A field photo pinned over the two attempts. -->
+    <g transform="translate(40 105) rotate(-2 136 99)">
+      <path d="M4 6L283 4L288 216L5 220Z" fill="#d5e2f5"/>
+      <path d="M0 0Q119 2 278 -2L281 208Q137 206 0 212Z" fill="#fffdf5" stroke="#263b5e" stroke-width="3"/>
+      <path d="M91 -9L184 -13L188 10L94 14Z" fill="#ffd875" opacity=".82"/>
+      <text x="22" y="48" font-size="24" font-weight="700">规格写清故障</text>
+      <g transform="translate(21 72)" stroke="#264571" stroke-width="2.7">
+        <path d="M2 3L80 0L83 92L1 95Z" fill="#fff"/>
+        <path d="M10 11L72 9L74 69L9 71Z" fill="#dceeff"/>
+        <path d="M10 58L31 34L46 51L59 39L74 58L74 69L9 71Z" fill="#a9d9c9"/>
+        <circle cx="58" cy="23" r="7" fill="#ffdc85"/>
+        <path d="M32 83L50 82" fill="none" stroke="#7e9fc4"/>
+      </g>
+      <text x="121" y="94" font-size="21" font-weight="600">首发丢回执</text>
+      <text x="121" y="131" font-size="21">重试不换号</text>
+      <path d="M126 163L215 161" fill="none" stroke="#cfe3ff" stroke-width="24"/>
+      <text x="122" y="170" font-family="Consolas,monospace" font-size="23" fill="#26579f" font-weight="700">OP-07</text>
+    </g>
+    <path d="M337 208Q361 199 385 207M373 196L387 207L372 216" stroke="#3568b7" stroke-width="4" fill="none"/>
+    <!-- The deliverable is assigned to exactly one implementation task. -->
+    <g transform="translate(403 94) rotate(1 160 110)">
+      <path d="M8 8L282 8L323 48L325 236L9 234Z" fill="#d5e2f5"/>
+      <path d="M0 1Q125 -2 275 1L317 42L318 229Q173 226 0 228Z" fill="#fff" stroke="#253b5f" stroke-width="3"/>
+      <path d="M275 2L275 44L317 42" fill="#e2edff" stroke="#253b5f" stroke-width="3"/>
+      <text x="22" y="44" font-size="24" font-weight="700">T5 · 串联回放</text>
+      <text x="23" y="80" font-size="21" fill="#295da9">等待 T2、T3、T4</text>
+      <path d="M22 95Q162 92 294 94" stroke="#ccdcf3" stroke-width="2.4" fill="none"/>
+      <g font-size="21">
+        <text x="23" y="129">约定交付文件</text>
+        <path d="M28 156L240 153" fill="none" stroke="#d2f2e8" stroke-width="25"/>
+        <text x="23" y="164" font-family="Consolas,monospace" fill="#106751">checks/retry.json</text>
+        <text x="23" y="204">只由 T5 声明交付</text>
+      </g>
+    </g>
+    <path d="M734 208Q758 199 780 208M769 196L782 208L766 217" stroke="#3568b7" stroke-width="4" fill="none"/>
+    <!-- Lop inspects the current draft before dispatch. -->
+    <g transform="translate(799 105)">
+      <text x="2" y="25" font-size="24" font-weight="700">核对当前版本</text>
+      <text x="2" y="64" font-size="21" fill="#295da9">先修正阻断项</text>
+      <text x="2" y="110" font-size="23" font-weight="700" fill="#106751">确认草案</text>
+      <text x="2" y="145" font-size="23" font-weight="700" fill="#106751">并派发</text>
+      <path d="M4 158Q53 151 86 155" fill="none" stroke="#75b9aa" stroke-width="4"/>
+      <g transform="translate(167 56) rotate(5 74 72)" stroke="#223655" stroke-width="4.2">
+        <path d="M12 107Q-5 91 8 70Q-2 45 26 37Q26 12 55 16Q70 -1 88 13Q115 6 121 31Q150 34 145 60Q162 78 144 96Q141 124 114 123C96 124 87 110 72 114C55 118 41 135 22 120Z" fill="#fff"/>
+        <g fill="#223655" stroke="none"><circle cx="47" cy="68" r="5"/><circle cx="95" cy="68" r="5"/></g>
+        <path d="M62 79Q69 89 77 79" fill="none"/>
+        <path d="M100 86L111 86" stroke="#f2a8aa" stroke-width="6"/>
+        <path d="M126 9L136 -7M143 20L162 13" fill="none" stroke="#3866aa" stroke-width="3.5"/>
+        <path d="M5 93L-22 130Q-24 139 -14 137L16 102Z" fill="#ffcf71"/>
+        <circle cx="26" cy="75" r="31" fill="#d4edff" fill-opacity=".48"/>
+        <path d="M6 73Q8 60 20 56" stroke="#fff" fill="none" stroke-width="6"/>
+        <path d="M24 121Q7 109 2 117Q-4 126 10 132Q18 137 28 130" fill="#fff" stroke-width="3.7"/>
+      </g>
+    </g>
+    <text x="580" y="361" text-anchor="middle" font-size="21" fill="#385274">确认的是这版任务分工。若草案已更新，先重读，再决定是否派发。</text>
+  </g>
+</svg>

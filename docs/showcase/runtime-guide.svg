@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="350" viewBox="0 0 1160 350" role="img" aria-labelledby="title desc">
+  <title id="title">巡点运行观察：进程在，文件就写好了吗？</title>
+  <desc id="desc">示意：从补传队列的排队状态，到工具公开的读取前缀和零退出码，再到核对 queue.ts 提交及故障回放。一次工具成功不能代替交付验收。</desc>
+  <defs>
+    <linearGradient id="sheet" x2="1" y2=".55"><stop stop-color="#f9fcff"/><stop offset="1" stop-color="#edf4ff"/></linearGradient>
+    <pattern id="paper" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r="1.15" fill="#dce5f4"/></pattern>
+    <g id="arrow" stroke="#3868af" stroke-width="4" fill="none"><path d="M0 3Q30 -4 60 1M47 -10L61 1 47 12"/></g>
+  </defs>
+  <rect width="1160" height="350" rx="26" fill="url(#sheet)"/>
+  <rect width="1160" height="350" rx="26" fill="url(#paper)"/>
+  <g font-family="Segoe UI,Arial,Microsoft YaHei,Noto Sans CJK SC,sans-serif" fill="#1d3050" font-size="24" font-weight="600" stroke-linejoin="round" stroke-linecap="round">
+    <text x="44" y="50" font-size="30">进程还在，文件就写好了吗？</text>
+    <path d="M44 61Q165 55 276 62" stroke="#739fed" stroke-width="4" fill="none"/>
+    <text x="1118" y="48" text-anchor="end" font-size="22" fill="#46648c">巡点 · 补传队列示例</text>
+    <!-- The queue is not an execution bar. -->
+    <g transform="translate(48 92) rotate(-2 142 74)">
+      <path d="M4 8L291 5 292 152 5 154Z" fill="#dbe6fa"/>
+      <path d="M0 2Q130 -2 284 0L285 144 0 147Z" fill="#fffdf4" stroke="#24395d" stroke-width="3"/>
+      <path d="M95 -8L189 -12 193 8 98 13Z" fill="#ffdb81" opacity=".83"/>
+      <g transform="translate(31 33)" fill="none" stroke="#253b5f" stroke-width="4">
+        <path d="M0 1H58M0 82H58M6 3C4 31 13 31 24 42C14 52 4 55 6 80M52 3C54 31 45 31 34 42C44 52 54 55 52 80" fill="#fff"/>
+        <path d="M14 22H44Q41 27 29 36Q17 27 14 22M13 75Q15 67 29 64Q42 67 45 75Z" fill="#f4b446" stroke="none"/>
+        <path d="M29 46v4m0 7v1" stroke="#d89931"/>
+      </g>
+      <text x="111" y="60" fill="#86521d">等待名额</text>
+      <path d="M112 78Q170 74 252 78" fill="none" stroke="#ddc792" stroke-width="2"/>
+      <text x="111" y="109">尚未执行</text>
+    </g>
+    <use href="#arrow" x="349" y="163"/>
+    <!-- A command prefix is not a transcript. -->
+    <g transform="translate(425 91) rotate(1 151 76)">
+      <path d="M11 7L314 9 315 155 12 158Z" fill="#cfdef6"/>
+      <path d="M12 0Q136 2 295 0Q307 0 306 12L307 137Q307 148 295 148L13 149Q1 149 1 138L0 14Q0 0 12 0Z" fill="#fff" stroke="#253b5f" stroke-width="3"/>
+      <path d="M2 35Q165 32 304 36" stroke="#253b5f" stroke-width="2.5" fill="none"/>
+      <circle cx="20" cy="18" r="5.5" fill="#d47d63"/><circle cx="39" cy="18" r="5.5" fill="#e6b348"/><circle cx="58" cy="18" r="5.5" fill="#238068"/>
+      <path d="M23 56L35 68 23 79M44 79H57" stroke="#336cc4" stroke-width="4" fill="none"/>
+      <text x="73" y="78" font-family="Consolas,monospace" font-size="27">Get-Content</text>
+      <path d="M23 107l9 10 17 -20" fill="none" stroke="#127962" stroke-width="4"/>
+      <text x="69" y="121" fill="#127962">退出码 0</text>
+    </g>
+    <use href="#arrow" x="748" y="163"/>
+    <!-- Lop checks the file and the independent replay. -->
+    <g transform="translate(832 86) rotate(-3 101 79)">
+      <path d="M8 8H176L214 44V164H8Z" fill="#d6e4f9"/>
+      <path d="M0 0L170 1 206 38 205 157 2 156Z" fill="#fff" stroke="#253b5f" stroke-width="3"/>
+      <path d="M170 1L169 39 206 38" fill="#e7f1ff" stroke="#253b5f" stroke-width="3"/>
+      <text x="17" y="43" font-family="Consolas,monospace" font-size="26">queue.ts</text>
+      <path d="M21 63H157" stroke="#b2c8ed" stroke-width="3"/>
+      <path d="M22 83l7 7 15-18" fill="none" stroke="#127962" stroke-width="4"/>
+      <text x="57" y="93">提交</text>
+      <path d="M23 113h18v18H23Z" fill="#fff8e3" stroke="#ba7f29" stroke-width="3"/>
+      <text x="57" y="132">回放</text>
+    </g>
+    <g transform="translate(985 137) rotate(6 66 57)">
+      <path d="M10 43Q8 24 25 22Q29 6 47 12Q61 -3 76 12Q92 6 101 23Q121 24 119 45Q135 60 121 75Q120 92 102 94Q92 111 71 99Q63 94 51 102Q30 111 22 94Q3 92 7 74Q-8 60 10 43Z" fill="#fff" stroke="#203453" stroke-width="4.5"/>
+      <circle cx="45" cy="52" r="4.7"/><circle cx="82" cy="52" r="4.7"/>
+      <path d="M57 63Q64 70 70 63" fill="none" stroke="#203453" stroke-width="4"/>
+      <path d="M28 64H34M94 64H100" stroke="#f1a2a1" stroke-width="5"/>
+      <path d="M101 6l4 -12m9 20 11 -10m-2 22 13 -3" fill="none" stroke="#4275c5" stroke-width="3.5"/>
+    </g>
+    <g text-anchor="middle" font-size="25">
+      <text x="190" y="288">先看排队状态</text>
+      <text x="579" y="288">再读工具事件</text>
+      <text x="971" y="288">最后核对交付证据</text>
+    </g>
+    <g text-anchor="middle" fill="#455e83" font-size="21">
+      <text x="190" y="322">等名额 ≠ 等前置任务</text>
+      <text x="579" y="322">指令前缀不是完整命令</text>
+      <text x="971" y="322">工具成功不代表验收通过</text>
+    </g>
+  </g>
+</svg>

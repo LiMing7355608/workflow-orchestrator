@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="344" viewBox="0 0 1040 344" role="img" aria-labelledby="title desc">
+  <title id="title">两只文件夹和一扇窗：本地数据、可验成品与公开事件</title>
+  <desc id="desc">三张手绘标签分别展示项目运行记录、固定版本成品、浏览器可见事件，不等于跨机器同步或真实系统沙箱。</desc>
+  <rect width="1040" height="344" rx="27" fill="#f6f7fb"/>
+  <g font-family="system-ui, 'Microsoft YaHei','PingFang SC',sans-serif" fill="#233757">
+    <text x="48" y="61" font-size="28" font-weight="720">两只文件夹，一扇只看公开事件的窗</text>
+    <path d="M47 74q186 4 347-1m-212 8 171-1" fill="none" stroke="#94acd7" stroke-width="3" stroke-linecap="round"/>
+    <g fill="#eaf0ff" stroke="#375982" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M49 128l84-1 13 19 196-1-2 135-291-2z"/>
+      <path d="M373 129l78-1 22 18 193-1-2 134-291-1z" fill="#eef6ef"/>
+      <path d="M698 138q149-5 293 0v141H698z" fill="#fff3e5"/>
+      <path d="M698 162q149-3 293 0" fill="none" stroke="#876c5c"/>
+      <path d="M714 151h2m7 0h2m7 0h2" fill="none" stroke="#876c5c"/>
+    </g>
+    <g font-size="24" font-weight="700"><text x="70" y="195">运行记录</text><text x="395" y="195">交付目录</text><text x="721" y="195">事件流</text></g>
+    <g font-size="16" fill="#415b78">
+      <text x="70" y="225">.workflow-orchestrator/</text><text x="70" y="254">草案版本 · 日志 · 操作回执</text>
+      <text x="395" y="225">workflow-output/</text><text x="395" y="254">任务产物 · 恢复草稿 · 集成成品</text>
+      <text x="721" y="225">实时通知 + 断线后读取快照</text><text x="721" y="254">不提供私有思考链和原始命令参数</text>
+    </g>
+    <g transform="translate(898 51) rotate(7)" stroke="#334f77" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7 39Q0 26 9 20Q7 11 18 11Q22 2 32 7Q41 0 47 8Q57 4 61 14Q69 13 72 23Q80 27 75 39Q77 48 66 53Q57 62 47 54Q39 48 32 54Q26 59 17 53Q8 52 7 39Z" fill="#fff"/>
+      <circle cx="27" cy="30" r="2" fill="#334f77"/><circle cx="53" cy="30" r="2" fill="#334f77"/><path d="M37 37q3 5 7 0" fill="none"/>
+    </g>
+    <text x="49" y="315" font-size="16" fill="#415b78">Git worktree 隔离改动，不是操作系统沙箱。恢复草稿也不是已验收成品。</text>
+  </g>
+</svg>

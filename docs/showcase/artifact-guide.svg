@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="404" viewBox="0 0 1160 404" role="img" aria-labelledby="title desc">
+  <title id="title">交付档案、成果工作台和集成成品的区别</title>
+  <desc id="desc">任务版本固定后，在工作台阅读源码和静态页。集成后从任务拆解打开成品目录，另行核对 ZIP。</desc>
+  <defs>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1.15" fill="#d9e5f6"/>
+    </pattern>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#fbfdff"/><stop offset="1" stop-color="#edf4ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="1160" height="404" fill="url(#paper)" rx="26"/>
+  <rect width="1160" height="404" fill="url(#dots)" rx="26"/>
+  <g font-family="Segoe UI,Arial,Microsoft YaHei,PingFang SC,Noto Sans CJK SC,sans-serif" fill="#203453" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M37 46l43-4" stroke="#ffdd8a" stroke-width="22"/>
+    <text x="58" y="52" text-anchor="middle" font-size="22" font-weight="700">02</text>
+    <text x="105" y="55" font-size="30" font-weight="700">看某个任务，还是拿整份项目？</text>
+    <path d="M104 67q98-4 184-1" stroke="#82aaf5" stroke-width="3" fill="none"/>
+    <g stroke="#253b5f" stroke-width="3.5" fill="none">
+      <!-- A labelled drawer with one current card per published task. -->
+      <g transform="translate(64 108) rotate(-3 125 90)">
+        <path d="M19 66L29 3L232 1L246 99" fill="#d8e7ff"/>
+        <path d="M13 57L17 19L239 18L246 84" fill="#fff"/>
+        <path d="M2 81L4 42L118 39L133 27L251 27L255 101" fill="#fff4cb"/>
+        <path d="M21 63L111 60M147 47L226 44" stroke="#cf9e3f" stroke-width="3"/>
+        <path d="M3 85L260 78L245 174L20 179Z" fill="#bfceea" stroke="none"/>
+        <path d="M-2 77L251 70L238 167L13 171Z" fill="#abc9fa"/>
+        <path d="M37 97L212 94L210 149L39 151Z" fill="#fff"/>
+        <path d="M54 113h10l3 16 9-5 12 8M81 108l-5 16" stroke="#3161ad" stroke-width="3"/>
+        <g fill="#fff" stroke="#3161ad" stroke-width="3">
+          <circle cx="54" cy="113" r="4"/><circle cx="81" cy="108" r="4"/><circle cx="88" cy="132" r="4"/>
+        </g>
+        <text x="102" y="130" stroke="none" fill="#22385a" font-size="23" font-weight="700">固定版本</text>
+      </g>
+      <g transform="translate(226 97) rotate(9 48 45)">
+        <rect x="3" y="29" width="76" height="59" rx="12" fill="#ffdd8c"/>
+        <path d="M20 29V19C20-8 62-8 62 19V29Z" fill="#f5f9ff" stroke-width="5"/>
+        <circle cx="41" cy="54" r="7" fill="#253b5f" stroke="none"/><path d="M41 55v14" stroke-width="6"/>
+      </g>
+      <path d="M331 187q33-11 66-4l-14-13m14 13-18 9" stroke="#6288bc"/>
+      <!-- The same file has a text view or a non-executing static preview. -->
+      <g transform="translate(421 98)">
+        <path d="M12 9H311V185H12Z" fill="#c6d8f4" stroke="none"/>
+        <path d="M12 1Q0 2 0 15L2 162Q1 176 15 176L296 174Q306 175 306 162L305 13Q305 0 293 0Z" fill="white"/>
+        <path d="M1 38L305 37M138 38L139 174"/>
+        <g stroke="none"><circle cx="20" cy="20" r="5" fill="#f08686"/><circle cx="37" cy="20" r="5" fill="#ffcd65"/><circle cx="54" cy="20" r="5" fill="#58bda6"/></g>
+        <text x="177" y="27" font-size="21" font-weight="600" text-anchor="middle" stroke="none" fill="#253b5f">index.html</text>
+        <path d="M47 58L28 72L47 85M82 58L102 70L84 84M68 55L60 87" stroke="#3769bf" stroke-width="4.5"/>
+        <path d="M20 109l56-2M35 127h76M20 145h22" stroke="#84a6de" stroke-width="7"/>
+        <path d="M85 107l27-1M53 145l38-1" stroke="#4ca992" stroke-width="7"/>
+        <path d="M158 55L288 55L288 153L159 154Z" fill="#eaf4ff"/>
+        <circle cx="258" cy="79" r="12" fill="#ffd56e" stroke="none"/>
+        <path d="M160 125L194 85L225 117L245 99L287 137L287 153L159 154Z" fill="#95dec9"/>
+        <path d="M185 134l15-16 12 12" stroke="#fff" stroke-width="3"/>
+      </g>
+      <path d="M766 98q-13 87 2 188" stroke="#9ab4d6" stroke-width="3" stroke-dasharray="5 10"/>
+      <!-- The merged directory is not the individual task snapshot. -->
+      <g transform="translate(834 91) rotate(3 120 91)">
+        <path d="M0 166L1 54Q0 40 13 40L78 39L100 54L222 51Q234 51 235 63L232 173Z" fill="#ffcc74"/>
+        <g transform="translate(55 8) rotate(-9 67 65)">
+          <path d="M0 0L139 1L138 123L0 123Z" fill="#fff"/>
+          <path d="M24 24L112 25M24 46L93 47M24 67L114 68" stroke="#96b4e4" stroke-width="6"/>
+        </g>
+        <path d="M4 184L31 87Q35 76 49 76L249 72Q259 72 256 83L232 184Z" fill="#cbd8ec" stroke="none"/>
+        <path d="M0 177L23 87Q27 76 39 76L242 71Q254 71 251 82L229 170Q227 179 216 179L10 179Z" fill="#ffe4a4"/>
+        <path d="M55 108L147 103L145 152L52 155Z" fill="#fffdf5"/>
+        <text x="100" y="139" text-anchor="middle" font-weight="700" font-size="29" stroke="none" fill="#203453">V1</text>
+      </g>
+      <g transform="translate(995 195) scale(1.08)">
+        <path d="M5 39Q-1 24 17 18Q21 4 38 8Q49-3 60 8Q76 3 83 20Q100 23 96 41Q108 54 95 68Q88 86 71 83Q59 81 54 76Q49 72 41 77Q24 90 13 77Q-4 69 5 57Q-4 50 5 39Z" fill="#fff" stroke="#203453" stroke-width="4.2"/>
+        <g fill="#203453" stroke="none"><circle cx="33" cy="43" r="4.5"/><circle cx="67" cy="43" r="4.5"/></g>
+        <path d="M44 53q6 8 12 0" stroke="#203453" stroke-width="3.7" fill="none"/>
+        <path d="M19 53h6m50 0h6" stroke="#ffa597" stroke-width="4.5"/>
+      </g>
+      <path d="M1093 164l13-16m-4 30 20-5" stroke="#426fc0" stroke-width="4"/>
+    </g>
+    <g text-anchor="middle">
+      <text x="193" y="329" font-size="27" font-weight="700">交付档案</text>
+      <text x="193" y="367" font-size="21" fill="#40597d">查任务，认准提交和产物版本</text>
+      <text x="580" y="329" font-size="27" font-weight="700">成果工作台</text>
+      <text x="580" y="367" font-size="21" fill="#40597d">读源码、看静态页，不执行脚本</text>
+      <text x="967" y="329" font-size="27" font-weight="700">集成成品</text>
+      <text x="967" y="367" font-size="21" fill="#40597d">回「任务拆解」取完整项目</text>
+    </g>
+  </g>
+</svg>
