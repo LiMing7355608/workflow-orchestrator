@@ -6,7 +6,7 @@ import { usePageTitle } from '../lib/use-page-title';
 import './tooling-surfaces.css';
 
 export function ModelSettingsPage() {
-  usePageTitle('模型设置');
+  usePageTitle('网页 API');
   return <div className="studio-page provider-page workspace-enter">
     <PageHeading title="网页 API" detail="管理远程模型接口与默认模型。" actions={
       <Link className={buttonStyles({variant:'secondary'})} to="/agents?view=clients">本机客户端</Link>

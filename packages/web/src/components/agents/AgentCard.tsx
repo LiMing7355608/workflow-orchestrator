@@ -1,4 +1,4 @@
-import { Check, Copy, FlaskConical } from 'lucide-react';
+import { Check, ChevronRight, Copy, FlaskConical, Minus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { formatCommand } from '../../data/agents';
 import {
@@ -108,7 +108,9 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
 
       {outdated && <p className="px-4 pb-2 text-xs text-muted">当前版本不支持 ACP，请将 agy 升级至 1.5.0 或更高版本。</p>}
       <details className="tooling-client-details">
-        <summary>命令、能力与权限</summary>
+        <summary aria-label={'命令、能力与权限 · ' + profile.label}>
+          命令、能力与权限<ChevronRight className="size-4 shrink-0" aria-hidden="true" />
+        </summary>
       <div className="px-4">
         <div className="relative rounded-lg border border-line bg-subtle/60 py-2 pl-2.5 pr-10">
           <code className="block overflow-x-auto whitespace-pre font-mono text-[11px] leading-5 text-muted">
@@ -117,9 +119,9 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
           <button
             type="button"
             onClick={copyCommand}
-            aria-label="复制命令"
+            aria-label={'复制命令 · ' + profile.label}
             title="复制命令"
-            className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-md border border-transparent text-passive transition-colors hover:border-line hover:bg-surface hover:text-ink"
+            className="absolute right-1 top-1 grid size-7 place-items-center rounded-md border border-transparent text-passive transition-colors hover:border-line hover:bg-surface hover:text-ink"
           >
             {copyState === 'copied' ? (
               <Check className="h-3.5 w-3.5 text-success" strokeWidth={2} />
@@ -142,10 +144,10 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
             <Badge
               key={key}
               tone={supported ? 'blue' : 'neutral'}
-              className={supported ? undefined : 'opacity-55'}
-              title={meta.description}
+              title={(supported ? '支持：' : '不支持：') + meta.description}
             >
-              {meta.label}
+              {supported ? <Check className="size-3" aria-hidden="true" /> : <Minus className="size-3" aria-hidden="true" />}
+              {meta.label}<span className="sr-only">{supported ? '，支持' : '，不支持'}</span>
             </Badge>
           );
         })}
@@ -170,10 +172,10 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
                 }
                 className={cn(
                   'px-1.5 py-0 text-[10px] leading-4',
-                  mapped ? undefined : 'opacity-55',
+                  mapped ? undefined : 'border-dashed bg-transparent',
                 )}
               >
-                {meta.short}
+                {meta.short}{!mapped && <><Minus className="size-3" aria-hidden="true" /><span className="sr-only">，无对应开关</span></>}
               </Badge>
             );
           })}
@@ -215,7 +217,8 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
           {session.label}<span aria-hidden="true"> · </span>{formatTimeout(profile.timeoutMs)}
         </span>
         {canTest ? (
-          <Button type="button" size="sm" variant="secondary" disabled={checking || Boolean(outdated)} onClick={() => void testConnection()}>
+          <Button type="button" size="sm" variant="secondary" disabled={checking || Boolean(outdated)}
+            aria-label={(checking ? '测试中…' : '测试调用') + ' · ' + profile.label} onClick={() => void testConnection()}>
             {checking ? <AgentMood state="running" /> : <FlaskConical className="size-3.5" aria-hidden="true" />}
             {checking ? '测试中…' : '测试调用'}
           </Button>

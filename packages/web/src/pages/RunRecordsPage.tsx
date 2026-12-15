@@ -1,7 +1,7 @@
 import { RoundedSelect } from '../components/ui/RoundedSelect';
 import { RecentInterviews } from '../components/run/RecentInterviews';
 import { Boxes, Clock, Plus, SearchX } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import './entry-surfaces.css';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { RunRecordRow } from '../components/runs/RunRecordRow';
@@ -74,6 +74,7 @@ export function RunRecordsPage() {
   const { key, search } = useLocation();
   const origin = runOrigin(key, search);
   const [query, setQuery] = useState(origin?.query ?? '');
+  const searchRef = useRef<HTMLInputElement>(null);
   const [params, setParams] = useSearchParams();
   const rawStatus = params.get('status');
   const status: StatusFilter = rawStatus && ['draft','running','waiting_for_boss','completed','paused','failed'].includes(rawStatus) ? rawStatus as RunStatus : 'all';
@@ -214,12 +215,13 @@ export function RunRecordsPage() {
   function resetFilters() {
     setQuery('');
     setStatus('all');
+    searchRef.current?.focus();
   }
 
   return (
     <div className="studio-page max-w-[1260px]">
       <PageHeading title="运行记录"
-        actions={<Link to="/new" className={buttonStyles()}><Plus className="size-4" />新建运行</Link>} />
+        actions={<Link to="/new" className={buttonStyles({ className: 'rail:hidden' })}><Plus className="size-4" aria-hidden="true" />新建运行</Link>} />
 
       <RunSourceNotice source={source} lastReadAt={lastReadAt} reload={reload} />
       {source === 'live' && indexError && <p role="status" className="mt-3 text-sm text-passive">暂时无法核对未载入的项目记录。</p>}
@@ -232,7 +234,7 @@ export function RunRecordsPage() {
       )}
       {hasData && <><Card className="entry-history-toolbar mt-6 p-3">
         <div className="flex flex-wrap items-center gap-2">
-          <SearchControl label="搜索运行" value={query} onChange={setQuery} />
+          <SearchControl inputRef={searchRef} label="搜索运行" value={query} onChange={setQuery} />
 
           <div className="entry-status-rail max-w-full overflow-x-auto">
             <Segmented
@@ -268,7 +270,7 @@ export function RunRecordsPage() {
       <div className="mt-3 flex items-center justify-between text-[11px] text-muted">
         <span role="status">{missing.length ? '已载入' : '共'} {filteredRuns.length} 个运行{hasFilters ? ` / 总计 ${runs.length}` : ''}</span>
         <span className="text-passive">
-          {hasFilters ? <button type="button" className="entry-clear" onClick={resetFilters}>清除筛选</button> : '全部记录'}
+          {hasFilters ? groups.length > 0 && <button type="button" className="entry-clear" onClick={resetFilters}>清除筛选</button> : '全部记录'}
         </span>
       </div>
 
@@ -317,11 +319,7 @@ export function RunRecordsPage() {
             icon={SearchX}
             title={hasFilters ? "没有匹配的运行" : missing.length || indexError ? "暂无已载入的运行" : "还没有运行记录"}
             description={hasFilters ? "调整搜索关键词或状态筛选后再试。" : missing.length ? "未载入的项目记录单独列在上方。" : "从一份规格新建运行，任务和执行进度会保存在这里。"}
-            action={
-              hasFilters ? <Button variant="secondary" size="sm" onClick={resetFilters}>
-                清除筛选
-              </Button> : <Link to="/new" className={buttonStyles({ size: 'sm' })}>新建运行</Link>
-            }
+            action={hasFilters && <Button variant="secondary" size="sm" onClick={resetFilters}>清除筛选</Button>}
           />
         )}
       </Card></>}

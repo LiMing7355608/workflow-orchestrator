@@ -265,31 +265,56 @@
 .monitor-lane-label strong i { display: inline-block; width: .4rem; height: .4rem; margin: 0 .34rem .055rem 0; background: var(--brand, #5278d9); border-radius: 50%; }
 .monitor-lane-label > span { color: var(--monitor-muted); font-size: .65rem; }
 .monitor-track { min-width: 0; margin-inline: .65rem; position: relative; }
-.monitor-track time { position: absolute; top: 50%; transform: translate(-50%, -50%); font-size: .68rem; font-variant-numeric: tabular-nums; color: #506783; white-space: nowrap; }
+.monitor-track time { position: absolute; max-width:48%; overflow:hidden; text-overflow:ellipsis; top: 50%; transform: translate(-50%, -50%); font-size: .68rem; font-variant-numeric: tabular-nums; color: #506783; white-space: nowrap; }
 .monitor-track time[data-edge='start'] { transform: translateY(-50%); }
 .monitor-track time[data-edge='end'] { transform: translate(-100%, -50%); }
 .monitor-track-body { display: grid; align-content: center; gap: .22rem; min-height: 2.75rem; padding-block: .35rem; }
-.monitor-track-row { position: relative; height: 1.43rem; }
+.monitor-track-row { position: relative; height: max(24px,1.5rem); }
 .monitor-tick-line, .monitor-now-line { position: absolute; top: 0; bottom: 0; width: 1px; background: #e9edf5; pointer-events: none; }
 .monitor-now-line { background: #6789df88; z-index: 1; }
-.monitor-no-span { color: #718298; font-size: .65rem; padding-left: .36rem; }
+.monitor-no-span { color: var(--color-muted); font-size: .6875rem; padding-left: .36rem; }
 .monitor-span {
-  position: absolute; inset-block: 0; min-width: 5px; overflow: hidden; background: var(--brand-light, #eef3ff);
-  color: var(--brand, #5278d9); border: 1px solid var(--brand-line, #bdcdf3); border-left: 3px solid currentColor;
-  border-radius: 5px; font-size: .65rem; text-align: left; white-space: nowrap;
+  position:absolute; inset-block:0; text-align:left; border-radius:5px;
+  scroll-margin-inline:165px 10px;
 }
-.monitor-span:hover, .monitor-span[aria-pressed='true'] { border-color: currentColor; z-index: 1; }
-.monitor-span > span { display: block; padding-inline: .32rem; text-overflow: ellipsis; overflow: hidden; }
-.monitor-span[data-state='running'] { background: color-mix(in srgb, var(--brand, #5278d9) 17%, white); border-right: 2px solid currentColor; }
-.monitor-span[data-state='waiting'], .monitor-span[data-state='interrupted'] { background: #fff4de; border-color: #d8b471; border-style: dashed; color: #876021; }
-.monitor-span[data-state='failed'] { background: #fce7ec; border-color: #df91a2; color: #a53851; }
-.monitor-span[data-instant='true'] { inset-block: .34rem; min-width: .52rem; border: 0; border-radius: 2px; transform: rotate(45deg); background: #bd647c; }
+.monitor-span-mark {
+  display:grid; align-items:center; position:absolute; inset-block:0;
+  overflow:hidden; border:1px solid var(--brand-line, #bdcdf3); border-inline-start:3px solid currentColor;
+  border-radius:5px; color:#365485; background:var(--brand-light, #eef3ff);
+  font-size:.7rem; font-weight:550; line-height:1.25;
+}
+.monitor-span-mark > span { padding-inline:.32rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.monitor-span[data-state=running] .monitor-span-mark {
+  background:color-mix(in srgb, var(--brand, #5278d9) 15%, white); border-right:2px solid currentColor;
+}
+.monitor-span:is([data-state=waiting],[data-state=interrupted]) .monitor-span-mark {
+  background:#fff4de; border-color:#946622; border-style:dashed; color:#765016;
+}
+.monitor-span[data-state=failed] .monitor-span-mark {background:#fce7ec; border-color:#a53851; color:#a53851;}
+.monitor-span[data-state=completed] .monitor-span-mark {background:#e5f3ed; border-color:#528871; color:#28624b;}
+.monitor-span[data-instant=true] .monitor-span-mark {
+  top:50%; bottom:auto; height:8px; border:none; border-radius:50%; transform:translateY(-50%); background:currentColor;
+}
+.monitor-span[data-instant=true][data-state=failed] .monitor-span-mark {
+  border-radius:2px; transform:translateY(-50%) rotate(45deg);
+}
+.monitor-span:is(:hover,[aria-pressed=true]) .monitor-span-mark {box-shadow:0 0 0 1.5px currentColor;}
+.monitor-span[aria-pressed=true] {background:#3569a414;}
+@media (forced-colors:active) {
+  .monitor-span .monitor-span-mark {border-color:ButtonText;}
+  .monitor-span[data-instant=true] .monitor-span-mark {background:ButtonText;}
+  .monitor-span[aria-pressed=true] {outline:2px solid Highlight;}
+}
 .monitor-tooltip {
   position: fixed; z-index: 80; pointer-events: none; transform: translateX(-50%);
   display: grid; gap: .22rem; width: min(17rem, calc(100vw - 16px)); padding: .62rem .75rem;
   border: 1px solid #dce5f2; border-radius: 9px; background: white; color: #172033;
   box-shadow: 0 5px 22px #25395c23; font-size: .7rem; overflow-wrap: anywhere;
 }
+.monitor-tooltip :is(strong,p) {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden;
+}
+.monitor-tooltip {max-height:min(188px,45vh); overflow:hidden;}
 .monitor-tooltip[data-above='true'] { transform: translate(-50%, -100%); }
 .monitor-tooltip span, .monitor-tooltip p { color: #64748b; }
 .monitor-context {
@@ -326,7 +351,7 @@
 .monitor-event .monitor-status { align-self:center; }
 .monitor-event time, .monitor-event-info small { color:var(--monitor-muted); font-size:.68rem; font-variant-numeric:tabular-nums; }
 .monitor-event-info { display:grid; min-width:0; }
-.monitor-event-info strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.75rem; font-weight:620; }
+.monitor-event-info small, .monitor-event-info strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.75rem; font-weight:620; }
 .monitor-event:is(:hover,:focus-visible) { background:var(--monitor-subtle); }
 .monitor-more-events { display:block; width:100%; padding:.5rem; border-top:1px solid var(--monitor-line); font-size:.72rem; }
 @container (max-width:650px) {
@@ -354,12 +379,11 @@
   30% { opacity: .7; }
 }
 .monitor-timeline-summary { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.1rem; padding: .5rem 1rem; font-size: .77rem; color: var(--muted, #506479); background: var(--surface-subtle, #f6f8fb); }
-.monitor-timeline-summary span { display: inline-flex; gap: .42rem; align-items: center; }
-.monitor-timeline-summary i { width: .55rem; height: .55rem; border-radius: 50%; border: 1.5px solid currentColor; }
+.monitor-timeline-summary span { min-width:0; overflow-wrap:anywhere; display: inline-flex; gap: .42rem; align-items: center; }
+.monitor-timeline-summary i { flex:none; width: .55rem; height: .55rem; border-radius: 50%; border: 1.5px solid currentColor; }
 .monitor-timeline-summary [data-tone='active'] i { background: #376abb; border-color: #376abb; }
 .monitor-timeline-summary [data-tone='returned'] i { border-color: #28816a; background: #28816a; border-radius: 2px; }
 .monitor-timeline-summary [data-tone='blocked'] i { border-color: #9a681a; transform: rotate(45deg); border-radius: 1px; }
-.monitor-span[data-state='completed'] { background: #e5f3ed; color: #28624b; border-color: #99c6b1; }
 .monitor-timeline :is(button,select):focus-visible { outline: 2px solid #376abb; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .monitor-link-tracer { animation: none; display: none; }
@@ -381,7 +405,7 @@
 .monitor-span-selection small,.monitor-span-selection dt { color:var(--monitor-muted); font-size:.66rem; }
 .monitor-span-selection dl { display:flex; flex-wrap:wrap; gap:.3rem 1rem; margin:0; }
 .monitor-span-selection dd { margin:0; color:var(--monitor-ink); font-size:.7rem; font-variant-numeric:tabular-nums; }
-.monitor-span-selection button { display:inline-flex; align-items:center; gap:.35rem; color:var(--monitor-accent); font-size:.72rem; font-weight:600; }
+.monitor-span-selection button { min-height:28px; display:inline-flex; align-items:center; gap:.35rem; color:var(--monitor-accent); font-size:.72rem; font-weight:600; }
 .monitor-event[aria-pressed=true] { box-shadow:inset 3px 0 var(--monitor-accent); background:var(--monitor-subtle); }
 
 /* A blocker is exceptional; normal phases are already represented by the run tabs. */

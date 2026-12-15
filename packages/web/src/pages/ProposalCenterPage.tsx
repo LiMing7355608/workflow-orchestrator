@@ -1,5 +1,5 @@
 import { ArrowUpRight, FileCheck2 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
@@ -50,6 +50,7 @@ export function ProposalCenterPage() {
   const { data, loading, connected, reload, refresh } = useLiveSnapshot(() => fetchMeetings(AbortSignal.timeout(8_000)));
   useLiveRefresh(connected, refresh, { refreshIntervalMs: 500, accepts: ({ raw }) => !raw?.type || raw.type === 'meeting.updated' });
   const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<ProposalFilter>('');
   const search = query.trim().toLocaleLowerCase();
   const proposals = (data ?? []).filter((meeting) => meeting.hasProposal || meeting.reportOutcome);
@@ -67,11 +68,14 @@ export function ProposalCenterPage() {
             {item.title} <span>{item.id ? matching.filter(entry => groupOf(entry) === item.id).length : matching.length}</span>
           </button>)}
         </div>
-        <SearchControl label="搜索提案所属会议" value={query} onChange={setQuery} />
+        <SearchControl inputRef={searchRef} label="搜索提案所属会议" value={query} onChange={setQuery} />
+        <p className="sr-only" role="status">匹配 {visible.length} 条方案</p>
       </div>}
       {loading ? <div className="p-3"><Notice tone="loading">正在读取方案…</Notice></div> :
         !data ? <div className="p-4"><Notice tone="warning">暂时无法读取方案。<Button size="sm" variant="ghost" onClick={reload}>重试</Button></Notice></div> :
-        !visible.length ? <ProposalEmpty filtered={proposals.length > 0} onClear={() => { setQuery(''); setStatus(''); }} /> :
+        !visible.length ? <ProposalEmpty filtered={proposals.length > 0} onClear={() => {
+          setQuery(''); setStatus(''); searchRef.current?.focus();
+        }} /> :
           <ul className="divide-y divide-line">
             {visible.map((meeting) => {
               const target = meeting.needsAdjudication ? 'adjudication' : 'review' + (meeting.reportOutcome ? '&section=report' : '');

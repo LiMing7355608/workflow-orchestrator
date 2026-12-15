@@ -1,6 +1,5 @@
 import {
   AlertTriangle,
-  Bot,
   Brain,
   CornerDownRight,
   Info,
@@ -12,6 +11,7 @@ import { cn } from '../../lib/cn';
 import { formatClock } from '../../lib/format';
 import type { ConversationEntry } from '../../types/workflow';
 import { AgentReply } from './AgentReply';
+import { ChatTurn } from './ChatTurn';
 import { ToolEventRow } from './ToolEventRow';
 
 /**
@@ -45,9 +45,9 @@ export function ConversationEntryItem({
     return <HumanEntry entry={entry} interruptLabel={interruptLabel} />;
   }
   if (entry.role === 'orchestrator' || entry.role === 'agent') {
-    // 编排器与节点执行者共用同一画法：它们都是「系统这边说的」，区别只在于
-    // 谁说的——那件事由它所在的面板回答，不需要再分一套视觉。
-    return <SpeakerEntry entry={entry} />;
+    return <ChatTurn kind={entry.role} label={entry.role === 'orchestrator' ? '总控' : '任务执行者'} at={entry.at}>
+      <AgentReply text={entry.text} />
+    </ChatTurn>;
   }
   return <SystemEntry entry={entry} outputsLabel={outputsLabel} />;
 }
@@ -61,51 +61,13 @@ function HumanEntry({
   interruptLabel: string;
 }) {
   return (
-    <div className="flex flex-col items-end gap-1">
-      {entry.interrupt ? (
-        <span className="flex items-center gap-1 text-[10px] font-medium text-warning">
-          <CornerDownRight
-            aria-hidden="true"
-            className="h-3 w-3"
-            strokeWidth={2}
-          />
-          {interruptLabel}
-        </span>
-      ) : null}
-      {/* 上限 560px：面板有 880px，但一句话摊到满宽之后眼睛要横着扫，
-          气泡的宽度应该跟着「一句话有多长」走，不是跟着面板走 */}
-      <div className="flex max-w-[min(86%,560px)] items-stretch gap-1.5">
-        {/* 竖条是「这句与普通消息不同」的标记：它打断了正在进行的活 */}
-        {entry.interrupt ? (
-          <span
-            aria-hidden="true"
-            className="w-[2px] shrink-0 rounded-full bg-warning"
-          />
-        ) : null}
-        <p className="min-w-0 whitespace-pre-wrap break-words rounded-xl rounded-br-sm border border-line bg-subtle px-3 py-2 text-[13px] leading-5 text-ink">
-          {entry.text}
-        </p>
-      </div>
-      <MessageTimestamp at={entry.at} />
-    </div>
-  );
-}
-
-/** 系统这边的发言（编排器 / 节点执行者）：左对齐、无气泡，只有一个小标记。 */
-function SpeakerEntry({ entry }: { entry: ConversationEntry }) {
-  return (
-    <div className="flex gap-2.5">
-      <span
-        aria-hidden="true"
-        className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md bg-accent-soft text-accent"
-      >
-        <Bot className="h-3 w-3" strokeWidth={1.8} />
-      </span>
-      <div className="min-w-0 flex-1 space-y-1">
-        <AgentReply text={entry.text} />
-        <MessageTimestamp at={entry.at} />
-      </div>
-    </div>
+    <ChatTurn kind="user" label="你" at={entry.at} interrupted={entry.interrupt}>
+      {entry.interrupt && <span className="mb-1 flex items-center gap-1 text-xs font-medium text-warning">
+        <CornerDownRight aria-hidden="true" className="size-3.5" />
+        {interruptLabel}
+      </span>}
+      <p className="whitespace-pre-wrap">{entry.text}</p>
+    </ChatTurn>
   );
 }
 
@@ -158,8 +120,9 @@ function SystemEntry({
         {hasOutputs ? (
           <button
             type="button"
+            aria-expanded={expanded}
             onClick={() => setExpanded((value) => !value)}
-            className="mt-0.5 text-[11px] text-accent hover:underline focus-visible:underline"
+            className="mt-0.5 min-h-6 text-xs text-accent hover:underline focus-visible:underline"
           >
             {expanded ? `收起${outputsLabel}` : `展开${outputsLabel}（${outputs.length} 步）`}
           </button>

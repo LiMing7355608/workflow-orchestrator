@@ -35,6 +35,31 @@
 .studio-button { border-radius: var(--radius-md); transition-duration: var(--motion-fast); }
 .studio-button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .studio-button:disabled { cursor: default; }
+.studio-button > svg { flex-shrink: 0; }
+.studio-segments button[aria-pressed=true] { font-weight: 650; }
+.studio-segments button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+/* One symmetric 40 × 24 switch for local clients and remote APIs. */
+.studio-switch {
+  width: 2.5rem; height: 1.5rem; padding: calc(.25rem - 1px);
+  min-width: 40px; min-height: 24px;
+}
+.studio-switch[aria-checked=true] > span { translate: 100% 0; }
+.studio-switch:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .studio-switch, .studio-switch > span { transition: background-color var(--motion-fast), border-color var(--motion-fast), translate var(--motion-fast) var(--ease-settle); }
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+  .studio-segments button[aria-pressed=true] { text-decoration: underline; text-underline-offset: 3px; }
+}
+@media (forced-colors: active) {
+  .studio-switch { border-color: ButtonText; }
+  .studio-switch > span { background: ButtonText; forced-color-adjust: none; }
+  .studio-switch[aria-checked=true] > span { background: Highlight; }
+  .studio-switch:disabled > span { background: GrayText; }
+  .studio-progress { outline: 1px solid CanvasText; }
+  .studio-progress > div { background: Highlight; forced-color-adjust: none; }
+  :is(.studio-button, .studio-switch, .studio-segments button):focus-visible { outline-color: Highlight; }
+}
 .studio-popover {
   position: absolute; z-index: var(--z-studio-popover); top: calc(100% + var(--gap-1)); inset-inline: 0;
   border: var(--line-width) solid var(--color-line); border-radius: var(--radius-studio);

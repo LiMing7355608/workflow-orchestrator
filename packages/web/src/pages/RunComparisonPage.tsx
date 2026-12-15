@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpRight, ChevronRight, RefreshCw } from 'lucide-react';
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { RunStatusBadge } from '../components/run/RunStatusBadge';
 import { Badge, type BadgeTone } from '../components/ui/Badge';
@@ -99,6 +99,7 @@ function TaskRow({ row, data }: { row: ComparisonRow; data: RunComparison }) {
 function Differences({ data }: { data: RunComparison }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
   const [limit, setLimit] = useState(25);
   const term = search.trim().toLowerCase();
   const matches = data.rows.filter(r => !term ||
@@ -108,7 +109,7 @@ function Differences({ data }: { data: RunComparison }) {
   return <Card className="compare-rows">
     <div className="compare-toolbar">
       <h2>逐项核对</h2>
-      <SearchControl label="搜索任务名或编号" value={search} onChange={value => { setSearch(value); setLimit(25); }} />
+      <SearchControl inputRef={searchRef} label="搜索任务名或编号" value={search} onChange={value => { setSearch(value); setLimit(25); }} />
       <div className="compare-filters" role="group" aria-label="筛选任务">
         {(Object.keys(filters) as Filter[]).map(key =>
           <button key={key} type="button" aria-pressed={key === filter} data-comparison-filter={key}
@@ -122,7 +123,9 @@ function Differences({ data }: { data: RunComparison }) {
       {visible.slice(0, limit).map(row => <TaskRow key={row.nodeId} row={row} data={data} />)}
     </ul> : <p className="flex flex-wrap items-center justify-center gap-3 p-6 text-sm text-muted">
       没有符合条件的任务
-      <Button variant="secondary" size="sm" onClick={() => { setSearch(''); setFilter('all'); setLimit(25); }}>清除筛选</Button>
+      <Button variant="secondary" size="sm" onClick={() => {
+        setSearch(''); setFilter('all'); setLimit(25); searchRef.current?.focus();
+      }}>清除筛选</Button>
     </p>}
     {limit < visible.length && <div className="flex justify-center border-t border-line p-2">
       <Button size="sm" variant="ghost" onClick={() => setLimit(limit + 25)}>显示更多（{limit} / {visible.length}）</Button>

@@ -6,7 +6,7 @@ import type { WorkflowRunDetail } from '../../types/workflow';
 import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
 import { chatModelLabel } from '../../lib/chat-presentation';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
-import { brandOf, callRoles, monitorStatus, type MonitorTask } from './monitor-data';
+import { brandOf, callLabel, callRoles, callState, type MonitorTask } from './monitor-data';
 import { MonitorStatus } from './MonitorStatus';
 import { MonitorOutlets } from './MonitorOutlets';
 import './monitor-task-rail.css';
@@ -21,7 +21,7 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
   const filter = sync?.filter ?? 'all';
   const following = sync?.following ?? true;
   const planning = calls.filter((call) => call.role === 'plan' || call.role === 'amend');
-  const latest = planning.find((call) => call.status === 'running') ?? planning[0];
+  const latest = planning.find((call) => callState(call) === 'running') ?? planning[0];
   const coordinator = latest ?? run.coordinator;
   const model = chatModelLabel(coordinator?.model);
   const taskNames = new Map(tasks.map((task) => [task.id, task.title]));
@@ -48,7 +48,7 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
         {latest ? <button type="button" className="monitor-coordinator-open" onClick={() => onCall(latest)} aria-label="查看主 Agent 对话">
           {identity}<ArrowUpRight aria-hidden="true" />
         </button> : identity}
-        {latest?.status === 'running' && <MonitorStatus face state="running" />}
+        {latest?.status === 'running' && <MonitorStatus face state={callState(latest)} label={callLabel(latest)} />}
       </div>
       <div className="monitor-objective" aria-label="当前总体任务">
         <h4 title={run.title}>{run.title}</h4>
@@ -95,14 +95,14 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
 
         {tasks.length > 0 && shown.length === 0 && <div className="monitor-empty">没有符合条件的子任务。<button type="button" className="monitor-inline-action" onClick={() => sync?.selectFilter('all')}>显示全部</button></div>}
         {showCalls && <ol className="monitor-task-rail" role="list" aria-label="编排调用记录">
-          {coordinationCalls.map((call) => <li className="monitor-task-rail-item" data-task-state={call.status} key={call.id}>
+          {coordinationCalls.map((call) => <li className="monitor-task-rail-item" data-task-state={callState(call)} key={call.id}>
             <span className="monitor-task-rail-dot" data-flow-end={'call:' + call.id} aria-hidden="true" />
-            <button type="button" className="monitor-task" data-state={call.status} data-flow-row={'call:' + call.id}
-              data-brand={brandOf(call.agentId)} onClick={() => onCall(call)} aria-label={'查看调用日志 · ' + call.title}>
+            <button type="button" className="monitor-task" data-state={callState(call)} data-flow-row={'call:' + call.id}
+              data-brand={brandOf(call.agentId)} onClick={() => onCall(call)} aria-label={'查看调用日志 · ' + call.title + ' · ' + callLabel(call)}>
               <span className="monitor-task-description">
                 <strong>{call.title}</strong><span className="monitor-task-owner">{callRoles[call.role]} · {call.agentLabel}</span>
               </span>
-              <span className="monitor-status" data-state={call.status}>{call.status === 'completed' ? '已返回' : monitorStatus[call.status]}</span>
+              <span className="monitor-status" data-state={callState(call)}>{callLabel(call)}</span>
             </button>
           </li>)}
         </ol>}

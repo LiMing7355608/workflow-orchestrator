@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUpRight, Send } from 'lucide-react';
+import { ArrowUpRight, Send } from 'lucide-react';
 import { useEffect, useRef, useState, type SetStateAction } from 'react';
 import { fetchAgentActivity, fetchRoleMessages, HttpOperationError, submitRoleTurn, stopRoleTurn, subscribeRunEvents } from '../../lib/api';
 import { ConversationProgress } from './ConversationProgress';
@@ -11,7 +11,7 @@ import { useLiveRefresh } from '../../lib/use-api';
 import { useLiveSnapshot } from '../../lib/use-live-snapshot';
 import type { AgentInterval, RoleDialogueView, RunRole } from '../../types/operations';
 import type { WorkflowRunDetail } from '../../types/workflow';
-import { chatModelId, chatModelLabel } from '../../lib/chat-presentation';
+import { ChatAvatar, ChatFollow, ChatTurn } from './ChatTurn';
 import { AgentAvatar } from '../agents/AgentIdentity';
 import { Button } from '../ui/Button';
 import { MarkdownText } from '../ui/MarkdownDocument';
@@ -163,13 +163,17 @@ export function RoleDialogue({ run, scope, initialCall, onForward, draft, setDra
       </details>}
     </div>}
     <div ref={scroll} className="workflow-thread workspace-scroll min-h-0 flex-1" tabIndex={0} aria-label={label + '对话'}
+      role={call ? 'region' : 'log'} aria-live={atLatest && latest && !call ? 'polite' : 'off'} aria-relevant="additions"
       onScroll={(event) => {
         const view = event.currentTarget;
         follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 80;
         setAtLatest(follow.current);
       }}>
       <div className="workflow-thread-inner space-y-4">
-      {call ? <CallTranscript key={call.id} initial={call} run={run} onShowAll={() => setCall(null)} allLabel="返回角色对话" /> : <>
+      {call ? <CallTranscript key={call.id} initial={call} run={run} onShowAll={() => {
+        follow.current = true; setAtLatest(true); setCall(null);
+        scroll.current?.focus({ preventScroll: true });
+      }} allLabel="返回角色对话" /> : <>
         {progress.length > 0 && <details aria-label="角色执行记录" className="rounded-lg border border-line p-2 text-xs">
           <summary className="cursor-pointer text-muted">角色执行记录</summary>
           <ConversationProgress events={progress} scope={scope} />
@@ -182,7 +186,10 @@ export function RoleDialogue({ run, scope, initialCall, onForward, draft, setDra
           </div>)}</div>
         </details>}
         {messages.length > 60 && !showEarlier &&
-          <Button size="sm" variant="ghost" onClick={() => { follow.current = false; setShowEarlier(true); }}>显示早期对话</Button>}
+          <Button size="sm" variant="ghost" onClick={() => {
+            scroll.current?.focus({ preventScroll: true });
+            follow.current = false; setAtLatest(false); setShowEarlier(true);
+          }}>显示早期对话</Button>}
         {!messages.length && !busy && <div className="workflow-chat-empty">
           <AgentAvatar agentId={data?.agent?.id} label={data?.agent?.label ?? label} className="size-12" />
           <h3 className="mt-3 text-base font-semibold">和{label}聊聊</h3>
@@ -190,41 +197,36 @@ export function RoleDialogue({ run, scope, initialCall, onForward, draft, setDra
             scope === 'product' ? '可以一起梳理需求、约束和验收标准。' : scope === 'engineering' ? '可以讨论实现方案、任务依赖或交付范围。' : '可以核对验收证据、风险或需要复查的地方。'}</p>
         </div>}
         {(showEarlier ? messages : messages.slice(-60)).map((message) => <div key={message.id} className="space-y-2">
-          <article className="workflow-message min-w-0" data-speaker={message.role}>
-          <div className="mb-1 flex flex-wrap items-center gap-2 text-[11px] text-muted">
-            {message.role === 'agent' && <AgentAvatar agentId={message.author === data?.agent?.label || message.author === data?.agent?.id ? data?.agent?.id : undefined} label={message.author} className="size-6" />}
-            <span className="font-semibold text-ink">{message.role === 'user' ? '你' : message.author}</span>
-            {message.role === 'agent' && message.model && <span className="rounded-full bg-subtle px-1.5" title={chatModelId(message.model)}>{chatModelLabel(message.model)}</span>}
-            <time dateTime={message.at}>{formatDateTime(message.at)}</time>
-          </div>
-          {message.role === 'agent' ? <AgentReply text={message.text}/> : <MarkdownText text={message.text} />}
-          {message.interrupted && <p className="mt-1 text-xs text-muted">已发送，回复未完成。不会自动重发。</p>}
-          {message.role === 'agent' && <Button size="sm" variant="ghost" className="mt-1 text-accent" onClick={() => onForward(readableCopy(customerReply(message.text),id=>run.nodes.find(n=>n.id===id)?.title || id))}>
-            <ArrowUpRight className="size-3.5" />提交建议给总控
-          </Button>}
-          </article>
-          {message.savedPartial && <article className="workflow-message min-w-0" data-speaker="agent" data-role-recovered={message.turnId}>
+          <ChatTurn kind={message.role} label={message.role === 'user' ? '你' : message.author || (message.role === 'system' ? '系统' : '未记录发言成员')}
+            at={message.at} model={message.model}
+            agentId={message.author === data?.agent?.label || message.author === data?.agent?.id ? data?.agent?.id : undefined}>
+            {message.role === 'agent' ? <AgentReply text={message.text} action={
+              <button type="button" className="inline-flex items-center gap-1.5" onClick={() =>
+                onForward(readableCopy(customerReply(message.text), id => run.nodes.find(n => n.id === id)?.title || id))}>
+                <ArrowUpRight className="size-3.5" aria-hidden="true" />提交建议给总控
+              </button>
+            } /> : <MarkdownText text={message.text} />}
+            {message.interrupted && <p className="mt-1 text-xs text-muted">已发送，回复未完成。不会自动重发。</p>}
+          </ChatTurn>
+          {message.savedPartial && <article className="rounded-xl border border-line p-3" data-speaker="agent" data-role-recovered={message.turnId}>
             <p className="mb-1 text-xs font-semibold text-muted">未完成回复 · 已保留的正文</p>
             <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.savedPartial}</p>
           </article>}
         </div>)}
-        {preview && <article className="workflow-message min-w-0" data-speaker="agent" data-role-preview={preview.turnId}
-          aria-label={label + '的实时回复'}>
-          <div className="mb-1 flex items-center gap-2 text-[11px] text-muted">
-            <AgentAvatar agentId={data?.agent?.id} label={data?.agent?.label ?? label} className="size-6" />
-            <span className="font-semibold text-ink">{data?.agent?.label ?? label}</span>
-            <span>正在回复</span>
+        {preview && <article className="chat-turn" data-speaker="agent" data-role-preview={preview.turnId}
+          aria-label={label + '的实时回复'} aria-live="off">
+          <ChatAvatar kind="agent" agentId={data?.agent?.id} label={data?.agent?.label ?? label} />
+          <div className="chat-turn-content">
+            <header className="chat-turn-meta"><strong>{data?.agent?.label ?? label}</strong><span>正在回复</span></header>
+            <p className="whitespace-pre-wrap text-sm leading-relaxed">{preview.text}</p>
           </div>
-          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{preview.text}</p>
         </article>}
       </>}
       </div>
     </div>
     <form className="workflow-composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
       <div className="workflow-composer-inner">
-      {!atLatest && !call && <Button size="sm" variant="ghost" className="mb-1 text-accent" onClick={() => {
-        follow.current = true; setAtLatest(true); const el = scroll.current; if (el) el.scrollTop = el.scrollHeight;
-      }}><ArrowDown className="size-3.5" />回到最新消息</Button>}
+      {!atLatest && !call && <ChatFollow scroll={scroll} resume={() => { follow.current = true; setAtLatest(true); }} />}
       <div className="workflow-composer-box">
         <textarea rows={2} aria-label={'给' + label + '的消息'} maxLength={8000} value={draft} placeholder={'给' + label + '发消息…'}
           onChange={(event) => setDraft(event.target.value)} onKeyDown={event => {

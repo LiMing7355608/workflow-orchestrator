@@ -54,6 +54,22 @@ it('only brands replies attributed to that member and renders recorded models, n
   expect(reply('Another')).toContain('data-agent-tone="neutral"');
   expect(reply('Another')).not.toContain('chat-model-chip');
 });
+it('uses the shared sender line, preserving custom logos only on attributed messages', () => {
+  const row = (author?: string, kind: 'user' | 'agent' | 'system' = 'agent') => {
+    const message = { id: 'event', at, text: '保留离线提交', role: kind, author, model: '["vendor-id","recorded-v2"]' };
+    return renderToStaticMarkup(<MemberChatRow scope="role" member="定制客户端" memberId="custom" memberLogo="/logos/custom.svg"
+      row={{ id: 'event', at, kind: 'message', message }} />);
+  };
+  expect(row('custom')).toContain('/logos/custom.svg');
+  expect(row('custom')).toContain('recorded-v2');
+  expect(row('custom')).not.toContain('vendor-id');
+  expect(row('之前的成员')).not.toContain('/logos/custom.svg');
+  expect(row()).toContain('未记录发言成员');
+  expect(row()).not.toContain('定制客户端');
+  expect(row('我', 'user')).toContain('data-chat-face="user"');
+  expect(row('我', 'user')).not.toMatch(/agent-brand-avatar|recorded-v2/);
+  expect(row('通知', 'system')).not.toMatch(/chat-face|recorded-v2/);
+});
 it('separates role-channel output from task execution and other roles',()=>{
   const event=(nodeId:string)=>({id:nodeId,at,nodeId,kind:'text' as const,type:'agent' as const,message:nodeId});
   const rows=memberRows(role,[],['role-review-17','role-engineering-20','role-engineering2-2','task'].map(event));

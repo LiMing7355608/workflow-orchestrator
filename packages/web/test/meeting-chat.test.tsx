@@ -61,6 +61,19 @@ describe('会议工作区', () => {
     expect(connection).not.toContain('事件流已连接');
   });
 
+  it('同一客户端的主持与成员仍可辨别，人工发言使用独立的人物标记', () => {
+    const line = (kind: 'host' | 'agent' | 'human') => renderToStaticMarkup(<MeetingMessage divider={false}
+      message={{ id: kind, at: time, text: '先核对变更', kind,
+        author: kind === 'host' ? '主持人' : kind === 'agent' ? '架构师' : '负责人',
+        speaker: kind === 'host' ? 'host' : kind === 'agent' ? 'role:架构师' : null,
+        agentId: kind === 'human' ? undefined : 'codex' }} />);
+    expect(line('host')).toContain('chat-host-mark');
+    expect(line('agent')).not.toContain('chat-host-mark');
+    for (const kind of ['host', 'agent'] as const) expect(line(kind)).toContain('/logos/codex.svg');
+    expect(line('human')).toContain('data-chat-face="user"');
+    expect(line('human')).not.toContain('agent-brand-avatar');
+  });
+
   it('保留角色、提案和复核证据，人工发言不冒充模型', () => {
     const html = renderToStaticMarkup(<MeetingMessage divider message={{ id: 'm', kind: 'agent', at: time, speaker: 'role:架构师',
       author: '架构师', text: '**先保存**，再同步。', phase: '复核', stance: '有异议', attempts: 2, requestId: 'req-1', round: 2 }} />);

@@ -87,7 +87,7 @@ export function SpecInterviewPanel({
             ))}
             {session.status === 'thinking' && (
               <p role="status" className="flex items-center gap-2 text-[12px] text-muted">
-                <Loader2 className="h-4 w-4 animate-spin text-accent" />
+                <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-accent motion-reduce:animate-none" />
                 正在分析当前决策和目标工程…
               </p>
             )}
@@ -126,7 +126,7 @@ export function SpecInterviewPanel({
                     placeholder="填入要修改的范围或验收条件" className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2 text-[12px] outline-offset-2" />
                   <Button size="sm" variant="secondary" type="submit" disabled={busy || !answer.trim()}>继续完善</Button>
                 </form>
-                <p className="mt-2 text-[11px] text-muted">检查规格后，点击右侧「确认规格并开始拆解」交给 PM Agent。</p>
+                <p className="mt-2 text-[11px] text-muted">检查规格后，选择「确认规格并开始拆解」交给 PM Agent。</p>
               </div>
             )}
           </>

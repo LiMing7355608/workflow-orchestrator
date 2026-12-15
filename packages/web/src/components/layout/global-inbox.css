@@ -63,9 +63,18 @@ body:has(.global-inbox[open]) { overflow: hidden; }
 .global-inbox-detail h3 { margin: .28rem 0; font-size: 1.04rem; font-weight: 650; overflow-wrap: anywhere; }
 .global-inbox-detail p { margin-block: .5rem 1.1rem; font-size: .84rem; line-height: 1.65; color: var(--color-muted); overflow-wrap: anywhere; }
 .global-inbox-empty { display: grid; place-items: center; gap: .55rem; padding: 2rem 1rem; }
-.global-inbox-count { margin-inline-start: auto; font-variant-numeric: tabular-nums; font-size: .68rem; }
-@media (width < 68.75rem) {
-  .global-inbox-count { margin-inline-start: 0; }
+.global-inbox-count {
+  margin-inline-start:auto; flex:none; min-width:1.25rem; padding-inline:.28rem; border-radius:1rem;
+  background:var(--color-accent-soft); color:var(--color-accent);
+  font-size:.6875rem; font-weight:650; line-height:1.25rem; font-variant-numeric:tabular-nums;
+}
+@media (40rem <= width < 68.75rem) {
+  .studio-quick-trigger:has(.global-inbox-count) { position:relative; }
+  .global-inbox-count {
+    position:absolute; top:-.4rem; right:-.2rem; min-width:1rem;
+    padding-inline:.16rem; font-size:.625rem; line-height:.875rem;
+    background:var(--color-primary); color:var(--color-surface);
+  }
 }
 @media (width < 33rem) {
   .global-inbox-split { grid-template-columns: 1fr; grid-template-rows: minmax(0, 45%) minmax(0, 55%); }
@@ -73,4 +82,5 @@ body:has(.global-inbox[open]) { overflow: hidden; }
 }
 @media (forced-colors: active) {
   .global-inbox-list button[aria-pressed=true] { border: 2px solid Highlight; }
+  .global-inbox-count { outline:1px solid ButtonText; }
 }

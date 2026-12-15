@@ -1,3 +1,4 @@
+import { Copy } from 'lucide-react';
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { customerReply, readableCopy } from '../../lib/customer-reply';
 import type { WorkflowRunDetail } from '../../types/workflow';
@@ -20,7 +21,7 @@ export function ReplyScope({run,children}:{run:WorkflowRunDetail;children:ReactN
   },[run.nodes,run.events]);
   return <NodeNames.Provider value={names}>{children}</NodeNames.Provider>;
 }
-export function AgentReply({ text, active = false }: { text: string; active?: boolean }) {
+export function AgentReply({ text, active = false, action }: { text: string; active?: boolean; action?: ReactNode }) {
   const doc=useMemo(()=>customerReply(text),[text]);const names=useContext(NodeNames);
   const [copy,setCopy]=useState<'idle'|'done'|'failed'>('idle');
   const nodeName=(id:string)=>names.get(id)||id;
@@ -36,9 +37,12 @@ export function AgentReply({ text, active = false }: { text: string; active?: bo
         {item.action && <div className="mt-1 text-xs"><b>建议：</b><ReadableReply text={item.action} previewAt={Infinity}/></div>}
         {item.nodeIds.length>0 && <p className="mt-1 text-xs text-muted">涉及任务：{item.nodeIds.map(nodeName).join('、')}</p>}
       </li>)}</ol></section>)}
-    <footer className="flex justify-end gap-2 text-[11px] text-muted">
+    <footer className="flex flex-wrap items-center justify-end gap-2 text-[11px] text-muted">
       <span role="status">{copy==='done'?'已复制':copy==='failed'?'请选中正文复制':''}</span>
-      <button type="button" className="text-accent" onClick={async()=>{try{await navigator.clipboard.writeText(readableCopy(doc,nodeName));setCopy('done');}catch{setCopy('failed');}}}>复制正文</button>
+      <button type="button" className="inline-flex min-h-6 items-center gap-1.5 text-accent" onClick={async()=>{try{await navigator.clipboard.writeText(readableCopy(doc,nodeName));setCopy('done');}catch{setCopy('failed');}}}>
+        <Copy aria-hidden="true" size={13} />复制正文
+      </button>
+      {action}
     </footer>
   </article>;
 }

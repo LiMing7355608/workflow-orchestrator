@@ -134,3 +134,15 @@ it('keeps a selected adjacent link on a straight shoulder, not a diagonal arc', 
   expect(focusedDependencyPath(170,30,170,78)).toBe('M170,30 V78');
   expect(focusedDependencyPath(170,30,970,15)).toBeUndefined();
 });
+
+it('bundles equally painted structure edges only, without changing their statuses', () => {
+  const pos = new Map([['a',{x:170,y:0}],['b',{x:0,y:148}],['c',{x:340,y:148}]]);
+  const links = [
+    {id:'b',source:'a',target:'b',state:'passed'},
+    {id:'c',source:'a',target:'c',state:'waiting'},
+  ];
+  expect(sharedDependencyRails(links,pos,true).size).toBe(2);
+  expect(sharedDependencyRails(links,pos,false).size).toBe(0);
+  expect(links.map(e=>e.state)).toEqual(['passed','waiting']);
+  expect(sharedDependencyRails([...links,{id:'x',source:'a',target:'unknown',state:'pending'}],pos,true).size).toBe(0);
+});

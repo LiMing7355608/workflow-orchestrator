@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react';
 import type { AcceptanceCase,ArtifactScalar } from '../../types/workflow';
 import { Button } from '../ui/Button';
+import { RoundedSelect } from '../ui/RoundedSelect';
 
 export const checkLabels = {pointer:'路径值',count:'数组数量',sum:'整数数组求和'};
 export type AcceptanceCaseDraft={check?:AcceptanceCase['check'];id:number;scenario:string;path:string;field:string;expected:string;blocking:boolean};
@@ -49,10 +50,10 @@ export function AcceptanceCaseEditor({drafts,onChange,onAdd,error}:{
           <label className="grid min-w-0 gap-0.5">JSON 交付文件
             <input className="studio-control" value={d.path} maxLength={240} placeholder="checks/result.json" onChange={e=>patch(d.id,{path:e.target.value})}/></label>
           <label className="grid min-w-0 gap-0.5">核验方式
-            <select className="studio-control" value={d.check??''} onChange={e=>patch(d.id,{check:(e.target.value || undefined) as AcceptanceCase['check']})}>
+            <RoundedSelect className="studio-control" value={d.check??''} onChange={e=>patch(d.id,{check:(e.target.value || undefined) as AcceptanceCase['check']})}>
               <option value="">顶层字段</option>
               {Object.entries(checkLabels).map(([id,label])=><option key={id} value={id}>{label}</option>)}
-            </select></label>
+            </RoundedSelect></label>
           <label className="grid min-w-0 gap-0.5">{d.check?'JSON Pointer 路径':'顶层字段'}
             <input className="studio-control" value={d.field} maxLength={100} placeholder={d.check?'/orders/0/amounts':'result'} onChange={e=>patch(d.id,{field:e.target.value})}/></label>
           <label className="grid min-w-0 gap-0.5">预期结果（JSON 值）
@@ -60,7 +61,7 @@ export function AcceptanceCaseEditor({drafts,onChange,onAdd,error}:{
           {d.check && <p className="self-center text-[11px] leading-5 text-muted">{d.check==='sum'?'例如 /amounts 对 [100, 120] 求和得到 220。金额建议用分。':d.check==='count'?'例如 /items 下有 3 项，预期填 3。':'例如 /orders/0/total 表示第一笔订单的总额。'}</p>}
         </div>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
-          <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={d.blocking} onChange={e=>patch(d.id,{blocking:e.target.checked})}/>未通过时阻断交付</label>
+          <label className="flex min-h-8 cursor-pointer items-center gap-1.5 text-xs"><input className="size-3.5 accent-accent" type="checkbox" checked={d.blocking} onChange={e=>patch(d.id,{blocking:e.target.checked})}/>未通过时阻断交付</label>
           <Button size="sm" type="button" variant="ghost" aria-label={'删除用例 '+(i+1)} onClick={()=>onChange(drafts.filter(item=>item.id!==d.id))}><Trash2 className="size-3" aria-hidden="true"/></Button>
         </div>
       </fieldset>)}

@@ -71,6 +71,7 @@ export function AgentsPage() {
   const { data: profiles, source, reload, loading } = useApiResource(fetchLocalClients, seedAgents);
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
   const [availability, setAvailability] = useState<AgentAvailability | ''>('');
   const [probing, setProbing] = useState(false);
   const [probeError, setProbeError] = useState('');
@@ -142,20 +143,23 @@ export function AgentsPage() {
           </button>)}
         </section>
         <div className="flex flex-wrap items-center gap-2">
-          <SearchControl label="搜索客户端" value={query} onChange={setQuery} />
+          <SearchControl inputRef={searchRef} label="搜索客户端" value={query} onChange={setQuery} />
           <Button variant="secondary" size="sm" disabled={probing || source !== 'live'} onClick={() => void probe()}>
             <RefreshCw className={cn('size-3.5', probing && 'animate-spin motion-reduce:animate-none')} />{probing ? '探测中' : '重新探测'}
           </Button>
         </div>
         {source === 'live' && <p className="text-xs text-muted">探测只检查安装状态。点「测试调用」会发送一条短请求，可能计费。</p>}
         {probeError && <Notice tone="error">{probeError}</Notice>}
+        <p role="status" className="sr-only">匹配 {filtered.length} 个客户端</p>
         <div className="client-catalogue">
           {filtered.map((agent) => <AgentCard key={agent.id} profile={agent}
             toggleDisabled={source !== 'live' || saving} onToggle={(id, enabled) => void toggleAgent(id, enabled)}
             onCheck={source === 'live' ? checkConnection : undefined} />)}
         </div>
         {!filtered.length && <EmptyState icon={Radio} title="没有匹配的客户端" description="试试调整搜索词或验证状态。"
-          action={<Button size="sm" variant="secondary" onClick={() => { setQuery(''); setAvailability(''); }}>清除筛选</Button>} />}
+          action={<Button size="sm" variant="secondary" onClick={() => {
+            setQuery(''); setAvailability(''); searchRef.current?.focus();
+          }}>清除筛选</Button>} />}
       </>}
       </div>
     </Card>

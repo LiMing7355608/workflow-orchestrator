@@ -16,6 +16,23 @@ const node={id:'checkout-api',title:'订单结算接口',description:'验证输�
 const at='2026-12-01T00:00:00.000Z';
 const event=(kind:WorkflowEvent['kind'],message:string):WorkflowEvent=>({id:kind!,type:'agent',kind,message,at,agent:'工程师'});
 const run={id:'r',nodes:[node],events:[]} as unknown as WorkflowRunDetail;
+it('distinguishes the operator, coordinator and unbranded node without inventing a model', () => {
+  function line(role: 'user' | 'orchestrator' | 'agent') {
+    return renderToStaticMarkup(<ConversationEntryItem entry={{id:'turn',at,role,text:'更新离线策略',interrupt:role==='user'}}
+      interruptLabel="打断拆解" outputsLabel="拆解过程"/>);
+  }
+  expect(line('user')).toContain('data-chat-face="user"');
+  expect(line('user')).toContain('打断拆解');
+  expect(line('orchestrator')).toContain('data-chat-face="orchestrator"');
+  expect(line('orchestrator')).toContain('总控');
+  expect(line('agent')).toContain('任务执行者');
+  expect(line('agent')).not.toMatch(/chat-model-chip|<img/);
+});
+it('only offers reply actions beside a readable response', () => {
+  const show = (text: string) => renderToStaticMarkup(<AgentReply text={text} action={<button>提交建议给总控</button>} />);
+  expect(show('先保存，再上传')).toMatch(/<footer[^>]*>.*复制正文.*提交建议给总控.*<\/footer>/);
+  expect(show('')).not.toContain('提交建议给总控');
+});
 it('renders the saved control conversation and live control output with conclusions, actions and node names instead of JSON',()=>{
   const html=renderToStaticMarkup(<ReplyScope run={run}>
     <ConversationEntryItem entry={{id:'c',at,role:'orchestrator',text:review}} interruptLabel="" outputsLabel=""/>

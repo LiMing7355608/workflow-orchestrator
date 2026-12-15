@@ -9,6 +9,7 @@
 .tooling-stat:is(:hover,[aria-pressed=true]) { border-color:var(--color-accent); background:var(--color-accent-soft); }
 .tooling-stat:focus-visible,.tooling-live-row:focus-visible,.tooling-client-details > summary:focus-visible { outline:2px solid var(--color-accent); outline-offset:2px; }
 .tooling-live-row { transition:background-color var(--motion-fast,140ms) ease; }
+.tooling-live-row:focus-visible { outline-offset:-3px; }
 .tooling-live-row:is(:hover,:focus-within) { background:var(--color-panel-highlight); }
 .tooling-live-row .tooling-arrow { transition:transform var(--motion-fast,140ms) ease-out; }
 .tooling-live-row:is(:hover,:focus-visible) .tooling-arrow { transform:translate(2px,-2px); }
@@ -32,6 +33,15 @@
   grid-template-columns:repeat(auto-fit,minmax(min(23rem,100%),1fr));
 }
 .client-catalogue > * { min-width:0; overflow-wrap:anywhere; }
-.client-catalogue .tooling-client-details > summary { padding-block:.5rem; }
+.client-catalogue .tooling-client-details > summary {
+  display:flex; align-items:center; justify-content:space-between; gap:.5rem;
+  padding-block:.5rem; min-height:2.25rem; border-radius:inherit;
+}
+.tooling-client-details > summary:hover { color:var(--color-accent); }
+.tooling-client-details[open] > summary svg { transform:rotate(90deg); }
+.tooling-client-details > summary svg { color:var(--color-muted); }
+@media (prefers-reduced-motion:no-preference) {
+  .tooling-client-details > summary svg { transition:transform var(--motion-fast) var(--ease-settle); }
+}
 .client-catalogue .tooling-client-details { padding-block:0; }
 .client-catalogue .tooling-client-details[open] { padding-bottom:.6rem; }

@@ -14,7 +14,8 @@ import { fetchRoleMessages, sendOrchestratorMessage, stopRun, resumeRun } from '
 import { ConversationProgress } from './ConversationProgress';
 import { ReplyScope } from './AgentReply';
 import { MarkdownText } from '../ui/MarkdownDocument';
-import { chatModelId, chatModelLabel } from '../../lib/chat-presentation';
+import { chatModelLabel } from '../../lib/chat-presentation';
+import { ChatFollow, ChatModel } from './ChatTurn';
 import { cn } from '../../lib/cn';
 import { lockPanelBackground, panelOwnsKey, restorePanelFocus, trapTabKey } from '../../lib/focus-trap';
 import type { BadgeTone } from '../ui/Badge';
@@ -209,6 +210,11 @@ function PanelSurface({
    * 让位——否则每来一条事件就把他拽回底部，读不了任何东西。
    */
   const stick = useRef(!focusCall);
+  const [following, setFollowing] = useState(!focusCall);
+  function resumeFollowing() {
+    stick.current = true;
+    setFollowing(true);
+  }
 
   // onClose 每次渲染都是新函数。挂进 document 的监听通过 ref 取最新的那个，
   // 否则父组件一重渲染就要解绑重建一次键盘监听。
@@ -286,6 +292,7 @@ function PanelSurface({
     // 距底 48px 之内就算「还在跟着」：一点轻微回滚不该被当成「用户离开了底部」
     stick.current =
       node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+    setFollowing(stick.current);
   };
 
   const send = async (): Promise<void> => {
@@ -295,7 +302,7 @@ function PanelSurface({
     }
 
     sendLock.current = true;
-    stick.current = true;
+    resumeFollowing();
     setPending(true);
     setError(null);
     setEcho(text);
@@ -332,6 +339,7 @@ function PanelSurface({
     onRunChanged();
   };
 
+  const inspectingCall = focusCall && !initialScope && !showAll ? focusCall : null;
   const stage = stageMeta(run);
   const banner = stageBanner(run);
   const noGraph = run.nodeCount === 0;
@@ -379,10 +387,10 @@ function PanelSurface({
               <h2 id={titleId} className="truncate text-base font-semibold">{scope==='control'?'总控':roleLabels[scope]}</h2>
               <p className="truncate text-xs text-muted" title={run.title}>{run.title}</p>
               {active && <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-                <span>{active.label}</span>{active.model && <span className="rounded-full bg-subtle px-2 py-0.5 text-ink" title={chatModelId(active.model)}>{chatModelLabel(active.model)}</span>}
+                <span className="truncate" title={active.label}>{active.label}</span><ChatModel model={active.model} />
               </p>}
             </div>
-            <Badge tone={stage.tone} dot>{stage.label}</Badge>
+            <Badge className="workflow-stage" tone={stage.tone} dot>{stage.label}</Badge>
             <button type="button" ref={directoryRef} className="workflow-role-trigger" aria-controls={directoryId} aria-expanded={directoryOpen} onClick={() => {
               if (!directoryOpen) requestAnimationFrame(() => roleNavRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus());
               setDirectoryOpen(!directoryOpen);
@@ -435,13 +443,15 @@ function PanelSurface({
         <div
           ref={scrollerRef}
           onScroll={handleScroll}
-          aria-live="polite"
+          role={inspectingCall ? 'region' : 'log'}
+          aria-live={following && !inspectingCall ? 'polite' : 'off'}
+          aria-relevant="additions"
           aria-label="总控会话"
           tabIndex={0}
           className="workflow-thread workspace-scroll min-h-0 flex-1"
         >
           <div className="workflow-thread-inner">
-          {focusCall && !initialScope && !showAll ? <CallTranscript initial={focusCall} run={run} onShowAll={() => setShowAll(true)} /> :
+          {inspectingCall ? <CallTranscript initial={inspectingCall} run={run} onShowAll={() => { resumeFollowing(); setShowAll(true); scrollerRef.current?.focus({ preventScroll: true }); }} /> :
           <ul className="space-y-4">
             {run.conversation.map((entry) => (
               <li key={entry.id}>
@@ -468,6 +478,7 @@ function PanelSurface({
         </div>
 
         <footer className="workflow-composer"><div className="workflow-composer-inner">
+          {!following && !inspectingCall && <ChatFollow scroll={scrollerRef} resume={resumeFollowing} />}
           <div className="workflow-composer-box">
             <label className="min-w-0 flex-1">
               <span className="sr-only">给编排器的消息</span>
@@ -528,6 +539,7 @@ function PanelSurface({
           setDraft={update => setRoleDrafts(current => ({...current,[scope]:typeof update === 'function' ? update(current[scope] ?? '') : update}))} initialCall={scope === initialScope ? focusCall : null} onForward={(text) => {
           const suggestion = '请根据以下' + roleLabels[scope] + '的建议调整任务流程，并核对受影响的依赖。\n\n' + text;
           setDraft((current) => current.trim() ? current + '\n\n' + suggestion : suggestion);
+          resumeFollowing();
           setShowAll(true);
           setScope('control');
           requestAnimationFrame(() => inputRef.current?.focus());

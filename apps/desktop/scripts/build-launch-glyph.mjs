@@ -8,8 +8,11 @@ if (process.platform === 'win32') {
   const csc = ['Framework64','Framework'].map(dir => resolve(framework, dir, 'v4.0.30319/csc.exe')).find(existsSync);
   if (!csc) throw new Error('The Windows .NET Framework C# compiler is required for the desktop native helpers.');
   const out = resolve(root,'dist'); mkdirSync(out,{recursive:true});
-  execFileSync(csc, ['/nologo','/optimize+','/target:winexe','/platform:anycpu','/codepage:65001','/reference:System.Security.dll',
-    '/out:'+resolve(out,'provider-key-protection.exe'),resolve(root,'src/windows-provider-key.cs')], {stdio:'inherit',windowsHide:true});
+  // Visual-only iterations must not replace the separate key-protection helper.
+  if (!process.argv.includes('--glyph-only')) {
+    execFileSync(csc, ['/nologo','/optimize+','/target:winexe','/platform:anycpu','/codepage:65001','/reference:System.Security.dll',
+      '/out:'+resolve(out,'provider-key-protection.exe'),resolve(root,'src/windows-provider-key.cs')], {stdio:'inherit',windowsHide:true});
+  }
   const icon = resolve(root,'branding/workflow-waveball-mono.ico');
   const source = readFileSync(icon);
   const entries = Array.from({length:source.readUInt16LE(4)}, (_,i)=>6+16*i);

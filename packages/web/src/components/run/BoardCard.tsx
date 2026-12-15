@@ -25,14 +25,15 @@ export function BoardCard({ card, selected, onSelect }: BoardCardProps) {
   const DetailIcon = isGate ? UserCheck : ShieldCheck;
 
   return (
-    <article className={cn('rounded-lg border bg-surface', selected ? 'border-accent' : 'border-line hover:border-line-strong')} data-board-group={card.id}>
+    <article className={cn('min-w-0 rounded-xl border bg-surface shadow-sm', selected ? 'border-accent' : 'border-line hover:border-line-strong')} data-board-group={card.id}>
     <button
       type="button"
       aria-haspopup="dialog"
       data-board-task={card.implement.id}
+      aria-current={selected ? 'true' : undefined}
       onClick={() => onSelect(card.focusNode.id)}
       className={cn(
-        'w-full rounded-lg p-3 text-left transition-colors duration-150 motion-reduce:transition-none',
+        'w-full rounded-xl p-3 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent transition-colors duration-150 motion-reduce:transition-none',
         selected ? 'ring-2 ring-accent/30' : 'hover:bg-subtle/40',
       )}
     >
@@ -52,12 +53,12 @@ export function BoardCard({ card, selected, onSelect }: BoardCardProps) {
         iconClassName="h-3 w-3"
       />
 
-      <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-passive">
+      <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-muted">
         <span className="truncate font-mono" title={card.implement.files[0]}>
           {card.implement.files[0] ?? '无独占文件'}
         </span>
         <span className="shrink-0 tabular-nums">
-          {formatDuration(card.implement.durationMs)}
+          {card.implement.durationMs !== undefined && formatDuration(card.implement.durationMs)}
         </span>
       </div>
 
@@ -71,7 +72,7 @@ export function BoardCard({ card, selected, onSelect }: BoardCardProps) {
       )}
     </button>
     {card.checks.length > 1 && <details className="border-t border-line px-3 py-2 text-xs">
-      <summary className="cursor-pointer rounded text-muted focus-visible:outline-accent">
+      <summary className="min-h-6 cursor-pointer rounded py-1 text-muted focus-visible:outline-accent">
         审查与审批 · {card.checks.length}{waiting ? '（' + waiting + ' 项待审批）' : ''}
       </summary>
       <ul className="mt-1.5 space-y-1">{card.checks.map(item => {

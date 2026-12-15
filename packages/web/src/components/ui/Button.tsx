@@ -50,13 +50,14 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   function Button(
-    { className, variant = 'primary', size = 'md', type = 'button', ...props },
+    { className, variant = 'primary', size = 'md', type = 'button', title, ...props },
     ref,
   ) {
     return (
       <button
         ref={ref}
         type={type}
+        title={title ?? (size === 'icon' ? props['aria-label'] : undefined)}
         className={buttonStyles({ variant, size, className })}
         {...props}
       />

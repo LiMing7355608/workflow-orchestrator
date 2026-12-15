@@ -1,5 +1,3 @@
-.workflow-canvas .workflow-dependency[data-state='interrupted'] { --edge: #687885; }
-.workflow-canvas .workflow-dependency[data-state='retry'] { --edge: #9d641f; }
 .workflow-canvas .workflow-dependency:is([data-state='interrupted'],[data-state='retry'],[data-state='waiting']) .workflow-dependency-base { stroke-dasharray: 7 3; }
 .workflow-canvas .workflow-dependency:is([data-state='failed'],[data-state='running']) .workflow-dependency-base { stroke-width: 2.6; }
 .workflow-canvas[data-motion='paused'] .workflow-dependency-pulse { display: none; }
@@ -8,8 +6,6 @@
   .workflow-canvas .workflow-dependency-pulse { display: none; }
   .workflow-canvas .workflow-node * { animation: none !important; transition-duration: 0s !important; }
 }
-.workflow-canvas .workflow-dependency[data-state='satisfied'] { --edge: #54816e; }
-.workflow-canvas .workflow-dependency[data-state='ready'] { --edge: #36718c; }
 .workflow-canvas .workflow-dependency:is([data-state='satisfied'],[data-state='ready']) .workflow-dependency-base { stroke-dasharray: 5 3; }
 
 /* Treat the graph as a drawing surface: only navigation chrome uses blur.
@@ -81,7 +77,7 @@
   .workflow-graph-header {column-gap:.55rem;}
 }
 @media (hover:hover) and (pointer:fine) {
-  .workflow-step-toggle {opacity:.55;}
+  .workflow-step-toggle {opacity:.9;}
   .workflow-node:hover .workflow-step-toggle,.workflow-node:focus-within .workflow-step-toggle,.workflow-node[data-selected='true'] .workflow-step-toggle {opacity:1;}
 }
 @media (prefers-reduced-transparency:reduce) {
@@ -108,7 +104,7 @@
 .workflow-canvas .workflow-dependency[data-state='running'] .workflow-dependency-pulse {
   stroke: #346ac2; stroke-width: 2.6; stroke-dasharray: 7 93;
 }
-.workflow-canvas .workflow-dependency[data-dim='true'] { opacity: .44; }
+.workflow-canvas .workflow-dependency[data-dim='true'] { opacity: .96; }
 @media (forced-colors:active) {
   .workflow-canvas .workflow-dependency-halo,.workflow-canvas .workflow-dependency-pulse {display:none;}
   .workflow-canvas .workflow-dependency[data-dim='true'] {opacity:.85;}
@@ -149,7 +145,7 @@
 .workflow-canvas .workflow-graph-stage { background:radial-gradient(ellipse at 20% 0%,#eff4fb 0%,transparent 50%),#f8fafd; }
 .workflow-canvas .workflow-node { border-radius:13px; box-shadow:inset 0 1px 0 #fff,0 1px 2px #2e46600a,0 7px 16px -12px #354e7352; }
 .workflow-canvas .workflow-step-title { font-size:14px; line-height:17px; letter-spacing:0; }
-.workflow-canvas .workflow-card-body { padding:9px 13px; gap:4px; }
+.workflow-canvas .workflow-card-body { padding:8px 13px; gap:4px; }
 .workflow-canvas .workflow-node[data-compact=true]:not([data-expanded=true]) .workflow-card-body { padding:8px 11px; }
 .workflow-canvas .workflow-step-kind { font-size:11px; color:#53657e; }
 .workflow-canvas .workflow-node[data-expanded=false] .graph-secondary { font-size:11px; line-height:15px; }
@@ -157,7 +153,7 @@
   background:linear-gradient(116deg,#eff5ff,#fff 63%,#f6faff);
   box-shadow:inset 0 1px 0 white,0 0 0 2px #9db9e22e,0 8px 16px -9px #244a8240;
 }
-.workflow-canvas .workflow-node[data-selected=true] .react-flow__handle { background-color:#456fa9 !important; }
+.workflow-canvas .workflow-node[data-selected=true] .react-flow__handle { background-color:#365e9a !important; }
 .workflow-canvas .workflow-node[data-state=completed] .workflow-step-status { color:#296947; }
 .workflow-canvas[data-detail=minimal] .workflow-node:not([data-expanded=true]) .workflow-step-title {
   font-size:16px; line-height:19px;
@@ -165,9 +161,7 @@
 .workflow-canvas[data-detail=minimal] .workflow-node:not([data-expanded=true]) .graph-secondary { display:none; }
 .workflow-canvas[data-detail=minimal] .workflow-node:not([data-expanded=true]) .workflow-card-body { justify-content:center; }
 .workflow-canvas[data-detail=minimal] .workflow-node[data-expanded=true] .graph-secondary { visibility:visible; }
-.workflow-canvas .workflow-dependency:is([data-state=passed],[data-state=satisfied]):not([data-related=true]) { --edge:#8a9cae; }
 .workflow-canvas .workflow-dependency .workflow-dependency-base { stroke-width:1.65; }
-.workflow-canvas .workflow-dependency[data-related=true] { --edge:#456fa9; }
 .workflow-canvas .workflow-dependency[data-related=true] .workflow-dependency-base { stroke-width:2.25; stroke-dasharray:none; }
 .workflow-line-switch { display:inline-flex; padding:2px; gap:2px; margin-inline-start:auto;
   border:1px solid #d8e1ec; border-radius:9px; background:#f0f3f8; white-space:nowrap; }
@@ -175,21 +169,48 @@
 .workflow-line-switch button[aria-pressed=true] { border-color:#d6dfe9; background:white; color:#263e5d; font-weight:650; box-shadow:0 1px 3px #23395412; }
 .workflow-line-switch button:focus-visible,.workflow-neighbours button:focus-visible { outline:2px solid #3e6ba9; outline-offset:0; }
 .workflow-link-count { color:#566a82; font-size:10px; font-variant-numeric:tabular-nums; }
-.workflow-node-inspector { max-height: min(54vh,380px); overflow:auto; min-width:min(225px,25vw); }
+.workflow-stage-layout {
+  position:relative; display:flex; flex-direction:column; flex:1; min-height:0; min-width:0;
+  container:workflow-stage / size;
+}
+.workflow-canvas .workflow-selected-overlay {
+  position:absolute; z-index:5; right:12px; bottom:12px; display:block !important;
+  width:clamp(225px,30%,320px); max-width:calc(100% - 24px);
+}
+.workflow-node-inspector {
+  max-height:min(calc(100cqh - 24px),380px); overflow:auto; overscroll-behavior:contain;
+  scrollbar-width:thin; min-width:0;
+}
+/* Dock details outside the drawing viewport rather than hiding commands or
+   blocking the middle card when the right-hand inspector is open. */
+@container workflow-stage (width <= 640px) {
+  .workflow-canvas .workflow-selected-overlay {
+    position:static; flex:none; width:100%; max-width:none;
+  }
+  .workflow-canvas .workflow-selected-overlay .workflow-node-inspector {
+    border-radius:0; border-width:1px 0 0; background:#fff; max-height:42cqh;
+    display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 8px;
+  }
+  .workflow-node-inspector > p {grid-column:1 / -1; margin:0;}
+  .workflow-node-inspector > div {grid-column:1 / -1;}
+  .workflow-node-inspector > div:last-child {grid-row:3;}
+  .workflow-neighbours {grid-template-columns:repeat(2,minmax(0,1fr));}
+  .workflow-neighbours section {min-width:0;}
+}
+
 .workflow-neighbours { display:grid; gap:7px; margin:7px 0; }
 .workflow-neighbours section { border-top:1px solid #e4e9f0; padding-top:5px; }
 .workflow-neighbours h4 { display:flex; align-items:center; gap:6px; color:#4d6079; font-size:11px; font-weight:650; }
 .workflow-neighbours h4 span,.workflow-neighbours small { color:#617288; font-size:10px; }
 .workflow-neighbours ul { max-height:78px; overflow:auto; padding:0; margin:2px 0 0; list-style:none; }
-.workflow-neighbours button { display:block; width:100%; font-size:11px; padding:2px 3px; text-align:left; color:#315477;
+.workflow-neighbours button { display:block; width:100%; font-size:11px; min-height:24px; padding:2px 3px; text-align:left; color:#315477;
   text-overflow:ellipsis; overflow:hidden; white-space:nowrap; border-radius:5px; }
 .workflow-neighbours button:hover { background:#edf2f9; }
 @media (forced-colors:active) { .workflow-line-switch button[aria-pressed=true] {outline:1px solid Highlight;} }
 
 /* Keep structure readable when several parallel tasks fail at once. */
-.workflow-canvas[data-links=structure] .workflow-dependency:not([data-related=true]):not([data-state=running]) { --edge:#8498b4; }
 .workflow-canvas[data-links=structure] .workflow-dependency:not([data-related=true]):not([data-state=running]) .workflow-dependency-base { stroke-width:1.65;stroke-dasharray:none; }
-.workflow-canvas[data-links=structure] .workflow-dependency[data-route=bypass]:not([data-related=true]):not([data-state=running]) .workflow-dependency-base { stroke-width:1.25;stroke-dasharray:4 4; }
+.workflow-canvas[data-links=structure] .workflow-dependency[data-route=bypass]:not([data-related=true]):not([data-state=running]) .workflow-dependency-base { stroke-width:1.45;stroke-dasharray:4 4; }
 .workflow-canvas[data-links=structure] .workflow-graph-legend:not([data-legend-state=running]) {display:none;}
 @media (forced-colors:active) {
   .workflow-canvas[data-links=structure] .workflow-dependency:not([data-related=true]):not([data-state=running]) .workflow-dependency-base {stroke:CanvasText;}
@@ -200,7 +221,7 @@
   top:var(--studio-titlebar-height,0px);
   height:calc(100dvh - var(--studio-titlebar-height,0px));
 }
-.workflow-canvas[data-links=structure] .workflow-dependency[data-dim=true] { opacity:.36; }
+.workflow-canvas[data-links=structure] .workflow-dependency[data-dim=true] { opacity:.93; }
 .workflow-canvas[data-links=structure] .workflow-dependency[data-related=true] .workflow-dependency-base {
   stroke-width:2; stroke-dasharray:none;
 }
@@ -218,4 +239,43 @@
 @media (forced-colors:active) {
   .workflow-canvas[data-links=structure] .workflow-dependency[data-dim=true] { opacity:1; }
   .workflow-canvas .workflow-node[data-state] .workflow-step-status { color:CanvasText; }
+}
+
+/* A handle straddles a 1px border. Keep its outer half visible all the way
+   to the actual React Flow endpoint, even after toggling the card height. */
+.workflow-canvas .workflow-node .react-flow__handle-top { top:-1px; }
+.workflow-canvas .workflow-node .react-flow__handle-bottom { bottom:-1px; }
+.workflow-canvas .workflow-node .react-flow__handle {
+  width:6px !important; height:6px !important; background-color:#6a7e9b !important;
+}
+.workflow-canvas .react-flow__node:focus-visible .workflow-node,
+.workflow-canvas .workflow-node[data-selected=true] {
+  outline:2px solid #365e9a; outline-offset:1px;
+}
+.workflow-canvas .workflow-node:focus-within { z-index:1; }
+.workflow-canvas .workflow-card-body {border-radius:inherit;}
+.workflow-canvas .workflow-node[data-expanded=true] .workflow-step-title {flex-shrink:0;}
+.workflow-canvas .workflow-step-heading {min-height:24px;}
+.workflow-canvas .workflow-step-status {gap:5px;}
+.workflow-canvas .workflow-line-switch button {min-height:26px;}
+.workflow-canvas .workflow-scale {min-height:28px;}
+.workflow-canvas[data-links=structure] .workflow-dependency[data-dim=true] .workflow-dependency-base {stroke-width:1.35;}
+.workflow-canvas[data-detail=minimal] .workflow-graph-stage .workflow-dependency[data-state] .workflow-dependency-base {
+  vector-effect:non-scaling-stroke; stroke-width:1.1px;
+}
+.workflow-canvas[data-detail=minimal] .workflow-graph-stage .workflow-dependency[data-related=true] .workflow-dependency-base {
+  stroke-width:1.7px;
+}
+.workflow-canvas[data-motion=paused] .workflow-step-toggle svg {transition:none;}
+@media (forced-colors:active) {
+  .workflow-canvas .workflow-node .react-flow__handle {background-color:CanvasText !important; forced-color-adjust:none;}
+  .workflow-canvas .workflow-node[data-selected=true],
+  .workflow-canvas .react-flow__node:focus-visible .workflow-node {outline-color:Highlight;}
+  .workflow-canvas .workflow-dependency[data-state] .workflow-dependency-base {stroke:CanvasText;}
+  .workflow-canvas .workflow-dependency[data-related=true] .workflow-dependency-base {stroke:Highlight;}
+}
+
+@media (forced-colors:active) {
+  .workflow-canvas .workflow-minimap .react-flow__minimap-node {fill:CanvasText !important;}
+  .workflow-canvas .workflow-minimap .react-flow__minimap-mask {fill:Canvas !important; fill-opacity:.7; stroke:Highlight;}
 }
