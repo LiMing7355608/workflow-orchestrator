@@ -15,11 +15,19 @@ describe('bounded SSE cursor', () => {
     expect(new RunEventReplay().resume(id(c))[0]).toContain('"reset":true');
     expect(stream.resume(id(stream.checkpoint()))).toEqual([]);
   });
-  it('limits retained bytes as well as frame count', () => {
-    const stream = new RunEventReplay(1000, 200);
-    const start = id(stream.checkpoint());
-    stream.append('x'.repeat(220));
-    expect(stream.resume(start)[0]).toContain('"reset":true');
+  it('emits a bounded reset live and on replay, then continues from that cursor', () => {
+    const stream = new RunEventReplay(1000, 240);
+    const start = id(stream.append('before', 'a'));
+    const oversized = 'x'.repeat(600);
+    const live = stream.append(oversized, 'a');
+    expect(Buffer.byteLength(live)).toBeLessThan(240);
+    expect(live).toContain('"reset":true');
+    expect(live).not.toContain(oversized);
+    expect(stream.resume(start)).toEqual([live]);
+    const next = stream.append('after', 'b');
+    expect(stream.resume(id(live))).toEqual([next]);
+    expect(id(live)).not.toBe(start);
+    expect(id(next)).not.toBe(id(live));
   });
   it('reclaims the retired bytes, keeps unrelated IDs and still resets genuinely evicted cursors', () => {
     const stream = new RunEventReplay(3, 320);

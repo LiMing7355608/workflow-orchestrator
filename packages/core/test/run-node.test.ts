@@ -443,3 +443,64 @@ it('模型参数无效时不伪造执行中或模型调用，修正配置后可�
   expect(runner).toHaveBeenCalledTimes(1);
   expect(h.state().runs[run.id]!.nodes.ui?.failureReason).toBeUndefined();
 });
+
+it('执行器异常先结算输出和失败事实，释放租约后可显式重试', async () => {
+  const run = buildRun([task('a'), task('b', ['a'])]);
+  const h = harness(run);
+  const failure = new Error('internal transport exception');
+  const release = vi.fn(async () => {});
+  h.deps.workspaceFor = () => ({prepare:async () => '/fixture', release});
+  h.deps.runner.run = async (_request, onChunk) => {
+    onChunk('{"type":"assistant","message":{"content":[{"type":"text","text":"工作记录"}]}}');
+    throw failure;
+  };
+
+  await expect(advanceRun(run.id, h.deps)).rejects.toBe(failure);
+  expect(h.events.map(e => e.type)).toEqual(['node.started','agent.output','node.failed']);
+  expect(JSON.stringify(h.events)).not.toContain(failure.message);
+  const latest = h.state().runs[run.id]!;
+  expect(latest.nodes.a).toMatchObject({finishedAt:AT,failureReason:expect.stringContaining('执行器')});
+  expect(latest.nodes.b?.startedAt).toBeUndefined();
+  expect(h.deps.nodeInFlight?.size).toBe(0);
+  expect(release).toHaveBeenCalledTimes(1);
+  h.deps.runner.run = async () => ok;
+  expect(await runNode(run.id, 'a', h.deps)).toEqual({ok:true});
+});
+
+it('单跑收到停止后，等待同一租约的调度器不会在本轮重新派发', async () => {
+  const run = buildRun([task('a'),task('b',['a'])]);
+  const h = harness(run);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const call = vi.fn(async () => { await gate; return ok; });
+  h.deps.runner.run = call;
+  const manual = runNode(run.id,'a',h.deps);
+  await vi.waitFor(() => expect(call).toHaveBeenCalledTimes(1));
+  const automatic = advanceRun(run.id,h.deps);
+  await h.deps.emit({ type:'node.interrupted', at:AT, runId:run.id, nodeId:'a', reason:'用户停止' });
+  release();
+  await manual;
+  expect(await automatic).toEqual({executed:[],stopped:'cancelled'});
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(h.deps.nodeInFlight?.size).toBe(0);
+  const resumed = await advanceRun(run.id,h.deps);
+  expect(resumed).toEqual({executed:['a','b'],stopped:'idle'});
+});
+
+it.each([true,false])('停止时先保留未确认文件，再按工作区种类释放临时资源（持久工作树：%s）', async persistent => {
+  const run = buildRun([task('a')]);
+  const h = harness(run);
+  const order: string[] = [];
+  h.deps.runner.run = async () => {
+    await h.deps.emit({type:'node.interrupted',at:AT,runId:run.id,nodeId:'a',reason:'用户停止'});
+    return ok;
+  };
+  h.deps.workspaceFor = () => ({
+    prepare: async () => '/fixture',
+    ...(persistent ? {publish:async () => { order.push('publish'); return 'a'.repeat(40); }} : {}),
+    release: async () => { order.push('release'); },
+  });
+  h.deps.saveRecoveryFiles = async () => { order.push('recovery'); return undefined; };
+  expect((await advanceRun(run.id, h.deps)).stopped).toBe('cancelled');
+  expect(order).toEqual(persistent ? ['recovery'] : ['recovery','release']);
+});

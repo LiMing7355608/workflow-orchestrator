@@ -25,7 +25,38 @@ export function createPublicRunProjection() {
     return rows;
   }
 
-  return { project, history };
+  return { project, history, notice: streamNotice };
+}
+
+/** /events is shared by all views. "raw" is a routing notice, not a copy of
+ * the journal. Projected content belongs to the event view or a scoped GET. */
+function streamNotice(event: OrchestratorEvent) {
+  const base = {
+    type: event.type, runId: event.runId, at: event.at,
+    ...('nodeId' in event ? { nodeId: event.nodeId } : {}),
+    ...('agentId' in event ? { agentId: event.agentId } : {}),
+    ...('callId' in event ? { callId: event.callId } : {}),
+  };
+  switch (event.type) {
+    case 'agent.output': {
+      // Only tool events pass through the validated evidence projection.
+      if (event.kind === 'tool') {
+        const { kind, toolName, toolCallId, toolPhase, toolEvidence } = event;
+        return { ...base, kind, toolName, toolCallId, toolPhase, toolEvidence };
+      }
+      return { ...base, kind: event.kind, processPhase: event.processPhase };
+    }
+    case 'agent.usage':
+      return { ...base, nodeId: event.record.nodeId, agentId: event.record.agentId, callId: event.record.id };
+    case 'agent.activity':
+      return { ...base, scope: event.scope, roleControl: event.roleControl };
+    case 'role.message':
+      return { ...base, scope: event.scope, turnId: event.turnId };
+    case 'approval.requested':
+      return { ...base, nodeId: event.record.nodeId };
+    default:
+      return base;
+  }
 }
 
 function projectOutput(event: Output): Output | null {

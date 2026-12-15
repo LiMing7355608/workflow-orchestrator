@@ -28,6 +28,12 @@ describe('逐交付的证据链', () => {
   it('独立人工审批交付和无关并行分组仍可用', () => {
     expect(check([work('a'), work('b'), approve('ok-a','a'), approve('ok-b','b'), merge('ship-a','ok-a'), merge('ship-b','ok-b')]).ok).toBe(true);
   });
+  it('严格交付不能只剩审查、审批与合并，非交付任务仍可独立核对', () => {
+    const noWork = [review('qa'), approve('ok','qa'), merge('ship','ok')];
+    expect(check(noWork).issues).toContainEqual(expect.objectContaining({ kind: 'incomplete-delivery' }));
+    expect(check([approve('ok')]).ok).toBe(false);
+    expect(check([review('qa')],false).ok).toBe(true);
+  });
   it('空合并分支无法借用完整的旁路', () => {
     expect(check([work('a'), approve('ok','a'), merge('first','ok'), merge('empty')]).issues)
       .toContainEqual(expect.objectContaining({ kind: 'incomplete-delivery', nodeIds: ['empty'] }));

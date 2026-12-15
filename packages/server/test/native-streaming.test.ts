@@ -115,3 +115,77 @@ it('captures DSH SDK committed per-step provider usage, excluding occupancy and 
   expect(dshSdkUsageReport({ ...event, type: 'usage_update' })).toBeUndefined();
   expect(dshSdkUsageReport({ ...event, data: { ...event.data, step: undefined } })).toBeUndefined();
 });
+
+it.each(['before', 'after'] as const)('seals Codex output at the terminal notification sent %s turn/start response', async order => {
+  const input = new PassThrough(), output = new PassThrough(), lines: string[] = [];
+  const wire = new CodexAppServerWire({ input, output, threadParams: {}, onLine: line => lines.push(line) });
+  const signal = AbortSignal.timeout(3000);
+  const scope = { threadId: 'thread', turnId: 'turn' };
+  const answer = (text: string) => ({ method: 'item/completed', params: {
+    ...scope, item: { id: 'item', type: 'agentMessage', phase: 'final_answer', text },
+  } });
+  output.on('data', (data: Buffer) => {
+    const m = JSON.parse(data.toString());
+    if (m.id == null) return;
+    const result = m.method === 'thread/start' ? { thread: { id: 'thread' } } :
+      m.method === 'turn/start' ? { turn: { id: 'turn' } } : {};
+    const reply = { id: m.id, result };
+    const send = (rows: object[]) => input.write(rows.map(row => JSON.stringify({jsonrpc:'2.0', ...row}) + '\n').join(''));
+    if (m.method !== 'turn/start') { send([reply]); return; }
+    const batch = [
+      answer('original'),
+      { method: 'turn/completed', params: {threadId:'thread',turn:{id:'turn',status:'completed'}} },
+      answer('late replacement'),
+      { method:'item/agentMessage/delta', params:{...scope,itemId:'item',delta:'late delta'} },
+      { method:'item/started', params:{...scope,item:{id:'late-tool',type:'commandExecution'}} },
+    ];
+    if (order === 'before') send([...batch, reply]);
+    else { send([reply]); setImmediate(() => send(batch)); }
+  });
+  try {
+    wire.start();
+    await wire.initialize(signal);
+    await wire.startThread('.', signal);
+    const outcome = await wire.runTurn('demo', signal);
+    expect(outcome).toEqual({ status:'completed',output:'original' });
+    expect(lines.join('')).not.toMatch(/late replacement|late delta|late-tool/);
+  } finally {
+    wire.close(); input.end(); output.end();
+  }
+});
+
+it('refuses a different thread returned by thread/resume before exposing its identity or sending the task', async () => {
+  const input = new PassThrough(), output = new PassThrough(), onLine = vi.fn();
+  const wire = new CodexAppServerWire({ input, output, threadParams: {}, resumeThreadId: 'saved', onLine });
+  const signal = AbortSignal.timeout(3000);
+  output.on('data', (data: Buffer) => {
+    const m = JSON.parse(data.toString());
+    if (m.id == null) return;
+    const result = m.method === 'thread/resume' ? { thread: { id: 'unrelated' } } : {};
+    input.write(JSON.stringify({jsonrpc:'2.0', id:m.id, result}) + '\n');
+  });
+  try {
+    wire.start(); await wire.initialize(signal);
+    await expect(wire.startThread('.', signal)).rejects.toThrow('续跑会话与请求不一致');
+    expect(onLine).not.toHaveBeenCalled();
+  } finally { wire.close(); input.end(); output.end(); }
+});
+
+it('counts Claude main-loop result usage, preserves partial and zero metrics but not crash placeholders', () => {
+  const usage = { input_tokens:0, output_tokens:0, cache_read_input_tokens:0, cache_creation_input_tokens:0 };
+  const measure = (values: unknown, subtype = 'success') => {
+    const onUsage = vi.fn();
+    const line = claudePublicStream({ onUsage })({
+      type:'result', result:'done', subtype, session_id:'known', usage:values, modelUsage:{historical:secret},
+    } as unknown as Parameters<ReturnType<typeof claudePublicStream>>[0]);
+    expect(line).not.toContain(secret);
+    return onUsage.mock.calls.map(([report]) => report.tokens);
+  };
+  expect(measure(usage)).toEqual([{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}]);
+  expect(measure(usage, 'error_during_execution')).toEqual([]);
+  expect(measure({...usage, output_tokens:3}, 'error_during_execution')).toEqual([
+    {input:0,output:3,cacheRead:0,cacheWrite:0,total:3},
+  ]);
+  expect(measure({input_tokens:10,output_tokens:2})).toEqual([{output:2}]);
+  expect(measure({input_tokens:1,output_tokens:1.3,cache_read_input_tokens:'5',cache_creation_input_tokens:-1})).toEqual([]);
+});

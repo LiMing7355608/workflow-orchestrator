@@ -4,24 +4,17 @@ import { isWorkspaceFilePath, type ArtifactExpectation, type ArtifactVerificatio
 
 const git=promisify(execFile);
 const LIMIT=64*1024;
+
+/** Git and ZIP must interpret the same bytes identically, including BOM and malformed UTF-8. */
+export function decodeEvidence(bytes: Uint8Array): string {
+  return new TextDecoder('utf-8', { fatal:true }).decode(bytes);
+}
 export function expectationApplies(nodes:readonly {id:string;type:string;deliverables?:readonly {path:string;kind?:string|undefined}[]|undefined}[], e:ArtifactExpectation):boolean {
   return nodes.some(n=>n.id===e.nodeId && n.type==='implement' && n.deliverables?.some(d=>d.path===e.path && d.kind!=='remove'));
 }
-export function acceptanceCaseOwners(
-  nodes:readonly {id:string;type:string;deliverables?:readonly {path:string;kind?:string|undefined}[]|undefined}[],
-  cases:Readonly<NonNullable<RunFacts['acceptanceCases']>>,
-):string[]|null{
-  const owners:string[]=[];
-  for (const test of cases){
-    const samePath=nodes.filter(n=>n.type==='implement' && n.deliverables?.some(d=>d.path.toLowerCase()===test.path.toLowerCase()));
-    const owner=samePath[0];
-    if (samePath.length!==1 || !owner?.deliverables?.some(d=>d.path===test.path && d.kind!=='remove'))return null;
-    owners.push(owner.id);
-  }
-  return owners;
-}
+export { acceptanceCaseOwners } from '@orchestrator/core';
 /** No producer shell, test script, SDK or network. Read a bounded immutable Git blob. */
-export async function readExpectedField(run:RunFacts, sha:string, e:ArtifactExpectation):Promise<ArtifactVerification['checks'][number]> {
+export async function readExpectedField(run:Pick<RunFacts,'workspaceRoot'>, sha:string, e:ArtifactExpectation):Promise<ArtifactVerification['checks'][number]> {
   const meta={path:e.path,field:e.field,expected:e.equals};
   if(!run.workspaceRoot || !isWorkspaceFilePath(e.path) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(sha))
     return {...meta,status:'unavailable',reason:'没有可读的固定版本。'};
@@ -29,7 +22,11 @@ export async function readExpectedField(run:RunFacts, sha:string, e:ArtifactExpe
   const spec=sha+':'+e.path;
   const size=Number((await git('git',['cat-file','-s',spec],opts)).stdout.trim());
   if(!Number.isFinite(size)||size>LIMIT)return {...meta,status:'unavailable',reason:'文件超出 64 KiB 验证上限。'};
-  const raw=(await git('git',['cat-file','blob',spec],opts)).stdout;
+  const bytes=(await git('git',['cat-file','blob',spec],{ ...opts, encoding:'buffer' })).stdout;
+  if (bytes.length !== size) return {...meta,status:'unavailable',reason:'提交中的文件大小不一致。'};
+  let raw: string;
+  try { raw = decodeEvidence(bytes); }
+  catch { return {...meta,status:'unavailable',reason:'验收文件不是有效的 UTF-8。'}; }
   return compareExpectedJson(raw,e);
 }
 

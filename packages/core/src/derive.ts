@@ -18,9 +18,9 @@ import type {
 } from './types.js';
 import { reviveLegacyAgentText } from './legacy-text.js';
 
-/** 把 agentId 解析成平台名的回调。编排器不直接依赖 Agent 目录的具体实现。 */
-import { upstreamGateBlock } from './artifact-gate.js';
+import { gateForRun } from './artifact-gate.js';
 
+/** 把 agentId 解析成平台名的回调。编排器不直接依赖 Agent 目录的具体实现。 */
 export type AgentLabelResolver = (agentId: string | undefined) => string | undefined;
 
 /** 纯逻辑节点（审批、路由）没有 Agent，用事实里记录的展示名兜底。 */
@@ -44,6 +44,16 @@ function nodeAgentLabel(node: NodeFacts, resolve: AgentLabelResolver): string {
  * 时读 `interruptedAt`，不要读状态值。
  */
 export function deriveNodeStatus(run: RunFacts, node: NodeFacts): NodeStatus {
+  return nodeStatus(run, node, gateForRun(run));
+}
+
+/** Bind the checks once per batch; a new journal projection gets a new resolver. */
+export function deriveNodeStatusFor(run: RunFacts) {
+  const gate = gateForRun(run);
+  return (node: NodeFacts) => nodeStatus(run, node, gate);
+}
+
+function nodeStatus(run: RunFacts, node: NodeFacts, gate: ReturnType<typeof gateForRun>): NodeStatus {
   if (node.failureReason) {
     // 失败事实压过一切时间戳。
     //
@@ -58,7 +68,7 @@ export function deriveNodeStatus(run: RunFacts, node: NodeFacts): NodeStatus {
     return node.type === 'approval' || node.escalated ? 'waiting_approval' : 'running';
   }
   if (node.finishedAt) {
-    if(run.artifactGate && node.type==='implement' && (node.verification?.status!=='passed' || !node.delivery?.revision || node.verification.revision!==node.delivery.revision || !node.publishedCommit || node.verification.commit!==node.publishedCommit))return 'failed';
+    if (gate && node.type === 'implement' && !gate.passed(node)) return 'failed';
     return 'completed';
   }
   // 被退回过不等于不可调度：attempts 只用于展示「重试第几次」和判定升级，
@@ -69,9 +79,9 @@ export function deriveNodeStatus(run: RunFacts, node: NodeFacts): NodeStatus {
       // A dependency without a finish cannot be completed. Do not re-walk
       // its entire ancestry for every downstream node in a deep DAG.
       dependency?.finishedAt &&
-      deriveNodeStatus(run, dependency) === 'completed',
+      nodeStatus(run, dependency, gate) === 'completed',
   );
-  return depsSettled && !upstreamGateBlock(run,node) ? 'ready' : 'pending';
+  return depsSettled && !gate?.block(node) ? 'ready' : 'pending';
 }
 
 /**
@@ -80,7 +90,7 @@ export function deriveNodeStatus(run: RunFacts, node: NodeFacts): NodeStatus {
  */
 export function deriveRunStatus(run: RunFacts): RunStatus {
   const nodes = Object.values(run.nodes);
-  const statuses = nodes.map((node) => deriveNodeStatus(run, node));
+  const statuses = nodes.map(deriveNodeStatusFor(run));
   const anyRunning = statuses.includes('running');
 
   /**
@@ -159,8 +169,9 @@ export function deriveProgress(run: RunFacts): number {
   if (nodes.length === 0) {
     return 0;
   }
+  const status = deriveNodeStatusFor(run);
   const done = nodes.filter(
-    (node) => deriveNodeStatus(run, node) === 'completed',
+    (node) => status(node) === 'completed',
   ).length;
   return Math.round((done / nodes.length) * 100);
 }
@@ -193,12 +204,16 @@ export function deriveNodeView(
   resolve: AgentLabelResolver,
   active = Object.values(run.nodes).filter(item => item.startedAt !== undefined && item.finishedAt === undefined),
 ): NodeView {
+  return nodeViewWithStatus(run, node, resolve, active, deriveNodeStatus(run, node));
+}
+
+function nodeViewWithStatus(run: RunFacts, node: NodeFacts, resolve: AgentLabelResolver,
+  active: NodeFacts[], status: NodeStatus): NodeView {
   const duration =
     node.startedAt && node.finishedAt
       ? new Date(node.finishedAt).getTime() - new Date(node.startedAt).getTime()
       : undefined;
 
-  const status = deriveNodeStatus(run, node);
   const blocker = status === 'ready' && !node.interruptedAt && !run.pausedAt ? active.find(item => item.id !== node.id && writeScopeConflict(item, node)) : undefined;
   return {
     id: node.id,
@@ -242,11 +257,12 @@ export function deriveNodeView(
 }
 
 export function deriveNodes(run: RunFacts, resolve: AgentLabelResolver): NodeView[] {
+  const status = deriveNodeStatusFor(run);
   const active = Object.values(run.nodes).filter(item => item.startedAt !== undefined && item.finishedAt === undefined);
   return run.nodeOrder
     .map((id) => run.nodes[id])
     .filter((node): node is NodeFacts => Boolean(node))
-    .map((node) => deriveNodeView(run, node, resolve, active));
+    .map((node) => nodeViewWithStatus(run, node, resolve, active, status(node)));
 }
 
 /** 依赖边由节点事实直接生成，图结构冻结后不再变化。 */
@@ -281,9 +297,10 @@ export function deriveEdges(run: RunFacts): EdgeView[] {
 
 export function deriveRunView(run: RunFacts): RunView {
   // A parallel worker can keep the run running while a different branch waits for a person.
+  const status = deriveNodeStatusFor(run);
   const pendingApprovalNodeIds = run.nodeOrder.filter(id => {
     const node = run.nodes[id];
-    return node && (node.type === 'approval' || node.escalated) && deriveNodeStatus(run, node) === 'waiting_approval';
+    return node && (node.type === 'approval' || node.escalated) && status(node) === 'waiting_approval';
   });
   return {
     id: run.id,

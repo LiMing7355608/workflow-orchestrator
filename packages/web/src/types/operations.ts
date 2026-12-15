@@ -144,7 +144,7 @@ export interface TokenUsageView {
     outputBinding?: 'admission-v1';
     requestedModel?: string; reportedModel?: string; startedAt: string; finishedAt?: string;
     status: 'pending' | 'completed' | 'failed' | 'interrupted';
-    source?: 'opencode' | 'codebuddy' | 'gemini' | 'dsh-sdk' | 'http';
+    source?: 'opencode' | 'codebuddy' | 'gemini' | 'dsh-sdk' | 'claude-sdk' | 'http';
     tokens?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; reasoning?: number; total?: number };
   }>;
 }

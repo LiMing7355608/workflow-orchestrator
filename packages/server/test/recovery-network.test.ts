@@ -62,8 +62,25 @@ it('replays same-millisecond output and reset in wire order and projects only th
       const url = await app.listen({port:0,host:'127.0.0.1'});
       const runId='run-fixture-sse-order', at=new Date().toISOString();
       const node={id:'task',type:'implement' as const,title:'fixture',description:'',dependsOn:[],files:[],attempts:0,maxAttempts:2};
-      await store.emit({type:'run.created',at,runId,run:{id:runId,title:'event ordering fixture',summary:'',goal:'test',workspaceRoot:root,
+      const beforeCreate = (await catchUp(url)).at(-1)!.id;
+      await store.emit({type:'run.created',at,runId,run:{id:runId,title:'event ordering fixture',summary:'',goal:'SENTINEL_GOAL',workspaceRoot:root,
         specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:[node.id],nodes:{[node.id]:node}}});
+      await store.emit({type:'role.message', at, runId, scope:'review', role:'user', id:'role-id', author:'fixture', text:'SENTINEL_CHAT'});
+      await store.emit({type:'node.message', at, runId, nodeId:node.id, role:'user', text:'SENTINEL_INSTRUCTION'});
+      store.bus.publish({type:'agent.activity', at, runId, scope:'review', roleControl:true});
+      await store.emit({type:'agent.usage',at,runId,record:{id:'call',agentId:'codex',nodeId:node.id,
+        title:'SENTINEL_USAGE_TITLE',startedAt:at,status:'pending'}});
+      const batch = (await catchUp(url, beforeCreate)).filter(f => f.data.runId === runId);
+      expect(JSON.stringify(batch)).not.toContain('SENTINEL_');
+      const notices = batch.map(f => f.data.raw);
+      expect(notices).toEqual([
+        {type:'run.created',at,runId},
+        {type:'role.message',at,runId,scope:'review'},
+        {type:'node.message',at,runId,nodeId:node.id},
+        {type:'agent.activity',at,runId,scope:'review',roleControl:true},
+        {type:'agent.usage',at,runId,agentId:'codex',nodeId:node.id,callId:'call'},
+      ]);
+      expect(JSON.stringify(store.eventsForRun(runId))).toContain('SENTINEL_CHAT');
       const cursor=(await catchUp(url)).at(-1)!.id;
       const append=(chunk:string)=>store.emit({type:'agent.output',at,runId,nodeId:node.id,agentId:'codex',kind:'text',chunk});
       await append('previous attempt');
@@ -71,6 +88,8 @@ it('replays same-millisecond output and reset in wire order and projects only th
       await append('current attempt');
       const replay=(await catchUp(url,cursor)).filter(frame=>frame.data.runId===runId);
       expect(replay.map(f=>f.data.raw?.type)).toEqual(['agent.output','node.reset','agent.output']);
+      expect(replay[2]!.data.raw).not.toHaveProperty('chunk');
+      expect(replay[2]!.data.event?.message).toBe('current attempt');
       expect(replay.map(f=>Number(f.id.split(':').at(-1)))).toEqual([1,2,3].map(i=>Number(cursor.split(':').at(-1))+i));
       const res=await fetch(url+'/api/runs/'+runId+'/events');
       expect(res.ok).toBe(true);
