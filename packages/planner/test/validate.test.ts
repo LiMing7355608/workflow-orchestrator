@@ -141,6 +141,23 @@ describe('DAG 冻结校验', () => {
     expect(result.ok).toBe(true);
   });
 
+  it('拒绝同一条依赖被重复声明，只报一次，允许两条不同的依赖', () => {
+    const nodes = ['a', 'b'].map(id => ({ id, type: 'route', title: id }));
+    const join = { id: 'join', type: 'approval', title: '合并确认' };
+    expect(validateDag(dag([...nodes, { ...join, dependsOn: ['a','b','a','a'] }]), catalog).issues)
+      .toEqual([expect.objectContaining({ kind: 'duplicate-dependency', nodeIds: ['join','a'] })]);
+    expect(validateDag(dag([...nodes, { ...join, dependsOn: ['a','b'] }]), catalog).ok).toBe(true);
+  });
+
+  it('显式无工程工具的 Agent 可以审查，不应承担实现任务', () => {
+    const text = agent({ id: 'text' });
+    text.capabilities.tools = false;
+    const node = { id: 'task', title: '规格核对', agentId: text.id };
+    expect(validateDag(dag([{ ...node, type: 'implement' }]), [text]).issues)
+      .toEqual([expect.objectContaining({ kind: 'agent-tools-required' })]);
+    expect(validateDag(dag([{ ...node, type: 'review' }]), [text]).ok).toBe(true);
+  });
+
   it('重复 id 会被拒绝', () => {
     const result = validateDag(
       dag([

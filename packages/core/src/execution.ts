@@ -27,7 +27,7 @@ export interface TokenUsage {
 
 export interface AgentUsageReport {
   key: string;
-  source: 'opencode' | 'codebuddy' | 'gemini' | 'dsh-sdk' | 'http';
+  source: 'opencode' | 'codebuddy' | 'gemini' | 'dsh-sdk' | 'claude-sdk' | 'http';
   tokens: TokenUsage;
   /** Model identifier returned by the transport, never inferred from a requested alias. */
   model?: string;

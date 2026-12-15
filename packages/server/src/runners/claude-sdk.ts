@@ -1,4 +1,5 @@
 import { nativeDeadline, nativeToolName } from './native-stream.js';
+import { claudeSdkTokens } from '../token-usage.js';
 /**
  * ClaudeSdkRunner：用官方 Agent SDK 驱动 Claude Code。
  *
@@ -256,7 +257,7 @@ function resolveResumeId(request: AgentRunRequest): string | undefined {
  */
 /** Partial messages contain private deltas and raw tool JSON alongside public text.
  * Project an allow-list before serializing, not after publishing to observers. */
-export function claudePublicStream() {
+export function claudePublicStream(options: { resumed?: boolean; onUsage?: AgentRunRequest['onUsage'] } = {}) {
   let id: string | undefined;
   const streamed = new Map<string, string>();
   const tools = new Set<string>();
@@ -303,11 +304,16 @@ export function claudePublicStream() {
     }
     if (message.type === 'result') {
       const failed = message.subtype !== 'success' || message.is_error;
-      const usage = message.usage;
+      // One prompt per query. Only count the main loop result, never assistant
+      // placeholders, nested calls or a resumed session's cumulative totals.
+      const tokens = options.resumed ? {} : claudeSdkTokens(message.usage);
+      const measured = Object.values(tokens);
+      const report = measured.length > 0 &&
+        !(message.subtype === 'error_during_execution' && measured.every(value => value === 0));
+      if (report) options.onUsage?.({ key: 'result', source: 'claude-sdk', tokens });
       return JSON.stringify({ type: 'result', session_id: message.session_id, is_error: failed,
         result: failed ? 'Claude 调用未完成：' + message.subtype : message.subtype === 'success' ? message.result : '',
-        usage: { input_tokens: usage?.input_tokens, output_tokens: usage?.output_tokens,
-          cache_read_input_tokens: usage?.cache_read_input_tokens, cache_creation_input_tokens: usage?.cache_creation_input_tokens } });
+        usage: report ? { input_tokens: tokens.input, output_tokens: tokens.output, total_tokens: tokens.total } : undefined });
     }
     return undefined;
   };
@@ -494,7 +500,7 @@ export class ClaudeSdkRunner implements AgentRunner {
         const isLast = index === plan.length - 1;
         thrown = undefined;
         try {
-          const toWireLine = claudePublicStream();
+          const toWireLine = claudePublicStream({ resumed: plan[index]!.resume !== undefined, onUsage: request.onUsage });
           stream = sdk.query({ prompt, options: plan[index]! });
           for await (const message of stream) {
             receivedAny = true;
@@ -516,6 +522,7 @@ export class ClaudeSdkRunner implements AgentRunner {
             collect(parser.push(chunk));
             if (message.type === 'result') {
               lastResult = message;
+              break; // This runner submits a single prompt, never a multi-turn input stream.
             }
           }
           // 尾行兜底：解析器按行缓冲，正常收尾时这里不该还有内容，

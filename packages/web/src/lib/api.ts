@@ -908,7 +908,7 @@ export async function sendOrchestratorMessage(
   }
 }
 
-/** SSE 负载：服务端把事实事件与已翻译好的视图一起发过来。 */
+/** SSE 负载：raw 只作路由通知；可展示内容取 event 或对应该运行的查询。 */
 export interface RunEventPayload {
   runId: string;
   event?: WorkflowEvent;

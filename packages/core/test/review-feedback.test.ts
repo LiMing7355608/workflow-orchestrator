@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { OrchestratorEvent, RunFacts, NodeFacts } from '../src/types.js';
+import { reduce } from '../src/journal.js';
+import type { OrchestratorEvent, ProjectState, RunFacts, NodeFacts } from '../src/types.js';
 import type { AgentProfile } from '../src/agents.js';
 import { runSingleNode } from '../src/orchestrator.js';
 import type { AgentRunRequest, AgentRunner, WorkspacePort } from '../src/execution.js';
@@ -99,11 +100,19 @@ function reviewOutput(text: string, fields: Partial<Extract<OrchestratorEvent, {
   };
 }
 
+// The execution boundary now rechecks the committed node start before a call.
+function projected(run: RunFacts) {
+  let state: ProjectState = { runs: { [run.id]: run }, approvals: [] };
+  return {
+    getRun: (id: string) => state.runs[id],
+    emit: async (event: OrchestratorEvent) => { state = reduce(state, event); },
+  };
+}
+
 async function promptFor(events: OrchestratorEvent[]): Promise<string> {
   const runner = capturingRunner();
   await runSingleNode(RUN, impl, {
-    getRun: () => buildRun(),
-    emit: () => Promise.resolve(),
+    ...projected(buildRun()),
     runner,
     workspaceFor: () => workspace,
     resolveAgent: () => agent,
@@ -259,8 +268,7 @@ describe('审查驳回后，实现节点的提示词带上审查意见', () => {
     run.nodes = { 'impl-solo': lonely };
 
     await runSingleNode(RUN, lonely, {
-      getRun: () => run,
-      emit: () => Promise.resolve(),
+      ...projected(run),
       runner,
       workspaceFor: () => workspace,
       resolveAgent: () => agent,

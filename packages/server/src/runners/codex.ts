@@ -594,7 +594,11 @@ export class CodexAppServerWire {
         'thread/resume 响应',
       );
       const thread = requireObject(resumed.thread, 'thread/resume thread');
-      this.threadId = requireId(thread.id, 'thread/resume thread id');
+      const resumedId = requireId(thread.id, 'thread/resume thread id');
+      if (resumedId !== resume) {
+        throw new CodexWireError('thread-start', 'Codex 返回的续跑会话与请求不一致，未发送任务。');
+      }
+      this.threadId = resumedId;
       this.emitLine({ type: 'thread.started', thread_id: this.threadId });
       return;
     }
@@ -886,19 +890,20 @@ export class CodexAppServerWire {
   /* ---------------- 内部：通知分派 ---------------- */
 
   private handleNotification(method: string, params: JsonObject): void {
+    const completion = this.completion;
+    if (!completion) return;
     if (method === 'turn/started') {
       if (params.threadId !== this.threadId) {
         return;
       }
       const turn = requireObject(params.turn, 'turn/started turn');
-      if (this.completion !== undefined && this.turnId === undefined) {
+      if (this.turnId === undefined) {
         this.observePendingTurnId(requireId(turn.id, 'turn/started turn id'));
       }
       return;
     }
 
     if (method === 'item/started' || method === 'item/completed' || method === 'item/reasoning/summaryTextDelta' || method === 'item/agentMessage/delta') {
-      if (!this.completion) return;
       if (params.threadId !== this.threadId) {
         return;
       }
@@ -906,10 +911,8 @@ export class CodexAppServerWire {
       if (this.turnId === undefined) {
         // turn 还没转正：先缓冲，等 commitTurnId 重放。乱序丢弃会让我们
         // 永久丢掉这一轮的全部内容。
-        if (this.completion !== undefined) {
-          this.observePendingTurnId(turnId);
-          this.earlyNotifications.push({ method, params });
-        }
+        this.observePendingTurnId(turnId);
+        this.earlyNotifications.push({ method, params });
         return;
       }
       if (turnId !== this.turnId) {
@@ -924,7 +927,7 @@ export class CodexAppServerWire {
       }
       if (method === 'item/agentMessage/delta') {
         const { itemId, delta } = params;
-        if (this.completion && typeof itemId === 'string' && typeof delta === 'string' && delta) {
+        if (typeof itemId === 'string' && typeof delta === 'string' && delta) {
           this.livePublicText.set(itemId, (this.livePublicText.get(itemId) ?? '') + delta);
           this.emitLine({ type: 'item.updated', item: { type: 'agent_message', text: delta } });
         }
@@ -940,11 +943,6 @@ export class CodexAppServerWire {
       }
       const turn = requireObject(params.turn, 'turn/completed turn');
       const turnId = requireId(turn.id, 'turn/completed turn id');
-      const completion = this.completion;
-      if (completion === undefined) {
-        // 我们已经不再等这一轮了（被取消、或已结算）。旧终态不能改写结论。
-        return;
-      }
       if (this.turnId === undefined) {
         this.observePendingTurnId(turnId);
         this.earlyNotifications.push({ method, params });
@@ -957,6 +955,9 @@ export class CodexAppServerWire {
       if (status !== 'completed' && status !== 'interrupted' && status !== 'failed') {
         throw new Error(`codex app-server 给出了非法的 turn 终态：${String(status)}`);
       }
+      // Seal synchronously: later lines in the same stdio read (including
+      // replayed early notifications) run before runTurn's await resumes.
+      this.completion = undefined;
       completion.resolve(params);
     }
   }

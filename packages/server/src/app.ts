@@ -1429,9 +1429,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           : { status: 'unavailable' as const, agentId: 'orchestrator', summary: '没有可用的核对 Agent。', findings: [] };
         signal.throwIfAborted();
         const draft: PlanDraft = { revision: randomUUID(), dag, attempts: generated.attempts, verification };
-        await writeAtomic(await projectRunPath(root, runId, 'plan-draft.json'), JSON.stringify(draft, null, 2) + '\n');
-        signal.throwIfAborted();
-        await store.emit({ type: 'plan.drafted', at: now(), runId, revision: draft.revision });
+        await publishPlanDraft(root, runId, draft, signal);
         return;
       }
 
@@ -1512,15 +1510,40 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }
   }
 
-  async function readPlanDraft(run: RunFacts): Promise<PlanDraft | undefined> {
+  async function writePlanDraft(root: string, runId: string, draft: PlanDraft): Promise<string> {
+    const raw = JSON.stringify(draft, null, 2) + '\n';
+    await writeAtomic(await projectRunPath(root, runId, 'plan-draft.' + draft.revision + '.json'), raw);
+    return planHash(raw);
+  }
+
+  async function publishPlanDraft(root: string, runId: string, draft: PlanDraft, signal?: AbortSignal) {
+    // Write a new revision first; a failed publication never overwrites the prior one.
+    const contentHash = await writePlanDraft(root, runId, draft);
+    signal?.throwIfAborted();
+    await store.emit({ type: 'plan.drafted', at: now(), runId, revision: draft.revision, contentHash });
+  }
+
+  async function readPlanDraftFile(run: RunFacts, published: { revision: string; hash?: string } | undefined) {
     const root = store.projectWorkspace(run.id);
-    if (!root || !run.planDraft) return undefined;
-    const raw = (z.string().uuid().safeParse(run.planDraft.revision).success
-      ? await readOptional(await projectRunPath(root, run.id, 'plan-draft.' + run.planDraft.revision + '.json')) : undefined)
-      ?? await readOptional(await projectRunPath(root, run.id, 'plan-draft.json'));
-    if (!raw) return undefined;
-    const draft = JSON.parse(raw) as PlanDraft;
-    return draft.revision === run.planDraft.revision ? draft : undefined;
+    if (!root || !published || !z.string().uuid().safeParse(published.revision).success) return undefined;
+    let raw = await readOptional(await projectRunPath(root, run.id, 'plan-draft.' + published.revision + '.json'));
+    // Legacy revisions can be in the old unversioned file; pinned revisions never fall back.
+    if (raw === undefined && published.hash === undefined) raw = await readOptional(await projectRunPath(root, run.id, 'plan-draft.json'));
+    if (!raw || (published.hash !== undefined && planHash(raw) !== published.hash)) return undefined;
+    try {
+      const draft = JSON.parse(raw) as PlanDraft | null;
+      return draft?.revision === published.revision ? { raw, draft } : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function activePlanDraft(run: RunFacts) {
+    return run.planDraft ? { revision: run.planDraft.revision, hash: run.planDraftHash } : undefined;
+  }
+
+  async function readPlanDraft(run: RunFacts): Promise<PlanDraft | undefined> {
+    return (await readPlanDraftFile(run, activePlanDraft(run)))?.draft;
   }
 
   function planDraftView(run: RunFacts, draft: PlanDraft) {
@@ -1535,6 +1558,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   app.get<{ Params: { id: string } }>('/api/runs/:id/plan-review', async (request, reply) => {
     const run = store.snapshot.runs[request.params.id];
     const draft = run && await readPlanDraft(run);
+    reply.header('Cache-Control', 'no-store');
     return draft && run ? planDraftView(run, draft) : reply.code(404).send({ message: '草案尚未就绪。' });
   });
 
@@ -1542,13 +1566,18 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const { id, name } = request.params;
     const run = store.snapshot.runs[id];
     const root = run && store.projectWorkspace(id);
-    if (!root || !(name === 'spec.md' || name === 'plan.json' ||
+    if (!root || !(name === 'spec.md' || name === 'plan.json' && run.frozenAt ||
         name === 'plan-draft.json' && (run.planDraft || run.frozenAt))) {
       return reply.code(404).send({ message: '规划文件尚未写入。' });
     }
-    const versioned = name === 'plan-draft.json' && run?.planDraft && z.string().uuid().safeParse(run.planDraft.revision).success
-      ? await projectRunPath(root, id, 'plan-draft.' + run.planDraft.revision + '.json') : undefined;
-    const path = versioned && existsSync(versioned) ? versioned : await projectRunPath(root, id, name);
+    if (name === 'plan-draft.json') {
+      const published = await readPlanDraftFile(run, run.frozenAt ? run.frozenPlanDraft : activePlanDraft(run));
+      if (!published) return reply.code(404).send({ message: '未找到与记录一致的草案版本。' });
+      return reply.type('application/json').header('Cache-Control', 'no-store')
+        .header('X-Content-Type-Options', 'nosniff').header('Content-Disposition', attachment(name))
+        .send(published.raw);
+    }
+    const path = await projectRunPath(root, id, name);
     if (!existsSync(path)) return reply.code(404).send({ message: '规划文件尚未写入。' });
     return reply.type(name.endsWith('.json') ? 'application/json' : 'text/markdown; charset=utf-8')
       .header('X-Content-Type-Options', 'nosniff').header('Content-Disposition', attachment(name))
@@ -1594,11 +1623,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       }).finally(relay.flush);
       controller.signal.throwIfAborted();
       const updated: PlanDraft = { ...draft, revision: randomUUID(), verification: { ...verification, model } };
-      // Preserve the prior draft even if the process stops between writing the result and publishing its revision.
-      const file = await projectRunPath(root, runId, 'plan-draft.' + updated.revision + '.json');
-      await writeAtomic(file, JSON.stringify(updated, null, 2) + '\n');
-      controller.signal.throwIfAborted();
-      await store.emit({ type: 'plan.drafted', at: now(), runId, revision: updated.revision });
+      await publishPlanDraft(root, runId, updated, controller.signal);
       return { ...planDraftView(run, updated), retrying: false };
     } catch (error) {
       if (controller.signal.aborted) return reply.code(409).send({ message: '核对已停止，原草案仍保留。' });
@@ -1647,16 +1672,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         verification: { status: 'manual', agentId: 'orchestrator', findings: [],
           summary: '人工编辑后已重新校验结构和依赖。请确认修改后的任务和验收条件。' },
       };
-      const file = await projectRunPath(root, runId, 'plan-draft.json');
-      await writeAtomic(file, JSON.stringify(updated, null, 2) + '\n');
-      try {
-        await store.emit({ type: 'plan.drafted', at: now(), runId, revision: updated.revision });
-      } catch (error) {
-        if (store.snapshot.runs[runId]?.planDraft?.revision === draft.revision) {
-          await writeAtomic(file, JSON.stringify(draft, null, 2) + '\n');
-        }
-        throw error;
-      }
+      await publishPlanDraft(root, runId, updated);
       return {...updated,preflight:preflightPlan(updated.dag,run)};
     } finally {
       planControls.delete(runId);
@@ -3210,7 +3226,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }
     const workspaceRoot = checked.root;
     const implementer = findAgent(input.implementAgentId, catalog);
-    if (implementer?.transport === 'http-model') {
+    if (implementer?.transport === 'http-model' || implementer?.capabilities?.tools === false) {
       return reply.code(422).send({ message: '实现角色需要具备工程工具的 Agent。' });
     }
     const models = input.roleModels;
@@ -3348,11 +3364,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         verification: { status: 'manual', agentId: 'orchestrator', findings: [],
           summary: '已复用模板的任务、依赖与验收条件。请核对新工程的路径和角色，再确认执行。' },
       } : undefined;
-      if (templateDraft) await writeAtomic(await projectRunPath(workspaceRoot, runId, 'plan-draft.json'),
-        JSON.stringify(templateDraft, null, 2) + '\n');
+      const templateHash = templateDraft ? await writePlanDraft(workspaceRoot, runId, templateDraft) : undefined;
       await store.emit({ type: 'run.created', at, runId, run });
       if (templateDraft) {
-        await store.emit({ type: 'plan.drafted', at: now(), runId, revision: templateDraft.revision });
+        await store.emit({ type: 'plan.drafted', at: now(), runId, revision: templateDraft.revision, contentHash: templateHash });
       } else if (submittedDag) {
         await store.emit({ type: 'run.frozen', at: now(), runId });
         void advance(runId);
@@ -4379,7 +4394,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     // Never queue an unbounded history behind a slow client. Its Last-Event-ID
     // allows replay or a fresh snapshot when the bounded buffer has rolled over.
     if (response.destroyed || response.writableEnded) return;
-    if (response.writableLength > 5 * 1024 * 1024) response.destroy();
+    if (response.writableLength + Buffer.byteLength(wire) > 5 * 1024 * 1024) response.destroy();
     else response.write(wire);
   };
   function broadcastRolePreview(runId: string, scope: RunRole, turnId: string, text: string) {
@@ -4401,8 +4416,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if (!raw) return;
     const view = run ? deriveEventsWithIds(run, [raw], resolveAgent)[0] : undefined;
     if (raw.type === 'agent.output' && (!view || view.kind === 'thinking')) return;
-    const notice = raw.type === 'agent.session' || raw.type === 'node.resumed_session'
-      ? { type: raw.type, runId: raw.runId, nodeId: raw.nodeId, agentId: raw.agentId, at: raw.at } : raw;
+    const notice = publicRun.notice(raw);
     const wire = replayStream.append({ runId: event.runId, event: view, raw: notice }, event.runId);
     for (const response of eventStreams) writeFrame(response, wire);
   });

@@ -1,8 +1,9 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AgentProfile } from '@orchestrator/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { AgentProfile, AgentRunner } from '@orchestrator/core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '@orchestrator/server';
 
 /**
@@ -203,6 +204,150 @@ describe('端到端主链路', () => {
       await context.app.close();
     }
   }, 90_000);
+
+  it('巡点：修改拆解草案、重启后确认、按同一提交验收并导出交付证明', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'orchestrator-e2e-review-'));
+    tempDirs.push(root);
+    const repo = join(root, 'project');
+    const logPath = join(root, 'events.jsonl');
+    const git = (...args: string[]) => execFileSync('git', args, { windowsHide: true });
+    git('init', '-q', repo);
+    await writeFile(join(repo, 'README.md'), '巡点离线巡检');
+    git('-C', repo, 'add', 'README.md');
+    git('-C', repo, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+      '-c', 'commit.gpgsign=false', 'commit', '-qm', 'seed');
+
+    const dag = {
+      title: '离线巡检回执',
+      nodes: [
+        { id: 'sync', type: 'implement', title: '导出回执', agentId: 'codex', files: ['sync.json'],
+          deliverables: [{ path: 'sync.json' }], acceptance: ['补传后两条记录均已确认'] },
+        { id: 'verify', type: 'review', title: '核对回执', agentId: 'codex', dependsOn: ['sync'],
+          acceptance: ['核对两条独立的回执'] },
+        { id: 'gate', type: 'approval', title: '人工验收', dependsOn: ['verify'], executor: 'owner' },
+        { id: 'deliver', type: 'route', action: 'merge', title: '交付', dependsOn: ['gate'] },
+      ],
+    };
+    const calls: string[] = [];
+    // 只替换外部模型。任务图来自 PM 输出；工作树、提交、审批与归档均由服务产生。
+    const runner: AgentRunner = {
+      async run(req, onChunk) {
+        const prompt = req.prompt ?? req.stdin ?? req.argv.join(' ');
+        let answer: string;
+        if (prompt.includes('PLANNER_OUTPUT_JSON')) {
+          calls.push('plan');
+          await writeFile(join(req.cwd, '.orchestrator-plan.json'), JSON.stringify(dag));
+          answer = '已拆解';
+        } else if (prompt.includes('WORKFLOW_PLAN_CHECK_JSON')) {
+          calls.push('check');
+          answer = JSON.stringify({ summary: '已核对', findings: [] });
+        } else if (req.nodeId === 'sync') {
+          calls.push(req.nodeId);
+          await writeFile(join(req.cwd, 'sync.json'), JSON.stringify({ receipts: ['A', 'B'], note: 'draft' }));
+          answer = '已导出回执';
+        } else if (req.nodeId === 'verify') {
+          calls.push(req.nodeId);
+          const data = JSON.parse(await readFile(join(req.cwd, 'sync.json'), 'utf8'));
+          answer = data.receipts.join(',') === 'A,B' ? 'VERDICT: APPROVED' : 'VERDICT: CHANGES_REQUESTED';
+        } else throw new Error('意外派发：' + req.nodeId);
+        const output = JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: answer } });
+        onChunk(output + '\n');
+        return { ok: true, exitCode: 0, output };
+      },
+    };
+
+    vi.stubEnv('AGENT_RUNNER', 'mock');
+    vi.stubEnv('AGENT_WORKSPACE', 'git');
+    vi.stubEnv('AGENT_WORKTREE_DIR', undefined);
+    vi.stubEnv('AGENT_DATA_DIR', root);
+    const boot = () => buildApp({ logPath, runner, logger: false });
+    let ctx: AppContext | undefined;
+    try {
+      ctx = await boot();
+      const post = (url: string, payload: object) => ctx!.app.inject({ method: 'POST', url, payload });
+      const created = await post('/api/runs', {
+        title: dag.title, goal: '导出两份离线巡检回执', workspaceRoot: repo,
+        plannerAgentId: 'codex', implementAgentId: 'codex', reviewAgentId: 'codex',
+        acceptanceCases: [
+          { scenario: '补传数量', path: 'sync.json', check: 'count', field: '/receipts', equals: 2, blocking: true },
+          { scenario: '可选备注', path: 'sync.json', field: 'note', equals: 'final', blocking: false },
+        ],
+      });
+      expect(created.statusCode, created.body).toBe(201);
+      const runId = created.json().id;
+      const url = '/api/runs/' + runId;
+      const detail = async () => (await ctx!.app.inject(url)).json();
+      const draftUrl = url + '/plan-review';
+      const draft = await waitFor<{ revision: string; verification: { status: string; agentId: string } }>(async () => {
+        const response = await ctx!.app.inject(draftUrl);
+        return response.statusCode === 200 ? response.json() : undefined;
+      });
+      expect(draft.verification).toMatchObject({ status: 'checked', agentId: 'codex' });
+      const edited = await post(draftUrl + '/edit', {
+        revision: draft.revision, nodes: [{ id: 'sync', title: '导出两条已确认回执' }],
+      });
+      expect(edited.statusCode, edited.body).toBe(200);
+      const revision = edited.json().revision;
+      expect(revision).not.toBe(draft.revision);
+      await ctx.app.close();
+      ctx = await boot();
+      expect((await ctx.app.inject(draftUrl)).json()).toMatchObject({ revision, verification: { status: 'manual' } });
+      const approve = (revision: string) => post(draftUrl + '/approve', { revision });
+      expect((await approve(draft.revision)).statusCode).toBe(409);
+      expect((await detail()).nodes).toEqual([]);
+      expect(calls).toEqual(['plan', 'check']);
+      const approvals = await Promise.all([approve(revision), approve(revision)]);
+      expect(approvals.map(r => r.statusCode).sort()).toEqual([200, 409]);
+
+      const awaiting = await waitFor(async () => {
+        const view = await detail();
+        return view.pendingApprovals.length ? view : undefined;
+      });
+      const producer = awaiting.nodes.find((node: { id: string }) => node.id === 'sync');
+      expect(producer.publishedCommit).toMatch(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/);
+      expect(producer).toMatchObject({ title: '导出两条已确认回执', status: 'completed',
+        verification: { status: 'passed', commit: producer.publishedCommit, revision: producer.delivery.revision } });
+      const pending = awaiting.pendingApprovals[0];
+      expect(pending).toMatchObject({ nodeId: 'gate', verifiedInputs: [{ nodeId: 'sync', commit: producer.publishedCommit }] });
+      await ctx.app.close();
+      ctx = await boot();
+      expect((await detail()).pendingApprovals).toEqual([pending]);
+      // 已冻结的草案下载仍须对应编辑后的版本，不能退回 PM 的第一份输出。
+      const savedDraft = await ctx.app.inject(url + '/plan-files/plan-draft.json');
+      const frozen = await ctx.app.inject(url + '/plan-files/plan.json');
+      expect(savedDraft.statusCode, savedDraft.body).toBe(200);
+      expect(frozen.statusCode, frozen.body).toBe(200);
+      expect(savedDraft.json()).toMatchObject({ revision, dag: edited.json().dag });
+      expect(frozen.json()).toEqual(edited.json().dag);
+      const decision = await post(url + '/nodes/gate/approval', {
+        expectedApprovalId: pending.id, decision: 'approve', actor: 'owner',
+      });
+      expect(decision.statusCode, decision.body).toBe(200);
+      const finished = await waitFor(async () => {
+        const view = await detail();
+        return view.status === 'completed' ? view : undefined;
+      });
+      expect(calls).toEqual(['plan', 'check', 'sync', 'verify']);
+      const facts = typesOf(ctx, runId);
+      for (const type of ['run.frozen', 'approval.requested', 'approval.decided', 'run.completed']) {
+        expect(facts.filter(name => name === type)).toHaveLength(1);
+      }
+      const delivery = finished.nodes.find((node: { id: string }) => node.id === 'deliver').delivery;
+      const query = '?revision=' + encodeURIComponent(delivery.revision);
+      const contract = (await ctx.app.inject(url + '/release-contract' + query)).json();
+      expect(contract).toMatchObject({ status: 'passed', commit: delivery.archive.commit,
+        digest: delivery.archive.digest, evidence: { required: 1, counts: { passed: 1, failed: 1 } },
+        checks: [{ check: 'count', status: 'passed', actual: 2 }, { blocking: false, status: 'failed' }] });
+      const handoff = (await ctx.app.inject(url + '/delivery-handoff' + query)).json();
+      expect(handoff.version).toMatchObject({ integrationCommit: contract.commit, recordedArchiveSha256: contract.digest });
+      expect(handoff.nodes).toContainEqual(expect.objectContaining({
+        kind: 'implement', commit: producer.publishedCommit, artifactCheck: 'passed',
+      }));
+    } finally {
+      await ctx?.app.close();
+      vi.unstubAllEnvs();
+    }
+  }, 120_000);
 
   it('审批门禁：未决策前挡住下游，批准后才推进到完成', async () => {
     const context = await createApp();

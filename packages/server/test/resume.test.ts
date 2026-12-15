@@ -271,14 +271,12 @@ function fakeClaudeSdk(failures: number): {
               );
             }
             yield { type: 'system', subtype: 'init', session_id: sessionId };
-            yield {
-              type: 'result',
-              subtype: 'success',
-              is_error: false,
-              result: 'OK',
-              session_id: sessionId,
-              usage: {},
-            };
+            const usage = { input_tokens:10, output_tokens:5, cache_read_input_tokens:4, cache_creation_input_tokens:2,
+              extra:'SENTINEL_PRIVATE' };
+            const result = { type: 'result', subtype: 'success', is_error: false, session_id: sessionId, result: 'OK', usage };
+            yield { ...result, parent_tool_use_id: 'nested', result:'SENTINEL_NESTED' };
+            yield result;
+            yield { ...result, result:'SENTINEL_DUPLICATE' };
           },
         };
       },
@@ -300,6 +298,29 @@ const PINNED_UUID = 'aaaaaaaa-bbbb-5ccc-8ddd-eeeeeeeeeeee';
 const RESUMED_UUID = '11111111-2222-5333-8444-555555555555';
 
 describe('claude SDK 的续跑分支', () => {
+  it('只记新会话主循环的结构化终态用量，不将续跑会话总量或重复结果相加', async () => {
+    const restored = claudeRunner(recordingLog());
+    const onUsage = vi.fn();
+    const lines: string[] = [];
+    await restored.runner.run(baseRequest({ sessionId: RESUMED_UUID, onUsage }), line => lines.push(line));
+    expect(onUsage).not.toHaveBeenCalled();
+    expect(lines.join('')).not.toContain('input_tokens');
+    for (const failure of [0, 1]) {
+      const { runner } = claudeRunner(recordingLog(), failure);
+      const reports = vi.fn();
+      const chunks: string[] = [];
+      const outcome = await runner.run(
+        baseRequest({ sessionId: failure ? RESUMED_UUID : undefined, onUsage: reports }),
+        line => chunks.push(line),
+      );
+      expect(outcome.output).toBe('OK');
+      expect(reports).toHaveBeenCalledExactlyOnceWith({ key: 'result', source: 'claude-sdk',
+        tokens: { input: 16, output: 5, cacheRead: 4, cacheWrite: 2, total: 21 } });
+      expect(chunks.join('')).not.toContain('SENTINEL_');
+      expect(JSON.parse(chunks.at(-1)!).usage).toMatchObject({ input_tokens:16, output_tokens:5, total_tokens:21 });
+    }
+  });
+
   it('有 sessionId 时设 options.resume，并且不同时设 sessionId（SDK 里两者互斥）', async () => {
     const log = recordingLog();
     const { runner, calls } = claudeRunner(log);

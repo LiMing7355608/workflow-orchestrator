@@ -1,6 +1,7 @@
 import {expect,it} from 'vitest';
 import {checkDelivery,upstreamGateBlock} from '../src/artifact-gate.js';
-import {deriveNodeStatus} from '../src/derive.js';
+import {deriveNodeStatus,deriveNodes,deriveProgress} from '../src/derive.js';
+import {readyNodes} from '../src/scheduler.js';
 import type {NodeFacts,RunFacts} from '../src/types.js';
 
 const commit='a'.repeat(40),at='2026-12-10T01:00:00Z';
@@ -25,4 +26,68 @@ it('empty, unavailable and stale evidence cannot satisfy opt-in delivery',async(
  const stale={...done,delivery:{...manifest,revision:'other'}};
  expect(deriveNodeStatus(gated,stale)).toBe('failed');
  expect(upstreamGateBlock({...gated,nodes:{p:stale,next:consumer}},consumer)).toBeTruthy();
+});
+
+it('replay, scheduling and final integration require the same itemized proof, not just a green SHA', async () => {
+  const gated: RunFacts = { ...run, artifactGate:'nonempty-files-v1', acceptanceCases: [
+    { path:'x', field:'/lines', check:'count', equals:2, scenario:'两条记录', blocking:true },
+    { path:'x', field:'preview', equals:true, scenario:'建议提供预览', blocking:false },
+  ] };
+  const review = { ...consumer, type:'review' as const };
+  const merge: NodeFacts = { ...consumer, id:'merge', type:'route', action:'merge', dependsOn:[] };
+  gated.nodes = { p:node, next:review, merge };
+  gated.nodeOrder = ['p','next','merge'];
+  const delivery = { revision:'v1', files:[{path:'x',bytes:17}], fileCount:1, removed:[] };
+  const verification = await checkDelivery(gated,node,at,commit,delivery,async (_run,_sha,rule) =>
+    ({ path:rule.path, field:rule.field, check:rule.check, expected:rule.equals, reason:'fixture',
+      ...(rule.check === 'count' ? { status:'passed', actual:2 } as const : {status:'failed', actual:false} as const) }));
+  const done: NodeFacts = { ...node, finishedAt:at, publishedCommit:commit, delivery, verification };
+  gated.nodes.p = done;
+  expect(verification.status).toBe('passed');
+  expect(deriveNodeStatus(gated, done)).toBe('completed');
+  expect(deriveNodeStatus(gated, review)).toBe('ready');
+  expect(upstreamGateBlock(gated, merge)).toBeUndefined();
+  expect(readyNodes(gated).map(n => n.id)).toEqual(['next','merge']);
+  const [presence, field] = verification.checks;
+  const malformed: NodeFacts[] = [
+    { ...done, verification:{ ...verification, checks:[] } },
+    { ...done, verification:{ ...verification, checks:[presence!] } },
+    { ...done, verification:{ ...verification, checks:[presence!,field!,field!] } },
+    { ...done, verification:{ ...verification, checks:[presence!,{...field!,check:'sum'}] } },
+    { ...done, verification:{ ...verification, checks:[presence!,{...field!,actual:7}] } },
+    { ...done, verification:{ ...verification, checks:[presence!,{...field!,status:'failed'}] } },
+    { ...done, verification:{ ...verification, checks:[presence!,{...field!,blocking:false}] } },
+    { ...done, delivery:{ ...delivery, files:[{path:'x',bytes:18}] } },
+    { ...done, delivery:{ ...delivery, files:[...delivery.files,...delivery.files], fileCount:2 } },
+    { ...done, delivery:{ ...delivery, removed:['x'] } },
+  ];
+  for (const invalid of malformed) {
+    const replay = { ...gated, nodes:{ ...gated.nodes, p:invalid } };
+    expect(deriveNodeStatus(replay, invalid)).toBe('failed');
+    expect(deriveNodeStatus(replay, review)).toBe('pending');
+    expect(upstreamGateBlock(replay, merge)).toContain('通过证据');
+    expect(readyNodes(replay)).toEqual([]);
+    expect(deriveNodes(replay, () => undefined).map(n => n.status)).toEqual(['failed','pending','pending']);
+    expect(deriveProgress(replay)).toBe(0);
+  }
+  const ambiguous = { ...gated, nodes:{...gated.nodes, another: { ...node, id:'another',deliverables:[{path:'X'}] }} };
+  expect(deriveNodeStatus(ambiguous, done)).toBe('failed');
+  expect(readyNodes(gated).map(n => n.id)).toEqual(['next','merge']);
+  expect(deriveNodeStatus(gated, done)).toBe('completed');
+});
+
+it('rejects a mismatched field response or contradictory manifest before node completion', async () => {
+  const gated: RunFacts = { ...run, nodes:{p:node}, artifactGate:'nonempty-files-v1', acceptanceCases:[
+    { path:'x', field:'/order', check:'count', equals:2, scenario:'数量', blocking:true },
+  ] };
+  const delivery = { revision:'v1', files:[{path:'x',bytes:17}], fileCount:1, removed:[] };
+  const wrong = await checkDelivery(gated,node,at,commit,delivery,async () =>
+    ({ path:'x', field:'/order', check:'sum', expected:2, actual:2, status:'passed', reason:'fixture' }));
+  expect(wrong.status).toBe('unavailable');
+  expect(wrong.checks.at(-1)).toMatchObject({status:'unavailable',check:'count'});
+  expect(await checkDelivery(run,node,at,commit,{...delivery,removed:['x']})).toMatchObject({status:'unavailable'});
+  const fixed: RunFacts = { ...gated, acceptanceCases:undefined, artifactExpectation:{nodeId:'p',path:'x',field:'ok',equals:true} };
+  const bad = await checkDelivery(fixed,node,at,commit,delivery,async () =>
+    ({ path:'x', field:'ok', expected:true, actual:false, status:'passed', reason:'fixture' }));
+  expect(bad.status).toBe('unavailable');
 });

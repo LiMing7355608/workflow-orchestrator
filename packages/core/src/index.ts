@@ -48,6 +48,7 @@ export type { ToolEvidence } from './tool-evidence.js';
 export { leadingCommand, publicToolFields, safeToolCallId, safeToolName, sanitizeToolEvidence, toolEvidence } from './tool-evidence.js';
 export { reviveLegacyAgentText } from './legacy-text.js';
 export { upstreamGateBlock } from './artifact-gate.js';
+export { acceptanceCaseOwners, deliveryEvidenceFor, hasPublishedDelivery, type DeliveryEvidence } from './delivery-evidence.js';
 export { boardLaneOrder } from './types.js';
 export { isWorkspaceFilePath, WORKFLOW_OUTPUT } from './workspace-file.js';
 
@@ -58,6 +59,7 @@ export {
   deriveEvents,
   deriveNodeConversation,
   deriveNodeStatus,
+  deriveNodeStatusFor,
   deriveNodeView,
   deriveNodes,
   deriveProgress,

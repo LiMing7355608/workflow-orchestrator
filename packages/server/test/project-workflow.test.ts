@@ -536,6 +536,20 @@ describe('项目级运行与规格访谈', () => {
     expect((await approveDraft(draft.revision)).statusCode).toBe(409);
     expect(implementationCalls).toBe(0);
     const revision = store.snapshot.runs[runId]!.planDraft!.revision;
+    const projectRun = join(root, '.workflow-orchestrator', 'runs', runId);
+    const draftDownload = runUrl + '/plan-files/plan-draft.json';
+    const originalFile = join(projectRun, 'plan-draft.' + revision + '.json');
+    const original = await readFile(originalFile, 'utf8');
+    expect((await app.inject(draftDownload)).json()).toMatchObject({ revision });
+    await writeFile(originalFile, original.replace('实现公告页面', '尚未预览的修改'));
+    try {
+      expect((await app.inject(draftUrl)).statusCode).toBe(404);
+      expect((await app.inject(draftDownload)).statusCode).toBe(404);
+      expect((await approveDraft(revision)).statusCode).toBe(409);
+      expect(implementationCalls).toBe(0);
+    } finally {
+      await writeFile(originalFile, original);
+    }
     const roleUrl = runUrl + '/roles/product/messages';
     const assigned = (await app.inject(roleUrl)).json().agent.id;
     const bindings = (await app.inject(runUrl+'/members/'+encodeURIComponent(assigned)+'/channels')).json();
@@ -558,12 +572,34 @@ describe('项目级运行与规格访谈', () => {
     const edit = (nodes: unknown[]) => app.inject({ method: 'POST', url: draftUrl + '/edit', payload: { revision, nodes } });
     expect((await edit([{ id: 'implement', dependsOn: ['review'] }])).statusCode).toBe(422);
     expect(store.snapshot.runs[runId]?.planDraft?.revision).toBe(revision);
+    const originalEmit = store.emit.bind(store);
+    const journalFault = vi.spyOn(store, 'emit').mockImplementation(event => {
+      if (event.type === 'plan.drafted') return Promise.reject(new Error('fixture journal failure'));
+      return originalEmit(event);
+    });
+    try {
+      expect((await edit([{ id: 'implement', title: '未能登记的编辑' }])).statusCode).toBe(500);
+      expect((await app.inject(draftDownload)).body).toEqual(original);
+    } finally {
+      journalFault.mockRestore();
+    }
     const edited = await edit([{ id: 'implement', title: '实现并保存公告' }]);
     expect(edited.statusCode, edited.body).toBe(200);
     expect(edited.json()).toMatchObject({ verification: { status: 'manual' } });
     expect((await approveDraft(revision)).statusCode).toBe(409);
     expect(implementationCalls).toBe(0);
+    const freezeFault = vi.spyOn(store, 'emit').mockImplementation(event =>
+      event.type === 'run.frozen' ? Promise.reject(new Error('fixture freeze failure')) : originalEmit(event));
+    try {
+      expect((await approveDraft(edited.json().revision)).statusCode).toBe(500);
+      expect((await readFile(join(projectRun, 'plan.json'), 'utf8'))).toContain('实现并保存公告');
+      expect((await app.inject(runUrl + '/plan-files/plan.json')).statusCode).toBe(404);
+      expect(implementationCalls).toBe(0);
+    } finally {
+      freezeFault.mockRestore();
+    }
     expect((await approveDraft(edited.json().revision)).statusCode).toBe(200);
+    expect((await app.inject(runUrl + '/plan-files/plan.json')).statusCode).toBe(200);
     expect(store.snapshot.runs[runId]?.nodes.implement?.title).toBe('实现并保存公告');
     expect((await edit([{ id: 'implement', title: '不应覆盖确认后的任务' }])).statusCode).toBe(409);
     expect(plannerPrompt).toContain('标题栏中文');
@@ -577,9 +613,11 @@ describe('项目级运行与规格访谈', () => {
     expect(plannerPrompt).not.toContain(payload.goal);
     expect(reviewPrompt).toContain('审查请核对离线刷新');
     expect(reviewPrompt).not.toContain('PRIVATE_IMPLEMENTER_CONTEXT');
-    const projectRun = join(root, '.workflow-orchestrator', 'runs', runId);
+    expect((await app.inject(draftDownload)).json()).toMatchObject({ revision: edited.json().revision });
     expect(await readFile(join(projectRun, 'spec.md'), 'utf8')).toBe(specText + '\n');
-    expect(await readdir(projectRun)).toEqual(expect.arrayContaining(['plan.json', 'plan-draft.json', 'events.jsonl', 'artifacts', 'memory']));
+    expect(await readdir(projectRun)).toEqual(expect.arrayContaining([
+      'plan.json', 'plan-draft.' + edited.json().revision + '.json', 'events.jsonl', 'artifacts', 'memory',
+    ]));
     expect(await readFile(join(projectRun, 'memory', 'agents', 'codex', 'implement.json'), 'utf8')).toContain('PRIVATE_IMPLEMENTER_CONTEXT');
     expect((await app.inject('/api/runs/' + runId + '/blackboard')).json().entries).toEqual(expect.arrayContaining([
       expect.objectContaining({ source: 'agent', nodeId: 'implement' }),

@@ -7,6 +7,7 @@ import {
   PLAN_FILENAME,
   pickPlannerAgent,
   usablePlannerAgents,
+  implementationIds,
   type PlannerExecution,
   type PlannerOptions,
 } from './generate.js';
@@ -149,6 +150,7 @@ export function buildAmendmentPrompt(
     roster || '（没有可用的 Agent）',
     '',
     `可用 agentId 白名单：${whitelist}`,
+    '可承担实现的 agentId：' + (implementationIds(usable).join(', ') || '无，请勿虚构分工。'),
   ];
 
   if (instruction.length > 4000) {
@@ -182,7 +184,7 @@ export function buildAmendmentPrompt(
     '## 硬性约束',
     '- 节点 id 只能用小写字母、数字与连字符，且全图唯一',
     '- 未涉及的节点必须原样保留（id、type、dependsOn 一个字符都不改）',
-    '- 图不允许有环；无依赖关系的并行 implement 节点 files 不得相交',
+    '- 图不允许有环，依赖不得重复；无依赖关系的并行 implement 节点 files 不得相交',
     '- implement 与 review 必须填白名单里的 agentId；approval 填 executor；route 两者都不填',
     '- 如果这条指令不需要改图，就原样交回当前这张图，不要为了显得有产出而乱改',
     `- 输出前自查一遍上述约束。标记：${PLANNER_AMEND_MARKER}`,

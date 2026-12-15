@@ -173,4 +173,41 @@ describe('交付版本库', () => {
     expect(result.items[0]?.nodeId).toBe('latest');
     expect(result.items.at(-1)?.nodeId).toBe('n0498');
   });
+  it('重放后运行、版本库与交接导出一致：总状态写通过但缺少必过项，不能放行', async () => {
+    const revision = '01e250b5-882f-42af-a5be-9bcdedf01f4f';
+    const integration: NodeFacts = {
+      id:'merge', title:'integration', type:'route', action:'merge', description:'', dependsOn:['producer'],
+      attempts:0, maxAttempts:1, files:[], finishedAt:at, mergedBranch:'fixture', delivery:{ ...delivery, revision },
+    };
+    const runner = { run: vi.fn() };
+    const rule: AcceptanceCase = { path, field:'total', scenario:'金额', equals:10, blocking:true };
+    const field = { path, field:rule.field, scenario:rule.scenario, blocking:true, expected:10, actual:10,
+      status:'passed' as const, reason:'private-field' };
+    const logs = ['complete', 'missing', 'stale'].map(id => created(run(id, [
+      task('producer', { verification:{ ...verification, commit:id === 'stale' ? 'b'.repeat(40) : commit,
+        checks:id === 'missing' ? verification.checks : [...verification.checks,field] } }),
+      integration,
+    ], { completedAt:at, artifactGate:'nonempty-files-v1', acceptanceCases:[rule] })));
+    await writeFile(logPath, logs.map(log => JSON.stringify(log)).join('\n') + '\n');
+    const { app, store } = await buildApp({ logPath, runner, logger:false });
+    try {
+      const count = store.history.length;
+      const rows = (await app.inject('/api/deliveries')).json().items;
+      for (const [id, evidence, exported] of [
+        ['complete', 'passed', 'passed'], ['missing', 'unverified', 'unavailable'], ['stale', 'stale', 'not-current'],
+      ]) {
+        const url = '/api/runs/' + id;
+        const node = (await app.inject(url)).json().nodes[0];
+        expect(node.status).toBe(evidence === 'passed' ? 'completed' : 'failed');
+        expect(node.deliveryEvidence).toBe(evidence);
+        expect(rows.find((r: {runId:string}) => r.runId === id)?.evidence).toBe(evidence);
+        const result = await app.inject(url+'/delivery-handoff?revision='+revision);
+        expect(result.statusCode, result.body).toBe(200);
+        expect(result.json().nodes[0].artifactCheck).toBe(exported);
+        expect(result.body).not.toContain('private-');
+      }
+      expect(store.history.length).toBe(count);
+      expect(runner.run).not.toHaveBeenCalled();
+    } finally { await app.close(); }
+  });
 });

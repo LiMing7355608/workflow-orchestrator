@@ -236,7 +236,11 @@ export function reduce(
             ]),
           );
         }
+        if (run.planDraft) {
+          run.frozenPlanDraft = { revision: run.planDraft.revision, hash: run.planDraftHash };
+        }
         run.planDraft = undefined;
+        run.planDraftHash = undefined;
         run.planCheckingAt = undefined;
         run.planCheckpointHash = undefined;
         run.frozenAt = event.at;
@@ -254,6 +258,7 @@ export function reduce(
       return withRun(state, event.runId, (run) => {
         run.planFailure = undefined;
         run.planDraft = undefined;
+        run.planDraftHash = undefined;
         run.planCheckingAt = undefined;
         run.planCheckpointHash = undefined;
       });
@@ -267,6 +272,7 @@ export function reduce(
     case 'plan.drafted':
       return withRun(state, event.runId, (run) => {
         run.planDraft = { revision: event.revision, at: event.at };
+        run.planDraftHash = event.contentHash;
         run.planCheckingAt = undefined;
         run.planCheckpointHash = undefined;
       });
@@ -276,6 +282,7 @@ export function reduce(
       // 之外没有任何可派生状态，界面上会永远停在「运行中」。
       return withRun(state, event.runId, (run) => {
         run.planDraft = undefined;
+        run.planDraftHash = undefined;
         run.planCheckingAt = undefined;
         run.planCheckpointHash = undefined;
         run.planFailure = {

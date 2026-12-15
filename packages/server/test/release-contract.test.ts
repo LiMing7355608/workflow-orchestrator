@@ -1,7 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect,it } from 'vitest';
+import { readExpectedField } from '../src/field-check.js';
 import { writeProjectZip } from '../src/project-zip.js';
 import { releaseRuleDigest, verifyReleaseContract } from '../src/release-contract.js';
 
@@ -45,3 +47,33 @@ it('distinguishes a valid ZIP carrying the wrong result from a correctly integra
     expect(await verifyReleaseContract(large,largeStamp,commit,cases)).toMatchObject({status:'unavailable',checks:[{status:'unavailable'},{status:'unavailable'}]});
   }finally{await rm(root,{recursive:true,force:true});}
 });
+
+it('uses identical UTF-8 evidence for an immutable Git blob and the corresponding ZIP entry', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'release-encoding-'));
+  try {
+    const source = join(root, 'project');
+    const git = (...args:string[]) => execFileSync('git', args, { cwd:root, windowsHide:true, encoding:'utf8' }).trim();
+    git('init','-q',source);
+    const rule = { path:'payload/result.json', field:'count', equals:2, blocking:true, scenario:'巡点记录' };
+    const payload = join(source, 'payload');
+    await mkdir(payload);
+    const bad = Buffer.concat([Buffer.from('{"count":2,"note":"'), Buffer.from([0xff]), Buffer.from('"}')]);
+    for (const [status, bytes] of [
+      ['unavailable', bad], ['passed', Buffer.from('\uFEFF{"count":2,"note":"记录齐全"}')],
+    ] as const) {
+      await writeFile(join(payload,'result.json'), bytes);
+      git('-C',source,'add','--',rule.path);
+      git('-C',source,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','sample');
+      const commit = git('-C',source,'rev-parse','HEAD');
+      const archive = join(root, status+'.zip');
+      const stamp = { ...await writeProjectZip(payload, archive), commit };
+      const result = await verifyReleaseContract(archive,stamp,commit,[{...rule,path:'result.json'}]);
+      const check = await readExpectedField({workspaceRoot:source},commit,{ ...rule,nodeId:'p' });
+      expect(check.status).toBe(status);
+      expect(result.status).toBe(status);
+      expect(result.checks?.[0]?.actual).toBe(check.actual);
+    }
+  } finally {
+    await rm(root,{recursive:true,force:true,maxRetries:4,retryDelay:100});
+  }
+}, 20_000);

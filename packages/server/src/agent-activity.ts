@@ -152,11 +152,19 @@ export class AgentActivity {
         if (!run) return runner.run(request, onChunk);
         const agent = getAgent(request.agentId);
         const details = describe(run, request.nodeId);
+        // The reducer preserves this dispatch object until a stop, reset or
+        // new start. A node stop need not abort the whole run's signal, and
+        // cancel() cannot find a transport that has not been launched yet.
+        const dispatch = run.nodes[request.nodeId]?.dispatch;
+        const superseded = () => dispatch !== undefined &&
+          this.getRun(run.id)?.nodes[request.nodeId]?.dispatch !== dispatch;
+        const cancelled: AgentRunResult = { ok:false, output:'', exitCode:null, cancelled:true };
         const role = details.role === 'implement' ? 'implement' : ['review', 'check'].includes(details.role) ? 'review' : 'plan';
         const configuredId = role === 'implement' ? run.implementAgentId : role === 'review' ? run.reviewAgentId : run.plannerAgentId;
         const configured = request.agentId === configuredId ? run.roleReasoning?.[role] : undefined;
         const model = agent && await resolveReasoning(agent, request.model ?? agent.defaultModel, run.workspaceRoot);
         request.signal?.throwIfAborted();
+        if (superseded()) return cancelled;
         const depth = chooseReasoning(model, configured, details.role === 'dialogue' || details.role === 'check');
         if (!request.model && model?.id) request = { ...request, model: model.id };
         let reasoning = depth.receipt;
@@ -198,13 +206,14 @@ export class AgentActivity {
         };
         const invoke = (input: AgentRunRequest) => {
           const admitted = async (transport: AgentRunner): Promise<AgentRunResult> => {
+            if (input.signal?.aborted || superseded()) return cancelled;
             const interval: AgentInterval = {
               id: randomUUID(), runId: run.id, runTitle: run.title, agentId: request.agentId,
               model: input.model ?? agent?.defaultModel, reasoning,
               transportNodeId: input.nodeId, ...details, startedAt: new Date().toISOString(), status: 'running',
             };
             if (reasoning?.level) await this.persistReasoning?.(interval);
-            if (input.signal?.aborted) return { ok: false, output: '', exitCode: null, cancelled: true };
+            if (input.signal?.aborted || superseded()) return cancelled;
             started = Date.now();
             interval.startedAt = new Date(started).toISOString();
             const parser = agent ? createParser(agent.launch.parser) : undefined;
@@ -288,6 +297,7 @@ export class AgentActivity {
         } : request);
         const ask = upgrade && result.ok && reasoningRequest([final, text, result.output]);
         if (ask && upgrade && agent && prompt) {
+          if (superseded()) return cancelled;
           const timeoutMs = request.timeoutMs - (Date.now() - started);
           if (usedTool || !sessionId || timeoutMs < 1000 || request.signal?.aborted) {
             result = { ...result, ok: false, error: '收到升档申请，当前调用无法继续。' };
