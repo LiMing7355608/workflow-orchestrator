@@ -7,10 +7,10 @@ import type { WorkflowRunDetail } from '../src/types/workflow';
 
 const fixture = getRunDetail('run-collab-core')!;
 
-function renderHeader(overrides: Partial<WorkflowRunDetail>, allowCompare = false) {
+function renderHeader(overrides: Partial<WorkflowRunDetail>, allowCompare = false, allowRecovery = false) {
   return renderToStaticMarkup(
     <StaticRouter location="/runs/run-collab-core">
-      <RunHeader run={{ ...fixture, ...overrides }} allowCompare={allowCompare} onInspectFailure={() => {}} />
+      <RunHeader run={{ ...fixture, ...overrides }} allowCompare={allowCompare} allowRecovery={allowRecovery} onInspectFailure={() => {}} />
     </StaticRouter>,
   );
 }
@@ -43,6 +43,18 @@ describe('RunHeader', () => {
     expect(renderHeader({ iteration: undefined }, true)).toContain('/runs/run-collab-core/compare');
     expect(renderHeader({ nodes: [] }, true)).not.toContain('data-run-compare-entry');
     expect(renderHeader({ recoveryIssue: { kind: 'inconsistent-completion', eventNumber: 3 } }, true)).not.toContain('data-run-compare-entry');
+  });
+
+
+  it('opens recovery for real interrupted or failed work without replacing failure evidence', () => {
+    const recoverable = renderHeader({ status: 'failed' }, false, true);
+    expect(recoverable).toContain('/runs/run-collab-core/recovery');
+    expect(recoverable).toContain('>核对失败节点</button>');
+    expect(renderHeader({ status: 'paused' }, false, true)).toContain('data-run-recovery-entry');
+    expect(renderHeader({ status: 'failed' })).not.toContain('data-run-recovery-entry');
+    expect(renderHeader({ status: 'failed', nodes: [] }, false, true)).not.toContain('data-run-recovery-entry');
+    expect(renderHeader({ status: 'failed', recoveryIssue: { kind: 'inconsistent-completion', eventNumber: 3 } }, false, true))
+      .not.toContain('data-run-recovery-entry');
   });
 
   it('retains the distinct retry actions and has no stop button when complete', () => {
