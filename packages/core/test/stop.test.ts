@@ -208,3 +208,77 @@ describe('advanceRun 的中止语义', () => {
     expect(facts?.failureReason).toBeUndefined();
   });
 });
+
+describe('停止优先于迟到的执行回执', () => {
+  const task = () => node({ id:'a', type:'implement', agentId:'claude' });
+  const interrupt = (h: Harness) => h.deps.emit({
+    type:'node.interrupted', runId:'run-stop', nodeId:'a', at:AT, reason:'用户停止了该节点',
+  });
+
+  it.each(['success','failure','exception'] as const)('停止后收到 %s 不会在同一轮重派', async mode => {
+    const run = buildRun([task(), node({ id:'b', type:'approval', dependsOn:['a'] })]);
+    const h = harness(run);
+    let calls = 0;
+    h.deps.runner.run = async () => {
+      if (++calls === 1) {
+        await interrupt(h);
+        if (mode === 'exception') throw new Error('late rejection');
+        if (mode === 'failure') return { ok:false, exitCode:1, output:'' };
+      }
+      return { ok:true, exitCode:0, output:'done' };
+    };
+
+    expect(await advanceRun(run.id, h.deps)).toEqual({ executed:['a'], stopped:'cancelled' });
+    expect(calls).toBe(1);
+    expect(h.events.map(e => e.type)).toEqual(['node.started', 'node.interrupted']);
+    expect(h.state().runs[run.id]?.nodes.a?.interruptedAt).toBe(AT);
+    expect((await advanceRun(run.id, h.deps)).stopped).toBe('awaiting_human');
+    expect(calls).toBe(2);
+  });
+
+  it.each(['prepare','started','memory','save'] as const)('在 %s 的异步边界停止，原执行不继续派发或覆盖状态', async stage => {
+    const run = buildRun([task()]);
+    const h = harness(run);
+    let didStop = false;
+    const stopAt = async (where: string) => {
+      if (stage !== where || didStop) return;
+      didStop = true;
+      await interrupt(h);
+    };
+    const emit = h.deps.emit;
+    h.deps.emit = async e => {
+      await emit(e);
+      if (e.type === 'node.started') await stopAt('started');
+    };
+    let publications = 0;
+    h.deps.workspaceFor = () => ({
+      prepare: async () => { await stopAt('prepare'); return '/fixture'; },
+      release: async () => {},
+      publish: async () => { publications++; await stopAt('save'); return 'a'.repeat(40); },
+    });
+    h.deps.memory = { context: async () => undefined, remember: () => stopAt('memory') };
+
+    expect(await advanceRun(run.id, h.deps)).toEqual({executed:['a'], stopped:'cancelled'});
+    expect(didStop).toBe(true);
+    expect(h.calls).toHaveLength(stage === 'prepare' || stage === 'started' ? 0 : 1);
+    expect(publications).toBe(stage === 'save' ? 1 : 0);
+    expect(h.events.filter(e => e.type === 'node.interrupted')).toHaveLength(1);
+    expect(h.events.some(e => e.type === 'node.completed' || e.type === 'node.failed')).toBe(false);
+    expect(h.state().runs[run.id]?.nodes.a?.interruptedAt).toBe(AT);
+  });
+
+  it('模型准入抛出本次中止信号不会把节点卡在执行中', async () => {
+    const run = buildRun([task()]);
+    const h = harness(run);
+    const stop = new AbortController();
+    h.deps.signal = stop.signal;
+    h.deps.runner.run = async ({ signal }) => {
+      stop.abort();
+      signal!.throwIfAborted();
+      throw new Error('unreachable');
+    };
+    expect(await advanceRun(run.id, h.deps)).toEqual({executed:['a'], stopped:'cancelled'});
+    expect(h.events.map(e => e.type)).toEqual(['node.started','node.interrupted']);
+    expect(h.state().runs[run.id]?.nodes.a?.startedAt).toBeUndefined();
+  });
+});

@@ -5,6 +5,7 @@
 ## 数据路径与计数边界
 
 - OpenCode：适配器读取有稳定 part ID 的 `step_finish`。同一个 ID 重发不是第二次消费。如果步骤无法可靠识别，不用其他步骤凑完整总量。
+- Claude Agent SDK：仅记新会话首个顶层 `result.usage` 的主循环，不累加中间消息、子 Agent 或会话累计值。完整输入为未缓存输入加缓存读、写；缓存字段缺失则不推导输入与总量。续跑不计入本次用量，崩溃错误的全零回报也留空；失败时非零回报可能是部分数据。口径见 [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/cost-tracking) 和 [提示缓存](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)。
 - CodeBuddy：读取 CLI 最终结果的 `usage`，同一进程的累计回报只计一次。缺少总量时保留它确实报告的拆分字段。
 - Gemini CLI：只读取终态 `result.stats` 的汇总数字，缓存是拆分项，不与总量相加；只有一个实际回报模型时显示该名称。没有总量就留空，不从输入／输出倒推。字段见 [Gemini CLI 官方实现](https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/output/stream-json-formatter.ts)。
 - DeepSeek Harness SDK：记录已提交的 assistant step 结构化计数，按 step 去重；总量没有明确回报则留空。ACP 的上下文占用表示当前窗口大小，不能汇进逐调用用量。
@@ -14,7 +15,7 @@
 
 ## 可重复检查
 
-`pnpm --filter @orchestrator/server exec vitest run test/token-usage.test.ts test/model-providers.test.ts test/spawn-public.test.ts`
+`pnpm --filter @orchestrator/server exec vitest run test/token-usage.test.ts test/model-providers.test.ts test/spawn-public.test.ts test/resume.test.ts test/native-streaming.test.ts`
 
 `pnpm --filter @orchestrator/web test`
 

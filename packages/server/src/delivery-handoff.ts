@@ -1,4 +1,4 @@
-import { deriveNodeStatus, type ApprovalRecord, type NodeFacts, type RunFacts } from '@orchestrator/core';
+import { deliveryEvidenceFor, deriveNodeStatusFor, type ApprovalRecord, type NodeFacts, type RunFacts } from '@orchestrator/core';
 
 const hex = (value?: string, digest = false) => value && (digest ? /^[a-f0-9]{64}$/ : /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/).test(value) ? value : null;
 
@@ -10,14 +10,19 @@ export function deliveryHandoff(run: RunFacts, integration: NodeFacts, approvals
   const digest = mergeCommit && stamp?.algorithm === 'sha256' && hex(stamp.commit) === mergeCommit &&
     Number.isSafeInteger(stamp.bytes) && stamp.bytes > 0 ? hex(stamp.digest, true) : null;
   const nodes = run.nodeOrder.map(id => run.nodes[id]).filter(node => node !== undefined);
+  const evidence = deliveryEvidenceFor(run);
+  const statusFor = deriveNodeStatusFor(run);
   const entries = nodes.map((node, index) => {
     const v = node.verification;
-    const status = deriveNodeStatus(run, node);
+    const status = statusFor(node);
     const commit = hex(node.publishedCommit);
     // Unknown or obsolete checks never become "passed" just because a node finished.
     const bound = Boolean(v && commit && v.commit === commit && node.delivery?.revision && v.revision === node.delivery.revision);
+    const result = evidence(node);
+    const artifactCheck = !v ? 'not-recorded' : !bound ? 'not-current'
+      : result === 'passed' || result === 'failed' ? result : 'unavailable';
     return { sequence: index + 1, kind: node.type, attemptCount: node.attempts, status, commit,
-      artifactCheck: bound ? v!.status : v ? 'not-current' : 'not-recorded',
+      artifactCheck,
       review: node.verdict ?? null };
   });
   const scoped = approvals.filter(a => a.runId === run.id);

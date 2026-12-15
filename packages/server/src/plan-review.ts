@@ -38,23 +38,41 @@ function reviewContext({ goal, dag }: { goal: string; dag: Dag }) {
     isExcerpt = true;
     return text.slice(0, length) + '…';
   };
-  const nodes = [];
+  const nodes: Dag['nodes'] = [];
+  // Preserve room for later tasks before spending the remaining budget on descriptions.
+  const details: { index: number; value: NonNullable<Dag['nodes'][number]['deliverables']> }[] = [];
+  const omittedNodeIds: string[] = [];
   let remaining = REVIEW_NODES_LIMIT;
   for (const node of dag.nodes) {
     const excerpt = {
       id: node.id, type: node.type, title: clip(node.title, 140),
+      agentId: node.agentId, maxAttempts: node.maxAttempts,
       description: clip(node.description, 180), dependsOn: node.dependsOn,
       files: node.files,
       deliverables: node.deliverables?.map(({ path, kind }) => ({ path, kind })),
       acceptance: node.acceptance?.map((item) => clip(item, 240)),
       action: node.action,
     };
-    if (node.deliverables?.some(({ description }) => description)) isExcerpt = true;
-    remaining -= JSON.stringify(excerpt).length + 1;
-    if (remaining < 0) { isExcerpt = true; break; }
+    const size = JSON.stringify(excerpt).length + 1;
+    if (size > remaining) {
+      omittedNodeIds.push(node.id);
+      isExcerpt = true;
+      continue;
+    }
+    remaining -= size;
+    if (node.deliverables?.some(({ description }) => description)) {
+      details.push({ index: nodes.length, value: node.deliverables.map(({ path, kind, description }) => ({ path, kind, description })) });
+    }
     nodes.push(excerpt);
   }
-  return { snapshot: { goal: head, nodeCount: dag.nodes.length, nodes }, isExcerpt };
+  for (const { index, value } of details) {
+    const node = nodes[index]!;
+    const size = JSON.stringify(value).length - JSON.stringify(node.deliverables).length;
+    if (size > remaining) { isExcerpt = true; continue; }
+    node.deliverables = value;
+    remaining -= size;
+  }
+  return { snapshot: { goal: head, nodeCount: dag.nodes.length, nodes }, isExcerpt, omittedNodeIds };
 }
 
 function reviewFailure(error: unknown): Pick<PlanVerification, 'summary' | 'diagnostic'> {
@@ -94,13 +112,17 @@ export async function verifyPlan(input: {
   const nodeId = 'check-' + Date.now().toString(36);
   let prepared = false;
   try {
+    signal.throwIfAborted();
+    const { snapshot, isExcerpt, omittedNodeIds } = reviewContext(input);
+    if (!snapshot.nodes.length) {
+      return { status: 'unavailable', agentId: agent.id, findings: [],
+        summary: '输入预算不足以容纳任何完整任务，未调用核对 Agent。请精简任务范围或逐项人工核对。' };
+    }
     const cwd = await workspace.prepare(runId, nodeId);
     prepared = true;
     signal.throwIfAborted();
-    const { snapshot, isExcerpt } = reviewContext(input);
     const snapshotText = JSON.stringify(snapshot);
     const includedNodeIds = snapshot.nodes.map(({ id }) => id);
-    const omittedNodeIds = input.dag.nodes.slice(includedNodeIds.length).map(({ id }) => id);
     const prompt = [
       'WORKFLOW_PLAN_CHECK_JSON',
       '只使用下文的规格和任务草案进行独立核对，直接在回复提供结论。严禁调用工具或修改文件。按用户语言反馈。',
@@ -108,7 +130,7 @@ export async function verifyPlan(input: {
       '对于输入缺少的信息，列出具体待确认事项。若发现漏掉的需求，写出规格对应内容和建议补充的任务。',
       '只返回 JSON 对象 {"summary":"简要结论","findings":[{"severity":"required 或 suggestion","text":"问题与具体修改建议","nodeIds":[]}]}。没有发现时 findings 为空。',
       isExcerpt ? '当前输入包含节录，只核对可见信息。' : '以下是待核对的规格和任务草案。',
-      omittedNodeIds.length ? '预算限制：有任务未传入，不得声称已核对整个草案。' : '',
+      omittedNodeIds.length ? '预算限制：有任务未传入，不得声称已核对整个草案。依赖可能引用未传入的任务，不要据此推断该任务不存在。' : '',
       snapshotText,
     ].join('\n');
     const cli = !agent.transport || agent.transport === 'cli';

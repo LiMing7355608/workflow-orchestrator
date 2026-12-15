@@ -7,6 +7,7 @@ import type { Dag, DagNode } from './schema.js';
 
 export type DagIssueKind =
   | 'missing-dependency'
+  | 'duplicate-dependency'
   | 'duplicate-id'
   | 'cycle'
   | 'file-conflict'
@@ -61,9 +62,21 @@ export function validateDag(
     byId.set(node.id, node);
   }
 
-  // 1. 依赖存在性
+  // 1. 依赖边必须唯一；模板预览和运行对比也按同一规则读图。
   for (const node of dag.nodes) {
+    const seen = new Set<string>();
+    const repeated = new Set<string>();
     for (const dependency of node.dependsOn) {
+      if (seen.has(dependency)) {
+        if (!repeated.has(dependency)) issues.push({
+          kind: 'duplicate-dependency',
+          message: `节点 ${node.id} 重复依赖 ${dependency}，请只保留一条相同依赖。`,
+          nodeIds: [node.id, dependency],
+        });
+        repeated.add(dependency);
+        continue;
+      }
+      seen.add(dependency);
       if (!byId.has(dependency)) {
         issues.push({
           kind: 'missing-dependency',
@@ -155,7 +168,8 @@ export function validateDag(
       });
       continue;
     }
-    if (node.type === 'implement' && profile.transport === 'http-model') {
+    // 兼容没有能力元数据的历史目录；显式声明的纯文本能力不能承担实施。
+    if (node.type === 'implement' && (profile.transport === 'http-model' || profile.capabilities?.tools === false)) {
       issues.push({
         kind: 'agent-tools-required',
         message: '实现节点 ' + node.id + ' 需要具备工程工具的 Agent。',
@@ -191,6 +205,11 @@ export function validateDag(
     if (options.requireDeliverables && (node.type === 'implement' || node.type === 'review') && !node.acceptance?.length) {
       issues.push({ kind: 'missing-acceptance', message: `节点 ${node.id} 需要至少一个可核对的验收条件`, nodeIds: [node.id] });
     }
+  }
+
+  if (options.requireDeliverables && implements_.length === 0) {
+    issues.push({ kind: 'incomplete-delivery', nodeIds: [],
+      message: '交付计划缺少实现任务。请声明具体交付文件和验收条件，并将实现接入人工审批与合并。' });
   }
 
   if (options.requireDeliverables && implements_.length > 0 && !cycle) {

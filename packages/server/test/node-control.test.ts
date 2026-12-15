@@ -3,7 +3,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import type { AgentProfile, RunFacts } from '@orchestrator/core';
+import { AgentActivity } from '../src/agent-activity';
+import type { AgentProfile, AgentRunner, RunFacts } from '@orchestrator/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app';
 import type { RunStore } from '../src/store';
@@ -97,7 +98,7 @@ interface Fixture {
   runId: string;
 }
 
-async function createFixture(options: { seed?: boolean } = {}): Promise<Fixture> {
+async function createFixture(options: { seed?: boolean; runner?: AgentRunner } = {}): Promise<Fixture> {
   const root = await mkdtemp(join(tmpdir(), 'orchestrator-node-control-'));
   tempDirs.push(root);
   process.env.AGENT_ARTIFACT_DIR = join(root, 'artifacts');
@@ -111,6 +112,7 @@ async function createFixture(options: { seed?: boolean } = {}): Promise<Fixture>
     logPath: join(root, 'events.jsonl'),
     // 只放回放器这一个 Agent：探测结果与开发者本机装了什么无关
     catalog: [MOCK_AGENT],
+    runner: options.runner,
     logger: false,
   });
   await app.ready();
@@ -183,6 +185,23 @@ afterEach(async () => {
 });
 
 describe('POST /api/runs/:id/nodes/:nodeId/run', () => {
+  it('执行器抛错后只返回公开失败事实，不把传输层异常原文写入事件或 HTTP', async () => {
+    const detail = 'private runner diagnostics';
+    const { app, store, runId } = await createFixture({runner:{
+      run: async () => { throw new Error(detail); },
+    }});
+    try {
+      const response = await app.inject({method:'POST',url:'/api/runs/' + runId + '/nodes/impl-a/run'});
+      expect(response.statusCode).toBe(200);
+      expect(response.body).not.toContain(detail);
+      expect(response.json().run.nodes[0]).toMatchObject({id:'impl-a',status:'failed'});
+      expect(JSON.stringify(store.eventsForRun(runId))).not.toContain(detail);
+      expect(store.snapshot.runs[runId]?.nodes['impl-a']?.failureReason).toContain('执行器');
+    } finally {
+      await app.close();
+    }
+  });
+
   it('运行或节点不存在时分别 404', async () => {
     const { app } = await createFixture({ seed: false });
 
@@ -283,6 +302,67 @@ describe('POST /api/runs/:id/nodes/:nodeId/run', () => {
 });
 
 describe('POST /api/runs/:id/nodes/:nodeId/stop', () => {
+  it('停止回执写入后，即使传输层报告成功也不能重开同一节点', async () => {
+    let calls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const { app, store, runId } = await createFixture({ runner: {
+      run: async () => {
+        calls++;
+        await gate;
+        return {ok:true, exitCode:0, output:'late'};
+      },
+      cancel: async () => 0,
+    } });
+    const advancing = app.inject({method:'POST',url:'/api/runs/' + runId + '/advance'}).then(r => r.statusCode);
+    try {
+      expect(await waitFor(() => calls || undefined)).toBe(1);
+      const response = await app.inject({method:'POST',url:'/api/runs/' + runId + '/nodes/impl-a/stop'});
+      expect(response.json()).toMatchObject({ok:true,cancelled:false});
+      release();
+      expect(await advancing).toBe(200);
+      expect(calls).toBe(1);
+      const run = store.snapshot.runs[runId]!;
+      expect(run.nodes['impl-a']?.interruptedAt).toBeDefined();
+      expect(run.nodes['impl-a']?.finishedAt).toBeUndefined();
+      expect(run.nodes['impl-b']?.startedAt).toBeUndefined();
+      expect(store.eventsForRun(runId).filter(e => e.type === 'node.interrupted')).toHaveLength(1);
+    } finally {
+      release();
+      await advancing;
+      await app.close();
+    }
+  });
+
+  it.each(['配置解析','准入写入'] as const)('在%s阶段停止时，尚未发起的调用不再执行', async stage => {
+    const { store, app, runId } = await createFixture();
+    const nodeId = 'impl-a';
+    const stop = () => store.emit({ type:'node.interrupted', runId, nodeId, at:AT, reason:'用户停止' });
+    let calls = 0;
+    const observer = new AgentActivity(id => store.snapshot.runs[id], () => {},
+      async () => { if (stage === '准入写入') await stop(); });
+    try {
+      await store.emit({
+        type:'node.started',runId,nodeId,at:AT,
+        dispatch:{at:AT,agentId:MOCK_AGENT.id,agentLabel:MOCK_AGENT.label,policy:'accept-edits',
+          modelSource:'unspecified',trigger:'automatic',resumed:false},
+      });
+      const runner = observer.observe({
+        run: async () => { calls++; return {ok:true,exitCode:0,output:'late'}; },
+      }, () => MOCK_AGENT, async () => {
+        if (stage === '配置解析') await stop();
+        return {id:'fixture',name:'Fixture',reasoning:{levels:[{id:'low',label:'低'}]}};
+      });
+      expect(await runner.run({
+        runId,nodeId,agentId:MOCK_AGENT.id,bin:'node',argv:[],timeoutMs:30_000,
+        cwd:'/fixture',policy:'accept-edits',
+      }, () => {})).toMatchObject({cancelled:true});
+      expect(calls).toBe(0);
+      expect(observer.entries).toHaveLength(0);
+      expect(store.snapshot.runs[runId]!.nodes[nodeId]?.interruptedAt).toBe(AT);
+    } finally { await app.close(); }
+  });
+
   it('运行或节点不存在时分别 404', async () => {
     const { app, runId } = await createFixture({ seed: false });
 

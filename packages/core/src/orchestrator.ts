@@ -951,6 +951,18 @@ async function executeNode(
     return;
   }
   const workspace = deps.workspaceFor(run);
+  // A node stop is durable before the transport can acknowledge cancellation.
+  // A prior interruption is resumable, a new one invalidates this reservation.
+  const stoppedBeforeStart = () => {
+    const current = deps.getRun(runId)?.nodes[node.id];
+    return !current || (current.interruptedAt !== undefined && current.interruptedAt !== node.interruptedAt);
+  };
+  let dispatch: NodeFacts['dispatch'];
+  const stillRunning = (at: string) => {
+    const current = deps.getRun(runId)?.nodes[node.id];
+    return current?.startedAt === at && current.finishedAt === undefined &&
+      (!dispatch || current.dispatch === dispatch);
+  };
 
   // 审批节点：写一条待审批记录就退出，绝不阻塞进程
   if (node.type === 'approval') {
@@ -1006,11 +1018,12 @@ async function executeNode(
   }
 
   async function finishDelivery(cwd: string, startedAt: string, publishedCommit?: string) {
+    if (!stillRunning(startedAt)) return;
     let delivery: SavedTaskFiles | undefined;
     if (node.type === 'implement') {
       const stopped = new Error('本轮执行已结束，未发布。');
       const checkActive = () => {
-        if (deps.signal?.aborted || deps.getRun(runId)?.nodes[node.id]?.startedAt !== startedAt) throw stopped;
+        if (deps.signal?.aborted || !stillRunning(startedAt)) throw stopped;
       };
       try {
         if (!publishedCommit) {
@@ -1023,23 +1036,26 @@ async function executeNode(
                 intent: { ...plan, fingerprint, attempt: node.attempts } });
               checkActive();
             } : undefined)) || undefined;
-          if (deps.getRun(runId)?.nodes[node.id]?.startedAt !== startedAt) return;
+          if (!stillRunning(startedAt)) return;
           if (publishedCommit && fingerprint) {
             await deps.emit({ type:'node.published', runId, nodeId:node.id, at:deps.now(), commit:publishedCommit, fingerprint });
           }
         }
         if (node.deliverables?.length) {
+          if (!stillRunning(startedAt)) return;
           delivery = await deps.saveTaskFiles?.(run!, node, cwd, publishedCommit);
         }
+        if (!stillRunning(startedAt)) return;
         await captureArtifact(runId, node.id, workspace, deps, publishedCommit);
       } catch (error) {
-        if (deps.getRun(runId)?.nodes[node.id]?.startedAt !== startedAt) return;
+        if (!stillRunning(startedAt)) return;
         if (error === stopped) {
           await deps.emit({ type: 'node.interrupted', runId, nodeId: node.id, at: deps.now(), reason: stopped.message });
           return;
         }
         await saveRecovery(cwd);
         const verification=run!.artifactGate ? await checkDelivery(run!,node,deps.now(),publishedCommit) : undefined;
+        if (!stillRunning(startedAt)) return;
         await deps.emit({
           type: 'node.failed', at: deps.now(), runId, nodeId: node.id, ...(verification?{verification}:{}),
           reason: `节点产物保存失败：${(error as Error).message}`,
@@ -1048,9 +1064,10 @@ async function executeNode(
       }
     }
     const verification=run!.artifactGate && node.type==='implement' ? await checkDelivery(run!,node,deps.now(),publishedCommit,delivery,deps.readExpectedField) : undefined;
-    if (deps.getRun(runId)?.nodes[node.id]?.startedAt !== startedAt) return;
+    if (!stillRunning(startedAt)) return;
     if(verification && verification.status!=='passed'){
       await saveRecovery(cwd);
+      if (!stillRunning(startedAt)) return;
       await deps.emit({type:'node.failed',at:deps.now(),runId,nodeId:node.id,verification,
         reason:'交付验收未通过：'+verification.checks.find(c=>c.status!=='passed' && c.blocking!==false)?.reason});
       return;
@@ -1063,6 +1080,7 @@ async function executeNode(
     }
   }
 
+  if (stoppedBeforeStart()) return 'interrupted';
   if (node.publication && node.interruptedAt) {
     const {commit} = node.publication;
     let restored: string;
@@ -1083,9 +1101,10 @@ async function executeNode(
         reason:'无法安全续交：'+(error as Error).message });
       return;
     }
-    if (deps.signal?.aborted) return 'interrupted';
+    if (deps.signal?.aborted || stoppedBeforeStart()) return 'interrupted';
     const resumeAt = deps.now();
     await deps.emit({ type:'node.started', at:resumeAt, runId, nodeId:node.id, handoff, restoring:true });
+    if (!stillRunning(resumeAt)) return;
     if (node.publication.prepared) {
       await deps.emit({ type: 'node.published', runId, nodeId: node.id, at: deps.now(),
         commit, fingerprint: node.publication.fingerprint });
@@ -1110,6 +1129,7 @@ async function executeNode(
   // 审查节点必须用最保守的权限档位
   const policy = node.type === 'review' ? 'default' : 'accept-edits';
   const prompt = await buildPrompt(run, node, upstream, deps);
+  if (deps.signal?.aborted || stoppedBeforeStart()) return 'interrupted';
 
   // 续跑判定只能在这里做：此刻 node 是「这一轮」的事实快照，
   // attempts 已经反映了被退回的次数，nativeSessionId 也已经是上一轮捕获到的值。
@@ -1125,6 +1145,7 @@ async function executeNode(
       ? await workspace.prepare(runId, node.id, upstreamIds, commitMap(inputs))
       : await workspace.prepare(runId, node.id, upstreamIds);
   } catch (error) {
+    if (stoppedBeforeStart()) return 'interrupted';
     await deps.emit({
       type: 'node.failed',
       at: deps.now(),
@@ -1138,11 +1159,11 @@ async function executeNode(
 
   const releaseUnused = async () => {
     // A persistent implementation worktree may contain unacknowledged work.
-    if (node.type !== 'implement' || !workspace.publish) {
+    if (node.type !== 'implement' || (!workspace.publish && !workspace.resumePublished)) {
       await workspace.release(runId, node.id).catch(() => {});
     }
   };
-  if (deps.signal?.aborted) {
+  if (deps.signal?.aborted || stoppedBeforeStart()) {
     await releaseUnused();
     return 'interrupted';
   }
@@ -1186,6 +1207,10 @@ async function executeNode(
     });
   }
 
+  if (deps.signal?.aborted || stoppedBeforeStart()) {
+    await releaseUnused();
+    return 'interrupted';
+  }
   const startedAt = deps.now();
   await deps.emit({
     type: 'node.started', at: startedAt, runId, nodeId: node.id, handoff: freezeNodeHandoff(node, inputs),
@@ -1194,6 +1219,11 @@ async function executeNode(
       modelSource, policy, resumed: session.resumable,
     },
   });
+  dispatch = deps.getRun(runId)?.nodes[node.id]?.dispatch;
+  if (!stillRunning(startedAt)) {
+    await releaseUnused();
+    return;
+  }
   // profile 里声明的 parser 就是「这台 CLI 的输出怎么读」的唯一事实源。
   // 解析器与事件转发在启动前后建好，Agent 一开口就能按结构入流。
   let parser = createParser(agent.launch.parser);
@@ -1220,7 +1250,7 @@ async function executeNode(
     }
     relay.forward(events);
   };
-  const result = await deps.runner.run(
+  const invoke = () => deps.runner.run(
     {
       runId,
       nodeId: node.id,
@@ -1259,24 +1289,48 @@ async function executeNode(
     },
   );
 
+  // A thrown transport error still needs a durable terminal fact. Surface
+  // the original error to the host only after draining output and recording
+  // a fixed, public-safe failure. A signal's own rejection is a cancellation.
+  let rejection: { cause: unknown } | undefined;
+  let result: AgentRunResult;
+  try {
+    result = await invoke();
+  } catch (cause) {
+    const cancelled = deps.signal?.aborted && cause === deps.signal.reason;
+    if (!cancelled) rejection = { cause };
+    result = { ok: false, output: '', exitCode: null, cancelled,
+      error: '执行器异常，未收到完整回执。请先核对已有产物，再决定是否重试。' };
+  }
+
   // 收尾：冲掉缓冲区里不完整的行，再把排队的事件全部落盘。
   // 必须放在失败判定之前——超时或非零退出时，Agent 最后说的话往往正是线索。
   forward(parser.finish());
   await relay.flush();
 
-  if (!result.cancelled &&
-      deps.getRun(runId)?.nodes[node.id]?.startedAt !== startedAt) {
-    if (node.type === 'review') {
-      await workspace.release(runId, node.id).catch(() => {});
-    }
-    return;
-  }
+  // A stopped attempt may still have files. Capture recovery data before
+  // releasing a scratch workspace, but never overwrite a newer attempt.
+  const settleStale = async (): Promise<NodeOutcome> => {
+    const stopped = deps.getRun(runId)?.nodes[node.id]?.interruptedAt !== undefined;
+    if (stopped) await saveRecovery(cwd);
+    await releaseUnused();
+    return stopped ? 'interrupted' : undefined;
+  };
+  if (!stillRunning(startedAt)) return settleStale();
 
-  await deps.memory?.remember(runId, node.id, agent.id, result, [memoryText, finalMemoryText].join('\n').slice(-8000).trim()).catch((error: unknown) => {
-    deps.log?.('保存协作记忆失败', error);
-  });
+  if (!rejection && deps.memory) {
+    await deps.memory.remember(runId, node.id, agent.id, result,
+      [memoryText, finalMemoryText].join('\n').slice(-8000).trim()).catch((error: unknown) => {
+      deps.log?.('保存协作记忆失败', error);
+    });
+    if (!stillRunning(startedAt)) return settleStale();
+  }
   if (!result.ok) {
     await saveRecovery(cwd);
+    if (!stillRunning(startedAt)) {
+      await releaseUnused();
+      return;
+    }
     // 被用户停下 ≠ 执行失败，两者必须落成不同的事件。
     //
     // 执行层给出的 `cancelled` 说的是「这个进程是人让我停的」，不是「这件事做砸了」。
@@ -1286,26 +1340,14 @@ async function executeNode(
     //
     // 所以这里只问一件事：是人让它停的，还是它自己没跑成。
     if (result.cancelled) {
-      // 幂等：节点级停止接口会抢先把这条事实落下去（否则界面在进程退出前
-      // 一直显示运行中）。这里据当前事实判断，已经记过就不再记第二遍。
-      const current = deps.getRun(runId)?.nodes[node.id];
-      const alreadyInterrupted =
-        current !== undefined &&
-        current.interruptedAt !== undefined &&
-        current.startedAt === undefined;
-
-      if (!alreadyInterrupted) {
-        await deps.emit({
-          type: 'node.interrupted',
-          at: deps.now(),
-          runId,
-          nodeId: node.id,
-          reason: '运行被用户停止',
-        });
-      }
-      if (node.type !== 'implement' || !workspace.publish) {
-        await workspace.release(runId, node.id).catch(() => {});
-      }
+      await deps.emit({
+        type: 'node.interrupted',
+        at: deps.now(),
+        runId,
+        nodeId: node.id,
+        reason: '运行被用户停止',
+      });
+      await releaseUnused();
       return 'interrupted';
     }
 
@@ -1327,15 +1369,17 @@ async function executeNode(
           `Agent 超时（${Math.round(agent.timeoutMs / 1000)} 秒）`
         : result.error ?? `退出码 ${result.exitCode ?? '未知'}`,
     });
-    if (node.type !== 'implement' || !workspace.publish) {
-      await workspace.release(runId, node.id).catch(() => {});
-    }
+    await releaseUnused();
+    // The HTTP single-node entry point returns the same public node facts
+    // as any other failed call. Only the advance loop needs to pause siblings.
+    if (rejection && trigger !== 'manual') throw rejection.cause;
     return;
   }
 
   if (node.type === 'review') {
     const verdict = parseVerdict(reviewOutput.trim() ? reviewOutput : result.output);
     await workspace.release(runId, node.id).catch(() => {});
+    if (!stillRunning(startedAt)) return;
     if (!verdict) {
       await deps.emit({
         type: 'node.failed', at: deps.now(), runId, nodeId: node.id,
@@ -1555,7 +1599,13 @@ async function captureArtifact(
  */
 export async function advanceRun(runId: string, deps: AdvanceDeps): Promise<AdvanceResult> {
   const executed: string[] = [];
-  const maxRounds = deps.maxRounds ?? Math.max(50, (deps.getRun(runId)?.nodeOrder.length ?? 0) * 3 + 1);
+  const initial = deps.getRun(runId);
+  const maxRounds = deps.maxRounds ?? Math.max(50, (initial?.nodeOrder.length ?? 0) * 3 + 1);
+  // Only interruptions already present at the start of this advance may
+  // resume. A late success can otherwise make a stopped node 'ready' again
+  // in this very loop, including when a manual worker held the lease.
+  const resumable = new Map(Object.values(initial?.nodes ?? {})
+    .filter(n => n.interruptedAt !== undefined).map(n => [n.id, n.interruptedAt]));
   const workers = new Set<Promise<void>>();
   const owners = deps.nodeInFlight ?? new Set<string>();
   const context = deps.nodeInFlight ? deps : { ...deps, nodeInFlight: owners };
@@ -1569,6 +1619,7 @@ export async function advanceRun(runId: string, deps: AdvanceDeps): Promise<Adva
       .then(outcome => { if (outcome === 'interrupted') interrupted = true; })
       .catch(cause => { failure ??= { cause }; })
       .finally(() => {
+        resumable.delete(node.id);
         workers.delete(worker);
         release();
       });
@@ -1589,6 +1640,10 @@ export async function advanceRun(runId: string, deps: AdvanceDeps): Promise<Adva
       if (!run.frozenAt) return { executed, stopped: 'idle' };
       if (run.pausedAt) return { executed, stopped: 'paused' };
 
+      if (Object.values(run.nodes).some(n =>
+        n.interruptedAt !== undefined && n.interruptedAt !== resumable.get(n.id))) {
+        return { executed, stopped: 'cancelled' };
+      }
       const active = activeNodes(run, context);
       const batch = pickBatch(run, run.concurrency ?? deps.concurrency ?? DEFAULT_CONCURRENCY, active);
       if (batch.length) {

@@ -141,6 +141,10 @@ export interface RunFacts {
   planCheckingAt?: string;
   planCheckpointHash?: string;
   planDraft?: { revision: string; at: string };
+  /** Internal draft bytes pinned to the published, still-active revision. */
+  planDraftHash?: string;
+  /** The draft actually used to freeze this run (not the current working draft). */
+  frozenPlanDraft?: { revision: string; hash?: string };
   plannerAgentId?: string;
   implementAgentId?: string;
   reviewAgentId?: string;
@@ -422,7 +426,7 @@ export type OrchestratorEvent =
       issues?: PlanIssue[];
     })
   | (BaseEvent & { type: 'plan.checking'; agentId: string; checkpointHash?: string })
-  | (BaseEvent & { type: 'plan.drafted'; revision: string })
+  | (BaseEvent & { type: 'plan.drafted'; revision: string; contentHash?: string })
   | (BaseEvent & { type: 'run.paused' })
   | (BaseEvent & { type: 'run.resumed' })
   | (BaseEvent & { type: 'run.completed' })

@@ -1,4 +1,4 @@
-import { deriveNodeStatus } from './derive.js';
+import { deriveNodeStatusFor } from './derive.js';
 import { selectCompatibleBatch, writeScopeConflict } from './write-scope.js';
 import type { NodeFacts, RunFacts } from './types.js';
 
@@ -13,10 +13,11 @@ export function filesConflict(left: string[], right: string[]): boolean {
 
 /** 当前进入就绪集合的节点：依赖全部完成、自身尚未开始。 */
 export function readyNodes(run: RunFacts): NodeFacts[] {
+  const status = deriveNodeStatusFor(run);
   return run.nodeOrder
     .map((id) => run.nodes[id])
     .filter((node): node is NodeFacts => Boolean(node))
-    .filter((node) => deriveNodeStatus(run, node) === 'ready');
+    .filter((node) => status(node) === 'ready');
 }
 
 /**
@@ -50,12 +51,14 @@ export function isRunSettled(run: RunFacts): boolean {
   if (nodes.length === 0) {
     return false;
   }
-  return nodes.every((node) => deriveNodeStatus(run, node) === 'completed');
+  const status = deriveNodeStatusFor(run);
+  return nodes.every((node) => status(node) === 'completed');
 }
 
 /** 是否存在需要人工介入的节点（审批等待或审查超限升级）。 */
 export function pendingHumanWork(run: RunFacts): NodeFacts[] {
+  const status = deriveNodeStatusFor(run);
   return Object.values(run.nodes).filter(
-    (node) => deriveNodeStatus(run, node) === 'waiting_approval',
+    (node) => status(node) === 'waiting_approval',
   );
 }

@@ -321,3 +321,44 @@ it('sends a single full specification and an explicit bounded budget to CodeBudd
   expect(plan.attempts).toBe(1);
   expect(records).toEqual([expect.stringContaining('360 秒')]);
 });
+
+it('按本机实施能力给出示例，不能把未安装的 Agent 作为成功分工', async () => {
+  const planner = agent({ id: 'pm', transport: 'http-model' });
+  planner.capabilities.tools = false;
+  const prompts: string[] = [];
+  const out = (agentId: string) => JSON.stringify({ title:'离线保存', nodes:[
+    { id:'save', type:'implement', title:'保存', agentId },
+  ] });
+  const runner: AgentRunner = { async run(request, onChunk) {
+    prompts.push(request.prompt!);
+    const output = out(prompts.length === 1 ? 'gone' : 'opencode');
+    onChunk(output);
+    return { ok:true, exitCode:0, output };
+  } };
+  const plan = await generateDag('支持离线保存', [planner, ...catalog.filter(agent => agent.id !== 'claude')],
+    { runner, workspace }, { agentId: 'pm' });
+  expect(prompts[0]).toContain('"agentId": "opencode"');
+  expect(prompts[0]).not.toContain('"agentId": "claude"');
+  expect(prompts[1]).toContain('未安装');
+  expect(plan).toMatchObject({ attempts:2, issues:[{kind:'agent-not-installed'}], dag:{nodes:[{agentId:'opencode'}]} });
+});
+
+it('仅有文本模型时，严格交付不空耗调用，独立规格审查仍可规划', async () => {
+  const text = agent({ id:'pm', transport:'http-model' });
+  text.capabilities.tools = false;
+  const prompts: string[] = [];
+  const runner: AgentRunner = { async run(request, onChunk) {
+    prompts.push(request.prompt!);
+    const output = JSON.stringify({ title:'审查规格', nodes:[{id:'check', type:'review', title:'检查', agentId:'pm'}] });
+    onChunk(output);
+    return { ok:true, exitCode:0, output };
+  } };
+  const available = [text, ...catalog.filter(item => !item.enabled || item.availability === 'missing')];
+  await expect(generateDag('交付巡检单', available, { runner,workspace }, { requireDeliverables:true }))
+    .rejects.toMatchObject({ attempts:0, issues:[{ kind:'agent-tools-required' }] });
+  expect(prompts).toHaveLength(0);
+  const review = await generateDag('评审巡检单规格', available, { runner,workspace });
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain('"type": "review"');
+  expect(review.dag.nodes[0]?.agentId).toBe('pm');
+});

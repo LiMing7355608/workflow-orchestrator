@@ -19,6 +19,16 @@ export function openCodeTokens(raw: unknown): TokenUsage {
   return cleanTokens({ input, output, cacheRead, cacheWrite, reasoning, total: count(t.total) ?? sum([input, output]) });
 }
 
+/** Claude Agent SDK result.usage counts uncached input separately. Unknown cache
+ * coverage cannot be treated as zero when reporting inclusive input and total. */
+export function claudeSdkTokens(raw: unknown): TokenUsage {
+  const t = obj(raw);
+  const cacheRead = count(t.cache_read_input_tokens), cacheWrite = count(t.cache_creation_input_tokens);
+  const input = sum([count(t.input_tokens), cacheRead, cacheWrite]);
+  const output = count(t.output_tokens);
+  return cleanTokens({ input, output, cacheRead, cacheWrite, total: sum([input, output]) });
+}
+
 export function codeBuddyTokens(raw: unknown): TokenUsage {
   const t = obj(raw);
   return cleanTokens({ input: count(t.input_tokens), output: count(t.output_tokens), total: count(t.total_tokens),

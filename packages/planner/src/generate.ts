@@ -134,6 +134,12 @@ export function pickPlannerAgent(
   return usablePlannerAgents(catalog)[0];
 }
 
+/** Generated examples must not nominate a disabled, missing or text-only implementer. */
+export function implementationIds(usable: AgentProfile[]): string[] {
+  return usable.filter(agent => agent.transport !== 'http-model' && agent.capabilities?.tools === true)
+    .map(agent => agent.id);
+}
+
 function capabilityTags(agent: AgentProfile): string {
   const tags: string[] = [];
   if (agent.capabilities.structured) tags.push('结构化输出');
@@ -151,9 +157,20 @@ function buildPlannerPrompt(
   boundedCodeBuddy = false,
 ): string {
   const usable = usablePlannerAgents(catalog);
+  const implementers = implementationIds(usable);
   const roster = usable
     .map((agent) => `- ${agent.id}（${agent.label} · ${capabilityTags(agent)}）`)
     .join('\n');
+  const example = implementers.length ? [
+    { id: 'impl-core', type: 'implement', title: '实现核心流程', dependsOn: [],
+      files: ['src/core/**'], deliverables: [{ path: 'src/core/index.ts', description: '核心流程入口' }],
+      acceptance: ['给定参考输入，运行主流程，输出符合示例'], agentId: implementers[0], maxAttempts: 3 },
+    { id: 'approve', type: 'approval', title: '人工验收', executor: '项目负责人', dependsOn: ['impl-core'] },
+    { id: 'ship', type: 'route', title: '合并交付', action: 'merge', dependsOn: ['approve'] },
+  ] : [
+    { id: 'review-spec', type: 'review', title: '核对规格', agentId: usable[0]?.id,
+      acceptance: ['列出规格中尚未说明的验收条件'] },
+  ];
 
   const lines = [
     '# 任务：把目标拆成可执行的任务图',
@@ -185,26 +202,9 @@ function buildPlannerPrompt(
     '## 输出要求',
     '任务图是一个 JSON 对象，不要包含解释文字，也不要用 Markdown 代码块包裹。',
     '- 实现节点只可选择具备工程工具的 Agent。HTTP 文本模型可以承担规划或文本审查。',
+    '可承担实现的 agentId：' + (implementers.join(', ') || '无，请明确指出缺少工程执行者，不要虚构分工。'),
     '结构示例：',
-    '{',
-    '  "title": "短标题",',
-    '  "summary": "一句话说明这张图做什么",',
-    '  "specVersion": "v1.0",',
-    '  "nodes": [',
-    '    {',
-    '      "id": "impl-core",',
-    '      "type": "implement",',
-    '      "title": "实现核心流程",',
-    '      "description": "要做什么、验收标准是什么",',
-    '      "dependsOn": [],',
-    '      "files": ["src/core/**"],',
-    '      "deliverables": [{"path":"src/core/index.ts","description":"核心流程入口"}],',
-    '      "acceptance": ["给定参考输入，运行主流程，输出符合示例"],',
-    '      "agentId": "claude",',
-    '      "maxAttempts": 3',
-    '    }',
-    '  ]',
-    '}',
+    JSON.stringify({ title: '短标题', summary: '一句话说明这张图做什么', specVersion: 'v1.0', nodes: example }, null, 2),
     '',
     '## 分解方法',
     textOnly ? '- 根据规格和已提供的路径规划。缺少工程信息时，在对应任务的验收或说明中标出需要核实的入口。'
@@ -228,8 +228,8 @@ function buildPlannerPrompt(
     '- approval 填 executor（人类角色名），不要填 agentId',
     '- route 两者都不填。交付代码的任务图最后加入人工审批节点以及依赖它的 route 节点，并给 route 设置 action: merge',
     '- 无依赖关系的并行 implement 节点，files 不得相交',
-    '- 图不允许有环',
-    '- 让审查节点使用与实现节点不同的 Agent，以获得异构视角',
+    '- 图不允许有环。同一节点的 dependsOn 中不得重复列出同一依赖。',
+    '- 有其他可用 Agent 时，优先让不同于实现者的 Agent 进行审查。',
     `- 输出前自查一遍上述约束。标记：${PLANNER_PROMPT_MARKER}`,
   ];
 
@@ -474,6 +474,11 @@ export async function generateDag(
     throw new DagGenerationError(`Agent ${agent.label} 在本机未安装`, 0, []);
   }
 
+  if (options.requireDeliverables && !implementationIds(usablePlannerAgents(catalog)).length) {
+    const message = '交付计划缺少可用的实施 Agent，请在客户端启用已安装且具备工程工具的 Agent。';
+    throw new DagGenerationError(message, 0, [{ kind: 'agent-tools-required', nodeIds: [], message }]);
+  }
+
   const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   const textOnly = replyPlan(agent);
   const boundedCodeBuddy = !textOnly && agent.id === 'workbuddy' && (agent.transport ?? 'cli') === 'cli';
@@ -542,7 +547,10 @@ export async function generateDag(
       continue;
     }
 
-    const validation = validateDag(parsed.data, catalog, { requireDeliverables: options.requireDeliverables });
+    const validation = validateDag(parsed.data, catalog, {
+      requireDeliverables: options.requireDeliverables,
+      requireInstalled: true,
+    });
     if (!validation.ok) {
       feedback.reject(validation.issues, parsed.data);
       if (attempt === maxAttempts) break;

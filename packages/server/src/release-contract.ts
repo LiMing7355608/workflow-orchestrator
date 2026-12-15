@@ -3,7 +3,7 @@ import { open } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import type { AcceptanceCase, SavedTaskFiles } from '@orchestrator/core';
 import { archiveSafePath } from './project-zip.js';
-import { compareExpectedJson } from './field-check.js';
+import { compareExpectedJson, decodeEvidence } from './field-check.js';
 
 const archiveLimit = 16 * 1024 * 1024;
 const jsonLimit = 64 * 1024;
@@ -93,7 +93,7 @@ export async function verifyReleaseContract(path:string,stamp:Stamp,commit:strin
     const {entries,central}=indexedEntries(bytes,new Set(cases.map(c=>c.path)));
     const documents=new Map<string,string|null>();
     for(const [name,entry] of entries){
-      try{documents.set(name,new TextDecoder('utf-8',{fatal:true}).decode(zipEntry(bytes,entry,central)));}
+      try{documents.set(name,decodeEvidence(zipEntry(bytes,entry,central)));}
       catch{documents.set(name,null);}
     }
     const checks=cases.map(c=>{

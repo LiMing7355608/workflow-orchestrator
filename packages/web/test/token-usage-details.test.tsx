@@ -86,3 +86,14 @@ it('distinguishes a settled page from zero matches and a populated range', () =>
   expect(summary(0,0,0)).toBe('');
   expect(summary(1,2,2)).toContain('显示 1–2 / 2 次 · 当前筛选');
 });
+
+it('labels Claude SDK main-loop usage separately from full-session spend', () => {
+  const markup = renderToStaticMarkup(<TokenUsageDetails nodes={[]} onNode={()=>{}} usage={{
+    tracked:1, reported:1, totalsReported:1, total:21, rows:[{
+      id:'a', agentId:'claude', source:'claude-sdk', title:'核验', startedAt:'2026-12-11T03:01:00Z',
+      status:'completed', tokens:{input:16,output:5,cacheRead:4,cacheWrite:2,total:21},
+    }],
+  }} />);
+  expect(markup).toContain('Claude SDK（主循环）');
+  expect(markup).toContain('>21</td>');
+});

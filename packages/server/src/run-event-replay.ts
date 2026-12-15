@@ -18,10 +18,22 @@ export class RunEventReplay {
     return 'id: ' + this.epoch + ':' + seq + '\ndata: ' + JSON.stringify(payload) + '\n\n';
   }
 
+  private reset(): string {
+    return this.encode(this.sequence, { runId: '', reset: true, reconnected: true });
+  }
+
   append(payload: unknown, runId?: string): string {
     const seq = ++this.sequence;
     const wire = this.encode(seq, payload);
     const bytes = Buffer.byteLength(wire);
+    if (bytes > this.maxBytes) {
+      // A frame that cannot be replayed must not enter the live write queue
+      // either. Both live and reconnecting clients refresh from durable state.
+      this.frames = [];
+      this.bytes = 0;
+      this.evictedThrough = seq;
+      return this.reset();
+    }
     this.frames.push({ seq, bytes, wire, runId });
     this.bytes += bytes;
     while (this.frames.length && (this.frames.length > this.maxFrames || this.bytes > this.maxBytes)) {
@@ -47,7 +59,7 @@ export class RunEventReplay {
     const seq = Number(parts[1]);
     if (parts.length !== 2 || parts[0] !== this.epoch || !/^\d+$/.test(parts[1] ?? '') ||
       !Number.isSafeInteger(seq) || seq < this.evictedThrough || seq > this.sequence) {
-      return [this.encode(this.sequence, { runId: '', reset: true, reconnected: true })];
+      return [this.reset()];
     }
     return this.frames.filter((frame) => frame.seq > seq).map((frame) => frame.wire);
   }
