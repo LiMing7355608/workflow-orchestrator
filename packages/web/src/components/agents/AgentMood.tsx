@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { LopProfessionalProp, lopProfessionalFace, type LopProfession } from './LopProfession';
 import './agent-mood.css';
 
 export type LopMood = 'idle' | 'queued' | 'running' | 'parallel' | 'reviewing' | 'checking' | 'waiting' | 'pending' |
@@ -51,11 +52,12 @@ const mouth = {
 } satisfies Record<Exclude<LopMood, 'waiting'>, string>;
 
 /** A decorative accent beside a text status, never the only state signal. */
-export function AgentMood({ state, companion = false, personality = companion ? 'bright' : 'warm' }: {
-  state: LopMood; companion?: boolean; personality?: LopPersonality;
+export function AgentMood({ state, companion = false, personality = companion ? 'bright' : 'warm', profession }: {
+  state: LopMood; companion?: boolean; personality?: LopPersonality; profession?: LopProfession;
 }) {
   const face = useRef<SVGSVGElement>(null);
   const previous = useRef(state);
+  const professionalFace = lopProfessionalFace(profession, state);
   useEffect(() => {
     const element = face.current;
     const prior = previous.current;
@@ -72,21 +74,22 @@ export function AgentMood({ state, companion = false, personality = companion ? 
   const quiet = ['pending', 'interrupted', 'skipped', 'queued', 'offline'].includes(state);
   return <svg ref={face} aria-hidden="true" focusable="false" viewBox={companion ? "0 -2 28 28" : "0 0 28 24"} width="20" height="20"
     fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
-    className="agent-mood" data-mood={state} data-lop-personality={state === 'completed' ? personality : undefined} data-lop-companion={companion || undefined}>
+    className="agent-mood" data-mood={state} data-lop-personality={state === 'completed' ? personality : undefined} data-lop-companion={companion || undefined} data-lop-role={profession}>
     <path data-lop-outline={companion || undefined} d={companion ? "M14 2.6Q12.3.4 10.3 2.6Q6.1 1.6 5.8 6.4Q2.3 7.2 3.05 11.5Q.8 14.8 3.45 17.8Q4.5 18.25 5.7 20.2Q8.5 24.45 12 21.7Q14 19.9 16 21.7Q19.5 24.45 22.3 20.2Q23.5 18.25 24.55 17.8Q27.2 14.8 24.95 11.5Q25.7 7.2 22.2 6.4Q21.9 1.6 17.7 2.6Q15.7.4 14 2.6Z" : "M14 3Q12.8 1 11 3Q6.6 1.9 6.4 6Q2.2 6.7 3.2 10.9Q.9 14 3.5 17Q4.3 17.2 5.9 19Q8.6 22.9 12 20Q14 18.4 16 20Q19.4 22.9 22.1 19Q23.7 17.2 24.5 17Q27.1 14 24.8 10.9Q25.8 6.7 21.6 6Q21.4 1.9 17 3Q15.2 1 14 3Z"} />
     {companion && !quiet && <g className="lop-paws" strokeWidth="1.05">
       <ellipse cx="8" cy="19" rx="2.05" ry="1.7" />
       <ellipse cx="20" cy="19" rx="2.05" ry="1.7" />
     </g>}
+    {profession && <LopProfessionalProp role={profession} />}
     <g className="agent-mood-eyes">
-      <LopEyes state={state} personality={personality} />
+      {professionalFace ? <path d={professionalFace.eyes} strokeWidth="1.85" /> : <LopEyes state={state} personality={personality} />}
     </g>
-    {state === 'completed' && personality !== 'quiet' && <g className="lop-cheeks" strokeWidth=".95" opacity=".48">
+    {state === 'completed' && (!profession || profession === 'community') && personality !== 'quiet' && <g className="lop-cheeks" strokeWidth=".95" opacity=".48">
       <path d="M6.95 14.4h1.25m11.6 0h1.25" />
     </g>}
     {state === 'waiting' ? <circle className="lop-mouth" cx="14" cy="15" r="1.08" strokeWidth="1.15" />
       : <path className={state === 'completed' && companion ? 'lop-mouth lop-smile' : 'lop-mouth'}
-          d={state === 'completed' && personality !== 'bright' ? 'M12.25 14.45q1.75 1.95 3.5 0' : mouth[state]}
+          d={professionalFace?.mouth ?? (state === 'completed' && personality !== 'bright' ? 'M12.25 14.45q1.75 1.95 3.5 0' : mouth[state])}
           fill={state === 'completed' && personality === 'bright' ? 'currentColor' : 'none'}
           strokeWidth={state === 'completed' && personality === 'bright' ? '.85' : '1.4'} />}
   </svg>;

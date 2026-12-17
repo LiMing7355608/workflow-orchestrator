@@ -5,6 +5,7 @@ import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
 import { modelLabel } from '../agents/AgentModelField';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { AgentMood } from '../agents/AgentMood';
+import { meetingLopProfession } from '../agents/LopProfession';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
@@ -18,9 +19,6 @@ const turnStatus = {
   running: { label: '正在处理', tone: 'blue' }, completed: { label: '已返回', tone: 'green' },
   failed: { label: '调用失败', tone: 'red' }, interrupted: { label: '已中断', tone: 'neutral' },
 } as const;
-
-// Different expressions may share the exact same status. They never encode rank or health.
-const returnedFaces = ['warm', 'bright', 'quiet'] as const;
 
 function activityLabel(call: AgentInterval, host: boolean) {
   if (call.status !== 'running') return turnStatus[call.status].label;
@@ -82,7 +80,7 @@ export function MeetingMembers({ room, agents, intervals, selected, onSelect, st
                 {call?.agentLabel ?? profile?.label ?? (role.agentId || '待分配客户端')}
               </span>
             </span>
-            <AgentMood state={state.mood} personality={state.mood === 'completed' ? returnedFaces[index % returnedFaces.length] : undefined} />
+            <AgentMood state={state.mood} profession={meetingLopProfession(role.name, index === 0)} />
           </button>
           <div className="meeting-member-body space-y-1.5 px-2.5 pb-2">
             {model && <p className="truncate text-[11px] text-muted" title={model}>{modelLabel(model)}</p>}

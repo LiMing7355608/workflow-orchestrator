@@ -596,8 +596,9 @@ try {
     const catalogue=await(await fetch(base+'/api/agents')).json();
     const agentId=(Array.isArray(catalogue)?catalogue:catalogue.agents??[])[0]?.id;
     assert(agentId,'isolated mock agent catalogue empty');
-    const names=['架构师','测试员','排队成员','复核成员','跳过成员','失败成员'];
-    const roles=names.map(name=>({agentId,name,responsibility:'视觉核验',prompt:'核验反馈状态'}));
+    const professionalNames=['产品策略负责人','桌面交互设计负责人','桌面客户端技术负责人','内容生态与社区运营负责人','商业化与增长负责人','风险与反方评审官'];
+    const stateNames=['排队成员','失败成员'];
+    const roles=[...professionalNames,...stateNames].map(name=>({agentId,name,responsibility:'视觉核验',prompt:'核验反馈状态'}));
     const response=await fetch(base+'/api/meetings',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({workspaceRoot:project,title:'Lop 会议表情验收',agenda:'核对状态和固定轮廓',mode:'manual',host:{agentId},roles})});
     assert(response.ok,await response.clone().text());
@@ -605,17 +606,21 @@ try {
     const call=(lane,i,status,extra={})=>({id:'lop-face-'+i,runId:room.id,runTitle:'Lop 会议表情验收',role:'meeting',
       lane,agentId,title:lane==='复核成员'?'独立评审':'讨论样例',description:'',startedAt:at,status,
       ...(status==='running'?{}:{finishedAt:at}),...extra});
-    const turns=[call('主持人',0,'completed',{speakerKind:'host'}),call(names[0],1,'completed'),call(names[1],2,'completed'),
-      call(names[2],3,'running',{queue:{queuedAt:at,reason:'model'}}),call(names[3],4,'running'),
-      call(names[4],5,'interrupted',{skipped:true}),call(names[5],6,'failed')];
+    const turns=[call('主持人',0,'completed',{speakerKind:'host'}),...professionalNames.map((lane,i)=>call(lane,i+1,'completed')),
+      call(stateNames[0],7,'running',{queue:{queuedAt:at,reason:'model'}}),
+      call(stateNames[1],8,'failed')];
+    const activeTurns=turns.map((turn,i)=>i<7?{...turn,finishedAt:undefined,status:'running',
+      title:i===6?'关键争议核查 · 视觉检查':'定向发言 · 视觉检查'}:turn);
     const source='(()=>{const original=window.fetch;window.fetch=async(...args)=>{const result=await original(...args);'+
       'if(!result.ok||new URL(String(args[0]),location.href).pathname!=='+JSON.stringify(route)+')return result;'+
-      'const meeting=await result.json();return new Response(JSON.stringify({...meeting,status:"running",turns:'+JSON.stringify(turns)+
-      '}),{headers:{"Content-Type":"application/json"}})}})()';
+      'const meeting=await result.json();const active=new URLSearchParams(location.search).has("lopFixture");'+
+      'const turns=active?'+JSON.stringify(activeTurns)+':'+JSON.stringify(turns)+';'+
+      'return new Response(JSON.stringify({...meeting,status:"running",roles:active?[...meeting.roles].reverse():meeting.roles,turns}),'+
+      '{headers:{"Content-Type":"application/json"}})}})()';
     await cdp('Page.addScriptToEvaluateOnNewDocument',{source});
     const inspect=()=>evaluate('(()=>{const inside=document.querySelector(".meeting-side[aria-label=\\"成员与工作状态\\"]");'+
       'return [...inside.querySelectorAll(".meeting-member")].map(card=>{const svg=card.querySelector(".agent-mood"), outline=svg?.querySelector(":scope > path"),'+
-      'r=svg?.getBoundingClientRect(), s=svg&&getComputedStyle(svg);return {mood:svg?.dataset.mood,personality:svg?.dataset.lopPersonality,'+
+      'r=svg?.getBoundingClientRect(), s=svg&&getComputedStyle(svg);return {mood:svg?.dataset.mood,profession:svg?.dataset.lopRole,prop:svg?.querySelector(".lop-role-prop")?.outerHTML,'+
       'face:[".agent-mood-eyes",".lop-mouth",".lop-cheeks"].map(x=>svg?.querySelector(x)?.outerHTML).join("|"),'+
       'outline:outline?.getAttribute("d"),viewBox:svg?.getAttribute("viewBox"),geometry:r&&[r.width,r.height],outer:[s?.transform,s?.rotate,s?.scale],'+
       'outlineTransform:outline&&getComputedStyle(outline).transform,animated:svg?.getAnimations().length,parts:svg?.getAnimations({subtree:true}).length,brows:!!svg?.querySelector("[class*=brow],[data-brow]"),text:card.innerText}})})()');
@@ -623,16 +628,20 @@ try {
     await cdp('Page.navigate',{url:base+'/meetings/'+room.id+'?tab=roles'});
     await until(()=>has('.meeting-member .agent-mood[data-mood=queued]'),'meeting roster did not receive queued fixture');
     const normal=await inspect();
-    assert.equal(normal.length,7);
-    assert.deepEqual(normal.map(x=>x.mood),['completed','completed','completed','queued','reviewing','skipped','failed']);
-    assert.equal(new Set(normal.slice(0,3).map(x=>x.personality)).size,3);
-    assert.equal(new Set(normal.map(x=>x.face)).size,7,'meeting expressions have indistinguishable face geometry');
+    assert.equal(normal.length,9);
+    assert.deepEqual(normal.map(x=>x.mood),['completed','completed','completed','completed','completed','completed','completed','queued','failed']);
+    const specialist=normal.slice(0,7);
+    assert.deepEqual(specialist.map(x=>x.profession),['host','product','design','engineering','community','growth','risk']);
+    assert(specialist.every(x=>x.prop && x.parts===0),'completed specialists need their own static role drawings');
+    assert.equal(new Set(specialist.map(x=>x.prop)).size,7,'same-status cards need seven distinct professional drawings');
+    assert.equal(new Set(specialist.map(x=>x.face)).size,7,'same-status cards need seven distinct professional faces');
+    assert(normal.slice(7).every(x=>!x.profession && !x.prop),'unrecognized roles must not be assigned a profession');
     const originalOutline='M14 3Q12.8 1 11 3Q6.6 1.9 6.4 6Q2.2 6.7 3.2 10.9Q.9 14 3.5 17Q4.3 17.2 5.9 19Q8.6 22.9 12 20Q14 18.4 16 20Q19.4 22.9 22.1 19Q23.7 17.2 24.5 17Q27.1 14 24.8 10.9Q25.8 6.7 21.6 6Q21.4 1.9 17 3Q15.2 1 14 3Z';
     const verifyGeometry=(rows)=>assert(rows.every(x=>x.outline===originalOutline&&x.viewBox==='0 0 28 24'&&
       x.geometry.every((v,i)=>v>0&&Math.abs(v-normal[0].geometry[i])<.3)&&x.outer.every(v=>v==='none')&&x.outlineTransform==='none'&&!x.animated&&!x.brows),JSON.stringify(rows));
     verifyGeometry(normal);
-    assert(normal.slice(0,3).every(x=>x.text.includes('已返回')));
-    assert(normal[3].text.includes('等待模型名额')&&normal[4].text.includes('独立评审中')&&normal[5].text.includes('已跳过'));
+    assert(specialist.every(x=>x.text.includes('已返回')));
+    assert(normal[7].text.includes('等待模型名额')&&normal[8].text.includes('调用失败'));
     if(process.env.WORKFLOW_LOP_SNAPSHOT) {
       await evaluate('document.querySelector(".meeting-member")?.scrollIntoView({block:"center",behavior:"instant"})');
       const image=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
@@ -649,13 +658,23 @@ try {
     const reduced=await until(async()=>{const rows=await inspect(); return rows.every(x=>x.parts===0) && rows;},
       'canceled Lop animations lingered in the renderer');
     verifyGeometry(reduced);
-    assert.deepEqual(reduced.map(x=>x.face),normal.map(x=>x.face),'reduced motion removed facial distinctions');
+    assert.deepEqual(reduced.map(x=>[x.face,x.prop]),normal.map(x=>[x.face,x.prop]),'reduced motion removed professional drawings or facial distinctions');
     assert(reduced.every(x=>x.parts===0),'reduced motion still plays Lop face animation');
     assert(await noOverflow(),'compact roster caused whole-page horizontal overflow');
+    await cdp('Page.navigate',{url:base+'/meetings/'+room.id+'?tab=roles&lopFixture=active'});
+    await until(()=>has('.meeting-member .agent-mood[data-lop-role=risk][data-mood=reviewing]'),'professional risk review did not follow its current call');
+    const working=(await inspect()).filter(x=>x.profession);
+    assert.deepEqual(working.map(x=>x.profession),['host',...specialist.slice(1).map(x=>x.profession).reverse()]);
+    assert(working.every(x=>['running','reviewing'].includes(x.mood)&&x.parts===0),'reduced motion does not freeze active professional status');
+    for (const current of working) {
+      const prior=specialist.find(x=>x.profession===current.profession);
+      assert.equal(current.prop,prior.prop,'reordering or changing state replaced the permanent professional cue');
+      assert.notEqual(current.face,prior.face,'professional expression did not react to live work');
+    }
     await cdp('Page.close');
     await until(()=>e.exitCode!==null,'isolated desktop did not exit normally');
     browserServer=undefined;
-    console.log('DESKTOP_LOP_EXPRESSIONS_OK seven cards, three equally returned faces, unchanged silhouette, 1360/920px, reduced motion');
+    console.log('DESKTOP_LOP_EXPRESSIONS_OK seven completed professional faces, live role transitions and neutral fallback, unchanged silhouette, 1360/920px, reduced motion');
   } else if (process.argv.includes('lop-motion')) {
     const rail='.collaboration-progress[role=progressbar][aria-label="已完成任务"]';
     await viewport(1160,820);

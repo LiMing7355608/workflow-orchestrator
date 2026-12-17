@@ -73,7 +73,7 @@ describe('会议工作区', () => {
   });
 
 
-  it('三张已返回的卡保持同一业务状态，但各有表情；失败不会被待裁决盖住', () => {
+  it('三张已返回的卡保持同一业务状态，但按职责区分；失败不会被待裁决盖住', () => {
     const finish = (call: AgentInterval): AgentInterval => ({ ...call, status: 'completed', finishedAt: time, queue: undefined });
     const calls = [finish({ ...running, id: 'host', lane: '主持人', speakerKind: 'host' }), finish(running), finish(queued)];
     const render = (result: AgentInterval[], adjudication = false, stale = false) =>
@@ -82,7 +82,8 @@ describe('会议工作区', () => {
     for (const output of [render(calls), render(calls, false, true)]) {
       expect(output.match(/data-mood="completed"/g)).toHaveLength(3);
       expect(output.match(/>已返回</g)).toHaveLength(3);
-      for (const face of ['warm', 'bright', 'quiet']) expect(output).toContain('data-lop-personality="' + face + '"');
+      for (const job of ['host', 'engineering', 'verification']) expect(output).toContain('data-lop-role="' + job + '"');
+      expect(output.match(/class="lop-role-prop"/g)).toHaveLength(3);
     }
     const adjudication = render([calls[0]!, { ...calls[1]!, status: 'failed' }, { ...calls[2]!, skipped: true }], true);
     expect(adjudication).toMatch(/data-mood="waiting"[\s\S]*?>等待裁决</);

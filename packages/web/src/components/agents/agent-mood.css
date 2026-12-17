@@ -49,3 +49,31 @@
 
 /* Companion body has fixed geometry in the dock, progress and loading surfaces. */
 svg.agent-mood[data-lop-companion] { animation:none; transform:none; translate:none; rotate:none; scale:none; }
+
+/* Professional props use fixed space and differ even in monochrome. */
+.meeting-member-button .agent-mood { width:1.45rem; height:1.45rem; }
+.lop-role-prop { stroke:var(--lop-profession, currentColor); }
+.agent-mood[data-lop-role=host] { --lop-profession:#6153a0; }
+.agent-mood[data-lop-role=product] { --lop-profession:#996320; }
+.agent-mood[data-lop-role=design] { --lop-profession:#a44470; }
+.agent-mood[data-lop-role=engineering] { --lop-profession:#385ba9; }
+.agent-mood[data-lop-role=community] { --lop-profession:#34766e; }
+.agent-mood[data-lop-role=growth] { --lop-profession:#537638; }
+.agent-mood[data-lop-role=risk] { --lop-profession:#a1494a; }
+.agent-mood[data-lop-role=verification] { --lop-profession:#447186; }
+@media (forced-colors:active) { .lop-role-prop { stroke:CanvasText; } }
+@media (prefers-reduced-motion:no-preference) {
+  .lop-role-prop { transform-box:fill-box; transform-origin:center; }
+  .agent-mood[data-lop-role]:is([data-mood=running],[data-mood=reviewing]) .agent-mood-eyes { animation:none; }
+  .agent-mood:is([data-lop-role=host],[data-lop-role=community]):is([data-mood=running],[data-mood=reviewing]) .lop-mouth {
+    animation:lop-role-speak 510ms ease-in-out 1;
+  }
+  .agent-mood:is([data-lop-role=product],[data-lop-role=risk],[data-lop-role=verification]):is([data-mood=running],[data-mood=reviewing]) .agent-mood-eyes {
+    animation:lop-face-check 620ms ease-in-out 1;
+  }
+  .agent-mood:is([data-lop-role=design],[data-lop-role=engineering],[data-lop-role=growth]):is([data-mood=running],[data-mood=reviewing]) .lop-role-prop {
+    animation:lop-role-work 580ms ease-in-out 1;
+  }
+  @keyframes lop-role-speak { 32%,66% { transform:scaleY(.65); } 48% { transform:scaleY(1.16); } }
+  @keyframes lop-role-work { 48% { opacity:.52; } }
+}
