@@ -1,3 +1,4 @@
+import { shortcutModifier } from '../../lib/platform';
 import { Activity, ArrowDown, ArrowUp, Clock3, MessageCircle, MessagesSquare, Radio, RefreshCw, WifiOff } from 'lucide-react';
 import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { getRunEventConnection, inviteMeetingMember, sendMeetingNote, watchRunEventConnection, type RunEventConnection } from '../../lib/api';
@@ -5,6 +6,7 @@ import { formatClock } from '../../lib/format';
 import type { AgentInterval, MeetingView } from '../../types/operations';
 import { ChatAvatar } from '../run/ChatTurn';
 import { modelLabel } from '../agents/AgentModelField';
+import { AgentMood } from '../agents/AgentMood';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { useMonitorClock } from '../monitor/MonitorTimeline';
 import { Badge } from '../ui/Badge';
@@ -71,7 +73,7 @@ export function MeetingActivity({ intervals, visible, organizing, onMonitor }: {
         return <li key={turn.id} data-stage={turn.queue ? 'queued' : 'active'}>
           <strong title={name}>{name}</strong>
           <span title={turn.title}>{turn.title}</span>
-          <small>{turn.queue && <Clock3 size={12} aria-hidden />}{activity}</small>
+          <small>{turn.queue ? <Clock3 size={12} aria-hidden /> : <AgentMood state="running" companion />}{activity}</small>
           <time dateTime={started} title={(turn.queue ? '开始排队 ' : '阶段开始 ') + formatClock(started)}>{elapsed(now, started)}</time>
         </li>;
       })}
@@ -82,7 +84,7 @@ export function MeetingActivity({ intervals, visible, organizing, onMonitor }: {
 type Entry = ReturnType<typeof meetingTimeline>[number];
 
 export function MeetingMessage({ message, divider }: { message: Entry; divider: boolean }) {
-  const lead = message.phase === '提案' || message.phase === '主持判断';
+
   const receipt = Boolean(message.requestId || message.attempts);
   return <div className="meeting-line">
     {divider && <div className="meeting-round-divider">第 {message.round} 轮</div>}
@@ -97,8 +99,7 @@ export function MeetingMessage({ message, divider }: { message: Entry; divider: 
           <time dateTime={message.at} title={new Date(message.at).toLocaleString('zh-CN')}>{formatClock(message.at)}</time>
         </header>
         <div className="meeting-bubble">
-          <ReadableReply text={message.text} previewAt={lead ? 380 : 650}
-            action={message.phase === '提案' ? '展开本轮提案' : message.phase === '主持判断' ? '展开主持判断' : '阅读全文'} />
+          <ReadableReply text={message.text} previewAt={Infinity} />
         </div>
         {(message.model || message.reasoning || receipt) && <footer className="meeting-receipt">
           {message.model && <span className="truncate" title={message.model}>{modelLabel(message.model)}</span>}
@@ -122,6 +123,7 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
   const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const [expanded, setExpanded] = useState(false);
   const [limit, setLimit] = useState(80);
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -134,7 +136,7 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
   const windowed = meetingWindow(all.length, limit, readingHistory ? seen.current : null);
   const messages = all.slice(windowed.start, windowed.end);
   useLayoutEffect(() => {
-    follow.current = true; prepend.current = null; setReadingHistory(false); setLimit(80);
+    follow.current = true; seen.current = 0; prepend.current = null; setReadingHistory(false); setLimit(80);
   }, [speaker]);
   useLayoutEffect(() => {
     const view = scroll.current;
@@ -145,7 +147,15 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
   }, [limit, visible]);
   useLayoutEffect(() => {
     const panel = scroll.current;
-    if (visible && panel && follow.current) { panel.scrollTop = panel.scrollHeight; seen.current = all.length; }
+    if (!visible || !panel || !follow.current) return;
+    const newest = panel.lastElementChild;
+    // A long reply should open at its first line. Explicit jumps to the latest stay at the end.
+    if (all.length > seen.current && newest && newest.clientHeight > panel.clientHeight) {
+      panel.scrollTop += newest.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    } else {
+      panel.scrollTop = panel.scrollHeight;
+    }
+    seen.current = all.length;
   }, [all.length, inProgress, speaker, visible, readingHistory]);
 
   async function speak(interrupt: boolean, invite = false) {
@@ -164,11 +174,14 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
 
   const disabled = !note.trim() || sending || stale;
   let previousRound: number | undefined;
-  return <Card className="meeting-chat min-w-0 overflow-hidden" data-meeting-chat data-stale={stale}>
+  return <Card className="meeting-chat min-w-0 overflow-hidden" data-meeting-chat data-expanded={expanded} data-stale={stale}>
     <header className="meeting-chat-heading">
       <h2><MessageCircle size={16} aria-hidden />{name ? name + '的会议记录' : '会议群聊'}</h2>
       {speaker ? <Button size="sm" variant="ghost" onClick={onClearSpeaker}>查看群聊</Button> :
         <span>{all.length} 条记录</span>}
+      <Button size="sm" variant="secondary" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>
+        {expanded ? '恢复分栏' : '展开群聊'}
+      </Button>
     </header>
     {inProgress && !stale && <MeetingActivity intervals={intervals} visible={visible} organizing={room.status === 'organizing'} onMonitor={onMonitor} />}
     <div ref={scroll} onScroll={() => {
@@ -219,7 +232,7 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
       </label>
       {error && <Notice tone="error">{error}</Notice>}
       <div className="meeting-composer-actions">
-        <span id={help}>{stale ? '草稿保留，恢复后再发送' : speaker ? '发言对群聊可见' : 'Ctrl + Enter 发送'}
+        <span id={help}>{stale ? '草稿保留，恢复后再发送' : speaker ? '发言对群聊可见' : shortcutModifier + ' + Enter 发送'}
           {note.length >= 3600 && <span className="tabular-nums"> · {note.length}/4000</span>}
         </span>
         {speaker?.startsWith('role:') && !room.rosterNeedsReview &&

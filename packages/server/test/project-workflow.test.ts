@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp, type AppContext } from '../src/app.js';
 import { RunStore } from '../src/store.js';
 import { projectOutputPath } from '../src/project-files.js';
-import { saveIntegratedDelivery } from '../src/deliveries.js';
+import { publishedBlobs } from '../src/published-snapshot.js';
+import { saveTaskDelivery, saveIntegratedDelivery } from '../src/deliveries.js';
 
 const apps: AppContext[] = [];
 const dirs: string[] = [];
@@ -799,6 +800,33 @@ describe('项目级运行与规格访谈', () => {
     expect((await readdir(files)).sort()).toEqual(['TEST.md', 'index.html']);
     expect(await readFile(join(files, 'TEST.md'), 'utf8')).toBe('检查离线打开');
   }, 20_000);
+
+  it('嵌套项目按工作树根读取交付文件，预览和集成不混入同名文件或其他项目', async () => {
+    const repo = await realpath(await temp());
+    const root = join(repo, '子项目 A');
+    await mkdir(join(root, 'plan'), { recursive: true });
+    git(repo, 'init', '-q');
+    await writeFile(join(root, 'plan', 'scope-decision.md'), 'wrong');
+    await writeFile(join(repo, 'sibling.txt'), 'unrelated');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-qm', 'base');
+    git(repo, 'update-ref', 'refs/orchestrator/run-base/run-local', 'HEAD');
+    await mkdir(join(repo, 'plan'));
+    await writeFile(join(repo, 'plan', 'scope-decision.md'), 'correct');
+    git(repo, 'add', 'plan');
+    git(repo, 'commit', '-qm', 'delivery');
+    const commit = git(repo, 'rev-parse', 'HEAD');
+    const path = 'plan/scope-decision.md';
+    const deliverables = [{ path }];
+    git(repo, 'update-ref', 'refs/orchestrator/published/run-local/task/commit', commit);
+    await expect(publishedBlobs(root, 'run-local', 'task', commit, [path])).rejects.toThrow();
+    const saved = await saveTaskDelivery({ root, runId: 'run-local', nodeId: 'task', cwd: repo, commit, deliverables });
+    expect(saved?.files).toEqual([{ path, bytes: 7 }]);
+    expect((await publishedBlobs(root, 'run-local', 'task', commit, [path])).get(path)?.size).toBe(7);
+    const result = await saveIntegratedDelivery(root, 'run-local', commit, deliverables);
+    expect(result.files).toEqual([{ path, bytes: 7 }]);
+    expect(result.archive).toBeDefined();
+  }, 15_000);
 
   it('ZIP 目录暂不可写时仍保留可直接打开的成品', async () => {
     const root = await temp();

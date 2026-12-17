@@ -285,9 +285,11 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
     rolesNeeded ? view !== 'roles' && <Button onClick={() => setView('roles')}><UsersRound className="size-4" />
       {editingRevision !== undefined ? '确认成员配置' : '分配角色'}</Button> :
     room.needsAdjudication ? view !== 'adjudication' && <Button onClick={() => setView('adjudication')}>处理人工裁决</Button> :
-    <Button variant={room.report ? 'secondary' : 'primary'} disabled={busy} onClick={() => void action('discuss')}>
-      <Play className="size-4" />{room.status === 'paused' ? '继续研判' : room.round ? '重新研判' : '开始研判'}
+    <Button variant={room.report && !room.reportStale && room.status !== 'paused' ? 'secondary' : 'primary'} disabled={busy} onClick={() => void action('discuss')}>
+      <Play className="size-4" />{room.status === 'paused' || room.reportStale ? '继续研判' : room.round ? '重新研判' : '开始研判'}
     </Button>);
+  const pinAction = !stale && !rolesNeeded && !inProgress && !room.needsAdjudication &&
+    (room.status === 'paused' || Boolean(room.round && room.reportStale));
   return <>
     <PageHeading title={room.title} eyebrow={<Link className="inline-flex items-center gap-1.5 font-medium text-muted hover:text-accent" to="/meetings">
       <ArrowLeft className="size-3.5" />会议协作
@@ -299,7 +301,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
       {room.needsAdjudication && <Badge tone="amber">待人工裁决</Badge>}
     </span>} actions={<>
       <MeetingConnection stale={stale} lastSuccessAt={lastSuccessAt} reload={reload} />
-      {runningAction}
+      {!pinAction && runningAction}
     </>} />
     {stale && <div data-meeting-stale>
       <Notice tone="warning">暂时无法更新会议，以下为上次读取的记录。草稿仍在，恢复前不会发送。
@@ -328,6 +330,10 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
       </details>}
     </Notice>}
     {saved && <div className="studio-toast"><Notice tone="success">会议配置已保存。</Notice></div>}
+    {pinAction && <div className="meeting-resume">
+      <span>{room.reportStale ? '会议内容已更新，等待重新研判' : '讨论已暂停'}</span>
+      {runningAction}
+    </div>}
     <Card className="meeting-shell">
       <WorkspaceTabs items={tabs} active={view} onChange={setView} label="会议工作区" panel={panelId} />
       {view === 'discussion' && editingRevision === undefined && <MeetingDecisionDesk room={room}

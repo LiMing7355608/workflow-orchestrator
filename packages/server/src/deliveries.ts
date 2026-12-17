@@ -1,8 +1,8 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { copyFile, lstat, mkdir, readdir, rename, rm } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { copyFile, lstat, mkdir, readdir, realpath, rename, rm } from 'node:fs/promises';
+import { basename, dirname, join, relative } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { isWorkspaceFilePath, type SavedTaskFiles, type TaskDeliverable } from '@orchestrator/core';
@@ -52,6 +52,11 @@ async function saveBlob(root: string, commit: string, path: string, target: stri
   }
 }
 
+async function repositoryRoot(root: string) {
+  const { stdout } = await git('git', ['rev-parse', '--show-toplevel'], { cwd: root, windowsHide: true });
+  return realpath(stdout.replace(/\r?\n$/, ''));
+}
+
 export async function saveTaskDelivery(input: {
   root: string;
   runId: string;
@@ -68,7 +73,12 @@ export async function saveTaskDelivery(input: {
 
   const targets = new Map<string, boolean>();
   if (commit) {
-    const { stdout } = await git('git', ['--literal-pathspecs', 'ls-tree', '-r', '-t', '-z', commit, '--', ...deliverables.map(({ path }) => path)], {
+    // Agent paths are relative to its entire worktree, even when the output folder is nested.
+    const repository = await repositoryRoot(root);
+    if (relative(repository, await realpath(root))) {
+      await writeAtomic(await projectRunPath(root, runId, 'repository.json'), JSON.stringify({ root, repository }));
+    }
+    const { stdout } = await git('git', ['--literal-pathspecs', 'ls-tree', '--full-tree', '-r', '-t', '-z', commit, '--', ...deliverables.map(({ path }) => path)], {
       cwd: root, windowsHide: true, timeout: 120_000, maxBuffer: 2 * 1024 * 1024,
     });
     for (const line of stdout.split('\0').filter(Boolean)) {
@@ -143,8 +153,19 @@ export async function saveIntegratedDelivery(
   const tar = await projectRunPath(root, runId, revision + '.tar.tmp');
   await mkdir(dirname(stage), { recursive: true });
   await mkdir(stage);
-  const opts = { cwd: root, windowsHide: true, timeout: 120_000 };
+  const items = [...planned];
+  const repository = await repositoryRoot(root);
+  const opts = { cwd: repository, windowsHide: true, timeout: 120_000 };
   try {
+    // A nested output folder can share a repository with unrelated sibling projects.
+    // Include declared files and additions/edits since this run's pinned base only.
+    let included: Set<string> | undefined;
+    if (relative(repository, await realpath(root))) {
+      const { stdout } = await git('git', ['diff', '--no-renames', '--diff-filter=AMT', '--name-only', '-z',
+        'refs/orchestrator/run-base/' + runId, commit, '--'], opts);
+      included = new Set(stdout.split('\0').filter(Boolean));
+      for (const item of items) if (item.kind !== 'remove') included.add(item.path);
+    }
     await git('git', ['archive', '--format=tar', '-o', tar, commit], opts);
     const archiveNames = new Map<string,string>();
     await extract({
@@ -152,12 +173,13 @@ export async function saveIntegratedDelivery(
       filter: (path, entry) => {
         const name=path.replace(/\/$/,'');
         if (!archiveSafePath(name) || !('type' in entry) || !['File','Directory'].includes(entry.type)) return false;
+        if (included && (entry.type === 'Directory' || !included.has(name))) return false;
         const key=name.normalize('NFC').toLowerCase();
         if (archiveNames.has(key) && archiveNames.get(key)!==name) throw new Error('交付文件名在 Windows 上冲突：'+name);
         archiveNames.set(key,name);return true;
       },
     });
-    for (const item of planned) {
+    for (const item of items) {
       const saved = await checkedEntry(stage, item.path);
       if (item.kind === 'remove' ? saved : !saved?.regular) {
         throw new Error('集成交付未满足文件要求。' + item.path);
@@ -173,7 +195,7 @@ export async function saveIntegratedDelivery(
       await mkdir(outputDir, { recursive: true });
       const versionedZip = await projectRunPath(root, runId, 'output', revision + '.zip');
       const zip = await projectRunPath(root, runId, 'output.zip');
-      const zipped = await writeProjectZip(target, generatedZip);
+      const zipped = await writeProjectZip(target, generatedZip, launcher.macLaunch);
       await rename(generatedZip, versionedZip);
       archive = { ...zipped, commit };
       const alias = await projectRunPath(root, runId, revision + '.alias.tmp');

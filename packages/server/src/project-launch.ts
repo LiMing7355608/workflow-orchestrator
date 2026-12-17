@@ -29,15 +29,20 @@ export async function prepareLauncher(root:string,title:string,version:string) {
   else if(!await file(root,'package.json')) {
     for(const name of ['main.py','calculator.py','app.py']) if(await file(root,name)){entry=name;mode='python';break;}
   }
-  let serial=0, name='', launch='';
+  let serial=0, name='', launch='', macLaunch='';
   for(;;) {
     const suffix=serial?'-'+serial:'';
     name='workflow-launch'+suffix;launch='START-WINDOWS'+suffix+'.cmd';
+    macLaunch = 'START-MAC' + suffix + '.command';
+    if (await lstat(join(root, macLaunch)).catch(() => undefined)) {
+      serial++;
+      continue;
+    }
     if(!await lstat(join(root,name)).catch(()=>undefined) && !await lstat(join(root,launch)).catch(()=>undefined)) break;
     serial++;
   }
   await mkdir(join(root,name));
-  const metadata={title,version,mode,entry,app,launch,docs:name+'/README.md'};
+  const metadata={title,version,mode,entry,app,launch,macLaunch,docs:name+'/README.md'};
   await writeFile(join(root,name,'manifest.json'),JSON.stringify(metadata,null,2)+'\n',{flag:'wx'});
   await writeFile(join(root,name,'launch.py'),bootstrap,{flag:'wx'});
   const batch=['@echo off','setlocal DisableDelayedExpansion','pushd "%~dp0" || exit /b 1',
@@ -48,7 +53,21 @@ export async function prepareLauncher(root:string,title:string,version:string) {
     ':no_python','echo Python 3.9+ is required. No files or packages were installed.','set "RC=1"',
     ':finish','popd','if not "%RC%"=="0" pause','exit /b %RC%',''].join('\r\n');
   await writeFile(join(root,launch),batch,{flag:'wx'});
-  const docs='# '+title+' · '+version+'\n\n完整解压 ZIP，在根目录双击 '+launch+'。Windows 启动器需要本机 Python 3.9+，没有安装时请先手动准备。不要直接在 ZIP 预览器内运行。仅在信任项目代码时启动。\n\n'+
+  const macScript = [
+    '#!/bin/sh',
+    'cd -P "$(dirname "$0")" || exit 1',
+    'export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"',
+    'for python in backend/.venv/bin/python .venv/bin/python python3; do',
+    '  if command -v "$python" >/dev/null 2>&1; then',
+    '    exec "$python" "' + name + '/launch.py" "$@"',
+    '  fi',
+    'done',
+    'echo "Python 3.9+ is required." >&2',
+    'exit 1',
+    '',
+  ].join('\n');
+  await writeFile(join(root, macLaunch), macScript, { flag: 'wx', mode: 0o755 });
+  const docs='# '+title+' · '+version+'\n\n完整解压 ZIP，仅在信任项目代码时启动。请先安装 Python 3.9+。\n\n- macOS 双击 '+macLaunch+'，也可在项目根目录运行 sh ./'+macLaunch+'。\n- Windows 双击 '+launch+'。\n\n'+
     ({fullstack:'已识别 React/Vite + FastAPI：手动按项目锁文件在 frontend 安装依赖，并为 backend/.venv 或项目 .venv 安装后端声明的依赖（包括 uvicorn、fastapi）。启动器直接调用已安装的 vite 与 uvicorn，不安装、不下载。前端 127.0.0.1:5173，后端 127.0.0.1:8000；跨域、API 路径和环境变量仍以项目配置为准。',static:'检测到根目录 index.html。使用仅监听 127.0.0.1 的 Python 静态服务器提供文件。',python:'检测到 Python 入口 '+entry+'。请先按项目说明手动准备依赖，再启动。',unsupported:'未识别完整受支持的入口；此包只提供源码，不会猜测命令。请查看项目自己的 README。'}[mode])+
     '\n\n可运行 python '+name+'/launch.py --check 做前置检查，不启动服务。检查通过不等于端到端验收通过。按 Ctrl+C 结束启动器及其服务。\n';
   await writeFile(join(root,name,'README.md'),docs,{flag:'wx'});

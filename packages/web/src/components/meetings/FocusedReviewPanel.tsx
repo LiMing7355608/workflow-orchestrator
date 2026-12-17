@@ -12,7 +12,7 @@ export const phaseTitles: Record<FocusedMeetingReview['phase'], string> = {
   independent: '独立评审', issues: '关键争议', revision: '方案修订', verification: '差异复验', delivered: '交付判定',
 };
 
-export function FocusedReviewPanel({ room, onAdjudicate }: { room: MeetingView; onAdjudicate: () => void }) {
+export function FocusedReviewPanel({ room, onAdjudicate }: { room: MeetingView; onAdjudicate?: () => void }) {
   const [choice, setChoice] = useState('');
   const history = room.focusedHistory ?? [];
   const current = room.focused!;
@@ -42,7 +42,7 @@ export function FocusedReviewPanel({ room, onAdjudicate }: { room: MeetingView; 
       {review.outcome && <div className="flex flex-wrap items-center gap-2">
         <Badge dot tone={review.outcome === 'converged' ? 'green' : 'amber'}>{review.outcome === 'converged' ? '可交接 PM' : '有条件交付'}</Badge>
         <span className="text-xs text-muted">{pendingCritical} 项关键待确认 · {unresolved.size - pendingCritical} 项一般核对 · {review.checks.length} 项差异复验</span>
-        {room.needsAdjudication && review === current && <Button variant="secondary" size="sm" onClick={onAdjudicate}>打开人工裁决</Button>}
+        {onAdjudicate && room.needsAdjudication && review === current && <Button variant="secondary" size="sm" onClick={onAdjudicate}>打开人工裁决</Button>}
       </div>}
       {review.warnings.map((warning) => <p key={warning} className="text-xs text-warning">{warning}</p>)}
       {issues.length === 0 ? <p className="text-xs text-muted">{review.issues ? '独立评审未提出结构化争议。' : '争议将根据独立评审归并。'}</p> :

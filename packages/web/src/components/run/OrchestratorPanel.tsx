@@ -26,6 +26,7 @@ import type { AgentInterval, RunRole } from '../../types/operations';
 import { Button } from '../ui/Button';
 import { CallTranscript } from './CallTranscript';
 import { ConversationEntryItem, QueuedHuman } from './ConversationBubbles';
+import { MeetingTranscript } from '../meetings/MeetingTranscript';
 import { RoleDialogue, roleLabels, roleScopes } from './RoleDialogue';
 
 /**
@@ -169,7 +170,7 @@ function PanelSurface({
   const [entered, setEntered] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [briefOpen, setBriefOpen] = useState(false);
-  const [scope, setScope] = useState<RunRole | 'control'>(initialScope ?? 'control');
+  const [scope, setScope] = useState<RunRole | 'control' | 'meeting'>(initialScope ?? 'control');
   const [directoryOpen,setDirectoryOpen]=useState(false);
   const directoryRef=useRef<HTMLButtonElement>(null);
   const directoryOpenRef=useRef(false);
@@ -181,7 +182,8 @@ function PanelSurface({
   }))),null);
   useLiveRefresh(bindings.source==='live',bindings.reload,{runId:run.id,accepts:({raw})=>raw?.type==='dag.amended'||raw?.type==='run.frozen'});
   const coordinator=run.coordinator?{id:run.coordinator.agentId,label:run.coordinator.agentLabel,logo:run.coordinator.agentLogo,model:run.coordinator.model}:undefined;
-  const active=scope==='control'?coordinator:bindings.data?.[scope]?.agent;
+  const meetingIds = run.sourceMeetingIds?.length ? run.sourceMeetingIds : run.sourceMeetingId ? [run.sourceMeetingId] : [];
+  const active = scope === 'control' ? coordinator : scope === 'meeting' ? undefined : bindings.data?.[scope]?.agent;
   const descriptions={control:'协调流程与依赖',product:'澄清需求与验收范围',engineering:'讨论实现与交付',review:'核对证据与风险'};
   function pickRole(next:typeof scope){setScope(next);setDirectoryOpen(false);if(directoryOpen)directoryRef.current?.focus();}
   const [draft, setDraft] = useState('');
@@ -384,7 +386,7 @@ function PanelSurface({
           <div className="flex min-w-0 items-center gap-3">
             {active?<AgentAvatar agentId={active.id} src={scope==='control'?coordinator?.logo:undefined} label={active.label} className="size-10 shrink-0"/>:<MessageSquare aria-hidden="true" className="size-6 shrink-0 text-muted"/>}
             <div className="min-w-0 flex-1">
-              <h2 id={titleId} className="truncate text-base font-semibold">{scope==='control'?'总控':roleLabels[scope]}</h2>
+              <h2 id={titleId} className="truncate text-base font-semibold">{scope==='control'?'总控':scope === 'meeting' ? '会议记录' : roleLabels[scope]}</h2>
               <p className="truncate text-xs text-muted" title={run.title}>{run.title}</p>
               {active && <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                 <span className="truncate" title={active.label}>{active.label}</span><ChatModel model={active.model} />
@@ -404,6 +406,11 @@ function PanelSurface({
           <nav ref={roleNavRef} id={directoryId} data-workflow-role-directory="" data-flow-dialogue-switcher="" data-open={directoryOpen}
             aria-label="流程对话层级" className="workflow-role-directory">
             <p className="workflow-role-heading">对话角色</p>
+            {meetingIds.length > 0 && <button type="button" data-workflow-role="meeting" aria-pressed={scope === 'meeting'}
+              onClick={() => pickRole('meeting')}>
+              <FileText className="mx-1.5 size-5 shrink-0" aria-hidden />
+              <strong className="text-sm">会议记录</strong>
+            </button>}
             {(['control',...roleScopes] as const).map(id => {
               const person = id === 'control' ? coordinator : bindings.data?.[id]?.agent;
               const label = id === 'control' ? '总控' : roleLabels[id];
@@ -420,7 +427,8 @@ function PanelSurface({
           </nav>
         <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="当前对话">
         {scope==='control' && canControl && <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-2 text-xs text-muted"><span>关闭窗口不会停止后台任务。</span><Button size="sm" variant="secondary" disabled={changing} onClick={()=>void changeRunState()}>{changing?'处理中…':run.status==='paused'?'继续整个运行':'停止整个运行'}</Button></div>}
-        {scope === 'control' ? <>
+        {scope === 'meeting' ? <MeetingTranscript key={run.id} ids={meetingIds} /> :
+          scope === 'control' ? <>
         {banner ? (
           <div
             role="status"

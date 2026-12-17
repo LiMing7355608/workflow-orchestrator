@@ -87,7 +87,7 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
                     </span>}
                   </span>
                 </span>
-                <span className="monitor-status" data-state={task.state}>{task.statusLabel}</span>
+                <MonitorStatus state={task.state} label={task.statusLabel} />
               </button>
             </li>;
           })}
@@ -102,7 +102,7 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
               <span className="monitor-task-description">
                 <strong>{call.title}</strong><span className="monitor-task-owner">{callRoles[call.role]} · {call.agentLabel}</span>
               </span>
-              <span className="monitor-status" data-state={callState(call)}>{callLabel(call)}</span>
+              <MonitorStatus receiving={Boolean(call.progress?.trim())} state={callState(call)} label={callLabel(call)} />
             </button>
           </li>)}
         </ol>}
