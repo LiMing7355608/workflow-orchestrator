@@ -645,7 +645,9 @@ try {
     await until(()=>evaluate('matchMedia("(prefers-reduced-motion: reduce)").matches && '+
       'Array.from(document.querySelectorAll(".meeting-member .agent-mood *")).every(el=>getComputedStyle(el).animationName==="none")'),
       'the reduced-motion media rule did not disable facial animation');
-    const reduced=await inspect();
+    // Wait for Chromium to discard already-canceled animation objects as well.
+    const reduced=await until(async()=>{const rows=await inspect(); return rows.every(x=>x.parts===0) && rows;},
+      'canceled Lop animations lingered in the renderer');
     verifyGeometry(reduced);
     assert.deepEqual(reduced.map(x=>x.face),normal.map(x=>x.face),'reduced motion removed facial distinctions');
     assert(reduced.every(x=>x.parts===0),'reduced motion still plays Lop face animation');
