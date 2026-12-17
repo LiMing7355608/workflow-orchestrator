@@ -1,3 +1,4 @@
+import { shortcutModifier } from '../../lib/platform';
 import { ChevronRight, Plus, Search } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { buttonStyles } from '../ui/Button';
@@ -17,7 +18,7 @@ export function Topbar({ openShortcuts }: { openShortcuts: () => void }) {
         <span key={title} className="studio-route-name truncate font-medium text-ink">{title}</span>
       </div>
       <div className="studio-session-context">
-        <button type="button" className="studio-quick-mobile" aria-label="快速跳转" aria-haspopup="dialog" title="快速跳转 (Ctrl+K)" onClick={openShortcuts}>
+        <button type="button" className="studio-quick-mobile" aria-label="快速跳转" aria-haspopup="dialog" title={'快速跳转 (' + shortcutModifier + '+K)'} onClick={openShortcuts}>
           <Search size={16} aria-hidden="true" />
         </button>
         {!['/', '/new', '/runs'].includes(pathname.replace(/\/$/, '') || '/') && <Link to="/new" className={buttonStyles({ size: 'sm', variant: 'secondary', className: 'studio-mobile-create' })}>

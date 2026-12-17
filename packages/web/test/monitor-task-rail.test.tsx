@@ -29,7 +29,7 @@ it('groups visible jobs on the rail with the timeline marker as the only incomin
   expect(view).not.toContain('data-flow-end-group=');
   expect(view).toContain('data-flow-end="task:t7"');
   expect(view).not.toContain('<i ');
-  expect(view).toContain('<span class="monitor-status" data-state="running">运行中</span>');
+  expect(view).toMatch(/<span class="monitor-status" data-state="running"><svg [^>]*data-mood="running".*?<\/svg>运行中<\/span>/);
   expect(view).toContain('任务 3 · 运行中');
 });
 

@@ -1,3 +1,4 @@
+import { isApple } from '../../lib/platform';
 import { Check, ChevronRight, Copy, FlaskConical, Minus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { formatCommand } from '../../data/agents';
@@ -180,7 +181,7 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
             );
           })}
         </div>
-        {profile.windowsShim === 'bypass' ? (
+        {profile.windowsShim === 'bypass' && !isApple ? (
           <span
             className="ml-auto shrink-0 text-[10px] text-passive"
             title="Windows 上 npm 装成 .cmd shim，命令行超长时会绕过 shim 直启 Node 入口"

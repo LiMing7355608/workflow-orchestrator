@@ -444,7 +444,7 @@ export interface RuntimeInfo {
    * null 表示「必须由用户自己选」——前端不要预填任何东西。
    */
   defaultWorkspaceRoot: string | null;
-  /** 只有 Windows 才提供原生目录选择框，前端据此决定要不要显示「浏览…」 */
+  /** 前端据此决定要不要显示「浏览…」 */
   canPickDirectory: boolean;
 }
 
@@ -456,7 +456,7 @@ export interface PickDirectoryResult {
   /** 用户选了路径。取消或失败时为 false */
   picked: boolean;
   path?: string;
-  /** 失败原因，例如「只在 Windows 上提供」 */
+  /** 目录选择失败原因 */
   reason?: 'cancelled' | 'unsupported' | 'failed';
   message?: string;
 }
@@ -464,11 +464,20 @@ export interface PickDirectoryResult {
 /**
  * 弹原生的目录选择框。
  *
- * 必须是后端弹：浏览器的 File System Access API 只给 handle，拿不到绝对路径，
+ * 网页版由本地服务弹出，浏览器的 File System Access API 只给 handle，拿不到绝对路径，
  * 而编排器要的正是能传给 git 的绝对路径。
  */
-export function pickDirectory(): Promise<PickDirectoryResult | null> {
-  return requestJson<PickDirectoryResult>('/api/fs/pick-directory');
+export async function pickDirectory(): Promise<PickDirectoryResult> {
+  const failed = { picked: false, reason: 'failed', message: '无法打开目录选择框，请粘贴项目路径。' } as const;
+  if (window.orchestratorDesktop?.pickDirectory) {
+    try {
+      const result = await window.orchestratorDesktop.pickDirectory();
+      return result.picked ? result : { picked: false, reason: 'cancelled' };
+    } catch {
+      return failed;
+    }
+  }
+  return await requestJson<PickDirectoryResult>('/api/fs/pick-directory') ?? failed;
 }
 
 export interface CreateRunResult extends WorkflowRunDetail {

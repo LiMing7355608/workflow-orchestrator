@@ -43,6 +43,7 @@ import { Field } from '../components/ui/Field';
 import { MarkdownText } from '../components/ui/MarkdownDocument';
 import { Segmented } from '../components/ui/Segmented';
 import { TemplatePreview, useTemplatePreview } from '../components/run/TemplatePreview';
+import { isApple } from '../lib/platform';
 import { createRun, fetchWorkspaceReadiness, fetchAgents, fetchMeeting, fetchInterview, fetchRuntime, fetchWorkflowTemplates, pickDirectory, startInterview, submitInterviewAnswer } from '../lib/api';
 import { cn } from '../lib/cn';
 import { formatFileSize } from '../lib/format';
@@ -445,7 +446,7 @@ export function NewRunPage() {
     trimmedWorkspaceRoot.length === 0
       ? '请选择目标目录：这是 Agent 干活的地方，成果会落在这里'
       : !isAbsolutePath(trimmedWorkspaceRoot)
-        ? '需要绝对路径，例如 D:\\projects\\calculator'
+        ? '需要绝对路径，例如 ' + (isApple ? '/Users/yourname/Projects/calculator' : 'D:\\projects\\calculator')
         : null;
 
   const readyItems = [
@@ -726,7 +727,7 @@ export function NewRunPage() {
                       setWorkspaceRoot(event.target.value);
                       setSubmitError(null);
                     }}
-                    placeholder="D:\projects\inspection"
+                    placeholder={isApple ? '/Users/yourname/Projects/inspection' : 'D:\\projects\\inspection'}
                     id={workspaceInput} required data-new-run-destination=""
                     aria-invalid={Boolean(trimmedWorkspaceRoot && workspaceRootError)}
                     aria-describedby={`${workspaceInput}-hint`}
@@ -735,7 +736,7 @@ export function NewRunPage() {
                     className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 font-mono text-[11px] text-ink transition-colors placeholder:text-passive focus:border-line-strong focus:outline-none focus:ring-2 focus:ring-accent/20"
                   />
                   {/*
-                    原生选择框只能由后端弹：浏览器的 showDirectoryPicker()
+                    原生选择框由桌面端或本地服务弹出：浏览器的 showDirectoryPicker()
                     拿不到绝对路径，而编排器要的正是能交给 git 的路径。
                   */}
                   {runtime?.canPickDirectory ? (

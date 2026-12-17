@@ -24,7 +24,7 @@ export function classifyBrowserPair([original, control]: ProbeResult[], original
 
 export async function runFixedBrowserBehavior(bytes: Buffer) {
   const unavailable = () => ({ status: 'unavailable' as const, observations: [] as ProbeResult[] });
-  if (process.platform !== 'win32' || typeof WebSocket !== 'function') return unavailable();
+  if (!['win32', 'darwin'].includes(process.platform) || typeof WebSocket !== 'function') return unavailable();
   const systemDrive = process.env.SystemDrive ?? 'C:';
   const bases = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles,
     join(systemDrive + '/', 'Program Files (x86)'), join(systemDrive + '/', 'Program Files')];
@@ -32,9 +32,11 @@ export async function runFixedBrowserBehavior(bytes: Buffer) {
     const entries = readFixedArchiveFiles(bytes, paths);
     // Verify exact allowlisted bytes again before the browser gets any content.
     if (fingerprint(entries) !== browserSnapshotSha256) return unavailable();
-    for (const base of new Set(bases)) {
-      if (!base || !isAbsolute(base)) continue;
-      const browser = join(base, 'Microsoft', 'Edge', 'Application', 'msedge.exe');
+    const browsers = process.platform === 'darwin' ? [
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    ] : bases.flatMap(base => base && isAbsolute(base) ? [join(base, 'Microsoft', 'Edge', 'Application', 'msedge.exe')] : []);
+    for (const browser of new Set(browsers)) {
       try { await access(browser, constants.X_OK); } catch { continue; }
       const observations = await runBrowserPair(browser, entries);
       return { status: classifyBrowserPair(observations), observations: observations.map(({ rule, variant, status, snapshotSha256, checks }) =>

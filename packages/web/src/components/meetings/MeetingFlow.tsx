@@ -144,7 +144,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
                   <span title={role.positioning ?? role.responsibility}>{latest?.agentLabel ?? profile?.label ?? (role.agentId || '待分配客户端')}{model && ' · ' + modelLabel(model)}</span>
                   <ReasoningBadge value={latest?.reasoning} />
                 </span>
-                <MonitorStatus face state={callState(latest)}
+                <MonitorStatus face receiving={Boolean(latest?.progress?.trim())} state={callState(latest)}
                   label={latest ? callLabel(latest) : role.agentId ? '待命' : '待配置'} />
                 <ArrowUpRight className="monitor-agent-open" aria-hidden="true" />
               </button>
@@ -153,7 +153,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
                   <button type="button" className="monitor-agent-job-row"
                   data-flow-row={'meeting:' + turn.id} data-state={callState(turn)} data-brand={brand} onClick={() => onTurn(turn.id)} title={turn.title}>
                   <span className="monitor-agent-job-name">{turn.title}</span>
-                  {current.length > 1 && <MonitorStatus state={callState(turn)} label={callLabel(turn)} />}
+                  {current.length > 1 && <MonitorStatus receiving={Boolean(turn.progress?.trim())} state={callState(turn)} label={callLabel(turn)} />}
                   <span className="monitor-port monitor-port-source" data-flow-start={'meeting:' + turn.id} aria-hidden="true" />
                   </button>
                   {retryActions(turn)}
@@ -177,7 +177,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
               </span>
               <ArrowUpRight aria-hidden="true" />
             </button>
-            {latestHost?.status === 'running' && <MonitorStatus face state={callState(latestHost)} label={callLabel(latestHost)} />}
+            {latestHost?.status === 'running' && <MonitorStatus face receiving={Boolean(latestHost.progress?.trim())} state={callState(latestHost)} label={callLabel(latestHost)} />}
           </div>
           <div className="monitor-objective">
             <p className="monitor-muted">会议议题</p><h4 title={room.agenda}>{room.agenda}</h4>
@@ -189,13 +189,13 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
               <span className="monitor-port monitor-port-target" data-flow-end={'meeting:' + turn.id} aria-hidden="true" />
               <span className="monitor-task-description"><strong title={turn.title}>{turn.title}</strong>
                 <span className="monitor-task-owner">{role.name}</span></span>
-              <MonitorStatus state={callState(turn)} label={callLabel(turn)} />
+              <MonitorStatus receiving={Boolean(turn.progress?.trim())} state={callState(turn)} label={callLabel(turn)} />
             </button>))}
             {roundTurns(hostCalls).map((turn) => <div key={turn.id} className="border-b border-line last:border-b-0">
               <button type="button" className="monitor-task"
               data-state={callState(turn)} onClick={() => onTurn(turn.id)}><span className="monitor-port monitor-port-target" aria-hidden="true" />
               <span className="monitor-task-description"><strong title={turn.title}>{turn.title}</strong><span className="monitor-task-owner">主持人</span></span>
-              <MonitorStatus state={callState(turn)} label={callLabel(turn)} />
+              <MonitorStatus receiving={Boolean(turn.progress?.trim())} state={callState(turn)} label={callLabel(turn)} />
               </button>
               {retryActions(turn)}
             </div>)}

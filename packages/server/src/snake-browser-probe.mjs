@@ -105,7 +105,7 @@ async function inspect(browser, entries, checks) {
         const response = await fetch('http://127.0.0.1:' + port + '/json/list', { signal: AbortSignal.timeout(700) });
         return (await response.json()).find(tab => tab.type === 'page' && tab.url === 'about:blank');
       } catch { return undefined; }
-    });
+    }, process.platform === 'darwin' ? 20_000 : 8_000);
     socket = new WebSocket(page.webSocketDebuggerUrl);
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Browser control connection timed out')), 3000);

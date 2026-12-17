@@ -27,12 +27,17 @@ it.skipIf(!py)('preserves project paths and runs a trusted calculator from the e
   await mkdir(join(root,'lib'));await writeFile(join(root,'lib','calc.py'),'def add(a,b): return a+b\n');
   await writeFile(join(root,'calculator.py'),'from lib.calc import add\nprint("CALC:", add(12,30))\n');
   const m=await prepareLauncher(root,'计算器','v1');const zip=join(out,'calculator.zip');
-  await writeProjectZip(root,zip);
+  await writeProjectZip(root,zip,m.macLaunch);
   execFileSync(py!,['-m','zipfile','-e',zip,extracted],{timeout:15000});
   expect(await readFile(join(extracted,'lib','calc.py'),'utf8')).toContain('def add');
   const args=process.platform==='win32'?['/d','/c',m.launch]:['workflow-launch/launch.py'];
   const result=execFileSync(process.platform==='win32'?process.env.ComSpec||'cmd.exe':py!,args,{cwd:extracted,encoding:'utf8',timeout:15000});
   expect(result).toContain('CALC: 42');
+  if (process.platform === 'darwin') {
+    expect(execFileSync('/bin/sh', [m.macLaunch], { cwd: extracted, encoding: 'utf8' })).toContain('CALC: 42');
+    expect(execFileSync(py!, ['-c', 'import sys,zipfile; print(zipfile.ZipFile(sys.argv[1]).getinfo(sys.argv[2]).external_attr >> 16)', zip, m.macLaunch],
+      { encoding: 'utf8' }).trim()).toBe(String(0o100755));
+  }
 }, 20_000); // Real Python extraction and launcher startup can exceed 5 s on Windows CI.
 /** Controlled mutations exercise the launch path, not a model's self-reported test result. */
 it.skipIf(!py)('a black-box acceptance oracle distinguishes a runnable incorrect ZIP from a correct ZIP', async()=>{
@@ -48,7 +53,7 @@ it.skipIf(!py)('a black-box acceptance oracle distinguishes a runnable incorrect
     ].join('\n')+'\n');
     const launcher=await prepareLauncher(root,'Calculator acceptance fixture','v1');
     const zip=join(out,'calculator.zip');
-    await writeProjectZip(root,zip);
+    await writeProjectZip(root,zip,launcher.macLaunch);
     execFileSync(py!,['-m','zipfile','-e',zip,dest],{timeout:15000});
     const run=spawnSync(process.platform==='win32' ? process.env.ComSpec||'cmd.exe' : py!,
       process.platform==='win32' ? ['/d','/c',launcher.launch] : ['workflow-launch/launch.py'],
@@ -70,7 +75,7 @@ it.skipIf(!supportsFullstack)('serves a trusted extracted fixture via real local
   await writeFile(join(root,'frontend','index.html'),'<title>Calculator</title>');
   await writeFile(join(root,'frontend','package.json'),'{"devDependencies":{"vite":"^6"}}');
   await writeFile(join(root,'backend','main.py'),'from fastapi import FastAPI()'.replace('()','')+'\napp = FastAPI()\n@app.get("/add")\ndef add(a:int,b:int): return a+b\n');
-  const m=await prepareLauncher(root,'双进程计算器','v1');const zip=join(out,'package.zip');await writeProjectZip(root,zip);
+  const m=await prepareLauncher(root,'双进程计算器','v1');const zip=join(out,'package.zip');await writeProjectZip(root,zip,m.macLaunch);
   execFileSync(py!,['-m','zipfile','-e',zip,dest],{timeout:15000});
   const mods=join(dest,'frontend','node_modules');await mkdir(mods);
   const require=createRequire(import.meta.url);

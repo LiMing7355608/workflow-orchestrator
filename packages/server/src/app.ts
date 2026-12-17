@@ -894,8 +894,25 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     | { picked: true; path: string }
     | { picked: false; reason: 'cancelled' | 'unsupported' | 'failed'; message?: string }
   > {
+    if (process.platform === 'darwin') {
+      try {
+        const script = [
+          'try',
+          'return POSIX path of (choose folder with prompt "选择项目目录")',
+          'on error number -128',
+          'return ""',
+          'end try',
+        ].join('\n');
+        const { stdout } = await execFileAsync('/usr/bin/osascript', ['-e', script], { timeout: 300_000 });
+        const folder = stdout.replace(/\r?\n$/, '');
+        return folder ? { picked: true, path: resolve(folder) } : { picked: false, reason: 'cancelled' };
+      } catch (error) {
+        app.log.warn({ err: error }, '无法打开 macOS 目录选择框');
+        return { picked: false, reason: 'failed', message: '无法打开目录选择框，请粘贴项目的绝对路径。' };
+      }
+    }
     if (process.platform !== 'win32') {
-      return { picked: false, reason: 'unsupported', message: '原生目录选择只在 Windows 上提供' };
+      return { picked: false, reason: 'unsupported', message: '请直接粘贴目录的绝对路径' };
     }
 
     // -STA 是 WinForms 的硬要求：MTA 线程里弹窗会直接抛异常。
@@ -2385,10 +2402,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     defaultWorkspaceRoot,
     /**
      * 前端据此决定要不要显示「浏览…」按钮。
-     *
-     * 原生目录选择框只有 Windows 有，其它平台前端不该给一个必然失败的入口。
      */
-    canPickDirectory: process.platform === 'win32',
+    canPickDirectory: process.platform === 'win32' || process.platform === 'darwin',
   }));
 
   app.post('/api/agents/probe', async (request, reply) => {
@@ -3320,6 +3335,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         goal,
         workspaceRoot,
         sourceMeetingId: input.sourceMeetingId,
+        ...(adoptedPlans.size && { sourceMeetingIds: [...adoptedPlans.keys()] }),
         ...(iteration ? { iteration } : {}),
         ...(input.concurrency === undefined ? {} : { concurrency: input.concurrency }),
         specVersion: (submittedDag ?? templateDag)?.specVersion ?? 'v1.0',

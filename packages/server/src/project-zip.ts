@@ -20,7 +20,7 @@ const table = Array.from({length: 256}, (_, n) => {
   for (let i=0;i<8;i++) n = n & 1 ? (n >>> 1) ^ 0xedb88320 : n >>> 1;
   return n >>> 0;
 });
-export async function writeProjectZip(root: string, destination: string) {
+export async function writeProjectZip(root: string, destination: string, macLaunch?: string) {
   const out = await open(destination, 'wx');
   let offset = 0;
   const hash = createHash('sha256');
@@ -60,6 +60,10 @@ export async function writeProjectZip(root: string, destination: string) {
       const c=Buffer.alloc(46); c.writeUInt32LE(0x02014b50);c.writeUInt16LE(20,4);c.writeUInt16LE(20,6);
       c.writeUInt16LE(0x808,8);c.writeUInt16LE(8,10);c.writeUInt16LE(33,14);c.writeUInt32LE(crc,16);
       c.writeUInt32LE(packed,20);c.writeUInt32LE(size,24);c.writeUInt16LE(bytes.length,28);c.writeUInt32LE(start,42);
+      if (name === macLaunch) {
+        c.writeUInt16LE(0x0314, 4); // Unix creator, ZIP 2.0
+        c.writeUInt32LE(0o100755 * 65536, 38);
+      }
       central.push(Buffer.concat([c,bytes]));
     }
   }

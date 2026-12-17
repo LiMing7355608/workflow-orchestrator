@@ -29,6 +29,15 @@ describe('会议工作区', () => {
     for (const tab of meetingTabs) expect(meetingTab(tab.id, null, { ...room, rosterNeedsReview: true })).toBe(tab.id);
   });
 
+  it('长发言直接显示到末尾，阅读不依赖手动展开', () => {
+    const html = renderToStaticMarkup(<MeetingMessage divider={false} message={{
+      id: 'long', at: time, kind: 'agent', author: '架构师', speaker: 'role:架构师',
+      text: '会议正文'.repeat(300) + '\\n\\n最后一条验收标准',
+    }} />);
+    expect(html).toContain('最后一条验收标准');
+    expect(html).not.toContain('reply-disclosure');
+  });
+
   it('只展示真实活跃、排队和主持活动，不推测未开始的主持调用', () => {
     const host = { ...running, id: 'host', lane: '主席', speakerKind: 'host' as const };
     const html = renderToStaticMarkup(<MeetingActivity visible organizing={false} intervals={[

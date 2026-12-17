@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { lstat, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -110,6 +110,23 @@ let serverReady = false;
 let mainWindow: BrowserWindow | undefined;
 let startupWindow: LaunchSurface | undefined;
 
+function desktopEnvironment() {
+  if (process.platform !== 'darwin') return process.env;
+  // Finder launches without the interactive shell's Homebrew and nvm setup.
+  const home = homedir();
+  const paths = new Set((process.env.PATH ?? '').split(':').filter(isAbsolute));
+  const versions = join(home, '.nvm', 'versions', 'node');
+  try {
+    const latest = readdirSync(versions).filter(name => /^v\d+\.\d+\.\d+$/.test(name))
+      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).pop();
+    if (latest) paths.add(join(versions, latest, 'bin'));
+  } catch {
+    // nvm is optional.
+  }
+  for (const path of ['/opt/homebrew/bin', '/usr/local/bin', join(home, '.local', 'bin')]) paths.add(path);
+  return { ...process.env, PATH: [...paths].join(':') };
+}
+
 /**
  * 启动 server 子进程。
  *
@@ -128,7 +145,7 @@ function startServer(): ChildProcess {
   const child = spawn(process.execPath, [entry], {
     cwd: dirname(entry),
     env: {
-      ...process.env,
+      ...desktopEnvironment(),
       // 让 Electron 以纯 Node 形态执行这个子进程
       ELECTRON_RUN_AS_NODE: '1',
       ORCHESTRATOR_DESKTOP_CREDENTIALS: '1',

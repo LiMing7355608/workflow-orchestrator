@@ -26,3 +26,25 @@
   @keyframes agent-blink { 0%,42%,74%,100% { transform:none; } 58% { transform:scaleY(.12); } }
 }
 @media (forced-colors:active) { .agent-mood { color:CanvasText; } }
+
+:is(.monitor-status, .meeting-now) .agent-mood[data-mood=running] { color: currentColor; }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.monitor-status, .meeting-now) .agent-mood[data-mood=running] {
+    animation: lop-working 1.8s ease-in-out infinite;
+  }
+  :is(.monitor-status, .meeting-now) .agent-mood[data-mood=running] .lop-paws ellipse {
+    animation: lop-typing .62s ease-in-out infinite alternate;
+  }
+  :is(.monitor-status, .meeting-now) .lop-paws ellipse:last-child { animation-delay: -.62s; }
+  .monitor-status[data-receiving=true] .agent-mood[data-mood=running] .lop-paws ellipse {
+    animation-duration: .25s;
+  }
+  .monitor-status[data-receiving=true] .agent-mood[data-mood=running] .lop-paws ellipse:last-child {
+    animation-delay: -.25s;
+  }
+  @keyframes lop-working {
+    0%, 100% { transform: translateY(0) rotate(-3deg); }
+    50% { transform: translateY(-1.5px) rotate(4deg); }
+  }
+  @keyframes lop-typing { to { transform: translateY(-2px); } }
+}
