@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deliveryLink, nodeWorkbenchLink } from '../src/lib/delivery-library';
 import { readArtifact, readArtifactPin, readManifest, type ArtifactManifest } from '../src/lib/artifact-workbench';
 import { PreviewVersionError, startWorkspacePreview } from '../src/lib/workspace-preview-api';
-import { ArtifactWorkbenchPage, ArtifactWorkspace } from '../src/pages/ArtifactWorkbenchPage';
+import { TaskSource, ArtifactWorkspace } from '../src/pages/ArtifactWorkbenchPage';
 import { ArtifactReader, ArtifactSource } from '../src/pages/ArtifactContent';
 import { RunPlanPanel } from '../src/components/run/PlanReviewPanel';
 import { getRunDetail } from '../src/data/run-detail';
@@ -23,7 +23,7 @@ const path = deliveryLink(pin, 'workbench');
 const render = (item: ArtifactManifest) => renderToStaticMarkup(
   <StaticRouter location={path}><ArtifactWorkspace item={item} onStale={vi.fn()} /></StaticRouter>);
 const renderPage = (location: string) => renderToStaticMarkup(<StaticRouter location={location}>
-  <Routes><Route path="/deliveries/:runId/:nodeId" element={<ArtifactWorkbenchPage />} /></Routes>
+  <Routes><Route path="/preview" element={<TaskSource />} /></Routes>
 </StaticRouter>);
 
 function respond(value: unknown, status = 200) {
@@ -34,7 +34,7 @@ function respond(value: unknown, status = 200) {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe('成果工作台入口与阅读', () => {
+describe('运行预览中的任务源码入口与阅读', () => {
   it('offers the same pinned workspace from the live plan review, never from its demo', () => {
     const sample = getRunDetail('run-collab-core')!;
     const node = sample.nodes.find(n => n.type === 'implement')!;
@@ -46,11 +46,11 @@ describe('成果工作台入口与阅读', () => {
       <RunPlanPanel run={run} live={live} onSelectNode={vi.fn()} />
     </StaticRouter>);
     expect(plan(true)).toContain(path.replaceAll('&', '&amp;'));
-    expect(plan(false)).not.toContain('打开成果工作台');
+    expect(plan(false)).not.toContain('查看任务源码');
   });
   it('binds run, task, commit and revision, never falling through to an unpinned delivery', () => {
     const { pathname, searchParams } = new URL(path, 'http://localhost');
-    expect(pathname).toBe('/deliveries/inspection/photos');
+    expect(pathname).toBe('/preview');
     expect(readArtifactPin('inspection', 'photos', searchParams)).toEqual(pin);
     expect(readArtifactPin('inspection', '..', searchParams)).toBeNull();
     expect(renderPage(path)).toContain('正在核对交付清单');

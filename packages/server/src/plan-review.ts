@@ -103,6 +103,7 @@ export async function verifyPlan(input: {
   dag: Dag;
   agent: AgentProfile;
   model?: string;
+  reviewModelSlot?: string;
   workspace: WorkspacePort;
   runner: AgentRunner;
   signal: AbortSignal;
@@ -135,7 +136,7 @@ export async function verifyPlan(input: {
     ].join('\n');
     const cli = !agent.transport || agent.transport === 'cli';
     const answers = await runTextTurn(input.runner, agent, { runId, nodeId, cwd, prompt, signal,
-      model: input.model, onEvents: input.onEvents,
+      model: input.model, reviewModelSlot: input.reviewModelSlot, onEvents: input.onEvents,
       ...(cli ? {
         timeoutMs: REVIEW_WAIT_MS,
         progressGraceMs: Math.max(0, Math.min(REVIEW_PROGRESS_GRACE_MS, agent.timeoutMs - REVIEW_WAIT_MS)),

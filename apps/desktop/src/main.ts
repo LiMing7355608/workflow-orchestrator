@@ -356,6 +356,7 @@ function createWindow(url: string, splash?: LaunchSurface): void {
       // 渲染进程只跑我们自己的 Web 应用，不需要 Node 能力
       nodeIntegration: false,
       contextIsolation: true,
+      sandbox: true,
       preload: join(__dirname, 'preload.js'),
     },
   });
@@ -381,10 +382,32 @@ function createWindow(url: string, splash?: LaunchSurface): void {
   });
 
   // 外链一律交给系统浏览器：应用窗口里不该能导航到任意站点
-  mainWindow.webContents.setWindowOpenHandler(({ url: target }) => {
-    void shell.openExternal(target);
+  mainWindow.webContents.setWindowOpenHandler(({ url: target, referrer }) => {
+    try {
+      const resolved = new URL(target);
+      // App preview uses the checked IPC bridge, never a popup from its iframe.
+      if (new URL(referrer.url).origin === rendererOrigin &&
+          (resolved.protocol === 'https:' || resolved.protocol === 'http:') &&
+          resolved.hostname !== '127.0.0.1' && resolved.hostname !== 'localhost' &&
+          resolved.hostname !== '[::1]') {
+        void shell.openExternal(resolved.href).catch(() => {});
+      }
+    } catch { /* malformed or untrusted external request */ }
     return { action: 'deny' };
   });
+  mainWindow.webContents.on('will-navigate', (event, target) => {
+    try { if (new URL(target).origin === rendererOrigin) return; } catch { /* block */ }
+    event.preventDefault();
+  });
+  mainWindow.webContents.on('will-attach-webview', event => event.preventDefault());
+  const rendererIsWorkbench = (url: string) => {
+    try { return new URL(url).origin === rendererOrigin; } catch { return false; }
+  };
+  mainWindow.webContents.session.setPermissionCheckHandler((contents, _permission, origin) =>
+    contents === mainWindow?.webContents && rendererIsWorkbench(origin));
+  mainWindow.webContents.session.setPermissionRequestHandler((contents, _permission, decide, details) =>
+    decide(contents === mainWindow?.webContents && details.isMainFrame &&
+      rendererIsWorkbench(details.requestingUrl)));
 
   const window = mainWindow;
   if (splash) {
@@ -408,7 +431,27 @@ function createWindow(url: string, splash?: LaunchSurface): void {
 }
 
 /** 目录选择走系统对话框：Web 版那套 PowerShell 弹窗在桌面版里是多余的。 */
-ipcMain.handle('orchestrator:pickDirectory', async () => {
+ipcMain.handle('orchestrator:openAppPreview', async (event, runId: unknown, sessionId: unknown) => {
+  verifyPreferenceCaller(event);
+  if (typeof runId !== 'string' || !/^[-_a-zA-Z0-9]{1,128}$/.test(runId) ||
+      typeof sessionId !== 'string' || !/^[-_a-zA-Z0-9]{1,128}$/.test(sessionId)) return false;
+  try {
+    const response = await fetch(rendererOrigin + '/api/runs/' + encodeURIComponent(runId) + '/app-runtime',
+      { redirect: 'error', signal: AbortSignal.timeout(4000) });
+    if (!response.ok) return false;
+    const data = await response.json() as { runId?: unknown; state?: unknown; sessionId?: unknown; url?: unknown };
+    if (data.runId !== runId || data.sessionId !== sessionId || data.state !== 'running' ||
+        typeof data.url !== 'string') return false;
+    const url = new URL(data.url);
+    if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port ||
+        url.origin === rendererOrigin || url.username || url.password) return false;
+    await shell.openExternal(url.href);
+    return true;
+  } catch { return false; }
+});
+
+ipcMain.handle('orchestrator:pickDirectory', async (event) => {
+  verifyPreferenceCaller(event);
   if (!mainWindow) {
     return { picked: false, path: '' };
   }

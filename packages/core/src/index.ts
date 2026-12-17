@@ -24,6 +24,8 @@ export type {
   ReasoningReceipt,
   EventView,
   NodeFacts,
+  ModelGrant,
+  ModelGrants,
   NodeHandoff,
   NodeStatus,
   NodeType,
@@ -46,7 +48,9 @@ export type {
 
 export type { ToolEvidence } from './tool-evidence.js';
 export { leadingCommand, publicToolFields, safeToolCallId, safeToolName, sanitizeToolEvidence, toolEvidence } from './tool-evidence.js';
+export { grantedModel, modelSlotKey, modelGrantPrompt } from './model-grants.js';
 export { reviveLegacyAgentText } from './legacy-text.js';
+export { suggestsApplication } from './application-intent.js';
 export { upstreamGateBlock } from './artifact-gate.js';
 export { acceptanceCaseOwners, deliveryEvidenceFor, hasPublishedDelivery, type DeliveryEvidence } from './delivery-evidence.js';
 export { boardLaneOrder } from './types.js';

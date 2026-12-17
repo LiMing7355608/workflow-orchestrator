@@ -124,6 +124,14 @@ export interface AgentProfile {
   timeoutMs: number;
 }
 
+/** Only these exact CLI/model/depth combinations are delegated to the planner. */
+export interface ModelGrant {
+  agentId: string;
+  model: string;
+  reasoning?: string;
+}
+export type ModelGrants = Record<'implement' | 'review', ModelGrant[]>;
+
 export interface ModelDirectory {
   models: Array<{ id: string; name: string; group?: string; reasoning?: { levels: Array<{ id: string; label: string }>; defaultId?: string } }>;
   defaultModel?: string;

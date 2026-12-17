@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   buildAgentArgv,
   createParser,
+  modelGrantPrompt, modelSlotKey, type ModelGrants,
   type AgentEvent,
   type AgentProfile,
   type AgentRunner,
@@ -55,6 +56,9 @@ export interface PlannerExecution {
 }
 
 export interface PlannerOptions {
+  modelGrants?: ModelGrants;
+  /** Only the built-in replay runner lacks a PM to choose an entry. */
+  replayAssignments?: boolean;
   runId?: string;
   signal?: AbortSignal;
   /** 指定用哪个 Agent 规划；留空则按能力与可用性自动挑 */
@@ -498,6 +502,7 @@ export async function generateDag(
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const prompt = [buildPlannerPrompt(goal, catalog, feedback.current, textOnly, files, boundedCodeBuddy),
+      ...(options.modelGrants ? [modelGrantPrompt(options.modelGrants)] : []),
       ...(feedback.draft ? ['## 上一轮候选图（仅修复当前问题，保留无关节点）', feedback.draft] : []),
     ].join('\n');
     const { result, raw, final, answer } = await runPlannerAttempt(
@@ -547,7 +552,18 @@ export async function generateDag(
       continue;
     }
 
+    if (options.replayAssignments && options.modelGrants) {
+      const next = { implement: 0, review: 0 };
+      for (const node of parsed.data.nodes) {
+        if (node.type !== 'implement' && node.type !== 'review') continue;
+        const entries = options.modelGrants[node.type];
+        const index = next[node.type]++ % entries.length;
+        node.modelSlot = modelSlotKey(node.type, index);
+        node.agentId = entries[index]!.agentId;
+      }
+    }
     const validation = validateDag(parsed.data, catalog, {
+      modelGrants: options.modelGrants,
       requireDeliverables: options.requireDeliverables,
       requireInstalled: true,
     });

@@ -96,6 +96,7 @@ describe('GitWorktreeWorkspace.merge（真实 git）', () => {
       .resolves.toMatchObject({ ok: true });
     expect(await git(root, ['show', `${targetBranch}:module.txt`])).toBe('upstream\n');
     const head = await git(root, ['rev-parse', 'HEAD']);
+    await expect(workspace.pinIterationBase('run-next', runId, 'f'.repeat(40))).rejects.toThrow('基线已变化');
     const commit = await workspace.pinIterationBase('run-next', runId);
     expect(commit).toBe((await git(root, ['rev-parse', targetBranch])).trim());
     const next = await workspace.prepare('run-next', 'implement', []);

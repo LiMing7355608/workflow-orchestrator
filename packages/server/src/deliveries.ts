@@ -9,6 +9,7 @@ import { isWorkspaceFilePath, type SavedTaskFiles, type TaskDeliverable } from '
 import { extract } from 'tar';
 import { initializeResultName, rememberOutputNode, isMissing, projectOutputPath, projectRunPath, writeAtomic } from './project-files.js';
 
+import { inspectApplication } from './application-integrity.js';
 import { prepareLauncher, archiveFilename } from './project-launch.js';
 import { archiveSafePath, writeProjectZip } from './project-zip.js';
 
@@ -143,6 +144,7 @@ async function listFiles(root: string): Promise<Pick<SavedTaskFiles, 'files' | '
 export async function saveIntegratedDelivery(
   root: string, runId: string, commit: string, planned: Iterable<TaskDeliverable>,
   onArchiveError?: (error: unknown) => void, projectTitle = basename(root), generation = 1,
+  applicationGate?: 'source-entry-v1',
 ): Promise<SavedTaskFiles> {
   if (!/^[a-f0-9]{40,64}$/i.test(commit)) throw new Error('无法确定集成提交。');
   const revision = randomUUID();
@@ -160,10 +162,15 @@ export async function saveIntegratedDelivery(
     // A nested output folder can share a repository with unrelated sibling projects.
     // Include declared files and additions/edits since this run's pinned base only.
     let included: Set<string> | undefined;
-    if (relative(repository, await realpath(root))) {
+    const nested = Boolean(relative(repository, await realpath(root)));
+    let changed: Set<string> | undefined;
+    if (nested || applicationGate) {
       const { stdout } = await git('git', ['diff', '--no-renames', '--diff-filter=AMT', '--name-only', '-z',
         'refs/orchestrator/run-base/' + runId, commit, '--'], opts);
-      included = new Set(stdout.split('\0').filter(Boolean));
+      changed = new Set(stdout.split('\0').filter(Boolean));
+    }
+    if (nested) {
+      included = new Set(changed);
       for (const item of items) if (item.kind !== 'remove') included.add(item.path);
     }
     await git('git', ['archive', '--format=tar', '-o', tar, commit], opts);
@@ -185,6 +192,8 @@ export async function saveIntegratedDelivery(
         throw new Error('集成交付未满足文件要求。' + item.path);
       }
     }
+    const application = applicationGate
+      ? await inspectApplication(stage, items, changed!, commit, revision, generation > 1) : undefined;
     const listing = await listFiles(stage);
     const fileName = archiveFilename(projectTitle, revision, generation);
     const launcher = await prepareLauncher(stage, projectTitle, 'v'+generation+'-'+revision.replace(/-/g,'').slice(0,10));
@@ -205,11 +214,11 @@ export async function saveIntegratedDelivery(
       } finally {
         await rm(alias, { force: true });
       }
-      await writeAtomic(join(outputDir, 'current.json'), JSON.stringify({ revision, commit, filename: fileName, launcher, ...listing, archive }, null, 2) + '\n');
+      await writeAtomic(join(outputDir, 'current.json'), JSON.stringify({ revision, commit, filename: fileName, launcher, ...listing, application, archive }, null, 2) + '\n');
     } catch (error) {
       onArchiveError?.(error);
     }
-    return { revision, storage: 'project', ...listing, removed: [], ...(archive && { archive }) };
+    return { revision, storage: 'project', ...listing, removed: [], ...(application && { application }), ...(archive && { archive }) };
   } finally {
     await Promise.allSettled([
       rm(stage, { recursive: true, force: true }),

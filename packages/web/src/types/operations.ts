@@ -171,6 +171,7 @@ export interface ActivityView {
 }
 
 export interface PlanDraftView {
+  modelGrants?: import('./agent').ModelGrants;
   retrying?: boolean;
   workspaceRoot?: string;
   preflight?: {firstDispatch?: import('./workflow').DispatchPreview;issues:{code:string;severity:'block'|'warning';nodeIds:string[];title:string;detail:string}[];additionalOverlaps:number};
@@ -189,6 +190,7 @@ export interface PlanDraftView {
       deliverables?: TaskDeliverable[];
       acceptance?: string[];
       agentId?: string;
+      modelSlot?: string;
       action?: 'merge';
     }>;
   };

@@ -223,6 +223,7 @@ function nodeViewWithStatus(run: RunFacts, node: NodeFacts, resolve: AgentLabelR
     status,
     ...(blocker ? { waitingOnWrite: { nodeId: blocker.id, title: blocker.title } } : {}),
     agent: nodeAgentLabel(node, resolve),
+    ...(run.modelGrants && node.modelSlot ? { modelSlot: node.modelSlot } : {}),
     agentId: node.agentId,
     dependsOn: node.dependsOn,
     files: node.files,
@@ -315,6 +316,7 @@ export function deriveRunView(run: RunFacts): RunView {
     sourceMeetingId: run.sourceMeetingId,
     sourceMeetingIds: run.sourceMeetingIds,
     planFailure: run.planFailure,
+    ...(run.applicationGate ? { applicationGate: run.applicationGate } : {}),
     ...(run.artifactGate ? { artifactGate:run.artifactGate } : {}),
     ...(run.artifactExpectation ? { artifactExpectation:run.artifactExpectation } : {}),
     ...(run.acceptanceCases?.length ? { acceptanceCases:run.acceptanceCases } : {}),
@@ -956,6 +958,7 @@ export function deriveRunDetail(
   return {
     ...deriveRunView(run),
     ...(run.iteration ? { iteration: run.iteration } : {}),
+    ...(run.modelGrants ? { modelGrants: run.modelGrants } : {}),
     nodes: deriveNodes(run, resolve),
     edges: deriveEdges(run),
     events: deriveEvents(run, events, resolve, resolveEventId),

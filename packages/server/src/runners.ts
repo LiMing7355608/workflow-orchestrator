@@ -1,3 +1,5 @@
+import { applicationInstruction } from './application-integrity.js';
+import { demoChecklist } from './demo-checklist.js';
 import { OpenCodePublicStream, ZCodeDocument, TraeSimpleConsole } from './runners/spawn-public.js';
 import { HeadlessPublicStream } from './runners/headless-public.js';
 import { CodeBuddyPublicStream, codeBuddyCliFeatures } from './runners/codebuddy.js';
@@ -500,7 +502,18 @@ function buildMockPlan(prompt: string, includeDelivery: boolean, includeIntegrat
         },
       ];
 
-  if (includeIntegration && !isDoc) {
+  if (includeIntegration && prompt.includes(applicationInstruction)) {
+    nodes.splice(0, nodes.length, {
+      id: 'impl-replay-app', type: 'implement', title: '生成回放样例 · 彩排清单',
+      description: '固定交互示例，仅用于演示工作台流程，不是按用户需求生成的成品。',
+      dependsOn: [], files: ['index.html'], deliverables: [{path: 'index.html'}],
+      acceptance: ['勾选任务后更新计数，重新彩排后归零。'], agentId: primary, maxAttempts: 3,
+    }, {
+      id: 'review-app', type: 'review', title: '复核回放样例',
+      description: '核对交付入口与彩排清单。', dependsOn: ['impl-replay-app'], files: [],
+      acceptance: ['检查入口页面和交互。'], agentId: reviewer, maxAttempts: 3,
+    });
+  } else if (includeIntegration && !isDoc) {
     nodes.splice(1, 0, {
       id: 'impl-integration',
       type: 'implement',
@@ -834,7 +847,16 @@ export class MockAgentRunner implements AgentRunner {
 
     // 实现节点真的落一份产物：这样 diff 采集、产物落盘、审查提示词里的
     // 「被审变更」在演示与 CI 里都有真实内容，而不是一条空链路。
-    if (!isReview) {
+    if (!isReview && this.includeDelivery && request.nodeId === 'impl-replay-app' && haystack.includes(applicationInstruction)) {
+      try {
+        await writeFile(join(request.cwd, 'index.html'), demoChecklist, { encoding: 'utf8', flag: 'wx' });
+      } catch (error) {
+        // A rework may already have the exact demo file. Never overwrite other applications.
+        if (await readFile(join(request.cwd, 'index.html'), 'utf8').catch(() => '') !== demoChecklist) {
+          return { ok: false, exitCode: 1, output: '', error: '回放样例无法写入 index.html，请使用空白工程。' };
+        }
+      }
+    } else if (!isReview) {
       try {
         const dir = join(request.cwd, request.nodeId === 'impl-doc' ? 'docs' : 'src');
         await mkdir(dir, { recursive: true });

@@ -1,5 +1,7 @@
 import { lazy, useEffect } from 'react';
 import {
+  Navigate,
+  useParams,
   Route,
   Routes,
   useLocation,
@@ -17,9 +19,20 @@ const RunComparisonPage = lazy(() => import('../pages/RunComparisonPage').then((
 const RunRecordsPage = lazy(() => import('../pages/RunRecordsPage').then((module) => ({ default: module.RunRecordsPage })));
 const MeetingsPage = lazy(() => import('../pages/MeetingsPage').then((module) => ({ default: module.MeetingsPage })));
 const ModelSettingsPage = lazy(() => import('../pages/ModelSettingsPage').then((module) => ({ default: module.ModelSettingsPage })));
-const DeliveryLibraryPage = lazy(() => import('../pages/DeliveryLibraryPage').then((module) => ({ default: module.DeliveryLibraryPage })));
-const ArtifactWorkbenchPage = lazy(() => import('../pages/ArtifactWorkbenchPage').then((module) => ({ default: module.ArtifactWorkbenchPage })));
+const AppPreviewPage = lazy(() => import('../pages/AppPreviewPage').then((module) => ({ default: module.AppPreviewPage })));
 const ProposalCenterPage = lazy(() => import('../pages/ProposalCenterPage').then((module) => ({ default: module.ProposalCenterPage })));
+
+// Old links remain pinned to the exact task. Never turn a source link into an application launch.
+function LegacyPreview() {
+  const { runId, nodeId } = useParams();
+  const params = new URLSearchParams(useLocation().search);
+  if (runId && nodeId) {
+    params.set('runId', runId);
+    params.set('nodeId', nodeId);
+    params.set('files', '1');
+  }
+  return <Navigate replace to={{ pathname: '/preview', search: params.toString() }} />;
+}
 
 function ScrollToTop() {
   const { pathname, hash } = useLocation();
@@ -48,8 +61,9 @@ export default function App() {
           <Route path="agents" element={<AgentsPage />} />
           <Route path="meetings/:meetingId?" element={<MeetingsPage />} />
           <Route path="proposals" element={<ProposalCenterPage />} />
-          <Route path="deliveries" element={<DeliveryLibraryPage />} />
-          <Route path="deliveries/:runId/:nodeId" element={<ArtifactWorkbenchPage />} />
+          <Route path="preview" element={<AppPreviewPage />} />
+          <Route path="deliveries" element={<LegacyPreview />} />
+          <Route path="deliveries/:runId/:nodeId" element={<LegacyPreview />} />
           <Route path="settings" element={<ModelSettingsPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>

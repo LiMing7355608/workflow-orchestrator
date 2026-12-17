@@ -30,7 +30,12 @@ export function typedModelId(raw: string, models: ModelDirectory['models'] = [])
   return byName.length > 1 ? undefined : byName[0]?.id ?? id;
 }
 
-export function AgentModelField({ agent, value, onChange, disabled = false, label = '模型', workspaceRoot, reasoning }: {
+export function AgentModelField({ agent, value, onChange, disabled = false, label = '模型', workspaceRoot, reasoning,
+  grantMode, onGrantReady, useClientDepth = false }: {
+  useClientDepth?: boolean;
+  /** Delegation never grants a moving default model or an unlisted effort level. */
+  grantMode?: 'explicit' | 'directory';
+  onGrantReady?: (ready: boolean) => void;
   agent?: AgentProfile;
   value: string;
   onChange: (value: string) => void;
@@ -57,11 +62,16 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
   const catalogRoot = agent?.cliModelCatalog === 'opencode' ? workspaceRoot?.trim() : undefined;
   const directory = catalog?.agentId === agent?.id && catalog?.root === catalogRoot ? catalog?.directory : undefined;
   const defaultModel = directory?.defaultModel ?? agent?.defaultModel;
-  const defaultLabel = defaultModel ? '默认 · ' + modelLabel(defaultModel) : '客户端默认模型';
+  const defaultLabel = grantMode ? '选择明确的模型' : defaultModel ? '默认 · ' + modelLabel(defaultModel) : '客户端默认模型';
   const modelId = catalog?.forModel === value ? directory?.selectedModel ?? value : value;
   const selected = directory?.models.find((model) => model.id === modelId);
-  const depths = (selected ?? directory?.models.find((model) => !value && model.id === defaultModel))?.reasoning?.levels ?? [];
+  const depths = ((grantMode && !value ? undefined : selected ?? directory?.models.find((model) => !value && model.id === defaultModel))?.reasoning?.levels ?? [])
+    .filter(level => !grantMode || agent?.transport !== 'claude-sdk' || ['low', 'medium', 'high', 'xhigh', 'max'].includes(level.id));
   const selectedDepth = depths.find(({ id }) => id === reasoning?.value)?.id;
+  const grantReady = Boolean(value && (!reasoning?.value || selectedDepth) &&
+    (grantMode !== 'directory' || (!loading && !failure && catalog?.forModel === value &&
+      directory?.models.some(entry => entry.id === value))));
+  useEffect(() => { onGrantReady?.(grantReady); }, [onGrantReady, grantReady]);
   const filter = query.trim().toLocaleLowerCase();
   const typed = typedModelId(query, directory?.models);
   const matching = directory?.models.filter((model) =>
@@ -109,7 +119,7 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
   }
 
   function choose(model: string) {
-    if (!expanded) return;
+    if (!expanded || (grantMode === 'directory' && !directory?.models.some(entry => entry.id === model))) return;
     onChange(model);
     setOpen(false);
     trigger.current?.focus();
@@ -146,13 +156,14 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
         setQuery('');
         void refresh();
       }}>
-      <span id={id + '-choice'} className="truncate">{selected?.name ?? (value ? modelLabel(value) : defaultLabel)}</span>
+      <span id={id + '-choice'} className="truncate">{grantMode && !value ? defaultLabel : selected?.name ?? (value ? modelLabel(value) : defaultLabel)}</span>
       <ChevronDown className={cn('size-4 shrink-0 text-muted', expanded && 'rotate-180')} />
     </button>
     {(!available || !discovers) && <p className="text-[11px] text-muted">{available ? '可填写客户端支持的模型 ID。' : '模型由所选客户端配置。'}</p>}
     {expanded && <div id={id + '-choices'} className="studio-popover" role="group" aria-labelledby={id + '-label'} data-placement={above ? 'above' : 'below'}>
       <div className="flex gap-1.5">
-        <input autoFocus aria-label="搜索或填写模型 ID" value={query} maxLength={512} placeholder="搜索或填写模型 ID"
+        <input autoFocus aria-label={grantMode === 'directory' ? '搜索已列出的模型' : '搜索或填写模型 ID'}
+          value={query} maxLength={512} placeholder={grantMode === 'directory' ? '搜索已列出的模型' : '搜索或填写模型 ID'}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -167,7 +178,7 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
       </div>
       {typed === undefined && <p role="status" className="px-2 pt-2 text-xs text-muted">有同名模型，请按 ID 选择。</p>}
       <div className="mt-1 max-h-48 overflow-auto overscroll-contain">
-        {!filter && <button type="button" data-model-option onClick={() => choose('')} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs text-muted hover:bg-subtle">
+        {!filter && !grantMode && <button type="button" data-model-option onClick={() => choose('')} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs text-muted hover:bg-subtle">
           <CircleHelp className="size-3.5 shrink-0" /><span className="truncate">{defaultLabel}</span>{!value && <Check className="ml-auto size-3.5 text-accent" />}
         </button>}
         {matching.slice(0, 80).map((model) => <button key={model.id} type="button" data-model-option title={model.id} aria-pressed={model.id === value} onClick={() => choose(model.id)}
@@ -179,7 +190,7 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
           {model.reasoning?.levels.length ? <span className="shrink-0 text-[10px] text-muted">{model.reasoning.levels.length} 档</span> : null}
           {model.id === value && <Check className="size-3.5 shrink-0 text-accent" />}
         </button>)}
-        {filter && typed === query.trim() && !matching.some((model) => model.id === query.trim()) && <button type="button" data-model-option onClick={() => choose(query.trim())}
+        {grantMode !== 'directory' && filter && typed === query.trim() && !matching.some((model) => model.id === query.trim()) && <button type="button" data-model-option onClick={() => choose(query.trim())}
           className="w-full rounded-md px-2 py-2 text-left text-xs text-accent [overflow-wrap:anywhere] hover:bg-accent-soft">使用 ID {query.trim()}</button>}
       </div>
       {(loading || directory || failure) && <p role="status" className="mt-1 flex items-center gap-1 border-t border-line px-2 pt-1.5 text-[10px] leading-4 text-muted">
@@ -188,16 +199,18 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
             new Date(directory.checkedAt).toLocaleTimeString('zh-CN'))}
       </p>}
     </div>}
+    {grantMode === 'directory' && !loading && !expanded && (failure || (value && !grantReady)) &&
+      <p className="text-[11px] text-warning" role="status">{failure || '所选模型或档位不在当前目录，请重新选择。'}</p>}
     {reasoning && (depths.length > 0 ? <label className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg bg-subtle px-2.5 py-1.5">
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted"><ReasoningStrength level={selectedDepth} />思考深度</span>
       <RoundedSelect aria-label={label + '思考深度'} className="studio-control studio-control-small max-w-full" disabled={disabled}
         value={selectedDepth ?? ''}
         onChange={(event) => reasoning.onChange(event.target.value || undefined)}>
-        <option value="">自动调度</option>
+        <option value="">{grantMode || useClientDepth ? '客户端默认' : '自动调度'}</option>
         {depths.map((option) => <option key={option.id} value={option.id}>{option.label} · {option.id}</option>)}
       </RoundedSelect>
     </label> : <p className="text-[11px] text-muted" role="status">
-      {loading ? '正在读取模型档位…' : agent?.transport === 'http-model' ?
+      {loading ? '正在读取模型档位…' : grantMode && !value ? '先选择模型，再选择客户端支持的档位。' : agent?.transport === 'http-model' ?
         '这个模型未发布档位。可在模型设置中填写服务商支持的参数。' : '当前客户端或模型未公布可选档位，沿用原配置。'}
     </p>)}
   </div>;

@@ -137,7 +137,7 @@ function definition(n: NodeFacts) {
 function rules(run: RunFacts) {
   const entry = run.artifactExpectation;
   return JSON.stringify([
-    run.artifactGate, run.requireDeliverables ?? false,
+    run.artifactGate, run.applicationGate, run.requireDeliverables ?? false,
     entry && [entry.nodeId, entry.path, entry.field, entry.check, entry.equals],
     (run.acceptanceCases ?? []).map(c =>
       JSON.stringify([c.path, c.field, c.check, c.equals, c.scenario, c.blocking])).sort(),
