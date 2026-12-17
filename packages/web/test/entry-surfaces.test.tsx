@@ -7,8 +7,20 @@ import { RunRecordsPage } from '../src/pages/RunRecordsPage';
 import { RecentRunItem } from '../src/components/home/RecentRunItem';
 import { RunRecordRow } from '../src/components/runs/RunRecordRow';
 import { seedRuns } from '../src/data/seed';
+import { seedAgents } from '../src/data/agents';
+import { fetchAgents, fetchRuntime } from '../src/lib/api';
 
-const fixture = vi.hoisted(() => ({ empty: false, offline: false }));
+const fixture = vi.hoisted(() => ({ empty: false, offline: false, preferredPm: '' }));
+vi.mock('../src/lib/new-run-agent-store', () => ({
+  useNewRunAgentStore: () => ({
+    values: fixture.preferredPm ? {
+      plan: { agentId: fixture.preferredPm, models: { claude: 'planner-model' } },
+      implement: { agentId: 'claude', models: { claude: 'old-implementation' } },
+      review: { agentId: 'claude', models: { claude: 'old-review' } },
+    } : {},
+    load() {}, choose() {}, error: '',
+  }),
+}));
 vi.mock('../src/lib/run-list-source', () => ({
   useRunListSource: () => ({
     runs: fixture.empty || fixture.offline ? [] : seedRuns,
@@ -20,12 +32,14 @@ vi.mock('../src/lib/run-list-source', () => ({
 vi.mock('../src/lib/use-api', () => ({
   useLiveRefresh() {},
   useApiResource(_loader: unknown, fallback: unknown) {
-    return { data: fallback, source: 'live', loading: false, reload() {} };
+    const data = !fixture.offline && _loader === fetchAgents ? [seedAgents.find(agent => agent.id === 'claude')!]
+      : !fixture.offline && _loader === fetchRuntime ? { runner: 'real', workspace: 'git' } : fallback;
+    return { data, source: 'live', loading: false, reload() {} };
   },
 }));
 
 describe('entry surfaces', () => {
-  beforeEach(() => { fixture.empty = false; fixture.offline = false; });
+  beforeEach(() => { fixture.empty = false; fixture.offline = false; fixture.preferredPm = ''; });
 
   it('exposes keyboard-navigable links matching the dashboard counts', () => {
     const home = renderToStaticMarkup(<StaticRouter location="/"><HomePage /></StaticRouter>);
@@ -78,15 +92,49 @@ describe('entry surfaces', () => {
     expect(plain).toMatch(/<input[^>]*required[^>]*data-new-run-destination/);
     for(const id of ['templates','models','settings'])expect(plain.match(new RegExp('<details[^>]*data-new-run-'+id+'[^>]*>'))?.[0]).not.toContain('open=""');
     expect(markup('/new?template=missing')).toMatch(/<details[^>]*data-new-run-templates[^>]*open=""/);
-    expect(plain).toContain('当前角色分配');
     expect(plain.match(/96 KiB/g)).toHaveLength(1);
     expect(plain).toContain('拖入规格文件即可切换为「直接使用规格」');
-    expect(plain.match(/data-run-assignment=/g)).toHaveLength(3);
-    expect(plain.match(/agent-brand-avatar/g)).toHaveLength(3);
+    expect(plain).toMatch(/<details[^>]*data-new-run-templates[^>]*>.*?<select(?![^>]*disabled)/);
     expect(plain).toContain('均衡拆解');
     expect(plain).toMatch(/最多 .*2.* 个并行/);
     expect(plain).toContain('审查轮次建议');
     expect(plain).toContain('不是强制上限');
+  });
+
+  it.each(['/new', '/new?meeting=planned', '/new?spec=interview', '/new?template=missing'])(
+    'offers a single PM configuration and no legacy role form at %s', url => {
+      const page = renderToStaticMarkup(<StaticRouter location={url}><NewRunPage /></StaticRouter>);
+      expect(page).toContain('PM 选模');
+      expect(page).not.toMatch(/固定分配|模型分配方式|调整角色与模型|不经人工确认/);
+      expect(page.match(/data-run-assignment=/g)).toHaveLength(1);
+      expect(page).toContain('data-run-assignment="编排器"');
+      expect(page.match(/data-model-grant-editor=/g)).toHaveLength(1);
+      expect(page).toContain('派发前确认');
+      expect(page.includes('沿用模板任务图，不重新拆解')).toBe(url.includes('template='));
+    },
+  );
+
+  it('offers a retry rather than a misleading empty model picker while disconnected', () => {
+    fixture.offline = true;
+    const page = renderToStaticMarkup(<StaticRouter location="/new"><NewRunPage /></StaticRouter>);
+    expect(page).toContain('未连接本地服务。');
+    expect(page).toContain('重新读取');
+    expect(page).not.toContain('data-model-grant-editor');
+  });
+
+  it('keeps the configured PM but never silently converts older role preferences to grants', () => {
+    fixture.preferredPm = 'claude';
+    const page = renderToStaticMarkup(<StaticRouter location="/new"><NewRunPage /></StaticRouter>);
+    expect(page).toContain('planner-model');
+    expect(page).not.toMatch(/old-implementation|old-review|data-grant-slot=/);
+  });
+
+  it('does not substitute a different client if the saved PM disappeared', () => {
+    fixture.preferredPm = 'missing-pm';
+    const page = renderToStaticMarkup(<StaticRouter location="/new"><NewRunPage /></StaticRouter>);
+    expect(page).toContain('上次使用的编排器不可用');
+    expect(page).toContain('请重新选择编排器');
+    expect(page).not.toContain('planner-model');
   });
 
   it('shows a real prerequisite and does not claim an unavailable template is ready', () => {

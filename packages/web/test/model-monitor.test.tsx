@@ -41,6 +41,18 @@ it('groups waiting tasks by CLI, model and depth, sharing matching review and im
   expect(html).toContain('思考 客户端默认');
 });
 
+it('shows one foldable task list and keeps tasks beyond the four-row viewport reachable', () => {
+  const many = Array.from({length: 9}, (_, i) => ({...nodes[0]!, id: 'long-' + i, title: '单代理任务 ' + i}));
+  const agents = buildAgents(buildTasks({...run, nodes: [...many, nodes[1]!]}), []);
+  const html = renderToStaticMarkup(<MonitorAgents agents={agents} coordinationCalls={[]} now={0}
+    onTask={noop} onCall={noop} onOpen={noop} />);
+  expect(html.match(/class="monitor-agent-disclosure" open=""/g)).toHaveLength(2);
+  expect(html.match(/滚动查看/g)).toHaveLength(1);
+  expect(html).toContain('折叠全部任务');
+  expect(html).toContain('data-flow-row="task:long-8"');
+  expect(html.match(/tabindex="0"/g)).toHaveLength(1);
+});
+
 it('isolates timeline calls and node failure markers by depth', () => {
   const failed = { ...nodes[1]!, status: 'failed' as const, finishedAt: '2026-01-01T00:00:02Z' };
   const agents = buildAgents(buildTasks(run), calls);

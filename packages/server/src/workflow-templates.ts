@@ -28,7 +28,7 @@ export function templateDag(run: RunFacts, name: string): Dag {
     ...plan,
     title: name,
     summary: '',
-    nodes: plan.nodes.map(({ agentId: _agent, executor: _actor, ...node }) => node),
+    nodes: plan.nodes.map(({ agentId: _agent, modelSlot: _slot, executor: _actor, ...node }) => node),
   };
 }
 
@@ -94,7 +94,7 @@ export class WorkflowTemplates {
       const dag = safeParseDag(item.data.dag);
       return dag.success ? { ...item.data, dag: {
         ...dag.data, title: item.data.name, summary: '',
-        nodes: dag.data.nodes.map(({agentId: _agent, executor: _executor, ...node}) => node),
+        nodes: dag.data.nodes.map(({agentId: _agent, modelSlot: _slot, executor: _executor, ...node}) => node),
       } } : undefined;
     } catch {
       return undefined;

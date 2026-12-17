@@ -7,12 +7,15 @@ describe('monitor route geometry', () => {
       ({ top, bottom, left, right, width: right - left, height: bottom - top }) as DOMRect;
     const outer = { parentElement: null };
     const inner = { parentElement: { closest: () => outer } };
-    const port = { closest: () => inner } as unknown as HTMLElement;
+    let folded = false;
+    const port = { closest: (selector: string) => selector.includes('disclosure') ? (folded ? inner : null) : inner } as unknown as HTMLElement;
     const bounds = (el: Element) => el === inner ? rect(40, 150) : rect(0, 100);
     expect(visiblePort(port, rect(60, 66), bounds)).toBe(true);
     expect(visiblePort(port, rect(39, 45), bounds)).toBe(false);
     expect(visiblePort(port, rect(96, 102), bounds)).toBe(false);
     expect(visiblePort(port, rect(60, 66, 77, 83), bounds)).toBe(false);
+    folded = true;
+    expect(visiblePort(port, rect(60, 66), bounds)).toBe(false);
   });
   it('connects same-row ports without a bend or endpoint drift', () => {
     expect(monitorRoutePath(20, 30, 70, 30)).toBe('M20 30 C37 30 53 30 70 30');
