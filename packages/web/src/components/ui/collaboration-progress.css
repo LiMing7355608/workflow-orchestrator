@@ -38,7 +38,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .collaboration-progress { --progress-motion: 0ms linear; }
+  .collaboration-progress-track > i, .collaboration-progress-position { transition-property: none; }
 }
 @media (forced-colors: active) {
   .collaboration-progress-track { background: Canvas; outline: 1px solid CanvasText; }

@@ -1,7 +1,7 @@
 /* The monitoring surface spans the workbench so the delivery column has room beside the coordinator. */
 .run-columns.run-columns-monitor { grid-template-columns: minmax(0, 1fr); }
 .run-columns-monitor .run-main { height: auto; }
-.run-monitor-scroll { padding: clamp(.75rem, 1.7vw, 1.5rem); background: #f5f7fa; }
+.run-monitor-scroll { padding: clamp(.75rem, 1.7vw, 1.5rem); background: #f5f7fa; overflow-anchor: none; }
 @media (min-height: 470px) {
   @container (min-width: 850px) {
     .run-columns-monitor .run-main { height: 100%; }

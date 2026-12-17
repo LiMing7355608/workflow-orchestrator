@@ -531,7 +531,22 @@ try {
         row.getAttribute('aria-current')==='step' && /trial/i.test(card.innerText) && !!card.querySelector('.reasoning-strength') &&
         Array.from(fleet.querySelectorAll('.monitor-agent-card')).filter(el=>/trial/i.test(el.innerText)).length===2;
     })()`;
-    await until(()=>evaluate(isVisible),'installed monitor did not reveal the current card and its ninth task');
+    try {
+      await until(()=>evaluate(isVisible),'installed monitor did not reveal the current card and its ninth task');
+    } catch (error) {
+      const state=await evaluate(`(() => {
+        const fleet=document.querySelector('[data-agent-fleet]'), row=document.querySelector(${JSON.stringify(focused)});
+        const card=row?.closest('.monitor-agent-card'), jobs=row?.closest('[data-agent-chain]');
+        const pane=fleet?.closest('.run-monitor-scroll'), summary=card?.querySelector('.monitor-agent-top');
+        const geometry=el=>el&&({rect:[el.getBoundingClientRect().top,el.getBoundingClientRect().bottom], scroll:[el.scrollTop,el.scrollHeight,el.clientHeight]});
+        return {window:[innerWidth,innerHeight],page:document.scrollingElement?.scrollTop, fleet:geometry(fleet),row:geometry(row),
+          card:geometry(card),summary:geometry(summary),jobs:geometry(jobs),pane:geometry(pane),open:row?.closest('details')?.open,
+          current:row?.getAttribute('aria-current'),cards:fleet?.querySelectorAll('.monitor-agent-card').length,
+          modelCards:[...fleet?.querySelectorAll('.monitor-agent-card')??[]].filter(el=>/trial/i.test(el.innerText)).length,
+          count:jobs?.children.length,model:summary?.innerText,reasoning:!!card?.querySelector('.reasoning-strength')};
+      })()`);
+      throw new Error(error.message+' · '+JSON.stringify(state));
+    }
     const jobsDisclosure = `document.querySelector(${JSON.stringify(focused)}).closest('details')`;
     assert(await evaluate(`(()=>{${jobsDisclosure}.querySelector('summary').click();return true})()`));
     await until(()=>evaluate(`!${jobsDisclosure}.open && !!document.querySelector('[data-agent-fleet] [data-current-task="task:${fleetFocus}"]')`),'folded card lost its current task summary');
@@ -545,6 +560,20 @@ try {
       await cdp('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY});
     };
     const jobsExpr = `document.querySelector(${JSON.stringify(focused)}).closest('[data-agent-chain]')`;
+    const waitForWheelTarget = () => evaluate(`new Promise((resolve,reject)=>{
+      const read=()=>[...document.querySelectorAll('[data-agent-fleet], [data-agent-fleet] details[open] [data-agent-chain], .run-monitor-scroll')]
+        .map(el=>Math.round(el.scrollTop*10)/10).join(',');
+      let last=read(), stableSince=performance.now(), start=stableSince;
+      const sample=()=>{
+        const now=performance.now(), next=read();
+        if(next!==last){last=next;stableSince=now}
+        if(now-stableSince>=180 && now-start>=560) return resolve(true);
+        if(now-start>2400) return reject(new Error('scrolling did not settle before wheel test'));
+        setTimeout(sample,35);
+      };
+      setTimeout(sample,35);
+    })`);
+    await waitForWheelTarget();
     const outerBefore = await evaluate(`document.querySelector('[data-agent-fleet]').scrollTop`);
     const innerBefore = await evaluate(`${jobsExpr}.scrollTop`);
     await wheelAt(focused,-72);
@@ -552,6 +581,7 @@ try {
       ${jobsExpr}.scrollTop < ${innerBefore} && Math.abs(document.querySelector('[data-agent-fleet]').scrollTop-${outerBefore})<2`),'inner wheel scrolled the rail instead of its own list');
     assert(await click('.monitor-follow-task'));
     await until(()=>evaluate(isVisible),'locate-current did not recover from inner scroll');
+    await waitForWheelTarget();
     const headerSelector = '[data-agent-fleet] .monitor-agent-card:has([data-current-task="task:'+fleetFocus+'"]) .monitor-agent-top';
     await wheelAt(headerSelector,-200);
     await until(()=>evaluate(`document.querySelector('.monitor-follow-task')?.getAttribute('aria-pressed')==='false' &&

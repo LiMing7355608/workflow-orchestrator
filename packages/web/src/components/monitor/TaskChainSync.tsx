@@ -107,6 +107,7 @@ function useTracking(root: RefObject<HTMLDivElement>, tasks: MonitorTask[], agen
   const layout = JSON.stringify(agents?.map(agent => [agent.id, agent.tasks.length,
     agent.tasks[latestRunningIndex(agent.tasks)]?.id, Boolean(agent.calls.length)]));
   const revealed = useRef<number>();
+  const revealWindow = useRef<{ request: number; until: number }>();
   const moving = useRef<HTMLElement[]>([]);
   function stopMotion() {
     for (const list of moving.current) list.scrollTo({ top: list.scrollTop, behavior: 'instant' });
@@ -116,12 +117,33 @@ function useTracking(root: RefObject<HTMLDivElement>, tasks: MonitorTask[], agen
     if (!following || !currentId) return;
     let disposed = false;
     let resize: ResizeObserver | undefined;
+    let settle: ReturnType<typeof setTimeout> | undefined;
     const position = () => {
       if (disposed || !root.current) return;
       const container = root.current;
-      const reveal = revealed.current !== request && Boolean(currentAgent);
-      moving.current = locateTask(container, currentId, undefined, false, reveal);
-      if (reveal) revealed.current = request;
+      const needsReveal = revealed.current !== request && Boolean(currentAgent);
+      const firstReveal = needsReveal && revealWindow.current?.request !== request;
+      if (firstReveal) revealWindow.current = { request, until: performance.now() + 500 };
+      moving.current = locateTask(container, currentId, undefined, false, firstReveal);
+      if (needsReveal && revealWindow.current?.request === request) {
+        // Incoming call metadata and the progress rail can change box geometry
+        // while the initial smooth scroll settles. Correct the outer viewport
+        // once without extending this window on each event.
+        settle = setTimeout(() => {
+          if (disposed || root.current !== container) return;
+          locateTask(container, currentId, undefined, true);
+          // Read final coordinates after the immediate nested scroll. The earlier
+          // projection is useful for animation but may differ from native clipping.
+          const row = [...container.querySelectorAll<HTMLElement>('[data-agent-fleet] [data-flow-row]')]
+            .find(item => item.dataset.flowRow === currentId);
+          const summary = row?.closest('.monitor-agent-card')?.querySelector('.monitor-agent-top');
+          if (summary && row && row.closest('details')?.open) {
+            revealMonitor(container, summary.getBoundingClientRect().top, row.getBoundingClientRect().bottom, 'instant');
+          }
+          revealed.current = request;
+          moving.current = [];
+        }, Math.max(0, revealWindow.current.until - performance.now()));
+      }
       // Observe the actual scrolling boxes, not just the outer window. An
       // occluded Electron window may withhold animation frames indefinitely.
       const heights = new Map<Element,number>();
@@ -143,7 +165,7 @@ function useTracking(root: RefObject<HTMLDivElement>, tasks: MonitorTask[], agen
     };
     // On initial mount the parent's host ref attaches after child layout effects.
     if (root.current) position(); else queueMicrotask(position);
-    return () => { disposed = true; resize?.disconnect(); stopMotion(); };
+    return () => { disposed = true; clearTimeout(settle); resize?.disconnect(); stopMotion(); };
   }, [root, currentId, currentAgent, following, filter, request, layout, overrides]);
 
   function pause() {
@@ -152,7 +174,7 @@ function useTracking(root: RefObject<HTMLDivElement>, tasks: MonitorTask[], agen
     // Cancel only on manual input, not effect cleanup: late model telemetry
     // can regroup the rail while the one-time page reveal is still settling.
     const pane = root.current.closest<HTMLElement>('.run-monitor-scroll');
-    if (pane && revealed.current === request) {
+    if (pane && (revealed.current === request || revealWindow.current?.request === request)) {
       const host = pane.scrollHeight > pane.clientHeight + 1 ? pane : document.scrollingElement;
       if (host) host.scrollTo({ top: host.scrollTop, behavior: 'instant' });
     }
