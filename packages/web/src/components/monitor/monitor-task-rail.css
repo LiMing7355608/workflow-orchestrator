@@ -56,12 +56,40 @@
 }
 /* Each per-Agent subsequence keeps its own viewport, with the same current ID as the central rail. */
 .monitor-agents .monitor-agent-jobs[data-agent-chain] {
-  max-height: clamp(10rem, 28vh, 17rem);
+  --agent-job-row-height: 2.2rem;
+  box-sizing: border-box;
+  max-height: calc(4 * var(--agent-job-row-height));
+  border-top: 0;
+  padding-block: 0;
   overflow: hidden auto;
   overscroll-behavior-y: contain;
   overflow-anchor: none;
   scrollbar-width: thin;
   scrollbar-color: #ccd6e5 transparent;
+}
+.monitor-agent-disclosure { border-top: 1px solid var(--monitor-line); }
+.monitor-agent-disclosure > summary, .monitor-agent-tools {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .4rem;
+  font-size: .68rem; color: var(--monitor-muted);
+}
+.monitor-agent-tools { justify-content: flex-end; }
+.monitor-agents .monitor-section-heading { flex-wrap: wrap; }
+.monitor-agent-disclosure > summary {
+  min-height: 1.8rem; padding-inline: .68rem; cursor: pointer; list-style: none;
+}
+.monitor-agent-disclosure > summary::-webkit-details-marker { display: none; }
+.monitor-agent-disclosure > summary svg { width: .82rem; height: .82rem; flex: none; }
+.monitor-agent-disclosure[open] > summary svg { transform: rotate(90deg); }
+.monitor-agent-disclosure > summary b { font-weight: 650; font-variant-numeric: tabular-nums; }
+.monitor-agent-scroll-hint { display: none; margin-inline-start: auto; }
+.monitor-agent-disclosure[open] .monitor-agent-scroll-hint { display: inline; }
+.monitor-agent-disclosure > summary:hover, .monitor-agent-fold-all:hover { color: var(--color-accent); }
+.monitor-agent-fold-all { padding: .25rem .35rem; border-radius: .4rem; }
+.monitor-agent-disclosure > summary:focus-visible,
+.monitor-agent-jobs[data-agent-chain]:focus-visible { outline-offset: -2px; }
+.monitor-agents [data-agent-chain] .monitor-agent-job-row {
+  box-sizing: border-box;
+  height: var(--agent-job-row-height);
 }
 .monitor-agents .monitor-agent-job-row[data-state=running] {
   background: linear-gradient(100deg, #f0f5ff, #fbfcff);

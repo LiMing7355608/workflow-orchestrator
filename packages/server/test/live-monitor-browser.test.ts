@@ -282,6 +282,50 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
       el.innerText.includes('流程可以继续，但上线前有一项修订') && el.innerText.includes('把浏览器联调地址写进规范') &&
       el.innerText.includes('为验收增加错误反馈示例') && el.innerText.includes('Sample task') && !el.innerText.includes('"nodeIds"'))`));
     console.log('CLIENT_REVIEW_CARD_OK scoped findings, next steps and no JSON keys');
+
+    // Long histories stay in a four-row native scroll area; folding does not drop any task.
+    const compactId = 'run-compact-agent-rail';
+    const compactTasks = Array.from({length: 10}, (_, index) => ({
+      id: 'compact-' + index, title: '集群任务 ' + (index + 1), description: '',
+      agentId: index === 9 ? 'opencode' : 'codex', type: 'implement' as const,
+      dependsOn: [], attempts: 0, maxAttempts: 1, files: [],
+    }));
+    await store.emit({type:'run.created', at, runId:compactId, run:{
+      id:compactId, title:'四行任务窗', goal:'隔离验收', summary:'', workspaceRoot:root,
+      specVersion:'v1', stage:'execute', createdAt:at,
+      nodeOrder:compactTasks.map(task=>task.id), nodes:Object.fromEntries(compactTasks.map(task=>[task.id,task])),
+    }});
+    const firstJobs = '.monitor-agent-jobs:has([data-flow-row="task:compact-8"])';
+    await cdp('Page.navigate',{url:base+'/runs/'+compactId+'?view=monitor'});
+    await until(() => evaluate<boolean>(`!!document.querySelector(${JSON.stringify(firstJobs)})`));
+    for (const width of [1536, 710]) {
+      await cdp('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+      await until(() => evaluate<boolean>(`(() => {
+        const list = document.querySelector(${JSON.stringify(firstJobs)});
+        if(innerWidth!==${width})return false;
+        return list.children.length===9 && list.scrollHeight>list.clientHeight &&
+          Math.abs(list.clientHeight-4*list.firstElementChild.getBoundingClientRect().height)<=1 &&
+          document.documentElement.scrollWidth<=innerWidth+2;
+      })()`));
+    }
+    await evaluate(`document.querySelector(${JSON.stringify(firstJobs)}).closest('details').querySelector('summary').click()`);
+    await until(() => evaluate<boolean>(`!document.querySelector(${JSON.stringify(firstJobs)}).closest('details').open`));
+    expect(await evaluate<boolean>(`!!document.querySelector('.monitor-task[data-flow-row="task:compact-8"]')`)).toBe(true);
+    await evaluate(`document.querySelector('.monitor-agent-fold-all').click()`);
+    await until(() => evaluate<boolean>(`!document.querySelector('.monitor-agent-disclosure[open]')`));
+    await evaluate(`document.querySelector('.monitor-agent-fold-all').click()`);
+    await until(() => evaluate<boolean>(`document.querySelectorAll('.monitor-agent-disclosure[open]').length===2`));
+    await store.emit({type:'node.started',at:ago(1),runId:compactId,nodeId:'compact-8'});
+    await until(() => evaluate<boolean>(`(() => {
+      const list=document.querySelector(${JSON.stringify(firstJobs)});
+      const active=list.querySelector('[aria-current=step]');
+      return active?.dataset.flowRow==='task:compact-8' && list.scrollTop>0 &&
+        active.getBoundingClientRect().bottom<=list.getBoundingClientRect().bottom+1;
+    })()`));
+    await evaluate(`document.querySelector(${JSON.stringify(firstJobs)}).querySelector('[data-flow-row="task:compact-8"]').click()`);
+    await until(() => evaluate<boolean>(`!!document.querySelector('[aria-label="关闭节点详情"]')`));
+    console.log('AGENT_COMPACT_LIST_OK four rows, fold/reopen, active task follow, and details');
+
     if (process.env.WORKFLOW_ATLAS_PREVIEW) {
       const preview = { id:previewId, title:'设备借用审批', summary:'演示样例：同一设备在同一时段不重复批准', goal:'展示协作与证据', workspaceRoot:root,
         specVersion:'v1', stage:'execute' as const, createdAt:ago(37), artifactGate:'nonempty-files-v1' as const, nodeOrder:demoAgents.map((_,i)=>'task-'+i),
