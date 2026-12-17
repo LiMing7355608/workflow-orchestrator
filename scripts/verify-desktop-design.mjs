@@ -78,7 +78,7 @@ if(process.argv[3]==='run-preview-live'){
     }
     await writeFile(join(site,'index.html'),liveFullstack?liveHtml.replace('<script ','<script type="module" '):liveHtml,'utf8');
     await writeFile(join(site,'counter.js'),liveFullstack?
-      'document.querySelector("#increment").onclick=async()=>{const r=await fetch("/api/counter");if(r.ok)document.querySelector("#count").value=String((await r.json()).count);};':
+      'document.documentElement.dataset.fixture="ready";document.querySelector("#increment").onclick=async()=>{const o=document.querySelector("#count");o.dataset.clicked="1";try{const r=await fetch("/api/counter");o.dataset.response=String(r.status);if(r.ok)o.value=String((await r.json()).count);}catch(e){o.dataset.response=e.message;}};':
       'let value=0; document.querySelector("#increment").onclick=()=>document.querySelector("#count").value=String(++value);','utf8');
     // Use the production writer so the test obeys the exact classic ZIP profile.
     const {writeProjectZip}=await import('../packages/server/src/project-zip.ts');
@@ -353,7 +353,8 @@ if (process.argv.includes('pm-only') || isPmTrial) {
   await writeFile(join(data,'agent-settings.json'),JSON.stringify({enabled:{qwen:true}}));
 }
 
-const e = spawn(exe, ['--user-data-dir=' + profile, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1'], {
+const e = spawn(exe, ['--user-data-dir=' + profile, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
+  ...(process.argv[3]==='run-preview-live' ? ['--disable-backgrounding-occluded-windows'] : [])], {
   cwd: dirname(exe), windowsHide: true, stdio: 'ignore',
   env: {...process.env, AGENT_DATA_DIR:data, AGENT_TARGET_DIR:project, AGENT_RUNNER:'mock', AGENT_WORKSPACE:process.env.WORKFLOW_READONLY_MEETING_ONLY === '1' ? 'git' : 'temp'}
 });
@@ -464,6 +465,8 @@ try {
     browserServer=undefined;
     console.log('DESKTOP_PM_DIALOGUE_OK 1360/920px; Agent history stays read-only; monitor and node links route to PM');
   } else if (process.argv[3]==='run-preview-live') {
+    await cdp('Page.bringToFront');
+    await cdp('Emulation.setFocusEmulationEnabled',{enabled:true});
     const route=base+'/api/runs/'+liveRun+'/app-runtime';
     const status=async()=>{const response=await fetch(route); assert.equal(response.status,200,await response.clone().text()); return response.json();};
     const state=async(name,timeout)=>until(async()=>{const result=await status(); assert(!(name==='running'&&result.state==='failed'),JSON.stringify(result)); return result.state===name&&result;},'runtime did not become '+name,timeout);
@@ -479,8 +482,14 @@ try {
         assert.match(html,/assets\/.+\.js/,'desktop did not serve a real Vite build');
         assert.deepEqual(await(await fetch(new URL('api/counter',url))).json(),{count:1},'FastAPI was not alive');
       }else assert.equal(html,liveHtml,'preview did not serve the pinned ZIP contents');
-      await until(()=>evaluate('document.querySelector('+JSON.stringify(frame)+')?.src === '+JSON.stringify(session.url)),
-        'desktop did not load verified session URL');
+      await cdp('Page.bringToFront');
+      try {
+        await until(()=>evaluate('document.querySelector('+JSON.stringify(frame)+')?.src === '+JSON.stringify(session.url)),
+          'desktop did not load verified session URL');
+      } catch(error) {
+        const receipt=await evaluate('JSON.stringify({hidden:document.hidden, state:document.querySelector("[data-app-state]")?.dataset.appState, url:document.querySelector("iframe[data-live-preview]")?.src})');
+        throw Error(error.message+' '+receipt);
+      }
       await until(()=>evaluate('document.querySelector('+JSON.stringify(frame)+')?.contentDocument===null'),
         'preview origin not separated');
     };
@@ -492,75 +501,92 @@ try {
       const {executionContextId}=await cdp('Page.createIsolatedWorld',{frameId,worldName:'test-application'});
       const inside=async(expression)=>(await cdp('Runtime.evaluate',{expression,contextId:executionContextId,returnByValue:true})).result.value;
       await until(()=>inside('document.querySelector("#count")?.value==="0"'),'counter did not start at 0');
-      // Dispatch an actual pointer event through Electron to the linked page.
-      await evaluate('document.querySelector('+JSON.stringify(frame)+').scrollIntoView({block:"start"})');
+      if(liveFullstack) await until(()=>inside('document.documentElement.dataset.fixture==="ready"'),'Vite module script did not run in iframe');
+      // Dispatch an actual pointer event only after the target is exposed through
+      // the scroll container, not during a CSS smooth scroll animation.
+      await evaluate('document.querySelector('+JSON.stringify(frame)+').scrollIntoView({block:"center",behavior:"instant"})');
       const point=await inside('(()=>{const r=document.querySelector("#increment").getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()');
       const offset=await evaluate('(()=>{const f=document.querySelector('+JSON.stringify(frame)+'),r=f.getBoundingClientRect();return [r.x+f.clientLeft,r.y+f.clientTop]})()');
       const [x,y]=point.map((v,i)=>v+offset[i]);
+      await until(()=>evaluate('document.elementFromPoint('+x+','+y+')?.matches('+JSON.stringify(frame)+')'),'iframe target not exposed for native pointer');
       await cdp('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',clickCount:1});
       await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});
-      await until(()=>inside('document.querySelector("#count")?.value==="1"'),'native pointer event did not run the delivered JavaScript');
+      try {
+        await until(()=>inside('document.querySelector("#count")?.value==="1"'),'native pointer event did not run the delivered JavaScript');
+      } catch(error) {
+        const receipt=await inside('JSON.stringify({clicked:document.querySelector("#count")?.dataset.clicked,response:document.querySelector("#count")?.dataset.response})');
+        throw Error(error.message+' '+receipt);
+      }
     };
     const gone=async(url)=>await until(async()=>{try{await fetch(url);return false;}catch{return true;}},'prior preview listener still active');
-    await viewport(1160,820);
-    await cdp('Page.navigate',{url:base+'/preview?runId='+liveRun});
-    await until(()=>has(start),'real fixture did not become launchable');
-    const draft=await state('idle');
-    assert.equal(draft.kind,liveFullstack?'fullstack':'static'); assert.equal(draft.commit,liveCommit);
-    assert.equal(draft.revision,liveRevision); assert.deepEqual(draft.blockers,[]); await noFrame();
-    const expectDiagnostics=process.env.WORKFLOW_RUNTIME_EXPECT_DIAGNOSTICS==='1';
-    if(expectDiagnostics || draft.environment){
-      assert(draft.environment,'candidate did not report real environment diagnostics');
-      assert.match(draft.environment.platform,/^win(dows|32)$/i);
-      const tools=liveFullstack?['node','npm','python']:['static'];
-      assert.deepEqual(draft.environment.tools.map(({id})=>id).sort(),tools.slice().sort());
-      for(const tool of draft.environment.tools){
-        assert.equal(tool.status,'ready');
-        const rendered='[aria-label="本机环境探测"] [data-tool="'+tool.id+'"][data-tool-state="ready"]';
-        await until(()=>has(rendered),'detected tool not presented in desktop UI: '+tool.id);
-        if(tool.id!=='static') {
-          assert.match(tool.version,/^\d+\.\d+\.\d+$/);
-          assert(await evaluate('document.querySelector('+JSON.stringify(rendered+' code')+')?.textContent === '+JSON.stringify(tool.version)),
-            'desktop did not show verified version of '+tool.id);
+    try {
+      await viewport(1160,820);
+      await cdp('Page.navigate',{url:base+'/preview?runId='+liveRun});
+      await until(()=>has(start),'real fixture did not become launchable');
+      const draft=await state('idle');
+      assert.equal(draft.kind,liveFullstack?'fullstack':'static'); assert.equal(draft.commit,liveCommit);
+      assert.equal(draft.revision,liveRevision); assert.deepEqual(draft.blockers,[]); await noFrame();
+      const expectDiagnostics=process.env.WORKFLOW_RUNTIME_EXPECT_DIAGNOSTICS==='1';
+      if(expectDiagnostics || draft.environment){
+        assert(draft.environment,'candidate did not report real environment diagnostics');
+        assert.match(draft.environment.platform,/^win(dows|32)$/i);
+        const tools=liveFullstack?['node','npm','python']:['static'];
+        assert.deepEqual(draft.environment.tools.map(({id})=>id).sort(),tools.slice().sort());
+        for(const tool of draft.environment.tools){
+          assert.equal(tool.status,'ready');
+          const rendered='[aria-label="本机环境探测"] [data-tool="'+tool.id+'"][data-tool-state="ready"]';
+          await until(()=>has(rendered),'detected tool not presented in desktop UI: '+tool.id);
+          if(tool.id!=='static') {
+            assert.match(tool.version,/^\d+\.\d+\.\d+$/);
+            assert(await evaluate('document.querySelector('+JSON.stringify(rendered+' code')+')?.textContent === '+JSON.stringify(tool.version)),
+              'desktop did not show verified version of '+tool.id);
+          }
         }
+        const stage='[aria-label="运行检查阶段"] li';
+        assert.deepEqual(await evaluate('[...document.querySelectorAll('+JSON.stringify(stage)+')].map(x=>x.dataset.stage)'),['ready','waiting','waiting']);
+        console.log('DESKTOP_RUNTIME_ENV_OK',draft.environment.platform,JSON.stringify(draft.environment.tools.map(({id,version,status})=>({id,version,status}))));
       }
-      const stage='[aria-label="运行检查阶段"] li';
-      assert.deepEqual(await evaluate('[...document.querySelectorAll('+JSON.stringify(stage)+')].map(x=>x.dataset.stage)'),['ready','waiting','waiting']);
-      console.log('DESKTOP_RUNTIME_ENV_OK',draft.environment.platform,JSON.stringify(draft.environment.tools.map(({id,version,status})=>({id,version,status}))));
-    }
-    assert(await click(start));
-    await until(()=>has(confirm),'explicit start consent dialog missing');
-    await state('idle'); await noFrame();
-    assert(await click(confirm));
-    const first=await state('running',liveFullstack?360_000:18_000);
-    await openReal(first);
-    await until(()=>has('[data-preview-console] [data-stream]'),'launch log not rendered in desktop');
-    await verifyClick(first.url);
-    if(expectDiagnostics || draft.environment){
-      const stage='[aria-label="运行检查阶段"] li';
-      assert.deepEqual(await evaluate('[...document.querySelectorAll('+JSON.stringify(stage)+')].map(x=>x.dataset.stage)'),['ready','ready','ready']);
-    }
-    await viewport(920,720);
-    assert(await noOverflow(),'desktop preview overflows at 920px');
-    let final=first;
-    if(!liveFullstack){
-      assert(await click(restart));
-      await until(()=>has(confirm),'explicit restart consent dialog missing');
+      assert(await click(start));
+      await until(()=>has(confirm),'explicit start consent dialog missing');
+      await state('idle'); await noFrame();
       assert(await click(confirm));
-      const second=await until(async()=>{const s=await status();return s.state==='running'&&s.sessionId!==first.sessionId&&s;},'restart did not create a fresh session');
-      await openReal(second);
-      await gone(first.url);
-      await verifyClick(second.url);
-      final=second;
-    }else if(process.argv[4]){
-      const pic=await cdp('Page.captureScreenshot',{format:'jpeg',quality:85});
-      await writeFile(process.argv[4],Buffer.from(pic.data,'base64'));
+      const first=await state('running',liveFullstack?360_000:18_000);
+      await openReal(first);
+      await until(()=>has('[data-preview-console] [data-stream]'),'launch log not rendered in desktop');
+      await verifyClick(first.url);
+      if(expectDiagnostics || draft.environment){
+        const stage='[aria-label="运行检查阶段"] li';
+        assert.deepEqual(await evaluate('[...document.querySelectorAll('+JSON.stringify(stage)+')].map(x=>x.dataset.stage)'),['ready','ready','ready']);
+      }
+      await viewport(920,720);
+      assert(await noOverflow(),'desktop preview overflows at 920px');
+      let final=first;
+      if(!liveFullstack){
+        assert(await click(restart));
+        await until(()=>has(confirm),'explicit restart consent dialog missing');
+        assert(await click(confirm));
+        const second=await until(async()=>{const s=await status();return s.state==='running'&&s.sessionId!==first.sessionId&&s;},'restart did not create a fresh session');
+        await openReal(second);
+        await gone(first.url);
+        await verifyClick(second.url);
+        final=second;
+      }else if(process.argv[4]){
+        const pic=await cdp('Page.captureScreenshot',{format:'jpeg',quality:85});
+        await writeFile(process.argv[4],Buffer.from(pic.data,'base64'));
+      }
+      assert(await click(stop));
+      await state('stopped');
+      await until(async()=>!await has(frame),'iframe remained mounted after stop');
+      await gone(final.url);
+      assert.deepEqual(errors,[]);
+    } finally {
+      // Stop the fixture before closing Electron even if an assertion fails.
+      const current=await status().catch(()=>undefined);
+      if(current?.sessionId && ['starting','running','stopping'].includes(current.state)){
+        await fetch(route+'/stop',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({sessionId:current.sessionId}),signal:AbortSignal.timeout(20_000)}).catch(()=>{});
+      }
     }
-    assert(await click(stop));
-    await state('stopped');
-    await until(async()=>!await has(frame),'iframe remained mounted after stop');
-    await gone(final.url);
-    assert.deepEqual(errors,[]);
     await cdp('Page.close');
     await until(()=>e.exitCode!==null,'isolated desktop did not exit normally');
     browserServer=undefined;
