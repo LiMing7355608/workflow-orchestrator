@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { LopProfessionalProp, lopProfessionalFace, type LopProfession } from './LopProfession';
+import { lopProfessionalFace, type LopProfession } from './LopProfession';
 import './agent-mood.css';
 
 export type LopMood = 'idle' | 'queued' | 'running' | 'parallel' | 'reviewing' | 'checking' | 'waiting' | 'pending' |
@@ -80,7 +80,6 @@ export function AgentMood({ state, companion = false, personality = companion ? 
       <ellipse cx="8" cy="19" rx="2.05" ry="1.7" />
       <ellipse cx="20" cy="19" rx="2.05" ry="1.7" />
     </g>}
-    {profession && <LopProfessionalProp role={profession} />}
     <g className="agent-mood-eyes">
       {professionalFace ? <path d={professionalFace.eyes} strokeWidth="1.85" /> : <LopEyes state={state} personality={personality} />}
     </g>

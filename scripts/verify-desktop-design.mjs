@@ -620,10 +620,14 @@ try {
     await cdp('Page.addScriptToEvaluateOnNewDocument',{source});
     const inspect=()=>evaluate('(()=>{const inside=document.querySelector(".meeting-side[aria-label=\\"成员与工作状态\\"]");'+
       'return [...inside.querySelectorAll(".meeting-member")].map(card=>{const svg=card.querySelector(".agent-mood"), outline=svg?.querySelector(":scope > path"),'+
-      'r=svg?.getBoundingClientRect(), s=svg&&getComputedStyle(svg);return {mood:svg?.dataset.mood,profession:svg?.dataset.lopRole,prop:svg?.querySelector(".lop-role-prop")?.outerHTML,'+
+      'r=svg?.getBoundingClientRect(), s=svg&&getComputedStyle(svg), badge=card.querySelector(".meeting-lop-profession-badge"), b=badge?.getBoundingClientRect(),'+
+      'button=card.querySelector(".meeting-member-button")?.getBoundingClientRect(), title=card.querySelector(".meeting-member-button strong")?.getBoundingClientRect();'+
+      'return {mood:svg?.dataset.mood,profession:svg?.dataset.lopRole,prop:badge?.querySelector(".lop-role-prop")?.outerHTML,'+
+      'forehead:!!svg?.querySelector(".lop-role-prop"),external:!!badge&&badge.parentElement===svg?.parentElement&&!svg.contains(badge),'+
+      'badgeGap:b&&r?b.left-r.right:null,insideButton:!!(r&&button&&title&&r.left>=title.right-1&&r.top>=button.top-1&&r.bottom<=button.bottom+1&&(!b||(b.right<=button.right+1&&b.top>=button.top-1&&b.bottom<=button.bottom+1))),'+
       'face:[".agent-mood-eyes",".lop-mouth",".lop-cheeks"].map(x=>svg?.querySelector(x)?.outerHTML).join("|"),'+
       'outline:outline?.getAttribute("d"),viewBox:svg?.getAttribute("viewBox"),geometry:r&&[r.width,r.height],outer:[s?.transform,s?.rotate,s?.scale],'+
-      'outlineTransform:outline&&getComputedStyle(outline).transform,animated:svg?.getAnimations().length,parts:svg?.getAnimations({subtree:true}).length,brows:!!svg?.querySelector("[class*=brow],[data-brow]"),text:card.innerText}})})()');
+      'outlineTransform:outline&&getComputedStyle(outline).transform,animated:svg?.getAnimations().length,parts:(svg?.getAnimations({subtree:true}).length??0)+(badge?.getAnimations({subtree:true}).length??0),brows:!!svg?.querySelector("[class*=brow],[data-brow]"),text:card.innerText}})})()');
     await viewport(1360,850);
     await cdp('Page.navigate',{url:base+'/meetings/'+room.id+'?tab=roles'});
     await until(()=>has('.meeting-member .agent-mood[data-mood=queued]'),'meeting roster did not receive queued fixture');
@@ -638,7 +642,8 @@ try {
     assert(normal.slice(7).every(x=>!x.profession && !x.prop),'unrecognized roles must not be assigned a profession');
     const originalOutline='M14 3Q12.8 1 11 3Q6.6 1.9 6.4 6Q2.2 6.7 3.2 10.9Q.9 14 3.5 17Q4.3 17.2 5.9 19Q8.6 22.9 12 20Q14 18.4 16 20Q19.4 22.9 22.1 19Q23.7 17.2 24.5 17Q27.1 14 24.8 10.9Q25.8 6.7 21.6 6Q21.4 1.9 17 3Q15.2 1 14 3Z';
     const verifyGeometry=(rows)=>assert(rows.every(x=>x.outline===originalOutline&&x.viewBox==='0 0 28 24'&&
-      x.geometry.every((v,i)=>v>0&&Math.abs(v-normal[0].geometry[i])<.3)&&x.outer.every(v=>v==='none')&&x.outlineTransform==='none'&&!x.animated&&!x.brows),JSON.stringify(rows));
+      x.geometry.every((v,i)=>v>=28&&v<=48&&Math.abs(v-rows[0].geometry[i])<.3)&&x.outer.every(v=>v==='none')&&x.outlineTransform==='none'&&!x.animated&&!x.brows&&
+      !x.forehead&&x.insideButton&&(!x.profession||(x.external&&x.badgeGap>=1))),JSON.stringify(rows));
     verifyGeometry(normal);
     assert(specialist.every(x=>x.text.includes('已返回')));
     assert(normal[7].text.includes('等待模型名额')&&normal[8].text.includes('调用失败'));
@@ -652,12 +657,13 @@ try {
     // CDP media changes settle on the next renderer frame; inspect the rule
     // itself, not just whether a one-shot animation happened to expire.
     await until(()=>evaluate('matchMedia("(prefers-reduced-motion: reduce)").matches && '+
-      'Array.from(document.querySelectorAll(".meeting-member .agent-mood *")).every(el=>getComputedStyle(el).animationName==="none")'),
+      'Array.from(document.querySelectorAll(".meeting-member .agent-mood *, .meeting-member .meeting-lop-profession-badge *")).every(el=>getComputedStyle(el).animationName==="none")'),
       'the reduced-motion media rule did not disable facial animation');
     // Wait for Chromium to discard already-canceled animation objects as well.
     const reduced=await until(async()=>{const rows=await inspect(); return rows.every(x=>x.parts===0) && rows;},
       'canceled Lop animations lingered in the renderer');
     verifyGeometry(reduced);
+    assert(normal[0].geometry[0]-reduced[0].geometry[0]>=4,'Lop did not scale visibly with the window');
     assert.deepEqual(reduced.map(x=>[x.face,x.prop]),normal.map(x=>[x.face,x.prop]),'reduced motion removed professional drawings or facial distinctions');
     assert(reduced.every(x=>x.parts===0),'reduced motion still plays Lop face animation');
     assert(await noOverflow(),'compact roster caused whole-page horizontal overflow');
@@ -665,6 +671,9 @@ try {
     await until(()=>has('.meeting-member .agent-mood[data-lop-role=risk][data-mood=reviewing]'),'professional risk review did not follow its current call');
     const working=(await inspect()).filter(x=>x.profession);
     assert.deepEqual(working.map(x=>x.profession),['host',...specialist.slice(1).map(x=>x.profession).reverse()]);
+    verifyGeometry(working);
+    assert(working.every(x=>x.geometry.every((v,i)=>Math.abs(v-reduced[0].geometry[i])<.3)),
+      'changing the role state shifted the avatar size at the same window width');
     assert(working.every(x=>['running','reviewing'].includes(x.mood)&&x.parts===0),'reduced motion does not freeze active professional status');
     for (const current of working) {
       const prior=specialist.find(x=>x.profession===current.profession);
@@ -674,7 +683,8 @@ try {
     await cdp('Page.close');
     await until(()=>e.exitCode!==null,'isolated desktop did not exit normally');
     browserServer=undefined;
-    console.log('DESKTOP_LOP_EXPRESSIONS_OK seven completed professional faces, live role transitions and neutral fallback, unchanged silhouette, 1360/920px, reduced motion');
+    console.log('DESKTOP_LOP_AVATAR_SIZE',normal[0].geometry[0],reduced[0].geometry[0]);
+    console.log('DESKTOP_LOP_EXPRESSIONS_OK seven professional faces, separate non-overlapping badges, responsive sizes at 1360/920px, fixed silhouette across status, reduced motion');
   } else if (process.argv.includes('lop-motion')) {
     const rail='.collaboration-progress[role=progressbar][aria-label="已完成任务"]';
     await viewport(1160,820);

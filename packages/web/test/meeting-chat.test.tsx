@@ -84,6 +84,8 @@ describe('会议工作区', () => {
       expect(output.match(/>已返回</g)).toHaveLength(3);
       for (const job of ['host', 'engineering', 'verification']) expect(output).toContain('data-lop-role="' + job + '"');
       expect(output.match(/class="lop-role-prop"/g)).toHaveLength(3);
+      expect(output.match(/<\/svg><svg class="meeting-lop-profession-badge"/g)).toHaveLength(3);
+      expect(output.match(/class="meeting-lop-avatar"/g)).toHaveLength(3);
     }
     const adjudication = render([calls[0]!, { ...calls[1]!, status: 'failed' }, { ...calls[2]!, skipped: true }], true);
     expect(adjudication).toMatch(/data-mood="waiting"[\s\S]*?>等待裁决</);

@@ -5,7 +5,7 @@ import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
 import { modelLabel } from '../agents/AgentModelField';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { AgentMood } from '../agents/AgentMood';
-import { meetingLopProfession } from '../agents/LopProfession';
+import { LopProfessionalBadge, meetingLopProfession } from '../agents/LopProfession';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
@@ -54,6 +54,7 @@ export function MeetingMembers({ room, agents, intervals, selected, onSelect, st
         if (before < 0 || after > 0) list.scrollLeft += before < 0 ? Math.floor(before) : Math.ceil(after);
       }}>
       {[host, ...room.roles].map((role, index) => {
+        const profession = meetingLopProfession(role.name, index === 0);
         const voice: MeetingSpeaker = index === 0 ? 'host' : `role:${role.name}`;
         const calls = intervals.filter((entry) => index === 0 ? isMeetingHost(entry) : !isMeetingHost(entry) && entry.lane === role.name);
         const call = calls.find(entry => pending.includes(entry) && !entry.queue) ?? calls.find(entry => pending.includes(entry)) ?? calls[0];
@@ -75,12 +76,15 @@ export function MeetingMembers({ room, agents, intervals, selected, onSelect, st
           <button type="button" className="meeting-member-button" aria-pressed={selected === voice} onClick={() => onSelect(selected === voice ? null : voice)}>
             <AgentAvatar agentId={call?.agentId ?? role.agentId} src={call?.agentLogo ?? (call && call.agentId !== role.agentId ? undefined : profile?.logo)} label={call?.agentLabel ?? profile?.label ?? role.name} />
             <span className="min-w-0 flex-1">
-              <strong className="block truncate text-xs text-ink" title={role.name}>{role.name}</strong>
+              <strong className="line-clamp-2 break-words text-xs leading-tight text-ink" title={role.name}>{role.name}</strong>
               <span className="block truncate text-[11px] text-muted" title={call?.agentLabel ?? profile?.label ?? role.agentId}>
                 {call?.agentLabel ?? profile?.label ?? (role.agentId || '待分配客户端')}
               </span>
             </span>
-            <AgentMood state={state.mood} profession={meetingLopProfession(role.name, index === 0)} />
+            <span className="meeting-lop-avatar" aria-hidden="true">
+              <AgentMood state={state.mood} profession={profession} />
+              {profession && <LopProfessionalBadge role={profession} />}
+            </span>
           </button>
           <div className="meeting-member-body space-y-1.5 px-2.5 pb-2">
             {model && <p className="truncate text-[11px] text-muted" title={model}>{modelLabel(model)}</p>}

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { AgentMood } from '../src/components/agents/AgentMood';
-import { lopProfessionalFace, meetingLopProfession } from '../src/components/agents/LopProfession';
+import { LopProfessionalBadge, lopProfessionalFace, meetingLopProfession } from '../src/components/agents/LopProfession';
 
 const professions = [
   ['主持人', 'host'], ['产品策略负责人', 'product'], ['桌面交互设计负责人', 'design'], ['桌面客户端技术负责人', 'engineering'],
@@ -30,7 +30,10 @@ describe('会议 Lop 的职业与实时状态', () => {
       }
       const render = (state: 'running' | 'completed') => renderToStaticMarkup(<AgentMood state={state} profession={job} />);
       expect(render('running')).toContain('data-lop-role="' + job + '"');
-      expect(render('completed')).toContain('class="lop-role-prop"');
+      expect(render('completed')).not.toContain('class="lop-role-prop"');
+      const badge = renderToStaticMarkup(<LopProfessionalBadge role={job} />);
+      expect(badge).toContain('class="meeting-lop-profession-badge"');
+      expect(badge).toContain('data-lop-profession="' + job + '"');
       expect(render('completed')).not.toContain('data-arrival=');
       expect(render('running').match(/<path d="([^"]+)"/)?.[1]).toBe(render('completed').match(/<path d="([^"]+)"/)?.[1]);
     }

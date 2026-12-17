@@ -25,7 +25,7 @@ export function meetingLopProfession(name: string, isHost: boolean): LopProfessi
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-// Inside the original silhouette, above the expression. Shapes still differ in monochrome.
+// Standalone badge artwork stays legible even in monochrome.
 const props = {
   host: 'M11 5.35h6v2.7h-3l-1.7 1.15V8.05H11z',
   product: 'M14 4.6l3 2.2-3 2.2-3-2.2zM14 6.8h.01',
@@ -55,6 +55,9 @@ export function lopProfessionalFace(role: LopProfession | undefined, mood: LopMo
   return mood === 'completed' ? { eyes: returnedEyes, mouth: returnedMouth } : { eyes: workingEyes, mouth: workingMouth };
 }
 
-export function LopProfessionalProp({ role }: { role: LopProfession }) {
-  return <path className="lop-role-prop" strokeWidth="1.18" d={props[role]} />;
+export function LopProfessionalBadge({ role }: { role: LopProfession }) {
+  return <svg className="meeting-lop-profession-badge" data-lop-profession={role} viewBox="8.3 2.5 11.4 9.2"
+    aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+    <path className="lop-role-prop" strokeWidth="1.18" d={props[role]} />
+  </svg>;
 }
