@@ -1,14 +1,47 @@
-.workspace-loading-mark {
-  display:grid; place-items:center;
+.workspace-loading {
+  display:grid; place-items:center; min-block-size:16rem; padding:1rem;
+  color:var(--color-ink);
 }
-.workspace-loading-mark > img { grid-area:1 / 1; }
-.workspace-loading-mark > img:last-child { transform-origin:50% 80%; translate:0 1px; }
+.workspace-loading-card {
+  display:grid; grid-template-columns:auto minmax(0,1fr); gap:.95rem; align-items:center;
+  inline-size:min(100%,22rem); padding:1rem 1.15rem;
+  border:1px solid var(--color-line); border-radius:1rem;
+  background:linear-gradient(135deg,var(--color-subtle),var(--color-surface) 72%);
+  box-shadow:0 7px 24px #2544750d;
+}
+.workspace-loading-mark {
+  display:grid; grid-template:3.25rem / 3.25rem; place-items:center;
+  border-radius:50%; background:var(--color-surface); color:var(--color-accent);
+}
+.workspace-loading-mark > * { grid-area:1 / 1; }
+.workspace-loading-orbit { inline-size:100%; block-size:100%; }
+.workspace-loading-mark .agent-mood {
+  inline-size:2rem; block-size:2rem; color:inherit;
+}
+.workspace-loading-mark .agent-mood > path:first-child,.workspace-loading-mark .lop-paws {
+  fill:var(--color-surface);
+}
+.workspace-loading-copy { display:grid; gap:.38rem; min-inline-size:0; }
+.workspace-loading-kicker {
+  font:600 .61rem/1.2 ui-monospace,monospace; letter-spacing:.16em; color:var(--color-muted);
+}
+.workspace-loading-label { font-size:.88rem; font-weight:600; overflow-wrap:anywhere; }
 @media (prefers-reduced-motion:no-preference) {
-  .workspace-loading-mark > img:last-child { animation:workspace-wake .62s ease-in-out; }
-  @keyframes workspace-wake {
-    0%,100% { transform:none; }
-    18% { transform:translateY(.7px) scale(1.02,.98); }
-    52% { transform:translateY(-2px) scale(.96,1.05); }
-    82% { transform:translateY(.35px) scale(1.01,.99); }
+  /* The orbit is the single fast cue; Lop breathes and blinks on a separate, quiet cycle. */
+  .workspace-loading-lop { animation:workspace-lop-breathe 3.8s ease-in-out infinite; }
+  .workspace-loading-lop .agent-mood[data-mood=running] { animation:none; }
+  .workspace-loading-lop .agent-mood[data-mood=running] .agent-mood-eyes { animation:workspace-lop-blink 3.8s ease-in-out infinite; }
+  @keyframes workspace-lop-breathe {
+    0%,28%,72%,100% { transform:none; }
+    51% { transform:translateY(-1.5px); }
   }
+  @keyframes workspace-lop-blink {
+    0%,54%,59%,100% { transform:none; }
+    56.5% { transform:scaleY(.18); }
+  }
+}
+@media (forced-colors:active) {
+  .workspace-loading-card,.workspace-loading-mark { background:Canvas; box-shadow:none; color:CanvasText; }
+  .workspace-loading-card { border-color:GrayText; }
+  .workspace-loading-mark .agent-mood > path:first-child,.workspace-loading-mark .lop-paws { fill:Canvas; }
 }

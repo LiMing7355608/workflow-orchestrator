@@ -4,6 +4,7 @@ import { latestRunningIndex, locateTask, useTaskChain } from './TaskChainSync';
 import type { AgentInterval } from '../../types/operations';
 import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
+import { useMonitorClock } from '../../lib/monitor-clock';
 import { formatDuration } from '../../lib/format';
 import { callLabel, callState, indexExecutionCalls, memberLabel, type MonitorAgent, type MonitorTask } from './monitor-data';
 import { MonitorStatus } from './MonitorStatus';
@@ -19,7 +20,7 @@ function monitorModel(raw?: string) {
 }
 
 export function MonitorAgents({ agents, coordinationCalls, selected, now, onTimeline, onOpen, onTask, onCall }: {
-  agents: MonitorAgent[]; coordinationCalls: AgentInterval[]; selected?: string; now: number;
+  agents: MonitorAgent[]; coordinationCalls: AgentInterval[]; selected?: string; now?: number;
   onTimeline?: (id: string) => void;
   onOpen: (agent: MonitorAgent) => void; onTask: (task: MonitorTask) => void; onCall: (call: AgentInterval) => void;
 }) {
@@ -144,15 +145,14 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onTime
             {allRows.map((row) => {
               const start = row.state === 'waiting' ? row.call?.queue?.queuedAt : row.call?.startedAt;
               const end = row.call?.finishedAt;
-              const elapsed = start && (end || row.state === 'running' || row.call?.queue)
-                ? formatDuration(Math.max(0, (end ? Date.parse(end) : now) - Date.parse(start))) : undefined;
               return <button type="button" className="monitor-agent-job-row" key={row.id} data-flow-row={row.id}
                 aria-current={sync?.currentId === row.id ? 'step' : undefined}
                 data-agent-current={focus === row || undefined}
                 data-state={row.state} data-brand={row.brand} onClick={row.onOpen} title={row.title}>
                 <span className="monitor-agent-job-name">{row.title}</span>
                 <span className="monitor-agent-job-meta">
-                  {elapsed ? <span className="monitor-agent-time"><Clock3 aria-hidden="true" />{elapsed}</span> : null}
+                  {start && (end || row.state === 'running' || row.call?.queue) &&
+                    <MonitorDuration start={start} end={end} now={now} visible={open} />}
                   <MonitorStatus state={row.state} label={row.statusLabel} />
                 </span>
                 <span className="monitor-port monitor-port-source" data-flow-start={row.id} aria-hidden="true" />
@@ -167,4 +167,11 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onTime
       {agents.length === 0 && <p className="monitor-empty">等待分派 Agent</p>}
     </div>
   </section>;
+}
+
+function MonitorDuration({ start, end, now, visible }: { start: string; end?: string; now?: number; visible: boolean }) {
+  const clock = useMonitorClock(visible && now === undefined && !end);
+  const elapsed = (end ? Date.parse(end) : now ?? clock) - Date.parse(start);
+  if (!Number.isFinite(elapsed)) return null;
+  return <span className="monitor-agent-time"><Clock3 aria-hidden="true" />{formatDuration(Math.max(0, elapsed))}</span>;
 }

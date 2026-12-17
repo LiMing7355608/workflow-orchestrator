@@ -164,7 +164,7 @@ if(process.argv.includes('decision-trace') || isPmTrial) {
   await writeFile(join(directory,'runs',decisionRun,'events.jsonl'),JSON.stringify(created)+'\n');
 }
 await writeFile(join(data,'events.jsonl'),[
- ...(process.argv.includes('quality-monitor') || isPmTrial ? fleetEvents : []),
+ ...(process.argv.includes('quality-monitor') || process.argv.includes('lop-motion') || isPmTrial ? fleetEvents : []),
  ...(process.argv.includes('after') ? [...archiveEvents,...comparisonEvents,...recoveryEvents] : []),
  {type:'run.created',at,runId:longId,run:{id:longId,title:'长链与跨层依赖验收',summary:'15 节点 · 30 条真实依赖',goal:'核验分层、主链和跨层依赖',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(layeredNodes),nodes:layeredNodes}},
  ...['step1','step2','step3','step4'].map(nodeId=>({type:'node.completed',at,runId:longId,nodeId})),
@@ -407,6 +407,86 @@ try {
     await until(()=>e.exitCode!==null,'isolated desktop did not exit normally');
     browserServer=undefined;
     console.log('DESKTOP_PM_DIALOGUE_OK 1360/920px; Agent history stays read-only; monitor and node links route to PM');
+  } else if (process.argv.includes('lop-motion')) {
+    const rail='.collaboration-progress[role=progressbar][aria-label="已完成任务"]';
+    await viewport(1160,820);
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+    // Keep the installed renderer, local server and SSE client real. Change only
+    // this fixture’s read-only status payload to inspect exact animation frames.
+    await cdp('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+      const nativeFetch=window.fetch;
+      const sockets=new Set();
+      const NativeSource=window.EventSource;
+      const fixture=${JSON.stringify(fleetRun)};
+      let count=4;
+      const gate=new Promise(resolve=>{window.releaseLopFixture=resolve});
+      window.EventSource=class extends NativeSource {
+        constructor(...args){super(...args);sockets.add(this)}
+        close(){sockets.delete(this);super.close()}
+      };
+      window.advanceLop=n=>{
+        count=n;
+        const data=JSON.stringify({runId:fixture, raw:{type:'node.completed',runId:fixture,nodeId:'fleet-'+(n-1)}});
+        for(const source of sockets) source.dispatchEvent(new MessageEvent('message',{data}));
+        return sockets.size;
+      };
+      window.fetch=async(...args)=>{
+        const response=await nativeFetch(...args);
+        if(!response.ok||new URL(String(args[0]),location.href).pathname!=='/api/runs/'+fixture)return response;
+        await gate;
+        const run=await response.json();
+        run.status='running';
+        run.progress=Math.round(100*count/run.nodes.length);
+        run.nodes=run.nodes.map((node,i)=>({...node,status:i<count?'completed':i===count?'running':'pending'}));
+        return new Response(JSON.stringify(run),{headers:{'Content-Type':'application/json'}});
+      };
+    })()`});
+    await cdp('Page.navigate',{url:base+'/runs/'+fleetRun+'?view=monitor'});
+    try {
+      await until(()=>has('[data-workspace-loading][role=status] .workspace-loading-lop .agent-mood'),'loading surface did not display Lop',7000);
+    } catch(error) {
+      throw new Error(error.message+' · '+await evaluate('document.body?.innerText?.slice(0,300) || location.href')+' · '+JSON.stringify(errors));
+    }
+    await evaluate('releaseLopFixture()');
+    await until(()=>has(rail+'[aria-valuenow="4"][aria-valuemax="20"]'),'initial progress count mismatch');
+    assert(await has(rail+'[data-progress-active=true] .collaboration-progress-position .agent-mood'));
+    await sleep(1050);
+    assert(await has(rail+'[aria-valuenow="4"]'),'the progress counter advanced without a completion');
+    const samples=await evaluate(`new Promise((resolve,reject)=>{
+      const rail=${JSON.stringify(rail)}, measurements=[], start=performance.now();
+      if(!advanceLop(10))return reject(new Error('live event source missing'));
+      let first;
+      function frame(now){
+        const row=document.querySelector(rail);
+        if(!row||now-start>5000)return reject(new Error('progress did not settle'));
+        const fill=row.querySelector('.collaboration-progress-track > i');
+        const value=Number(row.getAttribute('aria-valuenow'));
+        const matrix=new DOMMatrixReadOnly(getComputedStyle(fill).transform);
+        if(value===10){first??=now;measurements.push([Math.round(now-first),matrix.a,value]);}
+        if(first!==undefined&&now-first>=330)return resolve({measurements,lag:Math.round(first-start)});
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    })`);
+    assert(samples.measurements.some(([,scale])=>scale>.205&&scale<.495),'no visual interpolation between completed counts');
+    assert(Math.abs(samples.measurements.at(-1)[1]-.5)<.003,'fill did not settle at the verified count');
+    assert(samples.measurements.every(row=>row[2]===10),'interpolation altered the accessible count');
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    assert(await evaluate('advanceLop(12)>0'));
+    await until(()=>has(rail+'[aria-valuenow="12"]'),'reduced-motion count did not update');
+    const reduced=await evaluate(`(() => {
+      const row=document.querySelector(${JSON.stringify(rail)});
+      const fill=row.querySelector('.collaboration-progress-track > i');
+      return { prefersReduced:matchMedia('(prefers-reduced-motion: reduce)').matches, durations:getComputedStyle(fill).transitionDuration, ratio:new DOMMatrixReadOnly(getComputedStyle(fill).transform).a };
+    })()`);
+    assert(reduced.prefersReduced && reduced.durations.split(',').every(seconds=>Number.parseFloat(seconds)<=.001), 'reduced motion kept a visible transition: '+reduced.durations);
+    assert(Math.abs(reduced.ratio-.6)<.003,'reduced motion introduced a stale visual endpoint');
+    assert(await noOverflow());
+    assert.deepEqual(errors,[]);
+    await cdp('Page.close');
+    await until(()=>e.exitCode!==null,'isolated desktop did not exit normally');
+    browserServer=undefined;
+    console.log('DESKTOP_LOP_MOTION_OK true 4→10→12 counts, '+samples.measurements.length+' measured frames, '+samples.lag+' ms to update, reduced motion');
   } else if (process.argv.includes('quality-monitor')) {
     await viewport(1000, 850);
     const activeCall={id:'active-fleet',runId:fleetRun,runTitle:'桌面集群四行专项',nodeId:fleetFocus,agentId:'opencode',agentLabel:'OpenCode',role:'implement',

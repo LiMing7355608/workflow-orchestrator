@@ -1,0 +1,47 @@
+.collaboration-progress {
+  --progress-color: var(--color-accent);
+  --progress-motion: 270ms cubic-bezier(.2,.7,.24,1);
+  display: block; padding: .15rem .7rem;
+  min-width: 0;
+}
+.collaboration-progress[data-progress-state=completed] { --progress-color: var(--color-success); }
+.collaboration-progress[data-progress-state=waiting_for_boss] { --progress-color: var(--color-warning); }
+.collaboration-progress[data-progress-state=failed] { --progress-color: var(--color-danger); }
+.collaboration-progress[data-progress-state=paused] { --progress-color: var(--color-muted); }
+.collaboration-progress-rail { display: block; position: relative; height: 1.42rem; }
+.collaboration-progress-track, .collaboration-progress-position {
+  position: absolute; inset: 50% 0 auto; pointer-events: none;
+}
+.collaboration-progress-track { height: .28rem; margin-top: -.14rem; border-radius: 999px; overflow: hidden; background: var(--color-subtle); }
+.collaboration-progress-track > i {
+  display: block; width: 100%; height: 100%; background: var(--progress-color);
+  transform: scaleX(var(--progress-ratio)); transform-origin: left center;
+  transition: transform var(--progress-motion), background-color var(--progress-motion);
+}
+.collaboration-progress-position { transform: translateX(var(--progress-x)); transition: transform var(--progress-motion); }
+.collaboration-progress-lop {
+  position: absolute; top: 0; left: 0; transform: translate(-50%, -50%);
+  width: 1.46rem; height: 1.46rem; border-radius: 50%; display: grid; place-items: center;
+  color: var(--progress-color); background: var(--color-surface);
+  border: 1px solid color-mix(in srgb, var(--progress-color) 22%, var(--color-line));
+}
+.collaboration-progress-lop .agent-mood { width: 1rem; height: .93rem; color: inherit; }
+@media (prefers-reduced-motion: no-preference) {
+  .collaboration-progress[data-progress-active=true] .collaboration-progress-lop::after {
+    content: ''; position: absolute; inset: -1px; border: 1px solid currentColor; border-radius: 50%;
+    animation: collaboration-lop-active 2.4s ease-in-out infinite;
+  }
+  @keyframes collaboration-lop-active {
+    0%, 100% { opacity: 0; transform: scale(1); }
+    40% { opacity: .28; }
+    75% { opacity: 0; transform: scale(1.18); }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .collaboration-progress { --progress-motion: 0ms linear; }
+}
+@media (forced-colors: active) {
+  .collaboration-progress-track { background: Canvas; outline: 1px solid CanvasText; }
+  .collaboration-progress-track > i { background: Highlight; forced-color-adjust: none; }
+  .collaboration-progress-lop { border-color: CanvasText; }
+}

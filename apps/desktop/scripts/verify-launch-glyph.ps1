@@ -51,12 +51,12 @@ Check ($retry -gt 1370 -and $retry -lt 1390) '丢帧后没有及时归位'
 Check ($next.Invoke($null, @([double]1370, 930, $true)) -eq 3000) '归位后继续重绘'
 Check ($next.Invoke($null, @([double]257, 0, $false)) -eq 3000) '减少动效模式仍在播放'
 Check ($next.Invoke($null, @([double]3101, 3100, $false)) -eq -1) '静态等待提示仍在重绘'
-Check ($next.Invoke($null, @([double]3060, 3003, $true)) -eq 4000) '等待计时未对齐'
-$retry = $next.Invoke($null, @([double]7100, 3003, $true))
-Check ($retry -gt 7100 -and $retry -lt 7130) '等待计时未追上实际时间'
-Check ($null -eq $label.Invoke($null, @([double]2999, $true))) '等待提示提前出现'
-Check ($label.Invoke($null, @([double]3000, $true)) -eq '启动中 · 3 秒') '等待时长不符'
-Check ($label.Invoke($null, @([double]5300, $false)) -eq '正在启动，请稍候') '减少动效时不应显示计时'
+Check ($next.Invoke($null, @([double]3060, 3003, $true)) -eq -1) '正常模式等待提示仍在逐秒重绘'
+$retry = $next.Invoke($null, @([double]7100, 2990, $true))
+Check ($retry -gt 7100 -and $retry -lt 7130) '错过时限后没有及时绘制等待提示'
+Check ($null -eq $label.Invoke($null, @([double]2999))) '等待提示提前出现'
+Check ($label.Invoke($null, @([double]3000)) -eq '正在准备工作台') '缺少等待说明'
+Check ($label.Invoke($null, @([double]5300)) -eq '正在准备工作台') '文案不应随等待秒数变化'
 
 $count = 0
 foreach ($size in 128, 160, 192, 224, 256, 320) {
@@ -92,7 +92,11 @@ foreach ($size in 128, 160, 192, 224, 256, 320) {
             }
             if ($ms -eq 750) { Check ((SignatureHash $bitmap $size) -eq $complete) '手写名称未及时定稿' }
             if ($ms -ge 930 -and $ms -lt 3000) { Check ((Fingerprint $bitmap) -eq $rest) '归位与静态图标不一致' }
-            if ($ms -ge 3000) { Check ($bitmap.GetPixel($size, [int]($size * 78 / 64)).A -gt 150) '未绘制等待提示' }
+            if ($ms -ge 3000) {
+                Check ($bitmap.GetPixel($size, [int]($size * 78 / 64)).A -gt 150) '未绘制等待提示'
+                if ($ms -eq 3000) { $steadyWait = Fingerprint $bitmap }
+                else { Check ((Fingerprint $bitmap) -eq $steadyWait) '等待阶段的渲染应保持稳定' }
+            }
         }
         foreach ($ms in 0, 205, 480, 910, 1910, 2999, 3000, 30001) {
             $draw.Invoke($form, @([double]$ms, $false))

@@ -9,6 +9,7 @@ import { chatModelLabel } from '../../lib/chat-presentation';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { brandOf, callLabel, callRoles, callState, type MonitorTask } from './monitor-data';
 import { MonitorStatus } from './MonitorStatus';
+import { CollaborationProgress } from '../ui/CollaborationProgress';
 import { MonitorOutlets } from './MonitorOutlets';
 import './monitor-task-rail.css';
 
@@ -113,7 +114,8 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
       <MonitorOutlets onOpen={onDelivery} />
       <div className="monitor-totals">
         <div><span>任务进度</span><strong>{run.nodes.length ? done + ' / ' + run.nodes.length : '—'}</strong></div>
-        {run.nodes.length > 0 && <progress aria-label="已完成任务" max={run.nodes.length} value={done} />}
+        <CollaborationProgress done={done} total={run.nodes.length} status={run.status}
+          active={run.nodes.some((node) => node.status === 'running')} />
         {failed > 0 && <p>{failed} 项失败</p>}
       </div>
     </div>

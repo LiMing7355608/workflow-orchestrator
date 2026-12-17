@@ -32,12 +32,12 @@ it('reserves the two decorative paws for the dock, not tiny agent badges or slee
 const run = { ...seedRuns[0]!, id: 'r/1', status: 'failed' as const };
 const call = { id: 'abc', runId: run.id, nodeId: 'n&1', agentId: 'opencode', finishedAt: '2026-01-01T00:00:00Z' };
 
-function render(source: 'live' | 'demo' | 'checking' | 'offline', ready = true) {
+function render(source: 'live' | 'demo' | 'checking' | 'offline', ready = true, current?: NonNullable<Parameters<typeof WorkspaceCompanion>[0]['current']>) {
   return renderToStaticMarkup(<StaticRouter location="/">
     <RunListContext.Provider value={{ runs:[run], source, reload:async()=>{}, path:p=>p }}>
       <InboxContext.Provider value={{open:()=>true, data:{entries:[{kind:'meeting',at:'',evidence:'',title:'讨论',id:'x',href:'/meetings/x'}],
         message:null,ready,loading:false,unavailable:false,refresh:()=>{} }}}>
-        <WorkspaceCompanion/>
+        <WorkspaceCompanion current={current} />
       </InboxContext.Provider>
     </RunListContext.Provider>
   </StaticRouter>);
@@ -49,6 +49,14 @@ describe('Lop 工作提醒', () => {
     expect(html).toContain('data-lop-dock="rail-session"');
     expect(html).not.toContain('data-lop-corner');
     expect(html).not.toContain('换个角落');
+  });
+  it('reflects the current run, including stopped states, without animating stale history as running', () => {
+    const base = { monitor: false, onOpen: () => {} };
+    for (const [status, pose] of [['running', 'running'], ['paused', 'interrupted'],
+      ['draft', 'pending'], ['waiting_for_boss', 'waiting'], ['completed','completed'], ['failed', 'failed']] as const) {
+      expect(render('live', true, { ...base, run: { ...run, status } })).toContain('data-lop-state="' + pose + '"');
+    }
+    expect(render('offline', false, { ...base, run: { ...run, status: 'running' } })).not.toContain('data-lop-state="running"');
   });
   it('counts actual parallel nodes and a separate approval, not distinct clients or queued work', () => {
     const node = { id: '1', title: '现场端', agent: '同一客户端', status: 'running' as const,

@@ -23,7 +23,7 @@ export function Progress({
   className,
   label = '运行进度',
 }: ProgressProps) {
-  const clamped = Math.min(100, Math.max(0, value));
+  const clamped = Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0;
 
   return (
     <div
@@ -39,10 +39,11 @@ export function Progress({
     >
       <div
         className={cn(
-          'h-full rounded-full transition-[width] duration-300 ease-out',
+          'h-full w-full origin-left rounded-full transition-transform duration-300 ease-out motion-reduce:transition-none',
           fillStyles[tone],
         )}
-        style={{ width: `${clamped}%` }}
+        aria-hidden="true"
+        style={{ transform: `scaleX(${clamped / 100})` }}
       />
     </div>
   );

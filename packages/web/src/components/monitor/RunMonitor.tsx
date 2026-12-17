@@ -13,7 +13,7 @@ import { MonitorCoordinator } from './MonitorCoordinator';
 import { MonitorDeliveries } from './MonitorDeliveries';
 import { TokenUsageDetails } from './TokenUsageDetails';
 import { MonitorMetrics } from './MonitorMetrics';
-import { MonitorTimeline, useMonitorClock } from './MonitorTimeline';
+import { MonitorTimeline } from './MonitorTimeline';
 import { buildAgents, buildTasks, callState, monitorCalls, summarizeMonitorFlow, type MonitorAgent, type MonitorTask } from './monitor-data';
 import './monitor.css';
 import './monitor-atlas.css';
@@ -64,7 +64,6 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
   const live = run.status === 'running' || run.status === 'waiting_for_boss';
   const clockRunning = live || current > 0 || waiting.length > 0 || tasks.some((task) =>
     task.state === 'running' || task.node?.status === 'waiting_approval');
-  const now = useMonitorClock(clockRunning);
   const draftRevision = run.planDraft?.revision;
 
   useEffect(() => {
@@ -145,7 +144,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
       }}>
       <MonitorConnections topology={topology} selected={selected} focused={focused} quiet />
       <TaskChainSync root={topology} tasks={tasks} agents={agents} coordinationCalls={coordinationCalls} key={run.id}>
-      <MonitorAgents agents={agents} coordinationCalls={coordinationCalls} selected={selected} now={now}
+      <MonitorAgents agents={agents} coordinationCalls={coordinationCalls} selected={selected}
         onTimeline={(id) => {
           setTimelineAgent(id); setSelected(id);
           timeline.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
@@ -157,7 +156,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
       {delivery}
     </div>} />
     <div ref={timeline} tabIndex={-1} aria-label="成员调用追踪">
-      <MonitorTimeline live={live} availability={data ? 'ready' : loading ? 'loading' : 'unavailable'} agents={agents} nodes={run.nodes} now={now} picked={picked?.id} focusAgent={timelineAgent}
+      <MonitorTimeline live={live} availability={data ? 'ready' : loading ? 'loading' : 'unavailable'} agents={agents} nodes={run.nodes} clockRunning={clockRunning} picked={picked?.id} focusAgent={timelineAgent}
         onFocusAgent={(id) => { setTimelineAgent(id); setSelected(id); }} onCall={openCall} onNode={onNode} />
     </div>
   </div>;

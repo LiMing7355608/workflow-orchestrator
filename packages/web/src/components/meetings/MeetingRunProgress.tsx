@@ -10,11 +10,13 @@ import { NodeDetailPanel } from '../run/NodeDetailPanel';
 import { OrchestratorPanel } from '../run/OrchestratorPanel';
 import { PlanReviewPanel, PlanningSteps } from '../run/PlanReviewPanel';
 import { Button, buttonStyles } from '../ui/Button';
+import { CollaborationProgress } from '../ui/CollaborationProgress';
 import { Card } from '../ui/Card';
 
 export function MeetingRunProgress({ id }: { id: string }) {
   const { data: run, connected, loading, reload, refresh } = useLiveSnapshot(() => fetchRunDetail(id));
-  useLiveRefresh(connected, refresh, { runId: id, refreshIntervalMs: 500 });
+  useLiveRefresh(connected, refresh, { runId: id, refreshIntervalMs: 180,
+    accepts: ({ raw }) => raw?.type !== 'agent.output' && raw?.type !== 'agent.activity' });
   const [discuss, setDiscuss] = useState(false);
   const [topicNodeId, setTopicNodeId] = useState<string>();
   const [nodeId, setNodeId] = useState<string | null>(null);
@@ -34,6 +36,7 @@ export function MeetingRunProgress({ id }: { id: string }) {
     finally { setBusy(false); }
   }
 
+  const done = run?.nodes.filter(node => node.status === 'completed').length ?? 0;
   return <Card className="space-y-3 p-4" aria-label="关联任务拆解">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="flex items-center gap-2 text-sm font-semibold text-ink"><GitBranch className="size-4 text-accent" />关联任务拆解</h2>
@@ -42,8 +45,11 @@ export function MeetingRunProgress({ id }: { id: string }) {
     {!run ? <p className="text-xs text-muted">{loading ? '正在读取运行进度…' : <>无法读取关联运行。<Button size="sm" variant="ghost" onClick={reload}>重新读取</Button></>}</p> : <>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
         <strong className="min-w-0 flex-1 break-words text-ink">{run.title}</strong>
-        <RunStatusBadge status={run.status} hasGraph={run.nodes.length > 0} /><span>{run.progress}%</span>
+        <RunStatusBadge status={run.status} hasGraph={run.nodes.length > 0} />
+        {run.nodes.length > 0 && <span className="tabular-nums">{done} / {run.nodes.length}</span>}
       </div>
+      <CollaborationProgress done={done} total={run.nodes.length}
+        status={run.status} active={run.nodes.some(node => node.status === 'running')} />
       {run.nodes.length === 0 && !run.planFailure &&
         <PlanningSteps phase={run.planDraft ? 'approval' : run.planCheckingAt ? 'checking' : 'drafting'} />}
       {run.planFailure && <p className="text-xs text-danger">{run.planFailure.message}</p>}
