@@ -1,9 +1,10 @@
 import { planAdmission, writeScopeConflict, type RunFacts } from '@orchestrator/core';
 import type { Dag } from '@orchestrator/planner';
+import { missingApplicationMerges, missingEntryMessage } from './application-integrity.js';
 import { expectationApplies } from './field-check.js';
 
 export interface PreflightIssue {
-  code: 'write_overlap' | 'no_write_scope' | 'missing_delivery' | 'missing_acceptance' | 'missing_case_owner' | 'duplicate_case_owner';
+  code: 'write_overlap' | 'no_write_scope' | 'missing_delivery' | 'missing_acceptance' | 'missing_case_owner' | 'duplicate_case_owner' | 'missing_application_entry';
   severity: 'block' | 'warning';
   nodeIds: string[];
   title: string;
@@ -16,7 +17,7 @@ export function serviceConcurrency() {
 }
 
 /** Deterministic draft checks; the Agent review and the runtime scheduler remain independent. */
-export function preflightPlan(dag:Dag, run:Pick<RunFacts,'requireDeliverables'|'artifactGate'|'artifactExpectation'|'acceptanceCases'|'concurrency'>) {
+export function preflightPlan(dag:Dag, run:Pick<RunFacts,'requireDeliverables'|'applicationGate'|'artifactGate'|'artifactExpectation'|'acceptanceCases'|'concurrency'>) {
   const issues:PreflightIssue[]=[];
   const blocking=run.requireDeliverables||Boolean(run.artifactGate);
   const nodes=new Map(dag.nodes.map(n=>[n.id,n]));
@@ -31,6 +32,10 @@ export function preflightPlan(dag:Dag, run:Pick<RunFacts,'requireDeliverables'|'
       add('missing_delivery',blocking?'block':'warning',[n.id],'未声明交付物','为实施任务指定要交付或移除的文件。');
     if((n.type==='implement'||n.type==='review')&&!n.acceptance?.some(s=>s.trim()))
       add('missing_acceptance',blocking?'block':'warning',[n.id],'缺少验收条件','补充可核对的结果或通过条件。');
+  }
+  if (run.applicationGate) {
+    const missing = missingApplicationMerges(dag);
+    if (missing.length) add('missing_application_entry', 'block', missing, '未声明应用入口', missingEntryMessage);
   }
   const byPath=new Map<string,string[]>();
   for(const test of run.acceptanceCases??[])byPath.set(test.path,[...(byPath.get(test.path)??[]),test.scenario]);

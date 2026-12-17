@@ -135,6 +135,7 @@ export interface RunFacts {
    */
   planFailure?: PlanFailure;
   artifactGate?: 'nonempty-files-v1';
+  applicationGate?: 'source-entry-v1';
   artifactExpectation?: ArtifactExpectation;
   acceptanceCases?: AcceptanceCase[];
   reviewPlan?: boolean;
@@ -151,6 +152,8 @@ export interface RunFacts {
   reviewAgentId?: string;
   roleModels?: { plan?: string; implement?: string; review?: string };
   roleReasoning?: { plan?: string; implement?: string; review?: string };
+  /** Frozen with the run, never loaded from later preference changes. */
+  modelGrants?: ModelGrants;
   /**
    * 通过对话下发的图改动，累计追加。
    *
@@ -195,6 +198,11 @@ export interface PublishedInput { nodeId: string; commit: string }
 
 export interface SavedTaskFiles {
   revision: string;
+  /** Source structure only. Runtime success is a separate, live observation. */
+  application?: {
+    rule: 'source-entry-v1'; commit: string; revision: string;
+    entry: string; entrySha256: string; behavior: 'not-executed';
+  };
   storage?: 'project';
   archive?: { algorithm: 'sha256'; digest: string; bytes: number; commit: string };
   files: Array<{ path: string; bytes: number }>;
@@ -216,7 +224,12 @@ export interface NodeDispatch {
 
 type PublicationIntent = import('./execution.js').PublicationPlan & { attempt: number; fingerprint: string };
 
+export interface ModelGrant { agentId: string; model: string; reasoning?: string }
+export interface ModelGrants { implement: ModelGrant[]; review: ModelGrant[] }
+
 export interface NodeFacts {
+  /** Role-scoped key into the run's immutable model grant table. */
+  modelSlot?: string;
   publication?: {commit: string; fingerprint: string; prepared?: PublicationIntent};
   id: string;
   type: NodeType;
@@ -692,6 +705,7 @@ export interface RunView {
    */
   planFailure?: PlanFailure;
   artifactGate?: 'nonempty-files-v1';
+  applicationGate?: 'source-entry-v1';
   artifactExpectation?: ArtifactExpectation;
   acceptanceCases?: AcceptanceCase[];
   reviewPlan?: boolean;
@@ -708,6 +722,7 @@ export interface RunView {
 }
 
 export interface NodeView {
+  modelSlot?: string;
   pendingPublication?: string;
   reviewVerdict?: ReviewVerdict;
   id: string;
@@ -844,6 +859,7 @@ export interface ConversationOutput {
 }
 
 export interface RunDetailView extends RunView {
+  modelGrants?: ModelGrants;
   iteration?: RunFacts['iteration'];
   nodes: NodeView[];
   edges: EdgeView[];

@@ -3,7 +3,7 @@ import { StaticRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { affectsDeliveryIndex, clearDeliveryPin, deliveryDeskQuery, deliveryLink, deliveryMatches, matchesDeliveryVersion, type DeliveryIndex, type DeliveryItem } from '../src/lib/delivery-library';
 import { fetchDeliveryIndex } from '../src/lib/api';
-import { DeliveryLibraryPage } from '../src/pages/DeliveryLibraryPage';
+import { PublishedTasks } from '../src/pages/DeliveryLibraryPage';
 import type { WorkflowRunDetail } from '../src/types/workflow';
 
 const snapshot = vi.hoisted(() => vi.fn());
@@ -19,13 +19,13 @@ const run = {
   id: item.runId, nodes: [{ id: item.nodeId, type: 'implement', status: 'completed', finishedAt: item.at, publishedCommit: item.commit, delivery: { revision: item.revision } }],
 } as WorkflowRunDetail;
 const url = (target: 'review' | 'evidence') => new URL(deliveryLink(item, target), 'https://local.test');
-function render(data: DeliveryIndex | null, path = '/deliveries', loading = false) {
+function render(data: DeliveryIndex | null, path = '/preview', loading = false) {
   snapshot.mockReturnValue({ data, loading, connected: !!data, reload: vi.fn(), refresh: vi.fn() });
-  return renderToStaticMarkup(<StaticRouter location={path}><DeliveryLibraryPage /></StaticRouter>);
+  return renderToStaticMarkup(<StaticRouter location={path}><PublishedTasks runId={item.runId} /></StaticRouter>);
 }
 afterEach(() => { vi.unstubAllGlobals(); snapshot.mockReset(); });
 
-describe('交付档案', () => {
+describe('任务清单', () => {
   it('reads one no-store summary, never individual runs', async () => {
     const fetch = vi.fn(async () => Response.json(index));
     vi.stubGlobal('fetch', fetch);
@@ -55,6 +55,12 @@ describe('交付档案', () => {
     expect(page).not.toMatch(/已批准|<form|重跑任务/);
   });
 
+  it('never shows another run’s published files even on a shared delivery index', () => {
+    const page = render({ ...index, items: [item, { ...item, runId: 'another', nodeTitle: '其他运行的任务' }] });
+    expect(page).toContain(item.nodeTitle);
+    expect(page).not.toContain('其他运行的任务');
+  });
+
   it('limits visible rows and keeps version links independent of title text', () => {
     const items = Array.from({ length: 24 }, (_, i) => ({ ...item, nodeId: 'i-' + i, nodeTitle: '<script>' }));
     const page = render({ ...index, items, total: items.length });
@@ -66,15 +72,15 @@ describe('交付档案', () => {
   });
 
   it('does not read local deliveries in demo or show an empty library for offline/loading', () => {
-    const demo = render(index, '/deliveries?demo=1');
+    const demo = render(index, '/preview?demo=1');
     expect(demo).toContain('示例回放不读取本机交付记录');
     expect(snapshot).not.toHaveBeenCalled();
     expect(demo).not.toContain(item.nodeTitle);
     const offline = render(null);
-    expect(offline).toContain('暂时无法读取交付档案');
-    expect(offline).not.toContain('还没有已发布的交付');
-    expect(render(null, '/deliveries', true)).toContain('正在读取交付档案');
-    expect(render({ ...index, items: [], total: 0 })).toContain('还没有已发布的交付');
+    expect(offline).toContain('暂时无法读取任务清单');
+    expect(offline).not.toContain('未找到本次运行的已发布任务');
+    expect(render(null, '/preview', true)).toContain('正在读取任务清单');
+    expect(render({ ...index, items: [], total: 0 })).toContain('未找到本次运行的已发布任务');
   });
 });
 

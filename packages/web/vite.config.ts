@@ -19,6 +19,8 @@ export default defineConfig({
      */
     host: '127.0.0.1',
     strictPort: true,
+    // Match packaged workbench framing protection while exercising local previews in dev.
+    headers: { 'Content-Security-Policy': "frame-ancestors 'none'", 'X-Frame-Options': 'DENY' },
     // 编辑器写入会用临时目录，Windows 上 watcher 撞到被占用的临时文件会直接崩进程。
     watch: {
       ignored: ['**/.*.tmpdir/**', '**/*.tmp'],

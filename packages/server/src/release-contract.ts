@@ -28,9 +28,9 @@ async function snapshot(path:string, bytes:number) {
   } finally { await handle.close(); }
 }
 
-// Accept only the classic archive layout emitted by writeProjectZip. We never
+// Accept only the classic archive layout emitted by writeProjectZip. These contract checks never
 // unpack to disk or execute project scripts. The hash check precedes indexing.
-function indexedEntries(bytes:Buffer,wanted:Set<string>){
+function indexedEntries(bytes:Buffer,wanted?:Set<string>){
   const end=bytes.length-22;
   if(end<0 || bytes.readUInt32LE(end)!==0x06054b50 || bytes.readUInt32LE(end+4)!==0 || bytes.readUInt16LE(end+20)!==0)throw invalid();
   const count=bytes.readUInt16LE(end+10), central=bytes.readUInt32LE(end+16), size=bytes.readUInt32LE(end+12);
@@ -44,7 +44,7 @@ function indexedEntries(bytes:Buffer,wanted:Set<string>){
     const next=cursor+46+bytes.readUInt16LE(cursor+28);
     if(next>end)throw invalid();
     const name=bytes.subarray(cursor+46,next), path=name.toString('utf8');
-    if(wanted.has(path)){
+    if(!wanted || wanted.has(path)){
       if(entries.has(path))throw invalid();
       entries.set(path,{name,offset:bytes.readUInt32LE(cursor+42),packed:bytes.readUInt32LE(cursor+20),size:bytes.readUInt32LE(cursor+24)});
     }
@@ -54,15 +54,15 @@ function indexedEntries(bytes:Buffer,wanted:Set<string>){
   return {entries,central};
 }
 
-function zipEntry(bytes:Buffer, entry:Entry, central:number) {
+function zipEntry(bytes:Buffer, entry:Entry, central:number, limit=jsonLimit) {
   const {offset,packed,size,name}=entry;
   const start=offset+30+name.length;
-  if(size>jsonLimit || start+packed+16>central || bytes.readUInt32LE(offset)!==0x04034b50 ||
+  if(size>limit || start+packed+16>central || bytes.readUInt32LE(offset)!==0x04034b50 ||
     bytes.readUInt16LE(offset+6)!==0x808 || bytes.readUInt16LE(offset+8)!==8 ||
     bytes.readUInt16LE(offset+26)!==name.length || bytes.readUInt16LE(offset+28)!==0 ||
     !bytes.subarray(offset+30,start).equals(name) || bytes.readUInt32LE(start+packed)!==0x08074b50 ||
     bytes.readUInt32LE(start+packed+8)!==packed || bytes.readUInt32LE(start+packed+12)!==size)throw invalid();
-  const raw=inflateRawSync(bytes.subarray(start,start+packed),{maxOutputLength:jsonLimit});
+  const raw=inflateRawSync(bytes.subarray(start,start+packed),{maxOutputLength:limit});
   if(raw.length!==size)throw invalid();
   return raw;
 }
@@ -115,4 +115,28 @@ export async function verifyReleaseContract(path:string,stamp:Stamp,commit:strin
       humanApproval:'unchanged' as const, signed:false as const };
     return {status,checks,digest:stamp.digest,commit,evidence};
   }catch{return {status:'unavailable' as const};}
+}
+
+/** Only the original journaled archive may become a runnable project. Authenticate
+ * the same bounded bytes we unpack. Never reuse or follow the mutable output tree. */
+export async function runtimeArchive(path: string, stamp: Stamp, commit: string) {
+  const MiB = 1024 * 1024;
+  if (!sha.test(commit) || stamp.algorithm !== 'sha256' || stamp.commit !== commit ||
+      !/^[a-f0-9]{64}$/.test(stamp.digest) || !Number.isSafeInteger(stamp.bytes) ||
+      stamp.bytes < 22 || stamp.bytes > 32 * MiB) throw invalid();
+  const bytes = await snapshot(path, stamp.bytes);
+  if (!bytes || createHash('sha256').update(bytes).digest('hex') !== stamp.digest) throw invalid();
+  const { entries, central } = indexedEntries(bytes);
+  const keys = new Set<string>();
+  const files = new Map<string, Buffer>();
+  let total = 0;
+  for (const [name, entry] of entries) {
+    const key = name.normalize('NFC').toLowerCase();
+    total += entry.size;
+    if (!archiveSafePath(name) || keys.has(key) || !entry.name.equals(Buffer.from(name)) ||
+        entries.size > 4096 || total > 64 * MiB || entry.size > 8 * MiB) throw invalid();
+    keys.add(key);
+    files.set(name, zipEntry(bytes, entry, central, 8 * MiB));
+  }
+  return files;
 }

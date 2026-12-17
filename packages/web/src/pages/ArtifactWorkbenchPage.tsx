@@ -1,15 +1,14 @@
 import { ArrowLeft, ChevronRight, File, FileCode2, FileMinus2, FolderOpen, GitCommitHorizontal, Image, LockKeyhole } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { WorkspacePreviewPanel } from '../components/run/WorkspacePreviewPanel';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
-import { Notice, PageHeading, SearchControl } from '../components/ui/Workspace';
+import { Notice, SearchControl } from '../components/ui/Workspace';
 import { readArtifactPin, readManifest, type ArtifactFile, type ArtifactManifest } from '../lib/artifact-workbench';
 import { affectsDeliveryIndex, deliveryLink, type DeliveryPin } from '../lib/delivery-library';
 import { useLiveRefresh } from '../lib/use-api';
 import { useLiveSnapshot } from '../lib/use-live-snapshot';
-import { usePageTitle } from '../lib/use-page-title';
 import { ArtifactReader } from './ArtifactContent';
 import './artifact-workbench.css';
 
@@ -114,7 +113,7 @@ function WorkspaceData({ pin }: { pin: DeliveryPin }) {
   });
   if (loading) return <Notice tone="loading">正在核对交付清单和提交版本…</Notice>;
   if (stale || data?.status === 'stale') return <div data-artifact-state="stale"><Notice tone="warning">
-    交付版本已变化，或项目未载入。请返回交付档案重新选择，不会自动打开其他版本。
+    交付版本已变化，或项目未载入。请返回任务清单重新选择，不会自动打开其他版本。
   </Notice></div>;
   if (data?.status !== 'ready') return <div data-artifact-state="unavailable">
     <Notice tone="warning">{data ? '无法核对已发布的 Git 快照。请检查本地项目目录和交付版本。' : '无法读取交付清单，请检查本机服务。'}
@@ -124,19 +123,18 @@ function WorkspaceData({ pin }: { pin: DeliveryPin }) {
   return <ArtifactWorkspace item={data.value} onStale={invalidate} />;
 }
 
-export function ArtifactWorkbenchPage() {
-  usePageTitle('成果工作台');
-  const { runId, nodeId } = useParams();
+export function TaskSource() {
   const [params] = useSearchParams();
   const demo = params.getAll('demo').includes('1');
-  const pin = readArtifactPin(runId, nodeId, params);
-  return <div className="studio-page" data-artifact-workbench="">
-    <PageHeading title="成果工作台" detail="核对单个任务的已发布文件。浏览和预览不会改变验收或审批结果。"
-      actions={<Link className={buttonStyles({ size: 'sm', variant: 'secondary' })} to={demo ? '/deliveries?demo=1' : '/deliveries'}>
-        <ArrowLeft aria-hidden="true" className="size-3.5" />返回交付档案
-      </Link>} />
+  const runs = params.getAll('runId'), nodes = params.getAll('nodeId');
+  const pin = runs.length === 1 && nodes.length === 1 ? readArtifactPin(runs[0], nodes[0], params) : null;
+  return <div data-artifact-workbench="">
+    <Link className={buttonStyles({ size: 'sm', variant: 'ghost', className: 'mb-2' })}
+      to={demo ? '/preview?demo=1' : '/preview?' + new URLSearchParams({ runId: runs[0] ?? '', files: '1' })}>
+      <ArrowLeft aria-hidden="true" className="size-3.5" />返回任务清单
+    </Link>
     {demo ? <Notice>示例回放不读取本机交付文件。</Notice> :
-      !pin ? <Notice tone="warning">交付链接不完整或版本有歧义，请从交付档案重新打开。</Notice> :
+      !pin ? <Notice tone="warning">交付链接不完整或版本有歧义，请从任务清单重新打开。</Notice> :
       <WorkspaceData key={JSON.stringify(pin)} pin={pin} />}
   </div>;
 }

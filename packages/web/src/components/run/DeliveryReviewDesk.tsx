@@ -147,7 +147,7 @@ function LiveDeliveryDesk({ run, fixedBehaviorRevision }: DeskProps) {
           <Button type="submit" size="sm" variant="secondary">查看验收</Button>
         </form>
         <div className="flex flex-wrap gap-2">
-          {workbench && <Link className={buttonStyles({ size: 'sm', variant: 'secondary' })} to={workbench}>打开成果工作台</Link>}
+          {workbench && <Link className={buttonStyles({ size: 'sm', variant: 'secondary' })} to={workbench}>查看任务源码</Link>}
           {node && <Link className={buttonStyles({ size: 'sm', variant: 'secondary' })} replace state={state}
             to={deliveryDeskQuery(params, node.id, true)}>查看节点记录</Link>}
         </div>

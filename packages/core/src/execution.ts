@@ -51,6 +51,12 @@ export interface AgentUsageRow {
 }
 
 export interface AgentRunRequest {
+  /** Host-only context linking a separate chat turn to the node’s grant. */
+  dialogueNodeId?: string;
+  /** Exact user-selected review entry for a host-initiated plan recheck. */
+  reviewModelSlot?: string;
+  /** For a granted model, the adapter must never match an alias for a different ID. */
+  exactModel?: boolean;
   runId: string;
   nodeId: string;
   agentId: string;

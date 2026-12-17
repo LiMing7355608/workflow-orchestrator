@@ -11,7 +11,7 @@ export function MarkdownText({ text, className }: { text: string; className?: st
   return <div className={cn('markdown-body', className)}>
     <Markdown skipHtml remarkPlugins={[remarkGfm]} components={{
       a: ({ href, children }) => href && /^(https?:|mailto:)/i.test(href)
-        ? <a href={href} target="_blank" rel="noreferrer">{children}</a>
+        ? <a href={href} target="_blank" rel="noopener" referrerPolicy="origin">{children}</a>
         : <span>{children}</span>,
       img: ({ alt }) => <span>{alt}</span>,
       table: ({ children }) => <div className="markdown-table"><table>{children}</table></div>,

@@ -386,7 +386,7 @@ function PanelSurface({
           {activeSection === 'delivery' && <section aria-label="交付证据" className="space-y-3 px-5 py-3">
             <div className="rounded-xl border border-line bg-subtle/35 px-3 py-2 text-xs text-muted">
               <p>版本差异说明改了什么；规则校验、实际行为复验和人工审批是不同的记录。</p>
-              {workbench && <Link to={workbench} className="mt-1 mr-3 inline-block text-accent underline">打开成果工作台</Link>}
+              {workbench && <Link to={workbench} className="mt-1 mr-3 inline-block text-accent underline">查看任务源码</Link>}
               {deliveryReviewNodes(run).some(item=>item.id===node.id) &&
                 <Link to={'/runs/' + encodeURIComponent(run.id) + deliveryDeskQuery(params, node.id)}
                   className="mt-1 inline-block text-accent underline">前往交付验收台查看复验与审查</Link>}

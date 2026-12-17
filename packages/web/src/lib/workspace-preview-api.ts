@@ -14,7 +14,7 @@ export async function startWorkspacePreview(runId: string, nodeId: string, commi
     method: 'POST', body: JSON.stringify({ commit, revision }), headers: { 'Content-Type': 'application/json' },
   });
   const data = await response.json().catch(() => null);
-  if (response.status === 409) throw new PreviewVersionError('已发布版本不可用，请重新核对交付档案。');
+  if (response.status === 409) throw new PreviewVersionError('已发布版本不可用，请重新选择任务版本。');
   if (!response.ok || !data) throw new Error(data?.message ?? '本地预览暂不可用。');
   if (!/^[a-f0-9]{48}$/.test(data.id) || typeof data.assetBase !== 'string' ||
       !data.assetBase.endsWith('/' + data.id + '/')) throw new Error('本地预览地址无效。');

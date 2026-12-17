@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { safeToolName, cliProcessStatusText, buildAgentArgv, createParser, type AgentEvent, type AgentProfile, type AgentRunRequest, type AgentRunResult, type AgentRunner, type AgentUsageReport, type AgentUsageRow, type OrchestratorEvent, type RunFacts, type RunRole } from '@orchestrator/core';
 import { ModelPool } from './model-pool.js';
+import { grantedModel } from '@orchestrator/core';
+import { grantError, resolveWorkerGrant } from './model-grants.js';
 import { cleanTokens, collectTokens } from './token-usage.js';
 import { chooseReasoning, offerReasoning, raiseReasoning, reasoningRequest, withReasoning, type ReasoningReceipt, type ResolveReasoning } from './reasoning.js';
 
@@ -144,7 +146,7 @@ export class AgentActivity {
     }
   }
 
-  observe(runner: AgentRunner, getAgent: (id: string) => AgentProfile | undefined, resolveReasoning: ResolveReasoning): AgentRunner {
+  observe(runner: AgentRunner, getAgent: (id: string) => AgentProfile | undefined, resolveReasoning: ResolveReasoning, liveDirectory = false): AgentRunner {
     return {
       cancel: runner.cancel?.bind(runner),
       run: async (request, onChunk) => {
@@ -161,11 +163,29 @@ export class AgentActivity {
         const cancelled: AgentRunResult = { ok:false, output:'', exitCode:null, cancelled:true };
         const role = details.role === 'implement' ? 'implement' : ['review', 'check'].includes(details.role) ? 'review' : 'plan';
         const configuredId = role === 'implement' ? run.implementAgentId : role === 'review' ? run.reviewAgentId : run.plannerAgentId;
-        const configured = request.agentId === configuredId ? run.roleReasoning?.[role] : undefined;
+        const grant = resolveWorkerGrant(run, request, details.role, details.roleScope);
+        const denied = (error: string): AgentRunResult => ({ ok: false, output: '', exitCode: null, error });
+        if (run.modelGrants) {
+          const worker = role !== 'plan' || request.dialogueNodeId || details.roleScope === 'engineering' || details.roleScope === 'review';
+          if (!agent?.enabled || agent.availability === 'missing' || (worker
+            ? !grant || grant.agentId !== request.agentId || grant.model !== request.model
+            : request.agentId !== run.plannerAgentId || request.model !== run.roleModels?.plan)) {
+            return denied('调用不在本次运行的模型许可内，未启动客户端。');
+          }
+        }
+        const configured = grant ? grant.reasoning : request.agentId === configuredId ? run.roleReasoning?.[role] : undefined;
         const model = agent && await resolveReasoning(agent, request.model ?? agent.defaultModel, run.workspaceRoot);
         request.signal?.throwIfAborted();
         if (superseded()) return cancelled;
-        const depth = chooseReasoning(model, configured, details.role === 'dialogue' || details.role === 'check');
+        if (grant) {
+          const mismatch = grantError(agent, grant, model, liveDirectory);
+          if (mismatch) return denied(mismatch);
+          request = { ...request, exactModel: true };
+        }
+        // An unspecified grant means the client's own setting, never an implicit upgrade or retry.
+        const depth = chooseReasoning(run.modelGrants && !configured ? undefined : model, configured, details.role === 'dialogue' || details.role === 'check');
+        if (run.modelGrants && configured && depth.receipt.level !== configured)
+          return denied('无法确认指定的模型档位，已停止调用。');
         if (!request.model && model?.id) request = { ...request, model: model.id };
         let reasoning = depth.receipt;
         let started = 0;
@@ -207,6 +227,12 @@ export class AgentActivity {
         const invoke = (input: AgentRunRequest) => {
           const admitted = async (transport: AgentRunner): Promise<AgentRunResult> => {
             if (input.signal?.aborted || superseded()) return cancelled;
+            if (run.modelGrants) {
+              const current = getAgent(input.agentId);
+              if (!current?.enabled || current.availability === 'missing' || current.version !== agent?.version ||
+                  current.transport !== agent?.transport || current.launch.bin !== agent?.launch.bin)
+                return denied('排队期间客户端配置发生变化，请核对后重试。');
+            }
             const interval: AgentInterval = {
               id: randomUUID(), runId: run.id, runTitle: run.title, agentId: request.agentId,
               model: input.model ?? agent?.defaultModel, reasoning,
@@ -373,11 +399,12 @@ export class AgentActivity {
     function start(key: string, at: string, agentId: string, nodeId?: string) {
       finish(key, at, 'interrupted');
       const details = describe(run, nodeId);
-      const model = details.role === 'check' || details.role === 'review'
+      const pinned = nodeId && run.nodes[nodeId] ? grantedModel(run.modelGrants, run.nodes[nodeId]!) : undefined;
+      const model = pinned?.model ?? (details.role === 'check' || details.role === 'review'
         ? (run.reviewAgentId === agentId ? run.roleModels?.review : undefined)
         : details.role === 'implement'
           ? (run.implementAgentId === agentId ? run.roleModels?.implement : undefined)
-          : run.roleModels?.plan;
+          : run.roleModels?.plan);
       open.set(key, {
         id: randomUUID(), runId: run.id, runTitle: run.title, agentId,
         ...details, model, startedAt: at, status: 'running',

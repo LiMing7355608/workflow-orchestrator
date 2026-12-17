@@ -9,6 +9,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 const bridge = {
   /** 是否是桌面壳。前端据此决定「浏览…」按钮走哪个实现。 */
   isDesktop: true as const,
+  openAppPreview: (runId: string, sessionId: string): Promise<boolean> =>
+    ipcRenderer.invoke('orchestrator:openAppPreview', runId, sessionId),
   openLocalDelivery: (runId:string,revision:string):Promise<boolean> =>
     ipcRenderer.invoke('orchestrator:openLocalDelivery',runId,revision),
   getSidebarWidth: (): Promise<number | null> => ipcRenderer.invoke('orchestrator:getSidebarWidth'),

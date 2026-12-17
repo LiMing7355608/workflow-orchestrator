@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { findAgent, type AgentProfile, type AgentRunner, type OrchestratorEvent } from '@orchestrator/core';
+import { findAgent, grantedModel, type AgentProfile, type AgentRunner, type OrchestratorEvent } from '@orchestrator/core';
 import { z } from 'zod';
 import {visibleToExecution} from './diff-comments.js';
 import { isDialogueAgent, sessionControls } from './session-controls.js';
@@ -133,7 +133,7 @@ export function registerNodeDialogueRoutes(app: FastifyInstance, options: Option
     const role = node.type === 'implement' || node.type === 'review' ? node.type : undefined;
     const configured = role === 'implement' ? run.implementAgentId : run.reviewAgentId;
     const model = role && agent && supportsModel(agent)
-      ? (agent.id === configured ? run.roleModels?.[role] : undefined) ?? agent.defaultModel : undefined;
+      ? grantedModel(run.modelGrants, node)?.model ?? (agent.id === configured ? run.roleModels?.[role] : undefined) ?? agent.defaultModel : undefined;
 
     const accepted = Promise.resolve().then(() => emit('user', text, !attachToNextRun));
     const done = accepted.then(async () => {
@@ -159,7 +159,7 @@ export function registerNodeDialogueRoutes(app: FastifyInstance, options: Option
           '你是此节点负责角色。仅用中文回答当前问题，依据下列上下文；不足就说明。不调用工具、不修改文件，不批准、不合并，不执行任务，也不提供私有推理过程。需要操作时请建议用户通过界面操作。',
           JSON.stringify({ goal: run.goal.slice(0, 8000), node: { title: node.title, description: node.description.slice(0, 4000), dependsOn: node.dependsOn }, history, question: text }),
         ].join('\n');
-        const responses = await runTextTurn(runner, agent, { runId, nodeId: workId, cwd, model, prompt, signal: controller.signal });
+        const responses = await runTextTurn(runner, agent, { runId, nodeId: workId, ...(run.modelGrants && { dialogueNodeId: node.id }), cwd, model, prompt, signal: controller.signal });
         controller.signal.throwIfAborted();
         const response = responses.find((value) => value.trim())?.trim();
         await emit('agent', response?.slice(0, 24000) || '模型未返回可显示的答复。');
