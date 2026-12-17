@@ -797,6 +797,22 @@ it('重新进入页面或重启后可恢复规格，关联会议与其主持决�
     await vi.waitFor(async () => expect((await read(specUrl)).status).toBe('ready'));
     const ready = await read(specUrl);
     expect(ready.meetings[0]).toMatchObject({ id: room.id, report: room.report });
+    expect((await post(specUrl + '/adopt-meeting', { meetingId: room.id, revision: ready.revision })).statusCode).toBe(409);
+    // Simulate a newer, confirmed review whose summary and roster are unchanged.
+    // The persisted evidence still needs to replace the old adoption snapshot.
+    await appFor().close();
+    const meetingFile = join(directory, '.workflow-orchestrator', 'meetings', room.id, 'meeting.json');
+    const updated = JSON.parse(await readFile(meetingFile, 'utf8'));
+    expect(updated.focused.evidence.length).toBeGreaterThan(0);
+    updated.focused.evidence[0].label = 'Updated confirmed evidence';
+    await writeFile(meetingFile, JSON.stringify(updated));
+    ctx = await buildApp({ logPath, logger: false, runner });
+    const adopted = await post(specUrl + '/adopt-meeting', { meetingId: room.id, revision: ready.revision });
+    expect(adopted.statusCode, adopted.body).toBe(200);
+    await vi.waitFor(async () => expect((await read(specUrl)).status).toBe('ready'));
+    const refreshed = await read(specUrl);
+    expect(refreshed.meetings).toHaveLength(1);
+    expect(refreshed.meetings[0].review.evidence[0].label).toBe('Updated confirmed evidence');
     expect(ready.meetings[0].roles).toEqual([{ name: '验收', responsibility: '核对用户流程' }]);
     expect(prompts.some((text) => text.includes('"meetingDecisions":[{') && text.includes('课程表范围评审'))).toBe(true);
     const run = await post('/api/runs', { specId: id, title: '课程表', goal: '交接规格', workspaceRoot: directory, reviewPlan: true });
@@ -808,7 +824,7 @@ it('重新进入页面或重启后可恢复规格，关联会议与其主持决�
       mode: 'interview', unavailable: false, meetings: [{ meetingId: room.id, current: 'same' }],
     });
     const handedOff = JSON.parse(await readFile(join(directory, '.workflow-orchestrator', 'runs', id, 'meeting-handoff.json'), 'utf8'));
-    expect(handedOff.meetings[0]).toMatchObject({ meetingId: room.id, review: { plan: room.focused.plan, evidence: room.focused.evidence } });
+    expect(handedOff.meetings[0]).toMatchObject({ meetingId: room.id, review: { plan: room.focused.plan, evidence: updated.focused.evidence } });
     expect(await read('/api/specs')).not.toContainEqual(expect.objectContaining({ id }));
   } finally {
     await ctx?.app.close();

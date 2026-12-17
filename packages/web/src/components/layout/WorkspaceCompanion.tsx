@@ -2,7 +2,7 @@ import { shortcutModifier } from '../../lib/platform';
 import { LopPet, type LopRunContext } from './LopPet';
 import { createContext, useEffect, useLayoutEffect, useContext, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowRight, CornerDownRight, Cable, Terminal, Workflow, MessagesSquare, FileCheck2, X } from 'lucide-react';
+import { ArrowRight, CornerDownRight, Cable, Terminal, Workflow, MessagesSquare, FileCheck2, MonitorPlay, X } from 'lucide-react';
 import { hasActiveModal, restorePanelFocus } from '../../lib/focus-trap';
 import { RunListContext } from '../../lib/run-list-source';
 import { AgentMood } from '../agents/AgentMood';
@@ -32,11 +32,17 @@ const guides = [
     ['检查分工与依赖', '在「任务拆解」核对分工，在「编排图」看哪些任务能并行、哪些需要等待，确认后再派发。'],
     ['回到某项任务', '打开节点，点「复制定位码」。下次按 ' + shortcutModifier + '+K，粘贴并回车，直达本机的任务概览或当前交付证据。'],
   ], note: '例如：生成一份销售月报，交付 PDF 和明细表，表中合计必须与原始数据一致。' },
-  { id: 'meeting', icon: MessagesSquare, label: '会议裁决', title: '处理会议分歧', destination: '会议', path: '/meetings', steps: [
-    ['找到争议', '打开会议顶部的「人工裁决」，逐项阅读争议，确认每个选项会改变什么。'],
-    ['检查依据', '查看当前争议对应的发言和材料，区分已核实的信息与尚未验证的建议。'],
-    ['写明裁决', '说明选哪个方案、怎么验收。核对修订后的方案，再到「交付与运行」准备任务草案。'],
-  ], note: '「议题背景」是最初的需求，不是支持某个选项的证据。' },
+  { id: 'meeting', icon: MessagesSquare, label: '会议与分工', title: '把会议决定交给 PM', destination: '会议协作', path: '/meetings', steps: [
+    ['分配角色，先对齐验收', '在「会议讨论」说清不同意见；有分歧就到「人工裁决」查看依据，写下可复验的结果。'],
+    ['把方案交给编排器', '到「交付与运行」。已收敛时点「用方案新建运行」；有待确认条件时点「用当前规格试运行」，并注明要验证的范围。'],
+    ['核对职责和模型，再派发', 'PM 根据本轮会议职责拆解任务，并从你授权的 CLI、模型和挡位里挑选。确认草案后才开工。'],
+    ['到监控看执行，向 PM 提问', '在「Agent 监控」看每个角色当前任务、排队和记录；问题发给编排器。点「与 PM 讨论此任务」只带上下文，不会自动发送。'],
+  ], note: '试运行是把会议假设落到任务上，不等于模拟回放；连接真实模型时仍可能计费。' },
+  { id: 'preview', icon: MonitorPlay, label: '运行与预览', title: '从运行记录打开成品', destination: '运行与预览', path: '/preview', steps: [
+    ['找到对应的一次运行', '选择要检查的记录，核对集成版本。只看任务代码时，选「查看源码」，不用启动应用。'],
+    ['先读计划，再在本机启动', '应用入口已集成时，核对启动计划、所需环境和依赖，确认后再启动。页面打不开时，先看启动日志。'],
+    ['在成品里复验会议约定', '用会议里的操作步骤复测，再记下实际结果。记录里显示「交付记录符合」不代表交互已经实测。'],
+  ], note: '带「示例回放」标记的页面不读取、不启动本机应用。已发布源码的静态预览也不会执行脚本和后端。' },
   { id: 'verify', icon: FileCheck2, label: '中断核验', title: '中断后，先核对产物', destination: '运行记录', path: '/runs', steps: [
     ['定位中断', '打开对应运行，在「事件流」找到中断时间，再到「Agent 监控」核对这次调用。'],
     ['查看本轮变更', '已失败的任务可点「核对失败节点」，选中对应任务后点「预览重跑」。如果有产物核验结果，先与本轮文件对照。'],
@@ -160,11 +166,16 @@ export function WorkspaceCompanion({ current: override }: { current?: Current })
     <dialog id={id} ref={dialog} className="dot-guide" data-dot-guide="" aria-labelledby={id + '-title'}
       onClose={() => { if (!dialog.current?.open) { setChoice(undefined); restorePanelFocus(trigger.current, dialog.current); } }}>
       <div className="dot-guide-head">
-        <h2 id={id + '-title'}><AgentMood state="idle" />Lop 操作手册</h2>
+        <div className="lop-guide-heading">
+          <AgentMood state="idle" companion />
+          <div><h2 id={id + '-title'}>Lop 操作手册</h2>
+            <p>找入口、看证据、复验成品。</p></div>
+        </div>
         <button type="button" aria-label="关闭操作手册" onClick={close}><X size={18} /></button>
       </div>
       <div className="lop-reader">
         <div className="lop-index">
+          <p className="lop-index-heading" aria-hidden="true">按操作选主题</p>
           <div role="tablist" aria-label="操作主题" aria-orientation="vertical">
             {guides.map(({ id: topic, icon: Icon, label: name }, i) =>
               <button key={topic} type="button" role="tab" data-guide-topic={topic} data-contextual={topic === recommended || undefined}
@@ -182,10 +193,10 @@ export function WorkspaceCompanion({ current: override }: { current?: Current })
           <section key={topic} role="tabpanel" id={id + '-page-' + topic} aria-labelledby={id + '-tab-' + topic}
             hidden={selected !== i} tabIndex={0} className="lop-page">
             <div className="lop-page-title">
-              <h3>{title}</h3>
+              <div><p className="lop-article-label">{topic === 'api' || topic === 'cli' ? '环境准备' : '工作台实操'}</p><h3>{title}</h3></div>
               {onGuidePage(pathname, path) && (topic !== 'cli' || inCatalogue) ?
                 <button type="button" data-guide-return={topic} onClick={close}>返回当前页<ArrowRight size={15} aria-hidden="true" /></button> :
-                <Link data-guide-jump={topic} to={topic === 'cli' ? '/agents?view=clients' : list?.path(path) ?? path} onClick={close}>
+                <Link data-guide-jump={topic} to={list?.path(topic === 'cli' ? '/agents?view=clients' : path) ?? (topic === 'cli' ? '/agents?view=clients' : path)} onClick={close}>
                   前往{destination}<ArrowRight size={15} aria-hidden="true" />
                 </Link>}
             </div>

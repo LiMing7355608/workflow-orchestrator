@@ -86,15 +86,7 @@ sealed class LaunchGlyph : Form {
         Render();
     }
 
-    // A single greeting: crouch, lift, settle. Distances are in 64-unit icon space.
-    // Use one transform for the bitmap and both eyes, without moving the native window.
-    static double Lift(double ms) {
-        if(ms<0 || ms>=620) return 0;
-        if(ms<110) return -1.2*Ease(ms/110);
-        if(ms<320) return -1.2+3.15*Ease((ms-110)/210);
-        if(ms<510) return 1.95-2.55*Ease((ms-320)/190);
-        return -.6+.6*Ease((ms-510)/110);
-    }
+    // The outline is fixed. Eye movement and the circuit provide the greeting.
     static double Ease(double t) { return t*t*(3-2*t); }
     // A short glance follows two little stars. After settling the helper only paints
     // a single waiting notice because it has no signal about server progress.
@@ -303,20 +295,13 @@ sealed class LaunchGlyph : Form {
     }
     void Rasterize(double ms, bool motion) {
         double t=motion ? ms : 0;
-        double openness=EyeOpen(t), lift=Lift(t), gaze=Glance(t);
+        double openness=EyeOpen(t), gaze=Glance(t);
         using(var g=Graphics.FromImage(surface)) {
             g.CompositingMode=CompositingMode.SourceCopy;
             g.Clear(Color.Transparent);
             g.InterpolationMode=InterpolationMode.HighQualityBicubic;
             g.PixelOffsetMode=PixelOffsetMode.HighQuality;
             g.TranslateTransform((canvasWidth-pixels)/2f,0);
-            if(lift!=0 || gaze!=0) {
-                float anchor=pixels*42f/64;
-                g.TranslateTransform(pixels*.5f,anchor-(float)lift*pixels/64);
-                g.RotateTransform((float)gaze*3.5f);
-                g.ScaleTransform(1-(float)lift*.012f,1+(float)lift*.008f);
-                g.TranslateTransform(-pixels*.5f,-anchor);
-            }
             g.DrawImage(glyph,new Rectangle(0,0,pixels,pixels),0,0,glyph.Width,glyph.Height,GraphicsUnit.Pixel);
             g.ScaleTransform(pixels/64f,pixels/64f);
             if(openness<1 || gaze!=0) {

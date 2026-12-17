@@ -2,6 +2,7 @@ import { interviewSkill, makeSkillReceipt, type InterviewSkillReceipt } from './
 import { mkdir, readdir, realpath, rm } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { type AgentProfile, type AgentRunner, type WorkspacePort } from '@orchestrator/core';
 import { z } from 'zod';
 import { isMissing, ownedPath, PROJECT_DATA, projectRunPath, readOptional, writeAtomic } from './project-files.js';
@@ -277,8 +278,12 @@ export class SpecInterviews {
     const session = await this.read(root, id);
     if (!session) return undefined;
     if (this.pending.has(id) || session.revision !== revision) throw new InterviewConflict('访谈正在处理或已更新，请等当前轮结束。');
-    if (session.meetings?.some((item) => item.id === meeting.id && item.report === meeting.report &&
-        JSON.stringify(item.roles) === JSON.stringify(meeting.roles))) {
+    // Compare the persisted review, not only its human-readable summary. JSON
+    // persistence omits undefined members of an otherwise identical review.
+    const review = meeting.review === undefined ? undefined : JSON.parse(JSON.stringify(meeting.review)) as FocusedReview;
+    if (session.meetings?.some((item) => item.id === meeting.id && item.title === meeting.title &&
+        item.report === meeting.report && isDeepStrictEqual(item.review, review) &&
+        isDeepStrictEqual(snapshotRoles(item.roles), snapshotRoles(meeting.roles)))) {
       throw new InterviewConflict('这版会议方案已纳入规格。');
     }
     return this.schedule({

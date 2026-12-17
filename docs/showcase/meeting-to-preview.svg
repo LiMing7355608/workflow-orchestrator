@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="320" viewBox="0 0 1160 320" role="img" aria-labelledby="title desc">
+<title id="title">从会议的判断，到可亲手复验的成品</title>
+<desc id="desc">会议写下预期；编排器按职责和模型授权派发；Agent 日志记录实际活动；运行与预览用于人工复测。回放不启动本机应用。</desc>
+<defs><pattern id="paper" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r="1.1" fill="#dce7f8"/></pattern></defs>
+<rect width="1160" height="320" rx="24" fill="#f4f8fe"/><rect width="1160" height="320" rx="24" fill="url(#paper)"/>
+<g font-family="Segoe UI,Microsoft YaHei,Arial,sans-serif" fill="#253b5f">
+<text x="36" y="54" font-size="28" font-weight="600">同一个验收问题，接力到成品</text>
+<path d="M37 64q168 3 334-3" fill="none" stroke="#9abcf0" stroke-width="3" stroke-linecap="round"/>
+<g fill="none" stroke="#366bc0" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+<path d="M271 157q20-7 40 0m-8-7 8 7-8 6M551 157q20-7 40 0m-8-7 8 7-8 6M831 157q20-7 40 0m-8-7 8 7-8 6"/>
+</g>
+<g stroke-width="2.1" fill="#fff">
+<rect x="36" y="96" width="234" height="124" rx="14" stroke="#4877bc"/><rect x="316" y="96" width="234" height="124" rx="14" stroke="#4877bc"/><rect x="596" y="96" width="234" height="124" rx="14" stroke="#4877bc"/><rect x="876" y="96" width="246" height="124" rx="14" stroke="#39816d"/>
+</g>
+<g font-size="23" font-weight="600"><text x="55" y="133">01 · 会议</text><text x="335" y="133">02 · PM 草案</text><text x="615" y="133">03 · Agent 监控</text><text x="895" y="133" fill="#24725d">04 · 运行与预览</text></g>
+<g font-size="18"><text x="55" y="169">写下操作步骤</text><text x="55" y="196">和预期结果</text><text x="335" y="169">按职责分工</text><text x="335" y="196">只在授权范围选模</text><text x="615" y="169">分清排队和执行</text><text x="615" y="196">查看本次任务记录</text><text x="895" y="169">选择已集成版本</text><text x="895" y="196">核对启动计划再实测</text></g>
+<path d="M38 260q10-13 20 0t20 0" fill="none" stroke="#5c84bf" stroke-width="2.5" stroke-linecap="round"/>
+<text x="94" y="266" font-size="19">示例回放能练导航，不启动本机应用；会议约定也不等于成品实测。</text>
+</g></svg>

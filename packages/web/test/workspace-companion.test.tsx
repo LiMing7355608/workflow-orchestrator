@@ -10,7 +10,7 @@ import { RunListContext } from '../src/lib/run-list-source';
 const running = { ...seedRuns[0]!, id: 'a/b', status: 'running' as const };
 function render(source: 'live' | 'demo' | 'checking' | 'offline', runs = [running]) {
   return renderToStaticMarkup(<StaticRouter location="/">
-    <RunListContext.Provider value={{ runs, source, reload: async () => {}, path: p => source === 'demo' ? p + '?demo=1' : p }}>
+    <RunListContext.Provider value={{ runs, source, reload: async () => {}, path: p => source === 'demo' ? p + (p.includes('?') ? '&' : '?') + 'demo=1' : p }}>
       <InboxContext.Provider value={{ open: () => true, data: {
         entries: [{ kind: 'meeting', at: '', evidence: '', title: '讨论', id: 'x', href: '/meetings/x' }],
         message: null, ready: true, loading: false, unavailable: false, refresh: () => {},
@@ -64,15 +64,24 @@ describe('workspace companion', () => {
     expect(panel).toContain('检测到命令不代表已登录');
     expect(panel).toContain('target="_blank" rel="noopener noreferrer"');
   });
-  it('shows the API article immediately and keeps five labelled pages reachable', () => {
+  it('shows the API article immediately and keeps six labelled pages reachable', () => {
     const markup = render('live', []);
     expect(markup).toContain('Lop 操作手册');
     expect(markup.match(/<details[^>]*>/g)).toEqual(['<details data-guide-google-cli="" class="lop-cli-choice">']);
     expect(markup).toMatch(/data-guide-topic="api"[^>]*aria-selected="true"/);
-    expect(markup.match(/role="tab"/g)).toHaveLength(5);
-    expect(markup.match(/role="tabpanel"[^>]*hidden/g)).toHaveLength(4);
+    expect(markup.match(/role="tab"/g)).toHaveLength(6);
+    expect(markup.match(/role="tabpanel"[^>]*hidden/g)).toHaveLength(5);
     expect(markup).toContain('data-guide-select');
     expect(markup).toContain('核对失败节点');
+  });
+  it('distinguishes meeting trial, example replay, and actual application checks', () => {
+    const markup = render('live');
+    for (const label of ['用当前规格试运行', '与 PM 讨论此任务', '示例回放', '不读取、不启动本机应用', '不代表交互已经实测']) {
+      expect(markup).toContain(label);
+    }
+    expect(markup).toContain('data-guide-jump="preview" href="/preview"');
+    expect(render('demo')).toContain('data-guide-jump="preview" href="/preview?demo=1"');
+    expect(render('demo')).toContain('data-guide-jump="cli" href="/agents?view=clients&amp;demo=1"');
   });
   it('opens the verification article for a failed run without dispatching a retry', () => {
     const output = renderToStaticMarkup(<StaticRouter location="/runs/a">
@@ -83,7 +92,7 @@ describe('workspace companion', () => {
     expect(output).toContain('data-guide-jump="verify" href="/runs"');
   });
   it.each([
-    ['/agents?view=clients', 'cli'], ['/settings?demo=1', 'api'], ['/new', 'new'], ['/meetings/abc', 'meeting'],
+    ['/agents?view=clients', 'cli'], ['/settings?demo=1', 'api'], ['/new', 'new'], ['/meetings/abc', 'meeting'], ['/preview?runId=fixture', 'preview'],
   ])('starts on the relevant article at %s and returns without navigating away', (path, topic) => {
     const output = renderToStaticMarkup(<StaticRouter location={path}><WorkspaceCompanion /></StaticRouter>);
     expect(output).toMatch(new RegExp('data-guide-topic="' + topic + '"[^>]*aria-selected="true"'));
