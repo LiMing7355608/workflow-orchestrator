@@ -235,6 +235,10 @@ if (process.argv.includes('after')) {
   }));
 }
 
+if (process.argv.includes('pm-only')) {
+  await writeFile(join(data,'agent-settings.json'),JSON.stringify({enabled:{qwen:true}}));
+}
+
 const e = spawn(exe, ['--user-data-dir=' + profile, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1'], {
   cwd: dirname(exe), windowsHide: true, stdio: 'ignore',
   env: {...process.env, AGENT_DATA_DIR:data, AGENT_TARGET_DIR:project, AGENT_RUNNER:'mock', AGENT_WORKSPACE:process.env.WORKFLOW_READONLY_MEETING_ONLY === '1' ? 'git' : 'temp'}
@@ -312,6 +316,72 @@ try {
     assert.equal(result.missing,0,'Chromium exposed a button without a name: '+name);
   };
   await until(()=>has('main#workspace-content'),'app did not render');
+  if (process.argv.includes('pm-only')) {
+    for (const width of [1360, 960]) {
+      await viewport(width, 800);
+      await cdp('Page.navigate', { url: base + '/new' });
+      await until(() => has('[data-new-run-models]'), '新建运行缺少 PM 配置入口');
+      assert.equal(await hasText('固定分配'), false, '新建运行仍显示固定分配');
+      assert.equal(await hasText('模型分配方式'), false, '新建运行仍显示模式切换');
+      assert(await click('[data-new-run-models] > summary'), 'PM 配置不能展开');
+      await until(() => has('[data-model-grant-editor]'), '没有加载角色授权编辑器');
+      assert(await noOverflow(), 'PM 配置在 ' + width + ' 像素下溢出');
+      assert(await hasText('PM 选模'));
+      assert(await evaluate(`document.querySelectorAll('[data-grant-slot]').length === 0`), '页面在用户授权前自动添加了候选');
+    }
+    const fill = (selector, value) => evaluate(`(() => {
+      const element = document.querySelector(${JSON.stringify(selector)});
+      if (!element) return false;
+      const proto = Object.getPrototypeOf(element);
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(element, ${JSON.stringify(value)});
+      element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? 'change' : 'input', {bubbles:true}));
+      return true;
+    })()`);
+    const buttonNamed = (label, exact = true) => `Array.from(document.querySelectorAll('button')).find(button =>
+      ${exact ? 'button.textContent.trim() ===' : 'button.textContent.trim().includes('} ${JSON.stringify(label)}${exact ? '' : ')' })`;
+    const clickNamed = (label, exact) => evaluate(`(() => {const b=${buttonNamed(label, exact)}; if(!b || b.disabled)return false;b.click();return true;})()`);
+    async function authorize(role, name, model) {
+      const section = '[data-grant-role=' + role + ']';
+      if (!await has(section + ' select')) assert(await click(section + ' button[aria-label="添加' + name + '模型"]'));
+      await until(() => has(section + ' select'), name + '没有打开授权面板');
+      assert(await fill(section + ' select[aria-label="' + name + ' CLI"]', 'qwen'));
+      const modelButton = section + ' button[aria-labelledby][aria-expanded]';
+      assert(await click(modelButton), name + '模型选择器未打开');
+      const query = section + ' input[aria-label="搜索或填写模型 ID"]';
+      await until(() => fill(query, model), name + '模型输入框未出现');
+      await evaluate(`document.querySelector(${JSON.stringify(query)}).dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}))`);
+      await until(() => clickNamed('加入' + name + '库'), name + '不能提交明确的本地候选');
+    }
+    assert(await clickNamed('直接使用规格'));
+    assert(await fill('[data-new-run-goal] textarea', '复核 PM 授权流程。请创建纯文本说明，并核对结果。'));
+    assert(!await clickNamed('开始拆解'), '无权限时不应启动拆解');
+    await authorize('implement','实现','fixture/local-implement');
+    await until(() => has('[data-grant-slot=I1]'), '实现授权未落到 I1');
+    assert(!await clickNamed('开始拆解'), '缺少审查授权时不应启动拆解');
+    await authorize('review','审查','fixture/local-review');
+    await until(() => has('[data-grant-slot=R1]'), '审查授权未落到 R1');
+    if (process.env.WORKFLOW_PM_ONLY_SCREENSHOT) {
+      await evaluate(`document.querySelector('[data-pm-selection]').scrollIntoView({block:'start'})`);
+      const screenshot = await cdp('Page.captureScreenshot',{format:'png'});
+      await writeFile(process.env.WORKFLOW_PM_ONLY_SCREENSHOT,Buffer.from(screenshot.data,'base64'));
+    }
+    await until(() => clickNamed('开始拆解'), '同时有实现和审查授权后仍不能拆解');
+    const runId = await until(() => evaluate(`location.pathname.match(/^\\/runs\\/([^/]+)$/)?.[1]`), '未创建回放运行');
+    const result = await (await fetch(base + '/api/runs/' + runId)).json();
+    assert.deepEqual((result.run ?? result).modelGrants, {implement:[{agentId:'qwen',model:'fixture/local-implement'}],review:[{agentId:'qwen',model:'fixture/local-review'}]});
+    const draft = await until(async () => {
+      const response = await fetch(base+'/api/runs/'+runId+'/plan-review');
+      return response.ok && response.json();
+    }, '没有生成待核对的回放草案');
+    const planned = draft.dag.nodes.filter(node => node.type==='implement' || node.type==='review');
+    assert(planned.some(node=>node.type==='implement') && planned.some(node=>node.type==='review'));
+    assert(planned.every(node=>node.agentId==='qwen' && node.modelSlot===(node.type==='implement'?'I1':'R1')));
+    assert.deepEqual(errors, []);
+    console.log('DESKTOP_PM_ONLY_OK 1360/960px; single entry, explicit empty grants, no document overflow');
+    await cdp('Page.close');
+    await until(() => e.exitCode !== null, '桌面验收程序未正常退出');
+    browserServer = undefined; // Electron closed its own server.
+  } else {
   if (process.platform==='win32' && process.argv.includes('ui-inventory')) {
     await until(()=>evaluate('document.visibilityState==="visible"'),'desktop main window never became visible during startup');
     assert(Number.isInteger(e.pid) && e.pid>0,'isolated desktop PID unavailable');
@@ -1838,6 +1908,7 @@ if (process.argv.includes('ui-inventory') && !captureOnly) {
 console.log('PAGE_ERRORS',JSON.stringify(failures),JSON.stringify(errors));
 if(failures.length||errors.length)process.exitCode=1;
 else console.log('DESKTOP_UI_SMOKE_OK');
+  }
   }
 } finally {
   ws?.close();

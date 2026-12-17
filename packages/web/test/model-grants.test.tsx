@@ -80,4 +80,42 @@ describe('PM model grants', () => {
     expect(html).toContain('设为实现首选 I2');
     expect(html).toContain('移除审查 R2');
   });
+  it('opens only the unfilled role and does not run a picker when both roles are complete', () => {
+    const one = { implement: grants.implement.slice(0, 1), review: grants.review.slice(0, 1) };
+    const render = (values: ModelGrants, template = false) => renderToStaticMarkup(<ModelGrantEditor agents={[agent]}
+      grants={values} onChange={vi.fn()} workspaceRoot="" replay={false} template={template} />);
+    const unfinished = render({ ...one, review: [] });
+    expect(unfinished).toContain('aria-label="审查 CLI"');
+    expect(unfinished).not.toContain('aria-label="实现 CLI"');
+    const html = render(one);
+    expect(html.match(/仅此一组/g)).toHaveLength(2);
+    expect(html).not.toContain('<select');
+    expect(html).toContain('编辑实现 I1');
+    expect(html).toContain('编辑审查 R1');
+    expect(html).toContain('添加实现模型');
+    expect(html).not.toContain('固定分配');
+    expect(render(one, true)).not.toContain('data-grant-add');
+  });
+
+  it('shows template conflicts without dropping grants, adding new ones, or changing the preferred slot', () => {
+    const html = renderToStaticMarkup(<ModelGrantEditor agents={[agent, simple]} template
+      grants={grants} onChange={vi.fn()} workspaceRoot="" replay={false} />);
+    expect(html.match(/data-grant-slot=/g)).toHaveLength(4);
+    expect(html.match(/请移除多余的组合/g)).toHaveLength(2);
+    expect(html).toContain('移除实现 I1');
+    expect(html).toContain('移除审查 R2');
+    expect(html).not.toContain('data-grant-add');
+    expect(html).not.toContain('设为实现首选');
+  });
+
+  it('keeps unavailable clients visible and removable, and caps each grant list independently', () => {
+    const full = Array.from({ length: 8 }, (_, i) => ({ agentId: simple.id, model: 'provider/' + i }));
+    const html = renderToStaticMarkup(<ModelGrantEditor agents={[agent]} grants={{ implement: full, review: grants.review }}
+      onChange={vi.fn()} workspaceRoot="" replay={false} />);
+    expect(html).toContain('请先选择可用的 CLI');
+    expect(html).toContain('移除实现 I8');
+    expect(html).not.toContain('添加实现模型');
+    expect(html).toContain('添加审查模型');
+    expect(html).toContain('8 组候选');
+  });
 });

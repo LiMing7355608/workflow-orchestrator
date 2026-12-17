@@ -31,7 +31,7 @@ import {
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AgentModelField, canSelectModel } from '../components/agents/AgentModelField';
 import { AgentAvatar } from '../components/agents/AgentIdentity';
-import { ReasoningBadge } from '../components/agents/ReasoningBadge';
+import { ReasoningBadge, ReasoningStrength } from '../components/agents/ReasoningBadge';
 import { Notice, PageHeading } from '../components/ui/Workspace';
 import { RecentInterviews } from '../components/run/RecentInterviews';
 import { currentProbe, probeHints, updateProbes, workspaceKey } from '../lib/workspace-probes';
@@ -54,7 +54,7 @@ import { useNewRunAgentStore } from '../lib/new-run-agent-store';
 import type { AgentProfile, ModelGrants } from '../types/agent';
 import { ModelGrantEditor } from '../components/run/ModelGrantEditor';
 import { grantReadiness } from '../lib/model-grants';
-import type { AgentPreferenceRole, InterviewView, MeetingView } from '../types/operations';
+import type { InterviewView, MeetingView } from '../types/operations';
 
 type Granularity = 'coarse' | 'medium' | 'fine';
 /**
@@ -158,54 +158,6 @@ function IntakeSummary({ title, hint }: { title: string; hint?: string }) {
   </summary>;
 }
 
-function AgentSelect({
-  label,
-  hint,
-  value,
-  onChange,
-  agents,
-  model,
-  onModelChange,
-  workspaceRoot,
-  useClientDepth,
-  reasoning,
-}: {
-  label: string;
-  hint: string;
-  value: string;
-  onChange: (value: string) => void;
-  agents: AgentProfile[];
-  model: string;
-  onModelChange: (value: string) => void;
-  workspaceRoot: string;
-  useClientDepth?: boolean;
-  reasoning?: { value?: string; onChange: (value?: string) => void };
-}) {
-  const agent = agents.find((entry) => entry.id === value);
-  return (
-    <div className="space-y-2 rounded-lg border border-line p-2.5">
-    <Field label={label} hint={hint}>
-      <RoundedSelect
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        aria-label={label}
-        className="h-8 w-full rounded-lg border border-line bg-surface px-2.5 text-[11px] text-ink transition-colors focus:border-line-strong focus:outline-none focus:ring-2 focus:ring-accent/20"
-      >
-        {agents.length === 0 ? <option value="">没有可用的 Agent</option> : null}
-        {agents.map((agent) => (
-          <option key={agent.id} value={agent.id}>
-            {agent.label}
-            {agent.availability === 'ready' ? '' : '（已安装）'}
-          </option>
-        ))}
-      </RoundedSelect>
-    </Field>
-    {canSelectModel(agent) && <AgentModelField agent={agent} value={model} onChange={onModelChange}
-      label={label + '模型'} workspaceRoot={workspaceRoot} reasoning={reasoning} useClientDepth={useClientDepth} />}
-    </div>
-  );
-}
-
 export function NewRunPage() {
   usePageTitle('新建运行');
   const [text, setText] = useState('');
@@ -242,10 +194,7 @@ export function NewRunPage() {
   const [granularity, setGranularity] = useState<Granularity>('medium');
   const [parallelism, setParallelism] = useState<Parallelism>('2');
   const [reviewRounds, setReviewRounds] = useState<ReviewRounds>('2');
-  const [reviewPlan, setReviewPlan] = useState(true);
-  const [assignment, setAssignment] = useState<'fixed' | 'planner'>('fixed');
   const [grants, setGrants] = useState<ModelGrants>({ implement: [], review: [] });
-  const delegated = assignment === 'planner' && !templateId;
   const [artifactGate, setArtifactGate] = useState(false);
   const [applicationChoice, setApplicationChoice] = useState<boolean>();
   const [caseDrafts,setCaseDrafts]=useState<AcceptanceCaseDraft[]>([]);
@@ -255,7 +204,7 @@ export function NewRunPage() {
   const advancedParallel=Number(parallelism)>8;
   const [reasoningChoices, setReasoningChoices] = useState<Record<string, string | undefined>>({});
 
-  function effort(role: 'design' | 'plan' | 'implement' | 'review', agent: string, model: string) {
+  function effort(role: 'design' | 'plan', agent: string, model: string) {
     const key = JSON.stringify([role, agent, model]);
     return { value: reasoningChoices[key], onChange: (value?: string) => setReasoningChoices((current) => ({ ...current, [key]: value })) };
   }
@@ -319,8 +268,8 @@ export function NewRunPage() {
     };
   }, [interviewId, interviewRoot, watchInterview]);
 
-  const { data: agents, loading: loadingAgents } = useApiResource(fetchAgents, []);
-  const { data: runtime } = useApiResource(fetchRuntime, null);
+  const { data: agents, loading: loadingAgents, reload: reloadAgents } = useApiResource(fetchAgents, []);
+  const { data: runtime, loading: loadingRuntime, reload: reloadRuntime } = useApiResource(fetchRuntime, null);
 
   useEffect(() => {
     // 服务级配了默认目录才预填（运维用 AGENT_TARGET_DIR 指定）。
@@ -343,24 +292,17 @@ export function NewRunPage() {
 
   const primary = usableAgents.find((agent) => agent.capabilities.structured)?.id
     ?? usableAgents[0]?.id;
-  const selectedAgent = (chosen: string, fallback?: string) =>
-    usableAgents.some((agent) => agent.id === chosen) ? chosen : fallback ?? '';
-  const plannerAgentId = selectedAgent(preferences.plan?.agentId ?? '', primary);
-  const designerId = selectedAgent(preferences.design?.agentId ?? '', primary);
-  const designer = usableAgents.find((agent) => agent.id === designerId);
-  const implementers = usableAgents.filter((agent) => agent.capabilities.tools);
-  const chosenImplementer = preferences.implement?.agentId ?? '';
-  const implementAgentId = implementers.some((agent) => agent.id === chosenImplementer)
-    ? chosenImplementer : (implementers.find((agent) => agent.capabilities.structured) ?? implementers[0])?.id ?? '';
-  const reviewerDefault = usableAgents.find((agent) => agent.id !== implementAgentId)?.id
-    ?? implementAgentId;
-  const reviewAgentId = selectedAgent(preferences.review?.agentId ?? '', reviewerDefault);
-  const chosenModel = (role: AgentPreferenceRole, agentId: string) =>
-    canSelectModel(usableAgents.find((entry) => entry.id === agentId)) ? preferences[role]?.models[agentId] ?? '' : '';
-  const designModel = chosenModel('design', designerId);
-  const plannerModel = chosenModel('plan', plannerAgentId);
-  const implementModel = chosenModel('implement', implementAgentId);
-  const reviewModel = chosenModel('review', reviewAgentId);
+  // An unavailable saved PM must be replaced explicitly, not by the next client in the list.
+  const planner = usableAgents.find(agent => agent.id === (preferences.plan?.agentId || primary));
+  const plannerAgentId = planner?.id ?? '';
+  const designer = usableAgents.find(agent => agent.id === preferences.design?.agentId)
+    ?? usableAgents.find(agent => agent.id === primary);
+  const designerId = designer?.id ?? '';
+  const designModel = canSelectModel(designer) ? preferences.design?.models[designerId] ?? '' : '';
+  const plannerModel = canSelectModel(planner) ? preferences.plan?.models[plannerAgentId] ?? '' : '';
+  const plannerEffort = effort('plan', plannerAgentId, plannerModel);
+  const plannerLabel = planner?.label ?? (loadingAgents ? '读取中…' : '未配置');
+  const plannerModelLabel = plannerModel || planner?.defaultModel || '客户端默认模型';
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -426,8 +368,12 @@ export function NewRunPage() {
   const specification = templateId ? templatePreview?.name : fromMeeting ? meeting?.report : mode === 'direct' ? directGoal : finalSpec;
   const suggestedApp = !trial && suggestsApplication([text, specification].filter(Boolean).join('\n'));
   const requireApplication = runtime?.workspace === 'git' && (applicationChoice ?? suggestedApp);
-  const grantError = delegated ? grantReadiness(grants, usableAgents) : '';
-  const rolesReady = Boolean((templateId || plannerAgentId) && (delegated ? !grantError : implementAgentId && reviewAgentId));
+  const grantError = !planner
+    ? '请选择可用的 PM 编排器。'
+    : templateId && (grants.implement.length > 1 || grants.review.length > 1)
+      ? '复用模板时，实现和审查各保留一组模型。'
+      : grantReadiness(grants, usableAgents);
+  const rolesReady = !grantError;
   const canSubmit = Boolean(!caseInput.error && !readingFiles && specification && runtime && rolesReady);
   function chooseTemplate(id: string) {
     const next = new URLSearchParams(params);
@@ -467,7 +413,7 @@ export function NewRunPage() {
     { label: '目录', ready: !workspaceRootError && probe.phase === 'observed',
       hint: workspaceRootError ?? (probe.blocked && probe.phase === 'unavailable'
         ? '复查不可用，目录仍受阻。请稍后重新检查。' : probeHints[probe.phase]) },
-    { label: '角色', ready: rolesReady, hint: grantError || '在执行 Agent 中补齐本次需要的角色。' },
+    { label: '角色', ready: rolesReady, hint: grantError },
     { label: '服务', ready: Boolean(runtime), hint: '等待本地编排服务连接。' },
     ...(caseEnabled?[{label:'验收用例',ready:!caseInput.error,hint:caseInput.error}]:[]),
   ];
@@ -538,7 +484,7 @@ export function NewRunPage() {
       sourceMeetingId: meeting?.id,
       sourceMeetingRound: meeting?.focused?.number,
       sourceMeetingTrial: trial || undefined,
-      reviewPlan: Boolean(template) || trial || reviewPlan || requireApplication || delegated,
+      reviewPlan: true,
       requireApplication,
       requireDeliverables: template ? undefined : true,
       artifactGate: artifactGate || caseEnabled ? 'nonempty-files-v1' : undefined,
@@ -546,18 +492,10 @@ export function NewRunPage() {
       specSettings: template ? undefined : { granularity, reviewRounds: Number(reviewRounds) },
       // 并行度是这次运行的属性，不是服务的属性
       concurrency: Number(parallelism),
-      plannerAgentId: plannerAgentId || undefined,
-      ...(delegated ? {
-        modelGrants: grants,
-        roleModels: { plan: plannerModel || undefined },
-        roleReasoning: { plan: effort('plan', plannerAgentId, plannerModel).value },
-      } : {
-        implementAgentId: implementAgentId || undefined,
-        reviewAgentId: reviewAgentId || undefined,
-        roleModels: { plan: plannerModel || undefined, implement: implementModel || undefined, review: reviewModel || undefined },
-        roleReasoning: { plan: effort('plan', plannerAgentId, plannerModel).value,
-          implement: effort('implement', implementAgentId, implementModel).value, review: effort('review', reviewAgentId, reviewModel).value },
-      }),
+      plannerAgentId,
+      modelGrants: grants,
+      roleModels: { plan: plannerModel || undefined },
+      roleReasoning: { plan: plannerEffort.value },
     });
     if (!mounted.current) return;
     setSubmitting(false);
@@ -841,7 +779,7 @@ export function NewRunPage() {
       {!fromMeeting && !interviewId && <details className="new-run-disclosure" data-new-run-templates="" open={templateId ? true : undefined}><IntakeSummary title="复用工作流模板" hint={template?.name ?? '可选'} /><div className="pt-3">
         <label className="block text-sm font-semibold text-ink">
           工作流模板
-          <RoundedSelect value={templateId ?? ''} disabled={delegated} onChange={(event) => chooseTemplate(event.target.value)}
+          <RoundedSelect value={templateId ?? ''} disabled={submitting} onChange={(event) => chooseTemplate(event.target.value)}
             className="mt-2 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm font-normal text-ink">
             <option value="">不使用模板</option>
             {templateId && !templates.some(item=>item.id===templateId) && <option value={templateId}>
@@ -850,90 +788,73 @@ export function NewRunPage() {
             {templates.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.nodeCount} 个节点</option>)}
           </RoundedSelect>
         </label>
-        {!templateId && <p className="mt-2 text-xs text-muted">{delegated ? '模板沿用任务图。如需使用，请先切回固定分配。' : '可从已完成的运行详情另存模板。'}</p>}
+        {!templateId && <p className="mt-2 text-xs text-muted">可从已完成的运行详情另存模板。</p>}
         {templateId && <TemplatePreview preview={templatePreview} reload={reloadTemplatePreview} />}
       </div></details>}
 
-          <Card className="p-4">
-            <div className="flex items-center gap-2 text-[12px] font-medium text-ink">
-              <Bot className="h-4 w-4 text-muted" strokeWidth={1.8} />
-              执行 Agent
-            </div>
-            <p className="mt-1 text-[10px] leading-4 text-passive">
-              {!runtime || loadingAgents
-                ? '等待本地后端和 Agent 列表。'
-                : runtime.runner === 'mock'
-                  ? '当前是回放模式，不会真的调用 Agent。'
-                  : usableAgents.length === 0
-                    ? '后端未检测到受支持的本地 CLI。请安装并登录 Agent 后重新打开此页。'
-                    : runtime.workspace === 'git'
-                      ? '角色各司其职，执行任务在独立的 Git 工作区中运行。'
-                      : '角色各司其职，当前运行使用本地隔离工作区。'}
+          <Card className="min-w-0 p-4" data-pm-selection="">
+            <header className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
+                <Bot aria-hidden="true" className="size-4 text-accent" strokeWidth={1.8} />
+                执行 Agent
+              </h2>
+              <span className="text-xs font-medium text-accent">PM 选模</span>
+            </header>
+            <p className="mt-1.5 text-xs leading-5 text-muted">
+              {templateId
+                ? '沿用模板任务图，不重新拆解。确认草案后再执行。'
+                : '由 PM 拆解任务，只从你授权的模型中选择。'}
             </p>
-
-            {!templateId ? <Segmented ariaLabel="模型分配方式" fill className="mt-3" value={assignment}
-              options={[{ value: 'fixed', label: '固定分配' }, { value: 'planner', label: 'PM 选模' }]}
-              onChange={mode => { setAssignment(mode); setSubmitError(null); }} />
-              : <p className="mt-2 text-xs text-muted">模板沿用既定任务图，使用固定分配。</p>}
-            <ul className="new-run-assignments" aria-label="当前角色分配">
-              {([['编排器',plannerAgentId,plannerModel],['实现',implementAgentId,implementModel],['审查',reviewAgentId,reviewModel]] as const).map(([role,id,model])=>{
-                if (delegated && role !== '编排器') return null;
-                const reuse=role==='编排器' && Boolean(template);
-                const agent=reuse?undefined:usableAgents.find(a=>a.id===id);
-                const label=reuse?'沿用模板任务图':agent?.label??'未配置';
-                return <li key={role} data-run-assignment={role}>
-                  <AgentAvatar agentId={agent?.id} src={agent?.logo} label={label} className="new-run-avatar" />
-                  <div className="new-run-assignment-copy">
-                    <div className="new-run-assignment-title"><span>{role}</span><strong>{label}</strong></div>
-                    {agent&&<small title={model||agent.defaultModel||undefined}>{model||agent.defaultModel||'客户端默认模型'}
-                      {role === '编排器' && effort('plan', id, model).value && ' · ' + effort('plan', id, model).value}</small>}
-                  </div>
-                </li>;
-              })}
-            </ul>
-            <details className="new-run-disclosure" data-new-run-models=""><IntakeSummary title={delegated ? '调整 PM 编排器' : '调整角色与模型'} /><div className="mt-3 space-y-3">
-              <AgentSelect
-                label="编排器"
-                hint="拆解任务图"
-                useClientDepth={delegated}
-                value={plannerAgentId}
-                onChange={(agentId) => choose('plan', agentId)}
-                model={plannerModel}
-                reasoning={effort('plan', plannerAgentId, plannerModel)}
-                onModelChange={(model) => choose('plan', plannerAgentId, model)}
-                agents={usableAgents}
-                workspaceRoot={trimmedWorkspaceRoot}
-              />
-              {!delegated && <>
-              <AgentSelect
-                label="实现"
-                hint="写代码"
-                value={implementAgentId}
-                onChange={(agentId) => choose('implement', agentId)}
-                model={implementModel}
-                reasoning={effort('implement', implementAgentId, implementModel)}
-                onModelChange={(model) => choose('implement', implementAgentId, model)}
-                agents={implementers}
-                workspaceRoot={trimmedWorkspaceRoot}
-              />
-              <AgentSelect
-                label="审查"
-                hint="独立核对"
-                value={reviewAgentId}
-                onChange={(agentId) => choose('review', agentId)}
-                model={reviewModel}
-                reasoning={effort('review', reviewAgentId, reviewModel)}
-                onModelChange={(model) => choose('review', reviewAgentId, model)}
-                agents={usableAgents}
-                workspaceRoot={trimmedWorkspaceRoot}
-              />
-              </>}
-              {preferenceError && <p role="status" className="text-[11px] text-warning">{preferenceError}</p>}
-            </div></details>
-            {delegated && <div className="mt-4">
-              <ModelGrantEditor agents={usableAgents} grants={grants} workspaceRoot={trimmedWorkspaceRoot}
-                replay={runtime?.runner === 'mock'} onChange={next => { setGrants(next); setSubmitError(null); }} />
-            </div>}
+            <details className="new-run-disclosure new-run-planner" data-new-run-models="">
+              <summary title="调整 PM 编排器" data-run-assignment="编排器">
+                <AgentAvatar agentId={planner?.id} src={planner?.logo} label={plannerLabel} className="new-run-avatar" />
+                <span className="new-run-planner-copy">
+                  <span className="new-run-planner-name"><span>编排器</span><strong>{plannerLabel}</strong></span>
+                  {planner && <span className="new-run-planner-meta">
+                    <span title={plannerModelLabel}>{plannerModelLabel}</span>
+                    {plannerEffort.value && <span className="inline-flex items-center gap-1" title="思考深度">
+                      <ReasoningStrength level={plannerEffort.value} />{plannerEffort.value}
+                    </span>}
+                  </span>}
+                </span>
+                <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
+              </summary>
+              <div className="space-y-3 border-t border-line pt-3">
+                <label className="block space-y-1.5 text-xs font-medium text-muted">
+                  <span>PM 编排器</span>
+                  <RoundedSelect aria-label="编排器" value={plannerAgentId} disabled={!usableAgents.length || submitting}
+                    className="studio-control w-full text-xs text-ink"
+                    onChange={event => { choose('plan', event.target.value); setSubmitError(null); }}>
+                    {!planner && <option value="" disabled>{usableAgents.length ? '请重新选择编排器' : '暂无可用 Agent'}</option>}
+                    {usableAgents.map(agent => <option key={agent.id} value={agent.id}>
+                      {agent.label}{agent.availability !== 'ready' && '（已安装）'}
+                    </option>)}
+                  </RoundedSelect>
+                </label>
+                {planner && <AgentModelField agent={planner} label="编排器模型" value={plannerModel} disabled={submitting}
+                  onChange={model => { choose('plan', plannerAgentId, model); setSubmitError(null); }}
+                  reasoning={plannerEffort} useClientDepth workspaceRoot={trimmedWorkspaceRoot} />}
+              </div>
+            </details>
+            {preferenceError && <p role="status" className="mt-2 text-xs text-warning">{preferenceError}</p>}
+            {loadingAgents || loadingRuntime ? (
+              <p role="status" className="mt-2 text-xs leading-5 text-muted">正在读取本机的 Agent…</p>
+            ) : !runtime || !usableAgents.length ? (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+                <p role="status">{!runtime ? '未连接本地服务。' : '暂无可用 Agent，请先启用客户端。'}</p>
+                <Button size="sm" variant="secondary" onClick={() => { void reloadRuntime(); void reloadAgents(); }}>
+                  重新读取
+                </Button>
+              </div>
+            ) : (
+              <fieldset className="mt-4 min-w-0" disabled={submitting}>
+                {!planner && <p role="status" className="mb-2 text-xs text-warning">上次使用的编排器不可用，请重新选择。</p>}
+                {runtime.runner === 'mock' && <p role="status" className="mb-2 text-xs text-muted">回放模式仅演示分配，不调用真实 Agent。</p>}
+                <ModelGrantEditor agents={usableAgents} grants={grants} workspaceRoot={trimmedWorkspaceRoot}
+                  template={Boolean(templateId)} replay={runtime.runner === 'mock'}
+                  onChange={next => { setGrants(next); setSubmitError(null); }} />
+              </fieldset>
+            )}
           </Card>
 
           <Card className="p-4">
@@ -946,9 +867,9 @@ export function NewRunPage() {
             </div>
 
             <ul className="new-run-settings-summary" aria-label="当前设置">
-              <li>{templateId?'模板拆解':(granularityOptions.find(option=>option.value===granularity)?.label??'均衡')+'拆解'}</li>
+              <li>{templateId?'沿用模板':(granularityOptions.find(option=>option.value===granularity)?.label??'均衡')+'拆解'}</li>
               <li>{parallelism==='1'?'串行':'最多 '+parallelism+' 个并行'}</li>
-              <li>{template || trial || reviewPlan || caseEnabled || requireApplication || delegated?'派发前确认':'不经人工确认'}</li>
+              <li>派发前确认</li>
               {requireApplication && <li>核对应用源码</li>}
               {caseEnabled&&<li>{caseDrafts.length} 项验收用例</li>}
             </ul>
@@ -993,10 +914,10 @@ export function NewRunPage() {
               </Field>}
             </div>
 
-            <label className="flex items-start gap-2 rounded-lg border border-line bg-surface mt-3 px-3 py-2.5 text-[12px] text-ink">
-              <input className="mt-0.5 size-3.5 accent-accent" type="checkbox" checked={Boolean(template) || trial || reviewPlan || caseEnabled || requireApplication || delegated} disabled={Boolean(template) || trial || caseEnabled || requireApplication || delegated} onChange={(event) => setReviewPlan(event.target.checked)} />
-              <span><strong className="font-medium">先核对任务草案</strong><span className="mt-0.5 block text-[10px] text-muted">{template ? '确认新草案之前，不调用执行 Agent。' : delegated ? '先预览每个任务的 CLI、模型和档位，由你确认后再执行。' : '交叉核对后，由你确认是否派发。'}</span></span>
-            </label>
+            <p className="mt-3 flex items-start gap-2 text-xs leading-5 text-muted">
+              <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-accent" />
+              确认任务草案后才会派发。你可以先核对每个任务的 CLI、模型和档位。
+            </p>
             <label className="mt-2 flex items-start gap-2 rounded-lg border border-line bg-surface px-3 py-2.5 text-xs text-ink">
               <input className="mt-0.5 size-3.5 accent-accent" type="checkbox" checked={requireApplication}
                 disabled={runtime?.workspace !== 'git'} onChange={(event) => setApplicationChoice(event.target.checked)} />
@@ -1036,7 +957,7 @@ export function NewRunPage() {
             <p className="mt-2 text-[10px] leading-4 text-passive">
               {mode === 'interview' && !finalSpec
                 ? '访谈使用所选设计 Agent 和规格模型。确认规格后进入 PM 分解。'
-                : '开始拆解后，任务图和执行进度会显示在运行详情。'}
+                : templateId ? '提交后请在运行详情中核对模板草案。' : '开始拆解后，任务图和执行进度会显示在运行详情。'}
             </p>
           </Card>
 

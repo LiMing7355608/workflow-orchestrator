@@ -108,3 +108,67 @@ it('运行中不能存模板；使用模板只能得到新草案，必须重新�
     await app.close();
   }
 }, 20_000);
+
+it('模板只绑定本次唯一授权的模型；不重跑 PM、不截断候选，不沿用旧席位', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'wf-template-'));
+  cleanup.push(root);
+  vi.stubEnv('AGENT_RUNNER', 'mock');
+  vi.stubEnv('AGENT_WORKSPACE', 'temp');
+  const original = fixture(root);
+  original.nodes.impl!.modelSlot = 'I3';
+  original.nodes.review = {
+    ...original.nodes.impl!, id: 'review', type: 'review', title: '复核', files: [], deliverables: [],
+    dependsOn: ['impl'], modelSlot: 'R4',
+  };
+  original.nodeOrder.push('review');
+  const templates = new WorkflowTemplates(root);
+  const { id: templateId } = await templates.save(original, '复用评审', timestamp);
+  const path = join(root, 'workflow-templates', templateId + '.json');
+  const source = await readFile(path, 'utf8');
+  expect(source).not.toMatch(/modelSlot|old-agent/);
+  // Older saved templates can still have a slot from a different run's permission table.
+  const legacy = JSON.parse(source);
+  legacy.dag.nodes[0].modelSlot = 'I3';
+  legacy.dag.nodes[1].modelSlot = 'R4';
+  await writeFile(path, JSON.stringify(legacy));
+  expect(JSON.stringify((await templates.get(templateId))?.dag)).not.toContain('modelSlot');
+  const { app, store } = await buildApp({ logPath: join(root, 'events.jsonl'), logger: false });
+  try {
+    const table = {
+      implement: [{ agentId: 'opencode', model: 'local/worker' }],
+      review: [{ agentId: 'codex', model: 'test-review' }],
+    };
+    const { revision } = (await app.inject('/api/workflow-templates/' + templateId)).json();
+    const workspaceRoot = join(root, 'new');
+    const create = (modelGrants: typeof table) => app.inject({ method: 'POST', url: '/api/runs',
+      payload: { title: '新的评审', goal: '维护缓存', templateId, templateRevision: revision, reviewPlan: false,
+        workspaceRoot, plannerAgentId: 'codex', modelGrants,
+        implementAgentId: 'old-agent', reviewAgentId: 'old-agent', roleModels: { implement: 'old-model' } } });
+    for (const role of ['implement', 'review'] as const) {
+      const rejected = await create({ ...table, [role]: [...table[role], { agentId: 'codex', model: 'extra' }] });
+      expect(rejected.statusCode).toBe(422);
+      expect(rejected.json().message).toMatch(/各选一个/);
+    }
+    await expect(access(workspaceRoot)).rejects.toThrow();
+    const created = await create(table);
+    expect(created.statusCode, created.body).toBe(201);
+    const runId = created.json().id;
+    expect(store.eventsForRun(runId).map(item => item.type)).toEqual(['run.created', 'plan.drafted']);
+    const url = '/api/runs/' + runId + '/plan-review';
+    const draft = (await app.inject(url)).json();
+    expect(draft).toMatchObject({ modelGrants: table, attempts: 0, verification: { status: 'manual' }, dag: { nodes: [
+      { id: 'impl', agentId: 'opencode', modelSlot: 'I1' },
+      { id: 'review', agentId: 'codex', modelSlot: 'R1', dependsOn: ['impl'] },
+    ] } });
+    const approved = await app.inject({ method: 'POST', url: url + '/approve', payload: { revision: draft.revision } });
+    expect(approved.statusCode, approved.body).toBe(200);
+    await vi.waitFor(() => expect(store.snapshot.runs[runId]?.nodes.review?.finishedAt).toBeDefined(), { timeout: 8000 });
+    const detail = (await app.inject('/api/runs/' + runId)).json();
+    expect(detail).toMatchObject({ modelGrants: table, nodes: [
+      { modelSlot: 'I1', dispatch: { requestedModel: 'local/worker' } },
+      { modelSlot: 'R1', dispatch: { requestedModel: 'test-review' } },
+    ] });
+  } finally {
+    await app.close();
+  }
+}, 20_000);
