@@ -229,8 +229,8 @@ function LocalRunDetail() {
   if (!matchesDeliveryVersion(run, params)) {
     return <div className="studio-page max-w-[900px]" data-delivery-mismatch="">
       <Card><EmptyState icon={GitBranch} title="交付版本已变更或不存在"
-        description="这个链接与当前任务的交付记录不一致。请返回档案重新选择，避免查看其他版本的证据。"
-        action={<Link to="/deliveries" className={buttonStyles({ variant: 'secondary', size: 'sm' })}>返回交付档案</Link>} /></Card>
+        description="这个链接与当前任务的交付记录不一致。请重新选择任务，避免查看其他版本的证据。"
+        action={<Link to={'/preview?' + new URLSearchParams({ runId: run.id, files: '1' })} className={buttonStyles({ variant: 'secondary', size: 'sm' })}>查看本次任务源码</Link>} /></Card>
     </div>;
   }
 
@@ -264,6 +264,7 @@ function LocalRunDetail() {
         onOpen={() => changeView(visibleView === 'monitor' ? 'events' : 'monitor')} />
       <RunHeader
         run={run}
+        allowPreview={snapshot !== null}
         allowCompare={snapshot !== null}
         allowRecovery={snapshot !== null}
         // 停止 / 继续成功后回读一次：状态由后端派生，前端不自己猜结果

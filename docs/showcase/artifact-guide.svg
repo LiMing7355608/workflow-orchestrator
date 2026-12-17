@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1160" height="404" viewBox="0 0 1160 404" role="img" aria-labelledby="title desc">
-  <title id="title">交付档案、成果工作台和集成成品的区别</title>
-  <desc id="desc">任务版本固定后，在工作台阅读源码和静态页。集成后从任务拆解打开成品目录，另行核对 ZIP。</desc>
+  <title id="title">运行记录、源码核对和应用预览</title>
+  <desc id="desc">从对应运行选定版本，按需读源码或确认并启动集成应用。应用能打开不等于验收通过。</desc>
   <defs>
     <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
       <circle cx="12" cy="12" r="1.15" fill="#d9e5f6"/>
@@ -14,7 +14,7 @@
   <g font-family="Segoe UI,Arial,Microsoft YaHei,PingFang SC,Noto Sans CJK SC,sans-serif" fill="#203453" stroke-linecap="round" stroke-linejoin="round">
     <path d="M37 46l43-4" stroke="#ffdd8a" stroke-width="22"/>
     <text x="58" y="52" text-anchor="middle" font-size="22" font-weight="700">02</text>
-    <text x="105" y="55" font-size="30" font-weight="700">看某个任务，还是拿整份项目？</text>
+    <text x="105" y="55" font-size="30" font-weight="700">同一条运行记录，两种核对方式</text>
     <path d="M104 67q98-4 184-1" stroke="#82aaf5" stroke-width="3" fill="none"/>
     <g stroke="#253b5f" stroke-width="3.5" fill="none">
       <!-- A labelled drawer with one current card per published task. -->
@@ -75,12 +75,12 @@
       <path d="M1093 164l13-16m-4 30 20-5" stroke="#426fc0" stroke-width="4"/>
     </g>
     <g text-anchor="middle">
-      <text x="193" y="329" font-size="27" font-weight="700">交付档案</text>
+      <text x="193" y="329" font-size="27" font-weight="700">选择运行记录</text>
       <text x="193" y="367" font-size="21" fill="#40597d">查任务，认准提交和产物版本</text>
-      <text x="580" y="329" font-size="27" font-weight="700">成果工作台</text>
+      <text x="580" y="329" font-size="27" font-weight="700">查看源码</text>
       <text x="580" y="367" font-size="21" fill="#40597d">读源码、看静态页，不执行脚本</text>
-      <text x="967" y="329" font-size="27" font-weight="700">集成成品</text>
-      <text x="967" y="367" font-size="21" fill="#40597d">回「任务拆解」取完整项目</text>
+      <text x="967" y="329" font-size="27" font-weight="700">运行集成应用</text>
+      <text x="967" y="367" font-size="21" fill="#40597d">确认计划后启动，随时看日志</text>
     </g>
   </g>
 </svg>

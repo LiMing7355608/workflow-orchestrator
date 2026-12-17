@@ -1207,7 +1207,8 @@ export class AcpRunner implements AgentRunner {
     }
 
     const choices = option.options.flatMap((item) => 'group' in item ? item.options : [item]);
-    const selected = matchAcpModel(choices, wanted, option.currentValue);
+    const selected = request.exactModel ? choices.find(choice => choice.value === wanted)
+      : matchAcpModel(choices, wanted, option.currentValue);
     if (!selected) {
       if (request.model) {
         throw new Error('客户端未提供模型 ' + wanted + '。可选模型：' + choices.map((item) => item.name).join('、'));

@@ -1,5 +1,6 @@
 import {
   filesConflict,
+  grantedModel, type ModelGrants,
   type AgentProfile,
   type AgentAvailability,
 } from '@orchestrator/core';
@@ -45,7 +46,7 @@ export interface ValidationResult {
 export function validateDag(
   dag: Dag,
   catalog: AgentProfile[],
-  options: { requireInstalled?: boolean; requireDeliverables?: boolean } = {},
+  options: { requireInstalled?: boolean; requireDeliverables?: boolean; modelGrants?: ModelGrants } = {},
 ): ValidationResult {
   const issues: DagIssue[] = [];
   const byId = new Map<string, DagNode>();
@@ -60,6 +61,14 @@ export function validateDag(
       continue;
     }
     byId.set(node.id, node);
+    if (options.modelGrants) {
+      const worker = node.type === 'implement' || node.type === 'review';
+      if (worker ? !grantedModel(options.modelGrants, node) : node.modelSlot !== undefined) {
+        issues.push({ kind: 'schema-invalid', nodeIds: [node.id],
+          message: worker ? '节点 ' + node.id + ' 未使用许可表内同一行的 agentId 和 modelSlot，请按角色重新选择。'
+            : '节点 ' + node.id + ' 不应指派模型席位。' });
+      }
+    }
   }
 
   // 1. 依赖边必须唯一；模板预览和运行对比也按同一规则读图。

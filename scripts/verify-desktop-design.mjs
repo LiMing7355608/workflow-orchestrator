@@ -1608,9 +1608,13 @@ if (process.argv.includes('after') && !captureOnly) {
 if (process.argv.includes('after') && process.env.WORKFLOW_CANVAS_CAPTURE_ONLY !== '1') {
   try {
     await cdp('Page.navigate',{url:base+'/'});
-    const nav='nav a[href="/deliveries"]';
-    await until(()=>has(nav),'delivery library sidebar entry missing');
+    const nav='nav a[href="/preview"]';
+    await until(()=>has(nav),'app preview sidebar entry missing');
     assert(await click(nav));
+    await until(()=>has('select[data-preview-run] option[value="'+archiveRun+'"]'),'run selector fixture missing');
+    assert(await evaluate('(()=>{const s=document.querySelector("select[data-preview-run]"); s.value='+JSON.stringify(archiveRun)+'; s.dispatchEvent(new Event("change",{bubbles:true})); return true;})()'));
+    await until(()=>has('a[data-preview-files]'),'run source tab missing');
+    assert(await click('a[data-preview-files]'));
     await until(()=>has('[data-delivery-library] [data-delivery-item]'),'published deliveries not rendered');
     assert(!(await hasText('巡点 · 拒绝候选')),'failed candidate appeared in published library');
     const selectorFor=(title)=>'Array.from(document.querySelectorAll("[data-delivery-item]")).find(row=>row.textContent.includes('+JSON.stringify(title)+'))';
@@ -1655,7 +1659,8 @@ if (process.argv.includes('after') && process.env.WORKFLOW_CANVAS_CAPTURE_ONLY !
 
 if (process.argv.includes('after') && process.env.WORKFLOW_CANVAS_CAPTURE_ONLY !== '1') {
   try {
-    await cdp('Page.navigate',{url:base+'/deliveries'});
+    await cdp('Page.navigate',{url:base+'/deliveries?runId='+previewRun+'&files=1'});
+    await until(()=>evaluate('location.pathname==="/preview"'),'legacy source route did not redirect to preview');
     const row='[data-delivery-item]';
     const findRow='[...document.querySelectorAll('+JSON.stringify(row)+')].find(row=>row.textContent.includes("巡点 · 可核对网页"))';
     await until(()=>evaluate('Boolean('+findRow+')'),'real Git publication not shown in archive');

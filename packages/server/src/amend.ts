@@ -54,6 +54,7 @@ function factsFromNode(node: DagNode, base?: NodeFacts): NodeFacts {
     deliverables: node.deliverables,
     acceptance: node.acceptance,
     agentId: node.agentId,
+    ...(node.modelSlot && { modelSlot: node.modelSlot }),
     executor: node.executor,
     action: node.action,
     attempts: base?.attempts ?? 0,
@@ -86,6 +87,7 @@ export function dagFromFacts(run: RunFacts): Dag {
       deliverables: facts.deliverables,
       acceptance: facts.acceptance,
       agentId: facts.agentId,
+      ...(facts.modelSlot && { modelSlot: facts.modelSlot }),
       executor: facts.executor,
       maxAttempts: facts.maxAttempts,
       action: facts.action,
@@ -187,6 +189,10 @@ export function diffDag(current: Dag, next: Dag, run: RunFacts): AmendmentPlan {
     // ---- 修改 ----
     const facts = run.nodes[node.id];
     const locked = isStarted(facts);
+    if (run.modelGrants && (node.modelSlot !== before.modelSlot || node.agentId !== before.agentId)) {
+      rejected.push({ nodeId: node.id, reason: '已确认节点的模型席位不可变更。请新建节点并从本次授权列表中选择。' });
+      continue;
+    }
 
     // 越权字段：type 与 dependsOn 一律不许通过对话改
     const illegal: string[] = [];

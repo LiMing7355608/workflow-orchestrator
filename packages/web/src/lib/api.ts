@@ -79,8 +79,10 @@ export function submitInterviewAnswer(session: InterviewView, answer?: string) {
   });
 }
 
-export function startRunIteration(id: string, requirement: string) {
-  return operation<WorkflowRunDetail>('/api/runs', 'POST', { iterateFrom: id, title: requirement.trim().slice(0, 60), goal: requirement.trim() });
+export function startRunIteration(id: string, requirement: string, expectedIterationCommit?: string) {
+  return operation<WorkflowRunDetail>('/api/runs', 'POST', {
+    iterateFrom: id, title: requirement.trim().slice(0, 60), goal: requirement.trim(), expectedIterationCommit,
+  });
 }
 
 export interface RunDeletePreview {
@@ -128,8 +130,8 @@ export function fetchPlanDraft(id: string, signal?: AbortSignal) {
   return requestJson<PlanDraftView>('/api/runs/' + encodeURIComponent(id) + '/plan-review', { signal });
 }
 
-export function retryPlanReview(id: string, revision: string, agentId: string, model?: string) {
-  return operation<PlanDraftView>('/api/runs/' + encodeURIComponent(id) + '/plan-review/retry', 'POST', { revision, agentId, model });
+export function retryPlanReview(id: string, revision: string, agentId: string, model?: string, modelSlot?: string) {
+  return operation<PlanDraftView>('/api/runs/' + encodeURIComponent(id) + '/plan-review/retry', 'POST', { revision, agentId, model, modelSlot });
 }
 
 export function confirmPlanDraft(id: string, revision: string) {
@@ -391,6 +393,7 @@ export async function saveWorkflowTemplate(runId: string, name: string): Promise
 }
 
 export interface CreateRunInput {
+  modelGrants?: import('../types/agent').ModelGrants;
   artifactGate?: import('../types/workflow').ArtifactGate;
   artifactExpectation?: import('../types/workflow').ArtifactExpectation;
   acceptanceCases?: import('../types/workflow').AcceptanceCase[];
@@ -404,6 +407,7 @@ export interface CreateRunInput {
   sourceMeetingTrial?: boolean;
   reviewPlan?: boolean;
   requireDeliverables?: boolean;
+  requireApplication?: boolean;
   specSettings?: { granularity: 'coarse' | 'medium' | 'fine'; reviewRounds: number };
   /** 省略时由 Planner 现生成；给出则跳过规划直接冻结 */
   dag?: unknown;

@@ -1,3 +1,4 @@
+import { grantedModel } from './model-grants.js';
 import { publicToolFields } from './tool-evidence.js';
 import { downstreamIds } from './journal.js';
 import { cliProcessStatusText } from './execution.js';
@@ -683,6 +684,8 @@ export function nodePublishedInputs(run: RunFacts, node: NodeFacts): PublishedIn
 }
 
 export function nodeRequestedModel(run: RunFacts, node: NodeFacts, agent: AgentProfile) {
+  const grant = grantedModel(run.modelGrants, node);
+  if (grant && agent.id === grant.agentId) return { model: grant.model, modelSource: 'role' } as const;
   const roleModel = node.type === 'review'
     ? (agent.id === run.reviewAgentId ? run.roleModels?.review : undefined)
     : (agent.id === run.implementAgentId ? run.roleModels?.implement : undefined);
@@ -751,6 +754,16 @@ async function exportMergedDelivery(
   let delivery: SavedTaskFiles | undefined;
   try {
     delivery = await deps.exportDelivery?.(run, node, result);
+    if (run.applicationGate) {
+      const proof = delivery?.application;
+      if (!proof || proof.rule !== run.applicationGate || proof.revision !== delivery?.revision ||
+          !proof.entry || !/^[a-f0-9]{64}$/.test(proof.entrySha256) ||
+          !/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(proof.commit) ||
+          (result.commit && proof.commit !== result.commit) ||
+          (delivery?.archive && proof.commit !== delivery.archive.commit)) {
+        throw new Error('缺少当前集成版本的应用入口核对记录，不能标记交付完成');
+      }
+    }
   } catch (error) {
     await deps.emit({
       type: 'node.failed', at: deps.now(), runId, nodeId: node.id,
@@ -1114,6 +1127,15 @@ async function executeNode(
   }
 
   const agent = deps.resolveAgent(node.agentId ?? '');
+  if (run.modelGrants) {
+    const grant = grantedModel(run.modelGrants, node);
+    if (!grant || !agent?.enabled || grant.agentId !== agent.id || agent.availability === 'missing' ||
+      agent.transport === 'http-model' || (node.type === 'implement' && !agent.capabilities.tools)) {
+      await deps.emit({ type: 'node.failed', at: deps.now(), runId, nodeId: node.id, beforeDispatch: true,
+        reason: '模型许可失效或所选客户端不可用，已停止派发。请检查任务分配与本机配置。' });
+      return;
+    }
+  }
   if (!agent) {
     await deps.emit({
       type: 'node.failed',

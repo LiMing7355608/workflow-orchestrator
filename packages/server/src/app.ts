@@ -5,6 +5,7 @@ import { releaseRuleDigest, verifyReleaseContract } from './release-contract.js'
 import { compareReleaseContracts, frozenReleaseCases } from './release-regression.js';
 import { SnakeArchiveReleaseGate, SNAKE_ARCHIVE_RUN } from './snake-archive-release.js';
 import { registerPublishedFiles } from './published-files.js';
+import { registerAppRuntime } from './app-runtime.js';
 import { registerWorkspacePreviews } from './workspace-preview.js';
 import { readExpectedField, expectationApplies, acceptanceCaseOwners } from './field-check.js';
 import { registerDiffComments, executionReviewEvents } from './diff-comments.js';
@@ -30,7 +31,7 @@ import { z } from 'zod';
 import {
   DEFAULT_AGENT_PROFILES,
   WORKFLOW_OUTPUT,
-  isWorkspaceFilePath, upstreamGateBlock,
+  isWorkspaceFilePath, upstreamGateBlock, suggestsApplication,
   advanceRun,
   activeNodes,
   planAdmission,
@@ -82,12 +83,14 @@ import { ModelPool, poolLimits } from './model-pool.js';
 import { AgentActivity, bindPlanningRelay } from './agent-activity.js';
 import { deriveTokenUsage, queryTokenUsage } from './token-usage.js';
 import { reasoningIdSchema, type ResolveReasoning } from './reasoning.js';
+import { findReviewGrant, modelGrantsSchema, validateGrants, validGrantId } from './model-grants.js';
 import { cleanNativeSessions, supportsSessionCleanup, type NativeSession } from './native-sessions.js';
 import { buildAmendInstruction, buildAmendmentReply, dagFromFacts, diffDag } from './amend.js';
 import type { LockHandle } from './locks.js';
 import type { LogFn, LogSink } from './log.js';
 import { resolveDataDir } from './paths.js';
 import { verifyPlan, type PlanDraft } from './plan-review.js';
+import { applicationInstruction, missingApplicationMerges, missingEntryMessage } from './application-integrity.js';
 import { preflightPlan, serviceConcurrency } from './plan-preflight.js';
 import { inspectWorkspaceReadiness } from './workspace-readiness.js';
 import { initializeOutputName, isMissing, PROJECT_DATA, ownedPath, projectOutputPath, projectRunPath, readOptional, writeAtomic } from './project-files.js';
@@ -176,10 +179,12 @@ const createRunBodySchema = z.object({
   templateRevision: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   sourceMeetingId: runIdSchema.optional(),
   iterateFrom: runIdSchema.optional(),
+  expectedIterationCommit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).optional(),
   sourceMeetingRound: z.number().int().positive().optional(),
   sourceMeetingTrial: z.boolean().optional(),
   reviewPlan: z.boolean().optional(),
   requireDeliverables: z.boolean().optional(),
+  requireApplication: z.boolean().optional(),
   artifactGate: z.literal('nonempty-files-v1').optional(),
   acceptanceCases: z.array(z.object({
     path: z.string().max(240).refine(p=>isWorkspaceFilePath(p) && /\.json$/i.test(p)),
@@ -207,6 +212,7 @@ const createRunBodySchema = z.object({
     implement: modelIdSchema.optional(),
     review: modelIdSchema.optional(),
   }).optional(),
+  modelGrants: modelGrantsSchema.optional(),
   roleReasoning: z.object({ plan: reasoningIdSchema.optional(), implement: reasoningIdSchema.optional(), review: reasoningIdSchema.optional() }).optional(),
   /**
    * 这次运行在哪儿干活：目标仓库的绝对路径。
@@ -443,6 +449,7 @@ function toNodeFacts(dag: Dag): NodeFacts[] {
     files: node.files,
     deliverables: node.deliverables,
     acceptance: node.acceptance,
+    ...(node.modelSlot && { modelSlot: node.modelSlot }),
     agentId: node.agentId,
     executor: node.executor,
     // 动作必须随事实一起冻结：编排器执行 route 节点时读的是 NodeFacts
@@ -489,6 +496,32 @@ function filesInDiff(diff: string): string[] {
  */
 export async function buildApp(options: AppOptions): Promise<AppContext> {
   const app = Fastify({ logger: resolveLogger(options.logger) });
+  // A separate preview port is cross-origin but can still be same-site.
+  // Permit own workbench requests and ordinary native/tool clients, not browser
+  // subresources or forms initiated by a preview or another web site.
+  app.addHook('onRequest', async (request, reply) => {
+    const path = request.url.split('?')[0] ?? '';
+    if (!(path === '/api' || path.startsWith('/api/') || path === '/events')) return;
+    const origin = request.headers.origin;
+    const site = request.headers['sec-fetch-site'];
+    if (['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.localAddress ?? '') &&
+        !/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(request.headers.host ?? '')) {
+      return reply.header('Cache-Control', 'no-store').code(421).send({ message: '本机工作台只接受环回主机名。' });
+    }
+    const fromVite = origin === 'http://127.0.0.1:5173' && site === 'same-origin';
+    if ((site && site !== 'same-origin' && site !== 'none') ||
+        (origin && origin !== `${request.protocol}://${request.headers.host}` && !fromVite)) {
+      return reply.header('Cache-Control', 'no-store').code(403).send({ message: '此接口只能由工作台页面或本机客户端调用。' });
+    }
+  });
+  app.addHook('onSend', async (request, reply, payload) => {
+    const path = request.url.split('?')[0] ?? '';
+    if (!path.startsWith('/api/') && String(reply.getHeader('content-type')).startsWith('text/html')) {
+      reply.header('Content-Security-Policy', "frame-ancestors 'none'");
+      reply.header('X-Frame-Options', 'DENY');
+    }
+    return payload;
+  });
   const deletingRuns = new Set<string>();
   const recoveryMessage = '运行日志待核验。可以查看已保存的历史，但不能继续、重跑或修改这次运行。';
   const recoveryConflict = { error: 'run_recovery_required', message: recoveryMessage };
@@ -713,7 +746,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       attempt: (runId, nodeId) => journalAttempts(store.eventsForRun(runId),nodeId).at(-1)?.number,
     } : undefined,
   );
-  const runner = activity.observe(baseRunner, (id) => findAgent(id, catalog), resolveReasoning);
+  const liveDirectory = runnerMode === 'real' && !options.runner;
+  const runner = activity.observe(baseRunner, (id) => findAgent(id, catalog), resolveReasoning, liveDirectory);
   const meetings = new Meetings(dirname(resolve(options.logPath)), baseRunner, () => catalog,
     (runId) => store.bus.publish({ type: 'meeting.updated', runId, at: now() }), resolveReasoning);
   await meetings.load();
@@ -1172,7 +1206,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           for (const item of run.nodes[id]?.deliverables ?? []) planned.set(item.path, item);
         }
         return saveIntegratedDelivery(root, run.id, commit, planned.values(),
-          (error) => log.warn('普通文件已交付，ZIP 打包失败', { runId: run.id, error }), run.title, run.iteration?.generation ?? 1);
+          (error) => log.warn('普通文件已交付，ZIP 打包失败', { runId: run.id, error }), run.title, run.iteration?.generation ?? 1, run.applicationGate);
       },
       runner,
       // 按运行取：同一个运行里所有节点共用一个目标仓库，不同运行之间不共用
@@ -1402,17 +1436,19 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
             },
           },
           { agentId: requestedAgentId, runId, signal, model: store.snapshot.runs[runId]?.roleModels?.plan,
+            modelGrants: store.snapshot.runs[runId]?.modelGrants, replayAssignments: runnerMode === 'mock' && !options.runner,
             requireDeliverables: store.snapshot.runs[runId]?.requireDeliverables },
         ).finally(relay.flush);
 
         // 角色覆盖要在校验之前：校验看的是最终 agentId，不是 Planner 猜的那个
         signal.throwIfAborted();
-        const dag = applyRoleAgents(generated.dag, request.roles);
+        const grants = store.snapshot.runs[runId]?.modelGrants;
+        const dag = grants ? generated.dag : applyRoleAgents(generated.dag, request.roles);
 
         // 冻结前的最后一道闸。覆盖可能把 agentId 换成目录里不存在的值，
         // 那样的图必须在这里被拦下——冻结之后再发现，只能靠画布上一个个
         // 节点报错，而不是一句「这张图不能用」。
-        const validation = validateDag(dag, catalog, { requireDeliverables: store.snapshot.runs[runId]?.requireDeliverables });
+        const validation = validateDag(dag, catalog, { modelGrants: grants, requireDeliverables: store.snapshot.runs[runId]?.requireDeliverables });
         if (!validation.ok) {
           throw new DagGenerationError(
             '角色覆盖之后这张图不再合法',
@@ -1426,7 +1462,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const run = store.snapshot.runs[runId]!;
       if (run.reviewPlan) {
         const root = store.projectWorkspace(runId)!;
-        const checker = [findAgent(run.reviewAgentId ?? '', catalog), ...catalog.filter((item) => item.id !== agentId), findAgent(agentId, catalog)]
+        const checker = [findAgent(run.reviewAgentId ?? '', catalog),
+          ...(run.modelGrants ? [] : [...catalog.filter(item => item.id !== agentId), findAgent(agentId, catalog)])]
           .find((item) => item?.enabled && item.availability !== 'missing');
         let checkpointHash = existing ? run.planCheckpointHash : undefined;
         if (!checkpointHash) {
@@ -1519,7 +1556,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (saved.goalHash !== planHash(goal) || typeof saved.agentId !== 'string' ||
           typeof saved.attempts !== 'number' || !Number.isSafeInteger(saved.attempts) || saved.attempts < 1) return undefined;
       const parsed = safeParseDag(saved.dag);
-      if (!parsed.success || !validateDag(parsed.data, catalog, { requireDeliverables: run.requireDeliverables }).ok) return undefined;
+      if (!parsed.success || !validateDag(parsed.data, catalog, { modelGrants: run.modelGrants, requireDeliverables: run.requireDeliverables }).ok) return undefined;
       return { dag: parsed.data, agentId: saved.agentId, attempts: saved.attempts };
     } catch (error) {
       app.log.warn({ error, runId: run.id }, '无法读取任务图核对检查点');
@@ -1568,7 +1605,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const prior = store.eventsForRun(run.id).filter((event): event is Extract<OrchestratorEvent, { type: 'agent.usage' }> =>
       event.type === 'agent.usage' && event.record.agentId === verifier.agentId && event.record.title === '任务草案交叉核对').at(-1);
     const model = verifier.model ?? prior?.record.requestedModel;
-    return { ...draft, verification: { ...verifier, model }, preflight: preflightPlan(draft.dag, run),
+    return { ...draft, ...(run.modelGrants && { modelGrants: run.modelGrants }), verification: { ...verifier, model }, preflight: preflightPlan(draft.dag, run),
       retrying: planRechecks.has(run.id), workspaceRoot: store.projectWorkspace(run.id) };
   }
 
@@ -1607,6 +1644,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       revision: z.string().uuid(),
       agentId: z.string().min(1).max(120),
       model: modelIdSchema.optional(),
+      modelSlot: z.string().regex(/^R[1-8]$/).optional(),
     }).safeParse(request.body);
     if (!input.success) return reply.code(400).send({ message: '核对选项无效。' });
     const run = store.snapshot.runs[runId];
@@ -1615,6 +1653,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         deletingRuns.has(runId) || planControls.has(runId) || planning.has(runId)) {
       return reply.code(409).send({ message: '草案正在更新、已确认或已暂停，请查看最新版本。' });
     }
+    const retryGrant = run.modelGrants && findReviewGrant(run.modelGrants, input.data);
+    if (run.modelGrants && !retryGrant) return reply.code(422).send({ message: '请选择本次许可中的审查模型。' });
     const checker = findAgent(input.data.agentId, catalog);
     if (!checker?.enabled || checker.availability === 'missing' || input.data.model && !supportsModel(checker))
       return reply.code(422).send({ message: '所选核对 Agent 或模型不可用。' });
@@ -1629,13 +1669,14 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return reply.code(409).send({ message: '没有待重试的核对，请查看最新草案。' });
       }
       const parsed = safeParseDag(draft.dag);
-      if (!parsed.success || !validateDag(parsed.data, catalog, { requireDeliverables: run.requireDeliverables }).ok)
+      if (!parsed.success || !validateDag(parsed.data, catalog, { modelGrants: run.modelGrants, requireDeliverables: run.requireDeliverables }).ok)
         return reply.code(422).send({ message: '原草案未通过结构验证，请先修正草案。' });
       controller.signal.throwIfAborted();
-      const model = input.data.model ?? checker.defaultModel;
+      const model = retryGrant?.model ?? input.data.model ?? checker.defaultModel;
+      const reviewModelSlot = retryGrant && run.modelGrants ? 'R' + (run.modelGrants.review.indexOf(retryGrant) + 1) : undefined;
       await store.emit({ type: 'plan.checking', at: now(), runId, agentId: checker.id });
       const relay = createAgentEventRelay({ emit: (event) => store.emit(event), now }, { runId, agentId: checker.id });
-      const verification = await verifyPlan({ runId, goal: currentPlanningGoal(run), dag: parsed.data, agent: checker,
+      const verification = await verifyPlan({ runId, goal: currentPlanningGoal(run), dag: parsed.data, agent: checker, reviewModelSlot,
         runner: bindPlanningRelay(runner, relay), signal: controller.signal, workspace: workspaceFor(run), onEvents: relay.forward, model,
       }).finally(relay.flush);
       controller.signal.throwIfAborted();
@@ -1690,7 +1731,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           summary: '人工编辑后已重新校验结构和依赖。请确认修改后的任务和验收条件。' },
       };
       await publishPlanDraft(root, runId, updated);
-      return {...updated,preflight:preflightPlan(updated.dag,run)};
+      return planDraftView(run, updated);
     } finally {
       planControls.delete(runId);
     }
@@ -1718,7 +1759,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         const e = run.artifactExpectation;
         return reply.code(422).send({ message: '无法冻结草案：请保留实施节点「' + e.nodeId + '」及其验收文件「' + e.path + '」。' });
       }
-      if (!checked.success || !validateDag(checked.data, catalog, { requireDeliverables: run.requireDeliverables }).ok) {
+      if (!checked.success || !validateDag(checked.data, catalog, { modelGrants: run.modelGrants, requireInstalled: !!run.modelGrants, requireDeliverables: run.requireDeliverables }).ok) {
         return reply.code(422).send({ message: '草案或 Agent 配置已变化，请重新核对。' });
       }
       const actor = resolveActor(request.headers);
@@ -2493,7 +2534,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if (!Object.hasOwn(store.snapshot.runs, runId) || !run || !runIdSchema.safeParse(runId).success) {
       return reply.code(404).send({ error: 'run_not_found', message: '未找到这条运行。' });
     }
-    const busy = () => nodeDialogues.pendingForRun(runId) || mutationCounts.has(runId) || handingOff.has(runId) ||
+    const busy = () => isRuntimeActive(runId) || nodeDialogues.pendingForRun(runId) || mutationCounts.has(runId) || handingOff.has(runId) ||
       advancing.has(runId) || planning.has(runId) || amendChains.has(runId) || planControls.has(runId) ||
       [...roleTurns.values()].some((turn) => turn.runId === runId) ||
       run.nodeOrder.some((id) => nodeInFlight.has(nodeInFlightKey(runId, id))) ||
@@ -3149,10 +3190,17 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       input.artifactGate='nonempty-files-v1';
     }
     if(input.artifactGate)input.requireDeliverables=true;
-    const parent = input.iterateFrom ? store.snapshot.runs[input.iterateFrom] : undefined;
+    if (input.expectedIterationCommit && !input.iterateFrom) {
+      return reply.code(400).send({ message: '必须选择该提交对应的来源运行。' });
+    }
+    const parent = input.iterateFrom && Object.hasOwn(store.snapshot.runs, input.iterateFrom)
+      ? store.snapshot.runs[input.iterateFrom] : undefined;
     if (input.iterateFrom) {
       if (store.recoveryIssue(input.iterateFrom)) return reply.code(409).send(recoveryConflict);
       if (!parent) return reply.code(404).send({ message: '找不到上一版运行。' });
+      if (input.expectedIterationCommit && integratedNode(parent.id)?.mergeReceipt?.commit !== input.expectedIterationCommit) {
+        return reply.code(409).send({ message: '原交付的集成提交已变化，请重新生成修复草案。' });
+      }
       if (input.specId || input.templateId || input.sourceMeetingId || input.dag !== undefined || input.workspaceRoot !== undefined ||
           !input.goal.trim()) return reply.code(400).send({ message: '迭代必须填写新需求，且不能覆盖来源项目目录或混用其他规格。' });
       if (workspaceMode !== 'git' || !store.projectWorkspace(parent.id) || !integratedNode(parent.id) ||
@@ -3161,8 +3209,30 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       }
       Object.assign(input, { workspaceRoot: parent.workspaceRoot, reviewPlan: true, requireDeliverables: true,
         plannerAgentId: parent.plannerAgentId, implementAgentId: parent.implementAgentId, reviewAgentId: parent.reviewAgentId,
-        roleModels: parent.roleModels, roleReasoning: parent.roleReasoning, concurrency: parent.concurrency,
+        roleModels: parent.roleModels, roleReasoning: parent.roleReasoning, modelGrants: parent.modelGrants, concurrency: parent.concurrency,
         artifactGate: parent.artifactGate, artifactExpectation: parent.artifactExpectation, acceptanceCases: parent.acceptanceCases });
+    }
+    // Explicit UI/API choice takes precedence over the new-run suggestion. Never
+    // infer a new requirement on replay, or drop a gate inherited from a parent.
+    const requireApplication = Boolean(parent?.applicationGate) || (input.requireApplication ??
+      (workspaceMode === 'git' && !early && !input.sourceMeetingTrial && suggestsApplication(input.goal)));
+    if (requireApplication) {
+      if (workspaceMode !== 'git') return reply.code(422).send({
+        error: 'application_requires_git', message: '应用源码核对需使用 Git 工作区，以便确认当前集成版本。',
+      });
+      input.requireDeliverables = true;
+      input.reviewPlan = true;
+    }
+    const grants = input.modelGrants;
+    if (grants) {
+      if (!input.plannerAgentId || input.templateId || input.dag !== undefined)
+        return reply.code(422).send({ message: '模型许可需要指定编排器拆解任务，不能与模板或外部任务图混用。' });
+      // The first entry binds role-level dialogues and the draft checker. Actual DAG nodes use the PM's slots.
+      input.implementAgentId = grants.implement[0]!.agentId;
+      input.reviewAgentId = grants.review[0]!.agentId;
+      input.roleModels = { plan: input.roleModels?.plan, implement: grants.implement[0]!.model, review: grants.review[0]!.model };
+      input.roleReasoning = { plan: input.roleReasoning?.plan, implement: grants.implement[0]!.reasoning, review: grants.review[0]!.reasoning };
+      input.reviewPlan = true;
     }
     let templateDag: Dag | undefined;
     let strictTemplate = false;
@@ -3211,6 +3281,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       }
     }
 
+    const declaredDag = submittedDag ?? templateDag;
+    if (requireApplication && declaredDag && missingApplicationMerges(declaredDag).length) {
+      return reply.code(422).send({ error: 'application_plan_incomplete', message: missingEntryMessage });
+    }
     if(!parent && input.artifactExpectation && !expectationApplies((submittedDag??templateDag)?.nodes??[],input.artifactExpectation))
       return reply.code(422).send({error:'invalid_artifact_expectation',message:'固定验收必须指向图中实施节点的已声明交付文件。'});
     let meetingSource: ReturnType<Meetings['get']> | undefined;
@@ -3247,6 +3321,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const models = input.roleModels;
     const planner = pickPlannerAgent(catalog, input.plannerAgentId || process.env.PLANNER_AGENT_ID || undefined);
     const reviewer = findAgent(input.reviewAgentId, catalog);
+    if (grants) {
+      if (!planner?.enabled || planner.availability === 'missing' || models?.plan && !validGrantId(planner, models.plan))
+        return reply.code(422).send({ message: '请检查指定编排器是否可用及其模型标识。' });
+      const issue = await validateGrants(grants, catalog, workspaceRoot, resolveReasoning, liveDirectory);
+      if (issue) return reply.code(422).send({ message: issue });
+    }
     if ((models?.plan && (!planner || !supportsModel(planner))) ||
         (models?.implement && (!implementer || !supportsModel(implementer))) ||
         (models?.review && (!reviewer || !supportsModel(reviewer)))) {
@@ -3298,7 +3378,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         const workspace = workspaceAt(workspaceRoot, true);
         if (!(workspace instanceof GitWorktreeWorkspace)) return reply.code(409).send({ message: '版本迭代需要 Git 工作区。' });
         try {
-          const baseCommit = await workspace.pinIterationBase(runId, parent.id);
+          const baseCommit = await workspace.pinIterationBase(runId, parent.id, input.expectedIterationCommit);
           iteration = { parentRunId: parent.id, baseCommit, generation: (parent.iteration?.generation ?? 1) + 1 };
         } catch (error) {
           return reply.code(409).send({ message: error instanceof Error ? error.message : '无法固定上一版交付' });
@@ -3316,7 +3396,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         ...cases.map(c=>JSON.stringify(c)),
       ].join('\n'):'';
       const specification = [...(iteration ? ['## 版本迭代', '基于上一运行 ' + iteration.parentRunId + ' 已交付的代码（' + iteration.baseCommit + '）。保留未要求变动的已有功能。', '## 本次人工要求'] : []), ...(movedFromMeeting ? [executionDirectory] : []), ...(trial ? [trialInstructions] : []),
-        originalSpec, ...(frozenCheckInstruction ? [frozenCheckInstruction] : []), ...(caseInstruction ? [caseInstruction] : []), ...supportingPlans.map((entry) =>
+        originalSpec, ...(requireApplication ? [applicationInstruction] : []), ...(frozenCheckInstruction ? [frozenCheckInstruction] : []), ...(caseInstruction ? [caseInstruction] : []), ...supportingPlans.map((entry) =>
         '## 已采纳会议的开发计划 · ' + entry.title + '\n\n当前已确认规格优先，使用附录中的任务依赖与验收细则。\n\n' + entry.report,
       )].join('\n\n');
       const settings = input.specSettings;
@@ -3339,6 +3419,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         ...(iteration ? { iteration } : {}),
         ...(input.concurrency === undefined ? {} : { concurrency: input.concurrency }),
         specVersion: (submittedDag ?? templateDag)?.specVersion ?? 'v1.0',
+        ...(requireApplication ? { applicationGate: 'source-entry-v1' as const } : {}),
         ...(input.artifactGate?{artifactGate:input.artifactGate}:{}),
         ...(input.artifactExpectation?{artifactExpectation:input.artifactExpectation}:{}),
         ...(cases.length?{acceptanceCases:cases}:{}),
@@ -3353,6 +3434,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           review: models?.review ?? reviewer?.defaultModel,
         },
         roleReasoning: input.roleReasoning,
+        ...(grants && { modelGrants: grants }),
         stage: submittedDag ? 'decompose' : 'orchestrate',
         createdAt: at,
         nodeOrder: nodes.map((node) => node.id),
@@ -3668,6 +3750,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     },
   );
 
+  const { isRuntimeActive } = registerAppRuntime(app, store);
   registerPublishedFiles(app, store, runnerMode === 'real' ? 'real' : 'mock');
   registerWorkspacePreviews(app, (id) => store.snapshot.runs[id], (id) => store.projectWorkspace(id), store);
   registerDiffComments(app,store,artifactsFor,(run,id)=>resetHasWorker(run,id)||retrying.has(run.id)||advancing.has(run.id)||deletingRuns.has(run.id),resolveActor);
@@ -4197,6 +4280,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           {
             agentId: current.plannerAgentId || process.env.PLANNER_AGENT_ID || undefined,
             model: current.roleModels?.plan ?? amendAgent?.defaultModel,
+            modelGrants: current.modelGrants,
             runId,
             lockedNodeIds,
             requireDeliverables: current.requireDeliverables,
@@ -4250,8 +4334,20 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         const amendment: OrchestratorEvent = {
           type: 'dag.amended', at: now(), runId, actor, reason: text, changes: plan.applied,
         };
+        if (latest.modelGrants) {
+          const candidate = reduce(store.snapshot, amendment).runs[runId]!;
+          if (!validateDag(dagFromFacts(candidate), catalog, { modelGrants: latest.modelGrants }).ok) {
+            const message = '改动后的任务图或模型分配不再合法，未应用。';
+            await replyToConversation(runId, message);
+            return reply.code(422).send({ message, reply: message, applied: [], rejected: plan.rejected });
+          }
+        }
         if (latest.requireDeliverables || latest.artifactGate) {
           const candidate = reduce(store.snapshot, amendment).runs[runId]!;
+          if (latest.applicationGate && missingApplicationMerges(dagFromFacts(candidate)).length) {
+            await replyToConversation(runId, missingEntryMessage);
+            return reply.code(422).send({ message: missingEntryMessage, reply: missingEntryMessage, applied: [], rejected: plan.rejected });
+          }
           if(latest.artifactExpectation && !expectationApplies(Object.values(candidate.nodes),latest.artifactExpectation)){
             const message='修改会移除已固定验收的任务或文件，不能应用。';
             await replyToConversation(runId,message);

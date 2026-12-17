@@ -1,4 +1,6 @@
 import { ArchiveIntegrityPanel } from './ArchiveIntegrityPanel';
+import { ModelAssignmentPreview, GrantedRetry } from './ModelAssignmentPreview';
+import { grantMismatch } from '../../lib/model-grants';
 import { SnakeArchiveReleasePanel } from './SnakeArchiveReleasePanel';
 import { WorkspacePreviewPanel } from './WorkspacePreviewPanel';
 import { DeliveryReviewDesk } from './DeliveryReviewDesk';
@@ -247,15 +249,16 @@ export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onComm
   useLiveRefresh(true, reload, { runId, refreshIntervalMs: 250,
     accepts: ({ raw }) => !raw?.type || raw.type === 'plan.checking' || raw.type === 'plan.drafted' || raw.type === 'run.paused' });
   const openIssues = plan?.verification.findings.filter((finding) => finding.severity === 'required').length ?? 0;
-  const blockers=Boolean(plan?.preflight?.issues.some(issue=>issue.severity==='block'));
+  const blockers=Boolean(plan?.preflight?.issues.some(issue=>issue.severity==='block')) ||
+    Boolean(plan && grantMismatch(plan.modelGrants, plan.dag.nodes));
   const [focusRequest,setFocusRequest]=useState<{id:string}>();
 
-  async function retry(agentId: string, model?: string) {
+  async function retry(agentId: string, model?: string, modelSlot?: string) {
     if (!plan || busy || checking || paused || editing) return;
     setRetrying(true);
     setError('');
     try {
-      await retryPlanReview(runId, revision, agentId, model);
+      await retryPlanReview(runId, revision, agentId, model, modelSlot);
       setRetryOpen(false);
       reload();
       onCommit();
@@ -291,6 +294,8 @@ export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onComm
         {(error || paused) && <p role="status" className={cn('text-xs', error ? 'text-danger' : 'text-muted')}>{error || '运行已暂停，继续后可以确认草案。'}</p>}
         {plan ? <>
           {!editing && <>
+            {plan.modelGrants && <ModelAssignmentPreview grants={plan.modelGrants} tasks={plan.dag.nodes}
+              draft onNode={id => setFocusRequest({ id })} />}
             <PlanPreflight plan={plan} onNode={id => setFocusRequest({ id })} />
             {plan.preflight?.firstDispatch && <DispatchQueue draft preview={plan.preflight.firstDispatch}
               tasks={plan.dag.nodes} onNode={id => setFocusRequest({ id })} />}
@@ -308,7 +313,9 @@ export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onComm
                   {checking ? '核对中…' : retryOpen ? '收起选项' : '重试核对'}
                 </Button>
               </div>
-              {retryOpen && <PlanCheckRetry plan={plan} disabled={checking || paused || editing || busy} onRetry={retry} />}
+              {retryOpen && (plan.modelGrants
+                ? <GrantedRetry key={plan.revision} grants={plan.modelGrants} disabled={checking || paused || editing || busy} onRetry={retry} />
+                : <PlanCheckRetry plan={plan} disabled={checking || paused || editing || busy} onRetry={retry} />)}
             </section>}
           {editing ? <PlanDraftEditor key={plan.revision} runId={runId} plan={plan}
             onCancel={() => setEditing(false)} onSaving={setSaving} onSaved={() => { setEditing(false); onCommit(); reload(); }} />
@@ -402,6 +409,7 @@ export function RunPlanPanel({ run, live, onSelectNode }: { run: WorkflowRunDeta
   return <section className="workspace-scroll h-full bg-canvas p-4 sm:p-5" aria-label="任务拆解" tabIndex={0}>
     <div className="mx-auto max-w-[980px] space-y-3">
       <h2 className="text-xl font-semibold tracking-tight text-ink">任务拆解</h2>
+      {run.modelGrants && <ModelAssignmentPreview grants={run.modelGrants} tasks={run.nodes} onNode={onSelectNode} />}
       {run.dispatchQueue && <DispatchQueue preview={run.dispatchQueue} tasks={run.nodes} onNode={onSelectNode} />}
       {outputDirectory && <div className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/65 px-3.5 py-2.5 text-xs">
         <div className="min-w-0 flex-1">
@@ -420,6 +428,12 @@ export function RunPlanPanel({ run, live, onSelectNode }: { run: WorkflowRunDeta
         </div>
       </div>}
       {(board?.directory || board?.hasOutput) && <PlanFiles runId={run.id} directory={board?.directory} archive={board?.hasOutput} />}
+      {run.applicationGate && <p className="break-all rounded-lg border border-line bg-surface px-3.5 py-2.5 text-xs leading-5 text-muted">
+        <strong className="text-ink">应用源码 · </strong>
+        {integration?.delivery?.application?.revision === integration?.delivery?.revision && integration?.delivery?.application
+          ? <>集成版本已核对入口 <code>{integration.delivery.application.entry}</code>。这里只检查源码结构，不代表启动或业务验收通过。</>
+          : '等待集成核对入口与实际源码。仅交付文档无法完成。'}
+      </p>}
       {live && integration?.delivery && <ArchiveIntegrityPanel key={run.id + ':' + integration.delivery.revision}
         runId={run.id} revision={integration.delivery.revision} />}
       {live && integration?.delivery && (run.artifactExpectation || !!run.acceptanceCases?.length || run.iteration) &&

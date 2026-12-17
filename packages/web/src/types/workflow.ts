@@ -71,6 +71,7 @@ export interface WorkflowRunSummary {
     | { shard: string; line: number; kind: 'truncated-tail' | 'invalid-record' | 'foreign-run' }
     | { kind: 'inconsistent-completion'; eventNumber: number };
   artifactGate?: ArtifactGate;
+  applicationGate?: 'source-entry-v1';
   artifactExpectation?: ArtifactExpectation;
   acceptanceCases?: AcceptanceCase[];
   id: string;
@@ -107,6 +108,11 @@ export interface TaskDeliverable {
 
 export interface SavedTaskFiles {
   revision: string;
+  /** Source structure only. Runtime success is a separate, live observation. */
+  application?: {
+    rule: 'source-entry-v1'; commit: string; revision: string;
+    entry: string; entrySha256: string; behavior: 'not-executed';
+  };
   storage?: 'project';
   files: Array<{ path: string; bytes: number }>;
   fileCount: number;
@@ -132,6 +138,7 @@ export interface NodeDispatch {
 }
 
 export interface WorkflowNode {
+  modelSlot?: string;
   dispatch?: NodeDispatch;
   reviewVerdict?: string;
   verification?: ArtifactVerification;
@@ -239,6 +246,7 @@ export interface DispatchPreview {
 }
 
 export interface WorkflowRunDetail extends WorkflowRunSummary {
+  modelGrants?: import('./agent').ModelGrants;
   sourceMeetingId?: string;
   sourceMeetingIds?: string[];
   dispatchQueue?: DispatchPreview;

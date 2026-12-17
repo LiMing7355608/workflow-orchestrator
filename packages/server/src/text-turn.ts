@@ -10,6 +10,8 @@ export function supportsModel(agent: AgentProfile): boolean {
 }
 
 interface TextTurn {
+  dialogueNodeId?: string;
+  reviewModelSlot?: string;
   runId: string;
   nodeId: string;
   cwd: string;
@@ -53,6 +55,8 @@ export async function runTextTurn(runner: AgentRunner, agent: AgentProfile, turn
   }
   const result = await runner.run(withReasoning(agent, {
     runId: turn.runId, nodeId: turn.nodeId, agentId: agent.id, bin: agent.launch.bin,
+    ...(turn.dialogueNodeId && { dialogueNodeId: turn.dialogueNodeId }),
+    ...(turn.reviewModelSlot && { reviewModelSlot: turn.reviewModelSlot }),
     argv, cwd: turn.cwd, policy, model: turn.model, reasoningEffort: turn.reasoningEffort, sessionId: turn.sessionId, signal: turn.signal,
     stdin: agent.launch.stdin ? turn.prompt : undefined, prompt: turn.prompt,
     timeoutMs: Math.min(agent.timeoutMs, turn.timeoutMs ?? (agent.transport === 'http-model' ? agent.timeoutMs : 180_000)),

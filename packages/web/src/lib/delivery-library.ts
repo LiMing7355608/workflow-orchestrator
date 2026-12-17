@@ -27,8 +27,9 @@ export type DeliveryPin = Pick<DeliveryItem, 'runId' | 'nodeId' | 'commit' | 're
 
 export function deliveryLink(item: DeliveryPin, target: 'evidence' | 'review' | 'workbench') {
   if (target === 'workbench') {
-    return '/deliveries/' + encodeURIComponent(item.runId) + '/' + encodeURIComponent(item.nodeId) + '?' +
-      new URLSearchParams({ expectedCommit: item.commit, expectedRevision: item.revision });
+    return '/preview?' + new URLSearchParams({
+      runId: item.runId, files: '1', nodeId: item.nodeId, expectedCommit: item.commit, expectedRevision: item.revision,
+    });
   }
   const params = target === 'review'
     ? new URLSearchParams({ view: 'plan', deliveryNode: item.nodeId })

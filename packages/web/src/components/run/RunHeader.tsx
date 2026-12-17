@@ -1,4 +1,5 @@
 import {
+  AppWindow,
   ArrowLeft,
   Boxes,
   CalendarClock,
@@ -47,6 +48,7 @@ export function RunHeader({
   run,
   onRunChanged,
   onInspectFailure,
+  allowPreview = false,
   allowCompare = false,
   allowRecovery = false,
   className,
@@ -60,6 +62,7 @@ export function RunHeader({
    */
   onRunChanged?: () => void;
   onInspectFailure?: (nodeId?: string) => void;
+  allowPreview?: boolean;
   allowCompare?: boolean;
   allowRecovery?: boolean;
   className?: string;
@@ -154,6 +157,11 @@ export function RunHeader({
         </div>
 
         <div className="run-header-actions">
+          {allowPreview && run.status === 'completed' && !run.recoveryIssue && <Link data-run-preview-entry
+            to={'/preview?' + new URLSearchParams({ runId: run.id })}
+            className={buttonStyles({ size: 'sm' })}>
+            <AppWindow className="size-3.5" aria-hidden="true" />运行与预览
+          </Link>}
           {showRecovery && <Link data-run-recovery-entry
             to={'/runs/' + encodeURIComponent(run.id) + '/recovery'}
             className={buttonStyles({ variant: 'secondary', size: 'sm' })}

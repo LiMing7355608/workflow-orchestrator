@@ -1,3 +1,4 @@
+import { suggestsApplication } from '../../../core/src/application-intent';
 import { AcceptanceCaseEditor, parseAcceptanceCases, type AcceptanceCaseDraft } from '../components/run/AcceptanceCaseEditor';
 import { RoundedSelect } from '../components/ui/RoundedSelect';
 import './entry-surfaces.css';
@@ -50,7 +51,9 @@ import { formatFileSize } from '../lib/format';
 import { useApiResource } from '../lib/use-api';
 import { usePageTitle } from '../lib/use-page-title';
 import { useNewRunAgentStore } from '../lib/new-run-agent-store';
-import type { AgentProfile } from '../types/agent';
+import type { AgentProfile, ModelGrants } from '../types/agent';
+import { ModelGrantEditor } from '../components/run/ModelGrantEditor';
+import { grantReadiness } from '../lib/model-grants';
 import type { AgentPreferenceRole, InterviewView, MeetingView } from '../types/operations';
 
 type Granularity = 'coarse' | 'medium' | 'fine';
@@ -164,6 +167,7 @@ function AgentSelect({
   model,
   onModelChange,
   workspaceRoot,
+  useClientDepth,
   reasoning,
 }: {
   label: string;
@@ -174,6 +178,7 @@ function AgentSelect({
   model: string;
   onModelChange: (value: string) => void;
   workspaceRoot: string;
+  useClientDepth?: boolean;
   reasoning?: { value?: string; onChange: (value?: string) => void };
 }) {
   const agent = agents.find((entry) => entry.id === value);
@@ -196,7 +201,7 @@ function AgentSelect({
       </RoundedSelect>
     </Field>
     {canSelectModel(agent) && <AgentModelField agent={agent} value={model} onChange={onModelChange}
-      label={label + '模型'} workspaceRoot={workspaceRoot} reasoning={reasoning} />}
+      label={label + '模型'} workspaceRoot={workspaceRoot} reasoning={reasoning} useClientDepth={useClientDepth} />}
     </div>
   );
 }
@@ -238,7 +243,11 @@ export function NewRunPage() {
   const [parallelism, setParallelism] = useState<Parallelism>('2');
   const [reviewRounds, setReviewRounds] = useState<ReviewRounds>('2');
   const [reviewPlan, setReviewPlan] = useState(true);
+  const [assignment, setAssignment] = useState<'fixed' | 'planner'>('fixed');
+  const [grants, setGrants] = useState<ModelGrants>({ implement: [], review: [] });
+  const delegated = assignment === 'planner' && !templateId;
   const [artifactGate, setArtifactGate] = useState(false);
+  const [applicationChoice, setApplicationChoice] = useState<boolean>();
   const [caseDrafts,setCaseDrafts]=useState<AcceptanceCaseDraft[]>([]);
   const nextCase=useRef(0);
   const caseInput=parseAcceptanceCases(caseDrafts);
@@ -415,7 +424,11 @@ export function NewRunPage() {
   const finalSpec = mode === 'interview' && interview?.id === interviewId && interview.status === 'ready' ? interview.spec : undefined;
   const directGoal = composeRunGoal(text, attachments);
   const specification = templateId ? templatePreview?.name : fromMeeting ? meeting?.report : mode === 'direct' ? directGoal : finalSpec;
-  const canSubmit = Boolean(!caseInput.error && !readingFiles && specification && runtime && (templateId || plannerAgentId) && implementAgentId && reviewAgentId);
+  const suggestedApp = !trial && suggestsApplication([text, specification].filter(Boolean).join('\n'));
+  const requireApplication = runtime?.workspace === 'git' && (applicationChoice ?? suggestedApp);
+  const grantError = delegated ? grantReadiness(grants, usableAgents) : '';
+  const rolesReady = Boolean((templateId || plannerAgentId) && (delegated ? !grantError : implementAgentId && reviewAgentId));
+  const canSubmit = Boolean(!caseInput.error && !readingFiles && specification && runtime && rolesReady);
   function chooseTemplate(id: string) {
     const next = new URLSearchParams(params);
     if (id) next.set('template', id);
@@ -454,7 +467,7 @@ export function NewRunPage() {
     { label: '目录', ready: !workspaceRootError && probe.phase === 'observed',
       hint: workspaceRootError ?? (probe.blocked && probe.phase === 'unavailable'
         ? '复查不可用，目录仍受阻。请稍后重新检查。' : probeHints[probe.phase]) },
-    { label: '角色', ready: Boolean((templateId || plannerAgentId) && implementAgentId && reviewAgentId), hint: '在执行 Agent 中补齐本次需要的角色。' },
+    { label: '角色', ready: rolesReady, hint: grantError || '在执行 Agent 中补齐本次需要的角色。' },
     { label: '服务', ready: Boolean(runtime), hint: '等待本地编排服务连接。' },
     ...(caseEnabled?[{label:'验收用例',ready:!caseInput.error,hint:caseInput.error}]:[]),
   ];
@@ -525,7 +538,8 @@ export function NewRunPage() {
       sourceMeetingId: meeting?.id,
       sourceMeetingRound: meeting?.focused?.number,
       sourceMeetingTrial: trial || undefined,
-      reviewPlan: Boolean(template) || trial || reviewPlan,
+      reviewPlan: Boolean(template) || trial || reviewPlan || requireApplication || delegated,
+      requireApplication,
       requireDeliverables: template ? undefined : true,
       artifactGate: artifactGate || caseEnabled ? 'nonempty-files-v1' : undefined,
       acceptanceCases: caseEnabled ? caseInput.cases : undefined,
@@ -533,11 +547,17 @@ export function NewRunPage() {
       // 并行度是这次运行的属性，不是服务的属性
       concurrency: Number(parallelism),
       plannerAgentId: plannerAgentId || undefined,
-      implementAgentId: implementAgentId || undefined,
-      reviewAgentId: reviewAgentId || undefined,
-      roleModels: { plan: plannerModel || undefined, implement: implementModel || undefined, review: reviewModel || undefined },
-      roleReasoning: { plan: effort('plan', plannerAgentId, plannerModel).value,
-        implement: effort('implement', implementAgentId, implementModel).value, review: effort('review', reviewAgentId, reviewModel).value },
+      ...(delegated ? {
+        modelGrants: grants,
+        roleModels: { plan: plannerModel || undefined },
+        roleReasoning: { plan: effort('plan', plannerAgentId, plannerModel).value },
+      } : {
+        implementAgentId: implementAgentId || undefined,
+        reviewAgentId: reviewAgentId || undefined,
+        roleModels: { plan: plannerModel || undefined, implement: implementModel || undefined, review: reviewModel || undefined },
+        roleReasoning: { plan: effort('plan', plannerAgentId, plannerModel).value,
+          implement: effort('implement', implementAgentId, implementModel).value, review: effort('review', reviewAgentId, reviewModel).value },
+      }),
     });
     if (!mounted.current) return;
     setSubmitting(false);
@@ -821,7 +841,7 @@ export function NewRunPage() {
       {!fromMeeting && !interviewId && <details className="new-run-disclosure" data-new-run-templates="" open={templateId ? true : undefined}><IntakeSummary title="复用工作流模板" hint={template?.name ?? '可选'} /><div className="pt-3">
         <label className="block text-sm font-semibold text-ink">
           工作流模板
-          <RoundedSelect value={templateId ?? ''} onChange={(event) => chooseTemplate(event.target.value)}
+          <RoundedSelect value={templateId ?? ''} disabled={delegated} onChange={(event) => chooseTemplate(event.target.value)}
             className="mt-2 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm font-normal text-ink">
             <option value="">不使用模板</option>
             {templateId && !templates.some(item=>item.id===templateId) && <option value={templateId}>
@@ -830,7 +850,7 @@ export function NewRunPage() {
             {templates.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.nodeCount} 个节点</option>)}
           </RoundedSelect>
         </label>
-        {!templateId && <p className="mt-2 text-xs text-muted">可从已完成的运行详情另存模板。</p>}
+        {!templateId && <p className="mt-2 text-xs text-muted">{delegated ? '模板沿用任务图。如需使用，请先切回固定分配。' : '可从已完成的运行详情另存模板。'}</p>}
         {templateId && <TemplatePreview preview={templatePreview} reload={reloadTemplatePreview} />}
       </div></details>}
 
@@ -851,8 +871,13 @@ export function NewRunPage() {
                       : '角色各司其职，当前运行使用本地隔离工作区。'}
             </p>
 
+            {!templateId ? <Segmented ariaLabel="模型分配方式" fill className="mt-3" value={assignment}
+              options={[{ value: 'fixed', label: '固定分配' }, { value: 'planner', label: 'PM 选模' }]}
+              onChange={mode => { setAssignment(mode); setSubmitError(null); }} />
+              : <p className="mt-2 text-xs text-muted">模板沿用既定任务图，使用固定分配。</p>}
             <ul className="new-run-assignments" aria-label="当前角色分配">
               {([['编排器',plannerAgentId,plannerModel],['实现',implementAgentId,implementModel],['审查',reviewAgentId,reviewModel]] as const).map(([role,id,model])=>{
+                if (delegated && role !== '编排器') return null;
                 const reuse=role==='编排器' && Boolean(template);
                 const agent=reuse?undefined:usableAgents.find(a=>a.id===id);
                 const label=reuse?'沿用模板任务图':agent?.label??'未配置';
@@ -860,15 +885,17 @@ export function NewRunPage() {
                   <AgentAvatar agentId={agent?.id} src={agent?.logo} label={label} className="new-run-avatar" />
                   <div className="new-run-assignment-copy">
                     <div className="new-run-assignment-title"><span>{role}</span><strong>{label}</strong></div>
-                    {agent&&<small title={model||agent.defaultModel||undefined}>{model||agent.defaultModel||'客户端默认模型'}</small>}
+                    {agent&&<small title={model||agent.defaultModel||undefined}>{model||agent.defaultModel||'客户端默认模型'}
+                      {role === '编排器' && effort('plan', id, model).value && ' · ' + effort('plan', id, model).value}</small>}
                   </div>
                 </li>;
               })}
             </ul>
-            <details className="new-run-disclosure" data-new-run-models=""><IntakeSummary title="调整角色与模型" /><div className="mt-3 space-y-3">
+            <details className="new-run-disclosure" data-new-run-models=""><IntakeSummary title={delegated ? '调整 PM 编排器' : '调整角色与模型'} /><div className="mt-3 space-y-3">
               <AgentSelect
                 label="编排器"
                 hint="拆解任务图"
+                useClientDepth={delegated}
                 value={plannerAgentId}
                 onChange={(agentId) => choose('plan', agentId)}
                 model={plannerModel}
@@ -877,6 +904,7 @@ export function NewRunPage() {
                 agents={usableAgents}
                 workspaceRoot={trimmedWorkspaceRoot}
               />
+              {!delegated && <>
               <AgentSelect
                 label="实现"
                 hint="写代码"
@@ -899,8 +927,13 @@ export function NewRunPage() {
                 agents={usableAgents}
                 workspaceRoot={trimmedWorkspaceRoot}
               />
+              </>}
               {preferenceError && <p role="status" className="text-[11px] text-warning">{preferenceError}</p>}
             </div></details>
+            {delegated && <div className="mt-4">
+              <ModelGrantEditor agents={usableAgents} grants={grants} workspaceRoot={trimmedWorkspaceRoot}
+                replay={runtime?.runner === 'mock'} onChange={next => { setGrants(next); setSubmitError(null); }} />
+            </div>}
           </Card>
 
           <Card className="p-4">
@@ -915,7 +948,8 @@ export function NewRunPage() {
             <ul className="new-run-settings-summary" aria-label="当前设置">
               <li>{templateId?'模板拆解':(granularityOptions.find(option=>option.value===granularity)?.label??'均衡')+'拆解'}</li>
               <li>{parallelism==='1'?'串行':'最多 '+parallelism+' 个并行'}</li>
-              <li>{template || trial || reviewPlan || caseEnabled?'派发前确认':'不经人工确认'}</li>
+              <li>{template || trial || reviewPlan || caseEnabled || requireApplication || delegated?'派发前确认':'不经人工确认'}</li>
+              {requireApplication && <li>核对应用源码</li>}
               {caseEnabled&&<li>{caseDrafts.length} 项验收用例</li>}
             </ul>
             <details className="new-run-disclosure" data-new-run-settings=""><IntakeSummary title="调整拆解、并行与验收" /><div className="mt-4 space-y-4">
@@ -960,8 +994,18 @@ export function NewRunPage() {
             </div>
 
             <label className="flex items-start gap-2 rounded-lg border border-line bg-surface mt-3 px-3 py-2.5 text-[12px] text-ink">
-              <input className="mt-0.5 size-3.5 accent-accent" type="checkbox" checked={Boolean(template) || trial || reviewPlan || caseEnabled} disabled={Boolean(template) || trial || caseEnabled} onChange={(event) => setReviewPlan(event.target.checked)} />
-              <span><strong className="font-medium">先核对任务草案</strong><span className="mt-0.5 block text-[10px] text-muted">{template ? '确认新草案之前，不调用执行 Agent。' : '交叉核对后，由你确认是否派发。'}</span></span>
+              <input className="mt-0.5 size-3.5 accent-accent" type="checkbox" checked={Boolean(template) || trial || reviewPlan || caseEnabled || requireApplication || delegated} disabled={Boolean(template) || trial || caseEnabled || requireApplication || delegated} onChange={(event) => setReviewPlan(event.target.checked)} />
+              <span><strong className="font-medium">先核对任务草案</strong><span className="mt-0.5 block text-[10px] text-muted">{template ? '确认新草案之前，不调用执行 Agent。' : delegated ? '先预览每个任务的 CLI、模型和档位，由你确认后再执行。' : '交叉核对后，由你确认是否派发。'}</span></span>
+            </label>
+            <label className="mt-2 flex items-start gap-2 rounded-lg border border-line bg-surface px-3 py-2.5 text-xs text-ink">
+              <input className="mt-0.5 size-3.5 accent-accent" type="checkbox" checked={requireApplication}
+                disabled={runtime?.workspace !== 'git'} onChange={(event) => setApplicationChoice(event.target.checked)} />
+              <span><strong className="font-medium">要求应用源码</strong>
+                {runtime?.runner === 'mock' && requireApplication && <span className="mt-1 block text-muted">回放模式仅生成固定彩排清单，不会按实际需求开发，请使用空目录。</span>}
+                {applicationChoice === undefined && requireApplication && <span className="ml-1 text-accent">按目标建议</span>}
+                <span className="mt-1 block leading-5 text-muted">{runtime?.workspace !== 'git' ? '需要 Git 工作区。' :
+                  '草案须声明入口，集成时核对实际源码。仅文档不放行，启动结果请到「运行与预览」查看。'}</span>
+              </span>
             </label>
             <label className="mt-2 flex items-start gap-2 rounded-lg border border-line bg-surface px-3 py-2.5 text-xs text-ink">
               <input className="mt-0.5 size-3.5 accent-accent" type="checkbox" checked={artifactGate || caseEnabled} disabled={caseEnabled}
