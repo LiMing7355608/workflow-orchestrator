@@ -24,10 +24,12 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
     await store.emit({ type: 'run.created', at, runId, run: {
       id: runId, title: 'Live streaming check', summary: '', goal: 'Isolated harmless fixture', workspaceRoot: root,
       specVersion: 'v1', stage: 'execute', artifactGate: 'nonempty-files-v1', createdAt: at, nodeOrder: ['sample', 'overlap'],
+      modelGrants: { implement: ['medium','high'].map(reasoning => ({ agentId: 'codex', model: 'test-model', reasoning })),
+        review: [{ agentId: 'codex', model: 'review-model' }] },
       nodes: { sample: { id: 'sample', title: 'Sample task', description: '', type: 'implement', dependsOn: [],
-        agentId: 'codex', attempts: 0, maxAttempts: 1, files: ['doc.md'] },
+        agentId: 'codex', modelSlot: 'I1', attempts: 0, maxAttempts: 1, files: ['doc.md'], deliverables: [{ path: 'doc.md' }] },
         overlap: { id: 'overlap', title: 'Overlapping task', description: '', type: 'implement', dependsOn: [],
-          agentId: 'codex', attempts: 0, maxAttempts: 1, files: ['DOC.md'] } },
+          agentId: 'codex', modelSlot: 'I2', attempts: 0, maxAttempts: 1, files: ['DOC.md'] } },
     } });
     let activeCall = true;
     const previewId = 'run-atlas-preview';
@@ -41,14 +43,15 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
           text: ('检查项 ' + index + '：报告正文不会撑高拓扑。\n\n').repeat(24),
         })),
       });
-      if (request.url === '/api/agents/activity?runId=' + previewId) return reply.send({mode:'mock',intervals:
+      const activity = request.url.split('&')[0];
+      if (activity === '/api/agents/activity?runId=' + previewId) return reply.send({mode:'mock',intervals:
         demoAgents.map((agentId,i)=>({id:'preview-'+i,runId:previewId,runTitle:'设备借用审批',agentId,
           agentLabel:['Codex','Claude Code','OpenCode','WorkBuddy'][i],nodeId:'task-'+i,title:demoNames[i],
           description:'展示用隔离回归样例',role:i===3?'review':'implement',startedAt:ago(34-i*7),
           status:i===1?'running':i===2?'failed':'completed',...(i===1?{}:{finishedAt:ago(25-i*7)})}))});
-      if (request.url !== '/api/agents/activity?runId=' + runId) return;
+      if (activity !== '/api/agents/activity?runId=' + runId) return;
       return reply.send({ mode:'mock', intervals:[{
-        id:'demo-call', runId, runTitle:'Live streaming check', nodeId:'sample', role:'implement',
+        id:'demo-call', model:'test-model', reasoning:{level:'medium',label:'中',mode:'fixed'}, runId, runTitle:'Live streaming check', nodeId:'sample', role:'implement',
         title:'Sample task', description:'Isolated fixture', startedAt:at, agentId:'codex', agentLabel:'Codex',
         status:activeCall?'running':'completed', ...(activeCall?{}:{finishedAt:new Date().toISOString()}),
       }] });
@@ -96,8 +99,12 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
     await cdp('Page.reload',{});
     await until(() => evaluate<boolean>(`!!document.querySelector('.monitor-atlas[data-monitor-skin=light]')`));
     expect(await evaluate<string>(`getComputedStyle(document.querySelector('.monitor-atlas')).backgroundColor`)).toBe('rgb(255, 255, 255)');
-    expect(await evaluate<boolean>(`[...document.querySelectorAll('.monitor-agent-list,.monitor-task-list,.monitor-files,.monitor-report-list')]
+    expect(await evaluate<boolean>(`[...document.querySelectorAll('.monitor-agent-list,.monitor-files,.monitor-report-list')]
       .every(el=>getComputedStyle(el).overflowY==='visible')`)).toBe(true);
+    expect(await evaluate<string>(`getComputedStyle(document.querySelector('[data-task-chain]')).overflowY`)).toBe('auto');
+    await until(() => evaluate<boolean>(`document.querySelectorAll('.monitor-agent-card').length === 2 &&
+      document.querySelectorAll('.monitor-lane-label').length === 2 &&
+      [...document.querySelectorAll('.monitor-agent-card')].every(el => el.textContent.includes('test-model'))`));
     await until(() => evaluate<boolean>(`(() => { const el=document.querySelector('.monitor-chart-scroll');
       return !!el && getComputedStyle(el).overflowY==='hidden' && el.scrollWidth<=el.clientWidth+1; })()`));
     await until(() => evaluate<boolean>(`(() => {
@@ -132,6 +139,8 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
     console.log('ATLAS_COMPACT_DETAILS_OK long reports, centered map, and focus return');
     // Focus on an outlet filters the quiet map to that delivery. Leave it before checking live tasks.
     await evaluate('document.activeElement.blur()');
+    await store.emit({ type: 'node.started', at: new Date().toISOString(), runId, nodeId: 'sample',
+      handoff: freezeNodeHandoff({ files: ['doc.md'], deliverables: [{ path: 'doc.md' }], acceptance: ['VERIFY_CASE_MARKER'] }, []) });
     const tracer=`document.querySelector('[data-link="task:sample"] .monitor-link-tracer')`;
     await until(() => evaluate<boolean>(`!!${tracer} && getComputedStyle(${tracer}).animationName === 'monitor-route-signal'`));
     await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
@@ -144,12 +153,9 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
     })()`));
     await cdp('Emulation.setDeviceMetricsOverride',{width:1536,height:940,deviceScaleFactor:1,mobile:false});
     await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
-    activeCall=false;
-    store.bus.publish({ type:'agent.activity', runId, at: new Date().toISOString() });
-    await until(() => evaluate<boolean>('!' + tracer));
-    console.log('COLLABORATION_ATLAS_OK consistent light theme, no nested scrolling, true activity and reduced motion');
+    console.log('COLLABORATION_ATLAS_OK consistent light theme, independent task chains, true activity and reduced motion');
     await until(() => evaluate<boolean>(`(() => {
-      const button=document.querySelector('.monitor-agent-card[data-agent-port="codex"] .monitor-agent-top');
+      const button=document.querySelector('.monitor-agent-card:has([data-flow-row="task:sample"]) .monitor-agent-top');
       if(!button)return false;
       button.click(); return true;
     })()`));
@@ -170,8 +176,6 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
     await evaluate(`document.querySelector('[aria-label="关闭流程对话"]').click()`);
     await until(() => evaluate<boolean>(`!document.querySelector('[data-flow-dialogue]')`));
     console.log('ROLE_CHAT_DIRECTORY_OK switch between control and all assigned roles');
-    await store.emit({ type: 'node.started', at: new Date().toISOString(), runId, nodeId: 'sample',
-      handoff: freezeNodeHandoff({ files: ['doc.md'], acceptance: ['VERIFY_CASE_MARKER'] }, []) });
     expect(await evaluate<boolean>(`!!document.querySelector('section[aria-label="实时公开输出"]')`)).toBe(false);
     await until(() => evaluate<boolean>(`(() => {
       const item = document.querySelector('.monitor-task[data-flow-row="task:sample"]');
@@ -180,6 +184,14 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
       return true;
     })()`));
     await until(() => evaluate<boolean>(`!!document.querySelector('[data-handoff="recorded"]')`));
+    const section = (label: string) => until(() => evaluate<boolean>(`(() => {
+      const button = [...document.querySelectorAll('nav[aria-label="节点详情分区"] button')]
+        .find(el => el.textContent === "${label}");
+      if (!button) return false;
+      button.click();
+      return button.getAttribute('aria-pressed') === 'true';
+    })()`));
+    await section('执行记录');
     await sleep(450);
     const snapshots = 'performance.getEntriesByType("resource").filter(e => new URL(e.name).pathname === "/api/runs/' + runId + '").length';
     const before = await evaluate<number>(snapshots);
@@ -235,7 +247,11 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
       delivery: { revision, fileCount: 1, files: [{ path: 'doc.md', bytes: 100 }], removed: [] },
       verification: { rule: 'nonempty-files-v1', status: 'passed', at: checkedAt, commit, revision,
         checks: [{ path: 'doc.md', bytes: 100, status: 'passed', reason: '已保存的文件非空。' }] } });
+    activeCall=false;
+    store.bus.publish({ type:'agent.activity', runId, at: new Date().toISOString() });
+    await until(() => evaluate<boolean>('!' + tracer));
     await until(() => evaluate<boolean>('!' + arc('active')));
+    await section('交付证据');
     await until(() => evaluate<boolean>('!!document.querySelector(\'[data-artifact-verification="passed"]\')'));
     console.log('NODE_ACTIVITY_VISUAL_OK normal motion, reduced motion, quiet, resumed and completed');
     await store.emit({ type:'node.failed', at: checkedAt, runId, nodeId: 'overlap', reason: '金额不符合规则',
@@ -247,6 +263,7 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
       item.click();
       return true;
     })()`));
+    await section('交付证据');
     await until(() => evaluate<boolean>(`(() => {
       const card = document.querySelector('[data-artifact-verification="failed"]');
       return !!card && card.innerText.includes('期望') && card.innerText.includes('实际') &&

@@ -195,3 +195,15 @@
 @container (width < 650px) {
   .monitor-atlas :is(.monitor-port, .monitor-connections) { display:none; }
 }
+
+.monitor-cli-heading {
+  margin: .3rem 0 .4rem;
+  color: var(--monitor-muted);
+  font-size: .72rem;
+  font-weight: 650;
+}
+.monitor-atlas .monitor-agent-identity strong,
+.monitor-atlas .monitor-lane-label > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

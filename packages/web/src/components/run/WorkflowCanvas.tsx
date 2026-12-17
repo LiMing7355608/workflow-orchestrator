@@ -200,12 +200,12 @@ function Graph({ run, onInspectNode, onSequence, pauseMotion, onToggleMotion }: 
     return nodes.map((node) => ({
       id: node.id, type: 'workflow', position: positions.get(node.id) ?? { x: 0, y: 0 },
       width, height: expanded === node.id ? EXPANDED_HEIGHT : compactHeight,
-      data: { node, compact, expanded: expanded === node.id, onToggle: toggle, onInspect: onInspectNode },
+      data: { node, grants: run.modelGrants, compact, expanded: expanded === node.id, onToggle: toggle, onInspect: onInspectNode },
       selected: node.id === selected,
       draggable: false,
       ariaLabel: node.title + ' · ' + nodeStatusMeta[displayNodeStatus(node)].label,
     }));
-  }, [nodes, positions, width, compactHeight, expanded, compact, selected, toggle, onInspectNode]);
+  }, [nodes, run.modelGrants, positions, width, compactHeight, expanded, compact, selected, toggle, onInspectNode]);
 
   const currentBounds = useMemo(() => getNodesBounds([...positions].map(([id, position]) => ({
     id, position, width, height: id === expanded ? EXPANDED_HEIGHT : compactHeight, data: {},

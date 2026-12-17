@@ -139,6 +139,7 @@ export interface NodeDispatch {
 
 export interface WorkflowNode {
   modelSlot?: string;
+  executionModel?: { model?: string; reasoning?: import('./operations').ReasoningReceipt };
   dispatch?: NodeDispatch;
   reviewVerdict?: string;
   verification?: ArtifactVerification;
