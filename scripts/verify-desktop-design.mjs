@@ -1,5 +1,6 @@
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFile, mkdir, mkdtemp, rm, realpath, writeFile, lstat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -119,6 +120,43 @@ const fleetEvents = [{type:'run.created',at,runId:fleetRun,run:{
   specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(fleetNodes),nodes:fleetNodes,
   modelGrants:{implement:['medium','high'].map(reasoning=>({agentId:'opencode',model:'workbench/trial',reasoning})),review:[]},
 }}];
+const decisionRoom='meeting-b0000000-0000-4000-8000-000000000001';
+const decisionRun='run-native-meeting-decision';
+const decisionCase='同时发出两笔预约';
+const decisionExpected='一次成功，一次冲突，只新增一笔';
+const decisionPath='checks/reservations.json';
+if(process.argv.includes('decision-trace')) {
+  const workspaceRoot=await realpath(project);
+  const directory=join(workspaceRoot,'.workflow-orchestrator');
+  await mkdir(join(directory,'meetings',decisionRoom),{recursive:true});
+  await mkdir(join(directory,'runs',decisionRun),{recursive:true});
+  await mkdir(join(data,'meetings'),{recursive:true});
+  const title='同一设备同时预约';
+  const review={revision:1,number:2,phase:'delivered',outcome:'converged',reviewers:[],reviews:[],warnings:[],investigations:[],
+    openIssueIds:[],checks:[{issueId:'overlap',verdict:'addressed',taskIds:['T1'],reason:'已经纳入复验'}],
+    evidence:[{id:'human',kind:'human',label:'人工补充',excerpt:'冲突必须在后端拒绝。'}],
+    issues:[{id:'overlap',title:'并发冲突',question:'两个请求同时到达怎么办？',kind:'human',impact:'blocking',
+      sources:[{id:'source',author:'验收',question:'两个请求同时到达怎么办？',criterion:'只新增一笔',evidenceIds:['human']}]}],
+    plan:{summary:title,scope:['检查安排'],exclusions:[],userFlows:[],architecture:[],rollout:[],
+      tasks:[{id:'T1',title:'预约冲突复验',stage:'验收',owner:'审查',objective:'检查后端约束',steps:[],
+        dependsOn:[],state:'ready',issueIds:['overlap'],artifacts:[decisionPath],acceptance:[{procedure:decisionCase,expected:decisionExpected}]}]}};
+  await writeFile(join(data,'meetings',decisionRoom+'.json'),JSON.stringify({root:workspaceRoot}));
+  await writeFile(join(directory,'meetings',decisionRoom,'meeting.json'),JSON.stringify({
+    id:decisionRoom,workspaceRoot,title,agenda:title,mode:'manual',host:{agentId:'codex'},roles:[],revision:1,
+    status:'complete',round:2,messages:[],turns:[],updatedAt:at,report:'# 验收方案',reportOutcome:'converged',focused:review,
+  }));
+  const snapshot=JSON.stringify({mode:'confirmed',meetings:[{meetingId:decisionRoom,title,checkedAt:at,review}]},null,2)+'\n';
+  await writeFile(join(directory,'runs',decisionRun,'meeting-handoff.json'),snapshot);
+  const id='check-booking';
+  await mkdir(join(data,'.project-runs'),{recursive:true});
+  await writeFile(join(data,'.project-runs',decisionRun+'.json'),JSON.stringify({workspaceRoot,createdHere:true}));
+  const created={type:'run.created',at,runId:decisionRun,run:{
+    id:decisionRun,title,goal:title,summary:title,workspaceRoot,sourceMeetingId:decisionRoom,specVersion:'v1',stage:'execute',
+    meetingHandoff:{hash:createHash('sha256').update(snapshot).digest('hex'),mode:'formal'},
+    createdAt:at,frozenAt:at,nodeOrder:[id],nodes:{[id]:{...nodes.core,id,title:'预约冲突复验',deliverables:[{path:decisionPath}]}},
+  }};
+  await writeFile(join(directory,'runs',decisionRun,'events.jsonl'),JSON.stringify(created)+'\n');
+}
 await writeFile(join(data,'events.jsonl'),[
  ...(process.argv.includes('quality-monitor') ? fleetEvents : []),
  ...(process.argv.includes('after') ? [...archiveEvents,...comparisonEvents,...recoveryEvents] : []),
@@ -416,6 +454,39 @@ try {
     await until(()=>e.exitCode!==null,'isolated desktop did not exit normally');
     browserServer=undefined;
     console.log('DESKTOP_QUALITY_MONITOR_OK visible card header, nested follow, manual browsing and folding, model identity');
+  } else if (process.argv.includes('decision-trace')) {
+    const url='/api/runs/'+decisionRun+'/meeting-trace';
+    const result=await fetch(base+url);
+    assert.equal(result.status,200);
+    const trace=await result.json();
+    assert.equal(trace.mode,'formal');
+    assert.equal(trace.meetings[0]?.current,'same',JSON.stringify(trace));
+    assert.equal(trace.meetings[0]?.tasks[0]?.links[0]?.path,decisionPath);
+    for(const width of [1400,920]) {
+      await viewport(width,850);
+      await cdp('Page.navigate',{url:base+'/meetings/'+decisionRoom+'?tab=delivery'});
+      await until(()=>has('.meeting-rehearsal'), 'meeting did not display the frozen example');
+      await until(()=>has('.meeting-rehearsal a[href*=meeting-decision-trace]'), 'meeting did not link its exact formal run');
+      assert(await hasText(decisionExpected));
+      assert(await noOverflow());
+      assert(await click('.meeting-rehearsal a[href*=meeting-decision-trace]'));
+      await until(()=>has('[data-meeting-decision-trace][open] [data-picked-decision-case]'), 'linked preview did not reveal the exact selected case');
+      assert(await hasText(decisionCase));
+      assert(await hasText(decisionExpected));
+      assert(await hasText('暂无版本匹配的核对记录'));
+      assert(!await hasText('成品实测通过'));
+      assert(await has('[data-meeting-decision-trace] a[href*="node=check-booking"]'));
+      assert(await noOverflow());
+    }
+    await cdp('Page.navigate',{url:base+'/runs/'+decisionRun+'?view=plan'});
+    await until(()=>has('[data-meeting-decision-trace]'),'frozen workbench plan lost the same decision');
+    assert(await click('[data-meeting-decision-trace] > summary'));
+    await until(()=>hasText(decisionExpected),'plan displayed a different acceptance scenario');
+    assert.deepEqual(errors,[]);
+    await cdp('Page.close');
+    await until(()=>e.exitCode!==null,'isolated desktop did not exit normally');
+    browserServer=undefined;
+    console.log('DESKTOP_DECISION_TRACE_OK same frozen scenario from meeting to preview, plan task link, both widths, no invented results');
   } else if (process.argv.includes('pm-only')) {
     for (const width of [1360, 960]) {
       await viewport(width, 800);

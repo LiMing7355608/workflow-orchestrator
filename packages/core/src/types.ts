@@ -103,6 +103,8 @@ export interface RunFacts {
   workspaceRoot: string;
   sourceMeetingId?: string;
   sourceMeetingIds?: string[];
+  /** SHA-256 of the original meeting-handoff.json, pinned in run.created, not a result attestation. */
+  meetingHandoff?: { hash: string; mode: 'formal' | 'trial' | 'interview' | 'early' };
   iteration?: { parentRunId: string; baseCommit: string; generation: number };
   /**
    * 这个运行允许同时跑几个节点。

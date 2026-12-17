@@ -321,7 +321,7 @@ function LocalRunDetail() {
                 onEvents={() => { setDraftLogOpen(true); setParams({ view: 'events' }, { replace: true, state }); }} />
             </div>
           ) : run.planDraft && visibleView === 'plan' ? (
-            <PlanReviewPanel acceptanceCases={run.acceptanceCases} key={run.planDraft.revision} runId={run.id} revision={run.planDraft.revision}
+            <PlanReviewPanel meetingSource={Boolean(snapshot && (run.sourceMeetingId || run.sourceMeetingIds?.length))} acceptanceCases={run.acceptanceCases} key={run.planDraft.revision} runId={run.id} revision={run.planDraft.revision}
               at={run.planDraft.at} paused={run.status === 'paused'} onCommit={reload} onDiscuss={() => openPlanner()} />
           ) : planning ? (
             <div className="flex h-full min-h-0 flex-col bg-canvas">

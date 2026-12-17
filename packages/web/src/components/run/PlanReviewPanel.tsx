@@ -7,6 +7,7 @@ import { DeliveryReviewDesk } from './DeliveryReviewDesk';
 import { ReleaseContractPanel } from './ReleaseContractPanel';
 import { OpenLocalDelivery } from './OpenLocalDelivery';
 import { AcceptanceMatrix } from './AcceptanceMatrix';
+import { MeetingDecisionTrace } from './MeetingDecisionTrace';
 import { AcceptanceComparison } from './AcceptanceComparison';
 import { analyzePlan } from './plan-analysis';
 import { ArrowDown, BookOpen, Check, ChevronDown, Circle, CircleAlert, Copy, Download, Folder, Layers3, Loader2, MessageSquare, Pencil, RotateCw, Search } from 'lucide-react';
@@ -233,7 +234,8 @@ function FrozenCases({cases}:{cases?:WorkflowRunDetail['acceptanceCases']}){
       </details>;
 }
 
-export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onCommit, acceptanceCases }: {
+export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onCommit, acceptanceCases, meetingSource }: {
+  meetingSource?: boolean;
   acceptanceCases?:WorkflowRunDetail['acceptanceCases']; runId: string; revision: string; at: string; paused: boolean; onDiscuss: () => void; onCommit: () => void;
 }) {
   const { data, loading, reload } = useApiResource(() => fetchPlanDraft(runId), null);
@@ -300,6 +302,7 @@ export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onComm
             {plan.preflight?.firstDispatch && <DispatchQueue draft preview={plan.preflight.firstDispatch}
               tasks={plan.dag.nodes} onNode={id => setFocusRequest({ id })} />}
           </>}
+          {meetingSource && <MeetingDecisionTrace key={runId} runId={runId} knownSource surface="plan" />}
           <FrozenCases cases={acceptanceCases} />
           <PlanFiles runId={runId} draft directory={board?.directory} />
           <Verification verification={plan.verification} tasks={plan.dag.nodes} />
@@ -442,6 +445,7 @@ export function RunPlanPanel({ run, live, onSelectNode }: { run: WorkflowRunDeta
       {live && board?.releaseGate?.eligible && (integration || board.releaseGate.status !== 'disabled') && <SnakeArchiveReleasePanel key={run.id} runId={run.id} gate={board.releaseGate} reload={reload} />}
       <DeliveryReviewDesk key={run.id} run={run} live={live}
         fixedBehaviorRevision={board?.releaseGate?.eligible ? integration?.delivery?.revision : undefined} />
+      {live && (run.sourceMeetingId || run.sourceMeetingIds?.length) ? <MeetingDecisionTrace key={run.id} runId={run.id} knownSource surface="plan" /> : null}
       {live ? <AcceptanceMatrix run={run} /> : <FrozenCases cases={run.acceptanceCases} />}
       {live && run.iteration && <AcceptanceComparison key={run.id} run={run} />}
       <TaskPlan live={live} directories={board?.nodeDirectories} tasks={run.nodes} liveNodes={run.nodes} runId={run.id} onDetails={onSelectNode} />

@@ -13,6 +13,7 @@ import { retryPreview } from './retry-preview.js';
 import {RetryReceipts,registerRetryReceipts} from './retry-receipts.js';
 import { journalAttempts, registerAttemptHistory } from './attempt-history.js';
 import { registerRunComparison } from './run-comparison.js';
+import { decisionRunFor, registerMeetingTrace } from './meeting-trace.js';
 import { registerNodeDialogueRoutes } from './node-dialogue.js';
 import { sessionControls } from './session-controls.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -862,7 +863,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const specRunId = room.sourceSpecId && store.snapshot.runs[room.sourceSpecId]?.id;
     const linkedRunId = earlyExecutionRunId ?? specRunId ?? Object.values(store.snapshot.runs)
       .filter((run) => run.sourceMeetingId === room.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.id;
-    return { linkedRunId, earlyExecutionRunId };
+    return { linkedRunId, earlyExecutionRunId, decisionRunId: decisionRunFor(store, room.id) };
   }, (id) => baseRunner.snapshot(id).waiting);
   const handingOff = new Set<string>();
 
@@ -1776,6 +1777,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
 
   registerAttemptHistory(app, store, artifactsFor, id => findAgent(id,catalog), runnerMode !== 'real' && !options.runner);
   registerRunComparison(app, store, runIdSchema);
+  registerMeetingTrace(app, store, meetings, runIdSchema);
   const nodeDialogues = registerNodeDialogueRoutes(app, {
     store, runner, getCatalog: () => catalog, scratchRoot, simulated: runnerMode !== 'real' && !options.runner,
     isDeleting: (id) => deletingRuns.has(id),
@@ -3458,14 +3460,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       await writeAtomic(await projectRunPath(workspaceRoot, runId, 'spec.md'), specification.trim() + '\n');
       const handoffs = [...adoptedPlans.values()].flatMap(({ id, title, at, review }) =>
         review?.plan ? [{ meetingId: id, title, checkedAt: at, review }] : []);
-      if (early) {
-        const { id: meetingId, title, updatedAt, focused } = early.room;
-        await writeAtomic(await projectRunPath(workspaceRoot, runId, 'meeting-handoff.json'), JSON.stringify({
-          mode: 'early', meetings: [{ meetingId, title, checkedAt: updatedAt, review: focused }],
-        }, null, 2) + '\n');
-      } else if (handoffs.length) {
-        const handoff = JSON.stringify({ ...(meetingSource && { mode: meetingSource.runHandoff }), meetings: handoffs }, null, 2) + '\n';
+      if (early || handoffs.length) {
+        const snapshot = early ? { mode: 'early', meetings: [{
+          meetingId: early.room.id, title: early.room.title, checkedAt: early.room.updatedAt, review: early.room.focused,
+        }] } : { ...(meetingSource && { mode: meetingSource.runHandoff }), meetings: handoffs };
+        const handoff = JSON.stringify(snapshot, null, 2) + '\n';
         await writeAtomic(await projectRunPath(workspaceRoot, runId, 'meeting-handoff.json'), handoff);
+        run.meetingHandoff = { hash: planHash(handoff), mode: early ? 'early' : trial ? 'trial' : meetingSource ? 'formal' : 'interview' };
       }
       if (submittedDag) await writePlan(runId, submittedDag);
       // A template always creates a fresh, versioned draft. No planner/runner is started here.
