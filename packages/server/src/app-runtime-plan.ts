@@ -74,9 +74,14 @@ export async function detectRuntime(files: Map<string, Buffer>): Promise<Recipe>
   const plan: RuntimePlan = { kind: 'unsupported', requirements: [], blockers: [], commands: [] };
   const recipe: Recipe = { plan };
   const text = (name: string) => files.get(name)?.toString('utf8').replace(/^\uFEFF/, '').trim() ?? '';
-  const front = ['frontend/', ''].find(dir => text(dir + 'index.html'));
-  const backend = ['backend/', ''].flatMap(dir =>
-    ['main', 'app/main', 'app'].map(entry => ({ dir, entry })))
+  // An explicitly declared side must be runnable. Do not silently substitute a
+  // root demo page or helper script for a broken frontend/ or backend/ project.
+  const frontDir = files.has('frontend/index.html') || files.has('frontend/package.json') ? 'frontend/' : '';
+  const front = text(frontDir + 'index.html') ? frontDir : undefined;
+  const pythonEntries = ['main', 'app/main', 'app'];
+  const backendDir = files.has('backend/requirements.txt') || files.has('backend/package.json') ||
+    pythonEntries.some(entry => files.has('backend/' + entry + '.py')) ? 'backend/' : '';
+  const backend = pythonEntries.map(entry => ({ dir: backendDir, entry }))
     .find(({ dir, entry }) => pyEntry.test(text(dir + entry + '.py')));
 
   if (front !== undefined && files.has(front + 'package.json')) {
@@ -99,8 +104,8 @@ export async function detectRuntime(files: Map<string, Buffer>): Promise<Recipe>
     recipe.staticDir = front;
     plan.requirements.push('内置静态服务 · 无需安装依赖');
     plan.commands.push('在独立本地端口提供 ' + front + 'index.html');
-  } else if (files.has('frontend/package.json') || files.has('package.json')) {
-    plan.blockers.push('未找到可预览的 index.html，不会把缺失前端入口的项目当作完整页面。');
+  } else if (files.has(frontDir + 'index.html') || files.has(frontDir + 'package.json')) {
+    plan.blockers.push('前端入口 ' + frontDir + 'index.html 缺失或为空，请补齐后重新交付。');
   }
 
   if (backend) {
@@ -120,8 +125,9 @@ export async function detectRuntime(files: Map<string, Buffer>): Promise<Recipe>
     plan.commands.push('python -I -m venv <临时环境>',
       'python -I -m pip install --only-binary=:all: ' + (lines.length && valid ? dir + 'requirements.txt 中的依赖及 ' : '') + 'FastAPI、Uvicorn',
       'python -I · 内置 Uvicorn 启动器 · ' + module + ' · 127.0.0.1:<动态端口>');
-  } else if (files.has('backend/requirements.txt') || files.has('backend/main.py') || files.has('backend/app/main.py')) {
-    plan.blockers.push('后台入口不完整或不是受支持的 FastAPI 应用。');
+  } else if (backendDir || (pythonEntries.some(entry => files.has(entry + '.py')) &&
+      /^[ \t]*(?:fastapi|flask|django|quart|starlette)\b/im.test(text('requirements.txt')))) {
+    plan.blockers.push('后台入口不完整或不受支持。仅支持 main.py、app/main.py 或 app.py 中名为 app 的 FastAPI 应用。');
   }
   plan.kind = recipe.vite || recipe.staticDir !== undefined
     ? recipe.python ? 'fullstack' : recipe.vite ? 'vite' : 'static'

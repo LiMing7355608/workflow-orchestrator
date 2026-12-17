@@ -79,11 +79,11 @@ it('shares one current ID across a long DAG and its per-Agent subsequences, igno
 });
 
 it('moves only matching inner viewports; manual focus skips its own column and respects reduced motion', () => {
-  const viewport = () => ({ clientHeight: 100, scrollHeight: 900, scrollTop: 0,
+  const viewport = () => ({ clientHeight: 100, clientTop: 0, scrollHeight: 900, scrollTop: 0,
     getBoundingClientRect: () => ({ top: 10 }), scrollTo: vi.fn() });
   const a = viewport(), b = viewport(), center = viewport();
   const row = (id: string, list: ReturnType<typeof viewport>) => ({
-    dataset: { flowRow: id }, closest: () => list, getBoundingClientRect: () => ({ top: 400, height: 20 }),
+    dataset: { flowRow: id }, closest: (selector: string) => selector.startsWith('[data-agent-chain]') ? list : null, getBoundingClientRect: () => ({ top: 400, height: 20 }),
   });
   const root = { querySelectorAll: () => [row('task:t8', a), row('task:t4', b), row('task:t8', center)] };
   vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) });
@@ -100,9 +100,9 @@ it('moves only matching inner viewports; manual focus skips its own column and r
 });
 
 it('leaves visible tasks stationary, smoothly follows an adjacent task and skips long sweeps', () => {
-  const list = { clientHeight:100,scrollHeight:900,scrollTop:20,scrollTo:vi.fn(),getBoundingClientRect:()=>({top:10}) };
+  const list = { clientHeight:100,clientTop:0,scrollHeight:900,scrollTop:20,scrollTo:vi.fn(),getBoundingClientRect:()=>({top:10}) };
   let top=65;
-  const row = { dataset:{flowRow:'task:t1'},closest:()=>list,getBoundingClientRect:()=>({top,height:20}) };
+  const row = { dataset:{flowRow:'task:t1'},closest:(selector: string)=>selector.startsWith('[data-agent-chain]') ? list : null,getBoundingClientRect:()=>({top,height:20}) };
   const root = { querySelectorAll:()=>[row] } as unknown as HTMLElement;
   vi.stubGlobal('window',{matchMedia:()=>({matches:false})});
   vi.stubGlobal('document', { hidden: false });

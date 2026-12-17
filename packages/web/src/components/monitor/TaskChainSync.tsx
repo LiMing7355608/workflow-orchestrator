@@ -24,16 +24,30 @@ const usePositionEffect = typeof window === 'undefined' ? useEffect : useLayoutE
 export function locateTask(root: HTMLElement, id: string, source?: HTMLElement, immediate = false) {
   // Read both columns before moving either. A visible row needs no recentering.
   const moves: Array<{ list: HTMLElement; top: number; far: boolean }> = [];
+  function queue(list: HTMLElement | null, position: number, height: number) {
+    if (!list || list === source || !list.clientHeight || list.scrollHeight <= list.clientHeight) return 0;
+    const offset = position - list.getBoundingClientRect().top - list.clientTop;
+    if (offset >= -1 && offset + height <= list.clientHeight + 1) return 0;
+    const shift = height > list.clientHeight ? offset : offset - (list.clientHeight - height) / 2;
+    const top = Math.max(0, Math.min(list.scrollTop + shift, list.scrollHeight - list.clientHeight));
+    const delta = top - list.scrollTop;
+    if (Math.abs(delta) <= 1) return 0;
+    moves.push({ list, top, far: Math.abs(shift) > list.clientHeight });
+    return delta;
+  }
   for (const row of root.querySelectorAll<HTMLElement>('[data-flow-row]')) {
     if (row.dataset.flowRow !== id) continue;
     const list = row.closest<HTMLElement>(viewports);
-    if (!list || list === source || !list.clientHeight || list.scrollHeight <= list.clientHeight) continue;
+    const fleet = row.closest<HTMLElement>('[data-agent-fleet]');
+    if (row.closest('.monitor-agent-disclosure:not([open])')) {
+      // The follow mode may reveal a collapsed card, never reopen it.
+      const summary = row.closest('details')?.querySelector('summary')?.getBoundingClientRect();
+      if (summary && list !== source) queue(fleet, summary.top, summary.height);
+      continue;
+    }
     const rect = row.getBoundingClientRect();
-    const offset = rect.top - list.getBoundingClientRect().top;
-    if (offset >= -1 && offset + rect.height <= list.clientHeight + 1) continue;
-    const shift = offset - (list.clientHeight - rect.height) / 2;
-    const top = Math.max(0, Math.min(list.scrollTop + shift, list.scrollHeight - list.clientHeight));
-    if (Math.abs(top - list.scrollTop) > 1) moves.push({ list, top, far: Math.abs(shift) > list.clientHeight });
+    const delta = queue(list, rect.top, rect.height);
+    if (fleet && list !== source) queue(fleet, rect.top - delta, rect.height);
   }
   if (!moves.length) return [];
   const instant = immediate || document.hidden || moves.some(move => move.far) || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -77,6 +91,8 @@ function useTracking(root: RefObject<HTMLDivElement>, tasks: MonitorTask[]) {
       for (const row of container.querySelectorAll('[data-flow-row][aria-current=step]')) {
         const list = row.closest(viewports);
         if (list) { heights.set(list,list.clientHeight); resize.observe(list); }
+        const fleet = row.closest<HTMLElement>('[data-agent-fleet]');
+        if (fleet && !heights.has(fleet)) { heights.set(fleet, fleet.clientHeight); resize.observe(fleet); }
       }
     };
     // On initial mount the parent's host ref attaches after child layout effects.
@@ -110,7 +126,11 @@ function useTracking(root: RefObject<HTMLDivElement>, tasks: MonitorTask[]) {
       if (id && root.current && event.target.matches(':focus-visible')) locateTask(root.current, id, event.currentTarget);
     },
   };
-  return { currentId, following, filter, selectFilter, toggle: () => following ? pause() : setFollowing(true), handlers };
+  const fleetHandlers = {
+    onWheel: handlers.onWheel, onTouchStart: handlers.onTouchStart,
+    onPointerDown: handlers.onPointerDown, onKeyDown: handlers.onKeyDown,
+  };
+  return { currentId, following, filter, selectFilter, toggle: () => following ? pause() : setFollowing(true), handlers, fleetHandlers };
 }
 
 const Chain = createContext<ReturnType<typeof useTracking> | null>(null);

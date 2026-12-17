@@ -67,6 +67,12 @@
   scrollbar-width: thin;
   scrollbar-color: #ccd6e5 transparent;
 }
+.monitor-atlas .monitor-agents .monitor-agent-list[data-agent-fleet] {
+  max-height: clamp(16rem, 48vh, 29rem);
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+  overflow-anchor: none;
+}
 .monitor-agent-disclosure { border-top: 1px solid var(--monitor-line); }
 .monitor-agent-disclosure > summary, .monitor-agent-tools {
   display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .4rem;

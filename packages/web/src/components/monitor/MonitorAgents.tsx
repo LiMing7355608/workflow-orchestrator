@@ -6,7 +6,7 @@ import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
 import { modelLabel } from '../agents/AgentModelField';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { formatDuration } from '../../lib/format';
-import { callLabel, callState, memberLabel, type MonitorAgent, type MonitorTask } from './monitor-data';
+import { callLabel, callState, indexExecutionCalls, memberLabel, type MonitorAgent, type MonitorTask } from './monitor-data';
 import { MonitorStatus } from './MonitorStatus';
 
 export function MonitorAgents({ agents, coordinationCalls, selected, now, onTimeline, onOpen, onTask, onCall }: {
@@ -39,15 +39,19 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onTime
         </button>}
       </div>
     </header>
-    <div className="monitor-agent-list" role="region" aria-label="Agent 与分派任务">
+    <div className="monitor-agent-list" role="region" aria-label="Agent 与分派任务"
+      data-agent-fleet={agents.length > 4 ? '' : undefined} tabIndex={agents.length > 4 ? 0 : undefined}
+      {...sync?.fleetHandlers}>
       {agents.map((agent, index) => {
         const cli = agent.agentId ?? agent.id;
         const slots = [...new Set(agent.tasks.map(task => task.node?.modelSlot).filter(Boolean))];
         const name = memberLabel(agent);
         const { currentCall, state } = agent;
         const model = agent.model && modelLabel(agent.model);
+        const execution = indexExecutionCalls(agent.calls);
         const rows = agent.tasks.map((task) => {
-          const call = agent.calls.find((entry) => entry.nodeId === task.id);
+          const type = task.node?.type;
+          const call = type === 'implement' || type === 'review' ? execution.get(type + ':' + task.id) : undefined;
 
           return {
             id: 'task:' + task.id, brand: agent.brand, title: task.title,

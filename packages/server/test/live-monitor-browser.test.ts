@@ -326,6 +326,40 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
     await until(() => evaluate<boolean>(`!!document.querySelector('[aria-label="关闭节点详情"]')`));
     console.log('AGENT_COMPACT_LIST_OK four rows, fold/reopen, active task follow, and details');
 
+
+    const fleetId='run-tall-agent-fleet';
+    const fleetTasks = Array.from({length: 12}, (_, index) => ({
+      id:'fleet-'+index, agentId:'member-'+String(index).padStart(2,'0'), title:'成员任务 '+index,
+      description:'', type:'implement' as const, dependsOn:[], attempts:0, maxAttempts:1, files:[],
+    }));
+    await store.emit({type:'run.created',at,runId:fleetId,run:{
+      id:fleetId,title:'集群密集验证',goal:'隔离回归',summary:'',workspaceRoot:root,
+      specVersion:'v1',stage:'execute',createdAt:at,
+      nodeOrder:fleetTasks.map(task=>task.id),nodes:Object.fromEntries(fleetTasks.map(task=>[task.id,task])),
+    }});
+    await cdp('Page.navigate',{url:base+'/runs/'+fleetId+'?view=monitor'});
+    await until(() => evaluate<boolean>(`(() => {
+      const fleet=document.querySelector('[data-agent-fleet]');
+      return fleet?.querySelectorAll('.monitor-agent-card').length===12 && fleet.scrollHeight>fleet.clientHeight;
+    })()`));
+    await store.emit({type:'node.started',at:ago(1),runId:fleetId,nodeId:'fleet-11'});
+    await until(() => evaluate<boolean>(`(() => {
+      const fleet=document.querySelector('[data-agent-fleet]');
+      const row=fleet.querySelector('[aria-current=step]');
+      return row?.dataset.flowRow==='task:fleet-11' && fleet.scrollTop>0 &&
+        row.getBoundingClientRect().bottom<=fleet.getBoundingClientRect().bottom+1;
+    })()`));
+    await evaluate(`(() => {
+      const fleet=document.querySelector('[data-agent-fleet]');
+      fleet.dispatchEvent(new WheelEvent('wheel',{deltaY:-300,bubbles:true}));
+      fleet.scrollTop=0;
+    })()`);
+    await until(() => evaluate<boolean>(`document.querySelector('.monitor-follow-task')?.getAttribute('aria-pressed')==='false' &&
+      document.querySelector('[data-agent-fleet]').scrollTop===0`));
+    await evaluate(`document.querySelector('.monitor-follow-task').click()`);
+    await until(() => evaluate<boolean>(`document.querySelector('[data-agent-fleet]').scrollTop>0`));
+    console.log('AGENT_FLEET_FOLLOW_OK crowded list bound, final row visibility, manual pause, and resume');
+
     if (process.env.WORKFLOW_ATLAS_PREVIEW) {
       const preview = { id:previewId, title:'设备借用审批', summary:'演示样例：同一设备在同一时段不重复批准', goal:'展示协作与证据', workspaceRoot:root,
         specVersion:'v1', stage:'execute' as const, createdAt:ago(37), artifactGate:'nonempty-files-v1' as const, nodeOrder:demoAgents.map((_,i)=>'task-'+i),

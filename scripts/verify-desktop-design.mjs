@@ -106,7 +106,17 @@ const archiveEvents=[
  }),
  {type:'node.failed',at,runId:archiveRun,nodeId:'candidate',reason:'候选件不属于正式交付'},
 ];
+const fleetRun = 'run-native-compact-fleet';
+const fleetNodes = Object.fromEntries(Array.from({length:20}, (_, i) => {
+  const id='fleet-'+i;
+  return [id,{...nodes.core,id,title:'隔离集群任务 '+i,agentId:'member-'+String(i<9?0:i-8).padStart(2,'0')}];
+}));
+const fleetEvents = [{type:'run.created',at,runId:fleetRun,run:{
+  id:fleetRun,title:'桌面集群四行专项',goal:'隔离验收',summary:'只阅读隔离夹具',workspaceRoot:project,
+  specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(fleetNodes),nodes:fleetNodes,
+}}];
 await writeFile(join(data,'events.jsonl'),[
+ ...(process.argv.includes('quality-monitor') ? fleetEvents : []),
  ...(process.argv.includes('after') ? [...archiveEvents,...comparisonEvents,...recoveryEvents] : []),
  {type:'run.created',at,runId:longId,run:{id:longId,title:'长链与跨层依赖验收',summary:'15 节点 · 30 条真实依赖',goal:'核验分层、主链和跨层依赖',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(layeredNodes),nodes:layeredNodes}},
  ...['step1','step2','step3','step4'].map(nodeId=>({type:'node.completed',at,runId:longId,nodeId})),
@@ -316,7 +326,27 @@ try {
     assert.equal(result.missing,0,'Chromium exposed a button without a name: '+name);
   };
   await until(()=>has('main#workspace-content'),'app did not render');
-  if (process.argv.includes('pm-only')) {
+  if (process.argv.includes('quality-monitor')) {
+    await viewport(1000, 850);
+    await cdp('Page.navigate', {url:base+'/runs/'+fleetRun+'?view=monitor'});
+    await until(()=>has('[data-agent-fleet]'), 'installed monitor did not bound the agent column');
+    assert(await evaluate(`(() => {
+      const fleet=document.querySelector('[data-agent-fleet]');
+      const jobs=fleet.querySelector('[data-agent-chain]');
+      return fleet.querySelectorAll('.monitor-agent-card').length===12 && fleet.scrollHeight>fleet.clientHeight &&
+        jobs.children.length===9 && jobs.scrollHeight>jobs.clientHeight &&
+        Math.abs(jobs.clientHeight-4*jobs.firstElementChild.getBoundingClientRect().height)<=1;
+    })()`), 'installed monitor lost either the fleet or four-row task scroll area');
+    assert(await click('.monitor-agent-fold-all'));
+    await until(()=>evaluate(`!document.querySelector('.monitor-agent-disclosure[open]')`),'installed fleet did not collapse');
+    assert(await click('.monitor-agent-fold-all'));
+    await until(()=>evaluate(`document.querySelectorAll('.monitor-agent-disclosure[open]').length===12`),'installed fleet did not re-open');
+    assert.deepEqual(errors,[]);
+    await cdp('Page.close');
+    await until(()=>e.exitCode!==null,'isolated desktop did not exit normally');
+    browserServer=undefined;
+    console.log('DESKTOP_QUALITY_MONITOR_OK installed fleet, four-row task viewport, and fold');
+  } else if (process.argv.includes('pm-only')) {
     for (const width of [1360, 960]) {
       await viewport(width, 800);
       await cdp('Page.navigate', { url: base + '/new' });

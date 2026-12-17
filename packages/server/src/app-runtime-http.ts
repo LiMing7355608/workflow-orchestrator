@@ -55,9 +55,21 @@ export function preflightPage(assets: Map<string, Buffer>) {
   const page = assets.get('index.html')?.toString('utf8');
   if (!page?.trim()) return '构建结果缺少 index.html。';
   const html = page.replace(/<!--[\s\S]*?-->/g, '');
-  for (const [, src] of html.matchAll(/<script\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/gi)) {
+  // A browser also accepts unquoted src= values. Tokenize opening-tag
+  // attributes so quoted text or data-src cannot look like an actual src.
+  const opening = /<script(?=[\s>])((?:[^"'<>]|"[^"]*"|'[^']*')*)>/gi;
+  const closing = /<\/script\s*>/gi;
+  for (let open = opening.exec(html); open; open = opening.exec(html)) {
+    closing.lastIndex = opening.lastIndex;
+    const close = closing.exec(html);
+    opening.lastIndex = close ? closing.lastIndex : html.length;
+    const tokens = open[1]?.matchAll(/([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g);
+    const attribute = tokens && Array.from(tokens).find((token) => token[1]?.toLowerCase() === 'src');
+    if (!attribute) continue;
+    const src = (attribute[2] ?? attribute[3] ?? attribute[4] ?? '').trim();
+    if (!src) return '页面引用的脚本路径无效。';
     try {
-      const url = new URL(src!, 'http://127.0.0.1/');
+      const url = new URL(src, 'http://127.0.0.1/');
       if (url.origin !== 'http://127.0.0.1') return '页面需要外部脚本。请将依赖一并打包到项目内。';
       if (!assets.has(decodeURIComponent(url.pathname.slice(1)))) return '页面引用的本地脚本缺失，请核对交付清单或资源路径。';
     } catch { return '页面引用的脚本路径无效。'; }

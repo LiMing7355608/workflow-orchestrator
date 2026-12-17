@@ -1,6 +1,6 @@
 .app-preview-page { container: preview-page / inline-size; max-width: 95rem; }
 .app-preview-picker, .app-runtime-head, .app-runtime-head > div, .app-live header,
-.app-console header, .app-console button, .app-console h3, .app-steps li, .app-draft,
+.app-console header, .app-console-tools, .app-console button, .app-console h3, .app-steps li, .app-draft,
 .app-preview-modes, .app-preview-modes a, .app-preview-examples {
   display: flex;
   flex-wrap: wrap;

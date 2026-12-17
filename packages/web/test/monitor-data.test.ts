@@ -1,6 +1,6 @@
 import { buildRunPhases } from '../src/components/monitor/run-phases';
 import { expect, it } from 'vitest';
-import { buildAgents, buildTasks, callState, monitorCalls, deliveryNodes, summarizeMonitorFlow } from '../src/components/monitor/monitor-data';
+import { buildAgents, buildTasks, callState, indexExecutionCalls, monitorCalls, deliveryNodes, summarizeMonitorFlow } from '../src/components/monitor/monitor-data';
 import type { AgentInterval, PlanDraftView } from '../src/types/operations';
 import type { WorkflowNode, WorkflowRunDetail } from '../src/types/workflow';
 
@@ -94,13 +94,22 @@ it('binds waiting to the matching live task without counting queued time as mode
   const ticket = {runId:run.id,nodeId:task.id,agentId:task.agentId!,model:'test',reason:'total' as const,queuedAt:run.updatedAt};
   const live: AgentInterval = {id:'live',role:'implement',agentId:task.agentId!,agentLabel:task.agent!,runId:run.id,runTitle:run.title,
     nodeId:task.id,title:task.title,description:task.description,startedAt:run.updatedAt,status:'running'};
-  const list = [live,{...live,status:'completed' as const},{...live,agentId:'other'},{...live,nodeId:'other'},{...live,runId:'other'}];
+  const list = [live,{...live,status:'completed' as const},{...live,agentId:'other'},{...live,nodeId:'other'},{...live,runId:'other'}, {...live,role:'dialogue' as const},{...live,role:'check' as const}];
   const calls=monitorCalls(run.id,list,[ticket]);
-  expect(calls.map(callState)).toEqual(['waiting','completed','running','running','running']);
+  expect(calls.map(callState)).toEqual(['waiting','completed','running','running','running','running','running']);
   expect(live.queue).toBeUndefined();
+  expect(calls[5]).toBe(list[5]);
+  expect(calls[6]).toBe(list[6]);
   const tasks=buildTasks({...run,nodes:[{...task,status:'running'}]},null,new Map([[task.id,'total']]));
   expect(tasks[0]).toMatchObject({state:'waiting',statusLabel:'等待全局名额'});
   expect(buildAgents(tasks,calls.slice(0,2))[0]).toMatchObject({state:'waiting',stageLabel:'等待全局名额'});
   expect(buildAgents([],calls.slice(0,1))[0]).toMatchObject({state:'waiting',stageLabel:'等待全局名额'});
   expect(buildAgents(tasks,[...calls.slice(0,1),calls[3]!])[0]?.state).toBe('running');
+  const indexed = indexExecutionCalls([
+    {...live, id:'dialogue', role:'dialogue'}, {...live,id:'skip',skipped:true},
+    {...live,id:'review',role:'review'}, live, {...live,id:'older'},
+  ]);
+  expect(indexed.get('implement:' + task.id)).toBe(live);
+  expect(indexed.get('review:' + task.id)?.id).toBe('review');
+  expect(indexed.size).toBe(2);
 });

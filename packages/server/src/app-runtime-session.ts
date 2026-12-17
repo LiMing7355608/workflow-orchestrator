@@ -230,6 +230,9 @@ export class RuntimeSession {
             '-I', '-m', 'pip', '--isolated', 'install', '--no-input', '--disable-pip-version-check', '--no-cache-dir',
             '--index-url', 'https://pypi.org/simple', '--only-binary=:all:', ...python.dependencies,
           ], '正在安装 FastAPI 和项目声明的预编译包…');
+          // Abort during pip closes the child first. A listener registered after
+          // cancellation would never fire and would hold stop() for 30 seconds.
+          this.signal.throwIfAborted();
           port = await new Promise<number>((resolve, reject) => {
             const timeout = setTimeout(() => reject(new StartupError('等待后端端口超时。')), 30_000).unref();
             this.signal.addEventListener('abort', () => { clearTimeout(timeout); reject(new Error()); }, { once: true });

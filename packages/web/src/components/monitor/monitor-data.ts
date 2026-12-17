@@ -11,12 +11,26 @@ export const monitorStatus: Record<MonitorState, string> = {
   pending: '待执行', waiting: '等待中', interrupted: '已停止',
 };
 
+/** Only task execution carries node timing and scheduler wait receipts. */
+const isExecutionCall = (call: AgentInterval) => call.role === 'implement' || call.role === 'review';
+
+/** The activity group is ordered newest-first. Index once, keeping dialogue in its own timeline. */
+export function indexExecutionCalls(calls: readonly AgentInterval[]) {
+  const newest = new Map<string, AgentInterval>();
+  for (const call of calls) {
+    if (!isExecutionCall(call) || !call.nodeId || call.skipped) continue;
+    const key = call.role + ':' + call.nodeId;
+    if (!newest.has(key)) newest.set(key, call);
+  }
+  return newest;
+}
+
 /** An admitted task can be in the scheduler queue before the model starts.
  * Match the run, node and agent; never apply live queue data to a receipt. */
 export function monitorCalls(runId: string, intervals: AgentInterval[], waiting: ModelPoolView['waiting'] = []) {
   const tickets = new Map(waiting.filter(t => t.runId === runId).map(t => [JSON.stringify([t.nodeId, t.agentId]), t]));
   return intervals.map(call => {
-    if (call.runId !== runId || !call.nodeId || call.status !== 'running' || call.queue || call.skipped) return call;
+    if (call.runId !== runId || !call.nodeId || call.status !== 'running' || call.queue || call.skipped || !isExecutionCall(call)) return call;
     const ticket = tickets.get(JSON.stringify([call.nodeId, call.agentId]));
     return ticket ? { ...call, queue: { queuedAt: ticket.queuedAt, reason: ticket.reason } } : call;
   });
@@ -142,7 +156,7 @@ export function buildAgents(tasks: MonitorTask[], calls: AgentInterval[]): Monit
   const byNode = new Map(tasks.map(task => [task.id, task]));
   for (const call of calls) {
     const task = call.nodeId ? byNode.get(call.nodeId) : undefined;
-    const sameWorker = task?.agentId === call.agentId && (call.role === 'implement' || call.role === 'review');
+    const sameWorker = task?.agentId === call.agentId && isExecutionCall(call);
     const fallback = sameWorker && (!call.model || call.model === task?.model) ? task : undefined;
     group(call.agentId, { model: call.model ?? fallback?.model, reasoning: call.reasoning ?? fallback?.reasoning }).calls.push(call);
   }
