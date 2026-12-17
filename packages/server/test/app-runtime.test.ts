@@ -94,6 +94,22 @@ it('serves the reviewed archive on loopback, scopes controls to session, and shu
   await expect(fetch(third.url!)).rejects.toThrow();
 });
 
+it('does not treat an explicitly declared root Python backend as a ready static preview', async () => {
+  const { op, status } = await fixture({ ...assets, 'main.py': 'from flask import Flask\napp = Flask(__name__)',
+    'requirements.txt': 'Flask==3.1.0' });
+  expect((await status()).blockers.join(' ')).toContain('后台入口');
+  expect((await op('start')).statusCode).toBe(422);
+});
+
+it('keeps a static project with independent Python helper scripts runnable', async () => {
+  const { status, op, ready } = await fixture({ ...assets, 'main.py': 'print("build helper")',
+    'requirements.txt': 'packaging==25.0' });
+  expect((await status()).blockers).toEqual([]);
+  expect((await op('start')).statusCode).toBe(202);
+  expect((await ready()).state).toBe('running');
+});
+
+
 it('rejects foreign browser calls, arbitrary inputs, stale selections and changed archives', async () => {
   const { app, op, status, approval, zip, active } = await fixture(assets);
   for (const headers of [{ host: 'other.example' }, { origin: 'http://127.0.0.1:41999' }, { 'sec-fetch-site': 'same-site' }]) {
@@ -109,8 +125,12 @@ it('rejects foreign browser calls, arbitrary inputs, stale selections and change
   expect(active()).toBe(false);
 });
 
-it('reports missing scripts without exposing raw failure output or reusing another session', async () => {
-  const { app, op, ready, merge } = await fixture({ 'index.html': assets['index.html'] });
+it.each([
+  assets['index.html'],
+  '<script type=module src=counter.js></script>',
+  '<script data-example="src=ignored.js" src=/counter.js?check=1></script>',
+])('reports missing scripts without exposing raw failure output or reusing another session (%s)', async (page) => {
+  const { app, op, ready, merge } = await fixture({ 'index.html': page });
   expect((await op('start')).statusCode).toBe(202);
   const result = await ready();
   expect(result.state).toBe('failed');
@@ -125,6 +145,18 @@ it('reports missing scripts without exposing raw failure output or reusing anoth
   expect(safeLog('x'.repeat(1000))).toHaveLength(400);
 });
 
+it.each([
+  { entry: 'backend/app.py', source: 'from flask import Flask\napp = Flask(__name__)', cause: '后台入口' },
+  { entry: 'backend/package.json', source: '{"scripts":{"start":"node server.js"}}', cause: '后台入口' },
+  { entry: 'frontend/index.html', source: '  ', cause: 'index.html' },
+  { entry: 'frontend/package.json', source: '{"dependencies":{"vite":"^6"}}', cause: 'index.html' },
+])('does not start a partial preview when $entry is unusable alongside a root page', async ({ entry, source, cause }) => {
+  const { op, status, active } = await fixture({ ...assets, [entry]: source });
+  expect((await status()).blockers.join(' ')).toContain(cause);
+  expect((await op('start')).statusCode).toBe(422);
+  expect(active()).toBe(false);
+});
+
 it('supports only recognized profiles and never installs arbitrary dependencies from a manifest', async () => {
   const plan = async (files: Record<string, string>) => (await detectRuntime(new Map(
     Object.entries(files).map(([key, value]) => [key, Buffer.from(value)])))).plan;
@@ -132,6 +164,10 @@ it('supports only recognized profiles and never installs arbitrary dependencies 
   const vite = { 'frontend/index.html': '<main/>', 'frontend/package.json': '{"devDependencies":{"vite":"^6"}}' };
   const fastapi = { 'backend/app/main.py': 'from fastapi import FastAPI\napp = FastAPI()\n' };
   expect((await plan(fastapi)).kind).toBe('fastapi');
+  const app = { 'backend/app.py': fastapi['backend/app/main.py'] };
+  expect((await plan({ ...assets, ...app })).kind).toBe('fullstack');
+  expect((await plan({ ...app, 'frontend/index.html': '  ' })).blockers.join(' ')).toContain('frontend/index.html');
+  expect((await plan({ ...assets, 'main.py': app['backend/app.py'], 'backend/app.py': '' })).blockers.join(' ')).toContain('后台入口');
   expect((await plan({ ...fastapi, ...vite })).kind).toBe('fullstack');
   expect((await plan(vite)).blockers.join(' ')).toContain('锁文件');
   expect((await plan({ ...vite, 'frontend/package-lock.json':

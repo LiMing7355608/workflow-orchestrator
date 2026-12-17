@@ -96,8 +96,8 @@ sealed class LaunchGlyph : Form {
         return -.6+.6*Ease((ms-510)/110);
     }
     static double Ease(double t) { return t*t*(3-2*t); }
-    // A short glance follows two little stars. After settling, repaint only the
-    // elapsed-seconds badge; the helper has no signal about server progress.
+    // A short glance follows two little stars. After settling the helper only paints
+    // a single waiting notice because it has no signal about server progress.
     static double Glance(double ms) {
         if(ms < 250 || ms >= SettledMs) return 0;
         if(ms < 440) return 1.35*Ease((ms-250)/190);
@@ -279,9 +279,9 @@ sealed class LaunchGlyph : Form {
             if(path.PointCount!=0) g.DrawPath(ink,path);
         }
     }
-    static string WaitLabel(double ms,bool motion) {
+    static string WaitLabel(double ms) {
         if(ms<NoticeMs) return null;
-        return motion ? "启动中 · "+(int)(ms/1000)+" 秒" : "正在启动，请稍候";
+        return "正在准备工作台";
     }
     void DrawWait(Graphics g,string label) {
         if(label==null) return;
@@ -291,12 +291,14 @@ sealed class LaunchGlyph : Form {
         using(var background=new SolidBrush(contrastTheme ? SystemColors.Window : Color.FromArgb(232,30,36,49)))
         using(var font=new Font("Microsoft YaHei UI",7f,FontStyle.Regular,GraphicsUnit.Pixel))
         using(var center=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap}) {
-            bubble.AddArc(-6,72,12,12,90,180);
-            bubble.AddArc(58,72,12,12,270,180);
+            bubble.AddArc(-9,72,12,12,90,180);
+            bubble.AddArc(61,72,12,12,270,180);
             bubble.CloseFigure();
             g.FillPath(background,bubble);
+            using(var dot=new SolidBrush(contrastTheme ? SystemColors.WindowText : Color.FromArgb(255,167,213,244)))
+                g.FillEllipse(dot,-.8f,76.8f,2.4f,2.4f);
             g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAlias;
-            g.DrawString(label,font,contrastTheme ? SystemBrushes.WindowText : Brushes.White,new RectangleF(-6,72,76,12),center);
+            g.DrawString(label,font,contrastTheme ? SystemBrushes.WindowText : Brushes.White,new RectangleF(5,72,61,12),center);
         }
     }
     void Rasterize(double ms, bool motion) {
@@ -345,7 +347,7 @@ sealed class LaunchGlyph : Form {
             Spark(g,7.2f,12.1f,(t-450)/470,2.7f);
             OpenCircuit(g,t);
             DrawSignature(g,ms,motion);
-            DrawWait(g,WaitLabel(ms,motion));
+            DrawWait(g,WaitLabel(ms));
         }
     }
     static double EyeOpen(double ms) {
@@ -368,7 +370,7 @@ sealed class LaunchGlyph : Form {
         // If a deadline passed while the UI was busy, retry on the next frame
         // instead of freezing the previous pose or spinning on a past deadline.
         if(shown<NoticeMs) return Math.Max(now+step,NoticeMs);
-        return motion ? Math.Max(now+step,(Math.Floor(shown/1000.0)+1)*1000) : -1;
+        return -1;
     }
     void DriveFrames() {
         // Wait on absolute frame deadlines relative to the same stopwatch. Skip late frames;

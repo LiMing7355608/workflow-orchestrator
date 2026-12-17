@@ -1,3 +1,4 @@
+import { meetingWorkerPrompt, validMeetingAssignment } from './meeting-team.js';
 import { grantedModel } from './model-grants.js';
 import { publicToolFields } from './tool-evidence.js';
 import { downstreamIds } from './journal.js';
@@ -379,6 +380,7 @@ async function buildPrompt(
     '',
     node.description,
     '',
+    ...meetingWorkerPrompt(run, node),
     `## 上下文`,
     `- 运行目标：${run.goal || run.title}`,
     `- 节点类型：${node.type}`,
@@ -1126,6 +1128,11 @@ async function executeNode(
     return;
   }
 
+  if (!validMeetingAssignment(run.meetingTeam, node, !!run.modelGrants)) {
+    await deps.emit({ type: 'node.failed', at: deps.now(), runId, nodeId: node.id, beforeDispatch: true,
+      reason: '会议角色未匹配本次分工，已停止派发。请核对任务草案。' });
+    return;
+  }
   const agent = deps.resolveAgent(node.agentId ?? '');
   if (run.modelGrants) {
     const grant = grantedModel(run.modelGrants, node);

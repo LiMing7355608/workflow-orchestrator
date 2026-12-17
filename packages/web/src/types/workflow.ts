@@ -137,7 +137,12 @@ export interface NodeDispatch {
   resumed: boolean;
 }
 
+export interface MeetingTeamRole {
+  roleId: string; meetingId: string; name: string; positioning?: string; responsibility: string;
+}
+
 export interface WorkflowNode {
+  meetingRoleId?: string;
   modelSlot?: string;
   executionModel?: { model?: string; reasoning?: import('./operations').ReasoningReceipt };
   dispatch?: NodeDispatch;
@@ -248,6 +253,7 @@ export interface DispatchPreview {
 
 export interface WorkflowRunDetail extends WorkflowRunSummary {
   modelGrants?: import('./agent').ModelGrants;
+  meetingTeam?: MeetingTeamRole[];
   sourceMeetingId?: string;
   sourceMeetingIds?: string[];
   dispatchQueue?: DispatchPreview;

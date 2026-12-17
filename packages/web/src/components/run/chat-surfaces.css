@@ -1,7 +1,6 @@
 .chat-identity-header { min-height: 3.75rem; overflow-wrap: anywhere; }
 .chat-identity-header .agent-brand-avatar[data-agent-tone] { --agent-emblem-size: 2.25rem; }
-[data-role-conversations] nav .agent-brand-avatar { --agent-emblem-size: 1.4rem; }
-[data-role-conversations] nav button:focus-visible, [data-member-chat] button:focus-visible,
+[data-member-chat] button:focus-visible,
 :is(.workflow-thread, .member-thread, .meeting-chat-feed):focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
@@ -76,8 +75,6 @@
 }
 .chat-follow:hover { background: var(--color-accent-soft); }
 @media (max-width: 400px) {
-  [data-role-conversations] [data-chat-role] { padding-inline: .35rem; }
-  [data-role-conversations] [data-chat-role] > span:first-child { flex-wrap: wrap; }
   .chat-face { --chat-face-size: 1.75rem; }
   .chat-turn { gap: .45rem; }
 }

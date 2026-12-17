@@ -25,6 +25,7 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import { z } from 'zod';
+import { meetingRoleId, savedMeetingTeam } from './meeting-team.js';
 import type { OrchestratorEvent } from '@orchestrator/core';
 import { silentLog, type LogSink } from './log.js';
 import { assertRunId, ownedPath, readOptional, writeAtomic } from './project-files.js';
@@ -63,9 +64,11 @@ const preparedPublication = z.object({
 // Only validate the fields dereferenced at boot or during history projection.
 // Keep the original event object, including older optional and newer unknown fields.
 const replayNode = z.object({
+  meetingRoleId: z.union([meetingRoleId, z.literal('general')]).optional(),
   id: z.string().min(1), dependsOn: z.array(z.string()), files: z.array(z.string()),
 });
 const replayRun = z.object({
+  meetingTeam: savedMeetingTeam.optional(),
   id: z.string().min(1), createdAt: z.string(), nodeOrder: z.array(z.string()), nodes: z.record(replayNode),
 });
 const frozenNodes = z.array(replayNode);

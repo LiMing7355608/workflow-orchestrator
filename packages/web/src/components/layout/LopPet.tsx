@@ -169,7 +169,8 @@ export function LopPet({ trigger, guideId, onGuide, mood, status, current, activ
 
   const fresh = pending.find(entry => entry.id === arrival);
   const notice = first?.key === arrival && first ? first.label : fresh ? inboxLabels[fresh.kind] + ' · ' + fresh.title : '';
-  const face = runId ? mood : first ? 'failed' : mood;
+  // An unrelated older failure retains its badge, but cannot stop the visible running pose.
+  const face = runId || mood === 'running' ? mood : first ? 'failed' : mood;
   const context = live && current ? collaborationSummary(current.run) : undefined;
   const summary = [first?.label, context?.heading || (!status.includes('待处理') && status), ready && entries.length ? entries.length + ' 项待处理' : ''].filter(Boolean).join('，');
   const close = () => { setExpandedLocation(undefined); trigger.current?.focus(); };
@@ -180,7 +181,7 @@ export function LopPet({ trigger, guideId, onGuide, mood, status, current, activ
         event.preventDefault(); event.stopPropagation(); setExpandedLocation(undefined); trigger.current?.focus();
       }
     }}>
-    <button type="button" data-lop-trigger="" ref={trigger} aria-expanded={expanded}
+    <button type="button" data-lop-trigger="" data-lop-state={face} ref={trigger} aria-expanded={expanded}
       aria-label={'Lop 工作提醒与操作手册' + (summary ? '，' + summary : '')} aria-controls={expanded ? id : undefined}
       title={summary || '工作提醒与操作手册'} onClick={() => {
         if (!hasActiveModal()) { setArrival(undefined); setExpandedLocation(open => open === location ? undefined : location); }
@@ -195,7 +196,7 @@ export function LopPet({ trigger, guideId, onGuide, mood, status, current, activ
     {expanded && <section id={id} data-lop-panel="" aria-label="工作提醒">
       <header><strong>Lop 工作提醒</strong><button type="button" aria-label="收起提醒" onClick={close}><X size={16}/></button></header>
       <div className="lop-updates">
-        {context && current ? <button type="button" className="lop-row lop-current" data-lop-jump={current.monitor ? 'events' : 'monitor'}
+        {context && current ? <button type="button" className="lop-row lop-current" data-lop-jump={current.monitor ? 'events' : 'monitor'} data-run-state={current.run.status}
           onClick={() => { close(); current.onOpen(); }}>
           <Activity size={17} aria-hidden="true"/>
           <span><strong>{context.heading}</strong><small title={context.detail}>{context.detail}</small></span>

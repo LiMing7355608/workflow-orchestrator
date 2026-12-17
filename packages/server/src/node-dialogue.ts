@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { findAgent, grantedModel, type AgentProfile, type AgentRunner, type OrchestratorEvent } from '@orchestrator/core';
 import { z } from 'zod';
 import {visibleToExecution} from './diff-comments.js';
-import { isDialogueAgent, sessionControls } from './session-controls.js';
+import { isDialogueAgent, pmOnly, pmOnlyError, sessionControls } from './session-controls.js';
 import type { RunStore } from './store.js';
 import { runTextTurn, supportsModel } from './text-turn.js';
 import { TempDirWorkspace } from './workspace.js';
@@ -68,6 +68,7 @@ export function registerNodeDialogueRoutes(app: FastifyInstance, options: Option
       agentId: agent?.id,
       pending: !!active,
       capabilities: sessionControls({ surface: 'node', node, agent, pending: !!active, active,
+        readOnly: pmOnly(store.snapshot.runs[request.params.id]!),
         simulated: options.simulated }),
     };
   });
@@ -92,6 +93,7 @@ export function registerNodeDialogueRoutes(app: FastifyInstance, options: Option
     const run = store.snapshot.runs[runId];
     const node = lookup(request.params);
     if (!run || !node) return reply.code(404).send({ message: '没有找到该节点。' });
+    if (pmOnly(run)) return reply.code(409).send(pmOnlyError);
     const body = bodySchema.safeParse(request.body);
     if (!body.success) return reply.code(400).send({ message: '消息或请求编号无效。' });
     const { requestId, expectedAgentId, text } = body.data;

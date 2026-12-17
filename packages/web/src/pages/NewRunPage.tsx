@@ -36,6 +36,8 @@ import { Notice, PageHeading } from '../components/ui/Workspace';
 import { RecentInterviews } from '../components/run/RecentInterviews';
 import { currentProbe, probeHints, updateProbes, workspaceKey } from '../lib/workspace-probes';
 import { WorkspaceReadinessPanel } from '../components/run/WorkspaceReadinessPanel';
+import { MeetingTeam } from '../components/run/MeetingTeam';
+import { intakeTeam } from '../lib/meeting-team';
 import { SpecMeetings } from '../components/run/SpecMeetings';
 import { SpecInterviewPanel } from '../components/run/SpecInterviewPanel';
 import { Button } from '../components/ui/Button';
@@ -364,6 +366,7 @@ export function NewRunPage() {
   }
 
   const finalSpec = mode === 'interview' && interview?.id === interviewId && interview.status === 'ready' ? interview.spec : undefined;
+  const intake = intakeTeam(meeting, finalSpec ? interview?.meetings : undefined);
   const directGoal = composeRunGoal(text, attachments);
   const specification = templateId ? templatePreview?.name : fromMeeting ? meeting?.report : mode === 'direct' ? directGoal : finalSpec;
   const suggestedApp = !trial && suggestsApplication([text, specification].filter(Boolean).join('\n'));
@@ -482,6 +485,7 @@ export function NewRunPage() {
       templateId: templatePreview?.id,
       templateRevision: templatePreview?.revision,
       sourceMeetingId: meeting?.id,
+      sourceMeetingRevision: meeting?.revision,
       sourceMeetingRound: meeting?.focused?.number,
       sourceMeetingTrial: trial || undefined,
       reviewPlan: true,
@@ -792,6 +796,7 @@ export function NewRunPage() {
         {templateId && <TemplatePreview preview={templatePreview} reload={reloadTemplatePreview} />}
       </div></details>}
 
+          <MeetingTeam {...intake} />
           <Card className="min-w-0 p-4" data-pm-selection="">
             <header className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-ink">

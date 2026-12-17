@@ -9,6 +9,7 @@ import { chatModelLabel } from '../../lib/chat-presentation';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { brandOf, callLabel, callRoles, callState, type MonitorTask } from './monitor-data';
 import { MonitorStatus } from './MonitorStatus';
+import { CollaborationProgress } from '../ui/CollaborationProgress';
 import { MonitorOutlets } from './MonitorOutlets';
 import './monitor-task-rail.css';
 
@@ -80,8 +81,8 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
                 <span className="monitor-task-description">
                   <strong title={task.title}>{task.title}</strong>
                   <span className="monitor-task-meta">
-                    <span className="monitor-task-owner" title={[task.type, task.agentLabel, modelSummary(task)].filter(Boolean).join(' · ')}>
-                      {task.type} · {task.node?.modelSlot ?? task.agentLabel} {modelSummary(task)}
+                    <span className="monitor-task-owner" title={[task.roleLabel, task.type, task.agentLabel, modelSummary(task)].filter(Boolean).join(' · ')}>
+                      {task.roleLabel && <span data-meeting-role-id={task.roleId}>{task.roleLabel} · </span>}{task.type} · {task.modelSlot ?? task.node?.modelSlot ?? task.agentLabel} {modelSummary(task)}
                     </span>
                     {names.length > 0 && <span className="monitor-task-dependencies" title={'依赖 ' + names.join('、')}>
                       <GitBranch aria-hidden="true" /><span>前置 {names.length}</span>
@@ -99,6 +100,7 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
           {coordinationCalls.map((call) => <li className="monitor-task-rail-item" data-task-state={callState(call)} key={call.id}>
             <span className="monitor-task-rail-dot" data-flow-end={'call:' + call.id} aria-hidden="true" />
             <button type="button" className="monitor-task" data-state={callState(call)} data-flow-row={'call:' + call.id}
+              aria-current={sync?.currentId === 'call:' + call.id ? 'step' : undefined}
               data-brand={brandOf(call.agentId)} onClick={() => onCall(call)} aria-label={'查看调用日志 · ' + call.title + ' · ' + callLabel(call)}>
               <span className="monitor-task-description">
                 <strong>{call.title}</strong><span className="monitor-task-owner">{callRoles[call.role]} · {call.agentLabel}</span>
@@ -112,7 +114,8 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
       <MonitorOutlets onOpen={onDelivery} />
       <div className="monitor-totals">
         <div><span>任务进度</span><strong>{run.nodes.length ? done + ' / ' + run.nodes.length : '—'}</strong></div>
-        {run.nodes.length > 0 && <progress aria-label="已完成任务" max={run.nodes.length} value={done} />}
+        <CollaborationProgress done={done} total={run.nodes.length} status={run.status}
+          active={run.nodes.some((node) => node.status === 'running')} />
         {failed > 0 && <p>{failed} 项失败</p>}
       </div>
     </div>

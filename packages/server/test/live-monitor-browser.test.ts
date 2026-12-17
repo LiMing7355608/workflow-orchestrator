@@ -99,8 +99,9 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
     await cdp('Page.reload',{});
     await until(() => evaluate<boolean>(`!!document.querySelector('.monitor-atlas[data-monitor-skin=light]')`));
     expect(await evaluate<string>(`getComputedStyle(document.querySelector('.monitor-atlas')).backgroundColor`)).toBe('rgb(255, 255, 255)');
-    expect(await evaluate<boolean>(`[...document.querySelectorAll('.monitor-agent-list,.monitor-files,.monitor-report-list')]
+    expect(await evaluate<boolean>(`[...document.querySelectorAll('.monitor-files,.monitor-report-list')]
       .every(el=>getComputedStyle(el).overflowY==='visible')`)).toBe(true);
+    expect(await evaluate<string>(`getComputedStyle(document.querySelector('[data-agent-fleet]')).overflowY`)).toBe('auto');
     expect(await evaluate<string>(`getComputedStyle(document.querySelector('[data-task-chain]')).overflowY`)).toBe('auto');
     await until(() => evaluate<boolean>(`document.querySelectorAll('.monitor-agent-card').length === 2 &&
       document.querySelectorAll('.monitor-lane-label').length === 2 &&
@@ -139,7 +140,7 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
     console.log('ATLAS_COMPACT_DETAILS_OK long reports, centered map, and focus return');
     // Focus on an outlet filters the quiet map to that delivery. Leave it before checking live tasks.
     await evaluate('document.activeElement.blur()');
-    await store.emit({ type: 'node.started', at: new Date().toISOString(), runId, nodeId: 'sample',
+    await store.emit({ type: 'node.started', at, runId, nodeId: 'sample',
       handoff: freezeNodeHandoff({ files: ['doc.md'], deliverables: [{ path: 'doc.md' }], acceptance: ['VERIFY_CASE_MARKER'] }, []) });
     const tracer=`document.querySelector('[data-link="task:sample"] .monitor-link-tracer')`;
     await until(() => evaluate<boolean>(`!!${tracer} && getComputedStyle(${tracer}).animationName === 'monitor-route-signal'`));
@@ -311,8 +312,8 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
     await evaluate(`document.querySelector(${JSON.stringify(firstJobs)}).closest('details').querySelector('summary').click()`);
     await until(() => evaluate<boolean>(`!document.querySelector(${JSON.stringify(firstJobs)}).closest('details').open`));
     expect(await evaluate<boolean>(`!!document.querySelector('.monitor-task[data-flow-row="task:compact-8"]')`)).toBe(true);
-    await evaluate(`document.querySelector('.monitor-agent-fold-all').click()`);
-    await until(() => evaluate<boolean>(`!document.querySelector('.monitor-agent-disclosure[open]')`));
+    await evaluate(`(() => {const b=document.querySelector('.monitor-agent-fold-all');if(!b.textContent.includes('展开'))b.click();})()`);
+    await until(() => evaluate<boolean>(`!document.querySelector('.monitor-agent-disclosure[open]') && document.querySelectorAll('.monitor-agent-card').length===2`));
     await evaluate(`document.querySelector('.monitor-agent-fold-all').click()`);
     await until(() => evaluate<boolean>(`document.querySelectorAll('.monitor-agent-disclosure[open]').length===2`));
     await store.emit({type:'node.started',at:ago(1),runId:compactId,nodeId:'compact-8'});
@@ -325,6 +326,58 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
     await evaluate(`document.querySelector(${JSON.stringify(firstJobs)}).querySelector('[data-flow-row="task:compact-8"]').click()`);
     await until(() => evaluate<boolean>(`!!document.querySelector('[aria-label="关闭节点详情"]')`));
     console.log('AGENT_COMPACT_LIST_OK four rows, fold/reopen, active task follow, and details');
+
+
+    const fleetId='run-tall-agent-fleet';
+    const fleetTasks = Array.from({length: 12}, (_, index) => ({
+      id:'fleet-'+index, agentId:'member-'+String(index).padStart(2,'0'), title:'成员任务 '+index,
+      description:'', type:'implement' as const, dependsOn:[], attempts:0, maxAttempts:1, files:[],
+    }));
+    await store.emit({type:'run.created',at,runId:fleetId,run:{
+      id:fleetId,title:'集群密集验证',goal:'隔离回归',summary:'',workspaceRoot:root,
+      specVersion:'v1',stage:'execute',createdAt:at,
+      nodeOrder:fleetTasks.map(task=>task.id),nodes:Object.fromEntries(fleetTasks.map(task=>[task.id,task])),
+    }});
+    await cdp('Emulation.setDeviceMetricsOverride',{width:1360,height:820,deviceScaleFactor:1,mobile:false});
+    await store.emit({type:'node.started',at:ago(1),runId:fleetId,nodeId:'fleet-11'});
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+    await cdp('Page.enable',{});
+    const scrollTrace = await cdp<{identifier: string}>('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
+      const scroll = Element.prototype.scrollTo;
+      window.fleetScrollTrace = [];
+      Element.prototype.scrollTo = function(...args) {
+        if (this.hasAttribute('data-agent-fleet') && args[0]?.behavior) window.fleetScrollTrace.push(args[0].behavior);
+        return scroll.apply(this,args);
+      };
+    })()`});
+    await cdp('Page.navigate',{url:base+'/runs/'+fleetId+'?view=monitor'});
+    await until(() => evaluate<boolean>(`(() => {
+      const fleet=document.querySelector('[data-agent-fleet]');
+      return fleet?.querySelectorAll('.monitor-agent-card').length===12 && fleet.scrollHeight>fleet.clientHeight;
+    })()`));
+    await until(() => evaluate<boolean>(`(() => {
+      const fleet=document.querySelector('[data-agent-fleet]');
+      const row=fleet.querySelector('[aria-current=step]');
+      const card=row?.closest('.monitor-agent-card');
+      return row?.dataset.flowRow==='task:fleet-11' && fleet.scrollTop>0 &&
+        card?.querySelector('.monitor-agent-top')?.getBoundingClientRect().top>=fleet.getBoundingClientRect().top-2 &&
+        row.getBoundingClientRect().bottom<=fleet.getBoundingClientRect().bottom+2;
+    })()`));
+    await evaluate(`(() => {
+      const fleet=document.querySelector('[data-agent-fleet]');
+      fleet.dispatchEvent(new WheelEvent('wheel',{deltaY:-300,bubbles:true}));
+      fleet.scrollTop=0;
+    })()`);
+    await until(() => evaluate<boolean>(`document.querySelector('.monitor-follow-task')?.getAttribute('aria-pressed')==='false' &&
+      document.querySelector('[data-agent-fleet]').scrollTop===0`));
+    expect(await evaluate<boolean>(`window.fleetScrollTrace?.includes('smooth')`)).toBe(true);
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    await evaluate(`window.fleetScrollTrace.length=0;document.querySelector('.monitor-follow-task').click()`);
+    await until(() => evaluate<boolean>(`document.querySelector('[data-agent-fleet]').scrollTop>0`));
+    expect(await evaluate<boolean>(`window.fleetScrollTrace.includes('instant') && !window.fleetScrollTrace.includes('smooth')`)).toBe(true);
+    await cdp('Emulation.setEmulatedMedia',{features:[]});
+    await cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier:scrollTrace.identifier});
+    console.log('AGENT_FLEET_FOLLOW_OK initial smooth follow, model card header, manual pause and reduced-motion resume');
 
     if (process.env.WORKFLOW_ATLAS_PREVIEW) {
       const preview = { id:previewId, title:'设备借用审批', summary:'演示样例：同一设备在同一时段不重复批准', goal:'展示协作与证据', workspaceRoot:root,

@@ -82,6 +82,9 @@ async function parseResponse(response: Response, runId: string): Promise<Runtime
 
 export async function readRuntime(runId: string) {
   const response = await fetch(endpoint(runId), { cache: 'no-store', signal: AbortSignal.timeout(12_000) });
+  // Only transient reads use the bounded snapshot retry path. A 403, 404,
+  // version conflict or malformed response must immediately invalidate the old plan.
+  if (response.status === 408 || response.status === 429 || response.status >= 500) return null;
   return parseResponse(response, runId);
 }
 

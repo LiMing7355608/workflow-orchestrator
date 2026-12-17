@@ -1,5 +1,6 @@
 import { boardFlow } from './board-flow.js';
 import { writeScopeConflict } from './write-scope.js';
+import { publicMeetingTeam } from './meeting-team.js';
 import type {
   BoardLane,
   ConversationEntry,
@@ -224,6 +225,7 @@ function nodeViewWithStatus(run: RunFacts, node: NodeFacts, resolve: AgentLabelR
     ...(blocker ? { waitingOnWrite: { nodeId: blocker.id, title: blocker.title } } : {}),
     agent: nodeAgentLabel(node, resolve),
     ...(run.modelGrants && node.modelSlot ? { modelSlot: node.modelSlot } : {}),
+    ...(run.meetingTeam?.length && node.meetingRoleId && { meetingRoleId: node.meetingRoleId }),
     agentId: node.agentId,
     dependsOn: node.dependsOn,
     files: node.files,
@@ -959,6 +961,7 @@ export function deriveRunDetail(
     ...deriveRunView(run),
     ...(run.iteration ? { iteration: run.iteration } : {}),
     ...(run.modelGrants ? { modelGrants: run.modelGrants } : {}),
+    ...(run.meetingTeam?.length && { meetingTeam: publicMeetingTeam(run.meetingTeam) }),
     nodes: deriveNodes(run, resolve),
     edges: deriveEdges(run),
     events: deriveEvents(run, events, resolve, resolveEventId),

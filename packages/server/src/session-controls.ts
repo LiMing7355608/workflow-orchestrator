@@ -1,4 +1,8 @@
-import type { AgentProfile, NodeFacts } from '@orchestrator/core';
+import type { AgentProfile, NodeFacts, RunFacts } from '@orchestrator/core';
+
+/** Legacy direct-channel records retain their existing protocol. */
+export const pmOnly = (run: RunFacts) => Boolean(run.modelGrants || run.meetingTeam?.length || run.meetingHandoff);
+export const pmOnlyError = { error: 'pm_dialogue_only', message: '本次运行由 PM 编排器统一接收消息，请在编排器对话中提问或调整任务。' };
 
 export function isDialogueAgent(agent: AgentProfile | undefined): agent is AgentProfile {
   return !!agent?.enabled && agent.availability !== 'missing';
@@ -31,6 +35,7 @@ export function sessionControls(options: {
   active?: { id: string; controller: AbortController; agentId?: string };
   pending: boolean;
   surface: 'node' | 'role';
+  readOnly?: boolean;
   simulated?: boolean;
   node?: ExecutionSessionFacts;
 }) {
@@ -41,12 +46,12 @@ export function sessionControls(options: {
   const executionResume = options.simulated ? 'none' : executionSessionResume(agent, node);
   const canStop = !!active && !!active.agentId && active.agentId === agent?.id && !active.controller.signal.aborted;
   return {
-    mode: available ? 'dialogue' : surface === 'node' ? 'notes-only' : 'unavailable',
+    mode: options.readOnly ? 'unavailable' : available ? 'dialogue' : surface === 'node' ? 'notes-only' : 'unavailable',
     progress: surface === 'role' && adapterStreams ? 'activity' : 'none',
     replyDelivery: surface === 'role' && adapterStreams ? 'stream' : 'final',
     executionStream: Boolean(isWorkNode && adapterStreams),
     executionResume,
-    nextExecutionNote: isWorkNode,
+    nextExecutionNote: isWorkNode && !options.readOnly,
     canStop,
     stopTurnId: canStop ? active.id : undefined,
     stopping: pending && !!active?.controller.signal.aborted,

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { isMissing, ownedPath, PROJECT_DATA, projectRunPath, readOptional, writeAtomic } from './project-files.js';
 import { readTurnJson, runTextTurn } from './text-turn.js';
 import { chooseReasoning, offerReasoning, raiseReasoning, reasoningRequest, type ReasoningReceipt, type ResolveReasoning } from './reasoning.js';
+import { snapshotRoles, type MeetingProfile } from './meeting-team.js';
 import type { FocusedReview } from './meeting-delivery.js';
 
 export const SPEC_INTERVIEW_MARKER = 'WORKFLOW_SPEC_INTERVIEW_JSON';
@@ -42,9 +43,19 @@ export interface SpecInterview {
   revisions?: string[];
   startedAt: string;
   updatedAt?: string;
-  meetings?: Array<{ id: string; title: string; report: string; at: string; review?: FocusedReview }>;
+  meetings?: Array<{ id: string; title: string; report: string; at: string; review?: FocusedReview; roles?: MeetingProfile[] }>;
   spec?: string;
   error?: string;
+}
+
+// Interview APIs can preview the roster without disclosing the private instructions
+// captured for assigned workers. Do not mutate the session still held by the runner.
+export function interviewView(session: SpecInterview) {
+  if (!session.meetings) return session;
+  return { ...session, meetings: session.meetings.map(entry => ({
+    ...entry, roles: snapshotRoles(entry.roles).map(({ name, positioning, responsibility }) =>
+      ({ name, positioning, responsibility })),
+  })) };
 }
 
 export interface SpecActivity {
@@ -266,7 +277,8 @@ export class SpecInterviews {
     const session = await this.read(root, id);
     if (!session) return undefined;
     if (this.pending.has(id) || session.revision !== revision) throw new InterviewConflict('访谈正在处理或已更新，请等当前轮结束。');
-    if (session.meetings?.some((item) => item.id === meeting.id && item.report === meeting.report)) {
+    if (session.meetings?.some((item) => item.id === meeting.id && item.report === meeting.report &&
+        JSON.stringify(item.roles) === JSON.stringify(meeting.roles))) {
       throw new InterviewConflict('这版会议方案已纳入规格。');
     }
     return this.schedule({

@@ -2,19 +2,7 @@
 .workflow-chat-body { display:flex; position:relative; isolation:isolate; min-height:0; flex:1; background:var(--color-surface); }
 .workflow-chat-window { border-radius:var(--radius-studio-overlay); }
 .workflow-chat-header { position:relative; background:linear-gradient(100deg,var(--color-panel-highlight),var(--color-surface)); border-bottom:1px solid var(--material-edge); }
-.workflow-role-directory { width:clamp(11.5rem,20vw,13.5rem); flex:none; overflow-y:auto; overscroll-behavior:contain; padding:.9rem .7rem;
-  border-inline-end:1px solid var(--material-edge); background:color-mix(in srgb,var(--color-shell) 92%,var(--color-surface)); }
 .workflow-chat-header .agent-brand-avatar[data-agent-tone] { --agent-emblem-size: 2.5rem; }
-.workflow-role-directory .agent-brand-avatar[data-agent-tone] { --agent-emblem-size: 2rem; }
-.workflow-chat-empty .agent-brand-avatar[data-agent-tone] { --agent-emblem-size: 3rem; }
-.workflow-role-model { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
-.workflow-role-heading { margin:0 0 .5rem; padding-inline:.6rem; font-size:var(--text-ui-label); color:var(--color-muted); font-weight:600; }
-.workflow-role-directory button { width:100%; display:flex; align-items:center; gap:.6rem; margin-block:.15rem; padding:.6rem .55rem; text-align:left;
-  border:1px solid transparent; border-radius:var(--radius-studio); transition:background-color var(--motion-fast) var(--ease-settle); }
-.workflow-role-directory button:hover { background:var(--color-subtle); }
-.workflow-role-directory button[aria-pressed=true] { background:var(--color-accent-soft); border-color:var(--material-edge); color:var(--color-accent); }
-.workflow-role-directory button:focus-visible,.workflow-role-trigger:focus-visible { outline:2px solid var(--color-accent); outline-offset:-2px; }
-.workflow-role-trigger,.workflow-role-scrim { display:none; }
 .workflow-thread { overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
 .workflow-thread-inner { width:min(100%,47rem); margin-inline:auto; padding:1.1rem clamp(.75rem,2vw,1.5rem); }
 .workflow-thread .markdown-body { font-size:.865rem; line-height:1.65; }
@@ -22,8 +10,6 @@
 .workflow-thread-inner [data-agent-reply=plain] footer { justify-content:flex-start; margin-top:.35rem; }
 .workflow-thread-inner [data-agent-reply=plain] footer button { color:var(--color-muted); }
 .workflow-thread-inner [data-agent-reply=plain] footer button:hover { color:var(--color-accent); }
-.workflow-chat-empty { margin:clamp(1.5rem,7vh,3.75rem) auto 0; max-width:24rem; text-align:center; }
-.workflow-chat-empty .agent-brand-avatar { margin-inline:auto; }
 .workflow-chat-brief { padding:.65rem .8rem; border:1px solid var(--color-line); border-radius:var(--radius-studio); background:var(--color-shell); }
 .workflow-chat-brief summary { cursor:pointer; font-size:var(--text-ui-body); font-weight:600; }
 .workflow-chat-brief .markdown-body { margin-top:.75rem; border-top:1px solid var(--color-line); padding-top:.55rem; }
@@ -39,15 +25,7 @@
   .workflow-chat-header > div { display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; gap:.4rem .55rem; }
   .workflow-chat-header .agent-brand-avatar[data-agent-tone] { --agent-emblem-size: 2rem; }
   .workflow-chat-header .workflow-stage { grid-area:2 / 2 / 3 / -1; justify-self:start; }
-  .workflow-chat-header .workflow-role-trigger { min-height:32px; }
 }
-@media(max-width:740px) {
-  .workflow-role-trigger { display:block; border:1px solid var(--color-line); border-radius:var(--radius-sm); background:var(--color-surface); padding:.35rem .5rem; font-size:var(--text-ui-label); }
-  .workflow-role-directory { display:none; position:absolute; z-index:2; inset:0 auto 0 0; width:min(15rem,82%); box-shadow:8px 0 24px rgb(21 38 56 / 9%); }
-  .workflow-role-directory[data-open=true] { display:block; }
-  .workflow-role-scrim { display:block; position:absolute; z-index:1; inset:0; background:rgb(23 38 57 / 17%); }
-}
-@media(prefers-reduced-motion:reduce) { .workflow-role-directory button { transition:none; } }
 @media(prefers-reduced-transparency:reduce),(forced-colors:active) {
-  .workflow-chat-header,.workflow-role-directory,.workflow-composer { background:var(--color-surface); }
+  .workflow-chat-header,.workflow-composer { background:var(--color-surface); }
 }

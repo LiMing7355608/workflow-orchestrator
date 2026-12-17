@@ -2,6 +2,7 @@ import { RoundedSelect } from '../ui/RoundedSelect';
 import { Clock3, GanttChart, List, MoveRight, Minus, Plus } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useMonitorClock } from '../../lib/monitor-clock';
 import { formatClock, formatDuration } from '../../lib/format';
 import type { AgentInterval } from '../../types/operations';
 import type { WorkflowNode } from '../../types/workflow';
@@ -76,7 +77,7 @@ const tooltipTime = new Intl.DateTimeFormat('zh-CN', { ...axisTime, second: '2-d
 
 function timelineLanes(agents: MonitorAgent[], nodes: WorkflowNode[], now: number) {
   const lanes = agents.map((agent) => ({
-    id: agent.id, label: agent.label, name: memberLabel(agent), model: agent.model, reasoning: agent.reasoning, brand: agent.brand, state: agent.state,
+    id: agent.id, label: [agent.roleLabel, agent.label].filter(Boolean).join(' · '), name: memberLabel(agent), model: agent.model, reasoning: agent.reasoning, brand: agent.brand, state: agent.state,
     spans: agent.calls.map<Span>((call) => ({
       id: call.id, title: call.title,
       state: callState(call),
@@ -114,24 +115,15 @@ function timelineLanes(agents: MonitorAgent[], nodes: WorkflowNode[], now: numbe
   return lanes;
 }
 
-export function useMonitorClock(running: boolean) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!running) return;
-    const tick = () => { if (!document.hidden) setNow(Date.now()); };
-    tick();
-    const timer = window.setInterval(tick, 1000);
-    document.addEventListener('visibilitychange', tick);
-    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
-  }, [running]);
-  return now;
-}
+export { useMonitorClock } from '../../lib/monitor-clock';
 
-export function MonitorTimeline({ agents, nodes = [], now, live = false, availability = 'ready', picked, focusAgent, onFocusAgent, onCall, onNode }: {
-  agents: MonitorAgent[]; nodes?: WorkflowNode[]; now: number; live?: boolean; availability?: 'loading' | 'ready' | 'unavailable'; picked?: string;
+export function MonitorTimeline({ agents, nodes = [], now: fixedNow, live = false, clockRunning = live, availability = 'ready', picked, focusAgent, onFocusAgent, onCall, onNode }: {
+  agents: MonitorAgent[]; nodes?: WorkflowNode[]; now?: number; live?: boolean; clockRunning?: boolean; availability?: 'loading' | 'ready' | 'unavailable'; picked?: string;
   focusAgent?: string; onFocusAgent?: (id?: string) => void;
   onCall: (call: AgentInterval) => void; onNode?: (id: string) => void;
 }) {
+  const clock = useMonitorClock(fixedNow === undefined && clockRunning);
+  const now = fixedNow ?? clock;
   const [range, setRange] = useState<'recent' | 'all'>('recent');
   const [zoom, setZoom] = useState(1);
   const [view, setView] = useState<'chart' | 'list'>('chart');

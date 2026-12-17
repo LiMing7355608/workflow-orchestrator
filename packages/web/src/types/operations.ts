@@ -29,7 +29,7 @@ export interface InterviewView {
   status: 'thinking' | 'question' | 'ready' | 'error';
   rounds: Array<{ questions: InterviewQuestion[]; answer?: string }>;
   spec?: string;
-  meetings?: Array<{ id: string; title: string; report: string; at: string }>;
+  meetings?: Array<{ id: string; title: string; report: string; at: string; roles?: Pick<MeetingRole, 'name' | 'positioning' | 'responsibility'>[] }>;
   error?: string;
 }
 
@@ -171,6 +171,7 @@ export interface ActivityView {
 }
 
 export interface PlanDraftView {
+  meetingTeam?: import('./workflow').MeetingTeamRole[];
   modelGrants?: import('./agent').ModelGrants;
   retrying?: boolean;
   workspaceRoot?: string;
@@ -191,6 +192,7 @@ export interface PlanDraftView {
       acceptance?: string[];
       agentId?: string;
       modelSlot?: string;
+      meetingRoleId?: string;
       action?: 'merge';
     }>;
   };
@@ -279,6 +281,7 @@ export interface MeetingView extends MeetingSettings, MeetingSummary {
   focusedHistory?: FocusedMeetingReview[];
   sourceSpecId?: string;
   linkedRunId?: string;
+  decisionRunId?: string;
   earlyExecutionRunId?: string;
   revision: number;
   turns: Omit<AgentInterval, 'agentLabel'>[];

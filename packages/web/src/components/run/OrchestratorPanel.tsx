@@ -9,12 +9,10 @@ import {
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './workflow-chat.css';
-import { useApiResource, useLiveRefresh } from '../../lib/use-api';
-import { fetchRoleMessages, sendOrchestratorMessage, stopRun, resumeRun } from '../../lib/api';
+import { sendOrchestratorMessage, stopRun, resumeRun } from '../../lib/api';
 import { ConversationProgress } from './ConversationProgress';
 import { ReplyScope } from './AgentReply';
 import { MarkdownText } from '../ui/MarkdownDocument';
-import { chatModelLabel } from '../../lib/chat-presentation';
 import { ChatFollow, ChatModel } from './ChatTurn';
 import { cn } from '../../lib/cn';
 import { lockPanelBackground, panelOwnsKey, restorePanelFocus, trapTabKey } from '../../lib/focus-trap';
@@ -22,12 +20,11 @@ import type { BadgeTone } from '../ui/Badge';
 import { Badge } from '../ui/Badge';
 import type { WorkflowRunDetail } from '../../types/workflow';
 import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
-import type { AgentInterval, RunRole } from '../../types/operations';
+import type { AgentInterval } from '../../types/operations';
 import { Button } from '../ui/Button';
 import { CallTranscript } from './CallTranscript';
 import { ConversationEntryItem, QueuedHuman } from './ConversationBubbles';
 import { MeetingTranscript } from '../meetings/MeetingTranscript';
-import { RoleDialogue, roleLabels, roleScopes } from './RoleDialogue';
 
 /**
  * 编排器大面板：本次运行贯穿始终的那条对话。
@@ -56,7 +53,7 @@ export interface OrchestratorPanelProps {
   /** 空值即关闭：与 NodeDetailPanel 用「节点为 null」表示关闭是同一个约定 */
   open: boolean;
   focusCall?: AgentInterval | null;
-  initialScope?: RunRole;
+  topicNodeId?: string;
   onClose: () => void;
   /**
    * 消息落库后重读运行详情。
@@ -71,7 +68,7 @@ export function OrchestratorPanel({
   run,
   open,
   focusCall,
-  initialScope,
+  topicNodeId,
   onClose,
   onRunChanged,
 }: OrchestratorPanelProps) {
@@ -81,7 +78,7 @@ export function OrchestratorPanel({
   // createPortal 在渲染期调用：面板由页面深处的按钮触发，父级链上到处是
   // `overflow-hidden`（画布、右栏、页面根容器），留在原地一定会被裁掉。
   return createPortal(
-    <ReplyScope run={run}><PanelSurface key={focusCall?.id ?? initialScope ?? 'control'} run={run} focusCall={focusCall} initialScope={initialScope}
+    <ReplyScope run={run}><PanelSurface key={focusCall?.id ?? topicNodeId ?? 'control'} run={run} focusCall={focusCall} topicNodeId={topicNodeId}
       onClose={onClose} onRunChanged={onRunChanged} /></ReplyScope>,
     document.body,
   );
@@ -138,6 +135,9 @@ function stageBanner(run: WorkflowRunDetail): { title: string; detail: string } 
       detail: '现在说的话就是新的目标要求：我会把原目标和这句话一起交给 Planner 重拆一遍。',
     };
   }
+  if (run.planDraft) {
+    return { title: '草案尚未确认', detail: '发送调整要求会重新拆解任务。检查新草案后再确认派发。' };
+  }
   if (run.status === 'draft') {
     return {
       title: '正在拆解任务图',
@@ -150,13 +150,13 @@ function stageBanner(run: WorkflowRunDetail): { title: string; detail: string } 
 function PanelSurface({
   run,
   focusCall,
-  initialScope,
+  topicNodeId,
   onClose,
   onRunChanged,
 }: {
   run: WorkflowRunDetail;
   focusCall?: AgentInterval | null;
-  initialScope?: RunRole;
+  topicNodeId?: string;
   onClose: () => void;
   onRunChanged: () => void;
 }) {
@@ -164,30 +164,16 @@ function PanelSurface({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const titleId = useId();
-  const roleNavRef = useRef<HTMLElement>(null);
 
   // 入场淡入：首帧透明、下一帧补上，靠 CSS transition 完成，不起动画库
   const [entered, setEntered] = useState(false);
-  const [showAll, setShowAll] = useState(false);
+  const [view, setView] = useState<'control' | 'meeting' | 'call'>(focusCall ? 'call' : 'control');
   const [briefOpen, setBriefOpen] = useState(false);
-  const [scope, setScope] = useState<RunRole | 'control' | 'meeting'>(initialScope ?? 'control');
-  const [directoryOpen,setDirectoryOpen]=useState(false);
-  const directoryRef=useRef<HTMLButtonElement>(null);
-  const directoryOpenRef=useRef(false);
-  directoryOpenRef.current=directoryOpen;
-  const directoryId=useId();
-  const bindings=useApiResource(async()=>Object.fromEntries(await Promise.all(roleScopes.map(async role=>{
-    const view=await fetchRoleMessages(run.id,role,true);
-    return [role,view?{agent:view.agent,available:view.available}:null] as const;
-  }))),null);
-  useLiveRefresh(bindings.source==='live',bindings.reload,{runId:run.id,accepts:({raw})=>raw?.type==='dag.amended'||raw?.type==='run.frozen'});
   const coordinator=run.coordinator?{id:run.coordinator.agentId,label:run.coordinator.agentLabel,logo:run.coordinator.agentLogo,model:run.coordinator.model}:undefined;
   const meetingIds = run.sourceMeetingIds?.length ? run.sourceMeetingIds : run.sourceMeetingId ? [run.sourceMeetingId] : [];
-  const active = scope === 'control' ? coordinator : scope === 'meeting' ? undefined : bindings.data?.[scope]?.agent;
-  const descriptions={control:'协调流程与依赖',product:'澄清需求与验收范围',engineering:'讨论实现与交付',review:'核对证据与风险'};
-  function pickRole(next:typeof scope){setScope(next);setDirectoryOpen(false);if(directoryOpen)directoryRef.current?.focus();}
   const [draft, setDraft] = useState('');
-  const [roleDrafts, setRoleDrafts] = useState<Partial<Record<RunRole,string>>>({});
+  const [reference, setReference] = useState(topicNodeId);
+  const task = reference ? run.nodes.find(node => node.id === reference) : undefined;
   const sendLock = useRef(false);
   const [pending, setPending] = useState(false);
   const [changing, setChanging] = useState(false);
@@ -237,7 +223,6 @@ function PanelSurface({
     const onKeyDown = (event: KeyboardEvent) => {
       if (!panelOwnsKey(event, panelRef.current)) return;
       if (event.key === 'Escape') {
-        if(directoryOpenRef.current){event.stopPropagation();setDirectoryOpen(false);directoryRef.current?.focus();return;}
         // 面板里可能还有一段没发出去的话，Esc 只负责关面板，不往上冒
         event.stopPropagation();
         closeRef.current();
@@ -284,7 +269,7 @@ function PanelSurface({
     if (node) {
       node.scrollTop = node.scrollHeight;
     }
-  }, [run.conversation.length, pending, echo, scope, showAll]);
+  }, [run.conversation.length, pending, echo, view]);
 
   const handleScroll = (): void => {
     const node = scrollerRef.current;
@@ -298,8 +283,8 @@ function PanelSurface({
   };
 
   const send = async (): Promise<void> => {
-    const text = draft.trim();
-    if (!text || sendLock.current) {
+    const text = task ? '关于任务「' + task.id + '」：' + draft.trim() : draft.trim();
+    if (!draft.trim() || sendLock.current || view !== 'control' || (reference && !task)) {
       return;
     }
 
@@ -315,10 +300,10 @@ function PanelSurface({
     setPending(false);
 
     if (!result) {
-      // 网络层失败：后端没收到这句话，把文本还给人，别让他重打一遍
       setEcho(null);
-      setDraft(text);
-      setError('没有连上后端，这条消息没有发出去。');
+      setDraft(draft);
+      setError('暂时无法确认是否送达。请先核对编排器记录，不会自动重发。');
+      onRunChanged();
       return;
     }
 
@@ -336,20 +321,33 @@ function PanelSurface({
       setEcho(null);
     }
 
+    if (result.failure) {
+      setError(result.reply);
+      setEcho(null);
+      if (!result.conversation) setDraft(draft);
+    } else setReference(undefined);
+
     // 成功与「指令被拒」都重读一次：两种结局下这句话与编排器的解释都已经
     // 落成事实，真实原因是会话里的一条记录，不是这里该猜的东西
     onRunChanged();
   };
 
-  const inspectingCall = focusCall && !initialScope && !showAll ? focusCall : null;
+  const inspectingCall = view === 'call' ? focusCall : null;
+  function switchView(next: typeof view) {
+    setView(next);
+    if (next === 'control') {
+      resumeFollowing();
+      requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+    }
+  }
   const stage = stageMeta(run);
   const banner = stageBanner(run);
   const noGraph = run.nodeCount === 0;
   const placeholder = noGraph
     ? run.status === 'draft'
-      ? '打断这次拆解，说要改成什么…'
+      ? run.planDraft ? '告诉 PM 需要怎样调整草案…' : '打断这次拆解，说要改成什么…'
       : '说要改成什么，我重新拆一遍…'
-    : '给总控发消息…';
+    : '告诉 PM 需要调整的任务、依赖或验收要求…';
 
   return (
     <div className="run-modal-layer fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5">
@@ -371,7 +369,7 @@ function PanelSurface({
         tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
         style={{
-          width: 'min(1050px, 95vw)',
+          width: 'min(830px, 95vw)',
           height: 'min(92dvh, 780px, 100%)',
           // 与节点详情同一层抬升：其余面板靠边框分层，浮层需要一点影子把
           // 「盖在上面」这件事说清楚
@@ -382,54 +380,32 @@ function PanelSurface({
           entered ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0',
         )}
       >
-        <header data-flow-dialogue-identity={scope} data-agent-tone={agentTone(active?.id)} className="workflow-chat-header shrink-0 px-4 py-3 sm:px-5">
+        <header data-flow-dialogue-identity={view} data-agent-tone={agentTone(coordinator?.id)} className="workflow-chat-header shrink-0 px-4 py-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-3">
-            {active?<AgentAvatar agentId={active.id} src={scope==='control'?coordinator?.logo:undefined} label={active.label} className="size-10 shrink-0"/>:<MessageSquare aria-hidden="true" className="size-6 shrink-0 text-muted"/>}
+            {coordinator ? <AgentAvatar agentId={coordinator.id} src={coordinator.logo} label={coordinator.label} className="size-10 shrink-0"/> : <MessageSquare aria-hidden="true" className="size-6 shrink-0 text-muted"/>}
             <div className="min-w-0 flex-1">
-              <h2 id={titleId} className="truncate text-base font-semibold">{scope==='control'?'总控':scope === 'meeting' ? '会议记录' : roleLabels[scope]}</h2>
+              <h2 id={titleId} className="truncate text-base font-semibold">PM 编排器</h2>
               <p className="truncate text-xs text-muted" title={run.title}>{run.title}</p>
-              {active && <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-                <span className="truncate" title={active.label}>{active.label}</span><ChatModel model={active.model} />
+              {coordinator && <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                <span className="truncate" title={coordinator.label}>{coordinator.label}</span><ChatModel model={coordinator.model} />
               </p>}
             </div>
             <Badge className="workflow-stage" tone={stage.tone} dot>{stage.label}</Badge>
-            <button type="button" ref={directoryRef} className="workflow-role-trigger" aria-controls={directoryId} aria-expanded={directoryOpen} onClick={() => {
-              if (!directoryOpen) requestAnimationFrame(() => roleNavRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus());
-              setDirectoryOpen(!directoryOpen);
-            }}>角色</button>
-            <button type="button" aria-label="关闭流程对话" title="关闭（Esc）" onClick={onClose} className="grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-subtle"><X className="size-4"/></button>
+            <button type="button" aria-label="关闭编排器对话" title="关闭（Esc）" onClick={onClose} className="grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-subtle"><X className="size-4"/></button>
           </div>
         </header>
         <div className="workflow-chat-body">
-          {directoryOpen && <button type="button" tabIndex={-1} aria-label="收起角色目录" className="workflow-role-scrim"
-            onClick={() => {setDirectoryOpen(false);directoryRef.current?.focus();}} />}
-          <nav ref={roleNavRef} id={directoryId} data-workflow-role-directory="" data-flow-dialogue-switcher="" data-open={directoryOpen}
-            aria-label="流程对话层级" className="workflow-role-directory">
-            <p className="workflow-role-heading">对话角色</p>
-            {meetingIds.length > 0 && <button type="button" data-workflow-role="meeting" aria-pressed={scope === 'meeting'}
-              onClick={() => pickRole('meeting')}>
-              <FileText className="mx-1.5 size-5 shrink-0" aria-hidden />
-              <strong className="text-sm">会议记录</strong>
-            </button>}
-            {(['control',...roleScopes] as const).map(id => {
-              const person = id === 'control' ? coordinator : bindings.data?.[id]?.agent;
-              const label = id === 'control' ? '总控' : roleLabels[id];
-              const model = chatModelLabel(person?.model);
-              const secondary = model || (person?.label ?? (id === 'control' ? '未记录执行端' : bindings.loading ? '读取中…' : bindings.data?.[id] ? '未配置' : '绑定未读取'));
-              return <button key={id} data-workflow-role={id} data-flow-dialogue-role={id} type="button" aria-label={label}
-                title={[descriptions[id], person?.label, model].filter(Boolean).join(' · ')}
-                aria-pressed={scope === id} onClick={() => pickRole(id)}>
-                <AgentAvatar agentId={person?.id} src={id === 'control' ? coordinator?.logo : undefined} label={person?.label ?? '未配置'} className="size-8 shrink-0" />
-                <span className="min-w-0"><strong className="block truncate text-sm">{label}</strong>
-                  <span className="workflow-role-model text-xs text-muted">{secondary}</span></span>
-              </button>;
-            })}
-          </nav>
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="当前对话">
-        {scope==='control' && canControl && <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-2 text-xs text-muted"><span>关闭窗口不会停止后台任务。</span><Button size="sm" variant="secondary" disabled={changing} onClick={()=>void changeRunState()}>{changing?'处理中…':run.status==='paused'?'继续整个运行':'停止整个运行'}</Button></div>}
-        {scope === 'meeting' ? <MeetingTranscript key={run.id} ids={meetingIds} /> :
-          scope === 'control' ? <>
-        {banner ? (
+          <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="运行协作">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-line px-3 py-2 text-xs text-muted sm:px-5">
+              {meetingIds.length || focusCall ? <nav aria-label="对话与只读资料" className="flex flex-wrap gap-1">
+                <Button data-pm-view="control" size="sm" aria-pressed={view === "control"} variant={view === "control" ? "secondary" : "ghost"} onClick={() => switchView("control")}>PM 对话</Button>
+                {focusCall && <Button data-pm-view="call" size="sm" aria-pressed={view === "call"} variant={view === "call" ? "secondary" : "ghost"} onClick={() => switchView("call")}>调用记录 · 只读</Button>}
+                {meetingIds.length > 0 && <Button data-pm-view="meeting" size="sm" aria-pressed={view === "meeting"} variant={view === "meeting" ? "secondary" : "ghost"} onClick={() => switchView("meeting")}>会议记录 · 只读</Button>}
+              </nav> : <span>由 PM 统一协调实现与审查</span>}
+              {view === "control" && canControl && <Button size="sm" variant="secondary" disabled={changing} onClick={() => void changeRunState()}>{changing ? "处理中…" : run.status === "paused" ? "继续整个运行" : "停止整个运行"}</Button>}
+            </div>
+            {view === "meeting" ? <MeetingTranscript key={run.id} ids={meetingIds} /> : <>
+        {banner && !inspectingCall ? (
           <div
             role="status"
             className="flex shrink-0 items-start gap-2.5 border-b border-line bg-warning-soft/50 px-5 py-2.5"
@@ -454,12 +430,12 @@ function PanelSurface({
           role={inspectingCall ? 'region' : 'log'}
           aria-live={following && !inspectingCall ? 'polite' : 'off'}
           aria-relevant="additions"
-          aria-label="总控会话"
+          aria-label={inspectingCall ? "调用记录" : "编排器会话"}
           tabIndex={0}
           className="workflow-thread workspace-scroll min-h-0 flex-1"
         >
           <div className="workflow-thread-inner">
-          {inspectingCall ? <CallTranscript initial={inspectingCall} run={run} onShowAll={() => { resumeFollowing(); setShowAll(true); scrollerRef.current?.focus({ preventScroll: true }); }} /> :
+          {inspectingCall ? <CallTranscript initial={inspectingCall} run={run} allLabel="与 PM 对话" onShowAll={() => switchView('control')} /> :
           <ul className="space-y-4">
             {run.conversation.map((entry) => (
               <li key={entry.id}>
@@ -485,7 +461,11 @@ function PanelSurface({
           </div>
         </div>
 
-        <footer className="workflow-composer"><div className="workflow-composer-inner">
+        {!inspectingCall && <footer className="workflow-composer"><div className="workflow-composer-inner">
+          {reference && <div className="mb-2 flex items-center gap-1.5 text-xs" data-pm-task={reference}>
+            <span className="truncate font-medium text-accent" title={task?.title}>{task ? "关联任务 · " + task.title : "关联任务已变化，移除后再发送。"}</span>
+            <button type="button" disabled={pending} aria-label="移除关联任务" className="rounded p-1 hover:bg-subtle" onClick={() => setReference(undefined)}><X className="size-3.5" /></button>
+          </div>}
           {!following && !inspectingCall && <ChatFollow scroll={scrollerRef} resume={resumeFollowing} />}
           <div className="workflow-composer-box">
             <label className="min-w-0 flex-1">
@@ -515,7 +495,7 @@ function PanelSurface({
             <button
               type="button"
               onClick={() => void send()}
-              disabled={pending || draft.trim().length === 0}
+              disabled={pending || draft.trim().length === 0 || Boolean(reference && !task)}
               aria-label="发送给编排器"
               className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary text-white transition-colors hover:bg-zinc-800 disabled:pointer-events-none disabled:opacity-40"
             >
@@ -528,7 +508,7 @@ function PanelSurface({
           </div>
 
           <div className="workflow-composer-meta">
-            <span className="text-passive">Enter 发送 · Shift+Enter 换行</span>
+            <span className="text-passive">{noGraph ? "发送后 PM 将重新拆解" : "PM 核对后可能调整任务图"} · Enter 发送 · Shift+Enter 换行</span>
             {pending ? (
               <span className="flex items-center gap-1.5 text-muted">
                 <Loader2
@@ -542,16 +522,8 @@ function PanelSurface({
               <span className="text-danger">{error}</span>
             ) : null}
           </div>
-        </div></footer>
-        </> : <RoleDialogue key={run.id + ':' + scope} run={run} scope={scope} draft={roleDrafts[scope] ?? ''}
-          setDraft={update => setRoleDrafts(current => ({...current,[scope]:typeof update === 'function' ? update(current[scope] ?? '') : update}))} initialCall={scope === initialScope ? focusCall : null} onForward={(text) => {
-          const suggestion = '请根据以下' + roleLabels[scope] + '的建议调整任务流程，并核对受影响的依赖。\n\n' + text;
-          setDraft((current) => current.trim() ? current + '\n\n' + suggestion : suggestion);
-          resumeFollowing();
-          setShowAll(true);
-          setScope('control');
-          requestAnimationFrame(() => inputRef.current?.focus());
-        }} />}
+        </div></footer>}
+        </>}
         </section>
         </div>
       </div>

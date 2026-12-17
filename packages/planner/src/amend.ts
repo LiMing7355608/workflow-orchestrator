@@ -11,6 +11,7 @@ import {
   type PlannerExecution,
   type PlannerOptions,
 } from './generate.js';
+import { teamPrompt } from './meeting-assignment.js';
 import { modelGrantPrompt } from '@orchestrator/core';
 import { safeParseDag, type Dag, type DagNode } from './schema.js';
 import { validateDag, type DagIssue } from './validate.js';
@@ -282,7 +283,8 @@ export async function amendDag(
       lockedNodeIds: options.lockedNodeIds,
       previousIssues: feedback.current,
       textOnly,
-    }) + (options.modelGrants ? '\n' + modelGrantPrompt(options.modelGrants) + '\n保留已有节点的模型席位和 agentId，新增节点从许可表选择。' : '');
+    }) + (options.meetingTeam?.length ? '\n' + teamPrompt(options.meetingTeam, true) : '')
+      + (options.modelGrants ? '\n' + modelGrantPrompt(options.modelGrants) + '\n保留已有节点的模型席位和 agentId，新增节点从许可表选择。' : '');
     const { result, raw: submitted, answer } = await runPlannerAttempt(
       'amend', agent, execution, options, workspaceRunId, attempt, prompt, issues,
     );
@@ -327,7 +329,7 @@ export async function amendDag(
       continue;
     }
 
-    const validation = validateDag(parsed.data, catalog, { requireDeliverables: options.requireDeliverables, modelGrants: options.modelGrants });
+    const validation = validateDag(parsed.data, catalog, { requireDeliverables: options.requireDeliverables, modelGrants: options.modelGrants, meetingTeam: options.meetingTeam });
     if (!validation.ok) {
       feedback.reject(validation.issues, parsed.data);
       if (attempt === maxAttempts) {
