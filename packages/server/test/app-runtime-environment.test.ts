@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -11,7 +11,8 @@ afterEach(async () => {
 });
 const exe = (name: string) => name + (process.platform === 'win32' ? '.exe' : '');
 async function installed(dir: string, name: string, npm = false) {
-  root ??= await mkdtemp(join(tmpdir(), 'preview-tool-inventory-'));
+  // Windows CI can expose TEMP using an 8.3 alias; match the real paths seen by the probe.
+  root ??= await realpath(await mkdtemp(join(tmpdir(), 'preview-tool-inventory-')));
   const file = join(root, dir, exe(name));
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, '');
@@ -21,7 +22,7 @@ async function installed(dir: string, name: string, npm = false) {
     await mkdir(dirname(entry), { recursive: true });
     await writeFile(entry, '');
   }
-  return file;
+  return realpath(file);
 }
 
 it('chooses a compatible local Node/npm pair rather than the first PATH binary', async () => {

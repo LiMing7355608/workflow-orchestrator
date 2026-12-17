@@ -173,7 +173,7 @@ it('supports only recognized profiles and never installs arbitrary dependencies 
   expect((await plan({ ...vite, 'frontend/package-lock.json':
     '{"lockfileVersion":3,"packages":{"node_modules/vite":{"resolved":"file:../x"}}}' })).blockers.join(' ')).toContain('官方源');
   expect((await plan({ ...fastapi, 'backend/requirements.txt': '-r ../lost.txt' })).blockers.join(' ')).toContain('PyPI');
-});
+}, 30_000); // Several separate profiles probe real host tools; keep the per-tool timeout unchanged.
 
 // Opt in locally to downloading public dependencies for this fixed, synthetic example.
 // Never execute an existing user delivery or install packages into the workbench.
