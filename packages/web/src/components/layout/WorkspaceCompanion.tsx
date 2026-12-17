@@ -1,3 +1,4 @@
+import { shortcutModifier } from '../../lib/platform';
 import { LopPet, type LopRunContext } from './LopPet';
 import { createContext, useEffect, useLayoutEffect, useContext, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -29,7 +30,7 @@ const guides = [
     ['说明交付目标', '写清要做什么、产出哪些文件，以及怎样才算完成。'],
     ['确认工作范围', '核对工作目录和各角色使用的模型，再生成任务草案。'],
     ['检查分工与依赖', '在「任务拆解」核对分工，在「编排图」看哪些任务能并行、哪些需要等待，确认后再派发。'],
-    ['回到某项任务', '打开节点，点「复制定位码」。下次按 Ctrl+K，粘贴并回车，直达本机的任务概览或当前交付证据。'],
+    ['回到某项任务', '打开节点，点「复制定位码」。下次按 ' + shortcutModifier + '+K，粘贴并回车，直达本机的任务概览或当前交付证据。'],
   ], note: '例如：生成一份销售月报，交付 PDF 和明细表，表中合计必须与原始数据一致。' },
   { id: 'meeting', icon: MessagesSquare, label: '会议裁决', title: '处理会议分歧', destination: '会议', path: '/meetings', steps: [
     ['找到争议', '打开会议顶部的「人工裁决」，逐项阅读争议，确认每个选项会改变什么。'],

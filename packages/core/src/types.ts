@@ -102,6 +102,7 @@ export interface RunFacts {
    */
   workspaceRoot: string;
   sourceMeetingId?: string;
+  sourceMeetingIds?: string[];
   iteration?: { parentRunId: string; baseCommit: string; generation: number };
   /**
    * 这个运行允许同时跑几个节点。
@@ -662,6 +663,8 @@ export type EventType = OrchestratorEvent['type'];
  * ------------------------------------------------------------------ */
 
 export interface RunView {
+  sourceMeetingId?: string;
+  sourceMeetingIds?: string[];
   id: string;
   title: string;
   /** 目标摘要：取目标的第一个段落，用于表格与卡片这种窄位置 */

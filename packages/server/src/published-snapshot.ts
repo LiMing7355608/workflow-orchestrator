@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstat, realpath } from 'node:fs/promises';
+import { projectRunPath } from './project-files.js';
+import { lstat, readFile, realpath } from 'node:fs/promises';
 import { extname, relative } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -31,7 +32,13 @@ export async function checkPublishedRef(root: string, runId: string, nodeId: str
   const ref = 'refs/orchestrator/published/' + runId + '/' + nodeId + '/commit';
   const [top, version] = (await git(root, 'rev-parse', '--show-toplevel', '--verify', ref + '^{commit}'))
     .toString('utf8').trimEnd().split(/\r?\n/);
-  if (!top || version !== commit || relative(await realpath(top), await realpath(root)) !== '') {
+  if (!top || version !== commit) {
+    throw new SnapshotChanged('已发布版本发生变化，请刷新后重新预览。');
+  }
+  if (relative(await realpath(top), await realpath(root)) === '') return;
+  // Only accept a parent repository explicitly recorded at delivery time.
+  const binding = await readFile(await projectRunPath(root, runId, 'repository.json'), 'utf8').catch(() => '');
+  if (binding !== JSON.stringify({ root, repository: await realpath(top) })) {
     throw new SnapshotChanged('已发布版本发生变化，请刷新后重新预览。');
   }
 }
@@ -49,7 +56,7 @@ export async function publishedBlobs(root: string, runId: string, nodeId: string
   do {
     let end = start, length = 0;
     while (end < targets.length && length < 12_000) length += targets[end++]!.length + 3;
-    const data = await git(root, 'ls-tree', '-r', '-l', '-z', commit, '--', ...targets.slice(start, end));
+    const data = await git(root, 'ls-tree', '--full-tree', '-r', '-l', '-z', commit, '--', ...targets.slice(start, end));
     for (const entry of new TextDecoder('utf-8', { fatal: true }).decode(data).split('\0')) {
       const match = /^100(?:644|755) blob ([a-f0-9]+) +(\d+)\t([^\r\n]+)$/.exec(entry);
       if (!match || !oid.test(match[1]!)) continue;

@@ -1,3 +1,4 @@
+import { shortcutModifier } from '../../lib/platform';
 import { taskCode } from '../../lib/task-code';
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
 import { AgentReply, ReplyScope } from './AgentReply';
@@ -729,7 +730,7 @@ function CopyTaskCode({ runId, nodeId, section }: { runId: string; nodeId: strin
   const label = section === 'delivery' ? '当前交付证据' : '任务概览';
   return <>
     <button type="button" data-copy-task-code className="ml-auto rounded-md px-2 py-1.5 text-xs text-accent hover:bg-surface"
-      title={'在本机用 Ctrl+K 打开' + label + '，不固定历史版本'}
+      title={'在本机用 ' + shortcutModifier + '+K 打开' + label + '，不固定历史版本'}
       onClick={async () => {
         try { await navigator.clipboard.writeText(code); setState('copied'); }
         catch { setState('manual'); }
@@ -737,7 +738,7 @@ function CopyTaskCode({ runId, nodeId, section }: { runId: string; nodeId: strin
       {section === 'execution' ? '复制概览定位码' : '复制定位码'}
     </button>
     {state !== 'ready' && <div role="status" className="w-full px-2 py-1 text-xs text-muted">
-      {state === 'copied' ? '已复制' : '请手动复制下方定位码'} · 本机 Ctrl+K 粘贴，打开{label}，不固定版本
+      {state === 'copied' ? '已复制' : '请手动复制下方定位码'} · 本机 {shortcutModifier}+K 粘贴，打开{label}，不固定版本
       {state === 'manual' && <input readOnly aria-label="任务定位码" className="mt-1 w-full rounded border border-line p-1"
         value={code} onFocus={event => event.currentTarget.select()} />}
     </div>}

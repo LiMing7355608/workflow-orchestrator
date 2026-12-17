@@ -312,6 +312,8 @@ export function deriveRunView(run: RunFacts): RunView {
     // 旧日志里没有这个字段（见 run.created 的归约兜底），这里再挡一次：
     // 视图是给界面读的，空串明确表示「这条运行的目录未知」，不能是 undefined。
     workspaceRoot: run.workspaceRoot ?? '',
+    sourceMeetingId: run.sourceMeetingId,
+    sourceMeetingIds: run.sourceMeetingIds,
     planFailure: run.planFailure,
     ...(run.artifactGate ? { artifactGate:run.artifactGate } : {}),
     ...(run.artifactExpectation ? { artifactExpectation:run.artifactExpectation } : {}),

@@ -143,3 +143,36 @@
 @media (forced-colors: active) {
   .meeting-shell > .studio-tabs button[aria-selected=true], .meeting-bubble { border: 1px solid currentColor; }
 }
+
+.meeting-shell:has([data-meeting-monitor-state=stale]) .monitor-status .agent-mood,
+.meeting-shell:has([data-meeting-monitor-state=stale]) .monitor-status .agent-mood * { animation: none; }
+.meeting-resume {
+  position: sticky;
+  top: calc(var(--studio-topbar) + 6px);
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-studio);
+  background: var(--color-surface);
+  color: var(--color-accent);
+  font-size: var(--text-ui-body);
+  box-shadow: 0 4px 12px rgb(22 50 86 / 9%);
+}
+.meeting-resume button { flex: none; }
+.meeting-resume ~ .meeting-shell :is(.meeting-left, .meeting-right) { top: calc(var(--studio-topbar) + 72px); }
+.meeting-workspace[data-view=discussion]:has(.meeting-chat[data-expanded=true]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.meeting-workspace[data-view=discussion]:has(.meeting-chat[data-expanded=true]) > :is(.meeting-left, .meeting-right) { display: none; }
+.meeting-shell:has(.meeting-workspace[data-view=discussion] .meeting-chat[data-expanded=true]) .meeting-jumps { display: none; }
+.meeting-chat[data-expanded=true] .meeting-chat-feed {
+  max-height: max(20rem, 100dvh - 18rem);
+}
+.meeting-chat[data-expanded=true] .meeting-now + .meeting-chat-feed {
+  max-height: max(18rem, 100dvh - 23rem);
+}

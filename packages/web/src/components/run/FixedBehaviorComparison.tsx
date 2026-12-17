@@ -31,7 +31,7 @@ const liveLabels = { passed: '原版 5 项通过 · 故障对照正确被拦截'
 
 export function LiveBrowserEvidence({ receipt }: { receipt: LiveReceipt }) {
   return <div className="space-y-1.5 rounded-lg border border-line px-3 py-2 text-xs" data-live-browser-evidence={receipt.status}>
-    <p role="status"><strong>{receipt.status === 'unavailable' ? '本次浏览器复验' : '本次 Edge 实测'}</strong> · {liveLabels[receipt.status]}</p>
+    <p role="status"><strong>{receipt.status === 'unavailable' ? '本次浏览器复验' : '本次浏览器实测'}</strong> · {liveLabels[receipt.status]}</p>
     <p className="text-muted">这是固定行为用例的结果，不代表整包功能通过，不替代人工审批。</p>
     <details className="text-muted"><summary className="cursor-pointer">查看实测依据</summary>
       <p>完成时间 <time dateTime={receipt.finishedAt}>{new Date(receipt.finishedAt).toLocaleString()}</time></p>
@@ -146,11 +146,11 @@ export function FixedBehaviorComparison({ runId, revision }: { runId: string; re
           {state === 'loading' ? '正在核对…' : '查看历史对照'}
         </Button>
         <Button size="sm" variant="secondary" disabled={state === 'loading' || liveState === 'running'} onClick={() => void runLive()}>
-          {liveState === 'running' ? 'Edge 复验中…' : '运行浏览器复验'}
+          {liveState === 'running' ? '浏览器复验中…' : '运行浏览器复验'}
         </Button>
       </div>
     </div>
-    <p className="text-xs text-muted">只复验指纹固定的原版 ZIP，使用隔离的 Windows Edge。故障对照只在内存中生成；不会执行其他交付物，也不会更改审批。实测记录仅在当前服务进程内保留。</p>
+    <p className="text-xs text-muted">只复验指纹固定的原版 ZIP，使用独立的浏览器配置（Windows Edge 或 macOS Chrome / Edge）。故障对照只在内存中生成；不会执行其他交付物，也不会更改审批。实测记录仅在当前服务进程内保留。</p>
     {state === 'unavailable' && <p role="status" className="text-xs text-warning">未验证：当前 ZIP、交付版本或提交无法匹配固定案例，或服务暂不可用。</p>}
     {liveState === 'running' && <p role="status" className="text-xs text-muted">正在独立运行原版及故障对照…</p>}
     {liveState === 'unavailable' && <p role="status" className="text-xs text-warning">未验证：归档不匹配，或已有复验正在执行。</p>}
