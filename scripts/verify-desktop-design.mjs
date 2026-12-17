@@ -640,6 +640,11 @@ try {
     }
     await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
     await viewport(920,620);
+    // CDP media changes settle on the next renderer frame; inspect the rule
+    // itself, not just whether a one-shot animation happened to expire.
+    await until(()=>evaluate('matchMedia("(prefers-reduced-motion: reduce)").matches && '+
+      'Array.from(document.querySelectorAll(".meeting-member .agent-mood *")).every(el=>getComputedStyle(el).animationName==="none")'),
+      'the reduced-motion media rule did not disable facial animation');
     const reduced=await inspect();
     verifyGeometry(reduced);
     assert.deepEqual(reduced.map(x=>x.face),normal.map(x=>x.face),'reduced motion removed facial distinctions');
