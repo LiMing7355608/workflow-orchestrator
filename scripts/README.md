@@ -16,6 +16,8 @@
 
 用 `lop-motion` 在桌面程序检查加载中的 Lop、任务计数不虚增、真实完成目标之间的过渡帧，以及减少动态效果模式的即时到位。
 
+验证运行与预览：在 Windows 用 `node scripts/verify-desktop-design.mjs "<exe 路径>" run-preview-live`，从真实桌面界面核对授权、归档版本、可点击的内嵌应用、控制台、重启和停止。用 PowerShell 设置 `$env:WORKFLOW_RUNTIME_DESKTOP_FULLSTACK="1"` 后运行同一命令，可另外核对真实 Vite 构建和内嵌页面点击后调用 FastAPI。全栈模式需要本机 Node.js + npm、Python 3，并从官方 npm / PyPI 源向隔离临时环境安装合成样例依赖；不使用正式交付数据。
+
 独立的桌面交互验收脚本请使用 Node.js 22 或更新版本（推荐 24）；Windows 或 Ubuntu 的 CI 构建通过不等于做过桌面交互验收。
 
 桌面资源校验应在同一次构建后运行。Windows 原生工具由编译器生成，重新编译会改变二进制哈希；用上次安装的二进制与本次构建直接比较，不能证明源码发生变化。

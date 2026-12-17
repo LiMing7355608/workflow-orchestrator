@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ExternalLink, Play, RefreshCw, RotateCcw, ShieldCheck, Sparkles, Square, Terminal } from 'lucide-react';
+import { AppWindow, ArrowDownToLine, Box, Cable, ExternalLink, Play, RefreshCw, RotateCcw, ShieldCheck, Sparkles, Square, Terminal } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Badge, type BadgeTone } from '../components/ui/Badge';
@@ -13,7 +13,7 @@ import { useLiveSnapshot } from '../lib/use-live-snapshot';
 import { useLiveRefresh } from '../lib/use-api';
 
 const phases: Record<RuntimeState, [string, BadgeTone]> = {
-  idle: ['未启动', 'neutral'], starting: ['启动中', 'blue'], running: ['运行中', 'green'],
+  idle: ['待启动', 'neutral'], starting: ['启动中', 'blue'], running: ['运行中', 'green'],
   failed: ['启动异常', 'red'], stopping: ['停止中', 'amber'], stopped: ['已停止', 'neutral'],
 };
 const logTime = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hour12: false });
@@ -61,6 +61,48 @@ function Console({ logs }: { logs: AppRuntime['logs'] }) {
   </section>;
 }
 
+const toolLabels = { node: 'Node.js', npm: 'npm', python: 'Python', static: '静态网页' };
+const toolStates = { ready: '可用', missing: '未找到', incompatible: '不兼容' };
+const platformLabels: Record<string, string> = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' };
+
+function RuntimeStages({ plan, url, blocked, starting }: {
+  plan: AppRuntime; url?: string; blocked: boolean; starting: boolean;
+}) {
+  const runtimeState = starting ? '正在启动' : ({
+    idle: '等待确认', failed: '启动失败', running: '服务正在运行',
+    stopped: '会话已停止', stopping: '正在停止', starting: '正在启动',
+  })[plan.state];
+  const environmentState = blocked ? '需要处理' :
+    plan.environment?.tools.length ? '本机探测通过' : '未提供探测结果';
+  return <ol className="app-runtime-stages" aria-label="运行检查阶段">
+    <li data-stage={blocked ? 'warn' : plan.environment?.tools.length ? 'ready' : 'waiting'}>
+      <Cable aria-hidden="true" /><div><strong>运行环境</strong><span>{environmentState}</span></div>
+    </li>
+    <li data-stage={starting ? 'working' : plan.state === 'running' ? 'ready' : plan.state === 'failed' ? 'warn' : 'waiting'}>
+      <Terminal aria-hidden="true" /><div><strong>后台终端</strong><span>{runtimeState}</span></div>
+    </li>
+    <li data-stage={url ? 'ready' : 'waiting'}>
+      <AppWindow aria-hidden="true" /><div><strong>应用预览</strong><span>{url ? '本机地址已通过核验' : '等待可用地址'}</span></div>
+    </li>
+  </ol>;
+}
+
+function Environment({ plan }: { plan: AppRuntime }) {
+  const environment = plan.environment;
+  if (!environment?.tools.length) return <p className="app-runtime-note">此记录未提供本机工具探测结果。下面仅列出项目要求和启动计划。</p>;
+  return <section className="app-detected" aria-label="本机环境探测">
+    <header><Box aria-hidden="true" />本机探测
+      <Badge tone="neutral">{Object.hasOwn(platformLabels, environment.platform) ? platformLabels[environment.platform] : environment.platform}</Badge>
+    </header>
+    <ul>{environment.tools.map(tool => <li key={tool.id} data-tool={tool.id} data-tool-state={tool.status}>
+      <div><strong>{toolLabels[tool.id]}</strong>{tool.version && <code>{tool.version}</code>}</div>
+      <Badge tone={tool.status === 'ready' ? 'green' : 'amber'}>{toolStates[tool.status]}</Badge>
+      <p>{tool.detail}</p>
+    </li>)}</ul>
+    <p className="app-runtime-note">只检查已安装工具和版本，不会自动安装系统环境。依赖安装与项目运行需要确认。</p>
+  </section>;
+}
+
 function Steps({ plan }: { plan: AppRuntime }) {
   return <ol className="app-steps">{plan.commands.map((command, index) =>
     <li key={index}><code>{command}</code></li>)}</ol>;
@@ -98,6 +140,7 @@ function LiveFrame({ plan, url }: { plan: AppRuntime; url: string }) {
   const openText = <><ExternalLink className="size-3.5" aria-hidden="true" />浏览器打开</>;
   return <section className="app-live" aria-label="应用窗口">
     <header>
+      <strong>实时预览</strong>
       <code>{url}</code>
       <Button variant="ghost" size="icon" aria-label="重新加载页面" onClick={() => setRefresh(n => n + 1)}>
         <RefreshCw aria-hidden="true" className="size-3.5" />
@@ -165,7 +208,7 @@ function RepairDialog({ draft, plan, cancel }: { draft: RepairDraft; plan: AppRu
 
 function planKey(plan: AppRuntime) {
   return JSON.stringify([plan.runId, plan.revision, plan.commit, plan.sessionId, plan.state, plan.kind,
-    plan.commands, plan.requirements, plan.blockers]);
+    plan.commands, plan.requirements, plan.blockers, plan.environment]);
 }
 
 export function RuntimePanel({ runId, title, canRepair }: { runId: string; title: string; canRepair: boolean }) {
@@ -231,7 +274,9 @@ export function RuntimePanel({ runId, title, canRepair }: { runId: string; title
 
   const url = previewUrl(plan, typeof window === 'undefined' ? '' : window.location.port);
   const running = plan.state === 'running';
-  const blocked = plan.blockers.length > 0 || plan.kind === 'unsupported';
+  const blocked = plan.blockers.length > 0 || plan.kind === 'unsupported' ||
+    Boolean(plan.environment?.tools.some(tool => tool.status !== 'ready'));
+  const starting = plan.state === 'starting' || busy === 'start' || busy === 'restart';
   const [status, tone] = phases[plan.state];
   return <section className="app-runtime" aria-label="应用运行环境" data-app-state={plan.state}>
     <Card className="app-runtime-card">
@@ -257,6 +302,10 @@ export function RuntimePanel({ runId, title, canRepair }: { runId: string; title
           </Button>}
         </div>
       </header>
+      <RuntimeStages plan={plan} url={url} blocked={blocked} starting={starting} />
+      <div className="app-runtime-feedback" role="status">
+        {starting && <p>工作台在后台终端执行启动步骤。请在控制台查看实际输出，服务可用后会自动打开预览。</p>}
+      </div>
       {plan.blockers.map((text, i) => <Notice key={i} tone="warning">{text}</Notice>)}
       {error && <Notice tone="error">{error}</Notice>}
       {plan.error && <Notice tone="error">{plan.error}</Notice>}
@@ -266,13 +315,18 @@ export function RuntimePanel({ runId, title, canRepair }: { runId: string; title
         </Button>
         <span>{canRepair ? '仅带入失败阶段与版本等摘要，不发送原始日志。核对后可创建独立迭代。' : '原运行还未完成，暂不能创建修复迭代。'}</span>
       </div>}
+      <Environment plan={plan} />
       <details className="app-environment" open={!active}>
         <summary><ShieldCheck className="size-4" aria-hidden="true" />运行环境与启动步骤</summary>
         {plan.requirements.map((text, i) => <p key={i}>{text}</p>)}
         {plan.commands.length > 0 && <Steps plan={plan} />}
       </details>
       {url ? <LiveFrame key={plan.sessionId} plan={plan} url={url} /> :
-        running ? <Notice tone="warning">地址未通过本机校验，已阻止嵌入和外部打开。可以停止应用后重新检查。</Notice> : null}
+        running ? <Notice tone="warning">地址未通过本机校验，已阻止嵌入和外部打开。可以停止应用后重新检查。</Notice> :
+        <div className="app-live-placeholder">
+          <AppWindow aria-hidden="true" /><div><strong>{starting ? '正在等待本机服务' : '这里将显示实际运行的应用'}</strong>
+            <p>{starting ? '服务返回有效地址后，预览会自动出现。' : '查看源码不会启动项目。只有通过启动检查的服务才可嵌入。'}</p></div>
+        </div>}
       <p className="app-runtime-note">{running
         ? '仅确认服务已启动，不代表功能验收通过。切换页面不会停止应用，请在演示后点击停止。'
         : active ? '请留意控制台。离开页面不会中断当前操作。'

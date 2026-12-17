@@ -10,7 +10,7 @@ vi.mock('node:child_process', async original => ({
 }));
 
 it.each(['stop', 'timeout'])('does not wait for a backend port after pip cancellation: %s', async cause => {
-  const plan: RuntimePlan = { kind: 'fastapi', commands: [], requirements: [], blockers: [] };
+  const plan: RuntimePlan = { kind: 'fastapi', commands: [], requirements: [], blockers: [], environment: { platform: 'test', tools: [] } };
   const session = new RuntimeSession({ ...plan, runId: 'test', revision: 'test', commit: 'a'.repeat(40) }, 'test');
   const installer = new Promise<EventEmitter>(resolve => {
     spawn.mockReset().mockImplementation((_command: string, args: string[]) => {
