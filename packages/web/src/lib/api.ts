@@ -1,5 +1,5 @@
 import type { AgentProfile, ModelDirectory, ModelProvider, ModelProviderSettings } from '../types/agent';
-import type { ActivityView, AgentPreferenceRole, AgentPreferences, BlackboardView, InterviewSummary, InterviewView, MeetingSettings, MeetingSummary, MeetingView, PlanDraftView, TokenUsagePage, RoleDialogueView, RunRole, SessionCleanup, SessionControlsView } from '../types/operations';
+import type { ActivityView, AgentPreferenceRole, AgentPreferences, BlackboardView, InterviewSummary, InterviewView, MeetingSettings, MeetingSummary, MeetingView, PlanDraftView, TokenUsagePage, RoleDialogueView, RunRole, SessionCleanup } from '../types/operations';
 import type {
   AmendmentRejection,
   ConversationEntry,
@@ -150,37 +150,9 @@ export function fetchRoleMessages(id: string, role: RunRole, bindingOnly = false
   return requestJson<RoleDialogueView>(roleMessagesUrl(id, role) + (bindingOnly ? '?view=binding' : ''));
 }
 
-const nodeMessagesUrl = (id: string, nodeId: string) => `/api/runs/${encodeURIComponent(id)}/nodes/${encodeURIComponent(nodeId)}/messages`;
 export type MemberChannel = {kind:'node';id:string;title:string;available:boolean} | {kind:'role';id:RunRole;title:string;available:boolean};
 export function fetchMemberChannels(id:string, agentId:string) {
   return requestJson<{agentId:string;channels:MemberChannel[]}>('/api/runs/' + encodeURIComponent(id) + '/members/' + encodeURIComponent(agentId) + '/channels');
-}
-export function sendNodeMessage(runId: string, nodeId: string, text: string, applyOnNextRun = false, expectedAgentId?:string) {
-  return operation<unknown>(nodeMessagesUrl(runId, nodeId), 'POST', { text, applyOnNextRun, expectedAgentId });
-}
-export interface NodeMessageReceipt { accepted: true; requestId: string; turnId: string }
-export function submitNodeTurn(runId: string, nodeId: string, request: { text: string; expectedAgentId: string; requestId: string }) {
-  return operation<NodeMessageReceipt>(nodeMessagesUrl(runId, nodeId), 'POST', request);
-}
-export function nodeMessageStatus(id: string, nodeId: string, requestId?: string) {
-  return requestJson<{ agentId?: string; pending: boolean; capabilities?: SessionControlsView;
-    receipt?: NodeMessageReceipt & { phase: 'pending' | 'finished' | 'reply-unconfirmed' } }>(
-    nodeMessagesUrl(id, nodeId) + '/status' + (requestId ? '?requestId=' + encodeURIComponent(requestId) : ''));
-}
-export function stopNodeMessage(id: string, nodeId: string, expectedAgentId?: string, turnId?: string) {
-  return operation<{ requested: boolean }>(nodeMessagesUrl(id, nodeId) + '/stop', 'POST', { expectedAgentId, turnId });
-}
-
-export function stopRoleTurn(id: string, role: RunRole, expectedAgentId?: string, turnId?: string) {
-  return operation<{ requested: boolean }>(`/api/runs/${encodeURIComponent(id)}/roles/${role}/stop`, 'POST', { expectedAgentId, turnId });
-}
-
-export function sendRoleMessage(id: string, role: RunRole, text: string, expectedAgentId?:string) {
-  return operation<RoleDialogueView>(roleMessagesUrl(id, role), 'POST', { text, expectedAgentId });
-}
-
-export function submitRoleTurn(id: string, role: RunRole, request: { text: string; expectedAgentId: string; requestId: string }) {
-  return operation<{ turnId: string; accepted: true }>(roleMessagesUrl(id, role), 'POST', request);
 }
 
 export function fetchMeetings(signal?: AbortSignal, specId?: string) {
@@ -404,6 +376,7 @@ export interface CreateRunInput {
   specId?: string;
   sourceMeetingId?: string;
   sourceMeetingRound?: number;
+  sourceMeetingRevision?: number;
   sourceMeetingTrial?: boolean;
   reviewPlan?: boolean;
   requireDeliverables?: boolean;

@@ -125,7 +125,8 @@ const decisionRun='run-native-meeting-decision';
 const decisionCase='同时发出两笔预约';
 const decisionExpected='一次成功，一次冲突，只新增一笔';
 const decisionPath='checks/reservations.json';
-if(process.argv.includes('decision-trace')) {
+const isPmTrial=process.argv.includes('pm-meeting-trial');
+if(process.argv.includes('decision-trace') || isPmTrial) {
   const workspaceRoot=await realpath(project);
   const directory=join(workspaceRoot,'.workflow-orchestrator');
   await mkdir(join(directory,'meetings',decisionRoom),{recursive:true});
@@ -142,8 +143,13 @@ if(process.argv.includes('decision-trace')) {
         dependsOn:[],state:'ready',issueIds:['overlap'],artifacts:[decisionPath],acceptance:[{procedure:decisionCase,expected:decisionExpected}]}]}};
   await writeFile(join(data,'meetings',decisionRoom+'.json'),JSON.stringify({root:workspaceRoot}));
   await writeFile(join(directory,'meetings',decisionRoom,'meeting.json'),JSON.stringify({
-    id:decisionRoom,workspaceRoot,title,agenda:title,mode:'manual',host:{agentId:'codex'},roles:[],revision:1,
-    status:'complete',round:2,messages:[],turns:[],updatedAt:at,report:'# 验收方案',reportOutcome:'converged',focused:review,
+    id:decisionRoom,workspaceRoot,title,agenda:title,mode:'manual',host:{agentId:'codex'},revision:1,
+    roles:isPmTrial ? [
+      {name:'应用实现',positioning:'按规格完成小型项目',responsibility:'完成需求拆分后的工程实现',prompt:'隔离实现提示词',agentId:'codex',model:'meeting-unused-implement'},
+      {name:'交付审查',positioning:'检查交付和边界',responsibility:'验证新实现的输出和依赖',prompt:'隔离审查提示词',agentId:'codex',model:'meeting-unused-review'}
+    ] : [],
+    status:'complete',round:2,messages:[],turns:[],updatedAt:at,report:'# 验收方案',
+    reportOutcome:isPmTrial?'unresolved':'converged',focused:isPmTrial?{...review,outcome:'unresolved'}:review,
   }));
   const snapshot=JSON.stringify({mode:'confirmed',meetings:[{meetingId:decisionRoom,title,checkedAt:at,review}]},null,2)+'\n';
   await writeFile(join(directory,'runs',decisionRun,'meeting-handoff.json'),snapshot);
@@ -158,7 +164,7 @@ if(process.argv.includes('decision-trace')) {
   await writeFile(join(directory,'runs',decisionRun,'events.jsonl'),JSON.stringify(created)+'\n');
 }
 await writeFile(join(data,'events.jsonl'),[
- ...(process.argv.includes('quality-monitor') ? fleetEvents : []),
+ ...(process.argv.includes('quality-monitor') || isPmTrial ? fleetEvents : []),
  ...(process.argv.includes('after') ? [...archiveEvents,...comparisonEvents,...recoveryEvents] : []),
  {type:'run.created',at,runId:longId,run:{id:longId,title:'长链与跨层依赖验收',summary:'15 节点 · 30 条真实依赖',goal:'核验分层、主链和跨层依赖',specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(layeredNodes),nodes:layeredNodes}},
  ...['step1','step2','step3','step4'].map(nodeId=>({type:'node.completed',at,runId:longId,nodeId})),
@@ -287,7 +293,7 @@ if (process.argv.includes('after')) {
   }));
 }
 
-if (process.argv.includes('pm-only')) {
+if (process.argv.includes('pm-only') || isPmTrial) {
   await writeFile(join(data,'agent-settings.json'),JSON.stringify({enabled:{qwen:true}}));
 }
 
@@ -368,7 +374,40 @@ try {
     assert.equal(result.missing,0,'Chromium exposed a button without a name: '+name);
   };
   await until(()=>has('main#workspace-content'),'app did not render');
-  if (process.argv.includes('quality-monitor')) {
+  const verifyPmEntry = async (runId) => {
+    await cdp('Page.navigate',{url:base+'/runs/'+runId+'?view=monitor'});
+    const agentButton = '.monitor-agent-top';
+    await until(()=>has(agentButton),'Agent monitoring entry missing');
+    assert(await click(agentButton));
+    const channel = 'dialog[data-member-chat][open]';
+    await until(()=>has(channel+' [data-member-channel]'),'read-only Agent history missing');
+    assert(!await has(channel+' textarea'),'Agent history opened a second user composer');
+    assert(await click(channel+' [data-discuss-with-pm]'),'Agent history could not hand the question to PM');
+    const composer='[data-flow-dialogue] textarea';
+    await until(()=>has(composer),'PM composer did not open');
+    assert(await has('[data-flow-dialogue] [aria-label="发送给编排器"]'));
+    assert(!await has('[data-flow-dialogue-role]'),'PM dialog exposes a worker recipient switch');
+    assert(!await has(channel),'Agent history modal remained open under PM dialog');
+    assert(await has('[data-pm-task]'),'Agent history dropped the task context');
+    assert(await evaluate('document.querySelector("[data-flow-dialogue] textarea").value === ""'),'opening PM created a user message draft');
+  };
+  if (process.argv.includes('pm-dialogue')) {
+    for (const width of [1360,920]) {
+      await viewport(width,780);
+      await verifyPmEntry(graphId);
+    }
+    await cdp('Page.navigate',{url:base+'/runs/'+graphId+'?view=graph&node=core'});
+    await until(()=>has('[aria-label="关闭节点详情"]'),'node drawer did not open');
+    assert(!await has('[aria-label="节点消息"]'),'node drawer still accepts direct messages');
+    assert(await click('[data-discuss-with-pm]'),'node drawer did not route questions to PM');
+    await until(()=>has('[data-flow-dialogue] [aria-label="发送给编排器"]'),'node drawer did not open the PM composer');
+    assert(await has('[data-pm-task=core]'),'node drawer dropped the exact task ID');
+    assert.deepEqual(errors,[]);
+    await cdp('Page.close');
+    await until(()=>e.exitCode!==null,'isolated desktop did not exit normally');
+    browserServer=undefined;
+    console.log('DESKTOP_PM_DIALOGUE_OK 1360/920px; Agent history stays read-only; monitor and node links route to PM');
+  } else if (process.argv.includes('quality-monitor')) {
     await viewport(1000, 850);
     const activeCall={id:'active-fleet',runId:fleetRun,runTitle:'桌面集群四行专项',nodeId:fleetFocus,agentId:'opencode',agentLabel:'OpenCode',role:'implement',
       title:'隔离集群任务 19',model:'workbench/trial',reasoning:{mode:'fixed',level:'high',label:'高'},startedAt:at,status:'running'};
@@ -487,10 +526,19 @@ try {
     await until(()=>e.exitCode!==null,'isolated desktop did not exit normally');
     browserServer=undefined;
     console.log('DESKTOP_DECISION_TRACE_OK same frozen scenario from meeting to preview, plan task link, both widths, no invented results');
-  } else if (process.argv.includes('pm-only')) {
+  } else if (process.argv.includes('pm-only') || isPmTrial) {
     for (const width of [1360, 960]) {
       await viewport(width, 800);
-      await cdp('Page.navigate', { url: base + '/new' });
+      if(isPmTrial) {
+        await cdp('Page.navigate', { url: base + '/meetings/' + decisionRoom + '?tab=delivery' });
+        const handoff='a[href="/new?meeting='+decisionRoom+'"]';
+        await until(()=>has(handoff),'meeting did not expose the trial handoff');
+        assert(await hasText('用当前规格试运行'));
+        assert(await click(handoff));
+        await until(()=>has('[data-meeting-team]'),'trial lost the meeting role roster');
+        assert(await hasText('应用实现') && await hasText('交付审查'));
+        assert(!await hasText('meeting-unused-implement'));
+      } else await cdp('Page.navigate', { url: base + '/new' });
       await until(() => has('[data-new-run-models]'), '新建运行缺少 PM 配置入口');
       assert.equal(await hasText('固定分配'), false, '新建运行仍显示固定分配');
       assert.equal(await hasText('模型分配方式'), false, '新建运行仍显示模式切换');
@@ -523,12 +571,15 @@ try {
       await evaluate(`document.querySelector(${JSON.stringify(query)}).dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}))`);
       await until(() => clickNamed('加入' + name + '库'), name + '不能提交明确的本地候选');
     }
-    assert(await clickNamed('直接使用规格'));
-    assert(await fill('[data-new-run-goal] textarea', '复核 PM 授权流程。请创建纯文本说明，并核对结果。'));
-    assert(!await clickNamed('开始拆解'), '无权限时不应启动拆解');
+    if (!isPmTrial) {
+      assert(await clickNamed('直接使用规格'));
+      assert(await fill('[data-new-run-goal] textarea', '复核 PM 授权流程。请创建纯文本说明，并核对结果。'));
+    }
+    const planLabel=isPmTrial?'开始试运行任务拆解':'开始拆解';
+    assert(!await clickNamed(planLabel), '无权限时不应启动拆解');
     await authorize('implement','实现','fixture/local-implement');
     await until(() => has('[data-grant-slot=I1]'), '实现授权未落到 I1');
-    assert(!await clickNamed('开始拆解'), '缺少审查授权时不应启动拆解');
+    assert(!await clickNamed(planLabel), '缺少审查授权时不应启动拆解');
     // The editor focuses the next role in an animation frame. Wait for that
     // real keyboard handoff before opening its model picker via DevTools.
     await until(() => evaluate('document.activeElement?.getAttribute("aria-label") === "审查 CLI"'), '审查角色未接到焦点');
@@ -539,7 +590,7 @@ try {
       const screenshot = await cdp('Page.captureScreenshot',{format:'png'});
       await writeFile(process.env.WORKFLOW_PM_ONLY_SCREENSHOT,Buffer.from(screenshot.data,'base64'));
     }
-    await until(() => clickNamed('开始拆解'), '同时有实现和审查授权后仍不能拆解');
+    await until(() => clickNamed(planLabel), '同时有实现和审查授权后仍不能拆解');
     const runId = await until(() => evaluate(`location.pathname.match(/^\\/runs\\/([^/]+)$/)?.[1]`), '未创建回放运行');
     const result = await (await fetch(base + '/api/runs/' + runId)).json();
     assert.deepEqual((result.run ?? result).modelGrants, {implement:[{agentId:'qwen',model:'fixture/local-implement'}],review:[{agentId:'qwen',model:'fixture/local-review'}]});
@@ -550,6 +601,20 @@ try {
     const planned = draft.dag.nodes.filter(node => node.type==='implement' || node.type==='review');
     assert(planned.some(node=>node.type==='implement') && planned.some(node=>node.type==='review'));
     assert(planned.every(node=>node.agentId==='qwen' && node.modelSlot===(node.type==='implement'?'I1':'R1')));
+    if (isPmTrial) {
+      assert.equal(result.run?.sourceMeetingId ?? result.sourceMeetingId,decisionRoom);
+      assert.deepEqual((result.run?.meetingTeam ?? result.meetingTeam).map(role=>role.name),['应用实现','交付审查']);
+      assert(planned.every(node=>['M1','M2','general'].includes(node.meetingRoleId)));
+      assert(planned.some(node=>/^M[12]$/.test(node.meetingRoleId)),'the demo draft did not map any real meeting role');
+      // A task in an unconfirmed draft is not yet a runnable node. Exercise
+      // the node guard against a separate, persisted PM run with actual nodes.
+      for (const childRoute of [runId+'/roles/product/messages',fleetRun+'/nodes/'+fleetFocus+'/messages']) {
+        const response=await fetch(base+'/api/runs/'+childRoute,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:'不得绕过 PM'})});
+        assert.equal(response.status,409,childRoute);
+        assert.equal((await response.json()).error,'pm_dialogue_only');
+      }
+      console.log('DESKTOP_PM_MEETING_TRIAL_OK frozen source roles; independent authorized model slots; API blocks direct child writes');
+    }
     assert.deepEqual(errors, []);
     console.log('DESKTOP_PM_ONLY_OK 1360/960px; single entry, explicit empty grants, no document overflow');
     await cdp('Page.close');
@@ -1261,26 +1326,9 @@ if (process.argv.includes('after') && !captureOnly) {
   } catch (error) {failures.push('meeting navigation/live recovery: '+error.message);}
   finally { await viewport(1440,910); }
   try {
-    await cdp('Page.navigate',{url:base+'/runs/'+graphId+'?view=monitor'});
-    const chatButton='[data-agent-port="claude"] .monitor-agent-top';
-    await until(()=>has(chatButton),'member chat button missing');
-    assert(await click(chatButton));
-    await until(()=>evaluate('document.querySelector("dialog[data-member-chat][open] [data-member-channel]")?.value.startsWith("node:") && Boolean(document.querySelector("dialog[data-member-chat][open] [aria-label=给成员的消息]"))'),'member node chat missing');
-    const chatField='dialog[data-member-chat][open] [aria-label="给成员的消息"]';
-    const nodeChannel=await evaluate('document.querySelector("dialog[data-member-chat][open] [data-member-channel]")?.value');
-    assert.match(nodeChannel,/^node:/);
-    const asked='隔离回执测试：解释当前任务';
-    await evaluate('(()=>{const old=window.fetch;window.droppedMemberResponse=false;window.fetch=async(...args)=>{const answer=await old(...args);if(!window.droppedMemberResponse&&args[1]?.method==="POST"&&String(args[0]).includes("/nodes/")&&String(args[0]).endsWith("/messages")&&answer.status===202){window.droppedMemberResponse=true;throw new Error("isolated lost response");}return answer;};})()');
-    await evaluate('document.querySelector('+JSON.stringify(chatField)+').focus()');
-    await cdp('Input.insertText',{text:asked});
-    await until(()=>evaluate('document.querySelector("[aria-label=发送给当前成员]")?.disabled===false'),'member send did not enable');
-    assert(await click('[aria-label="发送给当前成员"]'));
-    await until(()=>evaluate('window.droppedMemberResponse===true && !document.querySelector("[aria-label=给成员的消息]")?.value'),'member receipt did not recover after POST response loss');
-    await until(()=>hasText(asked),'member message not visible after readback');
-    const facts=await(await fetch(base+'/api/runs/'+graphId)).json();
-    assert.equal((facts.nodeConversations?.[nodeChannel.slice(5)]??[]).filter(item=>item.role==='user'&&item.text===asked).length,1);
-    console.log('UI_PAGE_OK member-dialogue-receipt');
-  } catch(error) {failures.push('member dialogue: '+error.message);}
+    await verifyPmEntry(graphId);
+    console.log('UI_PAGE_OK agent-history-to-pm');
+  } catch(error) {failures.push('Agent history to PM: '+error.message);}
   try {
     await cdp('Page.navigate',{url:base+'/runs/'+graphId+'?view=graph&node=core'});
     await until(()=>has('[aria-label="关闭节点详情"]'),'reset node detail missing');

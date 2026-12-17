@@ -779,7 +779,7 @@ it('重新进入页面或重启后可恢复规格，关联会议与其主持决�
     const meeting = await post('/api/meetings', {
       title: '课程表范围评审', agenda: '确认离线展示及筛选验收', workspaceRoot: directory, sourceSpecId: id,
       mode: 'manual', host, roundControl: 'host', rounds: 4,
-      roles: [{ ...host, name: '验收', responsibility: '核对用户流程', prompt: '' }],
+      roles: [{ ...host, name: '验收', responsibility: '核对用户流程', prompt: '只给验收执行者的私有风格' }],
     });
     expect(meeting.statusCode).toBe(201);
     const roomUrl = '/api/meetings/' + meeting.json().id;
@@ -797,9 +797,12 @@ it('重新进入页面或重启后可恢复规格，关联会议与其主持决�
     await vi.waitFor(async () => expect((await read(specUrl)).status).toBe('ready'));
     const ready = await read(specUrl);
     expect(ready.meetings[0]).toMatchObject({ id: room.id, report: room.report });
+    expect(ready.meetings[0].roles).toEqual([{ name: '验收', responsibility: '核对用户流程' }]);
     expect(prompts.some((text) => text.includes('"meetingDecisions":[{') && text.includes('课程表范围评审'))).toBe(true);
     const run = await post('/api/runs', { specId: id, title: '课程表', goal: '交接规格', workspaceRoot: directory, reviewPlan: true });
     expect(run.statusCode).toBe(201);
+    expect(run.json().meetingTeam).toEqual([{ roleId: 'M1', meetingId: room.id, name: '验收', responsibility: '核对用户流程' }]);
+    expect(ctx.store.snapshot.runs[id]?.meetingTeam?.[0]?.prompt).toBe('只给验收执行者的私有风格');
     expect(await read(roomUrl)).toMatchObject({ linkedRunId: id, decisionRunId: id });
     expect(await read('/api/runs/' + id + '/meeting-trace')).toMatchObject({
       mode: 'interview', unavailable: false, meetings: [{ meetingId: room.id, current: 'same' }],

@@ -51,7 +51,7 @@ export function grantReadiness(grants: ModelGrants, agents: AgentProfile[]) {
   return '';
 }
 
-export interface GrantTask { id: string; title: string; type: string; agentId?: string; modelSlot?: string }
+export interface GrantTask { id: string; title: string; type: string; agentId?: string; modelSlot?: string; meetingRoleId?: string }
 export function assignedGrant(grants: ModelGrants, node: GrantTask) {
   const role = node.type;
   if ((role !== 'implement' && role !== 'review') || !node.modelSlot) return undefined;

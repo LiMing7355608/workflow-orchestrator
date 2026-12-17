@@ -150,7 +150,10 @@ try {
   await until(()=>has('.run-view-dialogue'),'dialog button missing');
   await sleep(650);
   await click('.run-view-dialogue');
-  await until(()=>has('[data-flow-dialogue-role="product"]'),'role selector missing');
+  await until(()=>has('[data-flow-dialogue]'),'dialog did not open');
+  if (!await has('[data-flow-dialogue-role="product"]')) {
+    throw new Error('此基准仅适用于历史角色直聊版本；新版本使用 verify-desktop-design.mjs <exe> pm-dialogue。');
+  }
   await click('[data-flow-dialogue-role="product"]');
   await until(()=>has('textarea[aria-label="给产品经理的消息"]'),'role chat missing');
   await sleep(250);

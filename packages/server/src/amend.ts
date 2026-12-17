@@ -55,6 +55,7 @@ function factsFromNode(node: DagNode, base?: NodeFacts): NodeFacts {
     acceptance: node.acceptance,
     agentId: node.agentId,
     ...(node.modelSlot && { modelSlot: node.modelSlot }),
+    ...(node.meetingRoleId && { meetingRoleId: node.meetingRoleId }),
     executor: node.executor,
     action: node.action,
     attempts: base?.attempts ?? 0,
@@ -88,6 +89,7 @@ export function dagFromFacts(run: RunFacts): Dag {
       acceptance: facts.acceptance,
       agentId: facts.agentId,
       ...(facts.modelSlot && { modelSlot: facts.modelSlot }),
+      ...(facts.meetingRoleId && { meetingRoleId: facts.meetingRoleId }),
       executor: facts.executor,
       maxAttempts: facts.maxAttempts,
       action: facts.action,
@@ -189,6 +191,10 @@ export function diffDag(current: Dag, next: Dag, run: RunFacts): AmendmentPlan {
     // ---- 修改 ----
     const facts = run.nodes[node.id];
     const locked = isStarted(facts);
+    if (node.meetingRoleId !== before.meetingRoleId) {
+      rejected.push({ nodeId: node.id, reason: '已确认节点的会议角色不可变更。请保留原分工或新增节点。' });
+      continue;
+    }
     if (run.modelGrants && (node.modelSlot !== before.modelSlot || node.agentId !== before.agentId)) {
       rejected.push({ nodeId: node.id, reason: '已确认节点的模型席位不可变更。请新建节点并从本次授权列表中选择。' });
       continue;

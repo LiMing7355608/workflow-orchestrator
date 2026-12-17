@@ -1,4 +1,4 @@
-import { ChevronRight, Clock3, GanttChart, LocateFixed, MessageCircle, UsersRound } from 'lucide-react';
+import { ChevronRight, Clock3, GanttChart, LocateFixed, ScrollText, UsersRound } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { latestRunningIndex, locateTask, useTaskChain } from './TaskChainSync';
 import type { AgentInterval } from '../../types/operations';
@@ -60,7 +60,7 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onTime
       {...sync?.fleetHandlers}>
       {agents.map((agent, index) => {
         const cli = agent.agentId ?? agent.id;
-        const slots = [...new Set(agent.tasks.map(task => task.node?.modelSlot).filter(Boolean))];
+        const slots = [...new Set(agent.tasks.map(task => task.modelSlot ?? task.node?.modelSlot).filter(Boolean))];
         const model = monitorModel(agent.model);
         const name = memberLabel({ ...agent, model });
         const { currentCall, state } = agent;
@@ -92,17 +92,20 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onTime
         return <div key={agent.id} className="min-w-0">
           <article className="monitor-agent-card" data-agent-port={agent.id} data-brand={agent.brand}
           data-state={state} data-selected={selected === agent.id}>
-          <button className="monitor-agent-top agent-brand-surface" data-agent-tone={agentTone(cli)} type="button" onClick={() => onOpen(agent)} aria-label={'与 ' + name + ' 对话'} title={'与 ' + name + ' 对话'}>
+          <button className="monitor-agent-top agent-brand-surface" data-agent-tone={agentTone(cli)} type="button" onClick={() => onOpen(agent)} aria-label={'查看 ' + name + ' 的工作记录'} title={'查看 ' + name + ' 的工作记录'}>
             <AgentAvatar agentId={cli} src={agent.logo} label={agent.label} />
             <span className="monitor-agent-identity">
-              <strong className="monitor-agent-model" title={agent.model ?? agent.label}>{model || agent.label}</strong>
+              {agent.roleLabel && <strong className="monitor-agent-model" data-meeting-role-id={agent.roleId} title={agent.roleLabel}>
+                {agent.roleLabel}
+              </strong>}
+              <strong className={agent.roleLabel ? 'truncate text-xs font-medium' : 'monitor-agent-model'} title={agent.model ?? agent.label}>{model || agent.label}</strong>
               <span className={agents[index - 1]?.agentId !== cli ? 'monitor-cli-heading' : undefined}
                 title={client}>{client}</span>
               {slots.length > 0 && <span className="monitor-agent-slots" title={'模型槽位：' + slots.join(' / ')}>{slots.join(' / ')}</span>}
               {agent.reasoning ? <ReasoningBadge value={agent.reasoning} /> : model && <span>思考 未记录</span>}
             </span>
             <MonitorStatus face state={state} label={agent.stageLabel} />
-            <MessageCircle className="monitor-agent-open" aria-hidden="true" />
+            <ScrollText className="monitor-agent-open" aria-hidden="true" />
           </button>
           {(focus || onTimeline && agent.calls.length > 0) && <div className="monitor-agent-activity">
             {focus && <button type="button" className="monitor-agent-current" data-current-task={focus.id}

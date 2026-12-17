@@ -76,7 +76,7 @@ const tooltipTime = new Intl.DateTimeFormat('zh-CN', { ...axisTime, second: '2-d
 
 function timelineLanes(agents: MonitorAgent[], nodes: WorkflowNode[], now: number) {
   const lanes = agents.map((agent) => ({
-    id: agent.id, label: agent.label, name: memberLabel(agent), model: agent.model, reasoning: agent.reasoning, brand: agent.brand, state: agent.state,
+    id: agent.id, label: [agent.roleLabel, agent.label].filter(Boolean).join(' · '), name: memberLabel(agent), model: agent.model, reasoning: agent.reasoning, brand: agent.brand, state: agent.state,
     spans: agent.calls.map<Span>((call) => ({
       id: call.id, title: call.title,
       state: callState(call),

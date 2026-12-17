@@ -67,8 +67,8 @@ export function ViewBar({ value, onChange, nodeCount, eventCount, onOpenDialogue
       </div>}
     </div>
     <div className="run-view-actions" role="group" aria-label="运行操作">
-      <button type="button" className="run-view-dialogue" aria-label="角色对话" title="角色对话" aria-haspopup="dialog" onClick={onOpenDialogue}>
-        <MessageSquare aria-hidden="true" size={15} strokeWidth={1.7} /><span>角色对话</span>
+      <button type="button" className="run-view-dialogue" aria-label="PM 对话" title="PM 对话" aria-haspopup="dialog" onClick={onOpenDialogue}>
+        <MessageSquare aria-hidden="true" size={15} strokeWidth={1.7} /><span>PM 对话</span>
       </button>
       <button type="button" className="run-view-context" aria-label="运行概览" title="运行概览"
         aria-haspopup="dialog" aria-expanded={contextOpen} aria-controls="run-context-panel" onClick={onOpenContext}>

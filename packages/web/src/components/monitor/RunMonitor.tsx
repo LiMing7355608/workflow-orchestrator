@@ -5,6 +5,7 @@ import { useLiveRefresh } from '../../lib/use-api';
 import { useLiveSnapshot } from '../../lib/use-live-snapshot';
 import type { AgentInterval, PlanDraftView } from '../../types/operations';
 import type { WorkflowRunDetail } from '../../types/workflow';
+import type { ChatMember } from '../run/MemberChatPanel';
 import { TaskChainSync } from './TaskChainSync';
 import { MonitorAgents } from './MonitorAgents';
 import { MonitorConnections } from './MonitorConnections';
@@ -24,7 +25,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
   run: WorkflowRunDetail;
   onCall: (call: AgentInterval) => void;
   onNode: (id: string) => void;
-  onMember: (member: { id: string; label: string; preferredNodeId?: string }) => void;
+  onMember: (member: ChatMember) => void;
   onPlan: () => void;
   onEvents: () => void;
 }) {
@@ -92,7 +93,16 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
   function openAgent(agent: MonitorAgent) {
     setSelected(agent.id);
     const nodeId = agent.currentTask?.node?.id ?? agent.currentCall?.nodeId;
-    onMember({ id: agent.agentId ?? agent.id, label: agent.label, ...(nodeId ? { preferredNodeId: nodeId } : {}) });
+    if (!agent.tasks.length && agent.currentCall && agent.currentCall.role !== 'dialogue') {
+      openCall(agent.currentCall);
+      return;
+    }
+    if (agent.tasks.length && !agent.currentTask?.node) { onPlan(); return; }
+    onMember({
+      id: agent.agentId ?? agent.id, label: agent.label, logo: agent.logo,
+      roleId: agent.roleId, roleLabel: agent.roleLabel, preferredNodeId: nodeId,
+      taskIds: agent.tasks.map(task => task.id),
+    });
   }
 
   const label = data?.mode === 'mock' ? '运行回放' : data ? '运行记录' : loading ? '正在连接' : '调用记录暂不可用';

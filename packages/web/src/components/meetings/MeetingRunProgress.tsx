@@ -16,6 +16,7 @@ export function MeetingRunProgress({ id }: { id: string }) {
   const { data: run, connected, loading, reload, refresh } = useLiveSnapshot(() => fetchRunDetail(id));
   useLiveRefresh(connected, refresh, { runId: id, refreshIntervalMs: 500 });
   const [discuss, setDiscuss] = useState(false);
+  const [topicNodeId, setTopicNodeId] = useState<string>();
   const [nodeId, setNodeId] = useState<string | null>(null);
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -69,8 +70,9 @@ export function MeetingRunProgress({ id }: { id: string }) {
           </button>)}
         </div>
       </details>}
-      <OrchestratorPanel run={run} open={discuss} onClose={() => setDiscuss(false)} onRunChanged={reload} />
+      <OrchestratorPanel run={run} open={discuss} topicNodeId={topicNodeId} onClose={() => { setDiscuss(false); setTopicNodeId(undefined); }} onRunChanged={reload} />
       <NodeDetailPanel run={run} node={run.nodes.find((node) => node.id === nodeId) ?? null}
+        onDiscuss={id => { setNodeId(null); setTopicNodeId(id); setDiscuss(true); }}
         onClose={() => setNodeId(null)} onSelectNode={setNodeId} onRunChanged={reload} />
     </>}
   </Card>;

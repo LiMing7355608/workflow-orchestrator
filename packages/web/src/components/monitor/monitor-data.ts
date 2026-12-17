@@ -1,3 +1,4 @@
+import { taskRole } from '../../lib/meeting-team';
 import { modelSummary, nodeModel, type ModelIdentity } from '../../lib/node-model';
 import { findAgent } from '../../data/agents';
 import { displayNodeStatus, nodeStatusMeta, nodeTypeMeta } from '../../lib/workflow-meta';
@@ -62,7 +63,7 @@ export function callLabel(call: AgentInterval) {
 
 export const callRoles: Record<AgentInterval['role'], string> = {
   spec: '规格访谈', plan: 'PM 分解', check: '草案核对', amend: '调整编排',
-  implement: '实现', review: '审查', meeting: '会议', dialogue: '角色对话',
+  implement: '实现', review: '审查', meeting: '会议', dialogue: '历史问答',
 };
 
 export function brandOf(id: string) {
@@ -78,7 +79,20 @@ export function brandOf(id: string) {
   return colors[key % colors.length]!;
 }
 
-export interface MonitorTask extends ModelIdentity {
+interface WorkerIdentity extends ModelIdentity {
+  roleId?: string;
+  roleLabel?: string;
+  lane?: 'implement' | 'review';
+}
+
+function assignment(team: WorkflowRunDetail['meetingTeam'], node: { meetingRoleId?: string; type: string }) {
+  const roleLabel = taskRole(team, node);
+  const lane = node.type === 'implement' || node.type === 'review' ? node.type : undefined;
+  return roleLabel && lane ? { roleLabel, roleId: node.meetingRoleId, lane } as const : {};
+}
+
+export interface MonitorTask extends WorkerIdentity {
+  modelSlot?: string;
   id: string;
   title: string;
   type: string;
@@ -90,15 +104,17 @@ export interface MonitorTask extends ModelIdentity {
   node?: WorkflowNode;
 }
 
-export function memberKey(agentId: string, { model, reasoning }: ModelIdentity) {
+export function memberKey(agentId: string, { model, reasoning, roleId, lane }: WorkerIdentity) {
+  // One authorized CLI model can work as multiple specialists. Do not collapse them.
+  if (roleId) return JSON.stringify([agentId, model, reasoning?.level ?? reasoning?.mode, roleId, lane]);
   return model || reasoning ? JSON.stringify([agentId, model, reasoning?.level ?? reasoning?.mode]) : agentId;
 }
 
 export function memberLabel(agent: MonitorAgent) {
-  return [agent.label, modelSummary(agent)].filter(Boolean).join(' · ');
+  return [agent.roleLabel, agent.label, modelSummary(agent)].filter(Boolean).join(' · ');
 }
 
-export interface MonitorAgent extends ModelIdentity {
+export interface MonitorAgent extends WorkerIdentity {
   agentId?: string;
   id: string;
   label: string;
@@ -124,6 +140,7 @@ export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null,
       const profile = findAgent(node.agentId);
       return {
         ...nodeModel(node, draft.modelGrants ?? run.modelGrants),
+        ...assignment(draft.meetingTeam ?? run.meetingTeam, node), modelSlot: node.modelSlot,
         id: node.id, title: node.title, type: nodeTypeMeta[node.type].label,
         agentId: node.agentId, agentLabel: profile?.label ?? node.agentId ??
           (node.type === 'approval' ? '人工审批' : node.type === 'route' ? '编排器' : '待分派'),
@@ -164,7 +181,7 @@ export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null,
     } : assigned;
     return {
       id: node.id, title: node.title, type: nodeTypeMeta[node.type].label,
-      ...identity,
+      ...identity, ...assignment(run.meetingTeam, node), modelSlot: node.modelSlot,
       agentId: node.agentId, agentLabel: node.agent === node.id && node.type === 'approval' ? '人工审批' :
         node.agent === node.id && node.type === 'route' ? '编排器' : node.agent,
       dependencies: node.dependsOn, state, node,
@@ -174,14 +191,15 @@ export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null,
 }
 
 export function buildAgents(tasks: MonitorTask[], calls: AgentInterval[]): MonitorAgent[] {
-  const groups = new Map<string, { agentId: string; identity: ModelIdentity; tasks: MonitorTask[]; calls: AgentInterval[] }>();
+  const groups = new Map<string, { agentId: string; identity: WorkerIdentity; tasks: MonitorTask[]; calls: AgentInterval[] }>();
   const positions = new Map(tasks.map((task, index) => [task.id, index]));
   const order = (agent: MonitorAgent) => positions.get(agent.tasks[Math.floor(agent.tasks.length / 2)]?.id ?? '') ?? tasks.length;
-  function group(agentId: string, { model, reasoning }: ModelIdentity) {
-    const id = memberKey(agentId, { model, reasoning });
+  function group(agentId: string, { model, reasoning, roleId, roleLabel, lane }: WorkerIdentity) {
+    const identity = { model, reasoning, roleId, roleLabel, lane };
+    const id = memberKey(agentId, identity);
     const existing = groups.get(id);
     if (existing) return existing;
-    const created = { agentId, identity: { model, reasoning }, tasks: [], calls: [] };
+    const created = { agentId, identity, tasks: [], calls: [] };
     groups.set(id, created);
     return created;
   }
@@ -189,9 +207,12 @@ export function buildAgents(tasks: MonitorTask[], calls: AgentInterval[]): Monit
   const byNode = new Map(tasks.map(task => [task.id, task]));
   for (const call of calls) {
     const task = call.nodeId ? byNode.get(call.nodeId) : undefined;
-    const sameWorker = task?.agentId === call.agentId && isExecutionCall(call);
+    const sameWorker = task?.agentId === call.agentId && isExecutionCall(call) && (!task.lane || task.lane === call.role);
     const fallback = sameWorker && (!call.model || call.model === task?.model) ? task : undefined;
-    group(call.agentId, { model: call.model ?? fallback?.model, reasoning: call.reasoning ?? fallback?.reasoning }).calls.push(call);
+    group(call.agentId, {
+      model: call.model ?? fallback?.model, reasoning: call.reasoning ?? fallback?.reasoning,
+      ...(sameWorker && task.node && { roleId: task.roleId, roleLabel: task.roleLabel, lane: task.lane }),
+    }).calls.push(call);
   }
 
   return [...groups].map(([id, { agentId, identity, tasks, calls }]): MonitorAgent => {

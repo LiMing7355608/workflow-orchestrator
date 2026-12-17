@@ -1,10 +1,11 @@
+import { replayMeetingTeam, teamPrompt } from './meeting-assignment.js';
 import { PlanFeedback, schemaFeedback } from './feedback.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   buildAgentArgv,
   createParser,
-  modelGrantPrompt, modelSlotKey, type ModelGrants,
+  modelGrantPrompt, modelSlotKey, type ModelGrants, type MeetingRole,
   type AgentEvent,
   type AgentProfile,
   type AgentRunner,
@@ -57,6 +58,7 @@ export interface PlannerExecution {
 
 export interface PlannerOptions {
   modelGrants?: ModelGrants;
+  meetingTeam?: MeetingRole[];
   /** Only the built-in replay runner lacks a PM to choose an entry. */
   replayAssignments?: boolean;
   runId?: string;
@@ -502,6 +504,7 @@ export async function generateDag(
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const prompt = [buildPlannerPrompt(goal, catalog, feedback.current, textOnly, files, boundedCodeBuddy),
+      ...(options.meetingTeam?.length ? [teamPrompt(options.meetingTeam)] : []),
       ...(options.modelGrants ? [modelGrantPrompt(options.modelGrants)] : []),
       ...(feedback.draft ? ['## 上一轮候选图（仅修复当前问题，保留无关节点）', feedback.draft] : []),
     ].join('\n');
@@ -562,7 +565,9 @@ export async function generateDag(
         node.agentId = entries[index]!.agentId;
       }
     }
+    if (options.replayAssignments && options.meetingTeam?.length) replayMeetingTeam(parsed.data, options.meetingTeam);
     const validation = validateDag(parsed.data, catalog, {
+      meetingTeam: options.meetingTeam,
       modelGrants: options.modelGrants,
       requireDeliverables: options.requireDeliverables,
       requireInstalled: true,

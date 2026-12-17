@@ -15,7 +15,8 @@ import { journalAttempts, registerAttemptHistory } from './attempt-history.js';
 import { registerRunComparison } from './run-comparison.js';
 import { decisionRunFor, registerMeetingTrace } from './meeting-trace.js';
 import { registerNodeDialogueRoutes } from './node-dialogue.js';
-import { sessionControls } from './session-controls.js';
+import { meetingTeam, snapshotRoles } from './meeting-team.js';
+import { pmOnly, pmOnlyError, sessionControls } from './session-controls.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { RunEventReplay } from './run-event-replay.js';
 import { createPublicRunProjection } from './public-run-projection.js';
@@ -48,6 +49,7 @@ import {
   deriveRunView,
   findAgent,
   modelSlotKey,
+  publicMeetingTeam,
   isRunSettled,
   nodeInFlightKey,
   runNode,
@@ -103,7 +105,7 @@ import { RoutingAgentRunner, transportResolver } from './runners/routing.js';
 import { RunMemory } from './run-memory.js';
 import { buildSeedEvents } from './seed.js';
 import { SESSION_NAMESPACE, createSessionIdDeriver } from './session-id.js';
-import { InterviewConflict, SpecInterviews } from './spec-interviews.js';
+import { interviewView, InterviewConflict, SpecInterviews } from './spec-interviews.js';
 import { RunStore } from './store.js';
 import { WorkflowTemplates, templateIdSchema, templatePreview, templateRevision } from './workflow-templates.js';
 import { modelIdSchema, runTextTurn, supportsModel } from './text-turn.js';
@@ -183,6 +185,7 @@ const createRunBodySchema = z.object({
   iterateFrom: runIdSchema.optional(),
   expectedIterationCommit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).optional(),
   sourceMeetingRound: z.number().int().positive().optional(),
+  sourceMeetingRevision: z.number().int().nonnegative().optional(),
   sourceMeetingTrial: z.boolean().optional(),
   reviewPlan: z.boolean().optional(),
   requireDeliverables: z.boolean().optional(),
@@ -452,6 +455,7 @@ function toNodeFacts(dag: Dag): NodeFacts[] {
     deliverables: node.deliverables,
     acceptance: node.acceptance,
     ...(node.modelSlot && { modelSlot: node.modelSlot }),
+    ...(node.meetingRoleId && { meetingRoleId: node.meetingRoleId }),
     agentId: node.agentId,
     executor: node.executor,
     // 动作必须随事实一起冻结：编排器执行 route 节点时读的是 NodeFacts
@@ -1440,6 +1444,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
             },
           },
           { agentId: requestedAgentId, runId, signal, model: store.snapshot.runs[runId]?.roleModels?.plan,
+            meetingTeam: store.snapshot.runs[runId]?.meetingTeam,
             modelGrants: store.snapshot.runs[runId]?.modelGrants, replayAssignments: runnerMode === 'mock' && !options.runner,
             requireDeliverables: store.snapshot.runs[runId]?.requireDeliverables },
         ).finally(relay.flush);
@@ -1452,7 +1457,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         // 冻结前的最后一道闸。覆盖可能把 agentId 换成目录里不存在的值，
         // 那样的图必须在这里被拦下——冻结之后再发现，只能靠画布上一个个
         // 节点报错，而不是一句「这张图不能用」。
-        const validation = validateDag(dag, catalog, { modelGrants: grants, requireDeliverables: store.snapshot.runs[runId]?.requireDeliverables });
+        const validation = validateDag(dag, catalog, { modelGrants: grants, meetingTeam: store.snapshot.runs[runId]?.meetingTeam, requireDeliverables: store.snapshot.runs[runId]?.requireDeliverables });
         if (!validation.ok) {
           throw new DagGenerationError(
             '角色覆盖之后这张图不再合法',
@@ -1480,7 +1485,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         const checkerRelay = createAgentEventRelay({ emit: (event) => store.emit(event), now },
           { runId, agentId: checker?.id ?? 'orchestrator' });
         const verification = checker
-          ? await verifyPlan({ runId, goal: request.goal, dag, agent: checker, runner: bindPlanningRelay(runner, checkerRelay), signal,
+          ? await verifyPlan({ runId, meetingTeam: run.meetingTeam, goal: request.goal, dag, agent: checker, runner: bindPlanningRelay(runner, checkerRelay), signal,
               workspace: workspaceFor(run), onEvents: checkerRelay.forward,
               model: (checker.id === run.reviewAgentId ? run.roleModels?.review : undefined) ?? checker.defaultModel,
             }).finally(checkerRelay.flush)
@@ -1560,7 +1565,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (saved.goalHash !== planHash(goal) || typeof saved.agentId !== 'string' ||
           typeof saved.attempts !== 'number' || !Number.isSafeInteger(saved.attempts) || saved.attempts < 1) return undefined;
       const parsed = safeParseDag(saved.dag);
-      if (!parsed.success || !validateDag(parsed.data, catalog, { modelGrants: run.modelGrants, requireDeliverables: run.requireDeliverables }).ok) return undefined;
+      if (!parsed.success || !validateDag(parsed.data, catalog, { modelGrants: run.modelGrants, meetingTeam: run.meetingTeam, requireDeliverables: run.requireDeliverables }).ok) return undefined;
       return { dag: parsed.data, agentId: saved.agentId, attempts: saved.attempts };
     } catch (error) {
       app.log.warn({ error, runId: run.id }, '无法读取任务图核对检查点');
@@ -1609,7 +1614,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const prior = store.eventsForRun(run.id).filter((event): event is Extract<OrchestratorEvent, { type: 'agent.usage' }> =>
       event.type === 'agent.usage' && event.record.agentId === verifier.agentId && event.record.title === '任务草案交叉核对').at(-1);
     const model = verifier.model ?? prior?.record.requestedModel;
-    return { ...draft, ...(run.modelGrants && { modelGrants: run.modelGrants }), verification: { ...verifier, model }, preflight: preflightPlan(draft.dag, run),
+    return { ...draft, ...(run.meetingTeam?.length && { meetingTeam: publicMeetingTeam(run.meetingTeam) }),
+      ...(run.modelGrants && { modelGrants: run.modelGrants }), verification: { ...verifier, model }, preflight: preflightPlan(draft.dag, run),
       retrying: planRechecks.has(run.id), workspaceRoot: store.projectWorkspace(run.id) };
   }
 
@@ -1673,14 +1679,14 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return reply.code(409).send({ message: '没有待重试的核对，请查看最新草案。' });
       }
       const parsed = safeParseDag(draft.dag);
-      if (!parsed.success || !validateDag(parsed.data, catalog, { modelGrants: run.modelGrants, requireDeliverables: run.requireDeliverables }).ok)
+      if (!parsed.success || !validateDag(parsed.data, catalog, { modelGrants: run.modelGrants, meetingTeam: run.meetingTeam, requireDeliverables: run.requireDeliverables }).ok)
         return reply.code(422).send({ message: '原草案未通过结构验证，请先修正草案。' });
       controller.signal.throwIfAborted();
       const model = retryGrant?.model ?? input.data.model ?? checker.defaultModel;
       const reviewModelSlot = retryGrant && run.modelGrants ? 'R' + (run.modelGrants.review.indexOf(retryGrant) + 1) : undefined;
       await store.emit({ type: 'plan.checking', at: now(), runId, agentId: checker.id });
       const relay = createAgentEventRelay({ emit: (event) => store.emit(event), now }, { runId, agentId: checker.id });
-      const verification = await verifyPlan({ runId, goal: currentPlanningGoal(run), dag: parsed.data, agent: checker, reviewModelSlot,
+      const verification = await verifyPlan({ runId, meetingTeam: run.meetingTeam, goal: currentPlanningGoal(run), dag: parsed.data, agent: checker, reviewModelSlot,
         runner: bindPlanningRelay(runner, relay), signal: controller.signal, workspace: workspaceFor(run), onEvents: relay.forward, model,
       }).finally(relay.flush);
       controller.signal.throwIfAborted();
@@ -1727,7 +1733,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const parsed = safeParseDag({ ...draft.dag, nodes: draft.dag.nodes.map((node) => ({ ...node, ...edits.get(node.id) })) });
       if (!parsed.success) return reply.code(422).send({ message: '草案内容无效，请重新拆解或恢复草案文件。' });
       const dag = parsed.data;
-      const validation = validateDag(dag, catalog, { requireDeliverables: run.requireDeliverables });
+      const validation = validateDag(dag, catalog, { meetingTeam: run.meetingTeam, modelGrants: run.modelGrants, requireDeliverables: run.requireDeliverables });
       if (!validation.ok) return reply.code(422).send({ message: validation.issues.map((issue) => issue.message).join('；') });
       const updated: PlanDraft = {
         ...draft, dag, revision: randomUUID(),
@@ -1763,7 +1769,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         const e = run.artifactExpectation;
         return reply.code(422).send({ message: '无法冻结草案：请保留实施节点「' + e.nodeId + '」及其验收文件「' + e.path + '」。' });
       }
-      if (!checked.success || !validateDag(checked.data, catalog, { modelGrants: run.modelGrants, requireInstalled: !!run.modelGrants, requireDeliverables: run.requireDeliverables }).ok) {
+      if (!checked.success || !validateDag(checked.data, catalog, { modelGrants: run.modelGrants, meetingTeam: run.meetingTeam, requireInstalled: !!run.modelGrants, requireDeliverables: run.requireDeliverables }).ok) {
         return reply.code(422).send({ message: '草案或 Agent 配置已变化，请重新核对。' });
       }
       const actor = resolveActor(request.headers);
@@ -1813,9 +1819,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       agent, model, key, messages,
       view: {
         agent: agent && { id: agent.id, label: agent.label, model },
-        available: Boolean(agent?.enabled && agent.availability !== 'missing'),
+        available: !pmOnly(run) && Boolean(agent?.enabled && agent.availability !== 'missing'),
         pending: !!active,
-        capabilities: sessionControls({ surface: 'role', agent, pending: !!active, active,
+        capabilities: sessionControls({ surface: 'role', agent, readOnly: pmOnly(run), pending: !!active, active,
           simulated: runnerMode !== 'real' && !options.runner }),
         preview: includeMessages && active?.preview && active.agentId === agent?.id && !settled.has(active.id)
           ? { turnId: active.id, text: active.preview } : undefined,
@@ -1838,7 +1844,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     for (const nodeId of run.nodeOrder) {
       const n = run.nodes[nodeId];
       if (n?.agentId === agentId && (n.type === 'implement' || n.type === 'review')) channels.push({
-        kind:'node', id:nodeId, title:n.title, available:Boolean(agent?.enabled && agent.availability !== 'missing'),
+        kind:'node', id:nodeId, title:n.title, available:!pmOnly(run) && Boolean(agent?.enabled && agent.availability !== 'missing'),
       });
     }
     for (const scope of roleScopeSchema.options) {
@@ -1877,6 +1883,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const run = store.snapshot.runs[runId];
     const scope = roleScopeSchema.safeParse(request.params.scope);
     if (!run || !scope.success) return reply.code(404).send({ message: '未找到该运行或角色。' });
+    if (pmOnly(run)) return reply.code(409).send(pmOnlyError);
     const body = roleMessageSchema.safeParse(request.body);
     if (!body.success) return reply.code(400).send({ message: '消息或请求编号无效。' });
     const { requestId, expectedAgentId, text: question } = body.data;
@@ -2378,7 +2385,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const root = specRoot.safeParse(interviews.rootOf(id.data) ?? request.query.workspaceRoot);
     if (!root.success) return reply.code(404).send({ message: '找不到访谈目录。' });
     const session = await interviews.recover(resolve(root.data), id.data);
-    return session ?? reply.code(404).send({ message: '未找到这次规格访谈。' });
+    return session ? interviewView(session) : reply.code(404).send({ message: '未找到这次规格访谈。' });
   });
 
   app.post<{ Params: { id: string } }>('/api/specs/:id/answer', async (request, reply) => {
@@ -2391,7 +2398,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     handingOff.add(id.data);
     try {
       const session = await interviews.answer(resolve(body.data.workspaceRoot), id.data, body.data.revision, body.data.answer);
-      return session ?? reply.code(404).send({ message: '未找到这次规格访谈。' });
+      return session ? interviewView(session) : reply.code(404).send({ message: '未找到这次规格访谈。' });
     } catch (error) {
       if (error instanceof InterviewConflict) return reply.code(409).send({ message: error.message });
       throw error;
@@ -2416,8 +2423,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return reply.code(422).send({ message: '请选择当前访谈关联的、已汇总的会议方案。' });
       }
       const session = await interviews.adopt(root, id, input.data.revision, { id: room.id, title: room.title,
-        report: room.report, at: room.updatedAt, review: room.focused });
-      return session ?? reply.code(404).send({ message: '访谈已移走。' });
+        report: room.report, at: room.updatedAt, review: room.focused, roles: snapshotRoles(room.roles) });
+      return session ? interviewView(session) : reply.code(404).send({ message: '访谈已移走。' });
     } catch (error) {
       if (error instanceof InterviewConflict) return reply.code(409).send({ message: error.message });
       if (error instanceof MeetingError) return reply.code(error.code).send({ message: error.message });
@@ -3306,6 +3313,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       try {
         const room = meetings.get(input.sourceMeetingId);
         if (!room.runHandoff || !room.report ||
+            input.sourceMeetingRevision !== undefined && room.revision !== input.sourceMeetingRevision ||
             input.sourceMeetingRound !== undefined && room.focused?.number !== input.sourceMeetingRound) {
           return reply.code(409).send({ message: '会议规格尚未生成或已经更新，请返回会议重新载入计划书。' });
         }
@@ -3366,6 +3374,15 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (input.specId && (spec?.status !== 'ready' || !spec.spec)) {
         return reply.code(409).send({ message: '请先完成访谈并确认规格。' });
       }
+      // Catalog probes may outlive an edit to this meeting. Never combine an old
+      // displayed handoff with a different team or a superseded specification.
+      if (meetingSource) {
+        const latest = meetings.get(meetingSource.id);
+        if (latest.updatedAt !== meetingSource.updatedAt || latest.revision !== meetingSource.revision ||
+            latest.runHandoff !== meetingSource.runHandoff || latest.focused?.number !== meetingSource.focused?.number) {
+          return reply.code(409).send({ message: '会议角色或规格已更新，请回到会议重新载入。' });
+        }
+      }
       const meetingReport = meetingSource?.report?.trim();
       const userGoal = input.goal.trim();
       const originalSpec = spec?.spec ?? (meetingReport ? [
@@ -3374,7 +3391,11 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       ].join('\n\n') : userGoal);
       const adoptedPlans = new Map(spec?.meetings?.map((entry) => [entry.id, entry]));
       if (meetingSource && meetingReport) adoptedPlans.set(meetingSource.id, { id: meetingSource.id, title: meetingSource.title,
-        report: meetingReport, at: meetingSource.updatedAt, review: meetingSource.focused });
+        report: meetingReport, at: meetingSource.updatedAt, review: meetingSource.focused,
+        roles: snapshotRoles(meetingSource.roles) });
+      const team = parent?.meetingTeam ?? meetingTeam(early
+        ? [{ id: early.room.id, roles: early.room.rosterNeedsReview ? [] : snapshotRoles(early.room.roles) }]
+        : [...adoptedPlans.values()]);
       const supportingPlans = [...adoptedPlans.values()].filter((entry) => !originalSpec.includes(entry.report.trim()));
       const trialInstructions = [
         '## 本次试运行范围',
@@ -3429,6 +3450,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         goal,
         workspaceRoot,
         sourceMeetingId: input.sourceMeetingId,
+        ...(team.length && { meetingTeam: team }),
         ...(adoptedPlans.size && { sourceMeetingIds: [...adoptedPlans.keys()] }),
         ...(iteration ? { iteration } : {}),
         ...(input.concurrency === undefined ? {} : { concurrency: input.concurrency }),
@@ -4294,6 +4316,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
             agentId: current.plannerAgentId || process.env.PLANNER_AGENT_ID || undefined,
             model: current.roleModels?.plan ?? amendAgent?.defaultModel,
             modelGrants: current.modelGrants,
+            meetingTeam: current.meetingTeam,
             runId,
             lockedNodeIds,
             requireDeliverables: current.requireDeliverables,
@@ -4347,9 +4370,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         const amendment: OrchestratorEvent = {
           type: 'dag.amended', at: now(), runId, actor, reason: text, changes: plan.applied,
         };
-        if (latest.modelGrants) {
+        if (latest.modelGrants || latest.meetingTeam?.length) {
           const candidate = reduce(store.snapshot, amendment).runs[runId]!;
-          if (!validateDag(dagFromFacts(candidate), catalog, { modelGrants: latest.modelGrants }).ok) {
+          if (!validateDag(dagFromFacts(candidate), catalog, { modelGrants: latest.modelGrants, meetingTeam: latest.meetingTeam }).ok) {
             const message = '改动后的任务图或模型分配不再合法，未应用。';
             await replyToConversation(runId, message);
             return reply.code(422).send({ message, reply: message, applied: [], rejected: plan.rejected });
@@ -4374,7 +4397,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
             await replyToConversation(runId,message);
             return reply.code(422).send({message,reply:message,applied:[],rejected:plan.rejected});
           }
-          const verification = validateDag(dagFromFacts(candidate), catalog, { requireDeliverables: true });
+          const verification = validateDag(dagFromFacts(candidate), catalog, { requireDeliverables: true, modelGrants: latest.modelGrants, meetingTeam: latest.meetingTeam });
           if (!verification.ok) {
             const message = verification.issues.map((issue) => issue.message).slice(0, 4).join('。');
             await replyToConversation(runId, message);

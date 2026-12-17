@@ -1,8 +1,7 @@
 import { shortcutModifier } from '../../lib/platform';
+import { taskRole } from '../../lib/meeting-team';
 import { taskCode } from '../../lib/task-code';
-import { useApiResource, useLiveRefresh } from '../../lib/use-api';
 import { AgentReply, ReplyScope } from './AgentReply';
-import { SessionControls } from './SessionControls';
 import { NodeTimes, TaskBreakdown } from './TaskBreakdown';
 import {
   GitBranch,
@@ -22,7 +21,6 @@ import { NodeCallLog } from './NodeCallLog';
 import { deliveryReviewNodes } from './DeliveryReviewDesk';
 import {
   decideApproval,
-  sendNodeMessage, nodeMessageStatus, stopNodeMessage,
   runNode,
   stopNode,
 } from '../../lib/api';
@@ -81,6 +79,7 @@ export interface NodeDetailPanelProps {
    * 显式的刷新回调而不是让面板自己再取一份：状态全部由后端派生，
    * 前端自己猜结果迟早会与事实分叉。
    */
+  onDiscuss?: (nodeId: string) => void;
   onRunChanged?: () => void;
 }
 
@@ -91,6 +90,7 @@ export function NodeDetailPanel({
   onClose,
   restoreFocusFallback,
   onSelectNode,
+  onDiscuss,
   onRunChanged,
 }: NodeDetailPanelProps) {
   if (!node) {
@@ -106,6 +106,7 @@ export function NodeDetailPanel({
       onClose={onClose}
       restoreFocusFallback={restoreFocusFallback}
       onSelectNode={onSelectNode}
+      onDiscuss={onDiscuss}
       onRunChanged={onRunChanged}
     /></ReplyScope>,
     document.body,
@@ -119,6 +120,7 @@ function PanelSurface({
   onClose,
   restoreFocusFallback,
   onSelectNode,
+  onDiscuss,
   onRunChanged,
 }: {
   initialSection: 'overview' | 'delivery';
@@ -127,6 +129,7 @@ function PanelSurface({
   onClose: () => void;
   restoreFocusFallback?: () => HTMLElement | null;
   onSelectNode: (nodeId: string) => void;
+  onDiscuss?: (nodeId: string) => void;
   onRunChanged?: () => void;
 }) {
   const [params] = useSearchParams();
@@ -378,7 +381,7 @@ function PanelSurface({
               </div>
             </details>
 
-            <NodeChat key={scope} run={run} node={node} onDone={onRunChanged} visible={activeSection==='overview'} />
+            <TaskDiscussion key={scope} run={run} node={node} onDiscuss={onDiscuss} />
             <NodeSubDAG node={node} run={run} onSelectNode={onSelectNode} />
           </div>
           </section>
@@ -449,40 +452,21 @@ function MetaItem({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** 同一时刻只可能有一个节点级请求在飞。 */
-function NodeChat({ run, node, onDone, visible }: { run: WorkflowRunDetail; node: WorkflowNode; onDone?: () => void; visible: boolean }) {
-  const [draft, setDraft] = useState('');
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-  const [includeNext, setIncludeNext] = useState(false);
-  const [stopping, setStopping] = useState(false);
-  const state = useApiResource(() => nodeMessageStatus(run.id, node.id), null);
-  useLiveRefresh(visible && state.source === 'live', state.reload, {runId: run.id, refreshIntervalMs: 700});
-  const busy = pending || state.data?.pending;
-  const capabilities = state.data?.capabilities;
-  const canSend = !!capabilities && capabilities.mode !== 'unavailable';
-  const messages = (run.nodeConversations[node.id] ?? []).filter((m) => m.role === 'user' || m.role === 'agent');
-  return <section aria-label="节点对话" className="space-y-2 rounded-lg border border-line p-3 text-xs">
-    <h3 className="font-semibold">节点对话 · {node.title}</h3>
-    <SessionControls surface="node" value={capabilities} requesting={stopping} onStop={async () => {
-      setStopping(true);
-      try { await stopNodeMessage(run.id, node.id, state.data?.agentId, capabilities?.stopTurnId); } catch (failure) { setError((failure as Error).message); }
-      finally { setStopping(false); state.reload(); onDone?.(); }
-    }} />
-    {messages.slice(-24).map((m) => <div key={m.id}><b>{m.role === 'user' ? '你' : '节点回复'}：</b>{m.role==='user'?<p className="whitespace-pre-wrap">{m.text}</p>:<AgentReply text={m.text}/>}</div>)}
-    <form className="flex items-end gap-2" onSubmit={async (e) => {
-      e.preventDefault(); if (!canSend || busy || !draft.trim()) return;
-      setPending(true); setError('');
-      try { await sendNodeMessage(run.id, node.id, draft.trim(), includeNext && capabilities.nextExecutionNote); setDraft(''); setIncludeNext(false); state.reload(); onDone?.(); }
-      catch (failure) { setError((failure as Error).message); } finally { setPending(false); }
-    }}>
-      <textarea aria-label="节点消息" rows={2} maxLength={8000} className="min-w-0 flex-1 rounded border border-line p-2"
-        placeholder="就这个节点提问…" value={draft} onChange={(e) => setDraft(e.target.value)} />
-      <Button size="sm" type="submit" disabled={!canSend || busy || !draft.trim()}>{busy ? '等待回复…' : '发送'}</Button>
-    </form>
-    {capabilities?.nextExecutionNote && <label className="inline-flex items-center gap-1 text-muted">
-      <input type="checkbox" checked={includeNext} disabled={Boolean(busy)} onChange={(e) => setIncludeNext(e.target.checked)} />给下次执行留补充要求（不影响当前执行）
-    </label>}{error && <p role="alert" className="text-danger">{error}</p>}
+function TaskDiscussion({ run, node, onDiscuss }: {
+  run: WorkflowRunDetail; node: WorkflowNode; onDiscuss?: (id: string) => void;
+}) {
+  const role = taskRole(run.meetingTeam, node);
+  const messages = (run.nodeConversations[node.id] ?? []).filter(m => m.role === "user" || m.role === "agent");
+  return <section aria-label="任务协作" className="space-y-2 rounded-lg border border-line p-3 text-xs">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-muted">{role && <strong className="mr-2 text-ink" data-meeting-role-id={node.meetingRoleId}>{role} · {node.modelSlot ?? node.agent}</strong>}任务调整统一交给 PM。</p>
+      {onDiscuss && <Button data-discuss-with-pm="" size="sm" variant="secondary" onClick={() => onDiscuss(node.id)}>与 PM 讨论此任务</Button>}
+    </div>
+    {messages.length > 0 && <details><summary className="cursor-pointer">历史留言 · 只读（{messages.length}）</summary>
+      {messages.map(m => <div className="mt-2" key={m.id}><b>{m.role === "user" ? "你" : "节点回复"}：</b>
+        {m.role === "user" ? <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</p> : <AgentReply text={m.text} />}
+      </div>)}
+    </details>}
   </section>;
 }
 

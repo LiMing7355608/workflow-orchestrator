@@ -81,8 +81,20 @@ export interface PlanFailure {
   issues?: PlanIssue[];
 }
 
+/** A meeting perspective is not an Agent credential, model, tool grant, or session. */
+export interface MeetingRole {
+  roleId: string;
+  meetingId: string;
+  name: string;
+  positioning?: string;
+  responsibility: string;
+  /** Copied once at handoff. Never included in the public run projection. */
+  prompt?: string;
+}
+
 /** 一次编排的持久事实。 */
 export interface RunFacts {
+  meetingTeam?: MeetingRole[];
   id: string;
   title: string;
   summary: string;
@@ -232,6 +244,7 @@ export interface ModelGrants { implement: ModelGrant[]; review: ModelGrant[] }
 export interface NodeFacts {
   /** Role-scoped key into the run's immutable model grant table. */
   modelSlot?: string;
+  meetingRoleId?: string;
   publication?: {commit: string; fingerprint: string; prepared?: PublicationIntent};
   id: string;
   type: NodeType;
@@ -725,6 +738,7 @@ export interface RunView {
 
 export interface NodeView {
   modelSlot?: string;
+  meetingRoleId?: string;
   pendingPublication?: string;
   reviewVerdict?: ReviewVerdict;
   id: string;
@@ -861,6 +875,7 @@ export interface ConversationOutput {
 }
 
 export interface RunDetailView extends RunView {
+  meetingTeam?: Omit<MeetingRole, 'prompt'>[];
   modelGrants?: ModelGrants;
   iteration?: RunFacts['iteration'];
   nodes: NodeView[];

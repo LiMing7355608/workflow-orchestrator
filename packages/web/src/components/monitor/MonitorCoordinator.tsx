@@ -80,8 +80,8 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
                 <span className="monitor-task-description">
                   <strong title={task.title}>{task.title}</strong>
                   <span className="monitor-task-meta">
-                    <span className="monitor-task-owner" title={[task.type, task.agentLabel, modelSummary(task)].filter(Boolean).join(' · ')}>
-                      {task.type} · {task.node?.modelSlot ?? task.agentLabel} {modelSummary(task)}
+                    <span className="monitor-task-owner" title={[task.roleLabel, task.type, task.agentLabel, modelSummary(task)].filter(Boolean).join(' · ')}>
+                      {task.roleLabel && <span data-meeting-role-id={task.roleId}>{task.roleLabel} · </span>}{task.type} · {task.modelSlot ?? task.node?.modelSlot ?? task.agentLabel} {modelSummary(task)}
                     </span>
                     {names.length > 0 && <span className="monitor-task-dependencies" title={'依赖 ' + names.join('、')}>
                       <GitBranch aria-hidden="true" /><span>前置 {names.length}</span>
