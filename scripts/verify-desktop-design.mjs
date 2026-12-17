@@ -388,6 +388,9 @@ try {
     await authorize('implement','实现','fixture/local-implement');
     await until(() => has('[data-grant-slot=I1]'), '实现授权未落到 I1');
     assert(!await clickNamed('开始拆解'), '缺少审查授权时不应启动拆解');
+    // The editor focuses the next role in an animation frame. Wait for that
+    // real keyboard handoff before opening its model picker via DevTools.
+    await until(() => evaluate('document.activeElement?.getAttribute("aria-label") === "审查 CLI"'), '审查角色未接到焦点');
     await authorize('review','审查','fixture/local-review');
     await until(() => has('[data-grant-slot=R1]'), '审查授权未落到 R1');
     if (process.env.WORKFLOW_PM_ONLY_SCREENSHOT) {
