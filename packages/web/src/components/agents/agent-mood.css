@@ -3,12 +3,12 @@
   vertical-align:middle; color:var(--color-ink); transform-origin:50% 70%;
 }
 @media (prefers-reduced-motion:no-preference) {
-  .agent-mood[data-mood=running] { animation:agent-greet 480ms ease-out 1; }
+  .agent-mood[data-mood=running]:not([data-lop-companion]) { animation:agent-greet 480ms ease-out 1; }
   .agent-mood[data-mood=running] .agent-mood-eyes {
     transform-box:fill-box; transform-origin:center; animation:agent-blink 540ms ease-in-out 1;
   }
-  .agent-mood[data-arrival=completed][data-mood=completed] { animation:agent-nod 460ms ease-in-out 1; }
-  .agent-mood[data-arrival=waiting][data-mood=waiting] { animation:agent-listen 600ms ease-in-out 1; }
+  .agent-mood[data-arrival=completed][data-mood=completed]:not([data-lop-companion]) { animation:agent-nod 460ms ease-in-out 1; }
+  .agent-mood[data-arrival=waiting][data-mood=waiting]:not([data-lop-companion]) { animation:agent-listen 600ms ease-in-out 1; }
   @keyframes agent-nod {
     0%,100% { transform:none; }
     26% { transform:translateY(1px) scale(1.04,.9); }
@@ -29,7 +29,7 @@
 
 :is(.monitor-status, .meeting-now) .agent-mood[data-mood=running] { color: currentColor; }
 @media (prefers-reduced-motion: no-preference) {
-  :is(.monitor-status, .meeting-now) .agent-mood[data-mood=running] {
+  :is(.monitor-status, .meeting-now) .agent-mood[data-mood=running]:not([data-lop-companion]) {
     animation: lop-working 1.8s ease-in-out infinite;
   }
   :is(.monitor-status, .meeting-now) .agent-mood[data-mood=running] .lop-paws ellipse {
@@ -48,3 +48,6 @@
   }
   @keyframes lop-typing { to { transform: translateY(-2px); } }
 }
+
+/* Companion body has fixed geometry in the dock, progress and loading surfaces. */
+svg.agent-mood[data-lop-companion] { animation:none; transform:none; translate:none; rotate:none; scale:none; }

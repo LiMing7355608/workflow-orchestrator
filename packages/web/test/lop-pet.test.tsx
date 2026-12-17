@@ -1,3 +1,4 @@
+import { AgentMood } from '../src/components/agents/AgentMood';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StaticRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
@@ -124,4 +125,14 @@ describe('Lop 工作提醒', () => {
     expect(failureNotices([{...run,recoveryIssue:{kind:'inconsistent-completion',eventNumber:3}}], [call])).toEqual([]);
     expect(failureNotices([run],[{...call,finishedAt:'bad'}])).toEqual([]);
   });
+});
+
+it('keeps the same round companion outline through every expression', () => {
+  const poses = (['idle','running','waiting','pending','interrupted','failed','completed'] as const)
+    .map(state => renderToStaticMarkup(<AgentMood state={state} companion />));
+  expect(poses.every(markup => markup.includes('viewBox="0 -2 28 28"'))).toBe(true);
+  const paths = poses.map(markup => markup.match(/data-lop-outline="true" d="([^"]+)"/)?.[1]);
+  expect(paths[0]).toBeTruthy();
+  expect(new Set(paths).size).toBe(1);
+  expect(poses[4]).toContain('<circle cx="10" cy="12.2"');
 });

@@ -8,7 +8,7 @@
 .lop-pet :is(button,a):focus-visible { outline:2px solid var(--color-accent); outline-offset:2px; }
 .lop-pet [data-lop-trigger] {
   display:grid; place-items:center; position:relative; pointer-events:auto;
-  width:var(--lop-size); height:var(--lop-size); border-radius:50%; color:#233c5d;
+  inline-size:var(--lop-size); block-size:var(--lop-size); min-inline-size:var(--lop-size); aspect-ratio:1; border-radius:50%; color:#233c5d;
   isolation:isolate;
 }
 .lop-pet [data-lop-trigger]::before {
@@ -29,19 +29,19 @@
 .lop-pet .lop-paws { fill:var(--lop-paper); }
 .lop-pet .lop-paws ellipse { transform-box:fill-box; transform-origin:center; }
 .lop-pet [data-mood=idle] .lop-paws { opacity:0; }
-.lop-pet [data-mood=running] { --lop-paper:#eef6ff; rotate:4deg; }
-.lop-pet [data-mood=completed] { --lop-paper:#effaf5; color:#235646; rotate:-3deg; }
+.lop-pet [data-mood=running] { --lop-paper:#eef6ff; }
+.lop-pet [data-mood=completed] { --lop-paper:#effaf5; color:#235646; }
 .lop-pet [data-mood=completed] .lop-paws ellipse:first-child { translate:-.9px -1.4px; }
 .lop-pet [data-mood=completed] .lop-paws ellipse:last-child { translate:.9px -1.4px; }
 .lop-pet [data-mood=running] .lop-gaze { translate:.7px 0; }
-.lop-pet [data-mood=waiting] { --lop-paper:#fff9eb; color:#6e4c24; rotate:-7deg; }
+.lop-pet [data-mood=waiting] { --lop-paper:#fff9eb; color:#6e4c24; }
 .lop-pet [data-mood=waiting] .lop-paws ellipse:first-child { translate:2.6px -.4px; }
 .lop-pet [data-mood=waiting] .lop-paws ellipse:last-child { translate:-2.6px -.4px; }
-.lop-pet [data-mood=failed] { --lop-paper:#fff4f4; color:#673d54; rotate:-3deg; }
+.lop-pet [data-mood=failed] { --lop-paper:#fff4f4; color:#673d54; }
 .lop-pet [data-mood=failed] .lop-gaze { translate:0 .4px; }
 .lop-pet [data-mood=failed] .lop-paws ellipse:first-child { translate:-1.5px -2.6px; }
 .lop-pet [data-mood=failed] .lop-paws ellipse:last-child { translate:1.5px -2.6px; }
-.lop-pet [data-mood=interrupted] { --lop-paper:#f1f4f9; color:#4a5870; scale:1.03 .9; translate:0 1px; }
+.lop-pet [data-mood=interrupted] { --lop-paper:#f1f4f9; color:#4a5870; }
 .lop-pet [data-mood=pending] { --lop-paper:#f6f1ff; color:#51456d; }
 .lop-pet [data-lop-trigger]:is(:hover,:focus-visible,[aria-expanded=true]) [data-mood=idle] .lop-paws { opacity:1; }
 .lop-pet [data-lop-trigger][aria-expanded=true] .lop-gaze { translate:-.65px -.9px; }
@@ -96,7 +96,7 @@
 body:has(dialog[open],[aria-modal=true]:not([hidden]),.studio-toast,.workflow-canvas[data-fullscreen=true]) .lop-pet { display:none; }
 body:has(input:focus,textarea:focus,select:focus,[contenteditable=true]:focus) .lop-whisper { display:none; }
 @media (max-width:46rem),(max-height:34rem) {
-  .lop-pet { --lop-gap:.6rem; --lop-size:2.1rem; }
+  .lop-pet { --lop-gap:.6rem; }
   .lop-pet [data-lop-trigger] b { min-width:.94rem; height:.94rem; font-size:.625rem; border-width:1px; }
   .lop-whisper { display:none; }
 }
@@ -106,8 +106,8 @@ body:has(input:focus,textarea:focus,select:focus,[contenteditable=true]:focus) .
   }
   /* Keep the reminder solid while moving across the resize divider. */
   .lop-pet [data-lop-panel] { animation-name:lop-sheet-in; }
-  @keyframes lop-sheet-in { from { transform:translateY(4px) scale(.96); } }
-  /* Separate body, eyelids and gaze so a blink can't interrupt a status gesture. */
+  @keyframes lop-sheet-in { from { transform:translateY(4px); } }
+  /* Blink and gesture on face details; the body and hit target stay still. */
   .lop-pet .agent-mood-eyes { transform-box:fill-box; transform-origin:center; }
   .lop-pet [data-lop-trigger]:is(:hover,:focus-visible) .lop-gaze {
     transform-box:fill-box; transform-origin:center; animation:agent-blink .42s ease-in-out;
@@ -115,11 +115,9 @@ body:has(input:focus,textarea:focus,select:focus,[contenteditable=true]:focus) .
   /* Animate only the character, never the hit target, focus ring or counter. */
   .lop-pet [data-lop-trigger][aria-expanded=true] { animation:lop-present .48s ease-out; }
   @keyframes lop-present { 34% { color:var(--color-accent); } }
-  .lop-pet .agent-mood { transition:translate .2s ease,rotate .25s ease,scale .15s ease; }
   .lop-pet .lop-gaze { transition:translate .18s ease; }
   .lop-pet .lop-paws { transition:opacity .14s ease; }
   .lop-pet .lop-paws ellipse { transition:translate .2s ease; }
-  .lop-pet [data-lop-trigger]:is(:hover,:focus-visible) [data-mood=idle] { rotate:-6deg; translate:0 -2px; }
   .lop-pet [data-lop-trigger]:is(:hover,:focus-visible) [data-mood=idle] .lop-paws ellipse:first-child {
     animation:lop-wave .84s ease-in-out;
   }
@@ -127,13 +125,9 @@ body:has(input:focus,textarea:focus,select:focus,[contenteditable=true]:focus) .
     22%,56% { transform:translate(-4.7px,-5px) rotate(66deg); }
     39%,73% { transform:translate(-3px,-5.7px) rotate(115deg); }
   }
-  .lop-pet [data-lop-trigger][aria-expanded=true] .agent-mood { rotate:-8deg; translate:0 -2px; }
-  .lop-pet [data-lop-trigger][aria-expanded=true]:has(b) .agent-mood { translate:none; }
-  .lop-pet [data-lop-trigger]:active .agent-mood { scale:1.04 .9; }
   .lop-pet [data-mood=idle] .agent-mood-eyes { animation:lop-calm-blink 11s ease-in-out infinite; }
   /* A small working rhythm is decorative, not a fake continuation of progress.
      Stagger paw taps within a quiet cycle instead of bobbing on every event. */
-  .lop-pet [data-lop-trigger] [data-mood=running] { animation:lop-focus 3.8s ease-in-out infinite; }
   .lop-pet [data-lop-trigger] [data-mood=running] .agent-mood-eyes { animation:lop-scan 3.8s ease-in-out infinite; }
   .lop-pet [data-mood=running] .lop-paws ellipse { animation:lop-tap 3.8s ease-in-out infinite; }
   .lop-pet [data-mood=running] .lop-paws ellipse:last-child { animation-delay:.21s; }
@@ -141,11 +135,11 @@ body:has(input:focus,textarea:focus,select:focus,[contenteditable=true]:focus) .
     0%,12%,26%,39%,100% { transform:none; }
     19%,33% { transform:translateY(-1.9px) rotate(-6deg); }
   }
-  .lop-pet:has(.lop-whisper[data-notice=waiting]:not(:empty)) [data-mood=waiting] {
-    animation:agent-listen .68s ease-in-out;
+  .lop-pet:has(.lop-whisper[data-notice=waiting]:not(:empty)) [data-mood=waiting] .lop-gaze {
+    animation:lop-inspect .82s ease-in-out;
   }
-  .lop-pet [data-arrival=failed][data-mood=failed],
-  .lop-pet:has(.lop-whisper[data-notice=failed]:not(:empty)) [data-mood=failed] {
+  .lop-pet [data-arrival=failed][data-mood=failed] .lop-gaze,
+  .lop-pet:has(.lop-whisper[data-notice=failed]:not(:empty)) [data-mood=failed] .lop-gaze {
     animation:lop-inspect .82s ease-in-out;
   }
   @keyframes lop-receive { from { opacity:0; transform:translateY(4px) scale(.96); } }
@@ -181,21 +175,15 @@ body:has(input:focus,textarea:focus,select:focus,[contenteditable=true]:focus) .
   @keyframes lop-oh {
     30%,55% { transform:scale(1.22,1.45); }
   }
-  @keyframes lop-focus {
-    0%,44%,80%,100% { transform:none; }
-    21% { transform:translateY(-1px) rotate(-3deg); }
-    33% { transform:translateY(.4px) scale(1.02,.97); }
-    65% { transform:translateY(-1.1px); }
-  }
   @keyframes lop-scan {
     0%,52%,77%,83%,100% { transform:none; }
     20%,36% { transform:translateX(.62px); }
     80% { transform:scaleY(.14); }
   }
   @keyframes lop-inspect {
-    18% { transform:translateY(-2.5px) scale(.96,1.06); }
-    39% { transform:scale(1.05,.94); }
-    62%,78% { transform:rotate(-9deg); }
+    18% { transform:translate(.8px,-.55px); }
+    39% { transform:translate(-.8px,.4px); }
+    62%,78% { transform:translate(.45px,.3px); }
   }
 }
 @media (forced-colors:active) {

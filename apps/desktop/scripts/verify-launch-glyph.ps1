@@ -33,6 +33,12 @@ function SignatureHash($bitmap, $size) {
     $mark = $bitmap.Clone($bounds, $bitmap.PixelFormat)
     try { Fingerprint $mark } finally { $mark.Dispose() }
 }
+# The center crown sits above both eyes and away from sparks, side rails and text.
+function CrownHash($bitmap, $size) {
+    $bounds = [Drawing.Rectangle]::new([int]($size * .81), [int]($size * .065), [int]($size * .38), [int]($size * .31))
+    $crown = $bitmap.Clone($bounds, $bitmap.PixelFormat)
+    try { Fingerprint $crown } finally { $crown.Dispose() }
+}
 function HasInk($bitmap, $size, $right) {
     # Sample inside the first or last letter, not just its white wallpaper halo.
     $left = if ($right) { [int](1.78 * $size) } else { [int](.16 * $size) }
@@ -71,6 +77,7 @@ foreach ($size in 128, 160, 192, 224, 256, 320) {
         $draw.Invoke($form, @([double]0, $false))
         $rest = Fingerprint $bitmap
         $complete = SignatureHash $bitmap $size
+        $fixedCrown = CrownHash $bitmap $size
         $times = @(0..58 | ForEach-Object { $_ * 1000.0 / 60 }) + @(930, 1790, 2999, 3000, 3070, 3200, 4410)
         foreach ($ms in $times) {
             $draw.Invoke($form, @([double]$ms, $true))
@@ -80,6 +87,7 @@ foreach ($size in 128, 160, 192, 224, 256, 320) {
                     Check ($bitmap.GetPixel($x, $y).A -eq 0) "$size px / $ms ms 出现不透明底板"
                 }
             }
+            Check ((CrownHash $bitmap $size) -eq $fixedCrown) "Lop 轮廓在 $ms ms 变形或位移"
             if ($ms -eq 0) {
                 Check ((HasInk $bitmap $size $false) -and (HasInk $bitmap $size $true)) "$size px 首帧缺少完整名称"
                 $draft = SignatureHash $bitmap $size

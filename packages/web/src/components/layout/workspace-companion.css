@@ -1,6 +1,6 @@
 dialog.dot-guide {
-  position:fixed; inset:0; margin:auto; padding:0; width:min(50rem,94vw);
-  height:min(35rem,calc(100dvh - 6rem)); max-height:calc(100dvh - 6rem); overflow:hidden;
+  position:fixed; inset:0; margin:auto; padding:0; width:min(53rem,94vw);
+  height:min(37rem,calc(100dvh - 6rem)); max-height:calc(100dvh - 6rem); overflow:hidden;
   background:white; color:var(--color-ink); border:1px solid var(--color-line);
   border-radius:1.15rem; box-shadow:0 18px 65px #23345330,0 3px 10px #2334530d;
   font-size:.875rem; font-weight:400; text-align:left; white-space:normal; line-height:1.55;
@@ -14,7 +14,12 @@ dialog.dot-guide {
 .dot-guide-head,.lop-page-title { justify-content:space-between; }
 .dot-guide-head { padding:.75rem 1.15rem .75rem 1.4rem; border-bottom:1px solid var(--color-line); }
 .dot-guide-head h2 { font-size:1rem; font-weight:650; }
-.dot-guide-head .agent-mood { width:1.65rem; height:1.65rem; }
+.lop-guide-heading { display:flex; align-items:center; gap:.72rem; }
+.lop-guide-heading .agent-mood { flex:none; width:2rem; height:2rem; color:#315681; }
+.lop-guide-heading p { font-size:.78rem; color:var(--color-muted); margin-top:.08rem; }
+.lop-index-heading { padding:0 .52rem .55rem; color:#566984; font-size:.75rem; font-weight:600; }
+.lop-page-title .lop-article-label { margin:0 0 .2rem; color:#385f91; font-weight:600; font-size:.75rem; }
+
 .dot-guide-head button { padding:.5rem; border-radius:.6rem; }
 .lop-reader { display:grid; grid-template-columns:11.5rem minmax(0,1fr); flex:1; min-height:0; }
 .lop-index,.lop-page { overflow:auto; overscroll-behavior:contain; }
@@ -72,7 +77,7 @@ dialog.dot-guide {
   .dot-guide-head { padding:.45rem .8rem .45rem 1rem; }
   .lop-reader { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
   .lop-index { padding:.6rem 1rem; border-right:0; }
-  .lop-index [role=tablist] { display:none; }
+  .lop-index [role=tablist],.lop-index-heading { display:none; }
   .lop-index select { display:block; padding:.35rem .5rem; width:100%; background:white; border:1px solid #d4dfef; border-radius:.45rem; }
   .lop-page { padding:.9rem 1rem; }
   .lop-page-title h3 { font-size:1.05rem; }
@@ -98,7 +103,7 @@ dialog.dot-guide {
   .dot-guide-head { position:relative; }
   .lop-page:not([hidden]) { animation:lop-topic-in .16s ease-out; }
   @keyframes lop-dock-in {
-    from { opacity:0; transform:translateY(7px) scale(.975); }
+    from { opacity:0; transform:translateY(5px); }
   }
   @keyframes lop-signal {
     0% { opacity:0; transform:scaleX(.08); }

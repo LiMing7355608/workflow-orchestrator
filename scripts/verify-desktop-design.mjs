@@ -481,6 +481,60 @@ try {
     })()`);
     assert(reduced.prefersReduced && reduced.durations.split(',').every(seconds=>Number.parseFloat(seconds)<=.001), 'reduced motion kept a visible transition: '+reduced.durations);
     assert(Math.abs(reduced.ratio-.6)<.003,'reduced motion introduced a stale visual endpoint');
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+    const dockSelector='[data-lop-dock] [data-lop-trigger]';
+    const inspectDock = async () => {
+      await until(()=>has(dockSelector+' [data-lop-outline]'),'fixed-size dock Lop missing');
+      return evaluate(`(() => {
+        const button=document.querySelector(${JSON.stringify(dockSelector)});
+        const face=button.querySelector('svg.agent-mood');
+        const body=face.querySelector('[data-lop-outline]');
+        const state=face.getAttribute('data-mood');
+        const expanded=button.getAttribute('aria-expanded');
+        const arrival=face.getAttribute('data-arrival');
+        const bounds=el=>{const b=el.getBoundingClientRect();return [b.width,b.height]};
+        const before={button:bounds(button), face:bounds(face), body:bounds(body)};
+        const poses=[];
+        for (const mood of ['idle','running','waiting','interrupted','failed','completed']) {
+          face.setAttribute('data-mood',mood);
+          face.setAttribute('data-arrival',mood);
+          button.setAttribute('aria-expanded','true');
+          const style=getComputedStyle(face);
+          poses.push({mood,transform:style.transform,rotate:style.rotate,scale:style.scale,animated:face.getAnimations().length,
+            button:bounds(button),face:bounds(face),body:bounds(body)});
+        }
+        if(expanded!==null)button.setAttribute('aria-expanded',expanded);else button.removeAttribute('aria-expanded');
+        if(arrival!==null)face.setAttribute('data-arrival',arrival);else face.removeAttribute('data-arrival');
+        if(state!==null)face.setAttribute('data-mood',state);
+        return {before,poses};
+      })()`);
+    };
+    const initialDock=await inspectDock();
+    await viewport(920,500);
+    const compactDock=await inspectDock();
+    const near=(a,b)=>a.every((x,i)=>Math.abs(x-b[i])<.3);
+    for (const {before,poses} of [initialDock,compactDock]) {
+      assert(near(before.button,initialDock.before.button));
+      assert(near(before.face,initialDock.before.face));
+      assert(poses.every(p=>p.transform==='none'&&p.scale==='none'&&p.rotate==='none'&&p.animated===0
+        &&near(p.button,before.button)&&near(p.face,before.face)&&near(p.body,before.body)),JSON.stringify(poses));
+    }
+    console.log('DESKTOP_LOP_FIXED_BODY_OK same outline and dock size in six states, normal and short windows');
+    await viewport(1280,840);
+    assert(await click(dockSelector));
+    const guideButton='[data-lop-panel] [data-lop-jump=guide]';
+    await until(()=>has(guideButton),'Lop did not show the handbook action');
+    assert(await click(guideButton));
+    const handbook='dialog[data-dot-guide][open]';
+    await until(()=>has(handbook+' [data-guide-topic=meeting]'),'meeting-to-PM handbook topic missing');
+    assert(await click(handbook+' [data-guide-topic=meeting]'));
+    await until(()=>has(handbook+' [role=tabpanel]:not([hidden]) [data-guide-jump=meeting]'),'meeting chapter missing its shortcut');
+    assert(await click(handbook+' [data-guide-topic=preview]'));
+    const previewLink=handbook+' [role=tabpanel]:not([hidden]) [data-guide-jump=preview]';
+    await until(()=>has(previewLink),'preview chapter missing its shortcut');
+    assert(await click(previewLink));
+    await until(()=>evaluate('location.pathname==="/preview"'),'handbook opened the wrong preview route');
+    console.log('DESKTOP_LOP_HANDBOOK_OK meeting-to-PM and real preview routes');
     assert(await noOverflow());
     assert.deepEqual(errors,[]);
     await cdp('Page.close');
