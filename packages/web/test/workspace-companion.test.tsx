@@ -108,21 +108,27 @@ describe('workspace companion', () => {
     expect(guide(held)).toMatch(/data-guide-topic="verify"[^>]*aria-selected="true"/);
     expect(guide(running)).not.toContain('data-contextual=');
   });
-  it('centers the eyes and distinguishes attention from a paused, resting face', () => {
-    const alert = render('live', []);
-    expect(alert).toContain('data-mood="waiting"');
-    expect(alert).toContain('cx="10" cy="11.7"');
-    expect(alert).toContain('cx="18" cy="11.7"');
-    expect(alert).toContain('cx="14" cy="15"');
-    expect(render('offline')).not.toContain('cx="14" cy="15"');
+  it('distinguishes the listening face from an offline resting face', () => {
+    const alert = render('live', []).match(/<svg[^>]*data-mood="waiting".*?<\/svg>/)?.[0];
+    expect(alert).toContain('cx="10" cy="11.55"');
+    expect(alert).toContain('cx="18" cy="11.15"');
+    expect(alert).toMatch(/<circle class="lop-mouth" cx="14"/);
+    const offline = render('offline').match(/<svg[^>]*data-mood="offline".*?<\/svg>/)?.[0];
+    expect(offline).toContain('class="lop-mouth"');
+    expect(offline).not.toMatch(/<circle class="lop-mouth"/);
   });
   it('keeps every Lop face browless while retaining its eyes and mouth', () => {
-    for (const state of ['idle', 'running', 'completed', 'waiting', 'failed', 'pending', 'interrupted'] as const) {
+    for (const state of ['idle', 'queued', 'running', 'parallel', 'reviewing', 'checking', 'waiting', 'pending', 'completed', 'retrying', 'interrupted', 'offline', 'failed', 'skipped'] as const) {
       const face = renderToStaticMarkup(<AgentMood state={state} companion />);
       const eyes = face.match(/<g class="agent-mood-eyes">.*?<\/g>(?:<\/g>)?/);
       expect(eyes, state).not.toBeNull();
-      // Only the outline and mouth may remain outside the eye group.
-      expect(face.replace(eyes![0], '').match(/<(?:path|circle)\b/g), state).toHaveLength(2);
+      // Outside the eye group, allow the outline, the mouth, and an explicit accent below eye level.
+      const cheeks = face.match(/<g class="lop-cheeks".*?<\/g>/)?.[0] ?? '';
+      if (cheeks) {
+        expect(state).toBe('completed');
+        expect(cheeks).toContain('14.4');
+      }
+      expect(face.replace(eyes![0], '').replace(cheeks, '').match(/<(?:path|circle)\b/g), state).toHaveLength(2);
       if (state === 'running' || state === 'failed') {
         expect(eyes![0]).toContain('class="lop-gaze"');
         expect(eyes![0].match(/<circle /g)).toHaveLength(2);

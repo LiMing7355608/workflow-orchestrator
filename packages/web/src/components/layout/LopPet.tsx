@@ -82,6 +82,8 @@ export type LopRunContext = {
   onOpen: () => void;
 };
 
+type PetMood = React.ComponentProps<typeof AgentMood>['state'];
+
 const runHeadings = {
   running: '本次运行中', paused: '本次已暂停', draft: '任务草案',
   completed: '本次已完成', failed: '本次运行失败', waiting_for_boss: '等待你确认',
@@ -89,13 +91,37 @@ const runHeadings = {
 
 // A workflow may be running while one branch awaits approval. Count nodes,
 // not providers or CLI processes, and never infer activity from a stale snapshot.
-export function collaborationSummary(run: LopRunContext['run']) {
+function runActivity(run: LopRunContext['run']) {
+  const active: WorkflowNode[] = [];
+  let waiting = 0;
+  if (run.status === 'running' && !run.recoveryIssue) {
+    for (const node of run.nodes ?? []) {
+      if (node.status === 'running') active.push(node);
+      if (node.status === 'waiting_approval') waiting++;
+    }
+  }
+  return { active, waiting };
+}
+
+function activityMood({ active, waiting }: ReturnType<typeof runActivity>): PetMood {
+  if (active.length > 1) return 'parallel';
+  const node = active[0];
+  if (node && node.attempts > 1) return 'retrying';
+  if (node?.type === 'review') return 'reviewing';
+  if (!node && waiting) return 'waiting';
+  return 'running';
+}
+
+export function collaborationSummary(run: LopRunContext['run'], activity = runActivity(run)) {
   if (run.recoveryIssue) return { heading: '恢复待核验', detail: '先核对运行记录，暂不重跑。' };
   const heading = runHeadings[run.status];
   if (run.status !== 'running' || !run.nodes) return { heading, detail: run.title };
-  const active = run.nodes.filter(node => node.status === 'running');
-  const waiting = run.nodes.filter(node => node.status === 'waiting_approval').length;
-  const count = active.length > 1 ? active.length + ' 个任务并行中' : heading;
+  const { active, waiting } = activity;
+  const pose = activityMood(activity);
+  const count = pose === 'parallel' ? active.length + ' 个任务并行中'
+    : pose === 'reviewing' ? '正在审查'
+    : pose === 'retrying' ? '任务正在重试'
+    : pose === 'waiting' ? '等待你确认' : heading;
   const detail = active.slice(0, 2).map(node => node.title).join('、');
   return {
     heading: waiting ? count + ' · ' + waiting + ' 项待审批' : count,
@@ -107,7 +133,7 @@ type PetProps = {
   trigger: React.RefObject<HTMLButtonElement>;
   guideId: string;
   onGuide: () => void;
-  mood: React.ComponentProps<typeof AgentMood>['state'];
+  mood: PetMood;
   status: string;
   current?: LopRunContext;
   active: WorkflowRunSummary[];
@@ -169,9 +195,12 @@ export function LopPet({ trigger, guideId, onGuide, mood, status, current, activ
 
   const fresh = pending.find(entry => entry.id === arrival);
   const notice = first?.key === arrival && first ? first.label : fresh ? inboxLabels[fresh.kind] + ' · ' + fresh.title : '';
-  // An unrelated older failure retains its badge, but cannot stop the visible running pose.
-  const face = runId || mood === 'running' ? mood : first ? 'failed' : mood;
-  const context = live && current ? collaborationSummary(current.run) : undefined;
+  const activity = live && current ? runActivity(current.run) : undefined;
+  // Past failures keep their badge; neither a failure elsewhere nor a paused
+  // catalogue check can replace a pose driven by the visible live run.
+  const face = activity && mood === 'running' ? activityMood(activity)
+    : runId || mood === 'running' || mood === 'parallel' || !first ? mood : 'failed';
+  const context = current && activity ? collaborationSummary(current.run, activity) : undefined;
   const summary = [first?.label, context?.heading || (!status.includes('待处理') && status), ready && entries.length ? entries.length + ' 项待处理' : ''].filter(Boolean).join('，');
   const close = () => { setExpandedLocation(undefined); trigger.current?.focus(); };
   const target = active.length === 1 ? '/runs/' + encodeURIComponent(active[0]!.id) + '?view=monitor' : '/runs?status=running';

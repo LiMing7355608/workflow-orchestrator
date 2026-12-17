@@ -592,6 +592,63 @@ try {
     browserServer=undefined;
     console.log(liveFullstack?'DESKTOP_FULLSTACK_PREVIEW_OK installed npm+pip, produced Vite assets, real FastAPI request via iframe click, console and stop':
       'DESKTOP_RUN_PREVIEW_LIVE_OK approved pinned ZIP, real iframe pointer interaction, logs, restart and stop at 1160/920px');
+  } else if (process.argv.includes('lop-expression')) {
+    const catalogue=await(await fetch(base+'/api/agents')).json();
+    const agentId=(Array.isArray(catalogue)?catalogue:catalogue.agents??[])[0]?.id;
+    assert(agentId,'isolated mock agent catalogue empty');
+    const names=['架构师','测试员','排队成员','复核成员','跳过成员','失败成员'];
+    const roles=names.map(name=>({agentId,name,responsibility:'视觉核验',prompt:'核验反馈状态'}));
+    const response=await fetch(base+'/api/meetings',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({workspaceRoot:project,title:'Lop 会议表情验收',agenda:'核对状态和固定轮廓',mode:'manual',host:{agentId},roles})});
+    assert(response.ok,await response.clone().text());
+    const room=await response.json(), route='/api/meetings/'+room.id;
+    const call=(lane,i,status,extra={})=>({id:'lop-face-'+i,runId:room.id,runTitle:'Lop 会议表情验收',role:'meeting',
+      lane,agentId,title:lane==='复核成员'?'独立评审':'讨论样例',description:'',startedAt:at,status,
+      ...(status==='running'?{}:{finishedAt:at}),...extra});
+    const turns=[call('主持人',0,'completed',{speakerKind:'host'}),call(names[0],1,'completed'),call(names[1],2,'completed'),
+      call(names[2],3,'running',{queue:{queuedAt:at,reason:'model'}}),call(names[3],4,'running'),
+      call(names[4],5,'interrupted',{skipped:true}),call(names[5],6,'failed')];
+    const source='(()=>{const original=window.fetch;window.fetch=async(...args)=>{const result=await original(...args);'+
+      'if(!result.ok||new URL(String(args[0]),location.href).pathname!=='+JSON.stringify(route)+')return result;'+
+      'const meeting=await result.json();return new Response(JSON.stringify({...meeting,status:"running",turns:'+JSON.stringify(turns)+
+      '}),{headers:{"Content-Type":"application/json"}})}})()';
+    await cdp('Page.addScriptToEvaluateOnNewDocument',{source});
+    const inspect=()=>evaluate('(()=>{const inside=document.querySelector(".meeting-side[aria-label=\\"成员与工作状态\\"]");'+
+      'return [...inside.querySelectorAll(".meeting-member")].map(card=>{const svg=card.querySelector(".agent-mood"), outline=svg?.querySelector(":scope > path"),'+
+      'r=svg?.getBoundingClientRect(), s=svg&&getComputedStyle(svg);return {mood:svg?.dataset.mood,personality:svg?.dataset.lopPersonality,'+
+      'face:[".agent-mood-eyes",".lop-mouth",".lop-cheeks"].map(x=>svg?.querySelector(x)?.outerHTML).join("|"),'+
+      'outline:outline?.getAttribute("d"),viewBox:svg?.getAttribute("viewBox"),geometry:r&&[r.width,r.height],outer:[s?.transform,s?.rotate,s?.scale],'+
+      'outlineTransform:outline&&getComputedStyle(outline).transform,animated:svg?.getAnimations().length,parts:svg?.getAnimations({subtree:true}).length,brows:!!svg?.querySelector("[class*=brow],[data-brow]"),text:card.innerText}})})()');
+    await viewport(1360,850);
+    await cdp('Page.navigate',{url:base+'/meetings/'+room.id+'?tab=roles'});
+    await until(()=>has('.meeting-member .agent-mood[data-mood=queued]'),'meeting roster did not receive queued fixture');
+    const normal=await inspect();
+    assert.equal(normal.length,7);
+    assert.deepEqual(normal.map(x=>x.mood),['completed','completed','completed','queued','reviewing','skipped','failed']);
+    assert.equal(new Set(normal.slice(0,3).map(x=>x.personality)).size,3);
+    assert.equal(new Set(normal.map(x=>x.face)).size,7,'meeting expressions have indistinguishable face geometry');
+    const originalOutline='M14 3Q12.8 1 11 3Q6.6 1.9 6.4 6Q2.2 6.7 3.2 10.9Q.9 14 3.5 17Q4.3 17.2 5.9 19Q8.6 22.9 12 20Q14 18.4 16 20Q19.4 22.9 22.1 19Q23.7 17.2 24.5 17Q27.1 14 24.8 10.9Q25.8 6.7 21.6 6Q21.4 1.9 17 3Q15.2 1 14 3Z';
+    const verifyGeometry=(rows)=>assert(rows.every(x=>x.outline===originalOutline&&x.viewBox==='0 0 28 24'&&
+      x.geometry.every((v,i)=>v>0&&Math.abs(v-normal[0].geometry[i])<.3)&&x.outer.every(v=>v==='none')&&x.outlineTransform==='none'&&!x.animated&&!x.brows),JSON.stringify(rows));
+    verifyGeometry(normal);
+    assert(normal.slice(0,3).every(x=>x.text.includes('已返回')));
+    assert(normal[3].text.includes('等待模型名额')&&normal[4].text.includes('独立评审中')&&normal[5].text.includes('已跳过'));
+    if(process.env.WORKFLOW_LOP_SNAPSHOT) {
+      await evaluate('document.querySelector(".meeting-member")?.scrollIntoView({block:"center",behavior:"instant"})');
+      const image=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+      await writeFile(process.env.WORKFLOW_LOP_SNAPSHOT,Buffer.from(image.data,'base64'));
+    }
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    await viewport(920,620);
+    const reduced=await inspect();
+    verifyGeometry(reduced);
+    assert.deepEqual(reduced.map(x=>x.face),normal.map(x=>x.face),'reduced motion removed facial distinctions');
+    assert(reduced.every(x=>x.parts===0),'reduced motion still plays Lop face animation');
+    assert(await noOverflow(),'compact roster caused whole-page horizontal overflow');
+    await cdp('Page.close');
+    await until(()=>e.exitCode!==null,'isolated desktop did not exit normally');
+    browserServer=undefined;
+    console.log('DESKTOP_LOP_EXPRESSIONS_OK seven cards, three equally returned faces, unchanged silhouette, 1360/920px, reduced motion');
   } else if (process.argv.includes('lop-motion')) {
     const rail='.collaboration-progress[role=progressbar][aria-label="已完成任务"]';
     await viewport(1160,820);

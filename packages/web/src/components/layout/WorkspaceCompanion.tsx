@@ -138,10 +138,12 @@ export function WorkspaceCompanion({ current: override }: { current?: Current })
   const offline = list?.source === 'offline';
   const active = live && list ? list.runs.filter(run => run.status === 'running' && !run.recoveryIssue) : [];
   const pending = live && inbox?.data.ready ? inbox.data.entries.length : 0;
-  const mood = offline ? checking ? 'waiting' : 'interrupted'
-    : current ? current.run.recoveryIssue ? 'interrupted' : !live && list ? 'idle' : moods[current.run.status]
-    : active.length ? 'running' : pending ? 'waiting' : 'idle';
-  const status = offline ? checking ? '检测中…' : '服务离线'
+  const connecting = list?.source === 'checking' || (offline && checking);
+  const mood = connecting ? 'checking' : offline ? 'offline'
+    : list?.source === 'demo' ? 'idle'
+    : current ? current.run.recoveryIssue ? 'checking' : moods[current.run.status]
+    : active.length > 1 ? 'parallel' : active.length ? 'running' : pending ? 'waiting' : 'idle';
+  const status = connecting ? '正在检测本地服务…' : offline ? '服务离线'
     : current ? '' : active.length ? active.length + ' 运行中' : pending ? pending + ' 待处理' : '';
   const close = () => dialog.current?.close();
   async function recheck() {
