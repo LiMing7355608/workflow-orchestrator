@@ -50,7 +50,7 @@ it('PM 选择许可模型 → 审查及审批 → 读取嵌套项目归档 → �
     ]));
     expect(calls[0]).toMatchObject({ agent: 'codex', model: 'qa-pm' });
     expect(calls.filter(x => x.node === 'web' || x.node === 'review')).toEqual([
-      { node: 'web', agent: 'codex', model: 'qa-alt' },
+      { node: 'web', agent: 'opencode', model: 'qa/qa-alt' },
       { node: 'review', agent: 'codex', model: 'qa-review' },
     ]);
     // The selected workspace still contains a namesake draft. Reading the

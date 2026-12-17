@@ -21,7 +21,7 @@ const js = `document.querySelector('button').onclick = () => {
   count.value = String(Number(count.value) + 1);
 };`;
 export const grants = {
-  implement: [{ agentId: 'codex', model: 'qa-web' }, { agentId: 'codex', model: 'qa-alt' }],
+  implement: [{ agentId: 'codex', model: 'qa-web' }, { agentId: 'opencode', model: 'qa/qa-alt' }],
   review: [{ agentId: 'codex', model: 'qa-review' }],
 };
 
@@ -78,7 +78,8 @@ export async function demo(ctx: TestRoot, scenario: 'ready' | 'broken' | 'docs')
   const dag = {
     title,
     nodes: [
-      { id: 'web', type: 'implement', title: '制作签到页', agentId: 'codex', files: Object.keys(files),
+      { id: 'web', type: 'implement', title: '制作签到页', files: Object.keys(files),
+        agentId: scenario === 'ready' ? 'opencode' : 'codex',
         ...(scenario === 'ready' && { modelSlot: 'I2' }),
         deliverables: Object.keys(files).map(path => ({ path })), acceptance: ['页面主标题为新成员见面会'] },
       { id: 'review', type: 'review', title: '核对标题', agentId: 'codex', dependsOn: ['web'],
@@ -105,7 +106,9 @@ export async function demo(ctx: TestRoot, scenario: 'ready' | 'broken' | 'docs')
         answer = source.includes('新成员见面会') ? 'VERDICT: APPROVED' : 'VERDICT: CHANGES_REQUESTED';
       } else throw new Error('意外派发：' + req.nodeId);
       calls.push({ node: req.nodeId, model: req.model, agent: req.agentId });
-      const output = JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: answer } });
+      const output = JSON.stringify(req.agentId === 'opencode'
+        ? { type: 'text', part: { type: 'text', text: answer } }
+        : { type: 'item.completed', item: { type: 'agent_message', text: answer } });
       onChunk(output + '\n');
       return { ok: true, exitCode: 0, output };
     },

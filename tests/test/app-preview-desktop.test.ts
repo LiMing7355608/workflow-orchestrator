@@ -47,7 +47,14 @@ async function connect(url: string) {
     if (response.exceptionDetails) throw new Error(response.exceptionDetails.text);
     return response.result.value;
   };
-  const wait = (expr: string) => until(expr, async () => (await evaluate(expr)) ? true : undefined, 15_000);
+  const wait = (expr: string) => until(expr, async () => {
+    try { return (await evaluate(expr)) ? true : undefined; }
+    catch (error) {
+      // Chromium can destroy the old document between Page.navigate and the first poll.
+      if (error instanceof Error && /context.*destroyed|cannot find context/i.test(error.message)) return;
+      throw error;
+    }
+  }, 15_000);
   async function click(selector: string) {
     const target = 'document.querySelector(' + JSON.stringify(selector) + ')';
     await wait(target + ' && !' + target + '.disabled');
@@ -132,22 +139,35 @@ it.skipIf(!installed)('实装窗口：选记录、确认、签到交互、重启
       await until('签到交互就绪', async () => (await evaluate(`!!document.querySelector('button')?.onclick`, child)) || undefined);
       expect(await evaluate<string>(`document.querySelector('button').click();document.querySelector('output').value`, child)).toBe('1');
       await capture('running');
+      const current = async () => (await fetch(info.url + ready.url)).json() as Promise<{
+        sessionId?: string; state: string; url?: string;
+      }>;
+      const active = await current();
+      expect(active.sessionId).toBeTruthy();
       await open('restart');
-      await wait(`document.querySelector('iframe[data-live-preview]')?.src !== "${first}" &&
-        !!document.querySelector('[data-app-state="running"] iframe[data-live-preview]')`);
+      const second = await until('切换到新会话', async () => {
+        const next = await current();
+        return next.state === 'running' && next.sessionId !== active.sessionId ? next.url : undefined;
+      });
+      await wait(`document.querySelector('[data-app-state="running"] iframe[data-live-preview]')?.src === "${second}"`);
       await click('[data-preview-action="stop"]');
       await wait(`!!document.querySelector('[data-app-state="stopped"]') && !document.querySelector('iframe[data-live-preview]')`);
+      await click('a[data-preview-files]');
+      await click('[data-delivery-item] > summary');
+      await click('[data-delivery-item][open] [data-delivery-jump="workbench"]');
+      await click('[data-artifact-path="checkin.js"]');
+      await wait(`document.querySelector('[data-artifact-state="ready"]')?.textContent.includes("count.value")`);
       await select(broken.id);
       await open('start');
       await wait(`!!document.querySelector('[data-app-state="failed"] [data-preview-action="repair"]')`);
       await click('[data-preview-action="repair"]');
       await wait(`document.querySelector('[data-repair-dialog] textarea')?.value.includes("${broken.receipt.commit}")`);
+      await capture('repair');
       await call('Page.navigate', { url: base + '/runs/' + ready.id + '?view=plan' });
       await click('[data-assignment-slot="I2"] > summary');
       await click('[data-assignment-slot="R1"] > summary');
       await wait(`document.querySelector('[data-assignment-slot="I2"]')?.textContent.includes("qa-alt") &&
         document.querySelector('[data-assignment-slot="R1"]')?.textContent.includes("qa-review")`);
-      await capture('grants');
       await call('Page.navigate', { url: base + '/new' });
       await click('[aria-label="模型分配方式"] button:last-child');
       await wait(`!!document.querySelector('[data-model-grant-editor]')`);
