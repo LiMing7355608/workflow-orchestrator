@@ -43,3 +43,10 @@
 @container (min-width:30rem) {
   .meeting-review-stages { grid-template-columns:repeat(4,minmax(0,1fr)); }
 }
+
+.meeting-rehearsal { container-type:inline-size; }
+.meeting-rehearsal-picker { display:grid; align-items:center; gap:6px 12px; }
+@container (min-width:30rem) {
+  .meeting-rehearsal-case { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .meeting-rehearsal-picker { grid-template-columns:auto minmax(0,1fr); }
+}

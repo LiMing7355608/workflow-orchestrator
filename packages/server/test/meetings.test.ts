@@ -172,6 +172,11 @@ it('会议交接校验预览，重启后仍等待人工确认草案，重复请�
     const recovered = await post('start-execution');
     expect(recovered.statusCode).toBe(200);
     expect(recovered.json().id).toBe(runId);
+    expect(ctx.store.snapshot.runs[runId]?.meetingHandoff).toMatchObject({ mode: 'early', hash: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    expect((await ctx.app.inject('/api/runs/' + runId + '/meeting-trace')).json()).toMatchObject({
+      mode: 'early', unavailable: false, meetings: [{ meetingId: id, tasks: [] }],
+    });
+    expect((await get()).decisionRunId).toBeUndefined();
     expect(planned).toHaveLength(1);
     const approve = (revision: string) => ctx!.app.inject({ method: 'POST',
       url: '/api/runs/' + runId + '/plan-review/approve', payload: { revision } });
@@ -402,6 +407,13 @@ it('独立评审往返一次，关键争议只复验受影响任务，完整计�
     const spec = await readFile(join(root, '.workflow-orchestrator', 'runs', run.json().id, 'spec.md'), 'utf8');
     expect(spec).toContain(room.report);
     expect(spec).toContain('加入人工验收补充');
+    expect((await get()).decisionRunId).toBe(run.json().id);
+    expect((await app.inject('/api/runs/' + run.json().id + '/meeting-trace')).json()).toMatchObject({
+      mode: 'formal', unavailable: false, meetings: [{ meetingId: id, current: 'same', round: 1, tasks: [
+        { id: 'T1', artifacts: ['courses.json'], links: [] },
+        { id: 'T2', state: 'ready', acceptance: planFor().tasks[1]!.acceptance, links: [] },
+      ] }],
+    });
     expect(await readFile(join(root, '.workflow-orchestrator', 'runs', run.json().id, 'meeting-handoff.json'), 'utf8')).toContain('courses.json');
     await vi.waitFor(async () => expect((await app.inject('/api/runs/' + run.json().id + '/plan-review')).statusCode).toBe(200),
       { timeout: 8000 });
@@ -484,6 +496,9 @@ it('先落盘有条件计划，裁决后只追踪受影响争议且保留早期�
     expect(trialPrompt).toContain(waiting.report);
     const provenance = join(experiment, '.workflow-orchestrator', 'runs', trialId, 'meeting-handoff.json');
     expect(JSON.parse(await readFile(provenance, 'utf8'))).toMatchObject({ mode: 'trial', meetings: [{ meetingId: waiting.id }] });
+    const trace = async () => (await app.inject('/api/runs/' + trialId + '/meeting-trace')).json();
+    expect(await trace()).toMatchObject({ mode: 'trial', unavailable: false, meetings: [{ meetingId: waiting.id, current: 'same' }] });
+    expect((await read()).decisionRunId).toBeUndefined();
     expect((await post('/discuss')).statusCode).toBe(409);
     await post('/note', { text: '正在查材料，稍后答复。' });
     expect((await post('/discuss')).statusCode).toBe(409);
@@ -498,6 +513,9 @@ it('先落盘有条件计划，裁决后只追踪受影响争议且保留早期�
     expect(called.filter((name) => name === 'WORKFLOW_MEETING_VERIFY_JSON')).toHaveLength(1);
     expect(completed.focusedHistory[0].outcome).toBe('unresolved');
     expect(completed.report).toContain('只用模拟课程');
+    expect(await trace()).toMatchObject({ mode: 'trial', meetings: [{ current: 'changed', round: waiting.round,
+      tasks: [{ id: 'T1' }, { id: 'T2', state: 'conditional' }],
+    }] });
   } finally {
     await ctx?.app.close();
     await rm(root, { recursive: true, force: true });
@@ -761,7 +779,7 @@ it('重新进入页面或重启后可恢复规格，关联会议与其主持决�
     const meeting = await post('/api/meetings', {
       title: '课程表范围评审', agenda: '确认离线展示及筛选验收', workspaceRoot: directory, sourceSpecId: id,
       mode: 'manual', host, roundControl: 'host', rounds: 4,
-      roles: [{ ...host, name: '验收', responsibility: '核对用户流程', prompt: '' }],
+      roles: [{ ...host, name: '验收', responsibility: '核对用户流程', prompt: '只给验收执行者的私有风格' }],
     });
     expect(meeting.statusCode).toBe(201);
     const roomUrl = '/api/meetings/' + meeting.json().id;
@@ -779,10 +797,16 @@ it('重新进入页面或重启后可恢复规格，关联会议与其主持决�
     await vi.waitFor(async () => expect((await read(specUrl)).status).toBe('ready'));
     const ready = await read(specUrl);
     expect(ready.meetings[0]).toMatchObject({ id: room.id, report: room.report });
+    expect(ready.meetings[0].roles).toEqual([{ name: '验收', responsibility: '核对用户流程' }]);
     expect(prompts.some((text) => text.includes('"meetingDecisions":[{') && text.includes('课程表范围评审'))).toBe(true);
     const run = await post('/api/runs', { specId: id, title: '课程表', goal: '交接规格', workspaceRoot: directory, reviewPlan: true });
     expect(run.statusCode).toBe(201);
-    expect((await read(roomUrl)).linkedRunId).toBe(id);
+    expect(run.json().meetingTeam).toEqual([{ roleId: 'M1', meetingId: room.id, name: '验收', responsibility: '核对用户流程' }]);
+    expect(ctx.store.snapshot.runs[id]?.meetingTeam?.[0]?.prompt).toBe('只给验收执行者的私有风格');
+    expect(await read(roomUrl)).toMatchObject({ linkedRunId: id, decisionRunId: id });
+    expect(await read('/api/runs/' + id + '/meeting-trace')).toMatchObject({
+      mode: 'interview', unavailable: false, meetings: [{ meetingId: room.id, current: 'same' }],
+    });
     const handedOff = JSON.parse(await readFile(join(directory, '.workflow-orchestrator', 'runs', id, 'meeting-handoff.json'), 'utf8'));
     expect(handedOff.meetings[0]).toMatchObject({ meetingId: room.id, review: { plan: room.focused.plan, evidence: room.focused.evidence } });
     expect(await read('/api/specs')).not.toContainEqual(expect.objectContaining({ id }));

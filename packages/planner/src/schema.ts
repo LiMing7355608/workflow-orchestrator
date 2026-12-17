@@ -31,6 +31,7 @@ export const dagNodeSchema = z.object({
   /** 实现与审查节点必填，审批与路由节点留空 */
   agentId: z.string().min(1).optional(),
   modelSlot: z.string().regex(/^[IR][1-8]$/, '模型席位必须是 I1–I8 或 R1–R8').optional(),
+  meetingRoleId: z.string().regex(/^(?:M[1-8]|general)$/, '会议角色必须来自本次名单或使用 general').optional(),
   /** 人类审批人或编排器节点的展示名 */
   executor: z.string().min(1).optional(),
   /** 审查驳回的最大回退次数，超限后升级人工 */

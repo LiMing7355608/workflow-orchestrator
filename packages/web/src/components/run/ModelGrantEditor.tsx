@@ -39,7 +39,7 @@ export function ModelGrantEditor({ agents, grants, onChange, workspaceRoot, repl
   }
   return <section ref={editor} className="min-w-0 text-xs [overflow-wrap:anywhere]" aria-label="授权模型库" data-model-grant-editor="">
     <p className="pb-2 leading-5 text-muted">{template ? '使用模板时，实现与审查各授权一组。'
-      : '每个角色可授权 1–8 组。单组直接使用，多组由 PM 按任务选择。'}</p>
+      : '实现和审查各可授权 1–8 组。单组直接使用，多组由 PM 按任务选择。'}</p>
     {grantRoles.map(role => {
       const label = grantLabels[role];
       const Icon = role === 'implement' ? CodeXml : ScanEye;
@@ -122,7 +122,7 @@ export function ModelGrantEditor({ agents, grants, onChange, workspaceRoot, repl
       </section>;
     })}
     {grantRoles.some(role => grants[role].length > 1) && !template &&
-      <p className="pt-1 text-[11px] leading-5 text-muted">每个角色的首项用于对话。R1 还负责首次草案核对。</p>}
+      <p className="pt-1 text-[11px] leading-5 text-muted">R1 负责首次草案核对。运行中仅与 PM 对话。</p>}
   </section>;
 }
 

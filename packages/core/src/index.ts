@@ -24,6 +24,7 @@ export type {
   ReasoningReceipt,
   EventView,
   NodeFacts,
+  MeetingRole,
   ModelGrant,
   ModelGrants,
   NodeHandoff,
@@ -48,6 +49,7 @@ export type {
 
 export type { ToolEvidence } from './tool-evidence.js';
 export { leadingCommand, publicToolFields, safeToolCallId, safeToolName, sanitizeToolEvidence, toolEvidence } from './tool-evidence.js';
+export { publicMeetingTeam, validMeetingAssignment } from './meeting-team.js';
 export { grantedModel, modelSlotKey, modelGrantPrompt } from './model-grants.js';
 export { reviveLegacyAgentText } from './legacy-text.js';
 export { suggestsApplication } from './application-intent.js';

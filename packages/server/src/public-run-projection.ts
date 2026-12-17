@@ -1,17 +1,19 @@
-import { publicToolFields, reviveLegacyAgentText, type OrchestratorEvent } from '@orchestrator/core';
+import { publicMeetingTeam, publicToolFields, reviveLegacyAgentText, type OrchestratorEvent } from '@orchestrator/core';
 
 type Output = Extract<OrchestratorEvent, { type: 'agent.output' }>;
 
 // Only the display projection changes. The journal and executor still use the
 // original immutable fact. Both GET and SSE must identify the same object.
 export function createPublicRunProjection() {
-  const cache = new WeakMap<Output, Output | null>();
+  const cache = new WeakMap<OrchestratorEvent, OrchestratorEvent | null>();
 
   function project(event: OrchestratorEvent): OrchestratorEvent | null {
-    if (event.type !== 'agent.output') return event;
+    if (event.type !== 'agent.output' && !(event.type === 'run.created' && event.run.meetingTeam)) return event;
     const cached = cache.get(event);
     if (cached !== undefined) return cached;
-    const visible = projectOutput(event);
+    const visible = event.type === 'run.created'
+      ? { ...event, run: { ...event.run, meetingTeam: publicMeetingTeam(event.run.meetingTeam!) } }
+      : projectOutput(event);
     cache.set(event, visible);
     return visible;
   }

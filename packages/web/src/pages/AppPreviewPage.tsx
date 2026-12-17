@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { recentStatus } from '../components/layout/navigation';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { MeetingDecisionTrace } from '../components/run/MeetingDecisionTrace';
 import { RoundedSelect } from '../components/ui/RoundedSelect';
 import { Notice, PageHeading } from '../components/ui/Workspace';
 import { usePageTitle } from '../lib/use-page-title';
@@ -64,6 +65,7 @@ function PreviewRecords() {
           <Code2 aria-hidden="true" className="size-4" />任务源码
         </Link>
       </nav>
+      {!files && !run.recoveryIssue && <MeetingDecisionTrace key={run.id} runId={run.id} surface="preview" />}
       {files ? (pinned ? <TaskSource /> : <PublishedTasks runId={run.id} />) :
         run.recoveryIssue ? <Notice tone="warning">这条运行记录需要先核对日志，暂不允许启动。</Notice> :
         <RuntimePanel key={run.id} runId={run.id} title={run.title} canRepair={run.status === 'completed'} />}

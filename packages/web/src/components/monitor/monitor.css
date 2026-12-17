@@ -1,7 +1,7 @@
 /* The monitoring surface spans the workbench so the delivery column has room beside the coordinator. */
 .run-columns.run-columns-monitor { grid-template-columns: minmax(0, 1fr); }
 .run-columns-monitor .run-main { height: auto; }
-.run-monitor-scroll { padding: clamp(.75rem, 1.7vw, 1.5rem); background: #f5f7fa; }
+.run-monitor-scroll { padding: clamp(.75rem, 1.7vw, 1.5rem); background: #f5f7fa; overflow-anchor: none; }
 @media (min-height: 470px) {
   @container (min-width: 850px) {
     .run-columns-monitor .run-main { height: 100%; }
@@ -148,12 +148,9 @@
 .monitor-task-dependencies svg { width: .68rem; height: .68rem; flex-shrink: 0; }
 .monitor-task-dependencies > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .monitor-totals { padding: .58rem .85rem; border-top: 1px solid var(--monitor-line); }
-.monitor-totals > div { display: flex; justify-content: space-between; gap: .4rem; font-size: .7rem; color: var(--monitor-muted); }
+.monitor-totals > div:first-child { display: flex; justify-content: space-between; gap: .4rem; font-size: .7rem; color: var(--monitor-muted); }
 .monitor-totals strong { color: var(--monitor-ink); font-variant-numeric: tabular-nums; }
 .monitor-totals > p { margin-top: .25rem; font-size: .66rem; color: #a53851; }
-.monitor-totals progress { display: block; width: 100%; height: 4px; margin-top: .35rem; border: 0; border-radius: 3px; overflow: hidden; appearance: none; }
-.monitor-totals progress::-webkit-progress-bar { background: #e9eef7; }
-.monitor-totals progress::-webkit-progress-value { background: #7190df; border-radius: 3px; transition: width 180ms ease; }
 .monitor-outlets { border-top: 1px solid var(--monitor-line); background: #f8fafd; }
 .monitor-outlets button {
   position: relative; display: flex; align-items: center; gap: .43rem; width: 100%;
@@ -326,7 +323,7 @@
 .monitor-context > header { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e5eaf1; padding: .7rem .9rem; font-size: .92rem; font-weight: 650; }
 .monitor-context-body { overflow-y: auto; overscroll-behavior: contain; }
 @media (prefers-reduced-motion: reduce) {
-  .run-monitor :is(.monitor-agent-card, .monitor-status, progress::-webkit-progress-value) { transition: none; }
+  .run-monitor :is(.monitor-agent-card, .monitor-status) { transition: none; }
 }
 
 /* Monitor-specific density: labels stay put while live durations change. */

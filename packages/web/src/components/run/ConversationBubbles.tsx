@@ -45,7 +45,7 @@ export function ConversationEntryItem({
     return <HumanEntry entry={entry} interruptLabel={interruptLabel} />;
   }
   if (entry.role === 'orchestrator' || entry.role === 'agent') {
-    return <ChatTurn kind={entry.role} label={entry.role === 'orchestrator' ? '总控' : '任务执行者'} at={entry.at}>
+    return <ChatTurn kind={entry.role} label={entry.role === 'orchestrator' ? 'PM 编排器' : '任务执行者'} at={entry.at}>
       <AgentReply text={entry.text} />
     </ChatTurn>;
   }

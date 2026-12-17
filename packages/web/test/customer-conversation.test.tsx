@@ -24,7 +24,7 @@ it('distinguishes the operator, coordinator and unbranded node without inventing
   expect(line('user')).toContain('data-chat-face="user"');
   expect(line('user')).toContain('打断拆解');
   expect(line('orchestrator')).toContain('data-chat-face="orchestrator"');
-  expect(line('orchestrator')).toContain('总控');
+  expect(line('orchestrator')).toContain('PM 编排器');
   expect(line('agent')).toContain('任务执行者');
   expect(line('agent')).not.toMatch(/chat-model-chip|<img/);
 });

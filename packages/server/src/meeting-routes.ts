@@ -8,7 +8,7 @@ import { adjudicationReplySchema } from './meeting-adjudication.js';
 const turnDecision = z.object({ decision: z.enum(['retry', 'skip']) });
 
 export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, actor: (headers: FastifyRequest['headers']) => string, specRoot: (id: string) => string | undefined,
-  executionLinks: (room: ReturnType<Meetings['get']>) => { linkedRunId?: string; earlyExecutionRunId?: string },
+  executionLinks: (room: ReturnType<Meetings['get']>) => { linkedRunId?: string; earlyExecutionRunId?: string; decisionRunId?: string },
   waitingFor: (id: string) => ReturnType<ModelPool['snapshot']>['waiting']) {
   // A meeting turn spans the entire logical request, including time spent waiting
   // for a slot. Project live ticket facts only; never persist a queue on a turn

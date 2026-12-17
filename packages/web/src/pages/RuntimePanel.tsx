@@ -18,27 +18,42 @@ const phases: Record<RuntimeState, [string, BadgeTone]> = {
 };
 const logTime = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hour12: false });
 
+function diagnostic(source: string) {
+  return source === 'stderr' || source === 'error' || source.endsWith(' · stderr');
+}
+
 function Console({ logs }: { logs: AppRuntime['logs'] }) {
   const viewport = useRef<HTMLDivElement>(null);
-  const [follow, setFollow] = useState(true);
+  // The server rotates the log window. Pausing scroll alone would still replace
+  // the lines being read. Hold just this session's visible snapshot until resumed.
+  const [held, setHeld] = useState<AppRuntime['logs']>();
+  const [stderrOnly, setStderrOnly] = useState(false);
+  const shown = held ?? logs;
+  const stderr = shown.filter(line => diagnostic(line.source));
+  const rows = stderrOnly ? stderr : shown;
   useEffect(() => {
     const el = viewport.current;
-    if (el && follow) el.scrollTop = el.scrollHeight;
-  }, [logs, follow]);
+    if (el && !held) el.scrollTop = el.scrollHeight;
+  }, [logs, held, stderrOnly]);
   return <section className="app-console" aria-label="运行控制台" data-preview-console="">
     <header>
       <h3><Terminal className="size-4" aria-hidden="true" />运行控制台</h3>
-      <button type="button" aria-pressed={follow} onClick={() => setFollow(value => !value)}>
-        <ArrowDownToLine className="size-3.5" aria-hidden="true" />{follow ? '跟随最新' : '回到最新'}
-      </button>
+      <div className="app-console-tools">
+        <button type="button" aria-pressed={stderrOnly} title="只看标准错误流。部分工具也在这里输出进度，不一定是失败。"
+          onClick={() => setStderrOnly(value => !value)}>标准错误流 · {stderr.length}</button>
+        <button type="button" aria-pressed={!held} onClick={() => setHeld(held ? undefined : logs)}>
+          <ArrowDownToLine className="size-3.5" aria-hidden="true" />{held ? '回到最新' : '跟随最新'}
+        </button>
+      </div>
     </header>
     <div className="app-console-log" ref={viewport} tabIndex={0} role="log" aria-label="最近的启动日志" aria-live="off"
       onScroll={event => {
         const el = event.currentTarget;
-        setFollow(el.scrollTop + el.clientHeight >= el.scrollHeight - 8);
+        if (el.scrollTop + el.clientHeight < el.scrollHeight - 8) setHeld(current => current ?? logs);
       }}>
-      {!logs.length ? <p>本次启动的输出和错误会显示在这里。</p> : logs.map(({ at, source, text }, index) =>
-        <div key={index} data-stream={source}>
+      {!rows.length ? <p>{stderrOnly ? '当前记录没有标准错误流输出。' : '本次启动的输出和错误会显示在这里。'}</p> :
+        rows.map(({ at, source, text }, index) =>
+        <div key={index} data-stream={diagnostic(source) ? 'stderr' : source}>
           <time dateTime={at}>{Number.isFinite(Date.parse(at)) ? logTime.format(Date.parse(at)) : '—'}</time>
           <span>{source}</span><bdi>{text}</bdi>
         </div>)}
@@ -155,7 +170,8 @@ function planKey(plan: AppRuntime) {
 
 export function RuntimePanel({ runId, title, canRepair }: { runId: string; title: string; canRepair: boolean }) {
   const [draft, setDraft] = useState<RepairDraft>();
-  const { data, loading, connected, reload, refresh } = useLiveSnapshot(() => readRuntime(runId));
+  const { data, loading, connected, stale, lastSuccessAt, reload, refresh } =
+    useLiveSnapshot(() => readRuntime(runId), { retainOnError: true });
   const [approval, setApproval] = useState<string>();
   const [busy, setBusy] = useState<RuntimeAction | 'repair'>();
   const [error, setError] = useState('');
@@ -165,7 +181,9 @@ export function RuntimePanel({ runId, title, canRepair }: { runId: string; title
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  const plan = data && 'data' in data ? data.data : undefined;
+  const snapshot = data && 'data' in data ? data.data : undefined;
+  // Historical logs are safe to inspect; never route actions or an iframe to a stale session.
+  const plan = stale ? undefined : snapshot;
   const active = plan && ['starting', 'running', 'stopping'].includes(plan.state);
   const key = plan && planKey(plan);
   useEffect(() => { setApproval(undefined); setDraft(undefined); }, [key]);
@@ -202,10 +220,14 @@ export function RuntimePanel({ runId, title, canRepair }: { runId: string; title
   }
 
   if (loading) return <Notice tone="loading">正在核对集成版本和本机环境…</Notice>;
-  if (!plan) return <Notice tone="warning">
-    {data && 'message' in data ? data.message : '暂时无法核对本机状态。已启动的应用可能仍在后台。'}
-    <Button size="sm" variant="ghost" onClick={reload}>重新检查</Button>
-  </Notice>;
+  if (!plan) return <section className="app-runtime" aria-label="应用运行环境">
+    <Notice tone="warning">
+      {!stale && data && 'message' in data ? data.message : '暂时无法核对本机状态。已启动的应用可能仍在后台。'}
+      {stale && snapshot && <> 操作已暂停，仅显示{lastSuccessAt ? logTime.format(lastSuccessAt) : '上次'}核对的日志。</>}
+      <Button size="sm" variant="ghost" onClick={reload}>重新检查</Button>
+    </Notice>
+    {stale && snapshot && <Console key={snapshot.sessionId} logs={snapshot.logs} />}
+  </section>;
 
   const url = previewUrl(plan, typeof window === 'undefined' ? '' : window.location.port);
   const running = plan.state === 'running';

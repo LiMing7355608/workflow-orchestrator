@@ -1,4 +1,4 @@
-import { BrandMark } from '../layout/BrandMark';
+import { AgentMood } from '../agents/AgentMood';
 import './workspace-loading.css';
 import { workflowOrbitSvg } from '../../lib/workflow-loader';
 
@@ -9,11 +9,16 @@ export function LoadingOrbit({ className }: { className: string }) {
 }
 
 export function WorkspaceLoading({ label }: { label: string }) {
-  return <div role="status" className="grid min-h-[15rem] place-content-center justify-items-center gap-3 px-4 text-center text-sm text-muted">
-    <div className="workspace-loading-mark" aria-hidden="true">
-      <LoadingOrbit className="size-14" />
-      <BrandMark className="size-9" />
+  return <div role="status" className="workspace-loading" data-workspace-loading="">
+    <div className="workspace-loading-card">
+      <span className="workspace-loading-mark" aria-hidden="true">
+        <LoadingOrbit className="workspace-loading-orbit" />
+        <span className="workspace-loading-lop"><AgentMood state="running" companion /></span>
+      </span>
+      <div className="workspace-loading-copy">
+        <span className="workspace-loading-kicker" aria-hidden="true">LOP · WORKSPACE</span>
+        <span className="workspace-loading-label">{label}</span>
+      </div>
     </div>
-    <span>{label}</span>
   </div>;
 }

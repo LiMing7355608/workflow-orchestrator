@@ -98,6 +98,44 @@ describe('运行与预览', () => {
     expect(render(failed, false)).toContain('暂不能创建修复迭代');
   });
 
+  it('identifies the phase-tagged stderr used by real launches without treating progress as a failure', () => {
+    const logs = ['构建前端 · stderr', '启动后端 · stderr', '安装依赖', 'stderr', 'error', 'stderr notice'].map(source =>
+      ({ at: '2026-12-12T00:00:00Z', source, text: 'boot' }));
+    const html = render({ ...app, logs });
+    expect(html).toContain('标准错误流 · 4');
+    expect(html.match(/data-stream="stderr"/g)).toHaveLength(4);
+    expect(html).toContain('启动后端 · stderr');
+    expect(html).toContain('data-preview-action="stop"');
+    expect(html).not.toContain('生成 Agent 修复草稿');
+  });
+
+  it('shows only the last verified logs on a temporary disconnect, never a stale iframe or controls', () => {
+    for (const last of [app, failed]) {
+      const logs = [{ at: '2026-12-12T00:00:00Z', source: '工作台', text: '已记录的输出' }];
+      snapshot.mockReturnValue({ data: { data: { ...last, logs } }, stale: true, lastSuccessAt: Date.now() });
+      const html = page('/preview?runId=' + id);
+      expect(html).toContain('操作已暂停');
+      expect(html).toContain('重新检查');
+      expect(html).toContain('已记录的输出');
+      expect(html).not.toMatch(/<iframe|data-preview-action=|confirm-preview|confirm-repair|127\.0\.0\.1/);
+    }
+  });
+
+  it('uses bounded read recovery only on transient HTTP failures, never retries commands', async () => {
+    for (const status of [408, 429, 500, 503]) {
+      const read = respond({ message: '繁忙' }, status);
+      expect(await readRuntime(id)).toBeNull();
+      expect(read).toHaveBeenCalledTimes(1);
+    }
+    for (const status of [403, 404, 409]) {
+      respond({ message: '不可读取' }, status);
+      expect(await readRuntime(id)).toEqual({ message: '不可读取' });
+    }
+    const start = respond({ message: '繁忙' }, 503);
+    await expect(controlRuntime(plan, 'start')).rejects.toThrow('繁忙');
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
   it('validates read versions and sends only the reviewed pin and exact session on actions', async () => {
     const read = respond(plan);
     expect(await readRuntime(id)).toEqual({ data: plan });

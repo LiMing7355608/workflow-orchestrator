@@ -50,7 +50,8 @@ it('shows one foldable task list and keeps tasks beyond the four-row viewport re
   expect(html.match(/滚动查看/g)).toHaveLength(1);
   expect(html).toContain('折叠全部任务');
   expect(html).toContain('data-flow-row="task:long-8"');
-  expect(html.match(/tabindex="0"/g)).toHaveLength(1);
+  expect(html.match(/tabindex="0"/g)).toHaveLength(2); // fleet and long inner list
+  expect(html).toContain('data-agent-fleet=""');
 });
 
 it('isolates timeline calls and node failure markers by depth', () => {
@@ -79,4 +80,35 @@ it('prefers the recorded worker depth and rejects mismatched slots and human nod
   expect(nodeModel({ ...nodes[0]!, executionModel }, grants)).toEqual(executionModel);
   expect(nodeModel({ ...nodes[0]!, agentId: 'other' }, grants).model).toBeUndefined();
   expect(nodeModel({ ...nodes[0]!, type: 'approval' }, grants)).toEqual({});
+});
+
+it('retains all model cards and shows the current job even before opening its task list', () => {
+  const a = { ...nodes[0]!, id: 'older', status: 'running' as const, startedAt: '2026-01-01T00:00:00Z' };
+  const b = { ...a, id: 'newest', title: '生成桌面预览', startedAt: '2026-01-01T00:00:02Z' };
+  const c = { ...a, id: 'parallel', modelSlot: 'I2', title: '校验交付清单' };
+  const agents = buildAgents(buildTasks({ ...run, nodes: [a, b, c, ...nodes.slice(2)] }), []);
+  const html = renderToStaticMarkup(<MonitorAgents agents={agents} coordinationCalls={[]} now={0}
+    onTask={noop} onCall={noop} onOpen={noop} />);
+  expect(html.match(/data-agent-port=/g)).toHaveLength(4);
+  expect(html.match(/class="monitor-agent-disclosure" open=""/g)).toHaveLength(2);
+  expect(html.match(/data-current-task=/g)).toHaveLength(2);
+  expect(html).toContain('data-current-task="task:newest"');
+  expect(html).toContain('data-current-task="task:parallel"');
+  expect(html).not.toContain('data-current-task="task:older"');
+  expect(html).toContain('2 项并行');
+  expect(html).toContain('展开子任务');
+  expect(html).toContain('收起子任务');
+  expect(html.indexOf('data-current-task="task:newest"')).toBeLessThan(html.indexOf('monitor-agent-disclosure'));
+  expect(html.match(/data-agent-current="true"/g)).toHaveLength(2);
+});
+
+it('does not collapse provider-qualified model IDs to indistinguishable suffixes', () => {
+  const tasks = buildTasks(run).slice(0, 2).map((task, index) => ({
+    ...task, model: JSON.stringify(['provider-' + index, 'reasoner']), reasoning: undefined,
+  }));
+  const html = renderToStaticMarkup(<MonitorAgents agents={buildAgents(tasks, [])} coordinationCalls={[]} now={0}
+    onTask={noop} onCall={noop} onOpen={noop} />);
+  expect(html).toContain('>provider-0 / reasoner</strong>');
+  expect(html).toContain('>provider-1 / reasoner</strong>');
+  expect(html).not.toContain('data-current-task=');
 });

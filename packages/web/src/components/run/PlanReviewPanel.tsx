@@ -7,6 +7,9 @@ import { DeliveryReviewDesk } from './DeliveryReviewDesk';
 import { ReleaseContractPanel } from './ReleaseContractPanel';
 import { OpenLocalDelivery } from './OpenLocalDelivery';
 import { AcceptanceMatrix } from './AcceptanceMatrix';
+import { MeetingTeam } from './MeetingTeam';
+import { meetingRoleMismatch, taskRole } from '../../lib/meeting-team';
+import { MeetingDecisionTrace } from './MeetingDecisionTrace';
 import { AcceptanceComparison } from './AcceptanceComparison';
 import { analyzePlan } from './plan-analysis';
 import { ArrowDown, BookOpen, Check, ChevronDown, Circle, CircleAlert, Copy, Download, Folder, Layers3, Loader2, MessageSquare, Pencil, RotateCw, Search } from 'lucide-react';
@@ -38,6 +41,8 @@ interface PlanTask {
   files: string[];
   agentId?: string;
   agent?: string;
+  meetingRoleId?: string;
+  roleName?: string;
   deliverables?: TaskDeliverable[];
   acceptance?: string[];
   delivery?: SavedTaskFiles;
@@ -100,16 +105,16 @@ function PlanFiles({ runId, draft, directory, archive }: { runId: string; draft?
 }
 
 function TaskPlan({
-  runId, tasks, liveNodes, onDetails, directories, focusRequest, live = false,
+  runId, tasks, team, liveNodes, onDetails, directories, focusRequest, live = false,
 }: {
-  runId: string; tasks: PlanTask[];
+  runId: string; tasks: PlanTask[]; team?: WorkflowRunDetail['meetingTeam'];
   liveNodes?: WorkflowNode[];
   live?: boolean;
   directories?: Record<string, {task?: string; recovery?: string}>;
   onDetails?: (id: string) => void;
   focusRequest?: {id:string};
 }) {
-  const plan = useMemo(() => analyzePlan(tasks), [tasks]);
+  const plan = useMemo(() => analyzePlan(team?.length ? tasks.map(task => ({ ...task, roleName: taskRole(team, task) })) : tasks), [tasks, team]);
   const groups = useMemo(() => plan.unresolved.length ? [...plan.layers, plan.unresolved] : plan.layers, [plan]);
   const gates = tasks.filter(t => t.type === 'approval' || t.type === 'review');
   const [query, setQuery] = useState('');
@@ -197,6 +202,7 @@ function TaskPlan({
                   <span className="sr-only">，{meta.label}节点</span>
                   {task.type === 'approval' ? <span className="plan-task-owner">人工审批</span> :
                     (task.agent || task.agentId || task.type === 'route') && <span className="plan-task-owner" title={task.agent || task.agentId}>
+                      {task.roleName && <span data-meeting-role-id={task.meetingRoleId}>{task.roleName} · </span>}
                       {task.type === 'route' ? '编排器' : task.agent || task.agentId}
                     </span>}
                 </span>
@@ -233,7 +239,8 @@ function FrozenCases({cases}:{cases?:WorkflowRunDetail['acceptanceCases']}){
       </details>;
 }
 
-export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onCommit, acceptanceCases }: {
+export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onCommit, acceptanceCases, meetingSource }: {
+  meetingSource?: boolean;
   acceptanceCases?:WorkflowRunDetail['acceptanceCases']; runId: string; revision: string; at: string; paused: boolean; onDiscuss: () => void; onCommit: () => void;
 }) {
   const { data, loading, reload } = useApiResource(() => fetchPlanDraft(runId), null);
@@ -249,7 +256,8 @@ export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onComm
   useLiveRefresh(true, reload, { runId, refreshIntervalMs: 250,
     accepts: ({ raw }) => !raw?.type || raw.type === 'plan.checking' || raw.type === 'plan.drafted' || raw.type === 'run.paused' });
   const openIssues = plan?.verification.findings.filter((finding) => finding.severity === 'required').length ?? 0;
-  const blockers=Boolean(plan?.preflight?.issues.some(issue=>issue.severity==='block')) ||
+  const invalidRoles = Boolean(plan?.modelGrants && meetingRoleMismatch(plan.meetingTeam, plan.dag.nodes));
+  const blockers=invalidRoles || Boolean(plan?.preflight?.issues.some(issue=>issue.severity==='block')) ||
     Boolean(plan && grantMismatch(plan.modelGrants, plan.dag.nodes));
   const [focusRequest,setFocusRequest]=useState<{id:string}>();
 
@@ -294,12 +302,15 @@ export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onComm
         {(error || paused) && <p role="status" className={cn('text-xs', error ? 'text-danger' : 'text-muted')}>{error || '运行已暂停，继续后可以确认草案。'}</p>}
         {plan ? <>
           {!editing && <>
+            <MeetingTeam team={plan.meetingTeam} tasks={plan.dag.nodes} onNode={id => setFocusRequest({ id })} />
+            {invalidRoles && <p role="alert" className="text-xs text-danger">任务与会议角色不匹配，请让 PM 重新拆解。</p>}
             {plan.modelGrants && <ModelAssignmentPreview grants={plan.modelGrants} tasks={plan.dag.nodes}
               draft onNode={id => setFocusRequest({ id })} />}
             <PlanPreflight plan={plan} onNode={id => setFocusRequest({ id })} />
             {plan.preflight?.firstDispatch && <DispatchQueue draft preview={plan.preflight.firstDispatch}
               tasks={plan.dag.nodes} onNode={id => setFocusRequest({ id })} />}
           </>}
+          {meetingSource && <MeetingDecisionTrace key={runId} runId={runId} knownSource surface="plan" />}
           <FrozenCases cases={acceptanceCases} />
           <PlanFiles runId={runId} draft directory={board?.directory} />
           <Verification verification={plan.verification} tasks={plan.dag.nodes} />
@@ -319,7 +330,7 @@ export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onComm
             </section>}
           {editing ? <PlanDraftEditor key={plan.revision} runId={runId} plan={plan}
             onCancel={() => setEditing(false)} onSaving={setSaving} onSaved={() => { setEditing(false); onCommit(); reload(); }} />
-            : <TaskPlan runId={runId} tasks={plan.dag.nodes} focusRequest={focusRequest} />}
+            : <TaskPlan team={plan.meetingTeam} runId={runId} tasks={plan.dag.nodes} focusRequest={focusRequest} />}
         </> : <div className="py-6 text-xs text-muted">{loading ? '正在读取草案…' : <Button size="sm" variant="secondary" onClick={reload}>重读草案</Button>}</div>}
       </div>
     </div>
@@ -409,6 +420,7 @@ export function RunPlanPanel({ run, live, onSelectNode }: { run: WorkflowRunDeta
   return <section className="workspace-scroll h-full bg-canvas p-4 sm:p-5" aria-label="任务拆解" tabIndex={0}>
     <div className="mx-auto max-w-[980px] space-y-3">
       <h2 className="text-xl font-semibold tracking-tight text-ink">任务拆解</h2>
+      <MeetingTeam team={run.meetingTeam} tasks={run.nodes} onNode={onSelectNode} />
       {run.modelGrants && <ModelAssignmentPreview grants={run.modelGrants} tasks={run.nodes} onNode={onSelectNode} />}
       {run.dispatchQueue && <DispatchQueue preview={run.dispatchQueue} tasks={run.nodes} onNode={onSelectNode} />}
       {outputDirectory && <div className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/65 px-3.5 py-2.5 text-xs">
@@ -442,9 +454,10 @@ export function RunPlanPanel({ run, live, onSelectNode }: { run: WorkflowRunDeta
       {live && board?.releaseGate?.eligible && (integration || board.releaseGate.status !== 'disabled') && <SnakeArchiveReleasePanel key={run.id} runId={run.id} gate={board.releaseGate} reload={reload} />}
       <DeliveryReviewDesk key={run.id} run={run} live={live}
         fixedBehaviorRevision={board?.releaseGate?.eligible ? integration?.delivery?.revision : undefined} />
+      {live && (run.sourceMeetingId || run.sourceMeetingIds?.length) ? <MeetingDecisionTrace key={run.id} runId={run.id} knownSource surface="plan" /> : null}
       {live ? <AcceptanceMatrix run={run} /> : <FrozenCases cases={run.acceptanceCases} />}
       {live && run.iteration && <AcceptanceComparison key={run.id} run={run} />}
-      <TaskPlan live={live} directories={board?.nodeDirectories} tasks={run.nodes} liveNodes={run.nodes} runId={run.id} onDetails={onSelectNode} />
+      <TaskPlan team={run.meetingTeam} live={live} directories={board?.nodeDirectories} tasks={run.nodes} liveNodes={run.nodes} runId={run.id} onDetails={onSelectNode} />
     </div>
   </section>;
 }

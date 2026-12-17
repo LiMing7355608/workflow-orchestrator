@@ -5,11 +5,10 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { RunMonitor } from '../components/monitor/RunMonitor';
 import { EventStream } from '../components/run/EventStream';
 import { NodeDetailPanel } from '../components/run/NodeDetailPanel';
-import { MemberChatPanel } from '../components/run/MemberChatPanel';
+import { MemberChatPanel, type ChatMember } from '../components/run/MemberChatPanel';
 import { NodeInspector } from '../components/run/NodeInspector';
 import { PlanningSteps, PlanReviewPanel, RunPlanPanel } from '../components/run/PlanReviewPanel';
 import { OrchestratorPanel } from '../components/run/OrchestratorPanel';
-import { roleForCall } from '../components/run/RoleDialogue';
 import { RunBoard } from '../components/run/RunBoard';
 import { RunBlackboard } from '../components/run/RunBlackboard';
 import { RunFailurePanel } from '../components/run/RunFailurePanel';
@@ -32,7 +31,7 @@ import { useLiveRefresh } from '../lib/use-api';
 import { useLiveSnapshot } from '../lib/use-live-snapshot';
 import { useRunOutput } from '../lib/use-run-output';
 import { usePageTitle } from '../lib/use-page-title';
-import type { AgentInterval, RunRole } from '../types/operations';
+import type { AgentInterval } from '../types/operations';
 import type { PlanFailure } from '../types/workflow';
 
 /**
@@ -119,9 +118,9 @@ function LocalRunDetail() {
   const detailNodeId = selection?.entry === entryKey ? selection.id : linkedNodeId;
   const activeView: RunView = viewParam === 'monitor' || viewParam === 'plan' || viewParam === 'board' || viewParam === 'events'
     ? viewParam : 'graph';
-  const [memberChat, setMemberChat] = useState<{ id: string; label: string; preferredNodeId?: string } | null>(null);
+  const [memberChat, setMemberChat] = useState<ChatMember | null>(null);
   const [focusCall, setFocusCall] = useState<AgentInterval | null>(null);
-  const [dialogueScope, setDialogueScope] = useState<RunRole>();
+  const [topicNodeId, setTopicNodeId] = useState<string>();
   const [orchestratorOpen, setOrchestratorOpen] = useState(false);
   const [draftLogOpen, setDraftLogOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
@@ -185,18 +184,18 @@ function LocalRunDetail() {
       }, { replace: true, state });
     }
   };
-  function openPlanner(call: AgentInterval | null = null, scope?: RunRole) {
+  function openPlanner(call: AgentInterval | null = null, nodeId?: string) {
     setMemberChat(null);
     setDetailNodeId(null);
     setFocusCall(call);
-    setDialogueScope(scope);
+    setTopicNodeId(nodeId);
     setOrchestratorOpen(true);
   }
   function openActivity(call: AgentInterval) {
     if (call.role === 'spec') {
       navigate('/new?spec=' + encodeURIComponent(call.runId));
     } else {
-      openPlanner(call, roleForCall(call));
+      openPlanner(call, run?.nodes.some(node => node.id === call.nodeId) ? call.nodeId : undefined);
     }
   }
 
@@ -321,7 +320,7 @@ function LocalRunDetail() {
                 onEvents={() => { setDraftLogOpen(true); setParams({ view: 'events' }, { replace: true, state }); }} />
             </div>
           ) : run.planDraft && visibleView === 'plan' ? (
-            <PlanReviewPanel acceptanceCases={run.acceptanceCases} key={run.planDraft.revision} runId={run.id} revision={run.planDraft.revision}
+            <PlanReviewPanel meetingSource={Boolean(snapshot && (run.sourceMeetingId || run.sourceMeetingIds?.length))} acceptanceCases={run.acceptanceCases} key={run.planDraft.revision} runId={run.id} revision={run.planDraft.revision}
               at={run.planDraft.at} paused={run.status === 'paused'} onCommit={reload} onDiscuss={() => openPlanner()} />
           ) : planning ? (
             <div className="flex h-full min-h-0 flex-col bg-canvas">
@@ -392,20 +391,21 @@ function LocalRunDetail() {
         run={run}
         open={orchestratorOpen}
         focusCall={focusCall}
-        initialScope={dialogueScope}
+        topicNodeId={topicNodeId}
         onClose={() => { setOrchestratorOpen(false); setFocusCall(null); }}
         // 消息落库后重读：会话、图与节点状态全部由后端派生
         onRunChanged={reload}
       />
 
       {memberChat && <MemberChatPanel key={run.id + ':' + memberChat.id} run={run} member={memberChat}
-        onClose={() => setMemberChat(null)} onRunChanged={reload} />}
+        onClose={() => setMemberChat(null)} onDiscuss={id => openPlanner(null, id)} />}
 
       <NodeDetailPanel
         initialSection={linkedNodeId && linkedNodeId === detailNodeId && params.get('section') === 'delivery' ? 'delivery' : 'overview'}
         run={run}
         node={detailNode}
         onClose={closeDetail}
+        onDiscuss={id => openPlanner(null, id)}
         restoreFocusFallback={() => document.getElementById('run-tab-' + visibleView)}
         onSelectNode={selectNode}
         onRunChanged={reload}

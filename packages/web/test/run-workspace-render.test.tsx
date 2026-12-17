@@ -22,7 +22,7 @@ describe('run workspace with the built-in collaboration example', () => {
     expect(html).toContain('aria-controls="run-panel-board"');
     expect(html.match(/aria-haspopup="dialog"/g)).toHaveLength(2);
     expect(html).toContain('aria-expanded="false" aria-controls="run-context-panel"');
-    expect(html).toMatch(/class="run-view-actions" role="group" aria-label="运行操作"><button[^>]+class="run-view-dialogue"[^>]+aria-haspopup="dialog"[^>]*>.*<span>角色对话<\/span><\/button>/);
+    expect(html).toMatch(/class="run-view-actions" role="group" aria-label="运行操作"><button[^>]+class="run-view-dialogue"[^>]+aria-haspopup="dialog"[^>]*>.*<span>PM 对话<\/span><\/button>/);
     expect(html).toContain(example.nodes.length + ' 个节点');
   });
   it('includes fixture cards and searchable original layers, without loading a live run', () => {

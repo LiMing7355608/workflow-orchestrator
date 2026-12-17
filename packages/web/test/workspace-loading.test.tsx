@@ -13,7 +13,10 @@ describe('workspace loading feedback', () => {
     expect(html).not.toContain('progressbar');
     expect(html).toContain(encodeURIComponent(workflowOrbitSvg));
     expect(html).toContain('class="workspace-loading-mark"');
-    expect(html.match(/<img /g)).toHaveLength(2);
+    expect(html.match(/<img /g)).toHaveLength(1);
+    expect(html).toContain('class="agent-mood" data-mood="running"');
+    expect(html).toContain('data-workspace-loading');
+    expect(html.match(/role="status"/g)).toHaveLength(1);
     expect(workflowOrbitSvg).toContain('prefers-reduced-motion:reduce');
     expect(workflowOrbitSvg).toContain('animation:none');
   });

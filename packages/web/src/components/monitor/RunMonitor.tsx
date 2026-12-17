@@ -5,6 +5,7 @@ import { useLiveRefresh } from '../../lib/use-api';
 import { useLiveSnapshot } from '../../lib/use-live-snapshot';
 import type { AgentInterval, PlanDraftView } from '../../types/operations';
 import type { WorkflowRunDetail } from '../../types/workflow';
+import type { ChatMember } from '../run/MemberChatPanel';
 import { TaskChainSync } from './TaskChainSync';
 import { MonitorAgents } from './MonitorAgents';
 import { MonitorConnections } from './MonitorConnections';
@@ -12,7 +13,7 @@ import { MonitorCoordinator } from './MonitorCoordinator';
 import { MonitorDeliveries } from './MonitorDeliveries';
 import { TokenUsageDetails } from './TokenUsageDetails';
 import { MonitorMetrics } from './MonitorMetrics';
-import { MonitorTimeline, useMonitorClock } from './MonitorTimeline';
+import { MonitorTimeline } from './MonitorTimeline';
 import { buildAgents, buildTasks, callState, monitorCalls, summarizeMonitorFlow, type MonitorAgent, type MonitorTask } from './monitor-data';
 import './monitor.css';
 import './monitor-atlas.css';
@@ -24,7 +25,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
   run: WorkflowRunDetail;
   onCall: (call: AgentInterval) => void;
   onNode: (id: string) => void;
-  onMember: (member: { id: string; label: string; preferredNodeId?: string }) => void;
+  onMember: (member: ChatMember) => void;
   onPlan: () => void;
   onEvents: () => void;
 }) {
@@ -45,14 +46,15 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
   const timeline = useRef<HTMLDivElement>(null);
   const topology = useRef<HTMLDivElement>(null);
   const waiting = useMemo(() => data?.pool?.waiting.filter(t => t.runId === run.id) ?? [], [data?.pool, run.id]);
-  const calls = useMemo(() => monitorCalls(run.id, data?.intervals ?? noCalls, waiting), [run.id, data?.intervals, waiting]);
+  const calls = useMemo(() => monitorCalls(run.id, data?.intervals ?? noCalls, waiting, run.nodes),
+    [run.id, run.nodes, data?.intervals, waiting]);
   const started = useMemo(() => calls.filter(call => callState(call) !== 'waiting'), [calls]);
   const { blocked, blockedReason, blockedDependants } = useMemo(() => summarizeMonitorFlow(run), [run]);
   const tasks = useMemo(() => {
     const owners = new Map(run.nodes.map(n => [n.id,n.agentId]));
     const reasons = new Map(waiting.filter(t => owners.get(t.nodeId) === t.agentId).map(t => [t.nodeId,t.reason]));
-    return buildTasks(run, draft, reasons);
-  }, [run, draft, waiting]);
+    return buildTasks(run, draft, reasons, calls);
+  }, [run, draft, waiting, calls]);
   const agents = useMemo(() => buildAgents(tasks, calls), [tasks, calls]);
   const coordinationCalls = tasks.length === 0 ? calls.filter((call) =>
     call.role === 'plan' || call.role === 'check' || call.role === 'amend' || call.role === 'spec').slice(0, 6) : noCalls;
@@ -62,7 +64,6 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
   const live = run.status === 'running' || run.status === 'waiting_for_boss';
   const clockRunning = live || current > 0 || waiting.length > 0 || tasks.some((task) =>
     task.state === 'running' || task.node?.status === 'waiting_approval');
-  const now = useMonitorClock(clockRunning);
   const draftRevision = run.planDraft?.revision;
 
   useEffect(() => {
@@ -91,7 +92,16 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
   function openAgent(agent: MonitorAgent) {
     setSelected(agent.id);
     const nodeId = agent.currentTask?.node?.id ?? agent.currentCall?.nodeId;
-    onMember({ id: agent.agentId ?? agent.id, label: agent.label, ...(nodeId ? { preferredNodeId: nodeId } : {}) });
+    if (!agent.tasks.length && agent.currentCall && agent.currentCall.role !== 'dialogue') {
+      openCall(agent.currentCall);
+      return;
+    }
+    if (agent.tasks.length && !agent.currentTask?.node) { onPlan(); return; }
+    onMember({
+      id: agent.agentId ?? agent.id, label: agent.label, logo: agent.logo,
+      roleId: agent.roleId, roleLabel: agent.roleLabel, preferredNodeId: nodeId,
+      taskIds: agent.tasks.map(task => task.id),
+    });
   }
 
   const label = data?.mode === 'mock' ? '运行回放' : data ? '运行记录' : loading ? '正在连接' : '调用记录暂不可用';
@@ -133,8 +143,8 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined);
       }}>
       <MonitorConnections topology={topology} selected={selected} focused={focused} quiet />
-      <TaskChainSync root={topology} tasks={tasks} key={run.id}>
-      <MonitorAgents agents={agents} coordinationCalls={coordinationCalls} selected={selected} now={now}
+      <TaskChainSync root={topology} tasks={tasks} agents={agents} coordinationCalls={coordinationCalls} key={run.id}>
+      <MonitorAgents agents={agents} coordinationCalls={coordinationCalls} selected={selected}
         onTimeline={(id) => {
           setTimelineAgent(id); setSelected(id);
           timeline.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
@@ -146,7 +156,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
       {delivery}
     </div>} />
     <div ref={timeline} tabIndex={-1} aria-label="成员调用追踪">
-      <MonitorTimeline live={live} availability={data ? 'ready' : loading ? 'loading' : 'unavailable'} agents={agents} nodes={run.nodes} now={now} picked={picked?.id} focusAgent={timelineAgent}
+      <MonitorTimeline live={live} availability={data ? 'ready' : loading ? 'loading' : 'unavailable'} agents={agents} nodes={run.nodes} clockRunning={clockRunning} picked={picked?.id} focusAgent={timelineAgent}
         onFocusAgent={(id) => { setTimelineAgent(id); setSelected(id); }} onCall={openCall} onNode={onNode} />
     </div>
   </div>;

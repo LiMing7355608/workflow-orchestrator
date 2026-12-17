@@ -1,6 +1,6 @@
 import {
   filesConflict,
-  grantedModel, type ModelGrants,
+  grantedModel, validMeetingAssignment, type ModelGrants, type MeetingRole,
   type AgentProfile,
   type AgentAvailability,
 } from '@orchestrator/core';
@@ -46,7 +46,7 @@ export interface ValidationResult {
 export function validateDag(
   dag: Dag,
   catalog: AgentProfile[],
-  options: { requireInstalled?: boolean; requireDeliverables?: boolean; modelGrants?: ModelGrants } = {},
+  options: { requireInstalled?: boolean; requireDeliverables?: boolean; modelGrants?: ModelGrants; meetingTeam?: MeetingRole[] } = {},
 ): ValidationResult {
   const issues: DagIssue[] = [];
   const byId = new Map<string, DagNode>();
@@ -61,6 +61,12 @@ export function validateDag(
       continue;
     }
     byId.set(node.id, node);
+    if (!validMeetingAssignment(options.meetingTeam, node, !!options.modelGrants)) {
+      issues.push({ kind: 'schema-invalid', nodeIds: [node.id],
+        message: options.meetingTeam?.length && (node.type === 'implement' || node.type === 'review')
+          ? '节点 ' + node.id + ' 的 meetingRoleId 必须选择本次会议名单内的 roleId 或 general。'
+          : '节点 ' + node.id + ' 不可指定会议角色。' });
+    }
     if (options.modelGrants) {
       const worker = node.type === 'implement' || node.type === 'review';
       if (worker ? !grantedModel(options.modelGrants, node) : node.modelSlot !== undefined) {

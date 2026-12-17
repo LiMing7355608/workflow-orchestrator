@@ -79,11 +79,11 @@ it('shares one current ID across a long DAG and its per-Agent subsequences, igno
 });
 
 it('moves only matching inner viewports; manual focus skips its own column and respects reduced motion', () => {
-  const viewport = () => ({ clientHeight: 100, scrollHeight: 900, scrollTop: 0,
+  const viewport = () => ({ clientHeight: 100, clientTop: 0, scrollHeight: 900, scrollTop: 0,
     getBoundingClientRect: () => ({ top: 10 }), scrollTo: vi.fn() });
   const a = viewport(), b = viewport(), center = viewport();
   const row = (id: string, list: ReturnType<typeof viewport>) => ({
-    dataset: { flowRow: id }, closest: () => list, getBoundingClientRect: () => ({ top: 400, height: 20 }),
+    dataset: { flowRow: id }, closest: (selector: string) => selector.startsWith('[data-agent-chain]') ? list : null, getBoundingClientRect: () => ({ top: 400, height: 20 }),
   });
   const root = { querySelectorAll: () => [row('task:t8', a), row('task:t4', b), row('task:t8', center)] };
   vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) });
@@ -99,10 +99,10 @@ it('moves only matching inner viewports; manual focus skips its own column and r
   } finally { vi.unstubAllGlobals(); }
 });
 
-it('leaves visible tasks stationary, smoothly follows an adjacent task and skips long sweeps', () => {
-  const list = { clientHeight:100,scrollHeight:900,scrollTop:20,scrollTo:vi.fn(),getBoundingClientRect:()=>({top:10}) };
+it('leaves visible tasks stationary, smoothly locates both nearby and far-away tasks', () => {
+  const list = { clientHeight:100,clientTop:0,scrollHeight:900,scrollTop:20,scrollTo:vi.fn(),getBoundingClientRect:()=>({top:10}) };
   let top=65;
-  const row = { dataset:{flowRow:'task:t1'},closest:()=>list,getBoundingClientRect:()=>({top,height:20}) };
+  const row = { dataset:{flowRow:'task:t1'},closest:(selector: string)=>selector.startsWith('[data-agent-chain]') ? list : null,getBoundingClientRect:()=>({top,height:20}) };
   const root = { querySelectorAll:()=>[row] } as unknown as HTMLElement;
   vi.stubGlobal('window',{matchMedia:()=>({matches:false})});
   vi.stubGlobal('document', { hidden: false });
@@ -116,7 +116,7 @@ it('leaves visible tasks stationary, smoothly follows an adjacent task and skips
     expect(list.scrollTo).toHaveBeenLastCalledWith({top:75,behavior:'instant'});
     top=890;
     locateTask(root,'task:t1');
-    expect(list.scrollTo).toHaveBeenLastCalledWith({top:800,behavior:'instant'});
+    expect(list.scrollTo).toHaveBeenLastCalledWith({top:800,behavior:'smooth'});
   } finally { vi.unstubAllGlobals(); }
 });
 
@@ -131,4 +131,39 @@ it('rails fallback call records without marking a returned call as running', () 
   expect(view).toContain('data-flow-end="call:check"');
   expect(view).toContain('已返回');
   expect(view).not.toContain('data-task-state="running"');
+});
+
+it('projects the inner task before revealing its full model card; parallel lists never steer the fleet', () => {
+  const box = (height: number, top: number) => ({
+    clientHeight: height, clientTop: 0, scrollHeight: 2000, scrollTop: 0, scrollTo: vi.fn(),
+    getBoundingClientRect: () => ({ top }),
+  });
+  const fleet = box(400, 480), page = box(600, 110), target = box(140, 1600), parallel = box(140, 850);
+  const row = (id: string, jobs: typeof target) => ({
+    dataset: { flowRow: id, agentCurrent: 'true' },
+    closest: (selector: string) => selector.startsWith('[data-agent-chain]') ? jobs :
+      selector === '[data-agent-fleet]' ? fleet : selector === '.monitor-agent-card' ?
+      { getBoundingClientRect: () => ({ top: 1480, height: 260 }) } : null,
+    getBoundingClientRect: () => ({ top: jobs.getBoundingClientRect().top + 350, height: 35 }),
+  });
+  const root = {
+    querySelectorAll: () => [row('task:across', parallel), row('task:target', target)],
+    querySelector: () => ({ getBoundingClientRect: () => ({ top: 440 }) }),
+    closest: () => page,
+  } as unknown as HTMLElement;
+  vi.stubGlobal('window', { innerHeight: 710, matchMedia: () => ({ matches: false }) });
+  vi.stubGlobal('document', { hidden: false });
+  try {
+    locateTask(root, 'task:target', undefined, false, true);
+    expect(target.scrollTo).toHaveBeenCalledWith({ top: 297.5, behavior: 'smooth' });
+    expect(parallel.scrollTo).toHaveBeenCalledTimes(1);
+    expect(fleet.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 930, behavior: 'smooth' });
+    expect(page.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 318, behavior: 'smooth' });
+    locateTask(root, 'task:target');
+    expect(page.scrollTo).toHaveBeenCalledTimes(1); // no page jumps on SSE
+    page.clientHeight = 1000;
+    vi.stubGlobal('window', { innerHeight: 1110, matchMedia: () => ({ matches: false }) });
+    locateTask(root, 'task:target', undefined, false, true);
+    expect(page.scrollTo).toHaveBeenCalledTimes(1); // already visible
+  } finally { vi.unstubAllGlobals(); }
 });

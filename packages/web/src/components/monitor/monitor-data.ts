@@ -1,3 +1,4 @@
+import { taskRole } from '../../lib/meeting-team';
 import { modelSummary, nodeModel, type ModelIdentity } from '../../lib/node-model';
 import { findAgent } from '../../data/agents';
 import { displayNodeStatus, nodeStatusMeta, nodeTypeMeta } from '../../lib/workflow-meta';
@@ -11,12 +12,39 @@ export const monitorStatus: Record<MonitorState, string> = {
   pending: '待执行', waiting: '等待中', interrupted: '已停止',
 };
 
+/** Only task execution carries node timing and scheduler wait receipts. */
+const isExecutionCall = (call: AgentInterval) => call.role === 'implement' || call.role === 'review';
+
+/** The activity group is ordered newest-first. Index once, keeping dialogue in its own timeline. */
+export function indexExecutionCalls(calls: readonly AgentInterval[]) {
+  const newest = new Map<string, AgentInterval>();
+  for (const call of calls) {
+    if (!isExecutionCall(call) || !call.nodeId || call.skipped) continue;
+    const key = call.role + ':' + call.nodeId;
+    if (!newest.has(key)) newest.set(key, call);
+  }
+  return newest;
+}
+
 /** An admitted task can be in the scheduler queue before the model starts.
  * Match the run, node and agent; never apply live queue data to a receipt. */
-export function monitorCalls(runId: string, intervals: AgentInterval[], waiting: ModelPoolView['waiting'] = []) {
+export function monitorCalls(runId: string, intervals: AgentInterval[], waiting: ModelPoolView['waiting'] = [],
+  nodes?: readonly WorkflowNode[]) {
+  // A late live snapshot cannot resurrect a closed attempt. Historical receipts
+  // still belong on the timeline; only impossible "running" rows are suppressed.
+  const byNode = nodes && new Map(nodes.map(node => [node.id, node]));
+  const valid = byNode ? intervals.filter(call => {
+    if (call.runId !== runId) return false;
+    if (!isExecutionCall(call) || !call.nodeId || call.status !== 'running' || call.skipped) return true;
+    const node = byNode.get(call.nodeId);
+    if (!node || node.agentId !== call.agentId || node.type !== call.role) return false;
+    const status = displayNodeStatus(node);
+    if (status === 'completed' || status === 'failed' || status === 'interrupted') return false;
+    return !node.startedAt || Date.parse(call.startedAt) >= Date.parse(node.startedAt);
+  }) : intervals;
   const tickets = new Map(waiting.filter(t => t.runId === runId).map(t => [JSON.stringify([t.nodeId, t.agentId]), t]));
-  return intervals.map(call => {
-    if (call.runId !== runId || !call.nodeId || call.status !== 'running' || call.queue || call.skipped) return call;
+  return valid.map(call => {
+    if (call.runId !== runId || !call.nodeId || call.status !== 'running' || call.queue || call.skipped || !isExecutionCall(call)) return call;
     const ticket = tickets.get(JSON.stringify([call.nodeId, call.agentId]));
     return ticket ? { ...call, queue: { queuedAt: ticket.queuedAt, reason: ticket.reason } } : call;
   });
@@ -35,7 +63,7 @@ export function callLabel(call: AgentInterval) {
 
 export const callRoles: Record<AgentInterval['role'], string> = {
   spec: '规格访谈', plan: 'PM 分解', check: '草案核对', amend: '调整编排',
-  implement: '实现', review: '审查', meeting: '会议', dialogue: '角色对话',
+  implement: '实现', review: '审查', meeting: '会议', dialogue: '历史问答',
 };
 
 export function brandOf(id: string) {
@@ -51,7 +79,20 @@ export function brandOf(id: string) {
   return colors[key % colors.length]!;
 }
 
-export interface MonitorTask extends ModelIdentity {
+interface WorkerIdentity extends ModelIdentity {
+  roleId?: string;
+  roleLabel?: string;
+  lane?: 'implement' | 'review';
+}
+
+function assignment(team: WorkflowRunDetail['meetingTeam'], node: { meetingRoleId?: string; type: string }) {
+  const roleLabel = taskRole(team, node);
+  const lane = node.type === 'implement' || node.type === 'review' ? node.type : undefined;
+  return roleLabel && lane ? { roleLabel, roleId: node.meetingRoleId, lane } as const : {};
+}
+
+export interface MonitorTask extends WorkerIdentity {
+  modelSlot?: string;
   id: string;
   title: string;
   type: string;
@@ -63,15 +104,17 @@ export interface MonitorTask extends ModelIdentity {
   node?: WorkflowNode;
 }
 
-export function memberKey(agentId: string, { model, reasoning }: ModelIdentity) {
+export function memberKey(agentId: string, { model, reasoning, roleId, lane }: WorkerIdentity) {
+  // One authorized CLI model can work as multiple specialists. Do not collapse them.
+  if (roleId) return JSON.stringify([agentId, model, reasoning?.level ?? reasoning?.mode, roleId, lane]);
   return model || reasoning ? JSON.stringify([agentId, model, reasoning?.level ?? reasoning?.mode]) : agentId;
 }
 
 export function memberLabel(agent: MonitorAgent) {
-  return [agent.label, modelSummary(agent)].filter(Boolean).join(' · ');
+  return [agent.roleLabel, agent.label, modelSummary(agent)].filter(Boolean).join(' · ');
 }
 
-export interface MonitorAgent extends ModelIdentity {
+export interface MonitorAgent extends WorkerIdentity {
   agentId?: string;
   id: string;
   label: string;
@@ -89,13 +132,15 @@ const priority: Record<MonitorState, number> = {
   running: 0, failed: 1, waiting: 2, interrupted: 3, pending: 4, completed: 5,
 };
 
-export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null, modelWait?: ReadonlySet<string> | ReadonlyMap<string, 'total' | 'model'>): MonitorTask[] {
+export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null,
+  modelWait?: ReadonlySet<string> | ReadonlyMap<string, 'total' | 'model'>, calls: readonly AgentInterval[] = []): MonitorTask[] {
   if (run.nodes.length === 0) {
     if (!run.planDraft || draft?.revision !== run.planDraft.revision) return [];
     return draft.dag.nodes.map((node) => {
       const profile = findAgent(node.agentId);
       return {
         ...nodeModel(node, draft.modelGrants ?? run.modelGrants),
+        ...assignment(draft.meetingTeam ?? run.meetingTeam, node), modelSlot: node.modelSlot,
         id: node.id, title: node.title, type: nodeTypeMeta[node.type].label,
         agentId: node.agentId, agentLabel: profile?.label ?? node.agentId ??
           (node.type === 'approval' ? '人工审批' : node.type === 'route' ? '编排器' : '待分派'),
@@ -105,19 +150,38 @@ export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null,
   }
 
   const byId = new Map(run.nodes.map((node) => [node.id, node]));
+  // The run and activity feeds arrive independently. Bind the latest worker
+  // receipt in this attempt only, never a chat, another CLI, or the last retry.
+  const receipts = new Map<string, AgentInterval>();
+  for (const call of calls) {
+    if (call.runId !== run.id || !call.nodeId || !isExecutionCall(call) || call.skipped) continue;
+    const node = byId.get(call.nodeId);
+    if (!node?.startedAt || node.status !== 'running' || node.type !== call.role || node.agentId !== call.agentId ||
+        !(Date.parse(call.startedAt) >= Date.parse(node.startedAt))) continue;
+    const latest = receipts.get(node.id);
+    if (!latest || Date.parse(latest.startedAt) < Date.parse(call.startedAt)) receipts.set(node.id, call);
+  }
   const waits = new Map(run.dispatchQueue?.waiting.map(item => [item.id, item.reason]));
   const reasons = { capacity: '等待空位', write: '等待写入范围', boundary: '等待本批结束' };
   return run.nodes.map((node) => {
     const status = displayNodeStatus(node);
     const blocked = status === 'pending' && node.dependsOn.some((id) => byId.get(id)?.status !== 'completed');
-    const queued = status === 'running' && modelWait?.has(node.id);
-    const queueLabel = modelWait && 'get' in modelWait && modelWait.get(node.id) === 'total' ? '等待全局名额' : '等待模型名额';
+    const receipt = receipts.get(node.id);
+    const live = receipt?.status === 'running' ? receipt : undefined;
+    const queued = status === 'running' && (modelWait?.has(node.id) || Boolean(live?.queue));
+    const reason = modelWait && 'get' in modelWait ? modelWait.get(node.id) : undefined;
+    const queueLabel = (reason ?? live?.queue?.reason) === 'total' ? '等待全局名额' : '等待模型名额';
     const wait = status === 'ready' ? waits.get(node.id) : undefined;
     const state: MonitorState = queued || status === 'waiting_approval' || blocked || node.waitingOnWrite || wait
       ? 'waiting' : status === 'ready' || status === 'retry' ? 'pending' : status;
+    const assigned = nodeModel(node, run.modelGrants);
+    const identity = live && state === 'running' ? {
+      model: live.model ?? assigned.model,
+      reasoning: live.reasoning ?? (!live.model || live.model === assigned.model ? assigned.reasoning : undefined),
+    } : assigned;
     return {
       id: node.id, title: node.title, type: nodeTypeMeta[node.type].label,
-      ...nodeModel(node, run.modelGrants),
+      ...identity, ...assignment(run.meetingTeam, node), modelSlot: node.modelSlot,
       agentId: node.agentId, agentLabel: node.agent === node.id && node.type === 'approval' ? '人工审批' :
         node.agent === node.id && node.type === 'route' ? '编排器' : node.agent,
       dependencies: node.dependsOn, state, node,
@@ -127,14 +191,15 @@ export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null,
 }
 
 export function buildAgents(tasks: MonitorTask[], calls: AgentInterval[]): MonitorAgent[] {
-  const groups = new Map<string, { agentId: string; identity: ModelIdentity; tasks: MonitorTask[]; calls: AgentInterval[] }>();
+  const groups = new Map<string, { agentId: string; identity: WorkerIdentity; tasks: MonitorTask[]; calls: AgentInterval[] }>();
   const positions = new Map(tasks.map((task, index) => [task.id, index]));
   const order = (agent: MonitorAgent) => positions.get(agent.tasks[Math.floor(agent.tasks.length / 2)]?.id ?? '') ?? tasks.length;
-  function group(agentId: string, { model, reasoning }: ModelIdentity) {
-    const id = memberKey(agentId, { model, reasoning });
+  function group(agentId: string, { model, reasoning, roleId, roleLabel, lane }: WorkerIdentity) {
+    const identity = { model, reasoning, roleId, roleLabel, lane };
+    const id = memberKey(agentId, identity);
     const existing = groups.get(id);
     if (existing) return existing;
-    const created = { agentId, identity: { model, reasoning }, tasks: [], calls: [] };
+    const created = { agentId, identity, tasks: [], calls: [] };
     groups.set(id, created);
     return created;
   }
@@ -142,9 +207,12 @@ export function buildAgents(tasks: MonitorTask[], calls: AgentInterval[]): Monit
   const byNode = new Map(tasks.map(task => [task.id, task]));
   for (const call of calls) {
     const task = call.nodeId ? byNode.get(call.nodeId) : undefined;
-    const sameWorker = task?.agentId === call.agentId && (call.role === 'implement' || call.role === 'review');
+    const sameWorker = task?.agentId === call.agentId && isExecutionCall(call) && (!task.lane || task.lane === call.role);
     const fallback = sameWorker && (!call.model || call.model === task?.model) ? task : undefined;
-    group(call.agentId, { model: call.model ?? fallback?.model, reasoning: call.reasoning ?? fallback?.reasoning }).calls.push(call);
+    group(call.agentId, {
+      model: call.model ?? fallback?.model, reasoning: call.reasoning ?? fallback?.reasoning,
+      ...(sameWorker && task.node && { roleId: task.roleId, roleLabel: task.roleLabel, lane: task.lane }),
+    }).calls.push(call);
   }
 
   return [...groups].map(([id, { agentId, identity, tasks, calls }]): MonitorAgent => {
