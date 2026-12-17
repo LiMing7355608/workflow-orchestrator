@@ -27,14 +27,8 @@
 }
 .workspace-loading-label { font-size:.88rem; font-weight:600; overflow-wrap:anywhere; }
 @media (prefers-reduced-motion:no-preference) {
-  /* The orbit is the single fast cue; Lop breathes and blinks on a separate, quiet cycle. */
-  .workspace-loading-lop { animation:workspace-lop-breathe 3.8s ease-in-out infinite; }
-  .workspace-loading-lop .agent-mood[data-mood=running] { animation:none; }
+  /* Keep the outline still; only the eyes and the surrounding ornament can move. */
   .workspace-loading-lop .agent-mood[data-mood=running] .agent-mood-eyes { animation:workspace-lop-blink 3.8s ease-in-out infinite; }
-  @keyframes workspace-lop-breathe {
-    0%,28%,72%,100% { transform:none; }
-    51% { transform:translateY(-1.5px); }
-  }
   @keyframes workspace-lop-blink {
     0%,54%,59%,100% { transform:none; }
     56.5% { transform:scaleY(.18); }
