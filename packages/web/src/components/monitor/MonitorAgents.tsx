@@ -1,5 +1,6 @@
-import { Clock3, GanttChart, MessageCircle, UsersRound } from 'lucide-react';
-import { useTaskChain } from './TaskChainSync';
+import { ChevronRight, Clock3, GanttChart, MessageCircle, UsersRound } from 'lucide-react';
+import { useId, useState } from 'react';
+import { locateTask, useTaskChain } from './TaskChainSync';
 import type { AgentInterval } from '../../types/operations';
 import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
 import { modelLabel } from '../agents/AgentModelField';
@@ -14,11 +15,29 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onTime
   onOpen: (agent: MonitorAgent) => void; onTask: (task: MonitorTask) => void; onCall: (call: AgentInterval) => void;
 }) {
   const sync = useTaskChain();
+  const scope = useId();
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
+  const withJobs = agents.filter(agent => agent.tasks.length || coordinationCalls.some(call => agent.calls.includes(call)));
+  const allClosed = withJobs.length > 0 && withJobs.every(agent => closed.has(agent.id));
+  function toggleJobs(id: string, open: boolean) {
+    setClosed(previous => {
+      if (previous.has(id) === !open) return previous;
+      const next = new Set(previous);
+      if (open) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
   const running = agents.filter((agent) => agent.state === 'running').length;
   return <section className="monitor-agents" aria-label="Agent 集群">
     <header className="monitor-section-heading">
       <h3><UsersRound aria-hidden="true" />Agent 集群</h3>
-      <span className="monitor-fleet-count">{running > 0 && <b>{running} 位运行中</b>}共 {agents.length} 位</span>
+      <div className="monitor-agent-tools">
+        <span className="monitor-fleet-count">{running > 0 && <b>{running} 位运行中</b>}共 {agents.length} 位</span>
+        {withJobs.length > 1 && <button type="button" className="monitor-agent-fold-all"
+          onClick={() => setClosed(new Set(allClosed ? [] : withJobs.map(agent => agent.id)))}>
+          {allClosed ? '展开全部任务' : '折叠全部任务'}
+        </button>}
+      </div>
     </header>
     <div className="monitor-agent-list" role="region" aria-label="Agent 与分派任务">
       {agents.map((agent, index) => {
@@ -43,6 +62,8 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onTime
             onOpen: () => onCall(call),
           }));
         const allRows = [...rows, ...coordination];
+        const overflow = allRows.length > 4;
+        const jobsId = scope + '-' + index;
 
         return <div key={agent.id} className="min-w-0">
           {agents[index - 1]?.agentId !== cli && <div className="monitor-cli-heading">{agent.label}</div>}
@@ -62,9 +83,19 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onTime
             onClick={() => onTimeline(agent.id)} aria-label={'在时间轴中定位 ' + name}>
             <GanttChart aria-hidden="true" />定位时间轴 <span>{agent.calls.length} 次调用</span>
           </button>}
-          {(rows.length > 0 || coordination.length > 0) && <div className="monitor-agent-jobs"
-            data-agent-chain={agent.id} data-following={sync?.following ?? true}
-            role="region" aria-label={name + ' 的执行链'} {...sync?.handlers}>
+          {allRows.length > 0 && <details className="monitor-agent-disclosure" open={!closed.has(agent.id)}
+            onToggle={event => {
+              const { currentTarget: card } = event;
+              toggleJobs(agent.id, card.open);
+              if (card.open && sync?.following && sync.currentId) locateTask(card, sync.currentId, undefined, true);
+            }}>
+            <summary aria-controls={jobsId}>
+              <ChevronRight aria-hidden="true" /><span>任务</span><b>{allRows.length}</b>
+              {overflow && <span className="monitor-agent-scroll-hint">滚动查看</span>}
+            </summary>
+            <div id={jobsId} className="monitor-agent-jobs" tabIndex={overflow ? 0 : undefined}
+              data-agent-chain={agent.id} data-following={sync?.following ?? true}
+              role="region" aria-label={name + ' 的执行链'} {...sync?.handlers}>
             {allRows.map((row) => {
               const start = row.state === 'waiting' ? row.call?.queue?.queuedAt : row.call?.startedAt;
               const end = row.call?.finishedAt;
@@ -82,7 +113,8 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onTime
               </button>;
             })}
 
-          </div>}
+            </div>
+          </details>}
         </article></div>;
       })}
 
