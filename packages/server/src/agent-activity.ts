@@ -201,8 +201,10 @@ export class AgentActivity {
         if (grant) {
           const mismatch = grantError(agent, grant, model, liveDirectory);
           if (mismatch) return denied(mismatch);
-          request = { ...request, exactModel: true };
         }
+        // A named PM model is pinned too. In particular ACP must not replace its ID
+        // with a same-name model from the current provider.
+        if (run.modelGrants && request.model) request = { ...request, exactModel: true };
         // An unspecified grant means the client's own setting, never an implicit upgrade or retry.
         const depth = chooseReasoning(run.modelGrants && !configured ? undefined : model, configured, details.role === 'dialogue' || details.role === 'check');
         if (run.modelGrants && configured && depth.receipt.level !== configured)

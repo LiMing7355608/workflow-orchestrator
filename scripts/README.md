@@ -10,6 +10,8 @@
 | Windows 桌面交互 | `node scripts/verify-desktop-design.mjs "<exe 路径>" "<截图目录>" after` | 用安装的可执行文件及隔离数据，检查页面、图表、键盘操作、并行任务定位、错误与恢复路径，不读取正式运行数据 |
 | 桌面依赖冻结 | `node --test apps/desktop/scripts/production-graph.test.mjs` | 防止打包载入外部依赖、错误 SDK 版本或缺失入口 |
 
+只核对新建运行的 PM 选模：运行 `node scripts/verify-desktop-design.mjs "<exe 路径>" pm-only`。此项在 1360 和 960 像素窗口检查唯一入口，使用隔离回放校验授权后才能创建运行，不调用真实模型。
+
 独立的桌面交互验收脚本请使用 Node.js 22 或更新版本（推荐 24）；Windows 或 Ubuntu 的 CI 构建通过不等于做过桌面交互验收。
 
 桌面资源校验应在同一次构建后运行。Windows 原生工具由编译器生成，重新编译会改变二进制哈希；用上次安装的二进制与本次构建直接比较，不能证明源码发生变化。

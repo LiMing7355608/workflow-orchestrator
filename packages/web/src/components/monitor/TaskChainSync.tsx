@@ -27,7 +27,7 @@ export function locateTask(root: HTMLElement, id: string, source?: HTMLElement, 
   for (const row of root.querySelectorAll<HTMLElement>('[data-flow-row]')) {
     if (row.dataset.flowRow !== id) continue;
     const list = row.closest<HTMLElement>(viewports);
-    if (!list || list === source || list.scrollHeight <= list.clientHeight) continue;
+    if (!list || list === source || !list.clientHeight || list.scrollHeight <= list.clientHeight) continue;
     const rect = row.getBoundingClientRect();
     const offset = rect.top - list.getBoundingClientRect().top;
     if (offset >= -1 && offset + rect.height <= list.clientHeight + 1) continue;

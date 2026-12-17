@@ -35,13 +35,23 @@
 @media (prefers-reduced-motion:no-preference) {
   .new-run-disclosure summary > svg { transition:transform var(--motion-fast) var(--ease-settle); }
 }
-.new-run-assignments{margin:.7rem 0;display:grid;gap:.34rem;font-size:.75rem}
-.new-run-assignments li{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:.57rem;padding:.32rem .45rem;border-radius:.65rem;background:var(--color-subtle)}
-.new-run-assignments .new-run-avatar[data-agent-tone]{--agent-emblem-size:1.7rem}
-.new-run-assignment-copy{min-width:0}
-.new-run-assignment-title{display:flex;gap:.28rem .45rem;align-items:baseline;flex-wrap:wrap;overflow-wrap:anywhere}
-.new-run-assignment-title span,.new-run-assignment-copy small{color:var(--color-muted,#586677)}
-.new-run-assignment-title strong{font-weight:630}
-.new-run-assignment-copy small{display:block;font-size:.69rem;overflow-wrap:anywhere}
+/* One expandable PM row, independent of the implementation and review libraries. */
+.new-run-planner { margin-top:.75rem; --intake-inset:.65rem; }
+.new-run-planner > summary {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:.65rem;
+  padding-block:.65rem; font-size:.78rem;
+}
+.new-run-planner:not([open]) > summary:not(:hover) { background:var(--color-subtle); }
+.new-run-planner[open] > summary { border-end-start-radius:0; border-end-end-radius:0; }
+.new-run-planner .new-run-avatar[data-agent-tone] { --agent-emblem-size:1.95rem; }
+[data-pm-selection] .agent-brand-avatar { grid-template: minmax(0,1fr) / minmax(0,1fr); }
+.new-run-planner-copy { display:grid; min-width:0; gap:.12rem; overflow-wrap:anywhere; }
+.new-run-planner-name,.new-run-planner-meta {
+  display:flex; gap:.15rem .45rem; align-items:baseline; flex-wrap:wrap; min-width:0;
+}
+.new-run-planner-name > span,.new-run-planner-meta { color:var(--color-muted); font-weight:400; }
+.new-run-planner-name strong { font-weight:630; }
+.new-run-planner-meta { align-items:center; font-size:.73rem; }
+.new-run-planner-meta .reasoning-strength { color:var(--color-accent); }
 .new-run-settings-summary{display:flex;flex-wrap:wrap;gap:.28rem .38rem;margin:.55rem 0 .6rem}
 .new-run-settings-summary li{padding:.12rem .45rem;border-radius:999px;background:var(--color-subtle);color:var(--color-muted);font-size:.69rem;overflow-wrap:anywhere}

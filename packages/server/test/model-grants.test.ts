@@ -68,6 +68,25 @@ it('returns mismatched model slots to the PM for correction instead of substitut
   expect(changed.rejected[0]?.reason).toMatch(/席位/);
 });
 
+it('requires exact ACP model IDs for a named PM, without changing legacy or client-default selection', async () => {
+  const acp = available.find(item => item.id === 'dsh-acp')!;
+  const planning = { ...run, plannerAgentId: acp.id };
+  const launch = vi.fn(async (_req: AgentRunRequest) => ({ ok: true, output: '', exitCode: 0 }));
+  const runner = new AgentActivity(() => planning, () => {}).observe({ run: launch }, () => acp, async () => undefined);
+  const input: AgentRunRequest = { runId: run.id, nodeId: 'plan-1', agentId: acp.id, model: 'pm',
+    bin: acp.launch.bin, argv: [], prompt: '拆解', cwd: tmpdir(), timeoutMs: 10000, policy: 'default' };
+  expect((await runner.run(input, () => {})).ok).toBe(true);
+  expect(launch.mock.calls[0]![0]).toMatchObject({ model: 'pm', exactModel: true });
+  expect((await runner.run({ ...input, model: 'other' }, () => {})).ok).toBe(false);
+  planning.modelGrants = undefined;
+  await runner.run(input, () => {});
+  expect(launch.mock.calls[1]![0].exactModel).toBeUndefined();
+  planning.modelGrants = grants;
+  planning.roleModels = {};
+  await runner.run({ ...input, model: undefined }, () => {});
+  expect(launch.mock.calls[2]![0].exactModel).toBeUndefined();
+});
+
 it('pins worker, dialogue and checker effort to the selected row; missing levels fail closed', async () => {
   const observed = new AgentActivity(() => run, () => {});
   const launch = vi.fn(async (_req: AgentRunRequest) => ({ok:true,output:'',exitCode:0}));

@@ -46,6 +46,7 @@ import {
   deriveRunStatus,
   deriveRunView,
   findAgent,
+  modelSlotKey,
   isRunSettled,
   nodeInFlightKey,
   runNode,
@@ -3227,8 +3228,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }
     const grants = input.modelGrants;
     if (grants) {
-      if (!input.plannerAgentId || input.templateId || input.dag !== undefined)
-        return reply.code(422).send({ message: '模型许可需要指定编排器拆解任务，不能与模板或外部任务图混用。' });
+      if (!input.plannerAgentId || input.dag !== undefined)
+        return reply.code(422).send({ message: '模型许可需要指定编排器，不能与外部任务图混用。' });
+      // A template reuses the graph without a PM turn. There is no model picker at this
+      // stage: never silently choose the first of several granted models.
+      if (input.templateId && (grants.implement.length !== 1 || grants.review.length !== 1))
+        return reply.code(422).send({ message: '模板沿用任务图，不重新拆解。请为实现和审查各选一个模型与档位。' });
       // The first entry binds role-level dialogues and the draft checker. Actual DAG nodes use the PM's slots.
       input.implementAgentId = grants.implement[0]!.agentId;
       input.reviewAgentId = grants.review[0]!.agentId;
@@ -3257,7 +3262,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         implementAgentId: input.implementAgentId,
         reviewAgentId: input.reviewAgentId,
       });
-      const validation = validateDag(templateDag, catalog, { requireDeliverables: strictTemplate });
+      if (grants) {
+        templateDag.nodes = templateDag.nodes.map(node =>
+          node.type === 'implement' || node.type === 'review'
+            ? { ...node, modelSlot: modelSlotKey(node.type, 0) } : node);
+      }
+      const validation = validateDag(templateDag, catalog, { requireDeliverables: strictTemplate, modelGrants: grants });
       if (!validation.ok) return reply.code(422).send({ error: 'template_rejected', issues: validation.issues,
         message: validation.issues.map((issue) => issue.message).slice(0, 4).join('；') });
     }

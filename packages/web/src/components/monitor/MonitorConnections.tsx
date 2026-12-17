@@ -71,7 +71,7 @@ export function monitorRoutePath(x: number, y: number, toX: number, toY: number)
 }
 
 export function visiblePort(port: HTMLElement, rect: DOMRect, bounds: (element: Element) => DOMRect) {
-  if (rect.width === 0 || rect.height === 0) return false;
+  if (rect.width === 0 || rect.height === 0 || port.closest('.monitor-agent-disclosure:not([open])')) return false;
   const selector = '.monitor-agent-jobs, .monitor-agent-list, .monitor-task-list';
   // An inner job row can be fully visible in its card while the card itself is clipped.
   for (let scroll = port.closest(selector); scroll; scroll = scroll.parentElement?.closest(selector) ?? null) {
@@ -177,7 +177,7 @@ export const MonitorConnections = memo(function MonitorConnections({ topology, s
     resize.observe(root);
     for (const section of root.querySelectorAll(':scope > section')) {
       resize.observe(section);
-      changes.observe(section, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state', 'data-task-state', 'aria-current', 'data-brand', 'data-agent-port', 'data-flow-start', 'data-flow-end', 'data-flow-start-group', 'data-flow-end-group'] });
+      changes.observe(section, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'data-state', 'data-task-state', 'aria-current', 'data-brand', 'data-agent-port', 'data-flow-start', 'data-flow-end', 'data-flow-start-group', 'data-flow-end-group'] });
     }
     redraw.current = schedule;
     root.addEventListener('scroll', schedule, true);
