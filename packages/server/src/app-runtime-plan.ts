@@ -1,13 +1,12 @@
-import { constants } from 'node:fs';
-import { access, realpath, stat } from 'node:fs/promises';
-import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
+import { inspectNode, inspectPython, type EnvironmentTool } from './app-runtime-environment.js';
 
 export interface RuntimePlan {
   kind: 'static' | 'vite' | 'fastapi' | 'fullstack' | 'unsupported';
   commands: string[];
   requirements: string[];
   blockers: string[];
+  environment: { platform: string; tools: EnvironmentTool[] };
 }
 
 type Frontend = { dir: string; node: string; npm: string };
@@ -19,44 +18,17 @@ export type Recipe = {
   staticDir?: string;
 };
 
-const windows = process.platform === 'win32';
-async function executable(names: string[]) {
-  // Do not launch shell wrappers or resolve a command relative to a project.
-  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
-    if (!isAbsolute(dir) || /[\\/]Microsoft[\\/]WindowsApps[\\/]?$/i.test(dir)) continue;
-    for (const name of names) {
-      try {
-        const candidate = await realpath(join(dir, name + (windows ? '.exe' : '')));
-        if (!(await stat(candidate)).isFile()) continue;
-        await access(candidate, constants.X_OK);
-        return candidate;
-      } catch { /* Try another installed runtime. */ }
-    }
-  }
-  return '';
-}
-
-async function npmCli(node: string) {
-  if (!node) return '';
-  const bin = dirname(node);
-  for (const dir of [bin, resolve(bin, '../lib'), resolve(bin, '../share')]) {
-    try {
-      const cli = await realpath(join(dir, dir.endsWith('share') ? 'nodejs' : 'node_modules', 'npm/bin/npm-cli.js'));
-      if ((await stat(cli)).isFile()) return cli;
-    } catch { /* No npm next to this Node installation. */ }
-  }
-  return '';
-}
-
 const deps = z.record(z.string().max(200).regex(/^(?:latest|[0-9a-zA-Z*~^<>=.|+ -]+)$/));
+const engines = z.object({ node: z.string().max(200).optional(), npm: z.string().max(200).optional() });
 const packageJson = z.object({
+  engines: engines.optional(),
   dependencies: deps.optional(), devDependencies: deps.optional(),
   optionalDependencies: deps.optional(), peerDependencies: deps.optional(),
   workspaces: z.never().optional(), overrides: z.never().optional(),
 });
 const registryLock = z.object({
   lockfileVersion: z.union([z.literal(2), z.literal(3)]),
-  packages: z.record(z.object({ resolved: z.string().optional(), integrity: z.string().optional(), link: z.boolean().optional() })),
+  packages: z.record(z.object({ resolved: z.string().optional(), integrity: z.string().optional(), link: z.boolean().optional(), engines: engines.optional() })),
 });
 function registryOnly(lock: Buffer) {
   try {
@@ -64,14 +36,16 @@ function registryOnly(lock: Buffer) {
     return Object.entries(data.packages).every(([name, p]) => name === '' ||
       (name.startsWith('node_modules/') && !name.split('/').includes('..') && !p.link &&
        /^https:\/\/registry\.npmjs\.org\/[a-zA-Z0-9@._%/+-]+\.tgz$/.test(p.resolved ?? '') &&
-       /^sha(?:1|256|384|512)-[A-Za-z0-9+/]+=*$/.test(p.integrity ?? '')));
-  } catch { return false; }
+       /^sha(?:1|256|384|512)-[A-Za-z0-9+/]+=*$/.test(p.integrity ?? ''))) ? data : undefined;
+  } catch { return; }
 }
 
 const pyEntry = /(?:^|\n)app\s*(?::[^=\n]+)?=\s*(?:fastapi\.)?FastAPI\s*\(/;
 const pySpec = /^[a-zA-Z0-9][a-zA-Z0-9._-]*(?:\[[a-zA-Z0-9._,-]+\])?(?:\s*(?:==|!=|~=|>=?|<=?)\s*[a-zA-Z0-9.*+-]+(?:\s*,\s*(?:==|!=|~=|>=?|<=?)\s*[a-zA-Z0-9.*+-]+)*)?$/;
 export async function detectRuntime(files: Map<string, Buffer>): Promise<Recipe> {
-  const plan: RuntimePlan = { kind: 'unsupported', requirements: [], blockers: [], commands: [] };
+  const plan: RuntimePlan = { kind: 'unsupported', requirements: [], blockers: [], commands: [],
+    environment: { platform: process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : process.platform === 'linux' ? 'Linux' : process.platform, tools: [] },
+  };
   const recipe: Recipe = { plan };
   const text = (name: string) => files.get(name)?.toString('utf8').replace(/^\uFEFF/, '').trim() ?? '';
   // An explicitly declared side must be runnable. Do not silently substitute a
@@ -92,9 +66,17 @@ export async function detectRuntime(files: Map<string, Buffer>): Promise<Recipe>
       plan.blockers.push('需要 npm 单项目 Vite 入口；不执行自定义脚本、外部依赖地址或其他包管理器的锁文件。');
     } else {
       const lock = files.get(front + 'package-lock.json');
-      if (!lock || !registryOnly(lock)) plan.blockers.push('请提供来自 npm 官方源、包含完整性校验的 v2/v3 锁文件。');
-      const node = await executable(['node']), npm = await npmCli(node);
-      if (!node || !npm) plan.blockers.push('未在系统 PATH 找到 Node.js 和配套的 npm，请安装后重启工作台。');
+      const registry = lock && registryOnly(lock);
+      if (!registry) plan.blockers.push('请提供来自 npm 官方源、包含完整性校验的 v2/v3 锁文件。');
+      const declared = [pkg.engines, registry?.packages['']?.engines, registry?.packages['node_modules/vite']?.engines];
+      const { node, npm, tools, invalidRange } = await inspectNode({
+        node: declared.flatMap(e => e?.node === undefined ? [] : [e.node]),
+        npm: declared.flatMap(e => e?.npm === undefined ? [] : [e.npm]),
+        lockVersion: registry?.lockfileVersion,
+      });
+      plan.environment.tools.push(...tools);
+      if (invalidRange) plan.blockers.push('交付包声明了无效的 Node.js 或 npm 版本约束。');
+      else if (!node || !npm) plan.blockers.push('没有找到可运行此项目的 Node.js 与 npm 组合。可查看下方环境检测，调整本机安装后刷新。');
       recipe.vite = { dir: front, node, npm };
       plan.requirements.push('Node.js + npm · 仅按官方源 package-lock.json 安装');
       plan.commands.push(front + ' npm ci --ignore-scripts',
@@ -102,6 +84,7 @@ export async function detectRuntime(files: Map<string, Buffer>): Promise<Recipe>
     }
   } else if (front !== undefined) {
     recipe.staticDir = front;
+    plan.environment.tools.push({ id: 'static', status: 'ready', detail: '使用工作台内置本地服务，无须访问系统 Node.js 或 Python。' });
     plan.requirements.push('内置静态服务 · 无需安装依赖');
     plan.commands.push('在独立本地端口提供 ' + front + 'index.html');
   } else if (files.has(frontDir + 'index.html') || files.has(frontDir + 'package.json')) {
@@ -109,8 +92,9 @@ export async function detectRuntime(files: Map<string, Buffer>): Promise<Recipe>
   }
 
   if (backend) {
-    const python = await executable(windows ? ['python', 'python3'] : ['python3', 'python']);
-    if (!python) plan.blockers.push('未找到 Python 3，请安装带 venv 的 Python 后重启工作台。');
+    const { python, tool } = await inspectPython();
+    plan.environment.tools.push(tool);
+    if (!python) plan.blockers.push('未找到具备 venv 和 ensurepip 的兼容 Python 3.9+，请安装后刷新。');
     const { dir, entry } = backend;
     const lines = text(dir + 'requirements.txt').split(/\r?\n/).map(row => row.split('#')[0]!.trim()).filter(Boolean);
     const valid = lines.length <= 100 && lines.every(row => row.length <= 150 && pySpec.test(row));
@@ -121,7 +105,7 @@ export async function detectRuntime(files: Map<string, Buffer>): Promise<Recipe>
     }
     const module = entry.replace('/', '.') + ':app';
     recipe.python = { dir, python, module, dependencies };
-    plan.requirements.push('Python 3 + venv · PyPI 预编译包（未锁定的版本可能变化）· ' + dir + entry + '.py');
+    plan.requirements.push('Python 3.9+ + venv · PyPI 预编译包（未锁定的版本可能变化）· ' + dir + entry + '.py');
     plan.commands.push('python -I -m venv <临时环境>',
       'python -I -m pip install --only-binary=:all: ' + (lines.length && valid ? dir + 'requirements.txt 中的依赖及 ' : '') + 'FastAPI、Uvicorn',
       'python -I · 内置 Uvicorn 启动器 · ' + module + ' · 127.0.0.1:<动态端口>');

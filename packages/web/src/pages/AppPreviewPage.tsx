@@ -58,11 +58,11 @@ function PreviewRecords() {
     {run ? <>
       <nav className="app-preview-modes" aria-label="预览内容">
         <Link aria-current={!files ? 'page' : undefined} to={'/preview?' + new URLSearchParams({ runId: run.id })}>
-          <AppWindow aria-hidden="true" className="size-4" />应用预览
+          <AppWindow aria-hidden="true" className="size-4" />启动与实时预览
         </Link>
         <Link data-preview-files="" aria-current={files ? 'page' : undefined}
           to={'/preview?' + new URLSearchParams({ runId: run.id, files: '1' })}>
-          <Code2 aria-hidden="true" className="size-4" />任务源码
+          <Code2 aria-hidden="true" className="size-4" />源码与静态检查
         </Link>
       </nav>
       {!files && !run.recoveryIssue && <MeetingDecisionTrace key={run.id} runId={run.id} surface="preview" />}
@@ -84,7 +84,7 @@ export function AppPreviewPage() {
   usePageTitle('运行与预览');
   const [params] = useSearchParams();
   return <div className="studio-page app-preview-page">
-    <PageHeading title="运行与预览" detail="从一条运行记录打开应用，检查页面交互和启动日志。" />
+    <PageHeading title="运行与预览" detail="选择已集成的版本，检查本机环境、启动日志和应用交互。" />
     {params.getAll('demo').includes('1')
       ? <Notice>示例回放不读取或启动本机应用。<Link className="underline" to="/preview">切换到本地记录</Link></Notice>
       : <PreviewRecords />}

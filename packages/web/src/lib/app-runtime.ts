@@ -10,6 +10,15 @@ export const runtimeKinds = {
 
 export type RuntimeAction = 'start' | 'restart' | 'stop';
 export type RuntimeState = 'idle' | 'starting' | 'running' | 'failed' | 'stopping' | 'stopped';
+export interface RuntimeEnvironment {
+  platform: string;
+  tools: Array<{
+    id: 'node' | 'npm' | 'python' | 'static';
+    status: 'ready' | 'missing' | 'incompatible';
+    version?: string;
+    detail: string;
+  }>;
+}
 export interface AppRuntime {
   runId: string;
   revision: string;
@@ -17,6 +26,7 @@ export interface AppRuntime {
   kind: keyof typeof runtimeKinds;
   commands: string[];
   requirements: string[];
+  environment?: RuntimeEnvironment;
   blockers: string[];
   state: RuntimeState;
   sessionId?: string;
@@ -36,10 +46,21 @@ const validId = (s: unknown): s is string => typeof s === 'string' && /^[a-z0-9]
 const validCommit = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(s);
 const strings = (list: unknown) => Array.isArray(list) && list.every(s => typeof s === 'string');
 
+function isEnvironment(value: RuntimeEnvironment) {
+  return !!value && typeof value.platform === 'string' && value.platform.length > 0 && value.platform.length <= 64
+    && Array.isArray(value.tools) && value.tools.length <= 4
+    && value.tools.every(tool => !!tool && ['node', 'npm', 'python', 'static'].includes(tool.id)
+      && ['ready', 'missing', 'incompatible'].includes(tool.status)
+      && (tool.version === undefined || typeof tool.version === 'string' && tool.version.length <= 128)
+      && typeof tool.detail === 'string' && tool.detail.length <= 2048)
+    && new Set(value.tools.map(tool => tool.id)).size === value.tools.length;
+}
+
 export function isRuntime(value: unknown, runId: string): value is AppRuntime {
   const data = value as AppRuntime;
   return !!data && data.runId === runId && validId(runId) && validId(data.revision) && validCommit(data.commit)
     && typeof data.kind === 'string' && Object.hasOwn(runtimeKinds, data.kind)
+    && (data.environment === undefined || isEnvironment(data.environment))
     && strings(data.commands) && strings(data.requirements) && strings(data.blockers)
     && ['idle', 'starting', 'running', 'failed', 'stopping', 'stopped'].includes(data.state)
     && (data.sessionId === undefined || validId(data.sessionId))
@@ -59,7 +80,7 @@ export function previewUrl(data: AppRuntime, parentPort: string): string | undef
 }
 
 export function mayLaunch(plan: AppRuntime) {
-  return !plan.blockers.length && plan.kind !== 'unsupported' &&
+  return !plan.environment?.tools.some(tool => tool.status !== 'ready') && !plan.blockers.length && plan.kind !== 'unsupported' &&
     ['idle', 'stopped', 'failed', 'running'].includes(plan.state);
 }
 

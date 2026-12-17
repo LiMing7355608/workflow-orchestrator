@@ -111,6 +111,9 @@ importers:
       fastify:
         specifier: ^5.2.0
         version: 5.12.8
+      semver:
+        specifier: 7.8.6
+        version: 7.8.6
       tar:
         specifier: 7.5.23
         version: 7.5.23
