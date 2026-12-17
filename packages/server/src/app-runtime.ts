@@ -4,8 +4,8 @@ import { localWorkbench } from './published-files.js';
 import { projectRunPath } from './project-files.js';
 import { runtimeArchive } from './release-contract.js';
 import type { RunStore } from './store.js';
-import { detectRuntime } from './app-runtime-plan.js';
-import { RuntimeSession } from './app-runtime-session.js';
+import { detectRuntime, type RuntimePlan } from './app-runtime-plan.js';
+import { RuntimeSession, type RuntimeStatus } from './app-runtime-session.js';
 
 const pin = z.object({
   revision: z.string().uuid(),
@@ -43,7 +43,7 @@ export function registerAppRuntime(app: FastifyInstance, store: RunStore) {
   const changing = new Set<string>();
   const isRuntimeActive = (id: string) => changing.has(id) || !!sessions.get(id)?.active;
   let closing = false, inspecting = 0;
-  const plans = new Map<string, { key: string; expires: number; plan: object }>();
+  const plans = new Map<string, { key: string; expires: number; plan: RuntimeStatus }>();
   app.addHook('onClose', async () => {
     closing = true;
     await Promise.all([...sessions.values()].map(session => session.stop()));
@@ -57,9 +57,15 @@ export function registerAppRuntime(app: FastifyInstance, store: RunStore) {
     if (existing?.active && selection?.key !== existing.key) await existing.stop('交付版本已变更。');
     if (!selection) return reply.code(404).send({ message: '尚无可核验的集成交付包，请先完成集成并生成带摘要的 ZIP。' });
     const { revision, commit, key, stamp, root } = selection;
-    if (!action && existing?.key === key) return existing.status;
+    function withHistory(plan: RuntimeStatus | (RuntimePlan & { runId: string; revision: string; commit: string })) {
+      const latest = sessions.get(id);
+      if (latest?.key !== key) return { ...plan, state: 'idle' as const, logs: [] };
+      if (latest.active) return latest.status;
+      return { ...latest.status, ...plan, state: latest.status.state, logs: latest.status.logs };
+    }
+    if (!action && existing?.key === key && existing.active) return existing.status;
     const cached = plans.get(id);
-    if (!action && cached?.key === key && cached.expires > Date.now()) return cached.plan;
+    if (!action && cached?.key === key && cached.expires > Date.now()) return withHistory(cached.plan);
     if (action && (revision !== body?.revision || commit !== body.commit)) return reply.code(409).send({ message: stale });
     if (action === 'start' && existing?.active) return reply.code(409).send({ message: '应用已启动，请勿重复操作。' });
     if (action === 'restart' && (!existing || existing.key !== key || existing.status.sessionId !== body?.sessionId || existing.status.state !== 'running'))
@@ -73,12 +79,10 @@ export function registerAppRuntime(app: FastifyInstance, store: RunStore) {
       const fresh = () => !closing && current(store, id)?.key === key;
       if (!fresh()) return reply.code(409).send({ message: stale });
       if (!action) {
-        const latest = sessions.get(id);
-        if (latest?.key === key) return latest.status;
-        const idle = { ...plan, state: 'idle', logs: [] };
+        const idle: RuntimeStatus = { ...plan, state: 'idle', logs: [] };
         if (plans.size >= 24) plans.delete(plans.keys().next().value!);
         plans.set(id, { key, expires: Date.now() + 2500, plan: idle });
-        return idle;
+        return withHistory(plan);
       }
       if (plan.blockers.length) return reply.code(422).send({ message: plan.blockers[0] });
       if (existing?.active) await existing.stop();

@@ -121,6 +121,42 @@ describe('运行与预览', () => {
     }
   });
 
+  it('distinguishes real environment results, startup waiting and an interactive preview', async () => {
+    const environment: NonNullable<AppRuntime['environment']> = {
+      platform: 'win32',
+      tools: [
+        { id: 'node', status: 'ready', version: 'v24.1.2', detail: '已核对版本' },
+        { id: 'python', status: 'missing', detail: '请安装受支持的 Python' },
+      ],
+    };
+    const blockedPlan = { ...plan, environment };
+    const blocked = render(blockedPlan);
+    expect(blocked).toContain('本机环境探测');
+    expect(blocked).toContain('Windows');
+    expect(blocked).toContain('v24.1.2');
+    expect(blocked).toContain('请安装受支持的 Python');
+    expect(blocked).not.toMatch(/<iframe|data-preview-action="start"/);
+    const start = respond(app);
+    await expect(controlRuntime(blockedPlan, 'start')).rejects.toThrow();
+    expect(start).not.toHaveBeenCalled();
+    for (const invalid of [
+      { ...environment, tools: [null] },
+      { ...environment, tools: [environment.tools[0], environment.tools[0]] },
+      { ...environment, tools: [{ ...environment.tools[0], status: 'maybe' }] },
+    ]) {
+      respond({ ...plan, environment: invalid });
+      expect(await readRuntime(id)).toHaveProperty('message');
+    }
+    expect(render(plan)).toContain('未提供探测结果');
+    const starting = render({ ...app, state: 'starting' });
+    expect(starting).toContain('正在等待本机服务');
+    expect(starting).not.toContain('<iframe');
+    const ready = render({ ...app, environment: { ...environment, tools: [environment.tools[0]] } });
+    expect(ready).toContain('本机探测通过');
+    expect(ready).toContain('本机地址已通过核验');
+    expect(ready).toContain('集成应用实时预览');
+  });
+
   it('uses bounded read recovery only on transient HTTP failures, never retries commands', async () => {
     for (const status of [408, 429, 500, 503]) {
       const read = respond({ message: '繁忙' }, status);

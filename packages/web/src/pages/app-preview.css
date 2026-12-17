@@ -77,3 +77,47 @@
   .app-console-log > div { grid-template-columns: 4.5rem 1fr; }
   .app-console-log bdi { grid-column: span 2; }
 }
+
+/* Evidence milestones are independent of the terminal's polling cadence. */
+.app-runtime-stages {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem;
+  list-style: none; margin: .85rem 0; padding: 0;
+}
+.app-runtime-stages li, .app-live-placeholder {
+  background: var(--color-subtle); border: 1px solid var(--color-line); border-radius: var(--radius-md);
+  display: flex; min-width: 0; align-items: center; gap: .65rem; padding: .72rem .82rem;
+}
+.app-runtime-stages li > svg, .app-live-placeholder > svg, .app-detected header > svg {
+  width: 1rem; height: 1rem; flex: none; color: var(--color-accent);
+}
+.app-runtime-stages li strong, .app-live-placeholder strong { display: block; font-size: .82rem; font-weight: 650; }
+.app-runtime-stages li span, .app-live-placeholder p { display: block; margin-top: .2rem; font-size: .75rem; color: var(--color-muted); }
+.app-runtime-stages li[data-stage="ready"] { border-color: color-mix(in srgb, #228769 27%, var(--color-line)); }
+.app-runtime-stages li[data-stage="warn"] { border-color: color-mix(in srgb, #bc762e 36%, var(--color-line)); }
+.app-runtime-stages li[data-stage="working"] { background: var(--color-accent-soft); }
+.app-runtime-feedback:empty { display: none; }
+.app-runtime-feedback { margin: -.15rem 0 .8rem; font-size: .78rem; color: var(--color-muted); line-height: 1.56; }
+.app-detected { margin: .85rem 0; }
+.app-detected header, .app-detected li > div {
+  display: flex; gap: .42rem; flex-wrap: wrap; align-items: center;
+}
+.app-detected header { margin-bottom: .5rem; font-size: .8rem; font-weight: 600; }
+.app-detected ul {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr)); padding: 0; gap: .42rem;
+  list-style: none;
+}
+.app-detected li {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: .25rem .5rem;
+  padding: .58rem .65rem; background: var(--color-subtle); border-radius: var(--radius-sm);
+  font-size: .77rem; overflow-wrap: anywhere;
+}
+.app-detected li p { grid-column: 1 / -1; color: var(--color-muted); line-height: 1.5; }
+.app-live-placeholder {
+  margin-top: .65rem; min-height: 5rem; align-items: center; border-style: dashed; background: transparent;
+}
+.app-live header > strong { padding-inline: .15rem; font-weight: 650; }
+@container preview-page (max-width: 35rem) {
+  .app-runtime-stages { grid-template-columns: 1fr; }
+  .app-runtime-stages li { padding: .54rem .7rem; }
+  .app-runtime-stages li > div { display: flex; gap: .5rem; align-items: baseline; flex-wrap: wrap; }
+}
