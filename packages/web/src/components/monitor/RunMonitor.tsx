@@ -45,14 +45,15 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
   const timeline = useRef<HTMLDivElement>(null);
   const topology = useRef<HTMLDivElement>(null);
   const waiting = useMemo(() => data?.pool?.waiting.filter(t => t.runId === run.id) ?? [], [data?.pool, run.id]);
-  const calls = useMemo(() => monitorCalls(run.id, data?.intervals ?? noCalls, waiting), [run.id, data?.intervals, waiting]);
+  const calls = useMemo(() => monitorCalls(run.id, data?.intervals ?? noCalls, waiting, run.nodes),
+    [run.id, run.nodes, data?.intervals, waiting]);
   const started = useMemo(() => calls.filter(call => callState(call) !== 'waiting'), [calls]);
   const { blocked, blockedReason, blockedDependants } = useMemo(() => summarizeMonitorFlow(run), [run]);
   const tasks = useMemo(() => {
     const owners = new Map(run.nodes.map(n => [n.id,n.agentId]));
     const reasons = new Map(waiting.filter(t => owners.get(t.nodeId) === t.agentId).map(t => [t.nodeId,t.reason]));
-    return buildTasks(run, draft, reasons);
-  }, [run, draft, waiting]);
+    return buildTasks(run, draft, reasons, calls);
+  }, [run, draft, waiting, calls]);
   const agents = useMemo(() => buildAgents(tasks, calls), [tasks, calls]);
   const coordinationCalls = tasks.length === 0 ? calls.filter((call) =>
     call.role === 'plan' || call.role === 'check' || call.role === 'amend' || call.role === 'spec').slice(0, 6) : noCalls;
@@ -133,7 +134,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined);
       }}>
       <MonitorConnections topology={topology} selected={selected} focused={focused} quiet />
-      <TaskChainSync root={topology} tasks={tasks} key={run.id}>
+      <TaskChainSync root={topology} tasks={tasks} agents={agents} coordinationCalls={coordinationCalls} key={run.id}>
       <MonitorAgents agents={agents} coordinationCalls={coordinationCalls} selected={selected} now={now}
         onTimeline={(id) => {
           setTimelineAgent(id); setSelected(id);

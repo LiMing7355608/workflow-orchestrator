@@ -107,13 +107,17 @@ const archiveEvents=[
  {type:'node.failed',at,runId:archiveRun,nodeId:'candidate',reason:'候选件不属于正式交付'},
 ];
 const fleetRun = 'run-native-compact-fleet';
+const fleetFocus = 'fleet-19';
 const fleetNodes = Object.fromEntries(Array.from({length:20}, (_, i) => {
   const id='fleet-'+i;
-  return [id,{...nodes.core,id,title:'隔离集群任务 '+i,agentId:'member-'+String(i<9?0:i-8).padStart(2,'0')}];
+  const agentId=i<10 ? 'member-'+String(i).padStart(2,'0') : 'opencode';
+  const modelSlot=i<10 ? undefined : i===10?'I1':'I2';
+  return [id,{...nodes.core,id,agentId,modelSlot,title:'隔离集群任务 '+i}];
 }));
 const fleetEvents = [{type:'run.created',at,runId:fleetRun,run:{
   id:fleetRun,title:'桌面集群四行专项',goal:'隔离验收',summary:'只阅读隔离夹具',workspaceRoot:project,
   specVersion:'v1',stage:'execute',createdAt:at,nodeOrder:Object.keys(fleetNodes),nodes:fleetNodes,
+  modelGrants:{implement:['medium','high'].map(reasoning=>({agentId:'opencode',model:'workbench/trial',reasoning})),review:[]},
 }}];
 await writeFile(join(data,'events.jsonl'),[
  ...(process.argv.includes('quality-monitor') ? fleetEvents : []),
@@ -328,24 +332,90 @@ try {
   await until(()=>has('main#workspace-content'),'app did not render');
   if (process.argv.includes('quality-monitor')) {
     await viewport(1000, 850);
+    const activeCall={id:'active-fleet',runId:fleetRun,runTitle:'桌面集群四行专项',nodeId:fleetFocus,agentId:'opencode',agentLabel:'OpenCode',role:'implement',
+      title:'隔离集群任务 19',model:'workbench/trial',reasoning:{mode:'fixed',level:'high',label:'高'},startedAt:at,status:'running'};
+    await cdp('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+      const fetchNative=window.fetch;
+      const reply=data=>new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
+      window.fetch=async(...args)=>{
+        const response=await fetchNative(...args);
+        if(!response.ok)return response;
+        const url=new URL(String(args[0]),location.href);
+        if(url.pathname===${JSON.stringify('/api/runs/'+fleetRun)}) {
+          const run=await response.json();
+          const row=run.nodes.find(node=>node.id===${JSON.stringify(fleetFocus)});
+          if(row){row.status='running';row.startedAt=${JSON.stringify(at)};}
+          return reply(run);
+        }
+        if(url.pathname==='/api/agents/activity' && url.searchParams.get('runId')===${JSON.stringify(fleetRun)}){
+          const data=await response.json();return reply({...data,intervals:[${JSON.stringify(activeCall)},...data.intervals]});
+        }
+        return response;
+      };
+    })()`});
     await cdp('Page.navigate', {url:base+'/runs/'+fleetRun+'?view=monitor'});
-    await until(()=>has('[data-agent-fleet]'), 'installed monitor did not bound the agent column');
-    assert(await evaluate(`(() => {
+    const focused = '[data-agent-fleet] [data-flow-row="task:'+fleetFocus+'"]';
+    const isVisible = `(() => {
       const fleet=document.querySelector('[data-agent-fleet]');
-      const jobs=fleet.querySelector('[data-agent-chain]');
-      return fleet.querySelectorAll('.monitor-agent-card').length===12 && fleet.scrollHeight>fleet.clientHeight &&
-        jobs.children.length===9 && jobs.scrollHeight>jobs.clientHeight &&
-        Math.abs(jobs.clientHeight-4*jobs.firstElementChild.getBoundingClientRect().height)<=1;
-    })()`), 'installed monitor lost either the fleet or four-row task scroll area');
+      const row=document.querySelector(${JSON.stringify(focused)});
+      const jobs=row?.closest('[data-agent-chain]');
+      const card=row?.closest('.monitor-agent-card');
+      if(!fleet||!jobs||!card||!row||!row.closest('details')?.open) return false;
+      const inside=(element,viewport)=>{const a=element.getBoundingClientRect(),b=viewport.getBoundingClientRect();return a.top>=b.top-2&&a.bottom<=b.bottom+2};
+      const pane=fleet.closest('.run-monitor-scroll');
+      if(!pane) return false;
+      const inWindow=el=>{const box=el.getBoundingClientRect();return box.top>=0 && box.bottom<=innerHeight+1};
+      return inside(row,pane) && inside(card.querySelector('.monitor-agent-top'),pane) &&
+        inWindow(row) && inWindow(card.querySelector('.monitor-agent-top')) &&
+        fleet.querySelectorAll('.monitor-agent-card').length===12 && fleet.scrollHeight>fleet.clientHeight && fleet.scrollTop>0 &&
+        jobs.children.length===9 && jobs.scrollTop>0 && jobs.scrollHeight>jobs.clientHeight &&
+        Math.abs(jobs.clientHeight-4*jobs.firstElementChild.getBoundingClientRect().height)<=2 &&
+        inside(row,jobs) && inside(row,fleet) && inside(card.querySelector('.monitor-agent-top'),fleet) &&
+        row.getAttribute('aria-current')==='step' && /trial/i.test(card.innerText) && !!card.querySelector('.reasoning-strength') &&
+        Array.from(fleet.querySelectorAll('.monitor-agent-card')).filter(el=>/trial/i.test(el.innerText)).length===2;
+    })()`;
+    await until(()=>evaluate(isVisible),'installed monitor did not reveal the current card and its ninth task');
+    const jobsDisclosure = `document.querySelector(${JSON.stringify(focused)}).closest('details')`;
+    assert(await evaluate(`(()=>{${jobsDisclosure}.querySelector('summary').click();return true})()`));
+    await until(()=>evaluate(`!${jobsDisclosure}.open && !!document.querySelector('[data-agent-fleet] [data-current-task="task:${fleetFocus}"]')`),'folded card lost its current task summary');
+    assert(await evaluate(`document.querySelectorAll('[data-agent-fleet] .monitor-agent-card').length===12`),'folding hid agent card identities');
+    assert(await click('.monitor-follow-task'));
+    await until(()=>evaluate(isVisible),'locate-current did not reopen the focused task list');
+    const wheelAt = async (selector,deltaY) => {
+      const box = await evaluate(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`);
+      const x=box.left+Math.min(45,box.width/2), y=box.top+box.height/2;
+      assert(x>0 && y>0 && x<1000 && y<850, 'wheel target outside installed viewport: '+x+','+y);
+      await cdp('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY});
+    };
+    const jobsExpr = `document.querySelector(${JSON.stringify(focused)}).closest('[data-agent-chain]')`;
+    const outerBefore = await evaluate(`document.querySelector('[data-agent-fleet]').scrollTop`);
+    const innerBefore = await evaluate(`${jobsExpr}.scrollTop`);
+    await wheelAt(focused,-72);
+    await until(()=>evaluate(`document.querySelector('.monitor-follow-task')?.getAttribute('aria-pressed')==='false' &&
+      ${jobsExpr}.scrollTop < ${innerBefore} && Math.abs(document.querySelector('[data-agent-fleet]').scrollTop-${outerBefore})<2`),'inner wheel scrolled the rail instead of its own list');
+    assert(await click('.monitor-follow-task'));
+    await until(()=>evaluate(isVisible),'locate-current did not recover from inner scroll');
+    const headerSelector = '[data-agent-fleet] .monitor-agent-card:has([data-current-task="task:'+fleetFocus+'"]) .monitor-agent-top';
+    await wheelAt(headerSelector,-200);
+    await until(()=>evaluate(`document.querySelector('.monitor-follow-task')?.getAttribute('aria-pressed')==='false' &&
+      document.querySelector('[data-agent-fleet]').scrollTop < ${outerBefore}-10`),'outer wheel was overridden');
+    assert(await click('.monitor-follow-task'));
+    await until(()=>evaluate(isVisible),'locate-current did not restore both scroll positions');
+    assert(await click('[data-current-task="task:'+fleetFocus+'"]'));
+    await until(()=>has('[aria-label="关闭节点详情"]'),'current task name does not open node details');
+    assert(await click('[aria-label="关闭节点详情"]'));
     assert(await click('.monitor-agent-fold-all'));
-    await until(()=>evaluate(`!document.querySelector('.monitor-agent-disclosure[open]')`),'installed fleet did not collapse');
-    assert(await click('.monitor-agent-fold-all'));
-    await until(()=>evaluate(`document.querySelectorAll('.monitor-agent-disclosure[open]').length===12`),'installed fleet did not re-open');
+    await until(()=>evaluate(`!document.querySelector('.monitor-agent-disclosure[open]') && document.querySelectorAll('[data-agent-fleet] .monitor-agent-card').length===12`),'fold-all did not leave all agent cards intact');
+    await viewport(1440, 960);
+    await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    await cdp('Page.reload');
+    await until(()=>evaluate(isVisible),'wide installed monitor did not reveal the active card with reduced motion');
+    assert(await noOverflow(), 'monitor caused wide workspace to overflow horizontally');
     assert.deepEqual(errors,[]);
     await cdp('Page.close');
     await until(()=>e.exitCode!==null,'isolated desktop did not exit normally');
     browserServer=undefined;
-    console.log('DESKTOP_QUALITY_MONITOR_OK installed fleet, four-row task viewport, and fold');
+    console.log('DESKTOP_QUALITY_MONITOR_OK visible card header, nested follow, manual browsing and folding, model identity');
   } else if (process.argv.includes('pm-only')) {
     for (const width of [1360, 960]) {
       await viewport(width, 800);
@@ -1201,7 +1271,8 @@ if (process.argv.includes('after') && !captureOnly) {
         if(path.pathname===${JSON.stringify('/api/runs/'+longId)}) {
           const run=await response.json();
           const row=run.nodes.find(n=>n.id==='step13');
-          if(row){row.status='running';row.startedAt=new Date().toISOString();}
+          for (const node of run.nodes) if (node.agentId==='claude') node.executionModel={reasoning:${JSON.stringify(fixtureCall.reasoning)}};
+          if(row){row.status='running';row.startedAt=${JSON.stringify(fixtureCall.startedAt)};}
           return reply(run);
         }
         if(path.pathname==='/api/agents/activity' && path.searchParams.get('runId')===${JSON.stringify(longId)}) {
@@ -1228,7 +1299,7 @@ if (process.argv.includes('after') && !captureOnly) {
       assert(await evaluate('!document.querySelector(".monitor-task-list[data-task-chain] .monitor-reveal")'));
       await until(()=>evaluate('document.querySelector(".monitor-task-list[data-task-chain]").scrollTop > 0'),'running task list did not follow a later node');
       assert(await evaluate('(()=>{const row=document.querySelector(\'[data-flow-row="task:step13"].monitor-task\');return Boolean(row&&row.closest("li")?.querySelectorAll(".monitor-task-rail-dot").length===1&&!row.querySelector(".monitor-status span,.monitor-task-owner i"));})()'));
-      const lane = '[data-agent-port="claude"] .monitor-agent-jobs[data-agent-chain]';
+      const lane = '.monitor-agent-jobs[data-agent-chain]:has([data-flow-row="task:step13"])';
       await until(()=>evaluate('(()=>{const l=document.querySelector('+JSON.stringify(lane)+');return l?.scrollTop>0&&Boolean(l.querySelector(\'[data-flow-row="task:step13"][aria-current="step"]\'));})()'),'left agent list did not follow the same running task');
       assert.equal(await evaluate('document.querySelectorAll('+JSON.stringify(lane+' button[data-flow-row^="task:"]')+').length'),15);
       await evaluate('document.querySelector('+JSON.stringify(lane)+').dispatchEvent(new WheelEvent("wheel",{deltaY:-50,bubbles:true}))');

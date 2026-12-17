@@ -113,3 +113,55 @@ it('binds waiting to the matching live task without counting queued time as mode
   expect(indexed.get('review:' + task.id)?.id).toBe('review');
   expect(indexed.size).toBe(2);
 });
+
+it('binds a newly admitted worker to the actual model/effort across the same node and run only', () => {
+  const node = { ...task, status: 'running' as const, startedAt: '2026-12-07T09:33:09Z',
+    executionModel: { model: 'planned', reasoning: { mode: 'fixed' as const, level: 'low', label: '低' } } };
+  const active: AgentInterval = {
+    id: 'new', role: 'implement', agentId: task.agentId!, agentLabel: task.agent, runId: run.id, runTitle: run.title,
+    nodeId: node.id, title: task.title, description: '', startedAt: run.updatedAt, status: 'running', model: 'reported',
+    reasoning: { mode: 'raised', level: 'high', label: '高' },
+  };
+  const view = (calls: AgentInterval[]) => buildTasks({ ...run, nodes: [node] }, null, undefined, calls);
+  const agents = buildAgents(view([active]), [active]);
+  expect(agents).toHaveLength(1);
+  expect(agents[0]).toMatchObject({ model: 'reported', reasoning: { level: 'high' }, state: 'running',
+    tasks: [{ id: node.id, model: 'reported', reasoning: { level: 'high' } }] });
+  expect(view([{ ...active, reasoning: undefined }])[0]?.reasoning).toBeUndefined();
+  expect(view([{ ...active, model: undefined }])[0]).toMatchObject({ model: 'planned', reasoning: { level: 'high' } });
+  for (const change of [
+    { role: 'dialogue' as const }, { role: 'review' as const }, { runId: 'other' }, { nodeId: 'other' }, { agentId: 'other' },
+    { skipped: true }, { startedAt: '2026-12-07T09:33:08Z' }, { startedAt: 'invalid' }, { status: 'completed' as const },
+  ]) expect(view([{ ...active, ...change }])[0]).toMatchObject({ model: 'planned', reasoning: { level: 'low' } });
+  expect(view([active, { ...active, id: 'closed', startedAt: '2026-12-07T09:33:11Z', status: 'completed' }])[0]?.model).toBe('planned');
+  expect(view([{ ...active, queue: { queuedAt: run.updatedAt, reason: 'total' } }])[0])
+    .toMatchObject({ model: 'planned', state: 'waiting', statusLabel: '等待全局名额' });
+  expect(node.executionModel.model).toBe('planned');
+});
+
+it('does not revive a settled or superseded card from a lagging activity snapshot', () => {
+  const node = { ...task, status: 'running' as const, startedAt: run.updatedAt };
+  const live: AgentInterval = {
+    id: 'new', role: 'implement', agentId: task.agentId!, agentLabel: task.agent, runId: run.id, runTitle: run.title,
+    nodeId: node.id, title: task.title, description: '', startedAt: run.updatedAt, status: 'running', model: 'actual',
+  };
+  const old = { ...live, id: 'old', model: 'stale', startedAt: '2026-12-07T09:33:01Z' };
+  const history = { ...old, id: 'history', status: 'completed' as const };
+  expect(monitorCalls(run.id, [old, live, history], [], [node])).toEqual([live, history]);
+  expect(monitorCalls(run.id, [live, history], [], [task])).toEqual([history]);
+  expect(monitorCalls(run.id, [live, history], [], [{ ...node, status: 'completed' }])).toEqual([history]);
+  const rebound = buildAgents(buildTasks({ ...run, nodes: [task] }), monitorCalls(run.id, [live], [], [task]));
+  expect(rebound).toHaveLength(1);
+  expect(rebound[0]?.state).toBe('failed');
+});
+
+it('does not transfer ownership or effort from other roles or workers on the same CLI', () => {
+  const node = { ...task, status: 'running' as const, startedAt: run.updatedAt };
+  const live: AgentInterval = {
+    id: 'live', role: 'implement', agentId: task.agentId!, agentLabel: task.agent, runId: run.id, runTitle: run.title,
+    nodeId: node.id, title: task.title, description: '', startedAt: run.updatedAt, status: 'running',
+  };
+  const chat = { ...live, id: 'chat', role: 'dialogue' as const };
+  expect(monitorCalls(run.id, [chat, live, { ...live, agentId: 'other' }, { ...live, role: 'review' },
+    { ...live, runId: 'other' }], [], [node])).toEqual([chat, live]);
+});

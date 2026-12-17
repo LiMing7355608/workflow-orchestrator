@@ -99,6 +99,7 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
           {coordinationCalls.map((call) => <li className="monitor-task-rail-item" data-task-state={callState(call)} key={call.id}>
             <span className="monitor-task-rail-dot" data-flow-end={'call:' + call.id} aria-hidden="true" />
             <button type="button" className="monitor-task" data-state={callState(call)} data-flow-row={'call:' + call.id}
+              aria-current={sync?.currentId === 'call:' + call.id ? 'step' : undefined}
               data-brand={brandOf(call.agentId)} onClick={() => onCall(call)} aria-label={'查看调用日志 · ' + call.title + ' · ' + callLabel(call)}>
               <span className="monitor-task-description">
                 <strong>{call.title}</strong><span className="monitor-task-owner">{callRoles[call.role]} · {call.agentLabel}</span>

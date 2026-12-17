@@ -27,9 +27,22 @@ export function indexExecutionCalls(calls: readonly AgentInterval[]) {
 
 /** An admitted task can be in the scheduler queue before the model starts.
  * Match the run, node and agent; never apply live queue data to a receipt. */
-export function monitorCalls(runId: string, intervals: AgentInterval[], waiting: ModelPoolView['waiting'] = []) {
+export function monitorCalls(runId: string, intervals: AgentInterval[], waiting: ModelPoolView['waiting'] = [],
+  nodes?: readonly WorkflowNode[]) {
+  // A late live snapshot cannot resurrect a closed attempt. Historical receipts
+  // still belong on the timeline; only impossible "running" rows are suppressed.
+  const byNode = nodes && new Map(nodes.map(node => [node.id, node]));
+  const valid = byNode ? intervals.filter(call => {
+    if (call.runId !== runId) return false;
+    if (!isExecutionCall(call) || !call.nodeId || call.status !== 'running' || call.skipped) return true;
+    const node = byNode.get(call.nodeId);
+    if (!node || node.agentId !== call.agentId || node.type !== call.role) return false;
+    const status = displayNodeStatus(node);
+    if (status === 'completed' || status === 'failed' || status === 'interrupted') return false;
+    return !node.startedAt || Date.parse(call.startedAt) >= Date.parse(node.startedAt);
+  }) : intervals;
   const tickets = new Map(waiting.filter(t => t.runId === runId).map(t => [JSON.stringify([t.nodeId, t.agentId]), t]));
-  return intervals.map(call => {
+  return valid.map(call => {
     if (call.runId !== runId || !call.nodeId || call.status !== 'running' || call.queue || call.skipped || !isExecutionCall(call)) return call;
     const ticket = tickets.get(JSON.stringify([call.nodeId, call.agentId]));
     return ticket ? { ...call, queue: { queuedAt: ticket.queuedAt, reason: ticket.reason } } : call;
@@ -103,7 +116,8 @@ const priority: Record<MonitorState, number> = {
   running: 0, failed: 1, waiting: 2, interrupted: 3, pending: 4, completed: 5,
 };
 
-export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null, modelWait?: ReadonlySet<string> | ReadonlyMap<string, 'total' | 'model'>): MonitorTask[] {
+export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null,
+  modelWait?: ReadonlySet<string> | ReadonlyMap<string, 'total' | 'model'>, calls: readonly AgentInterval[] = []): MonitorTask[] {
   if (run.nodes.length === 0) {
     if (!run.planDraft || draft?.revision !== run.planDraft.revision) return [];
     return draft.dag.nodes.map((node) => {
@@ -119,19 +133,38 @@ export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null,
   }
 
   const byId = new Map(run.nodes.map((node) => [node.id, node]));
+  // The run and activity feeds arrive independently. Bind the latest worker
+  // receipt in this attempt only, never a chat, another CLI, or the last retry.
+  const receipts = new Map<string, AgentInterval>();
+  for (const call of calls) {
+    if (call.runId !== run.id || !call.nodeId || !isExecutionCall(call) || call.skipped) continue;
+    const node = byId.get(call.nodeId);
+    if (!node?.startedAt || node.status !== 'running' || node.type !== call.role || node.agentId !== call.agentId ||
+        !(Date.parse(call.startedAt) >= Date.parse(node.startedAt))) continue;
+    const latest = receipts.get(node.id);
+    if (!latest || Date.parse(latest.startedAt) < Date.parse(call.startedAt)) receipts.set(node.id, call);
+  }
   const waits = new Map(run.dispatchQueue?.waiting.map(item => [item.id, item.reason]));
   const reasons = { capacity: '等待空位', write: '等待写入范围', boundary: '等待本批结束' };
   return run.nodes.map((node) => {
     const status = displayNodeStatus(node);
     const blocked = status === 'pending' && node.dependsOn.some((id) => byId.get(id)?.status !== 'completed');
-    const queued = status === 'running' && modelWait?.has(node.id);
-    const queueLabel = modelWait && 'get' in modelWait && modelWait.get(node.id) === 'total' ? '等待全局名额' : '等待模型名额';
+    const receipt = receipts.get(node.id);
+    const live = receipt?.status === 'running' ? receipt : undefined;
+    const queued = status === 'running' && (modelWait?.has(node.id) || Boolean(live?.queue));
+    const reason = modelWait && 'get' in modelWait ? modelWait.get(node.id) : undefined;
+    const queueLabel = (reason ?? live?.queue?.reason) === 'total' ? '等待全局名额' : '等待模型名额';
     const wait = status === 'ready' ? waits.get(node.id) : undefined;
     const state: MonitorState = queued || status === 'waiting_approval' || blocked || node.waitingOnWrite || wait
       ? 'waiting' : status === 'ready' || status === 'retry' ? 'pending' : status;
+    const assigned = nodeModel(node, run.modelGrants);
+    const identity = live && state === 'running' ? {
+      model: live.model ?? assigned.model,
+      reasoning: live.reasoning ?? (!live.model || live.model === assigned.model ? assigned.reasoning : undefined),
+    } : assigned;
     return {
       id: node.id, title: node.title, type: nodeTypeMeta[node.type].label,
-      ...nodeModel(node, run.modelGrants),
+      ...identity,
       agentId: node.agentId, agentLabel: node.agent === node.id && node.type === 'approval' ? '人工审批' :
         node.agent === node.id && node.type === 'route' ? '编排器' : node.agent,
       dependencies: node.dependsOn, state, node,
