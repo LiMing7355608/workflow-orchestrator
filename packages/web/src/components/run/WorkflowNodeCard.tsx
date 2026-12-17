@@ -5,17 +5,22 @@ import { cn } from '../../lib/cn';
 import { formatDuration } from '../../lib/format';
 import { displayNodeStatus, nodeStatusMeta, nodeTypeMeta } from '../../lib/workflow-meta';
 import type { WorkflowNode } from '../../types/workflow';
+import { nodeModel, modelSummary } from '../../lib/node-model';
+import { modelLabel } from '../agents/AgentModelField';
+import { ReasoningStrength } from '../agents/ReasoningBadge';
+import type { ModelGrants } from '../../types/agent';
 import { AgentChip } from '../agents/AgentChip';
 import { NodeTimes } from './TaskBreakdown';
 
 export const NODE_WIDTH = 266;
-export const NODE_HEIGHT = 100;
-export const EXPANDED_HEIGHT = 232;
+export const NODE_HEIGHT = 124;
+export const EXPANDED_HEIGHT = 258;
 export const COMPACT_WIDTH = 234;
-export const COMPACT_HEIGHT = 65;
+export const COMPACT_HEIGHT = 90;
 
 export interface WorkflowNodeData extends Record<string, unknown> {
   node: WorkflowNode;
+  grants?: ModelGrants;
   compact: boolean;
   expanded: boolean;
   onToggle: (id: string) => void;
@@ -26,6 +31,8 @@ export type WorkflowFlowNode = Node<WorkflowNodeData, 'workflow'>;
 
 export const WorkflowNodeCard = memo(function WorkflowNodeCard({ data, selected }: NodeProps<WorkflowFlowNode>) {
   const { node, compact, expanded, onToggle, onInspect } = data;
+  const identity = nodeModel(node, data.grants);
+  const summary = modelSummary(identity);
   const typeMeta = nodeTypeMeta[node.type];
   const state = displayNodeStatus(node);
   const statusMeta = nodeStatusMeta[state];
@@ -59,6 +66,15 @@ export const WorkflowNodeCard = memo(function WorkflowNodeCard({ data, selected 
         {(!compact || expanded) && <div className="graph-secondary flex items-center justify-between gap-2 text-[10px] text-muted">
           <AgentChip agentId={node.agentId} label={node.type === 'route' ? '编排器' : node.agent} className="min-w-0" iconClassName="size-3" />
           {node.durationMs !== undefined && <span className="shrink-0 tabular-nums">{formatDuration(node.durationMs)}</span>}
+        </div>}
+        {summary && <div className="flex min-w-0 shrink-0 items-center gap-1 rounded bg-accent-soft px-1.5 text-[11px] leading-5 text-accent"
+          title={[node.agent, node.modelSlot, identity.model, summary].filter(Boolean).join(' · ')}>
+          {node.modelSlot && <b className="shrink-0">{node.modelSlot}</b>}
+          <span className="truncate font-medium">{identity.model ? modelLabel(identity.model) : '模型未记录'}</span>
+          <span className="ml-auto inline-flex max-w-[52%] shrink-0 items-center gap-1">
+            <ReasoningStrength level={identity.reasoning?.level} />
+            <span className="truncate">思考 {identity.reasoning?.label ?? '未记录'}</span>
+          </span>
         </div>}
         {expanded && <NodeTimes node={node} />}
         {expanded && <div className="mt-auto flex min-h-0 flex-col gap-1.5 border-t border-line pt-2">

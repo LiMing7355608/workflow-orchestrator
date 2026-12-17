@@ -1,3 +1,4 @@
+import { modelSummary, nodeModel, type ModelIdentity } from '../../lib/node-model';
 import { findAgent } from '../../data/agents';
 import { displayNodeStatus, nodeStatusMeta, nodeTypeMeta } from '../../lib/workflow-meta';
 import type { AgentInterval, ModelPoolView, PlanDraftView } from '../../types/operations';
@@ -50,7 +51,7 @@ export function brandOf(id: string) {
   return colors[key % colors.length]!;
 }
 
-export interface MonitorTask {
+export interface MonitorTask extends ModelIdentity {
   id: string;
   title: string;
   type: string;
@@ -62,11 +63,19 @@ export interface MonitorTask {
   node?: WorkflowNode;
 }
 
-export interface MonitorAgent {
+export function memberKey(agentId: string, { model, reasoning }: ModelIdentity) {
+  return model || reasoning ? JSON.stringify([agentId, model, reasoning?.level ?? reasoning?.mode]) : agentId;
+}
+
+export function memberLabel(agent: MonitorAgent) {
+  return [agent.label, modelSummary(agent)].filter(Boolean).join(' · ');
+}
+
+export interface MonitorAgent extends ModelIdentity {
+  agentId?: string;
   id: string;
   label: string;
   logo?: string;
-  model?: string;
   brand: string;
   calls: AgentInterval[];
   tasks: MonitorTask[];
@@ -86,6 +95,7 @@ export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null,
     return draft.dag.nodes.map((node) => {
       const profile = findAgent(node.agentId);
       return {
+        ...nodeModel(node, draft.modelGrants ?? run.modelGrants),
         id: node.id, title: node.title, type: nodeTypeMeta[node.type].label,
         agentId: node.agentId, agentLabel: profile?.label ?? node.agentId ??
           (node.type === 'approval' ? '人工审批' : node.type === 'route' ? '编排器' : '待分派'),
@@ -107,6 +117,7 @@ export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null,
       ? 'waiting' : status === 'ready' || status === 'retry' ? 'pending' : status;
     return {
       id: node.id, title: node.title, type: nodeTypeMeta[node.type].label,
+      ...nodeModel(node, run.modelGrants),
       agentId: node.agentId, agentLabel: node.agent === node.id && node.type === 'approval' ? '人工审批' :
         node.agent === node.id && node.type === 'route' ? '编排器' : node.agent,
       dependencies: node.dependsOn, state, node,
@@ -116,20 +127,27 @@ export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null,
 }
 
 export function buildAgents(tasks: MonitorTask[], calls: AgentInterval[]): MonitorAgent[] {
-  const groups = new Map<string, { tasks: MonitorTask[]; calls: AgentInterval[] }>();
+  const groups = new Map<string, { agentId: string; identity: ModelIdentity; tasks: MonitorTask[]; calls: AgentInterval[] }>();
   const positions = new Map(tasks.map((task, index) => [task.id, index]));
   const order = (agent: MonitorAgent) => positions.get(agent.tasks[Math.floor(agent.tasks.length / 2)]?.id ?? '') ?? tasks.length;
-  function group(id: string) {
+  function group(agentId: string, { model, reasoning }: ModelIdentity) {
+    const id = memberKey(agentId, { model, reasoning });
     const existing = groups.get(id);
     if (existing) return existing;
-    const created = { tasks: [], calls: [] };
+    const created = { agentId, identity: { model, reasoning }, tasks: [], calls: [] };
     groups.set(id, created);
     return created;
   }
-  for (const task of tasks) if (task.agentId) group(task.agentId).tasks.push(task);
-  for (const call of calls) group(call.agentId).calls.push(call);
+  for (const task of tasks) if (task.agentId) group(task.agentId, task).tasks.push(task);
+  const byNode = new Map(tasks.map(task => [task.id, task]));
+  for (const call of calls) {
+    const task = call.nodeId ? byNode.get(call.nodeId) : undefined;
+    const sameWorker = task?.agentId === call.agentId && (call.role === 'implement' || call.role === 'review');
+    const fallback = sameWorker && (!call.model || call.model === task?.model) ? task : undefined;
+    group(call.agentId, { model: call.model ?? fallback?.model, reasoning: call.reasoning ?? fallback?.reasoning }).calls.push(call);
+  }
 
-  return [...groups].map(([id, { tasks, calls }]): MonitorAgent => {
+  return [...groups].map(([id, { agentId, identity, tasks, calls }]): MonitorAgent => {
     const orderedCalls = [...calls].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
     // Pool/dispatch snapshots can already report a wait while an older interval still looks active.
     const active = orderedCalls.find((call) => callState(call) === 'running' &&
@@ -141,17 +159,18 @@ export function buildAgents(tasks: MonitorTask[], calls: AgentInterval[]): Monit
     const currentCall = active ?? queued ?? (currentTask
       ? orderedCalls.find((call) => call.nodeId === currentTask.id)
       : orderedCalls[0]);
-    const profile = findAgent(id);
+    const profile = findAgent(agentId);
     const dispatching = !active && !queued && currentTask?.state === 'running';
     const state = active ? 'running' : queued ? 'waiting' : dispatching ? 'pending' :
       currentTask?.state ?? (currentCall ? callState(currentCall) : 'pending');
     return {
-      id, label: orderedCalls[0]?.agentLabel ?? currentTask?.agentLabel ?? profile?.label ?? id,
-      logo: orderedCalls[0]?.agentLogo ?? profile?.logo, brand: brandOf(id),
-      model: currentCall?.model, tasks, calls: orderedCalls, currentCall, currentTask,
+      id, agentId, label: orderedCalls[0]?.agentLabel ?? currentTask?.agentLabel ?? profile?.label ?? agentId,
+      logo: orderedCalls[0]?.agentLogo ?? profile?.logo, brand: brandOf(agentId),
+      ...identity, reasoning: currentCall?.reasoning ?? identity.reasoning, tasks, calls: orderedCalls, currentCall, currentTask,
       state, stageLabel: dispatching ? '调度中' : !active && queued ? callLabel(queued) : undefined,
     };
-  }).sort((a, b) => order(a) - order(b) || priority[a.state] - priority[b.state] || a.label.localeCompare(b.label));
+  }).sort((a, b) => (a.agentId ?? a.id).localeCompare(b.agentId ?? b.id) ||
+    (a.model ?? '').localeCompare(b.model ?? '') || order(a) - order(b) || priority[a.state] - priority[b.state]);
 }
 
 export function summarizeMonitorFlow(run: WorkflowRunDetail) {

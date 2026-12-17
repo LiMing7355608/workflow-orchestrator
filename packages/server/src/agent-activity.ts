@@ -40,6 +40,27 @@ type UsageWithActivity = AgentUsageRow & {
   reasoning?: ReasoningReceipt;
 };
 
+/** Keep the latest worker admission of this attempt. A late settlement from an
+ * older call or a parallel dialogue must not replace the node's model. */
+export function executionModels(run: RunFacts, events: OrchestratorEvent[]) {
+  const latest = new Map<string, UsageWithActivity>();
+  for (const event of events) {
+    if (event.type !== 'agent.usage' || event.runId !== run.id) continue;
+    const row: UsageWithActivity = event.record;
+    const id = row.nodeId;
+    if (!id || (row.activityRole !== 'implement' && row.activityRole !== 'review')) continue;
+    const node = run.nodes[id];
+    if (!node?.startedAt || node.agentId !== row.agentId || node.type !== row.activityRole ||
+        row.startedAt < node.startedAt || (node.finishedAt && row.startedAt > node.finishedAt)) continue;
+    const previous = latest.get(id);
+    if (!previous || previous.startedAt < row.startedAt || (previous.startedAt === row.startedAt &&
+        (previous.id === row.id || row.status === 'pending'))) latest.set(id, row);
+  }
+  return new Map([...latest].map(([id, row]) => [id, {
+    model: row.requestedModel ?? row.reportedModel, reasoning: row.reasoning,
+  }]));
+}
+
 function describe(run: RunFacts, nodeId?: string): Pick<AgentInterval, 'role' | 'roleScope' | 'lane' | 'title' | 'description' | 'nodeId'> {
   const node = nodeId ? run.nodes[nodeId] : undefined;
   if (node?.type === 'implement' || node?.type === 'review') {

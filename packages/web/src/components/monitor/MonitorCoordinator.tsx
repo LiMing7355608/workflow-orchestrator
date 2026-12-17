@@ -1,3 +1,4 @@
+import { modelSummary } from '../../lib/node-model';
 import { RoundedSelect } from '../ui/RoundedSelect';
 import { ArrowUpRight, GitBranch, Waypoints } from 'lucide-react';
 import { useTaskChain } from './TaskChainSync';
@@ -79,8 +80,8 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
                 <span className="monitor-task-description">
                   <strong title={task.title}>{task.title}</strong>
                   <span className="monitor-task-meta">
-                    <span className="monitor-task-owner" title={task.type + ' · ' + task.agentLabel}>
-                      {task.type} · {task.agentLabel}
+                    <span className="monitor-task-owner" title={[task.type, task.agentLabel, modelSummary(task)].filter(Boolean).join(' · ')}>
+                      {task.type} · {task.node?.modelSlot ?? task.agentLabel} {modelSummary(task)}
                     </span>
                     {names.length > 0 && <span className="monitor-task-dependencies" title={'依赖 ' + names.join('、')}>
                       <GitBranch aria-hidden="true" /><span>前置 {names.length}</span>

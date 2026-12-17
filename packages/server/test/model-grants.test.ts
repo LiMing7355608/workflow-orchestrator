@@ -6,7 +6,7 @@ import {
   DEFAULT_AGENT_PROFILES, grantedModel, nodeRequestedModel, type AgentRunRequest, type ModelGrants, type RunFacts,
 } from '@orchestrator/core';
 import { generateDag } from '@orchestrator/planner';
-import { AgentActivity } from '../src/agent-activity.js';
+import { AgentActivity, executionModels } from '../src/agent-activity.js';
 import { buildApp } from '../src/app.js';
 import { findReviewGrant, modelGrantsSchema, validateGrants } from '../src/model-grants.js';
 import { dagFromFacts, diffDag } from '../src/amend.js';
@@ -131,3 +131,16 @@ it('previews one pinned table on the default host, denies ungranted retry and ke
     } finally { await app.close(); }
   } finally { vi.unstubAllEnvs(); await rm(root,{recursive:true,force:true}); }
 },20000);
+
+it('keeps only the latest worker model in this attempt when old calls settle late', () => {
+  const at = (s: number) => '2026-01-01T00:00:0' + s + '.000Z';
+  const current = { ...run, nodes: { worker: { ...task, startedAt: at(2), finishedAt: at(6) } } };
+  const usage = (id: string, start: number, activityRole = 'implement') => ({
+    type: 'agent.usage' as const, runId: run.id, at: at(7),
+    record: { id, agentId: code.id, nodeId: task.id, activityRole, title: task.title, startedAt: at(start),
+      status: 'completed' as const, requestedModel: id, reasoning: { mode: 'fixed', level: 'high', label: '高' } },
+  });
+  const events = [usage('new', 4), usage('old', 3), usage('chat', 5, 'dialogue'), usage('later', 7)];
+  expect(executionModels(current, events).get(task.id)).toMatchObject({ model: 'new', reasoning: { level: 'high' } });
+  expect(executionModels(current, [usage('prior', 1)]).size).toBe(0);
+});

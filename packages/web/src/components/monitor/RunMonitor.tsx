@@ -58,7 +58,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
     call.role === 'plan' || call.role === 'check' || call.role === 'amend' || call.role === 'spec').slice(0, 6) : noCalls;
   const active = started.filter(call => callState(call) === 'running');
   const current = active.length;
-  const working = new Set(active.map(call => call.agentId)).size;
+  const working = agents.filter(agent => agent.calls.some(call => callState(call) === 'running')).length;
   const live = run.status === 'running' || run.status === 'waiting_for_boss';
   const clockRunning = live || current > 0 || waiting.length > 0 || tasks.some((task) =>
     task.state === 'running' || task.node?.status === 'waiting_approval');
@@ -78,12 +78,12 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
 
   function openCall(call: AgentInterval) {
     setPicked(call);
-    setSelected(call.agentId);
+    setSelected(agents.find(agent => agent.calls.includes(call))?.id);
     onCall(call);
   }
 
   function openTask(task: MonitorTask) {
-    setSelected(task.agentId);
+    setSelected(agents.find(agent => agent.tasks.includes(task))?.id);
     if (task.node) onNode(task.id);
     else onPlan();
   }
@@ -91,7 +91,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
   function openAgent(agent: MonitorAgent) {
     setSelected(agent.id);
     const nodeId = agent.currentTask?.node?.id ?? agent.currentCall?.nodeId;
-    onMember({ id: agent.id, label: agent.label, ...(nodeId ? { preferredNodeId: nodeId } : {}) });
+    onMember({ id: agent.agentId ?? agent.id, label: agent.label, ...(nodeId ? { preferredNodeId: nodeId } : {}) });
   }
 
   const label = data?.mode === 'mock' ? '运行回放' : data ? '运行记录' : loading ? '正在连接' : '调用记录暂不可用';

@@ -80,7 +80,7 @@ import { registerModelRoutes } from './model-routes.js';
 import { registerMeetingRoutes } from './meeting-routes.js';
 import { earlyExecutionSpec, MeetingError, Meetings } from './meetings.js';
 import { ModelPool, poolLimits } from './model-pool.js';
-import { AgentActivity, bindPlanningRelay } from './agent-activity.js';
+import { AgentActivity, bindPlanningRelay, executionModels } from './agent-activity.js';
 import { deriveTokenUsage, queryTokenUsage } from './token-usage.js';
 import { reasoningIdSchema, type ResolveReasoning } from './reasoning.js';
 import { findReviewGrant, modelGrantsSchema, validateGrants, validGrantId } from './model-grants.js';
@@ -672,11 +672,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   }
 
   const deriveRunDetailWithIds = (...args: Parameters<typeof deriveRunDetail>) => {
+    const models = executionModels(args[0], args[1]);
     const detail = deriveRunDetail(args[0], args[1], args[2], identifyEvent);
     return {
       ...detail,
       // Resume uses private NodeFacts on the server. The reader needs the status, not the provider handle.
-      nodes: detail.nodes.map(({ nativeSessionId: _session, ...node }) => node),
+      nodes: detail.nodes.map(({ nativeSessionId: _session, ...node }) => models.has(node.id)
+        ? { ...node, executionModel: models.get(node.id) } : node),
       ...dispatchView(args[0]),
       // Bind what is shown and what may be decided to this exact durable request.
       pendingApprovals: pendingApprovals(args[0].id)
