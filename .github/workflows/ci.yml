@@ -76,4 +76,7 @@ jobs:
           git config --global --add url."https://github.com/".insteadOf "ssh://git@github.com/"
           pnpm install --frozen-lockfile
       - name: Build, test and launch isolated macOS desktop
-        run: bash scripts/mac-check.sh
+        run: |
+          # Electron Packager copies tens of thousands of resource files.
+          ulimit -Sn 10240
+          bash scripts/mac-check.sh
