@@ -2,3 +2,6 @@ packages:
   - packages/*
   - apps/*
   - tests
+
+patchedDependencies:
+  '@electron/osx-sign@2.7.2': patches/osx-sign-2.7.2.patch

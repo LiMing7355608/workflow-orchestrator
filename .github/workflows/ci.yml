@@ -76,8 +76,4 @@ jobs:
           git config --global --add url."https://github.com/".insteadOf "ssh://git@github.com/"
           pnpm install --frozen-lockfile
       - name: Build, test and launch isolated macOS desktop
-        run: |
-          # The signing scan follows symlinks and may open the entire resource tree.
-          ulimit -Sn "$(ulimit -Hn)"
-          ulimit -Sn
-          bash scripts/mac-check.sh
+        run: bash scripts/mac-check.sh
