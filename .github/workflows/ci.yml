@@ -52,3 +52,28 @@ jobs:
 
       - name: Test
         run: pnpm -r test
+
+  mac-desktop:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git config --global --add url."https://github.com/".insteadOf "ssh://git@github.com/"
+          pnpm install --frozen-lockfile
+      - name: Build, test and launch isolated macOS desktop
+        run: bash scripts/mac-check.sh
