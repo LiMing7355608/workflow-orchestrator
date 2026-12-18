@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, symlink, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -64,4 +64,15 @@ it('skips Python installs without venv or ensurepip and requires a probed interp
   expect(discovered.tool).toMatchObject({ id: 'python', status: 'ready', version: '3.11.9' });
   expect(seen.every(args => args.slice(0, 3).join(' ') === '-I -S -c')).toBe(true);
   expect(JSON.stringify(discovered.tool)).not.toContain(root);
+});
+
+it.runIf(process.platform === 'darwin')('resolves Homebrew npm outside the Node keg', async () => {
+  const node = await installed('中文 目录/Cellar/node/26/bin', 'node');
+  const cli = join(root!, 'lib/node_modules/npm/bin/npm-cli.js');
+  await mkdir(dirname(cli), { recursive: true });
+  await writeFile(cli, '');
+  await symlink(cli, join(dirname(node), 'npm'));
+  const result = await inspectNode({ node: [], npm: [] }, { PATH: dirname(node) },
+    async (path, args) => path !== node ? undefined : args.length === 1 ? 'v26.11.1' : '11.6.2');
+  expect(result.npm).toBe(cli);
 });

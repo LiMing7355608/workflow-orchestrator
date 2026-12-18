@@ -47,7 +47,7 @@ const probe: Probe = (file, args) => new Promise(resolveResult => {
 });
 
 function conventional(kind: 'node' | 'python', env: NodeJS.ProcessEnv): Promise<string[]> {
-  if (!windows) return Promise.resolve(['/usr/local/bin', '/usr/bin', '/bin']);
+  if (!windows) return Promise.resolve([...(process.platform === 'darwin' ? ['/opt/homebrew/bin'] : []), '/usr/local/bin', '/usr/bin', '/bin']);
   const roots = [env.ProgramW6432, env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA]
     .filter((dir): dir is string => !!dir && localAbsolute(dir));
   if (kind === 'node') return Promise.resolve(roots.map(dir => join(dir, 'nodejs')));
@@ -90,12 +90,15 @@ async function executable(kind: 'node' | 'python', env: NodeJS.ProcessEnv) {
 async function npmCli(node: string) {
   const bin = dirname(node);
   for (const file of [
+    // Homebrew links Cellar/bin/npm to the prefix outside the Node keg.
+    ...(process.platform === 'darwin' ? [join(bin, 'npm')] : []),
     join(bin, 'node_modules/npm/bin/npm-cli.js'),
     resolve(bin, '../lib/node_modules/npm/bin/npm-cli.js'),
     resolve(bin, '../share/nodejs/npm/bin/npm-cli.js'),
   ]) {
     try {
       const cli = await realpath(file);
+      if (file === join(bin, 'npm') && !cli.endsWith('/npm/bin/npm-cli.js')) continue;
       if (localAbsolute(cli) && (await stat(cli)).isFile()) return cli;
     } catch { /* No npm next to this Node installation. */ }
   }
