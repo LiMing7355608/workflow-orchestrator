@@ -5,6 +5,7 @@ import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
 import { modelLabel } from '../agents/AgentModelField';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { AgentMood } from '../agents/AgentMood';
+import { LopProfessionalBadge, meetingLopProfession } from '../agents/LopProfession';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
@@ -53,29 +54,37 @@ export function MeetingMembers({ room, agents, intervals, selected, onSelect, st
         if (before < 0 || after > 0) list.scrollLeft += before < 0 ? Math.floor(before) : Math.ceil(after);
       }}>
       {[host, ...room.roles].map((role, index) => {
+        const profession = meetingLopProfession(role.name, index === 0);
         const voice: MeetingSpeaker = index === 0 ? 'host' : `role:${role.name}`;
         const calls = intervals.filter((entry) => index === 0 ? isMeetingHost(entry) : !isMeetingHost(entry) && entry.lane === role.name);
         const call = calls.find(entry => pending.includes(entry) && !entry.queue) ?? calls.find(entry => pending.includes(entry)) ?? calls[0];
         const queued = !stale && Boolean(call?.queue && pending.includes(call));
         const profile = agents.find(({ id }) => id === role.agentId);
         const model = call?.model ?? role.model ?? profile?.defaultModel;
-        const waiting = room.needsAdjudication && call?.status !== 'running';
-        const state = stale && call?.status === 'running' ? { label: '状态待同步', tone: 'neutral' as const } :
-          queued ? { label: call?.queue?.reason === 'model' ? '等待模型名额' : '等待总并发名额', tone: 'amber' as const } :
-          call?.skipped ? { label: '已跳过', tone: 'neutral' as const } :
-          waiting ? { label: '等待裁决', tone: 'amber' as const } :
-          call ? { ...turnStatus[call.status], label: activityLabel(call, index === 0) } :
-            { label: role.agentId ? '待命' : '待配置', tone: 'neutral' as const };
+        const waiting = !stale && room.needsAdjudication && (!call || call.status === 'completed');
+        const label = call && activityLabel(call, index === 0);
+        const inspecting = call?.status === 'running' && (label === '复核中' || label === '独立评审中' || label === '核查争议中');
+        // Keep the label and face on the same precedence path. Never animate stale work or
+        // cover a failed/interrupted call with the room-level adjudication prompt.
+        const state = call?.status === 'running' && (stale || call.finishedAt && !call.skipped) ? { label: '状态待同步', tone: 'neutral', mood: 'pending' } as const :
+          queued ? { label: call?.queue?.reason === 'model' ? '等待模型名额' : '等待总并发名额', tone: 'amber', mood: 'queued' } as const :
+          call?.skipped ? { label: '已跳过', tone: 'neutral', mood: 'skipped' } as const :
+          waiting ? { label: '等待裁决', tone: 'amber', mood: 'waiting' } as const :
+          call && label ? { ...turnStatus[call.status], label, mood: inspecting ? 'reviewing' as const : call.status } :
+            { label: role.agentId ? '待命' : '待配置', tone: 'neutral', mood: role.agentId ? 'idle' : 'pending' } as const;
         return <div key={voice} className="meeting-member agent-brand-surface" data-queued={queued} data-active={!stale && !queued && Boolean(call && pending.includes(call))} data-agent-tone={agentTone(call?.agentId ?? role.agentId)} data-selected={selected === voice}>
           <button type="button" className="meeting-member-button" aria-pressed={selected === voice} onClick={() => onSelect(selected === voice ? null : voice)}>
             <AgentAvatar agentId={call?.agentId ?? role.agentId} src={call?.agentLogo ?? (call && call.agentId !== role.agentId ? undefined : profile?.logo)} label={call?.agentLabel ?? profile?.label ?? role.name} />
             <span className="min-w-0 flex-1">
-              <strong className="block truncate text-xs text-ink" title={role.name}>{role.name}</strong>
+              <strong className="line-clamp-2 break-words text-xs leading-tight text-ink" title={role.name}>{role.name}</strong>
               <span className="block truncate text-[11px] text-muted" title={call?.agentLabel ?? profile?.label ?? role.agentId}>
                 {call?.agentLabel ?? profile?.label ?? (role.agentId || '待分配客户端')}
               </span>
             </span>
-            <AgentMood state={stale ? 'pending' : call?.skipped ? 'interrupted' : waiting || queued ? 'waiting' : call?.status ?? 'pending'} />
+            <span className="meeting-lop-avatar" aria-hidden="true">
+              <AgentMood state={state.mood} profession={profession} />
+              {profession && <LopProfessionalBadge role={profession} />}
+            </span>
           </button>
           <div className="meeting-member-body space-y-1.5 px-2.5 pb-2">
             {model && <p className="truncate text-[11px] text-muted" title={model}>{modelLabel(model)}</p>}
