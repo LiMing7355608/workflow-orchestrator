@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { publicTurnActivity } from './turn-activity.js';
 import { safeToolName, cliProcessStatusText, buildAgentArgv, createParser, type AgentEvent, type AgentProfile, type AgentRunRequest, type AgentRunResult, type AgentRunner, type AgentUsageReport, type AgentUsageRow, type OrchestratorEvent, type RunFacts, type RunRole } from '@orchestrator/core';
 import { ModelPool } from './model-pool.js';
 import { grantedModel } from '@orchestrator/core';
 import { grantError, resolveWorkerGrant } from './model-grants.js';
+import { ProviderError } from './model-providers.js';
 import { cleanTokens, collectTokens } from './token-usage.js';
 import { chooseReasoning, offerReasoning, raiseReasoning, reasoningRequest, withReasoning, type ReasoningReceipt, type ResolveReasoning } from './reasoning.js';
 
@@ -25,6 +27,7 @@ export interface AgentInterval {
   model?: string;
   reasoning?: ReasoningReceipt;
   progress?: string;
+  observedAt?: string;
   title: string;
   description: string;
   startedAt: string;
@@ -195,18 +198,35 @@ export class AgentActivity {
           }
         }
         const configured = grant ? grant.reasoning : request.agentId === configuredId ? run.roleReasoning?.[role] : undefined;
-        const model = agent && await resolveReasoning(agent, request.model ?? agent.defaultModel, run.workspaceRoot);
+        // A second, freshly-created ACP catalog session cannot attest a resumed DSH session.
+        // Dispatch only the frozen request; the transport must confirm both fields on that
+        // exact session before sending any prompt. This is not a model-availability receipt.
+        const sessionAttestation = liveDirectory && agent?.id === 'dsh-acp' && agent.transport === 'acp' &&
+          Boolean(run.modelGrants && request.model);
+        const localOpenCode = agent?.cliModelCatalog === 'opencode';
+        let model: Awaited<ReturnType<ResolveReasoning>>;
+        try {
+          model = agent && !sessionAttestation ? await resolveReasoning(agent, request.model ?? agent.defaultModel,
+            localOpenCode ? request.cwd : run.workspaceRoot, localOpenCode && Boolean(request.sessionId && run.modelGrants)) : undefined;
+        } catch (error) {
+          if (request.signal?.aborted || superseded()) return cancelled;
+          return denied(error instanceof ProviderError ? error.message : '未能读取当前客户端的模型目录，未发送任务。');
+        }
         request.signal?.throwIfAborted();
         if (superseded()) return cancelled;
         if (grant) {
-          const mismatch = grantError(agent, grant, model, liveDirectory);
+          const mismatch = sessionAttestation
+            ? grantError(agent, { ...grant, reasoning: undefined }, undefined, false)
+            : grantError(agent, grant, model, liveDirectory);
           if (mismatch) return denied(mismatch);
         }
         // A named PM model is pinned too. In particular ACP must not replace its ID
         // with a same-name model from the current provider.
         if (run.modelGrants && request.model) request = { ...request, exactModel: true };
         // An unspecified grant means the client's own setting, never an implicit upgrade or retry.
-        const depth = chooseReasoning(run.modelGrants && !configured ? undefined : model, configured, details.role === 'dialogue' || details.role === 'check');
+        const depth = sessionAttestation && configured
+          ? { receipt: { level: configured, label: configured, mode: 'fixed' as const, reason: '冻结档位；执行前由原生会话核验。' }, next: undefined }
+          : chooseReasoning(run.modelGrants && !configured ? undefined : model, configured, details.role === 'dialogue' || details.role === 'check');
         if (run.modelGrants && configured && depth.receipt.level !== configured)
           return denied('无法确认指定的模型档位，已停止调用。');
         if (!request.model && model?.id) request = { ...request, model: model.id };
@@ -220,6 +240,7 @@ export class AgentActivity {
         let final = '';
         const consume = (interval: AgentInterval, events: AgentEvent[]) => {
           for (const event of events) {
+            const priorProgress = interval.progress;
             if (event.kind === 'session') interval.progress = '已建立会话，等待输出';
             if (event.kind === 'session' && event.sessionId) sessionId = event.sessionId;
             if (event.kind === 'tool') {
@@ -240,6 +261,11 @@ export class AgentActivity {
             if (event.kind === 'result') {
               final = event.text ?? '';
               interval.progress = '已收到回复，正在校验输出';
+            }
+            if (interval.role === 'plan') {
+              const label = publicTurnActivity(event, agent?.transport === 'http-model');
+              interval.progress = label ?? priorProgress;
+              if (label) interval.observedAt = new Date().toISOString();
             }
           }
           if (interval.progress && Date.now() - lastNotice >= 600) {
@@ -265,12 +291,13 @@ export class AgentActivity {
             if (input.signal?.aborted || superseded()) return cancelled;
             started = Date.now();
             interval.startedAt = new Date(started).toISOString();
-            const parser = agent ? createParser(agent.launch.parser) : undefined;
+            const parser = agent ? createParser(agent.launch.parser, details.role === 'plan') : undefined;
             const { onCallStart, ...transportInput } = input;
             let accepting = true;
             const monitored: AgentRunRequest = { ...transportInput, onProcessStatus: phase => {
               if (!accepting) return;
               interval.progress = cliProcessStatusText[phase];
+              interval.observedAt = new Date().toISOString();
               notify();
               input.onProcessStatus?.(phase);
             }};
@@ -310,9 +337,9 @@ export class AgentActivity {
               });
               if (parser) consume(interval, parser.finish());
               status = result.cancelled ? 'interrupted' : result.ok ? 'completed' : 'failed';
-              if (result.timedOut) {
-                interval.progress = result.diagnostic?.timeoutSource === 'inactivity'
-                  ? '等待公开进展超时' : '调用已达到时限';
+              if (result.timedOut || result.diagnostic?.timeoutSource === 'provider') {
+                interval.progress = result.diagnostic?.timeoutSource === 'provider' ? '模型服务或网关提前超时' :
+                  result.diagnostic?.timeoutSource === 'inactivity' ? '等待公开进展超时' : '调用已达到本机时限';
               }
               return result;
             } finally {

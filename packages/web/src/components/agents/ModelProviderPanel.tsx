@@ -244,8 +244,10 @@ export function ModelProviderPanel() {
         <summary className="cursor-pointer font-medium">高级参数<ChevronRight aria-hidden="true" className="size-4" /></summary>
         <fieldset disabled={pending} className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className={label}><span>单次时限（秒）</span><input className={field} type="number" min={30} max={900}
-            value={form.timeoutSeconds ?? ''} placeholder="240" onChange={(event) =>
-              patch({ timeoutSeconds: event.target.value ? event.target.valueAsNumber : undefined })} /></label>
+            value={form.timeoutSeconds ?? ''} placeholder="按任务类型自动" onChange={(event) =>
+              patch({ timeoutSeconds: event.target.value ? event.target.valueAsNumber : undefined })} />
+            <span className="provider-hint">留空：普通调用 240 秒，会议讨论和 PM 拆解 900 秒。填写后按所设时限；服务商网关可能更早断开。</span>
+          </label>
           <label className={label}><span>输出 Token 上限</span><input className={field} type="number" min={64} max={32768}
             value={form.maxOutputTokens ?? ''} placeholder="沿用接口默认值" onChange={(event) =>
               patch({ maxOutputTokens: event.target.value ? event.target.valueAsNumber : undefined })} /></label>

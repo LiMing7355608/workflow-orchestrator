@@ -10,6 +10,7 @@ import { AcpRunner } from './acp.js';
 import { ClaudeSdkRunner } from './claude-sdk.js';
 import { CodexAppServerRunner } from './codex.js';
 import { DshSdkRunner } from './dsh-sdk.js';
+import { PiRpcRunner } from './pi.js';
 import { SpawnAgentRunner } from '../runners.js';
 import type { LogSink } from '../log.js';
 import type { ProcessRegistry } from '../registry.js';
@@ -30,6 +31,7 @@ export class RoutingAgentRunner implements AgentRunner {
   private readonly codex: CodexAppServerRunner;
   private readonly dshSdk: DshSdkRunner;
   private readonly acp: AcpRunner;
+  private readonly pi: PiRpcRunner;
   private readonly http?: AgentRunner;
 
   constructor(
@@ -50,6 +52,7 @@ export class RoutingAgentRunner implements AgentRunner {
     this.dshSdk = new DshSdkRunner(options.log);
     // ACP 要账本：它的进程同样是本机真实跑着的子进程，不登记就没人收拾
     this.acp = new AcpRunner(options.log, options.registry);
+    this.pi = new PiRpcRunner(options.log, options.registry);
   }
 
   /** 兜底用 CLI：认不出的 transport 值不该让节点一次都不跑。 */
@@ -64,6 +67,8 @@ export class RoutingAgentRunner implements AgentRunner {
       case 'http-model':
         if (!this.http) throw new Error('未配置 HTTP 模型执行器。');
         return this.http;
+      case 'pi-rpc':
+        return this.pi;
       case 'acp':
         return this.acp;
       default:
@@ -95,6 +100,7 @@ export class RoutingAgentRunner implements AgentRunner {
       this.codex.cancel(request).catch(() => 0),
       this.dshSdk.cancel(request).catch(() => 0),
       this.acp.cancel(request).catch(() => 0),
+      this.pi.cancel(request).catch(() => 0),
       this.http?.cancel?.(request).catch(() => 0) ?? Promise.resolve(0),
     ]);
     return outcomes.reduce((sum, count) => sum + count, 0);

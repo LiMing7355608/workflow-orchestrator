@@ -68,12 +68,12 @@ export function MeetingActivity({ intervals, visible, organizing, onMonitor }: {
       {current.map(turn => {
         const started = turn.queue?.queuedAt ?? turn.startedAt;
         const activity = turn.queue ? (turn.queue.reason === 'model' ? '等待模型名额' : '等待总并发名额') :
-          turn.progress?.trim() ? '已收到输出片段' : '处理中';
+          turn.observedAt && turn.progress ? turn.progress : turn.progress?.trim() ? '已收到输出片段' : '等待客户端回传';
         const name = isMeetingHost(turn) ? '主持人' : turn.lane || turn.agentLabel;
         return <li key={turn.id} data-stage={turn.queue ? 'queued' : 'active'}>
           <strong title={name}>{name}</strong>
           <span title={turn.title}>{turn.title}</span>
-          <small>{turn.queue ? <Clock3 size={12} aria-hidden /> : <AgentMood state="running" companion />}{activity}</small>
+          <small title={turn.observedAt ? '上次反馈 ' + formatClock(turn.observedAt) + '，距今 ' + elapsed(now, turn.observedAt) : undefined}>{turn.queue ? <Clock3 size={12} aria-hidden /> : <AgentMood state="running" companion />}{activity}</small>
           <time dateTime={started} title={(turn.queue ? '开始排队 ' : '阶段开始 ') + formatClock(started)}>{elapsed(now, started)}</time>
         </li>;
       })}

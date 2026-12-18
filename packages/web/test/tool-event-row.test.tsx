@@ -54,6 +54,16 @@ it('does not borrow a start from another call or a duplicate start on later repl
   }
 });
 
+it('shows actual DeepSeek ACP result and command in the row and safe copy', () => {
+  const event: WorkflowEvent = { ...end, toolName: 'pwsh', toolPhase: 'tool_completed',
+    toolEvidence: { source: 'dsh-acp', operation: 'shell', command: 'git status --short', resultSummary: 'working tree clean', exitCode: 0 } };
+  const markup = renderToStaticMarkup(<ToolEventRow event={event} />);
+  expect(markup).toContain('ACP 工具回执');
+  expect(markup).toContain('git status --short');
+  expect(publicToolRecord(event).copy).toContain('工具输出：working tree clean');
+  expect(markup).not.toMatch(/private-output|provider-private/);
+});
+
 it('requires exact fields and source-specific result metadata; zero is a valid reported value', () => {
   const item: WorkflowEvent = { ...end, toolName: 'command_execution', toolPhase: 'tool_completed',
     toolEvidence: { source: 'codex', operation: 'shell', command: 'git status', exitCode: 0, durationMs: 0 } };

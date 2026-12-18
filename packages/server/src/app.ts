@@ -78,7 +78,7 @@ import {
 import { ArtifactStore } from './artifacts.js';
 import { archiveFilename } from './project-launch.js';
 import { attachment, deliveryDirectory, deliveryFile, saveIntegratedDelivery, saveTaskDelivery } from './deliveries.js';
-import { HttpModelRunner, ModelProviders } from './model-providers.js';
+import { HttpModelRunner, ModelProviders, ProviderError } from './model-providers.js';
 import type { ProviderKeyProtector } from './provider-key-protector.js';
 import { registerModelRoutes } from './model-routes.js';
 import { registerMeetingRoutes } from './meeting-routes.js';
@@ -604,11 +604,15 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   }
   refreshCatalog();
   const modelDirectory = registerModelRoutes(app, modelProviders, dirname(resolve(options.logPath)), () => catalog, refreshCatalog);
-  const resolveReasoning: ResolveReasoning = async (agent, model, workspace) => {
+  const resolveReasoning: ResolveReasoning = async (agent, model, workspace, refresh = false) => {
     if (runnerMode !== 'real' || options.runner ||
-        !(agent.cliModelCatalog || agent.transport === 'codex-app-server' || agent.transport === 'acp' ||
+        !(agent.cliModelCatalog || agent.transport === 'codex-app-server' || agent.transport === 'acp' || agent.transport === 'pi-rpc' ||
           agent.transport === 'claude-sdk' || agent.transport === 'http-model')) return undefined;
-    const directory = await modelDirectory(agent, workspace, false, model).catch(() => undefined);
+    const directory = await modelDirectory(agent, workspace, refresh, model).catch((error: unknown) => {
+      if (refresh && agent.cliModelCatalog === 'opencode') throw error instanceof ProviderError
+        ? error : new ProviderError('当前工作区的 OpenCode 模型目录不可用；不会使用旧档位发送任务。', 503);
+      return undefined;
+    });
     return directory?.models.find(({ id }) => id === (directory.selectedModel ?? model ?? directory.defaultModel));
   };
 

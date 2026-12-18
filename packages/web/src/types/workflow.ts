@@ -234,7 +234,7 @@ export interface WorkflowEvent {
   toolPhase?: 'tool_started' | 'tool_completed' | 'tool_failed';
   toolCallId?: string;
   toolEvidence?: ToolEvidence;
-  processPhase?: 'cli_started' | 'cli_waiting_result' | 'cli_quiet' | 'cli_active';
+  processPhase?: 'cli_working' | 'cli_started' | 'cli_waiting_result' | 'cli_quiet' | 'cli_active';
   /** Derived only from a matching observed start + completion in this run. */
   toolElapsedMs?: number;
   /** Evidence from the matching observed start; never inferred from tool names or row position. */
@@ -318,7 +318,7 @@ export interface ConversationOutput {
   toolPhase?: 'tool_started' | 'tool_completed' | 'tool_failed';
   toolCallId?: string;
   toolEvidence?: ToolEvidence;
-  processPhase?: 'cli_started' | 'cli_waiting_result' | 'cli_quiet' | 'cli_active';
+  processPhase?: 'cli_working' | 'cli_started' | 'cli_waiting_result' | 'cli_quiet' | 'cli_active';
   /** Derived only from a matching observed start + completion in this run. */
   toolElapsedMs?: number;
 }

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { Agent as HttpDispatcher, type Dispatcher } from 'undici';
 import type { AgentCancelRequest, AgentProfile, AgentRunner, AgentRunRequest, AgentRunResult } from '@orchestrator/core';
 import { z } from 'zod';
 import { ownedPath, readOptional, writeAtomic } from './project-files.js';
@@ -84,7 +85,22 @@ function requestId(response: Response): string | undefined {
   return value && /^[A-Za-z0-9_.:-]{1,160}$/.test(value) ? value : undefined;
 }
 
-async function request(input: ProviderInput, path: string, signal: AbortSignal, body?: { stream: boolean; [key: string]: unknown }) {
+// Completion calls already use an absolute AbortSignal. Avoid Node fetch's
+// separate header/body deadline masking the user's timeout during long prefill.
+function completionTransport() {
+  const agent = new HttpDispatcher({ connections: 1, pipelining: 0 });
+  return {
+    dispatcher: {
+      dispatch: (options: Dispatcher.DispatchOptions, handler: Dispatcher.DispatchHandlers) =>
+        agent.dispatch({ ...options, headersTimeout: 0, bodyTimeout: 0 }, handler),
+    },
+    close: () => agent.destroy(),
+  };
+}
+type CompletionDispatcher = ReturnType<typeof completionTransport>['dispatcher'];
+
+async function request(input: ProviderInput, path: string, signal: AbortSignal,
+  body?: { stream: boolean; [key: string]: unknown }, dispatcher?: CompletionDispatcher) {
   const headers = new Headers({ Accept: body?.stream ? 'text/event-stream, application/json' : 'application/json' });
   if (body) headers.set('Content-Type', 'application/json');
   if (input.protocol === 'anthropic') {
@@ -95,18 +111,23 @@ async function request(input: ProviderInput, path: string, signal: AbortSignal, 
   }
   let response: Response;
   try {
-    response = await fetch(input.baseUrl + path, { method: body ? 'POST' : 'GET', headers,
-      body: body ? JSON.stringify(body) : undefined, signal, redirect: 'error' });
+    const init: RequestInit = { method: body ? 'POST' : 'GET', headers,
+      body: body ? JSON.stringify(body) : undefined, signal, redirect: 'error' };
+    // Node fetch only invokes dispatch. Browser RequestInit does not define this extension.
+    if (dispatcher) Object.assign(init, { dispatcher });
+    response = await fetch(input.baseUrl + path, init);
   } catch {
     signal.throwIfAborted();
     throw new ProviderError('无法连接模型接口，请检查服务地址和网络。', 502, { kind: 'connection' });
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
+    const upstreamTimeout = response.status === 408 || response.status === 504;
     const detail = response.status === 401 || response.status === 403 ? '请检查密钥和模型权限。' :
-      response.status === 429 ? '请检查额度和速率限制，稍后再试。' : '';
+      response.status === 429 ? '请检查额度和速率限制，稍后再试。' :
+      upstreamTimeout ? '请求已被模型服务或网关提前终止，并非本机调用达到时限。请缩短输入，或检查上游网关的超时设置。' : '';
     throw new ProviderError('模型接口返回 HTTP ' + response.status + '。' + detail, 502,
-      { kind: 'http', status: response.status, requestId: requestId(response), ...([408, 504].includes(response.status) ? { timeoutSource: 'provider' as const } : {}) });
+      { kind: 'http', status: response.status, requestId: requestId(response), ...(upstreamTimeout ? { timeoutSource: 'provider' as const } : {}) });
   }
   return response;
 }
@@ -250,6 +271,7 @@ export class ModelProviders {
       availability: 'ready', enabled: true, session: { derive: 'none', resumeArgs: [] },
       permissionArgs: { default: [], 'accept-edits': [], auto: [], 'bypass-permissions': [] },
       timeoutMs: (timeoutSeconds ?? 240) * 1000,
+      ...(timeoutSeconds === undefined ? { longTurnTimeoutMs: 900_000 } : {}),
     }));
   }
 
@@ -468,7 +490,7 @@ function reasoningPayload(provider: ProviderInput, model: string, effort?: strin
 }
 
 function requestCompletion(provider: ProviderInput, model: string, prompt: string, signal: AbortSignal, cap = provider.maxOutputTokens,
-  effort?: string, collectUsage = false) {
+  effort?: string, collectUsage = false, dispatcher?: CompletionDispatcher) {
   const anthropic = provider.protocol === 'anthropic';
   return request(provider, anthropic ? '/messages' : '/chat/completions', signal, {
     model, messages: [{ role: 'user', content: prompt }], stream: provider.streaming !== false,
@@ -476,7 +498,7 @@ function requestCompletion(provider: ProviderInput, model: string, prompt: strin
       ? {stream_options:{include_usage:true}} : {}),
     ...(cap || anthropic ? { max_tokens: cap ?? 8192 } : {}),
     ...reasoningPayload(provider, model, effort),
-  });
+  }, dispatcher);
 }
 
 export async function testProviderReply(provider: ProviderInput) {
@@ -517,11 +539,12 @@ export class HttpModelRunner implements AgentRunner {
     this.active.set(key, { abort, settled });
     let output = '';
     let upstreamRequestId: string | undefined;
+    const transport = completionTransport();
     try {
       const provider = await this.providers.resolveProvider(job.agentId);
       if (!provider) throw new ProviderError('未找到模型接口。', 404);
       signal.throwIfAborted();
-      const response = await requestCompletion(provider, model, job.stdin ?? job.prompt ?? '', signal, undefined, job.reasoningEffort, Boolean(job.onUsage));
+      const response = await requestCompletion(provider, model, job.stdin ?? job.prompt ?? '', signal, undefined, job.reasoningEffort, Boolean(job.onUsage), transport.dispatcher);
       upstreamRequestId = requestId(response);
       await readReply(response, provider.protocol, (part) => {
         if (output.length + part.length > 280_000) throw new ProviderError('模型答复过长，请缩小议题后重试。');
@@ -537,9 +560,10 @@ export class HttpModelRunner implements AgentRunner {
         error instanceof ProviderError ? error.diagnostic ?? { kind: 'response' } : { kind: 'connection' };
       return { ok: false, exitCode: null, output, cancelled, timedOut,
         diagnostic: diagnostic && { ...diagnostic, requestId: diagnostic.requestId ?? upstreamRequestId },
-        error: cancelled ? '已中断。' : timedOut ? `模型接口在 ${Math.round(job.timeoutMs / 1000)} 秒后超时。可在模型设置调整单次时限。` :
+        error: cancelled ? '已中断。' : timedOut ? `本机调用已达到 ${Math.ceil(job.timeoutMs / 1000)} 秒时限。可在模型接口设置调整单次时限，或缩短输入。` :
           error instanceof ProviderError ? error.message : '模型回复连接中断。可检查网络或尝试关闭流式输出。' };
     } finally {
+      await transport.close().catch(() => {});
       if (this.active.get(key)?.abort === abort) this.active.delete(key);
       settle();
     }

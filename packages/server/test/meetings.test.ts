@@ -388,7 +388,7 @@ it('独立评审往返一次，关键争议只复验受影响任务，完整计�
     expect(room).toMatchObject({ canHandoff: true, reportOutcome: 'converged', round: 1 });
     expect(room.turns).toHaveLength(6);
     expect(prompts).toHaveLength(7);
-    expect(prompts.every(({ timeoutMs }) => timeoutMs === 300_000)).toBe(true);
+    expect(prompts.every(({ timeoutMs, observeTurnActivity }) => timeoutMs === 900_000 && observeTurnActivity)).toBe(true);
     expect(room.turns.find((turn: { lane: string }) => turn.lane === '产品').attempts).toBe(2);
     expect(room.focused.issues[0].sources).toHaveLength(2);
     expect(room.focused.issues[0].sources[0].evidenceIds).toEqual(['agenda']);

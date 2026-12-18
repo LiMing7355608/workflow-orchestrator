@@ -1,13 +1,15 @@
 export type ToolEventPhase = 'tool_started' | 'tool_completed' | 'tool_failed';
 
-/** Public protocol facts only. No input/output blobs, file names, argv, environment or provider text. */
+/** Public protocol facts only. No input/output blobs, file names, arbitrary argv, environment or free-form text. */
 export interface ToolEvidence {
-  source: 'codebuddy' | 'qoder' | 'codex' | 'opencode';
+  source: 'codebuddy' | 'qoder' | 'codex' | 'opencode' | 'dsh-acp';
   operation: 'shell' | 'read' | 'write' | 'search' | 'other';
   /** A fixed label for the leading command, never a replayable copy of the input. */
   command?: string;
   exitCode?: number;
   durationMs?: number;
+  /** Closed-vocabulary, revalidated projection of actual ACP output; not raw stdout. */
+  resultSummary?: string;
 }
 
 const toolGroups: Record<ToolEvidence['operation'], string[]> = {
@@ -57,6 +59,28 @@ export function leadingCommand(input: unknown): string | undefined {
   }
 }
 
+// Only these switches can accompany a recognised executable in public ACP evidence;
+// no arbitrary arguments, filenames, environment, string literals, or provider prose.
+const publicFlags = new Set(['--short', '--porcelain', '--stat', '--name-only', '--oneline',
+  '--version', '--help', '--noEmit', '--run', '--verbose', '-Force', '-File', '-Directory', '-Recurse', '-Name', '-Hidden', '-la']);
+export function acpCommand(value: unknown): string | undefined {
+  const label = leadingCommand(value);
+  if (!label || typeof value !== 'string') return;
+  const words = value.trim().split(/\s+/);
+  const flags = words.slice(label.split(' ').length);
+  return flags.length > 0 && flags.length <= 4 && flags.every(flag => publicFlags.has(flag))
+    ? [label, ...flags].join(' ') : label;
+}
+
+export function safeAcpResult(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > 96) return;
+  if (['working tree clean', 'true', 'false', '收到文本输出（正文未公开）', '收到文件变更（正文未公开）',
+    '客户端提供了终端引用', 'Compiled successfully.', 'Already up to date.', 'found 0 vulnerabilities'].includes(value)) return value;
+  if (/^已识别：\d{1,5} 个目录，\d{1,5} 个文件$/.test(value)) return value;
+  if (/^\d{1,6} files? changed(?:, \d{1,6} insertions?\(\+\))?(?:, \d{1,6} deletions?\(-\))?$/.test(value)) return value;
+  if (/^(?:Tests|Test Files): \d{1,6} (?:passed|failed|skipped)(?:, \d{1,6} (?:passed|failed|skipped)){0,2}$/.test(value)) return value;
+}
+
 const bounded = (value: unknown, min: number, max: number) =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max ? value : undefined;
 
@@ -65,7 +89,7 @@ export function sanitizeToolEvidence(name: unknown, phase: unknown, value: unkno
   if (!value || typeof value !== 'object' || Array.isArray(value)) return;
   const facts = value as Record<string, unknown>;
   const source = facts.source;
-  if (source !== 'codebuddy' && source !== 'qoder' && source !== 'codex' && source !== 'opencode') return;
+  if (source !== 'codebuddy' && source !== 'qoder' && source !== 'codex' && source !== 'opencode' && source !== 'dsh-acp') return;
   const tool = safeToolName(name);
   if (!tool || (phase !== 'tool_started' && phase !== 'tool_completed' && phase !== 'tool_failed')) return;
   const operation = operations.get(tool.toLowerCase())!;
@@ -74,7 +98,13 @@ export function sanitizeToolEvidence(name: unknown, phase: unknown, value: unkno
   if (operation === 'shell' && typeof facts.command === 'string' && commands.includes(facts.command)) {
     result.command = facts.command;
   }
-  if (phase !== 'tool_started' && (source === 'codex' || source === 'opencode')) {
+  if (source === 'dsh-acp' && operation === 'shell' && typeof facts.command === 'string' &&
+      facts.command === acpCommand(facts.command)) result.command = facts.command;
+  if (source === 'dsh-acp' && phase !== 'tool_started') {
+    const summary = safeAcpResult(facts.resultSummary);
+    if (summary) result.resultSummary = summary;
+  }
+  if (phase !== 'tool_started' && (source === 'codex' || source === 'opencode' || source === 'dsh-acp')) {
     const exit = bounded(facts.exitCode, -2147483648, 2147483647);
     const duration = bounded(facts.durationMs, 0, 86_400_000);
     if (operation === 'shell' && exit !== undefined) result.exitCode = exit;
@@ -85,11 +115,11 @@ export function sanitizeToolEvidence(name: unknown, phase: unknown, value: unkno
 
 /** Only runners with a concrete provider call can create evidence. */
 export function toolEvidence(source: ToolEvidence['source'], name: unknown, id: unknown, phase: unknown,
-  facts: {command?: unknown; exitCode?: unknown; durationMs?: unknown}): ToolEvidence | undefined {
+  facts: {command?: unknown; exitCode?: unknown; durationMs?: unknown; resultSummary?: unknown}): ToolEvidence | undefined {
   const tool = safeToolName(name);
   if (!tool || !safeToolCallId(id)) return;
   return sanitizeToolEvidence(tool, phase, { source, operation: operations.get(tool.toLowerCase()),
-    command: facts.command, exitCode: facts.exitCode, durationMs: facts.durationMs });
+    command: facts.command, exitCode: facts.exitCode, durationMs: facts.durationMs, resultSummary: facts.resultSummary });
 }
 
 type Fields = { toolName?: string; toolPhase?: ToolEventPhase; toolCallId?: string; toolEvidence?: ToolEvidence };
@@ -103,7 +133,7 @@ export function publicToolFields(event: Fields, agentId: string, callId?: string
   fields.toolPhase = phase;
   // Source follows the *host* runner identity, never the CLI's claimed provider.
   const source = agentId === 'workbuddy' ? 'codebuddy' :
-    agentId === 'qoder' || agentId === 'opencode' || agentId === 'codex' ? agentId : undefined;
+    agentId === 'qoder' || agentId === 'opencode' || agentId === 'codex' || agentId === 'dsh-acp' ? agentId : undefined;
   const facts = event.toolEvidence;
   if (!callId || !toolCallId || !source || !facts || facts.source !== source) return fields;
   const evidence = sanitizeToolEvidence(toolName, phase, facts);

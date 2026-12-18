@@ -500,7 +500,7 @@ function eventMessage(run: RunFacts, event: OrchestratorEvent): string {
       return '原生会话已建立';
     case 'node.resumed_session':
       // 与「原生会话已建立」区分开：那条是平台给的 id，这条是我们复用了它
-      return `${nodeTitleOf(run, event.nodeId)} 复用会话续跑`;
+      return `${nodeTitleOf(run, event.nodeId)} 请求接续原会话`;
     case 'node.message':
       // 正常走不到：deriveEvents 会先把它整个跳过（它有自己那条会话视图）。
       // 留这一行是为了「跳过的那行被谁删掉」时不至于渲染出一条空消息——

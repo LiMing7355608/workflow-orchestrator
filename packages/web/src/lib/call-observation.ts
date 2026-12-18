@@ -9,6 +9,7 @@ const lifecycle = {
 } satisfies Record<AgentInterval['status'], string>;
 
 const phases = {
+  cli_working: '客户端报告正在处理',
   cli_started: '已启动',
   cli_waiting_result: '等待结果',
   cli_quiet: '暂未收到新输出',

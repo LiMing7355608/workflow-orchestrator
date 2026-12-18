@@ -7,6 +7,7 @@ import { listProviderModels, ModelProviders, ProviderError, providerInput, testP
 import { ownedPath } from './project-files.js';
 import { listCliModels } from './cli-models.js';
 import { listAcpModels } from './runners/acp.js';
+import { listPiModels } from './runners/pi.js';
 import { listCodexModels } from './runners/codex.js';
 import { listClaudeModels } from './runners/claude-sdk.js';
 
@@ -35,11 +36,12 @@ export function registerModelRoutes(app: FastifyInstance, providers: ModelProvid
       if (!provider) throw new ProviderError('未找到模型接口。', 404);
       return listProviderModels(provider);
     }
-    if (agent.cliModelCatalog || agent.transport === 'acp' || agent.transport === 'codex-app-server' || agent.transport === 'claude-sdk') {
+    if (agent.cliModelCatalog || agent.transport === 'acp' || agent.transport === 'pi-rpc' || agent.transport === 'codex-app-server' || agent.transport === 'claude-sdk') {
       const cwd = workspace ?? await ownedPath(dataRoot, 'model-catalog');
       if (!workspace) await mkdir(cwd, { recursive: true });
       if (agent.cliModelCatalog) return listCliModels(agent, cwd, selected);
       if (agent.transport === 'claude-sdk') return listClaudeModels(cwd, selected);
+      if (agent.transport === 'pi-rpc') return listPiModels(agent, cwd, selected);
       return agent.transport === 'acp' ? listAcpModels(agent, cwd, selected) : listCodexModels(agent.launch.bin, cwd);
     }
     return { models: [], checkedAt: new Date().toISOString(), source: '本地客户端',
@@ -90,11 +92,11 @@ export function registerModelRoutes(app: FastifyInstance, providers: ModelProvid
   }));
   async function getDirectory(agent: AgentProfile, requestedRoot?: string, refresh = false, requestedModel?: string) {
       let workspace: string | undefined;
-      if (agent.cliModelCatalog === 'opencode' && requestedRoot && isAbsolute(requestedRoot)) {
+      if ((agent.cliModelCatalog === 'opencode' || agent.id === 'dsh-acp') && requestedRoot && isAbsolute(requestedRoot)) {
         const actual = await realpath(requestedRoot).catch(() => undefined);
         if (actual && (await stat(actual).catch(() => undefined))?.isDirectory()) workspace = actual;
       }
-      const selected = agent.transport === 'acp' || agent.cliModelCatalog === 'codebuddy' ||
+      const selected = agent.cliModelCatalog === 'opencode' || agent.transport === 'acp' || agent.transport === 'pi-rpc' || agent.cliModelCatalog === 'codebuddy' ||
         agent.transport === 'claude-sdk' ? requestedModel?.slice(0, 512) : undefined;
       const key = JSON.stringify([agent.id, agent.version, workspace, selected]);
       const now = Date.now();
