@@ -5,7 +5,7 @@ export type ToolRecord = Pick<WorkflowEvent, 'at' | 'toolName' | 'toolPhase' |
   'toolEvidence' | 'toolStart' | 'toolElapsedMs'>;
 
 export const toolSource = {
-  codebuddy: 'CodeBuddy CLI', qoder: 'Qoder CLI', codex: 'Codex CLI', opencode: 'OpenCode',
+  codebuddy: 'CodeBuddy CLI', qoder: 'Qoder CLI', codex: 'Codex CLI', opencode: 'OpenCode', 'dsh-acp': 'ACP 工具回执',
 };
 export const toolOperation = {
   shell: '执行命令', read: '读取文件', write: '写入文件', search: '搜索', other: '其他工具操作',

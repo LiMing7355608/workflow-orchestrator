@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   buildAgentArgv,
-  createParser,
+  createParser, longTurnLimitMs,
   modelGrantPrompt, modelSlotKey, type ModelGrants, type MeetingRole,
   type AgentEvent,
   type AgentProfile,
@@ -411,6 +411,9 @@ export async function runPlannerAttempt(
       }
     };
 
+    const limit = operation === 'generate' ? longTurnLimitMs(agent) : agent.timeoutMs;
+    // The structured CodeBuddy adapter can grant grace for real activity only, inside the absolute cap.
+    const grace = boundedCodeBuddy ? Math.min(60_000, Math.floor(limit / 10)) : 0;
     const result = await execution.runner.run(
       {
         runId: options.runId ?? workspaceRunId,
@@ -424,8 +427,9 @@ export async function runPlannerAttempt(
         prompt,
         ...(operation === 'generate' && options.requireDeliverables && { requireDeliverables: true }),
         cwd,
-        timeoutMs: agent.timeoutMs,
-        ...(boundedCodeBuddy ? { progressGraceMs: 60_000 } : {}),
+        timeoutMs: limit - grace,
+        ...(operation === 'generate' && { observeTurnActivity: true }),
+        ...(grace ? { progressGraceMs: grace } : {}),
         signal: options.signal,
         policy,
       },
@@ -517,17 +521,22 @@ export async function generateDag(
       throw new DagGenerationError('规划执行已取消', attempt, issues);
     }
 
-    const timeoutSeconds = Math.round((result.diagnostic?.limitMs ?? agent.timeoutMs) / 1000);
-    const timeoutReason = result.diagnostic?.timeoutSource === 'inactivity'
-      ? `规划 Agent 连续 ${timeoutSeconds} 秒没有可确认的进度`
-      : `规划 Agent 达到单次执行时限（${timeoutSeconds} 秒）`;
+    const timeoutSource = result.diagnostic?.timeoutSource;
+    const timedOut = Boolean(result.timedOut) || timeoutSource === 'provider';
+    const timeoutSeconds = Math.ceil((result.diagnostic?.limitMs ?? longTurnLimitMs(agent)) / 1000);
+    const timeoutReason = timeoutSource === 'provider'
+      ? result.error ?? '模型服务或网关提前超时，请缩小拆解范围或检查上游设置'
+      : timeoutSource === 'inactivity'
+        ? `规划 Agent 连续 ${timeoutSeconds} 秒没有可确认的进度`
+        : `规划 Agent 达到单次执行时限（${timeoutSeconds} 秒）`;
 
     if (raw === undefined) {
       feedback.reject([{ kind: 'schema-invalid', nodeIds: [], message: '本轮未收到完整任务图；请重新提交完整 JSON。' }]);
       if (!result.ok) {
-        const reason = result.timedOut
+        const reason = timedOut
           ? timeoutReason
           : `规划 Agent 执行失败：${result.error ?? `退出码 ${result.exitCode ?? '未知'}`}`;
+        if (timedOut) throw new DagGenerationError(reason + '；未发现完整任务图，没有自动重新调用。', attempt, issues);
         if (attempt === maxAttempts) throw new DagGenerationError(reason, attempt, issues);
         await execution.onRetry?.(attempt, truncate(reason, 450));
         continue;
@@ -540,6 +549,7 @@ export async function generateDag(
 
     const parsed = safeParseDag(raw);
     if (!parsed.success) {
+      if (timedOut) throw new DagGenerationError(timeoutReason + '；已收到的任务图结构不完整，没有自动重新调用。', attempt, issues);
       // 结构错误也必须回灌：只说「不合格」，Agent 下一轮还是会犯同样的错
       feedback.reject(schemaFeedback(parsed.error.issues), raw);
       if (attempt === maxAttempts) {
@@ -574,13 +584,14 @@ export async function generateDag(
     });
     if (!validation.ok) {
       feedback.reject(validation.issues, parsed.data);
+      if (timedOut) throw new DagGenerationError(timeoutReason + '；已收到的任务图未通过校验，没有自动重新调用。', attempt, issues);
       if (attempt === maxAttempts) break;
       await execution.onRetry?.(attempt, validation.issues.slice(0, 2).map((issue) => issue.message).join('。'));
       continue;
     }
 
     if (!result.ok) {
-      const reason = result.timedOut
+      const reason = timedOut
         ? `${timeoutReason}，已保留并校验其提交的任务图。`
         : '规划 Agent 未正常结束，已保留并校验其提交的任务图。';
       await execution.onRecoverOutput?.(reason);

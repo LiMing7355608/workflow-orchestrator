@@ -113,3 +113,20 @@ it('只替换启动模板，用户讨论占位符时原样保留提示词，不�
 it('不把缺失的会话参数变成孤立的续跑开关', () => {
   expect(buildAgentArgv(claude!, {resume:true})).not.toContain('--resume');
 });
+
+it('registers MiniMax and Pi disabled until probed, without permission-bypass flags', () => {
+  const mini = DEFAULT_AGENT_PROFILES.find(p => p.id === 'mcode')!;
+  const pi = DEFAULT_AGENT_PROFILES.find(p => p.id === 'pi')!;
+  for (const agent of [mini,pi]) {
+    expect(agent.enabled).toBe(false);
+    expect(agent.availability).toBe('missing');
+    expect(agent.capabilities.resume).toBe(agent.id === 'mcode');
+    expect(agent.launch.stdin).toBe(true);
+    expect(agent.permissionArgs['bypass-permissions']).toEqual([]);
+  }
+  expect(buildAgentArgv(mini, { model: 'provider/exact', prompt: 'private task' })).toEqual(['mcode', 'acp']);
+  expect(buildAgentArgv(pi, { model: 'provider/exact', prompt: 'private task' })).toEqual([
+    'pi', '--mode', 'rpc', '--no-session', '--no-approve', '--no-extensions', '--no-mcp',
+    '--no-skills', '--no-prompt-templates', '--tools', 'read,grep,find,ls',
+  ]);
+});

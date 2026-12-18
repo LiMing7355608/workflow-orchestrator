@@ -86,7 +86,7 @@ function asRecord(value: unknown): JsonRecord | undefined {
     : undefined;
 }
 
-function wireTool(protocol: 'claude' | 'codex' | 'opencode', row: JsonRecord, name: unknown, phase: unknown): AgentEvent {
+function wireTool(protocol: 'claude' | 'codex' | 'opencode' | 'dsh-acp', row: JsonRecord, name: unknown, phase: unknown): AgentEvent {
   const toolName = safeToolName(name) ?? 'tool';
   const toolCallId = safeToolCallId(row.toolCallId);
   const event: AgentEvent = { kind: 'tool', toolName };
@@ -96,7 +96,7 @@ function wireTool(protocol: 'claude' | 'codex' | 'opencode', row: JsonRecord, na
   const facts = asRecord(row.toolEvidence);
   const source = facts?.source;
   if (toolCallId && facts && ((protocol === 'claude' && (source === 'codebuddy' || source === 'qoder')) ||
-      (protocol === 'codex' && source === 'codex') || (protocol === 'opencode' && source === 'opencode'))) {
+      (protocol === 'codex' && source === 'codex') || (protocol === 'opencode' && source === 'opencode') || (protocol === 'dsh-acp' && source === 'dsh-acp'))) {
     const evidence = sanitizeToolEvidence(toolName, phase, facts);
     if (evidence) event.toolEvidence = evidence;
   }
@@ -769,6 +769,7 @@ function handleDshLine(line: string, markAnswer: boolean): AgentEvent[] {
     }
 
     case 'tool_call':
+      if (record.toolPhase !== undefined) return [wireTool('dsh-acp', record, record.name, record.toolPhase)];
       // 入参不进事件流，但摘要必须进：只有工具名的话，「它到底对谁动手」无从知晓。
       // 摘要由 summarizeToolInput 保证是一行短文本，不会把原始 JSON 带出来
       return [

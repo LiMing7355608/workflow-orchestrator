@@ -680,7 +680,7 @@ export type OrchestratorEvent =
       reason: string;
     });
 
-export type AgentProcessPhase = 'cli_started' | 'cli_waiting_result' | 'cli_quiet' | 'cli_active';
+export type AgentProcessPhase = 'cli_working' | 'cli_started' | 'cli_waiting_result' | 'cli_quiet' | 'cli_active';
 
 export type { ToolEventPhase } from './tool-evidence.js';
 

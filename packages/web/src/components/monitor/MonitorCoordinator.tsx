@@ -1,3 +1,4 @@
+import { useMonitorClock } from '../../lib/monitor-clock';
 import { modelSummary } from '../../lib/node-model';
 import { RoundedSelect } from '../ui/RoundedSelect';
 import { ArrowUpRight, GitBranch, Waypoints } from 'lucide-react';
@@ -14,6 +15,17 @@ import { MonitorOutlets } from './MonitorOutlets';
 import './monitor-task-rail.css';
 
 export { latestRunningIndex } from './TaskChainSync';
+
+// Tick only the timestamp, not the entire collaboration graph.
+function PlanningFeedback({ call }: { call: AgentInterval }) {
+  const now = useMonitorClock(true);
+  const since = call.observedAt ?? call.startedAt;
+  const seconds = Math.max(0, Math.floor((now - Date.parse(since)) / 1000));
+  const elapsed = Number.isFinite(seconds) ? (seconds < 60 ? seconds + ' 秒' : Math.floor(seconds / 60) + ' 分 ' + seconds % 60 + ' 秒') : '—';
+  return <small className="monitor-task-owner" title={call.progress ?? '尚未收到客户端公开事件'}>
+    {call.observedAt ? (call.progress ?? '已收到反馈') + ' · 距上次反馈 ' : '等待客户端回传 · 已等待 '}{elapsed}
+  </small>;
+}
 
 export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTask, onCall, onDelivery }: {
   run: WorkflowRunDetail; tasks: MonitorTask[]; calls: AgentInterval[]; coordinationCalls: AgentInterval[];
@@ -104,6 +116,7 @@ export function MonitorCoordinator({ run, tasks, calls, coordinationCalls, onTas
               data-brand={brandOf(call.agentId)} onClick={() => onCall(call)} aria-label={'查看调用日志 · ' + call.title + ' · ' + callLabel(call)}>
               <span className="monitor-task-description">
                 <strong>{call.title}</strong><span className="monitor-task-owner">{callRoles[call.role]} · {call.agentLabel}</span>
+                {call.role === 'plan' && call.status === 'running' && !call.queue && <PlanningFeedback call={call} />}
               </span>
               <MonitorStatus receiving={Boolean(call.progress?.trim())} state={callState(call)} label={callLabel(call)} />
             </button>

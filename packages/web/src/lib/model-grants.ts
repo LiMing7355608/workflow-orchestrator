@@ -17,7 +17,7 @@ export function grantAgents(agents: AgentProfile[], role: GrantRole) {
 }
 
 export function hasGrantDirectory(agent: AgentProfile) {
-  return Boolean(agent.cliModelCatalog) || agent.transport === 'acp' ||
+  return Boolean(agent.cliModelCatalog) || agent.transport === 'acp' || agent.transport === 'pi-rpc' ||
     agent.transport === 'codex-app-server' || agent.transport === 'claude-sdk';
 }
 

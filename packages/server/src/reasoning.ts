@@ -8,7 +8,7 @@ const order = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'
 
 export type { ReasoningReceipt } from '@orchestrator/core';
 
-export type ResolveReasoning = (agent: AgentProfile, model?: string, workspace?: string) => Promise<ModelOption | undefined>;
+export type ResolveReasoning = (agent: AgentProfile, model?: string, workspace?: string, refresh?: boolean) => Promise<ModelOption | undefined>;
 
 export function reasoningOptions(ids: unknown[], defaultId?: string): ModelReasoning | undefined {
   const unique = [...new Set(ids.filter((id): id is string => typeof id === 'string' && id !== 'default' && reasoningIdSchema.safeParse(id).success))];

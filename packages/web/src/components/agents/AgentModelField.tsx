@@ -7,7 +7,7 @@ import { cn } from '../../lib/cn';
 import type { AgentProfile, ModelDirectory } from '../../types/agent';
 
 export function canSelectModel(agent?: AgentProfile): boolean {
-  return Boolean(agent && (agent.transport === 'acp' || agent.transport === 'codex-app-server' ||
+  return Boolean(agent && (agent.transport === 'acp' || agent.transport === 'pi-rpc' || agent.transport === 'codex-app-server' ||
     agent.transport === 'claude-sdk' || agent.transport === 'http-model' ||
     (!agent.transport || agent.transport === 'cli') && agent.launch.modelArgs));
 }
@@ -57,7 +57,7 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
   const [failure, setFailure] = useState('');
   const available = canSelectModel(agent);
   const discovers = Boolean(agent?.cliModelCatalog) ||
-    agent?.transport === 'acp' || agent?.transport === 'codex-app-server' || agent?.transport === 'claude-sdk' ||
+    agent?.transport === 'acp' || agent?.transport === 'pi-rpc' || agent?.transport === 'codex-app-server' || agent?.transport === 'claude-sdk' ||
     agent?.transport === 'http-model';
   const catalogRoot = agent?.cliModelCatalog === 'opencode' ? workspaceRoot?.trim() : undefined;
   const directory = catalog?.agentId === agent?.id && catalog?.root === catalogRoot ? catalog?.directory : undefined;
@@ -109,7 +109,7 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
     setFailure('');
     try {
       const next = await fetchAgentModels(agent.id, force, catalogRoot,
-        agent.transport === 'acp' || agent.cliModelCatalog === 'codebuddy' || agent.transport === 'claude-sdk' ? value : undefined);
+        agent.transport === 'acp' || agent.transport === 'pi-rpc' || agent.cliModelCatalog === 'codebuddy' || agent.transport === 'claude-sdk' ? value : undefined);
       if (request === generation.current) setCatalog({ directory: next, forModel: value, agentId: agent.id, root: catalogRoot });
     } catch (error) {
       if (request === generation.current) setFailure((error as Error).message);

@@ -42,7 +42,7 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
   const session = sessionDeriveMeta[profile.session.derive];
   const command = formatCommand(profile);
   const canTest = onCheck && profile.availability !== 'missing' && profile.transport !== 'http-model';
-  const protocol = profile.transport === 'acp' ? 'ACP' : profile.transport === 'codex-app-server' ? 'App Server'
+  const protocol = profile.transport === 'acp' ? 'ACP' : profile.transport === 'pi-rpc' ? 'RPC' : profile.transport === 'codex-app-server' ? 'App Server'
     : profile.transport === 'dsh-sdk' || profile.transport === 'claude-sdk' ? 'SDK'
     : profile.id === 'gemini' && profile.launch.parser === 'claude-stream-json' ? 'Gemini 流式 JSON' : parserLabels[profile.launch.parser];
   const agyVersion = profile.id === 'antigravity-acp' && profile.version?.match(/^v?(\d+)\.(\d+)\./);

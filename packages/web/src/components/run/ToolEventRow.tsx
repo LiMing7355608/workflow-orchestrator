@@ -17,7 +17,7 @@ function CopyRecord({ text }: { text: string }) {
   }
   return <div className="flex flex-wrap items-center gap-1.5">
     <Button data-tool-copy variant="secondary" size="sm" className="h-7 px-2" disabled={status === 'copying'}
-      title="仅复制公开记录，不包含指令参数" onClick={copy}>
+      title="仅复制已公开的工具记录" onClick={copy}>
       <Copy aria-hidden="true" className="size-3.5" />复制记录
     </Button>
     <span className="text-[11px] text-muted" role="status">
@@ -58,7 +58,7 @@ export function ToolEventRow({ event, bordered = false }: { event: ToolRecord; b
       {evidence?.operation === 'shell' && !evidence.command && <p>这次调用没有可公开的指令前缀。</p>}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
         <p className="text-[11px] leading-relaxed text-muted">
-          {evidence?.command ? '只显示指令前缀，不含参数或原始输出。' : '不展示原始参数或输出。'}
+          {evidence?.source === 'dsh-acp' ? '只展示可公开的指令、选项和输出摘要。' : evidence?.command ? '只显示指令前缀，不含参数或原始输出。' : '不展示原始参数或输出。'}
           模型的内部推理不可见。
         </p>
         {copy && <CopyRecord key={copy} text={copy} />}

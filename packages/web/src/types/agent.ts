@@ -100,7 +100,7 @@ export interface AgentProfile {
   vendor: string;
   /** 厂商图标路径（public 下） */
   logo: string;
-  transport?: 'cli' | 'claude-sdk' | 'codex-app-server' | 'dsh-sdk' | 'acp' | 'http-model';
+  transport?: 'cli' | 'claude-sdk' | 'codex-app-server' | 'dsh-sdk' | 'acp' | 'pi-rpc' | 'http-model';
   defaultModel?: string;
   launch: AgentLaunchSpec;
   capabilities: AgentCapabilities;

@@ -14,7 +14,7 @@ export interface PublicationPlan {
   commit: string;
 }
 
-export const cliProcessStatusText = { cli_started: 'CLI 子进程已启动。', cli_waiting_result: 'CLI 已有输出；此接口仅在结束时提供可展示的结果。', cli_quiet: 'CLI 进程仍在运行，暂未观察到新进展；不会自动停止。', cli_active: 'CLI 已恢复输出。' } as const;
+export const cliProcessStatusText = { cli_working: '客户端报告正在处理，尚无新的公开回复。', cli_started: 'CLI 子进程已启动。', cli_waiting_result: 'CLI 已有输出；此接口仅在结束时提供可展示的结果。', cli_quiet: 'CLI 进程仍在运行，暂未观察到新进展；不会自动停止。', cli_active: 'CLI 已恢复输出。' } as const;
 
 export interface TokenUsage {
   input?: number;
@@ -73,6 +73,8 @@ export interface AgentRunRequest {
   /** 节点独占的工作目录 */
   cwd: string;
   timeoutMs: number;
+  /** Throttled, content-free provider activity signals during deliberation only. */
+  observeTurnActivity?: boolean;
   /** For long CLI tasks this is an observation interval, not a deadline. */
   timeoutMode?: 'idle';
   /** Optional hard-deadline extension for planners that emit verified public progress.
