@@ -1,9 +1,9 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
-import { lstat, readFile } from 'node:fs/promises';
+import { access, stat, unlink, writeFile, lstat, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, shell, systemPreferences } from 'electron';
+import { Menu, MenuItem, app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, shell, systemPreferences } from 'electron';
 import { launchBounds, launchScreenUrl } from './launch-screen';
 import { bindProviderKeyBroker } from './provider-key-broker';
 import { openNativeGlyph, type LaunchSurface } from './windows-glyph';
@@ -110,6 +110,39 @@ let serverReady = false;
 let mainWindow: BrowserWindow | undefined;
 let startupWindow: LaunchSurface | undefined;
 
+const openCodePreference = () => join(app.getPath('userData'), 'opencode-path.txt');
+
+function installOpenCodeMenu() {
+  const menu = Menu.getApplicationMenu() ?? Menu.buildFromTemplate([{ role: 'appMenu' }]);
+  async function configure(reset: boolean) {
+    try {
+      if (reset) {
+        if (existsSync(openCodePreference())) await unlink(openCodePreference());
+      } else {
+        const result = await dialog.showOpenDialog({
+          title: '选择可信的 opencode 可执行文件',
+          properties: ['openFile', 'showHiddenFiles', 'noResolveAliases'],
+        });
+        if (result.canceled) return;
+        const file = result.filePaths[0];
+        if (!file?.endsWith('/opencode') || !(await stat(file)).isFile()) {
+          throw new Error('请选择名为 opencode 的 CLI 文件。');
+        }
+        await access(file, 1); // X_OK
+        await writeFile(openCodePreference(), file, { mode: 0o600 });
+      }
+      await dialog.showMessageBox({ message: '设置已保存，请退出并重新打开工作台。' });
+    } catch (error) {
+      dialog.showErrorBox('OpenCode 配置失败', String(error));
+    }
+  }
+  menu.append(new MenuItem({ label: 'OpenCode', submenu: [
+    { label: '选择 CLI 路径…', click: () => void configure(false) },
+    { label: '恢复自动探测', click: () => void configure(true) },
+  ] }));
+  Menu.setApplicationMenu(menu);
+}
+
 function desktopEnvironment() {
   if (process.platform !== 'darwin') return process.env;
   // Finder launches without the interactive shell's Homebrew and nvm setup.
@@ -124,7 +157,10 @@ function desktopEnvironment() {
     // nvm is optional.
   }
   for (const path of ['/opt/homebrew/bin', '/usr/local/bin', join(home, '.local', 'bin')]) paths.add(path);
-  return { ...process.env, PATH: [...paths].join(':') };
+  const file = openCodePreference();
+  const selected = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+  return { ...process.env, PATH: [...paths].join(':'),
+    ...(selected ? { WORKFLOW_OPENCODE_BIN: selected } : {}) };
 }
 
 /**
@@ -494,6 +530,7 @@ if (isPackagedWindows && process.argv.includes('--repair-windows-shortcuts')) {
 
   void app.whenReady().then(async () => {
     try {
+      if (process.platform === 'darwin') installOpenCodeMenu();
       const splash = openLaunchWindow();
       const child = startServer();
       serverProcess = child;

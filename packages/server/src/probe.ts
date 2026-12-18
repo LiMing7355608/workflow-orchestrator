@@ -80,7 +80,28 @@ export async function findWindowsAgentCli(bin: string, locations: WindowsAgentLo
   return undefined;
 }
 
+// Read only an explicit user preference or known installation directories.
+// Never recursively discover executables in downloaded projects.
+export async function macOpenCode(home: string, override?: string): Promise<string | undefined> {
+  const candidates = override ? [override] : [
+    join(home, '.opencode/bin/opencode'),
+    join(home, '.local/bin/opencode'),
+    '/opt/homebrew/bin/opencode', '/usr/local/bin/opencode',
+  ];
+  for (const path of candidates) {
+    if (!path.startsWith('/') || !path.endsWith('/opencode')) continue;
+    try {
+      await access(path, constants.X_OK);
+      if ((await stat(path)).isFile()) return path;
+    } catch { /* Try the next installation. */ }
+  }
+  return undefined;
+}
+
 async function locateBinary(bin: string): Promise<string | undefined> {
+  if (process.platform === 'darwin' && bin === 'opencode' && process.env.WORKFLOW_OPENCODE_BIN) {
+    return macOpenCode(homedir(), process.env.WORKFLOW_OPENCODE_BIN);
+  }
   const tool = process.platform === 'win32' ? 'where' : 'which';
   try {
     const { stdout } = await execFileAsync(tool, [bin], {
@@ -104,6 +125,7 @@ async function locateBinary(bin: string): Promise<string | undefined> {
     });
   }
 
+  if (process.platform === 'darwin' && bin === 'opencode') return macOpenCode(homedir());
   if (process.platform === 'darwin' && bin === 'codex') {
     try {
       await access(MACOS_CHATGPT_CODEX, constants.X_OK);
@@ -201,6 +223,7 @@ export async function probeBinary(bin: string): Promise<ProbeResult> {
   const resolved = await locateBinary(bin);
 
   if (!resolved) {
+    if (process.platform === 'darwin' && bin === 'opencode') return { installed: false };
     // 路径解析失败时再直接试一次，兼容解析器不在 PATH 的极端环境
     try {
       const { stdout, stderr } = await execFileAsync(bin, ['--version'], {
