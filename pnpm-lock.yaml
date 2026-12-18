@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@electron/osx-sign@2.7.2':
+    hash: 1322732a48b11d1467b42b87f736a63eff2be0909c5ab932a137bc8f8ff36537
+    path: patches/osx-sign-2.7.2.patch
+
 importers:
 
   .:
@@ -13023,7 +13028,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@electron/osx-sign@2.7.2':
+  '@electron/osx-sign@2.7.2(patch_hash=1322732a48b11d1467b42b87f736a63eff2be0909c5ab932a137bc8f8ff36537)':
     dependencies:
       debug: 4.4.3
       isbinaryfile: 4.0.10
@@ -13064,7 +13069,7 @@ snapshots:
       '@electron/asar': 4.3.2
       '@electron/get': 5.1.0
       '@electron/notarize': 3.1.2
-      '@electron/osx-sign': 2.7.2
+      '@electron/osx-sign': 2.7.2(patch_hash=1322732a48b11d1467b42b87f736a63eff2be0909c5ab932a137bc8f8ff36537)
       '@electron/universal': 3.0.6
       '@electron/windows-sign': 2.1.0
       '@malept/cross-spawn-promise': 2.0.0

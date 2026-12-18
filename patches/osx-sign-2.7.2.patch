@@ -1,0 +1,27 @@
+--- a/dist/util.js
++++ b/dist/util.js
+@@ -67,7 +67,24 @@
+ /**
+  * This function returns a promise resolving the file path if file binary.
+  */
++// Limit only binary reads. Holding a slot across recursive walks can deadlock.
++const pending = [];
++let active = 0;
+ async function getFilePathIfBinary(filePath) {
++    if (active >= 64) {
++        await new Promise(resolve => pending.push(resolve));
++    } else {
++        active++;
++    }
++    try {
++        return await inspectBinary(filePath);
++    } finally {
++        const next = pending.shift();
++        if (next) next();
++        else active--;
++    }
++}
++async function inspectBinary(filePath) {
+     if (await isBinaryFile(filePath)) {
+         return filePath;
+     }
