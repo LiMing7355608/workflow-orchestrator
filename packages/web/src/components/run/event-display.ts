@@ -28,6 +28,7 @@ export function toolFields(event: ToolRecord) {
     { label: '操作', value: toolOperation[evidence.operation] },
   ];
   if (evidence.command) fields.push({ label: '指令前缀', value: evidence.command });
+  if (evidence.resultSummary) fields.push({ label: '工具输出', value: evidence.resultSummary });
   if (evidence.exitCode !== undefined) fields.push({ label: '退出码', value: String(evidence.exitCode) });
   if (evidence.durationMs !== undefined) fields.push({ label: '工具耗时', value: evidence.durationMs + ' ms' });
   return fields;

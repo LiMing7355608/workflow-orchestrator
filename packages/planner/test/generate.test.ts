@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentProfile, AgentRunner, WorkspacePort } from '@orchestrator/core';
+import { DEFAULT_AGENT_PROFILES, type AgentProfile, type AgentRunner, type WorkspacePort } from '@orchestrator/core';
 import {
   DagGenerationError,
   PLANNER_PROMPT_MARKER,
@@ -299,7 +299,7 @@ it('第三轮带最近候选图与待修问题，不再要求修复已解决的�
 it('sends a single full specification and an explicit bounded budget to CodeBuddy PM', async () => {
   const marker = 'end-of-specification-retained-in-full';
   const goal = '很长的规格。'.repeat(2500) + marker;
-  const workbuddy = agent({id:'workbuddy',timeoutMs:300_000});
+  const workbuddy = { ...DEFAULT_AGENT_PROFILES.find(profile => profile.id === 'workbuddy')!, enabled: true, availability: 'ready' as const };
   const records: string[] = [];
   const plan = await generateDag(goal,[...catalog,workbuddy], {
     workspace,
@@ -311,15 +311,37 @@ it('sends a single full specification and an explicit bounded budget to CodeBudd
       expect(prompt).toContain('使用 Write 一次写完任务图');
       expect(prompt).toContain('B 和 C 分别依赖 A');
       expect(prompt).toContain('不要为了卡片排列或编号添加依赖');
-      expect(request).toMatchObject({timeoutMs:300_000,progressGraceMs:60_000});
+      expect(request).toMatchObject({timeoutMs:840_000,progressGraceMs:60_000,observeTurnActivity:true});
       onChunk(validPlan);
       return {ok:false,exitCode:null,output:validPlan,timedOut:true,
-        diagnostic:{kind:'timeout',timeoutSource:'overall',limitMs:360_000}};
+        diagnostic:{kind:'timeout',timeoutSource:'overall',limitMs:900_000}};
     } },
     onRecoverOutput(reason) { records.push(reason); },
   }, {agentId:'workbuddy'});
   expect(plan.attempts).toBe(1);
-  expect(records).toEqual([expect.stringContaining('360 秒')]);
+  expect(records).toEqual([expect.stringContaining('900 秒')]);
+});
+
+it.each(['', '{"nodes":[]}', invalidPlan])('never silently redispatches a timed-out planner after checking its evidence', async (output) => {
+  let calls = 0;
+  const runner: AgentRunner = { async run(_request, emit) {
+    calls++; if (output) emit(output);
+    return { ok:false, exitCode:null, timedOut:true, output };
+  } };
+  await expect(generateDag('验证超时', catalog, {runner, workspace})).rejects.toThrow('没有自动重新调用');
+  expect(calls).toBe(1);
+});
+
+it.each([408, 504])('does not redispatch after upstream HTTP %s without calling it a local timeout', async (status) => {
+  const pm = agent({id:'fixture-api',transport:'http-model',timeoutMs:35_000});
+  let calls = 0;
+  await expect(generateDag('验证服务超时', [...catalog,pm], { workspace, runner: { async run(request) {
+    calls++;
+    expect(request.timeoutMs).toBe(35_000);
+    return {ok:false, exitCode:null, output:'', timedOut:false, error:'上游 HTTP ' + status,
+      diagnostic:{kind:'http', timeoutSource:'provider', status}};
+  } } }, {agentId:pm.id})).rejects.toThrow('上游 HTTP ' + status + '；未发现完整任务图，没有自动重新调用');
+  expect(calls).toBe(1);
 });
 
 it('按本机实施能力给出示例，不能把未安装的 Agent 作为成功分工', async () => {

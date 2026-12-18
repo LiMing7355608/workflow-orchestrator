@@ -97,6 +97,7 @@ export interface AgentInterval {
   canRetry?: boolean;
   skipped?: boolean;
   progress?: string;
+  observedAt?: string;
   title: string;
   description: string;
   startedAt: string;

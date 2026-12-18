@@ -86,9 +86,10 @@ import { nativeDeadline } from './native-stream.js';
  */
 
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
-import type { AgentProfile } from '@orchestrator/core';
+import { acpCommand, safeToolCallId, safeToolName, toolEvidence, type AgentProfile } from '@orchestrator/core';
 import type { ModelDirectory } from '../model-providers.js';
 import { reasoningOptions } from '../reasoning.js';
+import { mcodeConfirmedConfig, mcodeSessionModels, selectMcodeModel, type McodeCatalog } from './mcode-models.js';
 import { Readable, Writable } from 'node:stream';
 import {
   client as createClientApp,
@@ -148,24 +149,6 @@ const SHUTDOWN_EOF_GRACE_MS = 1_500;
 
 /** 取消路径上的 EOF 宽限。见 SHUTDOWN_EOF_GRACE_MS。 */
 const CANCEL_EOF_GRACE_MS = 400;
-
-/** 工具入参摘要的长度上限。时间线上这一截是用来扫一眼的。 */
-const SUMMARY_MAX_CHARS = 80;
-
-/** 摘要里优先取用的入参字段，按信息量排：命令 > 路径 > 模式 > 查询 > 描述。 */
-const SUMMARY_KEYS = [
-  'command',
-  'cmd',
-  'file_path',
-  'filePath',
-  'path',
-  'pattern',
-  'glob',
-  'query',
-  'url',
-  'description',
-  'prompt',
-] as const;
 
 /** `initialize` 里报给 agent 的客户端身份。纯诊断用，协议不依赖它。 */
 const CLIENT_INFO = { name: 'workflow-orchestrator', version: '0.1.0' } as const;
@@ -242,77 +225,76 @@ function contentText(block: ContentBlock): string {
   return block.type === 'text' ? block.text : '';
 }
 
-/** 多行入参只取第一句有内容的话。 */
-function firstMeaningfulLine(value: string): string {
-  const line = value.split('\n').find((item) => item.trim() !== '') ?? '';
-  return line.trim();
-}
-
-/**
- * 把 `rawInput` 压成一行 `key=value · key=value` 的摘要。
- *
- * 为什么不直接把整个 rawInput 铺出去：一次编辑或一次命令的入参动辄上万字符，
- * 铺进时间线等于把「它调了什么」淹成一片括号。这里只回答「它在哪个文件、
- * 跑什么命令」。拼不出任何字段就返回 undefined，上层退化成只有工具名。
- *
- * 这段逻辑与 core/parsers.ts 里的同名工具同义，但那边没有导出、本文件也不许
- * 改 core，所以在这里留一份小拷贝——只抄「取哪几个键、截多长」，不抄行为以外的
- * 任何东西。
- */
-function summarizeInput(input: unknown): string | undefined {
-  if (typeof input === 'string') {
-    const line = firstMeaningfulLine(input);
-    return line === '' ? undefined : line.slice(0, SUMMARY_MAX_CHARS);
-  }
-  const record = asRecord(input);
-  if (!record) {
-    return undefined;
-  }
-  const parts: string[] = [];
-  for (const key of SUMMARY_KEYS) {
-    const value = record[key];
-    if (typeof value !== 'string' || value.trim() === '') {
-      continue;
-    }
-    parts.push(`${key}=${firstMeaningfulLine(value)}`);
-    if (parts.length >= 2) {
-      break;
-    }
-  }
-  return parts.length === 0 ? undefined : parts.join(' · ').slice(0, SUMMARY_MAX_CHARS);
-}
-
-/**
- * 一次工具调用的 AgentEvent。
- *
- * 摘要优先从 `rawInput` 里挖（那里面才有命令和路径），挖不出才退回 `title`：
- * 有的 agent 把 `title` 写成一句人话，有的只写工具名（dsh-acp 就是后者），
- * 两种都要能落出一条有信息的事件。
- */
 type ToolDetails = {
-  title?: string | null;
-  name?: string | null;
-  kind?: string | null;
-  rawInput?: unknown;
+  title?: string | null; name?: string | null; kind?: string | null; rawInput?: unknown;
+  rawOutput?: unknown; content?: unknown;
 };
 
 const toolLabels: Record<string, string> = {
-  pwsh: '执行命令', bash: '执行命令', execute: '执行命令',
-  read: '读取文件', write: '写入文件', edit: '修改文件', search: '搜索工程',
+  execute: '执行命令', read: '读取文件', write: '写入文件', edit: '修改文件', search: '搜索工程',
   glob: '查找文件', grep: '搜索工程', skill: '加载技能',
 };
 
+function commandInput(input: unknown): string | undefined {
+  // DSH releases have used both structured parameters and description="command=…".
+  const obj = asRecord(input);
+  const value = typeof input === 'string' ? input : obj?.command ?? obj?.cmd ?? obj?.description;
+  return typeof value === 'string' && value.length <= 8192 ? acpCommand(value.replace(/^command=/i, '')) : undefined;
+}
+
 function toolName(call: ToolDetails): string | undefined {
-  const name = call.name?.trim() || (call.title && Object.hasOwn(toolLabels, call.title.toLowerCase()) ? call.title : undefined);
-  if (name && Object.hasOwn(toolLabels, name.toLowerCase())) return toolLabels[name.toLowerCase()];
-  const input = summarizeInput(call.rawInput) ?? '';
-  if (/(?:^|[=. ·])command=/.test(input)) return '执行命令';
-  if (/(?:^|[=. ·])(?:pattern|query)=/.test(input)) return '查找资料';
-  if (/^(?:description=)?skill$/i.test(input)) return '加载技能';
+  const named = safeToolName(call.name) ?? safeToolName(call.title);
+  if (named) return named;
+  if (commandInput(call.rawInput)) return '执行命令';
+  const input = asRecord(call.rawInput);
+  if (input?.command !== undefined || input?.cmd !== undefined) return '执行命令';
   if (call.kind && Object.hasOwn(toolLabels, call.kind)) return toolLabels[call.kind];
-  if (name && name !== 'other' && /^[\p{L}\p{N}_.-]{1,48}$/u.test(name)) return name;
-  if (/(?:^|[=. ·])(?:file_path|path)=/.test(input)) return '文件操作';
+  if (input?.pattern !== undefined || input?.query !== undefined) return '查找资料';
+  if (input?.file_path !== undefined || input?.path !== undefined) return '文件操作';
   return undefined;
+}
+
+function outputSummary(call: ToolDetails, command?: string): string | undefined {
+  // This is a projection, not a redact-and-pass-through logger. A repository can
+  // print arbitrary secrets or file contents and must not control the public record.
+  const output = asRecord(call.rawOutput);
+  const text: string[] = [];
+  let fallback: string | undefined;
+  function collect(v: unknown) {
+    if (typeof v !== 'string' || !v) return;
+    fallback = '收到文本输出（正文未公开）';
+    if (v.length <= 4096) text.push(v);
+    else {
+      const head = v.slice(0, 2048), tail = v.slice(-2048);
+      const before = head.lastIndexOf('\n'), after = tail.indexOf('\n');
+      if (before >= 0) text.push(head.slice(0, before));
+      if (after >= 0) text.push(tail.slice(after + 1));
+    }
+  }
+  collect(call.rawOutput); collect(output?.stdout); collect(output?.stderr);
+  collect(output?.output); collect(output?.content);
+  for (const block of Array.isArray(call.content) ? call.content.slice(0, 8) : []) {
+    if (block?.type === 'diff') fallback ??= '收到文件变更（正文未公开）';
+    if (block?.type === 'terminal') fallback ??= '客户端提供了终端引用';
+    if (block?.type === 'content' && block.content?.type === 'text') collect(block.content.text);
+  }
+  let directories = 0, files = 0;
+  for (const part of text) for (const line of part.split(/\r?\n/)) {
+    const plain = line.trim().replace(/\u001b\[[0-9;]*m/g, '').trim();
+    if (/^(?:nothing to commit, )?working tree clean$/i.test(plain)) return 'working tree clean';
+    if (/^(?:true|false)$/i.test(plain)) return plain.toLowerCase();
+    if (plain === 'Compiled successfully.' || plain === 'Already up to date.' || plain === 'found 0 vulnerabilities') return plain;
+    if (/^\d{1,6} files? changed(?:, \d{1,6} insertions?\(\+\))?(?:, \d{1,6} deletions?\(-\))?$/.test(plain)) return plain;
+    if (command?.startsWith('Get-ChildItem')) {
+      // Only count recognisable PowerShell Mode cells; filenames, owners and paths stay private.
+      const row = /^([d-])[a-z-]{4,6}\s+\S/.exec(plain);
+      if (row?.[1] === 'd') directories++; else if (row) files++;
+    }
+    const tests = /^(Tests|Test Files)\s+(\d{1,6} (?:passed|failed|skipped)(?:\s*\|\s*\d{1,6} (?:passed|failed|skipped)){0,2})(?:\s+\(\d{1,6}\))?$/i.exec(plain);
+    if (tests) return (tests[1]!.toLowerCase() === 'tests' ? 'Tests' : 'Test Files') + ': ' +
+      tests[2]!.toLowerCase().split(/\s*\|\s*/).join(', ');
+  }
+  return directories + files ? '已识别：' + directories + ' 个目录，' + files + ' 个文件' : fallback;
 }
 
 function toolFailure(update: Extract<SessionUpdate, { sessionUpdate: 'tool_call_update' }>, denied?: boolean): string | undefined {
@@ -324,18 +306,29 @@ function toolFailure(update: Extract<SessionUpdate, { sessionUpdate: 'tool_call_
     detail = [fields.message, fields.error, fields.stderr].find((item): item is string => typeof item === 'string' && Boolean(item.trim()));
   }
   if (!detail) {
-    for (const item of update.content ?? []) {
+    for (const item of (update.content ?? []).slice(0, 8)) {
       if (item.type !== 'content' || item.content.type !== 'text' || !item.content.text.trim()) continue;
       detail = item.content.text;
       break;
     }
   }
   if (!detail?.trim()) return undefined;
-  if (/SetNamedSecurityInfoW failed.*Win32 5/i.test(detail)) return 'Windows 沙箱无法设置工作树访问权限（Win32 5）。';
+  if (/SetNamedSecurityInfoW failed.*Win32 5/i.test(detail.slice(0, 4096))) return 'Windows 沙箱无法设置工作树访问权限（Win32 5）。';
   return '工具报告失败；原始工具输出未写入公共时间线。';
 }
 
-type RecordedTool = { name?: string; denied?: boolean };
+type RecordedTool = { name?: string; denied?: boolean; hidden?: boolean; command?: string;
+  resultSummary?: string; exitCode?: number; durationMs?: number };
+function rememberTool(call: ToolDetails, prior?: RecordedTool): RecordedTool {
+  if (prior?.hidden || call.kind === 'think') return { hidden: true };
+  const output = asRecord(call.rawOutput);
+  const number = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) ? v : undefined;
+  const command = commandInput(call.rawInput) ?? prior?.command;
+  return { name: toolName(call) ?? prior?.name, denied: prior?.denied, command,
+    exitCode: number(output?.exitCode ?? output?.exit_code) ?? prior?.exitCode,
+    durationMs: number(output?.durationMs ?? output?.duration_ms) ?? prior?.durationMs,
+    resultSummary: outputSummary(call, command) ?? prior?.resultSummary };
+}
 
 /* ------------------------------------------------------------------ *
  * update → AgentEvent 的翻译
@@ -361,12 +354,22 @@ export function translateUpdate(update: SessionUpdate, previous?: RecordedTool):
     }
 
     case 'agent_thought_chunk': return [];
-    case 'tool_call': return [{ kind: 'tool', toolName: toolName(update) ?? '工具操作' }];
+    case 'tool_call':
     case 'tool_call_update': {
-      if (update.status !== 'failed') return [];
-      const name = toolName(update) ?? previous?.name ?? '工具操作';
-      const detail = toolFailure(update, previous?.denied);
-      return [{ kind: 'error', text: name + '失败' + (detail ? ' · ' + detail : '') }];
+      const facts = rememberTool(update, previous);
+      if (facts.hidden) return [];
+      const end = update.status === 'completed' || update.status === 'failed';
+      if (update.sessionUpdate === 'tool_call_update' && !end) return []; // cache intermediate facts, not chatter
+      const toolPhase = end ? update.status === 'failed' ? 'tool_failed' : 'tool_completed' : 'tool_started';
+      const toolName = facts.name ?? '工具操作';
+      const toolCallId = safeToolCallId(update.toolCallId);
+      const event: AgentEvent = { kind: 'tool', toolName, toolPhase };
+      if (toolCallId) event.toolCallId = toolCallId;
+      const evidence = toolEvidence('dsh-acp', toolName, toolCallId, toolPhase, facts);
+      if (evidence) event.toolEvidence = evidence;
+      if (update.sessionUpdate !== 'tool_call_update' || update.status !== 'failed') return [event];
+      const detail = toolFailure(update, facts.denied);
+      return [event, { kind: 'error', text: toolName + '失败' + (detail ? ' · ' + detail : '') }];
     }
 
     case 'notice': {
@@ -412,7 +415,9 @@ export function toWireLine(event: AgentEvent): string | undefined {
       return event.text ? JSON.stringify({ type: 'text', text: event.text }) : undefined;
 
     case 'thinking': return undefined;
-    case 'tool': return JSON.stringify({ type: 'tool_call', name: event.toolName ?? '工具操作' });
+    case 'tool': return JSON.stringify({ type: 'tool_call', name: safeToolName(event.toolName) ?? '工具操作',
+      toolPhase: event.toolPhase, toolCallId: safeToolCallId(event.toolCallId),
+      toolEvidence: toolEvidence('dsh-acp', event.toolName, event.toolCallId, event.toolPhase, event.toolEvidence ?? {}) });
     case 'error':
       return event.text ? JSON.stringify({ type: 'error', text: event.text }) : undefined;
 
@@ -495,6 +500,7 @@ interface PermissionLedger {
  * 会诱导后来的人去读那些我们没有语义的字段。
  */
 interface OpenedSession {
+  mcodeModels?: McodeCatalog;
   sessionId: string;
   configOptions: NewSessionResponse['configOptions'];
 }
@@ -510,7 +516,7 @@ interface OpenedSession {
  */
 export type SessionOpening =
   /** 接上这个会话。`sessionId` 就是请求里那个 id，不是新铸的。 */
-  | { opening: 'resume'; sessionId: string }
+  | { opening: 'resume' | 'load'; sessionId: string }
   /** 新建。`lostResume` 为真表示「本来要续，续不了」——这时必须留痕。 */
   | { opening: 'new'; reason: string; lostResume: boolean };
 
@@ -531,6 +537,7 @@ export function planSessionOpening(
   // 实现了 session/new。此时发 session/resume 会被当成未知方法打回来，
   // 那不是续跑失败，是我们违反了刚协商完的能力。
   if (capabilities?.sessionCapabilities?.resume == null) {
+    if (capabilities?.loadSession === true) return { opening: 'load', sessionId: requestedId };
     return {
       opening: 'new',
       reason: 'agent 未广播 session/resume 能力',
@@ -796,6 +803,8 @@ export class AcpRunner implements AgentRunner {
     };
     const key = activeKey(request.runId, request.nodeId);
     this.track(key, slot);
+    let promptLive = false;
+    let lastWorkingNotice = -Infinity;
 
     // 本轮的可观测状态。翻译层只负责「这条 update 等于什么事件」，
     // 需要跨 update 累积的东西（正文、用量、权限记录）都在这里。
@@ -863,14 +872,23 @@ export class AcpRunner implements AgentRunner {
         : { outcome: { outcome: 'selected', optionId: reject.optionId } };
     };
 
+    let replayConfig: OpenedSession['configOptions'];
     const app = createClientApp({ name: CLIENT_INFO.name })
       .onNotification(methods.client.session.update, ({ params }) => {
         // 一条连接上可能挂着多个会话；只认自己这一个
         if (params.sessionId !== state.sessionId) {
+          if (!state.sessionId && params.sessionId === request.sessionId && params.update.sessionUpdate === 'config_option_update')
+            replayConfig = params.update.configOptions;
           return;
         }
         const update = params.update;
         timer.observe();
+        if (promptLive && request.observeTurnActivity && !slot.cancelled && !slot.timedOut &&
+            update.sessionUpdate === 'agent_thought_chunk' && performance.now() - lastWorkingNotice >= 30_000) {
+          // Signal presence only; never read, copy or retain the thought's content.
+          lastWorkingNotice = performance.now();
+          request.onProcessStatus?.('cli_working');
+        }
 
         // 累积先于翻译：翻译是「给看板看的」，output 是「给裁决与失败原因看的」，
         // 两条路各自成立，但都从同一条 update 出发。
@@ -878,15 +896,15 @@ export class AcpRunner implements AgentRunner {
           appendAssistant(contentText(update.content), update.messageId);
         } // ACP context occupancy is not per-call billable token usage.
 
-        if (update.sessionUpdate === 'tool_call') {
-          if (state.calls.size >= 128) state.calls.delete(state.calls.keys().next().value!);
-          state.calls.set(update.toolCallId, { ...state.calls.get(update.toolCallId), name: toolName(update) });
-        }
-        const prior = update.sessionUpdate === 'tool_call_update' ? state.calls.get(update.toolCallId) : undefined;
-        emit(translateUpdate(update, prior));
-        if (update.sessionUpdate === 'tool_call_update' && (update.status === 'failed' || update.status === 'completed')) {
-          state.calls.delete(update.toolCallId);
-        }
+        if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
+          const prior = state.calls.get(update.toolCallId);
+          emit(translateUpdate(update, prior));
+          if (update.status === 'failed' || update.status === 'completed') state.calls.delete(update.toolCallId);
+          else {
+            if (!prior && state.calls.size >= 128) state.calls.delete(state.calls.keys().next().value!);
+            state.calls.set(update.toolCallId, rememberTool(update, prior));
+          }
+        } else emit(translateUpdate(update));
       })
       .onRequest(methods.client.session.requestPermission, ({ params }) => {
         const kind = params.toolCall.kind && Object.hasOwn(toolLabels, params.toolCall.kind) ? params.toolCall.kind : 'other';
@@ -897,7 +915,7 @@ export class AcpRunner implements AgentRunner {
         }
         const id = params.toolCall.toolCallId;
         if (state.calls.has(id)) {
-          state.calls.set(id, { name: toolName(params.toolCall) ?? state.calls.get(id)?.name, denied: true });
+          state.calls.set(id, { ...state.calls.get(id), name: toolName(params.toolCall) ?? state.calls.get(id)?.name, denied: true });
         }
         const response = answerPermission(params.options);
         this.log.debug('拒绝了 ACP 权限请求', {
@@ -961,15 +979,37 @@ export class AcpRunner implements AgentRunner {
 
       // 续跑还是新建，只能在这里定：`request.sessionId` 是编排器算出的唯一权威。
       const opened = await this.openSession(agent, initialized, { request, slot });
+      if (opened.sessionId === request.sessionId && !opened.configOptions?.length && replayConfig) opened.configOptions = replayConfig;
       state.sessionId = opened.sessionId;
       slot.sessionId = opened.sessionId;
       // 原生会话 id 立刻进事实：之后即便这一轮失败，看板上也知道它跑在哪。
       // 续跑时这里发出去的必须是**上游传进来的那个 id**，见 openSession 的注释。
       emit([{ kind: 'session', sessionId: opened.sessionId }]);
 
+      // DSH's published selectors are model / reasoning_effort. Old native sessions
+      // may omit their capability snapshot; ask THAT session to reapply the exact
+      // opaque grant. Its returned current values (never the request) are evidence.
+      if (request.agentId === 'dsh-acp' && request.exactModel && request.model && request.sessionId &&
+          !opened.configOptions?.some(option => option.type === 'select' && (option.category === 'model' || option.id === 'model'))) {
+        const rebound = await agent.request(methods.agent.session.setConfigOption, {
+          sessionId: opened.sessionId, configId: 'model', value: request.model,
+        }).catch(() => { throw new Error('原会话未回报模型目录，重新绑定精确模型 ID 未获确认，任务未发送。'); });
+        const exact = rebound.configOptions.find(option => option.type === 'select' && (option.category === 'model' || option.id === 'model'));
+        if (exact?.type !== 'select' || exact.currentValue !== request.model) throw new Error('原会话未确认冻结模型 ID，任务未发送。');
+        opened.configOptions = rebound.configOptions;
+      }
       const config = await this.applyModel(agent, opened, { request, argv });
       if (request.reasoningEffort) {
-        const effort = config?.find((item) => item.category === 'thought_level');
+        let effective = config;
+        if (request.agentId === 'dsh-acp' && request.exactModel && request.sessionId &&
+            !config?.some(option => option.category === 'thought_level')) {
+          effective = (await agent.request(methods.agent.session.setConfigOption, {
+            sessionId: opened.sessionId, configId: 'reasoning_effort', value: request.reasoningEffort,
+          }).catch(() => { throw new Error('原会话未发布思考档位，按冻结值重新绑定也未获确认。不会降档或发送任务。'); })).configOptions;
+          if (!effective.some(option => option.category === 'thought_level' && option.type === 'select' &&
+              option.currentValue === request.reasoningEffort)) throw new Error('原会话未确认指定的思考档位，任务未发送。');
+        }
+        const effort = effective?.find((item) => item.category === 'thought_level');
         const supported = effort?.type === 'select' && effort.options.flatMap((item) => 'group' in item ? item.options : [item])
           .some((item) => item.value === request.reasoningEffort);
         if (!effort || !supported) throw new Error('当前 ACP 模型没有发布所选的思考深度。');
@@ -977,14 +1017,22 @@ export class AcpRunner implements AgentRunner {
           const changed = await agent.request(methods.agent.session.setConfigOption, {
             sessionId: opened.sessionId, configId: effort.id, value: request.reasoningEffort,
           });
-          const applied = changed.configOptions.find((option) => option.id === effort.id);
+          effective = request.agentId === 'mcode'
+            ? mcodeConfirmedConfig(changed.configOptions, mcodeSessionModels(changed).mcodeModels)
+            : changed.configOptions;
+          const applied = effective?.find((option) => option.id === effort.id);
           if (applied?.type !== 'select' || applied.currentValue !== request.reasoningEffort) {
             throw new Error('ACP 客户端未确认所选思考深度。');
           }
         }
+        if (request.exactModel && request.model && !effective?.some(option =>
+          (option.category === 'model' || option.id === 'model') && option.type === 'select' && option.currentValue === request.model)) {
+          throw new Error('设置档位后原会话未确认同一模型，任务未发送。');
+        }
       }
 
       timer.ready();
+      promptLive = true;
       const response = await agent.request(methods.agent.session.prompt, {
         sessionId: opened.sessionId,
         prompt: [{ type: 'text', text: prompt }],
@@ -993,6 +1041,7 @@ export class AcpRunner implements AgentRunner {
     } catch (error) {
       thrown = errorText(error);
     } finally {
+      promptLive = false;
       timer.close();
       request.signal?.removeEventListener('abort', onAbort);
       this.forget(key, slot);
@@ -1112,7 +1161,9 @@ export class AcpRunner implements AgentRunner {
   ): Promise<OpenedSession> {
     const { request, slot } = input;
     const plan = planSessionOpening(request.sessionId, initialized.agentCapabilities);
+    const requireSameSession = request.exactModel || request.agentId === 'mcode';
     if (plan.opening === 'new') {
+      if (plan.lostResume && requireSameSession) throw new Error('客户端未提供恢复原会话的能力，未另开会话或发送任务。');
       if (plan.lostResume) {
         // 用 warn 而不是 debug 的理由见文件头「续跑」那段：core 已经落了
         // `node.resumed_session`，退回新建之后那条事件就是假话。
@@ -1132,7 +1183,7 @@ export class AcpRunner implements AgentRunner {
     const wanted = plan.sessionId;
 
     try {
-      const resumed = await agent.request(methods.agent.session.resume, {
+      const resumed = await agent.request(plan.opening === 'load' ? methods.agent.session.load : methods.agent.session.resume, {
         sessionId: wanted,
         cwd: request.cwd,
         // 与 session/new 保持同一份声明：会话要能看到的东西只有节点工作区。
@@ -1147,10 +1198,12 @@ export class AcpRunner implements AgentRunner {
       // 续的就是请求里那个 id，回传也必须用它：这里若拿新建响应的 id 顶上，
       // 等于把新会话的 id 当成旧的上报，`node.nativeSessionId` 会指向一个
       // 与上下文无关的会话。
-      return { sessionId: wanted, configOptions: resumed.configOptions };
+      return { sessionId: wanted, configOptions: resumed.configOptions,
+        ...(request.agentId === 'mcode' ? mcodeSessionModels(resumed) : {}) };
     } catch (error) {
       // 取消/超时会把进程收掉，续跑请求的失败只是它的后果，不该记成「续跑失败」。
       // 原样抛出：结算按 timedOut / cancelled 的优先级归类（见 run 的尾段）。
+      if (requireSameSession && !slot.cancelled && !slot.timedOut) throw new Error('客户端无法恢复指定的原会话，未另开会话或发送任务。');
       if (slot.cancelled || slot.timedOut) {
         throw error;
       }
@@ -1178,7 +1231,8 @@ export class AcpRunner implements AgentRunner {
       // 也不偷偷默认一组（默认 MCP 等于替调用方决定它能看见什么）。
       mcpServers: [],
     });
-    return { sessionId: created.sessionId, configOptions: created.configOptions };
+    return { sessionId: created.sessionId, configOptions: created.configOptions,
+      ...(request.agentId === 'mcode' ? mcodeSessionModels(created) : {}) };
   }
 
   /**
@@ -1202,6 +1256,9 @@ export class AcpRunner implements AgentRunner {
 
     const option = opened.configOptions?.find((item) => item.category === 'model' || item.id === 'model');
     if (option?.type !== 'select') {
+      if (request.agentId === 'mcode' && opened.mcodeModels) {
+        return selectMcodeModel(agent, opened.sessionId, opened.mcodeModels, wanted, opened.configOptions);
+      }
       if (request.model) throw new Error('该 ACP 客户端未提供会话模型选择，请使用客户端默认模型。');
       return opened.configOptions;
     }
@@ -1366,17 +1423,28 @@ export async function listAcpModels(profile: AgentProfile, cwd: string, selected
     });
     const opened = await agent.request(methods.agent.session.new, { cwd, mcpServers: [] });
     const option = opened.configOptions?.find((item) => item.category === 'model' || item.id === 'model');
+    const legacy = profile.id === 'mcode' && option?.type !== 'select' ? mcodeSessionModels(opened).mcodeModels : undefined;
     const models: ModelDirectory['models'] = option?.type === 'select' ? option.options.flatMap((item) => 'group' in item
       ? item.options.map((model) => ({ id: model.value, name: model.name, group: item.name }))
-      : [{ id: item.value, name: item.name }]) : [];
-    const defaultModel = option?.type === 'select' ? option.currentValue : undefined;
+      : [{ id: item.value, name: item.name }]) : legacy?.entries ?? [];
+    const defaultModel = option?.type === 'select' ? option.currentValue : legacy?.current;
     const wanted = selectedModel ?? defaultModel;
-    const selection = wanted ? matchAcpModel(models.map((item) => ({ ...item, value: item.id })), wanted, defaultModel ?? '') : undefined;
+    const selection = profile.id === 'mcode' ? models.find(item => item.id === wanted)
+      : wanted ? matchAcpModel(models.map(item => ({ ...item, value: item.id })), wanted, defaultModel ?? '') : undefined;
     const selected = models.find(({ id }) => id === selection?.id);
-    if (selected && option?.type === 'select') {
-      const configuration = selected.id === defaultModel ? opened.configOptions : (await agent.request(methods.agent.session.setConfigOption, {
-        sessionId: opened.sessionId, configId: option.id, value: selected.id,
-      })).configOptions;
+    if (selected) {
+      let configuration = opened.configOptions;
+      if (legacy) {
+        configuration = await selectMcodeModel(agent, opened.sessionId, legacy, selected.id, configuration);
+      } else if (option?.type === 'select' && selected.id !== defaultModel) {
+        configuration = (await agent.request(methods.agent.session.setConfigOption, {
+          sessionId: opened.sessionId, configId: option.id, value: selected.id,
+        })).configOptions;
+        if (profile.id === 'mcode' && !configuration?.some(item =>
+          item.id === option.id && item.type === 'select' && item.currentValue === selected.id)) {
+          throw new Error('MiniMax Code 未确认切换后的模型目录，未采用其思考档位。');
+        }
+      }
       const effort = configuration?.find((item) => item.category === 'thought_level');
       if (effort?.type === 'select') selected.reasoning = reasoningOptions(effort.options.flatMap((item) =>
         'group' in item ? item.options.map((level) => level.value) : [item.value]), effort.currentValue);

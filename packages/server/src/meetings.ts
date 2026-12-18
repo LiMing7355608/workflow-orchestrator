@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readdir, realpath, rm, stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
-import type { AgentProfile, AgentRunner, AgentRunResult } from '@orchestrator/core';
+import { cliProcessStatusText, type AgentProfile, type AgentRunner, type AgentRunResult } from '@orchestrator/core';
+import { publicTurnActivity } from './turn-activity.js';
 import { z } from 'zod';
 import { PROJECT_DATA, ownedPath, readOptional, writeAtomic } from './project-files.js';
 import type { DiscussionBudget, DiscussionRound, EvidenceReference } from './meeting-review.js';
@@ -67,6 +68,7 @@ export interface MeetingTurn {
   finishedAt?: string;
   status: 'running' | 'completed' | 'failed' | 'interrupted';
   progress?: string;
+  observedAt?: string;
 }
 
 interface Message {
@@ -170,7 +172,7 @@ export class Meetings {
   private readonly writes = new Map<string, Promise<Meeting>>();
   private readonly removing = new Set<string>();
   private readonly executionHandoffs = new Set<string>();
-  private readonly progress = new Map<string, string>();
+  private readonly progress = new Map<string, { progress: string; observedAt: string }>();
   private readonly turnDecisions = new Map<string, { meetingId: string; decide: (decision: TurnDecision) => void }>();
 
   constructor(
@@ -231,7 +233,7 @@ export class Meetings {
     if (!room) throw new MeetingError('未找到该会议。', 404);
     const runHandoff = runHandoffFor(room);
     return { ...room, runHandoff, canHandoff: runHandoff === 'confirmed', needsAdjudication: Boolean(pendingAdjudication(room) || unresolvedQuestion(room)),
-      turns: room.turns.map((turn) => ({ ...turn, progress: this.progress.get(turn.id),
+      turns: room.turns.map((turn) => ({ ...turn, ...this.progress.get(turn.id),
         canRetry: turn.status === 'failed' && this.turnDecisions.has(turn.id) })) };
   }
 
@@ -243,7 +245,7 @@ export class Meetings {
     const turns = [...this.meetings.values()].flatMap((room) => room.turns);
     const recent = turns.filter((turn) => turn.status !== 'running').sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 200);
     return [...turns.filter((turn) => turn.status === 'running'), ...recent]
-      .map(({ sessionId: _session, ...turn }) => ({ ...turn, progress: this.progress.get(turn.id) }));
+      .map(({ sessionId: _session, ...turn }) => ({ ...turn, ...this.progress.get(turn.id) }));
   }
 
   async create(input: z.infer<typeof createMeetingSchema>): Promise<Meeting> {
@@ -739,18 +741,34 @@ export class Meetings {
         ? await this.path(room.workspaceRoot, room.id, 'agents', sessionLane)
         : await this.path(room.workspaceRoot, room.id, 'turns', id, ...(attempts > 1 ? ['retry-' + attempts] : []));
       await mkdir(cwd, { recursive: true });
+      const observed = (progress: string) => {
+        if (signal.aborted) return;
+        const now = Date.now();
+        const changed = this.progress.get(id)?.progress !== progress;
+        this.progress.set(id, { progress, observedAt: new Date(now).toISOString() });
+        if (changed || now - lastUpdate >= 750) { lastUpdate = now; this.notify(room.id); }
+      };
       const request = (text: string) => runTextTurn(this.runner, profile, {
-        runId: room.id, nodeId: id, prompt: text, model: selectedModel, reasoningEffort: reasoning.level, cwd, signal, sessionId, timeoutMs: profile.timeoutMs,
+        runId: room.id, nodeId: id, prompt: text, model: selectedModel, reasoningEffort: reasoning.level, cwd, signal, sessionId, longTurn: true, capturePublicAnswer: true,
         sessionTitle: room.title + ' · ' + lane,
+        onProcessStatus: (phase) => observed(cliProcessStatusText[phase]),
         onEvents: (events) => {
-          if (!sharedSession) return;
-          for (const event of events) if (event.kind === 'session' && event.sessionId) sessionId = event.sessionId;
-        },
-        onText: (text) => {
-          if (Date.now() - lastUpdate < 550) return;
-          this.progress.set(id, text.slice(-300));
-          lastUpdate = Date.now();
-          this.notify(room.id);
+          for (const event of events) {
+            if (sharedSession && event.kind === 'session' && event.sessionId) sessionId = event.sessionId;
+            const http = profile.transport === 'http-model';
+            if (event.kind === 'text' && (event.publicText || http) && event.text?.trim()) {
+              // Preserve streamed public replies; do not reuse a raw log or a thinking event.
+              let preview = event.text.trim();
+              try {
+                const parsed = JSON.parse(preview) as { text?: unknown } | null;
+                if (typeof parsed?.text === 'string') preview = parsed.text;
+              } catch { /* A public stream fragment is often not a whole JSON object. */ }
+              observed('公开回复 · ' + preview.replace(/\s+/g, ' ').trim().slice(-240));
+              continue;
+            }
+            const label = publicTurnActivity(event, http);
+            if (label) observed(label);
+          }
         },
       });
       const parse = (responses: string[]) => {

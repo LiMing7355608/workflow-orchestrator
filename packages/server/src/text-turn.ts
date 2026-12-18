@@ -1,11 +1,11 @@
-import { buildAgentArgv, createParser, type AgentEvent, type AgentProfile, type AgentRunner, type AgentRunResult } from '@orchestrator/core';
+import { buildAgentArgv, createParser, longTurnLimitMs, type AgentEvent, type AgentProfile, type AgentRunner, type AgentRunRequest, type AgentRunResult } from '@orchestrator/core';
 import { z } from 'zod';
 import { withReasoning } from './reasoning.js';
 
 export const modelIdSchema = z.string().trim().min(1).max(512).refine((id) => !/[\x00-\x1f\x7f]/.test(id), '模型选择含有无效字符。');
 
 export function supportsModel(agent: AgentProfile): boolean {
-  return agent.transport === 'acp' || agent.transport === 'codex-app-server' ||
+  return agent.transport === 'acp' || agent.transport === 'pi-rpc' || agent.transport === 'codex-app-server' ||
     agent.transport === 'claude-sdk' || agent.transport === 'http-model' || (!agent.transport || agent.transport === 'cli') && Boolean(agent.launch.modelArgs);
 }
 
@@ -22,8 +22,10 @@ interface TextTurn {
   sessionTitle?: string;
   signal?: AbortSignal;
   timeoutMs?: number;
+  longTurn?: boolean;
   /** Allow bounded progress grace only inside known streaming CLI adapters. */
   progressGraceMs?: number;
+  onProcessStatus?: AgentRunRequest['onProcessStatus'];
   onText?: (text: string) => void;
   capturePublicAnswer?: boolean;
   publicAnswersOnly?: boolean;
@@ -36,7 +38,7 @@ export async function runTextTurn(runner: AgentRunner, agent: AgentProfile, turn
   const parser = createParser(agent.launch.parser, turn.capturePublicAnswer);
   const argv = buildAgentArgv(agent, {
     prompt: turn.prompt, workdir: turn.cwd, policy,
-    model: agent.transport === 'acp' || agent.transport === 'http-model' ? undefined : turn.model,
+    model: agent.transport === 'acp' || agent.transport === 'pi-rpc' || agent.transport === 'http-model' ? undefined : turn.model,
     session: turn.sessionId, resume: Boolean(turn.sessionId),
   });
   if (agent.cliModelCatalog === 'opencode' && !turn.sessionId && turn.sessionTitle) argv.push('--title', turn.sessionTitle);
@@ -53,18 +55,33 @@ export async function runTextTurn(runner: AgentRunner, agent: AgentProfile, turn
       }
     }
   }
+  const timeoutMs = turn.longTurn ? Math.min(longTurnLimitMs(agent), turn.timeoutMs ?? Infinity) :
+    Math.min(agent.timeoutMs, turn.timeoutMs ?? (agent.transport === 'http-model' ? agent.timeoutMs : 180_000));
   const result = await runner.run(withReasoning(agent, {
     runId: turn.runId, nodeId: turn.nodeId, agentId: agent.id, bin: agent.launch.bin,
     ...(turn.dialogueNodeId && { dialogueNodeId: turn.dialogueNodeId }),
     ...(turn.reviewModelSlot && { reviewModelSlot: turn.reviewModelSlot }),
     argv, cwd: turn.cwd, policy, model: turn.model, reasoningEffort: turn.reasoningEffort, sessionId: turn.sessionId, signal: turn.signal,
     stdin: agent.launch.stdin ? turn.prompt : undefined, prompt: turn.prompt,
-    timeoutMs: Math.min(agent.timeoutMs, turn.timeoutMs ?? (agent.transport === 'http-model' ? agent.timeoutMs : 180_000)),
-    progressGraceMs: turn.progressGraceMs,
+    timeoutMs,
+    progressGraceMs: turn.progressGraceMs, onProcessStatus: turn.onProcessStatus,
+    ...(turn.longTurn && { observeTurnActivity: true }),
   }, turn.reasoningEffort), (chunk) => collect(parser.push(chunk)));
   collect(parser.finish());
   turn.signal?.throwIfAborted();
-  if (!result.ok) throw new TextTurnFailure(result);
+  if (!result.ok) {
+    if (turn.longTurn && result.timedOut && !result.cancelled && result.diagnostic?.timeoutSource !== 'provider') {
+      const limitMs = result.diagnostic?.limitMs ?? timeoutMs;
+      const limit = Math.ceil(limitMs / 1000);
+      const timeoutSource = result.diagnostic?.timeoutSource ?? 'overall';
+      const message = timeoutSource === 'inactivity' ? `已连续 ${limit} 秒未收到可确认的进展。` : `本机调用已达到 ${limit} 秒时限。`;
+      const suggestion = agent.transport === 'http-model' ? '可缩短议题，或在模型接口设置调整单次时限。'
+        : '可缩短议题后重试此轮。';
+      throw new TextTurnFailure({ ...result, error: message + suggestion,
+        diagnostic: { ...result.diagnostic, kind: 'timeout', timeoutSource, limitMs } });
+    }
+    throw new TextTurnFailure(result);
+  }
   return [...new Set([final, text, turn.publicAnswersOnly ? '' : result.output].filter(Boolean))];
 }
 

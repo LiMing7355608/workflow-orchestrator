@@ -64,6 +64,7 @@ export type AgentTransport =
   | 'codex-app-server'
   | 'dsh-sdk'
   | 'acp'
+  | 'pi-rpc'
   | 'http-model';
 
 /**
@@ -141,6 +142,8 @@ export interface AgentProfile {
   source?: string;
   note?: string;
   timeoutMs: number;
+  /** For endpoints with a framework default only; a user-set API deadline wins. */
+  longTurnTimeoutMs?: number;
 }
 
 export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
@@ -278,6 +281,26 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
      */
     note: '走 Agent Client Protocol。取消有协议级 session/cancel，比杀进程干净；模型由 set_config_option 协商，不走 argv。',
     timeoutMs: 600_000,
+  },
+  {
+    id: 'mcode', label: 'MiniMax Code（ACP）', vendor: 'MiniMax', logo: '/logos/mcode.svg',
+    transport: 'acp', launch: { bin: 'mcode', args: ['acp'], stdin: true, parser: 'dsh-json' },
+    capabilities: { streaming: true, structured: true, resume: true, tools: true },
+    availability: 'missing', enabled: false, timeoutMs: 300_000,
+    permissionArgs: { default: [], 'accept-edits': [], auto: [], 'bypass-permissions': [] },
+    session: { derive: 'hooked', resumeArgs: [] },
+    source: 'https://github.com/MiniMax-AI/minimax-code',
+    note: '需安装 @minimax-ai/code 并在终端登录。模型由 ACP 精确协商；不会自动批准工具请求。续跑仅在原生会话和冻结模型档位都被客户端确认后启用。',
+  },
+  {
+    id: 'pi', label: 'Pi Agent（RPC）', vendor: 'Pi', logo: '/logos/pi.svg',
+    transport: 'pi-rpc', launch: { bin: 'pi', args: ['--mode', 'rpc', '--no-session', '--no-approve', '--no-extensions', '--no-mcp', '--no-skills', '--no-prompt-templates', '--tools', 'read,grep,find,ls'], stdin: true, parser: 'dsh-json' },
+    capabilities: { streaming: true, structured: true, resume: false, tools: true },
+    availability: 'missing', enabled: false, timeoutMs: 300_000,
+    permissionArgs: { default: [], 'accept-edits': [], auto: [], 'bypass-permissions': [] },
+    session: { derive: 'none', resumeArgs: [] },
+    source: 'https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc-commands.md',
+    note: '需安装 @earendil-works/pi-coding-agent 并配置提供商。仅按精确模型与支持的档位执行。只开放所需的文件工具，不运行 Shell、MCP 或扩展；不是操作系统沙箱。不接续外部会话。',
   },
   {
     id: 'codex',
@@ -633,7 +656,7 @@ export function buildAgentArgv(
     if (group.every((arg): arg is string => arg !== undefined)) argv.push(...group);
   };
 
-  if (options.model && profile.transport !== 'acp' && profile.transport !== 'http-model') {
+  if (options.model && profile.transport !== 'acp' && profile.transport !== 'pi-rpc' && profile.transport !== 'http-model') {
     if ((profile.id === 'gemini' || profile.id === 'qwen') && !/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,240}$/.test(options.model)) {
       throw new Error('模型标识包含无效字符。');
     }

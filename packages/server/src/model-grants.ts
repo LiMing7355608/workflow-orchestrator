@@ -14,7 +14,7 @@ const entries = z.array(z.object({
 export const modelGrantsSchema = z.object({ implement: entries, review: entries }).strict();
 
 function hasDirectory(agent: AgentProfile) {
-  return Boolean(agent.cliModelCatalog || agent.transport === 'acp' ||
+  return Boolean(agent.cliModelCatalog || agent.transport === 'acp' || agent.transport === 'pi-rpc' ||
     agent.transport === 'codex-app-server' || agent.transport === 'claude-sdk');
 }
 
@@ -32,7 +32,9 @@ export function grantError(agent: AgentProfile | undefined, grant: ModelGrant,
     return '无法在客户端模型目录中确认精确 ID，请刷新后重新选择。';
   if (grant.reasoning && (!capability?.reasoning?.levels.some(option => option.id === grant.reasoning) ||
       (agent.transport === 'claude-sdk' && !['low','medium','high','xhigh','max'].includes(grant.reasoning))))
-    return '客户端未确认指定的模型档位，不会自动换档。';
+    return capability?.reasoning?.levels.length
+      ? '客户端当前目录没有指定档位「' + grant.reasoning + '」，不会自动换档。'
+      : '客户端已确认模型 ID，但没有发布该模型的思考档位；不会沿用旧值或自动换档。';
   return undefined;
 }
 

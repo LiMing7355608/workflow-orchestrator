@@ -54,6 +54,17 @@ describe('会议工作区', () => {
     expect(pending).not.toContain('主持人');
   });
 
+  it('区分客户端明确上报和静默等待，不从经过时间推断思考进度', () => {
+    const html = renderToStaticMarkup(<MeetingActivity visible organizing={false} intervals={[
+      { ...running, id:'tool', observedAt:time, progress:'读取文件 已返回' },
+      { ...running, id:'silent', observedAt:undefined, progress:undefined },
+    ]} onMonitor={() => {}} />);
+    expect(html).toContain('读取文件 已返回');
+    expect(html).toContain('等待客户端回传');
+    expect(html).toContain('上次反馈');
+    expect(html).not.toContain('正在思考');
+  });
+
   it('排队在成员卡和状态栏单独显示，快照中断时不继续显示活动', () => {
     const render = (stale: boolean) => renderToStaticMarkup(<MeetingMembers room={room} intervals={[running, queued]}
       agents={[]} selected={null} stale={stale} onSelect={() => {}} />);
