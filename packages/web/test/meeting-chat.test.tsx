@@ -61,6 +61,8 @@ describe('会议工作区', () => {
     expect(roster).toContain('1 项处理中 · 1 项排队');
     expect(roster).toContain('data-queued="true" data-active="false"');
     expect(roster).toContain('等待模型名额');
+    expect(roster).toContain('data-mood="reviewing"');
+    expect(roster).toContain('data-mood="queued"');
     const frozen = render(true);
     expect(frozen).toContain('状态待同步');
     expect(frozen).not.toMatch(/data-queued="true"|data-active="true"|独立评审中|等待模型名额/);
@@ -68,6 +70,27 @@ describe('会议工作区', () => {
     expect(connection).toContain('会议更新中断');
     expect(connection).toContain('上次读取');
     expect(connection).not.toContain('事件流已连接');
+  });
+
+
+  it('三张已返回的卡保持同一业务状态，但按职责区分；失败不会被待裁决盖住', () => {
+    const finish = (call: AgentInterval): AgentInterval => ({ ...call, status: 'completed', finishedAt: time, queue: undefined });
+    const calls = [finish({ ...running, id: 'host', lane: '主持人', speakerKind: 'host' }), finish(running), finish(queued)];
+    const render = (result: AgentInterval[], adjudication = false, stale = false) =>
+      renderToStaticMarkup(<MeetingMembers room={{ ...room, needsAdjudication: adjudication }} intervals={result}
+        agents={[]} selected={null} stale={stale} onSelect={() => {}} />);
+    for (const output of [render(calls), render(calls, false, true)]) {
+      expect(output.match(/data-mood="completed"/g)).toHaveLength(3);
+      expect(output.match(/>已返回</g)).toHaveLength(3);
+      for (const job of ['host', 'engineering', 'verification']) expect(output).toContain('data-lop-role="' + job + '"');
+      expect(output.match(/class="lop-role-prop"/g)).toHaveLength(3);
+      expect(output.match(/<\/svg><svg class="meeting-lop-profession-badge"/g)).toHaveLength(3);
+      expect(output.match(/class="meeting-lop-avatar"/g)).toHaveLength(3);
+    }
+    const adjudication = render([calls[0]!, { ...calls[1]!, status: 'failed' }, { ...calls[2]!, skipped: true }], true);
+    expect(adjudication).toMatch(/data-mood="waiting"[\s\S]*?>等待裁决</);
+    expect(adjudication).toMatch(/data-mood="failed"[\s\S]*?>调用失败</);
+    expect(adjudication).toMatch(/data-mood="skipped"[\s\S]*?>已跳过</);
   });
 
   it('同一客户端的主持与成员仍可辨别，人工发言使用独立的人物标记', () => {

@@ -1,53 +1,94 @@
 .agent-mood {
   display:inline-block; flex:none; width:1.15rem; height:1.15rem;
-  vertical-align:middle; color:var(--color-ink); transform-origin:50% 70%;
+  vertical-align:middle; color:var(--color-ink); animation:none; transform:none;
 }
+
+/* Motion is drawn inside the existing silhouette. Compact cards never nod or resize. */
 @media (prefers-reduced-motion:no-preference) {
-  .agent-mood[data-mood=running]:not([data-lop-companion]) { animation:agent-greet 480ms ease-out 1; }
-  .agent-mood[data-mood=running] .agent-mood-eyes {
-    transform-box:fill-box; transform-origin:center; animation:agent-blink 540ms ease-in-out 1;
+  .agent-mood-eyes, .lop-smile, .lop-mouth, .lop-cheeks {
+    transform-box:fill-box; transform-origin:center;
   }
-  .agent-mood[data-arrival=completed][data-mood=completed]:not([data-lop-companion]) { animation:agent-nod 460ms ease-in-out 1; }
-  .agent-mood[data-arrival=waiting][data-mood=waiting]:not([data-lop-companion]) { animation:agent-listen 600ms ease-in-out 1; }
-  @keyframes agent-nod {
-    0%,100% { transform:none; }
-    26% { transform:translateY(1px) scale(1.04,.9); }
-    60% { transform:translateY(-1px) scale(.98,1.04); }
+  .agent-mood:is([data-mood=running],[data-mood=reviewing]) .agent-mood-eyes {
+    animation:agent-blink 560ms ease-in-out 1;
   }
-  @keyframes agent-listen {
-    0%,100% { transform:none; }
-    32%,56% { transform:translateY(-1px) rotate(11deg); }
+  .agent-mood[data-arrival=completed]:not([data-lop-companion]) .lop-mouth {
+    animation:lop-face-smile 480ms ease-out 1;
   }
-  @keyframes agent-greet {
-    0%,100% { transform:none; }
-    35% { transform:translateY(-1.5px) rotate(-8deg); }
-    70% { transform:rotate(4deg); }
+  .agent-mood[data-arrival=completed]:not([data-lop-companion]) .lop-cheeks {
+    animation:lop-face-cheeks 540ms ease-out 1;
   }
-  @keyframes agent-blink { 0%,42%,74%,100% { transform:none; } 58% { transform:scaleY(.12); } }
+  .agent-mood[data-arrival=waiting]:not([data-lop-companion]) .lop-mouth {
+    animation:lop-face-listen 510ms ease-in-out 1;
+  }
+  .agent-mood[data-arrival=failed]:not([data-lop-companion]) .agent-mood-eyes,
+  .agent-mood[data-arrival=retrying] .agent-mood-eyes {
+    animation:lop-face-check 590ms ease-in-out 1;
+  }
+  @keyframes agent-blink {
+    0%,40%,72%,100% { transform:none; }
+    56% { transform:scaleY(.16); }
+  }
+  @keyframes lop-face-smile {
+    0%,14% { transform:scale(.75,.45); }
+    56% { transform:scale(1.08,1.16); }
+  }
+  @keyframes lop-face-cheeks {
+    0%,12% { opacity:0; }
+    50% { opacity:.72; }
+  }
+  @keyframes lop-face-listen {
+    38%,57% { transform:scale(1.14,1.22); }
+  }
+  @keyframes lop-face-check {
+    25% { transform:translateX(.72px); }
+    63% { transform:translateX(-.38px); }
+  }
 }
 @media (forced-colors:active) { .agent-mood { color:CanvasText; } }
-
-:is(.monitor-status, .meeting-now) .agent-mood[data-mood=running] { color: currentColor; }
-@media (prefers-reduced-motion: no-preference) {
-  :is(.monitor-status, .meeting-now) .agent-mood[data-mood=running]:not([data-lop-companion]) {
-    animation: lop-working 1.8s ease-in-out infinite;
-  }
-  :is(.monitor-status, .meeting-now) .agent-mood[data-mood=running] .lop-paws ellipse {
-    animation: lop-typing .62s ease-in-out infinite alternate;
-  }
-  :is(.monitor-status, .meeting-now) .lop-paws ellipse:last-child { animation-delay: -.62s; }
-  .monitor-status[data-receiving=true] .agent-mood[data-mood=running] .lop-paws ellipse {
-    animation-duration: .25s;
-  }
-  .monitor-status[data-receiving=true] .agent-mood[data-mood=running] .lop-paws ellipse:last-child {
-    animation-delay: -.25s;
-  }
-  @keyframes lop-working {
-    0%, 100% { transform: translateY(0) rotate(-3deg); }
-    50% { transform: translateY(-1.5px) rotate(4deg); }
-  }
-  @keyframes lop-typing { to { transform: translateY(-2px); } }
-}
+:is(.monitor-status, .meeting-now) .agent-mood:is([data-mood=running],[data-mood=parallel],[data-mood=reviewing],[data-mood=retrying]) { color:currentColor; }
 
 /* Companion body has fixed geometry in the dock, progress and loading surfaces. */
 svg.agent-mood[data-lop-companion] { animation:none; transform:none; translate:none; rotate:none; scale:none; }
+
+/* Reserve the same footprint through state changes; the badge sits beside, not on, Lop. */
+.meeting-lop-avatar {
+  --lop-face-size:clamp(1.875rem, calc(.75rem + 2.2vw), 2.75rem);
+  --lop-badge-size:clamp(.8125rem, calc(.5rem + .55vw), 1.0625rem);
+  display:grid; flex:none; align-items:center;
+  grid-template-columns:var(--lop-face-size) var(--lop-badge-size);
+  column-gap:3px; min-inline-size:0;
+}
+.meeting-lop-avatar .agent-mood { width:var(--lop-face-size); height:var(--lop-face-size); }
+.meeting-lop-profession-badge {
+  box-sizing:border-box; width:var(--lop-badge-size); height:var(--lop-badge-size);
+  color:var(--lop-profession,currentColor);
+  background:color-mix(in srgb, currentColor 7%, transparent);
+  border:1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius:35%; align-self:end; margin-bottom:3px;
+}
+.lop-role-prop { stroke:currentColor; }
+.meeting-lop-profession-badge[data-lop-profession=host] { --lop-profession:#6153a0; }
+.meeting-lop-profession-badge[data-lop-profession=product] { --lop-profession:#996320; }
+.meeting-lop-profession-badge[data-lop-profession=design] { --lop-profession:#a44470; }
+.meeting-lop-profession-badge[data-lop-profession=engineering] { --lop-profession:#385ba9; }
+.meeting-lop-profession-badge[data-lop-profession=community] { --lop-profession:#34766e; }
+.meeting-lop-profession-badge[data-lop-profession=growth] { --lop-profession:#537638; }
+.meeting-lop-profession-badge[data-lop-profession=risk] { --lop-profession:#a1494a; }
+.meeting-lop-profession-badge[data-lop-profession=verification] { --lop-profession:#447186; }
+@media (forced-colors:active) { .lop-role-prop { stroke:CanvasText; } }
+@media (prefers-reduced-motion:no-preference) {
+  .lop-role-prop { transform-box:fill-box; transform-origin:center; }
+  .agent-mood[data-lop-role]:is([data-mood=running],[data-mood=reviewing]) .agent-mood-eyes { animation:none; }
+  .agent-mood:is([data-lop-role=host],[data-lop-role=community]):is([data-mood=running],[data-mood=reviewing]) .lop-mouth {
+    animation:lop-role-speak 510ms ease-in-out 1;
+  }
+  .agent-mood:is([data-lop-role=product],[data-lop-role=risk],[data-lop-role=verification]):is([data-mood=running],[data-mood=reviewing]) .agent-mood-eyes {
+    animation:lop-face-check 620ms ease-in-out 1;
+  }
+  .agent-mood:is([data-lop-role=design],[data-lop-role=engineering],[data-lop-role=growth]):is([data-mood=running],[data-mood=reviewing])
+    + .meeting-lop-profession-badge .lop-role-prop {
+    animation:lop-role-work 580ms ease-in-out 1;
+  }
+  @keyframes lop-role-speak { 32%,66% { transform:scaleY(.65); } 48% { transform:scaleY(1.16); } }
+  @keyframes lop-role-work { 48% { opacity:.52; } }
+}
