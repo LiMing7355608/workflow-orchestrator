@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, shell, systemPreferences } from 'electron';
 import { launchBounds, launchScreenUrl } from './launch-screen';
+import { canUseProject, installWorkbenchMenu } from './mac-workbench';
 import { bindProviderKeyBroker } from './provider-key-broker';
 import { openNativeGlyph, type LaunchSurface } from './windows-glyph';
 import { prepareWindowsCliPath, repairWindowsShortcuts, windowsAppId, windowsDisplayName, windowsIcon, windowsIconPath } from './windows-shell';
@@ -463,6 +464,7 @@ ipcMain.handle('orchestrator:pickDirectory', async (event) => {
   if (result.canceled || first === undefined) {
     return { picked: false, path: '' };
   }
+  if (process.platform === 'darwin' && !await canUseProject(first)) return { picked: false, path: '' };
   return { picked: true, path: first };
 });
 
@@ -512,17 +514,32 @@ if (isPackagedWindows && process.argv.includes('--repair-windows-shortcuts')) {
       app.quit();
     }
 
-    app.on('activate', () => {
-      // macOS：点 dock 图标且没窗口时重开一个
-      const child = serverProcess;
-      if (child && mainWindow === undefined) {
-        void waitForServer(child, 10_000)
-          .then((url) => {
-            if (mainWindow === undefined) createWindow(url);
-          })
-          .catch(() => {});
+    let reopening = false;
+    const activate = () => {
+      if (quittingOnPurpose || reopening) return;
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+        return;
       }
-    });
+      const child = serverProcess;
+      if (!child) return;
+      reopening = true;
+      void waitForServer(child, 10_000)
+        .then((url) => {
+          if (!quittingOnPurpose && !mainWindow && child === serverProcess) createWindow(url);
+        })
+        .catch(() => {
+          if (!quittingOnPurpose) dialog.showErrorBox('无法恢复工作台', '请退出应用后重新打开。');
+        })
+        .finally(() => { reopening = false; });
+    };
+    app.on('activate', activate);
+    if (process.platform === 'darwin') {
+      installWorkbenchMenu(resolveDataDir(), activate);
+      app.on('second-instance', activate);
+    }
   });
 }
 
