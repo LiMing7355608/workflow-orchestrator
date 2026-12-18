@@ -44,6 +44,13 @@ function restoreResourceLinks(source, destination) {
   }
 }
 
+const signing = process.platform === 'darwin' && process.env.MAC_RELEASE === '1';
+const identity = process.env.MAC_SIGN_IDENTITY;
+const profile = process.env.MAC_NOTARY_PROFILE;
+if (signing && (!identity?.startsWith('Developer ID Application:') || !profile?.trim())) {
+  throw new Error('MAC_RELEASE 需要 Developer ID Application 身份和钥匙串公证配置。');
+}
+
 const appPaths = await packager({
   dir: desktopRoot,
   out: join(desktopRoot, 'out'),
@@ -58,6 +65,8 @@ const appPaths = await packager({
   overwrite: true,
   // Seal the completed local bundle with an ad hoc signature before archiving.
   ...(process.platform === 'darwin' && {
+    icon: join(desktopRoot, 'branding', 'workflow-waveball-mono.icns'),
+    appBundleId: 'com.electron.workfloworchestrator',
     // Packager's copy can expand relative links to absolute build-machine paths.
     // Restore them inside the .app before codesign seals the resources.
     afterCopyExtraResources: [
@@ -69,11 +78,11 @@ const appPaths = await packager({
       },
     ],
     osxSign: {
-      identity: '-',
-      identityValidation: false,
+      identity: signing ? identity : '-',
+      identityValidation: signing,
       preAutoEntitlements: false,
       // Local ad hoc signatures lack a Team ID for hardened runtime library validation.
-      optionsForFile: () => ({ hardenedRuntime: false }),
+      optionsForFile: () => ({ hardenedRuntime: signing }),
       continueOnError: false,
     },
   }),
@@ -116,7 +125,22 @@ for (const appPath of appPaths) {
 if (process.platform === 'darwin') {
   for (const appPath of appPaths) {
     const bundle = join(appPath, `${appName}.app`);
-    const archive = join(desktopRoot, 'out', `WorkflowOrchestrator-mac-${process.arch}.zip`);
+    execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle]);
+    if (signing) {
+      const upload = join(appPath, 'notarization.zip');
+      try {
+        execFileSync('/usr/bin/ditto', ['-c', '-k', '--keepParent', bundle, upload]);
+        execFileSync('/usr/bin/xcrun', ['notarytool', 'submit', upload, '--keychain-profile', profile, '--wait'],
+          { stdio: 'inherit' });
+        for (const action of ['staple', 'validate']) {
+          execFileSync('/usr/bin/xcrun', ['stapler', action, bundle], { stdio: 'inherit' });
+        }
+        execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', bundle]);
+      } finally {
+        rmSync(upload, { force: true });
+      }
+    }
+    const archive = join(desktopRoot, 'out', `WorkflowOrchestrator-mac-${process.arch}${signing ? "-notarized" : ""}.zip`);
     const temporaryArchive = `${archive}.tmp`;
     try {
       execFileSync('/usr/bin/ditto', ['-c', '-k', '--keepParent', bundle, temporaryArchive], {
