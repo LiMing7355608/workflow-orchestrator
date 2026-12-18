@@ -77,6 +77,7 @@ jobs:
           pnpm install --frozen-lockfile
       - name: Build, test and launch isolated macOS desktop
         run: |
-          # Electron Packager copies tens of thousands of resource files.
-          ulimit -Sn 10240
+          # The signing scan follows symlinks and may open the entire resource tree.
+          ulimit -Sn "$(ulimit -Hn)"
+          ulimit -Sn
           bash scripts/mac-check.sh
