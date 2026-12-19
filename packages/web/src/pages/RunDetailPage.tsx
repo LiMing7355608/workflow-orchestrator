@@ -351,7 +351,7 @@ function LocalRunDetail() {
               </div>
             </div>
           ) : visibleView === 'graph' ? (
-            <WorkflowCanvas key={run.id} run={run} onInspectNode={selectNode} />
+            <WorkflowCanvas key={run.id} run={run} onInspectNode={selectNode} onRunChanged={reload} />
           ) : visibleView === 'plan' ? (
             <RunPlanPanel run={run} live={snapshot !== null} onSelectNode={selectNode} />
           ) : visibleView === 'board' ? (

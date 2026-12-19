@@ -68,7 +68,7 @@ function node(partial: Partial<NodeFacts> & Pick<NodeFacts, 'id' | 'type'>): Nod
   };
 }
 
-/** 一条已经冻结的运行：实现节点跑完，审查节点还没开始。 */
+/** 一条已经冻结的运行：实现节点仍在跑（未完成），审查节点还没开始。 */
 function buildRun(): RunFacts {
   return {
     id: RUN_ID,
@@ -89,7 +89,6 @@ function buildRun(): RunFacts {
         agentId: 'claude',
         files: ['src/chat/**'],
         startedAt: AT,
-        finishedAt: AT,
       }),
       'review-chat': node({
         id: 'review-chat',
@@ -137,8 +136,6 @@ async function createFixture(
   if (options.seed) {
     await store.emit({ type: 'run.created', at: AT, runId: RUN_ID, run: buildRun() });
     await store.emit({ type: 'run.frozen', at: AT, runId: RUN_ID });
-    // 暂停着改图：要验的是对话与改图，不该顺带把审查节点真跑起来
-    await store.emit({ type: 'run.paused', at: AT, runId: RUN_ID });
   }
 
   return { app, store };

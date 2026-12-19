@@ -2041,6 +2041,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if (planning.has(runId)) {
       return;
     }
+    // 规划入口同样遵守暂停：暂停后不允许新启动拆解 Agent。
+    if (store.snapshot.runs[runId]?.pausedAt !== undefined) {
+      return;
+    }
     const controller = new AbortController();
     let task: AdvanceTask;
     const done = runPlanning(runId, request, controller.signal)
@@ -3530,14 +3534,113 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }
   }
 
+  /**
+   * 总控（改图 / 规划）调用登记表。
+   *
+   * 每条登记既带中止控制器，也带一个结算 promise：`/stop` 与 `/pause`
+   * 必须等被打断的改图请求真正退出，不能在它仍要把迟到结果落账时提前返回。
+   */
+  type CoordinatorTurn = { controller: AbortController; done: Promise<void> };
+  const coordinatorTurns = new Map<string, Set<CoordinatorTurn>>();
+
+  /**
+   * 硬暂停 / 强制停止的共同实现。
+   *
+   * 四步的顺序不是随便排的：
+   *   1. 先 abort，保证不再派发新一批节点，也不让改图/规划调用继续消费；
+   *   2. 再 cancel，把已经在跑的进程请走（SIGTERM → 宽限 → SIGKILL）；
+   *   3. 等已中止的链路结算完（`STOP_SETTLE_TIMEOUT_MS`）——在跑的
+   *      `executeNode` 会在这一步落 `node.interrupted`，正在改图的请求也会
+   *      在回复落盘后退出；这是「继续」时能让节点重新被调度的前提；
+   *   4. 最后返回/写事件：状态是派生的，它必须反映前几步的真实结果。
+   *
+   * `/pause` 与 `/stop` 共用这一条路径，避免出现界面显示暂停而 Agent 继续跑完。
+   */
+  async function hardStopRun(runId: string): Promise<{ cancelledAgents: number; status: string }> {
+    // 没有在推进的链路也照样往下走：进程可能只是上一轮遗留的，
+    // 对用户来说停止是幂等的，不是「必须先有活跃链路」。
+    const task = advancing.get(runId) ?? planning.get(runId);
+    task?.controller.abort();
+    planRechecks.get(runId)?.abort();
+    nodeDialogues.stopRun(runId);
+    const turns = [...(coordinatorTurns.get(runId) ?? [])];
+    for (const turn of turns) turn.controller.abort();
+    for (const turn of roleTurns.values()) {
+      if (turn.runId === runId) turn.controller.abort();
+    }
+
+    // 先落暂停事实，再去做清理。
+    //
+    // 这个顺序是被真实体验逼出来的：先 cancel 再等结算，一旦进程杀不掉、
+    // 或者节点还在长时间执行，`run.paused` 就迟迟写不下去，用户点完停止
+    // 看到界面一动不动，会以为整个停止是假的。状态是给人看的第一反馈，
+    // 它必须立刻反映「编排器已经不再推进这个运行」这件事——而这在 abort
+    // 返回的那一刻就已经成立了，与进程能不能杀掉无关。
+    await store.emit({ type: 'run.paused', at: now(), runId });
+
+    // cancel 是可选能力：实现方没有它时数量就是 0，绝不假装停掉了什么
+    let cancelledAgents = 0;
+    if (runner.cancel) {
+      try {
+        cancelledAgents = await runner.cancel({ runId });
+      } catch (error) {
+        // 终止出错不能让「停止」整体失败：调度已经中止，暂停事实也已落下。
+        // 但数量保持 0——没被确认终止的进程一律不算数。
+        app.log.warn({ err: error, runId }, '终止 Agent 进程时出错');
+      }
+    }
+
+    if (cancelledAgents === 0 && options.registry) {
+      // 兜底：runner 的进程表里没找到句柄（键对不上、或者进程已经被接管），
+      // 就按登记表把这个 run 名下还活着的子进程一并终止。
+      // 用户按下停止意味着「不要再烧了」，此时宁可多做一步清理。
+      try {
+        const reaped = await options.registry.reap({
+          shouldReap: (record) => record.runId === runId,
+        });
+        cancelledAgents = reaped.terminated.length;
+      } catch (error) {
+        app.log.warn({ err: error, runId }, '按登记表终止 Agent 进程时出错');
+      }
+    }
+
+    if (cancelledAgents === 0) {
+      // 明确记一笔：用户以为停了，实际可能还有进程在烧。这条日志是排查入口。
+      app.log.warn(
+        { runId, hasTask: Boolean(task) },
+        '停止请求没有确认终止任何 Agent 进程',
+      );
+    }
+
+    // 给已中止的链路一点时间把在跑的节点结算成 interrupted（它自己发事实，
+    // 这里不补），并让进行中的改图请求退出；等不到也无妨，状态已经是 paused。
+    const pending: Promise<void>[] = turns.map((turn) => turn.done.catch(() => {}));
+    if (task) pending.push(task.done.catch(() => {}));
+    if (pending.length) {
+      await Promise.race([
+        Promise.all(pending).then(() => undefined),
+        new Promise<void>((resolve) => {
+          // unref：这个兜底计时器不该独自把进程钉住（测试退出时尤其明显）
+          setTimeout(resolve, STOP_SETTLE_TIMEOUT_MS).unref();
+        }),
+      ]);
+    }
+
+    const next = store.snapshot.runs[runId];
+    return {
+      cancelledAgents,
+      status: next ? deriveRunStatus(next) : 'paused',
+    };
+  }
+
   app.post<{ Params: { id: string } }>(
     '/api/runs/:id/pause',
     async (request, reply) => {
       if (!store.snapshot.runs[request.params.id]) {
         return reply.code(404).send({ error: 'run_not_found' });
       }
-      planRechecks.get(request.params.id)?.abort();
-      await store.emit({ type: 'run.paused', at: now(), runId: request.params.id });
+      // 暂停与停止同义：都是硬暂停，不能只写 pausedAt 而让 Agent 继续跑。
+      await hardStopRun(request.params.id);
       return { ok: true };
     },
   );
@@ -3563,21 +3666,26 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   async function evidencePreview(run:RunFacts,id:string) {
     const preview=previewSelected(run,id);
     const node=run.nodes[id]!;
+    const blocked={...preview,overrideAllowed:false};
     if(!preview.allowed || workspaceMode!=='git' || node.type!=='implement' ||
-       !node.dispatch || node.dispatch.at!==node.startedAt || !run.workspaceRoot) return preview;
+       !node.dispatch || node.dispatch.at!==node.startedAt || !run.workspaceRoot) return blocked;
     const workspace=workspaceFor(run);
-    if(!(workspace instanceof GitWorktreeWorkspace))return preview;
-    const paths=node.deliverables?.length?node.deliverables.map(d=>d.path):node.files;
-    // Historical nodes may have no declared scope at all. This is not an I/O failure.
-    if(!paths?.length)return preview;
-    const evidence=await workspace.retryEvidence(run.id,id,[...new Set(paths)]);
-    const interruptedArtifacts={status:evidence.status,...('count' in evidence && {count:evidence.count})};
+    if(!(workspace instanceof GitWorktreeWorkspace))return blocked;
+    // 只核验节点声明的交付物；node.files 是可写范围（可能含通配符），不是产物清单。
+    const paths=[...new Set(node.deliverables?.map(d=>d.path)??[])];
+    // Historical nodes may have no declared deliverables at all. This is not an I/O failure.
+    if(!paths.length)return blocked;
+    const evidence=await workspace.retryEvidence(run.id,id,paths);
+    const interruptedArtifacts={status:evidence.status,...('count' in evidence && {count:evidence.count}),
+      ...('reason' in evidence && {reason:evidence.reason})};
     const token=createHash('sha256').update(JSON.stringify([preview.token,evidence])).digest('hex');
-    if(evidence.status==='conflict')return {...preview,token,interruptedArtifacts,allowed:false,blockReason:'工作区归属或文件状态存在冲突，请人工核对后再试。'};
+    if(evidence.status==='conflict')return {...blocked,token,interruptedArtifacts,allowed:false,overrideAllowed:false,
+      blockReason:`工作区归属或文件状态存在冲突，请人工核对后再试：${evidence.reason}`};
     // Without a complete fingerprint an unchanged token cannot attest to unchanged files.
-    if(evidence.status==='unavailable')return {...preview,token,interruptedArtifacts,allowed:false,
-      blockReason:'无法完整核验声明产物，已暂停重跑。请检查工作区、文件权限和核验范围（最多 128 个文件、合计 32 MiB）后刷新。'};
-    return {...preview,token,interruptedArtifacts};
+    // It can still be retried after an explicit human override.
+    if(evidence.status==='unavailable')return {...blocked,token,interruptedArtifacts,allowed:false,overrideAllowed:true,
+      blockReason:`无法完整核验声明产物，已暂停重跑：${evidence.reason} 请检查工作区、文件权限和核验范围（最多 128 个文件、合计 32 MiB）后刷新，或人工确认未核验重跑。`};
+    return {...blocked,token,interruptedArtifacts};
   }
   app.get<{Params:{id:string;nodeId:string}}>('/api/runs/:id/nodes/:nodeId/retry-preview',async (request,reply)=>{
     if (store.recoveryIssue(request.params.id)) return reply.code(409).send(recoveryConflict);
@@ -3593,14 +3701,17 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const run = store.snapshot.runs[runId];
       if (!run) return reply.code(404).send({error:'run_not_found'});
 
-      const options = z.object({ nodeId: z.string().min(1).optional(),previewToken:z.string().regex(/^[a-f0-9]{64}$/).optional(),requestId:z.string().uuid().optional() }).strict().safeParse(request.body ?? {});
+      const options = z.object({ nodeId: z.string().min(1).optional(),previewToken:z.string().regex(/^[a-f0-9]{64}$/).optional(),requestId:z.string().uuid().optional(),allowUnverified:z.boolean().optional() }).strict().safeParse(request.body ?? {});
       if (!options.success) return reply.code(400).send({ error: 'invalid_retry_scope' });
       const selected = options.data.nodeId;
       if (selected && !Object.hasOwn(run.nodes, selected)) return reply.code(404).send({ error: 'node_not_found' });
       if(options.data.previewToken && !selected)return reply.code(400).send({error:'invalid_retry_scope'});
+      if(options.data.allowUnverified===true && !selected)
+        return reply.code(409).send({error:'retry_blocked',message:'人工确认未核验重跑必须指定具体节点并提交最新预览。'});
+      const allowUnverified=options.data.allowUnverified===true;
       if(options.data.requestId){
         if(!selected||!options.data.previewToken)return reply.code(400).send({error:'invalid_receipt_scope'});
-        const action={nodeId:selected,previewToken:options.data.previewToken};
+        const action={nodeId:selected,previewToken:options.data.previewToken,...(allowUnverified&&{allowUnverified:true})};
         // Reuse the local retry checks without recursively requesting another receipt.
         const result=await retryReceipts.execute(runId,options.data.requestId,action,async()=>{
           const actor=request.headers['x-actor'];
@@ -3618,13 +3729,20 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         if(result.kind==='limit')return reply.code(409).send({error:'receipt_limit',message:'本次运行的操作回执已达上限，请新建迭代。'});
         return {receipt:result.receipt,reused:result.kind==='existing',ok:result.receipt.state==='succeeded'};
       }
+      let overrideAccepted=false;
       if(selected){
         const preview=await evidencePreview(run,selected);
         if(store.snapshot.runs[runId]!==run)
           return reply.code(409).send({error:'retry_preview_stale',message:'运行已变化，请重新预览。'});
         if(options.data.previewToken && options.data.previewToken!==preview.token)
           return reply.code(409).send({error:'retry_preview_stale',message:'运行已变化，请重新预览。'});
-        if(!preview.allowed)
+        if(!preview.allowed && allowUnverified){
+          if(!options.data.previewToken)
+            return reply.code(409).send({error:'retry_preview_stale',message:'未核验重跑需要先获取并提交最新预览。'});
+          if(preview.overrideAllowed===true)overrideAccepted=true;
+          else return reply.code(409).send({error:'retry_blocked',message:preview.blockReason});
+        }
+        if(!preview.allowed && !overrideAccepted)
           return reply.code(409).send({error:'retry_blocked',message:preview.blockReason});
       }
       const failed = Object.values(run.nodes).filter(
@@ -3665,7 +3783,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           at: now(),
           runId,
           nodeId: node.id,
-          reason: node.mergeReceipt ? '重试交付导出' : '重试失败节点',
+          reason: node.mergeReceipt ? '重试交付导出'
+            : overrideAccepted && node.id === selected ? '未核验声明产物后重跑'
+            : '重试失败节点',
           ...(node.mergeReceipt && { retryDelivery: true }),
         });
       }
@@ -3713,79 +3833,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (!store.snapshot.runs[runId]) {
         return reply.code(404).send({ error: 'run_not_found' });
       }
-
-      // 没有在推进的链路也照样往下走：进程可能只是上一轮遗留的，
-      // 「停止」对用户来说是幂等的，不是「必须先有活跃链路」。
-      const task = advancing.get(runId) ?? planning.get(runId);
-      task?.controller.abort();
-      planRechecks.get(runId)?.abort();
-      nodeDialogues.stopRun(runId);
-      for (const turn of coordinatorTurns.get(runId) ?? []) turn.abort();
-      for (const turn of roleTurns.values()) {
-        if (turn.runId === runId) turn.controller.abort();
-      }
-
-      // 先落暂停事实，再去做清理。
-      //
-      // 这个顺序是被真实体验逼出来的：先 cancel 再等结算，一旦进程杀不掉、
-      // 或者节点还在长时间执行，`run.paused` 就迟迟写不下去，用户点完停止
-      // 看到界面一动不动，会以为整个停止是假的。状态是给人看的第一反馈，
-      // 它必须立刻反映「编排器已经不再推进这个运行」这件事——而这在 abort
-      // 返回的那一刻就已经成立了，与进程能不能杀掉无关。
-      await store.emit({ type: 'run.paused', at: now(), runId });
-
-      // cancel 是可选能力：实现方没有它时数量就是 0，绝不假装停掉了什么
-      let cancelledAgents = 0;
-      if (runner.cancel) {
-        try {
-          cancelledAgents = await runner.cancel({ runId });
-        } catch (error) {
-          // 终止出错不能让「停止」整体失败：调度已经中止，暂停事实也已落下。
-          // 但数量保持 0——没被确认终止的进程一律不算数。
-          app.log.warn({ err: error, runId }, '终止 Agent 进程时出错');
-        }
-      }
-
-      if (cancelledAgents === 0 && options.registry) {
-        // 兜底：runner 的进程表里没找到句柄（键对不上、或者进程已经被接管），
-        // 就按登记表把这个 run 名下还活着的子进程一并终止。
-        // 用户按下停止意味着「不要再烧了」，此时宁可多做一步清理。
-        try {
-          const reaped = await options.registry.reap({
-            shouldReap: (record) => record.runId === runId,
-          });
-          cancelledAgents = reaped.terminated.length;
-        } catch (error) {
-          app.log.warn({ err: error, runId }, '按登记表终止 Agent 进程时出错');
-        }
-      }
-
-      if (cancelledAgents === 0) {
-        // 明确记一笔：用户以为停了，实际可能还有进程在烧。这条日志是排查入口。
-        app.log.warn(
-          { runId, hasTask: Boolean(task) },
-          '停止请求没有确认终止任何 Agent 进程',
-        );
-      }
-
-      // 给已中止的链路一点时间把在跑的节点结算成 interrupted（它自己发事实，
-      // 这里不补），好让紧接着的 GET 看到一致的结果。等不到也无妨，状态已经是 paused。
-      if (task) {
-        await Promise.race([
-          task.done.catch(() => {}),
-          new Promise<void>((resolve) => {
-            // unref：这个兜底计时器不该独自把进程钉住（测试退出时尤其明显）
-            setTimeout(resolve, STOP_SETTLE_TIMEOUT_MS).unref();
-          }),
-        ]);
-      }
-
-      const next = store.snapshot.runs[runId];
-      return {
-        ok: true,
-        cancelledAgents,
-        status: next ? deriveRunStatus(next) : 'paused',
-      };
+      const { cancelledAgents, status } = await hardStopRun(runId);
+      return { ok: true, cancelledAgents, status };
     },
   );
 
@@ -4113,7 +4162,6 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   }
 
   // A coordinator stop must not stop implementation, review or a separate role chat.
-  const coordinatorTurns = new Map<string, Set<AbortController>>();
   app.get<{ Params: { id: string } }>('/api/runs/:id/messages/status', async ({ params }, reply) => {
     if (!store.snapshot.runs[params.id]) return reply.code(404).send({ error: 'run_not_found' });
     return { pending: planning.has(params.id) || coordinatorTurns.has(params.id) };
@@ -4123,7 +4171,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if (!store.snapshot.runs[runId]) return reply.code(404).send({ error: 'run_not_found' });
     const plan = planning.get(runId);
     const turns = coordinatorTurns.get(runId);
-    for (const turn of turns ?? []) turn.abort();
+    for (const turn of turns ?? []) turn.controller.abort();
     if (plan && !plan.controller.signal.aborted) {
       plan.controller.abort();
       await store.emit({ type: 'plan.failed', at: now(), runId, message: '用户停止了本次任务拆解。' });
@@ -4158,6 +4206,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (!body.success) {
         return reply.code(400).send({ error: 'invalid_body', issues: body.error.issues });
       }
+      // 暂停是硬暂停：运行冻结后不能继续让 Agent 为改图/重拆消费。
+      if (run.pausedAt !== undefined) {
+        return reply.code(409).send({
+          error: 'run_paused',
+          message: '运行已暂停，请先继续运行再修改计划。',
+        });
+      }
 
       const actor = resolveActor(request.headers, body.data.actor);
       const text = body.data.text.trim();
@@ -4190,9 +4245,14 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return reply.code(409).send({ message: '草案正在提交，请稍后再补充。' });
       }
       const coordinator = new AbortController();
-      const turns = coordinatorTurns.get(runId) ?? new Set<AbortController>();
+      let settleTurn!: () => void;
+      const turnDone = new Promise<void>((resolve) => {
+        settleTurn = resolve;
+      });
+      const turn: CoordinatorTurn = { controller: coordinator, done: turnDone };
+      const turns = coordinatorTurns.get(runId) ?? new Set<CoordinatorTurn>();
       coordinatorTurns.set(runId, turns);
-      turns.add(coordinator);
+      turns.add(turn);
       const cancelled = async () => {
         const message = '本次总控指令已停止，未应用改动。';
         await replyToConversation(runId, message);
@@ -4228,6 +4288,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           }
 
           if (coordinator.signal.aborted) return await cancelled();
+          if (store.snapshot.runs[runId]?.pausedAt !== undefined)
+            return reply.code(409).send({ error: 'run_paused', message: '运行已暂停，请先继续运行再修改计划。' });
           const planningRoot = run.workspaceRoot || defaultWorkspaceRoot;
           if (!planningRoot) {
             // 旧日志没记目标目录：猜一个目录继续跑，等于替用户决定成果落在哪
@@ -4281,6 +4343,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const releaseAmend = await acquireAmendSlot(runId);
       try {
         if (coordinator.signal.aborted) return await cancelled();
+        // 排队期间可能被暂停：拿到名额后重新核对，避免暂停后仍启动改图 Agent。
+        if (store.snapshot.runs[runId]?.pausedAt !== undefined)
+          return reply.code(409).send({ error: 'run_paused', message: '运行已暂停，请先继续运行再修改计划。' });
         const current = store.snapshot.runs[runId] ?? run;
         const currentDag = dagFromFacts(current);
         // 已经产生执行事实的节点：它们不许再被改，必须让 Planner 事先知道
@@ -4440,8 +4505,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         releaseAmend();
       }
       } finally {
-        turns.delete(coordinator);
+        turns.delete(turn);
         if (turns.size === 0) coordinatorTurns.delete(runId);
+        settleTurn();
       }
     },
   );

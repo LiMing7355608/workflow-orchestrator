@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, rmdirSync } from 'node:fs';
 import { lstat, mkdir, open, realpath, readdir, rm } from 'node:fs/promises';
-import { dirname, resolve, relative } from 'node:path';
+import { dirname, resolve, relative, isAbsolute } from 'node:path';
 import { promisify } from 'node:util';
 import type {
   MergeRequest,
@@ -13,12 +13,34 @@ import type {
 } from '@orchestrator/core';
 import { assertRunId, isMissing, ownedPath } from './project-files.js';
 
-import { archiveSafePath } from './project-zip.js';
 
 const execFileAsync = promisify(execFile);
 
 /** 采集 diff 的输出上限。超大改动宁可在这里截断，也不要把进程缓冲区撑爆。 */
 const CAPTURE_MAX_BUFFER = 8 * 1024 * 1024;
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+const RETRY_EVIDENCE_MAX_FILES = 128;
+
+/**
+ * 证据核验的路径规则与 ZIP 打包无关。
+ *
+ * 只拒绝逃出节点工作区、绝对路径和通配符；普通仓库文件（包括 .npmrc、
+ * .env.example 这类 dotfile）必须可以核验。
+ */
+function retryEvidencePathError(path: string): string | undefined {
+  if (typeof path !== 'string' || path.length === 0) return '声明产物路径为空。';
+  if (path.includes('\0')) return `声明产物路径包含非法字符：${path}`;
+  if (/[*?[\]{}]/.test(path)) return `声明产物路径含通配符，无法确定具体文件：${path}`;
+  if (path.includes('\\') || path.startsWith('/') || /^[a-zA-Z]:/.test(path))
+    return `声明产物路径必须是节点工作区内的相对路径：${path}`;
+  if (path.split('/').some(part => part === '' || part === '.' || part === '..'))
+    return `声明产物路径包含空路径段或越界段：${path}`;
+  return undefined;
+}
 
 /**
  * 集成工作区在 `<worktreeRoot>/<runId>/` 下占用的目录名，与节点目录同级。
@@ -367,25 +389,51 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     return dir;
   }
 
-  /** Inspect only the declared outputs; never prepare, stage or publish on a read. */
+  /**
+   * Inspect only the declared outputs; never prepare, stage or publish on a read.
+   *
+   * 证据核验不是 ZIP 打包：`.npmrc`、`.env.example` 这类仓库文件同样要能核验，
+   * 所以这里不用 archiveSafePath 的黑名单，只拒绝逃出工作区、绝对路径、
+   * 通配符，以及目录 / 符号链接 / 硬链接 / worktree 归属冲突。
+   */
   async retryEvidence(runId:string,nodeId:string,paths:string[]) {
-    const conflict = {status:'conflict'} as const;
-    const unavailable = {status:'unavailable'} as const;
-    if (!paths.length || paths.length>128 || paths.some(path=>!archiveSafePath(path))) return unavailable;
+    const conflict = (reason:string) => ({status:'conflict' as const, reason});
+    const unavailable = (reason:string) => ({status:'unavailable' as const, reason});
+    if (!paths.length) return unavailable('节点没有声明产物可核验。');
+    if (paths.length>RETRY_EVIDENCE_MAX_FILES)
+      return unavailable(`声明产物共 ${paths.length} 个，超过最多核验 ${RETRY_EVIDENCE_MAX_FILES} 个文件的上限。`);
+    for (const path of paths) {
+      const invalid = retryEvidencePathError(path);
+      if (invalid) return unavailable(invalid);
+    }
+    let dir: string;
+    let canonical: string;
+    let record: string[];
     try {
-      const dir = await ownedPath(this.worktreeRoot, runId, nodeId);
+      dir = await ownedPath(this.worktreeRoot, runId, nodeId);
       const git = async (cwd:string,...args:string[]) => (await execFileAsync('git',
         ['--no-optional-locks','--literal-pathspecs','-c','core.fsmonitor=false',...args],
         {cwd,timeout:5000,windowsHide:true,maxBuffer:1024*1024,encoding:'utf8'})).stdout;
-      const canonical = await realpath(dir);
+      canonical = await realpath(dir);
       const branch = 'refs/heads/'+this.branchOf(runId,nodeId);
       const records = (await git(this.repoRoot,'-c','core.quotepath=false','worktree','list','--porcelain')).split(/\r?\n\r?\n/);
-      const record = records.map(item=>item.split(/\r?\n/)).find(lines=>lines.includes('branch '+branch));
-      if (!record || relative(canonical, await realpath(record[0]!.slice('worktree '.length))) ||
-          !(await lstat(resolve(dir,'.git'))).isFile()) return conflict;
+      const found = records.map(item=>item.split(/\r?\n/)).find(lines=>lines.includes('branch '+branch));
+      if (!found) return conflict('节点工作区不在当前仓库的 worktree 列表中，无法确认归属。');
+      record = found;
+      if (relative(canonical, await realpath(record[0]!.slice('worktree '.length))) ||
+          !(await lstat(resolve(dir,'.git'))).isFile())
+        return conflict('节点目录与登记的 worktree 路径或 .git 文件不一致，请人工核对。');
       const identity = (await git(dir,'rev-parse','--git-common-dir','--symbolic-full-name','HEAD')).trim().split(/\r?\n/);
       if (identity[1]!==branch || relative(await realpath(resolve(dir,identity[0]!)),await realpath(resolve(this.repoRoot,
-        (await git(this.repoRoot,'rev-parse','--git-common-dir')).trim())))) return conflict;
+        (await git(this.repoRoot,'rev-parse','--git-common-dir')).trim()))))
+        return conflict('节点目录的分支或公共 Git 目录与登记的 worktree 不一致。');
+    } catch (error) {
+      return conflict('无法确认节点工作区归属：'+errorText(error));
+    }
+    const git = async (cwd:string,...args:string[]) => (await execFileAsync('git',
+      ['--no-optional-locks','--literal-pathspecs','-c','core.fsmonitor=false',...args],
+      {cwd,timeout:5000,windowsHide:true,maxBuffer:1024*1024,encoding:'utf8'})).stdout;
+    try {
       const hash=createHash('sha256').update(JSON.stringify([canonical,record,paths]));
       let remaining=32*1024*1024;
       for (const path of paths) {
@@ -393,17 +441,28 @@ export class GitWorktreeWorkspace implements WorkspacePort {
         const parts=path.split('/');
         for (const [index,part] of parts.entries()) {
           entry=resolve(entry,part);
-          const info=await lstat(entry).catch((e:unknown)=>{if(!isMissing(e))throw e;});
-          if (!info) { hash.update('missing;'); break; }
-          if (info.isSymbolicLink()) return conflict;
-          if (index<parts.length-1) { if (!info.isDirectory()) return conflict; continue; }
-          if (!info.isFile() || info.nlink!==1) return conflict;
+          const rel=relative(dir,entry);
+          if (!rel || rel.startsWith('..') || isAbsolute(rel)) return unavailable(`声明产物路径越出节点工作区：${path}`);
+          let info;
+          try { info=await lstat(entry); }
+          catch (error) {
+            if (isMissing(error)) { hash.update('missing;'); break; }
+            return unavailable(`无法读取声明产物「${path}」：${errorText(error)}`);
+          }
+          if (info.isSymbolicLink()) return conflict(`声明产物路径包含符号链接：${path}`);
+          if (index<parts.length-1) {
+            if (!info.isDirectory()) return conflict(`声明产物路径的父级不是目录：${path}`);
+            continue;
+          }
+          if (!info.isFile()) return conflict(`声明产物不是普通文件：${path}`);
+          if (info.nlink!==1) return conflict(`声明产物存在多个硬链接，拒绝核验：${path}`);
           remaining-=info.size;
-          if (remaining<0) return unavailable;
+          if (remaining<0) return unavailable('声明产物合计超过 32 MiB 的核验上限。');
           const file=await open(entry,'r');
           try {
             const stat=await file.stat();
-            if (stat.ino!==info.ino || stat.dev!==info.dev || stat.size!==info.size) return conflict;
+            if (stat.ino!==info.ino || stat.dev!==info.dev || stat.size!==info.size)
+              return conflict(`声明产物在核验期间发生变化：${path}`);
             hash.update(String(info.size)+':');
             if(info.size) for await(const chunk of file.createReadStream({autoClose:false,end:info.size-1})) hash.update(chunk);
           } finally { await file.close(); }
@@ -414,13 +473,16 @@ export class GitWorktreeWorkspace implements WorkspacePort {
       const status=await git(dir,'status','--porcelain=v1','-z','--no-renames',
         '--untracked-files=all','--ignored=traditional','--ignore-submodules=all','--',...paths);
       const changes=status.split('\0').filter(Boolean);
-      if(changes.some(line=>/^(?:AA|DD|.U|U.)/.test(line) || !paths.includes(line.slice(3))))return conflict;
+      if(changes.some(line=>/^(?:AA|DD|.U|U.)/.test(line) || !paths.includes(line.slice(3))))
+        return conflict('声明产物存在未解决的 Git 冲突或预期之外的改动路径。');
       const index=await git(dir,'ls-files','--stage','-z','--',...paths);
       // A staged deletion and an untracked replacement can name the same output.
       const count=new Set(changes.map(line=>line.slice(3))).size;
       return {status:count?'changes' as const:'clean' as const,count,
         fingerprint:hash.update(status).update(index).digest('hex')};
-    } catch { return unavailable; }
+    } catch (error) {
+      return unavailable('读取声明产物或节点工作区状态失败：'+errorText(error));
+    }
   }
 
   async resumePublished(runId: string, nodeId: string, commit: string): Promise<string> {

@@ -1,6 +1,41 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it } from 'vitest';
-import { InterruptedArtifactSummary, NodeRetryPreviewButton, RetryExecutionSummary, RetryScopeSummary } from '../src/components/run/NodeRetryPreview';
+import { afterEach, expect, it, vi } from 'vitest';
+import { confirmRetryWithReceipt, type NodeRetryPreview } from '../src/lib/api';
+import {
+  FailedNodeRetryButton,
+  InterruptedArtifactSummary,
+  NodeRetryPreviewButton,
+  RetryExecutionSummary,
+  RetryOverrideWarning,
+  RetryPreviewActions,
+  RetryScopeSummary,
+  retrySubmissionAllowed,
+} from '../src/components/run/NodeRetryPreview';
+
+afterEach(() => vi.unstubAllGlobals());
+
+const allowedPreview: NodeRetryPreview = {
+  nodeId: 'calculator', token: 'server-token', allowed: true,
+  nodes: [{ id: 'calculator', title: '计算器', status: 'failed', effect: 'retry' }],
+};
+const overridePreview: NodeRetryPreview = {
+  ...allowedPreview,
+  allowed: false,
+  overrideAllowed: true,
+  interruptedArtifacts: { status: 'unavailable', reason: '无法读取声明产物' },
+  blockReason: '无法完整核验声明产物，已暂停重跑：无法读取声明产物。',
+};
+const conflictPreview: NodeRetryPreview = {
+  ...allowedPreview,
+  allowed: false,
+  overrideAllowed: false,
+  interruptedArtifacts: { status: 'conflict', reason: '工作区归属冲突' },
+  blockReason: '工作区归属或文件状态存在冲突，请人工核对后再试：工作区归属冲突',
+};
+const actions = (preview: NodeRetryPreview, reset = false) => renderToStaticMarkup(
+  <RetryPreviewActions preview={preview} reset={reset} submitting={false} loading={false}
+    onClose={() => {}} onRefresh={() => {}} onSubmit={() => {}} />,
+);
 
 it('distinguishes the selected task, invalid evidence, waiting dependants and independent task', () => {
   const markup = renderToStaticMarkup(<RetryScopeSummary preview={{ nodeId: 'calculator', token: 'server-token', allowed: true, nodes: [
@@ -55,4 +90,73 @@ it('describes a reset without implying a new execution or allowing an unpreviewe
     nodes:[{id:'a',title:'计算器',status:'completed',effect:'reset'}] }} />);
   expect(scope).toContain('重置目标');
   expect(scope).toContain('撤销 1 个待审批请求');
+});
+
+it('shows an explicit warning and override button when only unverified artifacts are blocked', () => {
+  const html = actions(overridePreview);
+  expect(html).toContain('data-retry-override');
+  expect(html).toContain('旧产物尚未核验');
+  expect(html).toContain('可能覆盖工作区中未保存的改动');
+  expect(html).toContain('未核验仍重跑');
+  expect(html).toContain('刷新核验');
+  expect(html).not.toContain('确认重跑此节点');
+  expect(retrySubmissionAllowed(overridePreview, false, false)).toBe(false);
+  expect(retrySubmissionAllowed(overridePreview, true, true)).toBe(false);
+  expect(retrySubmissionAllowed(overridePreview, false, true)).toBe(true);
+  expect(renderToStaticMarkup(<RetryOverrideWarning preview={overridePreview} />)).toContain('不会自动重跑');
+});
+
+it('keeps conflict/blocked previews without an override action and leaves normal allows unchanged', () => {
+  const conflict = actions(conflictPreview);
+  expect(conflict).not.toContain('data-retry-override');
+  expect(conflict).not.toContain('未核验仍重跑');
+  expect(conflict).not.toContain('确认重跑此节点');
+  expect(conflict).toContain('返回');
+  expect(conflict).toContain('刷新核验');
+
+  const normal = actions(allowedPreview);
+  expect(normal).toContain('确认重跑此节点');
+  expect(normal).not.toContain('data-retry-override');
+  expect(normal).not.toContain('未核验仍重跑');
+  expect(retrySubmissionAllowed(allowedPreview, false, false)).toBe(true);
+  expect(retrySubmissionAllowed(null, false, true)).toBe(false);
+});
+
+it('sends allowUnverified only for the explicit override confirmation', async () => {
+  const fetchMock = vi.fn(async (_input: string, _init?: RequestInit) => Response.json({
+    ok: true, reused: false,
+    receipt: {
+      requestId: '00000000-0000-4000-8000-000000000000', runId: 'run-1', nodeId: 'calculator',
+      state: 'accepted', createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z',
+      message: '已登记',
+    },
+  }));
+  vi.stubGlobal('fetch', fetchMock);
+  await confirmRetryWithReceipt('run-1', 'calculator', overridePreview.token, '00000000-0000-4000-8000-000000000000', true);
+  const overrideBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+  expect(overrideBody).toMatchObject({
+    nodeId: 'calculator', previewToken: overridePreview.token, allowUnverified: true,
+  });
+
+  fetchMock.mockClear();
+  await confirmRetryWithReceipt('run-1', 'calculator', allowedPreview.token, '00000000-0000-4000-8000-000000000000');
+  const normalBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+  expect(normalBody).not.toHaveProperty('allowUnverified');
+});
+
+it('offers a direct retry entry for failed nodes on the canvas and hides it otherwise', () => {
+  const failed = renderToStaticMarkup(
+    <FailedNodeRetryButton runId="run-1" node={{ id: 'impl', status: 'failed' }} />,
+  );
+  expect(failed).toContain('预览重跑');
+  expect(failed).toContain('aria-haspopup="dialog"');
+  for (const status of ['completed', 'running', 'ready', 'pending'] as const) {
+    expect(renderToStaticMarkup(
+      <FailedNodeRetryButton runId="run-1" node={{ id: 'impl', status }} />,
+    )).toBe('');
+  }
+  const interrupted = renderToStaticMarkup(
+    <FailedNodeRetryButton runId="run-1" node={{ id: 'impl', status: 'ready', interruptedAt: '2026-12-20T00:00:00.000Z' }} />,
+  );
+  expect(interrupted).toBe('');
 });

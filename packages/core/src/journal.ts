@@ -134,8 +134,9 @@ function resetNodeState(state: ProjectState, runId: string, nodeId: string, retr
  *
  * 这里刻意只认白名单字段（agentId / title / description / files / maxAttempts）：
  * 事件里的 `node` 是服务端算出来的新事实，但投影层不为它背书——一个越权的
- * 生产者也改不动 dependsOn、type 与执行事实（startedAt / attempts / verdict）。
- * 「谁能改什么」因此只有一处判据，而且是可重放的判据。
+ * 生产者也改不动 type 与执行事实（startedAt / attempts / verdict）。
+ * dependsOn 只有在字段清单明确记录了这次变更时才投影，避免旧事件/伪造事件
+ * 夹带节点依赖。「谁能改什么」因此只有一处判据，而且是可重放的判据。
  *
  * 返回结构上的新数组/对象：reduce 是纯函数，就地改会让上一次投影出来的快照
  * 跟着一起变，界面回退时就再也看不到改动前的图了。
@@ -169,11 +170,13 @@ function applyAmendments(run: RunFacts, amendments: DagAmendment[]): void {
     if (!current || !updated) {
       continue;
     }
+    const dependsOnChanged = amendment.fields?.some(({ field }) => field === 'dependsOn') === true;
     run.nodes[amendment.nodeId] = {
       ...current,
       title: updated.title,
       description: updated.description,
       files: updated.files,
+      ...(dependsOnChanged ? { dependsOn: [...updated.dependsOn] } : {}),
       // Old events recorded a requested contract change without applying it.
       // Replaying those requests now would rewrite already-approved work.
       ...(amendment.contractVersion === 1

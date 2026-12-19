@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { freezeNodeHandoff, replay, type NodeFacts, type RunFacts } from '@orchestrator/core';
-import { parseDag, type Dag } from '@orchestrator/planner';
+import { deriveEdges, DEFAULT_AGENT_PROFILES, freezeNodeHandoff, replay, type NodeFacts, type RunFacts } from '@orchestrator/core';
+import { parseDag, validateDag, type Dag } from '@orchestrator/planner';
 import { buildAmendmentReply, dagFromFacts, diffDag } from '../src/amend';
 
 /**
@@ -131,7 +131,7 @@ describe('diffDag：修改', () => {
     expect(plan.rejected[0]?.reason).toContain('已经开始执行');
   });
 
-  it('越权字段（dependsOn）被拒，但同一次里的白名单改动照旧生效', () => {
+  it('未开始节点的 dependsOn 更新与白名单改动一起生效', () => {
     const plan = diffDag(
       current(),
       edit((dag) => {
@@ -144,13 +144,45 @@ describe('diffDag：修改', () => {
       run,
     );
 
-    // 依赖关系属于「重画图」，必须拒；标题属于白名单，必须生效
-    expect(plan.rejected).toHaveLength(1);
-    expect(plan.rejected[0]?.reason).toContain('dependsOn');
+    // 节点尚未开始：依赖调整与标题改动都在白名单内
+    expect(plan.rejected).toEqual([]);
     expect(plan.applied).toHaveLength(1);
-    expect(plan.applied[0]?.fields?.map((field) => field.field)).toEqual(['title']);
-    // 生效的改动里不能夹带被拒的那一项
-    expect(plan.applied[0]?.node?.dependsOn).toEqual(['impl-chat']);
+    expect(plan.applied[0]?.fields?.map((field) => field.field)).toEqual(['title', 'dependsOn']);
+    expect(plan.applied[0]?.node?.dependsOn).toEqual([]);
+  });
+
+  it('已开始或已完成节点的 dependsOn 修改被拒并说明原因', () => {
+    const finishedPlan = diffDag(
+      current(),
+      edit((dag) => {
+        const impl = dag.nodes.find((item) => item.id === 'impl-chat');
+        if (impl) impl.dependsOn = ['review-chat'];
+      }),
+      run,
+    );
+    expect(finishedPlan.applied).toEqual([]);
+    expect(finishedPlan.rejected).toHaveLength(1);
+    expect(finishedPlan.rejected[0]?.nodeId).toBe('impl-chat');
+    expect(finishedPlan.rejected[0]?.reason).toContain('dependsOn');
+    expect(finishedPlan.rejected[0]?.reason).toContain('已完成执行');
+
+    const startedRun: RunFacts = {
+      ...run,
+      nodes: {
+        ...run.nodes,
+        'review-chat': { ...run.nodes['review-chat']!, startedAt: AT },
+      },
+    };
+    const startedDag = dagFromFacts(startedRun);
+    const next = JSON.parse(JSON.stringify(startedDag)) as Dag;
+    const review = next.nodes.find((item) => item.id === 'review-chat');
+    if (review) review.dependsOn = [];
+    const startedPlan = diffDag(startedDag, parseDag(next), startedRun);
+    expect(startedPlan.applied).toEqual([]);
+    expect(startedPlan.rejected).toHaveLength(1);
+    expect(startedPlan.rejected[0]?.nodeId).toBe('review-chat');
+    expect(startedPlan.rejected[0]?.reason).toContain('dependsOn');
+    expect(startedPlan.rejected[0]?.reason).toContain('已开始执行');
   });
 
   it('没有改动时不产生任何记录', () => {
@@ -286,6 +318,110 @@ describe('diffDag：新增与删除', () => {
     expect(plan.rejected[0]?.reason).toContain('review-chat');
     expect(plan.rejected[0]?.reason).toContain('依赖');
   });
+});
+
+it('新增 implement 通过修改未开始审批节点 dependsOn 接入交付链后候选图通过 validateDag', () => {
+  const deliveryRun: RunFacts = {
+    ...run,
+    id: 'run-delivery',
+    title: '离线保存',
+    goal: '实现离线保存',
+    nodeOrder: ['impl-old', 'review-old', 'approve', 'ship'],
+    nodes: {
+      'impl-old': node({
+        id: 'impl-old',
+        type: 'implement',
+        title: '旧实现',
+        agentId: 'claude',
+        files: ['src/old/**'],
+        deliverables: [{ path: 'src/old/a.ts' }],
+        acceptance: ['旧功能可验证'],
+        startedAt: AT,
+        finishedAt: AT,
+      }),
+      'review-old': node({
+        id: 'review-old',
+        type: 'review',
+        title: '旧审查',
+        agentId: 'opencode',
+        dependsOn: ['impl-old'],
+        files: ['src/old/**'],
+        acceptance: ['审查旧实现'],
+        startedAt: AT,
+        finishedAt: AT,
+      }),
+      approve: node({
+        id: 'approve',
+        type: 'approval',
+        title: '人工验收',
+        executor: 'YG',
+        dependsOn: ['review-old'],
+      }),
+      ship: node({
+        id: 'ship',
+        type: 'route',
+        title: '合并交付',
+        action: 'merge',
+        dependsOn: ['approve'],
+      }),
+    },
+  };
+  const before = dagFromFacts(deliveryRun);
+  const candidate = parseDag({
+    title: before.title,
+    summary: before.summary,
+    specVersion: before.specVersion,
+    nodes: [
+      ...before.nodes.map((item) => item.id === 'approve'
+        ? { ...item, dependsOn: ['review-old', 'review-new'] }
+        : item),
+      {
+        id: 'impl-new',
+        type: 'implement',
+        title: '新实现',
+        agentId: 'claude',
+        dependsOn: [],
+        files: ['src/new/**'],
+        deliverables: [{ path: 'src/new/b.ts' }],
+        acceptance: ['新功能可验证'],
+      },
+      {
+        id: 'review-new',
+        type: 'review',
+        title: '新审查',
+        agentId: 'opencode',
+        dependsOn: ['impl-new'],
+        files: ['src/new/**'],
+        acceptance: ['审查新实现'],
+      },
+    ],
+  });
+
+  const plan = diffDag(before, candidate, deliveryRun);
+  expect(plan.rejected).toEqual([]);
+  expect(plan.applied.map((item) => item.kind)).toEqual(['update-node', 'add-node', 'add-node']);
+  const approvalUpdate = plan.applied.find((item) => item.nodeId === 'approve');
+  expect(approvalUpdate?.fields).toEqual([
+    { field: 'dependsOn', from: 'review-old', to: 'review-old, review-new' },
+  ]);
+  expect(approvalUpdate?.node?.dependsOn).toEqual(['review-old', 'review-new']);
+
+  const restored = replay(JSON.parse(JSON.stringify([
+    { type: 'run.created', at: AT, runId: deliveryRun.id, run: deliveryRun },
+    {
+      type: 'dag.amended', at: AT, runId: deliveryRun.id, actor: 'YG',
+      reason: '新增导出并接入交付', changes: plan.applied,
+    },
+  ]))).runs[deliveryRun.id]!;
+  const projected = dagFromFacts(restored);
+  expect(validateDag(projected, DEFAULT_AGENT_PROFILES, { requireDeliverables: true }).ok).toBe(true);
+  expect(deriveEdges(restored)).toContainEqual(expect.objectContaining({
+    source: 'review-new',
+    target: 'approve',
+  }));
+  // 旧节点事实保持原样
+  expect(restored.nodes['impl-old']?.startedAt).toBe(AT);
+  expect(restored.nodes['review-old']?.dependsOn).toEqual(['impl-old']);
 });
 
 describe('buildAmendmentReply', () => {

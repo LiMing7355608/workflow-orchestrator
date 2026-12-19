@@ -71,10 +71,12 @@ function node(partial: Partial<NodeFacts> & Pick<NodeFacts, 'id' | 'type'>): Nod
 }
 
 /**
- * 一条已经冻结的运行：实现节点跑完了，审查节点还没开始。
+ * 一条已经冻结的运行：实现节点仍在跑（未完成），审查节点还没开始。
  *
  * `reviewStarted` 用来造出「审查节点已经在跑」的那一版，两版之间的唯一差别
  * 就是它有没有 startedAt——拒绝规则要判的正是这个。
+ * 实现节点不落 finishedAt，审查节点就不会因依赖完成而被自动调度，
+ * 改图测试因此不会顺带启动节点执行。
  */
 function buildRun(options: { reviewStarted?: boolean } = {}): RunFacts {
   const review = node({
@@ -106,7 +108,6 @@ function buildRun(options: { reviewStarted?: boolean } = {}): RunFacts {
         agentId: 'claude',
         files: ['src/chat/**'],
         startedAt: AT,
-        finishedAt: AT,
       }),
       'review-chat': review,
     },
@@ -123,8 +124,6 @@ async function createFixture(
     seed?: { reviewStarted?: boolean };
     /** 目录为空时改图根本找不到可用的 Agent */
     catalog?: AgentProfile[];
-    /** 让运行处于暂停：测试要验改图本身，不该顺带把新节点真的跑起来 */
-    paused?: boolean;
   } = {},
 ): Promise<Fixture> {
   const root = await mkdtemp(join(tmpdir(), 'orchestrator-messages-'));
@@ -154,9 +153,6 @@ async function createFixture(
       run: buildRun(options.seed),
     });
     await store.emit({ type: 'run.frozen', at: AT, runId: RUN_ID });
-    if (options.paused) {
-      await store.emit({ type: 'run.paused', at: AT, runId: RUN_ID });
-    }
   }
 
   return { app, store };
@@ -232,11 +228,7 @@ describe('POST /api/runs/:id/messages', () => {
   });
 
   it('指令落成改动：发出 dag.amended，节点事实随之变化', async () => {
-    const { app, store } = await createFixture({
-      // 暂停着改图：这里要验的是改图，不该顺带把审查节点真的跑起来
-      seed: {},
-      paused: true,
-    });
+    const { app, store } = await createFixture({ seed: {} });
 
     const response = await sendMessage(app, RUN_ID, '审查那个节点换成 codex', 'YG');
 

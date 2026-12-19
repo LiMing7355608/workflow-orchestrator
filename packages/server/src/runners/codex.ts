@@ -1347,6 +1347,10 @@ export class CodexAppServerRunner implements AgentRunner {
     }
 
     const resolved = await resolveExecutable(request.bin);
+    // 停止落在解析可执行文件的异步窗口里：不要再 spawn 子进程。
+    if (request.signal?.aborted) {
+      return { ok: false, exitCode: null, output: '', cancelled: true, error: 'cancelled' };
+    }
     if (!resolved) {
       return {
         ok: false,
@@ -1374,6 +1378,7 @@ export class CodexAppServerRunner implements AgentRunner {
       abortQuietly(slot.controller, '编排器中止了这次运行');
     };
     request.signal?.addEventListener('abort', onExternalAbort);
+    if (request.signal?.aborted) onExternalAbort();
 
     const timer = nativeDeadline(request, () => {
       // 超时与取消必须分开：前者是 Agent 自己的问题，后者是人的决定

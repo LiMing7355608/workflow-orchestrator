@@ -1,7 +1,17 @@
-import { describe, expect, it } from 'vitest';
-import { DEFAULT_AGENT_PROFILES, type AgentProfile, type AgentRunner, type WorkspacePort } from '@orchestrator/core';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  DEFAULT_AGENT_PROFILES,
+  type AgentProfile,
+  type AgentRunRequest,
+  type AgentRunner,
+  type WorkspacePort,
+} from '@orchestrator/core';
 import {
   DagGenerationError,
+  PLAN_FILENAME,
   PLANNER_PROMPT_MARKER,
   generateDag,
   pickPlannerAgent,
@@ -42,6 +52,73 @@ const workspace: WorkspacePort = {
   prepare: async (runId, nodeId) => `/tmp/${runId}/${nodeId}`,
   release: async () => {},
 };
+
+const tempDirs: string[] = [];
+afterEach(async () => {
+  await Promise.all(tempDirs.splice(0).map((dir) =>
+    rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }).catch(() => {})));
+});
+
+function diskWorkspace(): {
+  workspace: WorkspacePort;
+  prepared: string[];
+  released: string[];
+} {
+  const prepared: string[] = [];
+  const released: string[] = [];
+  return {
+    prepared,
+    released,
+    workspace: {
+      prepare: async (runId, nodeId) => {
+        const dir = await mkdtemp(join(tmpdir(), 'planner-disk-'));
+        tempDirs.push(dir);
+        prepared.push(runId + '/' + nodeId);
+        return dir;
+      },
+      release: async (runId, nodeId) => {
+        released.push(runId + '/' + nodeId);
+      },
+    },
+  };
+}
+
+function cliAgent(id: string, resume: boolean): AgentProfile {
+  return agent({
+    id,
+    launch: { bin: id, args: ['run'], stdin: true, parser: 'opencode-json' },
+    capabilities: { streaming: true, structured: false, resume, tools: true },
+    session: resume
+      ? { derive: 'hooked', resumeArgs: ['--session', '{session}'] }
+      : { derive: 'none', resumeArgs: [] },
+  });
+}
+
+/** 假 CLI：按轮写交付文件并发出会话事件，记录每次请求。 */
+function fileRunner(
+  files: Array<string | undefined>,
+  sessions: Array<string | undefined>,
+): { runner: AgentRunner; requests: AgentRunRequest[] } {
+  const requests: AgentRunRequest[] = [];
+  return {
+    requests,
+    runner: {
+      run: async (request, onChunk) => {
+        const index = requests.length;
+        requests.push(request);
+        const file = files[Math.min(index, Math.max(files.length - 1, 0))];
+        if (file !== undefined) {
+          await writeFile(join(request.cwd, PLAN_FILENAME), file, 'utf8');
+        }
+        const session = sessions[Math.min(index, Math.max(sessions.length - 1, 0))];
+        if (session) {
+          onChunk(JSON.stringify({ type: 'step_start', sessionID: session }) + '\n');
+        }
+        return { ok: true, exitCode: 0, output: '' };
+      },
+    },
+  };
+}
 
 /** 假执行器：按顺序吐出预设输出，并记录被调用了几次。 */
 function fakeRunner(outputs: string[]): {
@@ -383,4 +460,104 @@ it('仅有文本模型时，严格交付不空耗调用，独立规格审查仍�
   expect(prompts).toHaveLength(1);
   expect(prompts[0]).toContain('"type": "review"');
   expect(review.dag.nodes[0]?.agentId).toBe('pm');
+});
+
+describe('校验失败重试复用工作区与会话', () => {
+  it('同一轮 generateDag 只准备一次工作区，续跑同一会话并发送精简修复提示', async () => {
+    const resumeAgent = cliAgent('resume-cli', true);
+    const disk = diskWorkspace();
+    const fake = fileRunner([invalidPlan, validPlan], ['sess-1', 'sess-1']);
+    const plan = await generateDag('做一个核心功能', [...catalog, resumeAgent], {
+      runner: fake.runner,
+      workspace: disk.workspace,
+    }, { agentId: resumeAgent.id });
+
+    expect(plan.attempts).toBe(2);
+    expect(disk.prepared).toHaveLength(1);
+    expect(disk.released).toEqual(disk.prepared);
+    expect(fake.requests).toHaveLength(2);
+    expect(fake.requests[0]!.cwd).toBe(fake.requests[1]!.cwd);
+    expect(fake.requests[0]!.sessionId).toBeUndefined();
+    expect(fake.requests[0]!.argv).not.toContain('--session');
+    expect(fake.requests[1]!.sessionId).toBe('sess-1');
+    expect(fake.requests[1]!.argv).toEqual(expect.arrayContaining(['--session', 'sess-1']));
+    expect(fake.requests[1]!.prompt).toContain('续跑修复');
+    expect(fake.requests[1]!.prompt).toContain('ghost');
+    expect(fake.requests[1]!.prompt).toContain(PLAN_FILENAME);
+    expect(fake.requests[1]!.prompt).toContain(PLANNER_PROMPT_MARKER);
+    expect(fake.requests[1]!.prompt).not.toContain('## 分解方法');
+  });
+
+  it('不支持 resume 时退回全量提示与新会话', async () => {
+    const plainAgent = cliAgent('plain-cli', false);
+    const disk = diskWorkspace();
+    const fake = fileRunner([invalidPlan, validPlan], ['sess-1', 'sess-1']);
+    const plan = await generateDag('做一个核心功能', [...catalog, plainAgent], {
+      runner: fake.runner,
+      workspace: disk.workspace,
+    }, { agentId: plainAgent.id });
+
+    expect(plan.attempts).toBe(2);
+    expect(disk.prepared).toHaveLength(1);
+    expect(fake.requests[1]!.sessionId).toBeUndefined();
+    expect(fake.requests[1]!.argv).not.toContain('--session');
+    expect(fake.requests[1]!.prompt).toContain('## 分解方法');
+    expect(fake.requests[1]!.prompt).toContain('ghost');
+  });
+
+  it('支持 resume 但上一轮没拿到 session id 时仍走全量提示', async () => {
+    const resumeAgent = cliAgent('resume-cli', true);
+    const disk = diskWorkspace();
+    const fake = fileRunner([invalidPlan, validPlan], [undefined, undefined]);
+    const plan = await generateDag('做一个核心功能', [...catalog, resumeAgent], {
+      runner: fake.runner,
+      workspace: disk.workspace,
+    }, { agentId: resumeAgent.id });
+
+    expect(plan.attempts).toBe(2);
+    expect(fake.requests[1]!.sessionId).toBeUndefined();
+    expect(fake.requests[1]!.argv).not.toContain('--session');
+    expect(fake.requests[1]!.prompt).toContain('## 分解方法');
+  });
+
+  it('复用工作区时上一轮留下的交付文件不当作本轮提交', async () => {
+    const resumeAgent = cliAgent('resume-cli', true);
+    const disk = diskWorkspace();
+    const fake = fileRunner([invalidPlan, undefined], ['sess-1', 'sess-1']);
+    await expect(generateDag('做一个核心功能', [...catalog, resumeAgent], {
+      runner: fake.runner,
+      workspace: disk.workspace,
+    }, { agentId: resumeAgent.id, maxAttempts: 2 })).rejects.toMatchObject({
+      name: 'DagGenerationError',
+      attempts: 2,
+      message: expect.stringContaining(PLAN_FILENAME),
+    });
+    expect(disk.prepared).toHaveLength(1);
+    expect(disk.released).toEqual(disk.prepared);
+  });
+
+  it('续跑返回不同会话时作废本轮并用全量提示重试，最多只多一次', async () => {
+    const resumeAgent = cliAgent('resume-cli', true);
+    const disk = diskWorkspace();
+    const repaired = JSON.stringify({ ...JSON.parse(validPlan), title: '续跑修复后的图' });
+    const fake = fileRunner([invalidPlan, validPlan, repaired],
+      ['sess-1', 'sess-other', 'sess-new']);
+    const plan = await generateDag('做一个核心功能', [...catalog, resumeAgent], {
+      runner: fake.runner,
+      workspace: disk.workspace,
+    }, { agentId: resumeAgent.id, maxAttempts: 2 });
+
+    expect(plan.attempts).toBe(3);
+    expect(plan.dag.title).toBe('续跑修复后的图');
+    expect(fake.requests).toHaveLength(3);
+    expect(fake.requests[1]!.sessionId).toBe('sess-1');
+    expect(fake.requests[1]!.argv).toEqual(expect.arrayContaining(['--session', 'sess-1']));
+    expect(fake.requests[2]!.sessionId).toBeUndefined();
+    expect(fake.requests[2]!.argv).not.toContain('--session');
+    expect(fake.requests[2]!.prompt).toContain('## 分解方法');
+    expect(fake.requests[2]!.prompt).toContain('续跑未回到原会话');
+    expect(disk.prepared).toHaveLength(1);
+    expect(disk.released).toEqual(disk.prepared);
+    expect(plan.issues.map((issue) => issue.kind)).toContain('session-mismatch');
+  });
 });
