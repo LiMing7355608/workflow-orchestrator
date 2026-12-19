@@ -1,7 +1,8 @@
-import { ArrowRight, GitBranch, Play, RotateCcw } from 'lucide-react';
+import { AlertTriangle, ArrowRight, GitBranch, Play, RotateCcw } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { fetchNodeResetPreview, confirmResetWithReceipt, fetchNodeRetryPreview, confirmRetryWithReceipt, getRetryReceipt, getRetryReceipts, type NodeRetryReceipt, type NodeRetryPreview } from '../../lib/api';
-import { nodeStatusMeta } from '../../lib/workflow-meta';
+import { displayNodeStatus, nodeStatusMeta } from '../../lib/workflow-meta';
+import type { WorkflowNode } from '../../types/workflow';
 import { Button } from '../ui/Button';
 
 const groups = [
@@ -82,6 +83,93 @@ export function RetryScopeSummary({ preview }: { preview: NodeRetryPreview }) {
       </div>;
     })}
   </div>;
+}
+
+/**
+ * 旧产物无法完整核验时的显式人工确认入口。
+ *
+ * 只在后端明确给出 `overrideAllowed: true` 且当前预览被挡下时出现；冲突、
+ * 已交付等不可覆盖的场景不会出现，普通 allowed 场景也看不到这段警示。
+ */
+export function RetryOverrideWarning({ preview }: { preview: NodeRetryPreview }) {
+  if (preview.allowed || preview.overrideAllowed !== true) return null;
+  return <section role="alert" data-retry-override className="mt-3 rounded-xl border border-warning/35 bg-warning-soft/60 px-3 py-2.5 text-xs">
+    <h3 className="flex items-center gap-1.5 font-semibold text-warning">
+      <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={1.8} />
+      旧产物尚未核验，仍要重跑？
+    </h3>
+    <p className="!my-1.5 leading-5 text-ink">
+      无法完整核验声明产物。继续重跑可能覆盖工作区中未保存的改动，旧产物也不能继续作为验收或审批依据。
+      请先人工检查工作区；确认后才会提交，不会自动重跑。
+    </p>
+  </section>;
+}
+
+/** 提交判定：普通 allowed 直接确认；只有 overrideAllowed + 显式人工确认才放行。 */
+export function retrySubmissionAllowed(
+  preview: NodeRetryPreview | null,
+  reset: boolean,
+  allowUnverified: boolean,
+): boolean {
+  if (!preview) return false;
+  if (preview.allowed) return true;
+  return !reset && allowUnverified === true && preview.overrideAllowed === true;
+}
+
+export function RetryPreviewActions({
+  preview,
+  reset,
+  disabled,
+  submitting,
+  loading,
+  onClose,
+  onRefresh,
+  onSubmit,
+}: {
+  preview: NodeRetryPreview | null;
+  reset: boolean;
+  disabled?: boolean;
+  submitting: boolean;
+  loading: boolean;
+  onClose: () => void;
+  onRefresh: () => void;
+  onSubmit: (allowUnverified: boolean) => void;
+}) {
+  const override = Boolean(preview && !reset && !preview.allowed && preview.overrideAllowed === true);
+  return <>
+    {!reset && preview && <RetryOverrideWarning preview={preview} />}
+    <div className="studio-actions mt-4 justify-end">
+      <Button size="sm" variant="secondary" autoFocus onClick={onClose} disabled={submitting}>返回</Button>
+      {(!preview || !preview.allowed || (!reset && preview.interruptedArtifacts)) && !loading &&
+        <Button size="sm" variant="secondary" onClick={onRefresh} disabled={submitting}>
+          {!reset && preview?.interruptedArtifacts ? '刷新核验' : '刷新范围'}<ArrowRight className="size-3" aria-hidden="true" />
+        </Button>}
+      {preview?.allowed && <Button size="sm" variant={reset ? 'danger' : 'primary'} onClick={() => onSubmit(false)} disabled={disabled || submitting || loading}>
+        {reset ? <RotateCcw className="size-3" aria-hidden="true" /> : <Play className="size-3" aria-hidden="true" />}
+        {submitting ? '正在处理…' : reset ? '确认重置' : '确认重跑此节点'}
+      </Button>}
+      {override && <Button size="sm" variant="danger" data-retry-override-submit onClick={() => onSubmit(true)} disabled={disabled || submitting || loading}>
+        <AlertTriangle className="size-3" aria-hidden="true" />
+        {submitting ? '正在处理…' : '未核验仍重跑'}
+      </Button>}
+    </div>
+  </>;
+}
+
+/** 失败节点在画布/详情中的直接重跑入口；非失败节点不渲染任何东西。 */
+export function FailedNodeRetryButton({
+  runId,
+  node,
+  onDone,
+  disabled,
+}: {
+  runId: string;
+  node: Pick<WorkflowNode, 'id' | 'status' | 'interruptedAt'>;
+  onDone?: () => void;
+  disabled?: boolean;
+}) {
+  if (displayNodeStatus(node) !== 'failed') return null;
+  return <NodeRetryPreviewButton runId={runId} nodeId={node.id} onDone={onDone} disabled={disabled} />;
 }
 
 const phaseLabel:Record<NodeRetryReceipt['state'],string>={accepted:'已登记',running:'处理中',succeeded:'节点已完成',failed:'未通过',unknown:'结果待核实'};
@@ -202,16 +290,20 @@ export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled, reset 
     dialogRef.current?.close();
   }
 
-  async function submit() {
-    if (disabled || !preview?.allowed || loading || posting.current || preview.nodeId !== nodeId) return;
+  async function submit(allowUnverified = false) {
+    if (disabled || loading || posting.current || !preview || preview.nodeId !== nodeId) return;
+    if (!retrySubmissionAllowed(preview, reset, allowUnverified)) return;
+    const override = !preview.allowed && allowUnverified === true;
     posting.current = true;
     setSubmitting(true);
     setError(undefined);
     const storageKey=(reset?'wf:node-reset:':'wf:node-retry:')+JSON.stringify([runId,nodeId]);
     let requestId='';
     try {
-      requestId=retryKey(storageKey,JSON.stringify([preview.token,null,null,null]));
-      const {receipt}=await (reset ? confirmResetWithReceipt : confirmRetryWithReceipt)(runId,nodeId,preview.token,requestId);
+      requestId=retryKey(storageKey,JSON.stringify([preview.token,null,null,null,...(override?['unverified']:[])]));
+      const {receipt}=await (reset
+        ? confirmResetWithReceipt(runId,nodeId,preview.token,requestId)
+        : confirmRetryWithReceipt(runId,nodeId,preview.token,requestId,override));
       const message=receiptLabel(receipt)+'：'+receipt.message;
       if(notify)notify(message);else setResultMessage(message);
       if(receipt.state==='succeeded'||receipt.state==='failed')forgetKey(storageKey,requestId);
@@ -253,16 +345,16 @@ export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled, reset 
       {!reset && preview?.interruptedArtifacts && <InterruptedArtifactSummary evidence={preview.interruptedArtifacts} />}
       {!reset && preview?.execution && <RetryExecutionSummary execution={preview.execution} />}
       {preview && <RetryScopeSummary preview={preview} />}
-      <div className="studio-actions mt-4 justify-end">
-        <Button size="sm" variant="secondary" autoFocus onClick={close} disabled={submitting}>返回</Button>
-        {(!preview || !preview.allowed || (!reset && preview.interruptedArtifacts)) && !loading &&
-          <Button size="sm" variant="secondary" onClick={() => void refresh()} disabled={submitting}>
-            {!reset && preview?.interruptedArtifacts ? '刷新核验' : '刷新范围'}<ArrowRight className="size-3" aria-hidden="true" />
-          </Button>}
-        {preview?.allowed && <Button size="sm" variant={reset?'danger':'primary'} onClick={() => void submit()} disabled={disabled || submitting || loading}>
-          {reset?<RotateCcw className="size-3" aria-hidden="true" />:<Play className="size-3" aria-hidden="true" />}{submitting ? '正在处理…' : reset ? '确认重置' : '确认重跑此节点'}
-        </Button>}
-      </div>
+      <RetryPreviewActions
+        preview={preview}
+        reset={reset}
+        disabled={disabled}
+        submitting={submitting}
+        loading={loading}
+        onClose={close}
+        onRefresh={() => void refresh()}
+        onSubmit={(allowUnverified) => void submit(allowUnverified)}
+      />
     </dialog>
   </>;
 }

@@ -1,5 +1,6 @@
 import { replayMeetingTeam, teamPrompt } from './meeting-assignment.js';
 import { PlanFeedback, schemaFeedback } from './feedback.js';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -313,6 +314,44 @@ export function draftFromReplies(...replies: string[]): unknown {
   return undefined;
 }
 
+interface PlanFileSnapshot {
+  present: boolean;
+  digest?: string;
+}
+
+/** 记录本轮开始前的交付文件基线；未变化的旧文件不得被当成新一轮提交。 */
+async function snapshotPlanFile(cwd: string): Promise<PlanFileSnapshot> {
+  try {
+    const raw = await readFile(join(cwd, PLAN_FILENAME), 'utf8');
+    return {
+      present: true,
+      digest: createHash('sha256').update(raw).digest('hex'),
+    };
+  } catch {
+    return { present: false };
+  }
+}
+
+/** 只有本轮确实写入或改动了交付文件，才把它读作本轮提交。 */
+async function readChangedPlanFile(
+  cwd: string,
+  baseline: PlanFileSnapshot,
+): Promise<unknown | undefined> {
+  const after = await snapshotPlanFile(cwd);
+  if (!after.present) {
+    return undefined;
+  }
+  if (baseline.present && baseline.digest === after.digest) {
+    return undefined;
+  }
+  try {
+    const raw = await readFile(join(cwd, PLAN_FILENAME), 'utf8');
+    return JSON.parse(raw.replace(/^\uFEFF/, '')) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
 function looksLikeDag(value: unknown): boolean {
   return (
     typeof value === 'object' &&
@@ -361,98 +400,154 @@ function truncate(text: string, limit: number): string {
   return trimmed.length > limit ? `${trimmed.slice(0, limit)}…` : trimmed;
 }
 
-/** Both planning and amendment own one temporary workspace per attempt.
- * Never hand a cancelled attempt to a model, and always release after reading
- * the result, including argument, transport and callback failures.
+/** 续跑提示只回灌本轮校验问题，保留标记与安全约束，不重发整份目标规格。 */
+export function buildPlannerRetryPrompt(
+  issues: DagIssue[],
+  textOnly: boolean,
+  boundedCodeBuddy = false,
+): string {
+  return [
+    '# 续跑修复（同一规划任务与工作区，只修校验问题）',
+    '',
+    '上一轮提交未通过校验，原因：',
+    ...(issues.length > 0
+      ? issues.map((issue) => `- ${issue.message}`)
+      : ['- 上一轮提交不完整']),
+    '',
+    '请只修复这些问题并重写同一份完整任务图：',
+    textOnly
+      ? '直接回复修正后的完整任务图 JSON，保留无关节点。'
+      : `把修正后的完整任务图重写到当前工作目录下的同一文件 ${PLAN_FILENAME}，保留无关节点与原有正确内容，不要整图重写。`,
+    '- 不要做与这些问题无关的改动；未涉及的节点原样保留。',
+    '- 遵守原任务的硬性约束（节点 id、type、agentId 白名单、无环、依赖唯一、交付链）。',
+    '- 输出 JSON 对象，不要包含解释文字或 Markdown 代码块。',
+    ...(textOnly ? ['- 严禁调用 Shell、文件工具、技能或子 Agent。'] : []),
+    ...(boundedCodeBuddy ? ['- 只做规划，不实作、不测试、不启动进程，不改任何项目文件。'] : []),
+    `- 输出前自查上述约束。标记：${PLANNER_PROMPT_MARKER}`,
+  ].join('\n');
+}
+
+const PLANNER_WORKSPACE_NODE = 'attempt-1';
+
+/** 一次规划/改图只准备一个临时工作区，跨校验重试复用并在结束时释放。 */
+export async function preparePlannerWorkspace(
+  operation: 'generate' | 'amend',
+  execution: PlannerExecution,
+  options: PlannerOptions,
+  workspaceRunId: string,
+): Promise<string> {
+  options.signal?.throwIfAborted();
+  try {
+    return await execution.workspace.prepare(workspaceRunId, PLANNER_WORKSPACE_NODE);
+  } catch (error) {
+    const phase = operation === 'generate' ? '规划' : '改图';
+    throw new DagGenerationError(
+      phase + '工作区准备失败：' + (error as Error).message,
+      1,
+      [],
+      { cause: error },
+    );
+  }
+}
+
+/** 释放失败不得掩盖原始错误，也不得让已成功的规划失败。 */
+export async function releasePlannerWorkspace(
+  execution: PlannerExecution,
+  workspaceRunId: string,
+): Promise<void> {
+  await execution.workspace.release(workspaceRunId, PLANNER_WORKSPACE_NODE).catch(() => {});
+}
+
+/**
+ * 在已准备的工作区里跑一轮 Agent。
+ *
+ * 工作区由调用方跨 attempt 复用；这里只负责本轮执行、记录交付文件基线并
+ * 捕获会话 id。绝不把失败/取消的回调结果继续交给模型，错误原样抛给调用方。
  */
 export async function runPlannerAttempt(
   operation: 'generate' | 'amend',
   agent: AgentProfile,
   execution: PlannerExecution,
   options: PlannerOptions,
-  workspaceRunId: string,
   attempt: number,
   prompt: string,
   issues: DagIssue[],
   boundedCodeBuddy = false,
+  context: { cwd: string; workspaceRunId: string; sessionId?: string },
 ) {
+  const { cwd, workspaceRunId, sessionId: resumeSessionId } = context;
   const textOnly = replyPlan(agent);
   const policy = textOnly ? 'default' : PLANNER_POLICY;
   const nodeId = 'attempt-' + attempt;
   options.signal?.throwIfAborted();
-  let cwd: string;
-  try {
-    cwd = await execution.workspace.prepare(workspaceRunId, nodeId);
-  } catch (error) {
-    const phase = operation === 'generate' ? '规划' : '改图';
-    throw new DagGenerationError(phase + '工作区准备失败：' + (error as Error).message,
-      attempt, issues, { cause: error });
-  }
-  try {
-    options.signal?.throwIfAborted();
-    const argv = buildAgentArgv(agent, {
-      prompt,
-      workdir: cwd,
-      policy,
-      model: options.model,
-    });
+  const baseline = await snapshotPlanFile(cwd);
+  const argv = buildAgentArgv(agent, {
+    prompt,
+    workdir: cwd,
+    policy,
+    model: options.model,
+    ...(resumeSessionId ? { session: resumeSessionId, resume: true } : {}),
+  });
 
-    // 必须按平台解析，不能从裸 stdout 里捞 JSON：CLI Agent 的输出本身
-    // 就是一串 JSON 事件（session / status / thinking），第一个 `{` 抓到的是
-    // 事件而不是答案。只把 text 与 result 类事件拼成正文，再从正文里找 DAG。
-    const parser = createParser(agent.launch.parser);
-    let answer = '';
-    let final = '';
-    const collect = (events: AgentEvent[]): void => {
-      execution.onEvents?.(events);
-      for (const event of events) {
-        if (event.kind === 'text') answer += event.text ?? '';
-        if (event.kind === 'result' && event.text) final = event.text;
-      }
-    };
-
-    const limit = operation === 'generate' ? longTurnLimitMs(agent) : agent.timeoutMs;
-    // The structured CodeBuddy adapter can grant grace for real activity only, inside the absolute cap.
-    const grace = boundedCodeBuddy ? Math.min(60_000, Math.floor(limit / 10)) : 0;
-    const result = await execution.runner.run(
-      {
-        runId: options.runId ?? workspaceRunId,
-        nodeId,
-        agentId: agent.id,
-        model: options.model,
-        bin: agent.launch.bin,
-        argv,
-        // Agent 从 stdin 读提示词时才有这一项，否则走 argv 里的位置参数
-        stdin: agent.launch.stdin ? prompt : undefined,
-        prompt,
-        ...(operation === 'generate' && options.requireDeliverables && { requireDeliverables: true }),
-        cwd,
-        timeoutMs: limit - grace,
-        ...(operation === 'generate' && { observeTurnActivity: true }),
-        ...(grace ? { progressGraceMs: grace } : {}),
-        signal: options.signal,
-        policy,
-      },
-      (chunk) => {
-        collect(parser.push(chunk));
-        execution.onOutput?.(chunk);
-      },
-    );
-    collect(parser.finish());
-
-    options.signal?.throwIfAborted();
-    // An amendment must not infer a changed graph from CLI status output.
-    if (operation === 'amend') {
-      const reply = textOnly && result.ok ? draftFromReplies(final, answer, result.output) : undefined;
-      const raw = reply ?? (agent.transport === 'http-model' ? undefined : await readSubmittedPlan(cwd));
-      return { result, answer, final, raw };
+  // 必须按平台解析，不能从裸 stdout 里捞 JSON：CLI Agent 的输出本身
+  // 就是一串 JSON 事件（session / status / thinking），第一个 `{` 抓到的是
+  // 事件而不是答案。只把 text 与 result 类事件拼成正文，再从正文里找 DAG。
+  const parser = createParser(agent.launch.parser);
+  let answer = '';
+  let final = '';
+  let sessionId: string | undefined;
+  const collect = (events: AgentEvent[]): void => {
+    execution.onEvents?.(events);
+    for (const event of events) {
+      if (event.kind === 'text') answer += event.text ?? '';
+      if (event.kind === 'result' && event.text) final = event.text;
+      if (event.kind === 'session' && event.sessionId) sessionId = event.sessionId;
     }
-    const reply = draftFromReplies(final, answer, result.output);
-    const raw = textOnly && reply !== undefined ? reply : await readSubmittedPlan(cwd) ?? reply;
-    return { result, answer, final, raw };
-  } finally {
-    await execution.workspace.release(workspaceRunId, nodeId).catch(() => {});
+  };
+
+  const limit = operation === 'generate' ? longTurnLimitMs(agent) : agent.timeoutMs;
+  // The structured CodeBuddy adapter can grant grace for real activity only, inside the absolute cap.
+  const grace = boundedCodeBuddy ? Math.min(60_000, Math.floor(limit / 10)) : 0;
+  const result = await execution.runner.run(
+    {
+      runId: options.runId ?? workspaceRunId,
+      nodeId,
+      agentId: agent.id,
+      model: options.model,
+      bin: agent.launch.bin,
+      argv,
+      // Agent 从 stdin 读提示词时才有这一项，否则走 argv 里的位置参数
+      stdin: agent.launch.stdin ? prompt : undefined,
+      prompt,
+      ...(operation === 'generate' && options.requireDeliverables && { requireDeliverables: true }),
+      cwd,
+      timeoutMs: limit - grace,
+      ...(operation === 'generate' && { observeTurnActivity: true }),
+      ...(grace ? { progressGraceMs: grace } : {}),
+      ...(resumeSessionId ? { sessionId: resumeSessionId } : {}),
+      signal: options.signal,
+      policy,
+    },
+    (chunk) => {
+      collect(parser.push(chunk));
+      execution.onOutput?.(chunk);
+    },
+  );
+  collect(parser.finish());
+
+  options.signal?.throwIfAborted();
+  const submittedFile = agent.transport === 'http-model'
+    ? undefined
+    : await readChangedPlanFile(cwd, baseline);
+  // An amendment must not infer a changed graph from CLI status output.
+  if (operation === 'amend') {
+    const reply = textOnly && result.ok ? draftFromReplies(final, answer, result.output) : undefined;
+    const raw = reply ?? submittedFile;
+    return { result, answer, final, raw, sessionId };
   }
+  const reply = draftFromReplies(final, answer, result.output);
+  const raw = textOnly && reply !== undefined ? reply : submittedFile ?? reply;
+  return { result, answer, final, raw, sessionId };
 }
 
 /**
@@ -505,109 +600,149 @@ export async function generateDag(
   const workspaceRunId = `planner-${Date.now().toString(36)}-${Math.random()
     .toString(36)
     .slice(2, 8)}`;
+  const cwd = await preparePlannerWorkspace('generate', execution, options, workspaceRunId);
+  let limit = maxAttempts;
+  let extendedForSession = false;
+  let lastSessionId: string | undefined;
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const prompt = [buildPlannerPrompt(goal, catalog, feedback.current, textOnly, files, boundedCodeBuddy),
-      ...(options.meetingTeam?.length ? [teamPrompt(options.meetingTeam)] : []),
-      ...(options.modelGrants ? [modelGrantPrompt(options.modelGrants)] : []),
-      ...(feedback.draft ? ['## 上一轮候选图（仅修复当前问题，保留无关节点）', feedback.draft] : []),
-    ].join('\n');
-    const { result, raw, final, answer } = await runPlannerAttempt(
-      'generate', agent, execution, options, workspaceRunId, attempt, prompt, issues, boundedCodeBuddy,
-    );
-    const candidate = final || answer.trim() || result.output;
-    options.signal?.throwIfAborted();
-    if (result.cancelled) {
-      throw new DagGenerationError('规划执行已取消', attempt, issues);
-    }
+  try {
+    for (let attempt = 1; attempt <= limit; attempt += 1) {
+      const resumeSessionId = agent.capabilities.resume && lastSessionId ? lastSessionId : undefined;
+      const prompt = [
+        resumeSessionId
+          ? buildPlannerRetryPrompt(feedback.current, textOnly, boundedCodeBuddy)
+          : buildPlannerPrompt(goal, catalog, feedback.current, textOnly, files, boundedCodeBuddy),
+        ...(options.meetingTeam?.length ? [teamPrompt(options.meetingTeam)] : []),
+        ...(options.modelGrants ? [modelGrantPrompt(options.modelGrants)] : []),
+        ...(!resumeSessionId && feedback.draft
+          ? ['## 上一轮候选图（仅修复当前问题，保留无关节点）', feedback.draft]
+          : []),
+      ].join('\n');
+      const { result, raw, final, answer, sessionId } = await runPlannerAttempt(
+        'generate', agent, execution, options, attempt, prompt, issues, boundedCodeBuddy,
+        { cwd, workspaceRunId, ...(resumeSessionId ? { sessionId: resumeSessionId } : {}) },
+      );
+      const candidate = final || answer.trim() || result.output;
+      options.signal?.throwIfAborted();
+      if (result.cancelled) {
+        throw new DagGenerationError('规划执行已取消', attempt, issues);
+      }
 
-    const timeoutSource = result.diagnostic?.timeoutSource;
-    const timedOut = Boolean(result.timedOut) || timeoutSource === 'provider';
-    const timeoutSeconds = Math.ceil((result.diagnostic?.limitMs ?? longTurnLimitMs(agent)) / 1000);
-    const timeoutReason = timeoutSource === 'provider'
-      ? result.error ?? '模型服务或网关提前超时，请缩小拆解范围或检查上游设置'
-      : timeoutSource === 'inactivity'
-        ? `规划 Agent 连续 ${timeoutSeconds} 秒没有可确认的进度`
-        : `规划 Agent 达到单次执行时限（${timeoutSeconds} 秒）`;
+      const timeoutSource = result.diagnostic?.timeoutSource;
+      const timedOut = Boolean(result.timedOut) || timeoutSource === 'provider';
+      const timeoutSeconds = Math.ceil((result.diagnostic?.limitMs ?? longTurnLimitMs(agent)) / 1000);
+      const timeoutReason = timeoutSource === 'provider'
+        ? result.error ?? '模型服务或网关提前超时，请缩小拆解范围或检查上游设置'
+        : timeoutSource === 'inactivity'
+          ? `规划 Agent 连续 ${timeoutSeconds} 秒没有可确认的进度`
+          : `规划 Agent 达到单次执行时限（${timeoutSeconds} 秒）`;
 
-    if (raw === undefined) {
-      feedback.reject([{ kind: 'schema-invalid', nodeIds: [], message: '本轮未收到完整任务图；请重新提交完整 JSON。' }]);
-      if (!result.ok) {
-        const reason = timedOut
-          ? timeoutReason
-          : `规划 Agent 执行失败：${result.error ?? `退出码 ${result.exitCode ?? '未知'}`}`;
-        if (timedOut) throw new DagGenerationError(reason + '；未发现完整任务图，没有自动重新调用。', attempt, issues);
-        if (attempt === maxAttempts) throw new DagGenerationError(reason, attempt, issues);
-        await execution.onRetry?.(attempt, truncate(reason, 450));
+      if (resumeSessionId && sessionId && sessionId !== resumeSessionId) {
+        const mismatch = `续跑未回到原会话（期望 ${resumeSessionId}，实际 ${sessionId}）`;
+        if (timedOut) {
+          throw new DagGenerationError(mismatch + '；本轮已超时，没有自动重新调用。', attempt, issues);
+        }
+        lastSessionId = undefined;
+        feedback.reject([{
+          kind: 'session-mismatch',
+          nodeIds: [],
+          message: mismatch + '；本轮结果作废，改用完整提示词重新规划。',
+        }]);
+        if (attempt >= limit) {
+          if (extendedForSession) {
+            throw new DagGenerationError(mismatch + '，且没有剩余重试次数。', attempt, issues);
+          }
+          limit += 1;
+          extendedForSession = true;
+        }
+        await execution.onRetry?.(attempt, mismatch);
         continue;
       }
-      const reason = textOnly ? 'Agent 未返回完整的任务图 JSON' : 'Agent 未找到可读取的任务图 ' + PLAN_FILENAME;
-      if (attempt === maxAttempts) throw new DagGenerationError(reason + '：' + truncate(candidate, 400), attempt, issues);
-      await execution.onRetry?.(attempt, reason);
-      continue;
-    }
-
-    const parsed = safeParseDag(raw);
-    if (!parsed.success) {
-      if (timedOut) throw new DagGenerationError(timeoutReason + '；已收到的任务图结构不完整，没有自动重新调用。', attempt, issues);
-      // 结构错误也必须回灌：只说「不合格」，Agent 下一轮还是会犯同样的错
-      feedback.reject(schemaFeedback(parsed.error.issues), raw);
-      if (attempt === maxAttempts) {
-        throw new DagGenerationError(
-          `Agent 给出的图结构不合法：${truncate(JSON.stringify(raw), 300)}`,
-          attempt,
-          issues,
-        );
+      if (sessionId) {
+        lastSessionId = sessionId;
       }
-      const issue = parsed.error.issues[0];
-      const detail = issue && (issue.path.join('.') || '根对象') + ' ' + issue.message;
-      await execution.onRetry?.(attempt, '任务图格式有误' + (detail ? ' · ' + detail : ''));
-      continue;
-    }
 
-    if (options.replayAssignments && options.modelGrants) {
-      const next = { implement: 0, review: 0 };
-      for (const node of parsed.data.nodes) {
-        if (node.type !== 'implement' && node.type !== 'review') continue;
-        const entries = options.modelGrants[node.type];
-        const index = next[node.type]++ % entries.length;
-        node.modelSlot = modelSlotKey(node.type, index);
-        node.agentId = entries[index]!.agentId;
+      if (raw === undefined) {
+        feedback.reject([{ kind: 'schema-invalid', nodeIds: [], message: '本轮未收到完整任务图；请重新提交完整 JSON。' }]);
+        if (!result.ok) {
+          const reason = timedOut
+            ? timeoutReason
+            : `规划 Agent 执行失败：${result.error ?? `退出码 ${result.exitCode ?? '未知'}`}`;
+          if (timedOut) throw new DagGenerationError(reason + '；未发现完整任务图，没有自动重新调用。', attempt, issues);
+          if (attempt >= limit) throw new DagGenerationError(reason, attempt, issues);
+          await execution.onRetry?.(attempt, truncate(reason, 450));
+          continue;
+        }
+        const reason = textOnly ? 'Agent 未返回完整的任务图 JSON' : 'Agent 未找到可读取的任务图 ' + PLAN_FILENAME;
+        if (attempt >= limit) throw new DagGenerationError(reason + '：' + truncate(candidate, 400), attempt, issues);
+        await execution.onRetry?.(attempt, reason);
+        continue;
       }
-    }
-    if (options.replayAssignments && options.meetingTeam?.length) replayMeetingTeam(parsed.data, options.meetingTeam);
-    const validation = validateDag(parsed.data, catalog, {
-      meetingTeam: options.meetingTeam,
-      modelGrants: options.modelGrants,
-      requireDeliverables: options.requireDeliverables,
-      requireInstalled: true,
-    });
-    if (!validation.ok) {
-      feedback.reject(validation.issues, parsed.data);
-      if (timedOut) throw new DagGenerationError(timeoutReason + '；已收到的任务图未通过校验，没有自动重新调用。', attempt, issues);
-      if (attempt === maxAttempts) break;
-      await execution.onRetry?.(attempt, validation.issues.slice(0, 2).map((issue) => issue.message).join('。'));
-      continue;
+
+      const parsed = safeParseDag(raw);
+      if (!parsed.success) {
+        if (timedOut) throw new DagGenerationError(timeoutReason + '；已收到的任务图结构不完整，没有自动重新调用。', attempt, issues);
+        // 结构错误也必须回灌：只说「不合格」，Agent 下一轮还是会犯同样的错
+        feedback.reject(schemaFeedback(parsed.error.issues), raw);
+        if (attempt >= limit) {
+          throw new DagGenerationError(
+            `Agent 给出的图结构不合法：${truncate(JSON.stringify(raw), 300)}`,
+            attempt,
+            issues,
+          );
+        }
+        const issue = parsed.error.issues[0];
+        const detail = issue && (issue.path.join('.') || '根对象') + ' ' + issue.message;
+        await execution.onRetry?.(attempt, '任务图格式有误' + (detail ? ' · ' + detail : ''));
+        continue;
+      }
+
+      if (options.replayAssignments && options.modelGrants) {
+        const next = { implement: 0, review: 0 };
+        for (const node of parsed.data.nodes) {
+          if (node.type !== 'implement' && node.type !== 'review') continue;
+          const entries = options.modelGrants[node.type];
+          const index = next[node.type]++ % entries.length;
+          node.modelSlot = modelSlotKey(node.type, index);
+          node.agentId = entries[index]!.agentId;
+        }
+      }
+      if (options.replayAssignments && options.meetingTeam?.length) replayMeetingTeam(parsed.data, options.meetingTeam);
+      const validation = validateDag(parsed.data, catalog, {
+        meetingTeam: options.meetingTeam,
+        modelGrants: options.modelGrants,
+        requireDeliverables: options.requireDeliverables,
+        requireInstalled: true,
+      });
+      if (!validation.ok) {
+        feedback.reject(validation.issues, parsed.data);
+        if (timedOut) throw new DagGenerationError(timeoutReason + '；已收到的任务图未通过校验，没有自动重新调用。', attempt, issues);
+        if (attempt >= limit) break;
+        await execution.onRetry?.(attempt, validation.issues.slice(0, 2).map((issue) => issue.message).join('。'));
+        continue;
+      }
+
+      if (!result.ok) {
+        const reason = timedOut
+          ? `${timeoutReason}，已保留并校验其提交的任务图。`
+          : '规划 Agent 未正常结束，已保留并校验其提交的任务图。';
+        await execution.onRecoverOutput?.(reason);
+      }
+      return {
+        dag: parsed.data,
+        attempts: attempt,
+        issues,
+        agentId: agent.id,
+        agentLabel: agent.label,
+      };
     }
 
-    if (!result.ok) {
-      const reason = timedOut
-        ? `${timeoutReason}，已保留并校验其提交的任务图。`
-        : '规划 Agent 未正常结束，已保留并校验其提交的任务图。';
-      await execution.onRecoverOutput?.(reason);
-    }
-    return {
-      dag: parsed.data,
-      attempts: attempt,
+    throw new DagGenerationError(
+      `Agent 连续 ${limit} 次给出的 DAG 都没通过校验`,
+      limit,
       issues,
-      agentId: agent.id,
-      agentLabel: agent.label,
-    };
+    );
+  } finally {
+    await releasePlannerWorkspace(execution, workspaceRunId);
   }
-
-  throw new DagGenerationError(
-    `Agent 连续 ${maxAttempts} 次给出的 DAG 都没通过校验`,
-    maxAttempts,
-    issues,
-  );
 }

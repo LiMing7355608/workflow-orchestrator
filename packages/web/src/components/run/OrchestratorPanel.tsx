@@ -11,6 +11,7 @@ import { createPortal } from 'react-dom';
 import './workflow-chat.css';
 import { sendOrchestratorMessage, stopRun, resumeRun } from '../../lib/api';
 import { ConversationProgress } from './ConversationProgress';
+import { OrchestratorActivityBar } from './OrchestratorActivity';
 import { ReplyScope } from './AgentReply';
 import { MarkdownText } from '../ui/MarkdownDocument';
 import { ChatFollow, ChatModel } from './ChatTurn';
@@ -147,7 +148,7 @@ function stageBanner(run: WorkflowRunDetail): { title: string; detail: string } 
   return null;
 }
 
-function PanelSurface({
+export function PanelSurface({
   run,
   focusCall,
   topicNodeId,
@@ -178,6 +179,25 @@ function PanelSurface({
   const [pending, setPending] = useState(false);
   const [changing, setChanging] = useState(false);
   const canControl = ['running', 'draft', 'waiting_for_boss', 'paused'].includes(run.status);
+  const paused = run.status === 'paused';
+  /**
+   * 无图运行的拆解请求会立刻返回，图仍在后台生成。记下请求发出时的失败
+   * 基线，直到运行详情同步到 draft/草案/新失败或图冻结前都继续显示活动条。
+   */
+  const [planKickoff, setPlanKickoff] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (planKickoff === undefined) return;
+    if (
+      run.nodes.length > 0 ||
+      run.planDraft ||
+      run.status === 'draft' ||
+      run.status === 'paused' ||
+      run.status === 'completed' ||
+      (run.status === 'failed' && (run.planFailure?.at ?? null) !== planKickoff)
+    ) {
+      setPlanKickoff(undefined);
+    }
+  }, [run, planKickoff]);
   async function changeRunState() {
     if (changing) return;
     setChanging(true);
@@ -284,7 +304,7 @@ function PanelSurface({
 
   const send = async (): Promise<void> => {
     const text = task ? '关于任务「' + task.id + '」：' + draft.trim() : draft.trim();
-    if (!draft.trim() || sendLock.current || view !== 'control' || (reference && !task)) {
+    if (paused || !draft.trim() || sendLock.current || view !== 'control' || (reference && !task)) {
       return;
     }
 
@@ -322,10 +342,17 @@ function PanelSurface({
     }
 
     if (result.failure) {
-      setError(result.reply);
+      setError(
+        result.failure === 'run_paused'
+          ? (result.reply || '运行已暂停，请先继续运行再修改计划。')
+          : result.reply,
+      );
       setEcho(null);
       if (!result.conversation) setDraft(draft);
     } else setReference(undefined);
+    if (!result.failure && run.nodes.length === 0) {
+      setPlanKickoff(run.planFailure?.at ?? null);
+    }
 
     // 成功与「指令被拒」都重读一次：两种结局下这句话与编排器的解释都已经
     // 落成事实，真实原因是会话里的一条记录，不是这里该猜的东西
@@ -404,6 +431,7 @@ function PanelSurface({
               </nav> : <span>由 PM 统一协调实现与审查</span>}
               {view === "control" && canControl && <Button size="sm" variant="secondary" disabled={changing} onClick={() => void changeRunState()}>{changing ? "处理中…" : run.status === "paused" ? "继续整个运行" : "停止整个运行"}</Button>}
             </div>
+            {view !== "meeting" && <OrchestratorActivityBar run={run} pending={pending || planKickoff !== undefined} />}
             {view === "meeting" ? <MeetingTranscript key={run.id} ids={meetingIds} /> : <>
         {banner && !inspectingCall ? (
           <div
@@ -462,6 +490,10 @@ function PanelSurface({
         </div>
 
         {!inspectingCall && <footer className="workflow-composer"><div className="workflow-composer-inner">
+          {paused && <p role="status" data-pm-paused className="mb-2 flex items-start gap-1.5 text-xs text-warning">
+            <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.8} />
+            <span>运行已暂停，先继续运行再修改。</span>
+          </p>}
           {reference && <div className="mb-2 flex items-center gap-1.5 text-xs" data-pm-task={reference}>
             <span className="truncate font-medium text-accent" title={task?.title}>{task ? "关联任务 · " + task.title : "关联任务已变化，移除后再发送。"}</span>
             <button type="button" disabled={pending} aria-label="移除关联任务" className="rounded p-1 hover:bg-subtle" onClick={() => setReference(undefined)}><X className="size-3.5" /></button>
@@ -474,8 +506,8 @@ function PanelSurface({
                 ref={inputRef}
                 rows={2}
                 value={draft}
-                disabled={pending}
-                placeholder={placeholder}
+                disabled={pending || paused}
+                placeholder={paused ? '运行已暂停，先继续运行再修改' : placeholder}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
                   // Enter 发送、Shift+Enter 换行：聊天框的通用约定。用 IME
@@ -495,7 +527,7 @@ function PanelSurface({
             <button
               type="button"
               onClick={() => void send()}
-              disabled={pending || draft.trim().length === 0 || Boolean(reference && !task)}
+              disabled={paused || pending || draft.trim().length === 0 || Boolean(reference && !task)}
               aria-label="发送给编排器"
               className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary text-white transition-colors hover:bg-zinc-800 disabled:pointer-events-none disabled:opacity-40"
             >

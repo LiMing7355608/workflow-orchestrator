@@ -45,6 +45,8 @@ interface ActiveAgent {
   nodeId: string;
   child: ChildProcess;
   cancelled: boolean;
+  /** Shared stop ladder: cancel() and the abort listener must not kill twice. */
+  stopping?: Promise<boolean>;
 }
 
 /**
@@ -179,6 +181,11 @@ export class SpawnAgentRunner implements AgentRunner {
    * 而这边却「确认退出」成功——界面显示已停止，实际没停。
    */
   private async stopOne(entry: ActiveAgent, runId: string): Promise<boolean> {
+    entry.cancelled = true;
+    return (entry.stopping ??= this.stopEntry(entry, runId));
+  }
+
+  private async stopEntry(entry: ActiveAgent, runId: string): Promise<boolean> {
     const pid = entry.child.pid;
 
     // 先请：给它机会把落盘、提交、释放 worktree 做完
@@ -315,6 +322,15 @@ export class SpawnAgentRunner implements AgentRunner {
         }
       };
 
+      // 上层 abort（/pause、/stop、节点停止、preClose）必须与 cancel 走同一条
+      // 终止路径：否则只发 abort 的入口停不住已经 spawn 的 CLI 子进程。
+      const onAbort = (): void => {
+        if (settled) return;
+        entry.cancelled = true;
+        void this.stopOne(entry, request.runId);
+      };
+      request.signal?.addEventListener('abort', onAbort, { once: true });
+
       // 登记要先落定再结算：进程可能在 register 写完之前就 close，
       // 抢跑会让 unregister 发生在 register 之前，磁盘上留下一条
       // 永远没人删的幽灵记录。登记失败只打日志——让「记不下 pid」
@@ -342,6 +358,7 @@ export class SpawnAgentRunner implements AgentRunner {
         settled = true;
         clearTimeout(timer);
         clearTimeout(progressTimer);
+        request.signal?.removeEventListener('abort', onAbort);
         forget();
         // 注销不阻塞结算：结果已经确定，删记录失败最多留一条孤儿记录，
         // 由下一次启动的 reap 收掉。
@@ -430,6 +447,9 @@ export class SpawnAgentRunner implements AgentRunner {
         child.stdin?.write(request.stdin);
       }
       child.stdin?.end();
+      // 监听登记前 signal 就可能已经 abort（在 spawn 与登记之间的同步窗口外不会发生，
+      // 但补一次检查可以覆盖今后在中间插入的其他同步逻辑）。
+      if (request.signal?.aborted) onAbort();
     });
   }
 }

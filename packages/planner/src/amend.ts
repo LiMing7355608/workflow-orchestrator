@@ -8,6 +8,8 @@ import {
   pickPlannerAgent,
   usablePlannerAgents,
   implementationIds,
+  preparePlannerWorkspace,
+  releasePlannerWorkspace,
   type PlannerExecution,
   type PlannerOptions,
 } from './generate.js';
@@ -49,8 +51,9 @@ export const CURRENT_DAG_MARKER = 'CURRENT_DAG_JSON';
  * 一旦 prompt 允许改 dependsOn 而服务端不认，用户就会看到「Agent 说改了，
  * 界面没变」这种最难排查的状态。
  *
- * 为什么不含 type 与 dependsOn：改类型等于换节点职责，改依赖等于重画图，
- * 这两件事都要求整张图重新校验甚至重新规划，不该藏在一次对话里。
+ * 为什么不含 type：改类型等于换节点职责，要求整张图重新校验甚至重新规划。
+ * dependsOn 允许在尚未开始的节点上调整——运行中新增实现必须把新分支接入
+ * 未开始的审查/审批/合并链；已开始或已完成的节点仍由锁定规则禁止改动。
  */
 export const AMENDABLE_FIELDS = [
   'agentId',
@@ -60,6 +63,7 @@ export const AMENDABLE_FIELDS = [
   'deliverables',
   'acceptance',
   'maxAttempts',
+  'dependsOn',
 ] as const;
 
 export type AmendableField = (typeof AMENDABLE_FIELDS)[number];
@@ -169,7 +173,15 @@ export function buildAmendmentPrompt(
     `- 修改尚未开始节点的这些字段：${AMENDABLE_FIELDS.join(' / ')}`,
     '- 新增节点：type 只能是 implement 或 review，必须填白名单里的 agentId',
     '- 删除尚未开始的节点：不得删掉任何已锁定节点所依赖的节点',
-    '- 不得修改任何节点的 type 与 dependsOn（新节点可以自己声明 dependsOn）',
+    '- 尚未开始（未锁定）的节点可以修改 dependsOn，用于把新增节点接入交付链；已锁定节点的 dependsOn 和其他字段一律不得修改',
+    '- 不得修改任何已有节点的 type（新节点可以声明自己的 type 与 dependsOn）',
+    '',
+    '## 运行中新增实现如何接入交付链',
+    '- 每个 implement 都必须位于某个 action: merge 的 route 节点上游，并经过“实现 → 审查 → 人工审批 → 合并”的完整链路。',
+    '- 只新增 implement 节点不会自动进入交付链：还要为它新增依赖它的 review 节点，并把新增 review 加入尚未锁定的 approval 节点的 dependsOn（若需要），再让未锁定的 merge route 节点依赖该 approval。',
+    '- 通过修改尚未开始节点的 dependsOn 完成接入；不要修改任何已锁定节点的 dependsOn，也不要为了接入而修改已有节点的 type。',
+    '- 若需要改动的审查/审批/合并节点都已锁定，或图里缺少可接入的未锁定 delivery 节点，不要篡改锁定节点；保持图不改或只提交合法的部分并说明限制。',
+    '- 修改依赖后不得成环或重复；最终整张图仍须通过交付链、Agent 授权与文件范围校验。',
     '',
     '## 交付方式（这是硬要求）',
     ...(options.textOnly ? [
@@ -185,9 +197,10 @@ export function buildAmendmentPrompt(
     '',
     '## 硬性约束',
     '- 节点 id 只能用小写字母、数字与连字符，且全图唯一',
-    '- 未涉及的节点必须原样保留（id、type、dependsOn 一个字符都不改）',
+    '- 未涉及且不需要接入新节点的节点必须原样保留；已锁定节点的 id、type、dependsOn 与其他字段一个字符都不能改',
     '- 图不允许有环，依赖不得重复；无依赖关系的并行 implement 节点 files 不得相交',
     '- implement 与 review 必须填白名单里的 agentId；approval 填 executor；route 两者都不填',
+    '- 新增 implement 必须接入 review → approval → merge 交付链，且只能改未锁定节点的 dependsOn',
     '- 如果这条指令不需要改图，就原样交回当前这张图，不要为了显得有产出而乱改',
     `- 输出前自查一遍上述约束。标记：${PLANNER_AMEND_MARKER}`,
   );
@@ -201,6 +214,32 @@ export function buildAmendmentPrompt(
   }
 
   return lines.join('\n');
+}
+
+/** 续跑修复提示：只回灌本轮校验问题，保留锁定约束与标记。 */
+export function buildAmendmentRetryPrompt(
+  issues: DagIssue[],
+  options: { lockedNodeIds?: string[]; textOnly?: boolean } = {},
+): string {
+  const locked = options.lockedNodeIds ?? [];
+  return [
+    '# 续跑修复（同一改图任务与工作区，只修校验问题）',
+    '',
+    '上一轮提交的修改未通过校验，原因：',
+    ...(issues.length > 0
+      ? issues.map((issue) => `- ${issue.message}`)
+      : ['- 上一轮提交不完整']),
+    '',
+    '请只修复这些问题并重新提交完整任务图：',
+    options.textOnly
+      ? '直接回复修正后的完整任务图 JSON，保留无关节点。'
+      : `把修正后的完整任务图重写到当前工作目录下的同一文件 ${PLAN_FILENAME}，保留无关节点与原有正确内容，不要整图重写。`,
+    '- 只修改指令涉及且尚未开始的节点；不得修改任何已有节点的 type。',
+    ...(locked.length > 0 ? [`- 已锁定节点（不得修改任何字段，包括 dependsOn）：${locked.join(', ')}`] : []),
+    '- 新增 implement 只能通过修改未锁定节点的 dependsOn 接入 review → approval → merge 交付链。',
+    '- 未涉及且不需要接入新节点的节点必须原样保留；不要成环或重复依赖。',
+    `- 输出前自查上述约束。标记：${PLANNER_AMEND_MARKER}`,
+  ].join('\n');
 }
 
 /**
@@ -229,6 +268,38 @@ export function extractCurrentDagFromPrompt(prompt: string): Dag | undefined {
   } catch {
     return undefined;
   }
+}
+
+function sameList(left: string[], right: string[]): boolean {
+  return left.length === right.length && left.every((item, index) => item === right[index]);
+}
+
+/** 已锁定节点的 dependsOn 不得通过改图改动；在 proposer 侧也明确拒绝并回灌。 */
+function lockedDependencyIssues(
+  currentDag: Dag,
+  nextDag: Dag,
+  lockedNodeIds: string[] | undefined,
+): DagIssue[] {
+  if (!lockedNodeIds?.length) {
+    return [];
+  }
+  const locked = new Set(lockedNodeIds);
+  const before = new Map(currentDag.nodes.map((node) => [node.id, node]));
+  const issues: DagIssue[] = [];
+  for (const node of nextDag.nodes) {
+    if (!locked.has(node.id)) {
+      continue;
+    }
+    const previous = before.get(node.id);
+    if (previous && !sameList(previous.dependsOn, node.dependsOn)) {
+      issues.push({
+        kind: 'locked-dependency',
+        nodeIds: [node.id],
+        message: `节点 ${node.id} 已开始或已完成（已锁定），不能修改 dependsOn；请只改尚未开始的节点或新建节点。`,
+      });
+    }
+  }
+  return issues;
 }
 
 
@@ -277,79 +348,117 @@ export async function amendDag(
   const workspaceRunId = `amend-${Date.now().toString(36)}-${Math.random()
     .toString(36)
     .slice(2, 8)}`;
+  const cwd = await preparePlannerWorkspace('amend', execution, options, workspaceRunId);
+  let limit = maxAttempts;
+  let extendedForSession = false;
+  let lastSessionId: string | undefined;
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const prompt = buildAmendmentPrompt(goal, currentDag, instruction, catalog, {
-      lockedNodeIds: options.lockedNodeIds,
-      previousIssues: feedback.current,
-      textOnly,
-    }) + (options.meetingTeam?.length ? '\n' + teamPrompt(options.meetingTeam, true) : '')
-      + (options.modelGrants ? '\n' + modelGrantPrompt(options.modelGrants) + '\n保留已有节点的模型席位和 agentId，新增节点从许可表选择。' : '');
-    const { result, raw: submitted, answer } = await runPlannerAttempt(
-      'amend', agent, execution, options, workspaceRunId, attempt, prompt, issues,
-    );
-    options.signal?.throwIfAborted();
-    if (result.cancelled) {
-      throw new DagGenerationError('规划执行已取消', attempt, issues);
+  try {
+    for (let attempt = 1; attempt <= limit; attempt += 1) {
+      const resumeSessionId = agent.capabilities.resume && lastSessionId ? lastSessionId : undefined;
+      const prompt = (resumeSessionId
+        ? buildAmendmentRetryPrompt(feedback.current, {
+            lockedNodeIds: options.lockedNodeIds,
+            textOnly,
+          })
+        : buildAmendmentPrompt(goal, currentDag, instruction, catalog, {
+            lockedNodeIds: options.lockedNodeIds,
+            previousIssues: feedback.current,
+            textOnly,
+          }))
+        + (options.meetingTeam?.length ? '\n' + teamPrompt(options.meetingTeam, true) : '')
+        + (options.modelGrants ? '\n' + modelGrantPrompt(options.modelGrants) + '\n保留已有节点的模型席位和 agentId，新增节点从许可表选择。' : '');
+      const { result, raw: submitted, answer, sessionId } = await runPlannerAttempt(
+        'amend', agent, execution, options, attempt, prompt, issues, false,
+        { cwd, workspaceRunId, ...(resumeSessionId ? { sessionId: resumeSessionId } : {}) },
+      );
+      options.signal?.throwIfAborted();
+      if (result.cancelled) {
+        throw new DagGenerationError('规划执行已取消', attempt, issues);
+      }
+
+      if (resumeSessionId && sessionId && sessionId !== resumeSessionId) {
+        const mismatch = `续跑未回到原会话（期望 ${resumeSessionId}，实际 ${sessionId}）`;
+        lastSessionId = undefined;
+        feedback.reject([{
+          kind: 'session-mismatch',
+          nodeIds: [],
+          message: mismatch + '；本轮结果作废，改用完整提示词重新改图。',
+        }]);
+        if (attempt >= limit) {
+          if (extendedForSession) {
+            throw new DagGenerationError(mismatch + '，且没有剩余重试次数。', attempt, issues);
+          }
+          limit += 1;
+          extendedForSession = true;
+        }
+        continue;
+      }
+      if (sessionId) {
+        lastSessionId = sessionId;
+      }
+
+      if (submitted === undefined) {
+        feedback.reject([{ kind: 'schema-invalid', nodeIds: [], message: '本轮未收到完整任务图；请提交修改后的完整 JSON。' }]);
+        if (!result.ok && attempt >= limit) {
+          throw new DagGenerationError(
+            result.timedOut
+              ? `改图 Agent 超时（${Math.round(agent.timeoutMs / 1000)} 秒）`
+              : `改图 Agent 执行失败：${result.error ?? `退出码 ${result.exitCode ?? '未知'}`}`,
+            attempt,
+            issues,
+          );
+        }
+        if (attempt >= limit) {
+          throw new DagGenerationError(
+            textOnly
+              ? `Agent 未返回可解析的完整任务图：${truncate(answer || result.output, 400)}`
+              : `Agent 没有把修改后的任务图写入 ${PLAN_FILENAME}：${truncate(answer || result.output, 400)}`,
+            attempt,
+            issues,
+          );
+        }
+        continue;
+      }
+
+      const parsed = safeParseDag(submitted);
+      if (!parsed.success) {
+        feedback.reject(schemaFeedback(parsed.error.issues), submitted);
+        if (attempt >= limit) {
+          throw new DagGenerationError(
+            `Agent 给出的图结构不合法：${truncate(JSON.stringify(submitted), 300)}`,
+            attempt,
+            issues,
+          );
+        }
+        continue;
+      }
+
+      const validation = validateDag(parsed.data, catalog, { requireDeliverables: options.requireDeliverables, modelGrants: options.modelGrants, meetingTeam: options.meetingTeam });
+      const lockedIssues = lockedDependencyIssues(currentDag, parsed.data, options.lockedNodeIds);
+      if (!validation.ok || lockedIssues.length > 0) {
+        feedback.reject([...validation.issues, ...lockedIssues], parsed.data);
+        if (attempt >= limit) {
+          break;
+        }
+        continue;
+      }
+
+      return {
+        dag: parsed.data,
+        attempts: attempt,
+        issues,
+        agentId: agent.id,
+        agentLabel: agent.label,
+      };
     }
 
-    if (submitted === undefined) {
-      feedback.reject([{ kind: 'schema-invalid', nodeIds: [], message: '本轮未收到完整任务图；请提交修改后的完整 JSON。' }]);
-      if (!result.ok && attempt === maxAttempts) {
-        throw new DagGenerationError(
-          result.timedOut
-            ? `改图 Agent 超时（${Math.round(agent.timeoutMs / 1000)} 秒）`
-            : `改图 Agent 执行失败：${result.error ?? `退出码 ${result.exitCode ?? '未知'}`}`,
-          attempt,
-          issues,
-        );
-      }
-      if (attempt === maxAttempts) {
-        throw new DagGenerationError(
-          textOnly
-            ? `Agent 未返回可解析的完整任务图：${truncate(answer || result.output, 400)}`
-            : `Agent 没有把修改后的任务图写入 ${PLAN_FILENAME}：${truncate(answer || result.output, 400)}`,
-          attempt,
-          issues,
-        );
-      }
-      continue;
-    }
-
-    const parsed = safeParseDag(submitted);
-    if (!parsed.success) {
-      feedback.reject(schemaFeedback(parsed.error.issues), submitted);
-      if (attempt === maxAttempts) {
-        throw new DagGenerationError(
-          `Agent 给出的图结构不合法：${truncate(JSON.stringify(submitted), 300)}`,
-          attempt,
-          issues,
-        );
-      }
-      continue;
-    }
-
-    const validation = validateDag(parsed.data, catalog, { requireDeliverables: options.requireDeliverables, modelGrants: options.modelGrants, meetingTeam: options.meetingTeam });
-    if (!validation.ok) {
-      feedback.reject(validation.issues, parsed.data);
-      if (attempt === maxAttempts) {
-        break;
-      }
-      continue;
-    }
-
-    return {
-      dag: parsed.data,
-      attempts: attempt,
+    throw new DagGenerationError(
+      `Agent 连续 ${limit} 次给出的任务图都没通过校验`,
+      limit,
       issues,
-      agentId: agent.id,
-      agentLabel: agent.label,
-    };
+    );
+  } finally {
+    await releasePlannerWorkspace(execution, workspaceRunId);
   }
-
-  throw new DagGenerationError(
-    `Agent 连续 ${maxAttempts} 次给出的任务图都没通过校验`,
-    maxAttempts,
-    issues,
-  );
 }

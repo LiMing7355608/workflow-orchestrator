@@ -2,14 +2,14 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AgentProfile, AgentRunner, WorkspacePort } from '@orchestrator/core';
+import type { AgentProfile, AgentRunRequest, AgentRunner, WorkspacePort } from '@orchestrator/core';
 import {
   DagGenerationError,
   PLAN_FILENAME,
   PLANNER_AMEND_MARKER,
   amendDag,
-  generateDag,
   buildAmendmentPrompt,
+  generateDag,
   extractCurrentDagFromPrompt,
   parseDag,
   type Dag,
@@ -320,5 +320,288 @@ describe.each(['generate','amend'] as const)('%s 的一次性工作区', mode =>
     expect(calls).toBe(failure === 'abort' ? 0 : 1);
     expect(prepared).toHaveLength(1);
     expect(released).toEqual(prepared);
+  });
+});
+
+function cliAgent(id: string, resume: boolean): AgentProfile {
+  return agent({
+    id,
+    launch: { bin: id, args: ['run'], stdin: true, parser: 'opencode-json' },
+    capabilities: { streaming: true, structured: false, resume, tools: true },
+    session: resume
+      ? { derive: 'hooked', resumeArgs: ['--session', '{session}'] }
+      : { derive: 'none', resumeArgs: [] },
+  });
+}
+
+function diskWorkspace(): {
+  workspace: WorkspacePort;
+  prepared: string[];
+  released: string[];
+} {
+  const prepared: string[] = [];
+  const released: string[] = [];
+  return {
+    prepared,
+    released,
+    workspace: {
+      prepare: async (runId, nodeId) => {
+        const dir = await mkdtemp(join(tmpdir(), `amend-disk-${runId}-${nodeId}-`));
+        tempDirs.push(dir);
+        prepared.push(runId + '/' + nodeId);
+        return dir;
+      },
+      release: async (runId, nodeId) => {
+        released.push(runId + '/' + nodeId);
+      },
+    },
+  };
+}
+
+function amendFileRunner(
+  files: Array<string | undefined>,
+  sessions: Array<string | undefined>,
+): { runner: AgentRunner; requests: AgentRunRequest[] } {
+  const requests: AgentRunRequest[] = [];
+  return {
+    requests,
+    runner: {
+      run: async (request, onChunk) => {
+        const index = requests.length;
+        requests.push(request);
+        const file = files[Math.min(index, Math.max(files.length - 1, 0))];
+        if (file !== undefined) {
+          await writeFile(join(request.cwd, PLAN_FILENAME), file, 'utf8');
+        }
+        const session = sessions[Math.min(index, Math.max(sessions.length - 1, 0))];
+        if (session) {
+          onChunk(JSON.stringify({ type: 'step_start', sessionID: session }) + '\n');
+        }
+        return { ok: true, exitCode: 0, output: '' };
+      },
+    },
+  };
+}
+
+const deliveryDag: Dag = parseDag({
+  title: '离线保存',
+  summary: '实现离线保存并审查',
+  specVersion: 'v1.0',
+  nodes: [
+    {
+      id: 'impl-save',
+      type: 'implement',
+      title: '实现离线保存',
+      description: '保存到本地',
+      dependsOn: [],
+      files: ['src/save/**'],
+      deliverables: [{ path: 'src/save/index.ts' }],
+      acceptance: ['保存后重新打开仍能读到'],
+      agentId: 'claude',
+      maxAttempts: 3,
+    },
+    {
+      id: 'review-save',
+      type: 'review',
+      title: '审查离线保存',
+      description: '核对边界',
+      dependsOn: ['impl-save'],
+      files: ['src/save/**'],
+      acceptance: ['保存失败时不会丢数据'],
+      agentId: 'codex',
+      maxAttempts: 3,
+    },
+    {
+      id: 'approve-save',
+      type: 'approval',
+      title: '人工验收',
+      description: '',
+      dependsOn: ['review-save'],
+      files: [],
+      executor: 'YG',
+      maxAttempts: 3,
+    },
+    {
+      id: 'merge-save',
+      type: 'route',
+      title: '合并交付',
+      description: '',
+      dependsOn: ['approve-save'],
+      files: [],
+      action: 'merge',
+      maxAttempts: 3,
+    },
+  ],
+});
+
+const wiredDelivery = JSON.stringify({
+  title: deliveryDag.title,
+  summary: deliveryDag.summary,
+  specVersion: deliveryDag.specVersion,
+  nodes: [
+    ...deliveryDag.nodes.map((node) => node.id === 'approve-save'
+      ? { ...node, dependsOn: ['review-save', 'review-export'] }
+      : node),
+    {
+      id: 'impl-export',
+      type: 'implement',
+      title: '实现导出',
+      description: '导出离线数据',
+      dependsOn: [],
+      files: ['src/export/**'],
+      deliverables: [{ path: 'src/export/index.ts' }],
+      acceptance: ['导出文件可以重新导入'],
+      agentId: 'claude',
+      maxAttempts: 3,
+    },
+    {
+      id: 'review-export',
+      type: 'review',
+      title: '审查导出',
+      description: '核对导出边界',
+      dependsOn: ['impl-export'],
+      files: ['src/export/**'],
+      acceptance: ['导出失败时保留原数据'],
+      agentId: 'codex',
+      maxAttempts: 3,
+    },
+  ],
+});
+
+describe('改图校验失败重试复用工作区与会话', () => {
+  it('续跑同一会话、保持文件改动并发送精简修复提示', async () => {
+    const resumeAgent = cliAgent('resume-cli', true);
+    const disk = diskWorkspace();
+    const fake = amendFileRunner([invalidPlan, amended()], ['sess-a', 'sess-a']);
+    const plan = await amendDag('做一个消息模块', currentDag, '审查那个节点换成 codex', [...catalog, resumeAgent], {
+      runner: fake.runner,
+      workspace: disk.workspace,
+    }, { agentId: resumeAgent.id });
+
+    expect(plan.attempts).toBe(2);
+    expect(disk.prepared).toHaveLength(1);
+    expect(disk.released).toEqual(disk.prepared);
+    expect(fake.requests).toHaveLength(2);
+    expect(fake.requests[0]!.cwd).toBe(fake.requests[1]!.cwd);
+    expect(fake.requests[0]!.sessionId).toBeUndefined();
+    expect(fake.requests[1]!.sessionId).toBe('sess-a');
+    expect(fake.requests[1]!.argv).toEqual(expect.arrayContaining(['--session', 'sess-a']));
+    expect(fake.requests[1]!.prompt).toContain('续跑修复');
+    expect(fake.requests[1]!.prompt).toContain('ghost');
+    expect(fake.requests[1]!.prompt).toContain(PLAN_FILENAME);
+    expect(fake.requests[1]!.prompt).toContain(PLANNER_AMEND_MARKER);
+    expect(fake.requests[1]!.prompt).not.toContain('## 允许的改动');
+  });
+
+  it('不支持 resume 时保持全量改图提示与新会话', async () => {
+    const plainAgent = cliAgent('plain-cli', false);
+    const disk = diskWorkspace();
+    const fake = amendFileRunner([invalidPlan, amended()], ['sess-a', 'sess-a']);
+    const plan = await amendDag('做一个消息模块', currentDag, '审查那个节点换成 codex', [...catalog, plainAgent], {
+      runner: fake.runner,
+      workspace: disk.workspace,
+    }, { agentId: plainAgent.id });
+
+    expect(plan.attempts).toBe(2);
+    expect(fake.requests[1]!.sessionId).toBeUndefined();
+    expect(fake.requests[1]!.argv).not.toContain('--session');
+    expect(fake.requests[1]!.prompt).toContain('## 允许的改动');
+    expect(fake.requests[1]!.prompt).toContain('上一版被拒绝的原因');
+    expect(fake.requests[1]!.prompt).toContain('ghost');
+  });
+
+  it('复用工作区时上一轮留下的交付文件不当作本轮提交', async () => {
+    const resumeAgent = cliAgent('resume-cli', true);
+    const disk = diskWorkspace();
+    const fake = amendFileRunner([invalidPlan, undefined], ['sess-a', 'sess-a']);
+    await expect(amendDag('做一个消息模块', currentDag, '审查那个节点换成 codex', [...catalog, resumeAgent], {
+      runner: fake.runner,
+      workspace: disk.workspace,
+    }, { agentId: resumeAgent.id, maxAttempts: 2 })).rejects.toMatchObject({
+      name: 'DagGenerationError',
+      attempts: 2,
+      message: expect.stringContaining(PLAN_FILENAME),
+    });
+    expect(disk.prepared).toHaveLength(1);
+    expect(disk.released).toEqual(disk.prepared);
+  });
+
+  it('续跑会话不一致时作废本轮并用全量提示重试', async () => {
+    const resumeAgent = cliAgent('resume-cli', true);
+    const disk = diskWorkspace();
+    const repaired = amended({ title: '续跑修复后的图' });
+    const fake = amendFileRunner([invalidPlan, amended(), repaired],
+      ['sess-a', 'sess-other', 'sess-b']);
+    const plan = await amendDag('做一个消息模块', currentDag, '审查那个节点换成 codex', [...catalog, resumeAgent], {
+      runner: fake.runner,
+      workspace: disk.workspace,
+    }, { agentId: resumeAgent.id, maxAttempts: 2 });
+
+    expect(plan.attempts).toBe(3);
+    expect(plan.dag.title).toBe('续跑修复后的图');
+    expect(fake.requests[2]!.sessionId).toBeUndefined();
+    expect(fake.requests[2]!.argv).not.toContain('--session');
+    expect(fake.requests[2]!.prompt).toContain('## 允许的改动');
+    expect(fake.requests[2]!.prompt).toContain('续跑未回到原会话');
+    expect(plan.issues.map((issue) => issue.kind)).toContain('session-mismatch');
+  });
+
+  it('新增实现通过修改未开始审批节点依赖接入交付链并通过校验', async () => {
+    const resumeAgent = cliAgent('resume-cli', true);
+    const disk = diskWorkspace();
+    const fake = amendFileRunner([wiredDelivery], ['sess-a']);
+    const plan = await amendDag('离线保存需要导出', deliveryDag, '增加导出能力并接入交付', [...catalog, resumeAgent], {
+      runner: fake.runner,
+      workspace: disk.workspace,
+    }, {
+      agentId: resumeAgent.id,
+      requireDeliverables: true,
+      lockedNodeIds: ['impl-save', 'review-save'],
+    });
+
+    expect(plan.attempts).toBe(1);
+    expect(plan.dag.nodes.find((node) => node.id === 'approve-save')?.dependsOn)
+      .toEqual(['review-save', 'review-export']);
+    expect(plan.dag.nodes.find((node) => node.id === 'review-export')?.dependsOn)
+      .toEqual(['impl-export']);
+    expect(plan.issues).toEqual([]);
+  });
+
+  it('改已锁定节点的 dependsOn 被校验拒绝并把原因回灌', async () => {
+    const resumeAgent = cliAgent('resume-cli', true);
+    const disk = diskWorkspace();
+    const lockedChange = JSON.stringify({
+      ...JSON.parse(amended()),
+      nodes: deliveryDag.nodes.map((node) => node.id === 'review-save'
+        ? { ...node, dependsOn: [] }
+        : node),
+    });
+    const fake = amendFileRunner([lockedChange, wiredDelivery], ['sess-a', 'sess-a']);
+    const plan = await amendDag('离线保存需要导出', deliveryDag, '增加导出能力并接入交付', [...catalog, resumeAgent], {
+      runner: fake.runner,
+      workspace: disk.workspace,
+    }, {
+      agentId: resumeAgent.id,
+      requireDeliverables: true,
+      lockedNodeIds: ['impl-save', 'review-save'],
+    });
+
+    expect(plan.attempts).toBe(2);
+    expect(plan.issues).toContainEqual(expect.objectContaining({
+      kind: 'locked-dependency',
+      message: expect.stringContaining('dependsOn'),
+    }));
+    expect(fake.requests[1]!.prompt).toContain('已开始或已完成');
+    expect(fake.requests[1]!.prompt).toContain('dependsOn');
+  });
+
+  it('改图提示说明如何用未开始节点的 dependsOn 接入交付链', () => {
+    const prompt = buildAmendmentPrompt('离线保存', deliveryDag, '新增导出', [...catalog, cliAgent('resume-cli', true)], {
+      lockedNodeIds: ['impl-save'],
+    });
+    expect(prompt).toContain('运行中新增实现如何接入交付链');
+    expect(prompt).toContain('dependsOn');
+    expect(prompt).toContain('已锁定节点');
+    expect(prompt).toContain('不得修改任何已有节点的 type');
   });
 });

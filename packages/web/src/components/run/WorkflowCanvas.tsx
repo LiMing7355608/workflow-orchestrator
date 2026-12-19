@@ -17,6 +17,7 @@ import { displayNodeStatus, nodeStatusMeta } from '../../lib/workflow-meta';
 import type { WorkflowRunDetail } from '../../types/workflow';
 import { Button } from '../ui/Button';
 import { NodeTimes } from './TaskBreakdown';
+import { FailedNodeRetryButton } from './NodeRetryPreview';
 import {
   COMPACT_HEIGHT, COMPACT_WIDTH, EXPANDED_HEIGHT, NODE_HEIGHT, NODE_WIDTH, WorkflowNodeCard, type WorkflowFlowNode,
 } from './WorkflowNodeCard';
@@ -72,6 +73,8 @@ const graphZoom = { minimum: 0.12, maximum: 1.7, fitMaximum: 1.1 };
 interface WorkflowCanvasProps {
   run: WorkflowRunDetail;
   onInspectNode: (nodeId: string) => void;
+  /** 重跑成功后让运行详情重新读取；不提供时仍可预览，只是不主动刷新。 */
+  onRunChanged?: () => void;
 }
 
 export function WorkflowCanvas(props: WorkflowCanvasProps) {
@@ -87,7 +90,7 @@ function WorkflowView(props: WorkflowCanvasProps) {
         onDependencies={() => setDependencies(true)} /></ReactFlowProvider>;
 }
 
-function Graph({ run, onInspectNode, onSequence, pauseMotion, onToggleMotion }: WorkflowCanvasProps & {
+function Graph({ run, onInspectNode, onRunChanged, onSequence, pauseMotion, onToggleMotion }: WorkflowCanvasProps & {
   onSequence: () => void; pauseMotion: boolean; onToggleMotion: () => void;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
@@ -305,7 +308,7 @@ function Graph({ run, onInspectNode, onSequence, pauseMotion, onToggleMotion }: 
         <span role="status" aria-live="polite">{canvasActivityLabel(run.status, running.length, waiting.length) ||
           (run.nodes.some(n => n.status === 'failed') ? '存在失败节点' : run.nodes.length === 0 ? '暂无节点' : completed === run.nodes.length ? '已完成' : '等待调度')}</span>
       </div>
-      <span className="text-[11px] tabular-nums text-muted">{completed} / {run.nodes.length} 个已完成</span>
+      <span className="text-[11px] tabular-nums text-muted" title="已完成节点数 / 节点总数">节点 {completed}/{run.nodes.length}</span>
       {run.updatedAt && <time dateTime={run.updatedAt} title={formatDateTime(run.updatedAt)} className="workflow-graph-updated font-mono text-[10px] tabular-nums text-muted">更新 {formatClock(run.updatedAt)}</time>}
       {[...visibleStates].filter(state => state !== 'pending' && state !== 'passed').map(state => (
         <span key={state} data-legend-state={state} className="workflow-graph-legend inline-flex items-center gap-1 whitespace-nowrap text-[10px] text-muted">
@@ -319,7 +322,13 @@ function Graph({ run, onInspectNode, onSequence, pauseMotion, onToggleMotion }: 
           title="串行直连、并行任务同层；选择节点查看直接依赖">流程图</button>
         <button type="button" aria-pressed={allLinks} aria-label="显示全部依赖" onClick={() => setAllLinks(true)}>全部依赖</button>
       </div>
-      <span className="workflow-link-count" title="当前绘制的依赖线 / 当前视图真实依赖总数">{drawable.length} / {edges.length} 条线</span>
+      <span
+        className="workflow-link-count"
+        title={'当前绘制 ' + drawable.length + ' 条 / 本视图共 ' + edges.length + ' 条依赖线' +
+          (drawable.length < edges.length ? '；部分依赖线因简化显示已折叠，切到「全部依赖」可展开' : '')}
+      >
+        依赖线 {drawable.length}/{edges.length}{drawable.length < edges.length ? '（折叠）' : ''}
+      </span>
       {running.length > 0 && <Button type="button" variant="ghost" size="sm" className="h-6 px-1.5 text-accent" onClick={() => jumpTo(running)}
         title={running.length > 1 ? '依次定位 ' + running.length + ' 个运行中节点' : '定位运行中节点'}>
         <Focus className="size-3.5" aria-hidden="true" />定位运行中节点
@@ -381,6 +390,7 @@ function Graph({ run, onInspectNode, onSequence, pauseMotion, onToggleMotion }: 
             </div>}
             <NodeTimes node={current} />
             <div className="mt-1.5 flex flex-wrap gap-1">
+              <FailedNodeRetryButton runId={run.id} node={current} onDone={onRunChanged} />
               <Button size="sm" variant="ghost" aria-pressed={onlyRelated} onClick={() => { setOnlyRelated(!onlyRelated); fitAfterChange(); }}>{onlyRelated ? '完整图' : '聚焦依赖链'}</Button>
               <Button size="sm" variant="secondary" onClick={() => onInspectNode(current.id)}>节点详情<ChevronRight className="size-3" /></Button>
             </div>

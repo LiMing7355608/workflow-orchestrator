@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   deriveRunDetail,
+  deriveEdges,
   emptyState,
   reduce,
   replay,
@@ -140,6 +141,53 @@ describe('dag.amended 投影', () => {
     const next = state.runs[RUN_ID]!;
     expect(next.nodeOrder).toEqual(['impl-chat', 'review-chat', 'impl-chat-ui']);
     expect(next.nodes['impl-chat-ui']).toEqual(added);
+  });
+
+  it('update-node 明确声明 dependsOn 字段时更新依赖并派生新边，执行事实不变', () => {
+    const run = baseRun();
+    run.nodes['review-chat'] = {
+      ...run.nodes['review-chat']!,
+      attempts: 2,
+      startedAt: AT,
+      artifactBytes: 64,
+    };
+    const added = node({
+      id: 'impl-extra',
+      type: 'implement',
+      agentId: 'codex',
+      dependsOn: ['impl-chat'],
+      files: ['src/chat/extra.ts'],
+    });
+    const updated = {
+      ...run.nodes['review-chat']!,
+      dependsOn: ['impl-chat', 'impl-extra'],
+    };
+    const state = apply(seeded(run), {
+      type: 'dag.amended',
+      at: AT,
+      runId: RUN_ID,
+      actor: 'YG',
+      reason: '把新增实现接入审查',
+      changes: [
+        { kind: 'add-node', nodeId: added.id, node: added },
+        {
+          kind: 'update-node',
+          nodeId: 'review-chat',
+          fields: [{ field: 'dependsOn', from: 'impl-chat', to: 'impl-chat, impl-extra' }],
+          node: updated,
+        },
+      ],
+    });
+
+    const next = state.runs[RUN_ID]!;
+    expect(next.nodes['review-chat']?.dependsOn).toEqual(['impl-chat', 'impl-extra']);
+    expect(next.nodes['review-chat']?.attempts).toBe(2);
+    expect(next.nodes['review-chat']?.startedAt).toBe(AT);
+    expect(next.nodes['review-chat']?.artifactBytes).toBe(64);
+    expect(deriveEdges(next)).toContainEqual(expect.objectContaining({
+      source: 'impl-extra',
+      target: 'review-chat',
+    }));
   });
 
   it('remove-node 同时从 nodes 与 nodeOrder 里拿掉', () => {

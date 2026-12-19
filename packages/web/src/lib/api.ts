@@ -586,10 +586,16 @@ export interface NodeRetryPreview {
   interruptedArtifacts?: {
     status: 'changes' | 'clean' | 'conflict' | 'unavailable';
     count?: number;
+    reason?: string;
   };
   nodeId: string;
   token: string;
   allowed: boolean;
+  /**
+   * 旧产物无法完整核验时，后端仍允许人工确认后重跑。
+   * 前端必须显式传 allowUnverified 才会放行，不是自动提交。
+   */
+  overrideAllowed?: boolean;
   blockReason?: string;
   supersededApprovals?: number;
   execution?: {
@@ -614,9 +620,9 @@ export interface NodeRetryReceipt {
   requestId:string;runId:string;nodeId:string;state:'accepted'|'running'|'succeeded'|'failed'|'unknown';
   createdAt:string;updatedAt:string;message:string;signal?:'ci'|'review'|'conflict';
 }
-export function confirmRetryWithReceipt(runId:string,nodeId:string,previewToken:string,requestId:string){
+export function confirmRetryWithReceipt(runId:string,nodeId:string,previewToken:string,requestId:string,allowUnverified=false){
   return operation<{ok:boolean;reused:boolean;receipt:NodeRetryReceipt}>('/api/runs/'+encodeURIComponent(runId)+'/retry-failed','POST',
-    {nodeId,previewToken,requestId});
+    {nodeId,previewToken,requestId,...(allowUnverified?{allowUnverified:true}:{})});
 }
 export function getRetryReceipts(runId:string,nodeId:string){
   return operation<{receipts:NodeRetryReceipt[]}>('/api/runs/'+encodeURIComponent(runId)+'/nodes/'+encodeURIComponent(nodeId)+'/retry-receipts','GET');

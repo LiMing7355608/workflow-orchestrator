@@ -19,7 +19,7 @@ function assertBinding(r:Row,expected:Binding){
 }
 type Public=Omit<Row,'owner'|'fingerprint'>;
 export type Result={state:'succeeded'|'failed'|'unknown';message:string;invalidatedNodes?:number};
-type Payload={nodeId:string;previewToken:string;operation?:'reset';reason?:string};
+type Payload={nodeId:string;previewToken:string;operation?:'reset';reason?:string;allowUnverified?:boolean};
 type Params={id:string;nodeId:string};
 // Compare UUIDs by value while preserving original spelling on disk and in responses.
 const requestKey=(value:string)=>value.toLowerCase();
@@ -71,7 +71,12 @@ export class RetryReceipts{
   async execute(id:string,requestId:string,action:Payload,work:()=>Promise<Result>){
     // Keep the local-action fingerprint stable so pre-existing local receipts still deduplicate.
     const scope=action.operation==='reset'?['reset',action.reason]:null;
-    const fingerprint=createHash('sha256').update(JSON.stringify([id,action.nodeId,action.previewToken,scope])).digest('hex');
+    // Keep the ordinary confirmation fingerprint identical to older ledgers; an
+    // unverified override is a distinct human decision and must not deduplicate
+    // against a normal retry of the same preview.
+    const fingerprint=createHash('sha256').update(JSON.stringify(action.allowUnverified === true
+      ?[id,action.nodeId,action.previewToken,scope,'unverified']
+      :[id,action.nodeId,action.previewToken,scope])).digest('hex');
     const binding={nodeId:action.nodeId,operation:action.operation,fingerprint};
     const reserved=await this.serial(id,async()=>{
       const rows=await this.rows(id),found=rows.find(r=>requestKey(r.requestId)===requestKey(requestId));

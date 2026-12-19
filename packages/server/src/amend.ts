@@ -131,6 +131,8 @@ function fieldText(field: string, node: DagNode): string | undefined {
       return clip(node.acceptance?.join(' / '));
     case 'maxAttempts':
       return String(node.maxAttempts);
+    case 'dependsOn':
+      return clip(node.dependsOn.join(', '));
     default:
       return undefined;
   }
@@ -200,19 +202,24 @@ export function diffDag(current: Dag, next: Dag, run: RunFacts): AmendmentPlan {
       continue;
     }
 
-    // 越权字段：type 与 dependsOn 一律不许通过对话改
-    const illegal: string[] = [];
+    // 越权字段：已有节点的 type 一律不许通过对话改。
+    // dependsOn 允许改，但只能改尚未开始/未完成的节点。
     if (before.type !== node.type) {
-      illegal.push('type');
-    }
-    if (!sameList(before.dependsOn, node.dependsOn)) {
-      illegal.push('dependsOn');
-    }
-    if (illegal.length > 0) {
       rejected.push({
         nodeId: node.id,
-        reason: `只允许改 ${AMENDABLE_FIELDS.join(' / ')}；${illegal.join('、')} 不在允许修改的字段里`,
+        reason: `只允许改 ${AMENDABLE_FIELDS.join(' / ')}；type 不在允许修改的字段里`,
       });
+      continue;
+    }
+    const depsChanged = !sameList(before.dependsOn, node.dependsOn);
+    if (depsChanged && locked && facts) {
+      const when = facts.finishedAt ? '完成' : '开始';
+      const at = facts.startedAt ?? facts.finishedAt;
+      rejected.push({
+        nodeId: node.id,
+        reason: `节点 ${node.id} 已${when}执行（${at}），图结构对它的依赖已经生效，不能修改 dependsOn；请新建节点或只改尚未开始的节点`,
+      });
+      continue;
     }
 
     const fields: Array<{ field: string; from?: string; to?: string }> = [];
@@ -245,6 +252,16 @@ export function diffDag(current: Dag, next: Dag, run: RunFacts): AmendmentPlan {
       }
       if (field === 'maxAttempts') {
         if (before.maxAttempts !== node.maxAttempts) {
+          fields.push({
+            field,
+            from: fieldText(field, before),
+            to: fieldText(field, node),
+          });
+        }
+        continue;
+      }
+      if (field === 'dependsOn') {
+        if (depsChanged) {
           fields.push({
             field,
             from: fieldText(field, before),
@@ -293,6 +310,8 @@ export function diffDag(current: Dag, next: Dag, run: RunFacts): AmendmentPlan {
         merged.title = node.title;
       } else if (change.field === 'description') {
         merged.description = node.description;
+      } else if (change.field === 'dependsOn') {
+        merged.dependsOn = [...node.dependsOn];
       }
     }
 

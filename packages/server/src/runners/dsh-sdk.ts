@@ -560,6 +560,9 @@ export class DshSdkRunner implements AgentRunner {
     try {
       sdk = await this.loadSdk();
     } catch (error) {
+      if (request.signal?.aborted) {
+        return { ok: false, exitCode: null, output: '', cancelled: true, error: 'cancelled' };
+      }
       return {
         ok: false,
         exitCode: null,
@@ -578,6 +581,10 @@ export class DshSdkRunner implements AgentRunner {
       });
       return undefined;
     });
+    // 停止落在加载 SDK / 解析可执行文件的异步窗口里：不要创建新的 harness。
+    if (request.signal?.aborted) {
+      return { ok: false, exitCode: null, output: '', cancelled: true, error: 'cancelled' };
+    }
     const dshBin = pickDshModule(executable?.path);
     this.log.debug('dsh SDK 启动方式', {
       runId: request.runId,
@@ -655,6 +662,7 @@ export class DshSdkRunner implements AgentRunner {
       void this.closeQuietly(slot, request.runId);
     };
     request.signal?.addEventListener('abort', onExternalAbort);
+    if (request.signal?.aborted) onExternalAbort();
 
     const timer = nativeDeadline(request, () => {
       // 超时与取消必须分开：前者是 Agent 自己的问题，后者是人的决定，

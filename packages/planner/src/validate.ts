@@ -24,7 +24,9 @@ export type DagIssueKind =
   | 'invalid-deliverable'
   | 'missing-acceptance'
   | 'incomplete-delivery'
-  | 'unreviewed-delivery';
+  | 'unreviewed-delivery'
+  | 'session-mismatch'
+  | 'locked-dependency';
 
 export interface DagIssue {
   kind: DagIssueKind;

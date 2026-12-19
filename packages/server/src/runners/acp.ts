@@ -730,6 +730,10 @@ export class AcpRunner implements AgentRunner {
     }
 
     const resolved = await resolveExecutable(request.bin);
+    // 停止落在解析可执行文件的异步窗口里：不要再 spawn 子进程。
+    if (request.signal?.aborted) {
+      return { ok: false, exitCode: null, output: '', cancelled: true, error: 'cancelled' };
+    }
     if (!resolved) {
       // 解析不到就是解析不到：不猜路径、不回退到别的可执行文件
       return {
@@ -950,6 +954,7 @@ export class AcpRunner implements AgentRunner {
       });
     };
     request.signal?.addEventListener('abort', onAbort);
+    if (request.signal?.aborted) onAbort();
 
     const timer = nativeDeadline(request, () => {
       // 超时与取消必须分开：前者是 agent 自己的问题，后者是人的决定，
