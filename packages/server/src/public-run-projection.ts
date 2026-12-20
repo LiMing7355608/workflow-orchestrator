@@ -8,14 +8,22 @@ export function createPublicRunProjection() {
   const cache = new WeakMap<OrchestratorEvent, OrchestratorEvent | null>();
 
   function project(event: OrchestratorEvent): OrchestratorEvent | null {
-    if (event.type === 'attempt.instruction') return {...event,fingerprint:''};
-    if (event.type === 'supervisor.command') return {...event,receipt:{...event.receipt,fingerprint:''}};
-    if (event.type !== 'agent.output' && !(event.type === 'run.created' && event.run.meetingTeam)) return event;
+    if (event.type !== 'agent.output' && event.type !== 'attempt.instruction' && event.type !== 'supervisor.command' &&
+        !(event.type === 'run.created' && (event.run.meetingTeam || event.run.supervisor))) return event;
     const cached = cache.get(event);
     if (cached !== undefined) return cached;
-    const visible = event.type === 'run.created'
-      ? { ...event, run: { ...event.run, meetingTeam: publicMeetingTeam(event.run.meetingTeam!) } }
-      : projectOutput(event);
+    let visible:OrchestratorEvent|null;
+    if(event.type==='run.created'){
+      const run={...event.run};
+      if(run.meetingTeam)run.meetingTeam=publicMeetingTeam(run.meetingTeam);
+      if(run.supervisor){
+        const {pmService:_pm,reviewService:_review,...publicFacts}=run.supervisor;
+        run.supervisor={...publicFacts,receipts:publicFacts.receipts.map(r=>({...r,fingerprint:''}))};
+      }
+      visible={...event,run};
+    }else if(event.type==='attempt.instruction') visible={...event,fingerprint:''};
+    else if(event.type==='supervisor.command') visible={...event,receipt:{...event.receipt,fingerprint:''}};
+    else visible=projectOutput(event);
     cache.set(event, visible);
     return visible;
   }

@@ -1,3 +1,4 @@
+import {pinnedSupervisorProviders,supervisorService} from './supervisor-provider-pin.js';
 import { supervisorCommands, supervisorEnvelope, supervisorView, SupervisorConflict } from './supervisor-commands.js';
 import { buildSupervisorContext, createSupervisorHttpInvoker, runSupervisorTurn, supervisorTrigger, SupervisorTriggerQueue, type SupervisorTrigger } from './supervisor-turn.js';
 import { AttemptChannels, registerAttemptRoutes } from './attempt-channel.js';
@@ -1425,7 +1426,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if(supervised && pm?.transport!=='http-model')
         throw new Error('所选 PM 接入不提供受控只读规划。请用文本 API 作为 PM，或使用已审阅的任务图/模板；执行节点仍可使用本地 CLI。');
       // Capability is bound to this concrete adapter, not a prompt or an editable profile flag.
-      const planningRunner=supervised?new HttpModelRunner(modelProviders):runner;
+      const allowed=supervised?pinnedSupervisorProviders(store.snapshot.runs[runId]!,modelProviders):undefined;
+      if(allowed && !allowed.get(agentId))throw new Error('本轮 PM 的服务地址或协议已变化；不向新的接入发送运行信息。');
+      const planningRunner=allowed?new HttpModelRunner(allowed):runner;
       const existing = request.resumeReview
         ? await readPlanCheckpoint(store.snapshot.runs[runId]!, request.goal)
         : undefined;
@@ -1448,6 +1451,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
             workspace: planningWorkspace(runId, workspaceAt(request.workspaceRoot, Boolean(store.projectWorkspace(runId)))),
             onEvents: relay.forward,
             async workspaceFiles() {
+              if(supervised)return []; // Never enumerate arbitrary checkout paths for an HTTP PM.
               try {
                 const { stdout } = await execFileAsync('git', ['-c', 'core.quotepath=false', 'ls-files', '-z'], {
                   cwd: request.workspaceRoot, windowsHide: true, timeout: 4000, maxBuffer: 512_000, signal,
@@ -1494,8 +1498,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (run.reviewPlan) {
         const root = store.projectWorkspace(runId)!;
         const checker = [findAgent(run.reviewAgentId ?? '', catalog),
-          ...(run.modelGrants ? [] : [...catalog.filter(item => item.id !== agentId), findAgent(agentId, catalog)])]
-          .find((item) => item?.enabled && item.availability !== 'missing' && (!supervised || item.transport==='http-model'));
+          ...(supervised ? [findAgent(agentId,catalog)] : run.modelGrants ? [] : [...catalog.filter(item => item.id !== agentId), findAgent(agentId, catalog)])]
+          .find((item) => item?.enabled && item.availability !== 'missing' && (!allowed || item.transport==='http-model' && Boolean(allowed.get(item.id))));
         let checkpointHash = existing ? run.planCheckpointHash : undefined;
         if (!checkpointHash) {
           const raw = JSON.stringify({ goalHash: planHash(request.goal), dag, agentId: generated.agentId, attempts: generated.attempts });
@@ -1688,7 +1692,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const retryGrant = run.modelGrants && findReviewGrant(run.modelGrants, input.data);
     if (run.modelGrants && !retryGrant) return reply.code(422).send({ message: '请选择本次许可中的审查模型。' });
     const checker = findAgent(input.data.agentId, catalog);
-    if(run.supervisor && checker?.transport!=='http-model')return reply.code(422).send({message:'核对草案须使用受控只读接入。'});
+    const checkedProviders=run.supervisor?pinnedSupervisorProviders(run,modelProviders):undefined;
+    if(checkedProviders && (checker?.transport!=='http-model'||!checkedProviders.get(checker.id)))return reply.code(422).send({message:'仅可使用本轮创建时已选定且地址未变的只读接入核对草案。'});
     if (!checker?.enabled || checker.availability === 'missing' || input.data.model && !supportsModel(checker))
       return reply.code(422).send({ message: '所选核对 Agent 或模型不可用。' });
 
@@ -1710,7 +1715,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       await store.emit({ type: 'plan.checking', at: now(), runId, agentId: checker.id });
       const relay = createAgentEventRelay({ emit: (event) => store.emit(event), now }, { runId, agentId: checker.id });
       const verification = await verifyPlan({ runId, meetingTeam: run.meetingTeam, goal: currentPlanningGoal(run), dag: parsed.data, agent: checker, reviewModelSlot,
-        runner: bindPlanningRelay(run.supervisor ? new HttpModelRunner(modelProviders) : runner, relay), signal: controller.signal, workspace: workspaceFor(run), onEvents: relay.forward, model,
+        runner: bindPlanningRelay(checkedProviders ? new HttpModelRunner(checkedProviders) : runner, relay), signal: controller.signal, workspace: workspaceFor(run), onEvents: relay.forward, model,
       }).finally(relay.flush);
       controller.signal.throwIfAborted();
       const updated: PlanDraft = { ...draft, revision: randomUUID(), verification: { ...verification, model } };
@@ -3488,7 +3493,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         ...(cases.length?{acceptanceCases:cases}:{}),
         ...(reviewPlan ? { reviewPlan: true } : {}),
         ...((templateDag ? strictTemplate : input.requireDeliverables || reviewPlan) ? { requireDeliverables: true } : {}),
-        ...(input.supervisorEnabled && {supervisor:newSupervisorFacts()}),
+        ...(input.supervisorEnabled && {supervisor:{...newSupervisorFacts(),
+          pmService:supervisorService(planner?.id,planner && modelProviders.get(planner.id)),
+          reviewService:supervisorService(reviewer?.id,reviewer && modelProviders.get(reviewer.id)),
+        }}),
         plannerAgentId: input.plannerAgentId ?? (input.supervisorEnabled ? planner?.id : undefined),
         implementAgentId: input.implementAgentId,
         reviewAgentId: input.reviewAgentId,
@@ -4198,7 +4206,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const supervisorPausing = new Set<string>();
   const supervisorTurns = new Map<string,AbortController>();
   const supervisorQueue = new SupervisorTriggerQueue();
-  const supervisorInvoke = createSupervisorHttpInvoker(modelProviders);
+
   const submitSupervisor = supervisorCommands({
     store,now,catalog:()=>catalog,acquire:acquireAmendSlot,
     busy:(id,n)=>nodeInFlight.has(nodeInFlightKey(id,n)),
@@ -4218,14 +4226,15 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   function supervisorProfile(run:RunFacts) {
     const agent=findAgent(run.plannerAgentId,catalog);
     const model=run.roleModels?.plan??agent?.defaultModel;
-    return agent?.enabled && agent.availability!=='missing' && model ? {agentId:agent.id,id:model,transport:agent.transport}:undefined;
+    return agent?.enabled && agent.availability!=='missing' && model &&
+      (agent.transport!=='http-model' || pinnedSupervisorProviders(run,modelProviders).get(agent.id)) ? {agentId:agent.id,id:model,transport:agent.transport}:undefined;
   }
   app.get<{Params:{id:string}}>('/api/runs/:id/supervisor',async(req,reply)=>{
     const run=Object.hasOwn(store.snapshot.runs,req.params.id)?store.snapshot.runs[req.params.id]:undefined;
     if(!run)return reply.code(404).send({error:'run_not_found'});
     const profile=supervisorProfile(run);
     return {...supervisorView(run),adapterStatus:!run.supervisor?'disabled':profile?.transport==='http-model'?'ready':'degraded',
-      ...(run.supervisor&&profile?.transport!=='http-model'&&{degradedReason:'所选 PM 接入不能强制执行只读权限。程序继续执行已确认的计划。'})};
+      ...(run.supervisor&&profile?.transport!=='http-model'&&{degradedReason:'所选 PM 接入不可用、服务地址已变，或不能强制执行只读权限。程序继续执行已确认的计划。'})};
   });
   app.post<{Params:{id:string}}>('/api/runs/:id/supervisor/commands',async(req,reply)=>{
     const input=supervisorEnvelope.safeParse(req.body);
@@ -4247,7 +4256,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         const active=instructionChannels.inspect(runId,nodeId);
         return active?.ready ? [{nodeId,attemptId:active.attemptId}]:[];
       });
-      const result=await runSupervisorTurn({model:supervisorProfile(run),context:buildSupervisorContext(run,runEvents(runId),attempts),signal:controller.signal,invoke:supervisorInvoke});
+      const result=await runSupervisorTurn({model:supervisorProfile(run),context:buildSupervisorContext(run,runEvents(runId),attempts),signal:controller.signal,invoke:createSupervisorHttpInvoker(pinnedSupervisorProviders(run,modelProviders))});
       const current=store.snapshot.runs[runId];
       if(controller.signal.aborted||supervisorClosing||!current||current.pausedAt||current.completedAt||supervisorPausing.has(runId)||store.recoveryIssue(runId))return;
       if(result.status==='degraded'){

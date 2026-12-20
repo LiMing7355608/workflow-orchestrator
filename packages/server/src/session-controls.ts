@@ -1,7 +1,7 @@
 import type { AgentProfile, NodeFacts, RunFacts } from '@orchestrator/core';
 
 /** Legacy direct-channel records retain their existing protocol. */
-export const pmOnly = (run: RunFacts) => Boolean(run.modelGrants || run.meetingTeam?.length || run.meetingHandoff);
+export const pmOnly = (run: RunFacts) => Boolean(run.supervisor || run.modelGrants || run.meetingTeam?.length || run.meetingHandoff);
 export const pmOnlyError = { error: 'pm_dialogue_only', message: '本次运行由 PM 编排器统一接收消息，请在编排器对话中提问或调整任务。' };
 
 export function isDialogueAgent(agent: AgentProfile | undefined): agent is AgentProfile {
