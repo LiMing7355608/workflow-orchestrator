@@ -157,13 +157,14 @@ describe('durable event wake selection', () => {
     await flush();
     queue.enqueue(trigger('b'),work);
     queue.enqueue(trigger('user','user_message'),work);
+    queue.enqueue(trigger('second','user_message'),work);
     queue.enqueue(trigger('c'),work);
     release();
     await flush();
-    expect(work.mock.calls.map(([item]) => item.key)).toEqual(['a','user']);
+    expect(work.mock.calls.map(([item]) => item.key)).toEqual(['a','user','second']);
     queue.enqueue(trigger('cancelled'),work);
     queue.cancel('run-id');
     await flush();
-    expect(work).toHaveBeenCalledTimes(2);
+    expect(work).toHaveBeenCalledTimes(3);
   });
 });

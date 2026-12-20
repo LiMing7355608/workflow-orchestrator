@@ -1,3 +1,4 @@
+export { canCompleteCoordinationTask } from './scheduler.js';
 /**
  * @orchestrator/core —— 编排内核。
  *

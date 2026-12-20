@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { supervisedAcceptanceCaseOwners, isRunSettled, supervisorNodeLocked, supervisorReceipt, type AgentProfile, type DagAmendment,
+import { canCompleteCoordinationTask, supervisedAcceptanceCaseOwners, isRunSettled, supervisorNodeLocked, supervisorReceipt, type AgentProfile, type DagAmendment,
   type OrchestratorEvent, type RunFacts, type SupervisorReceipt } from '@orchestrator/core';
 import { dagNodeSchema, validateDag, type DagNode } from '@orchestrator/planner';
 import { z } from 'zod';
@@ -21,6 +21,7 @@ const operations = z.array(z.discriminatedUnion('kind',[
 ])).min(1).max(100);
 export const supervisorCommandSchema = z.discriminatedUnion('kind',[
   z.object({kind:z.literal('hold'),nodeIds:ids,reason}).strict(),
+  z.object({kind:z.literal('complete'),nodeId,reason}).strict(),
   z.object({kind:z.literal('release'),nodeIds:ids,reason}).strict(),
   z.object({kind:z.literal('amend'),operations,reason}).strict(),
   z.object({kind:z.literal('rescue'),nodeId,reason,instructions:z.string().trim().min(1).max(1200).optional(),
@@ -183,6 +184,11 @@ export function supervisorCommands(deps:Deps) {
           if(c.kind==='release'&&!Object.hasOwn(s.holds,n))reject('not_held','节点未暂缓。');
         }
         holds=Object.fromEntries(nodeIds.map(n=>[n,c.kind==='hold'?c.reason:null]));
+      }else if(c.kind==='complete'){
+        if (!Object.hasOwn(run.nodes, c.nodeId)) reject('unknown_node','节点不存在。',404);
+        if (deps.busy(id, c.nodeId) || !canCompleteCoordinationTask(run, c.nodeId))
+          reject('completion_blocked','只可确认依赖已满足、且无需交付证据的未开工协调节点。');
+        nodeIds = [c.nodeId];
       }else if(c.kind==='rescue'){
         if(!Object.hasOwn(run.nodes,c.nodeId))reject('unknown_node','节点不存在。',404);
         if(s.rescueUsed[c.nodeId])reject('rescue_exhausted','自动补救额度已用尽，需要用户决定。');

@@ -280,7 +280,7 @@ export interface NodeFacts {
    * 挂在 route 上而不是新增节点类型，是为了不改变既有 NodeType 的分类语义——
    * 它依然没有 Agent、没有独占文件范围，仍然由编排器自己执行。
    */
-  action?: 'merge';
+  action?: 'merge' | 'checkpoint';
   attempts: number;
   maxAttempts: number;
   startedAt?: string;
@@ -752,7 +752,7 @@ export interface NodeView {
   title: string;
   description: string;
   type: NodeType;
-  action?: 'merge';
+  action?: 'merge' | 'checkpoint';
   status: NodeStatus;
   waitingOnWrite?: { nodeId: string; title: string };
   /** 平台名，由 agentId 查目录得到 */

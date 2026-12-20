@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { deriveNodeStatus, isWorkspaceFilePath, type OrchestratorEvent, type RunFacts } from '@orchestrator/core';
+import { deriveNodeStatus, isWorkspaceFilePath, type AgentRunner, type OrchestratorEvent, type RunFacts } from '@orchestrator/core';
 import { z } from 'zod';
 import { externalModelId, HttpModelRunner, type ModelProviders } from './model-providers.js';
 
@@ -42,6 +42,7 @@ const operation = z.discriminatedUnion('kind', [
 ]);
 const command = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('hold'), nodeIds: deps.min(1), reason: note }).strict(),
+  z.object({ kind: z.literal('complete'), nodeId: id, reason: note }).strict(),
   z.object({ kind: z.literal('release'), nodeIds: deps.min(1), reason: note }).strict(),
   z.object({ kind: z.literal('amend'), operations: z.array(operation).min(1).max(12), reason: note }).strict(),
   z.object({ kind: z.literal('rescue'), nodeId: id, reason: note, instructions: note.optional(),
@@ -87,6 +88,7 @@ export interface SupervisorContext {
  */
 export function buildSupervisorContext(run: RunFacts, events: readonly OrchestratorEvent[],
   advertised: readonly SupervisorAttempt[] = [],
+  activeMessage?: string,
 ): SupervisorContext {
   const supervisor = run.supervisor;
   const workspaceRoot = run.workspaceRoot ?? '';
@@ -147,7 +149,7 @@ export function buildSupervisorContext(run: RunFacts, events: readonly Orchestra
     deliveryVersion: supervisor?.deliveryVersion === undefined ? undefined : String(supervisor.deliveryVersion),
     awaitingConfirmation: supervisor?.awaitingConfirmation,
     paused: Boolean(run.pausedAt), totalNodes: ordered.length,
-    nodes, attempts, recent: recent.reverse(),
+    activeMessage: clean(activeMessage, 2_000), nodes, attempts, recent: recent.reverse(),
   };
   let document = JSON.stringify(facts);
   while (document.length > maximumContext && nodes.length) {
@@ -169,11 +171,13 @@ interface SupervisorPromptRequest {
   model: string;
   prompt: string;
   signal: AbortSignal;
+  onText?: (text: string) => void;
 }
 
 const brand = Symbol('supervisor-text-only');
 export interface SupervisorHttpInvoker {
   readonly [brand]: true;
+  readonly transport?: 'opencode';
   invoke(input: SupervisorPromptRequest): Promise<string | undefined>;
 }
 
@@ -187,12 +191,36 @@ export function createSupervisorHttpInvoker(
   const http = new HttpModelRunner(providers);
   return {
     [brand]: true,
-    async invoke({runId, agentId, model, prompt, signal}) {
+    async invoke({runId, agentId, model, prompt, signal, onText}) {
       const result = await http.run({
         runId, nodeId: 'supervisor:read-only', agentId, model, signal, prompt,
         bin:'', argv:[], cwd:'', timeoutMs:30_000, policy:'default',
-      }, () => {});
+      }, onText ?? (() => {}));
       return result.ok ? result.output : undefined;
+    },
+  };
+}
+
+export function createSupervisorOpenCodeInvoker(runner: AgentRunner): SupervisorHttpInvoker {
+  return {
+    [brand]: true, transport: 'opencode',
+    async invoke({runId, agentId, model, prompt, signal, onText}) {
+      let output = '';
+      let usedTools = false;
+      const result = await runner.run({
+        runId, nodeId:'supervisor:read-only', agentId, model, prompt, signal,
+        bin:'opencode', argv:[], cwd:'', timeoutMs:90_000, policy:'default',
+      }, chunk => {
+        try {
+          const row = JSON.parse(chunk);
+          if (row.type === 'tool_use') usedTools = true;
+          if (row.type === 'text' && typeof row.part?.text === 'string') {
+            output += row.part.text;
+            onText?.(row.part.text);
+          }
+        } catch { /* Only structured public text is forwarded by the runner. */ }
+      });
+      return result.ok && !usedTools ? output : undefined;
     },
   };
 }
@@ -204,9 +232,10 @@ const instructions = [
   '可选 command 仅有 {"kind":"hold"|"release","nodeIds":["..."],"reason":"..."}、',
   '{"kind":"amend","reason":"...","operations":[{"kind":"add","node":{...}}或{"kind":"update","nodeId":"...","patch":{...}}]}、',
   '或 {"kind":"rescue","nodeId":"...","reason":"..."}。需要给在途 Agent 补充要求时，可用 {"kind":"instruction","nodeId":"...","attemptId":"...","text":"..."}，必须从 attempts 原样选同一对 ID。不可自动中止、换人或重派在途尝试。',
+  'complete 只用于满足依赖、尚未开工且无需交付证据的协调节点或普通任务。格式 {"kind":"complete","nodeId":"...","reason":"已完成的可核对依据"}。禁止用它代替实现交付、审查、审批和合并。',
   'rescue 仅用于已经失败且允许自动补救的节点；可提供 instructions，或提出授权范围内的 agentId/modelSlot。不要改动已开始任务、在途产物、审批、当前目标或已发布版本。未确定时只解释并请用户决定。',
   'add 只可加入 implement/review，写明 id/type/title/agentId、必要的依赖和要求；update 只可提出 title/description/dependsOn/agentId/modelSlot/files/acceptance/deliverables/maxAttempts。',
-  '当前运行事实 JSON:',
+  '优先处理 activeMessage（若存在），recent 是对话背景。当前运行事实 JSON:',
 ].join('\n');
 
 export async function runSupervisorTurn(input: {
@@ -214,20 +243,33 @@ export async function runSupervisorTurn(input: {
   context: SupervisorContext;
   signal?: AbortSignal;
   invoke: SupervisorHttpInvoker;
+  onMessage?: (text: string) => void;
 }): Promise<SupervisorTurnResult> {
   const model = input.model;
   if (input.signal?.aborted) return {status:'degraded',reason:'cancelled'};
-  if (model?.transport !== 'http-model' || input.invoke[brand] !== true) {
+  const supported = input.invoke.transport === 'opencode'
+    ? model?.agentId === 'opencode' : model?.transport === 'http-model';
+  if (!model || !supported || input.invoke[brand] !== true) {
     return {status:'degraded',reason:'unsupported_adapter'};
   }
   if (!externalModelId.safeParse(model.id).success || input.context.document.length > maximumContext) {
     return {status:'degraded',reason:'unavailable'};
   }
-  const timeout = AbortSignal.timeout(30_000);
+  const timeout = AbortSignal.timeout(input.invoke.transport === 'opencode' ? 90_000 : 30_000);
   const signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
   try {
+    let prefix = '';
+    let announced = false;
     const raw = await input.invoke.invoke({runId:input.context.runId,agentId:model.agentId,model:model.id,
-      prompt:instructions + '\n' + input.context.document,signal});
+      prompt:instructions + '\n' + input.context.document,signal,
+      onText: chunk => {
+        if (!input.onMessage || announced || prefix.length + chunk.length > maximumReply) return;
+        prefix += chunk;
+        const match = /^\s*\{\s*"message"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(prefix);
+        if (!match) return;
+        const text = note.safeParse(JSON.parse(match[1]!));
+        if (text.success) { announced = true; input.onMessage(text.data); }
+      }});
     if (input.signal?.aborted) return {status:'degraded',reason:'cancelled'};
     if (timeout.aborted || raw === undefined) return {status:'degraded',reason:'unavailable'};
     const proposal = parseSupervisorProposal(raw);
@@ -247,13 +289,14 @@ export interface SupervisorTrigger {
   key: string;
   kind: 'user_message' | 'blocked' | 'awaiting_confirmation';
   nodeId?: string;
+  text?: string;
 }
 
 export function supervisorTrigger(event: OrchestratorEvent): SupervisorTrigger | undefined {
   const {runId,at} = event;
   switch (event.type) {
     case 'orchestrator.message': return event.role === 'user'
-      ? {runId,kind:'user_message',key:'user:' + at + ':' + createHash('sha256').update(event.text).digest('hex').slice(0,16)}
+      ? {runId,kind:'user_message',text:event.text,key:'user:' + at + ':' + createHash('sha256').update(event.text).digest('hex').slice(0,16)}
       : undefined;
     case 'node.failed':
     case 'review.escalated':
@@ -274,7 +317,7 @@ interface QueueItem {trigger:SupervisorTrigger; dispatch:(trigger:SupervisorTrig
  * the handler reads latest durable context once it actually starts.
  */
 export class SupervisorTriggerQueue {
-  private slots = new Map<string,{running:boolean; pending?:QueueItem}>();
+  private slots = new Map<string,{running:boolean; pending?:QueueItem; messages:QueueItem[]}>();
   private seen = new Map<string,true>();
 
   enqueue(trigger: SupervisorTrigger, dispatch: QueueItem['dispatch']): boolean {
@@ -284,11 +327,14 @@ export class SupervisorTriggerQueue {
     if (this.seen.size > 2_048) this.seen.delete(this.seen.keys().next().value!);
     let slot = this.slots.get(trigger.runId);
     if (!slot) {
-      slot = {running:false};
+      slot = {running:false,messages:[]};
       this.slots.set(trigger.runId,slot);
       queueMicrotask(() => void this.drain(trigger.runId));
     }
-    if (!slot.pending || trigger.kind === 'user_message' || slot.pending.trigger.kind !== 'user_message') {
+    if (trigger.kind === 'user_message') {
+      slot.messages.push({trigger,dispatch});
+      slot.pending = undefined;
+    } else if (!slot.messages.length) {
       slot.pending = {trigger,dispatch};
     }
     return true;
@@ -298,6 +344,7 @@ export class SupervisorTriggerQueue {
     const slot = this.slots.get(runId);
     if (!slot) return;
     slot.pending = undefined;
+    slot.messages.length = 0;
     if (!slot.running) this.slots.delete(runId);
   }
 
@@ -306,9 +353,12 @@ export class SupervisorTriggerQueue {
     if (!slot || slot.running) return;
     slot.running = true;
     try {
-      while (slot.pending) {
-        const {trigger,dispatch} = slot.pending;
-        slot.pending = undefined;
+      for (;;) {
+        const user = slot.messages.shift();
+        const next = user ?? slot.pending;
+        if (!next) break;
+        if (!user) slot.pending = undefined;
+        const {trigger,dispatch} = next;
         try { await dispatch(trigger); } catch { /* PM failure cannot stop graph execution. */ }
       }
     } finally {

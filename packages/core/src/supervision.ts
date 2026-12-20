@@ -1,7 +1,7 @@
 import type { DagAmendment, OrchestratorEvent, ProjectState, RunFacts } from './types.js';
 
 export type SupervisorActor = 'user' | 'pm';
-export type SupervisorCommandKind = 'hold' | 'release' | 'amend' | 'rescue' | 'extend' | 'confirm';
+export type SupervisorCommandKind = 'hold' | 'release' | 'complete' | 'amend' | 'rescue' | 'extend' | 'confirm';
 
 export interface SupervisorReceipt {
   actor: SupervisorActor;

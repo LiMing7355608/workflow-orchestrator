@@ -48,6 +48,7 @@ const DEFAULT_MAX_ATTEMPTS = 3;
 export interface PlannerExecution {
   runner: AgentRunner;
   workspace: WorkspacePort;
+  restrictedTextReply?: boolean;
   /** 回传 Agent 的增量输出，便于上层记事件或打到日志 */
   onOutput?: (chunk: string) => void;
   /** 回传平台解析后的输出，与任务图交付共用同一个解析器。 */
@@ -476,7 +477,7 @@ export async function runPlannerAttempt(
   context: { cwd: string; workspaceRunId: string; sessionId?: string },
 ) {
   const { cwd, workspaceRunId, sessionId: resumeSessionId } = context;
-  const textOnly = replyPlan(agent);
+  const textOnly = execution.restrictedTextReply || replyPlan(agent);
   const policy = textOnly ? 'default' : PLANNER_POLICY;
   const nodeId = 'attempt-' + attempt;
   options.signal?.throwIfAborted();
@@ -536,7 +537,7 @@ export async function runPlannerAttempt(
   collect(parser.finish());
 
   options.signal?.throwIfAborted();
-  const submittedFile = agent.transport === 'http-model'
+  const submittedFile = execution.restrictedTextReply || agent.transport === 'http-model'
     ? undefined
     : await readChangedPlanFile(cwd, baseline);
   // An amendment must not infer a changed graph from CLI status output.
@@ -585,7 +586,7 @@ export async function generateDag(
   }
 
   const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
-  const textOnly = replyPlan(agent);
+  const textOnly = execution.restrictedTextReply || replyPlan(agent);
   const boundedCodeBuddy = !textOnly && agent.id === 'workbuddy' && (agent.transport ?? 'cli') === 'cli';
   const files = textOnly ? await execution.workspaceFiles?.() ?? [] : [];
   const feedback = new PlanFeedback();
@@ -610,8 +611,8 @@ export async function generateDag(
       const resumeSessionId = agent.capabilities.resume && lastSessionId ? lastSessionId : undefined;
       const prompt = [
         resumeSessionId
-          ? buildPlannerRetryPrompt(feedback.current, textOnly, boundedCodeBuddy)
-          : buildPlannerPrompt(goal, catalog, feedback.current, textOnly, files, boundedCodeBuddy),
+          ? buildPlannerRetryPrompt(feedback.current, Boolean(textOnly), boundedCodeBuddy)
+          : buildPlannerPrompt(goal, catalog, feedback.current, Boolean(textOnly), files, boundedCodeBuddy),
         ...(options.meetingTeam?.length ? [teamPrompt(options.meetingTeam)] : []),
         ...(options.modelGrants ? [modelGrantPrompt(options.modelGrants)] : []),
         ...(!resumeSessionId && feedback.draft
