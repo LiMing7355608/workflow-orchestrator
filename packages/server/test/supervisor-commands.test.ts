@@ -1,3 +1,4 @@
+import {once} from 'node:events';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -128,4 +129,42 @@ it('confirms the exact settled version only once, including a lost-response retr
   expect(ctx.store.snapshot.runs[id]?.completedAt).toBeTruthy();
   expect((await post(commands,confirm)).json()).toEqual(response.json());
   expect(ctx.store.eventsForRun(id).filter(e=>e.type==='supervisor.command')).toHaveLength(1);
+});
+
+it('uses the selected HTTP PM for a synthetic task and fails closed after that profile changes destination',async()=>{
+  const {createServer}=await import('node:http');
+  const paths:string[]=[];
+  const stub=createServer(async(req,res)=>{
+    paths.push(req.url!);
+    for await(const _part of req){/* consume only synthetic fixture data; capture no prompt contents */}
+    res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({choices:[{message:{content:JSON.stringify({
+      message:'暂缓待核对',command:{kind:'hold',nodeIds:['work'],reason:'fixture'},
+    })},finish_reason:'stop'}]}));
+  });
+  stub.listen(0,'127.0.0.1');await once(stub,'listening');
+  try{
+    const address=stub.address();if(!address||typeof address==='string')throw new Error('No loopback');
+    const provider={label:'测试 PM',protocol:'openai',baseUrl:'http://127.0.0.1:'+address.port+'/fixture-a',model:'local-fixture',streaming:false};
+    const saved=await post('/api/model-providers',provider);expect(saved.statusCode,saved.body).toBe(200);
+    const agentId=saved.json()[0].id;
+    const nodes=[task('work'),{...task('check'),type:'review' as const,files:[],deliverables:undefined,dependsOn:['work']},
+      {...task('approve'),type:'approval' as const,files:[],deliverables:undefined,dependsOn:['check']},{...task('merge'),type:'route' as const,action:'merge' as const,files:[],deliverables:undefined,dependsOn:['approve']}];
+    const created=await post('/api/runs',{title:'仅测试',goal:'虚构回归数据',workspaceRoot:root,plannerAgentId:agentId,supervisorEnabled:true,
+      dag:{title:'虚构图',nodes:nodes.map(({attempts:_n,...rest})=>rest)}});
+    expect(created.statusCode,created.body).toBe(201);
+    const runId=created.json().id;
+    // Freeze fixture facts without starting any real executor or networked CLI.
+    await ctx.store.emit({type:'run.frozen',at,runId,nodes});
+    const get=()=>ctx.app.inject('/api/runs/'+runId+'/supervisor');
+    expect((await get()).json().adapterStatus).toBe('ready');
+    expect((await post('/api/runs/'+runId+'/messages',{text:'请检查虚构任务。'})).statusCode).toBe(200);
+    await vi.waitFor(()=>expect(ctx.store.snapshot.runs[runId]?.supervisor?.holds).toEqual({work:'fixture'}));
+    expect(paths).toEqual(['/fixture-a/chat/completions']);
+    expect((await post('/api/model-providers',{...provider,id:agentId,baseUrl:provider.baseUrl.replace('fixture-a','fixture-b')})).statusCode).toBe(200);
+    expect((await get()).json().adapterStatus).toBe('degraded');
+    expect((await post('/api/runs/'+runId+'/messages',{text:'另一个虚构测试'})).statusCode).toBe(200);
+    await vi.waitFor(()=>expect(ctx.store.eventsForRun(runId).some(e=>e.type==='orchestrator.message'&&e.text.includes('暂不可用'))).toBe(true));
+    expect(paths).toEqual(['/fixture-a/chat/completions']);
+    expect((await post('/api/runs/'+runId+'/roles/product/messages',{text:'测试'})).statusCode).toBe(409);
+  }finally{const closed=once(stub,'close');stub.close();stub.closeAllConnections();await closed;}
 });
