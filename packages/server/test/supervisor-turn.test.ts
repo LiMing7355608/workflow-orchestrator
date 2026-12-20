@@ -1,0 +1,152 @@
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { describe, expect, it, vi } from 'vitest';
+import type { NodeFacts, OrchestratorEvent, RunFacts } from '@orchestrator/core';
+import {
+  buildSupervisorContext, createSupervisorHttpInvoker, parseSupervisorProposal, runSupervisorTurn,
+  SupervisorTriggerQueue, supervisorTrigger, type SupervisorTrigger,
+} from '../src/supervisor-turn.js';
+
+const node = (id: string): NodeFacts => ({
+  id, type:'implement', title:'task', description:'description', dependsOn:[], files:[], attempts:0, maxAttempts:3,
+});
+
+const run = (nodes: NodeFacts[] = [node('task')]): RunFacts => ({
+  id:'run-id', title:'title', summary:'summary', goal:'Goal', workspaceRoot:'/PRIVATE_ROOT',
+  specVersion:'v1.0', stage:'execute', createdAt:'2026-12-21T00:00:00Z',
+  nodeOrder:nodes.map(item => item.id), nodes:Object.fromEntries(nodes.map(item => [item.id,item])),
+});
+const event = {at:'2026-12-21T00:02:00Z',runId:'run-id'} as const;
+const scope = {model:{agentId:'fixture',transport:'http-model',id:'approved-model'} as const,context:buildSupervisorContext(run(),[])};
+
+describe('supervisor proposal boundary', () => {
+  it('accepts only whitelisted commands and fields; normalizes an added review node', () => {
+    const accepted = parseSupervisorProposal(JSON.stringify({message:'需要独立复审',command:{kind:'amend',reason:'补验证',operations:[
+      {kind:'add',node:{id:'review-task', type:'review',title:'独立验证',agentId:'opencode',dependsOn:['task']}},
+    ]}}));
+    expect(accepted?.command).toMatchObject({kind:'amend',operations:[{kind:'add',node:{type:'review',maxAttempts:3,files:[]}}]});
+    for (const attempt of [
+      {kind:'confirm',deliveryVersion:1},
+      {kind:'approve',nodeId:'task'},
+      {kind:'execute',cwd:'/PRIVATE_ROOT',argv:['git','push']},
+      {kind:'hold',nodeIds:['task'],reason:'暂缓',requestId:'pretend-host'},
+      {kind:'rescue',nodeId:'task',reason:'重试一次',override:true},
+      {kind:'amend',reason:'改动',operations:[{kind:'update',nodeId:'task',patch:{startedAt:'pretend'}}]},
+      {kind:'amend',reason:'改动',operations:[{kind:'add',node:{id:'fake',type:'route',action:'merge',title:'分支',agentId:'opencode'}}]},
+    ]) expect(parseSupervisorProposal(JSON.stringify({message:'ok',command:attempt}))).toBeUndefined();
+    expect(parseSupervisorProposal('foobar {"message":"one"}')).toBeUndefined();
+    expect(parseSupervisorProposal('{"message":"one"} {"message":"two"}')).toBeUndefined();
+    expect(parseSupervisorProposal(JSON.stringify({message:'ok',commands:[]}))).toBeUndefined();
+    expect(parseSupervisorProposal(' '.repeat(12_001))).toBeUndefined();
+  });
+
+  it('projects only confirmed, same-run, bounded public history, not tool evidence or paths', () => {
+    const startedAt = '2026-12-21T00:01:00Z', finishedAt = '2026-12-21T00:03:00Z';
+    const subject = run([{...node('task'),startedAt,finishedAt},...Array.from({length:100},(_,n) => ({
+      ...node('node-'+n), title:'a'.repeat(800), description:'b'.repeat(2_000), dependsOn:['long-dependency'.repeat(5)],
+    }))]);
+    const rows: OrchestratorEvent[] = [
+      {...event,runId:'other',type:'orchestrator.message',role:'user',text:'OTHER_RUN_SECRET'},
+      {...event,type:'orchestrator.message',role:'user',text:'api_key=MY_PRIVATE_KEY 自己的消息 /PRIVATE_ROOT/src'},
+      {...event,type:'agent.output',agentId:'test',nodeId:'task',kind:'tool',chunk:'TOOL_EVIDENCE_SECRET'},
+      {...event,type:'agent.session',agentId:'test',nodeId:'task',sessionId:'NATIVE_SESSION_SECRET'},
+      {...event,type:'agent.output',agentId:'test',nodeId:'task',kind:'result',chunk:'已验证的公开结果'},
+      {...event,type:'agent.output',agentId:'test',nodeId:'node-1',kind:'result',chunk:'UNSETTLED_OUTPUT'},
+      {...event,at:subject.createdAt,type:'agent.output',agentId:'test',nodeId:'task',kind:'result',chunk:'OLD_ATTEMPT'},
+    ];
+    const ctx = buildSupervisorContext(subject, rows);
+    expect(ctx.document.length).toBeLessThanOrEqual(24_000);
+    expect(JSON.parse(ctx.document)).toMatchObject({totalNodes:101});
+    expect(ctx.document).toContain('自己的消息');
+    expect(ctx.document).toContain('已验证的公开结果');
+    for (const secret of ['PRIVATE_ROOT','OTHER_RUN_SECRET','MY_PRIVATE_KEY','TOOL_EVIDENCE_SECRET','NATIVE_SESSION_SECRET','UNSETTLED_OUTPUT','OLD_ATTEMPT']) {
+      expect(ctx.document).not.toContain(secret);
+    }
+  });
+});
+
+describe('read-only transport', () => {
+  it('sends a tool-free HTTP completion; unsupported OpenCode never reaches any adapter', async () => {
+    const requests: Record<string,unknown>[] = [];
+    const server = createServer(async (req,res) => {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      requests.push(body);
+      res.setHeader('Content-Type','application/json');
+      res.end(JSON.stringify({choices:[{
+        finish_reason:'stop',message:{content:JSON.stringify({message:'处理阻塞',command:{kind:'hold',nodeIds:['task'],reason:'暂缓'}})},
+      }]}));
+    });
+    server.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('loopback fixture unavailable');
+    const provider = {id:'fixture',label:'Fixture',protocol:'openai' as const,baseUrl:'http://127.0.0.1:'+address.port+'/v1',
+      streaming:false,model:'stored-default-not-selected'};
+    const providers = {get:vi.fn(() => provider),resolveProvider:vi.fn(async () => provider)};
+    const invoke = createSupervisorHttpInvoker(providers);
+    try {
+      expect(await runSupervisorTurn({...scope,model:{agentId:'opencode',id:'opencode-go/fixture',transport:'cli'},invoke}))
+        .toEqual({status:'degraded',reason:'unsupported_adapter'});
+      expect(providers.get).not.toHaveBeenCalled();
+      expect(requests).toHaveLength(0);
+      expect(await runSupervisorTurn({...scope,invoke})).toMatchObject({status:'ready',command:{kind:'hold',nodeIds:['task']}});
+      expect(requests[0]).toMatchObject({model:'approved-model',stream:false});
+      expect(requests[0]).not.toHaveProperty('tools');
+      expect(requests[0]).not.toHaveProperty('tool_choice');
+      expect(JSON.stringify(requests)).not.toContain('PRIVATE_ROOT');
+      expect(await runSupervisorTurn({...scope,signal:AbortSignal.abort(),invoke})).toEqual({status:'degraded',reason:'cancelled'});
+      expect(requests).toHaveLength(1);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+  });
+
+  it('returns degraded instead of throwing when the model backend is unavailable', async () => {
+    const invoke = createSupervisorHttpInvoker({get:() => undefined,resolveProvider:async () => undefined});
+    expect(await runSupervisorTurn({...scope,invoke})).toEqual({status:'degraded',reason:'unavailable'});
+  });
+});
+
+describe('durable event wake selection', () => {
+  const trigger = (key:string,kind:SupervisorTrigger['kind']='blocked'):SupervisorTrigger => ({runId:'run-id',key,kind});
+  const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+
+  it('wakes for explicit messages, blockers and versioned delivery, not ordinary rework or completion', () => {
+    expect(supervisorTrigger({...event,type:'orchestrator.message',role:'user',text:'check'})).toMatchObject({kind:'user_message'});
+    expect(supervisorTrigger({...event,type:'orchestrator.message',role:'orchestrator',text:'sent'})).toBeUndefined();
+    expect(supervisorTrigger({...event,type:'review.verdict',nodeId:'review',verdict:'changes_requested',rework:{nodeId:'task'}})).toBeUndefined();
+    expect(supervisorTrigger({...event,type:'node.completed',nodeId:'task'})).toBeUndefined();
+    expect(supervisorTrigger({...event,type:'node.failed',nodeId:'task',reason:'failed'})).toMatchObject({kind:'blocked',nodeId:'task'});
+    expect(supervisorTrigger({...event,type:'supervisor.delivery.ready',deliveryVersion:2,graphVersion:9}))
+      .toMatchObject({kind:'awaiting_confirmation',key:'delivery:2:9'});
+  });
+
+  it('runs independently, coalesces bursts and never lets a failed wake hold the next one', async () => {
+    const queue = new SupervisorTriggerQueue();
+    let release!: () => void;
+    const gated = new Promise<void>(resolve => {release=resolve;});
+    const work = vi.fn(async (item:SupervisorTrigger) => {
+      if (item.key === 'a') {
+        await gated;
+        throw new Error('offline');
+      }
+    });
+    expect(queue.enqueue(trigger('a'),work)).toBe(true);
+    expect(queue.enqueue(trigger('a'),work)).toBe(false);
+    expect(work).not.toHaveBeenCalled();
+    await flush();
+    queue.enqueue(trigger('b'),work);
+    queue.enqueue(trigger('user','user_message'),work);
+    queue.enqueue(trigger('c'),work);
+    release();
+    await flush();
+    expect(work.mock.calls.map(([item]) => item.key)).toEqual(['a','user']);
+    queue.enqueue(trigger('cancelled'),work);
+    queue.cancel('run-id');
+    await flush();
+    expect(work).toHaveBeenCalledTimes(2);
+  });
+});
