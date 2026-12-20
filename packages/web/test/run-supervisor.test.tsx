@@ -22,6 +22,7 @@ describe('supervised run UI',()=>{
     for (const patch of [{attempts:1},{startedAt:run.updatedAt},{interruptedAt:run.updatedAt},{status:'running'}] as const)
       expect(canEditTask({...node,...patch})).toBe(false);
     expect(render()).toContain('等待用户澄清');
+    expect(render(run,{...state,adapterStatus:'degraded',degradedReason:'只读限制不可用'})).toContain('只读限制不可用');
     expect(render()).toContain('解除选中节点的暂缓');
     expect(render({...run,status:'paused'})).toMatch(/<fieldset disabled/);
     expect(render(run,state,true)).toMatch(/<fieldset disabled/);

@@ -65,8 +65,8 @@ export function SupervisorControls({run,state,stale=false,onChanged}:{
   async function submit(command:SupervisorCommand) {
     if (lock.current||writesOff) return false;
     lock.current=true;setBusy(true);setError('');setNote('');
-    intent.current=intentKey(intent.current,[run.id,base.graph,command]);
     try{
+      intent.current=intentKey(intent.current,[run.id,base.graph,command]);
       const receipt=await sendSupervisor(run.id,intent.current.id,base.graph,command);
       if(receipt.ok!==true || receipt.requestId!==intent.current.id || !Number.isSafeInteger(receipt.graphVersion))throw new Error('未获得有效操作回执，请刷新核对。');
       setNote('服务器已记录「'+commandLabel[command.kind]+'」，图版本 '+receipt.graphVersion+'。');
@@ -81,6 +81,7 @@ export function SupervisorControls({run,state,stale=false,onChanged}:{
       <p className="mt-1 text-xs text-muted">当前图 v{state.graphVersion}{state.deliveryVersion && ' · 交付 v'+state.deliveryVersion} · {held.size} 个暂缓节点</p>
       <p className="mt-1 text-xs text-muted">PM 可查看本轮公开结果并提出受控改图，不能直接修改项目、执行项目命令、代替你审批或确认完成。</p>
       {run.status==='paused'&&<p role="status" className="mt-2 text-xs text-warning">新派发与改图已暂停。{run.nodes.some(n=>n.status==='running')?'仍有执行尝试正在退出，请核对节点记录。':'请检查各节点的中断与待处置产物。'}只有你点击「继续」才会恢复派发。</p>}
+      {state.adapterStatus==='degraded'&&<p role="status" className="mt-2 text-xs text-warning">PM 监督暂不可用：{state.degradedReason||'当前 PM 不可用，已确认的图继续运行。'} 暂缓不会自动解除，你仍可核对后直接调整。</p>}
       {run.recoveryIssue&&<p role="alert" className="mt-2 text-xs text-warning">运行记录待恢复核验；不允许写操作。</p>}
     </div>
     {stale&&<p role="alert" className="text-xs text-warning">当前显示的是上次读取的记录，已暂停写操作。<Button size="sm" variant="link" onClick={onChanged}>重新读取</Button></p>}

@@ -817,6 +817,9 @@ export function NewRunPage() {
                 onChange={e => setSupervisorEnabled(e.target.checked)} />
               <span><strong>启用运行监督</strong><span className="block text-muted">沿用下方所选 PM 和模型协调本轮；开工与最终确认由你决定。关闭后按原流程执行。</span></span>
             </label>
+            {supervisorEnabled && planner && planner.transport !== 'http-model' && <p className="mb-3 text-xs text-warning">
+              此 PM 接入可规划，但不支持受限的运行中监督。如需 PM 在线协调，请在下方选择只读模型 API 接入；实现与审查仍可用本地 CLI。
+            </p>}
             <details className="new-run-disclosure new-run-planner" data-new-run-models="">
               <summary title="调整 PM 编排器" data-run-assignment="编排器">
                 <AgentAvatar agentId={planner?.id} src={planner?.logo} label={plannerLabel} className="new-run-avatar" />
