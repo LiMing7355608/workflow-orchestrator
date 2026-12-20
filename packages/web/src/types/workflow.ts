@@ -252,6 +252,8 @@ export interface DispatchPreview {
 }
 
 export interface WorkflowRunDetail extends WorkflowRunSummary {
+  supervisorEnabled?: boolean;
+  supervisorAwaitingConfirmation?: boolean;
   modelGrants?: import('./agent').ModelGrants;
   meetingTeam?: MeetingTeamRole[];
   sourceMeetingId?: string;

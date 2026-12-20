@@ -24,7 +24,7 @@ export class HttpOperationError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
-async function operation<T>(path: string, method: 'GET' | 'POST' | 'DELETE', body?: unknown): Promise<T> {
+export async function operation<T>(path: string, method: 'GET' | 'POST' | 'DELETE', body?: unknown): Promise<T> {
   const response = await fetch(API_BASE + path, {
     method,
     headers: {
@@ -365,6 +365,7 @@ export async function saveWorkflowTemplate(runId: string, name: string): Promise
 }
 
 export interface CreateRunInput {
+  supervisorEnabled?: boolean;
   modelGrants?: import('../types/agent').ModelGrants;
   artifactGate?: import('../types/workflow').ArtifactGate;
   artifactExpectation?: import('../types/workflow').ArtifactExpectation;

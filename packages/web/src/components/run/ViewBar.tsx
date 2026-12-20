@@ -1,5 +1,5 @@
 import { Activity, GitFork, ListTree, MessageSquare, PanelRightOpen, PanelsTopLeft, ScrollText } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 import { nodeTypeMeta } from '../../lib/workflow-meta';
 import { availableViews, nextView, runViews, type RunView } from './run-navigation';
@@ -14,6 +14,7 @@ const meta = {
 };
 
 interface ViewBarProps {
+  supervisorControl?: ReactNode;
   value: RunView;
   onChange: (value: RunView) => void;
   nodeCount: number;
@@ -25,7 +26,7 @@ interface ViewBarProps {
   contextOpen: boolean;
 }
 
-export function ViewBar({ value, onChange, nodeCount, eventCount, onOpenDialogue, onOpenContext, contextOpen, planning = false, draft = false }: ViewBarProps) {
+export function ViewBar({ supervisorControl, value, onChange, nodeCount, eventCount, onOpenDialogue, onOpenContext, contextOpen, planning = false, draft = false }: ViewBarProps) {
   const buttons = useRef<Partial<Record<RunView, HTMLButtonElement | null>>>({});
   const [focused, setFocused] = useState<RunView | null>(null);
   const allowed = availableViews(planning, draft);
@@ -67,6 +68,7 @@ export function ViewBar({ value, onChange, nodeCount, eventCount, onOpenDialogue
       </div>}
     </div>
     <div className="run-view-actions" role="group" aria-label="运行操作">
+      {supervisorControl}
       <button type="button" className="run-view-dialogue" aria-label="PM 对话" title="PM 对话" aria-haspopup="dialog" onClick={onOpenDialogue}>
         <MessageSquare aria-hidden="true" size={15} strokeWidth={1.7} /><span>PM 对话</span>
       </button>

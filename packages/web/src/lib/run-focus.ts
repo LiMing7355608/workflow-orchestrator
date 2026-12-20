@@ -3,11 +3,11 @@ import { latestFailedNode } from './failure-location';
 
 type Cue = {
   title: string; detail: string; link: string;
-  target: 'node' | 'plan' | 'events' | 'monitor'; nodeId?: string;
+  target: 'node' | 'plan' | 'events' | 'monitor' | 'supervisor'; nodeId?: string;
   tone: 'normal' | 'warning' | 'danger' | 'done';
 };
 
-export function runCue(run: Pick<WorkflowRunDetail, 'status' | 'nodes' | 'planDraft' | 'planFailure' | 'recoveryIssue'>): Cue {
+export function runCue(run: Pick<WorkflowRunDetail, 'status' | 'nodes' | 'planDraft' | 'planFailure' | 'recoveryIssue' | 'supervisorAwaitingConfirmation'>): Cue {
   const { nodes, status } = run;
   if (run.recoveryIssue) {
     if (run.recoveryIssue.kind === 'inconsistent-completion') {
@@ -22,6 +22,7 @@ export function runCue(run: Pick<WorkflowRunDetail, 'status' | 'nodes' | 'planDr
   const paused = status === 'paused';
   if (paused) return { title: '运行已暂停', detail: '先看停止前的记录；需要恢复时使用顶部的「继续」。', link: '看停止记录', target: 'events', tone: 'warning' };
   if (status === 'completed') return { title: '运行已结束', detail: '运行结束不代表所有验收均已实测。', link: '查看交付', target: 'plan', tone: 'done' };
+  if (run.supervisorAwaitingConfirmation && status === 'waiting_for_boss') return { title:'待确认完成', detail:'当前交付已就绪。你可以核对这一版，或追加任务并保留旧版。', link:'查看交付版本', target:'supervisor', tone:'warning' };
   const approval = nodes.find(n => n.status === 'waiting_approval');
   if (approval) return { title: '需要你的决定', detail: approval.title, link: '查看审批节点', target: 'node', nodeId: approval.id, tone: 'warning' };
   const failed = latestFailedNode(nodes);

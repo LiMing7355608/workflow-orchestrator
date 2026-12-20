@@ -239,7 +239,8 @@ function FrozenCases({cases}:{cases?:WorkflowRunDetail['acceptanceCases']}){
       </details>;
 }
 
-export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onCommit, acceptanceCases, meetingSource }: {
+export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onCommit, acceptanceCases, meetingSource, supervised }: {
+  supervised?: boolean;
   meetingSource?: boolean;
   acceptanceCases?:WorkflowRunDetail['acceptanceCases']; runId: string; revision: string; at: string; paused: boolean; onDiscuss: () => void; onCommit: () => void;
 }) {
@@ -294,9 +295,9 @@ export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onComm
             <p className="mt-1 text-[11px] text-muted">生成于 <time dateTime={at}>{formatDateTime(at)} · {formatClock(at)}</time>{plan && ' · ' + plan.attempts + ' 次生成尝试'}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" disabled={!plan || busy || checking || paused || editing} onClick={() => setEditing(true)}><Pencil className="size-3.5" />临时编辑</Button>
+            <Button variant="secondary" size="sm" disabled={!plan || busy || checking || paused || editing} onClick={() => setEditing(true)}><Pencil className="size-3.5" />{supervised ? '检查或编辑画布' : '临时编辑'}</Button>
             <Button variant="secondary" size="sm" disabled={saving || checking} onClick={onDiscuss}><MessageSquare className="size-3.5" />补充或要求重拆</Button>
-            <Button size="sm" disabled={!plan || busy || checking || paused || editing || blockers} onClick={() => void approve()}>{blockers ? '需修正阻断项' : busy ? '正在提交…' : openIssues ? '带待核项确认并派发' : (plan?.verification.status === 'unavailable' || plan?.verification.status === 'partial') ? '人工核对后确认并派发' : '确认草案并派发'}</Button>
+            <Button size="sm" disabled={!plan || busy || checking || paused || editing || blockers} onClick={() => void approve()}>{blockers ? '需修正阻断项' : busy ? '正在提交…' : openIssues ? (supervised ? '带待核项确认并开工' : '带待核项确认并派发') : (plan?.verification.status === 'unavailable' || plan?.verification.status === 'partial') ? (supervised ? '人工核对后开工' : '人工核对后确认并派发') : supervised ? '确认草案并开工' : '确认草案并派发'}</Button>
           </div>
         </div>
         {(error || paused) && <p role="status" className={cn('text-xs', error ? 'text-danger' : 'text-muted')}>{error || '运行已暂停，继续后可以确认草案。'}</p>}

@@ -102,7 +102,7 @@ export function RunHeader({
       result.cancelledAgents > 0
         ? {
             tone: 'amber',
-            text: `已停止，终止了 ${result.cancelledAgents} 个正在执行的 Agent`,
+            text: `已暂停新派发，已请求 ${result.cancelledAgents} 个 Agent 退出；以节点记录为准`,
           }
         : { tone: 'amber', text: '已停止，没有正在执行的 Agent 需要终止' },
     );
@@ -150,6 +150,7 @@ export function RunHeader({
           <h1 className="run-header-title" title={run.title}>{run.title}</h1>
           <RunStatusBadge
             status={run.status}
+            awaitingFinal={run.supervisorAwaitingConfirmation}
             recoveryHold={Boolean(run.recoveryIssue)}
             hasGraph={run.nodes.length > 0}
             className="shrink-0 whitespace-nowrap"

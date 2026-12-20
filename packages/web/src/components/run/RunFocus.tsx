@@ -4,8 +4,9 @@ import type { WorkflowRunDetail } from '../../types/workflow';
 
 import { RunCompletionActions } from './VersionIteration';
 
-export function RunFocus({ run, showActions, onNode, onView, onFailure }: {
+export function RunFocus({ run, showActions, onNode, onView, onFailure, onDelivery }: {
   run: WorkflowRunDetail; showActions?: boolean; onFailure?: (id?: string) => void; onNode: (id: string) => void;
+  onDelivery?: () => void;
   onView: (view: 'events' | 'plan' | 'monitor') => void;
 }) {
   const cue = runCue(run);
@@ -15,6 +16,7 @@ export function RunFocus({ run, showActions, onNode, onView, onFailure }: {
     <button type="button" className="run-focus-action" onClick={() => {
       if (cue.tone === 'danger' && onFailure && (cue.nodeId || run.status === 'failed')) { onFailure(cue.nodeId); return; }
       if (cue.target === 'node') { if (cue.nodeId) onNode(cue.nodeId); }
+      else if (cue.target === 'supervisor') onDelivery?.();
       else onView(cue.target);
     }}>{cue.link}<ArrowRight className="size-3" aria-hidden="true" /></button>
     {showActions && (run.status === 'completed' || run.iteration) && <RunCompletionActions key={run.id} run={run} />}

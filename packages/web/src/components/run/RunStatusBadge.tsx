@@ -14,6 +14,7 @@ const statusMap: Record<RunStatus, { label: string; tone: BadgeTone }> = {
 interface RunStatusBadgeProps {
   status: RunStatus;
   recoveryHold?: boolean;
+  awaitingFinal?: boolean;
   /**
    * 已经拆出图了没有。
    *
@@ -32,9 +33,11 @@ export function RunStatusBadge({
   status,
   hasGraph,
   recoveryHold,
+  awaitingFinal,
   className,
 }: RunStatusBadgeProps) {
   if (recoveryHold) return <Badge tone="amber" dot className={className}>恢复待核验</Badge>;
+  if (status === 'waiting_for_boss' && awaitingFinal) return <Badge tone="coral" dot className={className}>待确认完成</Badge>;
   const item = statusMap[status];
   const label =
     status === 'failed' ? (hasGraph ? '执行受阻' : '拆解失败') : item.label;

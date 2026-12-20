@@ -42,6 +42,7 @@ import { NodeDispatchCard } from './NodeDispatchCard';
 import { NodeHandoffCard } from './NodeHandoffCard';
 import { NodeArtifactEvidence } from './NodeArtifactEvidence';
 import { observedActivity, runtimeHint } from './observed-activity';
+import { AttemptInstructions } from './AttemptInstructions';
 import { NodeTimeline } from './NodeTimeline';
 import { NodeSubDAG } from './NodeSubDAG';
 import { NodeRetryPreviewButton, NodeRetryReceiptHistory } from './NodeRetryPreview';
@@ -383,6 +384,8 @@ function PanelSurface({
               </div>
             </details>
 
+            {run.supervisorEnabled && (node.type === 'implement' || node.type === 'review') &&
+              <AttemptInstructions key={scope} node={node} run={run} onDiscuss={onDiscuss} />}
             <TaskDiscussion key={scope} run={run} node={node} onDiscuss={onDiscuss} />
             <NodeSubDAG node={node} run={run} onSelectNode={onSelectNode} />
           </div>
