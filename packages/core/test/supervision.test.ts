@@ -87,6 +87,22 @@ describe('run-scoped durable supervisor',()=>{
     expect(reduce(conflict,rescue)).toBe(conflict);
     const paused=replay([start(base),{type:'run.paused',runId,at}]);expect(reduce(paused,rescue)).toBe(paused);
   });
+  it('rescues with extra instructions and a permitted replacement; never resumes the previous client',()=>{
+    const base=makeRun([node('job',{type:'implement',description:'Original contract',agentId:'old',modelSlot:'I1',
+      startedAt:at,failureReason:'client offline',nativeSessionId:'old-private',nativeSessionAgentId:'old',lastResumeSessionId:'old-private'})]);
+    base.modelGrants={implement:[{agentId:'old',model:'a'},{agentId:'new',model:'b'}],review:[]};
+    const original=replay([start(base)]);
+    const rescue=(agentId:string,modelSlot:string)=>command('rescue',1,['job'],{rescueNodeId:'job',
+      rescueUpdate:{agentId,modelSlot,instructions:'Reuse the original acceptance checks.'}},{actor:'pm'});
+    expect(reduce(original,rescue('new','I1'))).toBe(original);
+    expect(reduce(original,rescue('outside','I2'))).toBe(original);
+    const event=rescue('new','I2'),next=reduce(original,event),job=next.runs[runId]!.nodes.job!;
+    expect(job).toMatchObject({agentId:'new',modelSlot:'I2',attempts:1,sessionStartAttempt:1});
+    expect(job.description).toContain('Original contract');expect(job.description).toContain(event.rescueUpdate!.instructions);
+    expect(job.nativeSessionId).toBeUndefined();expect(job.lastResumeSessionId).toBeUndefined();
+    expect(original.runs[runId]!.nodes.job!.nativeSessionId).toBe('old-private');
+    expect(replay([start(base),event,event])).toEqual(next);
+  });
   it('preserves automatic completion for old journals and explicitly disabled runs',()=>{
     const old=makeRun([node('x',{finishedAt:at})]); delete old.supervisor;
     const settled=runSettlementEvent(old,at)!;

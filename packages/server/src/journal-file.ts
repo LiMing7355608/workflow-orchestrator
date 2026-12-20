@@ -68,6 +68,10 @@ const replayNode = z.object({
   id: z.string().min(1), dependsOn: z.array(z.string()), files: z.array(z.string()),
 });
 const revisionNumber = z.number().int().positive();
+const rescueUpdate = z.object({
+  instructions:z.string().trim().min(1).max(8000).optional(),agentId:z.string().trim().min(1).max(128).optional(),
+  modelSlot:z.string().trim().min(1).max(128).optional(),
+}).strict().refine(v=>Object.keys(v).length>0);
 const supervisorReceipt = z.object({
   actor:z.enum(['user','pm']),requestId:z.string().min(1),fingerprint:z.string().min(1),
   kind:z.enum(['hold','release','amend','rescue','extend','confirm']),
@@ -111,7 +115,8 @@ function hasReplayPayload(event: OrchestratorEvent): boolean {
       return revisionNumber.safeParse(event.expectedGraphVersion).success && supervisorReceipt.safeParse(event.receipt).success &&
         (event.changes === undefined || changes.safeParse(event.changes).success) &&
         (event.holds === undefined || z.record(z.string().nullable()).safeParse(event.holds).success) &&
-        (event.rescueNodeId === undefined || typeof event.rescueNodeId === 'string');
+        (event.rescueNodeId === undefined || typeof event.rescueNodeId === 'string') &&
+        (event.rescueUpdate === undefined || (event.receipt.kind === 'rescue' && rescueUpdate.safeParse(event.rescueUpdate).success));
     case 'attempt.instruction':
       return ['nodeId','attemptId','requestId','fingerprint'].every(k=>typeof event[k as keyof typeof event]==='string') &&
         ['user','supervisor'].includes(event.actor) && ['pending','acknowledged','unconfirmed','unsupported','expired'].includes(event.status);

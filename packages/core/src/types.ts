@@ -246,6 +246,8 @@ export interface ModelGrants { implement: ModelGrant[]; review: ModelGrant[] }
 export interface NodeFacts {
   /** A reset clears startedAt; supervised edits still cannot change past assignments. */
   everStarted?: true;
+  /** First attempt in a new provider session after a supervised reassignment. */
+  sessionStartAttempt?: number;
   /** Role-scoped key into the run's immutable model grant table. */
   modelSlot?: string;
   meetingRoleId?: string;

@@ -55,7 +55,9 @@ export function resolveSession(
   // 确定性派生型即使首轮也先算好 id：平台侧得先有这个会话，
   // 后面才谈得上按同一个 id 接上。首轮把它通过 newSessionArgs 钉进去。
   const plannedSessionId =
-    spec.derive === 'uuidv5' && deriveId ? deriveId(runId, facts.id) : undefined;
+    spec.derive === 'uuidv5' && deriveId ? deriveId(
+      facts.sessionStartAttempt === undefined ? runId : runId + '\0supervisor-reassignment:' + facts.sessionStartAttempt,
+      facts.id) : undefined;
 
   /**
    * 「首轮不续」这条只对 `uuidv5` 成立。
@@ -70,7 +72,7 @@ export function resolveSession(
    * 它答得出来，但那是 dsh 自己的 profile 复用了会话，不是我们在续跑；换成两个
    * 不同节点就会互相串话。
    */
-  if (facts.attempts === 0 && spec.derive === 'uuidv5') {
+  if (facts.attempts === (facts.sessionStartAttempt ?? 0) && spec.derive === 'uuidv5') {
     // 首次执行没有上一轮上下文，把续跑参数传进去只会换来一句「会话不存在」
     return { resumable: false, reason: '首次执行', plannedSessionId };
   }
