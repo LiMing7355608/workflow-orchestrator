@@ -324,6 +324,9 @@ export class AgentActivity {
               onCallStart?.(interval.id);
               const result = await transport.run({
                 ...(agent ? withReasoning(agent, monitored, interval.reasoning?.level) : monitored),
+                ...(actualNode && onCallStart && !input.dialogueNodeId &&
+                  (details.role === 'implement' || details.role === 'review')
+                  ? {instructionAttemptId: interval.id} : {}),
                 onUsage: report => {
                   if (!accepting) return;
                   if (ledger && (parts.has(report.key) || parts.size < 10_000)) parts.set(report.key,report);
