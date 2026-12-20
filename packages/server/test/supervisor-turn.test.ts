@@ -47,7 +47,7 @@ describe('supervisor proposal boundary', () => {
     expect(parseSupervisorProposal(' '.repeat(12_001))).toBeUndefined();
   });
 
-  it('projects only confirmed, same-run, bounded public history, not tool evidence or paths', () => {
+  it('projects bounded same-run decisions, not raw executor results, tool evidence or paths', () => {
     const startedAt = '2026-12-21T00:01:00Z', finishedAt = '2026-12-21T00:03:00Z';
     const subject = run([{...node('task'),startedAt,finishedAt},...Array.from({length:100},(_,n) => ({
       ...node('node-'+n), title:'a'.repeat(800), description:'b'.repeat(2_000), dependsOn:['long-dependency'.repeat(5)],
@@ -65,7 +65,7 @@ describe('supervisor proposal boundary', () => {
     expect(ctx.document.length).toBeLessThanOrEqual(24_000);
     expect(JSON.parse(ctx.document)).toMatchObject({totalNodes:101});
     expect(ctx.document).toContain('自己的消息');
-    expect(ctx.document).toContain('已验证的公开结果');
+    expect(ctx.document).not.toContain('已验证的公开结果');
     for (const secret of ['PRIVATE_ROOT','OTHER_RUN_SECRET','MY_PRIVATE_KEY','TOOL_EVIDENCE_SECRET','NATIVE_SESSION_SECRET','UNSETTLED_OUTPUT','OLD_ATTEMPT']) {
       expect(ctx.document).not.toContain(secret);
     }
