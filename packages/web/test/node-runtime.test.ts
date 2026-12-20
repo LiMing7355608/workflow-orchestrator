@@ -10,6 +10,18 @@ describe('node live indicator', () => {
     expect(observedActivity(node,[event('05','CLI 已有输出；此接口仅在结束时提供可展示的结果。'), quiet])).toBe('waiting');
     expect(observedActivity(node,[event('04','real output','text'), quiet])).toBe('active');
   });
+  it('separates the T8 transcript, delayed receipt, and authoritative node settlement', () => {
+    const text = event('02', 'BLACKBOARD: ready\nVERDICT: 已完成', 'text');
+    const result = event('04', text.message, 'result');
+    expect(observedActivity(node,[text])).toBe('active');
+    expect(observedActivity(node,[quiet,text])).toBe('awaiting-receipt'); // snapshot can be newest-first
+    expect(observedActivity(node,[text,quiet,result])).toBe('settling');
+    expect(observedActivity({...node,status:'completed'},[text,quiet,result])).toBe('inactive');
+    expect(observedActivity({...node,status:'failed'},[text,quiet,result])).toBe('inactive');
+    expect(observedActivity(node,[text,quiet,event('05','a tool is still working','tool')])).toBe('active');
+    expect(observedActivity(node,[{...text,nodeId:'other'},quiet])).toBe('quiet');
+    expect(observedActivity(node,[text, {...quiet,at:'02',kind:undefined,lifecycle:'node.started'},quiet])).toBe('quiet');
+  });
   it('uses the typed runtime phase independent of display language', () => {
     expect(observedActivity(node, [{ ...event('04', 'localized status'), processPhase: 'cli_quiet' }])).toBe('quiet');
     expect(observedActivity(node, [{ ...quiet, nodeId: undefined }])).toBe('active');

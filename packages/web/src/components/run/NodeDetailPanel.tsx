@@ -41,6 +41,7 @@ import { ReadableReply } from '../ui/ReadableReply';
 import { NodeDispatchCard } from './NodeDispatchCard';
 import { NodeHandoffCard } from './NodeHandoffCard';
 import { NodeArtifactEvidence } from './NodeArtifactEvidence';
+import { observedActivity, runtimeHint } from './observed-activity';
 import { NodeTimeline } from './NodeTimeline';
 import { NodeSubDAG } from './NodeSubDAG';
 import { NodeRetryPreviewButton, NodeRetryReceiptHistory } from './NodeRetryPreview';
@@ -217,6 +218,7 @@ function PanelSurface({
     () => run.events.filter((event) => event.nodeId === node.id),
     [run.events, node.id],
   );
+  const runtime = useMemo(() => observedActivity(node, nodeEvents), [node, nodeEvents]);
 
   return (
     <div className="run-modal-layer fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5">
@@ -261,7 +263,7 @@ function PanelSurface({
             </span>
             <span className="text-[11px] text-muted">{typeMeta.label}节点</span>
             <Badge tone={statusMeta.tone} dot>
-              {statusMeta.label}
+              {runtimeHint(runtime)?.badge ?? statusMeta.label}
             </Badge>
             {node.failureReason ? (
               <span title={node.failureReason} className="min-w-0 truncate text-[11px] text-danger">

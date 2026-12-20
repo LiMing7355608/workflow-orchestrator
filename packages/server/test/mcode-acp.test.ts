@@ -14,7 +14,7 @@ const levels = (id: string) => ({ id: 'effort', name: 'Effort', category: 'thoug
 
 // A stdio peer, never a provider account. Outputs are only possible if the
 // prompt arrived AFTER the exact requested model was selected in this session.
-function peer(mode: 'legacy' | 'modern' | 'mismatch' | 'empty-result' | 'resume' | 'resume-rejected' | 'effort-change' | 'effort-loses-model') {
+function peer(mode: 'legacy' | 'modern' | 'mismatch' | 'empty-result' | 'resume' | 'resume-rejected' | 'effort-change' | 'effort-loses-model' | 'delayed-success' | 'delayed-failure') {
   const script = `
     const send = body => console.log(JSON.stringify({jsonrpc:'2.0', ...body}));
     if (JSON.stringify(process.argv.slice(1)) !== '["acp"]') process.exit(1);
@@ -47,6 +47,9 @@ function peer(mode: 'legacy' | 'modern' | 'mismatch' | 'empty-result' | 'resume'
       }
       if (method === 'session/prompt' && picked === target) {
         send({method:'session/update',params:{sessionId:'fixture',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'fixture result'}}}});
+        if (mode.startsWith('delayed-')) return setTimeout(() => send({id,result:{
+          stopReason: mode === 'delayed-success' ? 'end_turn' : 'max_tokens'
+        }}),1000);
         return send({id,result:{stopReason:'end_turn'}});
       }
       return send({id,error:{code:-32602,message:'unexpected operation'}});
@@ -134,3 +137,18 @@ it('does not invent a usable catalog from duplicates, invalid IDs or a non-liste
     expect(mcodeSessionModels(state)).toEqual({});
   }
 });
+
+it.each(['delayed-success','delayed-failure'] as const)('mcode transcript does not settle the node before its ACP receipt (%s)', async mode => {
+  peer(mode);
+  const signals: string[] = [];
+  const result = await new AcpRunner().run({ runId:'mcode-delayed', nodeId:'T8', agentId:profile.id, bin:'mcode',
+    cwd:tmpdir(), timeoutMs:650, timeoutMode:'idle', policy:'default', argv:buildAgentArgv(profile),
+    stdin:'fixture', model:target, exactModel:true, onProcessStatus:phase => signals.push(phase),
+  }, chunk => signals.push(JSON.parse(chunk).type));
+  expect(signals).toContain('text');
+  expect(signals).toContain('cli_quiet');
+  expect(signals.indexOf('cli_quiet')).toBeGreaterThan(signals.indexOf('text'));
+  expect(result.ok).toBe(mode === 'delayed-success');
+  if (result.ok) expect(signals.indexOf('final')).toBeGreaterThan(signals.indexOf('cli_quiet'));
+  else expect(signals).not.toContain('final');
+}, 10000);

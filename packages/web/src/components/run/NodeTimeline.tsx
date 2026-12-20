@@ -30,7 +30,7 @@ import { compactOutput } from '../../lib/agent-output';
 import { ToolEventRow } from './ToolEventRow';
 import { AgentReply } from './AgentReply';
 import './node-runtime.css';
-import { observedActivity } from './observed-activity';
+import { boundaryOf, observedActivity, runtimeHint } from './observed-activity';
 import { AgentChip } from '../agents/AgentChip';
 
 /**
@@ -129,27 +129,6 @@ type TimelineItem =
 /** 事件按发生时刻升序。同一毫秒内保持后端给出的相对顺序。 */
 function byTime(left: WorkflowEvent, right: WorkflowEvent): number {
   return new Date(left.at).getTime() - new Date(right.at).getTime();
-}
-
-type Boundary = 'start' | 'end' | 'artifact' | 'reset';
-
-// 新版只读结构化边界；旧服务仍有折叠后的中文系统事件。正文绝不能伪造状态。
-function boundaryOf(node: WorkflowNode, event: WorkflowEvent): Boundary | undefined {
-  if (event.kind) return;
-  switch (event.lifecycle) {
-    case 'node.started': return 'start';
-    case 'node.reset': return 'reset';
-    case 'node.artifact': return 'artifact';
-    case 'node.completed':
-    case 'node.failed':
-    case 'node.interrupted': return 'end';
-  }
-  const title = node.title;
-  if (event.message === title + ' 开始执行' || event.message === title + ' 从已发布提交恢复交付，跳过模型调用') return 'start';
-  if (event.message.startsWith(title + ' 被退回重做：')) return 'reset';
-  if (event.message === title + ' 完成' || event.message.startsWith(title + ' 失败：') ||
-      event.message.startsWith('被停止：' + title + '（')) return 'end';
-  if (event.message.startsWith(title + ' 产出 ')) return 'artifact';
 }
 
 function hasStarted(node: WorkflowNode): boolean {
@@ -704,15 +683,7 @@ export function NodeTimeline({
     const previous = new Set(prior.overlap);
     return events.filter(event => !previous.has(event.id));
   }, [events, prior]);
-  const activity = useMemo(() => {
-    // 同毫秒停止再继续，也不能让前段最后一次“静默”把当前执行标成等待。
-    let first = 0;
-    for (let index = currentEvents.length - 1; index >= 0; index--) {
-      const b = boundaryOf(node, currentEvents[index]!);
-      if (b === 'start' || b === 'reset' || b === 'end') { first = index + 1; break; }
-    }
-    return observedActivity(node, currentEvents.slice(first));
-  }, [node, currentEvents]);
+  const activity = useMemo(() => observedActivity(node, currentEvents), [node, currentEvents]);
   const running = activity === 'active';
 
   const started = hasStarted(node);
@@ -832,7 +803,7 @@ export function NodeTimeline({
             >
               <FilesEntry
                 artifact={artifact}
-                running={running}
+                running={displayNodeStatus(node) === 'running'}
                 density={density}
                 expanded={expanded[item.key] === true}
                 onToggle={() => toggle(item.key)}
@@ -844,7 +815,8 @@ export function NodeTimeline({
         if (item.kind === 'end') {
           const status = displayNodeStatus(node);
           const meta = endMeta[status];
-          const resting = activity === 'quiet' || activity === 'waiting';
+          const hint = runtimeHint(activity);
+          const resting = hint !== undefined;
           const Icon = resting ? Info : meta.icon;
           // 失败原因只在事件里有（node 事实只记「失败了」不记为什么）。
           // 被停止是同一类信息：状态说「停下了」，事件才说「为什么」。
@@ -875,7 +847,7 @@ export function NodeTimeline({
                   strokeWidth={1.8}
                 />
                 <span className={cn('shrink-0 font-medium', meta.text)}>
-                  {activity === 'quiet' ? '进程在线 · 暂无新输出' : activity === 'waiting' ? '等待 CLI 返回结果' : meta.label}
+                  {hint?.timeline ?? meta.label}
                 </span>
                 {node.durationMs ? (
                   <span className="shrink-0 tabular-nums text-passive">

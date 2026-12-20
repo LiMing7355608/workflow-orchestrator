@@ -235,12 +235,17 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
     await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     relay.processStatus('cli_quiet');
     await relay.flush();
-    await until(() => evaluate<boolean>(animation('quiet') + ' === "none"'));
+    await until(() => evaluate<boolean>(animation('awaiting-receipt') + ' === "none"'));
+    const panelLabel = (label: string) => `document.querySelector('[aria-label="关闭节点详情"]').closest('header').innerText.includes(${JSON.stringify(label)})`;
+    expect(await evaluate<boolean>(panelLabel('等待结束回执'))).toBe(true);
     const quietFacts = (await app.inject('/api/runs/' + runId + '/events')).json() as { processPhase?: string }[];
     expect(quietFacts.some(event => event.processPhase === 'cli_quiet')).toBe(true);
     relay.processStatus('cli_active');
     await relay.flush();
     await until(() => evaluate<boolean>(animation('active') + ' === "node-runtime-orbit"'));
+    relay.forward([{kind:'result',text:'客户端最终回执'}]);
+    await relay.flush();
+    await until(() => evaluate<boolean>(panelLabel('等待节点结算')));
     const checkedAt = new Date().toISOString();
     const commit = 'a'.repeat(40);
     const revision = 'da66434a-30f2-4bdc-8b3d-d6931506971e';
@@ -252,6 +257,7 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
     store.bus.publish({ type:'agent.activity', runId, at: new Date().toISOString() });
     await until(() => evaluate<boolean>('!' + tracer));
     await until(() => evaluate<boolean>('!' + arc('active')));
+    await until(() => evaluate<boolean>(panelLabel('已完成')));
     await section('交付证据');
     await until(() => evaluate<boolean>('!!document.querySelector(\'[data-artifact-verification="passed"]\')'));
     console.log('NODE_ACTIVITY_VISUAL_OK normal motion, reduced motion, quiet, resumed and completed');
