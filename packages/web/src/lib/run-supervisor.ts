@@ -19,11 +19,12 @@ export interface SupervisorDelivery {
   outputs?:Array<{nodeId:string;commit?:string;revision?:string}>;
 }
 export interface SupervisorState {
+  adapterStatus?:'ready'|'degraded'|'disabled'; degradedReason?:string;
   enabled:boolean; graphVersion:number; holds:{nodeId:string;reason:string}[];
   awaitingConfirmation:boolean; deliveryVersion?:string; deliveries:SupervisorDelivery[]; receipts?:SupervisorReceipt[];
 }
 export interface InstructionReceipt {
-  attemptId:string; requestId:string; status:'acknowledged'|'unconfirmed'|'unsupported'|'expired'; at:string;
+  actor?:'user'|'supervisor'; attemptId:string; requestId:string; status:'acknowledged'|'unconfirmed'|'unsupported'|'expired'; at:string;
 }
 export interface InstructionState {
   capability:'negotiated'|'unsupported'; active:{attemptId:string;agentId:string;ready:boolean}|null; receipts:InstructionReceipt[];
@@ -45,7 +46,8 @@ export function intentKey(last:{signature:string;id:string}|null, payload:unknow
   return last?.signature === signature ? last : {signature,id:uuid()};
 }
 export function canEditTask(node:WorkflowNode) {
-  return !node.startedAt && !node.interruptedAt && node.attempts === 0 && (node.status === 'ready' || node.status === 'pending');
+  return !node.startedAt && !node.interruptedAt && !node.finishedAt && !node.recovery && !node.delivery &&
+    !node.publishedCommit && !node.pendingPublication && !node.verifiedInputs && !node.failureReason && node.attempts === 0 && (node.status === 'ready' || node.status === 'pending');
 }
 export const listLines = (value:string) => [...new Set(value.split(/\r?\n/).map(v => v.trim()).filter(Boolean))];
 export function humanError(error:unknown) {
