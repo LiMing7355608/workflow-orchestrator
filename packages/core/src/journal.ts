@@ -1,6 +1,6 @@
 import { archivedSupervisorNode, snapshotDelivery, supervisorNodeLocked, supervisorReceipt, type SupervisorCommandEvent } from './supervision.js';
 import { grantedModel } from './model-grants.js';
-import { isRunSettled } from './scheduler.js';
+import { canCompleteCoordinationTask, isRunSettled } from './scheduler.js';
 import type {
   ApprovalStatus,
   DagAmendment,
@@ -227,6 +227,13 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
           entries.some(([id, reason]) => !known(id) || supervisorNodeLocked(run,id) ||
             (r.kind === 'hold' ? typeof reason !== 'string' || !reason.trim() : reason !== null || !Object.hasOwn(s.holds,id)))) return state;
       break;
+    case 'complete': {
+      const id = r.nodeIds[0];
+      if (!id || !onlyNodes([id]) || !r.reason?.trim() || changes.length || entries.length || e.rescueNodeId ||
+          !canCompleteCoordinationTask(run, id)) return state;
+      next = withNode(state, run.id, id, node => { node.finishedAt = e.at; });
+      break;
+    }
     case 'amend':
     case 'extend':
       if (entries.length || e.rescueNodeId || !changes.length || !onlyNodes(changes.map(c => c.nodeId)) ||
@@ -284,6 +291,7 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
       // A validated edit releases only affected nodes, not unrelated holds.
       for (const c of changes) delete holds[c.nodeId];
     }
+    if (r.kind === 'complete') delete holds[r.nodeIds[0]!];
     if (r.kind === 'confirm') updated.completedAt = e.at;
     updated.supervisor = {...s, holds, receipts:[...s.receipts,r],
       graphVersion:r.graphVersion, deliveryVersion:r.deliveryVersion,

@@ -117,6 +117,8 @@ export function deriveRunStatus(run: RunFacts): RunStatus {
   // 「在等人」也压过完成态：节点都跑完了、只剩一个人工审批卡着，那不算
   // 交付完成——它还在等一个人。
   if ((awaitingHuman || run.planDraft || run.supervisor?.awaitingConfirmation ||
+      (run.supervisor && nodes.some((node, index) => node.action === 'checkpoint' && statuses[index] === 'ready') &&
+       !nodes.some((node, index) => node.action !== 'checkpoint' && statuses[index] === 'ready')) ||
       (run.supervisor && Object.keys(run.supervisor.holds).length && !statuses.includes('ready'))) && !run.pausedAt) {
     return 'waiting_for_boss';
   }

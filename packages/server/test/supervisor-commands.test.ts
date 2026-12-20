@@ -85,6 +85,37 @@ it('requires a user-current version, preserves its snapshot and rejects stale co
   expect((await post(commands,cmd({kind:'confirm',deliveryVersion:'1'},'old-confirm',2))).json().error).toBe('wrong_stage');
   expect(next.completedAt).toBeUndefined();
 });
+it('records a PM checkpoint completion without bypassing artifact or dependency gates', async () => {
+  const checkpoint: NodeFacts = {id:'gate',type:'route',action:'checkpoint',title:'已核对范围',
+    description:'',dependsOn:[],files:[],attempts:0,maxAttempts:1};
+  const waiting = {...checkpoint,id:'wait',dependsOn:['work']};
+  await seed(base([checkpoint, waiting, task('work')]));
+  const submit = supervisorCommands({store:ctx.store,now:()=>at,catalog:ctx.getCatalog,
+    acquire:async()=>()=>{},busy:()=>false,paused:()=>false,retryEvidence:async()=>({allowed:false}),schedule:()=>{}});
+  const run = (nodeId:string) => submit(id,'pm',supervisorEnvelope.parse(cmd({kind:'complete',nodeId,reason:'已取得明确确认'},nodeId)));
+  await expect(run('work')).rejects.toMatchObject({code:'completion_blocked'});
+  await expect(run('wait')).rejects.toMatchObject({code:'completion_blocked'});
+  const receipt = await run('gate');
+  expect(receipt).toMatchObject({actor:'pm',kind:'complete',graphVersion:2,nodeIds:['gate']});
+  expect(ctx.store.snapshot.runs[id]!.nodes.gate?.finishedAt).toBe(at);
+  expect(await run('gate')).toEqual(receipt);
+  await ctx.app.close();
+  ctx = await buildApp({logPath:join(root,'logs','events.jsonl'),logger:false});
+  expect(ctx.store.recoveryIssue(id)).toBeUndefined();
+  expect(ctx.store.snapshot.runs[id]!.nodes.gate?.finishedAt).toBe(at);
+  expect((await ctx.app.inject(view)).json()).toMatchObject({graphVersion:2,receipts:[{kind:'complete',nodeIds:['gate']}]});
+});
+
+it('rejects incompatible supervised planning before creating a failed run', async () => {
+  const before = Object.keys(ctx.store.snapshot.runs);
+  const result = await post('/api/runs', {
+    title: '本轮', goal: '验证', workspaceRoot: root, plannerAgentId: 'opencode', supervisorEnabled: true,
+  });
+  expect(result.statusCode, result.body).toBe(422);
+  expect(result.json().error).toBe('unsupported_supervisor_planner');
+  expect(Object.keys(ctx.store.snapshot.runs)).toEqual(before);
+});
+
 it.each([true,false,undefined])('applies the preview/start policy to explicit creation %s without changing legacy clients',async enabled=>{
   const nodes=[task('work'),{...task('check'),type:'review',files:[],deliverables:undefined,dependsOn:['work']},
     {...task('approve'),type:'approval',files:[],deliverables:undefined,dependsOn:['check']},{...task('merge'),type:'route',action:'merge',files:[],deliverables:undefined,dependsOn:['approve']}];

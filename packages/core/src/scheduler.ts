@@ -1,6 +1,6 @@
 import { deriveNodeStatusFor } from './derive.js';
 import { selectCompatibleBatch, writeScopeConflict } from './write-scope.js';
-import { isHeld } from './supervision.js';
+import { isHeld, supervisorNodeLocked } from './supervision.js';
 import type { NodeFacts, RunFacts, OrchestratorEvent } from './types.js';
 
 /** 默认并发上限。真实值由配置控制，避免一次拉起太多 Agent 进程。 */
@@ -12,13 +12,26 @@ export function filesConflict(left: string[], right: string[]): boolean {
     { id: 'right', type: 'implement', files: right });
 }
 
-/** 当前进入就绪集合的节点：依赖全部完成、自身尚未开始。 */
+/** A PM assertion cannot create implementation, review, approval or merge evidence. */
+export function canCompleteCoordinationTask(run: RunFacts, id: string): boolean {
+  const node = Object.hasOwn(run.nodes, id) ? run.nodes[id] : undefined;
+  if (!node || supervisorNodeLocked(run, id) || node.files.length || node.deliverables?.length || node.acceptance?.length) return false;
+  const coordination = node.type === 'route' && node.action !== 'merge';
+  const noOutputTask = node.type === 'implement' && !run.requireDeliverables && !run.artifactGate;
+  if (!coordination && !noOutputTask) return false;
+  const holds = { ...run.supervisor?.holds };
+  delete holds[id];
+  const input = run.supervisor ? { ...run, supervisor: { ...run.supervisor, holds } } : run;
+  return deriveNodeStatusFor(input)(node) === 'ready';
+}
+
+/** 节点的依赖已就绪，且调度器可以自动派发。 */
 export function readyNodes(run: RunFacts): NodeFacts[] {
   const status = deriveNodeStatusFor(run);
   return run.nodeOrder
     .map((id) => run.nodes[id])
     .filter((node): node is NodeFacts => Boolean(node))
-    .filter((node) => !isHeld(run, node.id) && status(node) === 'ready');
+    .filter((node) => !isHeld(run, node.id) && (!run.supervisor || node.action !== 'checkpoint') && status(node) === 'ready');
 }
 
 /**

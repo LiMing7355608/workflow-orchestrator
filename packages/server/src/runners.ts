@@ -129,6 +129,7 @@ export class SpawnAgentRunner implements AgentRunner {
   constructor(
     private readonly registry?: ProcessRegistry,
     private readonly log: LogSink = silentLog,
+    private readonly environment?: NodeJS.ProcessEnv,
   ) {}
 
   /**
@@ -285,7 +286,7 @@ export class SpawnAgentRunner implements AgentRunner {
       const child = spawn(resolved.command, args, {
         cwd: request.cwd,
         windowsHide: true,
-        ...(trae ? { env: { ...process.env, NO_COLOR: '1', PYTHONUNBUFFERED: '1' } } : {}),
+        ...(trae ? { env: { ...process.env, NO_COLOR: '1', PYTHONUNBUFFERED: '1' } } : { env: this.environment }),
         stdio: ['pipe', 'pipe', 'pipe'],
       });
 
