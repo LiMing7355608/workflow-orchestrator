@@ -44,7 +44,8 @@ const command = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('hold'), nodeIds: deps.min(1), reason: note }).strict(),
   z.object({ kind: z.literal('release'), nodeIds: deps.min(1), reason: note }).strict(),
   z.object({ kind: z.literal('amend'), operations: z.array(operation).min(1).max(12), reason: note }).strict(),
-  z.object({ kind: z.literal('rescue'), nodeId: id, reason: note }).strict(),
+  z.object({ kind: z.literal('rescue'), nodeId: id, reason: note, instructions: note.optional(),
+    agentId: agentId.optional(), modelSlot: changes.modelSlot.optional() }).strict(),
   z.object({ kind: z.literal('instruction'), nodeId: id, attemptId, text:z.string().trim().min(1).max(4_000) }).strict(),
 ]);
 const reply = z.object({ message: note, command: command.optional() }).strict();
@@ -87,10 +88,7 @@ export interface SupervisorContext {
 export function buildSupervisorContext(run: RunFacts, events: readonly OrchestratorEvent[],
   advertised: readonly SupervisorAttempt[] = [],
 ): SupervisorContext {
-  const supervisor = (run as RunFacts & {supervisor?: {
-    graphVersion?: number; deliveryVersion?: number; awaitingConfirmation?: boolean;
-    holds?: Record<string, unknown>;
-  }}).supervisor;
+  const supervisor = run.supervisor;
   const workspaceRoot = run.workspaceRoot ?? '';
   const privatePaths = [...new Set([workspaceRoot, workspaceRoot.replaceAll(String.fromCharCode(92), '/'),
     workspaceRoot.replaceAll('/', String.fromCharCode(92))])]
@@ -209,7 +207,7 @@ const instructions = [
   '可选 command 仅有 {"kind":"hold"|"release","nodeIds":["..."],"reason":"..."}、',
   '{"kind":"amend","reason":"...","operations":[{"kind":"add","node":{...}}或{"kind":"update","nodeId":"...","patch":{...}}]}、',
   '或 {"kind":"rescue","nodeId":"...","reason":"..."}。需要给在途 Agent 补充要求时，可用 {"kind":"instruction","nodeId":"...","attemptId":"...","text":"..."}，必须从 attempts 原样选同一对 ID。不可自动中止、换人或重派在途尝试。',
-  '不要改动已开始任务、在途产物、审批、当前目标或已发布版本。未确定时只解释并请用户决定。',
+  'rescue 仅用于已经失败且允许自动补救的节点；可提供 instructions，或提出授权范围内的 agentId/modelSlot。不要改动已开始任务、在途产物、审批、当前目标或已发布版本。未确定时只解释并请用户决定。',
   'add 只可加入 implement/review，写明 id/type/title/agentId、必要的依赖和要求；update 只可提出 title/description/dependsOn/agentId/modelSlot/files/acceptance/deliverables/maxAttempts。',
   '当前运行事实 JSON:',
 ].join('\n');
@@ -254,9 +252,7 @@ export interface SupervisorTrigger {
   nodeId?: string;
 }
 
-export function supervisorTrigger(event: OrchestratorEvent | {
-  type:'supervisor.delivery.ready';runId:string;at:string;deliveryVersion:number;graphVersion:number;
-}): SupervisorTrigger | undefined {
+export function supervisorTrigger(event: OrchestratorEvent): SupervisorTrigger | undefined {
   const {runId,at} = event;
   switch (event.type) {
     case 'orchestrator.message': return event.role === 'user'
