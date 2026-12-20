@@ -291,7 +291,7 @@ export function PanelSurface({
     if (node) {
       node.scrollTop = node.scrollHeight;
     }
-  }, [run.conversation.length, pending, echo, view]);
+  }, [run.conversation.length, run.events.length, pending, echo, view]);
 
   const handleScroll = (): void => {
     const node = scrollerRef.current;

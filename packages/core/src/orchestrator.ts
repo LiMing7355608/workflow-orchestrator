@@ -1557,6 +1557,8 @@ export async function runNode(
     return { ok: false, reason: `节点不存在：${nodeId}` };
   }
 
+  if (run.supervisor && node.action === 'checkpoint') return {ok:false, reason:'协调节点需通过 PM 完成命令确认。'};
+
   if (node.startedAt !== undefined && node.finishedAt === undefined) {
     return { ok: false, reason: '该节点正在执行，等这一次结束再来' };
   }
