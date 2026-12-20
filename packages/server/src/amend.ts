@@ -151,7 +151,7 @@ function sameList(left: string[], right: string[]): boolean {
  * 只有 `run` 里存在并且确实开始过的节点才算「锁定」；新加进来的节点天然
  * 不在事实里，因此永远可改——这正是「把消息模块拆成两个节点」需要的那种自由。
  */
-export function diffDag(current: Dag, next: Dag, run: RunFacts): AmendmentPlan {
+export function diffDag(current: Dag, next: Dag, run: RunFacts, options: {supervisedAssignment?:boolean} = {}): AmendmentPlan {
   const applied: DagAmendment[] = [];
   const rejected: RejectedAmendment[] = [];
 
@@ -197,7 +197,7 @@ export function diffDag(current: Dag, next: Dag, run: RunFacts): AmendmentPlan {
       rejected.push({ nodeId: node.id, reason: '已确认节点的会议角色不可变更。请保留原分工或新增节点。' });
       continue;
     }
-    if (run.modelGrants && (node.modelSlot !== before.modelSlot || node.agentId !== before.agentId)) {
+    if (run.modelGrants && !options.supervisedAssignment && (node.modelSlot !== before.modelSlot || node.agentId !== before.agentId)) {
       rejected.push({ nodeId: node.id, reason: '已确认节点的模型席位不可变更。请新建节点并从本次授权列表中选择。' });
       continue;
     }
@@ -223,6 +223,8 @@ export function diffDag(current: Dag, next: Dag, run: RunFacts): AmendmentPlan {
     }
 
     const fields: Array<{ field: string; from?: string; to?: string }> = [];
+    if (options.supervisedAssignment && run.modelGrants && node.modelSlot!==before.modelSlot)
+      fields.push({field:'modelSlot',from:before.modelSlot,to:node.modelSlot});
     for (const field of AMENDABLE_FIELDS) {
       if (field === 'agentId') {
         if (before.agentId !== node.agentId) {
@@ -292,6 +294,7 @@ export function diffDag(current: Dag, next: Dag, run: RunFacts): AmendmentPlan {
     // 只把白名单字段的新值带进事件：`node` 里其余字段取自当前图，
     // 免得一条「改标题」的改动顺手把别的字段也覆盖成本轮 Agent 的想象。
     const merged: DagNode = { ...before };
+    if (options.supervisedAssignment && run.modelGrants) merged.modelSlot=node.modelSlot;
     for (const change of fields) {
       if (!amendable.has(change.field)) {
         continue;
