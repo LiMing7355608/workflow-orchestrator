@@ -1,4 +1,5 @@
 import { archivedSupervisorNode, snapshotDelivery, supervisorNodeLocked, supervisorReceipt, type SupervisorCommandEvent } from './supervision.js';
+import { grantedModel } from './model-grants.js';
 import { isRunSettled } from './scheduler.js';
 import type {
   ApprovalStatus,
@@ -205,6 +206,10 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
       !Array.isArray(r.nodeIds) || supervisorReceipt(run,r.actor,r.requestId) ||
       e.expectedGraphVersion !== s.graphVersion || r.graphVersion !== s.graphVersion + 1 ||
       r.deliveryVersion !== s.deliveryVersion + (r.kind === 'extend' ? 1 : 0)) return state;
+  const u = e.rescueUpdate;
+  if (u !== undefined && (r.kind !== 'rescue' || !u || typeof u !== 'object' || !Object.keys(u).length ||
+      Object.entries(u).some(([k,v]) => !['instructions','agentId','modelSlot'].includes(k) ||
+        typeof v !== 'string' || !v.trim() || v.length > (k === 'instructions' ? 8000 : 128)))) return state;
   const deliveryOp = r.kind === 'confirm' || r.kind === 'extend';
   if (s.awaitingConfirmation !== deliveryOp || (deliveryOp && (r.actor !== 'user' ||
       s.deliveries.at(-1)?.version !== s.deliveryVersion || !isRunSettled(run) ||
@@ -241,7 +246,26 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
           n.delivery || n.recovery || n.publication || n.publishedCommit || n.mergeReceipt ||
           (n.artifactBytes ?? 0) > 0 || n.artifactFiles?.length ||
           downstreamIds(run,id).some(d => supervisorNodeLocked(run,d))) return state;
+      if (u) {
+        if (n.type !== 'implement' && n.type !== 'review') return state;
+        if (u.agentId || u.modelSlot) {
+          const effective = {...n,agentId:u.agentId ?? n.agentId,modelSlot:u.modelSlot ?? n.modelSlot};
+          if (run.modelGrants ? !grantedModel(run.modelGrants,effective) : u.modelSlot !== undefined) return state;
+        }
+      }
       next = resetNodeState(state,run.id,id);
+      if (u) next = withNode(next,run.id,id,node=>{
+        const assignmentChanged = (u.agentId !== undefined && u.agentId !== node.agentId) ||
+          (u.modelSlot !== undefined && u.modelSlot !== node.modelSlot);
+        // Preserve the original task instead of replacing its acceptance contract.
+        if (u.instructions) node.description += '\n\n补救补充要求：' + u.instructions.trim();
+        if (u.agentId) node.agentId = u.agentId;
+        if (u.modelSlot) node.modelSlot = u.modelSlot;
+        if (assignmentChanged) {
+          delete node.nativeSessionId; delete node.nativeSessionAgentId; delete node.lastResumeSessionId;
+          node.sessionStartAttempt = node.attempts;
+        }
+      });
       break;
     }
     case 'confirm':

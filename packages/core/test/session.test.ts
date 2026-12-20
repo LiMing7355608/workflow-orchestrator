@@ -99,6 +99,14 @@ describe('会话解析：续跑判定', () => {
     expect(result.reason).toBeUndefined();
   });
 
+  it('a reassigned node opens a fresh deterministic session and only resumes that session on future attempts',()=>{
+    const agent=agentOf('qoder'),derive=(runId:string,id:string)=>runId+':'+id;
+    const old=resolveSession(agent,node({attempts:1}),derive,'run');
+    const first=resolveSession(agent,node({attempts:1,sessionStartAttempt:1}),derive,'run');
+    expect(first.resumable).toBe(false);expect(first.plannedSessionId).not.toBe(old.plannedSessionId);
+    const retry=resolveSession(agent,node({attempts:2,sessionStartAttempt:1}),derive,'run');
+    expect(retry.resumable).toBe(true);expect(retry.sessionId).toBe(first.plannedSessionId);
+  });
   it('uuidv5 平台没有注入派生器时不续跑', () => {
     const result = resolveSession(agentOf('qoder'), node({ attempts: 1 }), undefined, 'run-9');
 

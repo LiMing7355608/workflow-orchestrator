@@ -41,7 +41,8 @@ export interface SupervisorFacts {
 export type SupervisorEvent =
   | { type:'supervisor.delivery.ready'; runId:string; at:string; graphVersion:number; deliveryVersion:number }
   | { type:'supervisor.command'; runId:string; at:string; expectedGraphVersion:number; receipt:SupervisorReceipt;
-      changes?:DagAmendment[]; holds?:Record<string,string|null>; rescueNodeId?:string }
+      changes?:DagAmendment[]; holds?:Record<string,string|null>; rescueNodeId?:string;
+      rescueUpdate?:{instructions?:string;agentId?:string;modelSlot?:string} }
   | { type:'attempt.instruction'; runId:string; at:string; nodeId:string; attemptId:string; requestId:string;
       actor:'user'|'supervisor'; status:'pending'|'acknowledged'|'unconfirmed'|'unsupported'|'expired'; fingerprint:string };
 
