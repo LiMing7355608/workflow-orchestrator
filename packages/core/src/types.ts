@@ -94,6 +94,8 @@ export interface MeetingRole {
 
 /** 一次编排的持久事实。 */
 export interface RunFacts {
+  /** Absent on legacy runs and when supervision was disabled at creation. */
+  supervisor?: import('./supervision.js').SupervisorFacts;
   meetingTeam?: MeetingRole[];
   id: string;
   title: string;
@@ -242,6 +244,8 @@ export interface ModelGrant { agentId: string; model: string; reasoning?: string
 export interface ModelGrants { implement: ModelGrant[]; review: ModelGrant[] }
 
 export interface NodeFacts {
+  /** A reset clears startedAt; supervised edits still cannot change past assignments. */
+  everStarted?: true;
   /** Role-scoped key into the run's immutable model grant table. */
   modelSlot?: string;
   meetingRoleId?: string;
@@ -396,6 +400,7 @@ export interface ReasoningReceipt {
 }
 
 export type OrchestratorEvent =
+  | import('./supervision.js').SupervisorEvent
   | (BaseEvent & { type: 'run.created'; run: RunFacts })
   | (BaseEvent & { type: 'run.deleted' })
   | (BaseEvent & { type: 'spec.updated' })

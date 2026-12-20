@@ -16,7 +16,8 @@ import {
   type AgentEvent,
   type AgentUsage,
 } from './parsers.js';
-import { DEFAULT_CONCURRENCY, isRunSettled, pendingHumanWork, pickBatch } from './scheduler.js';
+import { archivedSupervisorNode, supervisorPhaseBlock } from './supervision.js';
+import { DEFAULT_CONCURRENCY, runSettlementEvent, pendingHumanWork, pickBatch } from './scheduler.js';
 import { resolveSession } from './session.js';
 import { checkDelivery, upstreamGateBlock, type FieldReader } from './artifact-gate.js';
 import { freezeNodeHandoff } from './handoff.js';
@@ -478,7 +479,7 @@ function upstreamOf(run: RunFacts, node: NodeFacts): NodeFacts[] {
 }
 
 export function reworkTarget(run: RunFacts, node: NodeFacts): NodeFacts | undefined {
-  const targets = upstreamOf(run, node).filter((item) => item.type === 'implement');
+  const targets = upstreamOf(run, node).filter((item) => item.type === 'implement' && !archivedSupervisorNode(run,item.id));
   return targets.find((item) => node.dependsOn.includes(item.id)) ?? targets.at(-1);
 }
 
@@ -948,9 +949,7 @@ async function executeNode(
   }
 
   const run = deps.getRun(runId);
-  if (!run) {
-    return;
-  }
+  if (!run || supervisorPhaseBlock(run, node.id)) return;
 
   /**
    * 工作区在这一刻按运行取定。
@@ -969,8 +968,9 @@ async function executeNode(
   // A node stop is durable before the transport can acknowledge cancellation.
   // A prior interruption is resumable, a new one invalidates this reservation.
   const stoppedBeforeStart = () => {
-    const current = deps.getRun(runId)?.nodes[node.id];
-    return !current || (current.interruptedAt !== undefined && current.interruptedAt !== node.interruptedAt);
+    const latest = deps.getRun(runId);
+    const current = latest?.nodes[node.id];
+    return !current || !!(latest && supervisorPhaseBlock(latest,node.id)) || (current.interruptedAt !== undefined && current.interruptedAt !== node.interruptedAt);
   };
   let dispatch: NodeFacts['dispatch'];
   const stillRunning = (at: string) => {
@@ -1453,6 +1453,12 @@ export async function runSingleNode(
   node: NodeFacts,
   deps: AdvanceDeps,
 ): Promise<void> {
+  const run = deps.getRun(runId);
+  if (run?.supervisor) {
+    // Direct hosts still go through the same synchronous claim/revalidation as manual callers.
+    await runNode(runId, node.id, deps);
+    return;
+  }
   await executeNode(runId, node, deps, 'direct');
 }
 
@@ -1541,6 +1547,11 @@ export async function runNode(
     return { ok: false, reason: `运行不存在：${runId}` };
   }
 
+  if (run.supervisor) {
+    const reason = supervisorPhaseBlock(run, nodeId);
+    if (reason) return {ok:false, reason};
+    if (deps.waitBeforeDispatch?.(runId)) return {ok:false, reason:'正在应用编排命令，请稍后重试。'};
+  }
   const node = run.nodes[nodeId];
   if (!node) {
     return { ok: false, reason: `节点不存在：${nodeId}` };
@@ -1686,9 +1697,9 @@ export async function advanceRun(runId: string, deps: AdvanceDeps): Promise<Adva
         continue;
       }
       if (pendingHumanWork(run).length) return { executed, stopped: 'awaiting_human' };
-      if (isRunSettled(run) && !run.completedAt) {
-        await deps.emit({ type: 'run.completed', at: deps.now(), runId });
-      }
+      const settled = runSettlementEvent(run, deps.now());
+      if (settled) await deps.emit(settled);
+      if (deps.getRun(runId)?.supervisor?.awaitingConfirmation) return {executed,stopped:'awaiting_human'};
       return { executed, stopped: 'idle' };
     }
     return { executed, stopped: 'max_rounds' };

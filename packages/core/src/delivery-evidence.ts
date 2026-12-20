@@ -45,21 +45,64 @@ export function hasPublishedDelivery(node: NodeFacts): node is Published {
       (!handoff.observed.delivery || handoff.observed.delivery.revision === delivery.revision));
 }
 
-function ruleOwners(run: RunFacts) {
-  const expected = run.artifactExpectation;
-  if (expected) {
-    const producer = run.nodes[expected.nodeId];
-    if (!producer || producer.type !== 'implement' || !Array.isArray(producer.deliverables) ||
-        !producer.deliverables.some(d => d?.path === expected.path && d.kind !== 'remove')) return null;
+// A later delivery can update the same file without changing which immutable
+// commit/manifest an older approval certified. Resolve declarations at the
+// producer's own generation, never across all generations indiscriminately.
+function versionsOf(run:RunFacts) {
+  const versions=new Map<string,number>();
+  for(const delivery of run.supervisor?.deliveries??[])
+    for(const id of delivery.nodeIds) if(!versions.has(id)) versions.set(id,delivery.version);
+  return (id:string)=>versions.get(id)??run.supervisor?.deliveryVersion??1;
+}
+function effectiveDeclarations(nodes:readonly Declaration[],generation:(id:string)=>number,through:number) {
+  const latest=new Map<string,number>();
+  const inScope=nodes.filter(n=>generation(n.id)<=through);
+  for(const n of inScope) if(n.type==='implement') for(const d of n.deliverables??[]){
+    const key=d.path.toLowerCase();
+    latest.set(key,Math.max(latest.get(key)??0,generation(n.id)));
   }
-  if (run.acceptanceCases === undefined) return [];
-  return acceptanceCaseOwners(Object.values(run.nodes), run.acceptanceCases);
+  return inScope.map(n=>({...n,deliverables:n.deliverables?.filter(d=>latest.get(d.path.toLowerCase())===generation(n.id))}));
+}
+export function supervisedAcceptanceCaseOwners(run:RunFacts,nodes:readonly Declaration[],cases:readonly AcceptanceCase[]) {
+  if(!run.supervisor?.deliveries.length) return acceptanceCaseOwners(nodes,cases);
+  const versions=versionsOf(run);
+  const generation=(id:string)=>run.supervisor!.awaitingConfirmation && !Object.hasOwn(run.nodes,id)
+    ? run.supervisor!.deliveryVersion+1 : versions(id);
+  return acceptanceCaseOwners(effectiveDeclarations(nodes,generation,Infinity),cases);
+}
+function evidenceContext(run:RunFacts) {
+  const versions=versionsOf(run);
+  const contexts=new Map<number,{owners:string[]|null; expected?:ArtifactExpectation}>();
+  return (node:NodeFacts)=>{
+    const version=versions(node.id),cached=contexts.get(version);
+    if(cached) return cached;
+    const nodes=Object.values(run.nodes);
+    const declarations=run.supervisor?.deliveries.length ? effectiveDeclarations(nodes,versions,version) : nodes;
+    let expected=run.artifactExpectation;
+    if(expected && run.supervisor?.deliveries.length){
+      const owners=declarations.filter(n=>n.type==='implement' && n.deliverables?.some(d=>d.path===expected?.path));
+      // Never reinterpret a malformed initial assignment; a later version may
+      // own that same frozen path only as one unambiguous replacement producer.
+      if(owners.length===1 && versions(owners[0]!.id)>versions(expected.nodeId))
+        expected={...expected,nodeId:owners[0]!.id};
+    }
+    const producer=expected && declarations.find(n=>n.id===expected.nodeId);
+    const owners=expected && (!producer || producer.type!=='implement' ||
+      !producer.deliverables?.some(d=>d.path===expected?.path && d.kind!=='remove')) ? null :
+      acceptanceCaseOwners(declarations,run.acceptanceCases??[]);
+    const context={owners,expected};
+    contexts.set(version,context);return context;
+  };
+}
+export function nodeArtifactExpectation(run:RunFacts,node:NodeFacts) {
+  const {expected}=evidenceContext(run)(node);
+  return expected?.nodeId===node.id?expected:undefined;
 }
 
 // Shared by the producer, replay, scheduling, the library and the unsigned export.
 // A matching SHA and revision are necessary, but a summary alone is not proof.
 function assess(run: RunFacts, node: NodeFacts, delivery: SavedTaskFiles, receipt: ArtifactVerification,
-  owners: readonly string[] | null): DeliveryEvidence {
+  owners: readonly string[] | null, expected?:ArtifactExpectation): DeliveryEvidence {
   if (receipt.rule !== 'nonempty-files-v1' || (run.artifactGate !== undefined && run.artifactGate !== receipt.rule) ||
       !Array.isArray(receipt.checks) || !receipt.checks.length ||
       receipt.checks.some(c => !c || typeof c.path !== 'string' ||
@@ -101,26 +144,28 @@ function assess(run: RunFacts, node: NodeFacts, delivery: SavedTaskFiles, receip
   };
   const rules: (ArtifactExpectation | AcceptanceCase)[] = (run.acceptanceCases ?? [])
     .filter((rule, i) => owners[i] === node.id && rule.blocking);
-  if (run.artifactExpectation?.nodeId === node.id) rules.push(run.artifactExpectation);
+  if (expected?.nodeId === node.id) rules.push(expected);
   return fields.length === rules.length && rules.every(covers) ? 'passed' : 'unverified';
 }
 
 /** Validate a newly minted receipt before a node.completed event is written. */
 export function candidatePassed(run: RunFacts, node: NodeFacts, delivery: SavedTaskFiles | undefined,
   receipt: ArtifactVerification): boolean {
+  const {owners,expected}=evidenceContext(run)(node);
   return !!receipt.commit && commitId.test(receipt.commit) && hasManifest(delivery) &&
-    receipt.revision === delivery.revision && assess(run, node, delivery, receipt, ruleOwners(run)) === 'passed';
+    receipt.revision === delivery.revision && assess(run, node, delivery, receipt, owners, expected) === 'passed';
 }
 
 /** Resolve frozen rule ownership once for this snapshot; never cache across a retry or amendment. */
 export function deliveryEvidenceFor(run: RunFacts): (node: NodeFacts) => DeliveryEvidence {
-  const owners = ruleOwners(run);
+  const contextFor = evidenceContext(run);
   return node => {
     const receipt = node.verification;
     if (!receipt) return 'unverified';
     if ((receipt.commit && receipt.commit !== node.publishedCommit) ||
         (receipt.revision && receipt.revision !== node.delivery?.revision)) return 'stale';
     if (!receipt.commit || !receipt.revision || !hasPublishedDelivery(node)) return 'unverified';
-    return assess(run, node, node.delivery, receipt, owners);
+    const {owners,expected}=contextFor(node);
+    return assess(run, node, node.delivery, receipt, owners, expected);
   };
 }
