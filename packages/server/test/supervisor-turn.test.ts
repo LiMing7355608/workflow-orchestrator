@@ -25,6 +25,10 @@ describe('supervisor proposal boundary', () => {
     const accepted = parseSupervisorProposal(JSON.stringify({message:'需要独立复审',command:{kind:'amend',reason:'补验证',operations:[
       {kind:'add',node:{id:'review-task', type:'review',title:'独立验证',agentId:'opencode',dependsOn:['task']}},
     ]}}));
+    expect(parseSupervisorProposal(JSON.stringify({message:'重试',command:{kind:'rescue',nodeId:'task',
+      reason:'补充验证',instructions:'再运行已有测试',agentId:'opencode',modelSlot:'I1'}}))).toMatchObject({
+      command:{kind:'rescue',nodeId:'task',instructions:'再运行已有测试',agentId:'opencode',modelSlot:'I1'},
+    });
     expect(accepted?.command).toMatchObject({kind:'amend',operations:[{kind:'add',node:{type:'review',maxAttempts:3,files:[]}}]});
     for (const attempt of [
       {kind:'confirm',deliveryVersion:1},
