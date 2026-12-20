@@ -10,6 +10,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './workflow-chat.css';
 import { sendOrchestratorMessage, stopRun, resumeRun } from '../../lib/api';
+import { SupervisorAudit } from './SupervisorAudit';
 import { ConversationProgress } from './ConversationProgress';
 import { OrchestratorActivityBar } from './OrchestratorActivity';
 import { ReplyScope } from './AgentReply';
@@ -110,7 +111,7 @@ function stageMeta(run: WorkflowRunDetail): StageMeta {
     return { label: '已暂停', tone: 'amber' };
   }
   if (run.status === 'waiting_for_boss') {
-    return { label: '需要你处理', tone: 'violet' };
+    return { label: run.supervisorAwaitingConfirmation ? '待你确认完成' : '需要你处理', tone: 'violet' };
   }
   if (run.status === 'failed') {
     return { label: '执行失败', tone: 'red' };
@@ -179,6 +180,7 @@ export function PanelSurface({
   const [pending, setPending] = useState(false);
   const [changing, setChanging] = useState(false);
   const canControl = ['running', 'draft', 'waiting_for_boss', 'paused'].includes(run.status);
+  const closed = run.supervisorEnabled === true && run.status === 'completed';
   const paused = run.status === 'paused';
   /**
    * 无图运行的拆解请求会立刻返回，图仍在后台生成。记下请求发出时的失败
@@ -304,7 +306,7 @@ export function PanelSurface({
 
   const send = async (): Promise<void> => {
     const text = task ? '关于任务「' + task.id + '」：' + draft.trim() : draft.trim();
-    if (paused || !draft.trim() || sendLock.current || view !== 'control' || (reference && !task)) {
+    if (closed || paused || !draft.trim() || sendLock.current || view !== 'control' || (reference && !task)) {
       return;
     }
 
@@ -411,7 +413,7 @@ export function PanelSurface({
           <div className="flex min-w-0 items-center gap-3">
             {coordinator ? <AgentAvatar agentId={coordinator.id} src={coordinator.logo} label={coordinator.label} className="size-10 shrink-0"/> : <MessageSquare aria-hidden="true" className="size-6 shrink-0 text-muted"/>}
             <div className="min-w-0 flex-1">
-              <h2 id={titleId} className="truncate text-base font-semibold">PM 编排器</h2>
+              <h2 id={titleId} className="truncate text-base font-semibold">{run.supervisorEnabled ? "运行监督 PM" : "PM 编排器"}</h2>
               <p className="truncate text-xs text-muted" title={run.title}>{run.title}</p>
               {coordinator && <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                 <span className="truncate" title={coordinator.label}>{coordinator.label}</span><ChatModel model={coordinator.model} />
@@ -428,9 +430,10 @@ export function PanelSurface({
                 <Button data-pm-view="control" size="sm" aria-pressed={view === "control"} variant={view === "control" ? "secondary" : "ghost"} onClick={() => switchView("control")}>PM 对话</Button>
                 {focusCall && <Button data-pm-view="call" size="sm" aria-pressed={view === "call"} variant={view === "call" ? "secondary" : "ghost"} onClick={() => switchView("call")}>调用记录 · 只读</Button>}
                 {meetingIds.length > 0 && <Button data-pm-view="meeting" size="sm" aria-pressed={view === "meeting"} variant={view === "meeting" ? "secondary" : "ghost"} onClick={() => switchView("meeting")}>会议记录 · 只读</Button>}
-              </nav> : <span>由 PM 统一协调实现与审查</span>}
+              </nav> : <span>{run.supervisorEnabled ? "本轮 PM 只读项目，受控调整任务；暂停恢复、审批和最终确认由你决定。" : "由 PM 统一协调实现与审查"}</span>}
               {view === "control" && canControl && <Button size="sm" variant="secondary" disabled={changing} onClick={() => void changeRunState()}>{changing ? "处理中…" : run.status === "paused" ? "继续整个运行" : "停止整个运行"}</Button>}
             </div>
+            {view === "control" && run.supervisorEnabled && <SupervisorAudit runId={run.id}/>}
             {view !== "meeting" && <OrchestratorActivityBar run={run} pending={pending || planKickoff !== undefined} />}
             {view === "meeting" ? <MeetingTranscript key={run.id} ids={meetingIds} /> : <>
         {banner && !inspectingCall ? (
@@ -506,8 +509,8 @@ export function PanelSurface({
                 ref={inputRef}
                 rows={2}
                 value={draft}
-                disabled={pending || paused}
-                placeholder={paused ? '运行已暂停，先继续运行再修改' : placeholder}
+                disabled={pending || paused || closed}
+                placeholder={closed ? '本轮已确认结束，对话记录只读' : paused ? '运行已暂停，先继续运行再修改' : placeholder}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
                   // Enter 发送、Shift+Enter 换行：聊天框的通用约定。用 IME
@@ -527,7 +530,7 @@ export function PanelSurface({
             <button
               type="button"
               onClick={() => void send()}
-              disabled={paused || pending || draft.trim().length === 0 || Boolean(reference && !task)}
+              disabled={closed || paused || pending || draft.trim().length === 0 || Boolean(reference && !task)}
               aria-label="发送给编排器"
               className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary text-white transition-colors hover:bg-zinc-800 disabled:pointer-events-none disabled:opacity-40"
             >

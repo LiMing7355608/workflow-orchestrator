@@ -1,0 +1,60 @@
+import { HttpOperationError, operation } from './api';
+import type { WorkflowNode } from '../types/workflow';
+
+export type TaskFields = Pick<WorkflowNode, 'title' | 'description' | 'dependsOn' | 'files' | 'agentId' | 'modelSlot' | 'acceptance' | 'deliverables' | 'meetingRoleId'>;
+export type AddTask = TaskFields & { id: string; type: 'implement' | 'review' };
+export type GraphOp = {kind:'add';node:AddTask} | {kind:'update';nodeId:string;patch:Partial<TaskFields>};
+export type SupervisorCommand =
+  | {kind:'hold'|'release';nodeIds:string[];reason:string}
+  | {kind:'amend';operations:GraphOp[];reason:string}
+  | {kind:'confirm';deliveryVersion:string}
+  | {kind:'extend';deliveryVersion:string;nodes:AddTask[];reason:string};
+
+export interface SupervisorReceipt {
+  requestId:string; kind:string; actor?:string; at?:string; reason?:string; nodeIds?:string[]; graphVersion:number;
+}
+export interface SupervisorDelivery {
+  version:string; at:string; graphVersion?:number; nodeIds?:string[];
+  approvalIds?:string[];
+  outputs?:Array<{nodeId:string;commit?:string;revision?:string}>;
+}
+export interface SupervisorState {
+  enabled:boolean; graphVersion:number; holds:{nodeId:string;reason:string}[];
+  awaitingConfirmation:boolean; deliveryVersion?:string; deliveries:SupervisorDelivery[]; receipts?:SupervisorReceipt[];
+}
+export interface InstructionReceipt {
+  attemptId:string; requestId:string; status:'acknowledged'|'unconfirmed'|'unsupported'|'expired'; at:string;
+}
+export interface InstructionState {
+  capability:'negotiated'|'unsupported'; active:{attemptId:string;agentId:string;ready:boolean}|null; receipts:InstructionReceipt[];
+}
+
+const runPath = (id:string) => '/api/runs/' + encodeURIComponent(id);
+const instructionsPath = (runId:string,nodeId:string) => runPath(runId) + '/nodes/' + encodeURIComponent(nodeId) + '/instructions';
+export const readSupervisor = (id:string) => operation<SupervisorState>(runPath(id)+'/supervisor','GET');
+export const sendSupervisor = (id:string,requestId:string,expectedGraphVersion:number,command:SupervisorCommand) =>
+  operation<{ok:true;graphVersion:number;requestId:string}>(runPath(id)+'/supervisor/commands','POST',{requestId,expectedGraphVersion,command});
+export const readInstructions = (runId:string,nodeId:string) => operation<InstructionState>(instructionsPath(runId,nodeId),'GET');
+export const sendInstruction = (runId:string,nodeId:string,attemptId:string,requestId:string,text:string) =>
+  operation<InstructionReceipt>(instructionsPath(runId,nodeId),'POST',{attemptId,requestId,text});
+
+// Reuse a key only for an identical intent against the same graph revision or attempt.
+// In particular, don't retry on network failures and never carry an old confirmation to a new delivery.
+export function intentKey(last:{signature:string;id:string}|null, payload:unknown, uuid:()=>string = () => crypto.randomUUID()) {
+  const signature = JSON.stringify(payload);
+  return last?.signature === signature ? last : {signature,id:uuid()};
+}
+export function canEditTask(node:WorkflowNode) {
+  return !node.startedAt && !node.interruptedAt && node.attempts === 0 && (node.status === 'ready' || node.status === 'pending');
+}
+export const listLines = (value:string) => [...new Set(value.split(/\r?\n/).map(v => v.trim()).filter(Boolean))];
+export function humanError(error:unknown) {
+  if(error instanceof HttpOperationError && error.status === 409) return '请求未能按当前状态生效，请核对最新版本和节点记录。' + error.message;
+  return error instanceof Error ? error.message : '没有收到可核实的回执，请刷新记录后再决定。';
+}
+export const instructionLabel:Record<InstructionReceipt['status'],string> = {
+  acknowledged:'执行端已确认收到', unconfirmed:'尚未确认收到', unsupported:'不支持在途补充', expired:'该执行尝试已结束',
+};
+export const commandLabel:Record<string,string> = {
+  hold:'暂缓',release:'解除暂缓',amend:'改图',confirm:'确认完成',extend:'追加交付',rescue:'异常补救',
+};

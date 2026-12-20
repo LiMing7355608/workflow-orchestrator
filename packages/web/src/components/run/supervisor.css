@@ -1,0 +1,5 @@
+.supervisor-desk { margin:auto;width:min(44rem,calc(100vw - 1rem));max-height:min(88dvh,52rem);padding:0;overflow:hidden;border:1px solid var(--color-line,#d6dee8);border-radius:16px;background:var(--color-surface,#fff);color:var(--color-ink,#172436);box-shadow:0 24px 64px -32px #18293f70; }
+.supervisor-desk::backdrop {background:#16243d55}
+.supervisor-inner {display:flex;flex-direction:column;max-height:inherit}
+.supervisor-body {min-height:0;overflow:auto;overscroll-behavior:contain}
+.supervisor-desk:focus-visible {outline:2px solid var(--color-accent,#3565a2)}

@@ -166,6 +166,7 @@ export function NewRunPage() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [supervisorEnabled, setSupervisorEnabled] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [interviewNotice, setInterviewNotice] = useState('');
@@ -489,6 +490,7 @@ export function NewRunPage() {
       sourceMeetingRound: meeting?.focused?.number,
       sourceMeetingTrial: trial || undefined,
       reviewPlan: true,
+      supervisorEnabled,
       requireApplication,
       requireDeliverables: template ? undefined : true,
       artifactGate: artifactGate || caseEnabled ? 'nonempty-files-v1' : undefined,
@@ -810,6 +812,11 @@ export function NewRunPage() {
                 ? '沿用模板任务图，不重新拆解。确认草案后再执行。'
                 : '由 PM 拆解任务，只从你授权的模型中选择。'}
             </p>
+            <label className="my-3 flex items-start gap-2 text-xs text-ink">
+              <input type="checkbox" checked={supervisorEnabled} disabled={submitting} className="mt-0.5 accent-accent"
+                onChange={e => setSupervisorEnabled(e.target.checked)} />
+              <span><strong>启用运行监督</strong><span className="block text-muted">沿用下方所选 PM 和模型协调本轮；开工与最终确认由你决定。关闭后按原流程执行。</span></span>
+            </label>
             <details className="new-run-disclosure new-run-planner" data-new-run-models="">
               <summary title="调整 PM 编排器" data-run-assignment="编排器">
                 <AgentAvatar agentId={planner?.id} src={planner?.logo} label={plannerLabel} className="new-run-avatar" />

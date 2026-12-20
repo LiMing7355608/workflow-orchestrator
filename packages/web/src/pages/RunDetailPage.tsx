@@ -8,6 +8,7 @@ import { NodeDetailPanel } from '../components/run/NodeDetailPanel';
 import { MemberChatPanel, type ChatMember } from '../components/run/MemberChatPanel';
 import { NodeInspector } from '../components/run/NodeInspector';
 import { PlanningSteps, PlanReviewPanel, RunPlanPanel } from '../components/run/PlanReviewPanel';
+import { SupervisorDesk } from '../components/run/SupervisorDesk';
 import { OrchestratorPanel } from '../components/run/OrchestratorPanel';
 import { RunBoard } from '../components/run/RunBoard';
 import { RunBlackboard } from '../components/run/RunBlackboard';
@@ -102,6 +103,7 @@ function LocalRunDetail() {
   const planFailure = planning ? run?.planFailure : undefined;
   const planningActive = planning && run?.status === 'draft';
 
+  const supervisorEntry=useRef<HTMLButtonElement>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   // 面板自己记住「正在看哪个节点」而不仅仅依赖 selectedNodeId：关掉面板时
   // 高亮要留在图上（用户还在看这个节点），两者的生命周期并不相同。
@@ -272,7 +274,7 @@ function LocalRunDetail() {
         className="shrink-0 border-b border-line"
       />
 
-      <RunFocus run={run} showActions={snapshot !== null} onNode={selectNode} onFailure={id => {
+      <RunFocus onDelivery={()=>supervisorEntry.current?.click()} run={run} showActions={snapshot !== null} onNode={selectNode} onFailure={id => {
         setParams(previous => clearDeliveryPin(failureFocusParams(previous, id)), { replace: true, state });
       }} onView={view => {
         const next = clearDeliveryPin(new URLSearchParams(params));
@@ -281,6 +283,7 @@ function LocalRunDetail() {
         if (planning && view !== 'monitor') setDraftLogOpen(view === 'events');
       }} />
       <ViewBar
+        supervisorControl={snapshot && run.supervisorEnabled ? <SupervisorDesk entryRef={supervisorEntry} key={run.id} run={run} onChanged={reload} onDiscuss={()=>openPlanner()}/> : undefined}
         value={visibleView}
         planning={planning}
         draft={Boolean(run.planDraft)}
@@ -320,7 +323,7 @@ function LocalRunDetail() {
                 onEvents={() => { setDraftLogOpen(true); setParams({ view: 'events' }, { replace: true, state }); }} />
             </div>
           ) : run.planDraft && visibleView === 'plan' ? (
-            <PlanReviewPanel meetingSource={Boolean(snapshot && (run.sourceMeetingId || run.sourceMeetingIds?.length))} acceptanceCases={run.acceptanceCases} key={run.planDraft.revision} runId={run.id} revision={run.planDraft.revision}
+            <PlanReviewPanel supervised={run.supervisorEnabled} meetingSource={Boolean(snapshot && (run.sourceMeetingId || run.sourceMeetingIds?.length))} acceptanceCases={run.acceptanceCases} key={run.planDraft.revision} runId={run.id} revision={run.planDraft.revision}
               at={run.planDraft.at} paused={run.status === 'paused'} onCommit={reload} onDiscuss={() => openPlanner()} />
           ) : planning ? (
             <div className="flex h-full min-h-0 flex-col bg-canvas">
