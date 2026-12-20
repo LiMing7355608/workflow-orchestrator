@@ -1,10 +1,13 @@
+import { supervisorCommands, supervisorEnvelope, supervisorView, SupervisorConflict } from './supervisor-commands.js';
+import { buildSupervisorContext, createSupervisorHttpInvoker, runSupervisorTurn, supervisorTrigger, SupervisorTriggerQueue, type SupervisorTrigger } from './supervisor-turn.js';
+import { AttemptChannels, registerAttemptRoutes } from './attempt-channel.js';
 import { deliveryLibrary, publishedForRun } from './delivery-library.js';
 import { deliveryHandoff } from './delivery-handoff.js';
 import { verifyArchiveIntegrity } from './archive-integrity.js';
 import { releaseRuleDigest, verifyReleaseContract } from './release-contract.js';
 import { compareReleaseContracts, frozenReleaseCases } from './release-regression.js';
 import { SnakeArchiveReleaseGate, SNAKE_ARCHIVE_RUN } from './snake-archive-release.js';
-import { registerPublishedFiles } from './published-files.js';
+import { localWorkbench, registerPublishedFiles } from './published-files.js';
 import { registerAppRuntime } from './app-runtime.js';
 import { registerWorkspacePreviews } from './workspace-preview.js';
 import { readExpectedField, expectationApplies, acceptanceCaseOwners } from './field-check.js';
@@ -50,7 +53,7 @@ import {
   findAgent,
   modelSlotKey,
   publicMeetingTeam,
-  isRunSettled,
+  newSupervisorFacts, archivedSupervisorNode, runSettlementEvent,
   nodeInFlightKey,
   runNode,
   reworkTarget,
@@ -176,6 +179,8 @@ const approvalBodySchema = z.object({
 const runIdSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
 const earlyExecutionId = (meetingId: string) => 'run-early-' + meetingId;
 const createRunBodySchema = z.object({
+  // New UI sends its explicit default. Older API clients preserve their existing lifecycle.
+  supervisorEnabled: z.boolean().optional(),
   title: z.string().min(1),
   goal: z.string().min(1),
   specId: runIdSchema.optional(),
@@ -545,6 +550,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (store.isUnavailable(id)) return reply.code(409).send({ message: '项目记录尚未载入，暂不能修改。' });
       if (store.recoveryIssue(id)) return reply.code(409).send(recoveryConflict);
       if (deletingRuns.has(id)) return reply.code(409).send({ message: '正在删除这个运行。' });
+      if ((route.url.endsWith('/supervisor/commands') || route.url.endsWith('/instructions')) && !localWorkbench(request))
+        return reply.code(403).send({error:'local_workbench_required',message:'仅本机工作台可以提交此命令。'});
       const reset = route.url === resetRoute;
       if (!reset && resetting.has(id)) return reply.code(409).send({ message:'正在重置节点，请稍后重试。' });
       if (reset) resetRequests.set(id, (resetRequests.get(id) ?? 0) + 1);
@@ -686,6 +693,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const detail = deriveRunDetail(args[0], args[1], args[2], identifyEvent);
     return {
       ...detail,
+      supervisorEnabled: Boolean(args[0].supervisor),
+      ...(args[0].supervisor && { supervisorAwaitingConfirmation: args[0].supervisor.awaitingConfirmation }),
       // Resume uses private NodeFacts on the server. The reader needs the status, not the provider handle.
       nodes: detail.nodes.map(({ nativeSessionId: _session, ...node }) => models.has(node.id)
         ? { ...node, executionModel: models.get(node.id) } : node),
@@ -729,7 +738,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       log.warn('并发配置不可读，暂按串行执行，请在 Agent 工作台重新保存。');
     }
   }
-  const baseRunner = new ModelPool(transport,
+  const instructionChannels = new AttemptChannels();
+  const attemptRoutes = registerAttemptRoutes(app,{store,channels:instructionChannels,now,resolveProfile:(id)=>findAgent(id,catalog),real:runnerMode==='real'});
+  const baseRunner = new ModelPool(instructionChannels.wrap(transport),
     limits,
     id => findAgent(id, catalog)?.defaultModel,
     runId => store.bus.publish({ type: 'agent.activity', runId, at: now() }));
@@ -1408,6 +1419,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       'orchestrator';
 
     try {
+      const supervised = Boolean(store.snapshot.runs[runId]?.supervisor);
+      const pm = findAgent(agentId,catalog);
+      if(supervised && store.snapshot.runs[runId]?.plannerAgentId !== agentId)throw new Error('本轮选定的 PM 当前不可用，不能改由其他接入代办。');
+      if(supervised && pm?.transport!=='http-model')
+        throw new Error('所选 PM 接入不提供受控只读规划。请用文本 API 作为 PM，或使用已审阅的任务图/模板；执行节点仍可使用本地 CLI。');
+      // Capability is bound to this concrete adapter, not a prompt or an editable profile flag.
+      const planningRunner=supervised?new HttpModelRunner(modelProviders):runner;
       const existing = request.resumeReview
         ? await readPlanCheckpoint(store.snapshot.runs[runId]!, request.goal)
         : undefined;
@@ -1419,7 +1437,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           request.goal,
           catalog,
           {
-            runner: bindPlanningRelay(runner, relay),
+            runner: bindPlanningRelay(planningRunner, relay),
             /**
              * 拆解也在同一个目标目录里进行。
              *
@@ -1477,7 +1495,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         const root = store.projectWorkspace(runId)!;
         const checker = [findAgent(run.reviewAgentId ?? '', catalog),
           ...(run.modelGrants ? [] : [...catalog.filter(item => item.id !== agentId), findAgent(agentId, catalog)])]
-          .find((item) => item?.enabled && item.availability !== 'missing');
+          .find((item) => item?.enabled && item.availability !== 'missing' && (!supervised || item.transport==='http-model'));
         let checkpointHash = existing ? run.planCheckpointHash : undefined;
         if (!checkpointHash) {
           const raw = JSON.stringify({ goalHash: planHash(request.goal), dag, agentId: generated.agentId, attempts: generated.attempts });
@@ -1489,7 +1507,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         const checkerRelay = createAgentEventRelay({ emit: (event) => store.emit(event), now },
           { runId, agentId: checker?.id ?? 'orchestrator' });
         const verification = checker
-          ? await verifyPlan({ runId, meetingTeam: run.meetingTeam, goal: request.goal, dag, agent: checker, runner: bindPlanningRelay(runner, checkerRelay), signal,
+          ? await verifyPlan({ runId, meetingTeam: run.meetingTeam, goal: request.goal, dag, agent: checker, runner: bindPlanningRelay(planningRunner, checkerRelay), signal,
               workspace: workspaceFor(run), onEvents: checkerRelay.forward,
               model: (checker.id === run.reviewAgentId ? run.roleModels?.review : undefined) ?? checker.defaultModel,
             }).finally(checkerRelay.flush)
@@ -1670,6 +1688,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const retryGrant = run.modelGrants && findReviewGrant(run.modelGrants, input.data);
     if (run.modelGrants && !retryGrant) return reply.code(422).send({ message: '请选择本次许可中的审查模型。' });
     const checker = findAgent(input.data.agentId, catalog);
+    if(run.supervisor && checker?.transport!=='http-model')return reply.code(422).send({message:'核对草案须使用受控只读接入。'});
     if (!checker?.enabled || checker.availability === 'missing' || input.data.model && !supportsModel(checker))
       return reply.code(422).send({ message: '所选核对 Agent 或模型不可用。' });
 
@@ -1691,7 +1710,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       await store.emit({ type: 'plan.checking', at: now(), runId, agentId: checker.id });
       const relay = createAgentEventRelay({ emit: (event) => store.emit(event), now }, { runId, agentId: checker.id });
       const verification = await verifyPlan({ runId, meetingTeam: run.meetingTeam, goal: currentPlanningGoal(run), dag: parsed.data, agent: checker, reviewModelSlot,
-        runner: bindPlanningRelay(runner, relay), signal: controller.signal, workspace: workspaceFor(run), onEvents: relay.forward, model,
+        runner: bindPlanningRelay(run.supervisor ? new HttpModelRunner(modelProviders) : runner, relay), signal: controller.signal, workspace: workspaceFor(run), onEvents: relay.forward, model,
       }).finally(relay.flush);
       controller.signal.throwIfAborted();
       const updated: PlanDraft = { ...draft, revision: randomUUID(), verification: { ...verification, model } };
@@ -3304,7 +3323,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       });
 
       // 冻结前的最后一道闸：不合法就不许进执行阶段
-      const validation = validateDag(submittedDag, catalog, { requireDeliverables: input.requireDeliverables });
+      const validation = validateDag(submittedDag, catalog, { requireDeliverables: input.requireDeliverables||input.supervisorEnabled });
       if (!validation.ok) {
         return reply.code(422).send({ error: 'dag_rejected', issues: validation.issues });
       }
@@ -3338,7 +3357,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const cases=input.acceptanceCases??[];
     if (cases.length && (submittedDag||templateDag) && !acceptanceCaseOwners((submittedDag??templateDag)!.nodes,cases))
       return reply.code(422).send({message:'每个验收文件必须由唯一一个实施节点声明为非删除交付。'});
-    const reviewPlan = !submittedDag && (Boolean(templateDag) || trial || input.reviewPlan || cases.length>0);
+    const reviewPlan = input.supervisorEnabled || !submittedDag && (Boolean(templateDag) || trial || input.reviewPlan || cases.length>0);
     const checked = early ? { ok: true as const, root: early.workspaceRoot } : await checkWorkspaceRoot(input.workspaceRoot);
     if (!checked.ok) {
       return reply.code(400).send({ error: checked.code, message: checked.message });
@@ -3450,7 +3469,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         : specification;
       const title = input.title.trim() || submittedDag?.title || summarizeGoal(goal, '未命名运行');
       const at = now();
-      const nodes = submittedDag ? toNodeFacts(submittedDag) : [];
+      const nodes = submittedDag && !input.supervisorEnabled ? toNodeFacts(submittedDag) : [];
       const run: RunFacts = {
         id: runId,
         title,
@@ -3469,7 +3488,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         ...(cases.length?{acceptanceCases:cases}:{}),
         ...(reviewPlan ? { reviewPlan: true } : {}),
         ...((templateDag ? strictTemplate : input.requireDeliverables || reviewPlan) ? { requireDeliverables: true } : {}),
-        plannerAgentId: input.plannerAgentId,
+        ...(input.supervisorEnabled && {supervisor:newSupervisorFacts()}),
+        plannerAgentId: input.plannerAgentId ?? (input.supervisorEnabled ? planner?.id : undefined),
         implementAgentId: input.implementAgentId,
         reviewAgentId: input.reviewAgentId,
         roleModels: {
@@ -3500,10 +3520,11 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       }
       if (submittedDag) await writePlan(runId, submittedDag);
       // A template always creates a fresh, versioned draft. No planner/runner is started here.
-      const templateDraft: PlanDraft | undefined = templateDag ? {
-        revision: randomUUID(), dag: { ...templateDag, title }, attempts: 0,
+      const suppliedDraft = templateDag ?? (input.supervisorEnabled ? submittedDag : undefined);
+      const templateDraft: PlanDraft | undefined = suppliedDraft ? {
+        revision: randomUUID(), dag: { ...suppliedDraft, title }, attempts: 0,
         verification: { status: 'manual', agentId: 'orchestrator', findings: [],
-          summary: '已复用模板的任务、依赖与验收条件。请核对新工程的路径和角色，再确认执行。' },
+          summary: '已载入提交的任务图。请核对工程路径、角色和验收条件，确认后开工。' },
       } : undefined;
       const templateHash = templateDraft ? await writePlanDraft(workspaceRoot, runId, templateDraft) : undefined;
       await store.emit({ type: 'run.created', at, runId, run });
@@ -3559,6 +3580,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   async function hardStopRun(runId: string): Promise<{ cancelledAgents: number; status: string }> {
     // 没有在推进的链路也照样往下走：进程可能只是上一轮遗留的，
     // 对用户来说停止是幂等的，不是「必须先有活跃链路」。
+    const pausingSupervised=Boolean(store.snapshot.runs[runId]?.supervisor);
+    if(pausingSupervised){supervisorPausing.add(runId);supervisorQueue.cancel(runId);supervisorTurns.get(runId)?.abort();}
     const task = advancing.get(runId) ?? planning.get(runId);
     task?.controller.abort();
     planRechecks.get(runId)?.abort();
@@ -3576,7 +3599,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     // 看到界面一动不动，会以为整个停止是假的。状态是给人看的第一反馈，
     // 它必须立刻反映「编排器已经不再推进这个运行」这件事——而这在 abort
     // 返回的那一刻就已经成立了，与进程能不能杀掉无关。
-    await store.emit({ type: 'run.paused', at: now(), runId });
+    const pauseSlot=pausingSupervised?await acquireAmendSlot(runId):undefined;
+    try{await store.emit({ type: 'run.paused', at: now(), runId });}
+    finally{supervisorPausing.delete(runId);pauseSlot?.();}
 
     // cancel 是可选能力：实现方没有它时数量就是 0，绝不假装停掉了什么
     let cancelledAgents = 0;
@@ -3755,8 +3780,15 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         });
       }
 
+      if(run.supervisor && (run.pausedAt || run.completedAt || run.supervisor.awaitingConfirmation || failed.some(node=>archivedSupervisorNode(run,node.id))))
+        return reply.code(409).send({error:'protected_version',message:'已暂停或已交付的节点不能原地重跑。'});
       if(!selected && failed.some(node=>previewSelected(run,node.id).protectDelivered))
         return reply.code(409).send({error:'delivered_version_protected',message:'已交付的版本不能原地重跑，请新建迭代。'});
+      if(!selected){
+        const checked=await Promise.all(failed.map(node=>evidencePreview(run,node.id)));
+        const denied=checked.find(p=>!p.allowed);
+        if(denied||store.snapshot.runs[runId]!==run)return reply.code(409).send({error:'retry_blocked',message:denied?.blockReason??'运行已变化，请重新预览。'});
+      }
       const currentRun=run;
       const affected = new Set(failed.flatMap((node) => [node.id, ...downstreamIds(currentRun, node.id)]));
       if ([...affected].some((id) => resetHasWorker(run, id)) || advancing.has(runId) || retrying.has(runId)) {
@@ -3841,7 +3873,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const { isRuntimeActive } = registerAppRuntime(app, store);
   registerPublishedFiles(app, store, runnerMode === 'real' ? 'real' : 'mock');
   registerWorkspacePreviews(app, (id) => store.snapshot.runs[id], (id) => store.projectWorkspace(id), store);
-  registerDiffComments(app,store,artifactsFor,(run,id)=>resetHasWorker(run,id)||retrying.has(run.id)||advancing.has(run.id)||deletingRuns.has(run.id),resolveActor);
+  registerDiffComments(app,store,artifactsFor,(run,id)=>!!run.supervisor && (Boolean(run.pausedAt || run.completedAt)||run.supervisor.awaitingConfirmation||archivedSupervisorNode(run,id)) || resetHasWorker(run,id)||retrying.has(run.id)||advancing.has(run.id)||deletingRuns.has(run.id),resolveActor);
   const resumeTransitions = new Map<string, Promise<void>>();
   app.post<{ Params: { id: string } }>(
     '/api/runs/:id/resume',
@@ -3983,9 +4015,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       // 单跑也能收尾整轮：最后一个节点如果是靠单跑跑完的，运行必须落
       // run.completed，否则它会永远停在「运行中」——派生状态只看事实，
       // 没人替它下这个结论。
-      if (!next.completedAt && isRunSettled(next)) {
-        await store.emit({ type: 'run.completed', at: now(), runId });
-      }
+      const settlement=runSettlementEvent(next,now());
+      if(settlement)await store.emit(settlement);
 
       return {
         ok: true,
@@ -4073,6 +4104,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   );
 
   const resetBusy = (run:RunFacts,nodeId:string) =>
+    Boolean(run.supervisor && (run.pausedAt||run.completedAt||run.supervisor.awaitingConfirmation||archivedSupervisorNode(run,nodeId))) ||
     advancing.has(run.id) || retrying.has(run.id) || resetting.has(run.id) || amendChains.has(run.id) ||
     [nodeId,...downstreamIds(run,nodeId)].some(id=>resetHasWorker(run,id));
   app.get<{ Params:{id:string;nodeId:string} }>(resetRoute+'-preview', async (request,reply)=>{
@@ -4161,14 +4193,111 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     });
   }
 
+  // Single authority for both the human canvas and the model proposal. The
+  // model adapter has no HTTP client for these routes, and cannot set actor.
+  const supervisorPausing = new Set<string>();
+  const supervisorTurns = new Map<string,AbortController>();
+  const supervisorQueue = new SupervisorTriggerQueue();
+  const supervisorInvoke = createSupervisorHttpInvoker(modelProviders);
+  const submitSupervisor = supervisorCommands({
+    store,now,catalog:()=>catalog,acquire:acquireAmendSlot,
+    busy:(id,n)=>nodeInFlight.has(nodeInFlightKey(id,n)),
+    paused:id=>supervisorPausing.has(id)||deletingRuns.has(id)||resetting.has(id)||retrying.has(id),
+    retryEvidence:async(run,id)=>{
+      const target=run.nodes[id]!;
+      if(workspaceMode==='git' && target.type==='implement' && (!run.workspaceRoot||!target.dispatch||target.dispatch.at!==target.startedAt||!target.deliverables?.length))
+        return {allowed:false,blockReason:'无法可靠核对该尝试的工作区及声明产物，需由用户处置。'};
+      const p=await evidencePreview(run,id);
+      if(('interruptedArtifacts' in p && p.interruptedArtifacts.status!=='clean') ||
+         p.nodes.some(n=>n.effect==='invalidate') || store.snapshot.approvals.some(a=>a.runId===run.id && [id,...downstreamIds(run,id)].includes(a.nodeId)))
+        return {allowed:false,blockReason:'补救将作废现有审批或执行事实，需要用户决定。'};
+      return p;
+    },
+    schedule:id=>{void advance(id);},
+  });
+  function supervisorProfile(run:RunFacts) {
+    const agent=findAgent(run.plannerAgentId,catalog);
+    const model=run.roleModels?.plan??agent?.defaultModel;
+    return agent?.enabled && agent.availability!=='missing' && model ? {agentId:agent.id,id:model,transport:agent.transport}:undefined;
+  }
+  app.get<{Params:{id:string}}>('/api/runs/:id/supervisor',async(req,reply)=>{
+    const run=Object.hasOwn(store.snapshot.runs,req.params.id)?store.snapshot.runs[req.params.id]:undefined;
+    if(!run)return reply.code(404).send({error:'run_not_found'});
+    const profile=supervisorProfile(run);
+    return {...supervisorView(run),adapterStatus:!run.supervisor?'disabled':profile?.transport==='http-model'?'ready':'degraded',
+      ...(run.supervisor&&profile?.transport!=='http-model'&&{degradedReason:'所选 PM 接入不能强制执行只读权限。程序继续执行已确认的计划。'})};
+  });
+  app.post<{Params:{id:string}}>('/api/runs/:id/supervisor/commands',async(req,reply)=>{
+    const input=supervisorEnvelope.safeParse(req.body);
+    if(!input.success)return reply.code(400).send({error:'invalid_command',message:'命令格式无效。',issues:input.error.issues});
+    try{
+      const {fingerprint:_fingerprint,...receipt}=await submitSupervisor(req.params.id,'user',input.data);
+      return {ok:true,...receipt,deliveryVersion:String(receipt.deliveryVersion)};
+    }catch(e){if(e instanceof SupervisorConflict)return reply.code(e.status).send({error:e.code,message:e.message});throw e;}
+  });
+  let supervisorClosing=false;
+  async function dispatchSupervisor(trigger:SupervisorTrigger) {
+    const {runId}=trigger,run=store.snapshot.runs[runId];
+    if(supervisorClosing||!run?.supervisor||run.pausedAt||!run.frozenAt||run.completedAt||store.recoveryIssue(runId)||supervisorPausing.has(runId))return;
+    const controller=new AbortController();
+    supervisorTurns.set(runId,controller);
+    try{
+      const expectedGraphVersion=run.supervisor.graphVersion;
+      const attempts=run.nodeOrder.flatMap(nodeId=>{
+        const active=instructionChannels.inspect(runId,nodeId);
+        return active?.ready ? [{nodeId,attemptId:active.attemptId}]:[];
+      });
+      const result=await runSupervisorTurn({model:supervisorProfile(run),context:buildSupervisorContext(run,runEvents(runId),attempts),signal:controller.signal,invoke:supervisorInvoke});
+      const current=store.snapshot.runs[runId];
+      if(controller.signal.aborted||supervisorClosing||!current||current.pausedAt||current.completedAt||supervisorPausing.has(runId)||store.recoveryIssue(runId))return;
+      if(result.status==='degraded'){
+        if(result.reason!=='cancelled')await replyToConversation(runId,'主 Agent 暂不可用（'+({unsupported_adapter:'当前接入不提供强制只读',unavailable:'接入不可用',invalid_reply:'回复未通过结构校验'}[result.reason])+'）。已确认的图继续执行，待决事项请由用户处理。');
+        return;
+      }
+      let outcome='未更改运行。';
+      if(result.command && current.supervisor?.graphVersion!==expectedGraphVersion)outcome='图版本已更新，建议未执行。';
+      else if(result.command?.kind==='instruction'){
+        const {nodeId,attemptId,text}=result.command;
+        const prior=attempts.find(a=>a.nodeId===nodeId && a.attemptId===attemptId);
+        if(!prior)outcome='当前任务没有可确认的在途通道，未发送。';
+        else try{
+          const digest=createHash('sha256').update('pm-instruction:'+runId+':'+trigger.key).digest('hex');
+          const requestId=digest.slice(0,8)+'-'+digest.slice(8,12)+'-4'+digest.slice(13,16)+'-8'+digest.slice(17,20)+'-'+digest.slice(20,32);
+          const sent=await attemptRoutes.send({runId,nodeId,attemptId,text,requestId},'supervisor');
+          outcome='节点 '+nodeId+' 在途指令：'+({acknowledged:'执行接入已确认收到',unsupported:'不支持',expired:'尝试已结束',unconfirmed:'未确认收到'}[sent.status])+'。';
+        }catch{outcome='未收到送达回执；不会自动重发。';}
+      }else if(result.command){
+        const checked=supervisorEnvelope.safeParse({requestId:'pm:'+createHash('sha256').update(trigger.key).digest('hex'),expectedGraphVersion,command:result.command});
+        if(!checked.success)outcome='建议未通过命令校验，没有更改运行。';
+        else try{
+          const receipt=await submitSupervisor(runId,'pm',checked.data);
+          outcome='已执行 '+receipt.kind+'，图版本 '+receipt.graphVersion+'；相关节点：'+receipt.nodeIds.join('、')+'。';
+        }catch(e){outcome='命令未应用：'+(e instanceof SupervisorConflict?e.message:'执行未获确认，请核对当前状态。');}
+      }
+      if(!controller.signal.aborted)await replyToConversation(runId,'主 Agent 建议：'+result.message+'\n服务端结果：'+outcome);
+    }finally{if(supervisorTurns.get(runId)===controller)supervisorTurns.delete(runId);}
+  }
+  const unsubscribeSupervisor=store.bus.subscribe(event=>{
+    const run=store.snapshot.runs[event.runId];
+    if(!run?.supervisor||run.pausedAt||!run.frozenAt||run.completedAt)return;
+    const trigger=supervisorTrigger(event);
+    if(trigger)supervisorQueue.enqueue(trigger,dispatchSupervisor);
+  });
+  app.addHook('preClose',async()=>{
+    supervisorClosing=true;unsubscribeSupervisor();
+    for(const [id,c] of supervisorTurns){supervisorQueue.cancel(id);c.abort();}
+  });
+
   // A coordinator stop must not stop implementation, review or a separate role chat.
   app.get<{ Params: { id: string } }>('/api/runs/:id/messages/status', async ({ params }, reply) => {
     if (!store.snapshot.runs[params.id]) return reply.code(404).send({ error: 'run_not_found' });
-    return { pending: planning.has(params.id) || coordinatorTurns.has(params.id) };
+    return { pending: planning.has(params.id) || coordinatorTurns.has(params.id) || supervisorTurns.has(params.id) };
   });
   app.post<{ Params: { id: string } }>('/api/runs/:id/messages/stop', async ({ params }, reply) => {
     const runId = params.id;
     if (!store.snapshot.runs[runId]) return reply.code(404).send({ error: 'run_not_found' });
+    const pm=supervisorTurns.get(runId);
+    supervisorQueue.cancel(runId);pm?.abort();
     const plan = planning.get(runId);
     const turns = coordinatorTurns.get(runId);
     for (const turn of turns ?? []) turn.controller.abort();
@@ -4176,7 +4305,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       plan.controller.abort();
       await store.emit({ type: 'plan.failed', at: now(), runId, message: '用户停止了本次任务拆解。' });
     }
-    return { ok: true, requested: Boolean(plan || turns?.size) };
+    return { ok: true, requested: Boolean(plan || turns?.size || pm) };
   });
   /**
    * 与编排器对话。
@@ -4222,6 +4351,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
        * 这句话之前的对话，不含它自己——它马上就是这条指令的正文，再拼一遍
        * 等于让 Agent 以为自己被要求了两次。
        */
+      if(run.supervisor && run.frozenAt){
+        if(run.completedAt)return reply.code(409).send({error:'finished',message:'本轮已确认完成。'});
+        if(!text||text.length>8000)return reply.code(400).send({error:'invalid_message'});
+        await store.emit({type:'orchestrator.message',role:'user',runId,at,text});
+        return {ok:true,reply:'已记录；本轮主 Agent 将按可用接入处理。',applied:[],rejected:[],run:deriveRunDetailWithIds(store.snapshot.runs[runId]!,runEvents(runId),resolveAgent)};
+      }
       const history = recentConversation(runId);
 
       /**
@@ -4537,6 +4672,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return reply.code(404).send({ error: 'run_not_found' });
       }
       const node = run.nodes[nodeId];
+      if(run.supervisor && (run.pausedAt||supervisorPausing.has(runId)||run.completedAt||run.supervisor.awaitingConfirmation||archivedSupervisorNode(run,nodeId)))
+        return reply.code(409).send({error:'protected_version',message:'暂停或已交付时不能更改审批。'});
       if (!node || (node.type !== 'approval' && !node.escalated)) {
         return reply.code(404).send({ error: 'approval_node_not_found' });
       }
@@ -4748,7 +4885,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     for (const [runId, run] of Object.entries(store.snapshot.runs)) {
       if (store.recoveryIssue(runId)) continue;
       if (run.pausedAt !== undefined || run.completedAt !== undefined ||
-          ['waiting_for_boss', 'failed'].includes(deriveRunStatus(run))) {
+          ((!run.supervisor || !run.frozenAt) && ['waiting_for_boss', 'failed'].includes(deriveRunStatus(run)))) {
         continue;
       }
       if (run.frozenAt === undefined) {

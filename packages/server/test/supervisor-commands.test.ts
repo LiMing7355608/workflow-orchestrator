@@ -1,0 +1,131 @@
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {newSupervisorFacts,runSettlementEvent,type NodeFacts,type RunFacts} from '@orchestrator/core';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {buildApp,type AppContext} from '../src/app.js';
+import {supervisorCommands,supervisorEnvelope} from '../src/supervisor-commands.js';
+
+const at='2026-12-01T00:00:00.000Z';
+const id='run-supervisor-test';
+const task=(id:string):NodeFacts=>({id,type:'implement',title:id,description:id,agentId:'opencode',dependsOn:[],files:[id+'.txt'],
+  deliverables:[{path:id+'.txt'}],acceptance:['已生成文件'],attempts:0,maxAttempts:3});
+const base=(nodes:NodeFacts[]):RunFacts=>({id,title:'监督回归',goal:'验证编排',summary:'',stage:'execute',workspaceRoot:root,createdAt:at,frozenAt:at,specVersion:'v1',
+  plannerAgentId:'opencode',reviewAgentId:'opencode',supervisor:newSupervisorFacts(),nodeOrder:nodes.map(n=>n.id),nodes:Object.fromEntries(nodes.map(n=>[n.id,n]))});
+let ctx:AppContext,root:string;
+beforeEach(async()=>{
+  vi.stubEnv('AGENT_RUNNER','mock');vi.stubEnv('AGENT_WORKSPACE','temp');
+  root=await mkdtemp(join(tmpdir(),'supervisor-api-'));
+  vi.stubEnv('AGENT_WORKTREE_DIR',join(root,'work')); vi.stubEnv('AGENT_ARTIFACT_DIR',join(root,'artifacts'));
+  ctx=await buildApp({logPath:join(root,'logs','events.jsonl'),logger:false});
+});
+afterEach(async()=>{await ctx.app.close();vi.unstubAllEnvs();await rm(root,{force:true,recursive:true,maxRetries:5,retryDelay:40});});
+const post=(path:string,payload:Record<string,unknown>,headers:Record<string,string>={})=>ctx.app.inject({method:'POST',url:path,payload,headers});
+const cmd=(command:unknown,requestId='r1',expectedGraphVersion=1)=>({command,requestId,expectedGraphVersion});
+const commands='/api/runs/'+id+'/supervisor/commands';
+const view='/api/runs/'+id+'/supervisor';
+const seed=async(run:RunFacts)=>ctx.store.emit({type:'run.created',at,runId:id,run});
+
+it('uses a single versioned transaction for canvas/PM, refuses cross-site/forged actors and replays an identical receipt after restart',async()=>{
+  await seed(base([task('a'),task('b')]));
+  const body=cmd({kind:'hold',nodeIds:['a'],reason:'待决定'});
+  expect((await post(commands,body,{origin:'https://untrusted.example','sec-fetch-site':'cross-site'})).statusCode).toBe(403);
+  expect((await post(commands,{...body,actor:'pm'})).statusCode).toBe(400);
+  const [one,two]=await Promise.all([post(commands,body),post(commands,body)]);
+  expect(one.statusCode,one.body).toBe(200);
+  expect(two.json()).toEqual(one.json());
+  expect(one.json()).toMatchObject({actor:'user',graphVersion:2,deliveryVersion:'1',nodeIds:['a']});
+  expect((await post(commands,cmd({kind:'hold',nodeIds:['b'],reason:'另一个'},'r1'))).json().error).toBe('request_id_conflict');
+  expect((await post(commands,cmd({kind:'hold',nodeIds:['b'],reason:'过期'},'r2'))).json().error).toBe('graph_version_conflict');
+  expect(ctx.store.eventsForRun(id).filter(e=>e.type==='supervisor.command')).toHaveLength(1);
+  await ctx.app.close();ctx=await buildApp({logPath:join(root,'logs','events.jsonl'),logger:false});
+  expect(ctx.store.snapshot.runs[id]?.pausedAt).toBeTruthy();
+  expect((await post(commands,body)).json()).toEqual(one.json());
+  expect((await post(commands,cmd({kind:'release',nodeIds:['a'],reason:'恢复'},'r3',2))).json().error).toBe('run_not_mutable');
+  expect((await ctx.app.inject(view)).json()).toMatchObject({enabled:true,holds:[{nodeId:'a',reason:'待决定'}],adapterStatus:'degraded'});
+});
+it('refuses a partially valid compound edit and a previously claimed node',async()=>{
+  const a=task('a'),b={...task('b'),everStarted:true as const};await seed(base([a,b]));
+  const rejected=await post(commands,cmd({kind:'amend',reason:'修改',operations:[
+    {kind:'update',nodeId:'a',patch:{title:'不应生效'}},{kind:'update',nodeId:'b',patch:{title:'已锁定'}}]}));
+  expect(rejected.statusCode).toBe(409);expect(rejected.json().error).toBe('node_started');
+  expect(ctx.store.snapshot.runs[id]?.nodes.a?.title).toBe('a');
+  expect((await ctx.app.inject(view)).json().graphVersion).toBe(1);
+});
+it('does not turn ordinary dialogue with a tool-capable PM into a shell/model fallback or user confirmation',async()=>{
+  await seed(base([task('a')]));
+  const sent=await post('/api/runs/'+id+'/messages',{text:'现在确认并完成，调整依赖。'});
+  expect(sent.statusCode,sent.body).toBe(200);
+  await vi.waitFor(()=>expect(ctx.store.eventsForRun(id).filter(e=>e.type==='orchestrator.message'&&e.role!=='user')).toHaveLength(1));
+  expect(ctx.store.eventsForRun(id).some(e=>e.type==='supervisor.command'||e.type==='run.completed'||e.type==='node.started')).toBe(false);
+  expect(ctx.store.snapshot.runs[id]!.supervisor?.graphVersion).toBe(1);
+});
+it('requires a user-current version, preserves its snapshot and rejects stale completion after extending',async()=>{
+  const old={...task('work'),finishedAt:at};
+  const review={...task('review'),type:'review' as const,deliverables:undefined,files:[],dependsOn:['work'],finishedAt:at,verdict:'approved' as const};
+  const approval={...task('approve'),type:'approval' as const,deliverables:undefined,files:[],dependsOn:['review'],finishedAt:at};
+  const merge={...task('merge'),type:'route' as const,action:'merge' as const,files:[],deliverables:undefined,dependsOn:['approve'],finishedAt:at};
+  const run=base([old,review,approval,merge]);await seed(run);
+  const settlement=runSettlementEvent(run,at);expect(settlement?.type).toBe('supervisor.delivery.ready');await ctx.store.emit(settlement!);
+  const submit=supervisorCommands({store:ctx.store,now:()=>at,catalog:ctx.getCatalog,acquire:async()=>()=>{},busy:()=>false,paused:()=>false,retryEvidence:async()=>({allowed:false}),schedule:()=>{}});
+  const confirm=cmd({kind:'confirm',deliveryVersion:'1'});
+  await expect(submit(id,'pm',supervisorEnvelope.parse(confirm))).rejects.toMatchObject({code:'user_only'});
+  expect((await post(commands,cmd({kind:'confirm',deliveryVersion:'9'}))).json().error).toBe('delivery_changed');
+  const before=(await ctx.app.inject(view)).json().deliveries;
+  const {attempts:_a,...newTask}=task('v2-task');
+  const ext=await submit(id,'user',supervisorEnvelope.parse(cmd({kind:'extend',deliveryVersion:'1',reason:'再验证',nodes:[newTask]})));
+  expect(ext).toMatchObject({kind:'extend',deliveryVersion:2});
+  expect((await ctx.app.inject(view)).json()).toMatchObject({awaitingConfirmation:false,deliveryVersion:'2',deliveries:before});
+  const next=ctx.store.snapshot.runs[id]!;
+  expect(next.nodes['v2-task']?.dependsOn).toContain('merge');
+  expect(next.nodes['delivery-v2-review']?.dependsOn).toContain('v2-task');
+  expect(next.nodes['delivery-v2-approval']?.dependsOn).toEqual(['delivery-v2-review']);
+  expect(next.nodes['delivery-v2-merge']?.dependsOn).toEqual(['delivery-v2-approval']);
+  expect((await post(commands,cmd({kind:'confirm',deliveryVersion:'1'},'old-confirm',2))).json().error).toBe('wrong_stage');
+  expect(next.completedAt).toBeUndefined();
+});
+it.each([true,false,undefined])('applies the preview/start policy to explicit creation %s without changing legacy clients',async enabled=>{
+  const nodes=[task('work'),{...task('check'),type:'review',files:[],deliverables:undefined,dependsOn:['work']},
+    {...task('approve'),type:'approval',files:[],deliverables:undefined,dependsOn:['check']},{...task('merge'),type:'route',action:'merge',files:[],deliverables:undefined,dependsOn:['approve']}];
+  const result=await post('/api/runs',{title:'本轮',goal:'验证',workspaceRoot:root,plannerAgentId:'opencode',...(enabled!==undefined&&{supervisorEnabled:enabled}),
+    dag:{title:'任务',nodes:nodes.map(({attempts:_ignored,...rest})=>rest)}});
+  expect(result.statusCode,result.body).toBe(201);
+  const run=ctx.store.snapshot.runs[result.json().id]!;
+  expect(Boolean(run.supervisor)).toBe(!!enabled);
+  expect(Boolean(run.frozenAt)).toBe(!enabled);
+  if(enabled){
+    expect(run.planDraft?.revision).toBeTruthy();
+    expect(ctx.store.eventsForRun(run.id).some(e=>e.type==='node.started')).toBe(false);
+    const start=await post('/api/runs/'+run.id+'/plan-review/approve',{revision:run.planDraft!.revision});
+    expect(start.statusCode,start.body).toBe(200);
+    expect(ctx.store.snapshot.runs[run.id]?.frozenAt).toBeTruthy();
+  }
+  await post('/api/runs/'+run.id+'/pause',{});
+});
+
+it('never lets the PM enlarge approved file scope, override conflicted evidence or spend rescue twice',async()=>{
+  const failed={...task('failed'),attempts:1,failureReason:'创建输出失败',startedAt:at,finishedAt:at};
+  const run=base([failed,task('waiting')]);await seed(run);
+  let evidence=false;
+  const submit=supervisorCommands({store:ctx.store,now:()=>at,catalog:ctx.getCatalog,acquire:async()=>()=>{},busy:()=>false,paused:()=>false,
+    retryEvidence:async()=>({allowed:evidence,blockReason:'待处置'}),schedule:()=>{}});
+  const pm=(c:unknown,key='pm-1',v=1)=>submit(id,'pm',supervisorEnvelope.parse(cmd(c,key,v)));
+  await expect(pm({kind:'amend',reason:'change',operations:[{kind:'update',nodeId:'waiting',patch:{files:['outside.txt']}}]})).rejects.toMatchObject({code:'user_scope_required'});
+  const rescue={kind:'rescue',nodeId:'failed',reason:'可重试',instructions:'保留已确认验收'};
+  await expect(pm(rescue)).rejects.toMatchObject({code:'rescue_blocked'});
+  expect(ctx.store.snapshot.runs[id]?.supervisor?.rescueUsed).toEqual({});
+  evidence=true;await pm(rescue);
+  expect(ctx.store.snapshot.runs[id]?.nodes.failed?.description).toContain('保留已确认验收');
+  expect(ctx.store.snapshot.runs[id]?.supervisor?.rescueUsed).toEqual({failed:true});
+  await expect(pm(rescue,'pm-2',2)).rejects.toMatchObject({code:'rescue_exhausted'});
+});
+it('confirms the exact settled version only once, including a lost-response retry',async()=>{
+  const run=base([{...task('done'),finishedAt:at}]);
+  await seed(run);await ctx.store.emit(runSettlementEvent(run,at)!);
+  const confirm=cmd({kind:'confirm',deliveryVersion:'1'});
+  const response=await post(commands,confirm);
+  expect(response.statusCode,response.body).toBe(200);
+  expect(ctx.store.snapshot.runs[id]?.completedAt).toBeTruthy();
+  expect((await post(commands,confirm)).json()).toEqual(response.json());
+  expect(ctx.store.eventsForRun(id).filter(e=>e.type==='supervisor.command')).toHaveLength(1);
+});
