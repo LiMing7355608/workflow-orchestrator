@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { advanceRun, deriveRunStatus, emptyState, newSupervisorFacts, readyNodes, reduce, replay,
+import { advanceRun, deriveEvents, deriveRunStatus, emptyState, newSupervisorFacts, readyNodes, reduce, replay,
   runNode, runSettlementEvent, supervisedAcceptanceCaseOwners, supervisorNodeLocked, supervisorReceipt,
   deliveryEvidenceFor, type AdvanceDeps, type NodeFacts, type OrchestratorEvent, type RunFacts,
   type SupervisorCommandEvent, type SupervisorReceipt } from '../src/index';
@@ -101,6 +101,10 @@ describe('run-scoped durable supervisor',()=>{
     expect(job.description).toContain('Original contract');expect(job.description).toContain(event.rescueUpdate!.instructions);
     expect(job.nativeSessionId).toBeUndefined();expect(job.lastResumeSessionId).toBeUndefined();
     expect(original.runs[runId]!.nodes.job!.nativeSessionId).toBe('old-private');
+    const msg=(chunk:string):OrchestratorEvent=>({type:'agent.output',runId,at,nodeId:'job',agentId:'new',kind:'text',chunk});
+    const feed=deriveEvents(next.runs[runId]!,[msg('old output'),event,msg('new output'),event]);
+    expect(feed.filter(v=>v.nodeId==='job').map(v=>v.message)).toContain('new output');
+    expect(feed.map(v=>v.message)).not.toContain('old output');
     expect(replay([start(base),event,event])).toEqual(next);
   });
   it('preserves automatic completion for old journals and explicitly disabled runs',()=>{
@@ -120,6 +124,8 @@ describe('run-scoped durable supervisor',()=>{
     const done=reduce(reduce(emptyState(),start(base)),runSettlementEvent(base,at)!).runs[runId]!;
     const p2=producer('p2');
     expect(supervisedAcceptanceCaseOwners(done,[p1,p2],[rule])).toEqual(['p2']);
+    const malformed={...p2,deliverables:[{}]} as typeof p2;
+    expect(supervisedAcceptanceCaseOwners(done,[p1,malformed],[rule])).toBeNull();
     const next={...done,nodeOrder:['p1','p2'],nodes:{p1,p2},supervisor:{...done.supervisor!,awaitingConfirmation:false,deliveryVersion:2}};
     expect(deliveryEvidenceFor(next)(p1)).toBe('passed');
     expect(deliveryEvidenceFor(next)(p2)).toBe('unverified');

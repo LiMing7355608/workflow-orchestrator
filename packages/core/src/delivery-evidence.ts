@@ -57,6 +57,8 @@ function versionsOf(run:RunFacts) {
 function effectiveDeclarations(nodes:readonly Declaration[],generation:(id:string)=>number,through:number) {
   const latest=new Map<string,number>();
   const inScope=nodes.filter(n=>generation(n.id)<=through);
+  if(inScope.some(n=>n.deliverables!==undefined && (!Array.isArray(n.deliverables) ||
+    n.deliverables.some(d=>typeof d?.path!=='string' || !d.path)))) return null;
   for(const n of inScope) if(n.type==='implement') for(const d of n.deliverables??[]){
     const key=d.path.toLowerCase();
     latest.set(key,Math.max(latest.get(key)??0,generation(n.id)));
@@ -68,7 +70,8 @@ export function supervisedAcceptanceCaseOwners(run:RunFacts,nodes:readonly Decla
   const versions=versionsOf(run);
   const generation=(id:string)=>run.supervisor!.awaitingConfirmation && !Object.hasOwn(run.nodes,id)
     ? run.supervisor!.deliveryVersion+1 : versions(id);
-  return acceptanceCaseOwners(effectiveDeclarations(nodes,generation,Infinity),cases);
+  const visible=effectiveDeclarations(nodes,generation,Infinity);
+  return visible && acceptanceCaseOwners(visible,cases);
 }
 function evidenceContext(run:RunFacts) {
   const versions=versionsOf(run);
@@ -79,6 +82,7 @@ function evidenceContext(run:RunFacts) {
     const nodes=Object.values(run.nodes);
     const declarations=run.supervisor?.deliveries.length ? effectiveDeclarations(nodes,versions,version) : nodes;
     let expected=run.artifactExpectation;
+    if(!declarations) return {owners:null,expected};
     if(expected && run.supervisor?.deliveries.length){
       const owners=declarations.filter(n=>n.type==='implement' && n.deliverables?.some(d=>d.path===expected?.path));
       // Never reinterpret a malformed initial assignment; a later version may
@@ -95,6 +99,7 @@ function evidenceContext(run:RunFacts) {
   };
 }
 export function nodeArtifactExpectation(run:RunFacts,node:NodeFacts) {
+  if(!run.artifactExpectation) return;
   const {expected}=evidenceContext(run)(node);
   return expected?.nodeId===node.id?expected:undefined;
 }

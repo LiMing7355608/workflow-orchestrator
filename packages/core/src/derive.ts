@@ -533,11 +533,19 @@ function eventMessage(run: RunFacts, event: OrchestratorEvent): string {
  */
 function lastResetOf(
   events: OrchestratorEvent[],
-  runId: string,
+  run: RunFacts,
 ): Map<string, number> {
+  // Only accepted commands can begin a new attempt; replayed duplicates cannot move its boundary.
+  const rescues=new Map(run.supervisor?.receipts.filter(r=>r.kind==='rescue').map(r=>[r.graphVersion,r]));
   const borders = new Map<string, number>();
   for (const [index, event] of events.entries()) {
-    if (event.runId !== runId) {
+    if (event.runId !== run.id) continue;
+    if (event.type==='supervisor.command' && event.receipt.kind==='rescue') {
+      const r=rescues.get(event.receipt.graphVersion);
+      if (r && r.nodeIds[0]===event.rescueNodeId && r.actor===event.receipt.actor &&
+          r.requestId===event.receipt.requestId && r.fingerprint===event.receipt.fingerprint && r.at===event.at) {
+        borders.set(r.nodeIds[0]!,index);rescues.delete(r.graphVersion);
+      }
       continue;
     }
     const resetId = event.type === 'node.reset' ? event.nodeId
@@ -557,7 +565,7 @@ export function deriveEvents(
   resolveEventId?: (event: OrchestratorEvent) => string,
 ): EventView[] {
   const scoped = events.filter((event) => event.runId === run.id);
-  const resetBorders = lastResetOf(scoped, run.id);
+  const resetBorders = lastResetOf(scoped, run);
 
   const views: EventView[] = [];
 
@@ -578,7 +586,8 @@ export function deriveEvents(
         ? event.nodeId
         : event.type === 'approval.requested'
           ? event.record.nodeId
-          : undefined;
+          : event.type==='supervisor.command' && event.rescueNodeId && resetBorders.get(event.rescueNodeId)===index
+            ? event.rescueNodeId : undefined;
 
     // 发生在最后一次重置之前的节点事件属于已经作废的那一轮。重置事件本身
     // 要留下——它是「从这里重新开始」的标记。
