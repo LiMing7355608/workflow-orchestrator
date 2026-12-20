@@ -1,3 +1,4 @@
+import { isHeld } from './supervision.js';
 import { boardFlow } from './board-flow.js';
 import { writeScopeConflict } from './write-scope.js';
 import { publicMeetingTeam } from './meeting-team.js';
@@ -74,6 +75,7 @@ function nodeStatus(run: RunFacts, node: NodeFacts, gate: ReturnType<typeof gate
   }
   // 被退回过不等于不可调度：attempts 只用于展示「重试第几次」和判定升级，
   // 绝不能拿它挡住就绪集合，否则节点退回一次就永远跑不动了。
+  if (isHeld(run,node.id)) return 'pending';
   const dependencies = node.dependsOn.map((id) => run.nodes[id]);
   const depsSettled = dependencies.every(
     (dependency) =>
@@ -114,7 +116,8 @@ export function deriveRunStatus(run: RunFacts): RunStatus {
   //
   // 「在等人」也压过完成态：节点都跑完了、只剩一个人工审批卡着，那不算
   // 交付完成——它还在等一个人。
-  if ((awaitingHuman || run.planDraft) && !run.pausedAt) {
+  if ((awaitingHuman || run.planDraft || run.supervisor?.awaitingConfirmation ||
+      (run.supervisor && Object.keys(run.supervisor.holds).length && !statuses.includes('ready'))) && !run.pausedAt) {
     return 'waiting_for_boss';
   }
 
@@ -186,6 +189,8 @@ export function deriveUpdatedAt(run: RunFacts): string {
     run.frozenAt,
     run.pausedAt,
     run.completedAt,
+    run.supervisor?.receipts.at(-1)?.at,
+    run.supervisor?.deliveries.at(-1)?.at,
     // 拆解失败也是一次事实变更：不记进来的话，一个刚失败不久的运行会带着
     // 几十秒前的创建时刻排在列表底部，看起来像「很久没动静了」
     run.planFailure?.at,
@@ -353,6 +358,8 @@ function eventKind(event: OrchestratorEvent): EventKind {
     case 'run.paused':
     case 'run.resumed':
     case 'run.completed':
+    case 'supervisor.command':
+    case 'supervisor.delivery.ready':
       // 改图归到 stage 页签：它改的是阶段性的结构，不是某个节点的执行过程。
       // 归到 agent 页签会让人以为某个 Agent 干了这件事，而干这件事的是人。
       return 'stage';
@@ -439,6 +446,12 @@ function eventMessage(run: RunFacts, event: OrchestratorEvent): string {
       return '运行已恢复';
     case 'run.completed':
       return '全部节点完成，运行结束';
+    case 'supervisor.delivery.ready':
+      return '交付版本 v' + event.deliveryVersion + ' 就绪，等待用户最终确认。';
+    case 'supervisor.command':
+      return '监督命令：' + event.receipt.kind + '（图 v' + event.receipt.graphVersion + '）。' + (event.receipt.reason ?? '');
+    case 'attempt.instruction':
+      return '在途指令：' + ({pending:'等待送达',acknowledged:'执行端已确认',unconfirmed:'尚无收件确认',unsupported:'不支持',expired:'尝试已结束'} as const)[event.status];
     case 'dag.amended': {
       // 一行说清「谁改了什么」，且逐条列出改动对象：这是审计行，
       // 聚合成一个数字就再也无法回答「哪几个节点被动了」。

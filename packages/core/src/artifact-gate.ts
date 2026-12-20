@@ -1,5 +1,5 @@
 import type { ArtifactExpectation, ArtifactVerification, NodeFacts, RunFacts, SavedTaskFiles } from './types.js';
-import { candidatePassed, deliveryEvidenceFor } from './delivery-evidence.js';
+import { candidatePassed, deliveryEvidenceFor, nodeArtifactExpectation } from './delivery-evidence.js';
 
 type Check = ArtifactVerification['checks'][number];
 export type FieldReader = (run:RunFacts, commit:string, expectation:ArtifactExpectation) => Promise<Check>;
@@ -22,7 +22,7 @@ export async function checkDelivery(run:RunFacts, node:NodeFacts, at:string, com
     }
   }
   if(!content.length)checks.push({path:'',status:'failed',reason:'未声明可验收的交付文件。'});
-  const expected=run.artifactExpectation;
+  const expected=nodeArtifactExpectation(run,node);
   if(expected && expected.nodeId===node.id){
     const meta={path:expected.path,field:expected.field,expected:expected.equals};
     if(!content.some(i=>i.path===expected.path && i.kind!=='remove'))checks.push({...meta,status:'failed',reason:'固定的验收文件不在交付清单内。'});

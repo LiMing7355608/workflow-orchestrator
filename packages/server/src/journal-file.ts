@@ -67,8 +67,23 @@ const replayNode = z.object({
   meetingRoleId: z.union([meetingRoleId, z.literal('general')]).optional(),
   id: z.string().min(1), dependsOn: z.array(z.string()), files: z.array(z.string()),
 });
+const revisionNumber = z.number().int().positive();
+const supervisorReceipt = z.object({
+  actor:z.enum(['user','pm']),requestId:z.string().min(1),fingerprint:z.string().min(1),
+  kind:z.enum(['hold','release','amend','rescue','extend','confirm']),
+  graphVersion:revisionNumber,deliveryVersion:revisionNumber,at:z.string(),reason:z.string().optional(),nodeIds:z.array(z.string()),
+});
+const supervisorFacts = z.object({
+  enabled:z.literal(true),graphVersion:revisionNumber,deliveryVersion:revisionNumber,
+  holds:z.record(z.string()),rescueUsed:z.record(z.boolean()),awaitingConfirmation:z.boolean(),
+  receipts:z.array(supervisorReceipt),
+  deliveries:z.array(z.object({version:revisionNumber,graphVersion:revisionNumber,at:z.string(),
+    nodeIds:z.array(z.string()),approvalIds:z.array(z.string()),outputs:z.array(z.object({
+      nodeId:z.string(),revision:z.string().optional(),commit:z.string().optional()}))})),
+});
 const replayRun = z.object({
   meetingTeam: savedMeetingTeam.optional(),
+  supervisor: supervisorFacts.optional(),
   id: z.string().min(1), createdAt: z.string(), nodeOrder: z.array(z.string()), nodes: z.record(replayNode),
 });
 const frozenNodes = z.array(replayNode);
@@ -90,6 +105,16 @@ function hasReplayPayload(event: OrchestratorEvent): boolean {
       return event.nodes === undefined || frozenNodes.safeParse(event.nodes).success;
     case 'dag.amended':
       return changes.safeParse(event.changes).success;
+    case 'supervisor.delivery.ready':
+      return revisionNumber.safeParse(event.graphVersion).success && revisionNumber.safeParse(event.deliveryVersion).success;
+    case 'supervisor.command':
+      return revisionNumber.safeParse(event.expectedGraphVersion).success && supervisorReceipt.safeParse(event.receipt).success &&
+        (event.changes === undefined || changes.safeParse(event.changes).success) &&
+        (event.holds === undefined || z.record(z.string().nullable()).safeParse(event.holds).success) &&
+        (event.rescueNodeId === undefined || typeof event.rescueNodeId === 'string');
+    case 'attempt.instruction':
+      return ['nodeId','attemptId','requestId','fingerprint'].every(k=>typeof event[k as keyof typeof event]==='string') &&
+        ['user','supervisor'].includes(event.actor) && ['pending','acknowledged','unconfirmed','unsupported','expired'].includes(event.status);
     case 'review.escalated':
       if (event.record === undefined) return true;
       return pendingApproval.safeParse(event.record).success &&

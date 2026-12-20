@@ -1,6 +1,7 @@
 import { deriveNodeStatusFor } from './derive.js';
 import { selectCompatibleBatch, writeScopeConflict } from './write-scope.js';
-import type { NodeFacts, RunFacts } from './types.js';
+import { isHeld } from './supervision.js';
+import type { NodeFacts, RunFacts, OrchestratorEvent } from './types.js';
 
 /** 默认并发上限。真实值由配置控制，避免一次拉起太多 Agent 进程。 */
 export const DEFAULT_CONCURRENCY = 3;
@@ -17,7 +18,7 @@ export function readyNodes(run: RunFacts): NodeFacts[] {
   return run.nodeOrder
     .map((id) => run.nodes[id])
     .filter((node): node is NodeFacts => Boolean(node))
-    .filter((node) => status(node) === 'ready');
+    .filter((node) => !isHeld(run, node.id) && status(node) === 'ready');
 }
 
 /**
@@ -61,4 +62,16 @@ export function pendingHumanWork(run: RunFacts): NodeFacts[] {
   return Object.values(run.nodes).filter(
     (node) => status(node) === 'waiting_approval',
   );
+}
+
+
+/** Preserve automatic legacy completion, but never let the supervisor or scheduler
+ * supply the user's final signature. Bind settlement to the graph it observed. */
+export function runSettlementEvent(run: RunFacts, at: string): OrchestratorEvent | undefined {
+  if (run.completedAt || run.pausedAt || !isRunSettled(run)) return;
+  const s = run.supervisor;
+  if (!s) return {type:'run.completed', runId:run.id, at};
+  if (!run.frozenAt || s.awaitingConfirmation || Object.keys(s.holds).length) return;
+  return {type:'supervisor.delivery.ready', runId:run.id, at,
+    graphVersion:s.graphVersion, deliveryVersion:s.deliveryVersion};
 }

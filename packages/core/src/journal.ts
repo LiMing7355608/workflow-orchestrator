@@ -1,3 +1,5 @@
+import { archivedSupervisorNode, snapshotDelivery, supervisorNodeLocked, supervisorReceipt, type SupervisorCommandEvent } from './supervision.js';
+import { isRunSettled } from './scheduler.js';
 import type {
   ApprovalStatus,
   DagAmendment,
@@ -44,6 +46,7 @@ function withNode(
   nodeId: string,
   mutate: (node: RunFacts['nodes'][string]) => void,
 ): ProjectState {
+  if (state.runs[runId]?.supervisor && archivedSupervisorNode(state.runs[runId]!,nodeId)) return state;
   return withRun(state, runId, (run) => {
     const node = run.nodes[nodeId];
     if (!node) {
@@ -115,6 +118,8 @@ function resetNode(run: RunFacts, nodeId: string, retryDelivery = false): string
 }
 
 function resetNodeState(state: ProjectState, runId: string, nodeId: string, retryDelivery = false): ProjectState {
+  const original = state.runs[runId];
+  if (original?.supervisor && (original.completedAt || original.supervisor.awaitingConfirmation || archivedSupervisorNode(original,nodeId))) return state;
   let affected: string[] = [];
   const next = withRun(state, runId, (run) => {
     affected = resetNode(run, nodeId, retryDelivery);
@@ -141,7 +146,7 @@ function resetNodeState(state: ProjectState, runId: string, nodeId: string, retr
  * 返回结构上的新数组/对象：reduce 是纯函数，就地改会让上一次投影出来的快照
  * 跟着一起变，界面回退时就再也看不到改动前的图了。
  */
-function applyAmendments(run: RunFacts, amendments: DagAmendment[]): void {
+function applyAmendments(run: RunFacts, amendments: DagAmendment[], supervised = false): void {
   for (const amendment of amendments) {
     if (amendment.kind === 'add-node') {
       const added = amendment.node;
@@ -182,10 +187,85 @@ function applyAmendments(run: RunFacts, amendments: DagAmendment[]): void {
       ...(amendment.contractVersion === 1
         ? { deliverables: updated.deliverables, acceptance: updated.acceptance }
         : {}),
+      ...(supervised && amendment.fields?.some(f=>f.field === 'modelSlot') ? {modelSlot:updated.modelSlot} : {}),
       agentId: updated.agentId,
       maxAttempts: updated.maxAttempts,
     };
   }
+}
+
+/** A durable command includes its complete accepted effect. Never persist an
+ * idempotency marker separately from a graph edit/reset/confirmation. */
+function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent): ProjectState {
+  const run = state.runs[e.runId];
+  const s = run?.supervisor;
+  const r = e.receipt;
+  if (!run || !s || !r || !run.frozenAt || run.pausedAt || run.completedAt ||
+      !['user','pm'].includes(r.actor) || !r.requestId || !r.fingerprint || r.at !== e.at ||
+      !Array.isArray(r.nodeIds) || supervisorReceipt(run,r.actor,r.requestId) ||
+      e.expectedGraphVersion !== s.graphVersion || r.graphVersion !== s.graphVersion + 1 ||
+      r.deliveryVersion !== s.deliveryVersion + (r.kind === 'extend' ? 1 : 0)) return state;
+  const deliveryOp = r.kind === 'confirm' || r.kind === 'extend';
+  if (s.awaitingConfirmation !== deliveryOp || (deliveryOp && (r.actor !== 'user' ||
+      s.deliveries.at(-1)?.version !== s.deliveryVersion || !isRunSettled(run) ||
+      state.approvals.some(a => a.runId === run.id && a.status === 'pending')))) return state;
+  const entries = Object.entries(e.holds ?? {});
+  const changes = e.changes ?? [];
+  const onlyNodes = (ids:string[]) => ids.length === r.nodeIds.length && new Set(ids).size === ids.length &&
+    ids.every(id => r.nodeIds.includes(id));
+  const known = (id:string) => Object.hasOwn(run.nodes,id);
+  let next = state;
+  switch (r.kind) {
+    case 'hold':
+    case 'release':
+      if (!entries.length || changes.length || e.rescueNodeId || !onlyNodes(entries.map(([id]) => id)) ||
+          entries.some(([id, reason]) => !known(id) || supervisorNodeLocked(run,id) ||
+            (r.kind === 'hold' ? typeof reason !== 'string' || !reason.trim() : reason !== null || !Object.hasOwn(s.holds,id)))) return state;
+      break;
+    case 'amend':
+    case 'extend':
+      if (entries.length || e.rescueNodeId || !changes.length || !onlyNodes(changes.map(c => c.nodeId)) ||
+          changes.some(c => {
+            if (c.kind === 'add-node') return known(c.nodeId) || c.nodeId in Object.prototype || c.node?.id !== c.nodeId ||
+              !!(c.node.startedAt || c.node.finishedAt || c.node.publication || c.node.delivery || c.node.attempts ||
+                 c.node.verdict || c.node.failureReason || c.node.mergeReceipt || c.node.publishedCommit);
+            if (r.kind === 'extend' || !known(c.nodeId) || supervisorNodeLocked(run,c.nodeId)) return true;
+            return c.kind !== 'update-node' || c.node?.id !== c.nodeId;
+          })) return state;
+      break;
+    case 'rescue': {
+      const id = e.rescueNodeId;
+      const n = id && known(id) ? run.nodes[id] : undefined;
+      if (!id || !n || !onlyNodes([id]) || changes.length || entries.length ||
+          !n.failureReason || s.rescueUsed[id] || archivedSupervisorNode(run,id) ||
+          n.delivery || n.recovery || n.publication || n.publishedCommit || n.mergeReceipt ||
+          (n.artifactBytes ?? 0) > 0 || n.artifactFiles?.length ||
+          downstreamIds(run,id).some(d => supervisorNodeLocked(run,d))) return state;
+      next = resetNodeState(state,run.id,id);
+      break;
+    }
+    case 'confirm':
+      if (entries.length || changes.length || e.rescueNodeId || r.nodeIds.length) return state;
+      break;
+    default: return state;
+  }
+  return withRun(next, run.id, updated => {
+    const holds = {...s.holds};
+    for (const [id,reason] of entries) {
+      if (reason === null) delete holds[id]; else holds[id] = reason;
+    }
+    if (changes.length) {
+      applyAmendments(updated,changes,true);
+      updated.amendments = [...(updated.amendments ?? []), ...changes];
+      // A validated edit releases only affected nodes, not unrelated holds.
+      for (const c of changes) delete holds[c.nodeId];
+    }
+    if (r.kind === 'confirm') updated.completedAt = e.at;
+    updated.supervisor = {...s, holds, receipts:[...s.receipts,r],
+      graphVersion:r.graphVersion, deliveryVersion:r.deliveryVersion,
+      awaitingConfirmation:false,
+      rescueUsed:e.rescueNodeId ? {...s.rescueUsed,[e.rescueNodeId]:true} : s.rescueUsed};
+  });
 }
 
 /**
@@ -305,7 +385,21 @@ export function reduce(
         run.pausedAt = undefined;
       });
 
+    case 'attempt.instruction': return state; // append-only transport evidence, not a node/worker acknowledgement
+    case 'supervisor.command': return applySupervisorCommand(state,event);
+    case 'supervisor.delivery.ready': {
+      const run = state.runs[event.runId], s = run?.supervisor;
+      if (!run || !s || !run.frozenAt || run.pausedAt || run.completedAt || s.awaitingConfirmation ||
+          event.graphVersion !== s.graphVersion || event.deliveryVersion !== s.deliveryVersion ||
+          Object.keys(s.holds).length || !isRunSettled(run) ||
+          state.approvals.some(a => a.runId === run.id && a.status === 'pending')) return state;
+      return withRun(state, run.id, next => {
+        next.supervisor = {...s,awaitingConfirmation:true,deliveries:[...s.deliveries,snapshotDelivery(run,event.at,state.approvals)]};
+      });
+    }
     case 'run.completed':
+      // The ordinary scheduler cannot attest to user confirmation, including on replay.
+      if (state.runs[event.runId]?.supervisor) return state;
       return withRun(state, event.runId, (run) => {
         run.completedAt = event.at;
       });
@@ -321,9 +415,13 @@ export function reduce(
           node.publication = {commit:event.commit, fingerprint:event.fingerprint};
       });
     case 'node.started': {
+      const run = state.runs[event.runId];
+      if (run?.supervisor && (run.pausedAt || run.completedAt || run.supervisor.awaitingConfirmation ||
+          Object.hasOwn(run.supervisor.holds,event.nodeId) || archivedSupervisorNode(run,event.nodeId))) return state;
       const next = withRun(state, event.runId, (run) => { run.completedAt = undefined; });
       return withNode(next, event.runId, event.nodeId, (node) => {
         node.startedAt = event.at;
+        if (run?.supervisor) node.everStarted = true;
         if (!event.restoring) node.publication = undefined;
         node.dispatch = event.dispatch;
         node.verdict = undefined;
@@ -391,6 +489,7 @@ export function reduce(
       return resetNodeState(state, event.runId, event.nodeId, event.retryDelivery);
 
     case 'dag.amended':
+      if (state.runs[event.runId]?.supervisor) return state; // all supervised writes require a version and receipt
       // 图结构改动走独立事件，并在 facts 里留一条审计流水。
       // 不复用 node.reset：那条的语义是「审查驳回退回重做」，它清执行事实、
       // 不动结构；这一条恰好相反，只动结构、绝不清执行事实。
@@ -458,7 +557,11 @@ export function reduce(
     }
 
     case 'approval.requested': {
+      const run = state.runs[event.runId];
+      if (run?.supervisor && (run.completedAt || run.pausedAt || run.supervisor.awaitingConfirmation ||
+          Object.hasOwn(run.supervisor.holds,event.record.nodeId) || archivedSupervisorNode(run,event.record.nodeId))) return state;
       const next = withNode(state, event.runId, event.record.nodeId, (node) => {
+        if (state.runs[event.runId]?.supervisor) node.everStarted = true;
         node.startedAt = node.startedAt ?? event.at;
         node.finishedAt = undefined;
         node.verifiedInputs = event.record.verifiedInputs;

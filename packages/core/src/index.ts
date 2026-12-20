@@ -54,7 +54,7 @@ export { grantedModel, modelSlotKey, modelGrantPrompt } from './model-grants.js'
 export { reviveLegacyAgentText } from './legacy-text.js';
 export { suggestsApplication } from './application-intent.js';
 export { upstreamGateBlock } from './artifact-gate.js';
-export { acceptanceCaseOwners, deliveryEvidenceFor, hasPublishedDelivery, type DeliveryEvidence } from './delivery-evidence.js';
+export { supervisedAcceptanceCaseOwners, acceptanceCaseOwners, deliveryEvidenceFor, hasPublishedDelivery, type DeliveryEvidence } from './delivery-evidence.js';
 export { boardLaneOrder } from './types.js';
 export { isWorkspaceFilePath, WORKFLOW_OUTPUT } from './workspace-file.js';
 
@@ -167,3 +167,7 @@ export type { DispatchPreview, DispatchWait } from './write-scope.js';
 export { writeScopeConflict, planAdmission } from './write-scope.js';
 
 export { freezeNodeHandoff } from './handoff.js';
+
+export { newSupervisorFacts, supervisorReceipt, supervisorNodeLocked, archivedSupervisorNode, supervisorPhaseBlock, isHeld } from './supervision.js';
+export type { SupervisorFacts, SupervisorActor, SupervisorReceipt, SupervisorDelivery, SupervisorEvent, SupervisorCommandEvent, SupervisorCommandKind } from './supervision.js';
+export { runSettlementEvent } from './scheduler.js';
