@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {PassThrough} from 'node:stream';
-import Fastify from 'fastify';
+import Fastify, {type LightMyRequestResponse} from 'fastify';
 import {expect,it,vi} from 'vitest';
 import {DEFAULT_AGENT_PROFILES,type AgentRunRequest,type AgentRunner,type AgentRunResult} from '@orchestrator/core';
 import {AttemptChannels, registerAttemptRoutes} from '../src/attempt-channel.js';
@@ -26,7 +26,7 @@ function fixture(agentId='codex'){
   };
   return {...make(),make,run,rows};
 }
-const post=(app:ReturnType<typeof Fastify>,payload:object)=>app.inject({method:'POST',url,payload});
+const post=async(app:ReturnType<typeof Fastify>,payload:object):Promise<LightMyRequestResponse>=>app.inject({method:'POST',url,payload});
 
 it('native turn/steer is acknowledged only by a matching reply from the current stdio turn',async()=>{
   const {app,routes,channels,rows,make}=fixture();
