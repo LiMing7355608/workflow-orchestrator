@@ -17,6 +17,7 @@ const run = (nodes: NodeFacts[] = [node('task')]): RunFacts => ({
   nodeOrder:nodes.map(item => item.id), nodes:Object.fromEntries(nodes.map(item => [item.id,item])),
 });
 const event = {at:'2026-12-21T00:02:00Z',runId:'run-id'} as const;
+const liveEpoch = '123e4567-e89b-12d3-a456-426614174000';
 const scope = {model:{agentId:'fixture',transport:'http-model',id:'approved-model'} as const,context:buildSupervisorContext(run(),[])};
 
 describe('supervisor proposal boundary', () => {
@@ -29,6 +30,8 @@ describe('supervisor proposal boundary', () => {
       {kind:'confirm',deliveryVersion:1},
       {kind:'approve',nodeId:'task'},
       {kind:'execute',cwd:'/PRIVATE_ROOT',argv:['git','push']},
+      {kind:'instruction',nodeId:'task',attemptId:'stale-guess',text:'test'},
+      {kind:'instruction',nodeId:'task',attemptId:liveEpoch,text:'test',ack:true},
       {kind:'hold',nodeIds:['task'],reason:'暂缓',requestId:'pretend-host'},
       {kind:'rescue',nodeId:'task',reason:'重试一次',override:true},
       {kind:'amend',reason:'改动',operations:[{kind:'update',nodeId:'task',patch:{startedAt:'pretend'}}]},
@@ -68,6 +71,7 @@ describe('supervisor proposal boundary', () => {
 describe('read-only transport', () => {
   it('sends a tool-free HTTP completion; unsupported OpenCode never reaches any adapter', async () => {
     const requests: Record<string,unknown>[] = [];
+    let responseCommand: Record<string,unknown> = {kind:'hold',nodeIds:['task'],reason:'暂缓'};
     const server = createServer(async (req,res) => {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk as Buffer);
@@ -75,7 +79,7 @@ describe('read-only transport', () => {
       requests.push(body);
       res.setHeader('Content-Type','application/json');
       res.end(JSON.stringify({choices:[{
-        finish_reason:'stop',message:{content:JSON.stringify({message:'处理阻塞',command:{kind:'hold',nodeIds:['task'],reason:'暂缓'}})},
+        finish_reason:'stop',message:{content:JSON.stringify({message:'处理阻塞',command:responseCommand})},
       }]}));
     });
     server.listen(0,'127.0.0.1');
@@ -98,6 +102,15 @@ describe('read-only transport', () => {
       expect(JSON.stringify(requests)).not.toContain('PRIVATE_ROOT');
       expect(await runSupervisorTurn({...scope,signal:AbortSignal.abort(),invoke})).toEqual({status:'degraded',reason:'cancelled'});
       expect(requests).toHaveLength(1);
+      responseCommand = {kind:'instruction',nodeId:'task',attemptId:liveEpoch,text:'补充验收要求'};
+      expect(await runSupervisorTurn({...scope,invoke})).toEqual({status:'degraded',reason:'invalid_reply'});
+      const running = run([{...node('task'),startedAt:'2026-12-21T00:01:00Z'}]);
+      const context = buildSupervisorContext(running,[],[{nodeId:'task',attemptId:liveEpoch},{nodeId:'other',attemptId:liveEpoch}]);
+      expect(context.attempts).toEqual([{nodeId:'task',attemptId:liveEpoch}]);
+      expect(await runSupervisorTurn({...scope,context,invoke})).toMatchObject({status:'ready',command:responseCommand});
+      responseCommand = {...responseCommand,attemptId:'123e4567-e89b-12d3-a456-426614174001'};
+      expect(await runSupervisorTurn({...scope,context,invoke})).toEqual({status:'degraded',reason:'invalid_reply'});
+      expect(buildSupervisorContext({...running,pausedAt:running.createdAt},[],context.attempts).attempts).toEqual([]);
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

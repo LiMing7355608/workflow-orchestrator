@@ -8,6 +8,7 @@ const maximumReply = 12_000;
 const id = z.string().min(1).max(128).regex(/^[a-z0-9][a-z0-9-]*$/);
 const agentId = z.string().trim().min(1).max(128);
 const note = z.string().trim().min(1).max(1_200);
+const attemptId = z.string().uuid().transform(value => value.toLowerCase());
 const deps = z.array(id).max(32);
 const changes = {
   title: z.string().trim().min(1).max(240),
@@ -44,6 +45,7 @@ const command = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('release'), nodeIds: deps.min(1), reason: note }).strict(),
   z.object({ kind: z.literal('amend'), operations: z.array(operation).min(1).max(12), reason: note }).strict(),
   z.object({ kind: z.literal('rescue'), nodeId: id, reason: note }).strict(),
+  z.object({ kind: z.literal('instruction'), nodeId: id, attemptId, text:z.string().trim().min(1).max(4_000) }).strict(),
 ]);
 const reply = z.object({ message: note, command: command.optional() }).strict();
 
@@ -70,16 +72,21 @@ function snippet(text: string | undefined, max: number): string | undefined {
     .replace(/\b(?:sk-[a-zA-Z0-9_-]{12,}|(?:gh[pousr]_|github_pat_)[a-zA-Z0-9_]{16,})\b/g, '[密钥已省略]');
 }
 
+export interface SupervisorAttempt {readonly nodeId:string; readonly attemptId:string}
+
 export interface SupervisorContext {
   readonly runId: string;
   readonly document: string;
+  readonly attempts: readonly SupervisorAttempt[];
 }
 
 /** Only the host's current run and its bounded, allowlisted journal facts.
  * This does not expose a filesystem, command interpreter, native session, tool
  * stream, credential store, absolute project path or another run.
  */
-export function buildSupervisorContext(run: RunFacts, events: readonly OrchestratorEvent[]): SupervisorContext {
+export function buildSupervisorContext(run: RunFacts, events: readonly OrchestratorEvent[],
+  advertised: readonly SupervisorAttempt[] = [],
+): SupervisorContext {
   const supervisor = (run as RunFacts & {supervisor?: {
     graphVersion?: number; deliveryVersion?: number; awaitingConfirmation?: boolean;
     holds?: Record<string, unknown>;
@@ -111,6 +118,19 @@ export function buildSupervisorContext(run: RunFacts, events: readonly Orchestra
     output: node.delivery ? { revision: node.delivery.revision, commit: node.publishedCommit } : undefined,
     verification: node.verification?.status,
   }));
+  // B/C only advertise actual, ready and bound channels. Copy and narrow
+  // those facts to current running nodes; never infer capability from a CLI.
+  const visible = new Set(nodes.map(node => node.id));
+  const attempts: SupervisorAttempt[] = [];
+  for (const entry of advertised.slice(0, 64)) {
+    const node = visible.has(entry.nodeId) && Object.hasOwn(run.nodes,entry.nodeId) ? run.nodes[entry.nodeId] : undefined;
+    const epoch = attemptId.safeParse(entry.attemptId);
+    if (!run.pausedAt && node?.startedAt && !node.finishedAt && deriveNodeStatus(run,node) === 'running' &&
+      id.safeParse(entry.nodeId).success && epoch.success &&
+      !attempts.some(item => item.nodeId === node.id)) {
+      attempts.push({nodeId:node.id,attemptId:epoch.data});
+    }
+  }
   const recent: Record<string, unknown>[] = [];
   for (let at = events.length - 1; at >= Math.max(0, events.length - 1_000) && recent.length < 14; at--) {
     const event = events[at]!;
@@ -128,21 +148,24 @@ export function buildSupervisorContext(run: RunFacts, events: readonly Orchestra
   }
   const facts = {
     title: clean(run.title, 240), goal: clean(run.goal, 2_000), stage: run.stage,
-    graphVersion: supervisor?.graphVersion, deliveryVersion: supervisor?.deliveryVersion,
+    graphVersion: supervisor?.graphVersion,
+    deliveryVersion: supervisor?.deliveryVersion === undefined ? undefined : String(supervisor.deliveryVersion),
     awaitingConfirmation: supervisor?.awaitingConfirmation,
     paused: Boolean(run.pausedAt), totalNodes: ordered.length,
-    nodes, recent: recent.reverse(),
+    nodes, attempts, recent: recent.reverse(),
   };
   let document = JSON.stringify(facts);
   while (document.length > maximumContext && nodes.length) {
-    nodes.pop();
+    const removed = nodes.pop()!;
+    const dropped = attempts.findIndex(item => item.nodeId === removed.id);
+    if (dropped >= 0) attempts.splice(dropped, 1);
     document = JSON.stringify(facts);
   }
   while (document.length > maximumContext && recent.length) {
     recent.shift();
     document = JSON.stringify(facts);
   }
-  return {runId: run.id, document};
+  return {runId: run.id, document, attempts};
 }
 
 interface SupervisorPromptRequest {
@@ -185,7 +208,8 @@ const instructions = [
   '只返回一个 JSON 对象 {"message":"给用户的简短说明","command":...}。没有需要调整的可省略 command。',
   '可选 command 仅有 {"kind":"hold"|"release","nodeIds":["..."],"reason":"..."}、',
   '{"kind":"amend","reason":"...","operations":[{"kind":"add","node":{...}}或{"kind":"update","nodeId":"...","patch":{...}}]}、',
-  '或 {"kind":"rescue","nodeId":"...","reason":"..."}。不要改动已开始任务、在途产物、审批、当前目标或已发布版本。未确定时只解释并请用户决定。',
+  '或 {"kind":"rescue","nodeId":"...","reason":"..."}。需要给在途 Agent 补充要求时，可用 {"kind":"instruction","nodeId":"...","attemptId":"...","text":"..."}，必须从 attempts 原样选同一对 ID。不可自动中止、换人或重派在途尝试。',
+  '不要改动已开始任务、在途产物、审批、当前目标或已发布版本。未确定时只解释并请用户决定。',
   'add 只可加入 implement/review，写明 id/type/title/agentId、必要的依赖和要求；update 只可提出 title/description/dependsOn/agentId/modelSlot/files/acceptance/deliverables/maxAttempts。',
   '当前运行事实 JSON:',
 ].join('\n');
@@ -212,6 +236,11 @@ export async function runSupervisorTurn(input: {
     if (input.signal?.aborted) return {status:'degraded',reason:'cancelled'};
     if (timeout.aborted || raw === undefined) return {status:'degraded',reason:'unavailable'};
     const proposal = parseSupervisorProposal(raw);
+    const cmd = proposal?.command;
+    if (cmd?.kind === 'instruction' && !(input.context.attempts ?? []).some(item =>
+      item.nodeId === cmd.nodeId && item.attemptId === cmd.attemptId)) {
+      return {status:'degraded',reason:'invalid_reply'};
+    }
     return proposal ? {status:'ready',...proposal} : {status:'degraded',reason:'invalid_reply'};
   } catch {
     return {status:'degraded',reason:input.signal?.aborted ? 'cancelled' : 'unavailable'};
