@@ -77,7 +77,9 @@ const supervisorReceipt = z.object({
   kind:z.enum(['hold','release','amend','rescue','extend','confirm']),
   graphVersion:revisionNumber,deliveryVersion:revisionNumber,at:z.string(),reason:z.string().optional(),nodeIds:z.array(z.string()),
 });
+const pinnedService = z.string().length(64).regex(/^[a-f0-9]+$/);
 const supervisorFacts = z.object({
+  pmService:pinnedService.optional(),reviewService:pinnedService.optional(),
   enabled:z.literal(true),graphVersion:revisionNumber,deliveryVersion:revisionNumber,
   holds:z.record(z.string()),rescueUsed:z.record(z.boolean()),awaitingConfirmation:z.boolean(),
   receipts:z.array(supervisorReceipt),

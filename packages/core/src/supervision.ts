@@ -28,6 +28,9 @@ export interface SupervisorDelivery {
 
 export interface SupervisorFacts {
   enabled: true;
+  /** Immutable provider identity, not a URL, credential or client configuration. */
+  pmService?: string;
+  reviewService?: string;
   graphVersion: number;
   deliveryVersion: number;
   awaitingConfirmation: boolean;
