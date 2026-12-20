@@ -449,6 +449,7 @@ export class CodexAppServerWire {
       resumeThreadId?: string;
       /** 每合成一行 `codex exec --json` 形状的输出就回调一次（同步） */
       onLine: (line: string) => void;
+      onInstructionChannel?: AgentRunRequest['onInstructionChannel'];
       log?: LogSink;
     },
   ) {
@@ -656,6 +657,8 @@ export class CodexAppServerWire {
       );
       const turn = requireObject(response.turn, 'turn/start turn');
       this.commitTurnId(requireId(turn.id, 'turn/start turn id'));
+      // commitTurnId may replay an early completion. Never open a handle for an ended turn.
+      if (this.completion) this.options.onInstructionChannel?.((text, sig) => this.steer(text, sig));
     } catch (error) {
       this.completion = undefined;
       throw error;
@@ -690,6 +693,22 @@ export class CodexAppServerWire {
     return { status: 'failed', output: this.collectOutput() ?? '', failure };
   }
 
+  /** Protocol v2 requires expectedTurnId and returns the actual turnId.
+   * A successful transport write, JSON-RPC error or an arbitrary output marker is not an ACK.
+   */
+  private async steer(text: string, signal: AbortSignal): Promise<'acknowledged'|'unconfirmed'|'unsupported'|'expired'> {
+    const turn = this.turnId, thread = this.threadId;
+    if (!thread || !turn || !this.completion || this.closed || signal.aborted) return 'expired';
+    try {
+      const result = asObject(await this.transport.request('turn/steer', {
+        threadId: thread, expectedTurnId: turn, input: [{type:'text',text,text_elements:[]}],
+      }, signal));
+      return result?.turnId === turn ? 'acknowledged' : 'unconfirmed';
+    } catch (error) {
+      return error instanceof JsonRpcResponseError && error.code === -32601 ? 'unsupported' : 'unconfirmed';
+    }
+  }
+
   /** 交付正文：最终答复 > 部分答复 > 无 phase 的答复。都取不到就是没交付。 */
   collectOutput(): string | undefined {
     const selected = this.lastFinalAnswer ?? this.lastPartialAnswer ?? this.lastUnphasedAnswer;
@@ -719,6 +738,7 @@ export class CodexAppServerWire {
       return;
     }
     this.closed = true;
+    this.options.onInstructionChannel?.(undefined);
     this.transport.close();
   }
 
@@ -958,6 +978,7 @@ export class CodexAppServerWire {
       // Seal synchronously: later lines in the same stdio read (including
       // replayed early notifications) run before runTurn's await resumes.
       this.completion = undefined;
+      this.options.onInstructionChannel?.(undefined);
       completion.resolve(params);
     }
   }
@@ -1464,6 +1485,7 @@ export class CodexAppServerRunner implements AgentRunner {
       wire = new CodexAppServerWire({
         input: stdout,
         output: stdin,
+        onInstructionChannel: request.onInstructionChannel,
         threadParams: POLICY_THREAD_PARAMS[request.policy] ?? FALLBACK_THREAD_PARAMS,
         // profile 的 modelArgs 是 `-m {model}`，两种写法都要认：读不出来就交给
         // codex 自己的配置，绝不替运维现场选模型
