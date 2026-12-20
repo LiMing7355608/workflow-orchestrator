@@ -145,6 +145,27 @@ describe('EventJournal', () => {
     expect(await readFile(path, 'utf8')).toBe(original);
   });
 
+  it('replays pinned and legacy supervised runs without accepting service text as a pin', async () => {
+    const root = await createRoot();
+    const at = new Date(START).toISOString();
+    const path = join(root, 'events.jsonl');
+    const facts = {enabled:true,graphVersion:1,deliveryVersion:1,holds:{},rescueUsed:{},
+      awaitingConfirmation:false,receipts:[],deliveries:[]};
+    const created = (id:string, supervisor:unknown) => ({type:'run.created',runId:id,at,
+      run:{id,createdAt:at,nodeOrder:[],nodes:{},supervisor}});
+    const pmService='a'.repeat(64), reviewService='b'.repeat(64);
+    await writeFile(path,[
+      created('legacy',facts),created('pinned',{...facts,pmService,reviewService}),
+      created('bad-pm',{...facts,pmService:'https://provider.invalid'}),
+      created('bad-review',{...facts,reviewService:'B'.repeat(64)}),
+    ].map(item=>JSON.stringify(item)+'\n').join(''));
+    const store=await RunStore.open(path);
+    expect(store.snapshot.runs.legacy?.supervisor?.pmService).toBeUndefined();
+    expect(store.snapshot.runs.pinned?.supervisor).toMatchObject({pmService,reviewService});
+    expect(store.recoveryIssue('bad-pm')?.kind).toBe('invalid-record');
+    expect(store.recoveryIssue('bad-review')?.kind).toBe('invalid-record');
+  });
+
   it('损坏行被跳过而不是抛异常', async () => {
     const root = await createRoot();
     const journal = new EventJournal({ rootDir: root });
