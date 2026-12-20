@@ -137,11 +137,8 @@ export function buildSupervisorContext(run: RunFacts, events: readonly Orchestra
       recent.push({kind: 'message', role: event.role, text: clean(event.text, 1_000)});
     } else if (event.type === 'review.verdict') {
       recent.push({kind: 'review', nodeId: event.nodeId, verdict: event.verdict});
-    } else if (event.type === 'agent.output' && event.kind === 'result' && event.nodeId) {
-      const node = Object.hasOwn(run.nodes, event.nodeId) ? run.nodes[event.nodeId] : undefined;
-      if (node?.startedAt && node.finishedAt && event.at >= node.startedAt && event.at <= node.finishedAt) {
-        recent.push({kind:'public_result', nodeId: event.nodeId, text: clean(event.chunk, 480)});
-      }
+    // Do not forward raw executor output: even published transcript fragments
+    // may quote project files. Verdicts and delivery evidence stay structured.
     }
   }
   const facts = {
