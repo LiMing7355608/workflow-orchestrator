@@ -42,7 +42,7 @@ export const dagNodeSchema = z.object({
    * 只有 route 节点能带（由 validateDag 把关）：审批节点得等人，
    * 实现/审查节点要跑 Agent，这两类都不该顺手改仓库历史。
    */
-  action: z.enum(['merge']).optional(),
+  action: z.enum(['merge', 'checkpoint']).optional(),
 });
 
 export const dagSchema = z.object({
