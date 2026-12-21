@@ -152,6 +152,20 @@ it('previews only selected tasks, rejects stale or invalid rework, appends targe
   expect(ctx.store.eventsForRun(id).find(e=>e.type==='approval.decided')).toMatchObject({approvalId:'gate-1',rework:{nodeIds:['a'],scope:'self'}});
   expect(ctx.store.snapshot.approvals.find(a=>a.id==='gate-1')!.status).toBe('rejected');
 });
+it('does not let a human approve or hand off and approve a review-only rework decision',async()=>{
+  const work={...task('work'),finishedAt:at};
+  const review={...task('review'),type:'review' as const,dependsOn:['work'],startedAt:at,escalated:true as const};
+  await seed(base([work,review]));
+  await ctx.store.emit({type:'approval.requested',at,runId:id,record:{id:'fix-1',runId:id,nodeId:'review',requestedAt:at,status:'pending',reworkOnly:true}});
+  const route='/api/runs/'+id+'/nodes/review/approval';
+  expect((await post(route,{decision:'approve',expectedApprovalId:'fix-1'})).json().error).toBe('review_rework_required');
+  const hand=await post(route,{decision:'handoff',actor:'a',handoffTo:'b',expectedApprovalId:'fix-1'});
+  expect(hand.statusCode,hand.body).toBe(200);
+  const replacement=ctx.store.snapshot.approvals.find(r=>r.status==='pending'&&r.runId===id)!;
+  expect(replacement.reworkOnly).toBe(true);
+  expect((await post(route,{decision:'approve',actor:'b',expectedApprovalId:replacement.id})).json().error).toBe('review_rework_required');
+});
+
 it('fences an observed native attempt despite unchanged graph revision for both user and delayed PM turns',async()=>{
   const original=base([task('a')]);await seed(original);
   const observed=ctx.store.snapshot.runs[id]!,token=(await ctx.app.inject(view)).json().nodeTokens.a;

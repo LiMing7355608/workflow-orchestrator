@@ -712,7 +712,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       ...dispatchView(args[0]),
       // Bind what is shown and what may be decided to this exact durable request.
       pendingApprovals: pendingApprovals(args[0].id)
-        .map(({id,nodeId,requestedAt,verifiedInputs,handedOffTo}) => ({id,nodeId,requestedAt,verifiedInputs,handedOffTo})),
+        .map(({id,nodeId,requestedAt,verifiedInputs,handedOffTo,reworkOnly}) => ({id,nodeId,requestedAt,verifiedInputs,handedOffTo,...(reworkOnly&&{reworkOnly})})),
     };
   };
   const deriveEventsWithIds = (...args: Parameters<typeof deriveEvents>) =>
@@ -4793,6 +4793,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return reply.code(409).send({ error: 'approval_request_changed', message: '审批轮次已变化。本次操作未提交，请核对新审批单。' });
       }
       const { decision, reason } = body.data;
+      if(record.reworkOnly&&decision==='approve')return reply.code(409).send({error:'review_rework_required',message:'请指定返工任务并重新审查，不能直接批准未通过的审查。'});
       const rework=decision==='reject' && body.data.targetNodeIds
         ? {nodeIds:body.data.targetNodeIds,scope:body.data.scope??'self' as const,requestReReview:body.data.requestReReview??true}:undefined;
       if(decision==='reject'){
@@ -4841,6 +4842,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
             requestedAt: at,
             handedOffTo: handoffTo,
             verifiedInputs: record.verifiedInputs,
+            ...(record.reworkOnly&&{reworkOnly:true as const}),
           } : undefined,
         });
       } finally {
