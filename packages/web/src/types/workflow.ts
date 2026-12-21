@@ -164,6 +164,9 @@ export interface WorkflowNode {
   description: string;
   type: NodeType;
   action?: 'merge';
+  /** Host-recorded integration, never an executor commit or a model claim. */
+  integrationCommit?: string;
+  mergedBranch?: string;
   status: NodeStatus;
   waitingOnWrite?: { nodeId: string; title: string };
   /** 执行者名称。有 agentId 时以 Agent 目录里的平台名为准 */
