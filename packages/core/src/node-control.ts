@@ -42,7 +42,7 @@ function impact(run:RunFacts,targets:string[],scope:ControlScope):ControlPreview
   const touched=new Set([...reset,...revalidate]);
   return {reset,revalidate,preserved:run.nodeOrder.filter(id=>!touched.has(id)&&!!run.nodes[id]?.finishedAt),
     approvals:seen.filter(id=>run.nodes[id]?.type==='approval'),
-    active:seen.filter(id=>touched.has(id)&&executing(run.nodes[id]!))};
+    active:seen.filter(id=>executing(run.nodes[id]!))};
 }
 export function previewNodeControl(run:RunFacts,cmd:NodeControlCommand):ControlPreview {
   if(cmd.kind==='hold_node'||cmd.kind==='release_node'||cmd.kind==='reassign_node') return {

@@ -145,8 +145,20 @@ export interface AdvanceResult {
   stopped: AdvanceStopReason;
 }
 
+function structuredVerdict(output:string):{verdict:ReviewVerdict;issues?:unknown}|undefined{
+  const body=output.trim(), text=body.match(/^```(?:json)?\s*([\s\S]+?)\s*```$/i)?.[1]??body;
+  if(!text.startsWith('{')||text.length>32768)return;
+  try{
+    const obj=JSON.parse(text);
+    if(obj && (obj.verdict==='approved'||obj.verdict==='changes_requested') &&
+       !(obj.verdict==='approved'&&obj.issues!==undefined&&(!Array.isArray(obj.issues)||obj.issues.length)))return obj;
+  }catch{/* Ordinary verdicts use the strict last-line parser below. */}
+}
+
 /** 审查节点要靠输出末尾的裁决标记决定分支，格式在这里收敛成一处。 */
 export function parseVerdict(output: string): ReviewVerdict | undefined {
+  const structured=structuredVerdict(output);
+  if(structured)return structured.verdict;
   const lastLine = output.trim().split(/\r?\n/).at(-1)?.trim();
   const verdict = /^VERDICT:\s*(APPROVED|CHANGES_REQUESTED)$/i.exec(lastLine ?? '')?.[1];
   return verdict?.toLowerCase() as ReviewVerdict | undefined;
@@ -497,7 +509,8 @@ export function reworkTarget(run: RunFacts, node: NodeFacts): NodeFacts | undefi
 // work, never an example, quoted transcript or arbitrary filename in prose.
 export function parseReviewIssues(output:string):ReviewIssue[]|undefined {
   const body=output.trim().split(/\r?\n/).slice(0,-1).join('\n').trim();
-  const json=body.match(/(?:^|\n)ISSUES:[ \t]*(.+)$/i)?.[1]
+  const structured=structuredVerdict(output);
+  const json=structured?JSON.stringify(structured):body.match(/(?:^|\n)ISSUES:[ \t]*(.+)$/i)?.[1]
     ??body.match(/(?:^|\n)```(?:json)?\s*([\s\S]*?)\s*```$/i)?.[1]
     ??(body.startsWith('{')?body:undefined);
   if(!json||json.length>32768)return;
@@ -1482,7 +1495,7 @@ async function executeNode(
     if (!safe || attempt > node.maxAttempts) {
       await deps.emit({
         type: 'review.escalated', at, runId, nodeId: node.id,
-        record: { id: `ap-${globalThis.crypto.randomUUID()}`, runId, nodeId: node.id, status: 'pending', requestedAt: at, verifiedInputs: inputs },
+        record: { id: `ap-${globalThis.crypto.randomUUID()}`, runId, nodeId: node.id, status: 'pending', requestedAt: at, verifiedInputs: inputs, reworkOnly:true },
       });
     }
     return;

@@ -685,6 +685,8 @@ export function reduce(
       if (!record || record.status !== 'pending' || (event.expectedGraphVersion!==undefined && event.expectedGraphVersion!==nodeControlVersion(state.runs[event.runId]!))) {
         return state;
       }
+      if(record.reworkOnly && (event.decision==='approve' || event.decision==='reject'&&!event.rework ||
+          event.decision==='handoff'&&!event.nextRecord?.reworkOnly))return state;
       const status: ApprovalStatus = event.decision === 'approve' ? 'approved'
         : event.decision === 'reject' ? 'rejected' : 'handed_off';
       const approvals = state.approvals.map((item) => item === record
@@ -714,6 +716,7 @@ export function reduce(
       }
       return withNode(next, event.runId, event.nodeId, (node) => {
         node.finishedAt = event.at;
+        if(event.decision==='approve')node.evidenceStale=undefined;
         node.verifiedInputs = event.decision === 'approve' ? record.verifiedInputs : undefined;
         node.escalated = undefined;
         node.failureReason = event.decision === 'reject'
