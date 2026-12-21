@@ -652,6 +652,11 @@ export function stopRun(runId: string): Promise<StopRunResult | null> {
 }
 
 export interface ApprovalDecisionInput {
+  previewToken?:string;
+  targetNodeIds?:string[];
+  scope?:'self'|'downstream';
+  requestReReview?:boolean;
+  expectedGraphVersion?:number;
   expectedApprovalId: string;
   decision: 'approve' | 'reject' | 'handoff';
   actor: string;

@@ -92,9 +92,12 @@ export function registerModelRoutes(app: FastifyInstance, providers: ModelProvid
   }));
   async function getDirectory(agent: AgentProfile, requestedRoot?: string, refresh = false, requestedModel?: string) {
       let workspace: string | undefined;
+      if (agent.cliModelCatalog==='opencode' && requestedRoot!==undefined && !isAbsolute(requestedRoot))
+        throw new ProviderError('OpenCode 工作区必须是可验证的绝对目录。',409);
       if ((agent.cliModelCatalog === 'opencode' || agent.id === 'dsh-acp') && requestedRoot && isAbsolute(requestedRoot)) {
         const actual = await realpath(requestedRoot).catch(() => undefined);
         if (actual && (await stat(actual).catch(() => undefined))?.isDirectory()) workspace = actual;
+        else if(agent.cliModelCatalog==='opencode')throw new ProviderError('无法核实 OpenCode 工作区；不会读取其他目录的授权。',409);
       }
       const selected = agent.cliModelCatalog === 'opencode' || agent.transport === 'acp' || agent.transport === 'pi-rpc' || agent.cliModelCatalog === 'codebuddy' ||
         agent.transport === 'claude-sdk' ? requestedModel?.slice(0, 512) : undefined;
@@ -119,7 +122,7 @@ export function registerModelRoutes(app: FastifyInstance, providers: ModelProvid
     (request, reply) => respond(reply, () => {
       const agent = catalog().find(({ id }) => id === request.params.id);
       if (!agent || !agent.enabled || agent.availability === 'missing') throw new ProviderError('所选 Agent 当前不可用。', 404);
-      return getDirectory(agent, request.query.workspaceRoot?.trim(), request.query.refresh === 'true', request.query.model);
+      return getDirectory(agent, request.query.workspaceRoot?.trim(), (request.query.refresh === 'true'||request.query.refresh === '1'), request.query.model);
     }));
   return getDirectory;
 }

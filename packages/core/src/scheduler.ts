@@ -66,6 +66,9 @@ export function isRunSettled(run: RunFacts): boolean {
     return false;
   }
   const status = deriveNodeStatusFor(run);
+  // Workflow progress is not a certification of a promised deliverable,
+  // even on a malformed graph with no downstream merge gate.
+  if(nodes.some(n=>missingManualDelivery(run,n)))return false;
   return nodes.every((node) => status(node) === 'completed');
 }
 
@@ -87,4 +90,9 @@ export function runSettlementEvent(run: RunFacts, at: string): OrchestratorEvent
   if (!run.frozenAt || s.awaitingConfirmation || Object.keys(s.holds).length) return;
   return {type:'supervisor.delivery.ready', runId:run.id, at,
     graphVersion:s.graphVersion, deliveryVersion:s.deliveryVersion};
+}
+
+export function missingManualDelivery(run:RunFacts,n:NodeFacts){
+  return n.type==='implement' && n.completion && n.completion.mode!=='agent' &&
+    (n.deliverables?.length || run.requireDeliverables || run.artifactGate) && !n.publishedCommit;
 }

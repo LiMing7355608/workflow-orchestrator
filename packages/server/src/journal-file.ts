@@ -77,6 +77,18 @@ const supervisorReceipt = z.object({
   kind:z.enum(['hold','release','complete','amend','rescue','extend','confirm']),
   graphVersion:revisionNumber,deliveryVersion:revisionNumber,at:z.string(),reason:z.string().optional(),nodeIds:z.array(z.string()),
 });
+const replayId=z.string().min(1).max(128).refine(id=>!(id in Object.prototype));
+const controlScope=z.enum(['self','downstream']);
+const controlBase={nodeId:replayId,reason:z.string().trim().min(1).max(4000)};
+const replayControl=z.discriminatedUnion('kind',[
+  z.object({...controlBase,kind:z.literal('set_node_status'),status:z.enum(['completed','uncompleted','failed','skipped'])}),
+  z.object({...controlBase,kind:z.literal('reset_node'),scope:controlScope,holdAfter:z.boolean().optional()}),
+  z.object({...controlBase,kind:z.literal('retry_node')}),z.object({...controlBase,kind:z.literal('hold_node')}),
+  z.object({...controlBase,kind:z.literal('release_node')}),
+  z.object({...controlBase,kind:z.literal('reassign_node'),agentId:z.string().trim().min(1),modelSlot:z.string().optional()}),
+]);
+const reworkSelection=z.object({nodeIds:z.array(replayId).min(1).max(100),scope:controlScope.optional(),requestReReview:z.boolean().optional()});
+const positions=z.record(replayId,z.object({x:z.number().finite(),y:z.number().finite()}));
 const pinnedService = z.string().length(64).regex(/^[a-f0-9]+$/);
 const supervisorFacts = z.object({
   pmService:pinnedService.optional(),reviewService:pinnedService.optional(),
@@ -113,15 +125,23 @@ function hasReplayPayload(event: OrchestratorEvent): boolean {
       return changes.safeParse(event.changes).success;
     case 'supervisor.delivery.ready':
       return revisionNumber.safeParse(event.graphVersion).success && revisionNumber.safeParse(event.deliveryVersion).success;
+    case 'node.controlled':
+      return revisionNumber.safeParse(event.expectedGraphVersion).success && replayControl.safeParse(event.command).success &&
+        ['pm','user'].includes(event.actor) && typeof event.requestId==='string' && !!event.requestId &&
+        typeof event.fingerprint==='string' && !!event.fingerprint;
     case 'supervisor.command':
       return revisionNumber.safeParse(event.expectedGraphVersion).success && supervisorReceipt.safeParse(event.receipt).success &&
         (event.changes === undefined || changes.safeParse(event.changes).success) &&
+        (event.positions === undefined || positions.safeParse(event.positions).success) &&
         (event.holds === undefined || z.record(z.string().nullable()).safeParse(event.holds).success) &&
         (event.rescueNodeId === undefined || typeof event.rescueNodeId === 'string') &&
         (event.rescueUpdate === undefined || (event.receipt.kind === 'rescue' && rescueUpdate.safeParse(event.rescueUpdate).success));
     case 'attempt.instruction':
       return ['nodeId','attemptId','requestId','fingerprint'].every(k=>typeof event[k as keyof typeof event]==='string') &&
         ['user','supervisor'].includes(event.actor) && ['pending','acknowledged','unconfirmed','unsupported','expired'].includes(event.status);
+    case 'review.verdict':
+      return (event.minimalRework===undefined||reworkSelection.safeParse(event.minimalRework).success) &&
+        (event.issues===undefined||z.array(z.object({nodeId:replayId,reason:z.string(),files:z.array(z.string()),requiredChanges:z.array(z.string())})).safeParse(event.issues).success);
     case 'review.escalated':
       if (event.record === undefined) return true;
       return pendingApproval.safeParse(event.record).success &&
@@ -130,6 +150,7 @@ function hasReplayPayload(event: OrchestratorEvent): boolean {
       return pendingApproval.safeParse(event.record).success && event.record.runId === event.runId;
     case 'approval.decided':
       if (typeof event.approvalId !== 'string' || !['approve', 'reject', 'handoff'].includes(event.decision)) return false;
+      if(event.rework!==undefined && (event.decision!=='reject'||!reworkSelection.safeParse(event.rework).success))return false;
       return event.nextRecord === undefined || (pendingApproval.safeParse(event.nextRecord).success &&
         event.nextRecord.runId === event.runId && event.nextRecord.nodeId === event.nodeId);
     case 'agent.output':

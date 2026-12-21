@@ -1,12 +1,17 @@
 import { HttpOperationError, operation } from './api';
 import type { WorkflowNode } from '../types/workflow';
 
-export type TaskFields = Pick<WorkflowNode, 'title' | 'description' | 'dependsOn' | 'files' | 'agentId' | 'modelSlot' | 'acceptance' | 'deliverables' | 'meetingRoleId'>;
+export type TaskFields = Pick<WorkflowNode, 'title' | 'description' | 'dependsOn' | 'files' | 'agentId' | 'modelSlot' | 'acceptance' | 'deliverables' | 'meetingRoleId' | 'maxAttempts'>;
 export type AddTask = TaskFields & { id: string; type: 'implement' | 'review' };
-export type GraphOp = {kind:'add';node:AddTask} | {kind:'update';nodeId:string;patch:Partial<TaskFields>};
+export type ResetScope = 'self'|'downstream';
+export interface ControlImpact {extraReview?:string;previewToken:string;resetNodeIds:string[];retainedNodeIds:string[];staleEvidence:string[];affectedApprovals:string[];runningNodeIds:string[]}
+export type GraphOp = {kind:'remove';nodeId:string} | {kind:'add';node:AddTask} | {kind:'update';nodeId:string;patch:Partial<TaskFields>};
 export type SupervisorCommand =
-  | {kind:'hold'|'release';nodeIds:string[];reason:string}
-  | {kind:'amend';operations:GraphOp[];reason:string}
+  | {kind:'hold'|'release';nodeIds:string[];reason:string;expectedHoldReason?:string}
+  | {kind:'amend';operations:GraphOp[];reason:string;preserveHolds?:boolean;positions?:Record<string,{x:number;y:number}>}
+  | {kind:'set_node_status';nodeId:string;status:'completed'|'incomplete'|'failed'|'skipped';reason:string}
+  | {kind:'reset_node'|'retry_node';nodeId:string;scope:ResetScope;reason:string;previewToken?:string;holdAfter?:boolean}
+  | {kind:'reassign_node';nodeId:string;agentId:string;modelSlot?:string;reason:string}
   | {kind:'confirm';deliveryVersion:string}
   | {kind:'extend';deliveryVersion:string;nodes:AddTask[];reason:string};
 
@@ -18,8 +23,13 @@ export interface SupervisorDelivery {
   approvalIds?:string[];
   outputs?:Array<{nodeId:string;commit?:string;revision?:string}>;
 }
+export interface PmAmendment {
+  proposalId:string; expectedGraphVersion:number; command:Extract<SupervisorCommand,{kind:'amend'}>;
+}
 export interface SupervisorState {
+  pendingAmendment?:PmAmendment;
   adapterStatus?:'ready'|'degraded'|'disabled'; degradedReason?:string;
+  positions?:Record<string,{x:number;y:number}>;
   enabled:boolean; graphVersion:number; holds:{nodeId:string;reason:string}[];
   awaitingConfirmation:boolean; deliveryVersion?:string; deliveries:SupervisorDelivery[]; receipts?:SupervisorReceipt[];
 }
@@ -32,9 +42,13 @@ export interface InstructionState {
 
 const runPath = (id:string) => '/api/runs/' + encodeURIComponent(id);
 const instructionsPath = (runId:string,nodeId:string) => runPath(runId) + '/nodes/' + encodeURIComponent(nodeId) + '/instructions';
+export const previewControlImpact = (id:string,nodeIds:string[],scope:ResetScope,expectedGraphVersion:number,approval?:{approvalNodeId:string;requestReReview:boolean}) =>
+  operation<ControlImpact>(runPath(id)+'/supervisor/reset-preview','POST',{nodeIds,scope,expectedGraphVersion,...approval});
 export const readSupervisor = (id:string) => operation<SupervisorState>(runPath(id)+'/supervisor','GET');
-export const sendSupervisor = (id:string,requestId:string,expectedGraphVersion:number,command:SupervisorCommand) =>
-  operation<{ok:true;graphVersion:number;requestId:string}>(runPath(id)+'/supervisor/commands','POST',{requestId,expectedGraphVersion,command});
+export const confirmPmAmendment = (id:string,proposalId:string,expectedGraphVersion:number) =>
+  operation<unknown>(runPath(id)+'/supervisor/proposals/'+encodeURIComponent(proposalId)+'/confirm','POST',{expectedGraphVersion});
+export const sendSupervisor = (id:string,requestId:string,expectedGraphVersion:number,command:SupervisorCommand,expectedNodeToken?:string) =>
+  operation<{ok:true;graphVersion:number;requestId:string}>(runPath(id)+'/supervisor/commands','POST',{requestId,expectedGraphVersion,command,...(expectedNodeToken&&{expectedNodeToken})});
 export const readInstructions = (runId:string,nodeId:string) => operation<InstructionState>(instructionsPath(runId,nodeId),'GET');
 export const sendInstruction = (runId:string,nodeId:string,attemptId:string,requestId:string,text:string) =>
   operation<InstructionReceipt>(instructionsPath(runId,nodeId),'POST',{attemptId,requestId,text});
@@ -46,6 +60,7 @@ export function intentKey(last:{signature:string;id:string}|null, payload:unknow
   return last?.signature === signature ? last : {signature,id:uuid()};
 }
 export function canEditTask(node:WorkflowNode) {
+  if(node.canEditTask!==undefined)return node.canEditTask;
   return !node.startedAt && !node.interruptedAt && !node.finishedAt && !node.recovery && !node.delivery &&
     !node.publishedCommit && !node.pendingPublication && !node.verifiedInputs && !node.failureReason && node.attempts === 0 && (node.status === 'ready' || node.status === 'pending');
 }

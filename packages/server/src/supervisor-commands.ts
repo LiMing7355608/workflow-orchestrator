@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { canCompleteCoordinationTask, supervisedAcceptanceCaseOwners, isRunSettled, supervisorNodeLocked, supervisorReceipt, type AgentProfile, type DagAmendment,
+import { nodeControlVersion, nodeControlReceipt, previewNodeControl, validateNodeControl, type NodeControlCommand, type ControlReceipt, supervisedAcceptanceCaseOwners, isRunSettled, supervisorNodeLocked, supervisorReceipt, type AgentProfile, type DagAmendment,
   type OrchestratorEvent, type RunFacts, type SupervisorReceipt } from '@orchestrator/core';
 import { dagNodeSchema, validateDag, type DagNode } from '@orchestrator/planner';
 import { z } from 'zod';
@@ -18,19 +18,28 @@ const patch = dagNodeSchema.pick({title:true,description:true,agentId:true,model
 const operations = z.array(z.discriminatedUnion('kind',[
   z.object({kind:z.literal('add'),node}).strict(),
   z.object({kind:z.literal('update'),nodeId,patch}).strict(),
-])).min(1).max(100);
+  z.object({kind:z.literal('remove'),nodeId}).strict(),
+])).max(100);
+const previewToken=z.string().regex(/^[a-f0-9]{64}$/);
+const scope=z.enum(['self','downstream']);
+const point=z.object({x:z.number().finite().min(-1000000).max(1000000),y:z.number().finite().min(-1000000).max(1000000)}).strict();
+export const resetPreviewSchema=z.object({nodeIds:ids,scope,expectedGraphVersion:z.number().int().positive(),approvalNodeId:nodeId.optional(),requestReReview:z.boolean().optional()}).strict();
 export const supervisorCommandSchema = z.discriminatedUnion('kind',[
   z.object({kind:z.literal('hold'),nodeIds:ids,reason}).strict(),
   z.object({kind:z.literal('complete'),nodeId,reason}).strict(),
-  z.object({kind:z.literal('release'),nodeIds:ids,reason}).strict(),
-  z.object({kind:z.literal('amend'),operations,reason}).strict(),
+  z.object({kind:z.literal('release'),nodeIds:ids,reason,expectedHoldReason:reason.optional()}).strict(),
+  z.object({kind:z.literal('set_node_status'),nodeId,status:z.enum(['completed','incomplete','uncompleted','failed','skipped']),reason}).strict(),
+  z.object({kind:z.literal('reset_node'),nodeId,scope,reason,holdAfter:z.boolean().optional(),previewToken:previewToken.optional()}).strict(),
+  z.object({kind:z.literal('retry_node'),nodeId,scope:scope.optional(),reason,previewToken:previewToken.optional()}).strict(),
+  z.object({kind:z.literal('reassign_node'),nodeId,agentId:z.string().trim().min(1).max(128),modelSlot:dagNodeSchema.shape.modelSlot,reason}).strict(),
+  z.object({kind:z.literal('amend'),operations,preserveHolds:z.literal(true).optional(),positions:z.record(nodeId,point).refine(v=>Object.keys(v).length<=500).optional(),reason}).strict(),
   z.object({kind:z.literal('rescue'),nodeId,reason,instructions:z.string().trim().min(1).max(1200).optional(),
     agentId:z.string().trim().min(1).max(128).optional(),modelSlot:dagNodeSchema.shape.modelSlot}).strict(),
   z.object({kind:z.literal('confirm'),deliveryVersion:version}).strict(),
   z.object({kind:z.literal('extend'),deliveryVersion:version,nodes:z.array(node).min(1).max(96),reason}).strict(),
 ]);
 export const supervisorEnvelope = z.object({requestId:z.string().min(1).max(150).regex(/^[\w:.-]+$/),
-  expectedGraphVersion:z.number().int().positive(),command:supervisorCommandSchema}).strict();
+  expectedGraphVersion:z.number().int().positive(),expectedNodeToken:previewToken.optional(),command:supervisorCommandSchema}).strict();
 type Command = z.infer<typeof supervisorCommandSchema>;
 type Envelope = z.infer<typeof supervisorEnvelope>;
 export class SupervisorConflict extends Error {
@@ -42,17 +51,50 @@ interface Deps {
   store:RunStore; now:()=>string; catalog:()=>AgentProfile[];
   acquire:(id:string)=>Promise<()=>void>; busy:(id:string,nodeId:string)=>boolean;
   paused:(id:string)=>boolean;
+  checkWorkspace?:(run:RunFacts,nodes:string[])=>Promise<string|undefined>;
   retryEvidence:(run:RunFacts,id:string)=>Promise<{allowed:boolean;blockReason?:string}>;
   schedule:(id:string)=>void;
 }
+// A graph revision is not an attempt revision. Bind the confirmation to current
+// evidence and approval identities of the *affected* nodes, not unrelated work.
+function nodeToken(run:RunFacts,id:string){
+  const n=run.nodes[id];if(!n)return;
+  return createHash('sha256').update(JSON.stringify([run.id,id,n.controlEpoch,n.attempts,n.startedAt,n.finishedAt,n.interruptedAt,
+    n.failureReason,n.verdict,n.completion,n.publishedCommit,n.publication?.commit,n.delivery?.revision,n.mergeReceipt?.commit,n.verifiedInputs,n.evidenceStale])).digest('hex');
+}
+const tokensBySnapshot=new WeakMap<RunFacts,Readonly<Record<string,string>>>();
+export function nodeTokens(run:RunFacts){
+  const found=tokensBySnapshot.get(run);if(found)return found;
+  const tokens=Object.fromEntries(run.nodeOrder.filter(id=>Object.hasOwn(run.nodes,id)).map(id=>[id,nodeToken(run,id)!]));
+  tokensBySnapshot.set(run,tokens);return tokens;
+}
+export function impactToken(run:RunFacts,nodeIds:string[],scope:'self'|'downstream',busy:Deps['busy'],store:RunStore,gateId?:string,requestReReview?:boolean) {
+  const preview=previewControlImpact(run,nodeIds,scope,busy);
+  const touched=new Set([...preview.resetNodeIds,...preview.staleEvidence,...preview.affectedApprovals]);
+  const evidence=[...touched].sort().map(id=>{const n=run.nodes[id]!;return [id,n.startedAt,n.finishedAt,n.attempts,n.controlEpoch,
+    n.interruptedAt,n.failureReason,n.publishedCommit,n.publication?.commit,n.delivery?.revision,n.mergeReceipt?.commit,n.verifiedInputs,n.verdict,n.completion,n.evidenceStale];});
+  const approvals=store.snapshot.approvals.filter(a=>a.runId===run.id&&touched.has(a.nodeId)).map(a=>[a.id,a.status,a.supersededAt,a.verifiedInputs]);
+  return createHash('sha256').update(JSON.stringify([run.id,nodeControlVersion(run),[...nodeIds].sort(),scope,gateId??null,gateId?requestReReview??true:null,preview,evidence,approvals])).digest('hex');
+}
+function currentHolds(run:RunFacts):Record<string,string>{
+  return {...Object.fromEntries(Object.values(run.nodes).filter(n=>n.controlHold).map(n=>[n.id,n.controlHold!])),...run.supervisor?.holds};
+}
+export function previewControlImpact(run:RunFacts,nodeIds:string[],scope:'self'|'downstream',busy:(id:string,node:string)=>boolean){
+  const previews=nodeIds.map(nodeId=>previewNodeControl(run,{kind:'reset_node',nodeId,scope,reason:'preview'}));
+  const collect=(k:'reset'|'revalidate'|'approvals'|'active')=>Array.from(new Set(previews.flatMap(p=>p[k])));
+  const resetNodeIds=collect('reset'), staleEvidence=collect('revalidate'), affectedApprovals=collect('approvals');
+  const runningNodeIds=[...new Set([...collect('active'),...[...resetNodeIds,...staleEvidence].filter(n=>busy(run.id,n))])];
+  return {resetNodeIds,retainedNodeIds:run.nodeOrder.filter(id=>!resetNodeIds.includes(id)&&!staleEvidence.includes(id)),staleEvidence,affectedApprovals,runningNodeIds};
+}
 export function supervisorView(run:RunFacts) {
   const s=run.supervisor;
-  return {enabled:Boolean(s),graphVersion:s?.graphVersion??0,
-    holds:Object.entries(s?.holds??{}).map(([nodeId,reason])=>({nodeId,reason})),
+  return {enabled:Boolean(s),graphVersion:nodeControlVersion(run),positions:run.canvasPositions??{},
+    nodeTokens:nodeTokens(run),
+    holds:Object.entries(currentHolds(run)).map(([nodeId,reason])=>({nodeId,reason})),
     awaitingConfirmation:s?.awaitingConfirmation??false,
     deliveryVersion:s?String(s.deliveryVersion):undefined,
     deliveries:s?.deliveries.map(d=>({...d,version:String(d.version)}))??[],
-    receipts:s?.receipts.slice(-50).map(({fingerprint:_fingerprint,...receipt})=>receipt)??[]};
+    receipts:[...(s?.receipts??[]),...(run.controlReceipts??[])].sort((a,b)=>a.graphVersion-b.graphVersion).slice(-50).map(({fingerprint:_fingerprint,...receipt})=>receipt)};
 }
 function makeExtension(run:RunFacts,requested:DagNode[]) {
   const number=run.supervisor!.deliveryVersion+1;
@@ -88,7 +130,7 @@ function makeExtension(run:RunFacts,requested:DagNode[]) {
   if(latest)for(const n of work)if(!n.dependsOn.includes(latest.id))n.dependsOn.push(latest.id);
   return nodes;
 }
-function amendments(run:RunFacts,c:Extract<Command,{kind:'amend'|'extend'}>,deps:Deps,actor:'user'|'pm'):DagAmendment[] {
+function amendments(run:RunFacts,c:Extract<Command,{kind:'amend'|'extend'}>,deps:Pick<Deps,'catalog'|'busy'>,actor:'user'|'pm'):DagAmendment[] {
   const current=dagFromFacts(run);
   const next={...current,nodes:current.nodes.map(n=>({...n}))};
   const changed=new Set<string>();
@@ -100,12 +142,17 @@ function amendments(run:RunFacts,c:Extract<Command,{kind:'amend'|'extend'}>,deps
       if(changed.has(id))reject('duplicate_operation','一批命令内同一节点只能修改一次。',422);
       changed.add(id);
       if(op.kind==='add'){
-        if(!['implement','review'].includes(op.node.type)||Object.hasOwn(run.nodes,id))reject('invalid_add','只可新增具有唯一编号的实施或审查任务。',422);
+        if(!['implement','review'].includes(op.node.type)||Object.hasOwn(run.nodes,id)||run.amendments?.some(a=>a.kind==='remove-node'&&a.nodeId===id))reject('invalid_add','请为实施或审查任务使用全新编号；已删除节点的编号不可复用。',422);
         next.nodes.push(op.node);
       }else{
         const old=next.nodes.find(n=>n.id===id);
         if(!old)reject('unknown_node','节点不存在。',404);
         if(supervisorNodeLocked(run,id)||deps.busy(run.id,id))reject('node_started','节点已开始或已被派发。');
+        if(op.kind==='remove'){
+          if(old.type==='approval'||old.action==='merge'||old.type==='route')reject('protected_gate','不能删除审批或交付控制节点。',422);
+          next.nodes=next.nodes.filter(n=>n.id!==id);
+          continue;
+        }
         if((old.type==='approval'||old.action==='merge') && op.patch.dependsOn && old.dependsOn.some(x=>!op.patch.dependsOn!.includes(x)))
           reject('protected_gate','不能移除既有审批或交付依赖。',422);
         Object.assign(old,op.patch);
@@ -151,29 +198,85 @@ function amendments(run:RunFacts,c:Extract<Command,{kind:'amend'|'extend'}>,deps
     reject('protected_evidence','不能更换冻结验收用例的归属。',422);
   if(c.kind==='extend')return next.nodes.slice(current.nodes.length).map(n=>({kind:'add-node',nodeId:n.id,node:{...n,attempts:0}}));
   const diff=diffDag(current,next,run,{supervisedAssignment:true});
-  if(diff.rejected.length || !diff.applied.length)reject('amendment_rejected',diff.rejected.map(r=>r.reason).join('；')||'改图未产生变化。',422);
+  if(Object.keys(c.positions??{}).some(id=>!next.nodes.some(n=>n.id===id)))reject('unknown_position','布局包含不存在的节点。',422);
+  if(diff.rejected.length || !diff.applied.length && !Object.keys(c.positions??{}).length)reject('amendment_rejected',diff.rejected.map(r=>r.reason).join('；')||'改图未产生变化。',422);
   return diff.applied;
 }
+export function previewSupervisorAmendment(run:RunFacts,command:Extract<Command,{kind:'amend'}>,deps:Pick<Deps,'catalog'|'busy'>) {
+  // Preview runs the *same* user-side structural, evidence, grant and started-node
+  // checks; its result alone is never dispatched. Confirm checks again under lock.
+  return amendments(run,command,deps,'user');
+}
 export function supervisorCommands(deps:Deps) {
-  return async (id:string,actor:'user'|'pm',raw:Envelope):Promise<SupervisorReceipt>=>{
+  return async (id:string,actor:'user'|'pm',raw:Envelope,observed?:RunFacts):Promise<ControlReceipt>=>{
     const parsed=supervisorEnvelope.safeParse(raw);
     if(!parsed.success)reject('invalid_command','监督命令格式无效。',400);
-    const {requestId,expectedGraphVersion,command:c}=parsed.data;
-    const fingerprint=createHash('sha256').update(JSON.stringify([expectedGraphVersion,c])).digest('hex');
+    const {requestId,expectedGraphVersion,expectedNodeToken,command:c}=parsed.data;
+    const fingerprint=createHash('sha256').update(JSON.stringify([expectedGraphVersion,c,...(expectedNodeToken?[expectedNodeToken]:[])])).digest('hex');
     const release=await deps.acquire(id);
     let kick=false;
     try{
       const run=Object.hasOwn(deps.store.snapshot.runs,id)?deps.store.snapshot.runs[id]:undefined;
       if(!run)reject('run_not_found','没有这次运行。',404);
       const s=run.supervisor;
-      if(!s)reject('disabled','此运行没有开启主 Agent。');
-      const old=supervisorReceipt(run,actor,requestId);
+      if(!s && (actor!=='user'||['extend','rescue','confirm'].includes(c.kind)))reject('disabled','此运行没有开启主 Agent。');
+      const revision=nodeControlVersion(run);
+      const old=nodeControlReceipt(run,actor,requestId)??supervisorReceipt(run,actor,requestId);
       if(old){if(old.fingerprint!==fingerprint)reject('request_id_conflict','请求编号已用于不同命令。');return old;}
       if(deps.store.recoveryIssue(id)||run.pausedAt||deps.paused(id)||run.completedAt||!run.frozenAt)reject('run_not_mutable','运行已暂停、结束，或尚未开工。');
-      if(s.graphVersion!==expectedGraphVersion)reject('graph_version_conflict','图版本已变化；请刷新后再提交。');
-      if(s.receipts.length>=5000)reject('receipt_limit','本轮命令记录已达上限。');
+      if(revision!==expectedGraphVersion)reject('graph_version_conflict','图版本已变化；请刷新后再提交。');
+      if((s?.receipts.length??0)+(run.controlReceipts?.length??0)>=5000)reject('receipt_limit','本轮命令记录已达上限。');
       if((c.kind==='confirm'||c.kind==='extend') && actor!=='user')reject('user_only','此操作只允许用户确认。',403);
-      if(s.awaitingConfirmation!== (c.kind==='confirm'||c.kind==='extend'))reject('wrong_stage','当前交付阶段不允许此命令。');
+      if(Boolean(s?.awaitingConfirmation)!== (c.kind==='confirm'||c.kind==='extend'))reject('wrong_stage','当前交付阶段不允许此命令。');
+      if(expectedNodeToken&&(!('nodeId' in c)||nodeToken(run,c.nodeId)!==expectedNodeToken))
+        reject('node_attempt_changed','执行尝试已变化，请查看最新节点状态后再操作。');
+      const holdsNow=currentHolds(run);
+      if(c.kind==='release' && c.expectedHoldReason && c.nodeIds.some(n=>holdsNow[n]!==c.expectedHoldReason))
+        reject('hold_changed','暂缓已由其他操作更改，未解除。');
+      if(c.kind==='hold' && c.nodeIds.some(n=>Object.hasOwn(holdsNow,n)))reject('already_held','节点已由其他操作暂缓。');
+      let control:NodeControlCommand|undefined;
+      if(c.kind==='set_node_status')control={...c,status:c.status==='incomplete'?'uncompleted':c.status};
+      else if(c.kind==='complete')control={kind:'set_node_status',nodeId:c.nodeId,status:'completed',reason:c.reason};
+      else if(c.kind==='reset_node')control={kind:'reset_node',nodeId:c.nodeId,reason:c.reason,scope:c.scope,...(c.holdAfter&&{holdAfter:true})};
+      else if(c.kind==='reassign_node')control=c;
+      else if(c.kind==='retry_node')control=c.scope==='downstream'?{kind:'reset_node',scope:'downstream',nodeId:c.nodeId,reason:c.reason}:{kind:'retry_node',nodeId:c.nodeId,reason:c.reason};
+      else if(!s&&(c.kind==='hold'||c.kind==='release')){
+        if(c.nodeIds.length!==1)reject('single_node_required','未开启监督时请逐个操作节点。',422);
+        control={kind:c.kind==='hold'?'hold_node':'release_node',nodeId:c.nodeIds[0]!,reason:c.reason};
+      }
+      if((c.kind==='reset_node'||c.kind==='retry_node')&&c.previewToken&&c.previewToken!==impactToken(run,[c.nodeId],c.scope??'self',deps.busy,deps.store))
+        reject('preview_changed','节点执行、审批或证据已变化，请重新预览。');
+      if(control){
+        const blocked=validateNodeControl(run,control,actor);
+        if(blocked)reject('node_control_blocked',blocked);
+        const impact=previewNodeControl(run,control);
+        if(observed && [control.nodeId,...impact.reset,...impact.revalidate].some(n=>nodeToken(observed,n)!==nodeToken(run,n)))
+          reject('node_attempt_changed','任务执行已变化，未应用基于旧状态的 PM 操作。');
+        if([...impact.active,...impact.reset,...impact.revalidate,control.nodeId].some(n=>deps.busy(id,n))||impact.active.length)
+          reject('node_running','需先停止受影响的执行进程，确认已退出后再操作。');
+        if(control.kind==='reassign_node'){
+          const graph=dagFromFacts(run),target=graph.nodes.find(n=>n.id===control!.nodeId)!;
+          target.agentId=control.agentId;
+          if(control.modelSlot && !run.modelGrants)reject('invalid_assignment','未授权模型席位。',422);
+          if(control.modelSlot)target.modelSlot=control.modelSlot as DagNode['modelSlot'];
+          const checked=validateDag(graph,deps.catalog(),{requireDeliverables:run.requireDeliverables,modelGrants:run.modelGrants,meetingTeam:run.meetingTeam});
+          if(!checked.ok)reject('invalid_assignment',checked.issues[0]?.message??'分工无效。',422);
+        }
+        if(deps.checkWorkspace&&impact.reset.length){
+          const affected=[...new Set([...impact.reset,...impact.revalidate])];
+          const problem=await deps.checkWorkspace(run,affected);
+          if(problem)reject('workspace_recovery_required',problem);
+          const current=deps.store.snapshot.runs[id];
+          if(!current||current.pausedAt||current.completedAt||deps.paused(id)||nodeControlVersion(current)!==revision||
+            affected.some(n=>deps.busy(id,n)||nodeToken(run,n)!==nodeToken(current,n)))
+            reject('node_attempt_changed','工作区核验期间节点已变化，请重新预览。');
+        }
+        await deps.store.emit({type:'node.controlled',at:deps.now(),runId:id,actor,requestId,expectedGraphVersion,fingerprint,command:control});
+        const committed=nodeControlReceipt(deps.store.snapshot.runs[id]!,actor,requestId);
+        if(!committed)reject('command_not_committed','状态已变化，操作未生效。');
+        kick=control.kind!=='hold_node';
+        return committed;
+      }
       let rescueUpdate:{instructions?:string;agentId?:string;modelSlot?:string}|undefined;
       let nodeIds:string[]=[],changes:DagAmendment[]|undefined,holds:Record<string,string|null>|undefined;
       if(c.kind==='hold'||c.kind==='release'){
@@ -181,17 +284,12 @@ export function supervisorCommands(deps:Deps) {
         for(const n of nodeIds){
           if(!Object.hasOwn(run.nodes,n))reject('unknown_node','节点不存在。',404);
           if(supervisorNodeLocked(run,n)||deps.busy(id,n))reject('node_started','节点已开始或已被派发。');
-          if(c.kind==='release'&&!Object.hasOwn(s.holds,n))reject('not_held','节点未暂缓。');
+          if(c.kind==='release'&&!Object.hasOwn(holdsNow,n))reject('not_held','节点未暂缓。');
         }
         holds=Object.fromEntries(nodeIds.map(n=>[n,c.kind==='hold'?c.reason:null]));
-      }else if(c.kind==='complete'){
-        if (!Object.hasOwn(run.nodes, c.nodeId)) reject('unknown_node','节点不存在。',404);
-        if (deps.busy(id, c.nodeId) || !canCompleteCoordinationTask(run, c.nodeId))
-          reject('completion_blocked','只可确认依赖已满足、且无需交付证据的未开工协调节点。');
-        nodeIds = [c.nodeId];
       }else if(c.kind==='rescue'){
         if(!Object.hasOwn(run.nodes,c.nodeId))reject('unknown_node','节点不存在。',404);
-        if(s.rescueUsed[c.nodeId])reject('rescue_exhausted','自动补救额度已用尽，需要用户决定。');
+        if(s!.rescueUsed[c.nodeId])reject('rescue_exhausted','自动补救额度已用尽，需要用户决定。');
         const target=run.nodes[c.nodeId]!;
         if(!['implement','review'].includes(target.type) || target.recovery || target.publication || target.delivery || target.publishedCommit || target.mergeReceipt || target.artifactBytes || target.artifactFiles?.length)
           reject('rescue_blocked','此任务已有待处理产物或需人工决定。');
@@ -207,16 +305,20 @@ export function supervisorCommands(deps:Deps) {
         if(!preview.allowed || deps.busy(id,c.nodeId))reject('rescue_blocked',preview.blockReason??'需先处理产物或在途任务。');
         nodeIds=[c.nodeId];
       }else{
-        if(c.kind!=='amend' && (c.deliveryVersion!==String(s.deliveryVersion)||!isRunSettled(run)))reject('delivery_changed','交付条件或版本已变化。');
-        if(c.kind==='amend'||c.kind==='extend'){changes=amendments(run,c,deps,actor);nodeIds=changes.map(x=>x.nodeId);}
+        if((c.kind==='confirm'||c.kind==='extend') && (c.deliveryVersion!==String(s!.deliveryVersion)||!isRunSettled(run)))reject('delivery_changed','交付条件或版本已变化。');
+        if(c.kind==='amend'||c.kind==='extend'){changes=amendments(run,c,deps,actor);nodeIds=[...new Set([...changes.map(x=>x.nodeId),...Object.keys(c.kind==='amend'?c.positions??{}:{})])];}
       }
+      if(observed && nodeIds.some(n=>nodeToken(observed,n)!==nodeToken(run,n)))
+        reject('node_attempt_changed','任务执行已变化，旧提案未应用。');
       if(deps.store.snapshot.runs[id]!==run||deps.paused(id))reject('run_changed','运行状态已变化，请重试。');
       const at=deps.now();
-      const receipt:SupervisorReceipt={actor,requestId,fingerprint,kind:c.kind,graphVersion:s.graphVersion+1,
-        deliveryVersion:s.deliveryVersion+(c.kind==='extend'?1:0),at,nodeIds,...('reason' in c&&{reason:c.reason})};
-      const event:OrchestratorEvent={type:'supervisor.command',runId:id,at,receipt,expectedGraphVersion,...(changes&&{changes}),...(holds&&{holds}),...(c.kind==='rescue'&&{rescueNodeId:c.nodeId}),...(rescueUpdate&&{rescueUpdate})};
+      if(c.kind!=='hold'&&c.kind!=='release'&&c.kind!=='rescue'&&c.kind!=='amend'&&c.kind!=='extend'&&c.kind!=='confirm')reject('invalid_command','未知命令。',400);
+      const receipt:SupervisorReceipt={actor,requestId,fingerprint,kind:c.kind,graphVersion:revision+1,
+        deliveryVersion:(s?.deliveryVersion??1)+(c.kind==='extend'?1:0),at,nodeIds,...('reason' in c&&{reason:c.reason})};
+      const event:OrchestratorEvent={type:'supervisor.command',runId:id,at,receipt,expectedGraphVersion,...(changes&&{changes}),...(c.kind==='amend' && c.positions && {positions:c.positions}),...(c.kind==='amend' && c.preserveHolds && {preserveHolds:true}),...(holds&&{holds}),...(c.kind==='rescue'&&{rescueNodeId:c.nodeId}),...(rescueUpdate&&{rescueUpdate})};
       await deps.store.emit(event);
-      const committed=supervisorReceipt(deps.store.snapshot.runs[id]!,actor,requestId);
+      const current=deps.store.snapshot.runs[id]!;
+      const committed=nodeControlReceipt(current,actor,requestId)??supervisorReceipt(current,actor,requestId);
       if(!committed)reject('command_not_committed','命令未被状态机接受。');
       kick=c.kind!=='hold'&&c.kind!=='confirm';
       return committed;

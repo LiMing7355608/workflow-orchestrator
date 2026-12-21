@@ -1,6 +1,8 @@
 import { shortcutModifier } from '../../lib/platform';
 import { taskRole } from '../../lib/meeting-team';
 import { taskCode } from '../../lib/task-code';
+import { GraphNodeControl, ImpactList, NodeControlFacts, useControlPreview } from './GraphNodeControl';
+import { reachable } from './canvas-draft';
 import { AgentReply, ReplyScope } from './AgentReply';
 import { NodeTimes, TaskBreakdown } from './TaskBreakdown';
 import {
@@ -141,6 +143,7 @@ function PanelSurface({
   const bodyRef = useRef<HTMLDivElement>(null);
   const scope = JSON.stringify([run.id,node.id]);
   const [section, setSection] = useState<{scope:string; key: NodeSection}>();
+  const [controlIntent,setControlIntent]=useState<{id:string;action:"reset_node"|"retry_node";seq:number}>();
   const activeSection = section?.scope === scope ? section.key : initialSection;
   const workbench = activeSection === 'delivery' && !params.getAll('demo').includes('1') ? nodeWorkbenchLink(run, node) : undefined;
   // 入场淡入用：首帧透明、下一帧补上，靠 CSS transition 完成，不起动画库
@@ -305,6 +308,7 @@ function PanelSurface({
         </nav>
         <div ref={bodyRef} className="flex-1 overflow-y-auto workspace-scroll min-h-0">
           <section aria-label="任务概览" hidden={activeSection !== 'overview'}>
+            <div className="px-5 pt-3 space-y-2"><NodeControlFacts node={node}/><GraphNodeControl key={node.id+String(controlIntent?.seq)} expanded={controlIntent?.id===node.id} initialAction={controlIntent?.id===node.id?controlIntent.action:undefined} run={run} node={node} onChanged={onRunChanged}/></div>
           <div className="px-5 pt-3 pb-2 space-y-3">
             {queueWait && <div className="rounded-xl border border-line bg-subtle px-3 py-2 text-xs text-muted [overflow-wrap:anywhere]">
               {queueWait.reason === 'write' ? <>
@@ -426,13 +430,13 @@ function PanelSurface({
         {approvalNotice?.nodeId===node.id && <p role="alert" className="border-t border-line px-5 py-2 text-xs text-warning">{approvalNotice.message}</p>}
           {node.status === 'waiting_approval' ? (
           <footer className="shrink-0 border-t border-line bg-surface z-10">
-            <ApprovalActions key={run.id+':'+node.id} runId={run.id} node={node} approval={run.pendingApprovals?.find(a=>a.nodeId===node.id)}
+            <ApprovalActions key={run.id+':'+node.id} run={run} node={node} approval={run.pendingApprovals?.find(a=>a.nodeId===node.id)}
                 notify={message=>setApprovalNotice(message?{nodeId:node.id,message}:undefined)} onDone={onRunChanged} />
           </footer>
         ) : null}
 
         <footer className="shrink-0 border-t border-line bg-surface z-10 px-5 py-2">
-          <NodeActions key={node.id} runId={run.id} nodeId={node.id} status={displayNodeStatus(node)} onDone={onRunChanged} />
+          <NodeActions key={node.id} runId={run.id} nodeId={node.id} status={displayNodeStatus(node)} onScoped={run.graphVersion===undefined?undefined:action=>{setSection({scope,key:'overview'});setControlIntent(v=>({id:node.id,action,seq:(v?.seq??0)+1}));bodyRef.current?.scrollTo({top:0});}} onDone={onRunChanged} />
         </footer>
         
 
@@ -506,8 +510,10 @@ function NodeActions({
   runId,
   nodeId,
   status,
+  onScoped,
   onDone,
 }: {
+  onScoped?:(action:'reset_node'|'retry_node')=>void;
   runId: string;
   nodeId: string;
   /** 展示态：interrupted 由 interruptedAt 推出，不参与任何调度判断 */
@@ -545,7 +551,8 @@ function NodeActions({
   return (
     <div>
       <div className="flex items-center gap-1.5">
-        {status === 'failed' && <NodeRetryPreviewButton runId={runId} nodeId={nodeId} onDone={onDone} disabled={busy !== null} />}
+        {onScoped&&(status==='failed'||status==='completed')&&<Button variant="secondary" size="sm" onClick={()=>onScoped(status==='failed'?'retry_node':'reset_node')}>{status==='failed'?'重新执行…':'重置此节点…'}</Button>}
+        {!onScoped&&status === 'failed' && <NodeRetryPreviewButton runId={runId} nodeId={nodeId} onDone={onDone} disabled={busy !== null} />}
         <NodeRetryReceiptHistory runId={runId} nodeId={nodeId} />
         {canRun ? (
           <Button
@@ -571,7 +578,8 @@ function NodeActions({
           </Button>
         ) : null}
 
-        {status === 'completed' && <NodeRetryPreviewButton key={JSON.stringify([runId,nodeId])}
+        {!onScoped&&status==='completed'&&<span className="text-xs text-warning">旧的级联重置（先查看影响）</span>}
+        {!onScoped&&status === 'completed' && <NodeRetryPreviewButton key={JSON.stringify([runId,nodeId])}
           reset notify={setNotice} runId={runId} nodeId={nodeId} onDone={onDone} disabled={busy !== null} />}
       </div>
 
@@ -585,14 +593,22 @@ function NodeActions({
 
 /** 审批人。身份来自 zustand + localStorage，不再写死某个小组名。 */
 function ApprovalActions({
-  runId, node, approval, notify, onDone,
+  run, node, approval, notify, onDone,
 }: {
-  runId: string;
+  run: WorkflowRunDetail;
   node: WorkflowNode;
   approval?: NonNullable<WorkflowRunDetail['pendingApprovals']>[number];
   notify: (message:string)=>void;
   onDone?: () => void;
 }) {
+  const runId=run.id;
+  const [rejecting,setRejecting]=useState(!!approval?.reworkOnly);
+  const [targets,setTargets]=useState<string[]>([]);
+  const [scope,setScope]=useState<'self'|'downstream'>('self');
+  const [reReview,setReReview]=useState(true);
+  const eligible=run.nodes.filter(n=>n.type==='implement'&&reachable(run.nodes,n.id).includes(node.id));
+  const [previewEpoch,bumpPreview]=useState(0);
+  const preview=useControlPreview(run,targets,scope,rejecting,previewEpoch,{approvalNodeId:node.id,requestReReview:reReview});
   const [shown, setShown] = useState(approval);
   const [expired, setExpired] = useState(false);
   const locked = !shown || shown.id !== approval?.id || expired;
@@ -606,11 +622,13 @@ function ApprovalActions({
   const [error, setError] = useState<string | null>(null);
 
   async function submit(decision: 'approve' | 'reject' | 'handoff') {
-    if (locked || !shown || busy) return;
+    if (locked || !shown || busy || decision==='approve'&&shown.reworkOnly) return;
+    if(decision==='reject'&&(!rejecting||!reason.trim()||!targets.length||!preview?.data||preview.data.runningNodeIds.length||run.graphVersion===undefined))return;
     setBusy(decision);
     setError(null);
     const result = await decideApproval(runId, node.id, {
       expectedApprovalId: shown.id, decision,
+      ...(decision==='reject'?{targetNodeIds:targets,scope,requestReReview:reReview,previewToken:preview?.data?.previewToken,expectedGraphVersion:run.graphVersion}:{}),
       actor,
       reason: reason.trim() || undefined,
       handoffTo: decision === 'handoff' ? handoffTo.trim() : undefined,
@@ -619,7 +637,7 @@ function ApprovalActions({
     if (!result.ok) {
       // 后端没接上时不谎报成功
       if(result.stale){setExpired(true);notify(result.message);onDone?.();}
-      else setError(result.message);
+      else {setError(result.message);bumpPreview(v=>v+1);onDone?.();}
       return;
     }
     notify('');
@@ -632,7 +650,7 @@ function ApprovalActions({
     <div className="px-5 py-3">
       <div data-approval-request={shown?.id ?? ''} className="rounded-lg border border-warning/20 bg-warning-soft/70 p-3">
         {locked && <p role="status" className="mb-2 text-xs text-warning">审批单已变化或暂不可用，不能提交旧决定。
-          {approval && approval.id!==shown?.id && <Button size="sm" variant="secondary" onClick={()=>{setShown(approval);setExpired(false);setReason('');setHandoffTo('');setError(null);notify('');}}>查看新审批单</Button>}
+          {approval && approval.id!==shown?.id && <Button size="sm" variant="secondary" onClick={()=>{setShown(approval);setRejecting(!!approval.reworkOnly);setTargets([]);setScope('self');setExpired(false);setReason('');setHandoffTo('');setError(null);notify('');}}>查看新审批单</Button>}
         </p>}
         {shown && <p className="mb-2 break-words text-xs text-muted">本轮请求：{new Date(shown.requestedAt).toLocaleString()} · <code title={shown.id}>{shown.id.slice(-8)}</code>
           {shown.handedOffTo && <> · 转交给 {shown.handedOffTo}</>}
@@ -640,10 +658,10 @@ function ApprovalActions({
         </p>}
         <div className="flex items-center gap-2 text-[11px] font-medium text-warning">
           <ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.8} />
-          等待人工审批
+          {shown?.reworkOnly?'需要选择具体返工节点，不能批准跳过审查':'等待人工审批'}
         </div>
         <p className="mt-1.5 text-[10px] leading-4 text-muted">
-          批准后推进下游。驳回会退回上游实现。转交后由接收人继续审批。
+          批准后推进下游。驳回时先选择返工节点和范围；未选中的任务不会整轮重跑。转交后由接收人继续审批。
         </p>
 
         {/* 面板够宽，审批人和理由并排放，省一行高度留给时间线 */}
@@ -658,7 +676,7 @@ function ApprovalActions({
             />
           </label>
           <label className="block min-w-0 flex-1 text-[10px] text-passive">
-            理由（可选）
+            理由（驳回时必填）
             <input
               value={reason}
               onChange={(event) => setReason(event.target.value)}
@@ -678,18 +696,27 @@ function ApprovalActions({
           />
         </label>
 
+        {rejecting&&<fieldset className="mt-2 max-h-[24vh] space-y-2 overflow-auto rounded border border-line p-2 text-xs" disabled={!!busy||locked}>
+          <legend>驳回与定向返工</legend>
+          {eligible.map(n=><label key={n.id} className="mr-3 inline-flex items-center gap-1"><input type="checkbox" checked={targets.includes(n.id)} onChange={e=>setTargets(t=>e.target.checked?[...t,n.id]:t.filter(id=>id!==n.id))}/>{n.title}</label>)}
+          {!eligible.length&&<p>没有可选的上游实现节点，不能执行定向返工。</p>}
+          <label className="block">返工范围 <select className="rounded border border-line bg-surface p-1" value={scope} onChange={e=>setScope(e.target.value as 'self'|'downstream')}><option value="self">仅选中的节点</option><option value="downstream">选中节点及其下游</option></select></label>
+          <label className="block"><input type="checkbox" checked={reReview} onChange={e=>setReReview(e.target.checked)}/> 返工后请求复审（必要审查和过期审批不可跳过）</label>
+          {preview?.data?<ImpactList run={run} preview={preview.data}/>:<p role="status">{preview?.error??(targets.length?'读取影响预览…':'先选定返工目标。')}</p>}
+          <Button size="sm" onClick={()=>void submit('reject')} disabled={!reason.trim()||!targets.length||!preview?.data||!!preview.data.runningNodeIds.length}>确认驳回并返工</Button>
+        </fieldset>}
         <div className="mt-2 flex items-center gap-1.5">
           <Button
             size="sm"
             onClick={() => void submit('approve')}
-            disabled={locked || busy !== null}
+            disabled={locked || busy !== null || !!shown?.reworkOnly}
           >
             {busy === 'approve' ? '提交中' : '批准'}
           </Button>
           <Button
             size="sm"
             variant="secondary"
-            onClick={() => void submit('reject')}
+            onClick={() => setRejecting(v=>!v)}
             disabled={locked || busy !== null}
           >
             驳回

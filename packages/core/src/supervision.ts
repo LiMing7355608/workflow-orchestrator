@@ -44,6 +44,8 @@ export interface SupervisorFacts {
 export type SupervisorEvent =
   | { type:'supervisor.delivery.ready'; runId:string; at:string; graphVersion:number; deliveryVersion:number }
   | { type:'supervisor.command'; runId:string; at:string; expectedGraphVersion:number; receipt:SupervisorReceipt;
+      preserveHolds?:boolean;
+      positions?:Record<string,{x:number;y:number}>;
       changes?:DagAmendment[]; holds?:Record<string,string|null>; rescueNodeId?:string;
       rescueUpdate?:{instructions?:string;agentId?:string;modelSlot?:string} }
   | { type:'attempt.instruction'; runId:string; at:string; nodeId:string; attemptId:string; requestId:string;
@@ -66,13 +68,15 @@ export function archivedSupervisorNode(run: RunFacts, nodeId: string): boolean {
 export function supervisorNodeLocked(run: RunFacts, nodeId: string): boolean {
   if (!Object.hasOwn(run.nodes, nodeId)) return false;
   const n = run.nodes[nodeId]!;
+  if (n.controlEpoch && n.evidenceStale && !n.startedAt && !n.finishedAt && !n.failureReason && !n.publication &&
+      !n.delivery && !archivedSupervisorNode(run,nodeId))return false;
   return !!(n.startedAt || n.finishedAt || n.interruptedAt || n.attempts || n.verdict || n.failureReason ||
     n.publication || n.publishedCommit || n.delivery || n.recovery || n.verifiedInputs || n.mergeReceipt ||
     n.everStarted || archivedSupervisorNode(run, nodeId));
 }
 
 export function isHeld(run: RunFacts, nodeId: string): boolean {
-  return !!run.supervisor && Object.hasOwn(run.supervisor.holds, nodeId);
+  return !!run.nodes[nodeId]?.controlHold || (!!run.supervisor && Object.hasOwn(run.supervisor.holds, nodeId));
 }
 
 export function snapshotDelivery(run: RunFacts, at: string, approvals: ProjectState['approvals']): SupervisorDelivery {
@@ -84,10 +88,11 @@ export function snapshotDelivery(run: RunFacts, at: string, approvals: ProjectSt
       const commit = n?.mergeReceipt?.commit ?? n?.delivery?.archive?.commit ?? n?.publishedCommit;
       return revision || commit ? [{nodeId, ...(revision && {revision}), ...(commit && {commit})}] : [];
     }),
-    approvalIds:approvals.filter(a => a.runId === run.id && a.status === 'approved').map(a => a.id)};
+    approvalIds:approvals.filter(a => a.runId === run.id && a.status === 'approved' && !a.supersededAt).map(a => a.id)};
 }
 
 export function supervisorPhaseBlock(run: RunFacts, nodeId: string): string | undefined {
+  if(run.nodes[nodeId]?.controlHold)return '该节点已暂缓：'+run.nodes[nodeId]!.controlHold;
   if (!run.supervisor) return;
   if (!run.frozenAt) return '请先确认计划并开工。';
   if (run.pausedAt) return '运行已暂停。';

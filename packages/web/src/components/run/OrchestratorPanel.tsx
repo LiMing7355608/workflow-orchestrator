@@ -1,6 +1,5 @@
 import {
   AlertTriangle,
-  FileText,
   Loader2,
   MessageSquare,
   Send,
@@ -11,10 +10,10 @@ import { createPortal } from 'react-dom';
 import './workflow-chat.css';
 import { sendOrchestratorMessage, stopRun, resumeRun } from '../../lib/api';
 import { SupervisorAudit } from './SupervisorAudit';
-import { ConversationProgress } from './ConversationProgress';
+import { RunCompletionActions } from './VersionIteration';
+import { PmTimeline } from './PmTimeline';
 import { OrchestratorActivityBar } from './OrchestratorActivity';
 import { ReplyScope } from './AgentReply';
-import { MarkdownText } from '../ui/MarkdownDocument';
 import { ChatFollow, ChatModel } from './ChatTurn';
 import { cn } from '../../lib/cn';
 import { lockPanelBackground, panelOwnsKey, restorePanelFocus, trapTabKey } from '../../lib/focus-trap';
@@ -25,7 +24,7 @@ import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
 import type { AgentInterval } from '../../types/operations';
 import { Button } from '../ui/Button';
 import { CallTranscript } from './CallTranscript';
-import { ConversationEntryItem, QueuedHuman } from './ConversationBubbles';
+import { QueuedHuman } from './ConversationBubbles';
 import { MeetingTranscript } from '../meetings/MeetingTranscript';
 
 /**
@@ -105,7 +104,7 @@ function stageMeta(run: WorkflowRunDetail): StageMeta {
     return { label: '拆解中', tone: 'blue' };
   }
   if (run.status === 'completed') {
-    return { label: '已交付', tone: 'green' };
+    return { label: '本轮已结束', tone: 'green' };
   }
   if (run.status === 'paused') {
     return { label: '已暂停', tone: 'amber' };
@@ -170,7 +169,6 @@ export function PanelSurface({
   // 入场淡入：首帧透明、下一帧补上，靠 CSS transition 完成，不起动画库
   const [entered, setEntered] = useState(false);
   const [view, setView] = useState<'control' | 'meeting' | 'call'>(focusCall ? 'call' : 'control');
-  const [briefOpen, setBriefOpen] = useState(false);
   const coordinator=run.coordinator?{id:run.coordinator.agentId,label:run.coordinator.agentLabel,logo:run.coordinator.agentLogo,model:run.coordinator.model}:undefined;
   const meetingIds = run.sourceMeetingIds?.length ? run.sourceMeetingIds : run.sourceMeetingId ? [run.sourceMeetingId] : [];
   const [draft, setDraft] = useState('');
@@ -180,7 +178,7 @@ export function PanelSurface({
   const [pending, setPending] = useState(false);
   const [changing, setChanging] = useState(false);
   const canControl = ['running', 'draft', 'waiting_for_boss', 'paused'].includes(run.status);
-  const closed = run.supervisorEnabled === true && run.status === 'completed';
+  const closed = run.status === 'completed';
   const paused = run.status === 'paused';
   /**
    * 无图运行的拆解请求会立刻返回，图仍在后台生成。记下请求发出时的失败
@@ -210,7 +208,7 @@ export function PanelSurface({
     } catch (failure) { setError((failure as Error).message); } finally { setChanging(false); }
   }
   /** 乐观回显：句子已经发出、还没落库时先摆出来，别让人以为没点中 */
-  const [echo, setEcho] = useState<string | null>(null);
+  const [echo, setEcho] = useState<{text:string; previousIds:Set<string>} | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   /**
@@ -276,7 +274,7 @@ export function PanelSurface({
     }
     if (
       run.conversation.some(
-        (entry) => entry.role === 'user' && entry.text === echo,
+        (entry) => entry.role === 'user' && entry.text === echo.text && !echo.previousIds.has(entry.id),
       )
     ) {
       setEcho(null);
@@ -298,9 +296,9 @@ export function PanelSurface({
     if (!node) {
       return;
     }
-    // 距底 48px 之内就算「还在跟着」：一点轻微回滚不该被当成「用户离开了底部」
+    // Subpixel layout may leave a 1px remainder. A user above the bottom owns their position.
     stick.current =
-      node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+      node.scrollHeight - node.scrollTop - node.clientHeight < 3;
     setFollowing(stick.current);
   };
 
@@ -311,10 +309,10 @@ export function PanelSurface({
     }
 
     sendLock.current = true;
-    resumeFollowing();
     setPending(true);
     setError(null);
-    setEcho(text);
+    const previousIds=new Set(run.conversation.filter(e=>e.role==='user' && e.text===text).map(e=>e.id));
+    setEcho({text,previousIds});
     setDraft('');
 
     const result = await sendOrchestratorMessage(run.id, { text });
@@ -337,7 +335,7 @@ export function PanelSurface({
      */
     if (
       result.conversation?.some(
-        (entry) => entry.role === 'user' && entry.text === text,
+        (entry) => entry.role === 'user' && entry.text === text && !previousIds.has(entry.id),
       )
     ) {
       setEcho(null);
@@ -430,10 +428,10 @@ export function PanelSurface({
                 <Button data-pm-view="control" size="sm" aria-pressed={view === "control"} variant={view === "control" ? "secondary" : "ghost"} onClick={() => switchView("control")}>PM 对话</Button>
                 {focusCall && <Button data-pm-view="call" size="sm" aria-pressed={view === "call"} variant={view === "call" ? "secondary" : "ghost"} onClick={() => switchView("call")}>调用记录 · 只读</Button>}
                 {meetingIds.length > 0 && <Button data-pm-view="meeting" size="sm" aria-pressed={view === "meeting"} variant={view === "meeting" ? "secondary" : "ghost"} onClick={() => switchView("meeting")}>会议记录 · 只读</Button>}
-              </nav> : <span>{run.supervisorEnabled ? "本轮 PM 只读项目，受控调整任务；暂停恢复、审批和最终确认由你决定。" : "由 PM 统一协调实现与审查"}</span>}
+              </nav> : <span>{closed ? "本轮记录已封存，可查看当时的对话与服务端回执。" : run.supervisorEnabled ? "本轮 PM 只读项目，受控调整任务；暂停恢复、审批和最终确认由你决定。" : "由 PM 统一协调实现与审查"}</span>}
               {view === "control" && canControl && <Button size="sm" variant="secondary" disabled={changing} onClick={() => void changeRunState()}>{changing ? "处理中…" : run.status === "paused" ? "继续整个运行" : "停止整个运行"}</Button>}
             </div>
-            {view === "control" && run.supervisorEnabled && <SupervisorAudit runId={run.id}/>}
+            {view === "control" && run.supervisorEnabled && <SupervisorAudit runId={run.id} onRunChanged={onRunChanged}/>}
             {view !== "meeting" && <OrchestratorActivityBar run={run} pending={pending || planKickoff !== undefined} />}
             {view === "meeting" ? <MeetingTranscript key={run.id} ids={meetingIds} /> : <>
         {banner && !inspectingCall ? (
@@ -468,24 +466,10 @@ export function PanelSurface({
           <div className="workflow-thread-inner">
           {inspectingCall ? <CallTranscript initial={inspectingCall} run={run} allLabel="与 PM 对话" onShowAll={() => switchView('control')} /> :
           <ul className="space-y-4">
-            {run.conversation.map((entry) => (
-              <li key={entry.id}>
-                {/* 视觉语言与节点会话共用一份实现，见 ConversationBubbles */}
-                {entry.id === 'conv-goal' ? <details className="workflow-chat-brief" data-chat-brief open={briefOpen}
-                  onToggle={event => setBriefOpen(event.currentTarget.open)}>
-                  <summary><FileText className="mx-1 inline size-4 text-accent" aria-hidden="true" />查看本次运行规格</summary>
-                  {briefOpen && <MarkdownText text={entry.text} />}
-                </details> : <ConversationEntryItem
-                  entry={entry}
-                  interruptLabel="打断拆解 · 按这句重来"
-                  outputsLabel="拆解过程"
-                />}
-              </li>
-            ))}
-            <li><ConversationProgress events={run.events} scope="control" limit={6}/></li>
+            <PmTimeline readingHistory={!following} run={run} active={pending || (noGraph && run.status==='draft' && !run.planDraft)}/>
             {echo ? (
               <li>
-                <QueuedHuman text={echo} />
+                <QueuedHuman text={echo.text} />
               </li>
             ) : null}
           </ul>}
@@ -502,6 +486,9 @@ export function PanelSurface({
             <button type="button" disabled={pending} aria-label="移除关联任务" className="rounded p-1 hover:bg-subtle" onClick={() => setReference(undefined)}><X className="size-3.5" /></button>
           </div>}
           {!following && !inspectingCall && <ChatFollow scroll={scrollerRef} resume={resumeFollowing} />}
+          {closed ? <div className="pm-closed-footer"><p>本轮已结束，对话记录只读。新需求从本轮交付开始，不会改动原运行。</p>
+            <RunCompletionActions key={run.id} run={run} entryOnly/></div> : <>
+          {run.supervisorAwaitingConfirmation && <p className="mb-2 text-xs text-muted">尚未结束：可在本轮追加任务，或核对交付后确认完成。</p>}
           <div className="workflow-composer-box">
             <label className="min-w-0 flex-1">
               <span className="sr-only">给编排器的消息</span>
@@ -557,6 +544,7 @@ export function PanelSurface({
               <span className="text-danger">{error}</span>
             ) : null}
           </div>
+          </>}
         </div></footer>}
         </>}
         </section>

@@ -59,20 +59,67 @@ export function upstreamGateBlock(run: RunFacts, node: NodeFacts): string | unde
 
 /** Reuse only while reading this snapshot, never across runs or events. */
 export function gateForRun(run: RunFacts) {
-  if (!run.artifactGate) return;
+  if (!run.artifactGate && !run.controlVersion && !Object.values(run.nodes).some(n=>n.evidenceStale || n.completion && n.completion.mode!=='agent')) return;
   const evidence = deliveryEvidenceFor(run);
   const passed = (node: NodeFacts) => evidence(node) === 'passed';
   return { passed, block: (node: NodeFacts) => findBlock(run, node, passed) };
 }
 
+export function changedHandoffInputs(run:RunFacts,node:NodeFacts) {
+  return (node.handoff?.consumedInputs??[]).filter(input=>{
+    const current=run.nodes[input.nodeId];
+    return current?.controlEpoch && current.publishedCommit!==input.commit;
+  });
+}
+
 function findBlock(run: RunFacts, node: NodeFacts, passed: (node: NodeFacts) => boolean): string | undefined {
-  const seen=new Set<string>(), pending=[...node.dependsOn];
+  // A preserved intermediate task may already be finished before the targeted
+  // producer reruns. A reopened gate still joins the original repair targets.
+  const validating=node.type==='review'||node.type==='approval'||node.action==='merge';
+  for(const id of node.evidenceStale?.nodeIds??[]){
+    if(id===node.id)continue;
+    const input=run.nodes[id];
+    if(!input?.finishedAt||input.failureReason)return '等待返工任务「'+(input?.title??id)+'」重新完成。';
+  }
+  const seen=new Set<string>(), pending=[...node.dependsOn], changed:NodeFacts[]=[];
   // Integration must not bypass an unverified producer through a malformed or amended edge.
   if(node.action==='merge')pending.push(...Object.values(run.nodes).filter(n=>n.type==='implement').map(n=>n.id));
   while(pending.length){
     const id=pending.pop()!; if(seen.has(id))continue;seen.add(id);
     const dep=run.nodes[id]; if(!dep)return '找不到依赖任务：'+id;
-    if (dep.type === 'implement' && !passed(dep)) return '上游任务「'+dep.title+'」尚无当前提交的通过证据。';
+    if(dep.completion && dep.completion.mode!=='agent'){
+      const visited=new Set<string>(),stack=[...dep.dependsOn];
+      while(stack.length){
+        const key=stack.pop()!;if(visited.has(key))continue;visited.add(key);
+        const prior=run.nodes[key];if(!prior)return '找不到依赖任务：'+key;
+        if((prior.type==='approval'||prior.type==='review'||prior.action==='merge')&&(!prior.finishedAt||prior.failureReason ||
+          prior.type==='review'&&prior.verdict!=='approved'))return '人工完成不能替代上游审查、审批或发布：「'+prior.title+'」尚未通过。';
+        stack.push(...prior.dependsOn);
+      }
+    }
+    if(dep.type==='implement' && dep.completion && dep.completion.mode!=='agent'){
+      // Write scopes are not a declaration that every following task consumes
+      // a file. For real consumers and protected gates, name the missing input.
+      const paths=(dep.deliverables??[]).map(d=>d.path);
+      const shared=paths.filter(path=>node.files.includes(path));
+      if((validating && (paths.length || run.requireDeliverables || run.artifactGate)) || shared.length)
+        return '上游「'+dep.title+'」仅被手动完成或跳过，未提供真实交付：'+((shared.length?shared:paths).join('、')||'缺少输入文件/提交')+'。';
+    } else if (run.artifactGate && dep.type === 'implement' && !passed(dep)) return '上游任务「'+dep.title+'」尚无当前提交的通过证据。';
+    if(validating && dep.finishedAt && changedHandoffInputs(run,dep).length)changed.push(dep);
     pending.push(...dep.dependsOn);
+  }
+  if(node.type==='review'||!changed.length)return;
+  const ancestors=[...seen].map(id=>run.nodes[id]!).filter(Boolean);
+  const reviews=ancestors.filter(n=>n.type==='review');
+  const approvals=ancestors.filter(n=>n.type==='approval');
+  for(const consumer of changed) {
+    const ids=[consumer.id,...changedHandoffInputs(run,consumer).map(i=>i.nodeId)];
+    const covers=(gate:NodeFacts)=>!!gate.finishedAt&&!gate.failureReason&&ids.every(id=>{
+      const commit=run.nodes[id]?.publishedCommit;
+      return !!commit && gate.verifiedInputs?.some(i=>i.nodeId===id && i.commit===commit);
+    });
+    if(reviews.length && !reviews.some(r=>r.verdict==='approved'&&covers(r)))
+      return '保留的任务「'+consumer.title+'」使用过旧输入，须复审当前提交组合。';
+    if(node.action==='merge' && !approvals.some(covers))return '保留的任务「'+consumer.title+'」需要对当前提交组合重新审批。';
   }
 }

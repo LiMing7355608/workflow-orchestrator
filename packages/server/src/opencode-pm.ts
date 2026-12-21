@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,8 +34,20 @@ export function createOpenCodePmRunner(registry?: ProcessRegistry): AgentRunner 
           OPENCODE_DISABLE_DEFAULT_PLUGINS: '1',
           OPENCODE_PURE: '1',
         });
-        const runner = new SpawnAgentRunner(registry, undefined, env);
+        const runner = new SpawnAgentRunner(registry, undefined, env, false);
+        // This dedicated runner bypasses AgentActivity. Bind each planning/check/supervisor
+        // invocation to a host ID, never a CLI-provided session or tool identifier.
+        request.onCallStart?.(randomUUID());
         let usedTool = false;
+        let replyBytes = 0;
+        let overflow = false;
+        // Keep only already-public answer rows; preserve their order relative to usage.
+        // Tool/diagnostic receipts themselves need not wait for a proposed answer.
+        let pending: {chunk:string; answer:boolean}[] = [];
+        const release = (answers: boolean) => {
+          for (const row of pending) if (answers || !row.answer) onChunk(row.chunk);
+          pending = [];
+        };
         const result = await runner.run({
           ...request, cwd, bin: 'opencode', sessionId: undefined,
           argv: ['opencode', 'run', '--standalone', '--archived', '--format', 'json', '-m', request.model],
@@ -42,11 +55,35 @@ export function createOpenCodePmRunner(registry?: ProcessRegistry): AgentRunner 
         }, chunk => {
           try {
             const row = JSON.parse(chunk);
-            if (row.type === 'tool_use') usedTool = true;
-            else onChunk(chunk);
+            // SpawnAgentRunner's OpenCodePublicStream has already removed private frames,
+            // argv, paths, results and arbitrary tool labels. Report actual tool receipts
+            // immediately, but never release a plan/reply before the whole turn is checked:
+            // the planner is otherwise allowed to recover a DAG even from a failed turn.
+            if (row.type === 'tool_use') {
+              usedTool = true;
+              release(false);
+              onChunk(chunk);
+            } else if (row.type === 'text') {
+              if (usedTool || overflow || typeof row.part?.text !== 'string') return;
+              replyBytes += Buffer.byteLength(chunk);
+              if (replyBytes > 512_000) { overflow = true; release(false); }
+              else pending.push({chunk,answer:true});
+            } else if (row.type === 'step_finish' || row.type === 'error') {
+              if (!pending.length) onChunk(chunk);
+              else if ((replyBytes += Buffer.byteLength(chunk)) <= 512_000) pending.push({chunk,answer:false});
+              else { overflow = true; release(false); onChunk(chunk); }
+            }
+            // Standalone archived sessions are never resumed. Do not expose their native IDs.
           } catch { /* Ignore non-structured stdout from the CLI. */ }
         });
-        return usedTool ? { ok:false, exitCode:1, output:'', error:'受限 OpenCode 返回了工具调用，已丢弃本轮结果。' } : result;
+        if (usedTool || overflow) {
+          const message = usedTool ? '受限 OpenCode 报告了工具调用，已丢弃本轮结果。' : '受限 OpenCode 回复超过长度限制，已丢弃本轮结果。';
+          onChunk(JSON.stringify({type:'error',message})+'\n');
+          return { ok:false, exitCode:1, output:'', error:message };
+        }
+        const answer = result.ok ? pending.filter(row => row.answer).map(row => row.chunk).join('') : '';
+        release(result.ok);
+        return { ...result, output:answer };
       } finally {
         await rm(cwd, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
       }

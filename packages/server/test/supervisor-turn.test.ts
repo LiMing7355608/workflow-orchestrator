@@ -41,6 +41,8 @@ describe('supervisor proposal boundary', () => {
       {kind:'amend',reason:'改动',operations:[{kind:'update',nodeId:'task',patch:{startedAt:'pretend'}}]},
       {kind:'amend',reason:'改动',operations:[{kind:'add',node:{id:'fake',type:'route',action:'merge',title:'分支',agentId:'opencode'}}]},
     ]) expect(parseSupervisorProposal(JSON.stringify({message:'ok',command:attempt}))).toBeUndefined();
+    expect(parseSupervisorProposal('```json\n{"message":"仅解释"}\n```')).toEqual({message:'仅解释'});
+    expect(parseSupervisorProposal('```json\n{"message":"ok"}\n``` unsafe trailing text')).toBeUndefined();
     expect(parseSupervisorProposal('foobar {"message":"one"}')).toBeUndefined();
     expect(parseSupervisorProposal('{"message":"one"} {"message":"two"}')).toBeUndefined();
     expect(parseSupervisorProposal(JSON.stringify({message:'ok',commands:[]}))).toBeUndefined();

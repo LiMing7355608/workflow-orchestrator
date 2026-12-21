@@ -9,7 +9,7 @@ export function safeLiveEvent(e:WorkflowEvent | undefined): WorkflowEvent | unde
   if (e.kind !== 'tool') return e;
   return {
     id: e.id, at: e.at, type: e.type, kind: 'tool', message: '工具调用',
-    agent: e.agent, nodeId: e.nodeId, callId: e.callId, toolCallId: safeToolCallId(e.toolCallId), toolPhase: e.toolPhase,
+    journalOrder: e.journalOrder, agent: e.agent, nodeId: e.nodeId, callId: e.callId, toolCallId: safeToolCallId(e.toolCallId), toolPhase: e.toolPhase,
     toolName: safeToolName(e.toolName), toolEvidence: sanitizeToolEvidence(e.toolName, e.toolPhase, e.toolEvidence),
   };
 }

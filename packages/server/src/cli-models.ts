@@ -77,7 +77,7 @@ export function parseOpenCodeCatalog(stdout: string, expectedDirectory?: string)
   }
   if (!Array.isArray(body.data)) return [];
   return body.data.flatMap((entry) => {
-    if (!entry || entry.enabled === false || typeof entry.id !== 'string' || typeof entry.providerID !== 'string') return [];
+    if (!entry || (expectedDirectory ? entry.enabled !== true : entry.enabled === false) || typeof entry.id !== 'string' || typeof entry.providerID !== 'string') return [];
     const id = entry.providerID + '/' + entry.id;
     if (id.length > 512 || !validId.test(id)) return [];
     const variants = Array.isArray(entry.variants) ? entry.variants : [];
@@ -86,30 +86,59 @@ export function parseOpenCodeCatalog(stdout: string, expectedDirectory?: string)
   });
 }
 
+/** OpenCode v2 can first serve an enabled but incomplete list from a newly created
+ * worktree. Native 'models' starts that cwd's provider discovery; its plain-text
+ * IDs are never an authorization (or evidence of reasoning tiers). Require a
+ * subsequent enabled, fully qualified row from an API response attesting that cwd.
+ * A hard overall budget also applies to child processes and intermittent errors. */
+export async function scopedOpenCodeModels(cwd:string, selected:string|undefined,
+  execute:(flags:string[],timeoutMs:number)=>Promise<{stdout:string}>,
+  clocks:{now:()=>number;sleep:(ms:number)=>Promise<void>}={now:Date.now,sleep:delay}) {
+  const deadline=clocks.now()+45_000;
+  const args=['api','model.list','--header','x-opencode-directory:'+encodeURIComponent(cwd)];
+  let warm=false, models:ModelDirectory['models']=[];
+  let nativeHint:Set<string>|undefined;
+  const budget=()=>Math.min(12_000,Math.max(0,deadline-clocks.now()));
+  async function hydrate(){
+    warm=true;
+    if(!budget())return;
+    try {
+      const {stdout}=await execute(['models'],budget());
+      nativeHint=new Set(parseCliModels('opencode',stdout).map(row=>row.id));
+    }catch{/* Only the scoped API response can attest the selection. */}
+  }
+  // Without a requested ID, provider enumeration supplies a readiness hint for the picker.
+  if(!selected)await hydrate();
+  for(const wait of [0,350,1000,2000,4000,6000,8000,8000,8000,4000]){
+    if(wait>=deadline-clocks.now())break;
+    if(wait)await clocks.sleep(wait);
+    const timeout=budget();if(!timeout)break;
+    try{
+      const {stdout}=await execute(args,timeout);
+      models=parseOpenCodeCatalog(stdout,cwd);
+    }catch(error){
+      if(error instanceof ProviderError)throw error; // a foreign location must never authorize this run
+      models=[];
+    }
+    if(selected ? models.some(m=>m.id===selected) : models.length&&(!nativeHint?.size||[...nativeHint].every(id=>models.some(m=>m.id===id))))return models;
+    if(!warm)await hydrate();
+  }
+  if(selected)throw new ProviderError('当前工作树的 OpenCode 目录未能确认已启用的精确模型「'+selected+'」。未使用其他工作区或模型，也未发送任务；请核对客户端后刷新重试。',503);
+  if(!models.length)throw new ProviderError('OpenCode 尚未发布当前工作区的模型目录；请稍后刷新。',503);
+  // A picker may show the rows actually attested by the scoped API, never the bootstrap list.
+  return models;
+}
+
 export async function listCliModels(agent: AgentProfile, cwd: string, selected?: string): Promise<ModelDirectory> {
   const kind = agent.cliModelCatalog!;
   const executable = await resolveExecutable(agent.launch.bin);
   if (!executable) throw new ProviderError('当前未找到客户端，请先重新探测。', 404);
-  const execute = (flags: string[]) => execFileAsync(executable.command, [...executable.prefixArgs, ...flags], {
-    cwd, timeout: 12_000, windowsHide: true, maxBuffer: 4 * 1024 * 1024,
+  const execute = (flags: string[], timeoutMs = 12_000) => execFileAsync(executable.command, [...executable.prefixArgs, ...flags], {
+    cwd, timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024,
   });
   let models: ModelDirectory['models'] = [];
   if (kind === 'opencode' && !/^v?1\./.test(agent.version ?? '')) {
-    const args = ['api', 'model.list', '--header', 'x-opencode-directory:' + encodeURIComponent(cwd)];
-    // Cold v2 locations may acknowledge the correct cwd with data:[] before providers
-    // are initialized. Never convert that transient response to a cached ID-only catalog.
-    for (const wait of [0, 350, 1000]) {
-      if (wait) await delay(wait);
-      try {
-        const { stdout } = await execute(args);
-        models = parseOpenCodeCatalog(stdout, cwd);
-      } catch (error) {
-        if (error instanceof ProviderError) throw error;
-        throw new ProviderError('无法读取当前工作区的 OpenCode 模型与档位目录，请确认客户端在线后重试。', 503);
-      }
-      if (models.length && (!selected || models.some(model => model.id === selected))) break;
-    }
-    if (!models.length) throw new ProviderError('OpenCode 尚未发布当前工作区的模型目录，未使用缓存档位；请稍后重试。', 503);
+    models = await scopedOpenCodeModels(cwd,selected,execute);
   }
   if (kind === 'opencode' && /^v?1\./.test(agent.version ?? '')) {
     models = await execute(['models', '--verbose']).then(({ stdout }) => parseVerboseOpenCodeCatalog(stdout)).catch(() => []);
