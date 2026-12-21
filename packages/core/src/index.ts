@@ -1,3 +1,5 @@
+export { nodeControlVersion,nodeControlReceipt,previewNodeControl,validateNodeControl,planMinimalRework } from './node-control.js';
+export type { NodeControlCommand,NodeControlEvent,ControlPreview,CompletionFact,ControlReceipt,ReviewIssue,ReworkSelection,ControlScope } from './node-control.js';
 export { canCompleteCoordinationTask } from './scheduler.js';
 /**
  * @orchestrator/core —— 编排内核。
@@ -60,6 +62,7 @@ export { boardLaneOrder } from './types.js';
 export { isWorkspaceFilePath, WORKFLOW_OUTPUT } from './workspace-file.js';
 
 export {
+  lastResetOf,
   deriveBoard,
   deriveConversation,
   deriveEdges,
