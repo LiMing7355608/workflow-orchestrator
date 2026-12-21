@@ -68,7 +68,7 @@ export function resolveOrchestratorActivity(
   run: ActivityRun,
   pending: boolean,
 ): OrchestratorActivityView | null {
-  if (run.status === 'paused') return null;
+  if (run.status === 'paused' || run.status === 'completed') return null;
   const planning = run.nodes.length === 0 && run.status === 'draft';
   const last = run.conversation.at(-1);
   const awaitingReply = last?.role === 'user' && last.id !== 'conv-goal';

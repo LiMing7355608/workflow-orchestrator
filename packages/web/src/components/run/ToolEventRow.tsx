@@ -27,12 +27,12 @@ function CopyRecord({ text }: { text: string }) {
 }
 
 /** Shared by the event stream, node timeline, conversations and durable call receipts. */
-export function ToolEventRow({ event, bordered = false }: { event: ToolRecord; bordered?: boolean }) {
+export function ToolEventRow({ event, bordered = false, disclosure }: { event: ToolRecord; bordered?: boolean; disclosure?:{open:boolean;toggle:()=>void} }) {
   const { phase, label, evidence, fields, clock, stamp, iso, copy, hint } = publicToolRecord(event);
-  return <details data-tool-event={phase}
+  return <details data-tool-event={phase} open={disclosure?.open}
     className={'group/tool min-w-0 rounded-lg text-xs text-ink [overflow-wrap:anywhere] ' +
       (bordered ? 'border border-line bg-subtle/25 open:bg-surface' : '')}>
-    <summary className={'flex cursor-pointer list-none items-center gap-1.5 rounded-lg py-1.5 hover:bg-subtle/60 ' +
+    <summary onClick={disclosure ? e=>{e.preventDefault();disclosure.toggle();}:undefined} className={'flex cursor-pointer list-none items-center gap-1.5 rounded-lg py-1.5 hover:bg-subtle/60 ' +
         (bordered ? 'px-2.5' : 'px-1')}>
       <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted group-open/tool:rotate-90" />
       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
@@ -61,7 +61,7 @@ export function ToolEventRow({ event, bordered = false }: { event: ToolRecord; b
           {evidence?.source === 'dsh-acp' ? '只展示可公开的指令、选项和输出摘要。' : evidence?.command ? '只显示指令前缀，不含参数或原始输出。' : '不展示原始参数或输出。'}
           模型的内部推理不可见。
         </p>
-        {copy && <CopyRecord key={copy} text={copy} />}
+        {(copy || disclosure) && <CopyRecord key={copy??label} text={copy??[label,stamp].join(" · ")} />}
       </div>
     </div>
   </details>;
