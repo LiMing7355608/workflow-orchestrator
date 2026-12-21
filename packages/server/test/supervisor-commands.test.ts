@@ -199,3 +199,90 @@ it('uses the selected HTTP PM for a synthetic task and fails closed after that p
     expect((await post('/api/runs/'+runId+'/roles/product/messages',{text:'测试'})).statusCode).toBe(409);
   }finally{const closed=once(stub,'close');stub.close();stub.closeAllConnections();await closed;}
 });
+
+
+// The PM dialogue route, not the administrative command API. Loopback serves
+// synthetic model replies: no provider credentials, repository data or CLI calls.
+async function sortingDialogue(initialReply:string, algorithmPaths=['src/sorts.py','src/__init__.py','tests/test_sorts.py']){
+  const {createServer}=await import('node:http');
+  let raw=initialReply;const prompts:string[]=[];
+  const stub=createServer(async(req,res)=>{
+    const data:Buffer[]=[];for await(const chunk of req)data.push(chunk);
+    prompts.push(Buffer.concat(data).toString());
+    res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({
+      choices:[{message:{content:raw},finish_reason:'stop'}]}));
+  });
+  stub.listen(0,'127.0.0.1');await once(stub,'listening');
+  const addr=stub.address();if(!addr||typeof addr==='string')throw Error('loopback unavailable');
+  const provider=(await post('/api/model-providers',{label:'fixture',protocol:'openai',
+    baseUrl:'http://127.0.0.1:'+addr.port+'/fixture',model:'test',streaming:false})).json()[0].id;
+  const algorithms={...task('impl-algorithms'),title:'实现冒泡、快速与归并排序',files:algorithmPaths,
+    deliverables:algorithmPaths.map(path=>({path}))};
+  const benchmark={...task('impl-benchmark'),title:'实现数据生成与可并行基准测试工具'};
+  const integration={...task('impl-integration'),title:'集成入口和使用文档',dependsOn:[algorithms.id,benchmark.id]};
+  const review={...task('review-quality'),type:'review' as const,files:[],deliverables:undefined,dependsOn:[integration.id]};
+  const approve={...task('approve-human'),type:'approval' as const,files:[],deliverables:undefined,dependsOn:[review.id]};
+  const merge={...task('route-merge'),type:'route' as const,action:'merge' as const,files:[],deliverables:undefined,dependsOn:[approve.id]};
+  const nodes=[algorithms,benchmark,integration,review,approve,merge];
+  const created=await post('/api/runs',{title:'排序',goal:'测试排序',workspaceRoot:root,plannerAgentId:provider,
+    requireDeliverables:true,supervisorEnabled:true,dag:{title:'排序',nodes:nodes.map(({attempts:_attempts,...n})=>n)}});
+  expect(created.statusCode,created.body).toBe(201);
+  const runId:string=created.json().id,url='/api/runs/'+runId;
+  await ctx.store.emit({type:'run.frozen',at,runId,nodes:nodes.map(n=>n.id===algorithms.id?{...n,finishedAt:at,startedAt:at,attempts:1}:
+    n.id===benchmark.id?{...n,startedAt:at,attempts:1}:n)});
+  const messages=()=>ctx.store.eventsForRun(runId).filter(e=>e.type==='orchestrator.message'&&e.role==='orchestrator');
+  const say=async(text:string)=>{
+    const size=messages().length;const response=await post(url+'/messages',{text});expect(response.statusCode,response.body).toBe(200);
+    await vi.waitFor(()=>expect(messages().length).toBeGreaterThan(size));
+  };
+  return {runId,url,prompts,say,state:()=>ctx.store.snapshot.runs[runId]!,reply:(s:string)=>{raw=s;},messages,
+    close:async()=>{const closed=once(stub,'close');stub.close();stub.closeAllConnections();await closed;}};
+}
+
+it('adds the requested selection-sort node atomically from dialogue even after malformed model JSON; retry does not duplicate',async()=>{
+  const fixture=await sortingDialogue('{"message":"我已经改了","command":{"type":"add_node"}}');
+  try{
+    const ask='改一下，新加一个节点，搞一下选择排序'; await fixture.say(ask);
+    const run=fixture.state(),added=Object.values(run.nodes).filter(n=>n.title==='选择排序');
+    expect(added).toHaveLength(1); const n=added[0]!;
+    expect(n).toMatchObject({type:'implement',files:run.nodes['impl-algorithms']!.files,
+      dependsOn:['impl-algorithms'],deliverables:[{path:'src/sorts.py'}]});
+    expect(run.nodes['impl-integration']!.dependsOn).toEqual(['impl-algorithms','impl-benchmark',n.id]);
+    expect(run.nodes['impl-benchmark']!.startedAt).toBe(at);
+    expect(run.supervisor?.receipts.filter(r=>r.kind==='amend')).toHaveLength(1);
+    expect(fixture.prompts[0]).toContain('src/sorts.py');
+    expect(fixture.prompts[1]).toContain('command.kind');
+    expect(JSON.stringify(fixture.messages())).not.toContain('我已经改了');
+    await fixture.say(ask);
+    expect(Object.values(fixture.state().nodes).filter(n=>n.title==='选择排序')).toHaveLength(1);
+    expect(fixture.state().supervisor?.receipts.filter(r=>r.kind==='amend')).toHaveLength(1);
+  }finally{await fixture.close();}
+});
+
+it('stages exact out-of-scope commands on user dialogue; only the matching user click can authorize the displayed proposal',async()=>{
+  const raw=JSON.stringify({message:'已把节点加入',command:{kind:'amend',reason:'补算法',operations:[
+    {kind:'add',node:{id:'requested-sort',type:'implement',title:'实现选择排序',agentId:'opencode',
+      dependsOn:['impl-algorithms'],files:['src/select.py'],deliverables:[{path:'src/select.py'}]}},
+    {kind:'update',nodeId:'impl-integration',patch:{dependsOn:['impl-algorithms','impl-benchmark','requested-sort']}},
+  ]}});
+  // Separate pre-existing modules: do not silently choose one to rewrite.
+  const fixture=await sortingDialogue(raw,['src/bubble.py','src/quick.py','src/merge.py']);try{
+    await fixture.say('新增一个节点，实现选择排序');
+    expect(fixture.state().supervisor?.graphVersion).toBe(1);
+    const view=async()=>(await ctx.app.inject(fixture.url+'/supervisor')).json();
+    const p=(await view()).pendingAmendment;
+    expect(p).toMatchObject({expectedGraphVersion:1,command:{operations:[{node:{files:['src/select.py']}},{nodeId:'impl-integration'}]}});
+    expect(JSON.stringify(fixture.messages())).not.toContain('已把节点加入');
+    const confirm=(proposal:string,expectedGraphVersion:number,extra={})=>post(fixture.url+'/supervisor/proposals/'+proposal+'/confirm',{expectedGraphVersion,...extra});
+    expect((await confirm(p.proposalId,2)).statusCode).toBe(409);
+    expect((await confirm(p.proposalId,1,{command:p.command})).statusCode).toBe(400);
+    await fixture.say('新增一个节点，实现选择排序');
+    const newer=(await view()).pendingAmendment;expect(newer.proposalId).not.toBe(p.proposalId);
+    expect((await confirm(p.proposalId,1)).statusCode).toBe(409);
+    expect(fixture.state().nodes['requested-sort']).toBeUndefined();
+    expect((await confirm(newer.proposalId,1)).json()).toMatchObject({ok:true,actor:'user',graphVersion:2});
+    expect(fixture.state().nodes['requested-sort']?.files).toEqual(['src/select.py']);
+    expect((await view()).pendingAmendment).toBeUndefined();
+    expect((await confirm(newer.proposalId,1)).statusCode).toBe(409);
+  }finally{await fixture.close();}
+});

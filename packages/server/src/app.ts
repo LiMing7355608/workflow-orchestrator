@@ -1,6 +1,8 @@
 import { createOpenCodePmRunner, restrictedOpenCode } from './opencode-pm.js';
 import {pinnedSupervisorProviders,supervisorService} from './supervisor-provider-pin.js';
-import { supervisorCommands, supervisorEnvelope, supervisorView, SupervisorConflict } from './supervisor-commands.js';
+import { PendingSupervisorAmendments } from './supervisor-proposals.js';
+import { explicitAddTitle, prepareRequestedAmendment, simpleRequestedAmendment } from './supervisor-requested-add.js';
+import { previewSupervisorAmendment, supervisorCommands, supervisorEnvelope, supervisorView, SupervisorConflict } from './supervisor-commands.js';
 import { buildSupervisorContext, createSupervisorHttpInvoker, createSupervisorOpenCodeInvoker, runSupervisorTurn, supervisorTrigger, SupervisorTriggerQueue, type SupervisorTrigger } from './supervisor-turn.js';
 import { AttemptChannels, registerAttemptRoutes } from './attempt-channel.js';
 import { deliveryLibrary, publishedForRun } from './delivery-library.js';
@@ -4214,6 +4216,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
 
   // Single authority for both the human canvas and the model proposal. The
   // model adapter has no HTTP client for these routes, and cannot set actor.
+  const pendingAmendments=new PendingSupervisorAmendments();
   const supervisorPausing = new Set<string>();
   const supervisorTurns = new Map<string,AbortController>();
   const supervisorQueue = new SupervisorTriggerQueue();
@@ -4244,7 +4247,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const run=Object.hasOwn(store.snapshot.runs,req.params.id)?store.snapshot.runs[req.params.id]:undefined;
     if(!run)return reply.code(404).send({error:'run_not_found'});
     const profile=supervisorProfile(run);
-    return {...supervisorView(run),adapterStatus:!run.supervisor?'disabled':profile && (profile.transport==='http-model'||openCodePm && profile.openCode)?'ready':'degraded',
+    return {...supervisorView(run),pendingAmendment:pendingAmendments.current(run),adapterStatus:!run.supervisor?'disabled':profile && (profile.transport==='http-model'||openCodePm && profile.openCode)?'ready':'degraded',
       ...(run.supervisor&&!(profile?.transport==='http-model'||openCodePm && profile?.openCode)&&{degradedReason:'所选 PM 接入不可用、服务地址已变，或不能强制执行只读权限。程序继续执行已确认的计划。'})};
   });
   app.post<{Params:{id:string}}>('/api/runs/:id/supervisor/commands',async(req,reply)=>{
@@ -4252,6 +4255,21 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if(!input.success)return reply.code(400).send({error:'invalid_command',message:'命令格式无效。',issues:input.error.issues});
     try{
       const {fingerprint:_fingerprint,...receipt}=await submitSupervisor(req.params.id,'user',input.data);
+      return {ok:true,...receipt,deliveryVersion:String(receipt.deliveryVersion)};
+    }catch(e){if(e instanceof SupervisorConflict)return reply.code(e.status).send({error:e.code,message:e.message});throw e;}
+  });
+  app.post<{Params:{id:string;proposalId:string}}>('/api/runs/:id/supervisor/proposals/:proposalId/confirm',async(req,reply)=>{
+    const input=z.object({expectedGraphVersion:z.number().int().positive()}).strict().safeParse(req.body);
+    if(!input.success)return reply.code(400).send({error:'invalid_confirmation'});
+    const {id,proposalId}=req.params;
+    const saved=pendingAmendments.current(store.snapshot.runs[id]);
+    if(!saved||saved.proposalId!==proposalId||saved.expectedGraphVersion!==input.data.expectedGraphVersion)
+      return reply.code(409).send({error:'stale_proposal',message:'提案已过期或图有变化，请重新查看。'});
+    try{
+      const {fingerprint:_fingerprint,...receipt}=await submitSupervisor(id,'user',{requestId:'proposal:'+proposalId,
+        expectedGraphVersion:saved.expectedGraphVersion,command:saved.command});
+      pendingAmendments.clear(id);
+      await replyToConversation(id,'已按你的确认修改任务图（v'+receipt.graphVersion+'），相关节点：'+receipt.nodeIds.join('、')+'。');
       return {ok:true,...receipt,deliveryVersion:String(receipt.deliveryVersion)};
     }catch(e){if(e instanceof SupervisorConflict)return reply.code(e.status).send({error:e.code,message:e.message});throw e;}
   });
@@ -4285,14 +4303,19 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       await publicOutput;
       const current=store.snapshot.runs[runId];
       if(controller.signal.aborted||supervisorClosing||!current||current.pausedAt||current.completedAt||supervisorPausing.has(runId)||store.recoveryIssue(runId))return;
-      if(result.status==='degraded'){
-        if(result.reason!=='cancelled')await replyToConversation(runId,'主 Agent 暂不可用（'+({unsupported_adapter:'当前接入不提供强制只读',unavailable:'接入不可用',invalid_reply:'回复未通过结构校验'}[result.reason])+'）。已确认的图继续执行，待决事项请由用户处理。');
+      const title=trigger.kind==='user_message'?explicitAddTitle(trigger.text):undefined;
+      const fallback=title && (result.status==='ready' || result.reason==='invalid_reply')
+        ? simpleRequestedAmendment(current,title):undefined;
+      if(result.status==='degraded' && !fallback){
+        if(result.reason!=='cancelled')await replyToConversation(runId,'主 Agent 暂不可用（'+({unsupported_adapter:'当前接入不提供强制只读',unavailable:'接入不可用',invalid_reply:'回复未通过结构校验'+(result.detail?'：'+result.detail:'')}[result.reason])+'）。已确认的图继续执行，待决事项请由用户处理。');
         return;
       }
+      const command=fallback??(result.status==='ready'?result.command:undefined);
       let outcome='未更改运行。';
-      if(result.command && current.supervisor?.graphVersion!==expectedGraphVersion)outcome='图版本已更新，建议未执行。';
-      else if(result.command?.kind==='instruction'){
-        const {nodeId,attemptId,text}=result.command;
+      if(command && current.supervisor?.graphVersion!==expectedGraphVersion)outcome='图版本已更新，建议未执行。';
+      else if(title && command && command.kind!=='amend')outcome='本次仅要求新增「'+title+'」，未执行其他命令。';
+      else if(command?.kind==='instruction'){
+        const {nodeId,attemptId,text}=command;
         const prior=attempts.find(a=>a.nodeId===nodeId && a.attemptId===attemptId);
         if(!prior)outcome='当前任务没有可确认的在途通道，未发送。';
         else try{
@@ -4301,21 +4324,41 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           const sent=await attemptRoutes.send({runId,nodeId,attemptId,text,requestId},'supervisor');
           outcome='节点 '+nodeId+' 在途指令：'+({acknowledged:'执行接入已确认收到',unsupported:'不支持',expired:'尝试已结束',unconfirmed:'未确认收到'}[sent.status])+'。';
         }catch{outcome='未收到送达回执；不会自动重发。';}
-      }else if(result.command){
-        const checked=supervisorEnvelope.safeParse({requestId:'pm:'+createHash('sha256').update(trigger.key).digest('hex'),expectedGraphVersion,command:result.command});
+      }else if(command){
+        let proposed;
+        try {
+          proposed=title?prepareRequestedAmendment(current,title,command):command;
+        }catch(e){
+          if(!controller.signal.aborted)await replyToConversation(runId,'未修改任务图：'+(e instanceof Error?e.message:'提案与本次请求不符。'));
+          return;
+        }
+        const checked=supervisorEnvelope.safeParse({requestId:'pm:'+createHash('sha256').update(trigger.key).digest('hex'),expectedGraphVersion,command:proposed});
         if(!checked.success)outcome='建议未通过命令校验，没有更改运行。';
         else try{
           const receipt=await submitSupervisor(runId,'pm',checked.data);
           outcome='已执行 '+receipt.kind+'，图版本 '+receipt.graphVersion+'；相关节点：'+receipt.nodeIds.join('、')+'。';
-        }catch(e){outcome='命令未应用：'+(e instanceof SupervisorConflict?e.message:'执行未获确认，请核对当前状态。');}
+        }catch(e){
+          outcome='命令未应用：'+(e instanceof SupervisorConflict?e.message:'执行未获确认，请核对当前状态。');
+          if(e instanceof SupervisorConflict && e.code==='user_scope_required' && trigger.kind==='user_message' && checked.data.command.kind==='amend'){
+            try{
+              previewSupervisorAmendment(current,checked.data.command,{catalog:()=>catalog,busy:(id,n)=>nodeInFlight.has(nodeInFlightKey(id,n))});
+              const recentUser=runEvents(runId).slice().reverse().find(ev=>ev.type==='orchestrator.message' && ev.role==='user');
+              const latest=recentUser && supervisorTrigger(recentUser)?.key===trigger.key;
+              const saved=latest && pendingAmendments.offer(current,checked.data.command);
+              outcome=!latest?'此提案已被较新的用户消息取代，未修改任务图。':saved?'任务图未更改：提案需要新的写入范围或交付文件。请查看具体提案后点「确认并应用这次改图」。':'任务图未更改：实施范围不是明确的仓库相对路径，请指定要修改的文件。';
+            }catch(preview){outcome='任务图未更改：'+(preview instanceof SupervisorConflict?preview.message:'提案校验失败。');}
+          }
+        }
       }
-      if(!controller.signal.aborted)await replyToConversation(runId,'主 Agent 建议：'+result.message+'\n服务端结果：'+outcome);
+      if(!controller.signal.aborted)await replyToConversation(runId,command?'服务端结果：'+outcome:
+        '未修改任务图。'+(title?'未收到与新增「'+title+'」相符的有效命令。':result.status==='ready'?'\n主 Agent 建议（不是执行结果）：'+result.message:''));
     }finally{if(supervisorTurns.get(runId)===controller)supervisorTurns.delete(runId);}
   }
   const unsubscribeSupervisor=store.bus.subscribe(event=>{
     const run=store.snapshot.runs[event.runId];
     if(!run?.supervisor||run.pausedAt||!run.frozenAt||run.completedAt)return;
     const trigger=supervisorTrigger(event);
+    if(trigger?.kind==='user_message')pendingAmendments.clear(event.runId);
     if(trigger)supervisorQueue.enqueue(trigger,dispatchSupervisor);
   });
   app.addHook('preClose',async()=>{
