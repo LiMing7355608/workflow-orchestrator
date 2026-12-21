@@ -4229,8 +4229,28 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const supervisorTurns = new Map<string,AbortController>();
   const supervisorQueue = new SupervisorTriggerQueue();
 
+  // Reset and manual disposition cannot silently throw away a failed CLI's
+  // unpublished output. Use the same bounded, read-only Git inspection as the
+  // established failure recovery route; never start, clean or publish here.
+  async function checkControlWorkspace(run:RunFacts,ids:string[]):Promise<string|undefined>{
+    if(workspaceMode!=='git')return;
+    for(const id of ids){
+      const node=run.nodes[id];
+      if(!node||node.type!=='implement'||!(node.failureReason||node.interruptedAt||node.publication))continue;
+      if(node.publication)return '节点 '+id+' 有尚未核对的发布记录，请先通过恢复入口续交或处置。';
+      // Before-dispatch errors do not own a native worktree. An interrupted
+      // attempt can have its dispatch cleared on replay: its workspace still matters.
+      if(!node.dispatch&&!node.interruptedAt)continue;
+      const workspace=workspaceFor(run), paths=[...new Set(node.deliverables?.map(d=>d.path)??[])];
+      if(!(workspace instanceof GitWorktreeWorkspace)||!run.workspaceRoot||!paths.length)
+        return '无法核对节点 '+id+' 的遗留工作区，请先在失败重试／产物恢复入口处理。';
+      const evidence=await workspace.retryEvidence(run.id,id,paths);
+      if(evidence.status!=='clean')return '节点 '+id+' 的遗留产物尚未确认：'+
+        ('reason' in evidence?evidence.reason:'存在未发布的声明交付文件')+'。工作区已保留，请先使用产物恢复或显式失败重试。';
+    }
+  }
   const submitSupervisor = supervisorCommands({
-    store,now,catalog:()=>catalog,acquire:acquireAmendSlot,
+    store,now,catalog:()=>catalog,acquire:acquireAmendSlot,checkWorkspace:checkControlWorkspace,
     busy:(id,n)=>nodeInFlight.has(nodeInFlightKey(id,n)),
     paused:id=>supervisorPausing.has(id)||deletingRuns.has(id)||resetting.has(id)||retrying.has(id),
     retryEvidence:async(run,id)=>{
@@ -4805,6 +4825,14 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         if(!plan)return reply.code(422).send({error:'invalid_rework_targets',message:'返工目标必须是本次审批的上游实施任务；额外复审需已授权的审查 Agent。'});
         if(plan.active.length||[...plan.reset,...plan.revalidate].some(n=>nodeInFlight.has(nodeInFlightKey(runId,n))))
           return reply.code(409).send({error:'rework_running',message:'请先停止受影响的执行任务，再确认返工。'});
+        const busy=(id:string,n:string)=>nodeInFlight.has(nodeInFlightKey(id,n));
+        const observed=impactToken(run,rework.nodeIds,rework.scope,busy,store,nodeId,rework.requestReReview);
+        const problem=await checkControlWorkspace(run,[...plan.reset,...plan.revalidate]);
+        if(problem)return reply.code(409).send({error:'workspace_recovery_required',message:problem});
+        const current=store.snapshot.runs[runId];
+        if(!current||current.pausedAt||current.completedAt||supervisorPausing.has(runId)||!store.snapshot.approvals.some(a=>a.id===record.id&&a.status==='pending')||
+          observed!==impactToken(current,rework.nodeIds,rework.scope,busy,store,nodeId,rework.requestReReview))
+          return reply.code(409).send({error:'preview_changed',message:'核验期间审批或执行状态已变化，请重新预览。'});
       }
       const blocked = upstreamGateBlock(run,node);
       if(decision==='approve' && blocked)return reply.code(409).send({error:'upstream_not_verified',message:blocked});

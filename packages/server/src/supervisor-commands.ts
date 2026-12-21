@@ -51,6 +51,7 @@ interface Deps {
   store:RunStore; now:()=>string; catalog:()=>AgentProfile[];
   acquire:(id:string)=>Promise<()=>void>; busy:(id:string,nodeId:string)=>boolean;
   paused:(id:string)=>boolean;
+  checkWorkspace?:(run:RunFacts,nodes:string[])=>Promise<string|undefined>;
   retryEvidence:(run:RunFacts,id:string)=>Promise<{allowed:boolean;blockReason?:string}>;
   schedule:(id:string)=>void;
 }
@@ -260,6 +261,15 @@ export function supervisorCommands(deps:Deps) {
           if(control.modelSlot)target.modelSlot=control.modelSlot as DagNode['modelSlot'];
           const checked=validateDag(graph,deps.catalog(),{requireDeliverables:run.requireDeliverables,modelGrants:run.modelGrants,meetingTeam:run.meetingTeam});
           if(!checked.ok)reject('invalid_assignment',checked.issues[0]?.message??'分工无效。',422);
+        }
+        if(deps.checkWorkspace&&impact.reset.length){
+          const affected=[...new Set([...impact.reset,...impact.revalidate])];
+          const problem=await deps.checkWorkspace(run,affected);
+          if(problem)reject('workspace_recovery_required',problem);
+          const current=deps.store.snapshot.runs[id];
+          if(!current||current.pausedAt||current.completedAt||deps.paused(id)||nodeControlVersion(current)!==revision||
+            affected.some(n=>deps.busy(id,n)||nodeToken(run,n)!==nodeToken(current,n)))
+            reject('node_attempt_changed','工作区核验期间节点已变化，请重新预览。');
         }
         await deps.store.emit({type:'node.controlled',at:deps.now(),runId:id,actor,requestId,expectedGraphVersion,fingerprint,command:control});
         const committed=nodeControlReceipt(deps.store.snapshot.runs[id]!,actor,requestId);
