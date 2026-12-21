@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { deriveNodeStatus, isWorkspaceFilePath, type AgentRunner, type OrchestratorEvent, type RunFacts } from '@orchestrator/core';
+import { createParser, type createAgentEventRelay, deriveNodeStatus, isWorkspaceFilePath, type AgentRunner, type OrchestratorEvent, type RunFacts } from '@orchestrator/core';
 import { z } from 'zod';
 import { externalModelId, HttpModelRunner, type ModelProviders } from './model-providers.js';
 
@@ -217,25 +217,33 @@ export function createSupervisorHttpInvoker(
   };
 }
 
-export function createSupervisorOpenCodeInvoker(runner: AgentRunner): SupervisorHttpInvoker {
+type PmTrace = Pick<ReturnType<typeof createAgentEventRelay>, 'beginCall' | 'forward' | 'processStatus'>;
+export function createSupervisorOpenCodeInvoker(runner: AgentRunner, trace?: PmTrace): SupervisorHttpInvoker {
   return {
     [brand]: true, transport: 'opencode',
     async invoke({runId, agentId, model, prompt, signal, onText}) {
       let output = '';
       let usedTools = false;
+      const parser = createParser('opencode-json', true);
+      const collect = (events: ReturnType<typeof parser.push>) => {
+        if (signal.aborted) return;
+        for (const event of events) {
+          if (event.kind === 'tool') { usedTools = true; trace?.forward([event]); }
+          if (event.kind === 'text' && event.publicText && event.text) {
+            // The restricted runner already caps its journal; keep the supervisor accumulator
+            // bounded too. An oversized turn cannot become an executable proposal by slicing.
+            if (output.length <= maximumReply) output += event.text.slice(0, maximumReply + 1 - output.length);
+          }
+        }
+      };
       const result = await runner.run({
         runId, nodeId:'supervisor:read-only', agentId, model, prompt, signal,
         bin:'opencode', argv:[], cwd:'', timeoutMs:90_000, policy:'default',
-      }, chunk => {
-        try {
-          const row = JSON.parse(chunk);
-          if (row.type === 'tool_use') usedTools = true;
-          if (row.type === 'text' && typeof row.part?.text === 'string') {
-            output += row.part.text;
-            onText?.(row.part.text);
-          }
-        } catch { /* Only structured public text is forwarded by the runner. */ }
-      });
+        onCallStart: trace?.beginCall, onProcessStatus: phase => { if (!signal.aborted) trace?.processStatus(phase); },
+      }, chunk => collect(parser.push(chunk)));
+      collect(parser.finish());
+      if (usedTools && !signal.aborted) trace?.forward([{kind:'error',text:'受限 OpenCode 报告了工具调用，已丢弃本轮结果。'}]);
+      if (result.ok && !usedTools && output.length <= maximumReply) onText?.(output);
       return result.ok && !usedTools ? output : undefined;
     },
   };

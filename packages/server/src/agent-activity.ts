@@ -84,12 +84,15 @@ function describe(run: RunFacts, nodeId?: string): Pick<AgentInterval, 'role' | 
 }
 
 /** Only bind a relay owned by one planning turn. Never pass a host callback to the CLI. */
-export function bindPlanningRelay(runner: AgentRunner, relay: { beginCall(id: string): void }): AgentRunner {
+export function bindPlanningRelay(runner: AgentRunner, relay: { beginCall(id: string): void; processStatus?: AgentRunRequest['onProcessStatus'] }): AgentRunner {
   return {
     cancel: runner.cancel?.bind(runner),
     run: (request, onChunk) => runner.run({ ...request, onCallStart: id => {
       relay.beginCall(id);
       request.onCallStart?.(id);
+    }, onProcessStatus: phase => {
+      relay.processStatus?.(phase);
+      request.onProcessStatus?.(phase);
     } }, onChunk),
   };
 }
