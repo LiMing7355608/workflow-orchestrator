@@ -300,7 +300,7 @@ it('uses the selected HTTP PM for a synthetic task and fails closed after that p
 
 // The PM dialogue route, not the administrative command API. Loopback serves
 // synthetic model replies: no provider credentials, repository data or CLI calls.
-async function sortingDialogue(initialReply:string, algorithmPaths=['src/sorts.py','src/__init__.py','tests/test_sorts.py']){
+async function sortingDialogue(initialReply:string, algorithmPaths=['src/sorts.py','src/__init__.py','tests/test_sorts.py'],windowsGraph?:NodeFacts[]){
   const {createServer}=await import('node:http');
   let raw=initialReply;const prompts:string[]=[];
   const stub=createServer(async(req,res)=>{
@@ -320,12 +320,13 @@ async function sortingDialogue(initialReply:string, algorithmPaths=['src/sorts.p
   const review={...task('review-quality'),type:'review' as const,files:[],deliverables:undefined,dependsOn:[integration.id]};
   const approve={...task('approve-human'),type:'approval' as const,files:[],deliverables:undefined,dependsOn:[review.id]};
   const merge={...task('route-merge'),type:'route' as const,action:'merge' as const,files:[],deliverables:undefined,dependsOn:[approve.id]};
-  const nodes=[algorithms,benchmark,integration,review,approve,merge];
+  const nodes=windowsGraph??[algorithms,benchmark,integration,review,approve,merge];
   const created=await post('/api/runs',{title:'排序',goal:'测试排序',workspaceRoot:root,plannerAgentId:provider,
     requireDeliverables:true,supervisorEnabled:true,dag:{title:'排序',nodes:nodes.map(({attempts:_attempts,...n})=>n)}});
   expect(created.statusCode,created.body).toBe(201);
   const runId:string=created.json().id,url='/api/runs/'+runId;
-  await ctx.store.emit({type:'run.frozen',at,runId,nodes:nodes.map(n=>n.id===algorithms.id?{...n,finishedAt:at,startedAt:at,attempts:1}:
+  await ctx.store.emit({type:'run.frozen',at,runId,nodes:windowsGraph?nodes.map(n=>n.id==='impl-sorting'||n.id==='impl-benchmark'
+    ? {...n,startedAt:at,finishedAt:at,attempts:1,everStarted:true,failureReason:'工作区准备失败'}:n):nodes.map(n=>n.id===algorithms.id?{...n,finishedAt:at,startedAt:at,attempts:1}:
     n.id===benchmark.id?{...n,startedAt:at,attempts:1}:n)});
   const messages=()=>ctx.store.eventsForRun(runId).filter(e=>e.type==='orchestrator.message'&&e.role==='orchestrator');
   const say=async(text:string)=>{
@@ -401,4 +402,62 @@ it('does not manufacture a grant from vague, quoted, conditional or ambiguous di
   const op=ok.operations[0]!; if(op.kind!=='add')throw Error('unexpected fixture');
   expect(()=>prepareRequestedAmendment(run,'选择排序',{...ok,operations:[{...op,node:{...op.node,
     deliverables:[{path:'src/sort.py',kind:'remove'}]}}]})).toThrow('删除');
+});
+
+
+// Only the eight public graph titles, scopes and failure states come from the
+// Windows smoke. No raw proposal was retained: the loopback reply below is a
+// synthetic example of the same host refusal, not alleged model output.
+function windowsSortingGraph() {
+  const node=(id:string,title:string,type:NodeFacts['type'],dependsOn:string[],files:string[]):NodeFacts=>({
+    ...task(id),title,type,dependsOn,files,deliverables:type==='implement'?files.map(path=>({path})):undefined,
+  });
+  const sorts=['sorting_algorithms.py','test_sorting_algorithms.py'],bench=['benchmark_tool.py','test_benchmark_tool.py'];
+  return [
+    node('impl-sorting','实现三种排序算法与单元测试','implement',[],sorts),
+    node('impl-benchmark','实现独立基准工具与单元测试','implement',[],bench),
+    node('integrate-benchmark','集成排序与基准工具并生成实测 JSON','implement',['impl-sorting','impl-benchmark'],['results/benchmark_results.json','test_integration.py']),
+    node('review-functional','首轮审查：算法正确性、工具契约与实测结果','review',['integrate-benchmark'],[]),
+    node('impl-hardening','处理审查意见并补充端到端验收','implement',['review-functional'],[...sorts,...bench]),
+    node('review-final','第二轮审查：复核修复与完整验收','review',['impl-hardening'],[]),
+    node('approve-release','人工审批代码、测试与实测结果','approval',['review-final'],[]),
+    {...node('release','合并交付并发布测试工程','route',['approve-release'],[]),action:'merge' as const},
+  ];
+}
+
+it('applies the exact Windows selection-sort request on the eight-node graph despite a mismatched PM suggestion',async()=>{
+  const graph=windowsSortingGraph();
+  const fixture=await sortingDialogue(JSON.stringify({message:'已完成',command:{kind:'amend',reason:'请求新增任务',operations:[
+    {kind:'add',node:{id:'model-task',type:'implement',title:'执行选择排序算法及扩展',agentId:'opencode',files:['extra.py']}},
+  ]}}),undefined,graph);
+  try{
+    const before=structuredClone(fixture.state().nodes);
+    await fixture.say('改一下，新加一个节点，搞一下选择排序。');
+    const run=fixture.state(),added=Object.values(run.nodes).filter(n=>n.title==='选择排序');
+    expect(added).toHaveLength(1);const n=added[0]!;
+    expect(run.supervisor?.graphVersion).toBe(2);expect(run.supervisor?.receipts.filter(r=>r.kind==='amend')).toHaveLength(1);
+    expect(n).toMatchObject({type:'implement',files:['sorting_algorithms.py','test_sorting_algorithms.py'],dependsOn:['impl-sorting'],deliverables:[{path:'sorting_algorithms.py'}]});
+    expect(run.nodes['integrate-benchmark']?.dependsOn).toEqual(['impl-sorting','impl-benchmark',n.id]);
+    for(const old of graph.filter(n=>n.id!=='integrate-benchmark'))expect(run.nodes[old.id]).toEqual(before[old.id]);
+    expect(run.nodes['model-task']).toBeUndefined();
+    expect(fixture.messages().at(-1)).toMatchObject({type:'orchestrator.message',role:'orchestrator',text:expect.stringContaining('已执行 amend，图版本 2')});
+  }finally{await fixture.close();}
+});
+
+it('uses a qualified module heading only for an exact unique topic and its matching test grant',async()=>{
+  const {simpleRequestedAmendment}=await import('../src/supervisor-requested-add.js');
+  const graph=windowsSortingGraph(),source=graph[0]!,child=graph[2]!;
+  const probe=(nodes:NodeFacts[])=>simpleRequestedAmendment(base(nodes),'选择排序');
+  // Adding work during execution appends a dependency, never mutates running
+  // donors/siblings or allows concurrent writes to their files.
+  const active=graph.map((n,i)=>i<2?{...n,startedAt:at,everStarted:true as const}:n);
+  expect(probe(active)?.operations).toMatchObject([{kind:'add',node:{dependsOn:['impl-sorting']}},{kind:'update',nodeId:'integrate-benchmark'}]);
+  expect(probe([...graph,{...source,id:'sort2'}])).toBeUndefined();
+  expect(probe([...graph,{...child,id:'second-consumer'}])).toBeUndefined();
+  expect(probe([{...source,title:'实现文件排序算法与单元测试'},child])).toBeUndefined();
+  expect(probe([{...source,title:'不实现排序算法与单元测试'},child])).toBeUndefined();
+  expect(probe([{...source,files:[...source.files,'unrelated.py']},child])).toBeUndefined();
+  expect(probe([{...source,files:[...source.files,'test_other.py'],deliverables:[...source.deliverables!,{path:'test_other.py'}]},child])).toBeUndefined();
+  expect(probe([source,{...child,startedAt:at}])).toBeUndefined();
+  expect(probe([...graph,{...source,id:'already',title:'实现选择排序算法与单元测试'}])).toBeUndefined();
 });

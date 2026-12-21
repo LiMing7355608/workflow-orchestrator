@@ -15,7 +15,14 @@ export function explicitAddTitle(text?:string) {
 const baseTitle=(s:string)=>s.replace(/^(?:(?:实现|新增|添加|补充|编写|开发|增加)\s*)+/,'').trim();
 const same=(a:string,b:string)=>baseTitle(a)===baseTitle(b);
 const stableId=(title:string)=>'requested-'+createHash('sha256').update(title).digest('hex').slice(0,16);
-const hasTask=(run:RunFacts,title:string)=>Object.values(run.nodes).some(n=>n.type==='implement'&&same(n.title,title));
+// Only a whole, affirmative module heading is recognized here. In particular,
+// never use descriptions, incidental substrings, file names alone or a translation.
+function moduleSubject(title:string):string|undefined {
+  const match=/^(?:实现|编写|开发)(?:[一二三四五六七八九十0-9]+(?:种|类))?([\p{Script=Han}]{2,40}?)(?:算法)?(?:与|及|和)单元测试$/u.exec(title.trim());
+  return match?.[1];
+}
+const hasTask=(run:RunFacts,title:string)=>Object.values(run.nodes).some(n=>n.type==='implement'&&
+  (same(n.title,title)||moduleSubject(n.title)===baseTitle(title)));
 function shape(run:RunFacts,title:string,add:AddNode,ops:Amend['operations']):Amend {
   if(hasTask(run,title))throw new Error('已有同名实施节点「'+title+'」，不会重复添加。');
   return {kind:'amend',reason:'用户要求新增「'+title+'」',operations:[{kind:'add',node:{...add,title,
@@ -68,13 +75,28 @@ export function simpleRequestedAmendment(run:RunFacts,title:string):Amend|undefi
   // specific terminal topic, and require exactly one donor, not a best guess.
   const tail=title.trim().toLowerCase().match(/(?:\p{Script=Han}{2}|[a-z][a-z0-9]{2,})$/u)?.[0];
   if(!tail || /^(?:模块|实现|接口|功能|服务|测试|工具|系统|节点|代码|任务|数据|文档|module|tool|service|tests?|node|code|task|data)$/i.test(tail))return;
+  const terminal=(n:NodeFacts)=>/^[a-z]/.test(tail)
+    ? n.title.toLowerCase().split(/[^a-z0-9]+/).at(-1)===tail : n.title.trim().endsWith(tail);
+  // Real plans also use headings such as “实现三种排序算法与单元测试”. After
+  // removing those strictly grammatical wrappers only an EXACT subject counts.
+  // Count ambiguous contracts before eligibility checks: never choose a winner.
   const candidates=Object.values(run.nodes).filter(n=>n.type==='implement' &&
-    (tail.match(/^[a-z]/)?n.title.toLowerCase().split(/[^a-z0-9]+/).at(-1)===tail:n.title.trim().endsWith(tail)));
+    (terminal(n)||moduleSubject(n.title)===tail));
   if(candidates.length!==1)return;
   const donor=candidates[0]!,contract=moduleContract(donor);
   if(!contract)return;
+  const qualified=!terminal(donor);
+  if(qualified){
+    // The qualified-heading form must be a dedicated single-module grant, not
+    // a hardening/integration task writing several production modules. Tests
+    // must correspond to the very same module and be explicit deliverables.
+    const stem=(path:string)=>path.split('/').at(-1)!.replace(/\.[^.]+$/,'');
+    const primary=stem(contract.primary);
+    if(!donor.files.every(f=>donor.deliverables?.some(d=>d.path===f) && (f===contract.primary ||
+      ['test_'+primary,primary+'_test',primary+'.test',primary+'.spec',primary+'Test'].includes(stem(f)))))return;
+  }
   const children=Object.values(run.nodes).filter(n=>n.dependsOn.includes(donor.id));
-  if(!children.length||children.some(n=>supervisorNodeLocked(run,n.id)))return;
+  if(!children.length||(qualified && children.length!==1)||children.some(n=>supervisorNodeLocked(run,n.id)))return;
   const nodeId=stableId(title);
   if(Object.hasOwn(run.nodes,nodeId))return;
   return shape(run,title,{id:nodeId,type:'implement',agentId:donor.agentId!,modelSlot:donor.modelSlot as AddNode['modelSlot'],
