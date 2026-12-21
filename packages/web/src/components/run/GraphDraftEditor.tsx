@@ -60,7 +60,10 @@ function Editor({run,onChanged,onExit}:Props) {
     const n=newNode(d,run,copy,type);
     const bounds=stage.current?.getBoundingClientRect();
     const at=copy?d.positions[copy.id]:bounds?screenToFlowPosition({x:bounds.left+bounds.width*.38,y:bounds.top+bounds.height*.38}):{x:0,y:0};
-    patch({...d,nodes:[...d.nodes,n],positions:{...d.positions,[n.id]:{x:Math.round((at?.x??0)+(copy?45:0)),y:Math.round((at?.y??0)+(copy?48:0))}}});pick(n.id);
+    let pos={x:Math.round((at?.x??0)+(copy?45:0)),y:Math.round((at?.y??0)+(copy?48:0))};
+    const existing=Object.values(d.positions);
+    for(let i=0;i<=existing.length&&existing.some(p=>Math.abs(p.x-pos.x)<NODE_WIDTH+16&&Math.abs(p.y-pos.y)<NODE_HEIGHT+16);i++)pos={...pos,x:pos.x+NODE_WIDTH+36};
+    patch({...d,nodes:[...d.nodes,n],positions:{...d.positions,[n.id]:pos}});pick(n.id);seeAll();
   }
   function confirmDelete(id:string){
     if(!mutable(id)||d.nodes.some(n=>n.dependsOn.includes(id)&&!mutable(n.id))){setNotice('删除会改动已开工节点或其前置依赖。请先显式重置受影响节点。');return;}
@@ -150,11 +153,14 @@ function Editor({run,onChanged,onExit}:Props) {
           <div className="editor-actions"><Button variant="secondary" size="sm" disabled={disabled||!['implement','review'].includes(selected.type)} onClick={()=>add(selected)}>复制节点</Button>
           <Button variant="ghost" size="sm" disabled={disabled||!mutable(selected.id)} onClick={()=>askDelete(selected.id)}>删除节点…</Button></div>
           {deleteId===selected.id&&<div className="editor-warning"><p>将删除「{selected.title}」，移除 {links.filter(e=>e.source===selected.id||e.target===selected.id).length} 条依赖。下游任务保留：{reachable(d.nodes,selected.id).join('、')||'无'}。</p>
+            <p>相关依赖：{links.filter(e=>e.source===selected.id||e.target===selected.id).map(e=>e.source+' → '+e.target).join('、')||'无'}。</p>
+            <p>声明交付物：{selected.deliverables?.map(f=>f.path).join('、')||'无'}。已知产物：{current?.publishedCommit??current?.delivery?.revision??current?.recovery?.revision??'无'}。历史执行和审批记录不会被擦除。</p>
+            <p>下游审查与审批：{d.nodes.filter(n=>(n.type==='review'||n.type==='approval')&&reachable(d.nodes,selected.id).includes(n.id)).map(n=>n.title+(n.status==='waiting_approval'?'（当前待审批）':'')).join('、')||'无'}；涉及已启动或归档任务的结构改动会被拒绝。</p>
             <Button size="sm" variant="secondary" onClick={()=>confirmDelete(selected.id)}>确认从草稿删除</Button></div>}
           {current&&!mutable(selected.id)&&current.status!=='running'&&<div><Button size="sm" variant="secondary" disabled={disabled||stale} onClick={()=>setResetFor(current.id)}>重置并暂缓后编辑…</Button>
           {resetFor===current.id&&<div className="editor-warning">{resetPreview?.data?<ImpactList run={run} preview={resetPreview.data}/>:<p>{resetPreview?.error??'正在读取影响预览…'}</p>}
             <Button size="sm" disabled={disabled||stale||!!current.controlHold||version===undefined||!resetPreview?.data||!!resetPreview.data.runningNodeIds.length} onClick={()=>void withLock(async()=>{
-              const result=await sendSupervisor(run.id,crypto.randomUUID(),version!,{kind:'reset_node',scope:'self',nodeId:current.id,reason:owner.current,holdAfter:true,previewToken:resetPreview!.data!.previewToken});
+              const result=await sendSupervisor(run.id,crypto.randomUUID(),version!,{kind:'reset_node',scope:'self',nodeId:current.id,reason:owner.current,holdAfter:true,previewToken:resetPreview!.data!.previewToken},run.nodeTokens?.[current.id]);
               owned.current.add(current.id);setHeld([...owned.current]);setVersion(result.graphVersion);setResetFor('');setNotice('已显式重置且暂缓；取消草稿只会解除暂缓，不会撤销已记录的重置。');onChanged?.();
             })}>确认立即重置并暂缓</Button><p>重置立即生效，不会随草稿取消。保留下游任务状态，受影响的证据需重验。</p></div>}</div>}
           {current&&mutable(selected.id)&&<Button size="sm" variant="ghost" disabled={disabled||stale||held.includes(selected.id)||!!current.controlHold} onClick={()=>void withLock(()=>acquire(selected.id))}>{held.includes(selected.id)?'本次编辑已暂缓':current.controlHold?'已被其他操作暂缓':'编辑期间暂缓此节点'}</Button>}

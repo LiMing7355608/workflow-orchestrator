@@ -5,7 +5,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import './workflow-motion.css';
 import { GraphDraftEditor } from './GraphDraftEditor';
-import { GraphNodeControl } from './GraphNodeControl';
+import { GraphNodeControl,nodeActionNames } from './GraphNodeControl';
 import { WorkflowSequence } from './WorkflowSequence';
 import { shortcutIds, localChannels } from './workflow-readable-links';
 import { Activity, ChevronRight, GitBranch, Expand, Focus, Maximize2, Minus, Pause, Play, Plus, Shrink, X } from 'lucide-react';
@@ -99,6 +99,10 @@ function Graph({ run, onInspectNode, onRunChanged, onSequence, onEdit, pauseMoti
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [manage,setManage]=useState<string>();
+  const [action,setAction]=useState<keyof typeof nodeActionNames>('completed');
+  const [menu,setMenu]=useState<{id:string;x:number;y:number}>();
+  const menuRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{if(!menu)return;menuRef.current?.querySelector('button')?.focus();const dismiss=(e:PointerEvent)=>{if(!menuRef.current?.contains(e.target as HTMLElement))setMenu(undefined);};document.addEventListener('pointerdown',dismiss);return()=>document.removeEventListener('pointerdown',dismiss);},[menu]);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [compact, setCompact] = useState(run.nodes.length > 18);
   const [fullscreen, setFullscreen] = useState(false);
@@ -307,6 +311,12 @@ function Graph({ run, onInspectNode, onRunChanged, onSequence, onEdit, pauseMoti
 
   return <section className={cn('workflow-canvas rounded-2xl border border-line bg-surface relative flex h-full min-h-0 w-full flex-col overflow-hidden', fullscreen && 'fixed inset-0 z-40')} data-fullscreen={fullscreen}
     data-links={allLinks ? 'all' : 'structure'} data-motion={motionOff || run.status !== 'running' ? 'paused' : 'active'} data-detail={minimal ? 'minimal' : 'normal'} aria-label="编排图">
+    {menu&&<div ref={menuRef} role="menu" aria-label="节点快捷操作" className="canvas-context-menu" style={{left:Math.max(0,Math.min(menu.x,window.innerWidth-180)),top:Math.max(0,Math.min(menu.y,window.innerHeight-360))}} onKeyDown={e=>{
+      if(e.key==='Escape'){e.preventDefault();setMenu(undefined);return;}
+      const buttons=[...e.currentTarget.querySelectorAll('button')],idx=buttons.indexOf(document.activeElement as HTMLButtonElement);
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();buttons[(idx+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length]?.focus();}
+    }}>{Object.entries(nodeActionNames).map(([key,label])=><button role="menuitem" type="button" key={key} onClick={()=>{setAction(key as keyof typeof nodeActionNames);setManage(menu.id);setMenu(undefined);}}>{label}…</button>)}
+      <button role="menuitem" onClick={()=>{onInspectNode(menu.id);setMenu(undefined);}}>节点详情</button></div>}
     <div className="workflow-graph-header">
       <div className="workflow-graph-caption"><span className="workflow-graph-sign"><GitBranch size={15} aria-hidden="true" /></span><strong>任务依赖图</strong></div>
       <div className="workflow-graph-activity flex items-center gap-2 text-xs font-semibold text-ink">
@@ -358,7 +368,7 @@ function Graph({ run, onInspectNode, onRunChanged, onSequence, onEdit, pauseMoti
       <ReactFlow<WorkflowFlowNode, DependencyEdge>
         nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         onNodeClick={(_, node) => { reveal.current = 'nearest'; manualView.current = true; setSelected(node.id); if (expanded !== node.id) setExpanded(null); }}
-        onNodeContextMenu={(event,node)=>{event.preventDefault();setSelected(node.id);setManage(node.id);setExpanded(null);}}
+        onNodeContextMenu={(event,node)=>{event.preventDefault();setSelected(node.id);setManage(node.id);setMenu({id:node.id,x:event.clientX,y:event.clientY});setExpanded(null);}}
         onNodeDoubleClick={(_, node) => onInspectNode(node.id)}
         onKeyDown={(event) => {
           if (event.target instanceof HTMLElement && event.target.closest('button, input, select, textarea')) return;
@@ -397,9 +407,9 @@ function Graph({ run, onInspectNode, onRunChanged, onSequence, onEdit, pauseMoti
                 </section>)}
             </div>}
             <NodeTimes node={current} />
-            <GraphNodeControl key={current.id+String(manage===current.id)} expanded={manage===current.id} run={run} node={current} onChanged={onRunChanged}/>
+            <GraphNodeControl key={current.id+String(manage===current.id)+action} initialAction={action} expanded={manage===current.id} run={run} node={current} onChanged={onRunChanged}/>
             <div className="mt-1.5 flex flex-wrap gap-1">
-              <FailedNodeRetryButton runId={run.id} node={current} onDone={onRunChanged} />
+              {run.graphVersion===undefined?<FailedNodeRetryButton runId={run.id} node={current} onDone={onRunChanged} />:current.status==='failed'?<Button size="sm" variant="secondary" onClick={()=>{setAction('retry_node');setManage(current.id);}}>重新执行…</Button>:null}
               <Button size="sm" variant="ghost" aria-pressed={onlyRelated} onClick={() => { setOnlyRelated(!onlyRelated); fitAfterChange(); }}>{onlyRelated ? '完整图' : '聚焦依赖链'}</Button>
               <Button size="sm" variant="secondary" onClick={() => onInspectNode(current.id)}>节点详情<ChevronRight className="size-3" /></Button>
             </div>

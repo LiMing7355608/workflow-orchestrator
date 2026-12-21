@@ -6,8 +6,8 @@ import type { WorkflowNode,WorkflowRunDetail } from '../../types/workflow';
 import { Button } from '../ui/Button';
 import { grantsFor } from './canvas-draft';
 
-const names={completed:'标为已完成',incomplete:'标为未完成',failed:'标为失败',hold:'暂缓派发',release:'解除暂缓',skipped:'跳过节点',retry_node:'重新执行',reset_node:'重置节点',reassign_node:'更换执行者'} as const;
-type Action=keyof typeof names;
+export const nodeActionNames={completed:'标为已完成',incomplete:'标为未完成',failed:'标为失败',hold:'暂缓派发',release:'解除暂缓',skipped:'跳过节点',retry_node:'重新执行',reset_node:'重置节点',reassign_node:'更换执行者'} as const;
+type Action=keyof typeof nodeActionNames;
 const field='w-full rounded-md border border-line bg-surface px-2 py-1.5 text-xs text-ink';
 
 export function useControlPreview(run:WorkflowRunDetail,nodeIds:string[],scope:ResetScope,enabled:boolean,refresh=0,approval?:{approvalNodeId:string;requestReReview:boolean}) {
@@ -39,9 +39,12 @@ export function NodeControlFacts({node}:{node:WorkflowNode}){
     {node.evidenceStale&&<p>过期原因：{node.evidenceStale.reason}（{node.evidenceStale.nodeIds.join('、')}）</p>}
   </div>;
 }
-export function GraphNodeControl({run,node,onChanged,expanded=false}:{run:WorkflowRunDetail;node:WorkflowNode;onChanged?:()=>void;expanded?:boolean}){
+export function GraphNodeControl({run,node,onChanged,expanded=false,initialAction='completed'}:{run:WorkflowRunDetail;node:WorkflowNode;onChanged?:()=>void;expanded?:boolean;initialAction?:Action}){
   const [open,setOpen]=useState(expanded);
-  const [action,setAction]=useState<Action>('completed');
+  const [action,setAction]=useState<Action>(initialAction);
+  const observed={version:run.graphVersion,token:run.nodeTokens?.[node.id]};
+  const [pinned,setPinned]=useState(observed);
+  const stale=pinned.version!==observed.version||pinned.token!==observed.token;
   const [reason,setReason]=useState('');
   const [scope,setScope]=useState<ResetScope>('self');
   const [grant,setGrant]=useState('');
@@ -55,7 +58,7 @@ export function GraphNodeControl({run,node,onChanged,expanded=false}:{run:Workfl
   const bound=grants.find(g=>(g.modelSlot??g.agentId)===grant);
   const protectedGate=node.type==='review'||node.type==='approval'||node.action==='merge';
   const active=node.status==='running';
-  const cannotSubmit = run.graphVersion===undefined||!reason.trim()||busy||active||needsImpact&&(!preview?.data||!!preview.data.runningNodeIds.length)||
+  const cannotSubmit = stale||run.graphVersion===undefined||!reason.trim()||busy||active||needsImpact&&(!preview?.data||!!preview.data.runningNodeIds.length)||
     action==='reassign_node'&&!bound||protectedGate&&(['completed','incomplete','failed','skipped'] as string[]).includes(action);
   async function submit(){
     if(cannotSubmit||lock.current)return;
@@ -64,16 +67,18 @@ export function GraphNodeControl({run,node,onChanged,expanded=false}:{run:Workfl
       action==='retry_node'||action==='reset_node'?{kind:action,nodeId:id,scope,reason:why,previewToken:preview!.data!.previewToken}:
       action==='reassign_node'?{kind:action,nodeId:id,agentId:bound!.agentId,modelSlot:bound!.modelSlot,reason:why}:
       {kind:'set_node_status',nodeId:id,status:action,reason:why};
-    const key=intentKey(intent.current,[run.id,run.graphVersion,command]);intent.current=key;
+    const token='nodeId' in command?pinned.token:undefined;
+    const key=intentKey(intent.current,[run.id,pinned.version,token,command]);intent.current=key;
     lock.current=true;setBusy(true);setNotice('');
-    try{const receipt=await sendSupervisor(run.id,key.id,run.graphVersion!,command);setNotice('服务端已记录：'+names[action]+' · 图 v'+receipt.graphVersion);setReason('');onChanged?.();}
+    try{const receipt=await sendSupervisor(run.id,key.id,pinned.version!,command,token);setNotice('服务端已记录：'+nodeActionNames[action]+' · 图 v'+receipt.graphVersion);setReason('');onChanged?.();}
     catch(e){setNotice(humanError(e));setRefresh(v=>v+1);onChanged?.();}finally{setBusy(false);lock.current=false;}
   }
   return <section className="rounded-lg border border-line bg-surface p-2.5" aria-label="节点管理">
-    <Button size="sm" variant="secondary" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>节点管理</Button>
+    <Button size="sm" variant="secondary" aria-expanded={open} onClick={()=>{if(!open)setPinned(observed);setOpen(v=>!v);}}>节点管理</Button>
     {open&&<div className="mt-2 space-y-2">
       <NodeControlFacts node={node}/>
-      <label className="block text-xs">操作<select className={field} value={action} onChange={e=>{setAction(e.target.value as Action);setScope('self');setNotice('');}}>{Object.entries(names).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+      {stale&&<p role="status" className="text-xs text-warning">执行尝试或图版本已经变化。<Button size="sm" variant="ghost" onClick={()=>{setPinned(observed);setRefresh(v=>v+1);}}>核对并使用当前状态</Button></p>}
+      <label className="block text-xs">操作<select className={field} value={action} onChange={e=>{setAction(e.target.value as Action);setScope('self');setNotice('');}}>{Object.entries(nodeActionNames).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
       {needsImpact&&<><label className="block text-xs">重置范围<select className={field} value={scope} onChange={e=>setScope(e.target.value as ResetScope)}><option value="self">仅此节点（保留下游任务状态）</option><option value="downstream">包含依赖它的下游</option></select></label>
         {preview?.data?<ImpactList preview={preview.data} run={run}/>:<p role="status" className="text-xs">{preview?.error??'正在读取服务端影响预览…'}</p>}</>}
       {action==='reassign_node'&&<label className="block text-xs">新执行者与模型<select className={field} value={grant} onChange={e=>setGrant(e.target.value)}><option value="">选择已授权执行者</option>{grants.map(g=><option key={g.modelSlot??g.agentId} value={g.modelSlot??g.agentId}>{g.label}</option>)}</select></label>}
@@ -82,7 +87,7 @@ export function GraphNodeControl({run,node,onChanged,expanded=false}:{run:Workfl
         <Button variant="secondary" size="sm" disabled={busy} onClick={async()=>{if(lock.current)return;lock.current=true;setBusy(true);try{const ok=await stopNode(run.id,node.id);setNotice(ok?'已请求停止，等待节点退出后再操作。':'未收到停止回执。');onChanged?.();}finally{lock.current=false;setBusy(false);}}}>明确停止当前执行</Button></div>}
       {run.graphVersion===undefined&&<p role="alert" className="text-xs text-warning">未取得图版本；不能修改。</p>}
       <label className="block text-xs">操作理由<input className={field} value={reason} onChange={e=>setReason(e.target.value)} maxLength={500}/></label>
-      <Button size="sm" disabled={cannotSubmit} onClick={()=>void submit()}>确认{names[action]}</Button>
+      <Button size="sm" disabled={cannotSubmit} onClick={()=>void submit()}>确认{nodeActionNames[action]}</Button>
       {notice&&<p role="status" className="text-xs">{notice}</p>}
     </div>}
   </section>;

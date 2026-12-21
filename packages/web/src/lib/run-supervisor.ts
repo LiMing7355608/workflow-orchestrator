@@ -47,8 +47,8 @@ export const previewControlImpact = (id:string,nodeIds:string[],scope:ResetScope
 export const readSupervisor = (id:string) => operation<SupervisorState>(runPath(id)+'/supervisor','GET');
 export const confirmPmAmendment = (id:string,proposalId:string,expectedGraphVersion:number) =>
   operation<unknown>(runPath(id)+'/supervisor/proposals/'+encodeURIComponent(proposalId)+'/confirm','POST',{expectedGraphVersion});
-export const sendSupervisor = (id:string,requestId:string,expectedGraphVersion:number,command:SupervisorCommand) =>
-  operation<{ok:true;graphVersion:number;requestId:string}>(runPath(id)+'/supervisor/commands','POST',{requestId,expectedGraphVersion,command});
+export const sendSupervisor = (id:string,requestId:string,expectedGraphVersion:number,command:SupervisorCommand,expectedNodeToken?:string) =>
+  operation<{ok:true;graphVersion:number;requestId:string}>(runPath(id)+'/supervisor/commands','POST',{requestId,expectedGraphVersion,command,...(expectedNodeToken&&{expectedNodeToken})});
 export const readInstructions = (runId:string,nodeId:string) => operation<InstructionState>(instructionsPath(runId,nodeId),'GET');
 export const sendInstruction = (runId:string,nodeId:string,attemptId:string,requestId:string,text:string) =>
   operation<InstructionReceipt>(instructionsPath(runId,nodeId),'POST',{attemptId,requestId,text});
