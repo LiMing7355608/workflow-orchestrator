@@ -18,7 +18,11 @@ export interface SupervisorDelivery {
   approvalIds?:string[];
   outputs?:Array<{nodeId:string;commit?:string;revision?:string}>;
 }
+export interface PmAmendment {
+  proposalId:string; expectedGraphVersion:number; command:Extract<SupervisorCommand,{kind:'amend'}>;
+}
 export interface SupervisorState {
+  pendingAmendment?:PmAmendment;
   adapterStatus?:'ready'|'degraded'|'disabled'; degradedReason?:string;
   enabled:boolean; graphVersion:number; holds:{nodeId:string;reason:string}[];
   awaitingConfirmation:boolean; deliveryVersion?:string; deliveries:SupervisorDelivery[]; receipts?:SupervisorReceipt[];
@@ -33,6 +37,8 @@ export interface InstructionState {
 const runPath = (id:string) => '/api/runs/' + encodeURIComponent(id);
 const instructionsPath = (runId:string,nodeId:string) => runPath(runId) + '/nodes/' + encodeURIComponent(nodeId) + '/instructions';
 export const readSupervisor = (id:string) => operation<SupervisorState>(runPath(id)+'/supervisor','GET');
+export const confirmPmAmendment = (id:string,proposalId:string,expectedGraphVersion:number) =>
+  operation<unknown>(runPath(id)+'/supervisor/proposals/'+encodeURIComponent(proposalId)+'/confirm','POST',{expectedGraphVersion});
 export const sendSupervisor = (id:string,requestId:string,expectedGraphVersion:number,command:SupervisorCommand) =>
   operation<{ok:true;graphVersion:number;requestId:string}>(runPath(id)+'/supervisor/commands','POST',{requestId,expectedGraphVersion,command});
 export const readInstructions = (runId:string,nodeId:string) => operation<InstructionState>(instructionsPath(runId,nodeId),'GET');

@@ -807,6 +807,10 @@ export interface EdgeView {
 }
 
 export interface EventView {
+  /** Position in this run's projected journal; shared by conversation and activity. */
+  journalOrder?: number;
+  /** Safe fields of the durable host receipt, never the private request fingerprint. */
+  supervisorReceipt?: {kind:string; actor:string; graphVersion:number; nodeIds:string[]; reason?:string};
   /** 调度宿主签发的调用标识，对应本次运行的用量记录；旧事件可缺省。 */
   callId?: string;
   /** 节点的状态边界，不从模型输出或本地化展示文案推断。 */
@@ -844,6 +848,7 @@ export interface EventView {
  * 而不是「谁说了几句话」。系统行因此带 `tone` 而不是作者。
  */
 export interface ConversationEntry {
+  journalOrder?: number;
   id: string;
   at: string;
   /**

@@ -1,6 +1,5 @@
 import {
   AlertTriangle,
-  FileText,
   Loader2,
   MessageSquare,
   Send,
@@ -11,10 +10,9 @@ import { createPortal } from 'react-dom';
 import './workflow-chat.css';
 import { sendOrchestratorMessage, stopRun, resumeRun } from '../../lib/api';
 import { SupervisorAudit } from './SupervisorAudit';
-import { ConversationProgress } from './ConversationProgress';
+import { PmTimeline } from './PmTimeline';
 import { OrchestratorActivityBar } from './OrchestratorActivity';
 import { ReplyScope } from './AgentReply';
-import { MarkdownText } from '../ui/MarkdownDocument';
 import { ChatFollow, ChatModel } from './ChatTurn';
 import { cn } from '../../lib/cn';
 import { lockPanelBackground, panelOwnsKey, restorePanelFocus, trapTabKey } from '../../lib/focus-trap';
@@ -25,7 +23,7 @@ import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
 import type { AgentInterval } from '../../types/operations';
 import { Button } from '../ui/Button';
 import { CallTranscript } from './CallTranscript';
-import { ConversationEntryItem, QueuedHuman } from './ConversationBubbles';
+import { QueuedHuman } from './ConversationBubbles';
 import { MeetingTranscript } from '../meetings/MeetingTranscript';
 
 /**
@@ -170,7 +168,6 @@ export function PanelSurface({
   // 入场淡入：首帧透明、下一帧补上，靠 CSS transition 完成，不起动画库
   const [entered, setEntered] = useState(false);
   const [view, setView] = useState<'control' | 'meeting' | 'call'>(focusCall ? 'call' : 'control');
-  const [briefOpen, setBriefOpen] = useState(false);
   const coordinator=run.coordinator?{id:run.coordinator.agentId,label:run.coordinator.agentLabel,logo:run.coordinator.agentLogo,model:run.coordinator.model}:undefined;
   const meetingIds = run.sourceMeetingIds?.length ? run.sourceMeetingIds : run.sourceMeetingId ? [run.sourceMeetingId] : [];
   const [draft, setDraft] = useState('');
@@ -210,7 +207,7 @@ export function PanelSurface({
     } catch (failure) { setError((failure as Error).message); } finally { setChanging(false); }
   }
   /** 乐观回显：句子已经发出、还没落库时先摆出来，别让人以为没点中 */
-  const [echo, setEcho] = useState<string | null>(null);
+  const [echo, setEcho] = useState<{text:string; previousIds:Set<string>} | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   /**
@@ -276,7 +273,7 @@ export function PanelSurface({
     }
     if (
       run.conversation.some(
-        (entry) => entry.role === 'user' && entry.text === echo,
+        (entry) => entry.role === 'user' && entry.text === echo.text && !echo.previousIds.has(entry.id),
       )
     ) {
       setEcho(null);
@@ -314,7 +311,8 @@ export function PanelSurface({
     resumeFollowing();
     setPending(true);
     setError(null);
-    setEcho(text);
+    const previousIds=new Set(run.conversation.filter(e=>e.role==='user' && e.text===text).map(e=>e.id));
+    setEcho({text,previousIds});
     setDraft('');
 
     const result = await sendOrchestratorMessage(run.id, { text });
@@ -337,7 +335,7 @@ export function PanelSurface({
      */
     if (
       result.conversation?.some(
-        (entry) => entry.role === 'user' && entry.text === text,
+        (entry) => entry.role === 'user' && entry.text === text && !previousIds.has(entry.id),
       )
     ) {
       setEcho(null);
@@ -433,7 +431,7 @@ export function PanelSurface({
               </nav> : <span>{run.supervisorEnabled ? "本轮 PM 只读项目，受控调整任务；暂停恢复、审批和最终确认由你决定。" : "由 PM 统一协调实现与审查"}</span>}
               {view === "control" && canControl && <Button size="sm" variant="secondary" disabled={changing} onClick={() => void changeRunState()}>{changing ? "处理中…" : run.status === "paused" ? "继续整个运行" : "停止整个运行"}</Button>}
             </div>
-            {view === "control" && run.supervisorEnabled && <SupervisorAudit runId={run.id}/>}
+            {view === "control" && run.supervisorEnabled && <SupervisorAudit runId={run.id} onRunChanged={onRunChanged}/>}
             {view !== "meeting" && <OrchestratorActivityBar run={run} pending={pending || planKickoff !== undefined} />}
             {view === "meeting" ? <MeetingTranscript key={run.id} ids={meetingIds} /> : <>
         {banner && !inspectingCall ? (
@@ -468,24 +466,10 @@ export function PanelSurface({
           <div className="workflow-thread-inner">
           {inspectingCall ? <CallTranscript initial={inspectingCall} run={run} allLabel="与 PM 对话" onShowAll={() => switchView('control')} /> :
           <ul className="space-y-4">
-            {run.conversation.map((entry) => (
-              <li key={entry.id}>
-                {/* 视觉语言与节点会话共用一份实现，见 ConversationBubbles */}
-                {entry.id === 'conv-goal' ? <details className="workflow-chat-brief" data-chat-brief open={briefOpen}
-                  onToggle={event => setBriefOpen(event.currentTarget.open)}>
-                  <summary><FileText className="mx-1 inline size-4 text-accent" aria-hidden="true" />查看本次运行规格</summary>
-                  {briefOpen && <MarkdownText text={entry.text} />}
-                </details> : <ConversationEntryItem
-                  entry={entry}
-                  interruptLabel="打断拆解 · 按这句重来"
-                  outputsLabel="拆解过程"
-                />}
-              </li>
-            ))}
-            <li><ConversationProgress events={run.events} scope="control" limit={6}/></li>
+            <PmTimeline run={run} active={pending || (noGraph && run.status==='draft' && !run.planDraft)}/>
             {echo ? (
               <li>
-                <QueuedHuman text={echo} />
+                <QueuedHuman text={echo.text} />
               </li>
             ) : null}
           </ul>}

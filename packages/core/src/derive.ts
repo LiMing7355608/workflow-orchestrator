@@ -565,9 +565,15 @@ export function deriveEvents(
   events: OrchestratorEvent[],
   resolve: AgentLabelResolver = () => undefined,
   resolveEventId?: (event: OrchestratorEvent) => string,
+  positioned = true,
 ): EventView[] {
   const scoped = events.filter((event) => event.runId === run.id);
   const resetBorders = lastResetOf(scoped, run);
+  // A historical command can have been rejected by the reducer. Only receipts
+  // actually present in the resulting facts are authoritative.
+  const acceptedReceipts = run.supervisor && scoped.some(e => e.type === 'supervisor.command')
+    ? new Map(run.supervisor.receipts.map(r => [JSON.stringify([r.actor, r.requestId]), r]))
+    : undefined;
 
   const views: EventView[] = [];
 
@@ -620,8 +626,17 @@ export function deriveEvents(
       }
     }
 
+    const saved=event.type==='supervisor.command'
+      ? acceptedReceipts?.get(JSON.stringify([event.receipt.actor,event.receipt.requestId])) : undefined;
+    const receipt=event.type==='supervisor.command' && saved && saved.graphVersion===event.receipt.graphVersion &&
+      saved.deliveryVersion===event.receipt.deliveryVersion && saved.kind===event.receipt.kind && saved.at===event.at
+      ? saved : undefined;
     views.push({
       id: resolveEventId?.(event) ?? `ev-${views.length}`,
+      ...(positioned && {journalOrder: index}),
+      ...(receipt && {supervisorReceipt: {
+        kind: receipt.kind, actor: receipt.actor, graphVersion: receipt.graphVersion, nodeIds: receipt.nodeIds, ...(receipt.reason && {reason:receipt.reason}),
+      }}),
       at: event.at,
       type: eventKind(event),
       ...(event.type === 'node.started' || event.type === 'node.completed' || event.type === 'node.failed' ||
@@ -666,7 +681,7 @@ export function deriveConversation(
   const goal = run.goal.trim();
   if (goal) {
     entries.push({
-      id: 'conv-goal',
+      id: 'conv-goal', journalOrder: -1,
       at: run.createdAt,
       role: 'user',
       text: run.goal,
@@ -676,8 +691,9 @@ export function deriveConversation(
   // id 用位置生成而不是 uuid：这条流每次读都从事实重新组装，位置就是它的
   // 身份——用随机 id 会让 React 每次刷新都重建所有节点，滚动位置与展开状态
   // 一起丢。
+  let journalOrder = -1;
   const push = (entry: Omit<ConversationEntry, 'id'>): void => {
-    entries.push({ id: `conv-${entries.length}`, ...entry });
+    entries.push({ ...entry, id: `conv-${entries.length}`, journalOrder });
   };
 
   /**
@@ -701,6 +717,7 @@ export function deriveConversation(
     if (event.runId !== run.id) {
       continue;
     }
+    journalOrder++;
     switch (event.type) {
       case 'orchestrator.message':
         planEntry = undefined;
@@ -752,6 +769,14 @@ export function deriveConversation(
             pendingOutputs.push(output);
           }
         }
+        break;
+      case 'plan.drafted':
+      case 'run.paused':
+      case 'run.resumed':
+      case 'run.completed':
+      case 'supervisor.delivery.ready':
+        planEntry = undefined;
+        push({ at:event.at, role:'system', text:eventMessage(run,event), tone:'info' });
         break;
       case 'plan.failed':
         planEntry = undefined;
