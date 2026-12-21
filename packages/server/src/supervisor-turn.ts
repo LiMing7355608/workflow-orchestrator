@@ -54,14 +54,26 @@ const reply = z.object({ message: note, command: command.optional() }).strict();
 export type SupervisorProposal = z.infer<typeof reply>;
 export type SupervisorTurnResult =
   | ({status: 'ready'} & SupervisorProposal)
-  | {status:'degraded'; reason:'unsupported_adapter'|'unavailable'|'invalid_reply'|'cancelled'};
+  | {status:'degraded'; reason:'unsupported_adapter'|'unavailable'|'invalid_reply'|'cancelled'; detail?:string};
 
-export function parseSupervisorProposal(input: string): SupervisorProposal | undefined {
-  if (input.length > maximumReply) return;
+function decodeProposal(input:string):{value:SupervisorProposal}|{detail:string} {
+  if(input.length>maximumReply)return {detail:'回复超过长度限制'};
+  const text=input.trim();
+  // Permit one fence around the entire JSON value, never extract a partial object.
+  const fence=/^```(?:json)?[ \t]*\r?\n([\s\S]+?)\r?\n```$/i.exec(text);
   try {
-    const parsed = reply.safeParse(JSON.parse(input));
-    if (parsed.success) return parsed.data;
-  } catch { /* Reply must be a single JSON object, never a stream of actions. */ }
+    const raw:unknown=JSON.parse(fence?.[1]??text);
+    const parsed=reply.safeParse(raw);
+    if(parsed.success)return {value:parsed.data};
+    return {detail:parsed.error.issues.slice(0,3).map(i=>{
+      // Use schema paths and codes, not untrusted field values or raw model output.
+      const path=i.path.map(k=>typeof k==='number'?String(k):/^[A-Za-z]{1,24}$/.test(k)?k:'?').join('.');
+      return (path||'reply')+': '+i.code;
+    }).join('；')};
+  }catch{return {detail:'不是单个有效 JSON 对象'};}
+}
+export function parseSupervisorProposal(input:string):SupervisorProposal|undefined {
+  const result=decodeProposal(input);return 'value' in result?result.value:undefined;
 }
 
 function snippet(text: string | undefined, max: number): string | undefined {
@@ -111,6 +123,10 @@ export function buildSupervisorContext(run: RunFacts, events: readonly Orchestra
   const nodes = byUrgency.slice(0, 48).map(node => ({
     id: node.id, type: node.type, title: clean(node.title, 160),
     requirement: clean(node.description, 480), agentId: node.agentId, modelSlot: node.modelSlot,
+    // Declared planning contracts only, not workspace scans, paths from tools or file contents.
+    files:node.files.filter(isWorkspaceFilePath).slice(0,16).map(p=>clean(p,256)),
+    deliverables:node.deliverables?.filter(d=>isWorkspaceFilePath(d.path)).slice(0,12).map(d=>({path:clean(d.path,256),kind:d.kind??'file'})),
+    meetingRoleId:node.meetingRoleId,
     status: deriveNodeStatus(run, node), dependsOn: node.dependsOn.slice(0, 32),
     held: supervisor?.holds && Object.hasOwn(supervisor.holds, node.id) || undefined,
     failure: clean(node.failureReason, 320), escalated: node.escalated,
@@ -235,6 +251,8 @@ const instructions = [
   'complete 只用于满足依赖、尚未开工且无需交付证据的协调节点或普通任务。格式 {"kind":"complete","nodeId":"...","reason":"已完成的可核对依据"}。禁止用它代替实现交付、审查、审批和合并。',
   'rescue 仅用于已经失败且允许自动补救的节点；可提供 instructions，或提出授权范围内的 agentId/modelSlot。不要改动已开始任务、在途产物、审批、当前目标或已发布版本。未确定时只解释并请用户决定。',
   'add 只可加入 implement/review，写明 id/type/title/agentId、必要的依赖和要求；update 只可提出 title/description/dependsOn/agentId/modelSlot/files/acceptance/deliverables/maxAttempts。',
+  '示例（仅示意，替换实际节点、授权席位与路径）：{"message":"建议加入任务","command":{"kind":"amend","reason":"用户要求新增任务","operations":[{"kind":"add","node":{"id":"new-task","type":"implement","title":"任务名称","agentId":"opencode","dependsOn":["old-task"],"files":["src/task.py"],"deliverables":[{"path":"src/task.py"}],"acceptance":["可验证的任务要求"]}},{"kind":"update","nodeId":"review","patch":{"dependsOn":["old-task","new-task"]}}]}}',
+  '必须复制适用已有实施节点的 agentId、modelSlot、meetingRoleId、文件范围和交付物；需新文件时精确列出，等待用户确认。保留旧依赖，只向尚未开工的下游添加新边；勿复述已落地，服务端回执才算生效。',
   '优先处理 activeMessage（若存在），recent 是对话背景。当前运行事实 JSON:',
 ].join('\n');
 
@@ -260,7 +278,7 @@ export async function runSupervisorTurn(input: {
   try {
     let prefix = '';
     let announced = false;
-    const raw = await input.invoke.invoke({runId:input.context.runId,agentId:model.agentId,model:model.id,
+    let raw = await input.invoke.invoke({runId:input.context.runId,agentId:model.agentId,model:model.id,
       prompt:instructions + '\n' + input.context.document,signal,
       onText: chunk => {
         if (!input.onMessage || announced || prefix.length + chunk.length > maximumReply) return;
@@ -272,7 +290,18 @@ export async function runSupervisorTurn(input: {
       }});
     if (input.signal?.aborted) return {status:'degraded',reason:'cancelled'};
     if (timeout.aborted || raw === undefined) return {status:'degraded',reason:'unavailable'};
-    const proposal = parseSupervisorProposal(raw);
+    let decoded=decodeProposal(raw);
+    if(!('value' in decoded)){
+      // One repair before any command is dispatched. Never feed the invalid
+      // output back (may contain private data); same grant, context and deadline.
+      raw=await input.invoke.invoke({runId:input.context.runId,agentId:model.agentId,model:model.id,
+        prompt:instructions+'\n'+input.context.document+'\n上一条结构不合规（'+decoded.detail+'）。按上述契约重新给出单个完整 JSON；不能安全提议就只给 message。',signal});
+      if(input.signal?.aborted)return {status:'degraded',reason:'cancelled'};
+      if(!raw||timeout.aborted)return {status:'degraded',reason:'invalid_reply',detail:decoded.detail};
+      decoded=decodeProposal(raw);
+    }
+    if(!('value' in decoded))return {status:'degraded',reason:'invalid_reply',detail:decoded.detail};
+    const proposal=decoded.value;
     const cmd = proposal?.command;
     if (cmd?.kind === 'instruction' && !(input.context.attempts ?? []).some(item =>
       item.nodeId === cmd.nodeId && item.attemptId === cmd.attemptId)) {

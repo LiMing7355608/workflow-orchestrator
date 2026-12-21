@@ -88,7 +88,7 @@ function makeExtension(run:RunFacts,requested:DagNode[]) {
   if(latest)for(const n of work)if(!n.dependsOn.includes(latest.id))n.dependsOn.push(latest.id);
   return nodes;
 }
-function amendments(run:RunFacts,c:Extract<Command,{kind:'amend'|'extend'}>,deps:Deps,actor:'user'|'pm'):DagAmendment[] {
+function amendments(run:RunFacts,c:Extract<Command,{kind:'amend'|'extend'}>,deps:Pick<Deps,'catalog'|'busy'>,actor:'user'|'pm'):DagAmendment[] {
   const current=dagFromFacts(run);
   const next={...current,nodes:current.nodes.map(n=>({...n}))};
   const changed=new Set<string>();
@@ -153,6 +153,11 @@ function amendments(run:RunFacts,c:Extract<Command,{kind:'amend'|'extend'}>,deps
   const diff=diffDag(current,next,run,{supervisedAssignment:true});
   if(diff.rejected.length || !diff.applied.length)reject('amendment_rejected',diff.rejected.map(r=>r.reason).join('；')||'改图未产生变化。',422);
   return diff.applied;
+}
+export function previewSupervisorAmendment(run:RunFacts,command:Extract<Command,{kind:'amend'}>,deps:Pick<Deps,'catalog'|'busy'>) {
+  // Preview runs the *same* user-side structural, evidence, grant and started-node
+  // checks; its result alone is never dispatched. Confirm checks again under lock.
+  return amendments(run,command,deps,'user');
 }
 export function supervisorCommands(deps:Deps) {
   return async (id:string,actor:'user'|'pm',raw:Envelope):Promise<SupervisorReceipt>=>{
