@@ -373,6 +373,8 @@ export interface DagAmendment {
 
 /** 审批记录：不可变追加，每次请求与决策各一条。 */
 export interface ApprovalRecord {
+  /** A failed real review needs a repair/review; a human signature cannot stand in for it. */
+  reworkOnly?:true;
   supersededAt?:string;
   id: string;
   runId: string;

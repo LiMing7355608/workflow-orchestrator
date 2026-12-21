@@ -3,7 +3,7 @@ import { advanceRun, deriveNodeStatus, deriveRunDetail, freezeNodeHandoff, newSu
   lastResetOf,nodeControlVersion, planMinimalRework, previewNodeControl, readyNodes, reduce, replay, upstreamGateBlock,
   type AdvanceDeps, type NodeControlCommand, type NodeControlEvent, type NodeFacts, type OrchestratorEvent,
   type ProjectState, type RunFacts, type SupervisorCommandEvent } from '../src/index';
-import { parseReviewIssues,reworkTarget } from '../src/orchestrator';
+import { parseReviewIssues,parseVerdict,reworkTarget } from '../src/orchestrator';
 const at='2026-12-21T01:00:00Z', runId='run', a='a'.repeat(40), b='b'.repeat(40), c='c'.repeat(40);
 const n=(id:string,type:NodeFacts['type']='implement',dependsOn:string[]=[],extra:Partial<NodeFacts>={}):NodeFacts=>
   ({id,type,title:id,description:'',dependsOn,files:[],attempts:0,maxAttempts:2,...extra});
@@ -103,6 +103,20 @@ describe('explicit task control: ordinary progress is not a delivery',()=>{
     for(const invalid of [[],['F'],['unknown'],['A','A']])expect(planMinimalRework(run,'D',invalid)).toBeUndefined();
     expect(parseReviewIssues('ISSUES: {"issues":[{"nodeId":"A","reason":"wrong order","files":["sort.ts"],"requiredChanges":["stable sort"]}]}\nVERDICT: CHANGES_REQUESTED')?.[0]?.nodeId).toBe('A');
     expect(parseReviewIssues('ISSUES: not-json\nVERDICT: CHANGES_REQUESTED')).toBeUndefined();
+  });
+  it('accepts an exact structured verdict but never turns an unresolved failed review into an approval by human signature',()=>{
+    const json=JSON.stringify({verdict:'changes_requested',issues:[{nodeId:'A',reason:'incorrect result',files:[],requiredChanges:[]}]});
+    expect(parseVerdict(json)).toBe('changes_requested');expect(parseReviewIssues(json)?.[0]?.nodeId).toBe('A');
+    expect(parseVerdict('{"verdict":"approved","issues":[{}]}')).toBeUndefined();
+    const base=init(graph());base.approvals=[{id:'req',runId,nodeId:'D',requestedAt:at,status:'pending',reworkOnly:true}];
+    const e:OrchestratorEvent={at,runId,type:'approval.decided',approvalId:'req',nodeId:'D',decision:'approve',actor:'human'};
+    expect(reduce(base,e)).toBe(base);expect(reduce(base,{...e,decision:'reject'})).toBe(base);
+    expect(reduce(base,{...e,decision:'reject',rework:{nodeIds:['A']}})).not.toBe(base);
+  });
+  it('affected active consumers remain fenced even though a self reset would preserve their completed work',()=>{
+    const base=init(graph());r(base).nodes.C={...r(base).nodes.C!,startedAt:at,finishedAt:undefined};
+    const cmd={kind:'reset_node',scope:'self',nodeId:'A',reason:'repair'} as const;
+    expect(previewNodeControl(r(base),cmd).active).toContain('C');expect(reduce(base,command(cmd))).toBe(base);
   });
   it('human rejection atomically applies exact selected work without blind cascade; replayed decision cannot re-open twice',()=>{
     const base=init(graph());base.approvals=[{id:'req',runId,nodeId:'E',requestedAt:at,status:'pending'}];
