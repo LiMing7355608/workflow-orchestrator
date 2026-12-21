@@ -142,6 +142,15 @@ export interface MeetingTeamRole {
 }
 
 export interface WorkflowNode {
+  canEditTask?:boolean;
+  lastControl?:{actor:'user'|'pm';at:string;kind:string;reason:string;status?:string};
+  integrationCommit?:string;
+  position?: { x:number; y:number };
+  maxAttempts?:number;
+  completion?: {mode:'manual_user'|'manual_pm'|'skipped'|'agent';actor:'user'|'pm'|'agent';at:string;reason:string};
+  controlHold?:string;
+  evidenceStale?:{nodeIds:string[];at:string;reason:string};
+  gateBlock?:string;
   meetingRoleId?: string;
   modelSlot?: string;
   executionModel?: { model?: string; reasoning?: import('./operations').ReasoningReceipt };
@@ -256,6 +265,7 @@ export interface DispatchPreview {
 }
 
 export interface WorkflowRunDetail extends WorkflowRunSummary {
+  graphVersion?:number;
   supervisorEnabled?: boolean;
   supervisorAwaitingConfirmation?: boolean;
   modelGrants?: import('./agent').ModelGrants;

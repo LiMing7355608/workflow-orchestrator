@@ -22,8 +22,8 @@ export function PendingAmendment({runId,proposal,version,onRefresh}:{runId:strin
     <p className="mt-1">{proposal.command.reason}</p>
     <details className="my-1"><summary>查看这次变更的全部内容（{proposal.command.operations.length} 项）</summary>
       <ol className="max-h-44 overflow-auto pl-4">{proposal.command.operations.map((op,i)=><li key={i} className="mt-2">
-        <strong>{op.kind==='add'?'新增节点：'+op.node.title+'（'+op.node.id+'）':'修改节点：'+op.nodeId}</strong>
-        <pre className="whitespace-pre-wrap break-all">{JSON.stringify(op.kind==='add'?op.node:op.patch,null,2)}</pre>
+        <strong>{op.kind==='add'?'新增节点：'+op.node.title+'（'+op.node.id+'）':(op.kind==='remove'?'删除节点：':'修改节点：')+op.nodeId}</strong>
+        <pre className="whitespace-pre-wrap break-all">{JSON.stringify(op.kind==='add'?op.node:op.kind==='update'?op.patch:op.nodeId,null,2)}</pre>
       </li>)}</ol>
     </details>
     <Button size="sm" disabled={stale||attempt!=='ready'} onClick={()=>void confirm()}>{attempt==='sending'?'正在提交确认…':'确认并应用这次改图'}</Button>

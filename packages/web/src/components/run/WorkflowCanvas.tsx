@@ -4,6 +4,8 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import './workflow-motion.css';
+import { GraphDraftEditor } from './GraphDraftEditor';
+import { GraphNodeControl } from './GraphNodeControl';
 import { WorkflowSequence } from './WorkflowSequence';
 import { shortcutIds, localChannels } from './workflow-readable-links';
 import { Activity, ChevronRight, GitBranch, Expand, Focus, Maximize2, Minus, Pause, Play, Plus, Shrink, X } from 'lucide-react';
@@ -84,16 +86,19 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
 function WorkflowView(props: WorkflowCanvasProps) {
   const [dependencies, setDependencies] = useState(true);
   const [pauseMotion, setPauseMotion] = useState(false);
+  const [editing,setEditing]=useState(false);
+  if(editing)return <GraphDraftEditor run={props.run} onChanged={props.onRunChanged} onExit={()=>setEditing(false)}/>;
   return dependencies ? <ReactFlowProvider key="dependencies"><Graph {...props} pauseMotion={pauseMotion}
-    onToggleMotion={() => setPauseMotion(value => !value)} onSequence={() => setDependencies(false)} /></ReactFlowProvider>
+    onEdit={()=>setEditing(true)} onToggleMotion={() => setPauseMotion(value => !value)} onSequence={() => setDependencies(false)} /></ReactFlowProvider>
     : <ReactFlowProvider key="sequence"><WorkflowSequence {...props} pauseMotion={pauseMotion}
         onDependencies={() => setDependencies(true)} /></ReactFlowProvider>;
 }
 
-function Graph({ run, onInspectNode, onRunChanged, onSequence, pauseMotion, onToggleMotion }: WorkflowCanvasProps & {
-  onSequence: () => void; pauseMotion: boolean; onToggleMotion: () => void;
+function Graph({ run, onInspectNode, onRunChanged, onSequence, onEdit, pauseMotion, onToggleMotion }: WorkflowCanvasProps & {
+  onSequence: () => void; onEdit:()=>void; pauseMotion: boolean; onToggleMotion: () => void;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
+  const [manage,setManage]=useState<string>();
   const [expanded, setExpanded] = useState<string | null>(null);
   const [compact, setCompact] = useState(run.nodes.length > 18);
   const [fullscreen, setFullscreen] = useState(false);
@@ -195,10 +200,11 @@ function Graph({ run, onInspectNode, onRunChanged, onSequence, pauseMotion, onTo
   const drawable = useMemo(() => allLinks ? edges : edges.filter(e =>
     selected === e.source || selected === e.target || !shortcuts.has(JSON.stringify([e.source,e.target]))
   ), [allLinks,edges,selected,shortcuts]);
-  const positions = useMemo(() => layoutTopology(shape, {
+  const layout = useMemo(() => layoutTopology(shape, {
       nodeWidth: width, nodeHeight: compactHeight, horizontalGap: 36, verticalGap: rankGap,
       heightByNode: expanded ? new Map([[expanded, EXPANDED_HEIGHT]]) : undefined,
   }), [shape, width, compactHeight, expanded]);
+  const positions = useMemo(()=>new Map([...layout].map(([id,pos])=>[id,byId.get(id)?.position??pos])),[layout,byId]);
   const flowNodes = useMemo<WorkflowFlowNode[]>(() => {
     return nodes.map((node) => ({
       id: node.id, type: 'workflow', position: positions.get(node.id) ?? { x: 0, y: 0 },
@@ -316,6 +322,7 @@ function Graph({ run, onInspectNode, onRunChanged, onSequence, pauseMotion, onTo
           {edgeMeta[state].label}
         </span>
       ))}
+      <Button size="sm" variant="secondary" onClick={onEdit}>编辑任务图</Button>
       <div className="workflow-line-switch" role="group" aria-label="依赖线显示方式">
         <button type="button" aria-label="返回流程顺序" onClick={onSequence}>任务顺序</button>
         <button type="button" aria-pressed={!allLinks} aria-label="显示结构连线" onClick={() => setAllLinks(false)}
@@ -351,6 +358,7 @@ function Graph({ run, onInspectNode, onRunChanged, onSequence, pauseMotion, onTo
       <ReactFlow<WorkflowFlowNode, DependencyEdge>
         nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         onNodeClick={(_, node) => { reveal.current = 'nearest'; manualView.current = true; setSelected(node.id); if (expanded !== node.id) setExpanded(null); }}
+        onNodeContextMenu={(event,node)=>{event.preventDefault();setSelected(node.id);setManage(node.id);setExpanded(null);}}
         onNodeDoubleClick={(_, node) => onInspectNode(node.id)}
         onKeyDown={(event) => {
           if (event.target instanceof HTMLElement && event.target.closest('button, input, select, textarea')) return;
@@ -389,6 +397,7 @@ function Graph({ run, onInspectNode, onRunChanged, onSequence, pauseMotion, onTo
                 </section>)}
             </div>}
             <NodeTimes node={current} />
+            <GraphNodeControl key={current.id+String(manage===current.id)} expanded={manage===current.id} run={run} node={current} onChanged={onRunChanged}/>
             <div className="mt-1.5 flex flex-wrap gap-1">
               <FailedNodeRetryButton runId={run.id} node={current} onDone={onRunChanged} />
               <Button size="sm" variant="ghost" aria-pressed={onlyRelated} onClick={() => { setOnlyRelated(!onlyRelated); fitAfterChange(); }}>{onlyRelated ? '完整图' : '聚焦依赖链'}</Button>
