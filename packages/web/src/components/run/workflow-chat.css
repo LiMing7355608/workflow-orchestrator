@@ -31,8 +31,8 @@
 }
 
 .pm-history-tools,.pm-closed-footer { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem .9rem; font-size:.8rem; color:var(--color-muted); }
-.pm-history-tools span,.pm-closed-footer p { flex:1 1 12rem; }
-.pm-history-tools button,.pm-closed-footer button { color:var(--color-accent); min-height:1.9rem; font-weight:600; }
+.pm-history-tools > span,.pm-closed-footer > p { flex:1 1 12rem; }
+.pm-history-tools > button,.pm-closed-footer > button { color:var(--color-accent); min-height:1.9rem; font-weight:600; }
 .pm-disclosure { min-width:0; border-left:2px solid var(--color-line); padding-left:.55rem; }
 .pm-disclosure[data-pm-fold=turn] { border:1px solid var(--color-line); border-radius:var(--radius-studio); padding:.35rem .55rem; }
 .pm-disclosure > summary { display:flex; align-items:center; gap:.45rem; cursor:pointer; list-style:none; min-height:1.7rem; font-size:.75rem; color:var(--color-muted); }

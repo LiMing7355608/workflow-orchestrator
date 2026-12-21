@@ -101,7 +101,12 @@ try{
  run.status='completed';run.progress=100;
  await page.reload({waitUntil:'domcontentloaded'});await open();assert.deepEqual(await ids(),updated);
  await click(ps+' [data-next-round]');await wait('dialog[open] textarea');await page.type('dialog[open] textarea','保留上一版，增加排序稳定性检查。');
- await shot(page,'04-round-baseline');await press('创建下一轮草案','dialog[open]');
+ const contrast=await page.$eval('dialog[open] button[type=submit]',b=>{
+   const ctx=document.createElement('canvas').getContext('2d');
+   const lum=c=>{ctx.fillStyle=c;ctx.fillRect(0,0,1,1);const rgb=Array.from(ctx.getImageData(0,0,1,1).data).slice(0,3).map(v=>v/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);return rgb[0]*0.2126+rgb[1]*0.7152+rgb[2]*0.0722;};
+   const a=lum(getComputedStyle(b).color),bg=lum(getComputedStyle(b).backgroundColor);return (Math.max(a,bg)+0.05)/(Math.min(a,bg)+0.05);
+ });
+ assert(contrast>=4.5,'CTA text contrast '+contrast);await shot(page,'04-round-baseline');await press('创建下一轮草案','dialog[open]');
  await page.waitForFunction(()=>location.pathname.endsWith('/run-next'));assert.deepEqual(requests,[{iterateFrom:run.id,title:'保留上一版，增加排序稳定性检查。',goal:'保留上一版，增加排序稳定性检查。',expectedIterationCommit:sha}]);
  assert.equal(run.status,'completed');assert.deepEqual(errors,[]);
  console.log('PASS Chromium built run detail: both next-round entrances, true baseline POST -> distinct draft route; 49 -> 51 real projected fixture entries, repeats and tool phases preserved, full expansion/copy, scroll retention + bottom follow under SSE, refresh replays 51; no private marker or page errors. Fixture transport, no model invocation.');
