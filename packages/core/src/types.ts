@@ -94,6 +94,10 @@ export interface MeetingRole {
 
 /** 一次编排的持久事实。 */
 export interface RunFacts {
+  controlVersion?: number;
+  reworkBoundaries?:Array<{source:'approval'|'review'|'integration';id:string;at:string;nodeIds:string[]}>;
+  controlReceipts?: import('./node-control.js').ControlReceipt[];
+  canvasPositions?: Record<string,{x:number;y:number}>;
   /** Absent on legacy runs and when supervision was disabled at creation. */
   supervisor?: import('./supervision.js').SupervisorFacts;
   meetingTeam?: MeetingRole[];
@@ -244,6 +248,11 @@ export interface ModelGrant { agentId: string; model: string; reasoning?: string
 export interface ModelGrants { implement: ModelGrant[]; review: ModelGrant[] }
 
 export interface NodeFacts {
+  lastControl?: {actor:'user'|'pm';at:string;kind:import('./node-control.js').NodeControlCommand['kind'];reason:string;status?:string};
+  completion?: import('./node-control.js').CompletionFact;
+  controlEpoch?: number;
+  controlHold?: string;
+  evidenceStale?: {nodeIds:string[];at:string;reason:string};
   /** A reset clears startedAt; supervised edits still cannot change past assignments. */
   everStarted?: true;
   /** First attempt in a new provider session after a supervised reassignment. */
@@ -364,6 +373,9 @@ export interface DagAmendment {
 
 /** 审批记录：不可变追加，每次请求与决策各一条。 */
 export interface ApprovalRecord {
+  /** A failed real review needs a repair/review; a human signature cannot stand in for it. */
+  reworkOnly?:true;
+  supersededAt?:string;
   id: string;
   runId: string;
   nodeId: string;
@@ -387,6 +399,7 @@ export interface ProjectState {
  * ------------------------------------------------------------------ */
 
 export interface BaseEvent {
+  controlEpoch?:number;
   at: string;
   runId: string;
 }
@@ -402,6 +415,7 @@ export interface ReasoningReceipt {
 }
 
 export type OrchestratorEvent =
+  | import('./node-control.js').NodeControlEvent
   | import('./supervision.js').SupervisorEvent
   | (BaseEvent & { type: 'run.created'; run: RunFacts })
   | (BaseEvent & { type: 'run.deleted' })
@@ -492,7 +506,7 @@ export type OrchestratorEvent =
       /** 为什么被打断（例如「运行被用户停止」），仅用于界面与审计 */
       reason: string;
     })
-  | (BaseEvent & { type: 'node.reset'; nodeId: string; reason: string; retryDelivery?: boolean; integrationRecovery?: { gateId: string; fingerprint: string } })
+  | (BaseEvent & { type: 'node.reset'; nodeId: string; reason: string; scope?:'self'; retryDelivery?: boolean; integrationRecovery?: { gateId: string; fingerprint: string } })
   | (BaseEvent & {
       /**
        * 用户通过对话明确要求改图，改动已生效。
@@ -594,6 +608,8 @@ export type OrchestratorEvent =
       verdict: ReviewVerdict;
       verifiedInputs?: PublishedInput[];
       /** 有此字段表示驳回仍阻塞下游。可与退回上游在同一事件生效。 */
+      issues?: import('./node-control.js').ReviewIssue[];
+      minimalRework?: import('./node-control.js').ReworkSelection;
       rework?: { nodeId?: string };
     })
   | (BaseEvent & { type: 'review.escalated'; nodeId: string; record?: ApprovalRecord })
@@ -603,7 +619,9 @@ export type OrchestratorEvent =
       approvalId: string;
       /** 旧事件没有此字段，继续按其后续的 node.* 事件重放。 */
       nodeId?: string;
+      expectedGraphVersion?:number;
       resetNodeId?: string;
+      rework?: import('./node-control.js').ReworkSelection;
       nextRecord?: ApprovalRecord;
       decision: ApprovalDecision;
       actor: string;
@@ -744,6 +762,15 @@ export interface RunView {
 }
 
 export interface NodeView {
+  canEditTask?:boolean;
+  lastControl?:NodeFacts['lastControl'];
+  integrationCommit?:string;
+  completion?: import('./node-control.js').CompletionFact;
+  controlHold?:string;
+  evidenceStale?:NodeFacts['evidenceStale'];
+  gateBlock?:string;
+  position?:{x:number;y:number};
+  maxAttempts?:number;
   modelSlot?: string;
   meetingRoleId?: string;
   pendingPublication?: string;
@@ -807,6 +834,10 @@ export interface EdgeView {
 }
 
 export interface EventView {
+  /** Position in this run's projected journal; shared by conversation and activity. */
+  journalOrder?: number;
+  /** Safe fields of the durable host receipt, never the private request fingerprint. */
+  supervisorReceipt?: {kind:string; actor:string; graphVersion:number; nodeIds:string[]; reason?:string};
   /** 调度宿主签发的调用标识，对应本次运行的用量记录；旧事件可缺省。 */
   callId?: string;
   /** 节点的状态边界，不从模型输出或本地化展示文案推断。 */
@@ -844,6 +875,7 @@ export interface EventView {
  * 而不是「谁说了几句话」。系统行因此带 `tone` 而不是作者。
  */
 export interface ConversationEntry {
+  journalOrder?: number;
   id: string;
   at: string;
   /**
@@ -882,6 +914,7 @@ export interface ConversationOutput {
 }
 
 export interface RunDetailView extends RunView {
+  graphVersion?:number;
   meetingTeam?: Omit<MeetingRole, 'prompt'>[];
   modelGrants?: ModelGrants;
   iteration?: RunFacts['iteration'];

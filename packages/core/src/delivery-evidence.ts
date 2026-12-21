@@ -165,6 +165,7 @@ export function candidatePassed(run: RunFacts, node: NodeFacts, delivery: SavedT
 export function deliveryEvidenceFor(run: RunFacts): (node: NodeFacts) => DeliveryEvidence {
   const contextFor = evidenceContext(run);
   return node => {
+    if(node.evidenceStale)return 'stale';
     const receipt = node.verification;
     if (!receipt) return 'unverified';
     if ((receipt.commit && receipt.commit !== node.publishedCommit) ||

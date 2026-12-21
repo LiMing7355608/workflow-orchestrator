@@ -1,3 +1,4 @@
+import { addOptionalReReview,previewNodeControl,applyNodeControl, applyRework, nodeControlVersion, nodeControlReceipt, planMinimalRework } from './node-control.js';
 import { archivedSupervisorNode, snapshotDelivery, supervisorNodeLocked, supervisorReceipt, type SupervisorCommandEvent } from './supervision.js';
 import { grantedModel } from './model-grants.js';
 import { canCompleteCoordinationTask, isRunSettled } from './scheduler.js';
@@ -94,6 +95,7 @@ function resetNode(run: RunFacts, nodeId: string, retryDelivery = false): string
     const node = run.nodes[id]!;
     run.nodes[id] = {
       ...node,
+      completion: undefined, evidenceStale: undefined, controlHold: undefined,
       startedAt: undefined,
       finishedAt: undefined,
       verdict: undefined,
@@ -199,11 +201,22 @@ function applyAmendments(run: RunFacts, amendments: DagAmendment[], supervised =
  * idempotency marker separately from a graph edit/reset/confirmation. */
 function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent): ProjectState {
   const run = state.runs[e.runId];
+  // Legacy runs can opt into *user* versioned graph edits without changing
+  // scheduler mode, lifecycle or final-confirmation behavior.
+  if(run && !run.supervisor && e.receipt?.actor==='user' && e.receipt.kind==='amend'){
+    const fake={enabled:true as const,graphVersion:nodeControlVersion(run),deliveryVersion:1,awaitingConfirmation:false,receipts:[],holds:{},deliveries:[],rescueUsed:{}};
+    const guarded={...state,runs:{...state.runs,[run.id]:{...run,supervisor:fake}}};
+    const next=applySupervisorCommand(guarded,e);
+    if(next===guarded)return state;
+    const updated={...next.runs[run.id]!};delete updated.supervisor;
+    updated.controlVersion=e.receipt.graphVersion;updated.controlReceipts=[...(run.controlReceipts??[]),e.receipt];
+    return {...next,runs:{...next.runs,[run.id]:updated}};
+  }
   const s = run?.supervisor;
   const r = e.receipt;
   if (!run || !s || !r || !run.frozenAt || run.pausedAt || run.completedAt ||
       !['user','pm'].includes(r.actor) || !r.requestId || !r.fingerprint || r.at !== e.at ||
-      !Array.isArray(r.nodeIds) || supervisorReceipt(run,r.actor,r.requestId) ||
+      !Array.isArray(r.nodeIds) || nodeControlReceipt(run,r.actor,r.requestId) ||
       e.expectedGraphVersion !== s.graphVersion || r.graphVersion !== s.graphVersion + 1 ||
       r.deliveryVersion !== s.deliveryVersion + (r.kind === 'extend' ? 1 : 0)) return state;
   const u = e.rescueUpdate;
@@ -219,6 +232,12 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
   const onlyNodes = (ids:string[]) => ids.length === r.nodeIds.length && new Set(ids).size === ids.length &&
     ids.every(id => r.nodeIds.includes(id));
   const known = (id:string) => Object.hasOwn(run.nodes,id);
+  if(e.preserveHolds!==undefined&&(r.actor!=='user'||r.kind!=='amend'||typeof e.preserveHolds!=='boolean'))return state;
+  const positions=Object.entries(e.positions??{});
+  if(positions.length && (r.kind!=='amend'||positions.some(([id,p])=>!p || typeof p!=='object' ||
+      ![p.x,p.y].every(v=>Number.isFinite(v)&&Math.abs(v)<=1_000_000) ||
+      id in Object.prototype || (!known(id)&&!changes.some(c=>c.kind==='add-node'&&c.nodeId===id)) ||
+      changes.some(c=>c.kind==='remove-node'&&c.nodeId===id))))return state;
   let next = state;
   switch (r.kind) {
     case 'hold':
@@ -236,12 +255,17 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
     }
     case 'amend':
     case 'extend':
-      if (entries.length || e.rescueNodeId || !changes.length || !onlyNodes(changes.map(c => c.nodeId)) ||
+      if (entries.length || e.rescueNodeId || (!changes.length&&!positions.length) ||
+          new Set(changes.map(c=>c.nodeId)).size!==changes.length ||
+          !onlyNodes([...new Set([...changes.map(c=>c.nodeId),...positions.map(([id])=>id)])]) ||
           changes.some(c => {
             if (c.kind === 'add-node') return known(c.nodeId) || c.nodeId in Object.prototype || c.node?.id !== c.nodeId ||
               !!(c.node.startedAt || c.node.finishedAt || c.node.publication || c.node.delivery || c.node.attempts ||
-                 c.node.verdict || c.node.failureReason || c.node.mergeReceipt || c.node.publishedCommit);
+                 c.node.verdict || c.node.failureReason || c.node.mergeReceipt || c.node.publishedCommit ||
+                 c.node.controlEpoch || c.node.controlHold || c.node.completion || c.node.lastControl || c.node.evidenceStale);
             if (r.kind === 'extend' || !known(c.nodeId) || supervisorNodeLocked(run,c.nodeId)) return true;
+            if(c.kind==='remove-node')return run.nodeOrder.some(id=>run.nodes[id]!.dependsOn.includes(c.nodeId) &&
+              !changes.some(d=>d.nodeId===id&&(d.kind==='remove-node'||(d.kind==='update-node'&&d.fields?.some(f=>f.field==='dependsOn')&&!d.node?.dependsOn.includes(c.nodeId)))));
             return c.kind !== 'update-node' || c.node?.id !== c.nodeId;
           })) return state;
       break;
@@ -283,13 +307,22 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
   return withRun(next, run.id, updated => {
     const holds = {...s.holds};
     for (const [id,reason] of entries) {
-      if (reason === null) delete holds[id]; else holds[id] = reason;
+      if (reason === null) {
+        delete holds[id];const n=updated.nodes[id];if(n?.controlHold)updated.nodes[id]={...n,controlHold:undefined};
+      } else holds[id] = reason;
     }
     if (changes.length) {
       applyAmendments(updated,changes,true);
       updated.amendments = [...(updated.amendments ?? []), ...changes];
       // A validated edit releases only affected nodes, not unrelated holds.
-      for (const c of changes) delete holds[c.nodeId];
+      if(!e.preserveHolds)for(const c of changes) {
+        delete holds[c.nodeId];const n=updated.nodes[c.nodeId];if(n?.controlHold)updated.nodes[c.nodeId]={...n,controlHold:undefined};
+      }
+    }
+    if (positions.length || changes.some(c=>c.kind==='remove-node')){
+      const layout={...run.canvasPositions,...e.positions};
+      for(const c of changes)if(c.kind==='remove-node')delete layout[c.nodeId];
+      updated.canvasPositions=layout;
     }
     if (r.kind === 'complete') delete holds[r.nodeIds[0]!];
     if (r.kind === 'confirm') updated.completedAt = e.at;
@@ -300,6 +333,13 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
   });
 }
 
+function recordRework(run:RunFacts,source:'review'|'approval'|'integration',id:string,at:string,ids:string[]){
+  const version=nodeControlVersion(run)+1;
+  run.controlVersion=version;
+  if(run.supervisor)run.supervisor={...run.supervisor,graphVersion:version};
+  run.reworkBoundaries=[...(run.reworkBoundaries??[]),{source,id,at,nodeIds:[...new Set(ids)]}];
+}
+
 /**
  * 事件的唯一投影入口。所有状态变化都必须经过这里，
  * 时间戳一律来自事件自身的 `at`，投影过程不生成任何新时间。
@@ -308,7 +348,17 @@ export function reduce(
   state: ProjectState,
   event: OrchestratorEvent,
 ): ProjectState {
+  // New worker events carry the epoch captured before dispatch. Old logs
+  // have no control epochs and replay unchanged. A delayed final after a
+  // manual edit cannot certify that edit or a newer attempt.
+  if('nodeId' in event && typeof event.nodeId==='string'){
+    const n=state.runs[event.runId]?.nodes[event.nodeId];
+    const worker=/^(?:node[.](?:started|completed|failed|published|publication[.]prepared|merged|artifact|recovery[.]saved|resumed_session)|review[.](?:verdict|escalated)|agent[.]session)$/.test(event.type);
+    if(n?.controlEpoch && worker && (!('controlEpoch' in event)||event.controlEpoch!==n.controlEpoch))return state;
+    if(n?.controlEpoch && event.type==='node.interrupted' && !n.startedAt)return state;
+  }
   switch (event.type) {
+    case 'node.controlled':return applyNodeControl(state,event);
     case 'run.deleted': {
       const runs = { ...state.runs };
       delete runs[event.runId];
@@ -432,6 +482,7 @@ export function reduce(
     case 'run.completed':
       // The ordinary scheduler cannot attest to user confirmation, including on replay.
       if (state.runs[event.runId]?.supervisor) return state;
+      if(state.runs[event.runId]?.controlVersion&&!isRunSettled(state.runs[event.runId]!))return state;
       return withRun(state, event.runId, (run) => {
         run.completedAt = event.at;
       });
@@ -448,11 +499,13 @@ export function reduce(
       });
     case 'node.started': {
       const run = state.runs[event.runId];
+      if(run?.nodes[event.nodeId]?.controlHold)return state;
       if (run?.supervisor && (run.pausedAt || run.completedAt || run.supervisor.awaitingConfirmation ||
           Object.hasOwn(run.supervisor.holds,event.nodeId) || archivedSupervisorNode(run,event.nodeId))) return state;
       const next = withRun(state, event.runId, (run) => { run.completedAt = undefined; });
       return withNode(next, event.runId, event.nodeId, (node) => {
         node.startedAt = event.at;
+        node.completion=undefined;node.evidenceStale=undefined;
         if (run?.supervisor) node.everStarted = true;
         if (!event.restoring) node.publication = undefined;
         node.dispatch = event.dispatch;
@@ -473,6 +526,8 @@ export function reduce(
     case 'node.completed':
       return withNode(state, event.runId, event.nodeId, (node) => {
         node.finishedAt = event.at;
+        if(node.dispatch&&(node.type==='implement'||node.type==='review'))node.completion={actor:'agent',mode:'agent',at:event.at,reason:'执行器已返回完成回执'};
+        node.evidenceStale=undefined;
         node.handoff = event.handoff;
         node.delivery = event.delivery;
         node.publication = undefined;
@@ -517,8 +572,19 @@ export function reduce(
         node.interruptedAt = event.at;
       });
 
-    case 'node.reset':
+    case 'node.reset': {
+      if(event.scope==='self' && event.integrationRecovery){
+        const before=state.runs[event.runId];if(!before||before.pausedAt||before.completedAt||
+          before.supervisor?.awaitingConfirmation||archivedSupervisorNode(before,event.nodeId)||!Object.hasOwn(before.nodes,event.nodeId))return state;
+        const p=previewNodeControl(before,{kind:'reset_node',scope:'self',nodeId:event.nodeId,reason:event.reason});
+        if(p.active.length)return state;
+        const changed={...before,nodes:{...before.nodes}};
+        const approvals=applyRework(changed,state.approvals,p,[event.nodeId],event.at,event.reason);
+        recordRework(changed,'integration',event.integrationRecovery.fingerprint,event.at,[...p.reset,...p.revalidate]);
+        return {...state,runs:{...state.runs,[before.id]:changed},approvals};
+      }
       return resetNodeState(state, event.runId, event.nodeId, event.retryDelivery);
+    }
 
     case 'dag.amended':
       if (state.runs[event.runId]?.supervisor) return state; // all supervised writes require a version and receipt
@@ -529,6 +595,7 @@ export function reduce(
         applyAmendments(run, event.changes);
         // 空改动不记账：一次「没有需要修改的地方」的对话不该在审计里留痕
         if (event.changes.length > 0) {
+          run.controlVersion=nodeControlVersion(run)+1;
           run.amendments = [...(run.amendments ?? []), ...event.changes];
           run.completedAt = undefined;
         }
@@ -572,6 +639,17 @@ export function reduce(
           node.attempts += 1;
         }
       });
+      if(event.minimalRework && event.verdict==='changes_requested'){
+        const run=next.runs[event.runId]!;
+        const roots=event.minimalRework.nodeIds;
+        const plan=planMinimalRework(run,event.nodeId,roots,event.minimalRework.scope);
+        if(!plan||plan.active.some(id=>id!==event.nodeId))return state;
+        const changed={...run,nodes:{...run.nodes}};
+        const approvals=applyRework(changed,next.approvals,plan,roots,event.at,
+          event.issues?.map(i=>i.nodeId+'：'+i.reason).join('；')||'审查要求返工');
+        recordRework(changed,'review',event.callId??event.nodeId,event.at,[...plan.reset,...plan.revalidate]);
+        return {...next,runs:{...next.runs,[run.id]:changed},approvals};
+      }
       return event.rework?.nodeId
         ? resetNodeState(next, event.runId, event.rework.nodeId)
         : next;
@@ -589,7 +667,8 @@ export function reduce(
     }
 
     case 'approval.requested': {
-      const run = state.runs[event.runId];
+      const run = state.runs[event.runId],node=run?.nodes[event.record.nodeId];
+      if(node?.controlEpoch && event.controlEpoch!==node.controlEpoch || node?.controlHold)return state;
       if (run?.supervisor && (run.completedAt || run.pausedAt || run.supervisor.awaitingConfirmation ||
           Object.hasOwn(run.supervisor.holds,event.record.nodeId) || archivedSupervisorNode(run,event.record.nodeId))) return state;
       const next = withNode(state, event.runId, event.record.nodeId, (node) => {
@@ -603,9 +682,11 @@ export function reduce(
 
     case 'approval.decided': {
       const record = state.approvals.find((item) => item.id === event.approvalId && item.runId === event.runId);
-      if (!record || record.status !== 'pending') {
+      if (!record || record.status !== 'pending' || (event.expectedGraphVersion!==undefined && event.expectedGraphVersion!==nodeControlVersion(state.runs[event.runId]!))) {
         return state;
       }
+      if(record.reworkOnly && (event.decision==='approve' || event.decision==='reject'&&!event.rework ||
+          event.decision==='handoff'&&!event.nextRecord?.reworkOnly))return state;
       const status: ApprovalStatus = event.decision === 'approve' ? 'approved'
         : event.decision === 'reject' ? 'rejected' : 'handed_off';
       const approvals = state.approvals.map((item) => item === record
@@ -618,11 +699,24 @@ export function reduce(
       if (event.nextRecord) {
         return { ...next, approvals: [...approvals, event.nextRecord] };
       }
+      if(event.rework){
+        if(event.decision!=='reject'||record.nodeId!==event.nodeId)return state;
+        const run=next.runs[event.runId]!;
+        const roots=event.rework.nodeIds;
+        const plan=planMinimalRework(run,event.nodeId,roots,event.rework.scope,event.rework.requestReReview);
+        if(!plan||plan.active.length)return state;
+        const changed={...run,nodes:{...run.nodes}};
+        const revised=applyRework(changed,approvals,plan,roots,event.at,event.reason??'人工审批驳回');
+        addOptionalReReview(changed,event.nodeId,plan,roots,event.reason??'人工要求复审');
+        recordRework(changed,'approval',event.approvalId,event.at,[...plan.reset,...plan.revalidate]);
+        return {...next,runs:{...next.runs,[run.id]:changed},approvals:revised};
+      }
       if (event.resetNodeId) {
         return resetNodeState(next, event.runId, event.resetNodeId);
       }
       return withNode(next, event.runId, event.nodeId, (node) => {
         node.finishedAt = event.at;
+        if(event.decision==='approve')node.evidenceStale=undefined;
         node.verifiedInputs = event.decision === 'approve' ? record.verifiedInputs : undefined;
         node.escalated = undefined;
         node.failureReason = event.decision === 'reject'

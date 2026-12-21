@@ -1,3 +1,5 @@
+import { changedHandoffInputs } from './artifact-gate.js';
+import { planMinimalRework,type ReviewIssue } from './node-control.js';
 import { meetingWorkerPrompt, validMeetingAssignment } from './meeting-team.js';
 import { grantedModel } from './model-grants.js';
 import { publicToolFields } from './tool-evidence.js';
@@ -143,8 +145,20 @@ export interface AdvanceResult {
   stopped: AdvanceStopReason;
 }
 
+function structuredVerdict(output:string):{verdict:ReviewVerdict;issues?:unknown}|undefined{
+  const body=output.trim(), text=body.match(/^```(?:json)?\s*([\s\S]+?)\s*```$/i)?.[1]??body;
+  if(!text.startsWith('{')||text.length>32768)return;
+  try{
+    const obj=JSON.parse(text);
+    if(obj && (obj.verdict==='approved'||obj.verdict==='changes_requested') &&
+       !(obj.verdict==='approved'&&obj.issues!==undefined&&(!Array.isArray(obj.issues)||obj.issues.length)))return obj;
+  }catch{/* Ordinary verdicts use the strict last-line parser below. */}
+}
+
 /** 审查节点要靠输出末尾的裁决标记决定分支，格式在这里收敛成一处。 */
 export function parseVerdict(output: string): ReviewVerdict | undefined {
+  const structured=structuredVerdict(output);
+  if(structured)return structured.verdict;
   const lastLine = output.trim().split(/\r?\n/).at(-1)?.trim();
   const verdict = /^VERDICT:\s*(APPROVED|CHANGES_REQUESTED)$/i.exec(lastLine ?? '')?.[1];
   return verdict?.toLowerCase() as ReviewVerdict | undefined;
@@ -322,7 +336,8 @@ function reviewFeedbackSection(
 ): string[] {
   // 只看直接下游的审查节点：更远的审查评的是别人，与这一轮无关
   const reviewers = Object.values(run.nodes).filter(
-    (item) => item.type === 'review' && item.dependsOn.includes(node.id),
+    (item) => item.type === 'review' && (item.dependsOn.includes(node.id) ||
+      latestReviewRequest(events,run.id,item)?.verdict.minimalRework?.nodeIds.includes(node.id)),
   );
   if (reviewers.length === 0) {
     return [];
@@ -332,11 +347,12 @@ function reviewFeedbackSection(
   for (const reviewer of reviewers) {
     // 先锁定裁决，再按调用回引。时间戳可能相同，同一节点也可能因升级而发起两次调用。
     const latest = latestReviewRequest(events, run.id, reviewer);
-    if (!latest || (latest.verdict.rework?.nodeId && latest.verdict.rework.nodeId !== node.id)) {
+    if(!latest || (latest.verdict.minimalRework && !latest.verdict.minimalRework.nodeIds.includes(node.id)) || (latest.verdict.rework?.nodeId && latest.verdict.rework.nodeId !== node.id)) {
       continue;
     }
 
-    const body = latest.body;
+    const assigned=latest.verdict.issues?.filter(i=>i.nodeId===node.id);
+    const body=assigned?.length?assigned.map(i=>[i.reason,...i.files,...i.requiredChanges].join('；')).join('\n'):latest.body;
     if (!body) {
       // 审查没留下正文时不要凭空编一段「它说……」，只报事实
       blocks.push(`### ${reviewer.title}（${reviewer.id}）`, latest.verdict.callId
@@ -405,11 +421,16 @@ async function buildPrompt(
 
   if (node.type === 'review') {
     // 变更段落紧贴在审查要求之前：读到这里时正好把手上的东西对照着判
+    for(const preserved of upstream)for(const old of changedHandoffInputs(run,preserved)){
+      lines.push('复审必查：保留了「'+preserved.id+'」的产物，但其原输入「'+old.nodeId+'」为 '+old.commit+
+        '，当前为 '+(run.nodes[old.nodeId]?.publishedCommit??'未取得提交')+'。请核验组合兼容性；不能确认时要求针对性返工。');
+    }
     lines.push(...(await reviewChangesSection(run.id, upstream, deps)));
     lines.push(
       '',
       '## 审查要求',
       '只读审查，可以运行不改动交付文件的检查。发现问题时在回复中给出证据，交由实现节点修改。',
+      '若需返工，在最终裁决的上一行写 ISSUES: {"issues":[{"nodeId":"实际实现节点 ID","reason":"具体证据","files":["相关路径"],"requiredChanges":["必须修订的内容"]}]}。只列需重做的实现节点；无法确认时不要猜。',
       '最后一行必须给出裁决标记，二选一：',
       'VERDICT: APPROVED',
       'VERDICT: CHANGES_REQUESTED',
@@ -440,6 +461,7 @@ async function buildPrompt(
    * 顺序是有意的：审查意见是机器按既定标准给的，人类补充是最后拍板的话。
    * 两者冲突时该以人说的为准，所以人说的必须更靠近末尾。
    */
+  if(node.evidenceStale?.nodeIds.includes(node.id))lines.push('## 本次定点返工要求',node.evidenceStale.reason.slice(0,4000));
   const lastReset = deps.eventsForRun?.(run.id).filter((event) =>
     event.type === 'node.reset' && event.nodeId === node.id).at(-1);
   if (lastReset?.type === 'node.reset' && lastReset.integrationRecovery) {
@@ -480,7 +502,30 @@ function upstreamOf(run: RunFacts, node: NodeFacts): NodeFacts[] {
 
 export function reworkTarget(run: RunFacts, node: NodeFacts): NodeFacts | undefined {
   const targets = upstreamOf(run, node).filter((item) => item.type === 'implement' && !archivedSupervisorNode(run,item.id));
-  return targets.find((item) => node.dependsOn.includes(item.id)) ?? targets.at(-1);
+  return targets.length===1 ? targets[0] : undefined;
+}
+
+// Only a dedicated JSON object immediately before the final verdict can select
+// work, never an example, quoted transcript or arbitrary filename in prose.
+export function parseReviewIssues(output:string):ReviewIssue[]|undefined {
+  const body=output.trim().split(/\r?\n/).slice(0,-1).join('\n').trim();
+  const structured=structuredVerdict(output);
+  const json=structured?JSON.stringify(structured):body.match(/(?:^|\n)ISSUES:[ \t]*(.+)$/i)?.[1]
+    ??body.match(/(?:^|\n)```(?:json)?\s*([\s\S]*?)\s*```$/i)?.[1]
+    ??(body.startsWith('{')?body:undefined);
+  if(!json||json.length>32768)return;
+  try{
+    const raw:unknown=JSON.parse(json),list=Array.isArray(raw)?raw:(raw as {issues:unknown}).issues;
+    if(!Array.isArray(list)||!list.length||list.length>32)return;
+    const issues:ReviewIssue[]=[];
+    for(const row of list){
+      if(!row||typeof row.nodeId!=='string'||!row.nodeId||row.nodeId.length>128||typeof row.reason!=='string'||!row.reason.trim()||row.reason.length>2000)return;
+      const files=row.files??[],requiredChanges=typeof row.requiredChanges==='string'?[row.requiredChanges]:row.requiredChanges??[];
+      if([files,requiredChanges].some(a=>!Array.isArray(a)||a.length>32||a.some(v=>typeof v!=='string'||!v.trim()||v.length>1500)))return;
+      issues.push({nodeId:row.nodeId,reason:row.reason.trim(),files,requiredChanges});
+    }
+    return issues;
+  }catch{return;}
 }
 
 /**
@@ -737,13 +782,13 @@ async function reopenIntegrationPath(run: RunFacts, gate: NodeFacts, target: Nod
     return;
   }
   const versions = inputs.map((input) => input.nodeId + '@' + input.commit).join('，');
-  await deps.emit({ type: 'node.reset', at: deps.now(), runId: run.id, nodeId: target.id,
-    reason: [detail, '本次集成输入：' + versions, '仅重开该节点及其下游；重新审查和审批后才能交付。'].join('\n'),
+  await deps.emit({ type: 'node.reset', scope:'self', at: deps.now(), runId: run.id, nodeId: target.id,
+    reason: [detail, '本次集成输入：' + versions, '仅重开该节点及必要验证；保留其他任务，重新审查和审批后才能交付。'].join('\n'),
     integrationRecovery: { gateId: gate.id, fingerprint } });
 }
 function mergeCandidates(run: RunFacts, node: NodeFacts): string[] {
   return upstreamOf(run, node)
-    .filter((item) => item.type === 'implement' && item.finishedAt && !item.failureReason)
+    .filter((item) => item.type === 'implement' && item.finishedAt && !item.failureReason && (!item.completion||item.completion.mode==='agent'))
     .map((item) => item.id);
 }
 
@@ -949,7 +994,15 @@ async function executeNode(
   }
 
   const run = deps.getRun(runId);
-  if (!run || supervisorPhaseBlock(run, node.id)) return;
+  if (!run || run.nodes[node.id]?.controlEpoch!==node.controlEpoch || supervisorPhaseBlock(run, node.id)) return;
+  const epoch=node.controlEpoch??0, writeEvent=deps.emit.bind(deps);
+  deps={...deps,emit:async(event)=>{
+    if('nodeId' in event && event.nodeId===node.id || event.type==='approval.requested'&&event.record.nodeId===node.id) {
+      if((deps.getRun(runId)?.nodes[node.id]?.controlEpoch??0)!==epoch)return;
+      if(epoch)return writeEvent({...event,controlEpoch:epoch} as OrchestratorEvent);
+    }
+    return writeEvent(event);
+  }};
 
   /**
    * 工作区在这一刻按运行取定。
@@ -970,12 +1023,12 @@ async function executeNode(
   const stoppedBeforeStart = () => {
     const latest = deps.getRun(runId);
     const current = latest?.nodes[node.id];
-    return !current || !!(latest && supervisorPhaseBlock(latest,node.id)) || (current.interruptedAt !== undefined && current.interruptedAt !== node.interruptedAt);
+    return !current || (current.controlEpoch??0)!==epoch || !!(latest && supervisorPhaseBlock(latest,node.id)) || (current.interruptedAt !== undefined && current.interruptedAt !== node.interruptedAt);
   };
   let dispatch: NodeFacts['dispatch'];
   const stillRunning = (at: string) => {
     const current = deps.getRun(runId)?.nodes[node.id];
-    return current?.startedAt === at && current.finishedAt === undefined &&
+    return current?.startedAt === at && (current.controlEpoch??0)===epoch && current.finishedAt === undefined &&
       (!dispatch || current.dispatch === dispatch);
   };
 
@@ -1168,7 +1221,7 @@ async function executeNode(
   let cwd: string;
   try {
     const upstreamIds = upstream
-      .filter((item) => item.type === 'implement' && item.finishedAt && !item.failureReason)
+      .filter((item) => item.type === 'implement' && item.finishedAt && !item.failureReason && (!item.completion||item.completion.mode==='agent'))
       .map((item) => item.id);
     cwd = inputs.length
       ? await workspace.prepare(runId, node.id, upstreamIds, commitMap(inputs))
@@ -1406,7 +1459,8 @@ async function executeNode(
   }
 
   if (node.type === 'review') {
-    const verdict = parseVerdict(reviewOutput.trim() ? reviewOutput : result.output);
+    const output=reviewOutput.trim()?reviewOutput:result.output;
+    const verdict = parseVerdict(output);
     await workspace.release(runId, node.id).catch(() => {});
     if (!stillRunning(startedAt)) return;
     if (!verdict) {
@@ -1422,17 +1476,26 @@ async function executeNode(
       return;
     }
 
-    const target = reworkTarget(run, node);
+    const issues=parseReviewIssues(output);
+    const fresh=deps.getRun(runId)??run;
+    // A legacy review with exactly one possible owner is unambiguous. A
+    // malformed explicit selection is not permission to substitute an owner.
+    const sole=!issues&&!/ISSUES:|["']issues["']\s*:/i.test(output)?reworkTarget(fresh,node):undefined;
+    const targets=issues?[...new Set(issues.map(i=>i.nodeId))]:sole?[sole.id]:[];
+    const plan=planMinimalRework(fresh,node.id,targets);
+    const safe=!!plan&&!plan.active.some(id=>id!==node.id) && ![...plan.reset,...plan.revalidate].some(id=>id!==node.id&&deps.nodeInFlight?.has(nodeInFlightKey(runId,id)));
     const attempt = node.attempts + 1;
     const at = deps.now();
     await deps.emit({
       type: 'review.verdict', at, runId, nodeId: node.id, verdict, callId: activeCallId,
-      rework: target && attempt <= node.maxAttempts ? { nodeId: target.id } : {},
+      ...(issues?{issues}:{}),
+      ...(safe && attempt<=node.maxAttempts?{minimalRework:{nodeIds:targets,scope:'self' as const}}:{}),
+      rework: safe && targets.length===1 && attempt<=node.maxAttempts ? {nodeId:targets[0]!} : {},
     });
-    if (!target || attempt > node.maxAttempts) {
+    if (!safe || attempt > node.maxAttempts) {
       await deps.emit({
         type: 'review.escalated', at, runId, nodeId: node.id,
-        record: { id: `ap-${globalThis.crypto.randomUUID()}`, runId, nodeId: node.id, status: 'pending', requestedAt: at, verifiedInputs: inputs },
+        record: { id: `ap-${globalThis.crypto.randomUUID()}`, runId, nodeId: node.id, status: 'pending', requestedAt: at, verifiedInputs: inputs, reworkOnly:true },
       });
     }
     return;
@@ -1547,7 +1610,8 @@ export async function runNode(
     return { ok: false, reason: `运行不存在：${runId}` };
   }
 
-  if (run.supervisor) {
+  if (run.supervisor || run.controlVersion) {
+    if(run.pausedAt)return {ok:false,reason:'运行已暂停。'};
     const reason = supervisorPhaseBlock(run, nodeId);
     if (reason) return {ok:false, reason};
     if (deps.waitBeforeDispatch?.(runId)) return {ok:false, reason:'正在应用编排命令，请稍后重试。'};
@@ -1563,7 +1627,7 @@ export async function runNode(
     return { ok: false, reason: '该节点正在执行，等这一次结束再来' };
   }
 
-  if(run.artifactGate && node.finishedAt && !node.failureReason)return {ok:false,code:'reset_required',reason:'请先重置已完成节点，使旧证据与下游结果一起失效。'};
+  if((run.artifactGate || node.controlEpoch) && node.finishedAt && !node.failureReason)return {ok:false,code:'reset_required',reason:'请先重置已完成节点，使旧证据与下游结果一起失效。'};
   const blocker=upstreamGateBlock(run,node);
   if(blocker)return {ok:false,code:'upstream_not_verified',reason:blocker};
   const key = nodeInFlightKey(runId, nodeId);

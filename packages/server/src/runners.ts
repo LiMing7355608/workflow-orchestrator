@@ -130,6 +130,8 @@ export class SpawnAgentRunner implements AgentRunner {
     private readonly registry?: ProcessRegistry,
     private readonly log: LogSink = silentLog,
     private readonly environment?: NodeJS.ProcessEnv,
+    // Restricted PM callers assemble a capped accepted answer of their own.
+    private readonly collectPublicTranscript = true,
   ) {}
 
   /**
@@ -262,7 +264,7 @@ export class SpawnAgentRunner implements AgentRunner {
         }
         progressTimer?.refresh();
       };
-      const emitPublic = (line: string, progress: boolean) => { if (progress) progressSeen(); output += line; onChunk(line); };
+      const emitPublic = (line: string, progress: boolean) => { if (progress) progressSeen(); if (this.collectPublicTranscript) output += line; onChunk(line); };
       const streamJson = args.includes('stream-json');
       const fallback = trae || (request.agentId === 'zcode' && args.includes('--json'));
       let reportedFallback = false;

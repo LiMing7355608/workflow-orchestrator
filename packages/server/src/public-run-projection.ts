@@ -8,20 +8,21 @@ export function createPublicRunProjection() {
   const cache = new WeakMap<OrchestratorEvent, OrchestratorEvent | null>();
 
   function project(event: OrchestratorEvent): OrchestratorEvent | null {
-    if (event.type !== 'agent.output' && event.type !== 'attempt.instruction' && event.type !== 'supervisor.command' &&
-        !(event.type === 'run.created' && (event.run.meetingTeam || event.run.supervisor))) return event;
+    if (event.type !== 'agent.output' && event.type !== 'node.controlled' && event.type !== 'attempt.instruction' && event.type !== 'supervisor.command' &&
+        !(event.type === 'run.created' && (event.run.meetingTeam || event.run.supervisor || event.run.controlReceipts))) return event;
     const cached = cache.get(event);
     if (cached !== undefined) return cached;
     let visible:OrchestratorEvent|null;
     if(event.type==='run.created'){
       const run={...event.run};
+      if(run.controlReceipts)run.controlReceipts=run.controlReceipts.map(r=>({...r,fingerprint:''}));
       if(run.meetingTeam)run.meetingTeam=publicMeetingTeam(run.meetingTeam);
       if(run.supervisor){
         const {pmService:_pm,reviewService:_review,...publicFacts}=run.supervisor;
         run.supervisor={...publicFacts,receipts:publicFacts.receipts.map(r=>({...r,fingerprint:''}))};
       }
       visible={...event,run};
-    }else if(event.type==='attempt.instruction') visible={...event,fingerprint:''};
+    }else if(event.type==='attempt.instruction' || event.type==='node.controlled') visible={...event,fingerprint:''};
     else if(event.type==='supervisor.command') visible={...event,receipt:{...event.receipt,fingerprint:''}};
     else visible=projectOutput(event);
     cache.set(event, visible);
@@ -64,6 +65,7 @@ function streamNotice(event: OrchestratorEvent) {
       return { ...base, scope: event.scope, roleControl: event.roleControl };
     case 'role.message':
       return { ...base, scope: event.scope, turnId: event.turnId };
+    case 'node.controlled': return {...base,nodeId:event.command.nodeId};
     case 'approval.requested':
       return { ...base, nodeId: event.record.nodeId };
     default:

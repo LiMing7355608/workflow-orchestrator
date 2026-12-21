@@ -395,9 +395,18 @@ describe('集成失败的定点返工', () => {
     h.deps.eventsForRun = () => h.events;
     const rerun = (id: string) => runNode(RUN, id, h.deps);
     const finishPath = async (commit: string) => {
-      await h.deps.emit({ type: 'node.completed', runId: RUN, nodeId: 'fix', at: AT, publishedCommit: commit });
-      await h.deps.emit({ type: 'node.completed', runId: RUN, nodeId: 'review-fix', at: AT });
-      await h.deps.emit({ type: 'node.completed', runId: RUN, nodeId: 'human', at: AT });
+      // Fixture workers carry their post-reset epoch, just like executeNode;
+      // an untagged/old worker is deliberately not allowed to finish this attempt.
+      const epoch=(id:string)=>h.state().runs[RUN]!.nodes[id]!.controlEpoch;
+      const inputs=[{nodeId:'fix',commit}];
+      await h.deps.emit({ type:'node.started',runId:RUN,nodeId:'fix',at:AT,controlEpoch:epoch('fix') });
+      await h.deps.emit({ type:'node.completed',runId:RUN,nodeId:'fix',at:AT,publishedCommit:commit,controlEpoch:epoch('fix') });
+      await h.deps.emit({ type:'node.started',runId:RUN,nodeId:'review-fix',at:AT,controlEpoch:epoch('review-fix') });
+      await h.deps.emit({ type:'review.verdict',runId:RUN,nodeId:'review-fix',at:AT,verdict:'approved',verifiedInputs:inputs,controlEpoch:epoch('review-fix') });
+      const approvalId='test-'+h.events.length;
+      await h.deps.emit({ type:'approval.requested',runId:RUN,at:AT,controlEpoch:epoch('human'),
+        record:{id:approvalId,runId:RUN,nodeId:'human',requestedAt:AT,status:'pending',verifiedInputs:inputs} });
+      await h.deps.emit({ type:'approval.decided',runId:RUN,nodeId:'human',at:AT,approvalId,actor:'tester',decision:'approve' });
     };
     return { ...h, rerun, finishPath, allow: () => { succeeds = true; } };
   }

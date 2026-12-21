@@ -142,6 +142,14 @@ export interface MeetingTeamRole {
 }
 
 export interface WorkflowNode {
+  canEditTask?:boolean;
+  lastControl?:{actor:'user'|'pm';at:string;kind:string;reason:string;status?:string};
+  position?: { x:number; y:number };
+  maxAttempts?:number;
+  completion?: {mode:'manual_user'|'manual_pm'|'skipped'|'agent';actor:'user'|'pm'|'agent';at:string;reason:string};
+  controlHold?:string;
+  evidenceStale?:{nodeIds:string[];at:string;reason:string};
+  gateBlock?:string;
   meetingRoleId?: string;
   modelSlot?: string;
   executionModel?: { model?: string; reasoning?: import('./operations').ReasoningReceipt };
@@ -155,6 +163,9 @@ export interface WorkflowNode {
   description: string;
   type: NodeType;
   action?: 'merge';
+  /** Host-recorded integration, never an executor commit or a model claim. */
+  integrationCommit?: string;
+  mergedBranch?: string;
   status: NodeStatus;
   waitingOnWrite?: { nodeId: string; title: string };
   /** 执行者名称。有 agentId 时以 Agent 目录里的平台名为准 */
@@ -217,6 +228,10 @@ export type AgentEventKind =
 export type ToolEvidence = import('../../../core/src/tool-evidence').ToolEvidence;
 
 export interface WorkflowEvent {
+  /** Position in this run's projected journal; shared by conversation and activity. */
+  journalOrder?: number;
+  /** Safe fields of the durable host receipt, never the private request fingerprint. */
+  supervisorReceipt?: {kind:string; actor:string; graphVersion:number; nodeIds:string[]; reason?:string};
   /** 调度宿主签发的调用标识，对应本次运行的用量记录；旧事件可缺省。 */
   callId?: string;
   /** 节点的状态边界，不从模型输出或本地化展示文案推断。 */
@@ -252,6 +267,8 @@ export interface DispatchPreview {
 }
 
 export interface WorkflowRunDetail extends WorkflowRunSummary {
+  graphVersion?:number;
+  nodeTokens?:Record<string,string>;
   supervisorEnabled?: boolean;
   supervisorAwaitingConfirmation?: boolean;
   modelGrants?: import('./agent').ModelGrants;
@@ -259,7 +276,7 @@ export interface WorkflowRunDetail extends WorkflowRunSummary {
   sourceMeetingId?: string;
   sourceMeetingIds?: string[];
   dispatchQueue?: DispatchPreview;
-  pendingApprovals?: {id:string;nodeId:string;requestedAt:string;verifiedInputs?:{nodeId:string;commit:string}[];handedOffTo?:string}[];
+  pendingApprovals?: {id:string;nodeId:string;reworkOnly?:boolean;requestedAt:string;verifiedInputs?:{nodeId:string;commit:string}[];handedOffTo?:string}[];
   iteration?: { parentRunId: string; baseCommit: string; generation: number };
   coordinator?: { agentId: string; agentLabel: string; agentLogo?: string; model?: string };
   nodes: WorkflowNode[];
@@ -289,6 +306,7 @@ export interface WorkflowRunDetail extends WorkflowRunSummary {
  * `AgentEventKind`）：后端加字段时这里只是少一个标记，不会让整页编译不过。
  */
 export interface ConversationEntry {
+  journalOrder?: number;
   id: string;
   at: string;
   /**
