@@ -85,27 +85,69 @@ it('requires a user-current version, preserves its snapshot and rejects stale co
   expect((await post(commands,cmd({kind:'confirm',deliveryVersion:'1'},'old-confirm',2))).json().error).toBe('wrong_stage');
   expect(next.completedAt).toBeUndefined();
 });
-it('records a PM checkpoint completion without bypassing artifact or dependency gates', async () => {
-  const checkpoint: NodeFacts = {id:'gate',type:'route',action:'checkpoint',title:'已核对范围',
-    description:'',dependsOn:[],files:[],attempts:0,maxAttempts:1};
-  const waiting = {...checkpoint,id:'wait',dependsOn:['work']};
-  await seed(base([checkpoint, waiting, task('work')]));
+it('records PM manual completion of ordinary work, not a publication or human approval, and replays its receipt', async () => {
+  const gate={...task('approve'),type:'approval' as const,dependsOn:['work']};
+  await seed(base([task('work'), gate]));
   const submit = supervisorCommands({store:ctx.store,now:()=>at,catalog:ctx.getCatalog,
     acquire:async()=>()=>{},busy:()=>false,paused:()=>false,retryEvidence:async()=>({allowed:false}),schedule:()=>{}});
-  const run = (nodeId:string) => submit(id,'pm',supervisorEnvelope.parse(cmd({kind:'complete',nodeId,reason:'已取得明确确认'},nodeId)));
-  await expect(run('work')).rejects.toMatchObject({code:'completion_blocked'});
-  await expect(run('wait')).rejects.toMatchObject({code:'completion_blocked'});
-  const receipt = await run('gate');
-  expect(receipt).toMatchObject({actor:'pm',kind:'complete',graphVersion:2,nodeIds:['gate']});
-  expect(ctx.store.snapshot.runs[id]!.nodes.gate?.finishedAt).toBe(at);
-  expect(await run('gate')).toEqual(receipt);
+  const run = (nodeId:string,version=1) => submit(id,'pm',supervisorEnvelope.parse(cmd({kind:'complete',nodeId,reason:'外部已完成'},nodeId,version)));
+  const receipt = await run('work');
+  expect(receipt).toMatchObject({actor:'pm',kind:'set_node_status',graphVersion:2,nodeIds:['work']});
+  expect(ctx.store.snapshot.runs[id]!.nodes.work).toMatchObject({finishedAt:at,completion:{mode:'manual_pm',reason:'外部已完成'}});
+  expect(ctx.store.snapshot.runs[id]!.nodes.work?.publishedCommit).toBeUndefined();
+  await expect(run('approve',2)).rejects.toMatchObject({code:'node_control_blocked'});
+  expect(await run('work')).toEqual(receipt);
   await ctx.app.close();
   ctx = await buildApp({logPath:join(root,'logs','events.jsonl'),logger:false});
   expect(ctx.store.recoveryIssue(id)).toBeUndefined();
-  expect(ctx.store.snapshot.runs[id]!.nodes.gate?.finishedAt).toBe(at);
-  expect((await ctx.app.inject(view)).json()).toMatchObject({graphVersion:2,receipts:[{kind:'complete',nodeIds:['gate']}]});
+  expect(ctx.store.snapshot.runs[id]!.nodes.work?.finishedAt).toBe(at);
+  expect((await ctx.app.inject(view)).json()).toMatchObject({graphVersion:2,receipts:[{kind:'set_node_status',nodeIds:['work']}]});
 });
 
+it('allows user-owned ordinary runs to keep a held draft editable and persist one atomic topology/layout revision',async()=>{
+  const run=base([task('parent'),task('old'),{...task('child'),dependsOn:['old']}]);
+  delete run.supervisor;await seed(run);
+  const service=supervisorCommands({store:ctx.store,now:()=>at,catalog:ctx.getCatalog,acquire:async()=>()=>{},
+    busy:()=>false,paused:()=>false,retryEvidence:async()=>({allowed:false}),schedule:()=>{}});
+  const postAs=(c:unknown,v:number,key:string,actor:'pm'|'user'='user')=>service(id,actor,supervisorEnvelope.parse(cmd(c,key,v)));
+  await expect(postAs({kind:'hold',nodeIds:['parent'],reason:'edit-1'},1,'no','pm')).rejects.toMatchObject({code:'disabled'});
+  await postAs({kind:'hold',nodeIds:['parent'],reason:'edit-1'},1,'h');
+  await expect(postAs({kind:'release',nodeIds:['parent'],reason:'cancel',expectedHoldReason:'other-editor'},2,'wrong')).rejects.toMatchObject({code:'hold_changed'});
+  const op={kind:'amend',reason:'edit',preserveHolds:true,operations:[{kind:'remove',nodeId:'old'},{kind:'update',nodeId:'child',patch:{dependsOn:['parent']}}],positions:{parent:{x:22,y:33}}};
+  await expect(postAs({...op,positions:{missing:{x:1,y:2}}},2,'invalid')).rejects.toMatchObject({code:'unknown_position'});
+  expect(ctx.store.snapshot.runs[id]!.nodeOrder).toContain('old');
+  const receipt=await postAs(op,2,'saved');expect(receipt.graphVersion).toBe(3);
+  expect(ctx.store.snapshot.runs[id]!.supervisor).toBeUndefined();
+  const snapshot=(await ctx.app.inject(view)).json();
+  expect(snapshot).toMatchObject({enabled:false,graphVersion:3,positions:{parent:{x:22,y:33}},holds:[{nodeId:'parent',reason:'edit-1'}]});
+  expect(ctx.store.snapshot.runs[id]!.nodes.child!.dependsOn).toEqual(['parent']);
+  expect(ctx.store.snapshot.runs[id]!.nodes.old).toBeUndefined();
+  await expect(postAs({...op,operations:[]},2,'stale')).rejects.toMatchObject({code:'graph_version_conflict'});
+  const layout=await postAs({...op,operations:[],positions:{child:{x:100,y:100}}},3,'layout');expect(layout.graphVersion).toBe(4);
+  expect(await postAs(op,2,'saved')).toEqual(receipt);
+});
+
+it('previews only selected tasks, rejects stale or invalid rework, appends targeted historical rejection',async()=>{
+  const done=(id:string,parents:string[]=[])=>({...task(id),dependsOn:parents,finishedAt:at});
+  const run=base([done('a'),done('b'),done('c',['a','b']),{...done('review',['c']),type:'review' as const,verdict:'approved' as const},
+    {...task('gate'),type:'approval' as const,dependsOn:['review']},done('other')]);
+  // Repeatable: stop follow-up execution at these holds, not by disabling supervision.
+  run.supervisor!.holds={a:'hold for inspection'};
+  await seed(run);
+  await ctx.store.emit({type:'approval.requested',at,runId:id,record:{id:'gate-1',runId:id,nodeId:'gate',requestedAt:at,status:'pending'}});
+  const path='/api/runs/'+id+'/nodes/gate/approval';
+  const reject={decision:'reject',reason:'修复 A',expectedApprovalId:'gate-1',scope:'self',expectedGraphVersion:1,requestReReview:true};
+  const preview=await post(view+'/reset-preview',{expectedGraphVersion:1,nodeIds:['a'],scope:'self'});
+  expect(preview.json()).toMatchObject({resetNodeIds:['a'],retainedNodeIds:expect.arrayContaining(['b','c']),affectedApprovals:['gate']});
+  expect((await post(path,reject)).json().error).toBe('rework_selection_required');
+  expect((await post(path,{...reject,targetNodeIds:['other']})).json().error).toBe('invalid_rework_targets');
+  expect((await post(path,{...reject,expectedGraphVersion:99,targetNodeIds:['a']})).statusCode).toBe(409);
+  expect((await post(path,{...reject,targetNodeIds:['a']})).statusCode).toBe(200);
+  expect(ctx.store.snapshot.runs[id]!.nodes.b!.finishedAt).toBe(at);
+  expect(ctx.store.snapshot.runs[id]!.nodes.c!.finishedAt).toBe(at);
+  expect(ctx.store.eventsForRun(id).find(e=>e.type==='approval.decided')).toMatchObject({approvalId:'gate-1',rework:{nodeIds:['a'],scope:'self'}});
+  expect(ctx.store.snapshot.approvals.find(a=>a.id==='gate-1')!.status).toBe('rejected');
+});
 it('rejects incompatible supervised planning before creating a failed run', async () => {
   const before = Object.keys(ctx.store.snapshot.runs);
   const result = await post('/api/runs', {

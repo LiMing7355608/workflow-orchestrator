@@ -39,9 +39,14 @@ const addNode = z.object({
 const operation = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('add'), node: addNode }).strict(),
   z.object({ kind: z.literal('update'), nodeId: id, patch }).strict(),
+  z.object({ kind: z.literal('remove'), nodeId:id }).strict(),
 ]);
 const command = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('hold'), nodeIds: deps.min(1), reason: note }).strict(),
+  z.object({kind:z.literal('set_node_status'),nodeId:id,status:z.enum(['completed','incomplete','failed','skipped']),reason:note}).strict(),
+  z.object({kind:z.literal('reset_node'),nodeId:id,scope:z.enum(['self','downstream']),reason:note}).strict(),
+  z.object({kind:z.literal('retry_node'),nodeId:id,reason:note}).strict(),
+  z.object({kind:z.literal('reassign_node'),nodeId:id,agentId,modelSlot:changes.modelSlot.optional(),reason:note}).strict(),
   z.object({ kind: z.literal('complete'), nodeId: id, reason: note }).strict(),
   z.object({ kind: z.literal('release'), nodeIds: deps.min(1), reason: note }).strict(),
   z.object({ kind: z.literal('amend'), operations: z.array(operation).min(1).max(12), reason: note }).strict(),
@@ -128,6 +133,7 @@ export function buildSupervisorContext(run: RunFacts, events: readonly Orchestra
     deliverables:node.deliverables?.filter(d=>isWorkspaceFilePath(d.path)).slice(0,12).map(d=>({path:clean(d.path,256),kind:d.kind??'file'})),
     meetingRoleId:node.meetingRoleId,
     status: deriveNodeStatus(run, node), dependsOn: node.dependsOn.slice(0, 32),
+    completionMode:node.completion?.mode, evidenceStale:Boolean(node.evidenceStale),
     held: supervisor?.holds && Object.hasOwn(supervisor.holds, node.id) || undefined,
     failure: clean(node.failureReason, 320), escalated: node.escalated,
     verdict: node.verdict, attempts: node.attempts,
@@ -155,6 +161,10 @@ export function buildSupervisorContext(run: RunFacts, events: readonly Orchestra
       recent.push({kind: 'message', role: event.role, text: clean(event.text, 1_000)});
     } else if (event.type === 'review.verdict') {
       recent.push({kind: 'review', nodeId: event.nodeId, verdict: event.verdict});
+    } else if(event.type==='node.controlled'){
+      recent.push({kind:'node_control',actor:event.actor,nodeId:event.command.nodeId,command:event.command.kind});
+    } else if(event.type==='supervisor.command'){
+      recent.push({kind:'management_receipt',actor:event.receipt.actor,command:event.receipt.kind,nodeIds:event.receipt.nodeIds.slice(0,16),graphVersion:event.receipt.graphVersion});
     // Do not forward raw executor output: even published transcript fragments
     // may quote project files. Verdicts and delivery evidence stay structured.
     }
@@ -256,9 +266,11 @@ const instructions = [
   '可选 command 仅有 {"kind":"hold"|"release","nodeIds":["..."],"reason":"..."}、',
   '{"kind":"amend","reason":"...","operations":[{"kind":"add","node":{...}}或{"kind":"update","nodeId":"...","patch":{...}}]}、',
   '或 {"kind":"rescue","nodeId":"...","reason":"..."}。需要给在途 Agent 补充要求时，可用 {"kind":"instruction","nodeId":"...","attemptId":"...","text":"..."}，必须从 attempts 原样选同一对 ID。不可自动中止、换人或重派在途尝试。',
-  'complete 只用于满足依赖、尚未开工且无需交付证据的协调节点或普通任务。格式 {"kind":"complete","nodeId":"...","reason":"已完成的可核对依据"}。禁止用它代替实现交付、审查、审批和合并。',
+  '普通实施任务可以用 set_node_status 手动改变流程状态：{\"kind\":\"set_node_status\",\"nodeId\":\"...\",\"status\":\"completed|incomplete|failed|skipped\",\"reason\":\"...\"}。只解锁普通依赖，不是实际交付、证据或审批。',
+  'reset_node 需明确 scope:self（默认、仅当前任务）或 downstream（明确请求才可级联），retry_node 仅重跑选中任务，reassign_node 需要授权 agentId、可选 modelSlot。均需 nodeId 和 reason，不停止在途工作。',
+  '旧 complete 等价于 set_node_status.completed。格式 {"kind":"complete","nodeId":"...","reason":"已完成的可核对依据"}。禁止用它伪造实施交付、审查、审批和合并。',
   'rescue 仅用于已经失败且允许自动补救的节点；可提供 instructions，或提出授权范围内的 agentId/modelSlot。不要改动已开始任务、在途产物、审批、当前目标或已发布版本。未确定时只解释并请用户决定。',
-  'add 只可加入 implement/review，写明 id/type/title/agentId、必要的依赖和要求；update 只可提出 title/description/dependsOn/agentId/modelSlot/files/acceptance/deliverables/maxAttempts。',
+  'add 只可加入 implement/review，写明 id/type/title/agentId、必要的依赖和要求；remove 仅按明确要求删除尚未开始且非保护的任务，不得删除审批、交付或绕开审查；update 只可提出 title/description/dependsOn/agentId/modelSlot/files/acceptance/deliverables/maxAttempts。',
   '示例（仅示意，替换实际节点、授权席位与路径）：{"message":"建议加入任务","command":{"kind":"amend","reason":"用户要求新增任务","operations":[{"kind":"add","node":{"id":"new-task","type":"implement","title":"任务名称","agentId":"opencode","dependsOn":["old-task"],"files":["src/task.py"],"deliverables":[{"path":"src/task.py"}],"acceptance":["可验证的任务要求"]}},{"kind":"update","nodeId":"review","patch":{"dependsOn":["old-task","new-task"]}}]}}',
   '必须复制适用已有实施节点的 agentId、modelSlot、meetingRoleId、文件范围和交付物；需新文件时精确列出，等待用户确认。保留旧依赖，只向尚未开工的下游添加新边；勿复述已落地，服务端回执才算生效。',
   '优先处理 activeMessage（若存在），recent 是对话背景。当前运行事实 JSON:',
@@ -339,7 +351,7 @@ export function supervisorTrigger(event: OrchestratorEvent): SupervisorTrigger |
     case 'review.escalated':
       return {runId,kind:'blocked',nodeId:event.nodeId,key:event.type+':'+event.nodeId+':'+at};
     case 'review.verdict':
-      return event.verdict === 'changes_requested' && !event.rework?.nodeId
+      return event.verdict === 'changes_requested' && !event.rework?.nodeId && !event.minimalRework?.nodeIds.length
         ? {runId,kind:'blocked',nodeId:event.nodeId,key:event.type+':'+event.nodeId+':'+at}
         : undefined;
     case 'supervisor.delivery.ready':
