@@ -4286,21 +4286,17 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return active?.ready ? [{nodeId,attemptId:active.attemptId}]:[];
       });
       const model = supervisorProfile(run);
-      const invoke = model?.openCode && openCodePm
-        ? createSupervisorOpenCodeInvoker(openCodePm)
+      const trace = model?.openCode && openCodePm
+        ? createAgentEventRelay({ emit: event => store.emit(event), now }, { runId, agentId:model.agentId })
+        : undefined;
+      const invoke = trace && openCodePm
+        ? createSupervisorOpenCodeInvoker(openCodePm, trace)
         : createSupervisorHttpInvoker(pinnedSupervisorProviders(run,modelProviders));
-      const callId = randomUUID();
-      let publicOutput: Promise<void> = Promise.resolve();
+      // Keep model prose provisional. Only the host's validated response and command receipt
+      // belong in the conversation; a streamed "already applied" is not a graph transition.
       const result = await runSupervisorTurn({
         model, context:buildSupervisorContext(run,runEvents(runId),attempts,trigger.text), signal:controller.signal, invoke,
-        onMessage(text) {
-          if (!model || controller.signal.aborted) return;
-          publicOutput = store.emit({type:'agent.output', at:now(), runId, agentId:model.agentId, callId, kind:'text', chunk:text}).then(() => {});
-          // A failed append is handled when awaited below.
-          void publicOutput.catch(() => {});
-        },
-      });
-      await publicOutput;
+      }).finally(() => trace?.flush());
       const current=store.snapshot.runs[runId];
       if(controller.signal.aborted||supervisorClosing||!current||current.pausedAt||current.completedAt||supervisorPausing.has(runId)||store.recoveryIssue(runId))return;
       const title=trigger.kind==='user_message'?explicitAddTitle(trigger.text):undefined;
