@@ -2,7 +2,7 @@ import { createOpenCodePmRunner, restrictedOpenCode } from './opencode-pm.js';
 import {pinnedSupervisorProviders,supervisorService} from './supervisor-provider-pin.js';
 import { PendingSupervisorAmendments } from './supervisor-proposals.js';
 import { explicitAddTitle, prepareRequestedAmendment, simpleRequestedAmendment } from './supervisor-requested-add.js';
-import { impactToken, previewControlImpact, resetPreviewSchema, previewSupervisorAmendment, supervisorCommands, supervisorEnvelope, supervisorView, SupervisorConflict } from './supervisor-commands.js';
+import { nodeTokens, impactToken, previewControlImpact, resetPreviewSchema, previewSupervisorAmendment, supervisorCommands, supervisorEnvelope, supervisorView, SupervisorConflict } from './supervisor-commands.js';
 import { buildSupervisorContext, createSupervisorHttpInvoker, createSupervisorOpenCodeInvoker, runSupervisorTurn, supervisorTrigger, SupervisorTriggerQueue, type SupervisorTrigger } from './supervisor-turn.js';
 import { AttemptChannels, registerAttemptRoutes } from './attempt-channel.js';
 import { deliveryLibrary, publishedForRun } from './delivery-library.js';
@@ -60,7 +60,7 @@ import {
   newSupervisorFacts, archivedSupervisorNode, runSettlementEvent,
   nodeInFlightKey,
   runNode,
-  planMinimalRework, nodeControlVersion,
+  planMinimalRework, nodeControlVersion, lastResetOf,
   reduce,
   type AdvanceDeps,
   type AgentProfile,
@@ -704,6 +704,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return {
       ...detail,
       supervisorEnabled: Boolean(args[0].supervisor),
+      graphVersion:nodeControlVersion(args[0]),nodeTokens:nodeTokens(args[0]),
       ...(args[0].supervisor && { supervisorAwaitingConfirmation: args[0].supervisor.awaitingConfirmation }),
       // Resume uses private NodeFacts on the server. The reader needs the status, not the provider handle.
       nodes: detail.nodes.map(({ nativeSessionId: _session, ...node }) => models.has(node.id)
@@ -3092,12 +3093,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         // 独立只读投影：仅补回被默认事件流过滤的状态，不读取旧输出、当前执行人或文件。
         const nodeId = request.params.nodeId;
         const events = runEvents(run.id);
-        let border = -1;
-        for (const [index, event] of events.entries()) {
-          if ((event.type === 'node.reset' && event.nodeId === nodeId) ||
-              (event.type === 'review.verdict' && event.rework?.nodeId === nodeId) ||
-              (event.type === 'approval.decided' && event.resetNodeId === nodeId)) border = index;
-        }
+        const border=lastResetOf(events,run).get(nodeId)??-1;
         const states = [];
         // Default and historical views now split at the same journal position.
         // Keep the overlap response field for older clients; no superseded
@@ -3254,7 +3250,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if (input.iterateFrom) {
       if (store.recoveryIssue(input.iterateFrom)) return reply.code(409).send(recoveryConflict);
       if (!parent) return reply.code(404).send({ message: '找不到上一版运行。' });
-      if (input.expectedIterationCommit && integratedNode(parent.id)?.mergeReceipt?.commit !== input.expectedIterationCommit) {
+      const parentReceipt=integratedNode(parent.id)?.mergeReceipt?.commit;
+      if (input.expectedIterationCommit && parentReceipt && parentReceipt !== input.expectedIterationCommit) {
         return reply.code(409).send({ message: '原交付的集成提交已变化，请重新生成修复草案。' });
       }
       if (input.specId || input.templateId || input.sourceMeetingId || input.dag !== undefined || input.workspaceRoot !== undefined ||
@@ -3469,7 +3466,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         const workspace = workspaceAt(workspaceRoot, true);
         if (!(workspace instanceof GitWorktreeWorkspace)) return reply.code(409).send({ message: '版本迭代需要 Git 工作区。' });
         try {
-          const baseCommit = await workspace.pinIterationBase(runId, parent.id, input.expectedIterationCommit);
+          const baseCommit = await workspace.pinIterationBase(runId, parent.id, input.expectedIterationCommit??integratedNode(parent.id)?.mergeReceipt?.commit);
           iteration = { parentRunId: parent.id, baseCommit, generation: (parent.iteration?.generation ?? 1) + 1 };
         } catch (error) {
           return reply.code(409).send({ message: error instanceof Error ? error.message : '无法固定上一版交付' });
@@ -4269,9 +4266,14 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if(nodeControlVersion(run)!==input.data.expectedGraphVersion)return reply.code(409).send({error:'graph_version_conflict',message:'图版本已变化，请重新预览。'});
     if(input.data.nodeIds.some(n=>!Object.hasOwn(run.nodes,n)))return reply.code(404).send({error:'unknown_node'});
     reply.header('Cache-Control','no-store');
+    const {approvalNodeId,requestReReview}=input.data;
+    const reviewPlan=approvalNodeId?planMinimalRework(run,approvalNodeId,input.data.nodeIds,input.data.scope,requestReReview??true):undefined;
+    if(approvalNodeId && !reviewPlan)
+      return reply.code(422).send({error:'invalid_rework_targets',message:'请选择本次审批的上游实施任务；要求额外复审时还须有已授权的审查 Agent。'});
     const busy=(id:string,n:string)=>nodeInFlight.has(nodeInFlightKey(id,n));
-    return {...previewControlImpact(run,input.data.nodeIds,input.data.scope,busy),graphVersion:nodeControlVersion(run),
-      previewToken:impactToken(run,input.data.nodeIds,input.data.scope,busy,store)};
+    const preview=previewControlImpact(run,input.data.nodeIds,input.data.scope,busy);
+    return {...preview,...(reviewPlan?.extraReview&&{extraReview:reviewPlan.extraReview,staleEvidence:[...new Set([...preview.staleEvidence,reviewPlan.extraReview])]}),graphVersion:nodeControlVersion(run),
+      previewToken:impactToken(run,input.data.nodeIds,input.data.scope,busy,store,approvalNodeId,requestReReview)};
   });
   app.post<{Params:{id:string}}>('/api/runs/:id/supervisor/commands',async(req,reply)=>{
     const input=supervisorEnvelope.safeParse(req.body);
@@ -4354,7 +4356,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         const checked=supervisorEnvelope.safeParse({requestId:'pm:'+createHash('sha256').update(trigger.key).digest('hex'),expectedGraphVersion,command:proposed});
         if(!checked.success)outcome='建议未通过命令校验，没有更改运行。';
         else try{
-          const receipt=await submitSupervisor(runId,'pm',checked.data);
+          const receipt=await submitSupervisor(runId,'pm',checked.data,run);
           outcome='已执行 '+receipt.kind+'，图版本 '+receipt.graphVersion+'；相关节点：'+receipt.nodeIds.join('、')+'。';
         }catch(e){
           outcome='命令未应用：'+(e instanceof SupervisorConflict?e.message:'执行未获确认，请核对当前状态。');
@@ -4796,10 +4798,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if(decision==='reject'){
         if(!rework||!reason?.trim()||reason.length>2000)return reply.code(422).send({error:'rework_selection_required',message:'请输入驳回理由，并选择需要返工的上游实施任务。'});
         if(nodeControlVersion(run)!==body.data.expectedGraphVersion)return reply.code(409).send({error:'graph_version_conflict',message:'任务图已变化，请重新预览返工范围。'});
-        if(body.data.previewToken && body.data.previewToken!==impactToken(run,rework.nodeIds,rework.scope,(id,n)=>nodeInFlight.has(nodeInFlightKey(id,n)),store))
+        if(body.data.previewToken && body.data.previewToken!==impactToken(run,rework.nodeIds,rework.scope,(id,n)=>nodeInFlight.has(nodeInFlightKey(id,n)),store,nodeId,rework.requestReReview))
           return reply.code(409).send({error:'preview_changed',message:'节点执行、审批或证据已变化，请重新预览。'});
-        const plan=planMinimalRework(run,nodeId,rework.nodeIds,rework.scope);
-        if(!plan)return reply.code(422).send({error:'invalid_rework_targets',message:'返工目标必须是本次审批对应的当前上游实施任务。'});
+        const plan=planMinimalRework(run,nodeId,rework.nodeIds,rework.scope,rework.requestReReview);
+        if(!plan)return reply.code(422).send({error:'invalid_rework_targets',message:'返工目标必须是本次审批的上游实施任务；额外复审需已授权的审查 Agent。'});
         if(plan.active.length||[...plan.reset,...plan.revalidate].some(n=>nodeInFlight.has(nodeInFlightKey(runId,n))))
           return reply.code(409).send({error:'rework_running',message:'请先停止受影响的执行任务，再确认返工。'});
       }

@@ -139,15 +139,45 @@ it('previews only selected tasks, rejects stale or invalid rework, appends targe
   const reject={decision:'reject',reason:'修复 A',expectedApprovalId:'gate-1',scope:'self',expectedGraphVersion:1,requestReReview:true};
   const preview=await post(view+'/reset-preview',{expectedGraphVersion:1,nodeIds:['a'],scope:'self'});
   expect(preview.json()).toMatchObject({resetNodeIds:['a'],retainedNodeIds:expect.arrayContaining(['b','c']),affectedApprovals:['gate']});
+  const rejectionPreview=await post(view+'/reset-preview',{expectedGraphVersion:1,nodeIds:['a'],scope:'self',approvalNodeId:'gate',requestReReview:true});
+  expect(rejectionPreview.statusCode).toBe(200);
+  expect(rejectionPreview.json().previewToken).not.toBe(preview.json().previewToken);
+  expect((await post(path,{...reject,targetNodeIds:['a'],previewToken:preview.json().previewToken})).json().error).toBe('preview_changed');
   expect((await post(path,reject)).json().error).toBe('rework_selection_required');
   expect((await post(path,{...reject,targetNodeIds:['other']})).json().error).toBe('invalid_rework_targets');
   expect((await post(path,{...reject,expectedGraphVersion:99,targetNodeIds:['a']})).statusCode).toBe(409);
-  expect((await post(path,{...reject,targetNodeIds:['a']})).statusCode).toBe(200);
+  expect((await post(path,{...reject,targetNodeIds:['a'],previewToken:rejectionPreview.json().previewToken})).statusCode).toBe(200);
   expect(ctx.store.snapshot.runs[id]!.nodes.b!.finishedAt).toBe(at);
   expect(ctx.store.snapshot.runs[id]!.nodes.c!.finishedAt).toBe(at);
   expect(ctx.store.eventsForRun(id).find(e=>e.type==='approval.decided')).toMatchObject({approvalId:'gate-1',rework:{nodeIds:['a'],scope:'self'}});
   expect(ctx.store.snapshot.approvals.find(a=>a.id==='gate-1')!.status).toBe('rejected');
 });
+it('fences an observed native attempt despite unchanged graph revision for both user and delayed PM turns',async()=>{
+  const original=base([task('a')]);await seed(original);
+  const observed=ctx.store.snapshot.runs[id]!,token=(await ctx.app.inject(view)).json().nodeTokens.a;
+  expect((await ctx.app.inject('/api/runs/'+id)).json()).toMatchObject({graphVersion:1,nodeTokens:{a:token}});
+  const service=supervisorCommands({store:ctx.store,now:()=>at,catalog:ctx.getCatalog,acquire:async()=>()=>{},
+    busy:()=>false,paused:()=>false,retryEvidence:async()=>({allowed:false}),schedule:()=>{}});
+  await ctx.store.emit({type:'node.started',at,runId:id,nodeId:'a'});
+  await ctx.store.emit({type:'node.failed',at,runId:id,nodeId:'a',reason:'native attempt failed'});
+  const command={kind:'set_node_status',nodeId:'a',status:'completed',reason:'基于旧快照'};
+  expect((await post(commands,{...cmd(command),expectedNodeToken:token})).json().error).toBe('node_attempt_changed');
+  await expect(service(id,'pm',supervisorEnvelope.parse(cmd(command,'pmold')),observed)).rejects.toMatchObject({code:'node_attempt_changed'});
+  expect(ctx.store.snapshot.runs[id]!.nodes.a!.failureReason).toBe('native attempt failed');
+});
+
+it('dispatches the actual downstream through the HTTP command entry, never redispatches manually completed work',async()=>{
+  const a=task('a'),b={...task('b'),dependsOn:['a']},gate={...task('gate'),type:'approval' as const,dependsOn:['b']};
+  await seed(base([a,b,gate]));
+  const result=await post(commands,cmd({kind:'set_node_status',nodeId:'a',status:'completed',reason:'其他任务已实现'}));
+  expect(result.statusCode,result.body).toBe(200);
+  await vi.waitFor(()=>expect(ctx.store.eventsForRun(id).some(e=>e.type==='node.started'&&e.nodeId==='b')).toBe(true));
+  expect(ctx.store.eventsForRun(id).some(e=>e.type==='node.started'&&e.nodeId==='a')).toBe(false);
+  expect(ctx.store.snapshot.runs[id]!.nodes.a?.delivery).toBeUndefined();
+  expect(ctx.store.snapshot.runs[id]!.nodes.a?.verification).toBeUndefined();
+  await vi.waitFor(()=>expect(ctx.store.snapshot.runs[id]!.nodes.b?.finishedAt).toBeDefined());
+});
+
 it('rejects incompatible supervised planning before creating a failed run', async () => {
   const before = Object.keys(ctx.store.snapshot.runs);
   const result = await post('/api/runs', {
