@@ -1,4 +1,7 @@
-import { isHeld } from './supervision.js';
+import { missingManualDelivery } from './scheduler.js';
+import { nodeControlVersion,nodeControlReceipt } from './node-control.js';
+import { upstreamGateBlock } from './artifact-gate.js';
+import { isHeld,supervisorNodeLocked } from './supervision.js';
 import { boardFlow } from './board-flow.js';
 import { writeScopeConflict } from './write-scope.js';
 import { publicMeetingTeam } from './meeting-team.js';
@@ -70,7 +73,8 @@ function nodeStatus(run: RunFacts, node: NodeFacts, gate: ReturnType<typeof gate
     return node.type === 'approval' || node.escalated ? 'waiting_approval' : 'running';
   }
   if (node.finishedAt) {
-    if (gate && node.type === 'implement' && !gate.passed(node)) return 'failed';
+    if(node.completion && node.completion.mode!=='agent')return 'completed';
+    if (run.artifactGate && gate && node.type === 'implement' && !gate.passed(node)) return 'failed';
     return 'completed';
   }
   // 被退回过不等于不可调度：attempts 只用于展示「重试第几次」和判定升级，
@@ -106,7 +110,8 @@ export function deriveRunStatus(run: RunFacts): RunStatus {
     return 'running';
   }
 
-  const awaitingHuman = statuses.includes('waiting_approval');
+  const awaitingHuman = statuses.includes('waiting_approval') ||
+    !statuses.includes('ready')&&nodes.some(n=>n.controlHold||missingManualDelivery(run,n));
   // 「在等人」与「已暂停」相遇时，暂停优先。
   //
   // 两者都表示编排器没在推进，但含义不同：前者是「我等着你批」，后者是
@@ -224,6 +229,15 @@ function nodeViewWithStatus(run: RunFacts, node: NodeFacts, resolve: AgentLabelR
 
   const blocker = status === 'ready' && !node.interruptedAt && !run.pausedAt ? active.find(item => item.id !== node.id && writeScopeConflict(item, node)) : undefined;
   return {
+    ...(node.lastControl && {lastControl:node.lastControl}),
+    ...(node.completion && {completion:node.completion}),
+    ...(node.controlHold || run.supervisor?.holds[node.id] ? {controlHold:node.controlHold??run.supervisor?.holds[node.id]}:{}),
+    ...(node.evidenceStale && {evidenceStale:node.evidenceStale}),
+    ...(run.canvasPositions?.[node.id] && {position:run.canvasPositions[node.id]}),
+    ...(node.action==='merge' && node.mergeReceipt?.commit && {integrationCommit:node.mergeReceipt.commit}),
+    ...(missingManualDelivery(run,node) ? {gateBlock:'任务已手动处理，未提供真实交付：'+(node.deliverables?.map(d=>d.path).join('、')||'缺少提交/文件')}
+      : status==='pending' && {gateBlock:upstreamGateBlock(run,node)}),
+    maxAttempts:node.maxAttempts,canEditTask:!supervisorNodeLocked(run,node.id),
     id: node.id,
     title: node.title,
     description: node.description,
@@ -452,6 +466,10 @@ function eventMessage(run: RunFacts, event: OrchestratorEvent): string {
       return '交付版本 v' + event.deliveryVersion + ' 就绪，等待用户最终确认。';
     case 'supervisor.command':
       return '监督命令：' + event.receipt.kind + '（图 v' + event.receipt.graphVersion + '）。' + (event.receipt.reason ?? '');
+    case 'node.controlled':
+      return (event.actor==='user'?'用户':'PM')+'：'+nodeTitleOf(run,event.command.nodeId)+' · '+({
+        set_node_status:'调整状态',reset_node:'重置',retry_node:'重试',reassign_node:'更换执行器',hold_node:'暂缓',release_node:'解除暂缓'
+      }[event.command.kind])+'（'+event.command.reason+'）';
     case 'attempt.instruction':
       return '在途指令：' + ({pending:'等待送达',acknowledged:'执行端已确认',unconfirmed:'尚无收件确认',unsupported:'不支持',expired:'尝试已结束'} as const)[event.status];
     case 'dag.amended': {
@@ -533,19 +551,40 @@ function eventMessage(run: RunFacts, event: OrchestratorEvent): string {
  * 一条都删不掉。所以只能在读取时切片：早于这个边界的事件不再进入视图，
  * 时间线才会真的从空开始，而不是把上一轮的执行记录继续挂着。
  */
-function lastResetOf(
-  events: OrchestratorEvent[],
+export function lastResetOf(
+  events: readonly OrchestratorEvent[],
   run: RunFacts,
 ): Map<string, number> {
   // Only accepted commands can begin a new attempt; replayed duplicates cannot move its boundary.
   const rescues=new Map(run.supervisor?.receipts.filter(r=>r.kind==='rescue').map(r=>[r.graphVersion,r]));
+  const receipts=new Map(run.controlReceipts?.filter(r=>r.resetIds?.length).map(r=>[r.graphVersion,r]));
+  const key=(source:string,id:string,at:string)=>JSON.stringify([source,id,at]);
+  const rework=new Map(run.reworkBoundaries?.map(b=>[key(b.source,b.id,b.at),b]));
   const borders = new Map<string, number>();
   for (const [index, event] of events.entries()) {
     if (event.runId !== run.id) continue;
+    if(event.type==='node.controlled'){
+      const receipt=receipts.get(event.expectedGraphVersion+1);
+      if(receipt && receipt.requestId===event.requestId && receipt.at===event.at && (receipt.fingerprint===event.fingerprint||event.fingerprint==='')&&receipt.kind===event.command.kind&&receipt.nodeIds[0]===event.command.nodeId&&receipt.actor===event.actor){
+        for(const id of receipt.resetIds!)borders.set(id,index);
+        receipts.delete(receipt.graphVersion);
+      }
+      continue;
+    }
+    if(event.type==='review.verdict'&&event.minimalRework || event.type==='approval.decided'&&event.rework){
+      const k=event.type==='approval.decided'?key('approval',event.approvalId,event.at):key('review',event.callId??event.nodeId,event.at);
+      const saved=rework.get(k);
+      if(saved){for(const id of saved.nodeIds)borders.set(id,index);rework.delete(k);}
+      continue;
+    }
+    if(event.type==='node.reset'&&event.scope==='self'&&event.integrationRecovery){
+      const k=key('integration',event.integrationRecovery.fingerprint,event.at);const b=rework.get(k);
+      if(b){for(const id of b.nodeIds)borders.set(id,index);rework.delete(k);}continue;
+    }
     if (event.type==='supervisor.command' && event.receipt.kind==='rescue') {
       const r=rescues.get(event.receipt.graphVersion);
       if (r && r.nodeIds[0]===event.rescueNodeId && r.actor===event.receipt.actor &&
-          r.requestId===event.receipt.requestId && r.fingerprint===event.receipt.fingerprint && r.at===event.at) {
+          r.requestId===event.receipt.requestId && (r.fingerprint===event.receipt.fingerprint||event.receipt.fingerprint==='') && r.at===event.at) {
         borders.set(r.nodeIds[0]!,index);rescues.delete(r.graphVersion);
       }
       continue;
@@ -589,7 +628,8 @@ export function deriveEvents(
       continue;
     }
 
-    const nodeId =
+    if(event.type==='node.controlled' && nodeControlReceipt(run,event.actor,event.requestId)?.graphVersion!==event.expectedGraphVersion+1)continue;
+    const nodeId = event.type==='node.controlled'?event.command.nodeId:
       'nodeId' in event
         ? event.nodeId
         : event.type === 'approval.requested'
@@ -1008,6 +1048,7 @@ export function deriveRunDetail(
 ): RunDetailView {
   return {
     ...deriveRunView(run),
+    graphVersion:nodeControlVersion(run),
     ...(run.iteration ? { iteration: run.iteration } : {}),
     ...(run.modelGrants ? { modelGrants: run.modelGrants } : {}),
     ...(run.meetingTeam?.length && { meetingTeam: publicMeetingTeam(run.meetingTeam) }),
