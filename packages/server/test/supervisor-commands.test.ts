@@ -152,6 +152,17 @@ it('previews only selected tasks, rejects stale or invalid rework, appends targe
   expect(ctx.store.eventsForRun(id).find(e=>e.type==='approval.decided')).toMatchObject({approvalId:'gate-1',rework:{nodeIds:['a'],scope:'self'}});
   expect(ctx.store.snapshot.approvals.find(a=>a.id==='gate-1')!.status).toBe('rejected');
 });
+it('does not reset or redispatch a failed Git workspace whose unpublished outputs need recovery',async()=>{
+  await seed(base([{...task('work'),startedAt:at,finishedAt:at,failureReason:'CLI stopped'}]));
+  const schedule=vi.fn(),checkWorkspace=vi.fn(async()=> '遗留工作区内存在未发布文件');
+  const service=supervisorCommands({store:ctx.store,now:()=>at,catalog:ctx.getCatalog,acquire:async()=>()=>{},
+    busy:()=>false,paused:()=>false,checkWorkspace,retryEvidence:async()=>({allowed:false}),schedule});
+  for(const actor of ['pm','user'] as const)await expect(service(id,actor,supervisorEnvelope.parse(
+    cmd({kind:'reset_node',scope:'self',nodeId:'work',reason:'修复'})))).rejects.toMatchObject({code:'workspace_recovery_required'});
+  expect(checkWorkspace).toHaveBeenCalledTimes(2);expect(schedule).not.toHaveBeenCalled();
+  expect(ctx.store.snapshot.runs[id]!.nodes.work!.failureReason).toBe('CLI stopped');
+});
+
 it('does not let a human approve or hand off and approve a review-only rework decision',async()=>{
   const work={...task('work'),finishedAt:at};
   const review={...task('review'),type:'review' as const,dependsOn:['work'],startedAt:at,escalated:true as const};
