@@ -144,7 +144,6 @@ export interface MeetingTeamRole {
 export interface WorkflowNode {
   canEditTask?:boolean;
   lastControl?:{actor:'user'|'pm';at:string;kind:string;reason:string;status?:string};
-  integrationCommit?:string;
   position?: { x:number; y:number };
   maxAttempts?:number;
   completion?: {mode:'manual_user'|'manual_pm'|'skipped'|'agent';actor:'user'|'pm'|'agent';at:string;reason:string};
