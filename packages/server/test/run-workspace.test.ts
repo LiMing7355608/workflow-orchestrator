@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type { FastifyInstance } from 'fastify';
-import type { AgentProfile } from '@orchestrator/core';
+import { newSupervisorFacts, type AgentProfile } from '@orchestrator/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app';
 import type { RunStore } from '../src/store';
@@ -98,6 +98,7 @@ interface Fixture {
 async function createFixture(
   mode: 'git' | 'temp' = 'git',
   targetDir?: string,
+  catalog:AgentProfile[]=[agent('claude')],
 ): Promise<Fixture> {
   const root = await mkdtemp(join(tmpdir(), 'orchestrator-workspace-'));
   tempDirs.push(root);
@@ -115,7 +116,7 @@ async function createFixture(
 
   const { app, store } = await buildApp({
     logPath: join(root, 'events.jsonl'),
-    catalog: [agent('claude')],
+    catalog,
     logger: false,
   });
   await app.ready();
@@ -469,7 +470,7 @@ describe('POST /api/runs：目标目录的解析与校验', () => {
 });
 
 it('版本迭代从已完成的 Git 交付创建独立运行，禁止覆盖项目目录、复用旧编号或空需求', async () => {
-  const { app, store, root } = await createFixture('git');
+  const { app, store, root } = await createFixture('git',undefined,[agent('claude'),{...agent('pm'),transport:'http-model',capabilities:{...agent('pm').capabilities,tools:false}}]);
   try {
     const repo = await createRepo(root);
     const parentId = 'previous-release';
@@ -479,6 +480,7 @@ it('版本迭代从已完成的 Git 交付创建独立运行，禁止覆盖项�
     await store.registerProjectRun(parentId, repo);
     await store.emit({ type: 'run.created', at, runId: parentId, run: {
       id: parentId, workspaceRoot: repo, title: '原项目', summary: '原项目', goal: '原需求',
+      supervisor:newSupervisorFacts(),plannerAgentId:'pm',implementAgentId:'claude',reviewAgentId:'claude',concurrency:2,
       stage: 'execute', specVersion: 'v1.0', createdAt: at, completedAt: at, nodeOrder: ['merge'],
       nodes: { merge: { id: 'merge', type: 'implement', action: 'merge', title: '集成', description: '集成',
         files: [], dependsOn: [], attempts: 1, maxAttempts: 1, finishedAt: at, mergedBranch: 'run/' + parentId } }
@@ -487,12 +489,13 @@ it('版本迭代从已完成的 Git 交付创建独立运行，禁止覆盖项�
     expect((await createRun(app, { ...base, workspaceRoot: repo })).statusCode).toBe(400);
     expect((await createRun(app, { ...base, goal: '   ' })).statusCode).toBe(400);
     expect((await createRun(app, { ...base, iterateFrom: 'missing' })).statusCode).toBe(404);
-    const out = await createRun(app, base);
+    expect((await createRun(app,{...base,expectedIterationCommit:'0'.repeat(40)})).statusCode).toBe(409);
+    const out = await createRun(app, {...base,expectedIterationCommit:commit});
     expect(out.statusCode, out.body).toBe(201);
     const child = out.json();
     expect(child.id).not.toBe(parentId);
     expect(child.iteration).toEqual({ parentRunId: parentId, baseCommit: commit, generation: 2 });
-    expect(store.snapshot.runs[child.id]).toMatchObject({ workspaceRoot: await realpath(repo), reviewPlan: true });
+    expect(store.snapshot.runs[child.id]).toMatchObject({ workspaceRoot: await realpath(repo), reviewPlan: true,supervisor:{enabled:true,graphVersion:1},plannerAgentId:'pm',implementAgentId:'claude',concurrency:2 });
     expect(store.snapshot.runs[child.id]?.goal).toContain(base.goal);
     expect(store.snapshot.runs[parentId]?.goal).toBe('原需求');
     expect((await app.inject('/api/runs/' + child.id)).json().iteration).toEqual(child.iteration);
