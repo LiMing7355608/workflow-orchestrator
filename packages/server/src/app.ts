@@ -4843,7 +4843,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     else if (!run && store.wasDeleted(event.runId)) return;
     const raw = publicRun.project(event);
     if (!raw) return;
-    const view = run ? deriveEventsWithIds(run, [raw], resolveAgent)[0] : undefined;
+    const view = run ? deriveEvents(run, [raw], resolveAgent, identifyEvent, false)[0] : undefined;
     if (raw.type === 'agent.output' && (!view || view.kind === 'thinking')) return;
     const notice = publicRun.notice(raw);
     const wire = replayStream.append({ runId: event.runId, event: view, raw: notice }, event.runId);

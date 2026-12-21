@@ -217,6 +217,10 @@ export type AgentEventKind =
 export type ToolEvidence = import('../../../core/src/tool-evidence').ToolEvidence;
 
 export interface WorkflowEvent {
+  /** Position in this run's projected journal; shared by conversation and activity. */
+  journalOrder?: number;
+  /** Safe fields of the durable host receipt, never the private request fingerprint. */
+  supervisorReceipt?: {kind:string; actor:string; graphVersion:number; nodeIds:string[]; reason?:string};
   /** 调度宿主签发的调用标识，对应本次运行的用量记录；旧事件可缺省。 */
   callId?: string;
   /** 节点的状态边界，不从模型输出或本地化展示文案推断。 */
@@ -289,6 +293,7 @@ export interface WorkflowRunDetail extends WorkflowRunSummary {
  * `AgentEventKind`）：后端加字段时这里只是少一个标记，不会让整页编译不过。
  */
 export interface ConversationEntry {
+  journalOrder?: number;
   id: string;
   at: string;
   /**

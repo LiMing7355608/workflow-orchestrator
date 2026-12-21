@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   deriveBoard,
   deriveEdges,
+  deriveConversation,
+  newSupervisorFacts,
   deriveEvents,
   deriveNodeStatus,
   deriveNodes,
@@ -439,4 +441,28 @@ it('四泳道覆盖所有并行审查与审批；不能被第一个已完成分�
   const reviewed = {...second,finishedAt:LATER};
   expect(board(reviewed, pending).needs_you[0]?.focus.id).toBe(pending.id);
   expect(board(reviewed, {...pending,finishedAt:LATER}).ready[0]?.focus.id).toBe(impl.id);
+});
+
+
+it('uses the same per-run journal positions for PM messages, tools and host receipts even in the same millisecond', () => {
+  const run=buildRun([]);
+  const rows=[
+    event({type:'orchestrator.message',role:'user',text:'选择排序'}),
+    {...event({type:'agent.output',kind:'text',agentId:'other',chunk:'different run'}),runId:'another'},
+    event({type:'agent.output',kind:'tool',agentId:'pm',chunk:'read',toolName:'read'}),
+    event({type:'orchestrator.message',role:'orchestrator',text:'尚未改图'}),
+    event({type:'plan.started',agentId:'pm'}),event({type:'plan.started',agentId:'pm'}),
+    event({type:'supervisor.command',expectedGraphVersion:1,receipt:{kind:'amend',actor:'user',requestId:'x',fingerprint:'PRIVATE',nodeIds:['sort'],graphVersion:2,deliveryVersion:1,at:AT}}),
+  ];
+  expect(deriveEvents(run,rows).at(-1)?.supervisorReceipt).toBeUndefined();
+  const command=rows.at(-1)!;
+  if(command.type!=='supervisor.command') throw Error();
+  run.supervisor={...newSupervisorFacts(),receipts:[command.receipt]};
+  const activity=deriveEvents(run,rows);
+  expect(activity.map(e=>e.journalOrder)).toEqual([1,3,4,5]);
+  expect(activity.at(-1)?.supervisorReceipt).toEqual({kind:'amend',actor:'user',nodeIds:['sort'],graphVersion:2});
+  const conversation=deriveConversation(run,rows).filter(row=>row.id!=='conv-goal');
+  expect(conversation.map(c=>c.journalOrder)).toEqual([0,2,3,4]);
+  expect(new Set(conversation.map(c=>c.id)).size).toBe(4);
+  expect(deriveEvents(run,[rows[2]!],undefined,undefined,false)[0]?.journalOrder).toBeUndefined();
 });
