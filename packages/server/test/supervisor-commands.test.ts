@@ -286,3 +286,22 @@ it('stages exact out-of-scope commands on user dialogue; only the matching user 
     expect((await confirm(newer.proposalId,1)).statusCode).toBe(409);
   }finally{await fixture.close();}
 });
+
+it('does not manufacture a grant from vague, quoted, conditional or ambiguous dialogue',async()=>{
+  const {explicitAddTitle,simpleRequestedAmendment,prepareRequestedAmendment}=await import('../src/supervisor-requested-add.js');
+  for(const no of ['你倒是改啊。','不要新增一个节点，实现选择排序','如果新增一个节点，实现选择排序？',
+    '新增一个节点，实现选择排序，然后删除测试','请解释“新增一个节点，实现选择排序”'])
+    expect(explicitAddTitle(no)).toBeUndefined();
+  const source={...task('sort'),title:'实现归并排序',files:['src/sort.py'],deliverables:[{path:'src/sort.py'}]};
+  const child={...task('integrate'),dependsOn:['sort']},run=base([source,child]);
+  expect(simpleRequestedAmendment(run,'排序结果导出')).toBeUndefined();
+  expect(simpleRequestedAmendment(base([source,{...source,id:'other'},child]),'选择排序')).toBeUndefined();
+  expect(simpleRequestedAmendment(base([source,{...child,startedAt:at}]),'选择排序')).toBeUndefined();
+  expect(simpleRequestedAmendment(base([{...source,title:'网络功能'},child]),'报告功能')).toBeUndefined();
+  const ok=simpleRequestedAmendment(run,'选择排序')!;
+  expect(()=>prepareRequestedAmendment(run,'选择排序',{...ok,operations:[...ok.operations,
+    {kind:'update',nodeId:'integrate',patch:{description:'另外做一件事'}}]})).toThrow('请求以外');
+  const op=ok.operations[0]!; if(op.kind!=='add')throw Error('unexpected fixture');
+  expect(()=>prepareRequestedAmendment(run,'选择排序',{...ok,operations:[{...op,node:{...op.node,
+    deliverables:[{path:'src/sort.py',kind:'remove'}]}}]})).toThrow('删除');
+});
