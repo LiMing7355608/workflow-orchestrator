@@ -269,6 +269,7 @@ export interface DispatchPreview {
 
 export interface WorkflowRunDetail extends WorkflowRunSummary {
   graphVersion?:number;
+  nodeTokens?:Record<string,string>;
   supervisorEnabled?: boolean;
   supervisorAwaitingConfirmation?: boolean;
   modelGrants?: import('./agent').ModelGrants;
@@ -276,7 +277,7 @@ export interface WorkflowRunDetail extends WorkflowRunSummary {
   sourceMeetingId?: string;
   sourceMeetingIds?: string[];
   dispatchQueue?: DispatchPreview;
-  pendingApprovals?: {id:string;nodeId:string;requestedAt:string;verifiedInputs?:{nodeId:string;commit:string}[];handedOffTo?:string}[];
+  pendingApprovals?: {id:string;nodeId:string;reworkOnly?:boolean;requestedAt:string;verifiedInputs?:{nodeId:string;commit:string}[];handedOffTo?:string}[];
   iteration?: { parentRunId: string; baseCommit: string; generation: number };
   coordinator?: { agentId: string; agentLabel: string; agentLogo?: string; model?: string };
   nodes: WorkflowNode[];
