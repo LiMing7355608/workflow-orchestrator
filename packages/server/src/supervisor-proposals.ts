@@ -16,6 +16,7 @@ export class PendingSupervisorAmendments {
     // Model-authored file grants must be visibly bounded repository-relative
     // file paths; a generic "accept" cannot grant unrestricted/absolute globs.
     for (const op of command.operations) {
+      if(op.kind==='remove')return;
       const target=op.kind==='add'?op.node:op.patch;
       if (target.files?.some(path=>(!isWorkspaceFilePath(path)||/[!~{}()\[\]]/.test(path)))) return;
       if (op.kind==='add' && op.node.type==='implement' && !op.node.files.length) return;

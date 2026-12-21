@@ -26,6 +26,7 @@ export function prepareRequestedAmendment(run:RunFacts,title:string,command:Comm
   const adds=command.operations.filter(op=>op.kind==='add'),add=adds[0]?.node;
   if(adds.length!==1||!add||add.type!=='implement'||!same(add.title,title))throw new Error('提案未准确对应单个新增实施节点「'+title+'」。');
   if(add.deliverables?.some(d=>d.kind==='remove'))throw new Error('本次仅要求新增任务，不能附带删除交付文件。');
+  if(command.operations.some(op=>op.kind==='remove'))throw new Error('新增请求不能附带删除节点。');
   const updates:Amend['operations']=[];
   for(const op of command.operations)if(op.kind==='update'){
     const old=run.nodes[op.nodeId],deps=op.patch.dependsOn;

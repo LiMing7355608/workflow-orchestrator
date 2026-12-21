@@ -2,7 +2,7 @@ import { createOpenCodePmRunner, restrictedOpenCode } from './opencode-pm.js';
 import {pinnedSupervisorProviders,supervisorService} from './supervisor-provider-pin.js';
 import { PendingSupervisorAmendments } from './supervisor-proposals.js';
 import { explicitAddTitle, prepareRequestedAmendment, simpleRequestedAmendment } from './supervisor-requested-add.js';
-import { previewSupervisorAmendment, supervisorCommands, supervisorEnvelope, supervisorView, SupervisorConflict } from './supervisor-commands.js';
+import { impactToken, previewControlImpact, resetPreviewSchema, previewSupervisorAmendment, supervisorCommands, supervisorEnvelope, supervisorView, SupervisorConflict } from './supervisor-commands.js';
 import { buildSupervisorContext, createSupervisorHttpInvoker, createSupervisorOpenCodeInvoker, runSupervisorTurn, supervisorTrigger, SupervisorTriggerQueue, type SupervisorTrigger } from './supervisor-turn.js';
 import { AttemptChannels, registerAttemptRoutes } from './attempt-channel.js';
 import { deliveryLibrary, publishedForRun } from './delivery-library.js';
@@ -60,7 +60,7 @@ import {
   newSupervisorFacts, archivedSupervisorNode, runSettlementEvent,
   nodeInFlightKey,
   runNode,
-  reworkTarget,
+  planMinimalRework, nodeControlVersion,
   reduce,
   type AdvanceDeps,
   type AgentProfile,
@@ -170,6 +170,11 @@ export interface AppContext {
 const approvalBodySchema = z.object({
   expectedApprovalId: z.string().min(1).max(1024),
   decision: z.enum(['approve', 'reject', 'handoff']),
+  targetNodeIds: resetPreviewSchema.shape.nodeIds.optional(),
+  scope: resetPreviewSchema.shape.scope.optional(),
+  expectedGraphVersion:resetPreviewSchema.shape.expectedGraphVersion.optional(),
+  requestReReview:z.boolean().optional(),
+  previewToken:z.string().regex(/^[a-f0-9]{64}$/).optional(),
   /**
    * 审批人。这里没有默认值：身份的真实来源是 `X-Actor` 请求头，
    * body 只是兼容手工调用（curl、e2e）时的兜底，两边都没有才算 anonymous。
@@ -3258,7 +3263,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           deriveRunDetailWithIds(parent, runEvents(parent.id), resolveAgent).status !== 'completed') {
         return reply.code(409).send({ message: '只能从已完成且有 Git 集成交付的项目版本发起迭代。' });
       }
-      Object.assign(input, { workspaceRoot: parent.workspaceRoot, reviewPlan: true, requireDeliverables: true,
+      if(parent.supervisor && (parent.supervisor.pmService || parent.supervisor.reviewService)){
+        const pinned=pinnedSupervisorProviders(parent,modelProviders);
+        if(parent.supervisor.pmService && (!parent.plannerAgentId||!pinned.get(parent.plannerAgentId)) ||
+           parent.supervisor.reviewService && (!parent.reviewAgentId||!pinned.get(parent.reviewAgentId)))
+          return reply.code(409).send({error:'iteration_provider_changed',message:'上一版使用的模型服务已变化，不能自动继承。'});
+      }
+      Object.assign(input, { workspaceRoot: parent.workspaceRoot, supervisorEnabled:input.supervisorEnabled??Boolean(parent.supervisor), reviewPlan: true, requireDeliverables: true,
         plannerAgentId: parent.plannerAgentId, implementAgentId: parent.implementAgentId, reviewAgentId: parent.reviewAgentId,
         roleModels: parent.roleModels, roleReasoning: parent.roleReasoning, modelGrants: parent.modelGrants, concurrency: parent.concurrency,
         artifactGate: parent.artifactGate, artifactExpectation: parent.artifactExpectation, acceptanceCases: parent.acceptanceCases });
@@ -4250,6 +4261,18 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return {...supervisorView(run),pendingAmendment:pendingAmendments.current(run),adapterStatus:!run.supervisor?'disabled':profile && (profile.transport==='http-model'||openCodePm && profile.openCode)?'ready':'degraded',
       ...(run.supervisor&&!(profile?.transport==='http-model'||openCodePm && profile?.openCode)&&{degradedReason:'所选 PM 接入不可用、服务地址已变，或不能强制执行只读权限。程序继续执行已确认的计划。'})};
   });
+  app.post<{Params:{id:string}}>('/api/runs/:id/supervisor/reset-preview',async(req,reply)=>{
+    const input=resetPreviewSchema.safeParse(req.body);
+    if(!input.success)return reply.code(400).send({error:'invalid_preview',message:'请选择节点和预览范围。'});
+    const run=Object.hasOwn(store.snapshot.runs,req.params.id)?store.snapshot.runs[req.params.id]:undefined;
+    if(!run)return reply.code(404).send({error:'run_not_found'});
+    if(nodeControlVersion(run)!==input.data.expectedGraphVersion)return reply.code(409).send({error:'graph_version_conflict',message:'图版本已变化，请重新预览。'});
+    if(input.data.nodeIds.some(n=>!Object.hasOwn(run.nodes,n)))return reply.code(404).send({error:'unknown_node'});
+    reply.header('Cache-Control','no-store');
+    const busy=(id:string,n:string)=>nodeInFlight.has(nodeInFlightKey(id,n));
+    return {...previewControlImpact(run,input.data.nodeIds,input.data.scope,busy),graphVersion:nodeControlVersion(run),
+      previewToken:impactToken(run,input.data.nodeIds,input.data.scope,busy,store)};
+  });
   app.post<{Params:{id:string}}>('/api/runs/:id/supervisor/commands',async(req,reply)=>{
     const input=supervisorEnvelope.safeParse(req.body);
     if(!input.success)return reply.code(400).send({error:'invalid_command',message:'命令格式无效。',issues:input.error.issues});
@@ -4741,6 +4764,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     '/api/runs/:id/nodes/:nodeId/approval',
     async (request, reply) => {
       const { id: runId, nodeId } = request.params;
+      const release=await acquireAmendSlot(runId);
+      try {
       const run = store.snapshot.runs[runId];
       if (!run) {
         return reply.code(404).send({ error: 'run_not_found' });
@@ -4766,9 +4791,21 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return reply.code(409).send({ error: 'approval_request_changed', message: '审批轮次已变化。本次操作未提交，请核对新审批单。' });
       }
       const { decision, reason } = body.data;
+      const rework=decision==='reject' && body.data.targetNodeIds
+        ? {nodeIds:body.data.targetNodeIds,scope:body.data.scope??'self' as const,requestReReview:body.data.requestReReview??true}:undefined;
+      if(decision==='reject'){
+        if(!rework||!reason?.trim()||reason.length>2000)return reply.code(422).send({error:'rework_selection_required',message:'请输入驳回理由，并选择需要返工的上游实施任务。'});
+        if(nodeControlVersion(run)!==body.data.expectedGraphVersion)return reply.code(409).send({error:'graph_version_conflict',message:'任务图已变化，请重新预览返工范围。'});
+        if(body.data.previewToken && body.data.previewToken!==impactToken(run,rework.nodeIds,rework.scope,(id,n)=>nodeInFlight.has(nodeInFlightKey(id,n)),store))
+          return reply.code(409).send({error:'preview_changed',message:'节点执行、审批或证据已变化，请重新预览。'});
+        const plan=planMinimalRework(run,nodeId,rework.nodeIds,rework.scope);
+        if(!plan)return reply.code(422).send({error:'invalid_rework_targets',message:'返工目标必须是本次审批对应的当前上游实施任务。'});
+        if(plan.active.length||[...plan.reset,...plan.revalidate].some(n=>nodeInFlight.has(nodeInFlightKey(runId,n))))
+          return reply.code(409).send({error:'rework_running',message:'请先停止受影响的执行任务，再确认返工。'});
+      }
       const blocked = upstreamGateBlock(run,node);
       if(decision==='approve' && blocked)return reply.code(409).send({error:'upstream_not_verified',message:blocked});
-      if (decision !== 'reject' && record.verifiedInputs?.some(({ nodeId: id, commit }) =>
+      if (record.verifiedInputs?.some(({ nodeId: id, commit }) =>
         run.nodes[id]?.publishedCommit !== commit || !run.nodes[id]?.finishedAt || run.nodes[id]?.failureReason)) {
         return reply.code(409).send({ error: 'approval_input_changed', message: '审批所对应的产物版本已变化，请重置审批节点并核对新版本。' });
       }
@@ -4793,7 +4830,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           decision,
           actor,
           reason,
-          resetNodeId: decision === 'reject' ? reworkTarget(run, node)?.id : undefined,
+          ...(rework&&{rework,expectedGraphVersion:body.data.expectedGraphVersion}),
           nextRecord: decision === 'handoff' ? {
             id: `ap-${randomUUID()}`,
             runId,
@@ -4808,8 +4845,11 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         deciding.delete(record.id);
       }
 
+      if(decision==='reject'&&!store.snapshot.approvals.some(a=>a.id===record.id&&a.status==='rejected'))
+        return reply.code(409).send({error:'approval_changed',message:'审批或目标状态变化，未应用返工。'});
       void advance(runId);
       return deriveRunDetailWithIds(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent);
+      } finally {release();}
     },
   );
 
