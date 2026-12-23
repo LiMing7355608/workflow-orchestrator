@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -75,6 +75,41 @@ afterEach(async () => {
 });
 
 describe('GitWorktreeWorkspace.merge（真实 git）', () => {
+  it('拒绝发布已提交的越界锁文件，修正后发布声明路径', async () => {
+    const { root, workspace } = await createRepo();
+    const runId = 'run-publish-scope';
+    const dir = await workspace.prepare(runId, 'web', []);
+    await mkdir(join(dir, 'src', 'nested'), { recursive: true });
+    await writeFile(join(dir, 'src', 'nested', 'page.ts'), 'export {};');
+    await writeFile(join(dir, 'proof.txt'), 'proof');
+    await writeFile(join(dir, 'pnpm-lock.yaml'), 'unowned lockfile');
+    await git(dir, ['add', '--all']);
+    await git(dir, ['commit', '-m', 'agent commit']);
+    const scope = { files: ['src/**/*.ts'], deliverables: ['proof.txt'] };
+    const beforePublish = vi.fn();
+    await expect(workspace.publish(runId, 'web', beforePublish, scope))
+      .rejects.toThrow('节点改动超出声明的文件范围：pnpm-lock.yaml');
+    expect(beforePublish).not.toHaveBeenCalled();
+    const ref = 'refs/orchestrator/published/' + runId + '/web/commit';
+    await expect(git(root, ['rev-parse', '--verify', ref])).rejects.toThrow();
+    await rm(join(dir, 'pnpm-lock.yaml'));
+    await expect(workspace.publish(runId, 'web', beforePublish, scope)).resolves.toMatch(/^[a-f0-9]+$/);
+    expect(beforePublish).toHaveBeenCalledOnce();
+  }, 20_000);
+
+  it('指出下游无法汇合的上游节点和 add/add 冲突文件', async () => {
+    const { workspace, worktreeRoot } = await createRepo();
+    const runId = 'run-lockfile-conflict';
+    for (const id of ['web', 'api']) {
+      const dir = await workspace.prepare(runId, id, []);
+      await writeFile(join(dir, 'pnpm-lock.yaml'), id);
+      await workspace.publish(runId, id);
+    }
+    await expect(workspace.prepare(runId, 'e2e', ['web', 'api']))
+      .rejects.toThrow('无法将上游节点「api」与「web」汇合：Git 合并冲突文件：pnpm-lock.yaml');
+    expect(existsSync(join(worktreeRoot, runId, 'e2e'))).toBe(false);
+  }, 20_000);
+
   it('下游读取已发布的实现，审查 diff 与合并保留 Agent 自己提交的文件', async () => {
     const { root, workspace, worktreeRoot } = await createRepo();
     const runId = 'run-with-dependencies';
