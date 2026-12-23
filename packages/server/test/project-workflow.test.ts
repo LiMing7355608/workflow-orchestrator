@@ -766,6 +766,8 @@ describe('项目级运行与规格访谈', () => {
         return { ok: false, exitCode: null, output: '', timedOut: true };
       }
       expect(await readFile(page, 'utf8')).toBe('离线公告原型');
+      expect(await readFile(join(request.cwd, 'local.db'), 'utf8')).toBe('临时数据');
+      await rm(join(request.cwd, 'local.db'));
       await writeFile(join(request.cwd, 'TEST.md'), '检查离线打开');
       return { ok: true, exitCode: 0, output: '已完成' };
     } };

@@ -73,7 +73,7 @@ const HANDWRITTEN_DAG = {
       title: '实现 A',
       description: '按目标实现',
       dependsOn: [],
-      files: ['src/a/**'],
+      files: ['src/impl-a.md'],
       agentId: 'claude',
       maxAttempts: 3,
     },

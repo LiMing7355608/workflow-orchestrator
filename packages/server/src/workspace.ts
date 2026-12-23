@@ -61,6 +61,7 @@ interface GitResult {
   ok: boolean;
   stdout: string;
   stderr: string;
+  exitCode?: number;
 }
 
 /**
@@ -197,11 +198,12 @@ export class GitWorktreeWorkspace implements WorkspacePort {
       });
       return { ok: true, stdout, stderr };
     } catch (error) {
-      const failure = error as { stdout?: string; stderr?: string; message?: string };
+      const failure = error as { stdout?: string; stderr?: string; message?: string; code?: number };
       return {
         ok: false,
         stdout: failure.stdout ?? '',
         stderr: failure.stderr ?? failure.message ?? '',
+        exitCode: typeof failure.code === 'number' ? failure.code : undefined,
       };
     }
   }
@@ -223,6 +225,18 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     );
     if (modern.ok) {
       return modern.stdout.trim();
+    }
+    if (modern.exitCode === 1) {
+      const paths = modern.stdout.split(/\r?\n/).flatMap(line => {
+        const match = /^\d{6} [a-f0-9]+ [123]\t(.+)$/.exec(line);
+        return match ? [match[1]!] : [];
+      });
+      throw new Error(paths.length
+        ? 'Git 合并冲突文件：' + [...new Set(paths)].join('、')
+        : modern.stdout.trim() || modern.stderr.trim() || 'Git 合并冲突');
+    }
+    if (modern.exitCode !== 129 && !/unknown (?:option|rev)/i.test(modern.stderr)) {
+      throw new Error(modern.stderr.trim() || 'git merge-tree 失败');
     }
 
     // 两边的共同祖先：`read-tree -m` 的第一个参数是合并基，不是任意基线
@@ -246,6 +260,14 @@ export class GitWorktreeWorkspace implements WorkspacePort {
         throw new Error(
           `汇集上游产物时发生冲突：${read.stderr.trim() || read.stdout.trim() || 'read-tree 失败'}`,
         );
+      }
+      const unmerged = await this.gitRun(['ls-files', '--unmerged', '-z'], this.repoRoot, 120_000, env);
+      if (!unmerged.ok) {
+        throw new Error(unmerged.stderr.trim() || '读取未合并文件失败');
+      }
+      if (unmerged.stdout) {
+        const paths = unmerged.stdout.split('\0').filter(Boolean).map(entry => entry.slice(entry.indexOf('\t') + 1));
+        throw new Error('Git 合并冲突文件：' + [...new Set(paths)].join('、'));
       }
       const written = await this.gitRun(['write-tree'], this.repoRoot, 120_000, env);
       if (!written.ok) {
@@ -328,6 +350,7 @@ export class GitWorktreeWorkspace implements WorkspacePort {
 
   private async dependencyBase(runId: string, upstreamIds: string[], expected?: Readonly<Record<string, string>>): Promise<string> {
     let base = await this.runBase(runId);
+    const included: string[] = [];
     for (const id of upstreamIds) {
       const upstream = await this.inputCommit(runId, id, expected);
       if ((await this.gitRun(['merge-base', '--is-ancestor', upstream, base], this.repoRoot)).ok) {
@@ -335,12 +358,20 @@ export class GitWorktreeWorkspace implements WorkspacePort {
       }
       if ((await this.gitRun(['merge-base', '--is-ancestor', base, upstream], this.repoRoot)).ok) {
         base = upstream;
+        included.push(id);
         continue;
       }
-      const tree = await this.mergedTree(base, upstream);
+      let tree: string;
+      try {
+        tree = await this.mergedTree(base, upstream);
+      } catch (error) {
+        const source = included.length ? included.join('、') : '运行基线';
+        throw new Error('无法将上游节点「' + id + '」与「' + source + '」汇合：' + errorText(error));
+      }
       base = await this.gitValue([
         'commit-tree', tree, '-p', base, '-p', upstream, '-m', `汇集节点 ${id} 的上游产物`,
       ]);
+      included.push(id);
     }
     return base;
   }
@@ -517,7 +548,11 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     return this.resumePublished(runId, nodeId, plan.commit);
   }
 
-  async publish(runId: string, nodeId: string, beforePublish?: (plan: PublicationPlan) => Promise<void>): Promise<string> {
+  async publish(
+    runId: string, nodeId: string,
+    beforePublish?: (plan: PublicationPlan) => Promise<void>,
+    scope?: { files: readonly string[]; deliverables: readonly string[] },
+  ): Promise<string> {
     const dir = this.dirOf(runId, nodeId);
     const branch = await this.gitValue(['symbolic-ref', '--short', 'HEAD'], dir);
     if (branch !== this.branchOf(runId, nodeId)) {
@@ -529,8 +564,30 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     }
     const head = await this.gitValue(['rev-parse', 'HEAD'], dir);
     const ref = this.publishedRef(runId, nodeId);
+    const base = beforePublish || scope ? await this.commitAt(this.baseRef(runId, nodeId)) : undefined;
+    if (scope) {
+      if (!base) throw new Error('缺少节点发布基线，无法核对写入范围。');
+      const exclusions = scope.files.map(raw => raw.trim().replace(/\\/g, '/').replace(/^(?:\.\/)+/, ''))
+        .filter(path => path && !path.startsWith('/') && !path.startsWith('!') && !path.split('/').includes('..'));
+      const pathspecs = exclusions.flatMap(path => [
+        ':(top,exclude,literal)' + path,
+        ...(/[*?\[]/.test(path) ? [':(top,exclude,glob)' + path] : []),
+      ]);
+      // Treat renames as a removal and an addition, so both paths are checked.
+      const changed = await this.gitRun(
+        ['diff', '--name-only', '--no-renames', '-z', base, head, '--', ...pathspecs], dir,
+      );
+      if (!changed.ok) {
+        throw new Error(changed.stderr.trim() || '核对节点写入范围失败');
+      }
+      const deliverables = new Set(scope.deliverables);
+      const outside = changed.stdout.split('\0').filter(path => path && !deliverables.has(path));
+      if (outside.length) {
+        const paths = outside.slice(0, 12).join('、') + (outside.length > 12 ? ' 等共 ' + outside.length + ' 项' : '');
+        throw new Error('节点改动超出声明的文件范围：' + paths + '。请核对任务范围或在节点工作区修正后重新执行。');
+      }
+    }
     if (beforePublish) {
-      const base = await this.commitAt(this.baseRef(runId, nodeId));
       if (!base) throw new Error('缺少节点发布基线，已保留现场。');
       const previous = await this.commitAt(ref) ?? null;
       await beforePublish({ base, previous, commit: head });
