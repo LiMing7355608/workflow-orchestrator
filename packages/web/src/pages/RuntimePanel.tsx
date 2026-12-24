@@ -11,6 +11,7 @@ import { startRunIteration } from '../lib/api';
 import type { RepairDraft } from '../lib/app-runtime';
 import { useLiveSnapshot } from '../lib/use-live-snapshot';
 import { useLiveRefresh } from '../lib/use-api';
+import { DeliveryActionsCard } from './DeliveryActionsCard';
 
 const phases: Record<RuntimeState, [string, BadgeTone]> = {
   idle: ['待启动', 'neutral'], starting: ['启动中', 'blue'], running: ['运行中', 'green'],
@@ -264,6 +265,7 @@ export function RuntimePanel({ runId, title, canRepair }: { runId: string; title
 
   if (loading) return <Notice tone="loading">正在核对集成版本和本机环境…</Notice>;
   if (!plan) return <section className="app-runtime" aria-label="应用运行环境">
+    {!stale && <DeliveryActionsCard runId={runId} />}
     <Notice tone="warning">
       {!stale && data && 'message' in data ? data.message : '暂时无法核对本机状态。已启动的应用可能仍在后台。'}
       {stale && snapshot && <> 操作已暂停，仅显示{lastSuccessAt ? logTime.format(lastSuccessAt) : '上次'}核对的日志。</>}
@@ -279,6 +281,7 @@ export function RuntimePanel({ runId, title, canRepair }: { runId: string; title
   const starting = plan.state === 'starting' || busy === 'start' || busy === 'restart';
   const [status, tone] = phases[plan.state];
   return <section className="app-runtime" aria-label="应用运行环境" data-app-state={plan.state}>
+    <DeliveryActionsCard runId={runId} />
     <Card className="app-runtime-card">
       <header className="app-runtime-head">
         <div>

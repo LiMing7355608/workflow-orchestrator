@@ -435,18 +435,35 @@ ipcMain.handle('orchestrator:openAppPreview', async (event, runId: unknown, sess
   verifyPreferenceCaller(event);
   if (typeof runId !== 'string' || !/^[-_a-zA-Z0-9]{1,128}$/.test(runId) ||
       typeof sessionId !== 'string' || !/^[-_a-zA-Z0-9]{1,128}$/.test(sessionId)) return false;
-  try {
-    const response = await fetch(rendererOrigin + '/api/runs/' + encodeURIComponent(runId) + '/app-runtime',
-      { redirect: 'error', signal: AbortSignal.timeout(4000) });
-    if (!response.ok) return false;
-    const data = await response.json() as { runId?: unknown; state?: unknown; sessionId?: unknown; url?: unknown };
-    if (data.runId !== runId || data.sessionId !== sessionId || data.state !== 'running' ||
-        typeof data.url !== 'string') return false;
-    const url = new URL(data.url);
+  const openLoopback = async (candidate: unknown) => {
+    if (typeof candidate !== 'string') return false;
+    const url = new URL(candidate);
     if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port ||
         url.origin === rendererOrigin || url.username || url.password) return false;
     await shell.openExternal(url.href);
     return true;
+  };
+  try {
+    const response = await fetch(rendererOrigin + '/api/runs/' + encodeURIComponent(runId) + '/app-runtime',
+      { redirect: 'error', signal: AbortSignal.timeout(4000) });
+    if (response.ok) {
+      const data = await response.json() as { runId?: unknown; state?: unknown; sessionId?: unknown; url?: unknown };
+      if (data.runId === runId && data.sessionId === sessionId && data.state === 'running') {
+        return await openLoopback(data.url);
+      }
+    }
+    const actionsResponse = await fetch(rendererOrigin + '/api/runs/' + encodeURIComponent(runId) + '/delivery-actions',
+      { redirect: 'error', signal: AbortSignal.timeout(4000) });
+    if (actionsResponse.ok) {
+      const actions = await actionsResponse.json() as {
+        runId?: unknown;
+        terminal?: { state?: unknown; sessionId?: unknown; url?: unknown };
+      };
+      if (actions.runId === runId && actions.terminal?.sessionId === sessionId && actions.terminal?.state === 'running') {
+        return await openLoopback(actions.terminal.url);
+      }
+    }
+    return false;
   } catch { return false; }
 });
 
