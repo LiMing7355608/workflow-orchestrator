@@ -198,7 +198,7 @@ T2、T3、T4 各写自己的文件和测试，共用契约只由一人维护。�
 
 1. **先检查本机环境**：选中已经集成的交付版本，核对项目类型、探测到的运行工具与版本，以及拟执行的步骤。缺工具、版本不适配或结构不受支持时，先看阻塞原因，不会直接开跑。
 2. **交付脚本一键终端预览**：每次集成交付都会自动生成 macOS（`START-MAC.command`）与 Windows（`START-WINDOWS.cmd`）两个平台启动脚本，覆盖静态网页、Vite、Node Web、FastAPI 及前后端组合。在「交付脚本运行与桌面端打包」卡片点击「运行预览」，会直接唤起本机系统终端运行对应平台脚本并自动建立本地代理，服务就绪后直接在 Web 界面内嵌预览，可随时停止或用浏览器打开。
-3. **npm 一键打包桌面端程序**：在同卡片点击「npm 一键打包桌面端」，若交付项目自带桌面打包 npm 脚本（如 `desktop:make` / `electron:build`）将直接执行项目脚本；若是普通静态、Vite、Node 或前后端交付，则自动通过 npm 与内置轻量 Electron 桌面壳打包为当前系统可双击运行的独立桌面程序（macOS `.app` 及 `.zip` / Windows 可执行目录），输出至 `workflow-output/<项目名>/桌面安装包/` 并支持一键打开目录或启动成品。Windows 打包得到可用 EXE 后，优先使用同目录的 `启动最新版.cmd`。再次打包成功会切换这个入口，已经运行的旧版不受影响。请保留版本目录。路径不兼容或存在同名用户脚本时保留原文件并在打包日志提示。
+3. **npm 一键打包桌面端程序**：在同卡片点击「npm 一键打包桌面端」，若交付项目自带桌面打包 npm 脚本（如 `desktop:make` / `electron:build`）将直接执行项目脚本；若是普通静态、Vite、Node 或前后端交付，则自动通过 npm 与内置轻量 Electron 桌面壳打包为当前系统可双击运行的独立桌面程序（macOS `.app` 及 `.zip` / Windows 可执行目录），输出至 `workflow-output/<项目名>/桌面安装包/` 并支持一键打开目录或启动成品。Windows 打包得到可用 EXE 后，优先使用同目录的 `启动最新版.cmd`。再次打包前请先退出旧程序。打包成功后覆盖管理目录 desktop-current，只保留当前版。不要把个人数据放入这个目录。路径不兼容或存在同名用户脚本时保留原文件并在打包日志提示。
 
 ### 通过 PM 调度运行
 
@@ -339,7 +339,7 @@ pnpm test
 
 在完成依赖安装与 `pnpm build` 后，运行 `pnpm desktop` 启动桌面开发版。实际打包请使用 **Node.js 22.12+**（建议 Node 24，[所用打包器有独立要求](https://github.com/electron/packager/blob/v20.3.0/package.json)）；运行 `pnpm desktop:make` 在 `apps/desktop/out/` 生成当前系统的本地包，首次可能需要联网下载 Electron。
 
-Windows 更新安装目录前先退出应用。[同步脚本](scripts/sync-desktop.ps1)要求目标是仓库外的 `WorkflowOrchestrator-win32-x64` 目录；该脚本会保留旧包备份；如果只想要单份安装包，不要直接使用它。
+Windows 更新安装目录前先退出应用。[同步脚本](scripts/sync-desktop.ps1)要求目标是仓库外的 `WorkflowOrchestrator-win32-x64` 目录；脚本核验新包后原位替换，成功后只保留当前安装版。
 
 macOS 请用目标架构的 Node.js。遇到依赖通过 SSH 下载却没有 GitHub SSH 密钥时，可为这一次安装改用 HTTPS：
 

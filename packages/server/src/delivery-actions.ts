@@ -1,4 +1,4 @@
-import { updateLauncher } from './delivery-launcher.js';
+import { publishDesktop, updateLauncher } from './delivery-launcher.js';
 import { execFile, spawn } from 'node:child_process';
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
 import { connect as netConnect } from 'node:net';
@@ -763,7 +763,7 @@ class PackageJob {
     runner: typeof packageDeliveryDesktopApp;
   }) {
     try {
-      const result = await options.runner({
+      const built = await options.runner({
         deliveryDir: options.deliveryDir,
         outputBaseDir: options.outputBaseDir,
         title: options.title,
@@ -771,6 +771,9 @@ class PackageJob {
         signal: this.controller.signal,
         onLog: (source, line) => this.pushLog(source, line),
       });
+      this.controller.signal.throwIfAborted();
+      const result = options.runner === packageDeliveryDesktopApp
+        ? await publishDesktop(options.outputBaseDir,built) : built;
       if (isWin && result.artifactKind === 'exe' && !this.controller.signal.aborted) {
         try {
           this.status.launcherPath = await updateLauncher(options.outputBaseDir,result.artifactPath);

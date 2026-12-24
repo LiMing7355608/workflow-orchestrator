@@ -410,7 +410,7 @@ export function DeliveryActionsCard({
         <div className="delivery-package-result" data-delivery-package-result="">
           <div>
             <strong>桌面端程序已打包完成</strong>
-            {packager.launcherPath && <p>固定启动入口 · <code>{packager.launcherPath}</code> · 下次双击使用本次构建，历史版本保留。</p>}
+            {packager.launcherPath && <p>固定启动入口 · <code>{packager.launcherPath}</code> · 已覆盖更新，下次双击启动当前版。</p>}
             <p>
               成品路径：<code>{packager.artifactPath}</code>
               {packager.zipPath && (
