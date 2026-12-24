@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, cp, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { connect as netConnect } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -297,6 +298,118 @@ async function exists(path: string) {
   return Boolean(await lstat(path).catch(() => undefined));
 }
 
+async function isProxyReachable(proxyUrl: string): Promise<boolean> {
+  let parsed: URL;
+  try {
+    parsed = new URL(proxyUrl);
+  } catch {
+    return false;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1' && host !== '[::1]') {
+    return true;
+  }
+  const port = Number(parsed.port || (parsed.protocol === 'https:' ? 443 : 80));
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) return false;
+  return new Promise<boolean>((resolveReachable) => {
+    const socket = netConnect({ host: host === 'localhost' ? '127.0.0.1' : host.replace(/^\[|\]$/g, ''), port });
+    const done = (ok: boolean) => {
+      socket.destroy();
+      resolveReachable(ok);
+    };
+    socket.setTimeout(700, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+}
+
+async function readMacSystemProxy(): Promise<string | undefined> {
+  if (!isMac) return undefined;
+  try {
+    const { stdout } = await execFileAsync('scutil', ['--proxy'], { timeout: 2000 });
+    const readVal = (key: string) => new RegExp(`^\\s*${key}\\s*:\\s*([^\\r\\n]+)$`, 'm').exec(stdout)?.[1]?.trim();
+    if (readVal('HTTPSEnable') === '1') {
+      const host = readVal('HTTPSProxy');
+      const port = readVal('HTTPSPort');
+      if (host && port) return `http://${host}:${port}`;
+    }
+    if (readVal('HTTPEnable') === '1') {
+      const host = readVal('HTTPProxy');
+      const port = readVal('HTTPPort');
+      if (host && port) return `http://${host}:${port}`;
+    }
+  } catch {
+    // scutil unavailable
+  }
+  return undefined;
+}
+
+export async function resolveNpmNetworkEnv(options: {
+  env?: NodeJS.ProcessEnv;
+  npmrcText?: string;
+  systemProxy?: string;
+  probeProxy?: (url: string) => Promise<boolean>;
+} = {}): Promise<Record<string, string>> {
+  const env = options.env ?? process.env;
+  const probe = options.probeProxy ?? isProxyReachable;
+  const npmrc =
+    options.npmrcText !== undefined
+      ? options.npmrcText
+      : await readFile(join(homedir(), '.npmrc'), 'utf8').catch(() => '');
+
+  const candidates = [
+    env.HTTPS_PROXY,
+    env.https_proxy,
+    env.HTTP_PROXY,
+    env.http_proxy,
+    options.systemProxy !== undefined ? options.systemProxy : await readMacSystemProxy(),
+  ]
+    .map((v) => v?.trim())
+    .filter((v): v is string => Boolean(v));
+
+  let activeProxy: string | undefined;
+  for (const cand of [...new Set(candidates)]) {
+    if (await probe(cand)) {
+      activeProxy = cand;
+      break;
+    }
+  }
+
+  const overrides: Record<string, string> = {
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'url.https://github.com/.insteadOf',
+    GIT_CONFIG_VALUE_0: 'git@github.com:',
+  };
+
+  if (activeProxy) {
+    overrides.HTTP_PROXY = activeProxy;
+    overrides.HTTPS_PROXY = activeProxy;
+    overrides.http_proxy = activeProxy;
+    overrides.https_proxy = activeProxy;
+    overrides.npm_config_proxy = activeProxy;
+    overrides.npm_config_https_proxy = activeProxy;
+    return overrides;
+  }
+
+  // If user's ~/.npmrc points to an unreachable local loopback proxy, clear it so npm falls back to direct connection.
+  const npmrcProxies = [...npmrc.matchAll(/^\s*(?:https?-)?proxy\s*=\s*["']?([^"'\r\n#]+)["']?/gim)]
+    .map((m) => m[1]?.trim())
+    .filter((v): v is string => Boolean(v));
+  for (const configured of npmrcProxies) {
+    if (!(await probe(configured))) {
+      overrides.npm_config_proxy = '';
+      overrides.npm_config_https_proxy = '';
+      overrides.HTTP_PROXY = '';
+      overrides.HTTPS_PROXY = '';
+      overrides.http_proxy = '';
+      overrides.https_proxy = '';
+      break;
+    }
+  }
+
+  return overrides;
+}
+
 async function findExistingPackagerTools(): Promise<{ packagerDir: string; electronVersion: string } | undefined> {
   const candidates: string[] = [];
   if (process.env.ORCHESTRATOR_PACKAGER_TOOLS_DIR?.trim()) {
@@ -318,8 +431,10 @@ async function findExistingPackagerTools(): Promise<{ packagerDir: string; elect
     if (!(await exists(pkgPath))) continue;
     try {
       const req = createRequire(pkgPath);
-      req.resolve('@electron/packager/package.json');
-      const electronPkg = req.resolve('electron/package.json');
+      // Resolve main entries instead of ./package.json because @electron/packager v20+ restricts exports.
+      req.resolve('@electron/packager');
+      const electronEntry = req.resolve('electron');
+      const electronPkg = join(dirname(electronEntry), 'package.json');
       const info = await readJsonFile(electronPkg);
       const version = typeof info?.version === 'string' ? info.version : '';
       if (version) return { packagerDir: dir, electronVersion: version };
@@ -373,7 +488,7 @@ async function ensurePackagerTools(
     command: node,
     args: [npmCli, 'install', '--no-audit', '--no-fund'],
     cwd: cacheDir,
-    env,
+    env: { ...env, ELECTRON_SKIP_BINARY_DOWNLOAD: '1' },
     label: 'npm install',
     signal,
     timeoutMs: 480_000,
@@ -648,8 +763,10 @@ export async function packageDeliveryDesktopApp(options: PackageDeliveryOptions)
   }
 
   const { node, npmCli, binDirs } = await resolveNodeAndNpm();
+  const networkEnv = await resolveNpmNetworkEnv();
   const baseEnv: NodeJS.ProcessEnv = {
     ...process.env,
+    ...networkEnv,
     PATH: [...binDirs, process.env.PATH ?? ''].filter(Boolean).join(delimiter),
     CI: 'true',
     NO_COLOR: '1',
