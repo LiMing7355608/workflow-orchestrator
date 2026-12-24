@@ -1103,6 +1103,10 @@ async function executeNode(
               await deps.emit({ type: 'node.publication.prepared', runId, nodeId: node.id, at: deps.now(),
                 intent: { ...plan, fingerprint, attempt: node.attempts } });
               checkActive();
+            } : undefined,
+            node.files?.length ? {
+              files: node.files,
+              deliverables: (node.deliverables ?? []).map(item => item.path),
             } : undefined)) || undefined;
           if (!stillRunning(startedAt)) return;
           if (publishedCommit && fingerprint) {

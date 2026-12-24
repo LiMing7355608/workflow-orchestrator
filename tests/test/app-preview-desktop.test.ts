@@ -169,7 +169,6 @@ it.skipIf(!installed)('实装窗口：选记录、确认、签到交互、重启
       await wait(`document.querySelector('[data-assignment-slot="I2"]')?.textContent.includes("qa-alt") &&
         document.querySelector('[data-assignment-slot="R1"]')?.textContent.includes("qa-review")`);
       await call('Page.navigate', { url: base + '/new' });
-      await click('[aria-label="模型分配方式"] button:last-child');
       await wait(`!!document.querySelector('[data-model-grant-editor]')`);
 
       expect(driver.errors).toEqual([]);
