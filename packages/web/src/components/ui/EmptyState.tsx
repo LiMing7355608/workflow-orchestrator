@@ -5,7 +5,7 @@ import { cn } from '../../lib/cn';
 interface EmptyStateProps {
   icon: LucideIcon;
   title: string;
-  description: string;
+  description?: string;
   action?: ReactNode;
   className?: string;
 }
@@ -28,9 +28,9 @@ export function EmptyState({
         <Icon className="h-5 w-5" strokeWidth={1.6} />
       </div>
       <h3 className="mt-3 text-[14px] font-medium text-ink">{title}</h3>
-      <p className="mt-1 max-w-[380px] text-[12px] leading-5 text-muted">
+      {description && <p className="mt-1 max-w-[380px] text-[12px] leading-5 text-muted">
         {description}
-      </p>
+      </p>}
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
   );
