@@ -59,6 +59,7 @@ export interface DeliveryPackagerStatus {
   finishedAt?: string;
   outputDir?: string;
   artifactPath?: string;
+  launcherPath?: string;
   artifactKind?: 'app' | 'exe' | 'dir' | 'zip';
   zipPath?: string;
   error?: string;

@@ -124,6 +124,12 @@ function LocalRunDetail() {
   const [focusCall, setFocusCall] = useState<AgentInterval | null>(null);
   const [topicNodeId, setTopicNodeId] = useState<string>();
   const [orchestratorOpen, setOrchestratorOpen] = useState(false);
+  const receiptCount = run?.supervisorEnabled ? run.conversation.filter(e=>e.role==='orchestrator').length +
+    run.events.filter(e=>e.lifecycle==='node.failed'||e.lifecycle==='node.completed').length : 0;
+  const [read, setRead] = useState({id:'', count:0});
+  useEffect(()=>{
+    if (run && orchestratorOpen) setRead({id:run.id, count:receiptCount});
+  },[run?.id,orchestratorOpen,receiptCount]);
   const [draftLogOpen, setDraftLogOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const contextDialog = useRef<HTMLDialogElement>(null);
@@ -282,7 +288,7 @@ function LocalRunDetail() {
         setParams(next, { replace: true, state });
         if (planning && view !== 'monitor') setDraftLogOpen(view === 'events');
       }} />
-      <ViewBar
+      <ViewBar unread={orchestratorOpen ? 0 : receiptCount - (read.id===run.id ? read.count : 0)}
         supervisorControl={snapshot && run.supervisorEnabled ? <SupervisorDesk entryRef={supervisorEntry} key={run.id} run={run} onChanged={reload} onDiscuss={()=>openPlanner()}/> : undefined}
         value={visibleView}
         planning={planning}

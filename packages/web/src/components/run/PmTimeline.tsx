@@ -79,6 +79,9 @@ function groupTitle(group:PmGroup){
 
 export function PmTimeline({run,active=false,readingHistory=false}:{run:Pick<WorkflowRunDetail,'conversation'|'events'|'supervisorEnabled'>;active?:boolean;readingHistory?:boolean}) {
   const rows=useMemo(()=>pmTimeline(run.conversation,run.events),[run.conversation,run.events]);
+  const reports=useMemo(()=>run.supervisorEnabled ? run.events.filter(e=>
+    e.lifecycle==='node.completed'||e.lifecycle==='node.failed'||e.lifecycle==='node.interrupted'
+  ).slice().sort((a,b)=>b.at.localeCompare(a.at)) : [],[run.events,run.supervisorEnabled]);
   const turns=useMemo(()=>pmTurns(rows),[rows]);
   // When a new user turn arrives, don't snap shut a reader's previously
   // expanded latest turn and move their viewport underneath them.
@@ -93,6 +96,19 @@ export function PmTimeline({run,active=false,readingHistory=false}:{run:Pick<Wor
     return {open,toggle:()=>setCustom(old=>({...old,[key]:!open}))};
   };
   return <>
+    {reports.length>0 && <li className="mb-2 rounded-xl border border-line bg-subtle px-3 py-2 text-xs">
+      <details>
+        <summary className="cursor-pointer leading-5">执行与审查回执 · {reports.length} 条
+          <span className="block truncate text-muted">{reports[0]!.message}</span>
+        </summary>
+        <ol className="mt-2 max-h-64 overflow-y-auto workspace-scroll" tabIndex={0} aria-label="节点回执">
+          {reports.map((e,i)=><li key={i} className="flex gap-2 border-t border-line py-2">
+            <time className="shrink-0 text-muted">{formatClock(e.at)}</time>
+            <span className={'[overflow-wrap:anywhere] '+(e.lifecycle==='node.failed'?'text-danger':'')}>{e.message}</span>
+          </li>)}
+        </ol>
+      </details>
+    </li>}
     {rows.length>0&&<li className="pm-history-tools">
       <span data-pm-count={rows.length}>公开记录 {rows.length} 条 · {turns.length} 回合</span>
       <button type="button" onClick={()=>every(true)}>全部展开</button><button type="button" onClick={()=>every(false)}>全部折叠</button>

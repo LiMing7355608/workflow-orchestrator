@@ -44,7 +44,7 @@ import { NodeDispatchCard } from './NodeDispatchCard';
 import { NodeHandoffCard } from './NodeHandoffCard';
 import { NodeArtifactEvidence } from './NodeArtifactEvidence';
 import { observedActivity, runtimeHint } from './observed-activity';
-import { AttemptInstructions } from './AttemptInstructions';
+
 import { NodeTimeline } from './NodeTimeline';
 import { NodeSubDAG } from './NodeSubDAG';
 import { NodeRetryPreviewButton, NodeRetryReceiptHistory } from './NodeRetryPreview';
@@ -308,7 +308,7 @@ function PanelSurface({
         </nav>
         <div ref={bodyRef} className="flex-1 overflow-y-auto workspace-scroll min-h-0">
           <section aria-label="任务概览" hidden={activeSection !== 'overview'}>
-            <div className="px-5 pt-3 space-y-2"><NodeControlFacts node={node}/><GraphNodeControl key={node.id+String(controlIntent?.seq)} expanded={controlIntent?.id===node.id} initialAction={controlIntent?.id===node.id?controlIntent.action:undefined} run={run} node={node} onChanged={onRunChanged}/></div>
+            <div className="px-5 pt-3 space-y-2"><NodeControlFacts node={node}/>{!run.supervisorEnabled && <GraphNodeControl key={node.id+String(controlIntent?.seq)} expanded={controlIntent?.id===node.id} initialAction={controlIntent?.id===node.id?controlIntent.action:undefined} run={run} node={node} onChanged={onRunChanged}/>}</div>
           <div className="px-5 pt-3 pb-2 space-y-3">
             {queueWait && <div className="rounded-xl border border-line bg-subtle px-3 py-2 text-xs text-muted [overflow-wrap:anywhere]">
               {queueWait.reason === 'write' ? <>
@@ -388,9 +388,7 @@ function PanelSurface({
               </div>
             </details>
 
-            {run.supervisorEnabled && (node.type === 'implement' || node.type === 'review') &&
-              <AttemptInstructions key={scope} node={node} run={run} onDiscuss={onDiscuss} />}
-            <TaskDiscussion key={scope} run={run} node={node} onDiscuss={onDiscuss} />
+            {!run.supervisorEnabled && <TaskDiscussion key={scope} run={run} node={node} onDiscuss={onDiscuss} />}
             <NodeSubDAG node={node} run={run} onSelectNode={onSelectNode} />
           </div>
           </section>
@@ -436,7 +434,8 @@ function PanelSurface({
         ) : null}
 
         <footer className="shrink-0 border-t border-line bg-surface z-10 px-5 py-2">
-          <NodeActions key={node.id} runId={run.id} nodeId={node.id} status={displayNodeStatus(node)} onScoped={run.graphVersion===undefined?undefined:action=>{setSection({scope,key:'overview'});setControlIntent(v=>({id:node.id,action,seq:(v?.seq??0)+1}));bodyRef.current?.scrollTo({top:0});}} onDone={onRunChanged} />
+          {run.supervisorEnabled && onDiscuss && <Button data-discuss-with-pm="" size="sm" variant="secondary" onClick={() => onDiscuss(node.id)}>与 PM 讨论此任务</Button>}
+          {(!run.supervisorEnabled || displayNodeStatus(node)==='running') && <NodeActions key={node.id} runId={run.id} nodeId={node.id} status={displayNodeStatus(node)} onScoped={run.graphVersion===undefined?undefined:action=>{setSection({scope,key:'overview'});setControlIntent(v=>({id:node.id,action,seq:(v?.seq??0)+1}));bodyRef.current?.scrollTo({top:0});}} onDone={onRunChanged} />}
         </footer>
         
 
@@ -489,7 +488,7 @@ type NodeAction = 'run' | 'stop';
  */
 const ACTION_FAILURES: Record<NodeAction, string> = {
   run: '没有跑起来：该节点可能正在执行，或后端没有响应。',
-  stop: '停止请求没有成功：后端没有响应。',
+  stop: '未确认 CLI 退出。可能尚在排队、进程已退出或终止失败，请查看编排器回执。',
 };
 
 /**
