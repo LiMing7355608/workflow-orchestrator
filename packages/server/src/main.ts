@@ -10,6 +10,9 @@ import { desktopProviderKeyProtector } from './provider-key-protector.js';
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '127.0.0.1';
+if (!['127.0.0.1', 'localhost', '::1'].includes(host)) {
+  throw new Error('工作台仅支持本机访问，请将 HOST 设为 127.0.0.1。');
+}
 const desktopCredentials = process.env.ORCHESTRATOR_DESKTOP_CREDENTIALS === '1';
 delete process.env.ORCHESTRATOR_DESKTOP_CREDENTIALS;
 
@@ -184,7 +187,7 @@ async function shutdown(signal: string): Promise<void> {
   }
 
   try {
-    const cleaned = await registry.unregisterTracked({ keepLive: desktopCredentials });
+    const cleaned = await registry.unregisterTracked({ keepLive: true });
     if (cleaned.length > 0) {
       console.log(`[shutdown] 已清理本进程登记的 ${cleaned.length} 条子进程记录：${cleaned.join(', ')}`);
     }

@@ -536,7 +536,7 @@ export function NewRunPage() {
 
   return (
     <div data-new-run-intake="" className="studio-page max-w-[1120px]">
-      <PageHeading title="新建运行" detail="从产品想法开始访谈，或把现有规格交给 PM Agent。" />
+      <PageHeading title="新建运行" />
       {interview?.lastReasoning && <div className="mb-2"><ReasoningBadge value={interview.lastReasoning} /></div>}
 
       {interviewNotice && <p role="status" className="mt-3 text-xs text-muted">{interviewNotice}</p>}

@@ -59,7 +59,7 @@ export function ProposalCenterPage() {
   const categories = [{ id: '', title: '全部方案' }, ...groups] as const;
 
   return <div className="studio-page max-w-[1150px]">
-    <PageHeading title="方案中心" detail="查阅会议提案、人工裁决状态和已经保存的交付。" />
+    <PageHeading title="方案中心" />
     <Card>
       {proposals.length > 0 && <div className="proposal-tools">
         <div className="proposal-filters" role="group" aria-label="方案状态">

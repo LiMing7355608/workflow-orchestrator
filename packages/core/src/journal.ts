@@ -656,6 +656,10 @@ export function reduce(
     }
 
     case 'review.escalated': {
+      if (event.record && (event.record.runId !== event.runId || event.record.nodeId !== event.nodeId ||
+        state.runs[event.runId]?.nodes[event.nodeId]?.type !== 'review' ||
+        state.approvals.some(a => a.runId === event.runId && (a.id === event.record!.id ||
+          a.nodeId === event.nodeId && a.status === 'pending')))) return state;
       const next = withNode(state, event.runId, event.nodeId, (node) => {
         node.escalated = true;
         if (event.record) {
@@ -668,6 +672,9 @@ export function reduce(
 
     case 'approval.requested': {
       const run = state.runs[event.runId],node=run?.nodes[event.record.nodeId];
+      if (!node || event.record.runId !== event.runId || event.record.status !== 'pending' ||
+        state.approvals.some(a => a.runId === event.runId && (a.id === event.record.id ||
+          a.nodeId === event.record.nodeId && a.status === 'pending'))) return state;
       if(node?.controlEpoch && event.controlEpoch!==node.controlEpoch || node?.controlHold)return state;
       if (run?.supervisor && (run.completedAt || run.pausedAt || run.supervisor.awaitingConfirmation ||
           Object.hasOwn(run.supervisor.holds,event.record.nodeId) || archivedSupervisorNode(run,event.record.nodeId))) return state;
@@ -685,6 +692,10 @@ export function reduce(
       if (!record || record.status !== 'pending' || (event.expectedGraphVersion!==undefined && event.expectedGraphVersion!==nodeControlVersion(state.runs[event.runId]!))) {
         return state;
       }
+      if (event.nodeId && event.nodeId !== record.nodeId) return state;
+      if (event.nextRecord && (event.decision !== 'handoff' || event.nextRecord.runId !== event.runId ||
+        event.nextRecord.nodeId !== record.nodeId || event.nextRecord.status !== 'pending' ||
+        state.approvals.some(a => a.id === event.nextRecord!.id))) return state;
       if(record.reworkOnly && (event.decision==='approve' || event.decision==='reject'&&!event.rework ||
           event.decision==='handoff'&&!event.nextRecord?.reworkOnly))return state;
       const status: ApprovalStatus = event.decision === 'approve' ? 'approved'

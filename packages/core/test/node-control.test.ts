@@ -127,6 +127,23 @@ describe('explicit task control: ordinary progress is not a delivery',()=>{
     expect(r(next).nodes.C).toBe(r(base).nodes.C);expect(r(next).nodes.D!.evidenceStale?.reason).toBe('only repair sort');
     expect(next.approvals[0]?.status).toBe('rejected');expect(reduce(next,e)).toBe(next);
   });
+  it('rechecks retained consumers without pulling unrelated work into review',()=>{
+    const state=init([n('A','implement',[],{finishedAt:at}),n('B','implement',[],{finishedAt:at}),
+      n('C','implement',['A'],{finishedAt:at}),n('E','approval',['C'],{startedAt:at})],{reviewAgentId:'reviewer'});
+    state.approvals=[{id:'req',runId,nodeId:'E',requestedAt:at,status:'pending'}];
+    const next=r(reduce(state,{type:'approval.decided',at,runId,nodeId:'E',approvalId:'req',decision:'reject',
+      actor:'you',reason:'fix A',rework:{nodeIds:['A'],requestReReview:true}}));
+    expect(next.nodes[next.nodeOrder.at(-1)!]!.dependsOn).toEqual(['A','C']);
+  });
+  it('deduplicates escalations and supersedes pending review decisions after rework',()=>{
+    const state=init([n('A','implement',[],{finishedAt:at}),n('D','review',['A'])]);
+    const event:OrchestratorEvent={type:'review.escalated',runId,at,nodeId:'D',
+      record:{id:'req',runId,nodeId:'D',requestedAt:at,status:'pending'}};
+    const pending=reduce(state,event);
+    expect(reduce(pending,event)).toBe(pending);
+    const next=reduce(pending,command({kind:'reset_node',scope:'self',nodeId:'A',reason:'repair'}));
+    expect(next.approvals[0]?.status).toBe('superseded');
+  });
   it('adds an optional review for a previously review-free approval only when requested and a reviewer is granted',()=>{
     const original=init([n('A','implement',[],{finishedAt:at}),n('E','approval',['A'],{startedAt:at})],{reviewAgentId:'reviewer'});
     original.approvals=[{id:'req',runId,nodeId:'E',requestedAt:at,status:'pending'}];

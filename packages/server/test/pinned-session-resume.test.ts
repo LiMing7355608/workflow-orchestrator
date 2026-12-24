@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it, vi } from 'vitest';
@@ -65,10 +65,13 @@ it('reads real OpenCode v1 verbose and v2 variants without borrowing another pro
 });
 
 it('queries the v2 service for the actual working directory; an empty first response is not a missing tier',async()=>{
-  const cwd=await mkdtemp(join(tmpdir(),'opencode-scope-'));
+  const parent=await mkdtemp(join(tmpdir(),'opencode-scope-'));
+  const cwd=join(parent,'alias');
   const count=join(cwd,'calls');
   const model='opencode/deepseek-v4.1-flash-free';
   try{
+    await mkdir(join(parent,'workspace'));
+    await symlink(join(parent,'workspace'),cwd,process.platform==='win32'?'junction':'dir');
     const program=[
       "const fs=require('fs'),p="+JSON.stringify(count)+";",
       "const header='x-opencode-directory:'+encodeURIComponent(process.cwd());",
@@ -83,5 +86,5 @@ it('queries the v2 service for the actual working directory; an empty first resp
     expect(directory.models).toMatchObject([{id:model,reasoning:{levels:[{id:'low'}]}}]);
     for(const location of [{directory:join(cwd,'other')},{}])
       expect(()=>parseOpenCodeCatalog(JSON.stringify({data:[],location}),cwd)).toThrow(/当前工作区/);
-  }finally{ await rm(cwd,{recursive:true,force:true}); }
+  }finally{ await rm(parent,{recursive:true,force:true}); }
 });

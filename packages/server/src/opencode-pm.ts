@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentRunRequest, AgentRunner } from '@orchestrator/core';
@@ -21,7 +21,7 @@ export function createOpenCodePmRunner(registry?: ProcessRegistry): AgentRunner 
       if (request.agentId !== 'opencode' || !request.model || !modelId.test(request.model)) {
         return { ok: false, exitCode: null, output: '', error: '请选择 OpenCode 的具体模型。' };
       }
-      const cwd = await mkdtemp(join(tmpdir(), 'workflow-pm-'));
+      const cwd = await mkdtemp(join(await realpath(tmpdir()), 'workflow-pm-'));
       try {
         const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^OPENCODE_/i.test(name)));
         Object.assign(env, {

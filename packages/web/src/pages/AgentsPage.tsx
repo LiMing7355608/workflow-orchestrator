@@ -21,7 +21,7 @@ import type { AgentInterval } from '../types/operations';
 import type { AgentAvailability } from '../types/agent';
 import './tooling-surfaces.css';
 
-const tabs = [{ id: 'activity', label: '进行中的工作' }, { id: 'catalogue', label: '客户端' }] as const;
+const tabs = [{ id: 'activity', label: '实时活动' }, { id: 'catalogue', label: '客户端' }] as const;
 
 function activityLink(entry: AgentInterval): string {
   const id = encodeURIComponent(entry.runId);
@@ -35,11 +35,11 @@ function WorkingAgents() {
   useLiveRefresh(connected, refresh, { refreshIntervalMs: 500, accepts: ({ raw }) => !raw?.type || raw.type === 'agent.activity' });
   const entries = data?.intervals ?? [];
   const agents = new Set(entries.map((entry) => entry.agentId)).size;
-  return <Card className="overflow-hidden">
+  return <section aria-label="任务状态">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
-      <h2 className="flex items-center gap-2 text-sm font-semibold text-ink"><Radio className="size-4 text-accent" />正在运行的任务</h2>
+      <h2 className="flex items-center gap-2 text-sm font-semibold text-ink"><Radio className="size-4 text-accent" />任务概览</h2>
       {data && <Badge dot={entries.length > 0} tone={entries.length > 0 ? 'green' : 'neutral'}>
-        {agents} 个 Agent 参与 · {entries.length} 项任务{data.mode === 'mock' && ' · 回放'}
+        {agents} 个 Agent · {entries.length} 项任务{data.mode === 'mock' && ' · 回放'}
       </Badge>}
     </div>
     {data?.pool && <ModelPoolPanel pool={data.pool} reload={reload}/>}
@@ -60,10 +60,10 @@ function WorkingAgents() {
         </Link>
       </li>)}
     </ul> : loading && !data ? <div className="p-3"><Notice tone="loading">正在读取活动…</Notice></div> :
-      <EmptyState icon={Radio} title={data?.pool?.queued ? '正在等待模型名额' : data ? '当前没有正在执行的工作' : '暂时无法读取运行状态'}
-        description={data ? '会议发言、规格访谈和开发任务开始后会显示在这里。' : '请检查本地服务，重新读取活动。'}
+      <EmptyState icon={Radio} title={data?.pool?.queued ? '正在等待模型名额' : data ? '暂无运行任务' : '暂时无法读取运行状态'}
+        description={data ? undefined : '请检查本地服务，重新读取活动。'}
         action={!data && <Button variant="secondary" size="sm" onClick={() => void reload()}>重新读取</Button>} className="py-10" />}
-  </Card>;
+  </section>;
 }
 
 export function AgentsPage() {
@@ -127,7 +127,7 @@ export function AgentsPage() {
   }
 
   return <div className="studio-page max-w-[1260px] space-y-4">
-    <PageHeading title="Agent 工作台" detail="查看当前工作、思考档位和本机客户端。"
+    <PageHeading title="Agent 工作台"
       actions={<Link to="/settings" className={buttonStyles({ variant: 'secondary' })}>网页 API<ArrowUpRight className="size-3.5" aria-hidden="true" /></Link>} />
     <Card className="overflow-hidden">
       <WorkspaceTabs items={tabs} active={view} onChange={setView} label="Agent 管理视图" panel={panel} />
