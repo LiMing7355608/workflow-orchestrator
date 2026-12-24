@@ -121,3 +121,69 @@
   .app-runtime-stages li { padding: .54rem .7rem; }
   .app-runtime-stages li > div { display: flex; gap: .5rem; align-items: baseline; flex-wrap: wrap; }
 }
+
+.delivery-actions-card {
+  display: flex;
+  flex-direction: column;
+  gap: .65rem;
+}
+.delivery-scripts-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+}
+.delivery-script-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem;
+  padding: .42rem .68rem;
+  font-size: .76rem;
+  color: var(--color-ink);
+  background: var(--color-subtle);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+}
+.delivery-script-pill[data-active-platform="true"] {
+  border-color: color-mix(in srgb, var(--color-accent) 40%, var(--color-line));
+  background: color-mix(in srgb, var(--color-accent-soft) 55%, var(--color-subtle));
+}
+.delivery-script-pill > svg {
+  color: var(--color-accent);
+  flex: none;
+}
+.delivery-script-pill code {
+  font-size: .74rem;
+  color: var(--color-ink);
+}
+.delivery-package-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .75rem .9rem;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, #228769 32%, var(--color-line));
+  background: color-mix(in srgb, #228769 7%, var(--color-surface));
+}
+.delivery-package-result strong {
+  display: block;
+  font-size: .84rem;
+  font-weight: 650;
+  color: var(--color-ink);
+}
+.delivery-package-result p {
+  margin-top: .25rem;
+  font-size: .75rem;
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+.delivery-logs-stack {
+  display: grid;
+  gap: .65rem;
+}
+.delivery-mini-console .app-console-log {
+  min-height: 4.2rem;
+  max-height: 13rem;
+}

@@ -13,6 +13,7 @@ import { compareReleaseContracts, frozenReleaseCases } from './release-regressio
 import { SnakeArchiveReleaseGate, SNAKE_ARCHIVE_RUN } from './snake-archive-release.js';
 import { localWorkbench, registerPublishedFiles } from './published-files.js';
 import { registerAppRuntime } from './app-runtime.js';
+import { registerDeliveryActions } from './delivery-actions.js';
 import { registerWorkspacePreviews } from './workspace-preview.js';
 import { readExpectedField, expectationApplies, acceptanceCaseOwners } from './field-check.js';
 import { registerDiffComments, executionReviewEvents } from './diff-comments.js';
@@ -2591,7 +2592,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if (!Object.hasOwn(store.snapshot.runs, runId) || !run || !runIdSchema.safeParse(runId).success) {
       return reply.code(404).send({ error: 'run_not_found', message: '未找到这条运行。' });
     }
-    const busy = () => isRuntimeActive(runId) || nodeDialogues.pendingForRun(runId) || mutationCounts.has(runId) || handingOff.has(runId) ||
+    const busy = () => isRuntimeActive(runId) || isDeliveryActionActive(runId) || nodeDialogues.pendingForRun(runId) || mutationCounts.has(runId) || handingOff.has(runId) ||
       advancing.has(runId) || planning.has(runId) || amendChains.has(runId) || planControls.has(runId) ||
       [...roleTurns.values()].some((turn) => turn.runId === runId) ||
       run.nodeOrder.some((id) => nodeInFlight.has(nodeInFlightKey(runId, id))) ||
@@ -3900,6 +3901,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   );
 
   const { isRuntimeActive } = registerAppRuntime(app, store);
+  const { isDeliveryActionActive } = registerDeliveryActions(app, store);
   registerPublishedFiles(app, store, runnerMode === 'real' ? 'real' : 'mock');
   registerWorkspacePreviews(app, (id) => store.snapshot.runs[id], (id) => store.projectWorkspace(id), store);
   registerDiffComments(app,store,artifactsFor,(run,id)=>!!run.supervisor && (Boolean(run.pausedAt || run.completedAt)||run.supervisor.awaitingConfirmation||archivedSupervisorNode(run,id)) || resetHasWorker(run,id)||retrying.has(run.id)||advancing.has(run.id)||deletingRuns.has(run.id),resolveActor);
