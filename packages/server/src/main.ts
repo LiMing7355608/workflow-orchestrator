@@ -184,7 +184,7 @@ async function shutdown(signal: string): Promise<void> {
   }
 
   try {
-    const cleaned = await registry.unregisterTracked({ keepLive: desktopCredentials });
+    const cleaned = await registry.unregisterTracked({ keepLive: true });
     if (cleaned.length > 0) {
       console.log(`[shutdown] 已清理本进程登记的 ${cleaned.length} 条子进程记录：${cleaned.join(', ')}`);
     }

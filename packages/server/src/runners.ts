@@ -254,10 +254,12 @@ export class SpawnAgentRunner implements AgentRunner {
       let output = '';
       let errors = '';
       let quiet = false;
+      let silenceLimit: NodeJS.Timeout | undefined;
       const idle = request.timeoutMode === 'idle';
       const progressSeen = () => {
         if (settled || timedOut || entry.cancelled || child.exitCode !== null || child.signalCode !== null) return;
         if (idle) {
+          clearTimeout(silenceLimit);
           if (quiet) request.onProcessStatus?.('cli_active');
           quiet = false;
           timer.refresh();
@@ -361,6 +363,7 @@ export class SpawnAgentRunner implements AgentRunner {
         }
         settled = true;
         clearTimeout(timer);
+        clearTimeout(silenceLimit);
         clearTimeout(progressTimer);
         request.signal?.removeEventListener('abort', onAbort);
         forget();
@@ -383,6 +386,8 @@ export class SpawnAgentRunner implements AgentRunner {
         if (idle) {
           if (child.pid !== undefined && isPidAlive(child.pid)) {
             quiet = true;
+            silenceLimit = setTimeout(() => expire('inactivity'), Math.max(30_000, request.timeoutMs));
+            silenceLimit.unref();
             request.onProcessStatus?.('cli_quiet');
           }
           return;

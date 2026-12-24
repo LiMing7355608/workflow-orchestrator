@@ -162,12 +162,10 @@ async function defaultOpenTerminal(input: { wrapperPath: string; deliveryDir: st
     return;
   }
   if (isWin) {
-    const comspec = process.env.ComSpec || 'cmd.exe';
-    const child = spawn(
-      comspec,
-      ['/c', 'start', `Workflow Preview - ${input.title.slice(0, 32)}`, comspec, '/k', input.wrapperPath],
-      { cwd: input.deliveryDir, detached: true, stdio: 'ignore', windowsHide: false },
-    );
+    const child = spawn(process.env.ComSpec || 'cmd.exe', ['/d','/k','run-preview.cmd'], {
+      cwd: dirname(input.wrapperPath), detached:true, stdio:'ignore', windowsHide:false, env:applicationEnv(),
+    });
+    await new Promise<void>((ok,fail)=>{child.once('spawn',ok);child.once('error',fail);});
     child.unref();
     return;
   }
@@ -207,14 +205,20 @@ async function defaultOpenFolder(targetPath: string) {
   await execFileAsync('xdg-open', [targetPath], { timeout: 8_000 });
 }
 
+function applicationEnv() {
+  const env = {...process.env};
+  delete env.ELECTRON_RUN_AS_NODE;
+  return env;
+}
+
 async function defaultLaunchPackaged(artifactPath: string) {
   if (isMac) {
-    await execFileAsync('open', ['-a', artifactPath], { timeout: 8_000 });
+    await execFileAsync('open', ['-a', artifactPath], { timeout: 8_000, env:applicationEnv() });
     return;
   }
   if (isWin) {
     const child = spawn(artifactPath, [], {
-      cwd: dirname(artifactPath),
+      cwd: dirname(artifactPath), env:applicationEnv(),
       detached: true,
       stdio: 'ignore',
     });
@@ -222,7 +226,7 @@ async function defaultLaunchPackaged(artifactPath: string) {
     return;
   }
   const child = spawn(artifactPath, [], {
-    cwd: dirname(artifactPath),
+    cwd: dirname(artifactPath), env:applicationEnv(),
     detached: true,
     stdio: 'ignore',
   });
@@ -512,27 +516,24 @@ class TerminalPreviewSession {
     const exitCodeFile = join(controlDir, 'exit-code.txt');
     if (isWin) {
       const psEsc = (s: string) => s.replace(/'/g, "''");
-      const cmdContent = [
-        '@echo off',
-        'setlocal',
-        `cd /d "${deliveryDir}" || exit /b 1`,
-        `set "WORKFLOW_LAUNCH_STATUS_FILE=${this.statusFile}"`,
-        'set "WORKFLOW_LAUNCH_NO_BROWSER=1"',
-        'set "WORKFLOW_LAUNCH_AUTO_INSTALL=1"',
-        'set "WORKFLOW_LAUNCH_DYNAMIC_PORT=1"',
-        'set "WORKFLOW_LAUNCH_NO_PAUSE=1"',
-        `echo [Workflow Orchestrator] Running ${scriptName} ...`,
-        `echo Directory: ${deliveryDir}`,
-        'echo Press Ctrl+C or stop preview in the workbench to exit.',
-        'echo ------------------------------------------------------------',
-        `powershell -NoProfile -Command "$ErrorActionPreference='Continue'; & '${psEsc(join(deliveryDir, scriptName))}' 2>&1 | Tee-Object -FilePath '${psEsc(this.logFile)}' -Append; exit $LASTEXITCODE"`,
-        'set "RC=%ERRORLEVEL%"',
-        `echo %RC%> "${exitCodeFile}"`,
-        'echo.',
-        'echo [Workflow Orchestrator] Launch script finished with exit code %RC%.',
-        'exit /b %RC%',
-        '',
+      const program = [
+        "$ErrorActionPreference='Stop'",
+        "Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue",
+        "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)",
+        "$OutputEncoding=[Console]::OutputEncoding",
+        "Set-Location -LiteralPath '" + psEsc(deliveryDir) + "'",
+        "$env:WORKFLOW_LAUNCH_STATUS_FILE='" + psEsc(this.statusFile) + "'",
+        "$env:WORKFLOW_LAUNCH_NO_BROWSER='1'; $env:WORKFLOW_LAUNCH_AUTO_INSTALL='1'",
+        "$env:WORKFLOW_LAUNCH_DYNAMIC_PORT='1'; $env:WORKFLOW_LAUNCH_NO_PAUSE='1'",
+        "[IO.File]::WriteAllText('" + psEsc(this.pidFile) + "',[string]$PID)",
+        "$ErrorActionPreference='Continue'",
+        "& '.\\" + psEsc(scriptName) + "' 2>&1 | ForEach-Object { [IO.File]::AppendAllText('" +
+          psEsc(this.logFile) + "',[string]$_ + [Environment]::NewLine); Write-Host $_ }",
+        "[IO.File]::WriteAllText('" + psEsc(exitCodeFile) + "',[string]$LASTEXITCODE)",
+        "exit $LASTEXITCODE",
       ].join('\r\n');
+      const cmdContent = '@echo off\r\nchcp 65001 >nul\r\npowershell.exe -NoProfile -NonInteractive -EncodedCommand ' +
+        Buffer.from(program,'utf16le').toString('base64') + '\r\nexit /b %ERRORLEVEL%\r\n';
       await writeFile(wrapperPath, cmdContent, 'utf8');
     } else {
       const shContent = [
@@ -550,7 +551,8 @@ class TerminalPreviewSession {
         '  fi',
         'fi',
         `echo "[Workflow Orchestrator] 正在终端执行启动脚本: ./${scriptName}"`,
-        `echo "交付目录: ${deliveryDir}"`,
+        'unset ELECTRON_RUN_AS_NODE',
+        'pwd',
         'echo "按 Ctrl+C 或在工作台点击停止预览可关闭服务。"',
         'echo "------------------------------------------------------------"',
         `DONE_FILE=${shSingleQuote(join(controlDir, 'exit-code.txt'))}`,

@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { resolve as resolvePath } from 'node:path';
@@ -66,12 +67,16 @@ export function parseVerboseOpenCodeCatalog(stdout: string): ModelDirectory['mod
 }
 interface OpenCodeModel { id?: unknown; providerID?: unknown; name?: unknown; enabled?: boolean; variants?: OpenCodeVariant[] }
 
+function physicalDirectory(path: string) {
+  try { return realpathSync.native(path); } catch { return resolvePath(path); }
+}
+
 export function parseOpenCodeCatalog(stdout: string, expectedDirectory?: string): ModelDirectory['models'] {
   const body = JSON.parse(stdout) as { data?: OpenCodeModel[]; location?: {directory?:unknown} };
   // v2 API runs in a background service. argv cwd alone is not evidence of location.
   if (expectedDirectory) {
     const location = body?.location?.directory;
-    const canonical = (value: string) => process.platform === 'win32' ? resolvePath(value).toLowerCase() : resolvePath(value);
+    const canonical = (value: string) => process.platform === 'win32' ? physicalDirectory(value).toLowerCase() : physicalDirectory(value);
     if (typeof location !== 'string' || canonical(location) !== canonical(expectedDirectory))
       throw new ProviderError('OpenCode 模型目录没有确认当前工作区，未采用其他工作区的模型或档位。', 409);
   }
@@ -95,7 +100,7 @@ export async function scopedOpenCodeModels(cwd:string, selected:string|undefined
   execute:(flags:string[],timeoutMs:number)=>Promise<{stdout:string}>,
   clocks:{now:()=>number;sleep:(ms:number)=>Promise<void>}={now:Date.now,sleep:delay}) {
   const deadline=clocks.now()+45_000;
-  const args=['api','model.list','--header','x-opencode-directory:'+encodeURIComponent(cwd)];
+  const args=['api','model.list','--header','x-opencode-directory:'+encodeURIComponent(physicalDirectory(cwd))];
   let warm=false, models:ModelDirectory['models']=[];
   let nativeHint:Set<string>|undefined;
   const budget=()=>Math.min(12_000,Math.max(0,deadline-clocks.now()));

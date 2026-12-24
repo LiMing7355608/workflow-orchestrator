@@ -127,7 +127,7 @@ export function AgentsPage() {
   }
 
   return <div className="studio-page max-w-[1260px] space-y-4">
-    <PageHeading title="Agent 工作台" detail="查看当前工作、思考档位和本机客户端。"
+    <PageHeading title="Agent 工作台"
       actions={<Link to="/settings" className={buttonStyles({ variant: 'secondary' })}>网页 API<ArrowUpRight className="size-3.5" aria-hidden="true" /></Link>} />
     <Card className="overflow-hidden">
       <WorkspaceTabs items={tabs} active={view} onChange={setView} label="Agent 管理视图" panel={panel} />
