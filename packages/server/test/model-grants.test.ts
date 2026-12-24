@@ -163,8 +163,11 @@ it('previews one pinned table on the default host, denies ungranted retry and ke
         expect.objectContaining({ modelSlot:'I1',dispatch:expect.objectContaining({ requestedModel:'local/worker' }) }),
         expect.objectContaining({ modelSlot:'R1',dispatch:expect.objectContaining({ requestedModel:'test-review' }) }),
       ]));
+      // The last review receipt precedes output and approval persistence. Drain the
+      // run before removing its workspace, especially on Windows CI.
+      expect((await post('/api/runs/'+id+'/pause',{})).statusCode).toBe(200);
     } finally { await app.close(); }
-  } finally { vi.unstubAllEnvs(); await rm(root,{recursive:true,force:true}); }
+  } finally { vi.unstubAllEnvs(); await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}); }
 },20000);
 
 it('keeps only the latest worker model in this attempt when old calls settle late', () => {
