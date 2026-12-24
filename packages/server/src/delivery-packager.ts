@@ -1,3 +1,4 @@
+import { asciiSlug, readDeliveryIdentity } from './delivery-identity.js';
 import { execFile, spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, cp, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
@@ -155,16 +156,6 @@ function safeAppName(title: string): string {
     .slice(0, 48)
     .replace(/[. ]+$/, '');
   return cleaned || 'WorkflowApp';
-}
-
-function safeAsciiSlug(title: string): string {
-  const ascii = title
-    .normalize('NFKD')
-    .replace(/[^a-zA-Z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .toLowerCase()
-    .slice(0, 32);
-  return ascii || 'workflow-app';
 }
 
 async function resolveNodeAndNpm(): Promise<{ node: string; npmCli: string; binDirs: string[] }> {
@@ -882,8 +873,9 @@ export async function packageDeliveryDesktopApp(options: PackageDeliveryOptions)
 
     // Strategy: electron-wrapper (npm + lightweight Electron desktop shell)
     const layout = await inspectLaunchLayout(deliveryDir);
-    const appName = safeAppName(title);
-    const executableName = safeAsciiSlug(title);
+    const source = await readDeliveryIdentity(deliveryDir);
+    const appName = source.name || asciiSlug(title, 'workflow-app');
+    const executableName = appName;
     const shellDir = join(scratch, 'shell');
     const payloadDir = join(shellDir, 'app-payload');
     await mkdir(payloadDir, { recursive: true });
@@ -973,7 +965,7 @@ export async function packageDeliveryDesktopApp(options: PackageDeliveryOptions)
       join(payloadDir, 'meta.json'),
       JSON.stringify(
         {
-          title: appName,
+          title: safeAppName(title),
           mode: layout.mode,
           app: layout.app || undefined,
           script: layout.script || undefined,
@@ -992,7 +984,7 @@ export async function packageDeliveryDesktopApp(options: PackageDeliveryOptions)
         {
           name: executableName,
           productName: appName,
-          version: '1.0.0',
+          version: source.version || '0.0.0', // Electron requires a version; this is not published as a source release.
           private: true,
           main: 'main.js',
           scripts: {

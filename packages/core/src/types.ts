@@ -218,12 +218,15 @@ export interface PublishedInput { nodeId: string; commit: string }
 
 export interface SavedTaskFiles {
   revision: string;
+  /** Published identity, frozen with this result. Source version is optional, never guessed. */
+  artifact?: { id: string; filename: string; sourceVersion?: string };
   /** Source structure only. Runtime success is a separate, live observation. */
   application?: {
     rule: 'source-entry-v1'; commit: string; revision: string;
     entry: string; entrySha256: string; behavior: 'not-executed';
   };
-  storage?: 'project';
+  /** Private task evidence is not part of a downloadable/visible release. */
+  storage?: 'project' | 'evidence';
   archive?: { algorithm: 'sha256'; digest: string; bytes: number; commit: string };
   files: Array<{ path: string; bytes: number }>;
   fileCount: number;
@@ -550,6 +553,7 @@ export type OrchestratorEvent =
       type: 'orchestrator.message';
       /** User feedback stays on the PM channel. This is context, never an instruction for the worker. */
       feedbackNodeId?:string;
+      visualChoice?: {commit:string;revision:string;path:string;blob:string;kind:'capture'|'concept'|'demo'|'asset';intent:'preference'|'revision-proposal'};
       role: 'user' | 'orchestrator';
       text: string;
       /**
@@ -882,6 +886,7 @@ export interface EventView {
 export interface ConversationEntry {
   /** Node the user selected when reporting to the PM, if any. */
   feedbackNodeId?:string;
+  visualChoice?: {commit:string;revision:string;path:string;blob:string;kind:'capture'|'concept'|'demo'|'asset';intent:'preference'|'revision-proposal'};
   journalOrder?: number;
   id: string;
   at: string;

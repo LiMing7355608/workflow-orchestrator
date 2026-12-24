@@ -20,6 +20,7 @@ import { usePageTitle } from '../lib/use-page-title';
 import type { AgentInterval } from '../types/operations';
 import type { AgentAvailability } from '../types/agent';
 import './tooling-surfaces.css';
+import '../components/agents/agent-directory.css';
 
 const tabs = [{ id: 'activity', label: '实时活动' }, { id: 'catalogue', label: '客户端' }] as const;
 
@@ -91,7 +92,7 @@ export function AgentsPage() {
     { id: 'missing', title: '未安装', detail: '本机未找到客户端' },
   ];
   const filtered = profiles.filter((agent) => (!availability || agent.availability === availability) &&
-    [agent.label, agent.launch.bin, agent.vendor].some((word) => word.toLowerCase().includes(keyword)))
+    [agent.id, agent.label, agent.launch.bin, agent.vendor, agent.version].some((word) => word?.toLowerCase().includes(keyword)))
     .sort((a, b) => Number(a.availability === 'missing') - Number(b.availability === 'missing'));
 
   const probe = useCallback(async () => {
@@ -131,31 +132,35 @@ export function AgentsPage() {
       actions={<Link to="/settings" className={buttonStyles({ variant: 'secondary' })}>网页 API<ArrowUpRight className="size-3.5" aria-hidden="true" /></Link>} />
     <Card className="overflow-hidden">
       <WorkspaceTabs items={tabs} active={view} onChange={setView} label="Agent 管理视图" panel={panel} />
-      <div id={panel} role="tabpanel" aria-labelledby={`${panel}-${view}`} className="space-y-3 bg-subtle/30 p-3 sm:p-4">
+      <div id={panel} role="tabpanel" aria-labelledby={`${panel}-${view}`} className={view === 'catalogue' ? 'agent-directory' : 'space-y-3 bg-subtle/30 p-3 sm:p-4'}>
       {view === 'activity' ? <WorkingAgents /> : <>
         {source !== 'live' && (loading ? <Notice tone="loading">正在读取客户端…</Notice> :
           <Notice tone="warning">本机状态暂不可读，以下仅为示例。 <Button size="sm" variant="ghost" onClick={reload}>重试</Button></Notice>)}
-        <section aria-label="客户端验证状态" className="tooling-stat-grid">
-          {groups.map((item) => <button type="button" key={item.id} className="tooling-stat"
-            aria-pressed={availability === item.id} onClick={() => setAvailability(availability === item.id ? '' : item.id)}>
-            <span className="tooling-stat-number">{profiles.filter((profile) => profile.availability === item.id).length}</span>
-            <strong>{item.title}</strong><small>{item.detail}</small>
-          </button>)}
-        </section>
-        <div className="flex flex-wrap items-center gap-2">
-          <SearchControl inputRef={searchRef} label="搜索客户端" value={query} onChange={setQuery} />
-          <Button variant="secondary" size="sm" disabled={probing || source !== 'live'} onClick={() => void probe()}>
+        <header className="directory-intro">
+          <div><h2>本机客户端</h2><p>管理编排器可使用的本机工具。启用调度不等于通过连接验证。</p></div>
+          <Button variant="secondary" size="sm" disabled={probing || source !== 'live'} onClick={() => void probe()} title="仅检查本机是否安装，不发送提示词">
             <RefreshCw className={cn('size-3.5', probing && 'animate-spin motion-reduce:animate-none')} />{probing ? '探测中' : '重新探测'}
           </Button>
+        </header>
+        <div className="directory-toolbar">
+          <div className="directory-filters" role="group" aria-label="客户端验证状态">
+            {[{ id: '' as const, title:'全部', detail:'显示所有本机客户端' }, ...groups].map(item =>
+              <button key={item.id} type="button" title={item.detail} aria-pressed={availability === item.id}
+                onClick={() => setAvailability(availability === item.id ? '' : item.id)}>
+                {item.title}<span>{item.id ? profiles.filter(profile => profile.availability === item.id).length : profiles.length}</span>
+              </button>)}
+          </div>
+          <SearchControl inputRef={searchRef} label="搜索客户端" value={query} onChange={setQuery} />
         </div>
-        {source === 'live' && <p className="text-xs text-muted">探测只检查安装状态。点「测试调用」会发送一条短请求，可能计费。</p>}
         {probeError && <Notice tone="error">{probeError}</Notice>}
         <p role="status" className="sr-only">匹配 {filtered.length} 个客户端</p>
-        <div className="client-catalogue">
+        {source === 'live' && <p className="directory-note">同步目录不调用模型；「测试调用」会发送短请求，可能计费。</p>}
+        <div className="directory-columns" aria-hidden="true"><span>客户端 / 版本</span><span className="directory-connection-heading">协议 / 会话</span><span>验证状态</span><span>操作</span><span>调度</span></div>
+        <ul className="directory-list" aria-label="本机客户端目录">
           {filtered.map((agent) => <AgentCard key={agent.id} profile={agent}
             toggleDisabled={source !== 'live' || saving} onToggle={(id, enabled) => void toggleAgent(id, enabled)}
             onCheck={source === 'live' ? checkConnection : undefined} />)}
-        </div>
+        </ul>
         {!filtered.length && <EmptyState icon={Radio} title="没有匹配的客户端" description="试试调整搜索词或验证状态。"
           action={<Button size="sm" variant="secondary" onClick={() => {
             setQuery(''); setAvailability(''); searchRef.current?.focus();

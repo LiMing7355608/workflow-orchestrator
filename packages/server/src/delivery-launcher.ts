@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
 const signature = '@rem Workflow Orchestrator desktop launcher v1\r\n';
 
@@ -19,7 +19,8 @@ export async function updateLauncher(base: string, artifact: string): Promise<st
     if (info.isSymbolicLink() || (current === artifact ? !info.isFile() || !info.size : !info.isDirectory()))
       throw new Error('未找到有效桌面程序。');
   }
-  const entry = join(base,'启动最新版.cmd');
+  // Historical package directories retain their previously published double-click entry.
+  const entry = join(base,basename(base)==='desktop-packages' ? 'start-latest.cmd' : '启动最新版.cmd');
   const previous = await lstat(entry).catch((e:NodeJS.ErrnoException) => {
     if (e.code !== 'ENOENT') throw e;
   });

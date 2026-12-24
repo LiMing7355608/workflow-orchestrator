@@ -189,8 +189,10 @@ describe('端到端主链路', () => {
           status: string;
           stage: string;
           nodeCount: number;
-          nodes: Array<{ id: string; status: string }>;
+          nodes: Array<{ id: string; status: string; failureReason?: string }>;
         };
+        // A real terminal failure is never a timeout; retain its diagnostic for CI.
+        if(view.status==='failed')throw new Error('运行失败：'+ JSON.stringify(view.nodes.map(({id,status,failureReason})=>({id,status,failureReason}))));
         return view.status === 'completed' ? view : undefined;
       }, 60_000);
 
@@ -399,7 +401,7 @@ describe('端到端主链路', () => {
       const blocked = await context.app.inject({ method: 'GET', url: `/api/runs/${runId}` });
       const blockedView = blocked.json() as {
         status: string;
-        nodes: Array<{ id: string; status: string }>;
+        nodes: Array<{ id: string; status: string; failureReason?: string }>;
       };
       expect(blockedView.status).toBe('waiting_for_boss');
       expect(blockedView.nodes.find((node) => node.id === 'deliver')?.status).toBe('pending');
@@ -417,7 +419,7 @@ describe('端到端主链路', () => {
         const detail = await context.app.inject({ method: 'GET', url: `/api/runs/${runId}` });
         const view = detail.json() as {
           status: string;
-          nodes: Array<{ id: string; status: string }>;
+          nodes: Array<{ id: string; status: string; failureReason?: string }>;
         };
         return view.status === 'completed' ? view : undefined;
       }, 60_000);

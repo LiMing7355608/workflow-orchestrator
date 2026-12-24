@@ -137,7 +137,7 @@ export function MonitorDeliveries({ run, board, boardLoading, onNode, onEvents, 
             const directory = actualDirectory ?? (projectStorage ? board?.deliveryDirectory : board?.directory);
             const delimiter = directory?.includes('\\') ? '\\' : '/';
             const base = useIntegrated ? [projectStorage ? 'result' : 'output', file.delivery.revision] :
-              [projectStorage ? 'tasks' : 'deliveries', file.nodeId, file.delivery.revision];
+              [...(file.delivery.storage === 'evidence' ? ['evidence', 'tasks'] : [projectStorage ? 'tasks' : 'deliveries']), file.nodeId, file.delivery.revision];
             const path = directory ? [directory, ...(actualDirectory ? [] : base), ...file.path.split('/')].join(delimiter) : file.path;
             return <li key={file.nodeId + '/' + file.path}>
               <a className="monitor-file" href={nodeFileHref(run.id, file.nodeId, file.path, file.delivery.revision)}

@@ -1,3 +1,4 @@
+import { shortIdentity, releaseLabel } from '../src/delivery-identity.js';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,7 +7,7 @@ import type { AgentRunner } from '@orchestrator/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp, type AppContext } from '../src/app.js';
 import { RunStore } from '../src/store.js';
-import { projectOutputPath } from '../src/project-files.js';
+import { projectOutputPath, projectRunPath } from '../src/project-files.js';
 import { publishedBlobs } from '../src/published-snapshot.js';
 import { saveTaskDelivery, saveIntegratedDelivery } from '../src/deliveries.js';
 
@@ -666,14 +667,15 @@ describe('项目级运行与规格访谈', () => {
     expect((await app.inject(entry.replace(implementation.revision, 'stale') + '&path=index.html')).statusCode).toBe(404);
     const integrated = store.snapshot.runs[runId]!.nodes.integrate!.delivery!;
     const visible = await projectOutputPath(root, runId);
-    expect(visible).toBe(join(root,'workflow-output','公告工具'));
-    const taskDir = await projectOutputPath(root, runId, 'tasks', 'implement', implementation.revision);
-    expect(taskDir).toContain('实现并保存公告-');
+    expect(visible).toBe(join(root,'workflow-output','project-'+shortIdentity(runId)));
+    const taskDir = await projectRunPath(root, runId, 'evidence', 'tasks', 'implement', implementation.revision);
+    expect(implementation.storage).toBe('evidence');
     expect((await app.inject(runUrl + '/blackboard')).json().nodeDirectories.implement.task).toBe(taskDir);
-    expect(await readFile(join(await projectOutputPath(root, runId, 'tasks', 'implement', implementation.revision), 'index.html'), 'utf8')).toContain('<title>公告</title>');
+    expect(await readFile(join(taskDir, 'index.html'), 'utf8')).toContain('<title>公告</title>');
     const result = await projectOutputPath(root, runId, 'result', integrated.revision);
     expect(await readFile(join(result, 'index.html'), 'utf8')).toContain('<title>公告</title>');
-    expect(result).toBe(join(visible,'集成成品','V1'));
+    expect(result).toBe(join(visible,'releases',releaseLabel(integrated.revision)));
+    expect(integrated.artifact?.filename).toBe('project-'+releaseLabel(integrated.revision)+'.zip');
     expect((await app.inject(runUrl + '/blackboard')).json()).toMatchObject({ deliveryDirectory: visible, resultDirectory: result });
     expect((await app.inject(runUrl+'/local-delivery?revision='+integrated.revision)).json()).toEqual({path:result,revision:integrated.revision});
     expect((await app.inject(runUrl+'/local-delivery?revision=old')).statusCode).toBe(409);
@@ -681,11 +683,13 @@ describe('项目级运行与规格访谈', () => {
     expect((await app.inject('/api/runs/' + runId + '/plan-files/plan.json')).json().nodes[0].deliverables[0].path).toBe('index.html');
     const delivery = await app.inject('/api/runs/' + runId + '/output');
     expect(delivery.statusCode).toBe(200);
+    expect(delivery.headers['content-disposition']).toContain(integrated.artifact!.filename);
     expect(delivery.rawPayload.subarray(0, 2).toString()).toBe('PK');
     expect(git(root, 'status', '--porcelain')).toBe('');
 
     const reloaded = await RunStore.open(logPath);
     expect(reloaded.snapshot.runs[runId]?.workspaceRoot).toBe(root);
+    expect(reloaded.snapshot.runs[runId]?.nodes.integrate?.delivery?.artifact).toEqual(integrated.artifact);
     const movedRoot = root + '-moved';
     await rename(root, movedRoot);
     try {
@@ -809,19 +813,19 @@ describe('项目级运行与规格访谈', () => {
     const url = '/api/runs/' + started.json().id;
     const read = async () => (await app.inject(url)).json().nodes[0];
     await vi.waitFor(async () => expect(await read()).toMatchObject({ status: 'failed', failureReason: 'Agent 连续 300 秒未输出执行进度',
-      recovery: { storage: 'project', fileCount: 1 } }), { timeout: 7000 });
+      recovery: { storage: 'evidence', fileCount: 1 } }), { timeout: 7000 });
     const source = await read();
-    const saved = await projectOutputPath(root, started.json().id, 'recovery', 'implement', source.recovery.revision);
+    const saved = await projectRunPath(root, started.json().id, 'evidence', 'recovery', 'implement', source.recovery.revision);
     const reportedRecovery = (await app.inject(url + '/blackboard')).json().nodeDirectories.implement.recovery as string;
     // Windows CI may supply a DOS short form for TEMP while the API returns its canonical path.
     expect(await realpath(reportedRecovery)).toBe(await realpath(saved));
     expect(await readdir(saved)).toEqual(['index.html']);
     expect(await readFile(join(saved, 'index.html'), 'utf8')).toBe('离线公告原型');
     await vi.waitFor(async () => expect((await app.inject({ method: 'POST', url: url + '/retry-failed' })).statusCode).toBe(200));
-    await vi.waitFor(async () => expect(await read()).toMatchObject({ status: 'completed', delivery: { storage: 'project', fileCount: 2 } }),
+    await vi.waitFor(async () => { const actual=await read(); expect(actual, actual.failureReason).toMatchObject({ status: 'completed', delivery: { storage: 'evidence', fileCount: 2 } }); },
       { timeout: 7000 });
     const done = await read();
-    const files = await projectOutputPath(root, started.json().id, 'tasks', 'implement', done.delivery.revision);
+    const files = await projectRunPath(root, started.json().id, 'evidence', 'tasks', 'implement', done.delivery.revision);
     expect((await readdir(files)).sort()).toEqual(['TEST.md', 'index.html']);
     expect(await readFile(join(files, 'TEST.md'), 'utf8')).toBe('检查离线打开');
   }, 20_000);

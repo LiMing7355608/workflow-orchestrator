@@ -51,9 +51,22 @@ const mouth = {
   skipped: 'M13.35 15.45h1.3',
 } satisfies Record<Exclude<LopMood, 'waiting'>, string>;
 
+// Only the larger staff portrait has a stitched neckline. Occupation is never
+// a glyph on the forehead or a substitute for the text status.
+const stitching = {
+  host:'M10.5 22.1l3.25 1.15-2.35 1.1zm6.95 0-3.2 1.15 2.4 1.1z',
+  product:'M10.3 22.1l3.55 2.05 3.6-2.05',
+  design:'M10.85 22.2l3.1 1.4 3.2-1.52m-3.2 1.52-1.5 2.15',
+  engineering:'M10.9 22.12v2.4h6.2v-2.4m-4.55 2.55v.9',
+  community:'M10.65 22.15q.75 2.15 3.35 1.05 2.6 1.05 3.35-1.05',
+  growth:'M10.7 22.15l3.2 2.55 3.25-2.55m-1.68 2.42h1.85',
+  risk:'M10.45 22.16l1.95 1.72 1.6-.83 1.68.83 1.78-1.72',
+  verification:'M10.45 22.2l3.55 1.5 3.55-1.5m-3.55 1.5v1.46',
+} satisfies Record<LopProfession,string>;
+
 /** A decorative accent beside a text status, never the only state signal. */
-export function AgentMood({ state, companion = false, personality = companion ? 'bright' : 'warm', profession }: {
-  state: LopMood; companion?: boolean; personality?: LopPersonality; profession?: LopProfession;
+export function AgentMood({ state, companion = false, personality = companion ? 'bright' : 'warm', profession, portrait = false }: {
+  state: LopMood; companion?: boolean; personality?: LopPersonality; profession?: LopProfession; portrait?: boolean;
 }) {
   const face = useRef<SVGSVGElement>(null);
   const previous = useRef(state);
@@ -72,16 +85,24 @@ export function AgentMood({ state, companion = false, personality = companion ? 
     return () => { window.clearTimeout(timer); clear(); };
   }, [state]);
   const quiet = ['pending', 'interrupted', 'skipped', 'queued', 'offline'].includes(state);
-  return <svg ref={face} aria-hidden="true" focusable="false" viewBox={companion ? "0 -2 28 28" : "0 0 28 24"} width="20" height="20"
+  return <svg ref={face} aria-hidden="true" focusable="false" viewBox={portrait ? "0 0 28 28" : companion ? "0 -2 28 28" : "0 0 28 24"} width="20" height="20"
     fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
-    className="agent-mood" data-mood={state} data-lop-personality={state === 'completed' ? personality : undefined} data-lop-companion={companion || undefined} data-lop-role={profession}>
-    <path data-lop-outline={companion || undefined} d={companion ? "M14 2.6Q12.3.4 10.3 2.6Q6.1 1.6 5.8 6.4Q2.3 7.2 3.05 11.5Q.8 14.8 3.45 17.8Q4.5 18.25 5.7 20.2Q8.5 24.45 12 21.7Q14 19.9 16 21.7Q19.5 24.45 22.3 20.2Q23.5 18.25 24.55 17.8Q27.2 14.8 24.95 11.5Q25.7 7.2 22.2 6.4Q21.9 1.6 17.7 2.6Q15.7.4 14 2.6Z" : "M14 3Q12.8 1 11 3Q6.6 1.9 6.4 6Q2.2 6.7 3.2 10.9Q.9 14 3.5 17Q4.3 17.2 5.9 19Q8.6 22.9 12 20Q14 18.4 16 20Q19.4 22.9 22.1 19Q23.7 17.2 24.5 17Q27.1 14 24.8 10.9Q25.8 6.7 21.6 6Q21.4 1.9 17 3Q15.2 1 14 3Z"} />
+    className="agent-mood" data-mood={state} data-lop-personality={state === 'completed' ? personality : undefined} data-lop-companion={companion || undefined} data-lop-role={profession} data-lop-portrait={portrait || undefined}>
+    {portrait && <g className="lop-tailored-coat" aria-hidden="true">
+      <path className="lop-shoulders" d="M5.42 26.4C5.6 22.45 8.35 20.56 12.72 20.35H15.27C19.75 20.55 22.48 22.55 22.62 26.4C17.1 27.5 10.96 27.5 5.42 26.4Z" />
+      {profession && <path className="lop-stitch" d={stitching[profession]} />}
+    </g>}
+    {/* One silhouette in every state. The loose ears and little forelock read at 18px;
+        coat lighting appears only on the larger portrait. No glyph is worn on the forehead. */}
+    <path className="lop-coat" data-lop-outline="true" d="M5.65 8.45C6.15 5.68 8.88 3.72 12.42 3.79C13.22 2.39 14.92 2.09 16.12 2.54L15.28 3.76C18.5 3.37 21.12 4.9 22.37 7.19C24.51 8.37 25.81 10.42 25.37 13.05C25.06 15.02 24.19 16.21 22.82 16.44C21.78 19.8 18.49 21.88 14.04 21.88C9.94 21.88 6.91 20.28 5.57 17.3C3.71 17.57 2.6 16.19 2.7 14.01C2.83 11.46 3.99 9.5 5.65 8.45Z" />
+    <path className="lop-ear-fold" d="M5.65 8.45C5.97 10.56 5.13 12.2 4.88 13.68M22.37 7.19C22.42 8.8 23.62 10.23 23.52 11.88" />
+    <path className="lop-undercoat" d="M7.4 17.78C10.45 20.23 16.57 21.27 20.82 17.98C19.44 20.01 17.46 20.88 14.04 20.88C11.08 20.88 8.58 19.77 7.4 17.78Z" />
     {companion && !quiet && <g className="lop-paws" strokeWidth="1.05">
       <ellipse cx="8" cy="19" rx="2.05" ry="1.7" />
       <ellipse cx="20" cy="19" rx="2.05" ry="1.7" />
     </g>}
     <g className="agent-mood-eyes">
-      {professionalFace ? <path d={professionalFace.eyes} strokeWidth="1.85" /> : <LopEyes state={state} personality={personality} />}
+      {professionalFace ? <path d={professionalFace.eyes} strokeWidth="1.50" /> : <LopEyes state={state} personality={personality} />}
     </g>
     {state === 'completed' && (!profession || profession === 'community') && personality !== 'quiet' && <g className="lop-cheeks" strokeWidth=".95" opacity=".48">
       <path d="M6.95 14.4h1.25m11.6 0h1.25" />

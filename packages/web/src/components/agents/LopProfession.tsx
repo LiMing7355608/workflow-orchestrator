@@ -25,18 +25,6 @@ export function meetingLopProfession(name: string, isHost: boolean): LopProfessi
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-// Standalone badge artwork stays legible even in monochrome.
-const props = {
-  host: 'M11 5.35h6v2.7h-3l-1.7 1.15V8.05H11z',
-  product: 'M14 4.6l3 2.2-3 2.2-3-2.2zM14 6.8h.01',
-  design: 'M10.9 8.45l1.05-2.7 3.55-1.35 1.1 1.1-2.05 3z',
-  engineering: 'M12.1 5.4l-1.45 1.5 1.45 1.5m3.8-3 1.45 1.5-1.45 1.5',
-  community: 'M10.8 6.95q0-1.5 1.6-1.5.8 0 1.6.8.8-.8 1.6-.8 1.6 0 1.6 1.5 0 1.3-3.2 2.1-3.2-.8-3.2-2.1z',
-  growth: 'M10.7 8.5l2.5-2 1.3.65 2.65-2.2m-2.05 0h2.05V7',
-  risk: 'M12.7 8.5L10.8 5.65l3.2-1 3.2 1-1.9 2.85-1.3.9z',
-  verification: 'M11.1 6.9l1.65 1.65 3.65-3.2',
-} satisfies Record<LopProfession, string>;
-
 const faces = {
   host: ['M8.7 11.9q1.45-1.8 2.9 0m5 0q1.35-1.8 2.7 0', 'M8.6 12q1.45-2.75 2.9 0m5 0q1.45-2.75 2.9 0', 'M12.45 14.5q1.55 2.65 3.1 0z', 'M12.2 14.4q1.8 3.05 3.6 0'],
   product: ['M10.15 11.1h.01m8.15.4h.01', 'M9.9 11.6h.01m6.8.45q1.55-2.2 3.1 0', 'M13 15.55q1.3-.75 2.6 0', 'M12.7 15.25q1.65 1.15 3.25-.65'],
@@ -53,11 +41,4 @@ export function lopProfessionalFace(role: LopProfession | undefined, mood: LopMo
   if (mood !== 'completed' && mood !== 'running' && mood !== 'reviewing') return undefined;
   const [workingEyes, returnedEyes, workingMouth, returnedMouth] = faces[role];
   return mood === 'completed' ? { eyes: returnedEyes, mouth: returnedMouth } : { eyes: workingEyes, mouth: workingMouth };
-}
-
-export function LopProfessionalBadge({ role }: { role: LopProfession }) {
-  return <svg className="meeting-lop-profession-badge" data-lop-profession={role} viewBox="8.3 2.5 11.4 9.2"
-    aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-    <path className="lop-role-prop" strokeWidth="1.18" d={props[role]} />
-  </svg>;
 }

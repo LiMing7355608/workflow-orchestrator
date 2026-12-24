@@ -1,0 +1,117 @@
+/* A directory is a list to scan, not a stack of nested configuration forms.
+   Use the panel's available width (the desktop sidebar is resizable). */
+.agent-directory {
+  container: agentlist / inline-size;
+  --dir-ink: var(--color-ink, #1c2938);
+  --dir-muted: var(--color-muted, #536272);
+  --dir-line: var(--color-line, #dbe1e8);
+  --dir-inset: clamp(.75rem, 2.1vw, 1.5rem);
+  --dir-columns: minmax(0, 1.25fr) minmax(6rem, .55fr) minmax(5rem, .34fr) 5.15rem 5.15rem 3rem 2rem;
+  color: var(--dir-ink); background: var(--color-surface, white);
+}
+.agent-directory .directory-intro, .agent-directory .directory-toolbar {
+  display:flex; align-items:center; justify-content:space-between; gap:.8rem;
+  padding-inline:var(--dir-inset);
+}
+.agent-directory .directory-intro { padding-block:1.25rem .95rem; }
+.directory-intro h2 {font-size:1.12rem; font-weight:675; line-height:1.45; letter-spacing:-.025em;}
+.directory-intro p,.directory-note { color:var(--dir-muted); font-size:.75rem; line-height:1.55; }
+.directory-intro p { margin-top:.22rem; }
+.directory-intro > button { flex:none; }
+.directory-toolbar { flex-wrap:wrap; }
+.directory-filters { display:flex; flex-wrap:wrap; gap:3px; max-width:100%; }
+.directory-filters button {
+  display:inline-flex; align-items:center; gap:.32rem; min-height:32px; padding:.3rem .56rem;
+  white-space:nowrap; border:1px solid transparent; border-radius:7px;
+  color:var(--dir-muted); font-size:.76rem;
+}
+.directory-filters button[aria-pressed=true] {
+  background:var(--color-accent-soft,#eef3fb); color:var(--color-accent,#304d7a);
+  border-color:color-mix(in srgb,var(--color-accent,#47648f) 21%,transparent);font-weight:650;
+}
+.directory-filters button:hover:not([aria-pressed=true]) {background:var(--color-subtle,#f4f6f9);}
+.directory-filters button span {font:600 .66rem/1.3 ui-monospace,monospace;font-variant-numeric:tabular-nums;opacity:.84;}
+.directory-toolbar .studio-search {width:clamp(10rem,25%,16rem);min-width:0;max-width:100%;}
+.directory-note {margin:.58rem var(--dir-inset) .78rem; font-size:.71rem;}
+.agent-directory > [role=alert],.agent-directory > .studio-notice {margin:.6rem var(--dir-inset);}
+.directory-columns,.directory-row {display:grid;grid-template-columns:var(--dir-columns);column-gap:.55rem;align-items:center;padding-inline:var(--dir-inset);}
+.directory-columns {padding-block:.47rem; font-size:.68rem; line-height:1.35;font-weight:600; color:var(--dir-muted);
+  background:var(--color-subtle,#f6f8fa);border-block:1px solid var(--dir-line);}
+.directory-columns span:nth-child(4) {grid-column:4/6;justify-self:center;}
+.directory-columns span:last-child {grid-column:6;justify-self:center;}
+.directory-list {list-style:none;margin:0;padding:0;min-width:0;}
+.directory-row { position:relative; padding-block:.67rem; min-width:0; min-height:3.75rem; }
+.directory-row + .directory-row {border-top:1px solid var(--dir-line);}
+.directory-row:has(> .directory-details[open]) {background:var(--color-subtle,#f7f9fc);}
+.directory-identity { grid-column:1;grid-row:1;display:flex;align-items:center;gap:.65rem;min-width:0; }
+.directory-identity .agent-brand-avatar {--agent-emblem-size:2.1rem;box-shadow:none;border-color:color-mix(in srgb,var(--dir-line) 75%,transparent);}
+.directory-identity > div {min-width:0;}
+.directory-identity h3 {font-size:.86rem;line-height:1.42;font-weight:650;overflow-wrap:anywhere;color:var(--dir-ink);}
+.directory-identity p {color:var(--dir-muted);font-size:.69rem;line-height:1.5; margin-top:.1rem;overflow-wrap:anywhere;}
+.directory-connection {grid-column:2;grid-row:1;display:grid;gap:.12rem;justify-items:start;min-width:0;overflow-wrap:anywhere;}
+.directory-connection strong {font-size:.76rem;line-height:1.4;font-weight:550;}
+.directory-connection > span {font-size:.68rem;color:var(--dir-muted);}
+.directory-inline-protocol {display:none;}
+.directory-version {font:inherit;font-variant-numeric:tabular-nums;}
+.directory-verification {grid-column:3;grid-row:1;justify-self:start;display:inline-flex;align-items:center;gap:.33rem;
+  font-size:.73rem;font-weight:550;white-space:nowrap;}
+.directory-verification[data-verification=ready] {color:var(--color-success,#167548);}
+.directory-verification[data-verification=installed] {color:var(--color-warning,#8c5b18);}
+.directory-verification[data-verification=missing] {color:var(--dir-muted);}
+.directory-schedule {grid-column:6;grid-row:1;display:flex;align-items:center;justify-content:center;gap:.25rem;}
+.directory-schedule > span {display:none;}
+.directory-schedule .studio-switch {min-height:24px;min-width:36px;}
+.directory-sync {grid-column:4;grid-row:1;justify-self:center;}
+.directory-test {grid-column:5;grid-row:1;justify-self:center;}
+.directory-test:empty {display:none;}
+.directory-test button,.directory-sync button {min-height:32px;line-height:1.35;display:inline-flex;align-items:center;justify-content:center;
+  gap:.32rem;padding:.25rem .35rem;box-shadow:none;white-space:nowrap;font-size:.73rem;}
+.directory-sync button {color:var(--color-accent,#34598d);}
+.directory-details {grid-column:1/-1;min-width:0;}
+.directory-details > summary {list-style:none;position:absolute;right:var(--dir-inset);top:.87rem;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:.25rem;width:2rem;height:2rem;border-radius:.45rem;color:var(--dir-muted);}
+.directory-details > summary::-webkit-details-marker {display:none;}
+.directory-details > summary:hover,.directory-details[open] > summary {color:var(--dir-ink);background:var(--color-subtle,#eef2f7);}
+.directory-details[open] > summary svg {transform:rotate(180deg);}
+.directory-details-label {position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%);}
+.directory-inspector { min-width:0;overflow-wrap:anywhere;margin-top:.72rem;padding:.78rem 0;
+  background:var(--color-surface,#fff);border:1px solid var(--dir-line);border-radius:.65rem;}
+.directory-inspector-title {display:flex;align-items:baseline;justify-content:space-between;gap:.4rem;flex-wrap:wrap;margin:0 1rem .6rem;}
+.directory-inspector-title strong {font-size:.8rem;font-weight:650;}
+.directory-inspector-title span,.directory-group-label {font-size:.7rem;color:var(--dir-muted);}
+.directory-group-label {margin:.58rem 1rem .26rem;font-weight:600;}
+.directory-feedback {grid-column:1/-1;min-width:0;margin-top:.46rem;padding:.42rem .65rem;border-inline-start:2px solid var(--color-accent,#385991);
+  color:var(--dir-muted);font-size:.74rem;line-height:1.55;overflow-wrap:anywhere;}
+.directory-feedback[data-receipt=verified] {border-color:var(--color-success,#167548);}
+.directory-feedback[role=alert] {color:var(--color-danger,#b34537);border-color:currentColor;}
+.agent-directory :is(button,summary,input):focus-visible {outline:2px solid var(--color-accent,#355992);outline-offset:2px;}
+@container agentlist (max-width:46rem) {
+  .directory-intro {align-items:flex-start!important;}
+  .directory-toolbar .studio-search {width:min(100%,15rem);flex:1 1 10rem;}
+  .directory-columns,.directory-connection {display:none;}
+  .directory-inline-protocol {display:inline;}
+  .directory-list {border-top:1px solid var(--dir-line);}
+  .directory-row {grid-template-columns:minmax(0,1fr) auto auto auto;column-gap:.38rem;row-gap:0;padding-block:.72rem;}
+  .directory-identity {grid-column:1/4;grid-row:1;}
+  .directory-verification,.directory-sync,.directory-test,.directory-schedule {grid-row:2; margin-top:.35rem;}
+  .directory-verification {grid-column:1;}
+  .directory-sync {grid-column:2;}
+  .directory-test {grid-column:3;}
+  .directory-schedule {grid-column:4;}
+  .directory-schedule > span {display:inline;font-size:.65rem;color:var(--dir-muted);}
+  .directory-details > summary {top:.65rem;}
+}
+@container agentlist (max-width:27rem) {
+  .directory-intro {gap:.45rem!important;}
+  .directory-intro h2 {font-size:1.02rem;}
+  .directory-toolbar {align-items:stretch!important;}
+  .directory-toolbar .studio-search {width:100%;flex-basis:100%;}
+  .directory-filters {gap:1px;}
+  .directory-filters button {padding-inline:.38rem;}
+  .directory-test button,.directory-sync button {padding-inline:.18rem;}
+}
+@container agentlist (max-width:18.9rem) { .directory-schedule > span {display:none;} }
+@media (forced-colors:active) {
+  .directory-filters button[aria-pressed=true] {border-color:Highlight;}
+  .directory-verification {color:CanvasText;}
+}
