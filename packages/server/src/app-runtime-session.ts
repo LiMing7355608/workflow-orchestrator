@@ -30,7 +30,7 @@ export function safeLog(line: string) {
   const text = stripVTControlCharacters(line).replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, ' ').trim();
   if (/authorization|bearer\s|password|secret|token|api[_-]?key|cookie|private key|gh[pousr]_|sk-[a-z\d-]{12}|:\/\/[^\s/]+@|[?&]\w+=/i.test(text))
     return '[含敏感字段，已隐藏]';
-  return text.replace(/(?:[A-Za-z]:[\\/]|\/(?:Users|home|tmp|var|private|opt)\/)[^\r\n"'<>]*/g, '<本地路径>').slice(0, 400);
+  return text.replace(/(?:(?<![A-Za-z0-9])[A-Za-z]:[\\/]|(?<![:/\w])\/(?:Users|home|tmp|var|private|opt)\/)[^\r\n"'<>]*/g, '<本地路径>').slice(0, 400);
 }
 
 // This is a fresh build directory, NOT an OS sandbox. Only run code from the
