@@ -235,6 +235,9 @@ export class SpawnAgentRunner implements AgentRunner {
       };
     }
 
+    if (resolved.prefixArgs[1] === '/c' && request.argv.slice(1).some(arg => /[&|<>^%!()\r\n"]/.test(arg))) {
+      return {ok:false, exitCode:null, output:'', error:'批处理入口无法安全传递参数，请改用客户端原生程序或 npm 标准入口。'};
+    }
     const args = [...resolved.prefixArgs, ...request.argv.slice(1)];
     const codeBuddyPlanner = request.agentId === 'workbuddy' && /^attempt-\d+$/.test(request.nodeId) && args.includes('stream-json') &&
       Number.isFinite(request.progressGraceMs) && request.progressGraceMs! > 0 && request.timeoutMode !== 'idle';

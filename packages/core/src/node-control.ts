@@ -41,7 +41,7 @@ function impact(run:RunFacts,targets:string[],scope:ControlScope):ControlPreview
   const revalidate=seen.filter(id=>!selected.has(id)&&protectedNode(run.nodes[id]!));
   const touched=new Set([...reset,...revalidate]);
   return {reset,revalidate,preserved:run.nodeOrder.filter(id=>!touched.has(id)&&!!run.nodes[id]?.finishedAt),
-    approvals:seen.filter(id=>run.nodes[id]?.type==='approval'),
+    approvals:seen.filter(id=>run.nodes[id]?.type==='approval'||run.nodes[id]?.escalated),
     active:seen.filter(id=>executing(run.nodes[id]!))};
 }
 export function previewNodeControl(run:RunFacts,cmd:NodeControlCommand):ControlPreview {
@@ -82,7 +82,10 @@ export function addOptionalReReview(run:RunFacts,gateId:string,plan:ControlPrevi
   if(!plan.extraReview)return;
   const reviewer=reworkReviewer(run);if(!reviewer)throw Error('没有本轮授权的复审执行器');
   const id=plan.extraReview;
-  const review:NodeFacts={id,type:'review',title:'定点返工复审',description:reason,dependsOn:[...roots],files:[],
+  const downstream = descendants(run, roots);
+  const retained = plan.preserved.filter(key => downstream.has(key) &&
+    run.nodes[key]?.type === 'implement' && descendants(run, [key]).has(gateId));
+  const review:NodeFacts={id,type:'review',title:'定点返工复审',description:reason,dependsOn:[...roots,...retained],files:[],
     ...reviewer,attempts:0,maxAttempts:2};
   run.nodeOrder=[...run.nodeOrder,id];run.nodes[id]=review;
   const gate=run.nodes[gateId]!;
