@@ -468,11 +468,19 @@ try {
       await verifyPmEntry(graphId);
     }
     await cdp('Page.navigate',{url:base+'/runs/'+graphId+'?view=graph&node=core'});
-    await until(()=>has('[aria-label="关闭节点详情"]'),'node drawer did not open');
-    assert(!await has('[aria-label="节点消息"]'),'node drawer still accepts direct messages');
-    assert(await click('[data-discuss-with-pm]'),'node drawer did not route questions to PM');
+    const drawer='[role="dialog"]:has([aria-label="关闭节点详情"])';
+    await until(()=>has(drawer),'sealed node drawer did not open');
+    assert(!await has(drawer+' [data-discuss-with-pm]'),'sealed node drawer offered an edit path');
+    assert(!await has(drawer+' textarea'),'sealed node drawer still accepts direct messages');
+    assert(await click(drawer+' [aria-label="关闭节点详情"]'));
+    await cdp('Page.navigate',{url:base+'/runs/'+longId+'?view=graph&node=step5'});
+    await until(()=>has(drawer+' [data-discuss-with-pm]'),'active failed node drawer did not offer PM feedback');
+    assert(!await has(drawer+' textarea'),'active node drawer still accepts direct messages');
+    await evaluate('(()=>{const original=window.fetch;window.__drawerWrites=0;window.fetch=async(...args)=>{if(new URL(String(args[0]),location.href).pathname.startsWith('+JSON.stringify('/api/runs/'+longId)+')&&(args[1]?.method??"GET")!=="GET")window.__drawerWrites++;return original(...args);};})()');
+    assert(await click(drawer+' [data-discuss-with-pm]'),'active node drawer did not route questions to PM');
     await until(()=>has('[data-flow-dialogue] [aria-label="发送给编排器"]'),'node drawer did not open the PM composer');
-    assert(await has('[data-pm-task=core]'),'node drawer dropped the exact task ID');
+    assert(await has('[data-pm-task=step5]'),'node drawer dropped the exact task ID');
+    assert.equal(await evaluate('window.__drawerWrites'),0,'opening PM from node detail sent a command');
     assert.deepEqual(errors,[]);
     await cdp('Page.close');
     await until(()=>e.exitCode!==null,'isolated desktop did not exit normally');
