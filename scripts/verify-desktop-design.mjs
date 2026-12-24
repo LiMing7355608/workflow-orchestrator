@@ -433,20 +433,34 @@ try {
   await until(()=>has('main#workspace-content'),'app did not render');
   const verifyPmEntry = async (runId) => {
     await cdp('Page.navigate',{url:base+'/runs/'+runId+'?view=monitor'});
+    await evaluate('(()=>{const original=window.fetch;window.__memberHistoryWrites=0;window.fetch=async(...args)=>{if(new URL(String(args[0]),location.href).pathname.startsWith('+JSON.stringify('/api/runs/'+runId)+')&&(args[1]?.method??"GET")!=="GET")window.__memberHistoryWrites++;return original(...args);};})()');
     const agentButton = '.monitor-agent-top';
     await until(()=>has(agentButton),'Agent monitoring entry missing');
     assert(await click(agentButton));
     const channel = 'dialog[data-member-chat][open]';
     await until(()=>has(channel+' [data-member-channel]'),'read-only Agent history missing');
     assert(!await has(channel+' textarea'),'Agent history opened a second user composer');
+    const runState=await (await fetch(base+'/api/runs/'+runId)).json();
+    if(runState.status==='completed'){
+      assert(!await has(channel+' [data-discuss-with-pm]'),'sealed member history offered an edit path');
+      assert(await click(channel+' [aria-label="关闭工作记录"]'));
+      await until(async()=>!await has(channel),'sealed history did not close');
+      assert(!await has('[data-flow-dialogue]'),'sealed history opened a mutating PM composer');
+      assert.equal(await evaluate('window.__memberHistoryWrites'),0,'sealed history performed a direct write');
+      assert.notEqual(runId,longId,'active feedback fixture unexpectedly sealed');
+      return verifyPmEntry(longId);
+    }
+    const selected=await evaluate('document.querySelector('+JSON.stringify(channel+' [data-member-channel]')+')?.getAttribute("data-member-channel")');
     assert(await click(channel+' [data-discuss-with-pm]'),'Agent history could not hand the question to PM');
     const composer='[data-flow-dialogue] textarea';
     await until(()=>has(composer),'PM composer did not open');
     assert(await has('[data-flow-dialogue] [aria-label="发送给编排器"]'));
     assert(!await has('[data-flow-dialogue-role]'),'PM dialog exposes a worker recipient switch');
     assert(!await has(channel),'Agent history modal remained open under PM dialog');
-    assert(await has('[data-pm-task]'),'Agent history dropped the task context');
+    assert(selected?.startsWith('node:'),'active member did not select an actual task');
+    assert(await has('[data-pm-task="'+selected.slice(5)+'"]'),'Agent history dropped the exact task context');
     assert(await evaluate('document.querySelector("[data-flow-dialogue] textarea").value === ""'),'opening PM created a user message draft');
+    assert.equal(await evaluate('window.__memberHistoryWrites'),0,'opening PM from active history sent a direct command');
   };
   if (process.argv.includes('pm-dialogue')) {
     for (const width of [1360,920]) {
@@ -1230,9 +1244,15 @@ try {
     assert(await click(dialog+' [data-attempt-history] summary'));
     await until(async()=>await hasText('没有记录到执行轮次。') || await hasText('没有可核实的版本差异'),'missing diff was not distinguished from zero changes');
     assert(await click(section(1)));
-    await until(()=>has(dialog+' [aria-label="任务概览"]:not([hidden]) textarea'),'node chat unavailable after switching sections');
-    assert(await click(dialog+' [aria-label="关闭节点详情"]'));
-    await until(async()=>!(await has(area)),'node detail did not close');
+    await until(()=>has(dialog+' [aria-label="任务概览"]:not([hidden])'),'node overview unavailable after switching sections');
+    assert(!(await has(dialog+' textarea')),'worker node exposed a direct composer instead of PM feedback');
+    assert(await click(dialog+' [data-discuss-with-pm]'),'node did not provide the PM feedback entry');
+    await until(()=>has('[data-flow-dialogue] [data-pm-task="core"]'),'returning to overview lost the exact PM feedback node');
+    await until(()=>has('[data-flow-dialogue] textarea'),'PM composer was unavailable');
+    assert(await has('[data-flow-dialogue] [aria-label="发送给编排器"]'),'feedback opened a non-PM composer');
+    await until(async()=>!(await has(area)),'node detail did not close before opening PM');
+    assert(await click('[data-flow-dialogue] [aria-label="关闭编排器对话"]'));
+    await until(async()=>!(await has('[data-flow-dialogue]')),'PM feedback dialog did not close');
     const publicRoute=base+'/api/runs/'+nodeEvidenceId+'/events';
     const publicResult=await fetch(publicRoute);
     assert.equal(publicResult.status,200);
@@ -1316,23 +1336,26 @@ if (process.argv.includes('after')) {
 }
 if (process.argv.includes('after')) {
   await cdp('Page.navigate',{url:base+'/runs/'+reviewId+'?view=plan'});
-  await until(()=>has('[aria-label="恢复草案核对"]'),'draft retry action did not render');
-  await evaluate('Array.from(document.querySelectorAll("button")).find(el=>el.textContent.trim()==="重试核对").click()');
-  await until(()=>evaluate('Array.from(document.querySelectorAll("button")).find(el=>el.textContent.trim()==="开始核对" && !el.disabled) !== undefined'),'reviewer not selectable');
-  await evaluate('Array.from(document.querySelectorAll("button")).find(el=>el.textContent.trim()==="开始核对").click()');
-  try {
-    await until(()=>hasText('已交叉核对 · 0 条反馈'),'retry outcome did not render',4500);
-    await evaluate('Array.from(document.querySelectorAll("summary")).find(el=>el.textContent.includes("已交叉核对")).click()');
-    assert(await hasText('核对依赖、任务范围和交付顺序的回放结果。'));
-  } catch (error) {
-    const readback=await (await fetch(base+'/api/runs/'+reviewId+'/plan-review')).json();
-    console.log('REVIEW_FIXTURE',JSON.stringify({state:readback.verification,revision:readback.revision,retrying:readback.retrying}));
-    console.log('REVIEW_UI',await evaluate('document.querySelector("[aria-label=任务草案]")?.innerText.slice(0,700)'));
-    throw error;
-  }
-  const state = await (await fetch(base+'/api/runs/'+reviewId)).json();
-  assert(state.planDraft && state.planDraft.revision!==reviewRevision && state.nodes.length===0,'review retry unexpectedly dispatched work');
-  console.log('UI_PAGE_OK plan-review-retry');
+   await until(()=>hasText('交叉核对未完成'),'unavailable review evidence was not labelled');
+   assert(await hasText('等待公开进展超时。'));
+   const draftScope='[aria-label="任务草案"]';
+   assert(!(await evaluate('Array.from(document.querySelectorAll("[aria-label=任务草案] button")).some(el=>["重试核对","开始核对","编辑任务"].includes(el.textContent.trim()))')),'draft retained a direct review/edit command');
+   const before=await (await fetch(base+'/api/runs/'+reviewId)).json();
+   const review=await (await fetch(base+'/api/runs/'+reviewId+'/plan-review')).json();
+   assert.equal(review.verification.status,'unavailable');
+   await evaluate('(()=>{const original=window.fetch;window.__draftWrites=0;window.fetch=async(...args)=>{if(new URL(String(args[0]),location.href).pathname.startsWith('+JSON.stringify('/api/runs/'+reviewId)+')&&(args[1]?.method??"GET")!=="GET")window.__draftWrites++;return original(...args);};})()');
+   assert(await click(draftScope+' [data-plan-task="implement"]'));
+   await until(()=>evaluate('Array.from(document.querySelectorAll("[aria-label=任务草案] button")).some(el=>el.textContent.trim()==="向编排器汇报想法")'),'draft-specific PM feedback missing');
+   await evaluate('Array.from(document.querySelectorAll("[aria-label=任务草案] button")).find(el=>el.textContent.trim()==="向编排器汇报想法").click()');
+   await until(()=>has('[data-flow-dialogue] [data-pm-task="implement"]'),'draft feedback lost the exact task');
+   assert(await has('[data-flow-dialogue] textarea'));
+   assert(await hasText('草案任务 · 实现离线公告'));
+   assert.equal(await evaluate('window.__draftWrites'),0,'reading a draft or opening PM fired a mutation');
+   const state=await (await fetch(base+'/api/runs/'+reviewId)).json();
+   assert(state.planDraft && state.planDraft.revision===reviewRevision && state.nodes.length===0,'opening PM feedback rewrote or dispatched the unconfirmed draft');
+   assert.equal(state.planDraft.revision,before.planDraft.revision);
+   assert(await click('[data-flow-dialogue] [aria-label="关闭编排器对话"]'));
+   console.log('UI_PAGE_OK plan-review-readonly-and-pm-feedback');
   await cdp('Page.navigate',{url:base+'/runs/'+partialReviewId+'?view=plan'});
   await until(()=>hasText('部分核对 1/2'),'partial review scope was labelled as complete');
   assert(await hasText('人工核对后确认并派发'));
@@ -1786,30 +1809,29 @@ if (process.argv.includes('after') && !captureOnly) {
     assert(await has('[aria-label="关闭节点详情"]'),'IME Escape unexpectedly closed node detail');
     await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'k',code:'KeyK',ctrlKey:true,bubbles:true,cancelable:true}))`);
     assert(!(await has('dialog.studio-quick-dialog[open]')),'workspace search opened above node detail');
-    await until(()=>hasButton('预览重置'),'completed node reset preview missing');
-    await button('预览重置');
-    const preview='[data-node-reset-preview][open]';
-    await until(()=>hasButton('确认重置',preview),'reset impact preview unavailable');
-    assert(await hasText('确认后只重置状态，不会自动运行'));
-    await button('返回',preview);
-    await until(()=>evaluate('!Boolean(document.querySelector("[data-node-reset-preview][open]"))'),'reset dialog did not cancel');
-    const readFacts=async()=>await(await fetch(base+'/api/runs/'+graphId)).json();
-    const before=await readFacts();
-    assert.equal(before.nodes.find(item=>item.id==='core')?.status,'completed');
-    await button('预览重置');
-    await until(()=>hasButton('确认重置',preview),'reset preview did not reopen');
-    await button('确认重置',preview);
-    await until(async()=>{
-      const current=await readFacts();
-      return current.nodes.find(item=>item.id==='core')?.status!=='completed';
-    },'confirmed reset did not apply');
-    assert.equal((await readFacts()).nodes.find(item=>item.id==='render')?.status,'completed');
-    const older=await fetch(base+'/api/runs/'+graphId+'/nodes/core/events?scope=before-reset');
-    assert.equal(older.status,200);
-    const history=await older.json();
-    assert(history.states.some(state=>state.lifecycle==='node.completed'),'reset removed legitimate historical lifecycle evidence');
-    assert.deepEqual(history.overlap,[],'previous lifecycle facts must not overlap current attempt after reset');
-    console.log('UI_PAGE_OK completed-node-reset');
+     const direct='[role="dialog"]:has([aria-label="关闭节点详情"])';
+     const forbidden=()=>evaluate('Array.from(document.querySelectorAll('+JSON.stringify(direct+' button')+')).some(b=>["预览重置","确认重置","预览重跑","编辑任务"].includes(b.textContent.trim()))');
+     assert(!(await forbidden()),'completed read-only node exposed a direct edit/reset/retry command');
+     assert(!(await has(direct+' textarea')),'completed node exposed a worker composer');
+     const readFacts=async()=>await(await fetch(base+'/api/runs/'+graphId)).json();
+     const before=await readFacts();
+     assert.equal(before.nodes.find(item=>item.id==='core')?.status,'completed');
+     const historyBefore=await fetch(base+'/api/runs/'+graphId+'/nodes/core/events');
+     assert.equal(historyBefore.status,200);const prior=await historyBefore.json();
+     assert(prior.length>0,'completed node lost its original lifecycle evidence');
+     await evaluate('(()=>{const original=window.fetch;window.__completedNodeWrites=0;window.fetch=async(...args)=>{if(new URL(String(args[0]),location.href).pathname.startsWith('+JSON.stringify('/api/runs/'+graphId)+')&&(args[1]?.method??"GET")!=="GET")window.__completedNodeWrites++;return original(...args);};})()');
+     assert(await click(direct+' [aria-label="节点详情分区"] button:nth-child(2)'));
+     await until(()=>has(direct+' [data-node-call-log]'),'read-only execution records did not load');
+     assert(await click(direct+' [aria-label="节点详情分区"] button:nth-child(3)'));
+     await until(()=>has(direct+' [aria-label="交付证据"]'),'completed delivery evidence did not load');
+     assert(!(await forbidden()),'changing read-only sections exposed a direct mutation');
+     assert(await click(direct+' [aria-label="关闭节点详情"]'));
+     await until(async()=>!await has(direct),'completed node details did not close');
+     const after=await readFacts();
+     assert.deepEqual(after.nodes.map(n=>[n.id,n.status]),before.nodes.map(n=>[n.id,n.status]));
+     assert.deepEqual(await (await fetch(base+'/api/runs/'+graphId+'/nodes/core/events')).json(),prior,'read-only inspection changed recorded lifecycle evidence');
+     assert.equal(await evaluate('window.__completedNodeWrites'),0,'inspection directly wrote to a completed node');
+     console.log('UI_PAGE_OK completed-node-readonly-history');
   } catch(error){failures.push('guarded reset: '+error.message); console.log('GUARD_DEBUG', await evaluate('JSON.stringify([location.pathname,location.search,document.body.innerText.slice(-1400)])'));}
   try {
     await cdp('Page.navigate',{url:base+'/runs/'+historyId+'?view=monitor'});
@@ -1870,7 +1892,12 @@ if (process.argv.includes('after') && !captureOnly) {
       assert(await evaluate('(()=>{const row=document.querySelector(\'[data-flow-row="task:step13"].monitor-task\');return Boolean(row&&row.closest("li")?.querySelectorAll(".monitor-task-rail-dot").length===1&&!row.querySelector(".monitor-status span,.monitor-task-owner i"));})()'));
       const lane = '.monitor-agent-jobs[data-agent-chain]:has([data-flow-row="task:step13"])';
       await until(()=>evaluate('(()=>{const l=document.querySelector('+JSON.stringify(lane)+');return l?.scrollTop>0&&Boolean(l.querySelector(\'[data-flow-row="task:step13"][aria-current="step"]\'));})()'),'left agent list did not follow the same running task');
-      assert.equal(await evaluate('document.querySelectorAll('+JSON.stringify(lane+' button[data-flow-row^="task:"]')+').length'),15);
+      const assigned=await evaluate('Array.from(document.querySelectorAll('+JSON.stringify(lane+' button[data-flow-row^="task:"]')+'),e=>e.dataset.flowRow)');
+      // The global queue must contain all 15 nodes, including human approval and the
+      // PM-only route. The Claude card must contain exactly its 13 actual agent jobs,
+      // never attribute approval or orchestration work to a worker.
+      assert.deepEqual(assigned,Array.from({length:13},(_,i)=>'task:step'+(i+1)));
+      assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".monitor-task-list[data-task-chain] button[data-flow-row]"),e=>e.dataset.flowRow)'),Array.from({length:15},(_,i)=>'task:step'+(i+1)));
       await evaluate('document.querySelector('+JSON.stringify(lane)+').dispatchEvent(new WheelEvent("wheel",{deltaY:-50,bubbles:true}))');
       await until(()=>evaluate('Boolean(document.querySelector(".monitor-task-list[data-task-chain][data-following=false]")) && document.querySelector('+JSON.stringify(lane)+')?.dataset.following==="false"'),'browsing on the left did not pause shared following');
       await until(()=>evaluate('(()=>{const l=document.querySelector('+JSON.stringify(lane)+');if(!l)return false;const first=l.querySelector(\'[data-flow-row="task:step1"]\');if(!first)return false;const r=first.getBoundingClientRect(),bound=l.getBoundingClientRect();if(l.scrollTop<1||r.top>=bound.top-1&&r.bottom<=bound.bottom+1)return true;l.scrollTo({top:0,behavior:"instant"});return false;})()'),'left history cannot scroll back to the first task');
@@ -2242,48 +2269,42 @@ if (process.argv.includes('after') && !captureOnly) {
 }
 
 if (process.argv.includes('after') && !captureOnly) {
-  const nodeId='step5';
-  const path='/api/runs/'+longId+'/nodes/'+nodeId;
-  const install=await cdp('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
-    const original=window.fetch;
-    window.__evidenceReads=0; window.__retryWrites=0;
-    window.fetch=async(...args)=>{
-      const url=new URL(String(args[0]),location.href);
-      if((url.pathname.startsWith(${JSON.stringify(path+'/')}) || url.pathname===${JSON.stringify('/api/runs/'+longId+'/retry-failed')}) && (args[1]?.method??'GET')!=='GET') window.__retryWrites++;
-      const response=await original(...args);
-      if(!response.ok||url.pathname!==${JSON.stringify(path+'/retry-preview')})return response;
-      const body=await response.json();
-      const read=++window.__evidenceReads;
-      body.interruptedArtifacts=read===1?{status:'unavailable'}:read===2?{status:'changes',count:2}:{status:'clean',count:0};
-      if(read===1){body.allowed=false;body.blockReason='无法完整核验声明产物，已暂停重跑。';}
-      return new Response(JSON.stringify(body),{status:200,headers:{'Content-Type':'application/json'}});
-    };
-  })()`});
-  try {
-    await cdp('Page.navigate',{url:base+'/runs/'+longId+'?view=graph'});
-    const action=(label,scope='body')=>evaluate(`(()=>{
-      const button=[...document.querySelectorAll(${JSON.stringify(scope+' button')})].find(e=>e.textContent.trim()===${JSON.stringify(label)}&&!e.disabled);
-      if(!button)return false;button.click();return true;
-    })()`);
-    await until(()=>action('核对失败节点','.run-header-actions'),'failed run did not provide a safe inspection action');
-    await until(()=>action('预览重跑'),'node retry preview not reachable');
-    const dialog='dialog[data-node-retry-preview][open]';
-    await until(()=>has(dialog+' [data-interrupted-artifacts=unavailable]'),'missing unavailable artifact evidence');
-    assert(await evaluate('document.querySelector("dialog[data-node-retry-preview][open]")?.textContent.includes("已暂停重跑")'));
-    assert(!(await evaluate('[...document.querySelectorAll("dialog[data-node-retry-preview][open] button")].some(b=>!b.disabled&&b.textContent.trim()==="确认重跑此节点")')),'unverified artifacts exposed an enabled retry action');
-    await until(()=>action('刷新核验',dialog),'unavailable evidence did not offer refresh');
-    await until(()=>has(dialog+' [data-interrupted-artifacts=changes]'),'interrupted artifact evidence not rendered');
-    assert(await evaluate('document.querySelector("[data-interrupted-artifacts=changes]")?.textContent.includes("2 项未提交变更")'));
-    await until(()=>action('刷新核验',dialog),'evidence refresh not reachable');
-    await until(()=>has(dialog+' [data-interrupted-artifacts=clean]'),'refreshed evidence did not replace prior observation');
-    assert.equal(await evaluate('window.__evidenceReads'),3);
-    assert.equal(await evaluate('window.__retryWrites'),0,'opening or refreshing showed a retry mutation');
-    assert(await action('返回',dialog));
-    await until(async()=>!await has(dialog),'preview did not close');
-    console.log('UI_PAGE_OK interrupted-artifact-preview-read-only');
-  } catch(error){failures.push('interrupted artifact read-only preview: '+error.message);}
-  finally { await cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier:install.identifier}); }
-}
+   const nodeId='step5';
+   const path='/api/runs/'+longId+'/nodes/'+nodeId;
+   const before=await (await fetch(base+'/api/runs/'+longId)).json();
+   const install=await cdp('Page.addScriptToEvaluateOnNewDocument',{source:'(()=>{const original=window.fetch;window.__receiptReads=0;window.__retryWrites=0;window.fetch=async(...args)=>{const url=new URL(String(args[0]),location.href);if(url.pathname.startsWith('+JSON.stringify('/api/runs/'+longId)+')&&(args[1]?.method??"GET")!=="GET")window.__retryWrites++;if(url.pathname.startsWith('+JSON.stringify(path)+')&&url.pathname.includes("receipts")&&(args[1]?.method??"GET")==="GET")window.__receiptReads++;return original(...args);};})()'});
+   try {
+     await cdp('Page.navigate',{url:base+'/runs/'+longId+'?view=graph'});
+     const action=(label,scope='body')=>evaluate('(()=>{const button=Array.from(document.querySelectorAll('+JSON.stringify(scope+' button')+')).find(e=>e.textContent.trim()==='+JSON.stringify(label)+'&&!e.disabled);if(!button)return false;button.click();return true;})()');
+     await until(()=>action('核对失败节点','.run-header-actions'),'failed run did not provide a safe inspection action');
+     const detail='[role="dialog"]:has([aria-label="关闭节点详情"])';
+     await until(()=>has(detail+' [data-discuss-with-pm]'),'failed node lacks feedback to PM');
+     assert(!(await evaluate('Array.from(document.querySelectorAll('+JSON.stringify(detail+' button')+')).some(b=>["预览重跑","确认重跑此节点","预览重置","编辑任务"].includes(b.textContent.trim()))')),'failed node exposed a direct mutation');
+     assert(!(await has(detail+' textarea')),'failed node exposed a worker composer');
+     const preview=await fetch(base+path+'/retry-preview');
+     assert.equal(preview.status,200,'PM lost access to the actual read-only retry evidence endpoint');
+     const readback=await preview.json();
+     assert.equal(typeof readback.allowed,'boolean','retry evidence lacked its admission result');
+     assert(await click(detail+' [aria-label="节点详情分区"] button:nth-child(2)'));
+     await until(()=>action('操作回执',detail),'failed node read-only operation receipts missing');
+     const receipts='dialog[data-node-retry-receipts][open]';
+     await until(()=>has(receipts),'operation receipts did not open');
+     await until(()=>evaluate('window.__receiptReads>=1'),'operation receipt GET was not requested');
+     await until(()=>action('刷新回执',receipts),'operation receipt refresh missing');
+     await until(()=>evaluate('window.__receiptReads>=2'),'receipt refresh failed to request read-only evidence');
+     assert(await action('关闭',receipts));await until(async()=>!await has(receipts),'receipt dialog did not close');
+     assert(await click(detail+' [data-discuss-with-pm]'));
+     await until(()=>has('[data-flow-dialogue] [data-pm-task="step5"]'),'failed-node feedback lost task scope');
+     assert(await has('[data-flow-dialogue] textarea'));
+     assert(await has('[data-flow-dialogue] [aria-label="发送给编排器"]'),'failed node led to a non-PM composer');
+     assert.equal(await evaluate('window.__retryWrites'),0,'inspecting and refreshing evidence triggered a direct retry/edit request');
+     const after=await (await fetch(base+'/api/runs/'+longId)).json();
+     assert.deepEqual(after.nodes.map(n=>[n.id,n.status]),before.nodes.map(n=>[n.id,n.status]),'read-only evidence inspection changed node facts');
+     assert(await click('[data-flow-dialogue] [aria-label="关闭编排器对话"]'));
+     console.log('UI_PAGE_OK interrupted-artifact-and-pm-evidence-readonly');
+   } catch(error){failures.push('interrupted artifact read-only preview: '+error.message);}
+   finally { await cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier:install.identifier}); }
+ }
 
 if (process.argv.includes('after') && !captureOnly) {
   const failure={id:'fixture-lop-call',runId:longId,nodeId:'step5',agentId:'claude',finishedAt:new Date().toISOString()};
