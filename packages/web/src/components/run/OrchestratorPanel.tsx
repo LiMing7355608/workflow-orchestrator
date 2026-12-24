@@ -428,7 +428,7 @@ export function PanelSurface({
                 <Button data-pm-view="control" size="sm" aria-pressed={view === "control"} variant={view === "control" ? "secondary" : "ghost"} onClick={() => switchView("control")}>PM 对话</Button>
                 {focusCall && <Button data-pm-view="call" size="sm" aria-pressed={view === "call"} variant={view === "call" ? "secondary" : "ghost"} onClick={() => switchView("call")}>调用记录 · 只读</Button>}
                 {meetingIds.length > 0 && <Button data-pm-view="meeting" size="sm" aria-pressed={view === "meeting"} variant={view === "meeting" ? "secondary" : "ghost"} onClick={() => switchView("meeting")}>会议记录 · 只读</Button>}
-              </nav> : <span>{closed ? "本轮记录已封存，可查看当时的对话与服务端回执。" : run.supervisorEnabled ? "本轮 PM 只读项目，受控调整任务；暂停恢复、审批和最终确认由你决定。" : "由 PM 统一协调实现与审查"}</span>}
+              </nav> : <span>{closed ? "本轮记录已封存，可查看当时的对话与服务端回执。" : run.supervisorEnabled ? "告诉 PM 要调整的任务、依赖或执行要求。自动修复与改派会留下回执，越界变更和最终交付由你裁决。" : "由 PM 统一协调实现与审查"}</span>}
               {view === "control" && canControl && <Button size="sm" variant="secondary" disabled={changing} onClick={() => void changeRunState()}>{changing ? "处理中…" : run.status === "paused" ? "继续整个运行" : "停止整个运行"}</Button>}
             </div>
             {view === "control" && run.supervisorEnabled && <SupervisorAudit runId={run.id} onRunChanged={onRunChanged}/>}
@@ -485,6 +485,7 @@ export function PanelSurface({
             <span className="truncate font-medium text-accent" title={task?.title}>{task ? "关联任务 · " + task.title : "关联任务已变化，移除后再发送。"}</span>
             <button type="button" disabled={pending} aria-label="移除关联任务" className="rounded p-1 hover:bg-subtle" onClick={() => setReference(undefined)}><X className="size-3.5" /></button>
           </div>}
+          {task && run.supervisorEnabled && !closed && !paused && <p className="mb-2 text-xs text-muted">快捷指令可直接发送「停止」「重试」「暂缓」「解除暂缓」或「转告：具体要求」。其他内容由 PM 分析。</p>}
           {!following && !inspectingCall && <ChatFollow scroll={scrollerRef} resume={resumeFollowing} />}
           {closed ? <div className="pm-closed-footer"><p>本轮已结束，对话记录只读。新需求从本轮交付开始，不会改动原运行。</p>
             <RunCompletionActions key={run.id} run={run} entryOnly/></div> : <>

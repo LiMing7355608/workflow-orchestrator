@@ -84,7 +84,7 @@ export function GraphNodeControl({run,node,onChanged,expanded=false,initialActio
       {action==='reassign_node'&&<label className="block text-xs">新执行者与模型<select className={field} value={grant} onChange={e=>setGrant(e.target.value)}><option value="">选择已授权执行者</option>{grants.map(g=><option key={g.modelSlot??g.agentId} value={g.modelSlot??g.agentId}>{g.label}</option>)}</select></label>}
       {(action==='completed'||action==='skipped')&&<p className="text-xs text-muted">{protectedGate?'审查、人工审批和发布门必须走各自的流程。':'只改变任务调度状态，不会生成执行记录、产物、提交或审批。'}</p>}
       {active&&<div className="text-xs text-warning">此节点仍在执行。操作不会隐式停止进程。
-        <Button variant="secondary" size="sm" disabled={busy} onClick={async()=>{if(lock.current)return;lock.current=true;setBusy(true);try{const ok=await stopNode(run.id,node.id);setNotice(ok?'已请求停止，等待节点退出后再操作。':'未收到停止回执。');onChanged?.();}finally{lock.current=false;setBusy(false);}}}>明确停止当前执行</Button></div>}
+        <Button variant="secondary" size="sm" disabled={busy} onClick={async()=>{if(lock.current)return;lock.current=true;setBusy(true);try{const ok=await stopNode(run.id,node.id);setNotice(ok?'执行端已确认终止。':'未收到停止回执。');onChanged?.();}finally{lock.current=false;setBusy(false);}}}>明确停止当前执行</Button></div>}
       {run.graphVersion===undefined&&<p role="alert" className="text-xs text-warning">未取得图版本；不能修改。</p>}
       <label className="block text-xs">操作理由<input className={field} value={reason} onChange={e=>setReason(e.target.value)} maxLength={500}/></label>
       <Button size="sm" disabled={cannotSubmit} onClick={()=>void submit()}>确认{nodeActionNames[action]}</Button>

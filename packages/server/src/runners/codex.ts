@@ -1435,6 +1435,7 @@ export class CodexAppServerRunner implements AgentRunner {
     try {
       child = spawn(resolved.command, [...resolved.prefixArgs, ...APP_SERVER_ARGS], {
         cwd: request.cwd,
+        detached: process.platform !== 'win32',
         windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe'],
       });

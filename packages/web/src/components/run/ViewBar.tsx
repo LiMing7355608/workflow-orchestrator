@@ -14,6 +14,7 @@ const meta = {
 };
 
 interface ViewBarProps {
+  unread?: number;
   supervisorControl?: ReactNode;
   value: RunView;
   onChange: (value: RunView) => void;
@@ -26,7 +27,7 @@ interface ViewBarProps {
   contextOpen: boolean;
 }
 
-export function ViewBar({ supervisorControl, value, onChange, nodeCount, eventCount, onOpenDialogue, onOpenContext, contextOpen, planning = false, draft = false }: ViewBarProps) {
+export function ViewBar({ unread=0, supervisorControl, value, onChange, nodeCount, eventCount, onOpenDialogue, onOpenContext, contextOpen, planning = false, draft = false }: ViewBarProps) {
   const buttons = useRef<Partial<Record<RunView, HTMLButtonElement | null>>>({});
   const [focused, setFocused] = useState<RunView | null>(null);
   const allowed = availableViews(planning, draft);
@@ -71,6 +72,7 @@ export function ViewBar({ supervisorControl, value, onChange, nodeCount, eventCo
       {supervisorControl}
       <button type="button" className="run-view-dialogue" aria-label="PM 对话" title="PM 对话" aria-haspopup="dialog" onClick={onOpenDialogue}>
         <MessageSquare aria-hidden="true" size={15} strokeWidth={1.7} /><span>PM 对话</span>
+        {unread>0 && <b className="rounded-full bg-accent px-1.5 text-xs text-white" role="status" title="新回执">{unread>99?'99+':unread}</b>}
       </button>
       <button type="button" className="run-view-context" aria-label="运行概览" title="运行概览"
         aria-haspopup="dialog" aria-expanded={contextOpen} aria-controls="run-context-panel" onClick={onOpenContext}>
