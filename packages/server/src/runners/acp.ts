@@ -645,11 +645,17 @@ export class AcpRunner implements AgentRunner {
   ): Promise<boolean> {
     const { runId } = options;
 
+    const pid = slot.child.pid;
     if (options.notifyAgent) {
-      await this.requestCancel(slot);
+      await within(this.requestCancel(slot), 350);
+      // On Windows EOF can release the wrapper before taskkill can enumerate its children.
+      // Keep stdin open until the tree is signalled. Never target a reused PID after exit.
+      if (process.platform === 'win32' && slot.child.exitCode === null && slot.child.signalCode === null) {
+        await killProcessTree(pid, { force: true, log: this.log });
+        if (await within(slot.exited, KILL_GRACE_MS)) return true;
+      }
     }
 
-    const pid = slot.child.pid;
     // 第一步永远是 EOF：0 字节的读端就是「我不再说了」，ACP 的优雅收尾从这里开始。
     // 这一步不发任何信号，只把决定权交给 agent。
     try {
@@ -746,6 +752,7 @@ export class AcpRunner implements AgentRunner {
 
     const child = spawn(resolved.command, [...resolved.prefixArgs, ...argv], {
       cwd: request.cwd,
+      detached: process.platform !== 'win32',
       // 三条都是管道：stdin 是协议出口，stdout 是协议入口。
       // stderr 留着是因为 agent 多半把自己的日志写在上面，出错时那是唯一线索。
       stdio: ['pipe', 'pipe', 'pipe'],

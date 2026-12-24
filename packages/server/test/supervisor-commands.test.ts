@@ -27,6 +27,24 @@ const commands='/api/runs/'+id+'/supervisor/commands';
 const view='/api/runs/'+id+'/supervisor';
 const seed=async(run:RunFacts)=>ctx.store.emit({type:'run.created',at,runId:id,run});
 
+it('accepts an exact scoped human chat command even when the model adapter is offline', async () => {
+  await seed(base([task('a')]));
+  await post('/api/runs/'+id+'/messages',{text:'关于任务「a」：暂缓'});
+  await vi.waitFor(()=>expect(ctx.store.snapshot.runs[id]?.supervisor?.holds.a).toContain('暂缓'));
+  expect(ctx.store.snapshot.runs[id]?.supervisor?.receipts[0]).toMatchObject({actor:'user',kind:'hold'});
+  await ctx.store.emit({type:'orchestrator.message',role:'orchestrator',runId:id,at,text:'关于任务「a」：解除暂缓'});
+  expect(ctx.store.snapshot.runs[id]?.supervisor?.holds.a).toBeTruthy();
+});
+
+it('automatically recovers one transient failure through the audited PM channel', async () => {
+  await seed(base([task('a')]));
+  await ctx.store.emit({type:'node.started',runId:id,nodeId:'a',at});
+  await ctx.store.emit({type:'node.failed',runId:id,nodeId:'a',at,reason:'HTTP 503'});
+  await vi.waitFor(()=>expect(ctx.store.snapshot.runs[id]?.supervisor?.rescueUsed.a).toBe(true));
+  expect(ctx.store.snapshot.runs[id]?.supervisor?.receipts[0]).toMatchObject({actor:'pm',kind:'rescue',nodeIds:['a']});
+  await vi.waitFor(()=>expect(ctx.store.eventsForRun(id).some(e=>e.type==='orchestrator.message' && e.text.includes('重新调度'))).toBe(true));
+});
+
 it('uses a single versioned transaction for canvas/PM, refuses cross-site/forged actors and replays an identical receipt after restart',async()=>{
   await seed(base([task('a'),task('b')]));
   const body=cmd({kind:'hold',nodeIds:['a'],reason:'待决定'});

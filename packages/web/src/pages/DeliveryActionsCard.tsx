@@ -400,7 +400,9 @@ export function DeliveryActionsCard({
 
       {packager.state === 'packaging' && (
         <Notice tone="loading">
+          <progress className="mr-2 h-1.5 max-w-full accent-accent" aria-label="正在打包桌面应用" />
           正在执行 <strong>{packager.strategyLabel}</strong>，首次打包需要通过 npm 准备 Electron 工具，请稍候查看实时输出…
+          {packager.logs.length>0 && <p className="mt-1 truncate text-xs" role="status">{packager.logs.at(-1)?.text}</p>}
         </Notice>
       )}
 
@@ -408,6 +410,7 @@ export function DeliveryActionsCard({
         <div className="delivery-package-result" data-delivery-package-result="">
           <div>
             <strong>桌面端程序已打包完成</strong>
+            {packager.launcherPath && <p>固定启动入口 · <code>{packager.launcherPath}</code> · 已覆盖更新，下次双击启动当前版。</p>}
             <p>
               成品路径：<code>{packager.artifactPath}</code>
               {packager.zipPath && (

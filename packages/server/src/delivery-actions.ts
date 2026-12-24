@@ -1,3 +1,4 @@
+import { publishDesktop, updateLauncher } from './delivery-launcher.js';
 import { execFile, spawn } from 'node:child_process';
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
 import { connect as netConnect } from 'node:net';
@@ -54,6 +55,7 @@ export interface DeliveryPackagerStatus extends PackagePlan {
   finishedAt?: string;
   outputDir?: string;
   artifactPath?: string;
+  launcherPath?: string;
   artifactKind?: PackageResult['artifactKind'];
   zipPath?: string;
   error?: string;
@@ -761,7 +763,7 @@ class PackageJob {
     runner: typeof packageDeliveryDesktopApp;
   }) {
     try {
-      const result = await options.runner({
+      const built = await options.runner({
         deliveryDir: options.deliveryDir,
         outputBaseDir: options.outputBaseDir,
         title: options.title,
@@ -769,6 +771,17 @@ class PackageJob {
         signal: this.controller.signal,
         onLog: (source, line) => this.pushLog(source, line),
       });
+      this.controller.signal.throwIfAborted();
+      const result = options.runner === packageDeliveryDesktopApp
+        ? await publishDesktop(options.outputBaseDir,built) : built;
+      if (isWin && result.artifactKind === 'exe' && !this.controller.signal.aborted) {
+        try {
+          this.status.launcherPath = await updateLauncher(options.outputBaseDir,result.artifactPath);
+          this.pushLog('更新', '固定入口已切换，下次启动使用新版本。');
+        } catch (error) {
+          this.pushLog('更新', error instanceof Error ? error.message : '无法切换固定入口，仍可直接打开成品。');
+        }
+      }
       this.status.state = 'completed';
       this.status.outputDir = result.outputDir;
       this.status.artifactPath = result.artifactPath;

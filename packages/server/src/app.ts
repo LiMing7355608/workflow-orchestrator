@@ -1,3 +1,4 @@
+import { withNodeCancellation } from './node-cancellation.js';
 import { createOpenCodePmRunner, restrictedOpenCode } from './opencode-pm.js';
 import {pinnedSupervisorProviders,supervisorService} from './supervisor-provider-pin.js';
 import { PendingSupervisorAmendments } from './supervisor-proposals.js';
@@ -782,7 +783,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     } : undefined,
   );
   const liveDirectory = runnerMode === 'real' && !options.runner;
-  const runner = activity.observe(baseRunner, (id) => findAgent(id, catalog), resolveReasoning, liveDirectory);
+  const runner = withNodeCancellation(activity.observe(baseRunner, (id) => findAgent(id, catalog), resolveReasoning, liveDirectory));
   const meetings = new Meetings(dirname(resolve(options.logPath)), baseRunner, () => catalog,
     (runId) => store.bus.publish({ type: 'meeting.updated', runId, at: now() }), resolveReasoning);
   await meetings.load();
@@ -4056,6 +4057,59 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     },
   );
 
+  async function interruptWorker(run: RunFacts, nodeId: string) {
+    const runId = run.id;
+    // Fence late results first. A scheduler interruption is not a process-exit receipt.
+    await store.emit({
+      type: 'node.interrupted',
+      at: now(),
+      runId,
+      nodeId,
+      reason: '用户停止了该节点',
+    });
+
+    // 再尽力终止进程。返回值是**确认**终止的数量，不是发出去的请求数。
+    let cancelled = false;
+    if (runner.cancel) {
+      try {
+        cancelled = (await runner.cancel({ runId, nodeId })) > 0;
+      } catch (error) {
+        // 终止出错不能让这个接口整体失败，但也不能假装停掉了什么：
+        // cancelled 保持 false，真实结局由执行层的 cancelled 说明。
+        app.log.warn({ err: error, runId, nodeId }, '终止节点 Agent 时出错');
+      }
+    }
+
+    // runner 的进程表只认识本次进程生命周期里拉起的 Agent。服务重启过、
+    // 或者句柄因为别的原因丢了，它就会返回 0——而进程可能还在烧。
+    // 这时用登记表按 pid 兜底，这是「停止」唯一能在重启后依然有效的手段。
+    if (!cancelled && options.registry) {
+      try {
+        const reaped = await options.registry.reap({
+          shouldReap: (record) =>
+            record.runId === runId && record.nodeId === nodeId,
+        });
+        cancelled = reaped.terminated.length > 0;
+      } catch (error) {
+        app.log.warn(
+          { err: error, runId, nodeId },
+          '按登记表终止节点 Agent 时出错',
+        );
+      }
+    }
+
+    if (!cancelled) {
+      app.log.warn(
+        { runId, nodeId },
+        '停止节点时没有确认终止任何 Agent 进程（可能已经没有进程在跑）',
+      );
+    }
+
+    if (run.supervisor) await replyToConversation(runId,
+      '节点 ' + nodeId + (cancelled ? ' · 执行端已确认终止。' : ' · 调度已中断，未收到 CLI 退出确认。请检查本机进程后再重跑。'));
+    return cancelled;
+  }
+
   app.post<{ Params: { id: string; nodeId: string } }>(
     '/api/runs/:id/nodes/:nodeId/stop',
     async (request, reply) => {
@@ -4068,63 +4122,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return reply.code(404).send({ error: 'node_not_found' });
       }
 
-      // 刻意不动整轮运行的状态：这是节点级操作，不是「停止整个运行」。
-      // 不发 run.paused——那会把用户按过的「继续」意图一起清掉，
-      // 表现为「我只想停一个节点，整轮却停了」。
-      // 先落事实，再去怼进程。
-      //
-      // 早先这里只调 cancel、一条事件都不发，指望执行层结算时自己发
-      // node.interrupted。问题是：进程可能几秒才退、可能根本退不掉，
-      // 界面靠 SSE 收事件才会刷新，于是用户点完「停止此节点」看到卡片
-      // 还是「运行中」——功能上像坏的。用户按下停止，编排器在那一刻就
-      // 不再认为这个节点在跑，这条事实必须立刻落下去。
-      await store.emit({
-        type: 'node.interrupted',
-        at: now(),
-        runId,
-        nodeId,
-        reason: '用户停止了该节点',
-      });
-
-      // 再尽力终止进程。返回值是**确认**终止的数量，不是发出去的请求数。
-      let cancelled = false;
-      if (runner.cancel) {
-        try {
-          cancelled = (await runner.cancel({ runId, nodeId })) > 0;
-        } catch (error) {
-          // 终止出错不能让这个接口整体失败，但也不能假装停掉了什么：
-          // cancelled 保持 false，真实结局由执行层的 cancelled 说明。
-          app.log.warn({ err: error, runId, nodeId }, '终止节点 Agent 时出错');
-        }
-      }
-
-      // runner 的进程表只认识本次进程生命周期里拉起的 Agent。服务重启过、
-      // 或者句柄因为别的原因丢了，它就会返回 0——而进程可能还在烧。
-      // 这时用登记表按 pid 兜底，这是「停止」唯一能在重启后依然有效的手段。
-      if (!cancelled && options.registry) {
-        try {
-          const reaped = await options.registry.reap({
-            shouldReap: (record) =>
-              record.runId === runId && record.nodeId === nodeId,
-          });
-          cancelled = reaped.terminated.length > 0;
-        } catch (error) {
-          app.log.warn(
-            { err: error, runId, nodeId },
-            '按登记表终止节点 Agent 时出错',
-          );
-        }
-      }
-
-      if (!cancelled) {
-        app.log.warn(
-          { runId, nodeId },
-          '停止节点时没有确认终止任何 Agent 进程（可能已经没有进程在跑）',
-        );
-      }
-
-      // 返回取消请求发出后的即时快照：`node.interrupted` 要等进程真的退出、
-      // 执行层给出 cancelled 才会落盘，界面靠 SSE 收到它后再刷新一次。
+      const cancelled = await interruptWorker(run,nodeId);
       const next = store.snapshot.runs[runId]!;
       return {
         ok: true,
@@ -4324,6 +4322,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   async function dispatchSupervisor(trigger:SupervisorTrigger) {
     const {runId}=trigger,run=store.snapshot.runs[runId];
     if(supervisorClosing||!run?.supervisor||run.pausedAt||!run.frozenAt||run.completedAt||store.recoveryIssue(runId)||supervisorPausing.has(runId))return;
+    const failed = trigger.kind === 'blocked' && trigger.nodeId ? run.nodes[trigger.nodeId] : undefined;
+    if (trigger.key.startsWith('node.failed:') && (!failed?.failureReason || (failed.finishedAt && trigger.key !== 'node.failed:'+failed.id+':'+failed.finishedAt))) return;
     const controller=new AbortController();
     supervisorTurns.set(runId,controller);
     try{
@@ -4332,6 +4332,21 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         const active=instructionChannels.inspect(runId,nodeId);
         return active?.ready ? [{nodeId,attemptId:active.attemptId}]:[];
       });
+      // Reuse the same evidence checks and durable one-shot allowance as model decisions.
+      if (failed?.failureReason && !run.supervisor.rescueUsed[failed.id] &&
+          /ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up|HTTP (502|503|504)\b/i.test(failed.failureReason)) {
+        try {
+          const receipt = await submitSupervisor(runId, 'pm', {
+            requestId:'pm:'+createHash('sha256').update(trigger.key).digest('hex'), expectedGraphVersion,
+            command:{kind:'rescue',nodeId:failed.id,reason:'连接暂时中断，按原分工重新调度一次'},
+          }, run);
+          await replyToConversation(runId,'网络中断 · '+failed.title+'\n已通过工作区检查并重新调度一次 · 图 v'+receipt.graphVersion+'。');
+          return;
+        } catch (error) {
+          if (!(error instanceof SupervisorConflict) || controller.signal.aborted) return;
+          // Conflict details are handled through the normal PM analysis below.
+        }
+      }
       const model = supervisorProfile(run);
       const trace = model?.openCode && openCodePm
         ? createAgentEventRelay({ emit: event => store.emit(event), now }, { runId, agentId:model.agentId })
@@ -4353,7 +4368,17 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         if(result.reason!=='cancelled')await replyToConversation(runId,'主 Agent 暂不可用（'+({unsupported_adapter:'当前接入不提供强制只读',unavailable:'接入不可用',invalid_reply:'回复未通过结构校验'+(result.detail?'：'+result.detail:'')}[result.reason])+'）。已确认的图继续执行，待决事项请由用户处理。');
         return;
       }
-      const command=fallback??(result.status==='ready'?result.command:undefined);
+      let command=fallback??(result.status==='ready'?result.command:undefined);
+      if (trigger.kind === 'blocked' && command) {
+        // An automatic retry may never use a reset to bypass the rescue limit or saved evidence.
+        if (command.kind === 'retry_node' || (command.kind === 'reset_node' && command.scope === 'self'))
+          command = {kind:'rescue',nodeId:command.nodeId,reason:command.reason};
+        if (command.kind === 'set_node_status' || command.kind === 'complete' || command.kind === 'reset_node' ||
+            (command.kind === 'rescue' && command.nodeId !== trigger.nodeId)) {
+          await replyToConversation(runId,'需要裁决 · '+trigger.nodeId+'：自动处置不能跳过验收、跨节点重试或级联重置。');
+          return;
+        }
+      }
       let outcome='未更改运行。';
       if(command && current.supervisor?.graphVersion!==expectedGraphVersion)outcome='图版本已更新，建议未执行。';
       else if(title && command && command.kind!=='amend')outcome='本次仅要求新增「'+title+'」，未执行其他命令。';
@@ -4393,16 +4418,62 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           }
         }
       }
-      if(!controller.signal.aborted)await replyToConversation(runId,command?'服务端结果：'+outcome:
+      if(!controller.signal.aborted)await replyToConversation(runId,command?'服务端结果：'+outcome+
+        ('reason' in command ? '\n调度依据：'+command.reason : ''):
         '未修改任务图。'+(title?'未收到与新增「'+title+'」相符的有效命令。':result.status==='ready'?'\n主 Agent 建议（不是执行结果）：'+result.message:''));
     }finally{if(supervisorTurns.get(runId)===controller)supervisorTurns.delete(runId);}
   }
+  // Explicit commands in the human chat do not wait behind a slow model turn.
+  // Never interpret a worker's prose, tool output or PM reply as a user command.
+  async function directControl(run: RunFacts, nodeId:string, action:string, text:string, key:string) {
+    const node=Object.hasOwn(run.nodes,nodeId) ? run.nodes[nodeId] : undefined;
+    if (!node || !run.supervisor || run.supervisor.awaitingConfirmation ||
+        !['implement','review'].includes(node.type) || archivedSupervisorNode(run,nodeId)) {
+      return replyToConversation(run.id,'未执行 · 请选择本轮可调整的实现或审查任务。');
+    }
+    const running=deriveNodeStatus(run,node)==='running';
+    if (action==='停止') {
+      if (!running) return replyToConversation(run.id,nodeId+' · 当前没有正在执行的任务。');
+      await interruptWorker(run,nodeId);
+      return;
+    }
+    if (action==='转告') {
+      const active=instructionChannels.inspect(run.id,nodeId);
+      if (!running || !active?.ready || !text.trim()) return replyToConversation(run.id,nodeId+' · 当前无可发送的在途通道或指令为空，未发送。');
+      const sent=await attemptRoutes.send({runId:run.id,nodeId,attemptId:active.attemptId,text,requestId:randomUUID()},'supervisor');
+      return replyToConversation(run.id,nodeId+(sent.status==='acknowledged'?' · 执行端已确认收到指令。':' · 未确认送达，不会自动重复发送。'));
+    }
+    const command = action==='重试' ? {kind:'retry_node',nodeId,reason:'用户在 PM 对话中请求重试'} :
+      {kind:action==='暂缓'?'hold':'release',nodeIds:[nodeId],reason:'用户在 PM 对话中请求'+action};
+    const receipt = await submitSupervisor(run.id,'user',supervisorEnvelope.parse({
+      command,requestId:'chat:'+createHash('sha256').update(key).digest('hex'),expectedGraphVersion:run.supervisor.graphVersion,
+    }),run);
+    await replyToConversation(run.id,'已执行 · '+action+' '+nodeId+' · 图 v'+receipt.graphVersion);
+  }
+
   const unsubscribeSupervisor=store.bus.subscribe(event=>{
     const run=store.snapshot.runs[event.runId];
     if(!run?.supervisor||run.pausedAt||!run.frozenAt||run.completedAt)return;
     const trigger=supervisorTrigger(event);
-    if(trigger?.kind==='user_message')pendingAmendments.clear(event.runId);
-    if(trigger)supervisorQueue.enqueue(trigger,dispatchSupervisor);
+    if(trigger?.kind==='user_message'){
+      pendingAmendments.clear(event.runId);
+      const match=/^关于任务「([^」\r\n]+)」：(?:(停止|暂缓|解除暂缓|重试)|转告[：:]([\s\S]{1,4000}))$/.exec(trigger.text??'');
+      if (match) {
+        void directControl(run,match[1]!,match[2]??'转告',match[3]??'',trigger.key)
+          .catch(error=>replyToConversation(run.id,'未确认执行 · '+(error instanceof SupervisorConflict?error.message:'请核对当前执行与回执。')))
+          .catch(error=>log.warn('无法记录调度回执',{error}));
+        return;
+      }
+    }
+    if (trigger?.kind === 'blocked' && advancing.has(event.runId)) {
+      // The failure event is published BEFORE the execution lock is released.
+      // Retry evidence cannot be inspected until this wave has settled.
+      const wave = advancing.get(event.runId)!;
+      void wave.done.then(() => {
+        if (!wave.controller.signal.aborted && !supervisorClosing)
+          supervisorQueue.enqueue(trigger,dispatchSupervisor);
+      }).catch(error => log.warn('等待执行结算失败',{error}));
+    } else if(trigger) supervisorQueue.enqueue(trigger,dispatchSupervisor);
   });
   app.addHook('preClose',async()=>{
     supervisorClosing=true;unsubscribeSupervisor();

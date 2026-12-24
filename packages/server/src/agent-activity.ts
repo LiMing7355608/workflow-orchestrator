@@ -201,10 +201,10 @@ export class AgentActivity {
           }
         }
         const configured = grant ? grant.reasoning : request.agentId === configuredId ? run.roleReasoning?.[role] : undefined;
-        // A second, freshly-created ACP catalog session cannot attest a resumed DSH session.
+        // A second, freshly-created ACP catalog session cannot attest a resumed DSH or MiniMax session.
         // Dispatch only the frozen request; the transport must confirm both fields on that
         // exact session before sending any prompt. This is not a model-availability receipt.
-        const sessionAttestation = liveDirectory && agent?.id === 'dsh-acp' && agent.transport === 'acp' &&
+        const sessionAttestation = liveDirectory && agent && ['dsh-acp', 'mcode'].includes(agent.id) && agent.transport === 'acp' &&
           Boolean(run.modelGrants && request.model);
         const localOpenCode = agent?.cliModelCatalog === 'opencode';
         let model: Awaited<ReturnType<ResolveReasoning>>;
