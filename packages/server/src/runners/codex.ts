@@ -1487,7 +1487,7 @@ export class CodexAppServerRunner implements AgentRunner {
         input: stdout,
         output: stdin,
         onInstructionChannel: request.onInstructionChannel,
-        threadParams: POLICY_THREAD_PARAMS[request.policy] ?? FALLBACK_THREAD_PARAMS,
+        threadParams: request.supervisorControl ? {approvalPolicy:'never',sandbox:'read-only',ephemeral:true} : (POLICY_THREAD_PARAMS[request.policy] ?? FALLBACK_THREAD_PARAMS),
         // profile 的 modelArgs 是 `-m {model}`，两种写法都要认：读不出来就交给
         // codex 自己的配置，绝不替运维现场选模型
         model: request.model ?? argValue(request.argv, '--model') ?? argValue(request.argv, '-m'),

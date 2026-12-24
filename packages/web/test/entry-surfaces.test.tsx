@@ -14,7 +14,7 @@ const fixture = vi.hoisted(() => ({ empty: false, offline: false, preferredPm: '
 vi.mock('../src/lib/new-run-agent-store', () => ({
   useNewRunAgentStore: () => ({
     values: fixture.preferredPm ? {
-      plan: { agentId: fixture.preferredPm, models: { claude: 'planner-model' } },
+      plan: { agentId: fixture.preferredPm, models: { [fixture.preferredPm]: 'planner-model' } },
       implement: { agentId: 'claude', models: { claude: 'old-implementation' } },
       review: { agentId: 'claude', models: { claude: 'old-review' } },
     } : {},
@@ -32,7 +32,12 @@ vi.mock('../src/lib/run-list-source', () => ({
 vi.mock('../src/lib/use-api', () => ({
   useLiveRefresh() {},
   useApiResource(_loader: unknown, fallback: unknown) {
-    const data = !fixture.offline && _loader === fetchAgents ? [seedAgents.find(agent => agent.id === 'claude')!]
+    const defaultPm = seedAgents.find(agent => agent.id === 'claude')!;
+    const selected = seedAgents.find(agent => agent.id === fixture.preferredPm);
+    const provider = fixture.preferredPm === 'api-fixture' ? { ...defaultPm, id: 'api-fixture', label: '文本模型 API', transport: 'http-model' as const } : undefined;
+    const additional = provider ?? selected;
+    const available = additional && additional.id !== defaultPm.id ? [defaultPm, { ...additional, enabled: true, availability: 'ready' as const }] : [defaultPm];
+    const data = !fixture.offline && _loader === fetchAgents ? available
       : !fixture.offline && _loader === fetchRuntime ? { runner: 'real', workspace: 'git' } : fallback;
     return { data, source: 'live', loading: false, reload() {} };
   },
@@ -105,12 +110,26 @@ describe('entry surfaces', () => {
     'offers a single PM configuration and no legacy role form at %s', url => {
       const page = renderToStaticMarkup(<StaticRouter location={url}><NewRunPage /></StaticRouter>);
       expect(page).toContain('PM 选模');
-      expect(page).not.toMatch(/固定分配|模型分配方式|调整角色与模型|不经人工确认/);
+      expect(page).not.toMatch(/固定分配|模型分配方式|调整角色与模型|不经人工确认|启用运行监督|普通 PM 规划|若要启用运行监督/);
+      expect(page).toContain('全程监督');
+      expect(page).toContain('最终交付由你确认');
       expect(page.match(/data-run-assignment=/g)).toHaveLength(1);
       expect(page).toContain('data-run-assignment="编排器"');
       expect(page.match(/data-model-grant-editor=/g)).toHaveLength(1);
       expect(page).toContain('派发前确认');
       expect(page.includes('沿用模板任务图，不重新拆解')).toBe(url.includes('template='));
+    },
+  );
+
+  it.each([...seedAgents.map(agent => ({ id: agent.id, label: agent.label })), { id: 'api-fixture', label: '文本模型 API' }])(
+    'keeps mandatory supervision and one PM selection for $id', ({ id, label }) => {
+      fixture.preferredPm = id;
+      const page = renderToStaticMarkup(<StaticRouter location="/new"><NewRunPage /></StaticRouter>);
+      expect(page).toContain(label);
+      expect(page).toContain('全程监督');
+      expect(page).toContain('最终交付由你确认');
+      expect(page).not.toMatch(/启用运行监督|关闭后按原流程|当前接入将使用普通 PM 规划/);
+      expect(page.match(/data-run-assignment=/g)).toHaveLength(1);
     },
   );
 

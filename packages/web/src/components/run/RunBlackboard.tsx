@@ -1,32 +1,13 @@
 import { Download, MessagesSquare } from 'lucide-react';
-import { useState } from 'react';
-import { fetchBlackboard, postBlackboard } from '../../lib/api';
+import { fetchBlackboard } from '../../lib/api';
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
 import { WorkDocumentPreview } from './WorkDocumentPreview';
 import { Button } from '../ui/Button';
 
-export function RunBlackboard({ runId }: { runId: string }) {
+export function RunBlackboard({ runId, onDiscuss }: { runId: string; onDiscuss?: () => void }) {
   const { data, source, reload } = useApiResource(() => fetchBlackboard(runId), null);
   useLiveRefresh(source === 'live', reload, { runId, refreshIntervalMs: 600 });
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   if (!data?.directory) return null;
-
-  async function publish() {
-    if (!text.trim() || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await postBlackboard(runId, text.trim());
-      setText('');
-      reload();
-    } catch (error) {
-      setError(error instanceof Error ? error.message : '共享失败。');
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <details className="shrink-0 border-b border-line px-3 py-2.5">
@@ -57,19 +38,8 @@ export function RunBlackboard({ runId }: { runId: string }) {
           ))}
           {!data.entries.length && <li className="text-[11px] text-muted">尚无共享消息。</li>}
         </ul>
-        <form onSubmit={(event) => { event.preventDefault(); void publish(); }}>
-          <label className="sr-only" htmlFor="blackboard-text">写给本次运行的所有 Agent</label>
-          <textarea
-            id="blackboard-text"
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            maxLength={1500}
-            placeholder="共享决定、问题或验收结果"
-            className="w-full rounded-md border border-line bg-surface p-2 text-[11px] outline-offset-2"
-          />
-          <Button size="sm" type="submit" disabled={busy || !text.trim()}>发到黑板</Button>
-        </form>
-        {error && <p role="alert" className="text-[11px] text-danger">{error}</p>}
+        <p className="text-xs text-muted">黑板只展示协作记录。想调整任务，请向编排器反馈，不会发给所有成员。</p>
+        {onDiscuss && <Button size="sm" variant="secondary" onClick={onDiscuss}>向编排器反馈</Button>}
       </div>
     </details>
   );

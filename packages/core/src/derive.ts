@@ -765,6 +765,7 @@ export function deriveConversation(
           at: event.at,
           role: event.role,
           text: event.text,
+          ...(event.feedbackNodeId && {feedbackNodeId:event.feedbackNodeId}),
           // 只有为 true 才写这个字段：`interrupt: false` 会让「是否打断过」
           // 多出一个假的事实值，界面也得分两种情况判它
           ...(event.interrupt ? { interrupt: true } : {}),

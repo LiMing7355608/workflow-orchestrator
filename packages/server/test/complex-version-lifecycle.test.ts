@@ -47,7 +47,8 @@ it('parallel DAG → deterministic rejection/rework → active cancellation + se
     const runner:AgentRunner={async run(req,onChunk){
       const prompt=req.prompt??req.stdin??req.argv.join(' ');calls.push(req.nodeId);
       let answer:string;
-      if(prompt.includes('PLANNER_OUTPUT_JSON')){await writeFile(join(req.cwd,'.orchestrator-plan.json'),JSON.stringify(v2));answer='计划已写入';}
+      if(prompt.includes('PLANNER_OUTPUT_JSON')){expect(req.supervisorControl).toBe(true);answer=JSON.stringify(v2);}
+      else if(req.nodeId==='supervisor:read-only')answer=JSON.stringify({message:'等待用户确认交付。'});
       else if(prompt.includes('WORKFLOW_PLAN_CHECK_JSON')) answer=JSON.stringify({summary:'checked',findings:[]});
       else if(req.nodeId==='page'){
         worktreeRoots.set('page',req.cwd);
@@ -189,7 +190,13 @@ it('parallel DAG → deterministic rejection/rework → active cancellation + se
     await wait(()=>expect(app!.store.snapshot.runs[second]?.planDraft?.revision).toBeTruthy());
     const revision=app.store.snapshot.runs[second]!.planDraft!.revision;
     const approved=await post('/api/runs/'+second+'/plan-review/approve',{revision});expect(approved.statusCode,approved.body).toBe(200);
-    await gate(second);await accepted(second);await finished(second);
+    await gate(second);await accepted(second);
+    await wait(()=>expect(app!.store.snapshot.runs[second]?.supervisor?.awaitingConfirmation).toBe(true));
+    const supervisor=app.store.snapshot.runs[second]!.supervisor!;
+    expect(app.store.snapshot.runs[second]!.completedAt).toBeUndefined();
+    const receipt=await post('/api/runs/'+second+'/supervisor/commands',{requestId:'final-v2',expectedGraphVersion:supervisor.graphVersion,
+      command:{kind:'confirm',deliveryVersion:String(supervisor.deliveryVersion)}});
+    expect(receipt.statusCode,receipt.body).toBe(200);await finished(second);
     const v2commit=git(repo,'rev-parse','refs/heads/run/'+second);
     expect(v2commit).not.toBe(v1commit);git(repo,'merge-base','--is-ancestor',v1commit,v2commit);
     expect(git(repo,'show',v2commit+':index.html')).toContain('V2');

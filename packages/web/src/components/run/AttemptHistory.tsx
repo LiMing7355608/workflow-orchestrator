@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { matchingFailedAttempt } from '../../lib/failure-location';
-import { NodeRetryPreviewButton } from './NodeRetryPreview';
 
 type Row={number:number;startedAt:string;finishedAt?:string;agentId?:string;scope:'running'|'published'|'rejected'|'interrupted'|'failed'|'unbound';commit?:string};
 type List={attempts:Row[];recovery:{mode:'native-eligible'|'fresh';reason:string;agentId?:string;sessionId?:string}};
@@ -54,8 +53,8 @@ export function AttemptHistory({runId,nodeId,revision,failure,historyOnly=false}
             <pre className="max-h-56 overflow-auto rounded-lg bg-subtle p-2 text-xs">{shown||'这两个提交之间没有文本差异。'}</pre>
             {shown!==patch.diff&&<p className="text-muted">仅展示前 128,000 个字符或 2,000 行；展示截断不会改变保存的原始差异。</p>}</>}</>}
         </>}
-        {!failureView && !historyOnly && <div className="space-y-1 border-t border-line pt-2"><strong>恢复当前节点</strong><p className="text-muted">仅针对节点当前绑定的客户端，不会续接上方选中的历史轮次。</p><p>{list.recovery.reason}</p>
-          {list.recovery.mode==='native-eligible'&&<><p>当前客户端：{list.recovery.agentId}</p><NodeRetryPreviewButton runId={runId} nodeId={nodeId}/></>}
+        {!failureView && !historyOnly && <div className="space-y-1 border-t border-line pt-2"><strong>会话恢复记录</strong><p className="text-muted">记录显示当前绑定的客户端；是否续跑由编排器决定。</p><p>{list.recovery.reason}</p>
+          {list.recovery.mode==='native-eligible'&&<><p>当前客户端：{list.recovery.agentId}</p></>}
           <Link to="/new" className="text-accent underline">新开独立运行</Link><p className="text-muted">以上差异只读。新开运行请选独立目录；不会将原项目回滚到历史版本。</p>
         </div>}
       </>}

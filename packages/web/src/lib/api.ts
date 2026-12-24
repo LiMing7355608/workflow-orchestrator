@@ -81,7 +81,7 @@ export function submitInterviewAnswer(session: InterviewView, answer?: string) {
 
 export function startRunIteration(id: string, requirement: string, expectedIterationCommit?: string) {
   return operation<WorkflowRunDetail>('/api/runs', 'POST', {
-    iterateFrom: id, title: requirement.trim().slice(0, 60), goal: requirement.trim(), expectedIterationCommit,
+    iterateFrom: id, title: requirement.trim().slice(0, 60), goal: requirement.trim(), expectedIterationCommit, supervisorEnabled: true,
   });
 }
 
@@ -365,7 +365,8 @@ export async function saveWorkflowTemplate(runId: string, name: string): Promise
 }
 
 export interface CreateRunInput {
-  supervisorEnabled?: boolean;
+  /** PM supervision is mandatory for new runs initiated by the workbench. */
+  supervisorEnabled?: true;
   modelGrants?: import('../types/agent').ModelGrants;
   artifactGate?: import('../types/workflow').ArtifactGate;
   artifactExpectation?: import('../types/workflow').ArtifactExpectation;
@@ -513,7 +514,7 @@ export async function createRun(
         // 与 requestJson 保持同一约定：头里只放编码后的名字
         'X-Actor': encodeURIComponent(getActor()),
       },
-      body: JSON.stringify(input),
+      body: JSON.stringify({ ...input, supervisorEnabled: true }),
     });
     const payload = (await response.json().catch(() => undefined)) as
       | CreateRunResult
@@ -652,11 +653,7 @@ export function stopRun(runId: string): Promise<StopRunResult | null> {
 }
 
 export interface ApprovalDecisionInput {
-  previewToken?:string;
-  targetNodeIds?:string[];
-  scope?:'self'|'downstream';
-  requestReReview?:boolean;
-  expectedGraphVersion?:number;
+  // A human approves or rejects a pinned request, never provides a reset plan.
   expectedApprovalId: string;
   decision: 'approve' | 'reject' | 'handoff';
   actor: string;
@@ -818,6 +815,9 @@ export function fetchNodeEvents(
 
 export interface AmendmentInput {
   text: string;
+  nodeId?: string;
+  draftRevision?: string;
+  expectedGraphVersion?: number;
   /** 省略时后端按请求头里的身份记账 */
   actor?: string;
 }

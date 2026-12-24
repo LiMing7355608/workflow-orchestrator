@@ -20,6 +20,7 @@ import { Card } from '../ui/Card';
 import { Toggle } from '../ui/Toggle';
 import { AgentAvatar, agentTone } from './AgentIdentity';
 import { AgentMood } from './AgentMood';
+import { DeepSeekModelSync } from './DeepSeekModelSync';
 
 interface AgentCardProps {
   profile: AgentProfile;
@@ -227,6 +228,7 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
           <span className="text-[11px] text-muted">{availability.label}</span>
         ) : null}
         {checkError && <p role="alert" className="basis-full break-words text-[11px] text-danger">{checkError}</p>}
+        {canTest && profile.id === 'dsh-acp' && <DeepSeekModelSync key={String(profile.version) + ':' + profile.enabled} enabled={profile.enabled} />}
       </div>
     </Card>
   );

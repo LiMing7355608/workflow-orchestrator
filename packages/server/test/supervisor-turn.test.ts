@@ -67,6 +67,10 @@ describe('supervisor proposal boundary', () => {
     expect(ctx.document.length).toBeLessThanOrEqual(24_000);
     expect(JSON.parse(ctx.document)).toMatchObject({totalNodes:101});
     expect(ctx.document).toContain('自己的消息');
+    const scoped = JSON.parse(buildSupervisorContext(subject,rows,[],'核对最后一步','node-99').document);
+    expect(scoped.feedbackNodeId).toBe('node-99');
+    expect(scoped.nodes[0].id).toBe('node-99');
+    expect(scoped.nodes).toHaveLength(new Set(scoped.nodes.map((n:{id:string})=>n.id)).size);
     expect(ctx.document).not.toContain('已验证的公开结果');
     for (const secret of ['PRIVATE_ROOT','OTHER_RUN_SECRET','MY_PRIVATE_KEY','TOOL_EVIDENCE_SECRET','NATIVE_SESSION_SECRET','UNSETTLED_OUTPUT','OLD_ATTEMPT']) {
       expect(ctx.document).not.toContain(secret);

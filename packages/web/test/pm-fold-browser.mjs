@@ -107,7 +107,7 @@ try{
    const a=lum(getComputedStyle(b).color),bg=lum(getComputedStyle(b).backgroundColor);return (Math.max(a,bg)+0.05)/(Math.min(a,bg)+0.05);
  });
  assert(contrast>=4.5,'CTA text contrast '+contrast);await shot(page,'04-round-baseline');await press('创建下一轮草案','dialog[open]');
- await page.waitForFunction(()=>location.pathname.endsWith('/run-next'));assert.deepEqual(requests,[{iterateFrom:run.id,title:'保留上一版，增加排序稳定性检查。',goal:'保留上一版，增加排序稳定性检查。',expectedIterationCommit:sha}]);
+ await page.waitForFunction(()=>location.pathname.endsWith('/run-next'));assert.deepEqual(requests,[{iterateFrom:run.id,title:'保留上一版，增加排序稳定性检查。',goal:'保留上一版，增加排序稳定性检查。',expectedIterationCommit:sha,supervisorEnabled:true}]);
  assert.equal(run.status,'completed');assert.deepEqual(errors,[]);
  console.log('PASS Chromium built run detail: both next-round entrances, true baseline POST -> distinct draft route; 49 -> 51 real projected fixture entries, repeats and tool phases preserved, full expansion/copy, scroll retention + bottom follow under SSE, refresh replays 51; no private marker or page errors. Fixture transport, no model invocation.');
 }finally{await browser.close();server.closeAllConnections();server.close();}

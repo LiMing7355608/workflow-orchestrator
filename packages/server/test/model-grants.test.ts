@@ -126,7 +126,7 @@ it('pins worker, dialogue and checker effort to the selected row; missing levels
   expect(launch).toHaveBeenCalledTimes(4);
 });
 
-it('previews one pinned table on the default host, denies ungranted retry and keeps it through edit and approval', async () => {
+it('previews one pinned table on the default host, denies ungranted retry and keeps it through a scoped PM replan and approval', async () => {
   const root = await mkdtemp(join(tmpdir(), 'model-grants-'));
   vi.stubEnv('AGENT_RUNNER', 'mock');
   vi.stubEnv('AGENT_WORKSPACE', 'temp');
@@ -152,9 +152,15 @@ it('previews one pinned table on the default host, denies ungranted retry and ke
       ]));
       expect((await post(endpoint+'/retry',{revision:draft.revision,agentId:code.id,model:'bad'})).statusCode).toBe(422);
       const edited = await post(endpoint+'/edit',{revision:draft.revision,nodes:[{id:draft.dag.nodes[0].id,title:'检查单据'}]});
-      expect(edited.statusCode,edited.body).toBe(200);
-      expect(edited.json().modelGrants).toEqual(table);
-      const approval = await post(endpoint+'/approve',{revision:edited.json().revision});
+      expect(edited.statusCode,edited.body).toBe(409);
+      expect(edited.json().error).toBe('pm_dialogue_only');
+      const target=draft.dag.nodes[0].id,feedback={text:'请检查单据',nodeId:target,draftRevision:draft.revision};
+      expect((await post('/api/runs/'+id+'/messages',feedback)).statusCode).toBe(200);
+      await vi.waitFor(()=>expect(store.snapshot.runs[id]?.planDraft?.revision).toMatch(/.+/));
+      await vi.waitFor(async()=>expect((await app.inject(endpoint)).json().revision).not.toBe(draft.revision));
+      const reviewed=(await app.inject(endpoint)).json();expect(reviewed.modelGrants).toEqual(table);
+      expect(store.eventsForRun(id)).toContainEqual(expect.objectContaining({type:'orchestrator.message',feedbackNodeId:target,text:feedback.text}));
+      const approval = await post(endpoint+'/approve',{revision:reviewed.revision});
       expect(approval.statusCode,approval.body).toBe(200);
       await vi.waitFor(() => expect(store.snapshot.runs[id]?.nodes['review-core']?.finishedAt).toBeDefined(),{timeout:6000});
       const detail = (await app.inject('/api/runs/'+id)).json();

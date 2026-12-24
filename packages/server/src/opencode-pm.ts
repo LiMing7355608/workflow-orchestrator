@@ -21,6 +21,13 @@ export function createOpenCodePmRunner(registry?: ProcessRegistry): AgentRunner 
       if (request.agentId !== 'opencode' || !request.model || !modelId.test(request.model)) {
         return { ok: false, exitCode: null, output: '', error: '请选择 OpenCode 的具体模型。' };
       }
+      // Do not silently replace an explicitly selected reasoning option with the provider default.
+      const effort=request.reasoningEffort;
+      if(effort&&!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(effort))
+        return {ok:false,exitCode:null,output:'',error:'OpenCode 所选档位无效。'};
+      const usesVariant=Boolean(effort&&request.argv.some((arg,i)=>arg==='--variant'&&request.argv[i+1]===effort));
+      const model=effort?request.model.split('#')[0]+(usesVariant?'':'#'+effort):request.model;
+      if(!modelId.test(model))return {ok:false,exitCode:null,output:'',error:'OpenCode 所选模型或档位无效。'};
       const cwd = await mkdtemp(join(await realpath(tmpdir()), 'workflow-pm-'));
       try {
         const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^OPENCODE_/i.test(name)));
@@ -50,7 +57,7 @@ export function createOpenCodePmRunner(registry?: ProcessRegistry): AgentRunner 
         };
         const result = await runner.run({
           ...request, cwd, bin: 'opencode', sessionId: undefined,
-          argv: ['opencode', 'run', '--standalone', '--archived', '--format', 'json', '-m', request.model],
+          argv: ['opencode', 'run', '--standalone', '--archived', '--format', 'json', '-m', model, ...(usesVariant?['--variant',effort!]:[])],
           stdin: request.prompt ?? request.stdin,
         }, chunk => {
           try {

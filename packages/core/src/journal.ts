@@ -696,7 +696,9 @@ export function reduce(
       if (event.nextRecord && (event.decision !== 'handoff' || event.nextRecord.runId !== event.runId ||
         event.nextRecord.nodeId !== record.nodeId || event.nextRecord.status !== 'pending' ||
         state.approvals.some(a => a.id === event.nextRecord!.id))) return state;
-      if(record.reworkOnly && (event.decision==='approve' || event.decision==='reject'&&!event.rework ||
+      const pmDenial=event.pmRework===true && event.decision==='reject' && !!event.reason?.trim() &&
+        !!state.runs[event.runId]?.supervisor && !event.rework && !event.resetNodeId && !!event.nodeId;
+      if(record.reworkOnly && (event.decision==='approve' || event.decision==='reject'&&!event.rework&&!pmDenial ||
           event.decision==='handoff'&&!event.nextRecord?.reworkOnly))return state;
       const status: ApprovalStatus = event.decision === 'approve' ? 'approved'
         : event.decision === 'reject' ? 'rejected' : 'handed_off';
@@ -727,7 +729,8 @@ export function reduce(
       }
       return withNode(next, event.runId, event.nodeId, (node) => {
         node.finishedAt = event.at;
-        if(event.decision==='approve')node.evidenceStale=undefined;
+        if(pmDenial)node.pmReworkRequestedAt=event.at;
+        else if(event.decision==='approve') { node.pmReworkRequestedAt=undefined; node.evidenceStale=undefined; }
         node.verifiedInputs = event.decision === 'approve' ? record.verifiedInputs : undefined;
         node.escalated = undefined;
         node.failureReason = event.decision === 'reject'

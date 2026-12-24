@@ -51,6 +51,8 @@ export interface AgentUsageRow {
 }
 
 export interface AgentRunRequest {
+  /** Host-only PM control turn, isolated from worker sessions and tools. */
+  supervisorControl?: true;
   /** Host-only node admission ID; never derived from a session ID or model output. */
   instructionAttemptId?: string;
   /** Native transport registers ONLY a handle pinned to this active execution. Never serialize. */

@@ -252,6 +252,7 @@ export interface NodeFacts {
   completion?: import('./node-control.js').CompletionFact;
   controlEpoch?: number;
   controlHold?: string;
+  pmReworkRequestedAt?:string;
   evidenceStale?: {nodeIds:string[];at:string;reason:string};
   /** A reset clears startedAt; supervised edits still cannot change past assignments. */
   everStarted?: true;
@@ -547,6 +548,8 @@ export type OrchestratorEvent =
        * 历史，不是状态。重放它与丢掉它得到的图完全一样。
        */
       type: 'orchestrator.message';
+      /** User feedback stays on the PM channel. This is context, never an instruction for the worker. */
+      feedbackNodeId?:string;
       role: 'user' | 'orchestrator';
       text: string;
       /**
@@ -622,6 +625,8 @@ export type OrchestratorEvent =
       expectedGraphVersion?:number;
       resetNodeId?: string;
       rework?: import('./node-control.js').ReworkSelection;
+      /** Explicit human denial; the PM, not the human, will choose any rework targets. */
+      pmRework?:true;
       nextRecord?: ApprovalRecord;
       decision: ApprovalDecision;
       actor: string;
@@ -875,6 +880,8 @@ export interface EventView {
  * 而不是「谁说了几句话」。系统行因此带 `tone` 而不是作者。
  */
 export interface ConversationEntry {
+  /** Node the user selected when reporting to the PM, if any. */
+  feedbackNodeId?:string;
   journalOrder?: number;
   id: string;
   at: string;

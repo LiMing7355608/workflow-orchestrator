@@ -1,10 +1,11 @@
 import { withNodeCancellation } from './node-cancellation.js';
 import { createOpenCodePmRunner, restrictedOpenCode } from './opencode-pm.js';
+import { createSupervisorCliRunner, supportsSupervisorCli } from './supervisor-cli.js';
 import {pinnedSupervisorProviders,supervisorService} from './supervisor-provider-pin.js';
-import { PendingSupervisorAmendments } from './supervisor-proposals.js';
-import { explicitAddTitle, prepareRequestedAmendment, simpleRequestedAmendment } from './supervisor-requested-add.js';
+import { PendingSupervisorAmendments, extensionFromProposal } from './supervisor-proposals.js';
+import { explicitAddTitle, prepareRequestedAmendment } from './supervisor-requested-add.js';
 import { nodeTokens, impactToken, previewControlImpact, resetPreviewSchema, previewSupervisorAmendment, supervisorCommands, supervisorEnvelope, supervisorView, SupervisorConflict } from './supervisor-commands.js';
-import { buildSupervisorContext, createSupervisorHttpInvoker, createSupervisorOpenCodeInvoker, runSupervisorTurn, supervisorTrigger, SupervisorTriggerQueue, type SupervisorTrigger } from './supervisor-turn.js';
+import { buildSupervisorContext, createSupervisorHttpInvoker, createSupervisorOpenCodeInvoker, createSupervisorCliInvoker, runSupervisorTurn, supervisorTrigger, SupervisorTriggerQueue, type SupervisorTrigger } from './supervisor-turn.js';
 import { AttemptChannels, registerAttemptRoutes } from './attempt-channel.js';
 import { deliveryLibrary, publishedForRun } from './delivery-library.js';
 import { deliveryHandoff } from './delivery-handoff.js';
@@ -190,7 +191,7 @@ const approvalBodySchema = z.object({
 const runIdSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
 const earlyExecutionId = (meetingId: string) => 'run-early-' + meetingId;
 const createRunBodySchema = z.object({
-  // New UI sends its explicit default. Older API clients preserve their existing lifecycle.
+  // Compatibility field: modern PM runs always supervise, regardless of the old toggle value.
   supervisorEnabled: z.boolean().optional(),
   title: z.string().min(1),
   goal: z.string().min(1),
@@ -256,7 +257,10 @@ const createRunBodySchema = z.object({
 
 /** 编排器对话：一句话指令 + 可选的自报身份。 */
 const runMessageBodySchema = z.object({
-  text: z.string().min(1),
+  text: z.string().trim().min(1).max(8000),
+  nodeId:z.string().trim().min(1).max(128).optional(),
+  draftRevision:z.string().uuid().optional(),
+  expectedGraphVersion:z.number().int().positive().optional(),
   /** 与审批一致：身份优先取请求头，body 只是手工调用的兜底 */
   actor: z.string().min(1).optional(),
 });
@@ -563,6 +567,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (deletingRuns.has(id)) return reply.code(409).send({ message: '正在删除这个运行。' });
       if ((route.url.endsWith('/supervisor/commands') || route.url.endsWith('/instructions')) && !localWorkbench(request))
         return reply.code(403).send({error:'local_workbench_required',message:'仅本机工作台可以提交此命令。'});
+      // Only public human routes are gated. Trusted PM dispatch uses the domain service directly.
+      // Injected aliases, claimed actors and the local desktop cannot grant node-edit authority.
+      const localRun=Object.hasOwn(store.snapshot.runs,id)?store.snapshot.runs[id]:undefined;
+      if(localRun && pmOnly(localRun) && (
+        route.url==='/api/runs/:id/plan-review/edit' || route.url==='/api/runs/:id/blackboard' ||
+        /^\/api\/runs\/:id\/nodes\/:nodeId\/(?:run|stop|reset|instructions|diff-comments(?:\/.*)?)$/.test(route.url)
+      ))return reply.code(409).send(pmOnlyError);
       const reset = route.url === resetRoute;
       if (!reset && resetting.has(id)) return reply.code(409).send({ message:'正在重置节点，请稍后重试。' });
       if (reset) resetRequests.set(id, (resetRequests.get(id) ?? 0) + 1);
@@ -784,6 +795,42 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   );
   const liveDirectory = runnerMode === 'real' && !options.runner;
   const runner = withNodeCancellation(activity.observe(baseRunner, (id) => findAgent(id, catalog), resolveReasoning, liveDirectory));
+
+  // Control-plane calls use a fresh isolated native CLI turn and a validated
+  // answer. The outer observer receives only accepted public frames; the model
+  // pool and the frozen role grant still govern admission.
+  function controlledPmRunner(run: RunFacts, agent: AgentProfile | undefined, effort?: string, pinnedHttp?: HttpModelRunner): AgentRunner | undefined {
+    if (!agent?.enabled || agent.availability === 'missing') return;
+    const pinned = agent.transport === 'http-model' ? pinnedSupervisorProviders(run, modelProviders) : undefined;
+    const openCode = restrictedOpenCode(agent);
+    if (pinned ? !pinned.get(agent.id) : !openCode && !supportsSupervisorCli(agent)) return;
+    const profile = agent;
+    // For a control call "client default" means no effort flag and no automatic second turn.
+    // If a tier is explicitly selected the live catalog (or native ACP attestation)
+    // must confirm it; never silently substitute a nearby tier or another model.
+    const resolveControl: ResolveReasoning = async (current, model, workspace, refresh) => {
+      const option = await resolveReasoning(current, model, workspace || run.workspaceRoot, refresh);
+      if (model && option && option.id !== model) throw new ProviderError('模型目录与所选 ID 不一致，未发送编排请求。');
+      if (effort && !option?.reasoning?.levels.some(level => level.id === effort))
+        throw new ProviderError('客户端未确认指定的模型档位，不会自动换档。');
+      return option && { ...option, reasoning: effort && option.reasoning
+        ? { ...option.reasoning, levels: option.reasoning.levels.filter(level => level.id === effort) } : undefined };
+    };
+    // Take one slot in the existing pool. Observe the scoped adapter, never its
+    // underlying tool/console stream. Profile changes while queued must fail closed.
+    return withNodeCancellation({ run: (req, chunk) => baseRunner.withSlot(req, raw => {
+      const current = findAgent(profile.id, catalog);
+      if (!current?.enabled || current.availability === 'missing' || current.version !== profile.version ||
+          current.transport !== profile.transport || current.launch.bin !== profile.launch.bin ||
+          current.launch.parser !== profile.launch.parser)
+        return Promise.resolve({ok:false,exitCode:null,output:'',error:'排队期间编排客户端已变化，未发送任务。'});
+      const scoped = pinned ? pinnedHttp ?? new HttpModelRunner(pinned) : openCode
+        ? openCodePm ?? raw // Only synthetic AGENT_RUNNER=mock has no dedicated OpenCode binary.
+        : createSupervisorCliRunner(raw, profile, {reasoningEffort:effort,allowFixtureOutput:runnerMode==='mock'});
+      return activity.observe(scoped, id => findAgent(id,catalog), resolveControl, liveDirectory)
+        .run({...req,exactModel:Boolean(req.model),supervisorControl:true},chunk);
+    }) });
+  }
   const meetings = new Meetings(dirname(resolve(options.logPath)), baseRunner, () => catalog,
     (runId) => store.bus.publish({ type: 'meeting.updated', runId, at: now() }), resolveReasoning);
   await meetings.load();
@@ -1432,16 +1479,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       'orchestrator';
 
     try {
-      const supervised = Boolean(store.snapshot.runs[runId]?.supervisor);
+      const planningRun=store.snapshot.runs[runId]!;
+      const supervised = Boolean(planningRun.supervisor);
       const pm = findAgent(agentId,catalog);
-      if(supervised && store.snapshot.runs[runId]?.plannerAgentId !== agentId)throw new Error('本轮选定的 PM 当前不可用，不能改由其他接入代办。');
-      const openCode = supervised && restrictedOpenCode(pm) ? openCodePm : undefined;
-      if(supervised && !openCode && pm?.transport!=='http-model')
-        throw new Error('所选 PM 接入不提供受控只读规划。请用文本 API 作为 PM，或使用已审阅的任务图/模板；执行节点仍可使用本地 CLI。');
-      // Capability is bound to this concrete adapter, not a prompt or an editable profile flag.
-      const allowed=supervised && !openCode?pinnedSupervisorProviders(store.snapshot.runs[runId]!,modelProviders):undefined;
-      if(allowed && !allowed.get(agentId))throw new Error('本轮 PM 的服务地址或协议已变化；不向新的接入发送运行信息。');
-      const planningRunner=openCode ?? (allowed?new HttpModelRunner(allowed):runner);
+      if(supervised && planningRun.plannerAgentId !== agentId)throw new Error('本轮选定的 PM 当前不可用，不能改由其他接入代办。');
+      const planningRunner=supervised?controlledPmRunner(planningRun,pm,planningRun.roleReasoning?.plan):runner;
+      if(!planningRunner)throw new Error('所选 PM 接入不可用、未配置受控适配，或服务地址已变化。未替换模型，也未发送本轮信息。');
       const existing = request.resumeReview
         ? await readPlanCheckpoint(store.snapshot.runs[runId]!, request.goal)
         : undefined;
@@ -1454,7 +1497,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           catalog,
           {
             runner: bindPlanningRelay(planningRunner, relay),
-            restrictedTextReply: Boolean(openCode),
+            restrictedTextReply: supervised,
             /**
              * 拆解也在同一个目标目录里进行。
              *
@@ -1465,7 +1508,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
             workspace: planningWorkspace(runId, workspaceAt(request.workspaceRoot, Boolean(store.projectWorkspace(runId)))),
             onEvents: relay.forward,
             async workspaceFiles() {
-              if(supervised)return []; // Never enumerate arbitrary checkout paths for an HTTP PM.
+              if(supervised)return []; // Control-plane requests do not enumerate the user's repository.
               try {
                 const { stdout } = await execFileAsync('git', ['-c', 'core.quotepath=false', 'ls-files', '-z'], {
                   cwd: request.workspaceRoot, windowsHide: true, timeout: 4000, maxBuffer: 512_000, signal,
@@ -1512,8 +1555,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (run.reviewPlan) {
         const root = store.projectWorkspace(runId)!;
         const checker = [findAgent(run.reviewAgentId ?? '', catalog),
-          ...(supervised ? [findAgent(agentId,catalog)] : run.modelGrants ? [] : [...catalog.filter(item => item.id !== agentId), findAgent(agentId, catalog)])]
-          .find((item) => item?.enabled && item.availability !== 'missing' && (openCode ? restrictedOpenCode(item) : !allowed || item.transport==='http-model' && Boolean(allowed.get(item.id))));
+          ...(run.modelGrants || supervised && run.reviewAgentId ? [] : supervised ? [pm] : [...catalog.filter(item => item.id !== agentId), pm])]
+          .find((item) => item?.enabled && item.availability !== 'missing' && (!supervised || Boolean(controlledPmRunner(run,item))));
+        const checkerRunner = checker && (supervised ? controlledPmRunner(run,checker,
+          checker.id === run.reviewAgentId ? run.roleReasoning?.review : run.roleReasoning?.plan) : runner);
         let checkpointHash = existing ? run.planCheckpointHash : undefined;
         if (!checkpointHash) {
           const raw = JSON.stringify({ goalHash: planHash(request.goal), dag, agentId: generated.agentId, attempts: generated.attempts });
@@ -1524,10 +1569,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         await store.emit({ type: 'plan.checking', at: now(), runId, agentId: checker?.id ?? 'orchestrator', checkpointHash });
         const checkerRelay = createAgentEventRelay({ emit: (event) => store.emit(event), now },
           { runId, agentId: checker?.id ?? 'orchestrator' });
-        const verification = checker
-          ? await verifyPlan({ runId, meetingTeam: run.meetingTeam, goal: request.goal, dag, agent: checker, runner: bindPlanningRelay(planningRunner, checkerRelay), signal,
+        const verification = checker && checkerRunner
+          ? await verifyPlan({ runId, meetingTeam: run.meetingTeam, goal: request.goal, dag, agent: checker, runner: bindPlanningRelay(checkerRunner, checkerRelay), signal,
               workspace: workspaceFor(run), onEvents: checkerRelay.forward,
-              model: (openCode ? run.roleModels?.plan : checker.id === run.reviewAgentId ? run.roleModels?.review : undefined) ?? checker.defaultModel,
+              model: (checker.id === run.reviewAgentId ? run.roleModels?.review : checker.id===run.plannerAgentId?run.roleModels?.plan:undefined) ?? checker.defaultModel,
             }).finally(checkerRelay.flush)
           : { status: 'unavailable' as const, agentId: 'orchestrator', summary: '没有可用的核对 Agent。', findings: [] };
         signal.throwIfAborted();
@@ -1586,7 +1631,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   }
 
   function currentPlanningGoal(run: RunFacts) {
-    const input = recentConversation(run.id).filter((message) => message.role === 'user').map((message) => message.text);
+    const input = recentConversation(run.id).filter((message) => message.role === 'user').map((message) => message.feedbackNodeId ? '关于草案节点「'+message.feedbackNodeId+'」：'+message.text : message.text);
     return input.length ? replanGoal(run.goal, input.join('\n')) : run.goal;
   }
 
@@ -1706,9 +1751,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const retryGrant = run.modelGrants && findReviewGrant(run.modelGrants, input.data);
     if (run.modelGrants && !retryGrant) return reply.code(422).send({ message: '请选择本次许可中的审查模型。' });
     const checker = findAgent(input.data.agentId, catalog);
-    const openCodeCheck = run.supervisor && run.plannerAgentId === checker?.id && restrictedOpenCode(checker) ? openCodePm : undefined;
-    const checkedProviders=run.supervisor && !openCodeCheck?pinnedSupervisorProviders(run,modelProviders):undefined;
-    if(checkedProviders && (checker?.transport!=='http-model'||!checkedProviders.get(checker.id)))return reply.code(422).send({message:'仅可使用本轮创建时已选定且地址未变的只读接入核对草案。'});
+    const frozenCheckerModel = checker?.id === run.reviewAgentId ? run.roleModels?.review : run.roleModels?.plan;
+    if (run.supervisor && !retryGrant && (input.data.agentId !== (run.reviewAgentId ?? run.plannerAgentId) ||
+        input.data.model !== undefined && input.data.model !== frozenCheckerModel))
+      return reply.code(422).send({message:'仅可使用本轮已选定的核对 Agent 和模型，不能在重试时更换。'});
+    const checkRunner=run.supervisor?controlledPmRunner(run,checker,retryGrant ? retryGrant.reasoning :
+      checker?.id === run.reviewAgentId ? run.roleReasoning?.review : run.roleReasoning?.plan):runner;
+    if(!checkRunner)return reply.code(422).send({message:'仅可使用本轮已授权且服务未变化的接入核对草案。'});
     if (!checker?.enabled || checker.availability === 'missing' || input.data.model && !supportsModel(checker))
       return reply.code(422).send({ message: '所选核对 Agent 或模型不可用。' });
 
@@ -1725,12 +1774,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (!parsed.success || !validateDag(parsed.data, catalog, { modelGrants: run.modelGrants, meetingTeam: run.meetingTeam, requireDeliverables: run.requireDeliverables }).ok)
         return reply.code(422).send({ message: '原草案未通过结构验证，请先修正草案。' });
       controller.signal.throwIfAborted();
-      const model = openCodeCheck ? run.roleModels?.plan ?? checker.defaultModel : retryGrant?.model ?? input.data.model ?? checker.defaultModel;
+      const model = retryGrant?.model ?? input.data.model ?? (checker.id===run.reviewAgentId?run.roleModels?.review:checker.id===run.plannerAgentId?run.roleModels?.plan:undefined) ?? checker.defaultModel;
       const reviewModelSlot = retryGrant && run.modelGrants ? 'R' + (run.modelGrants.review.indexOf(retryGrant) + 1) : undefined;
       await store.emit({ type: 'plan.checking', at: now(), runId, agentId: checker.id });
       const relay = createAgentEventRelay({ emit: (event) => store.emit(event), now }, { runId, agentId: checker.id });
       const verification = await verifyPlan({ runId, meetingTeam: run.meetingTeam, goal: currentPlanningGoal(run), dag: parsed.data, agent: checker, reviewModelSlot,
-        runner: bindPlanningRelay(openCodeCheck ?? (checkedProviders ? new HttpModelRunner(checkedProviders) : runner), relay), signal: controller.signal, workspace: workspaceFor(run), onEvents: relay.forward, model,
+        runner: bindPlanningRelay(checkRunner, relay), signal: controller.signal, workspace: workspaceFor(run), onEvents: relay.forward, model,
       }).finally(relay.flush);
       controller.signal.throwIfAborted();
       const updated: PlanDraft = { ...draft, revision: randomUUID(), verification: { ...verification, model } };
@@ -3152,9 +3201,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   async function previewMeetingDraft(room: ReturnType<Meetings['get']>) {
     const preferences = await readPreferences();
     const available = catalog.filter((agent) => agent.enabled && agent.availability !== 'missing');
-    const preferredPlanner = preferences.plan && pickPlannerAgent(available, preferences.plan.agentId);
-    const planner = preferredPlanner ??
-      pickPlannerAgent(available, room.host.agentId) ?? pickPlannerAgent(available);
+    const planner = preferences.plan ? findAgent(preferences.plan.agentId, available) :
+      room.host.agentId ? findAgent(room.host.agentId, available) : pickPlannerAgent(available);
     const engineering = available.filter((agent) => agent.capabilities.tools && agent.transport !== 'http-model');
     const implementer = pickPlannerAgent(engineering, preferences.implement?.agentId) ?? pickPlannerAgent(engineering);
     if (!planner || !implementer) throw new MeetingError('请先启用可用的规划 Agent 和支持工程工具的实现 Agent。', 422);
@@ -3169,7 +3217,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       review: reviewer && supportsModel(reviewer) ? preferences.review?.models[reviewer.id] : undefined,
     };
     const assignment = { plannerAgentId: planner.id, implementAgentId: implementer.id, reviewAgentId: reviewer?.id, roleModels };
-    const checker = reviewer ?? available.find(agent => agent.id !== planner.id) ?? planner;
+    if (preferences.review && !reviewer) throw new MeetingError('已选定的审查 Agent 不可用，请更新配置后重试。', 422);
+    const checker = reviewer ?? planner;
     const preview = {
       title: room.title, workspaceRoot: checked.root, replay: runnerMode === 'mock',
       planner: planner.label, checker: checker.label, implementer: implementer.label,
@@ -3228,6 +3277,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
 
   async function createRun(input: z.infer<typeof createRunBodySchema>, headers: FastifyRequest['headers'], reply: FastifyReply,
     early?: { room: ReturnType<Meetings['get']>; workspaceRoot: string }) {
+    // Modern PM requests always supervise. Historical runs and old direct
+    // graph imports without the modern PM markers keep their lifecycle.
+    const requestedSupervision = input.supervisorEnabled !== undefined ||
+      Boolean(input.modelGrants || early || input.iterateFrom || input.plannerAgentId && input.dag === undefined);
     if(input.artifactExpectation && (!input.artifactGate || (!input.dag && !input.templateId)))
       return reply.code(422).send({error:'invalid_artifact_expectation',message:'字段验收须启用交付门禁，并选择已知任务图或模板。'});
     if(input.acceptanceCases?.length){
@@ -3284,6 +3337,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       input.requireDeliverables = true;
       input.reviewPlan = true;
     }
+    if(requestedSupervision || input.modelGrants || parent?.supervisor)input.supervisorEnabled=true;
     const grants = input.modelGrants;
     if (grants) {
       if (!input.plannerAgentId || input.dag !== undefined)
@@ -3389,13 +3443,23 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if (implementer?.transport === 'http-model' || implementer?.capabilities?.tools === false) {
       return reply.code(422).send({ message: '实现角色需要具备工程工具的 Agent。' });
     }
-    const models = input.roleModels;
+    let models = input.roleModels;
     const planner = pickPlannerAgent(catalog, input.plannerAgentId || process.env.PLANNER_AGENT_ID || undefined);
-    if (input.supervisorEnabled && !submittedDag && !templateDag && planner?.transport !== 'http-model' && !(openCodePm && restrictedOpenCode(planner))) {
+    if (input.supervisorEnabled &&
+      (!planner?.enabled || planner.availability==='missing' ||
+       planner.transport!=='http-model' && !restrictedOpenCode(planner) && !supportsSupervisorCli(planner))) {
       return reply.code(422).send({
         error: 'unsupported_supervisor_planner',
-        message: '当前 PM 接入可用于普通规划。请关闭运行监督后继续，或选择受限 OpenCode、文本模型 API 作为监督 PM。',
+        message: '请选择已启用、可用且支持受控编排的 PM 接入；不会替换你的选定模型或绕过运行监督。',
       });
+    }
+    if (input.supervisorEnabled && restrictedOpenCode(planner) && planner && !models?.plan && !planner.defaultModel && liveDirectory) {
+      // Isolated OpenCode deliberately ignores project config. Resolve the native
+      // directory's actual default once, before creating a run, and freeze that ID.
+      const resolved = await resolveReasoning(planner, undefined, workspaceRoot, true).catch(() => undefined);
+      if (!resolved || !validGrantId(planner, resolved.id) || !resolved.id.includes('/'))
+        return reply.code(422).send({error:'supervisor_model_required',message:'未能确认 OpenCode 客户端的默认模型，请指定具体模型后再开始。'});
+      models = { ...models, plan: resolved.id };
     }
     const reviewer = findAgent(input.reviewAgentId, catalog);
     if (grants) {
@@ -3760,6 +3824,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const options = z.object({ nodeId: z.string().min(1).optional(),previewToken:z.string().regex(/^[a-f0-9]{64}$/).optional(),requestId:z.string().uuid().optional(),allowUnverified:z.boolean().optional() }).strict().safeParse(request.body ?? {});
       if (!options.success) return reply.code(400).send({ error: 'invalid_retry_scope' });
       const selected = options.data.nodeId;
+      if(pmOnly(run)){
+        // Only the host's export of an ALREADY MERGED result may be retried here; never reset a worker.
+        const failed=Object.values(run.nodes).filter(n=>n.failureReason);
+        if(Object.keys(options.data).length || !failed.length || !failed.every(n=>n.action==='merge' && n.mergeReceipt))
+          return reply.code(409).send(pmOnlyError);
+      }
       if (selected && !Object.hasOwn(run.nodes, selected)) return reply.code(404).send({ error: 'node_not_found' });
       if(options.data.previewToken && !selected)return reply.code(400).send({error:'invalid_retry_scope'});
       if(options.data.allowUnverified===true && !selected)
@@ -4222,7 +4292,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     });
   }
 
-  // Single authority for both the human canvas and the model proposal. The
+  // One validated authority for PM proposals and explicit human confirmations. The
   // model adapter has no HTTP client for these routes, and cannot set actor.
   const pendingAmendments=new PendingSupervisorAmendments();
   const supervisorPausing = new Set<string>();
@@ -4267,16 +4337,18 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   });
   function supervisorProfile(run:RunFacts) {
     const agent=findAgent(run.plannerAgentId,catalog);
-    const model=run.roleModels?.plan??agent?.defaultModel;
-    return agent?.enabled && agent.availability!=='missing' && model &&
-      (agent.transport!=='http-model' || pinnedSupervisorProviders(run,modelProviders).get(agent.id)) ? {agentId:agent.id,id:model,transport:agent.transport,openCode:restrictedOpenCode(agent)}:undefined;
+    if(!agent || !controlledPmRunner(run,agent))return undefined;
+    const model=run.roleModels?.plan??agent.defaultModel;
+    if((agent.transport==='http-model' || restrictedOpenCode(agent)) && !model)return undefined;
+    return {agent,agentId:agent.id,id:model,transport:agent.transport,reasoningEffort:run.roleReasoning?.plan,
+      openCode:restrictedOpenCode(agent)};
   }
   app.get<{Params:{id:string}}>('/api/runs/:id/supervisor',async(req,reply)=>{
     const run=Object.hasOwn(store.snapshot.runs,req.params.id)?store.snapshot.runs[req.params.id]:undefined;
     if(!run)return reply.code(404).send({error:'run_not_found'});
     const profile=supervisorProfile(run);
-    return {...supervisorView(run),pendingAmendment:pendingAmendments.current(run),adapterStatus:!run.supervisor?'disabled':profile && (profile.transport==='http-model'||openCodePm && profile.openCode)?'ready':'degraded',
-      ...(run.supervisor&&!(profile?.transport==='http-model'||openCodePm && profile?.openCode)&&{degradedReason:'所选 PM 接入不可用、服务地址已变，或不能强制执行只读权限。程序继续执行已确认的计划。'})};
+    return {...supervisorView(run),pendingAmendment:pendingAmendments.current(run),adapterStatus:!run.supervisor?'disabled':profile?'ready':'degraded',
+      ...(run.supervisor&&!profile&&{degradedReason:'所选 PM 接入不可用、适配不受支持或服务地址已变化。监督与权限门禁仍保留；已确认的图可继续执行。'})};
   });
   app.post<{Params:{id:string}}>('/api/runs/:id/supervisor/reset-preview',async(req,reply)=>{
     const input=resetPreviewSchema.safeParse(req.body);
@@ -4298,6 +4370,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   app.post<{Params:{id:string}}>('/api/runs/:id/supervisor/commands',async(req,reply)=>{
     const input=supervisorEnvelope.safeParse(req.body);
     if(!input.success)return reply.code(400).send({error:'invalid_command',message:'命令格式无效。',issues:input.error.issues});
+    const run=Object.hasOwn(store.snapshot.runs,req.params.id)?store.snapshot.runs[req.params.id]:undefined;
+    if(run && pmOnly(run) && input.data.command.kind!=='confirm')return reply.code(409).send(pmOnlyError);
     try{
       const {fingerprint:_fingerprint,...receipt}=await submitSupervisor(req.params.id,'user',input.data);
       return {ok:true,...receipt,deliveryVersion:String(receipt.deliveryVersion)};
@@ -4311,9 +4385,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if(!saved||saved.proposalId!==proposalId||saved.expectedGraphVersion!==input.data.expectedGraphVersion)
       return reply.code(409).send({error:'stale_proposal',message:'提案已过期或图有变化，请重新查看。'});
     try{
+      const command=saved.deliveryVersion?extensionFromProposal(saved.command,saved.deliveryVersion):saved.command;
+      if(!command)return reply.code(409).send({error:'stale_proposal'});
       const {fingerprint:_fingerprint,...receipt}=await submitSupervisor(id,'user',{requestId:'proposal:'+proposalId,
-        expectedGraphVersion:saved.expectedGraphVersion,command:saved.command});
-      pendingAmendments.clear(id);
+        expectedGraphVersion:saved.expectedGraphVersion,command},undefined,
+        ()=>pendingAmendments.current(store.snapshot.runs[id])?.proposalId===proposalId);
+      pendingAmendments.clear(id,proposalId);
       await replyToConversation(id,'已按你的确认修改任务图（v'+receipt.graphVersion+'），相关节点：'+receipt.nodeIds.join('、')+'。');
       return {ok:true,...receipt,deliveryVersion:String(receipt.deliveryVersion)};
     }catch(e){if(e instanceof SupervisorConflict)return reply.code(e.status).send({error:e.code,message:e.message});throw e;}
@@ -4348,27 +4425,28 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         }
       }
       const model = supervisorProfile(run);
-      const trace = model?.openCode && openCodePm
+      const trace = model && model.transport!=='http-model'
         ? createAgentEventRelay({ emit: event => store.emit(event), now }, { runId, agentId:model.agentId })
         : undefined;
-      const invoke = trace && openCodePm
-        ? createSupervisorOpenCodeInvoker(openCodePm, trace)
-        : createSupervisorHttpInvoker(pinnedSupervisorProviders(run,modelProviders));
+      const scoped = model && controlledPmRunner(run,model.agent,model.reasoningEffort);
+      const invoke = model?.openCode && scoped ? createSupervisorOpenCodeInvoker(scoped,trace)
+        : model && model.transport!=='http-model' && scoped
+          ? createSupervisorCliInvoker(scoped,model.agent,trace,{scopedRunner:true})
+          : createSupervisorHttpInvoker(pinnedSupervisorProviders(run,modelProviders), model?.transport === 'http-model' && scoped
+            ? pinned => controlledPmRunner(run,model.agent,model.reasoningEffort,pinned)! : undefined);
       // Keep model prose provisional. Only the host's validated response and command receipt
       // belong in the conversation; a streamed "already applied" is not a graph transition.
       const result = await runSupervisorTurn({
-        model, context:buildSupervisorContext(run,runEvents(runId),attempts,trigger.text), signal:controller.signal, invoke,
+        model, context:buildSupervisorContext(run,runEvents(runId),attempts,trigger.text,trigger.kind==='user_message'?trigger.nodeId:undefined), signal:controller.signal, invoke,
       }).finally(() => trace?.flush());
       const current=store.snapshot.runs[runId];
       if(controller.signal.aborted||supervisorClosing||!current||current.pausedAt||current.completedAt||supervisorPausing.has(runId)||store.recoveryIssue(runId))return;
       const title=trigger.kind==='user_message'?explicitAddTitle(trigger.text):undefined;
-      const fallback=title && (result.status==='ready' || result.reason==='invalid_reply')
-        ? simpleRequestedAmendment(current,title):undefined;
-      if(result.status==='degraded' && !fallback){
-        if(result.reason!=='cancelled')await replyToConversation(runId,'主 Agent 暂不可用（'+({unsupported_adapter:'当前接入不提供强制只读',unavailable:'接入不可用',invalid_reply:'回复未通过结构校验'+(result.detail?'：'+result.detail:'')}[result.reason])+'）。已确认的图继续执行，待决事项请由用户处理。');
+      if(result.status==='degraded'){
+        if(result.reason!=='cancelled')await replyToConversation(runId,'主 Agent 暂不可用（'+({unsupported_adapter:'当前接入不支持受控监督',unavailable:'接入不可用',invalid_reply:'回复未通过结构校验'+(result.detail?'：'+result.detail:'')}[result.reason])+'）。已确认的图继续执行，没有代为执行，恢复该 PM 后可重新提交想法。');
         return;
       }
-      let command=fallback??(result.status==='ready'?result.command:undefined);
+      let command=result.command;
       if (trigger.kind === 'blocked' && command) {
         // An automatic retry may never use a reset to bypass the rescue limit or saved evidence.
         if (command.kind === 'retry_node' || (command.kind === 'reset_node' && command.scope === 'self'))
@@ -4402,7 +4480,18 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         }
         const checked=supervisorEnvelope.safeParse({requestId:'pm:'+createHash('sha256').update(trigger.key).digest('hex'),expectedGraphVersion,command:proposed});
         if(!checked.success)outcome='建议未通过命令校验，没有更改运行。';
-        else try{
+        else if(current.supervisor?.awaitingConfirmation && trigger.kind==='user_message' && checked.data.command.kind==='amend'){
+          // The PM may propose follow-on work, but cannot start it, alter the settled revision or confirm delivery.
+          const version=String(current.supervisor.deliveryVersion);
+          const ext=extensionFromProposal(checked.data.command,version);
+          const recent=runEvents(runId).slice().reverse().find(e=>e.type==='orchestrator.message'&&e.role==='user');
+          if(!ext || !recent || supervisorTrigger(recent)?.key!==trigger.key)outcome='交付未变更；续版提案只能包含新的实施任务且必须对应最新反馈。';
+          else try{
+            previewSupervisorAmendment(current,ext,{catalog:()=>catalog,busy:(id,n)=>nodeInFlight.has(nodeInFlightKey(id,n))});
+            const saved=pendingAmendments.offer(current,checked.data.command,version);
+            outcome=saved?'当前交付未更改；请核对并确认 PM 提出的下一版任务。':'续版提案范围不明确，未修改运行。';
+          }catch(e){outcome='续版提案未通过校验：'+(e instanceof SupervisorConflict?e.message:'未能验证。');}
+        }else try{
           const receipt=await submitSupervisor(runId,'pm',checked.data,run);
           outcome='已执行 '+receipt.kind+'，图版本 '+receipt.graphVersion+'；相关节点：'+receipt.nodeIds.join('、')+'。';
         }catch(e){
@@ -4423,48 +4512,11 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         '未修改任务图。'+(title?'未收到与新增「'+title+'」相符的有效命令。':result.status==='ready'?'\n主 Agent 建议（不是执行结果）：'+result.message:''));
     }finally{if(supervisorTurns.get(runId)===controller)supervisorTurns.delete(runId);}
   }
-  // Explicit commands in the human chat do not wait behind a slow model turn.
-  // Never interpret a worker's prose, tool output or PM reply as a user command.
-  async function directControl(run: RunFacts, nodeId:string, action:string, text:string, key:string) {
-    const node=Object.hasOwn(run.nodes,nodeId) ? run.nodes[nodeId] : undefined;
-    if (!node || !run.supervisor || run.supervisor.awaitingConfirmation ||
-        !['implement','review'].includes(node.type) || archivedSupervisorNode(run,nodeId)) {
-      return replyToConversation(run.id,'未执行 · 请选择本轮可调整的实现或审查任务。');
-    }
-    const running=deriveNodeStatus(run,node)==='running';
-    if (action==='停止') {
-      if (!running) return replyToConversation(run.id,nodeId+' · 当前没有正在执行的任务。');
-      await interruptWorker(run,nodeId);
-      return;
-    }
-    if (action==='转告') {
-      const active=instructionChannels.inspect(run.id,nodeId);
-      if (!running || !active?.ready || !text.trim()) return replyToConversation(run.id,nodeId+' · 当前无可发送的在途通道或指令为空，未发送。');
-      const sent=await attemptRoutes.send({runId:run.id,nodeId,attemptId:active.attemptId,text,requestId:randomUUID()},'supervisor');
-      return replyToConversation(run.id,nodeId+(sent.status==='acknowledged'?' · 执行端已确认收到指令。':' · 未确认送达，不会自动重复发送。'));
-    }
-    const command = action==='重试' ? {kind:'retry_node',nodeId,reason:'用户在 PM 对话中请求重试'} :
-      {kind:action==='暂缓'?'hold':'release',nodeIds:[nodeId],reason:'用户在 PM 对话中请求'+action};
-    const receipt = await submitSupervisor(run.id,'user',supervisorEnvelope.parse({
-      command,requestId:'chat:'+createHash('sha256').update(key).digest('hex'),expectedGraphVersion:run.supervisor.graphVersion,
-    }),run);
-    await replyToConversation(run.id,'已执行 · '+action+' '+nodeId+' · 图 v'+receipt.graphVersion);
-  }
-
   const unsubscribeSupervisor=store.bus.subscribe(event=>{
     const run=store.snapshot.runs[event.runId];
     if(!run?.supervisor||run.pausedAt||!run.frozenAt||run.completedAt)return;
     const trigger=supervisorTrigger(event);
-    if(trigger?.kind==='user_message'){
-      pendingAmendments.clear(event.runId);
-      const match=/^关于任务「([^」\r\n]+)」：(?:(停止|暂缓|解除暂缓|重试)|转告[：:]([\s\S]{1,4000}))$/.exec(trigger.text??'');
-      if (match) {
-        void directControl(run,match[1]!,match[2]??'转告',match[3]??'',trigger.key)
-          .catch(error=>replyToConversation(run.id,'未确认执行 · '+(error instanceof SupervisorConflict?error.message:'请核对当前执行与回执。')))
-          .catch(error=>log.warn('无法记录调度回执',{error}));
-        return;
-      }
-    }
+    if(trigger?.kind==='user_message') pendingAmendments.clear(event.runId);
     if (trigger?.kind === 'blocked' && advancing.has(event.runId)) {
       // The failure event is published BEFORE the execution lock is released.
       // Retry evidence cannot be inspected until this wave has settled.
@@ -4535,6 +4587,23 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         });
       }
 
+      const {nodeId:feedbackNodeId,draftRevision,expectedGraphVersion}=body.data;
+      if((draftRevision || expectedGraphVersion!==undefined) && !feedbackNodeId)
+        return reply.code(400).send({error:'missing_feedback_node'});
+      if(feedbackNodeId){
+        if(!run.frozenAt){
+          const draft=await readPlanDraft(run);
+          const latest=store.snapshot.runs[runId];
+          if(!latest || latest.frozenAt || latest.pausedAt || latest.planDraft?.revision!==run.planDraft?.revision ||
+              expectedGraphVersion!==undefined || (draftRevision && draftRevision!==draft?.revision))
+            return reply.code(409).send({error:'stale_feedback_node',message:'草案已更新，请重新选择节点。'});
+          if(!draft?.dag.nodes.some(n=>n.id===feedbackNodeId))return reply.code(404).send({error:'node_not_found',message:'当前草案中没有该节点。'});
+        }else{
+          if(draftRevision || (expectedGraphVersion!==undefined && expectedGraphVersion!==nodeControlVersion(run)))
+            return reply.code(409).send({error:'stale_feedback_node',message:'任务图已更新，请重新选择节点。'});
+          if(!Object.hasOwn(run.nodes,feedbackNodeId))return reply.code(404).send({error:'node_not_found',message:'本次运行中没有该节点。'});
+        }
+      }
       const actor = resolveActor(request.headers, body.data.actor);
       const text = body.data.text.trim();
       const at = now();
@@ -4546,7 +4615,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if(run.supervisor && run.frozenAt){
         if(run.completedAt)return reply.code(409).send({error:'finished',message:'本轮已确认完成。'});
         if(!text||text.length>8000)return reply.code(400).send({error:'invalid_message'});
-        await store.emit({type:'orchestrator.message',role:'user',runId,at,text});
+        await store.emit({type:'orchestrator.message',role:'user',runId,at,text,...(feedbackNodeId&&{feedbackNodeId})});
         return {ok:true,reply:'已记录；本轮主 Agent 将按可用接入处理。',applied:[],rejected:[],run:deriveRunDetailWithIds(store.snapshot.runs[runId]!,runEvents(runId),resolveAgent)};
       }
       const history = recentConversation(runId);
@@ -4604,6 +4673,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           runId,
           role: 'user',
           text,
+          ...(feedbackNodeId && {feedbackNodeId}),
           ...(interrupted ? { interrupt: true } : {}),
         });
 
@@ -4889,7 +4959,14 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if(record.reworkOnly&&decision==='approve')return reply.code(409).send({error:'review_rework_required',message:'请指定返工任务并重新审查，不能直接批准未通过的审查。'});
       const rework=decision==='reject' && body.data.targetNodeIds
         ? {nodeIds:body.data.targetNodeIds,scope:body.data.scope??'self' as const,requestReReview:body.data.requestReReview??true}:undefined;
-      if(decision==='reject'){
+      const pmDenial=decision==='reject' && !!run.supervisor;
+      if(pmDenial && (rework || body.data.scope || body.data.requestReReview!==undefined || body.data.previewToken))
+        return reply.code(409).send(pmOnlyError);
+      if(pmDenial && body.data.expectedGraphVersion!==undefined && body.data.expectedGraphVersion!==nodeControlVersion(run))
+        return reply.code(409).send({error:'graph_version_conflict',message:'任务图已变化，请核对当前审批。'});
+      if(pmDenial && (!reason?.trim() || reason.length>2000))
+        return reply.code(422).send({error:'rejection_reason_required', message:'请说明没有通过的原因，PM 将据此安排修正。'});
+      if(decision==='reject' && !pmDenial){
         if(!rework||!reason?.trim()||reason.length>2000)return reply.code(422).send({error:'rework_selection_required',message:'请输入驳回理由，并选择需要返工的上游实施任务。'});
         if(nodeControlVersion(run)!==body.data.expectedGraphVersion)return reply.code(409).send({error:'graph_version_conflict',message:'任务图已变化，请重新预览返工范围。'});
         if(body.data.previewToken && body.data.previewToken!==impactToken(run,rework.nodeIds,rework.scope,(id,n)=>nodeInFlight.has(nodeInFlightKey(id,n)),store,nodeId,rework.requestReReview))
@@ -4934,6 +5011,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           decision,
           actor,
           reason,
+          ...(pmDenial&&{pmRework:true as const}),
           ...(rework&&{rework,expectedGraphVersion:body.data.expectedGraphVersion}),
           nextRecord: decision === 'handoff' ? {
             id: `ap-${randomUUID()}`,
@@ -4952,6 +5030,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
 
       if(decision==='reject'&&!store.snapshot.approvals.some(a=>a.id===record.id&&a.status==='rejected'))
         return reply.code(409).send({error:'approval_changed',message:'审批或目标状态变化，未应用返工。'});
+      if(pmDenial)await store.emit({type:'orchestrator.message',role:'user',runId,at:now(),feedbackNodeId:nodeId,text:'审批已驳回：'+reason});
       void advance(runId);
       return deriveRunDetailWithIds(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent);
       } finally {release();}

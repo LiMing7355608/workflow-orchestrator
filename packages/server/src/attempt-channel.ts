@@ -3,6 +3,7 @@ import type {FastifyInstance} from 'fastify';
 import {z} from 'zod';
 import type {AgentProfile, AgentRunner, AgentRunRequest, OrchestratorEvent, RunFacts} from '@orchestrator/core';
 import type {RunStore} from './store.js';
+import {pmOnlyError} from './session-controls.js';
 import {activeKey, belongsToRun} from './runner-key.js';
 
 type Sender = NonNullable<Parameters<NonNullable<AgentRunRequest['onInstructionChannel']>>[0]>;
@@ -114,7 +115,7 @@ export function registerAttemptRoutes(app:FastifyInstance,{store,channels,now,re
     if(!run.supervisor)throw fail(409,'supervisor_disabled','本轮未启用监督。');
     if(run.pausedAt||store.recoveryIssue(runId))throw fail(409,'run_paused','运行暂停或等待恢复核验，未追加指令。');
   }
-  function send(request:Request,actor:Actor):Promise<InstructionReceipt>{
+  function send(request:Request,actor:'supervisor'):Promise<InstructionReceipt>{
     const {runId,nodeId}=request;
     const parsed=input.safeParse({attemptId:request.attemptId,requestId:request.requestId,text:request.text});
     if(!parsed.success)throw fail(400,'invalid_instruction','追加指令需要当前尝试、有效请求 ID 和 1–4000 字正文。');
@@ -149,10 +150,10 @@ export function registerAttemptRoutes(app:FastifyInstance,{store,channels,now,re
   app.get<{Params:Params}>(route,(req,reply)=>{
     reply.header('Cache-Control','no-store');return inspect({runId:req.params.id,nodeId:req.params.nodeId});
   });
+  // Human clients see receipts, but only the dispatcher's private capability can steer a worker.
   app.post<{Params:Params}>(route,(req,reply)=>{
-    const body=input.safeParse(req.body);
-    if(!body.success)return reply.code(400).send({error:'invalid_instruction'});
-    return send({runId:req.params.id,nodeId:req.params.nodeId,...body.data},'user');
+    if(!nodeFacts(store.snapshot.runs[req.params.id],req.params.nodeId))return reply.code(404).send({error:'node_not_found'});
+    return reply.code(409).send(pmOnlyError);
   });
   return {inspect,send};
 }
