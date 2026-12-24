@@ -25,15 +25,26 @@ const post=(path:string,payload:Record<string,unknown>,headers:Record<string,str
 const cmd=(command:unknown,requestId='r1',expectedGraphVersion=1)=>({command,requestId,expectedGraphVersion});
 const commands='/api/runs/'+id+'/supervisor/commands';
 const view='/api/runs/'+id+'/supervisor';
+const pmService=()=>supervisorCommands({store:ctx.store,now:()=>at,catalog:ctx.getCatalog,acquire:async()=>()=>{},
+  busy:()=>false,paused:()=>false,retryEvidence:async()=>({allowed:false}),schedule:()=>{}});
+const applyPm=(envelope:ReturnType<typeof cmd>)=>pmService()(id,'pm',supervisorEnvelope.parse(envelope));
 const seed=async(run:RunFacts)=>ctx.store.emit({type:'run.created',at,runId:id,run});
 
-it('accepts an exact scoped human chat command even when the model adapter is offline', async () => {
+it('delivers node feedback privately to the PM, including command-like text; a missing PM never changes a node', async () => {
   await seed(base([task('a')]));
-  await post('/api/runs/'+id+'/messages',{text:'关于任务「a」：暂缓'});
-  await vi.waitFor(()=>expect(ctx.store.snapshot.runs[id]?.supervisor?.holds.a).toContain('暂缓'));
-  expect(ctx.store.snapshot.runs[id]?.supervisor?.receipts[0]).toMatchObject({actor:'user',kind:'hold'});
-  await ctx.store.emit({type:'orchestrator.message',role:'orchestrator',runId:id,at,text:'关于任务「a」：解除暂缓'});
-  expect(ctx.store.snapshot.runs[id]?.supervisor?.holds.a).toBeTruthy();
+  for(const path of ['/nodes/a/run','/nodes/a/reset','/nodes/a/stop','/nodes/a/instructions','/roles/review/messages',
+    '/nodes/a/messages','/nodes/a/diff-comments/handoff','/blackboard','/plan-review/edit','/retry-failed']){
+    const hit=await post('/api/runs/'+id+path,path==='/retry-failed'?{nodeId:'a'}:{text:'只和 PM 对话',nodeId:'a'});expect(hit.json(),path).toMatchObject({error:'pm_dialogue_only'});
+  }
+  const postFeedback=(nodeId:string,extra={})=>post('/api/runs/'+id+'/messages',{text:'关于任务「a」：暂缓',nodeId,...extra});
+  expect((await postFeedback('other')).statusCode).toBe(404);
+  expect((await postFeedback('a',{expectedGraphVersion:99})).statusCode).toBe(409);
+  expect((await postFeedback('a')).statusCode).toBe(200);
+  await vi.waitFor(()=>expect(ctx.store.eventsForRun(id)).toContainEqual(expect.objectContaining({type:'orchestrator.message',role:'orchestrator',text:expect.stringContaining('暂不可用')})));
+  expect(ctx.store.eventsForRun(id)).toContainEqual(expect.objectContaining({type:'orchestrator.message',role:'user',feedbackNodeId:'a',text:'关于任务「a」：暂缓'}));
+  expect(ctx.store.eventsForRun(id).some(e=>e.type==='node.message'||e.type==='attempt.instruction')).toBe(false);
+  expect(ctx.store.snapshot.runs[id]?.supervisor?.holds.a).toBeUndefined();
+  expect(ctx.store.snapshot.runs[id]?.supervisor?.receipts).toHaveLength(0);
 });
 
 it('automatically recovers one transient failure through the audited PM channel', async () => {
@@ -50,24 +61,24 @@ it('uses a single versioned transaction for canvas/PM, refuses cross-site/forged
   const body=cmd({kind:'hold',nodeIds:['a'],reason:'待决定'});
   expect((await post(commands,body,{origin:'https://untrusted.example','sec-fetch-site':'cross-site'})).statusCode).toBe(403);
   expect((await post(commands,{...body,actor:'pm'})).statusCode).toBe(400);
-  const [one,two]=await Promise.all([post(commands,body),post(commands,body)]);
-  expect(one.statusCode,one.body).toBe(200);
-  expect(two.json()).toEqual(one.json());
-  expect(one.json()).toMatchObject({actor:'user',graphVersion:2,deliveryVersion:'1',nodeIds:['a']});
-  expect((await post(commands,cmd({kind:'hold',nodeIds:['b'],reason:'另一个'},'r1'))).json().error).toBe('request_id_conflict');
-  expect((await post(commands,cmd({kind:'hold',nodeIds:['b'],reason:'过期'},'r2'))).json().error).toBe('graph_version_conflict');
+  expect((await post(commands,body)).json().error).toBe('pm_dialogue_only');
+  const one=await applyPm(body),two=await applyPm(body);
+  expect(two).toEqual(one);
+  expect(one).toMatchObject({actor:'pm',graphVersion:2,deliveryVersion:1,nodeIds:['a']});
+  await expect(applyPm(cmd({kind:'hold',nodeIds:['b'],reason:'另一个'},'r1'))).rejects.toMatchObject({code:'request_id_conflict'});
+  await expect(applyPm(cmd({kind:'hold',nodeIds:['b'],reason:'过期'},'r2'))).rejects.toMatchObject({code:'graph_version_conflict'});
   expect(ctx.store.eventsForRun(id).filter(e=>e.type==='supervisor.command')).toHaveLength(1);
   await ctx.app.close();ctx=await buildApp({logPath:join(root,'logs','events.jsonl'),logger:false});
   expect(ctx.store.snapshot.runs[id]?.pausedAt).toBeTruthy();
-  expect((await post(commands,body)).json()).toEqual(one.json());
-  expect((await post(commands,cmd({kind:'release',nodeIds:['a'],reason:'恢复'},'r3',2))).json().error).toBe('run_not_mutable');
+  expect(await applyPm(body)).toEqual(one);
+  await expect(applyPm(cmd({kind:'release',nodeIds:['a'],reason:'恢复'},'r3',2))).rejects.toMatchObject({code:'run_not_mutable'});
   expect((await ctx.app.inject(view)).json()).toMatchObject({enabled:true,holds:[{nodeId:'a',reason:'待决定'}],adapterStatus:'degraded'});
 });
 it('refuses a partially valid compound edit and a previously claimed node',async()=>{
   const a=task('a'),b={...task('b'),everStarted:true as const};await seed(base([a,b]));
-  const rejected=await post(commands,cmd({kind:'amend',reason:'修改',operations:[
+  const rejected=applyPm(cmd({kind:'amend',reason:'修改',operations:[
     {kind:'update',nodeId:'a',patch:{title:'不应生效'}},{kind:'update',nodeId:'b',patch:{title:'已锁定'}}]}));
-  expect(rejected.statusCode).toBe(409);expect(rejected.json().error).toBe('node_started');
+  await expect(rejected).rejects.toMatchObject({code:'node_started'});
   expect(ctx.store.snapshot.runs[id]?.nodes.a?.title).toBe('a');
   expect((await ctx.app.inject(view)).json().graphVersion).toBe(1);
 });
@@ -160,14 +171,18 @@ it('previews only selected tasks, rejects stale or invalid rework, appends targe
   const rejectionPreview=await post(view+'/reset-preview',{expectedGraphVersion:1,nodeIds:['a'],scope:'self',approvalNodeId:'gate',requestReReview:true});
   expect(rejectionPreview.statusCode).toBe(200);
   expect(rejectionPreview.json().previewToken).not.toBe(preview.json().previewToken);
-  expect((await post(path,{...reject,targetNodeIds:['a'],previewToken:preview.json().previewToken})).json().error).toBe('preview_changed');
-  expect((await post(path,reject)).json().error).toBe('rework_selection_required');
-  expect((await post(path,{...reject,targetNodeIds:['other']})).json().error).toBe('invalid_rework_targets');
-  expect((await post(path,{...reject,expectedGraphVersion:99,targetNodeIds:['a']})).statusCode).toBe(409);
-  expect((await post(path,{...reject,targetNodeIds:['a'],previewToken:rejectionPreview.json().previewToken})).statusCode).toBe(200);
+  for(const request of [reject,{...reject,targetNodeIds:['other']},{...reject,targetNodeIds:['a'],previewToken:rejectionPreview.json().previewToken}])
+    expect((await post(path,request)).json().error).toBe('pm_dialogue_only');
+  expect((await post(path,{decision:'reject',expectedApprovalId:'old',reason:'有问题'})).json().error).toBe('approval_request_changed');
+  expect((await post(path,{decision:'reject',expectedApprovalId:'gate-1',reason:'修复 A'})).statusCode).toBe(200);
+  expect(ctx.store.snapshot.runs[id]!.nodes.a!.finishedAt).toBe(at);
   expect(ctx.store.snapshot.runs[id]!.nodes.b!.finishedAt).toBe(at);
   expect(ctx.store.snapshot.runs[id]!.nodes.c!.finishedAt).toBe(at);
-  expect(ctx.store.eventsForRun(id).find(e=>e.type==='approval.decided')).toMatchObject({approvalId:'gate-1',rework:{nodeIds:['a'],scope:'self'}});
+  expect(ctx.store.eventsForRun(id).find(e=>e.type==='approval.decided')).toMatchObject({approvalId:'gate-1',pmRework:true,decision:'reject'});
+  expect(ctx.store.eventsForRun(id).find(e=>e.type==='orchestrator.message'&&e.role==='user')).toMatchObject({feedbackNodeId:'gate',text:'审批已驳回：修复 A'});
+  await applyPm(cmd({kind:'reset_node',nodeId:'a',scope:'self',reason:'落实用户退回意见'}));
+  expect(ctx.store.snapshot.runs[id]!.nodes.a!.finishedAt).toBeUndefined();
+  expect(ctx.store.snapshot.runs[id]!.nodes.b!.finishedAt).toBe(at);
   expect(ctx.store.snapshot.approvals.find(a=>a.id==='gate-1')!.status).toBe('rejected');
 });
 it('does not reset or redispatch a failed Git workspace whose unpublished outputs need recovery',async()=>{
@@ -204,14 +219,15 @@ it('fences an observed native attempt despite unchanged graph revision for both 
   await ctx.store.emit({type:'node.started',at,runId:id,nodeId:'a'});
   await ctx.store.emit({type:'node.failed',at,runId:id,nodeId:'a',reason:'native attempt failed'});
   const command={kind:'set_node_status',nodeId:'a',status:'completed',reason:'基于旧快照'};
-  expect((await post(commands,{...cmd(command),expectedNodeToken:token})).json().error).toBe('node_attempt_changed');
+  expect((await post(commands,{...cmd(command),expectedNodeToken:token})).json().error).toBe('pm_dialogue_only');
+  await expect(service(id,'pm',supervisorEnvelope.parse({...cmd(command),expectedNodeToken:token}))).rejects.toMatchObject({code:'node_attempt_changed'});
   await expect(service(id,'pm',supervisorEnvelope.parse(cmd(command,'pmold')),observed)).rejects.toMatchObject({code:'node_attempt_changed'});
   expect(ctx.store.snapshot.runs[id]!.nodes.a!.failureReason).toBe('native attempt failed');
 });
 
-it('dispatches the actual downstream through the HTTP command entry, never redispatches manually completed work',async()=>{
+it('legacy human command entry dispatches downstream without reissuing completed work',async()=>{
   const a=task('a'),b={...task('b'),dependsOn:['a']},gate={...task('gate'),type:'approval' as const,dependsOn:['b']};
-  await seed(base([a,b,gate]));
+  const old=base([a,b,gate]);delete old.supervisor;await seed(old);
   const result=await post(commands,cmd({kind:'set_node_status',nodeId:'a',status:'completed',reason:'其他任务已实现'}));
   expect(result.statusCode,result.body).toBe(200);
   await vi.waitFor(()=>expect(ctx.store.eventsForRun(id).some(e=>e.type==='node.started'&&e.nodeId==='b')).toBe(true));
@@ -224,7 +240,7 @@ it('dispatches the actual downstream through the HTTP command entry, never redis
 it('rejects incompatible supervised planning before creating a failed run', async () => {
   const before = Object.keys(ctx.store.snapshot.runs);
   const result = await post('/api/runs', {
-    title: '本轮', goal: '验证', workspaceRoot: root, plannerAgentId: 'opencode', supervisorEnabled: true,
+    title: '本轮', goal: '验证', workspaceRoot: root, plannerAgentId: 'unregistered-pm', supervisorEnabled: true,
   });
   expect(result.statusCode, result.body).toBe(422);
   expect(result.json().error).toBe('unsupported_supervisor_planner');
@@ -238,9 +254,11 @@ it.each([true,false,undefined])('applies the preview/start policy to explicit cr
     dag:{title:'任务',nodes:nodes.map(({attempts:_ignored,...rest})=>rest)}});
   expect(result.statusCode,result.body).toBe(201);
   const run=ctx.store.snapshot.runs[result.json().id]!;
-  expect(Boolean(run.supervisor)).toBe(!!enabled);
-  expect(Boolean(run.frozenAt)).toBe(!enabled);
-  if(enabled){
+  // Supplying the retired checkbox value cannot disable supervision. The
+  // unmarked programmatic fixed-DAG import retains its old scheduling contract.
+  expect(Boolean(run.supervisor)).toBe(enabled !== undefined);
+  expect(Boolean(run.frozenAt)).toBe(enabled === undefined);
+  if(enabled !== undefined){
     expect(run.planDraft?.revision).toBeTruthy();
     expect(ctx.store.eventsForRun(run.id).some(e=>e.type==='node.started')).toBe(false);
     const start=await post('/api/runs/'+run.id+'/plan-review/approve',{revision:run.planDraft!.revision});
@@ -279,10 +297,11 @@ it('confirms the exact settled version only once, including a lost-response retr
 
 it('uses the selected HTTP PM for a synthetic task and fails closed after that profile changes destination',async()=>{
   const {createServer}=await import('node:http');
-  const paths:string[]=[];
+  const paths:string[]=[],pmInputs:string[]=[];
   const stub=createServer(async(req,res)=>{
     paths.push(req.url!);
-    for await(const _part of req){/* consume only synthetic fixture data; capture no prompt contents */}
+    const chunks:Buffer[]=[];for await(const chunk of req)chunks.push(chunk);
+    pmInputs.push(JSON.parse(Buffer.concat(chunks).toString()).messages.map((m:{content:string})=>m.content).join(' '));
     res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({choices:[{message:{content:JSON.stringify({
       message:'暂缓待核对',command:{kind:'hold',nodeIds:['work'],reason:'fixture'},
     })},finish_reason:'stop'}]}));
@@ -303,9 +322,14 @@ it('uses the selected HTTP PM for a synthetic task and fails closed after that p
     await ctx.store.emit({type:'run.frozen',at,runId,nodes});
     const get=()=>ctx.app.inject('/api/runs/'+runId+'/supervisor');
     expect((await get()).json().adapterStatus).toBe('ready');
-    expect((await post('/api/runs/'+runId+'/messages',{text:'请检查虚构任务。'})).statusCode).toBe(200);
+    expect((await post('/api/runs/'+runId+'/messages',{text:'请检查虚构任务。',nodeId:'work'})).statusCode).toBe(200);
     await vi.waitFor(()=>expect(ctx.store.snapshot.runs[runId]?.supervisor?.holds).toEqual({work:'fixture'}));
     expect(paths).toEqual(['/fixture-a/chat/completions']);
+    expect(pmInputs[0]).toContain('"feedbackNodeId":"work"');
+    expect(ctx.store.eventsForRun(runId).some(e=>e.type==='supervisor.command'&&e.receipt.actor==='pm')).toBe(true);
+    expect((await ctx.app.inject('/api/runs/'+runId)).json().conversation).toContainEqual(expect.objectContaining({role:'user',text:'请检查虚构任务。',feedbackNodeId:'work'}));
+    const activity=(await ctx.app.inject('/api/agents/activity?runId='+runId)).json();
+    expect(activity.intervals).toContainEqual(expect.objectContaining({agentId,model:'local-fixture',role:'amend',status:'completed'}));
     expect((await post('/api/model-providers',{...provider,id:agentId,baseUrl:provider.baseUrl.replace('fixture-a','fixture-b')})).statusCode).toBe(200);
     expect((await get()).json().adapterStatus).toBe('degraded');
     expect((await post('/api/runs/'+runId+'/messages',{text:'另一个虚构测试'})).statusCode).toBe(200);
@@ -318,7 +342,7 @@ it('uses the selected HTTP PM for a synthetic task and fails closed after that p
 
 // The PM dialogue route, not the administrative command API. Loopback serves
 // synthetic model replies: no provider credentials, repository data or CLI calls.
-async function sortingDialogue(initialReply:string, algorithmPaths=['src/sorts.py','src/__init__.py','tests/test_sorts.py'],windowsGraph?:NodeFacts[]){
+async function sortingDialogue(initialReply:string, algorithmPaths=['src/sorts.py','src/__init__.py','tests/test_sorts.py'],windowsGraph?:NodeFacts[],settled=false){
   const {createServer}=await import('node:http');
   let raw=initialReply;const prompts:string[]=[];
   const stub=createServer(async(req,res)=>{
@@ -343,7 +367,7 @@ async function sortingDialogue(initialReply:string, algorithmPaths=['src/sorts.p
     requireDeliverables:true,supervisorEnabled:true,dag:{title:'排序',nodes:nodes.map(({attempts:_attempts,...n})=>n)}});
   expect(created.statusCode,created.body).toBe(201);
   const runId:string=created.json().id,url='/api/runs/'+runId;
-  await ctx.store.emit({type:'run.frozen',at,runId,nodes:windowsGraph?nodes.map(n=>n.id==='impl-sorting'||n.id==='impl-benchmark'
+  await ctx.store.emit({type:'run.frozen',at,runId,nodes:settled?nodes.map(n=>({...n,startedAt:at,finishedAt:at,...(n.type==='review'&&{verdict:'approved' as const})})):windowsGraph?nodes.map(n=>n.id==='impl-sorting'||n.id==='impl-benchmark'
     ? {...n,startedAt:at,finishedAt:at,attempts:1,everStarted:true,failureReason:'工作区准备失败'}:n):nodes.map(n=>n.id===algorithms.id?{...n,finishedAt:at,startedAt:at,attempts:1}:
     n.id===benchmark.id?{...n,startedAt:at,attempts:1}:n)});
   const messages=()=>ctx.store.eventsForRun(runId).filter(e=>e.type==='orchestrator.message'&&e.role==='orchestrator');
@@ -355,13 +379,46 @@ async function sortingDialogue(initialReply:string, algorithmPaths=['src/sorts.p
     close:async()=>{const closed=once(stub,'close');stub.close();stub.closeAllConnections();await closed;}};
 }
 
-it('adds the requested selection-sort node atomically from dialogue even after malformed model JSON; retry does not duplicate',async()=>{
+it('requires confirmation of the exact PM-authored next version and preserves the old delivery and fresh approval chain',async()=>{
+  const f=await sortingDialogue('{"message":"等待最终决定"}',undefined,undefined,true);
+  try{
+    const event=runSettlementEvent(f.state(),at);expect(event?.type).toBe('supervisor.delivery.ready');
+    await ctx.store.emit(event!);await vi.waitFor(()=>expect(f.messages().length).toBe(1));
+    const get=async()=>(await ctx.app.inject(f.url+'/supervisor')).json();
+    const before=(await get()).deliveries;
+    const next={id:'version-two',type:'implement',agentId:'opencode',title:'增加核验',description:'核对第二版',acceptance:['完成第二版数据核验'],files:['src/v2.py'],deliverables:[{path:'src/v2.py'}]};
+    const direct=await post(f.url+'/supervisor/commands',cmd({kind:'extend',deliveryVersion:'1',reason:'自行追加',nodes:[next]}));
+    expect(direct.json().error).toBe('pm_dialogue_only');
+    f.reply(JSON.stringify({message:'建议追加核验',command:{kind:'amend',reason:'用户要求',operations:[{kind:'add',node:next}]}}));
+    await f.say('希望下一版增加核验');
+    const p=(await get()).pendingAmendment;
+    expect(p,JSON.stringify(f.messages().slice(-1))).toMatchObject({deliveryVersion:'1',expectedGraphVersion:1,command:{operations:[{node:{id:'version-two'}}]}});
+    expect(f.state().nodes['version-two']).toBeUndefined();
+    const confirm=f.url+'/supervisor/proposals/'+p.proposalId+'/confirm';
+    expect((await post(confirm,{expectedGraphVersion:2})).statusCode).toBe(409);
+    expect((await post(confirm,{expectedGraphVersion:1,nodes:[next]})).statusCode).toBe(400);
+    expect((await post(confirm,{expectedGraphVersion:1})).json()).toMatchObject({ok:true,kind:'extend',actor:'user',deliveryVersion:'2'});
+    expect((await get()).deliveries).toEqual(before);
+    expect(f.state().nodes['delivery-v2-approval']?.dependsOn).toEqual(['delivery-v2-review']);
+    expect(f.state().nodes['delivery-v2-merge']?.dependsOn).toEqual(['delivery-v2-approval']);
+    await post(f.url+'/pause',{});
+  }finally{await f.close();}
+});
+
+it('does not fabricate edits from invalid PM output; a subsequently validated PM command applies once',async()=>{
   const fixture=await sortingDialogue('{"message":"我已经改了","command":{"type":"add_node"}}');
   try{
     const ask='改一下，新加一个节点，搞一下选择排序'; await fixture.say(ask);
+    expect(fixture.state().supervisor?.graphVersion).toBe(1);
+    expect(fixture.state().supervisor?.receipts).toHaveLength(0);
+    fixture.reply(JSON.stringify({message:'新增排序',command:{kind:'amend',reason:'实现用户意见',operations:[
+      {kind:'add',node:{id:'pm-select',type:'implement',title:'实现选择排序',description:'补齐原有排序 API 并保留兼容测试',acceptance:['空数组和重复值均通过'],agentId:'opencode',dependsOn:['impl-algorithms'],files:[]}},
+      {kind:'update',nodeId:'impl-integration',patch:{dependsOn:['impl-algorithms','impl-benchmark','pm-select']}}
+    ]}}));
+    await fixture.say(ask);
     const run=fixture.state(),added=Object.values(run.nodes).filter(n=>n.title==='选择排序');
     expect(added).toHaveLength(1); const n=added[0]!;
-    expect(n).toMatchObject({type:'implement',files:run.nodes['impl-algorithms']!.files,
+    expect(n).toMatchObject({type:'implement',description:'补齐原有排序 API 并保留兼容测试',acceptance:['空数组和重复值均通过'],files:run.nodes['impl-algorithms']!.files,
       dependsOn:['impl-algorithms'],deliverables:[{path:'src/sorts.py'}]});
     expect(run.nodes['impl-integration']!.dependsOn).toEqual(['impl-algorithms','impl-benchmark',n.id]);
     expect(run.nodes['impl-benchmark']!.startedAt).toBe(at);
@@ -378,7 +435,7 @@ it('adds the requested selection-sort node atomically from dialogue even after m
 it('stages exact out-of-scope commands on user dialogue; only the matching user click can authorize the displayed proposal',async()=>{
   const raw=JSON.stringify({message:'已把节点加入',command:{kind:'amend',reason:'补算法',operations:[
     {kind:'add',node:{id:'requested-sort',type:'implement',title:'实现选择排序',agentId:'opencode',
-      dependsOn:['impl-algorithms'],files:['src/select.py'],deliverables:[{path:'src/select.py'}]}},
+      acceptance:['排序结果符合合同'],dependsOn:['impl-algorithms'],files:['src/select.py'],deliverables:[{path:'src/select.py'}]}},
     {kind:'update',nodeId:'impl-integration',patch:{dependsOn:['impl-algorithms','impl-benchmark','requested-sort']}},
   ]}});
   // Separate pre-existing modules: do not silently choose one to rewrite.
@@ -404,17 +461,16 @@ it('stages exact out-of-scope commands on user dialogue; only the matching user 
 });
 
 it('does not manufacture a grant from vague, quoted, conditional or ambiguous dialogue',async()=>{
-  const {explicitAddTitle,simpleRequestedAmendment,prepareRequestedAmendment}=await import('../src/supervisor-requested-add.js');
+  const {explicitAddTitle,prepareRequestedAmendment}=await import('../src/supervisor-requested-add.js');
   for(const no of ['你倒是改啊。','不要新增一个节点，实现选择排序','如果新增一个节点，实现选择排序？',
-    '新增一个节点，实现选择排序，然后删除测试','请解释“新增一个节点，实现选择排序”'])
-    expect(explicitAddTitle(no)).toBeUndefined();
+    '新增一个节点，实现选择排序，然后删除测试','请解释“新增一个节点，实现选择排序”'])expect(explicitAddTitle(no)).toBeUndefined();
   const source={...task('sort'),title:'实现归并排序',files:['src/sort.py'],deliverables:[{path:'src/sort.py'}]};
   const child={...task('integrate'),dependsOn:['sort']},run=base([source,child]);
-  expect(simpleRequestedAmendment(run,'排序结果导出')).toBeUndefined();
-  expect(simpleRequestedAmendment(base([source,{...source,id:'other'},child]),'选择排序')).toBeUndefined();
-  expect(simpleRequestedAmendment(base([source,{...child,startedAt:at}]),'选择排序')).toBeUndefined();
-  expect(simpleRequestedAmendment(base([{...source,title:'网络功能'},child]),'报告功能')).toBeUndefined();
-  const ok=simpleRequestedAmendment(run,'选择排序')!;
+  const {parseSupervisorProposal}=await import('../src/supervisor-turn.js');
+  const cmd=parseSupervisorProposal(JSON.stringify({message:'提出新任务',command:{kind:'amend',reason:'新增',operations:[
+    {kind:'add',node:{id:'new-sort',type:'implement',agentId:'opencode',dependsOn:['sort'],title:'选择排序'}}]}}))?.command;
+  if(cmd?.kind!=='amend')throw Error('malformed fixture');
+  const ok=prepareRequestedAmendment(run,'选择排序',cmd);
   expect(()=>prepareRequestedAmendment(run,'选择排序',{...ok,operations:[...ok.operations,
     {kind:'update',nodeId:'integrate',patch:{description:'另外做一件事'}}]})).toThrow('请求以外');
   const op=ok.operations[0]!; if(op.kind!=='add')throw Error('unexpected fixture');
@@ -443,7 +499,7 @@ function windowsSortingGraph() {
   ];
 }
 
-it('applies the exact Windows selection-sort request on the eight-node graph despite a mismatched PM suggestion',async()=>{
+it('retains all eight Windows graph nodes when the PM suggestion mismatches the user request',async()=>{
   const graph=windowsSortingGraph();
   const fixture=await sortingDialogue(JSON.stringify({message:'已完成',command:{kind:'amend',reason:'请求新增任务',operations:[
     {kind:'add',node:{id:'model-task',type:'implement',title:'执行选择排序算法及扩展',agentId:'opencode',files:['extra.py']}},
@@ -451,31 +507,20 @@ it('applies the exact Windows selection-sort request on the eight-node graph des
   try{
     const before=structuredClone(fixture.state().nodes);
     await fixture.say('改一下，新加一个节点，搞一下选择排序。');
-    const run=fixture.state(),added=Object.values(run.nodes).filter(n=>n.title==='选择排序');
-    expect(added).toHaveLength(1);const n=added[0]!;
-    expect(run.supervisor?.graphVersion).toBe(2);expect(run.supervisor?.receipts.filter(r=>r.kind==='amend')).toHaveLength(1);
-    expect(n).toMatchObject({type:'implement',files:['sorting_algorithms.py','test_sorting_algorithms.py'],dependsOn:['impl-sorting'],deliverables:[{path:'sorting_algorithms.py'}]});
-    expect(run.nodes['integrate-benchmark']?.dependsOn).toEqual(['impl-sorting','impl-benchmark',n.id]);
-    for(const old of graph.filter(n=>n.id!=='integrate-benchmark'))expect(run.nodes[old.id]).toEqual(before[old.id]);
-    expect(run.nodes['model-task']).toBeUndefined();
-    expect(fixture.messages().at(-1)).toMatchObject({type:'orchestrator.message',role:'orchestrator',text:expect.stringContaining('已执行 amend，图版本 2')});
+    const run=fixture.state();
+    expect(run.nodes).toEqual(before);expect(run.supervisor?.graphVersion).toBe(1);
+    expect(run.supervisor?.receipts).toHaveLength(0);expect(run.nodes['model-task']).toBeUndefined();
+    expect(fixture.messages().at(-1)).toMatchObject({type:'orchestrator.message',role:'orchestrator',text:expect.stringContaining('未修改任务图')});
   }finally{await fixture.close();}
 });
 
-it('uses a qualified module heading only for an exact unique topic and its matching test grant',async()=>{
-  const {simpleRequestedAmendment}=await import('../src/supervisor-requested-add.js');
-  const graph=windowsSortingGraph(),source=graph[0]!,child=graph[2]!;
-  const probe=(nodes:NodeFacts[])=>simpleRequestedAmendment(base(nodes),'选择排序');
-  // Adding work during execution appends a dependency, never mutates running
-  // donors/siblings or allows concurrent writes to their files.
-  const active=graph.map((n,i)=>i<2?{...n,startedAt:at,everStarted:true as const}:n);
-  expect(probe(active)?.operations).toMatchObject([{kind:'add',node:{dependsOn:['impl-sorting']}},{kind:'update',nodeId:'integrate-benchmark'}]);
-  expect(probe([...graph,{...source,id:'sort2'}])).toBeUndefined();
-  expect(probe([...graph,{...child,id:'second-consumer'}])).toBeUndefined();
-  expect(probe([{...source,title:'实现文件排序算法与单元测试'},child])).toBeUndefined();
-  expect(probe([{...source,title:'不实现排序算法与单元测试'},child])).toBeUndefined();
-  expect(probe([{...source,files:[...source.files,'unrelated.py']},child])).toBeUndefined();
-  expect(probe([{...source,files:[...source.files,'test_other.py'],deliverables:[...source.deliverables!,{path:'test_other.py'}]},child])).toBeUndefined();
-  expect(probe([source,{...child,startedAt:at}])).toBeUndefined();
-  expect(probe([...graph,{...source,id:'already',title:'实现选择排序算法与单元测试'}])).toBeUndefined();
+it('does not infer a donor for a PM-authored task without an explicit dependency',async()=>{
+  const {prepareRequestedAmendment}=await import('../src/supervisor-requested-add.js');
+  const {parseSupervisorProposal}=await import('../src/supervisor-turn.js');
+  const g=windowsSortingGraph(),run=base(g);
+  const command=parseSupervisorProposal(JSON.stringify({message:'建议',command:{kind:'amend',reason:'新节点',operations:[
+    {kind:'add',node:{id:'fresh',type:'implement',title:'选择排序',agentId:'opencode',dependsOn:[]}}]}}))?.command;
+  if(command?.kind!=='amend')throw Error('malformed fixture');
+  expect(prepareRequestedAmendment(run,'选择排序',command).operations[0]).toMatchObject({kind:'add',node:{files:[],dependsOn:[]}});
+  expect(()=>prepareRequestedAmendment(base([...g,{...task('previous'),title:'实现选择排序'}]),'选择排序',command)).toThrow('同名');
 });

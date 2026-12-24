@@ -73,7 +73,7 @@ describe('start next round',()=>{
     try {
       view(<RunCompletionActions run={parent}/>);expect(fetch).not.toHaveBeenCalled();
       await startRunIteration(parent.id,' 新需求 ',iterationBaseline(parent)?.commit);
-      expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({iterateFrom:'a',goal:'新需求',title:'新需求',expectedIterationCommit:sha2});
+      expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({iterateFrom:'a',goal:'新需求',title:'新需求',expectedIterationCommit:sha2,supervisorEnabled:true});
     }finally{fetch.mockRestore();}
   });
 });

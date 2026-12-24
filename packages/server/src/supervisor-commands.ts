@@ -202,13 +202,13 @@ function amendments(run:RunFacts,c:Extract<Command,{kind:'amend'|'extend'}>,deps
   if(diff.rejected.length || !diff.applied.length && !Object.keys(c.positions??{}).length)reject('amendment_rejected',diff.rejected.map(r=>r.reason).join('；')||'改图未产生变化。',422);
   return diff.applied;
 }
-export function previewSupervisorAmendment(run:RunFacts,command:Extract<Command,{kind:'amend'}>,deps:Pick<Deps,'catalog'|'busy'>) {
+export function previewSupervisorAmendment(run:RunFacts,command:Extract<Command,{kind:'amend'|'extend'}>,deps:Pick<Deps,'catalog'|'busy'>) {
   // Preview runs the *same* user-side structural, evidence, grant and started-node
   // checks; its result alone is never dispatched. Confirm checks again under lock.
   return amendments(run,command,deps,'user');
 }
 export function supervisorCommands(deps:Deps) {
-  return async (id:string,actor:'user'|'pm',raw:Envelope,observed?:RunFacts):Promise<ControlReceipt>=>{
+  return async (id:string,actor:'user'|'pm',raw:Envelope,observed?:RunFacts,proposalStillCurrent?:()=>boolean):Promise<ControlReceipt>=>{
     const parsed=supervisorEnvelope.safeParse(raw);
     if(!parsed.success)reject('invalid_command','监督命令格式无效。',400);
     const {requestId,expectedGraphVersion,expectedNodeToken,command:c}=parsed.data;
@@ -223,6 +223,8 @@ export function supervisorCommands(deps:Deps) {
       const revision=nodeControlVersion(run);
       const old=nodeControlReceipt(run,actor,requestId)??supervisorReceipt(run,actor,requestId);
       if(old){if(old.fingerprint!==fingerprint)reject('request_id_conflict','请求编号已用于不同命令。');return old;}
+      const checkProposal=()=>{if(proposalStillCurrent && !proposalStillCurrent())reject('stale_proposal','反馈或提案已更新，请核对最新提案。');};
+      checkProposal();
       if(deps.store.recoveryIssue(id)||run.pausedAt||deps.paused(id)||run.completedAt||!run.frozenAt)reject('run_not_mutable','运行已暂停、结束，或尚未开工。');
       if(revision!==expectedGraphVersion)reject('graph_version_conflict','图版本已变化；请刷新后再提交。');
       if((s?.receipts.length??0)+(run.controlReceipts?.length??0)>=5000)reject('receipt_limit','本轮命令记录已达上限。');
@@ -310,6 +312,7 @@ export function supervisorCommands(deps:Deps) {
       }
       if(observed && nodeIds.some(n=>nodeToken(observed,n)!==nodeToken(run,n)))
         reject('node_attempt_changed','任务执行已变化，旧提案未应用。');
+      checkProposal();
       if(deps.store.snapshot.runs[id]!==run||deps.paused(id))reject('run_changed','运行状态已变化，请重试。');
       const at=deps.now();
       if(c.kind!=='hold'&&c.kind!=='release'&&c.kind!=='rescue'&&c.kind!=='amend'&&c.kind!=='extend'&&c.kind!=='confirm')reject('invalid_command','未知命令。',400);

@@ -46,6 +46,9 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 describe('项目级运行与规格访谈', () => {
   it('离线项目只读复查，重启后载入，不重派、不重建目录、不恢复已删除项', async () => {
+    // Nothing in this archive check runs a model. Do not probe installed native
+    // CLIs on each of its two app boots, particularly on slow Windows runners.
+    vi.stubEnv('AGENT_RUNNER','mock');
     const parent = await realpath(await temp());
     const root = join(parent, 'private-volume');
     const away = join(parent, 'disconnected');
@@ -239,7 +242,10 @@ describe('项目级运行与规格访谈', () => {
     await expect(readFile(join(root, '.workflow-orchestrator', 'runs', id, 'spec-interview.json'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it.each([false, true])('核对暂停重启后只核对已保存任务图，不合格检查点重拆 (%s)', async (tamper) => {
+  it.each([false, true])('旧版计划文件恢复：核对暂停重启后只核对已保存任务图，不合格检查点重拆 (%s)', async (tamper) => {
+    // Archived draft workflows may recover a valid plan file after timeout.
+    // Modern PM requests accept only a completed, public text proposal.
+    vi.stubEnv('PLANNER_AGENT_ID','codex');
     vi.stubEnv('AGENT_RUNNER', 'mock');
     vi.stubEnv('AGENT_WORKSPACE', 'git');
     vi.stubEnv('AGENT_WORKTREE_DIR', undefined);
@@ -280,7 +286,7 @@ describe('项目级运行与规格访谈', () => {
     apps.push(first);
     const created = await first.app.inject({ method: 'POST', url: '/api/runs', payload: {
       title: '可恢复的试运行', goal: specText, workspaceRoot, reviewPlan: true,
-      plannerAgentId: 'codex', implementAgentId: 'codex', reviewAgentId: 'codex',
+      implementAgentId: 'codex', reviewAgentId: 'codex',
     } });
     expect(created.statusCode).toBe(201);
     const { id } = created.json() as { id: string };
@@ -344,8 +350,7 @@ describe('项目级运行与规格访谈', () => {
         const prompt = request.stdin ?? request.argv.join(' ');
         if (prompt.includes('PLANNER_OUTPUT_JSON')) {
           planCalls++;
-          await writeFile(join(request.cwd, '.orchestrator-plan.json'), JSON.stringify(dag));
-          return { ok: true, exitCode: 0, output: '' };
+          return { ok: true, exitCode: 0, output: JSON.stringify(dag) };
         }
         if (!prompt.includes('WORKFLOW_PLAN_CHECK_JSON')) throw new Error('Unexpected Agent dispatch');
         checkCalls++;
@@ -361,7 +366,7 @@ describe('项目级运行与规格访谈', () => {
     apps.push(ctx);
     const created = await ctx.app.inject({ method: 'POST', url: '/api/runs', payload: {
       goal: specText, title: '重试核对', workspaceRoot, reviewPlan: true,
-      plannerAgentId: 'codex', implementAgentId: 'codex', reviewAgentId: 'codex',
+      plannerAgentId: 'codex', implementAgentId: 'codex', reviewAgentId: 'codex',roleModels:{review:'fixture-review'},
     } });
     expect(created.statusCode).toBe(201);
     const { id } = created.json() as { id: string };
@@ -370,6 +375,9 @@ describe('项目级运行与规格访谈', () => {
     const previous = (await ctx.app.inject(url)).json();
     expect(previous.verification.status).toBe('unavailable');
     const payload = { revision: previous.revision, agentId: 'codex', model: 'fixture-review' };
+    expect((await ctx.app.inject({method:'POST',url:url+'/retry',payload:{...payload,model:'different'}})).statusCode).toBe(422);
+    expect((await ctx.app.inject({method:'POST',url:url+'/retry',payload:{...payload,agentId:'opencode'}})).statusCode).toBe(422);
+    expect(checkCalls).toBe(1);
     const retry = ctx.app.inject({ method: 'POST', url: url + '/retry', payload }).then(r => r);
     try {
       await vi.waitFor(() => expect(checkCalls).toBe(2), { timeout: 10_000 });
@@ -438,11 +446,14 @@ describe('项目级运行与规格访谈', () => {
           planCalls++;
           plannerPrompt = prompt;
           await sleep(120);
-          await writeFile(join(request.cwd, '.orchestrator-plan.json'), JSON.stringify(dag));
-          output = '已生成任务图';
+          output = JSON.stringify(prompt.includes('请将目标节点标题调整成实现并保存公告')
+            ? {...dag,nodes:dag.nodes.map(n=>n.id==='implement'?{...n,title:'实现并保存公告'}:n)}
+            : dag);
         } else if (prompt.includes('WORKFLOW_PLAN_CHECK_JSON')) {
           checkCalls++;
           output = JSON.stringify({ summary: '规格和验收已核对。', findings: [] });
+        } else if (request.nodeId === 'supervisor:read-only') {
+          output = JSON.stringify({message:'保留现有授权和人工确认。'});
         } else if (request.nodeId.startsWith('role-')) {
           expect(prompt).toContain('WORKFLOW_ROLE_DIALOGUE');
           expect(prompt).toContain('核对公告边界');
@@ -551,42 +562,41 @@ describe('项目级运行与规格访谈', () => {
     } finally {
       await writeFile(originalFile, original);
     }
+    // Modern flows expose only the central PM; existing role-chat behavior
+    // remains exercised by its own route/transport/restart suites.
     const roleUrl = runUrl + '/roles/product/messages';
-    const assigned = (await app.inject(roleUrl)).json().agent.id;
+    const assigned = 'codex';
     const bindings = (await app.inject(runUrl+'/members/'+encodeURIComponent(assigned)+'/channels')).json();
-    expect(bindings.channels).toContainEqual({kind:'role',id:'product',title:'产品经理',available:true});
+    expect(bindings.channels).not.toContainEqual(expect.objectContaining({kind:'role',available:true}));
     expect(JSON.stringify(bindings)).not.toContain('"messages"');
     expect((await app.inject(runUrl+'/members/not-assigned/channels')).json().channels).toEqual([]);
     const mismatch = await app.inject({method:'POST',url:roleUrl,payload:{text:'不能错发',expectedAgentId:'not-assigned'}});
     expect(mismatch.statusCode).toBe(409);
     const ask = await app.inject({ method: 'POST', url: roleUrl, payload: { text: '核对公告边界', expectedAgentId:assigned } });
-    expect(ask.statusCode, ask.body).toBe(200);
-    expect((await app.inject(roleUrl)).json()).toMatchObject({
-      pending: false,
-      messages: [{ role: 'user', text: '核对公告边界' }, { role: 'agent', text: '## 产品建议\n先确认离线范围。' }],
-    });
-    expect((await app.inject(roleUrl+'?view=binding')).json()).toMatchObject({agent:{id:assigned},messages:[]});
-    for (const other of ['engineering','review']) expect((await app.inject(runUrl + '/roles/'+other+'/messages')).json().messages).toEqual([]);
+    expect(ask.statusCode, ask.body).toBe(409);
+    for (const other of ['engineering','review']) expect((await app.inject({method:'POST',url:runUrl+'/roles/'+other+'/messages',payload:{text:'测试'}})).statusCode).toBe(409);
+    expect(store.eventsForRun(runId).some(e=>e.type==='role.message')).toBe(false);
     expect(store.snapshot.runs[runId]?.planDraft?.revision).toBe(revision);
     expect((await app.inject({ method: 'POST', url: runUrl + '/nodes/implement/messages', payload: { text: '旧接口' } })).statusCode).toBe(404);
 
     const edit = (nodes: unknown[]) => app.inject({ method: 'POST', url: draftUrl + '/edit', payload: { revision, nodes } });
-    expect((await edit([{ id: 'implement', dependsOn: ['review'] }])).statusCode).toBe(422);
+    const manual=await edit([{ id:'implement',title:'未能登记的编辑' }]);
+    expect(manual.statusCode,manual.body).toBe(409);
+    expect(manual.json()).toMatchObject({error:'pm_dialogue_only'});
     expect(store.snapshot.runs[runId]?.planDraft?.revision).toBe(revision);
+    expect((await app.inject(draftDownload)).body).toEqual(original);
     const originalEmit = store.emit.bind(store);
-    const journalFault = vi.spyOn(store, 'emit').mockImplementation(event => {
-      if (event.type === 'plan.drafted') return Promise.reject(new Error('fixture journal failure'));
-      return originalEmit(event);
-    });
-    try {
-      expect((await edit([{ id: 'implement', title: '未能登记的编辑' }])).statusCode).toBe(500);
-      expect((await app.inject(draftDownload)).body).toEqual(original);
-    } finally {
-      journalFault.mockRestore();
-    }
-    const edited = await edit([{ id: 'implement', title: '实现并保存公告' }]);
-    expect(edited.statusCode, edited.body).toBe(200);
-    expect(edited.json()).toMatchObject({ verification: { status: 'manual' } });
+    const change=await app.inject({method:'POST',url:runUrl+'/messages',
+      payload:{nodeId:'implement',text:'请将目标节点标题调整成实现并保存公告，保留验收。'}});
+    expect(change.statusCode,change.body).toBe(200);
+    await vi.waitFor(()=>{
+      const current=store.snapshot.runs[runId]?.planDraft?.revision;
+      expect(current).toBeDefined();expect(current).not.toBe(revision);
+    },{timeout:12_000});
+    const edited=await app.inject(draftUrl);
+    expect(edited.statusCode,edited.body).toBe(200);
+    expect(edited.json().verification.status).toBe('checked');
+    expect(edited.json().dag.nodes[0].title).toBe('实现并保存公告');
     expect((await approveDraft(revision)).statusCode).toBe(409);
     expect(implementationCalls).toBe(0);
     const freezeFault = vi.spyOn(store, 'emit').mockImplementation(event =>
@@ -637,6 +647,12 @@ describe('项目级运行与规格访谈', () => {
     expect((await app.inject(runUrl + '/output')).statusCode).toBe(404);
     await rm(blockedResult);
     expect((await app.inject({ method: 'POST', url: runUrl + '/retry-failed' })).statusCode).toBe(200);
+    await vi.waitFor(()=>expect(store.snapshot.runs[runId]?.supervisor?.awaitingConfirmation).toBe(true),{timeout:15_000});
+    const supervised=store.snapshot.runs[runId]!.supervisor!;
+    expect(store.snapshot.runs[runId]?.completedAt).toBeUndefined();
+    const finish=await app.inject({method:'POST',url:runUrl+'/supervisor/commands',payload:{requestId:'human-final',
+      expectedGraphVersion:supervised.graphVersion,command:{kind:'confirm',deliveryVersion:String(supervised.deliveryVersion)}}});
+    expect(finish.statusCode,finish.body).toBe(200);
     await vi.waitFor(() => expect(store.snapshot.runs[runId]?.completedAt).toBeTruthy(), { timeout: 15_000, interval: 60 });
     expect(git(root, 'rev-parse', integrationBranch)).toBe(mergedCommit);
     expect(store.eventsForRun(runId).filter(({ type }) => type === 'node.merged')).toEqual([
@@ -685,9 +701,16 @@ describe('项目级运行与规格访谈', () => {
       await rename(movedRoot, root);
     }
     expect((await RunStore.open(logPath)).snapshot.runs[runId]?.workspaceRoot).toBe(root);
-    await vi.waitFor(async () => {
-      expect((await app.inject({ method: 'DELETE', url: '/api/runs/' + runId })).statusCode).toBe(200);
-    }, { timeout: 5000, interval: 35 });
+    // Do not race DELETE (Git/worktree cleanup may still be running on Windows).
+    // Await each complete response; retry only the documented transient busy state.
+    const removeRun = () => app.inject({ method: 'DELETE', url: '/api/runs/' + runId });
+    const busyDeadline = Date.now() + 5_000;
+    let deleted = await removeRun();
+    while (deleted.statusCode === 409 && deleted.json().error === 'run_busy' && Date.now() < busyDeadline) {
+      await sleep(35);
+      deleted = await removeRun();
+    }
+    expect(deleted.statusCode, deleted.body).toBe(200);
     expect(await readFile(join(root, 'original.txt'), 'utf8')).toBe('属于用户的原文件');
     expect(await readdir(projectRun).catch(() => null)).toBeNull();
     expect(await readdir(visible).catch(() => null)).toBeNull();

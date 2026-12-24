@@ -210,6 +210,6 @@ describe('运行与预览', () => {
     const submit = respond({ id: 'new-run' });
     expect((await startRunIteration(id, goal, draft.commit)).id).toBe('new-run');
     expect(submit).toHaveBeenCalledWith('/api/runs', expect.objectContaining({ method: 'POST',
-      body: JSON.stringify({ iterateFrom: id, title: goal, goal, expectedIterationCommit: draft.commit }) }));
+      body: JSON.stringify({ iterateFrom: id, title: goal, goal, expectedIterationCommit: draft.commit, supervisorEnabled: true }) }));
   });
 });

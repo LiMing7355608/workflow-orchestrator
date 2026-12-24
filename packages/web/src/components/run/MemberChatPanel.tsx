@@ -80,9 +80,9 @@ export function MemberChatSurface({ run, member, onClose, onDiscuss }: Props) {
       </div>}
       <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3 text-xs sm:px-6">
         <span className="text-muted">由 PM 统一接收调整要求，不直接打断成员。</span>
-        <Button data-discuss-with-pm="" size="sm" variant="secondary" onClick={() => onDiscuss(channel?.kind === 'node' ? channel.id : undefined)}>
-          {channel?.kind === 'node' ? '与 PM 讨论此任务' : '与 PM 对话'}
-        </Button>
+        {run.status !== 'completed' && <Button data-discuss-with-pm="" size="sm" variant="secondary" onClick={() => onDiscuss(channel?.kind === 'node' ? channel.id : undefined)}>
+          {channel?.kind === 'node' ? '向编排器汇报想法' : '与编排器对话'}
+        </Button>}
       </footer>
     </div>
   </dialog>;

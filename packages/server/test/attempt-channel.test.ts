@@ -26,6 +26,8 @@ function fixture(agentId='codex'){
   };
   return {...make(),make,run,rows};
 }
+const pm=(routes:ReturnType<typeof registerAttemptRoutes>,payload:{attemptId:string;requestId:string;text:string})=>
+  routes.send({runId:'r',nodeId:'work',...payload},'supervisor');
 const post=async(app:ReturnType<typeof Fastify>,payload:object):Promise<LightMyRequestResponse>=>app.inject({method:'POST',url,payload});
 
 it('native turn/steer is acknowledged only by a matching reply from the current stdio turn',async()=>{
@@ -58,19 +60,21 @@ it('native turn/steer is acknowledged only by a matching reply from the current 
   try{
     await vi.waitFor(()=>expect(routes.inspect({runId:'r',nodeId:'work'}).active?.ready).toBe(true));
     const payload={attemptId,requestId:randomUUID(),text:'only this turn'};
-    const [a,b]=await Promise.all([post(app,payload),post(app,payload)]);
-    expect(a.json()).toMatchObject({status:'acknowledged',attemptId,actor:'user'});expect(b.json()).toEqual(a.json());
+    expect((await post(app,payload)).json()).toMatchObject({error:'pm_dialogue_only'});
+    expect(nativeCalls).toHaveLength(0);
+    const [a,b]=await Promise.all([pm(routes,payload),pm(routes,payload)]);
+    expect(a).toMatchObject({status:'acknowledged',attemptId,actor:'supervisor'});expect(b).toEqual(a);
     expect(nativeCalls).toEqual([{threadId:'th-1',expectedTurnId:'turn-1',input:[{type:'text',text:payload.text,text_elements:[]}]}]);
-    expect((await post(app,{...payload,text:'different'})).statusCode).toBe(409);
-    expect((await post(app,{...payload,requestId:randomUUID(),text:'wrong'})).json().status).toBe('unconfirmed');
-    expect((await post(app,{...payload,actor:'supervisor'})).statusCode).toBe(400);
+    await expect(pm(routes,{...payload,text:'different'})).rejects.toMatchObject({code:'request_id_conflict'});
+    expect((await pm(routes,{...payload,requestId:randomUUID(),text:'wrong'})).status).toBe('unconfirmed');
+    expect((await post(app,{...payload,actor:'supervisor'})).json()).toMatchObject({error:'pm_dialogue_only'});
     expect(JSON.stringify(rows)).not.toContain(payload.text);
     expect((await app.inject(url)).body).not.toMatch(/fingerprint|only this turn/);
     const restarted=make();
     try{
       expect((await restarted.app.inject(url)).json().active).toBeNull();
-      expect((await post(restarted.app,payload)).json()).toEqual(a.json());
-      expect((await post(restarted.app,{...payload,requestId:randomUUID()})).json().status).toBe('expired');
+      expect(await pm(restarted.routes,payload)).toEqual(a);
+      expect((await pm(restarted.routes,{...payload,requestId:randomUUID()})).status).toBe('expired');
     }finally{await restarted.app.close();}
   }finally{stop.release();await run;await app.close();}
 });
@@ -84,36 +88,36 @@ it('keeps unsupported OpenCode routable, never uses another call or resumes to c
   const q2=wrap(next).run(req(fresh,'opencode'),()=>{});
   try{
     expect((await app.inject(url)).json()).toMatchObject({capability:'unsupported',active:{attemptId:fresh,ready:false}});
-    expect((await post(app,payload)).json().status).toBe('expired');
+    expect((await pm(routes,payload)).status).toBe('expired');
     first.release();await q1;
     expect(routes.inspect({runId:'r',nodeId:'work'}).active?.attemptId).toBe(fresh);
-    expect((await post(app,{...payload,attemptId:fresh,requestId:randomUUID()})).json().status).toBe('unsupported');
+    expect((await pm(routes,{...payload,attemptId:fresh,requestId:randomUUID()})).status).toBe('unsupported');
     run.pausedAt='now';
-    expect((await post(app,{...payload,attemptId:fresh,requestId:randomUUID()})).statusCode).toBe(409);
+    await expect(pm(routes,{...payload,attemptId:fresh,requestId:randomUUID()})).rejects.toMatchObject({code:'run_paused'});
     expect(deliver).not.toHaveBeenCalled();
   }finally{first.release();next.release();await Promise.all([q1,q2]);await app.close();}
 });
 
 it('does not replay a pending delivery after a crash, or confuse timeout with confirmed delivery',async()=>{
-  const {app,rows,make,channels}=fixture(),attemptId=randomUUID(),requestId=randomUUID(),gate=hold();
+  const {app,rows,make,channels,routes}=fixture(),attemptId=randomUUID(),requestId=randomUUID(),gate=hold();
   let received=0;
   const active=channels.wrap({run:async r=>{r.onInstructionChannel?.(async()=>{received++;await gate.wait;return 'acknowledged';});await gate.wait;return done;}});
   const run=active.run(req(attemptId),()=>{});
   try{
     const body={attemptId,requestId,text:'bounded'};
-    const result=post(app,body).then(r=>r.json());
+    const result=pm(routes,body);
     await vi.waitFor(()=>expect(received).toBe(1));
     const restarted=make();
     try{
       expect(rows).toHaveLength(1);
-      expect((await post(restarted.app,body)).json().status).toBe('unconfirmed');
+      expect((await pm(restarted.routes,body)).status).toBe('unconfirmed');
     }finally{await restarted.app.close();}
     expect((await result).status).toBe('unconfirmed');
     expect(rows).toHaveLength(2);expect(received).toBe(1);
   }finally{gate.release();await run;await app.close();}
 });
 
-it.each(['supported','method-not-found'] as const)('real runner child stdio and HTTP: %s peer',async(mode)=>{
+it.each(['supported','method-not-found'] as const)('real runner child stdio and PM instruction delivery: %s peer',async(mode)=>{
   // Spawn the actual runner entry point, replacing only the executable lookup with an offline
   // protocol peer. This exercises the child pipes and runner lifecycle without a model account.
   const script=`
@@ -144,10 +148,10 @@ it.each(['supported','method-not-found'] as const)('real runner child stdio and 
   try {
     await vi.waitFor(()=>expect(info().active?.ready).toBe(true),{timeout:4000,interval:10});
     const payload={requestId:randomUUID(),attemptId,text:'message'};
-    expect((await post(app,payload)).json().status).toBe(mode==='supported'?'acknowledged':'unsupported');
+    expect((await pm(routes,payload)).status).toBe(mode==='supported'?'acknowledged':'unsupported');
     if(mode==='method-not-found')expect(info().capability).toBe('unsupported');
     expect(await run).toMatchObject({ok:true,output:'peer done'});
     expect(info().active).toBeNull();
-    expect((await post(app,{...payload,requestId:randomUUID()})).json().status).toBe('expired');
+    expect((await pm(routes,{...payload,requestId:randomUUID()})).status).toBe('expired');
   } finally {abort.abort();await run;await app.close();}
 },10000);

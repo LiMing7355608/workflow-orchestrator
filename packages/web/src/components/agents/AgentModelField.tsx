@@ -59,7 +59,7 @@ export function AgentModelField({ agent, value, onChange, disabled = false, labe
   const discovers = Boolean(agent?.cliModelCatalog) ||
     agent?.transport === 'acp' || agent?.transport === 'pi-rpc' || agent?.transport === 'codex-app-server' || agent?.transport === 'claude-sdk' ||
     agent?.transport === 'http-model';
-  const catalogRoot = agent?.cliModelCatalog === 'opencode' ? workspaceRoot?.trim() : undefined;
+  const catalogRoot = agent?.cliModelCatalog === 'opencode' || agent?.id === 'dsh-acp' ? workspaceRoot?.trim() || undefined : undefined;
   const directory = catalog?.agentId === agent?.id && catalog?.root === catalogRoot ? catalog?.directory : undefined;
   const defaultModel = directory?.defaultModel ?? agent?.defaultModel;
   const defaultLabel = grantMode ? '选择明确的模型' : defaultModel ? '默认 · ' + modelLabel(defaultModel) : '客户端默认模型';
