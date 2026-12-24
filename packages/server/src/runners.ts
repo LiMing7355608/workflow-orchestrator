@@ -192,7 +192,7 @@ export class SpawnAgentRunner implements AgentRunner {
     const pid = entry.child.pid;
 
     // 先请：给它机会把落盘、提交、释放 worktree 做完
-    await killProcessTree(pid, { force: false, log: this.log });
+    await killProcessTree(pid, { force: process.platform === 'win32', log: this.log });
     if (await waitForExit(entry.child, TERM_GRACE_MS)) {
       return true;
     }
@@ -287,6 +287,7 @@ export class SpawnAgentRunner implements AgentRunner {
 
       const child = spawn(resolved.command, args, {
         cwd: request.cwd,
+        detached: process.platform !== 'win32',
         windowsHide: true,
         ...(trae ? { env: { ...process.env, NO_COLOR: '1', PYTHONUNBUFFERED: '1' } } : { env: this.environment }),
         stdio: ['pipe', 'pipe', 'pipe'],

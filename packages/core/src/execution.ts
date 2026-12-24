@@ -219,7 +219,11 @@ export interface WorkspacePort {
   /** Only reconcile a recorded intent after checking its registered base and target. */
   reconcilePublication?(runId: string, nodeId: string, plan: PublicationPlan): Promise<string>;
   /** 提交节点改动并保留分支，供下游节点读取。 */
-  publish?(runId: string, nodeId: string, beforePublish?: (plan: PublicationPlan) => Promise<void>): Promise<string | void>;
+  publish?(
+    runId: string, nodeId: string,
+    beforePublish?: (plan: PublicationPlan) => Promise<void>,
+    scope?: { files: readonly string[]; deliverables: readonly string[] },
+  ): Promise<string | void>;
   /** 释放工作目录。清理失败不应让编排器崩溃。 */
   release(runId: string, nodeId: string): Promise<void>;
   /**

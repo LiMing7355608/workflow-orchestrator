@@ -87,6 +87,22 @@ it('requires exact ACP model IDs for a named PM, without changing legacy or clie
   expect(launch.mock.calls[2]![0].exactModel).toBeUndefined();
 });
 
+it('checks a MiniMax retry on its own ACP session even when a separate catalog cannot respond', async () => {
+  const agent = { ...available.find(a => a.id === 'mcode')!, enabled:true };
+  const job = { ...run, nodes: { worker: { ...task, agentId: agent.id } },
+    modelGrants: { ...grants, implement: [grants.implement[0]!, { ...grants.implement[1]!, agentId: agent.id }] } };
+  const launch = vi.fn(async (_req: AgentRunRequest) => ({ ok:true, output:'', exitCode:0 }));
+  const probe = vi.fn(async () => undefined);
+  const runner = new AgentActivity(() => job, () => {}).observe({ run:launch }, () => agent, probe, true);
+  const input: AgentRunRequest = {runId:run.id, nodeId:task.id, agentId:agent.id, model:model.id,
+    sessionId:'retry', bin:'mcode', argv:['acp'], prompt:'复核', cwd:tmpdir(), timeoutMs:10000, policy:'default'};
+  expect((await runner.run(input, () => {})).ok).toBe(true);
+  expect(probe).not.toHaveBeenCalled();
+  expect(launch.mock.calls[0]![0]).toMatchObject({sessionId:'retry', model:model.id, exactModel:true, reasoningEffort:'high'});
+  expect((await runner.run({...input, model:'other'}, () => {})).ok).toBe(false);
+  expect(launch).toHaveBeenCalledTimes(1);
+});
+
 it('pins worker, dialogue and checker effort to the selected row; missing levels fail closed', async () => {
   const observed = new AgentActivity(() => run, () => {});
   const launch = vi.fn(async (_req: AgentRunRequest) => ({ok:true,output:'',exitCode:0}));
@@ -147,8 +163,11 @@ it('previews one pinned table on the default host, denies ungranted retry and ke
         expect.objectContaining({ modelSlot:'I1',dispatch:expect.objectContaining({ requestedModel:'local/worker' }) }),
         expect.objectContaining({ modelSlot:'R1',dispatch:expect.objectContaining({ requestedModel:'test-review' }) }),
       ]));
+      // The last review receipt precedes output and approval persistence. Drain the
+      // run before removing its workspace, especially on Windows CI.
+      expect((await post('/api/runs/'+id+'/pause',{})).statusCode).toBe(200);
     } finally { await app.close(); }
-  } finally { vi.unstubAllEnvs(); await rm(root,{recursive:true,force:true}); }
+  } finally { vi.unstubAllEnvs(); await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}); }
 },20000);
 
 it('keeps only the latest worker model in this attempt when old calls settle late', () => {

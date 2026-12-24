@@ -713,7 +713,7 @@ async function postNodeAction(
     `/api/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/${action}`,
     { method: 'POST' },
   );
-  return result !== null;
+  return action === 'stop' ? (result as { cancelled?: boolean } | null)?.cancelled === true : result !== null;
 }
 
 /** 只跑这一个节点，不等整轮编排。 */

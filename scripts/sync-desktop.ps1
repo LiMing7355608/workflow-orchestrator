@@ -100,4 +100,14 @@ try {
   throw
 }
 Write-Output "本机桌面已更新：$activeExe"
-if ($hadInstall) { Write-Output "旧包备份：$backup" }
+if ($hadInstall) {
+  # This temporary directory only exists during the swap. Never retain a second install.
+  $retired = Get-Item -Force -LiteralPath $backup
+  if ($retired.FullName -ne (Join-Path $installParent ('.workflow-desktop-previous-' + $suffix)) -or
+      ($retired.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+      !(Test-Path -LiteralPath (Join-Path $retired.FullName $exe) -PathType Leaf)) {
+    throw '旧安装目录与本次替换记录不符，停止清理。'
+  }
+  Remove-Item -LiteralPath $retired.FullName -Recurse -Force
+  Write-Output '已覆盖更新，仅保留当前安装版。'
+}
