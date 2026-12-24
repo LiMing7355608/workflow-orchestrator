@@ -73,7 +73,7 @@
   .workflow-graph-tools,.workflow-canvas .workflow-selected-overlay > div {background:rgb(255 255 255 / .92);backdrop-filter:blur(8px);}
 }
 @container (max-width: 760px) {
-  .workflow-graph-updated,.workflow-graph-footnote {display:none;}
+  .workflow-graph-footnote {display:none;}
   .workflow-graph-header {column-gap:.55rem;}
 }
 @media (hover:hover) and (pointer:fine) {
@@ -279,3 +279,19 @@
   .workflow-canvas .workflow-minimap .react-flow__minimap-node {fill:CanvasText !important;}
   .workflow-canvas .workflow-minimap .react-flow__minimap-mask {fill:Canvas !important; fill-opacity:.7; stroke:Highlight;}
 }
+
+/* The title, authoritative run state and counts form one readable unit. */
+.workflow-canvas .workflow-graph-header {background:var(--color-surface,#fff);gap:.4rem .7rem;padding-block:.55rem;}
+.workflow-graph-readout {display:flex;align-items:center;flex-wrap:wrap;gap:.28rem .65rem;min-width:0;}
+.workflow-graph-readout .workflow-graph-caption {padding:0;border:0;gap:.36rem;font-size:.8rem;color:var(--color-ink,#20324a);}
+.workflow-graph-readout .workflow-graph-caption svg {color:var(--color-accent,#47679c);}
+.workflow-graph-readout .workflow-graph-activity {display:inline-flex;align-items:center;gap:.34rem;border-radius:.38rem;
+  padding:.16rem .44rem;font-size:.7rem;line-height:1.35;font-weight:600;color:#45556a;background:#edf1f6;overflow-wrap:anywhere;white-space:normal;}
+.workflow-graph-activity i {display:inline-block;width:5px;height:5px;flex:none;border-radius:50%;background:currentColor;}
+.workflow-graph-activity[data-tone=paused],.workflow-graph-activity[data-tone=waiting] {color:#815a26;background:#f9f1df;}
+.workflow-graph-activity[data-tone=running] {color:#235b48;background:#e4f4ec;}
+.workflow-graph-activity[data-tone=failed] {color:#92473b;background:#faecea;}
+.workflow-graph-count {display:inline-flex;gap:.25rem;align-items:baseline;color:var(--color-muted,#536272);font-size:.68rem;white-space:nowrap;}
+.workflow-graph-count b {font-size:.72rem;font-weight:650;color:var(--color-ink,#20324a);font-variant-numeric:tabular-nums;}
+.workflow-graph-readout .workflow-graph-updated {font-size:.67rem;color:var(--color-muted,#536272);font-variant-numeric:tabular-nums;white-space:nowrap;}
+@media (forced-colors:active) {.workflow-graph-readout .workflow-graph-activity {border:1px solid CanvasText;background:Canvas;color:CanvasText;}}

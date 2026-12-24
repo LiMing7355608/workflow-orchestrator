@@ -94,8 +94,10 @@ describe('会议工作区', () => {
       expect(output.match(/data-mood="completed"/g)).toHaveLength(3);
       expect(output.match(/>已返回</g)).toHaveLength(3);
       for (const job of ['host', 'engineering', 'verification']) expect(output).toContain('data-lop-role="' + job + '"');
-      expect(output.match(/class="lop-role-prop"/g)).toHaveLength(3);
-      expect(output.match(/<\/svg><svg class="meeting-lop-profession-badge"/g)).toHaveLength(3);
+      if (!output.includes('上次读取的成员信息')) expect(output).toContain('3 位成员（含主持人）');
+      expect(output).not.toContain('meeting-lop-profession-badge');
+      expect(output.match(/class="meeting-seat-status"/g)).toHaveLength(3);
+      expect(output.match(/class="meeting-seat-client"/g)).toHaveLength(3);
       expect(output.match(/class="meeting-lop-avatar"/g)).toHaveLength(3);
     }
     const adjudication = render([calls[0]!, { ...calls[1]!, status: 'failed' }, { ...calls[2]!, skipped: true }], true);

@@ -147,6 +147,9 @@ function LocalRunDetail() {
     setContextOpen(false);
   }, [runId]);
   useEffect(() => {
+    if (params.get('pm') === '1') setOrchestratorOpen(true);
+  }, [entryKey,params]);
+  useEffect(() => {
     if (linkedNodeId) setSelectedNodeId(linkedNodeId);
   }, [entryKey, linkedNodeId]);
 

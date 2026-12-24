@@ -11,6 +11,7 @@ import type {
   PublicationPlan,
   WorkspacePort,
 } from '@orchestrator/core';
+import { checkoutBirthKey, recordCheckoutBirth, releaseCleanTransient } from './worktree-retention.js';
 import { assertRunId, isMissing, ownedPath } from './project-files.js';
 
 
@@ -49,6 +50,8 @@ function retryEvidencePathError(path: string): string | undefined {
  * 并列，用 `integration` 之类的名字迟早会和一个真实的节点 id 重叠。
  */
 const INTEGRATION_DIR = '_integration';
+const packageCaches=['node_modules','.pnpm-store','.npm','__pycache__','.venv'];
+const cachePathspecs=packageCaches.map(name=>':(icase,glob)**/'+name+'/**');
 
 /**
  * 一次 git 调用的结构化结果。
@@ -106,6 +109,7 @@ export async function isGitWorkTree(dir: string): Promise<boolean> {
  * 工程里塞一堆还要他自己清理的垃圾，`git status` 也会被污染。
  */
 export class GitWorktreeWorkspace implements WorkspacePort {
+  private readonly transientBirths = new Map<string,string>();
   constructor(
     private readonly repoRoot: string,
     private readonly worktreeRoot: string,
@@ -389,6 +393,12 @@ export class GitWorktreeWorkspace implements WorkspacePort {
       await this.git(branchExists
         ? ['worktree', 'add', dir, branch]
         : ['worktree', 'add', '-b', branch, dir, base]);
+      const birth=await checkoutBirthKey(dir).catch(()=>undefined);
+      if(birth && !branchExists){
+        const tip=base==='HEAD'?await this.gitValue(['rev-parse','HEAD'],dir):base;
+        this.transientBirths.set(dir,birth+':'+tip);
+      }
+      if (upstreamIds) await recordCheckoutBirth(this.repoRoot,this.worktreeRoot,runId,nodeId);
     }
 
     if (upstreamIds && previous !== base) {
@@ -564,7 +574,11 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     }
     const head = await this.gitValue(['rev-parse', 'HEAD'], dir);
     const ref = this.publishedRef(runId, nodeId);
-    const base = beforePublish || scope ? await this.commitAt(this.baseRef(runId, nodeId)) : undefined;
+    const base=await this.commitAt(this.baseRef(runId,nodeId));
+    // A client may have committed its entire installed dependency folder itself. Keep its commit
+    // untouched but never pin newly added caches for every successor workspace to check out.
+    if(base && !(await this.gitRun(['diff','--quiet','--no-renames','--diff-filter=A',base,head,'--',...cachePathspecs],dir,60_000)).ok)
+      throw new Error('节点提交新增了依赖缓存，已保留原提交但未发布；请交付清单与锁文件，而不是安装目录。');
     if (scope) {
       if (!base) throw new Error('缺少节点发布基线，无法核对写入范围。');
       if (scope.deliverables.length && (base === head ||
@@ -712,10 +726,8 @@ export class GitWorktreeWorkspace implements WorkspacePort {
    *
    * 只清理**目录**，不删分支。
    *
-   * 目录必须清：它是我们建在目标仓库 `.worktrees/` 下的，攒下来会挡住下一次
-   * `prepare`（同名目录已存在就会被当成「接着上次干」），也会让用户的
-   * `.worktrees` 永远清不空。产物在 `publish` 时已经 `update-ref` 进了
-   * `publishedRef`，`capture` 采集的 diff 也早落了 artifacts，删目录不会丢东西。
+   * 仅回收本进程创建且身份仍吻合的干净临时目录。分支不会保存未提交的文件；
+   * 未跟踪、被忽略、用户修改、锁定以及无法确认的目录全部保留。发布节点另在签收后收纳。
    *
    * 分支留着：用户明确说过本地分支无所谓。反过来，删分支在「工作区里有未提交
    * 改动」时风险很大——那份改动并不总是已经落到 ref 上（节点失败、被中断、
@@ -731,17 +743,8 @@ export class GitWorktreeWorkspace implements WorkspacePort {
       return;
     }
 
-    // --force：跳过「有未提交改动」的拒绝，但那份改动对应的分支仍然留着
-    const removed = await this.gitRun(
-      ['worktree', 'remove', '--force', dir],
-      this.repoRoot,
-    );
-    if (!removed.ok) {
-      // git 有时因目录非空（构建产物、node_modules）而拒绝。目录本身是
-      // 我们建的，直接删掉再让 git 忘掉这条登记即可。
-      await rm(dir, { recursive: true, force: true }).catch(() => {});
-      await this.gitRun(['worktree', 'prune'], this.repoRoot);
-    }
+    if (!await releaseCleanTransient(this.repoRoot,dir,this.branchOf(runId,nodeId),this.transientBirths.get(dir))) return;
+    this.transientBirths.delete(dir);
 
     // Keep node-base for as long as its branch exists: a re-review must rebase onto
     // the corrected implementation. removeRun cleans both owned references together.
@@ -793,10 +796,23 @@ export class GitWorktreeWorkspace implements WorkspacePort {
       return { ok: true };
     }
 
-    const added = await this.gitRun(['add', '--all'], dir, 60_000);
+    // Package caches are not source. Do not seed every successor checkout with an
+    // agent's private installed dependencies merely because the project lacks .gitignore.
+    // Existing tracked changes/deletions still stage, and a user's explicit index is never reset.
+    const exclude=packageCaches.map(name=>':(exclude,icase,glob)**/'+name+'/**');
+    // No positive pathspec here: an empty initial index makes Git add -u -- . fail.
+    // dir is the checkout root; these implicit-all operations also work when only ignored caches exist.
+    const tracked=await this.gitRun(['add','-u'],dir,60_000);
+    const added=tracked.ok?await this.gitRun(['add','--all','--',...exclude],dir,60_000):tracked;
     if (!added.ok) {
       return { ok: false, reason: `节点 ${nodeId} 的改动暂存失败：${added.stderr.trim()}` };
     }
+    // An explicit add of new cache files may contain human-authored patches. Leave the
+    // index and bytes intact for review, rather than either publishing or undoing them.
+    const stagedCaches=await this.gitRun(['diff','--cached','--name-only','--diff-filter=A','-z','HEAD','--',
+      ...cachePathspecs],dir,60_000);
+    if(!stagedCaches.ok || stagedCaches.stdout) return {ok:false,reason:'依赖缓存已有显式暂存的新增文件；已保留现场，请核对后重新发布。'};
+    if((await this.gitRun(['diff','--cached','--quiet','HEAD','--'],dir)).ok)return {ok:true};
 
     // 不传 --no-verify：仓库自己的钩子不该被编排器绕过。钩子拦下时
     // 合并会明确失败并带上钩子的输出，人能看到真正的原因。
@@ -854,6 +870,7 @@ export class GitWorktreeWorkspace implements WorkspacePort {
         reason: `集成分支 ${branch} 的工作区准备失败：${added.stderr.trim() || 'git worktree add 失败'}`,
       };
     }
+    await recordCheckoutBirth(this.repoRoot,this.worktreeRoot,runId,INTEGRATION_DIR);
     return { ok: true };
   }
 

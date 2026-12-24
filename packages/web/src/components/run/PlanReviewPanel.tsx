@@ -1,3 +1,4 @@
+import { DeliveryLocation } from './DeliveryLocation';
 import { ArchiveIntegrityPanel } from './ArchiveIntegrityPanel';
 import { ModelAssignmentPreview } from './ModelAssignmentPreview';
 import { grantMismatch } from '../../lib/model-grants';
@@ -12,7 +13,7 @@ import { meetingRoleMismatch, taskRole } from '../../lib/meeting-team';
 import { MeetingDecisionTrace } from './MeetingDecisionTrace';
 import { AcceptanceComparison } from './AcceptanceComparison';
 import { analyzePlan } from './plan-analysis';
-import { ArrowDown, BookOpen, Check, ChevronDown, Circle, CircleAlert, Copy, Download, Folder, Layers3, Loader2, MessageSquare, Search } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, Circle, CircleAlert, Download, Folder, Layers3, Loader2, MessageSquare, Search } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { checkLabels } from './AcceptanceCaseEditor';
 import { DispatchQueue } from './DispatchQueue';
@@ -346,39 +347,18 @@ export function RunPlanPanel({ run, live, onSelectNode }: { run: WorkflowRunDeta
   useLiveRefresh(source === 'live', reload, { runId: run.id, refreshIntervalMs: 700 });
   const integration = run.nodes.filter((node) => node.type === 'route' && node.delivery)
     .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))[0];
-  const [copyNotice, setCopyNotice] = useState('');
   const outputDirectory = board?.resultDirectory ?? board?.deliveryDirectory;
-  async function copyDirectory() {
-    if (!outputDirectory) return;
-    try {
-      await navigator.clipboard.writeText(outputDirectory);
-      setCopyNotice('已复制');
-    } catch {
-      setCopyNotice('请手动选中路径复制');
-    }
-  }
   return <section className="workspace-scroll h-full bg-canvas p-4 sm:p-5" aria-label="任务拆解" tabIndex={0}>
     <div className="mx-auto max-w-[980px] space-y-3">
       <h2 className="text-xl font-semibold tracking-tight text-ink">任务拆解</h2>
       <MeetingTeam team={run.meetingTeam} tasks={run.nodes} onNode={onSelectNode} />
       {run.modelGrants && <ModelAssignmentPreview grants={run.modelGrants} tasks={run.nodes} onNode={onSelectNode} />}
       {run.dispatchQueue && <DispatchQueue preview={run.dispatchQueue} tasks={run.nodes} onNode={onSelectNode} />}
-      {outputDirectory && <div className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/65 px-3.5 py-2.5 text-xs">
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 font-semibold text-emerald-800"><ArrowDown className="size-3.5" />
-            {board?.resultDirectory ? '成品目录 · ' + (integration?.delivery?.fileCount ?? 0) + ' 个文件' : '本次运行的文件目录'}
-          </p>
-          {board?.resultDirectory ?
-            <details className="mt-1 text-[11px] text-emerald-900"><summary className="cursor-pointer">本地保存路径</summary><p className="select-all break-all font-mono">{outputDirectory}</p></details> :
-            <p className="mt-1 select-all break-all font-mono text-[10px] text-emerald-900">{outputDirectory}</p>}
-          {!board?.resultDirectory && <p className="mt-1 text-emerald-800">此目录按节点归档交付文件和恢复草稿。集成通过后会另外生成完整成品。</p>}
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <span className="text-[10px] text-emerald-800" role="status">{copyNotice}</span>
-          {board?.resultDirectory&&integration?.delivery&&<OpenLocalDelivery runId={run.id} revision={integration.delivery.revision} path={outputDirectory}/>}
-          <Button size="sm" variant="secondary" onClick={() => void copyDirectory()}><Copy className="size-3.5" />复制路径</Button>
-        </div>
-      </div>}
+      {outputDirectory && <DeliveryLocation key={outputDirectory} path={outputDirectory} runId={run.id}
+        published={!!board?.resultDirectory} delivery={integration?.delivery}>
+        {board?.resultDirectory && integration?.delivery && typeof window !== 'undefined' && window.orchestratorDesktop?.openLocalDelivery &&
+          <OpenLocalDelivery runId={run.id} revision={integration.delivery.revision} path={outputDirectory}/>}
+      </DeliveryLocation>}
       {(board?.directory || board?.hasOutput) && <PlanFiles runId={run.id} directory={board?.directory} archive={board?.hasOutput} />}
       {run.applicationGate && <p className="break-all rounded-lg border border-line bg-surface px-3.5 py-2.5 text-xs leading-5 text-muted">
         <strong className="text-ink">应用源码 · </strong>

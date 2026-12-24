@@ -945,7 +945,7 @@ export function registerDeliveryActions(
     }
 
     // Output desktop packages beside `集成成品/` inside the project's delivery folder so V1 stays untouched.
-    const outputBaseDir = resolve(ctx.directory, '..', '..', '桌面安装包');
+    const outputBaseDir = resolve(ctx.directory, '..', '..', ctx.delivery.artifact ? 'desktop-packages' : '桌面安装包');
     await mkdir(outputBaseDir, { recursive: true });
 
     const job = new PackageJob(ctx.key, plan);

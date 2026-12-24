@@ -108,12 +108,14 @@ export interface TaskDeliverable {
 
 export interface SavedTaskFiles {
   revision: string;
+  /** Published identity, frozen with this result. Source version is optional, never guessed. */
+  artifact?: { id: string; filename: string; sourceVersion?: string };
   /** Source structure only. Runtime success is a separate, live observation. */
   application?: {
     rule: 'source-entry-v1'; commit: string; revision: string;
     entry: string; entrySha256: string; behavior: 'not-executed';
   };
-  storage?: 'project';
+  storage?: 'project' | 'evidence';
   files: Array<{ path: string; bytes: number }>;
   fileCount: number;
   removed: string[];
@@ -307,6 +309,7 @@ export interface WorkflowRunDetail extends WorkflowRunSummary {
  */
 export interface ConversationEntry {
   feedbackNodeId?: string;
+  visualChoice?: {commit:string;revision:string;path:string;blob:string;kind:'capture'|'concept'|'demo'|'asset';intent:'preference'|'revision-proposal'};
   journalOrder?: number;
   id: string;
   at: string;
