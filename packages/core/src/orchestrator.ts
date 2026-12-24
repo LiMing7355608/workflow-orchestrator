@@ -1391,8 +1391,13 @@ async function executeNode(
 
   // 收尾：冲掉缓冲区里不完整的行，再把排队的事件全部落盘。
   // 必须放在失败判定之前——超时或非零退出时，Agent 最后说的话往往正是线索。
-  forward(parser.finish());
-  await relay.flush();
+  try {
+    forward(parser.finish());
+    await relay.flush();
+  } catch (cause) {
+    rejection ??= {cause};
+    result = {ok:false,output:'',exitCode:null,error:'执行输出写入失败，请检查磁盘与运行日志。'};
+  }
 
   // A stopped attempt may still have files. Capture recovery data before
   // releasing a scratch workspace, but never overwrite a newer attempt.

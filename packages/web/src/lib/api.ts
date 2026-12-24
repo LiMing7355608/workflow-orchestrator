@@ -918,6 +918,7 @@ export interface RunEventPayload {
 }
 
 const runEventListeners = new Set<(payload: RunEventPayload) => void>();
+let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
 let runEventSource: EventSource | undefined;
 export type RunEventConnection = 'idle' | 'connecting' | 'syncing' | 'live' | 'reconnecting' | 'unavailable';
 let runEventConnection: RunEventConnection = 'idle';
@@ -950,7 +951,7 @@ export function subscribeRunEvents(
 
   // All panels read the same server stream; parse each message only once.
   runEventListeners.add(onEvent);
-  if (!runEventSource) {
+  function connect(attempt = 0) {
     const source = new EventSource(`${API_BASE}/events`);
     runEventSource = source;
     setRunEventConnection('connecting');
@@ -960,9 +961,10 @@ export function subscribeRunEvents(
         catch { /* One panel must not interrupt delivery to the others. */ }
       }
     };
-    let opened = false;
+    let opened = attempt > 0;
     source.onopen = () => {
       if (runEventSource !== source) return;
+      attempt = 0;
       setRunEventConnection('syncing');
       if (opened) notify({ runId: '', reconnected: true });
       opened = true;
@@ -970,6 +972,12 @@ export function subscribeRunEvents(
     source.onerror = () => {
       if (runEventSource !== source) return;
       setRunEventConnection(source.readyState === 2 ? 'unavailable' : 'reconnecting');
+      // CONNECTING is retried by the browser. CLOSED needs a fresh stream.
+      if (source.readyState !== 2 || reconnectTimer !== undefined || !runEventListeners.size) return;
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = undefined;
+        if (runEventSource === source && runEventListeners.size) connect(attempt + 1);
+      }, Math.min(30000, 1000 * 2 ** attempt));
     };
     source.onmessage = (message) => {
       if (runEventSource !== source) return;
@@ -984,9 +992,12 @@ export function subscribeRunEvents(
       notify(payload);
     };
   }
+  if (!runEventSource) connect();
   return () => {
     runEventListeners.delete(onEvent);
     if (!runEventListeners.size) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = undefined;
       const closed = runEventSource;
       runEventSource = undefined;
       closed?.close();

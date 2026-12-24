@@ -235,6 +235,9 @@ export class SpawnAgentRunner implements AgentRunner {
       };
     }
 
+    if (resolved.prefixArgs[1] === '/c' && request.argv.slice(1).some(arg => /[&|<>^%!()\r\n"]/.test(arg))) {
+      return {ok:false, exitCode:null, output:'', error:'批处理入口无法安全传递参数，请改用客户端原生程序或 npm 标准入口。'};
+    }
     const args = [...resolved.prefixArgs, ...request.argv.slice(1)];
     const codeBuddyPlanner = request.agentId === 'workbuddy' && /^attempt-\d+$/.test(request.nodeId) && args.includes('stream-json') &&
       Number.isFinite(request.progressGraceMs) && request.progressGraceMs! > 0 && request.timeoutMode !== 'idle';
@@ -254,10 +257,12 @@ export class SpawnAgentRunner implements AgentRunner {
       let output = '';
       let errors = '';
       let quiet = false;
+      let silenceLimit: NodeJS.Timeout | undefined;
       const idle = request.timeoutMode === 'idle';
       const progressSeen = () => {
         if (settled || timedOut || entry.cancelled || child.exitCode !== null || child.signalCode !== null) return;
         if (idle) {
+          clearTimeout(silenceLimit);
           if (quiet) request.onProcessStatus?.('cli_active');
           quiet = false;
           timer.refresh();
@@ -361,6 +366,7 @@ export class SpawnAgentRunner implements AgentRunner {
         }
         settled = true;
         clearTimeout(timer);
+        clearTimeout(silenceLimit);
         clearTimeout(progressTimer);
         request.signal?.removeEventListener('abort', onAbort);
         forget();
@@ -383,6 +389,8 @@ export class SpawnAgentRunner implements AgentRunner {
         if (idle) {
           if (child.pid !== undefined && isPidAlive(child.pid)) {
             quiet = true;
+            silenceLimit = setTimeout(() => expire('inactivity'), Math.max(30_000, request.timeoutMs));
+            silenceLimit.unref();
             request.onProcessStatus?.('cli_quiet');
           }
           return;

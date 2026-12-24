@@ -567,6 +567,10 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     const base = beforePublish || scope ? await this.commitAt(this.baseRef(runId, nodeId)) : undefined;
     if (scope) {
       if (!base) throw new Error('缺少节点发布基线，无法核对写入范围。');
+      if (scope.deliverables.length && (base === head ||
+        await this.gitValue(['rev-parse', base + '^{tree}'], dir) === await this.gitValue(['rev-parse', head + '^{tree}'], dir))) {
+        throw new Error('节点未产生文件改动，不能将基线作为新交付。');
+      }
       const exclusions = scope.files.map(raw => raw.trim().replace(/\\/g, '/').replace(/^(?:\.\/)+/, ''))
         .filter(path => path && !path.startsWith('/') && !path.startsWith('!') && !path.split('/').includes('..'));
       const pathspecs = exclusions.flatMap(path => [

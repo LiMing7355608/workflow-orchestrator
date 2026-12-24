@@ -9,7 +9,12 @@ export function nativeDeadline(request: Pick<AgentRunRequest, 'timeoutMs' | 'tim
     if (closed || !ready || request.timeoutMode !== 'idle') return;
     if (quiet) { quiet = false; request.onProcessStatus?.('cli_active'); }
     clearTimeout(timer);
-    timer = setTimeout(() => { quiet = true; request.onProcessStatus?.('cli_quiet'); }, request.timeoutMs);
+    timer = setTimeout(() => {
+      quiet = true;
+      timer = setTimeout(expire, Math.max(30_000, request.timeoutMs));
+      timer.unref();
+      request.onProcessStatus?.('cli_quiet');
+    }, request.timeoutMs);
     timer.unref();
   };
   return {

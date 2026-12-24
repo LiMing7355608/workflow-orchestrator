@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
-import { access, readdir, stat } from 'node:fs/promises';
+import { access, readFile, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { AgentAvailability, AgentProfile } from '@orchestrator/core';
 import { silentLog, type LogSink } from './log.js';
@@ -80,6 +80,17 @@ export async function findWindowsAgentCli(bin: string, locations: WindowsAgentLo
   return undefined;
 }
 
+// npm's Windows shim normally forwards %* through cmd. Resolve its Node
+// entrypoint directly so prompts stay argv data, even in paths with spaces.
+export async function npmEntry(path: string): Promise<string | undefined> {
+  if (!/\.cmd$/i.test(path)) return;
+  const shim = await readFile(path, 'utf8').catch(() => '');
+  const match = /"%_prog%"\s+"%dp0%[\\\/](node_modules[\\\/][\w@.\\\/-]+)"\s+%\*/i.exec(shim);
+  if (!match || !/SET "_prog=node"/i.test(shim) || match[1]!.split(/[\\\/]/).includes('..')) return;
+  const entry = join(dirname(path), ...match[1]!.split(/[\\\/]/));
+  if ((await stat(entry).catch(() => undefined))?.isFile()) return entry;
+}
+
 async function locateBinary(bin: string): Promise<string | undefined> {
   const tool = process.platform === 'win32' ? 'where' : 'which';
   try {
@@ -133,16 +144,20 @@ async function readVersion(
   try {
     let stdout = '';
     let stderr = '';
-    if (ext === '.ps1') {
+    const entry = await npmEntry(path);
+    if (entry) {
+      ({ stdout, stderr } = await execFileAsync(process.execPath, [entry, '--version'], options));
+    } else if (ext === '.ps1') {
       ({ stdout, stderr } = await execFileAsync(
         'powershell.exe',
         ['-NoProfile', '-NonInteractive', '-File', path, '--version'],
         options,
       ));
     } else if (ext === '.cmd' || ext === '.bat') {
+      if (/[&|<>^%!()\r\n"]/.test(path)) return undefined;
       ({ stdout, stderr } = await execFileAsync(
         process.env.ComSpec ?? 'cmd.exe',
-        ['/c', path, '--version'],
+        ['/d', '/c', path, '--version'],
         options,
       ));
     } else {
@@ -188,9 +203,12 @@ export async function resolveExecutable(
     };
   }
   if (ext === '.cmd' || ext === '.bat') {
+    const entry = await npmEntry(located);
+    if (entry) return {command: process.execPath, prefixArgs: [entry], path: located};
+    if (/[&|<>^%!()\r\n"]/.test(located)) return undefined;
     return {
       command: process.env.ComSpec ?? 'cmd.exe',
-      prefixArgs: ['/c', located],
+      prefixArgs: ['/d', '/c', located],
       path: located,
     };
   }
