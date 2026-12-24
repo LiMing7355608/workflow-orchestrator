@@ -121,12 +121,12 @@ class PiPeer {
     })();
   }
 }
-async function connect(bin: string, cwd: string, tools: string | undefined, log = silentLog, signal?: AbortSignal) {
+async function connect(bin: string, cwd: string, tools: string | undefined, log = silentLog, signal?: AbortSignal, offline = tools===undefined) {
   const exe = await resolveExecutable(bin);
   // 停止落在解析可执行文件的异步窗口里：不要再 spawn 子进程。
   if (signal?.aborted) throw fault('Pi 启动已取消。');
   if (!exe) throw fault('找不到 Pi 客户端。请先在本机安装并登录 Pi。');
-  const args = [...safeFlags, ...(tools ? ['--tools',tools] : ['--offline','--no-tools'])];
+  const args = [...safeFlags, ...(offline?['--offline']:[]), ...(tools?['--tools',tools]:['--no-tools'])];
   // Never append profile/request argv; only the resolved executable and constant flags reach the shell shim.
   const proc = spawn(exe.command, [...exe.prefixArgs, ...args], {
     cwd, windowsHide: true, detached: process.platform !== 'win32', stdio:['pipe','pipe','pipe'],
@@ -185,7 +185,7 @@ export class PiRpcRunner implements AgentRunner {
     req.signal?.addEventListener('abort',cancel,{once:true});
     const deadline = nativeDeadline(req, () => { timedOut=true; void peer?.close(true); });
     try {
-      peer = await connect(req.bin,req.cwd,req.policy === 'default' ? readTools : readTools + ',edit,write',this.log,req.signal);
+      peer = await connect(req.bin,req.cwd,req.supervisorControl?undefined:req.policy === 'default' ? readTools : readTools + ',edit,write',this.log,req.signal,false);
       const p=peer;
       if (cancelled || timedOut || req.signal?.aborted) throw fault('Pi 启动已取消。');
       if (p.proc.pid && this.registry) registration=this.registry.register({pid:p.proc.pid,runId:req.runId,nodeId:req.nodeId,

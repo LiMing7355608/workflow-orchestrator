@@ -128,8 +128,14 @@ it.each(['trial', 'formal'] as const)('pins the %s meeting team through PM repla
     await ctx.app.close();
     ctx = await boot();
     const edit = await post(draftUrl + '/edit', { revision: updated.revision, nodes: [{ id: 'catalog', title: '准备登记数据' }] });
-    expect(edit.statusCode, edit.body).toBe(200);
-    const revision = edit.json().revision;
+    expect(edit.statusCode, edit.body).toBe(409);
+    expect(edit.json().error).toBe('pm_dialogue_only');
+    expect((await post(runUrl+'/messages',{text:'请准备登记数据',nodeId:'catalog',draftRevision:initial.revision})).statusCode).toBe(409);
+    const scoped=await post(runUrl+'/messages',{text:'请准备登记数据',nodeId:'catalog',draftRevision:updated.revision});
+    expect(scoped.statusCode,scoped.body).toBe(200);
+    const revision=(await awaitDraft(updated.revision)).revision;
+    expect(ctx.store.eventsForRun(id)).toContainEqual(expect.objectContaining({type:'orchestrator.message',feedbackNodeId:'catalog',text:'请准备登记数据'}));
+    expect(promptOf(plans.at(-1)!)).toContain('关于草案节点「catalog」');
     expect(await get(runUrl + '/meeting-trace')).toMatchObject({ mode, unavailable: false, meetings: [{ current: 'changed' }] });
     expect((await post(draftUrl + '/approve', { revision: initial.revision })).statusCode).toBe(409);
     const approval = await post(draftUrl + '/approve', { revision });

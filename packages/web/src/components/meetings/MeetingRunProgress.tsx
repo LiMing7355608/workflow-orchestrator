@@ -8,7 +8,7 @@ import { displayNodeStatus, nodeStatusMeta } from '../../lib/workflow-meta';
 import { RunStatusBadge } from '../run/RunStatusBadge';
 import { NodeDetailPanel } from '../run/NodeDetailPanel';
 import { OrchestratorPanel } from '../run/OrchestratorPanel';
-import { PlanReviewPanel, PlanningSteps } from '../run/PlanReviewPanel';
+import { PlanReviewPanel, PlanningSteps, type DraftFeedbackTopic } from '../run/PlanReviewPanel';
 import { Button, buttonStyles } from '../ui/Button';
 import { CollaborationProgress } from '../ui/CollaborationProgress';
 import { Card } from '../ui/Card';
@@ -19,6 +19,7 @@ export function MeetingRunProgress({ id }: { id: string }) {
     accepts: ({ raw }) => raw?.type !== 'agent.output' && raw?.type !== 'agent.activity' });
   const [discuss, setDiscuss] = useState(false);
   const [topicNodeId, setTopicNodeId] = useState<string>();
+  const [draftTopic,setDraftTopic] = useState<DraftFeedbackTopic>();
   const [nodeId, setNodeId] = useState<string | null>(null);
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -64,7 +65,7 @@ export function MeetingRunProgress({ id }: { id: string }) {
       {failure && <p role="alert" className="text-xs text-danger">{failure}</p>}
       {run.planDraft && review && <div className="h-[min(68dvh,600px)] overflow-hidden rounded-lg border border-line">
         <PlanReviewPanel key={run.planDraft.revision} runId={id} revision={run.planDraft.revision} at={run.planDraft.at}
-          paused={run.status === 'paused'} onCommit={reload} onDiscuss={() => setDiscuss(true)} />
+          paused={run.status === 'paused'} onCommit={reload} onDiscuss={topic => {setTopicNodeId(undefined);setDraftTopic(topic);setDiscuss(true);}} />
       </div>}
       {run.nodes.length > 0 && <details className="rounded-lg border border-line">
         <summary className="cursor-pointer rounded-lg px-3 py-2 text-xs font-medium text-ink">{run.nodes.length} 个任务节点</summary>
@@ -76,7 +77,7 @@ export function MeetingRunProgress({ id }: { id: string }) {
           </button>)}
         </div>
       </details>}
-      <OrchestratorPanel run={run} open={discuss} topicNodeId={topicNodeId} onClose={() => { setDiscuss(false); setTopicNodeId(undefined); }} onRunChanged={reload} />
+      <OrchestratorPanel run={run} open={discuss} topicNodeId={topicNodeId} draftTopic={draftTopic} onClose={() => { setDiscuss(false); setTopicNodeId(undefined); setDraftTopic(undefined); }} onRunChanged={reload} />
       <NodeDetailPanel run={run} node={run.nodes.find((node) => node.id === nodeId) ?? null}
         onDiscuss={id => { setNodeId(null); setTopicNodeId(id); setDiscuss(true); }}
         onClose={() => setNodeId(null)} onSelectNode={setNodeId} onRunChanged={reload} />

@@ -205,7 +205,7 @@ describe('端到端主链路', () => {
     }
   }, 90_000);
 
-  it('巡点：修改拆解草案、重启后确认、按同一提交验收并导出交付证明', async () => {
+  it('巡点：向 PM 反馈并修订草案、重启后确认、按同一提交验收并导出交付证明', async () => {
     const root = await mkdtemp(join(tmpdir(), 'orchestrator-e2e-review-'));
     tempDirs.push(root);
     const repo = join(root, 'project');
@@ -236,11 +236,14 @@ describe('端到端主链路', () => {
         let answer: string;
         if (prompt.includes('PLANNER_OUTPUT_JSON')) {
           calls.push('plan');
-          await writeFile(join(req.cwd, '.orchestrator-plan.json'), JSON.stringify(dag));
-          answer = '已拆解';
+          // Selected PM, not a human editing the graph or a file dropped in its cwd.
+          const received = prompt.includes('关于草案节点「sync」') && prompt.includes('请将任务改名为导出两条已确认回执');
+          answer = JSON.stringify(received ? { ...dag, nodes: dag.nodes.map(n => n.id === 'sync' ? { ...n, title: '导出两条已确认回执' } : n) } : dag);
         } else if (prompt.includes('WORKFLOW_PLAN_CHECK_JSON')) {
           calls.push('check');
           answer = JSON.stringify({ summary: '已核对', findings: [] });
+        } else if (req.nodeId === 'supervisor:read-only') {
+          answer = JSON.stringify({ message: '继续按已批准的计划执行。' });
         } else if (req.nodeId === 'sync') {
           calls.push(req.nodeId);
           await writeFile(join(req.cwd, 'sync.json'), JSON.stringify({ receipts: ['A', 'B'], note: 'draft' }));
@@ -283,19 +286,24 @@ describe('端到端主链路', () => {
         return response.statusCode === 200 ? response.json() : undefined;
       });
       expect(draft.verification).toMatchObject({ status: 'checked', agentId: 'codex' });
-      const edited = await post(draftUrl + '/edit', {
-        revision: draft.revision, nodes: [{ id: 'sync', title: '导出两条已确认回执' }],
+      const denied = await post(draftUrl + '/edit', { revision: draft.revision, nodes: [{ id: 'sync', title: '不允许直接写节点' }] });
+      expect(denied.statusCode).toBe(409);
+      const feedback = await post(url + '/messages', { text: '请将任务改名为导出两条已确认回执', nodeId: 'sync', draftRevision: draft.revision });
+      expect(feedback.statusCode, feedback.body).toBe(200);
+      const edited = await waitFor<{ revision: string; dag: { nodes: Array<{ id: string; title: string }> } }>(async () => {
+        const res = await ctx!.app.inject(draftUrl);
+        return res.statusCode === 200 && res.json().revision !== draft.revision ? res.json() : undefined;
       });
-      expect(edited.statusCode, edited.body).toBe(200);
-      const revision = edited.json().revision;
+      expect(edited.dag.nodes).toContainEqual(expect.objectContaining({ id: 'sync', title: '导出两条已确认回执' }));
+      const revision = edited.revision;
       expect(revision).not.toBe(draft.revision);
       await ctx.app.close();
       ctx = await boot();
-      expect((await ctx.app.inject(draftUrl)).json()).toMatchObject({ revision, verification: { status: 'manual' } });
+      expect((await ctx.app.inject(draftUrl)).json()).toMatchObject({ revision, verification: { status: 'checked' } });
       const approve = (revision: string) => post(draftUrl + '/approve', { revision });
       expect((await approve(draft.revision)).statusCode).toBe(409);
       expect((await detail()).nodes).toEqual([]);
-      expect(calls).toEqual(['plan', 'check']);
+      expect(calls).toEqual(['plan', 'check', 'plan', 'check']);
       const approvals = await Promise.all([approve(revision), approve(revision)]);
       expect(approvals.map(r => r.statusCode).sort()).toEqual([200, 409]);
 
@@ -311,27 +319,46 @@ describe('端到端主链路', () => {
       expect(pending).toMatchObject({ nodeId: 'gate', verifiedInputs: [{ nodeId: 'sync', commit: producer.publishedCommit }] });
       await ctx.app.close();
       ctx = await boot();
+      // On restart a supervised run remains paused. Neither re-opening nor an approval alone may resume billing.
+      expect((await detail()).status).toBe('paused');
+      expect((await detail()).pendingApprovals).toEqual([pending]);
+      const premature = await post(url + '/nodes/gate/approval', { expectedApprovalId: pending.id, decision:'approve', actor:'owner' });
+      expect(premature.statusCode).toBe(409);
+      const resumed = await post(url + '/resume', {});
+      expect(resumed.statusCode, resumed.body).toBe(200);
       expect((await detail()).pendingApprovals).toEqual([pending]);
       // 已冻结的草案下载仍须对应编辑后的版本，不能退回 PM 的第一份输出。
       const savedDraft = await ctx.app.inject(url + '/plan-files/plan-draft.json');
       const frozen = await ctx.app.inject(url + '/plan-files/plan.json');
       expect(savedDraft.statusCode, savedDraft.body).toBe(200);
       expect(frozen.statusCode, frozen.body).toBe(200);
-      expect(savedDraft.json()).toMatchObject({ revision, dag: edited.json().dag });
-      expect(frozen.json()).toEqual(edited.json().dag);
+      expect(savedDraft.json()).toMatchObject({ revision, dag: edited.dag });
+      expect(frozen.json()).toEqual(edited.dag);
       const decision = await post(url + '/nodes/gate/approval', {
         expectedApprovalId: pending.id, decision: 'approve', actor: 'owner',
       });
       expect(decision.statusCode, decision.body).toBe(200);
+      const acceptance = await waitFor(async () => {
+        const state = (await ctx!.app.inject(url + '/supervisor')).json();
+        return state.awaitingConfirmation ? state : undefined;
+      });
+      expect((await detail()).status).not.toBe('completed');
+      const finalConfirm = await post(url + '/supervisor/commands', { requestId: 'accept-e2e', expectedGraphVersion: acceptance.graphVersion,
+        command: {kind:'confirm',deliveryVersion:acceptance.deliveryVersion} });
+      expect(finalConfirm.statusCode, finalConfirm.body).toBe(200);
       const finished = await waitFor(async () => {
         const view = await detail();
         return view.status === 'completed' ? view : undefined;
       });
-      expect(calls).toEqual(['plan', 'check', 'sync', 'verify']);
+      expect(calls).toEqual(['plan', 'check', 'plan', 'check', 'sync', 'verify']);
       const facts = typesOf(ctx, runId);
-      for (const type of ['run.frozen', 'approval.requested', 'approval.decided', 'run.completed']) {
-        expect(facts.filter(name => name === type)).toHaveLength(1);
+      for (const type of ['run.frozen', 'approval.requested', 'approval.decided', 'supervisor.delivery.ready']) {
+        expect(facts.filter(name => name === type), type).toHaveLength(1);
       }
+      // A supervised delivery is completed by the durable human confirmation itself, never by the legacy auto-complete event.
+      expect(facts).not.toContain('run.completed');
+      const confirmedReceipts = ctx.store.eventsForRun(runId).filter(e => e.type === 'supervisor.command' && e.receipt.kind === 'confirm');
+      expect(confirmedReceipts).toEqual([expect.objectContaining({ receipt: expect.objectContaining({actor:'user',requestId:'accept-e2e'}) })]);
       const delivery = finished.nodes.find((node: { id: string }) => node.id === 'deliver').delivery;
       const query = '?revision=' + encodeURIComponent(delivery.revision);
       const contract = (await ctx.app.inject(url + '/release-contract' + query)).json();

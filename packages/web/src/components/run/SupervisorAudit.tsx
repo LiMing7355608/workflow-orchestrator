@@ -20,7 +20,7 @@ export function SupervisorAudit({runId,onRunChanged}:{runId:string;onRunChanged?
     <details className="border-b border-line bg-subtle/30 px-4 py-2 text-xs" data-pm-supervisor-audit="">
     <summary className="cursor-pointer font-medium">受控操作记录 · 图 v{data.graphVersion}{data.adapterStatus==='degraded'?' · PM 暂不可用':''}</summary>
     <div className="max-h-32 overflow-auto py-2">
-      {data.adapterStatus==='degraded'&&<p className="text-warning">{data.degradedReason||'当前 PM 不可用。已确认的任务继续执行，需要改图的事项等待你处理。'}</p>}
+      {data.adapterStatus==='degraded'&&<p className="text-warning">{data.degradedReason||'当前 PM 不可用。已确认的任务继续执行，需要调整的事项等待编排器恢复。'}</p>}
       {data.holds.length>0&&<p>暂缓：{data.holds.map(h=>h.nodeId+'（'+h.reason+'）').join('、')}</p>}
       {data.awaitingConfirmation&&<p>交付 v{data.deliveryVersion} 待用户确认；PM 不会代为结束运行。</p>}
       {data.receipts?.length?<ReceiptLog items={data.receipts}/>:<p className="text-muted">暂未记录已生效的监督操作。</p>}

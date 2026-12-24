@@ -1,17 +1,13 @@
 import { shortcutModifier } from '../../lib/platform';
 import { taskRole } from '../../lib/meeting-team';
 import { taskCode } from '../../lib/task-code';
-import { GraphNodeControl, ImpactList, NodeControlFacts, useControlPreview } from './GraphNodeControl';
-import { reachable } from './canvas-draft';
+import { NodeControlFacts } from './GraphNodeControl';
 import { AgentReply, ReplyScope } from './AgentReply';
 import { NodeTimes, TaskBreakdown } from './TaskBreakdown';
 import {
   GitBranch,
-  Loader2,
-  Play,
   ScrollText,
   ShieldAlert,
-  Square,
   X,
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -23,8 +19,6 @@ import { NodeCallLog } from './NodeCallLog';
 import { deliveryReviewNodes } from './DeliveryReviewDesk';
 import {
   decideApproval,
-  runNode,
-  stopNode,
 } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import { lockPanelBackground, panelOwnsKey, restorePanelFocus, trapTabKey } from '../../lib/focus-trap';
@@ -32,7 +26,6 @@ import { formatDuration } from '../../lib/format';
 import { useIdentity } from '../../lib/identity-store';
 import { displayNodeStatus, nodeStatusMeta, nodeTypeMeta } from '../../lib/workflow-meta';
 import type {
-  NodeStatus,
   WorkflowNode,
   WorkflowRunDetail,
 } from '../../types/workflow';
@@ -47,7 +40,7 @@ import { observedActivity, runtimeHint } from './observed-activity';
 
 import { NodeTimeline } from './NodeTimeline';
 import { NodeSubDAG } from './NodeSubDAG';
-import { NodeRetryPreviewButton, NodeRetryReceiptHistory } from './NodeRetryPreview';
+import { NodeRetryReceiptHistory } from './NodeRetryPreview';
 /**
  * 节点详情大面板。
  *
@@ -143,7 +136,6 @@ function PanelSurface({
   const bodyRef = useRef<HTMLDivElement>(null);
   const scope = JSON.stringify([run.id,node.id]);
   const [section, setSection] = useState<{scope:string; key: NodeSection}>();
-  const [controlIntent,setControlIntent]=useState<{id:string;action:"reset_node"|"retry_node";seq:number}>();
   const activeSection = section?.scope === scope ? section.key : initialSection;
   const workbench = activeSection === 'delivery' && !params.getAll('demo').includes('1') ? nodeWorkbenchLink(run, node) : undefined;
   // 入场淡入用：首帧透明、下一帧补上，靠 CSS transition 完成，不起动画库
@@ -308,7 +300,7 @@ function PanelSurface({
         </nav>
         <div ref={bodyRef} className="flex-1 overflow-y-auto workspace-scroll min-h-0">
           <section aria-label="任务概览" hidden={activeSection !== 'overview'}>
-            <div className="px-5 pt-3 space-y-2"><NodeControlFacts node={node}/>{!run.supervisorEnabled && <GraphNodeControl key={node.id+String(controlIntent?.seq)} expanded={controlIntent?.id===node.id} initialAction={controlIntent?.id===node.id?controlIntent.action:undefined} run={run} node={node} onChanged={onRunChanged}/>}</div>
+            <div className="px-5 pt-3 space-y-2"><NodeControlFacts node={node}/></div>
           <div className="px-5 pt-3 pb-2 space-y-3">
             {queueWait && <div className="rounded-xl border border-line bg-subtle px-3 py-2 text-xs text-muted [overflow-wrap:anywhere]">
               {queueWait.reason === 'write' ? <>
@@ -388,7 +380,7 @@ function PanelSurface({
               </div>
             </details>
 
-            {!run.supervisorEnabled && <TaskDiscussion key={scope} run={run} node={node} onDiscuss={onDiscuss} />}
+            <TaskDiscussion key={scope} run={run} node={node} />
             <NodeSubDAG node={node} run={run} onSelectNode={onSelectNode} />
           </div>
           </section>
@@ -406,6 +398,7 @@ function PanelSurface({
               revision={JSON.stringify([node.attempts,node.status,node.finishedAt,node.publishedCommit])} historyOnly />
           </section>}
           {activeSection === 'execution' && <section aria-label="执行记录" className="space-y-3 px-5 py-3">
+            <NodeRetryReceiptHistory key={scope} runId={run.id} nodeId={node.id} />
             <NodeCallLog key={scope} runId={run.id} nodeId={node.id}
               revision={JSON.stringify([node.attempts,node.status,node.startedAt,node.finishedAt])}/>
             {nodeEvents.some((e) => e.type === 'review' || e.type === 'approval' || (!e.kind && e.message.includes('被退回重做'))) && <section className="rounded-lg border border-line p-3 text-xs">
@@ -433,14 +426,10 @@ function PanelSurface({
           </footer>
         ) : null}
 
-        <footer className="shrink-0 border-t border-line bg-surface z-10 px-5 py-2">
-          {run.supervisorEnabled && onDiscuss && <Button data-discuss-with-pm="" size="sm" variant="secondary" onClick={() => onDiscuss(node.id)}>与 PM 讨论此任务</Button>}
-          {(!run.supervisorEnabled || displayNodeStatus(node)==='running') && <NodeActions key={node.id} runId={run.id} nodeId={node.id} status={displayNodeStatus(node)} onScoped={run.graphVersion===undefined?undefined:action=>{setSection({scope,key:'overview'});setControlIntent(v=>({id:node.id,action,seq:(v?.seq??0)+1}));bodyRef.current?.scrollTo({top:0});}} onDone={onRunChanged} />}
-        </footer>
-        
-
-        {/* 节点级动作常驻在审批区之下：审批是此刻唯一阻塞运行的那件事，
-            视觉上先给它；这一行是通用控制，安静一点正好。 */}
+        {run.status !== 'completed' && onDiscuss && <footer className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface px-5 py-3">
+          <p className="text-xs text-muted">节点只读。编排器核对你的想法后，决定如何调整。</p>
+          <Button data-discuss-with-pm="" size="sm" onClick={() => onDiscuss(node.id)}>向编排器汇报想法</Button>
+        </footer>}
         
       </div>
     </div>
@@ -460,134 +449,20 @@ function MetaItem({ label, value }: { label: string; value: string }) {
   );
 }
 
-function TaskDiscussion({ run, node, onDiscuss }: {
-  run: WorkflowRunDetail; node: WorkflowNode; onDiscuss?: (id: string) => void;
+function TaskDiscussion({ run, node }: {
+  run: WorkflowRunDetail; node: WorkflowNode;
 }) {
   const role = taskRole(run.meetingTeam, node);
   const messages = (run.nodeConversations[node.id] ?? []).filter(m => m.role === "user" || m.role === "agent");
-  return <section aria-label="任务协作" className="space-y-2 rounded-lg border border-line p-3 text-xs">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <p className="text-muted">{role && <strong className="mr-2 text-ink" data-meeting-role-id={node.meetingRoleId}>{role} · {node.modelSlot ?? node.agent}</strong>}任务调整统一交给 PM。</p>
-      {onDiscuss && <Button data-discuss-with-pm="" size="sm" variant="secondary" onClick={() => onDiscuss(node.id)}>与 PM 讨论此任务</Button>}
-    </div>
+  if (!messages.length && !role) return null;
+  return <section aria-label="任务协作记录" className="space-y-2 rounded-lg border border-line p-3 text-xs">
+    {role && <p className="text-muted" data-meeting-role-id={node.meetingRoleId}>{role} · {node.modelSlot ?? node.agent}</p>}
     {messages.length > 0 && <details><summary className="cursor-pointer">历史留言 · 只读（{messages.length}）</summary>
       {messages.map(m => <div className="mt-2" key={m.id}><b>{m.role === "user" ? "你" : "节点回复"}：</b>
         {m.role === "user" ? <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</p> : <AgentReply text={m.text} />}
       </div>)}
     </details>}
   </section>;
-}
-
-type NodeAction = 'run' | 'stop';
-
-/**
- * 每个动作失败时的那一句解释。
- *
- * 都不弹窗：这里不是「出大事了」的位置，一次没生效只需要在按钮旁边说一句，
- * 用户看一眼再点一次就好。
- */
-const ACTION_FAILURES: Record<NodeAction, string> = {
-  run: '没有跑起来：该节点可能正在执行，或后端没有响应。',
-  stop: '未确认 CLI 退出。可能尚在排队、进程已退出或终止失败，请查看编排器回执。',
-};
-
-/**
- * 节点动作区：运行 / 停止 / 重置。
- *
- * 为什么会出现在一个大面板的底部：这三种动作的对象都是「这一个节点」，
- * 而为了重跑一个节点去新建一整个运行，代价是把前面的执行事实全丢掉。
- *
- * 三个刻意的取舍：
- * - 待审批的状态不给「运行此节点」：那一步该走审批区，两处入口通向同一件事
- *   只会让人怀疑哪个才算数。
- * - 运行中只给「停止」：此刻重置会被随后回来的 node.completed 抹掉，
- *   后端也会用 409 拒绝，前端就不该把它摆出来。
- * - 危险动作静止时只是一个灰色文字按钮，hover / focus 才露红——但它是真按钮、
- *   真的可聚焦，键盘用户不必先把鼠标移上去才能发现它。
- */
-function NodeActions({
-  runId,
-  nodeId,
-  status,
-  onScoped,
-  onDone,
-}: {
-  onScoped?:(action:'reset_node'|'retry_node')=>void;
-  runId: string;
-  nodeId: string;
-  /** 展示态：interrupted 由 interruptedAt 推出，不参与任何调度判断 */
-  status: NodeStatus;
-  onDone?: () => void;
-}) {
-  const [busy, setBusy] = useState<NodeAction | null>(null);
-  const [notice, setNotice] = useState('');
-  const [error, setError] = useState<string | null>(null);
-
-  const running = status === 'running';
-  const canRun =
-    status === 'pending' ||
-    status === 'ready' ||
-    status === 'interrupted' ||
-    status === 'retry';
-
-  async function dispatch(action: NodeAction) {
-    setNotice('');
-    setBusy(action);
-    setError(null);
-    const ok =
-      action === 'run'
-        ? await runNode(runId, nodeId)
-        : await stopNode(runId, nodeId);
-    setBusy(null);
-    if (!ok) {
-      // 后端没接上或拒绝了，都不谎报成功
-      setError(ACTION_FAILURES[action]);
-      return;
-    }
-    onDone?.();
-  }
-
-  return (
-    <div>
-      <div className="flex items-center gap-1.5">
-        {onScoped&&(status==='failed'||status==='completed')&&<Button variant="secondary" size="sm" onClick={()=>onScoped(status==='failed'?'retry_node':'reset_node')}>{status==='failed'?'重新执行…':'重置此节点…'}</Button>}
-        {!onScoped&&status === 'failed' && <NodeRetryPreviewButton runId={runId} nodeId={nodeId} onDone={onDone} disabled={busy !== null} />}
-        <NodeRetryReceiptHistory runId={runId} nodeId={nodeId} />
-        {canRun ? (
-          <Button
-            size="sm"
-            onClick={() => void dispatch('run')}
-            disabled={busy !== null}
-          >
-            <Play className="h-3 w-3" strokeWidth={1.8} />
-            {busy === 'run' ? '运行中…' : '运行此节点'}
-          </Button>
-        ) : null}
-
-        {running ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => void dispatch('stop')}
-            disabled={busy !== null}
-            className="text-passive hover:bg-danger-soft hover:text-danger focus-visible:ring-danger/40"
-          >
-            <Square className="h-3 w-3" strokeWidth={1.8} />
-            {busy === 'stop' ? '停止中…' : '停止此节点'}
-          </Button>
-        ) : null}
-
-        {!onScoped&&status==='completed'&&<span className="text-xs text-warning">旧的级联重置（先查看影响）</span>}
-        {!onScoped&&status === 'completed' && <NodeRetryPreviewButton key={JSON.stringify([runId,nodeId])}
-          reset notify={setNotice} runId={runId} nodeId={nodeId} onDone={onDone} disabled={busy !== null} />}
-      </div>
-
-      {notice && <p className="mt-1 text-xs text-muted" role="status">{notice}</p>}
-      {error ? (
-        <p className="mt-1 text-[10px] leading-4 text-danger">{error}</p>
-      ) : null}
-    </div>
-  );
 }
 
 /** 审批人。身份来自 zustand + localStorage，不再写死某个小组名。 */
@@ -601,13 +476,6 @@ function ApprovalActions({
   onDone?: () => void;
 }) {
   const runId=run.id;
-  const [rejecting,setRejecting]=useState(!!approval?.reworkOnly);
-  const [targets,setTargets]=useState<string[]>([]);
-  const [scope,setScope]=useState<'self'|'downstream'>('self');
-  const [reReview,setReReview]=useState(true);
-  const eligible=run.nodes.filter(n=>n.type==='implement'&&reachable(run.nodes,n.id).includes(node.id));
-  const [previewEpoch,bumpPreview]=useState(0);
-  const preview=useControlPreview(run,targets,scope,rejecting,previewEpoch,{approvalNodeId:node.id,requestReReview:reReview});
   const [shown, setShown] = useState(approval);
   const [expired, setExpired] = useState(false);
   const locked = !shown || shown.id !== approval?.id || expired;
@@ -622,12 +490,11 @@ function ApprovalActions({
 
   async function submit(decision: 'approve' | 'reject' | 'handoff') {
     if (locked || !shown || busy || decision==='approve'&&shown.reworkOnly) return;
-    if(decision==='reject'&&(!rejecting||!reason.trim()||!targets.length||!preview?.data||preview.data.runningNodeIds.length||run.graphVersion===undefined))return;
+    if (decision === 'reject' && !reason.trim()) return;
     setBusy(decision);
     setError(null);
     const result = await decideApproval(runId, node.id, {
       expectedApprovalId: shown.id, decision,
-      ...(decision==='reject'?{targetNodeIds:targets,scope,requestReReview:reReview,previewToken:preview?.data?.previewToken,expectedGraphVersion:run.graphVersion}:{}),
       actor,
       reason: reason.trim() || undefined,
       handoffTo: decision === 'handoff' ? handoffTo.trim() : undefined,
@@ -636,7 +503,7 @@ function ApprovalActions({
     if (!result.ok) {
       // 后端没接上时不谎报成功
       if(result.stale){setExpired(true);notify(result.message);onDone?.();}
-      else {setError(result.message);bumpPreview(v=>v+1);onDone?.();}
+      else {setError(result.message);onDone?.();}
       return;
     }
     notify('');
@@ -649,7 +516,7 @@ function ApprovalActions({
     <div className="px-5 py-3">
       <div data-approval-request={shown?.id ?? ''} className="rounded-lg border border-warning/20 bg-warning-soft/70 p-3">
         {locked && <p role="status" className="mb-2 text-xs text-warning">审批单已变化或暂不可用，不能提交旧决定。
-          {approval && approval.id!==shown?.id && <Button size="sm" variant="secondary" onClick={()=>{setShown(approval);setRejecting(!!approval.reworkOnly);setTargets([]);setScope('self');setExpired(false);setReason('');setHandoffTo('');setError(null);notify('');}}>查看新审批单</Button>}
+          {approval && approval.id!==shown?.id && <Button size="sm" variant="secondary" onClick={()=>{setShown(approval);setExpired(false);setReason('');setHandoffTo('');setError(null);notify('');}}>查看新审批单</Button>}
         </p>}
         {shown && <p className="mb-2 break-words text-xs text-muted">本轮请求：{new Date(shown.requestedAt).toLocaleString()} · <code title={shown.id}>{shown.id.slice(-8)}</code>
           {shown.handedOffTo && <> · 转交给 {shown.handedOffTo}</>}
@@ -657,10 +524,10 @@ function ApprovalActions({
         </p>}
         <div className="flex items-center gap-2 text-[11px] font-medium text-warning">
           <ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.8} />
-          {shown?.reworkOnly?'需要选择具体返工节点，不能批准跳过审查':'等待人工审批'}
+          {shown?.reworkOnly?'需要重新审查；不能批准跳过':'等待人工审批'}
         </div>
         <p className="mt-1.5 text-[10px] leading-4 text-muted">
-          批准后推进下游。驳回时先选择返工节点和范围；未选中的任务不会整轮重跑。转交后由接收人继续审批。
+          批准后推进下游。驳回会阻止本次通过，并把原因交给编排器决定如何返工。转交不会改变任务。
         </p>
 
         {/* 面板够宽，审批人和理由并排放，省一行高度留给时间线 */}
@@ -695,15 +562,6 @@ function ApprovalActions({
           />
         </label>
 
-        {rejecting&&<fieldset className="mt-2 max-h-[24vh] space-y-2 overflow-auto rounded border border-line p-2 text-xs" disabled={!!busy||locked}>
-          <legend>驳回与定向返工</legend>
-          {eligible.map(n=><label key={n.id} className="mr-3 inline-flex items-center gap-1"><input type="checkbox" checked={targets.includes(n.id)} onChange={e=>setTargets(t=>e.target.checked?[...t,n.id]:t.filter(id=>id!==n.id))}/>{n.title}</label>)}
-          {!eligible.length&&<p>没有可选的上游实现节点，不能执行定向返工。</p>}
-          <label className="block">返工范围 <select className="rounded border border-line bg-surface p-1" value={scope} onChange={e=>setScope(e.target.value as 'self'|'downstream')}><option value="self">仅选中的节点</option><option value="downstream">选中节点及其下游</option></select></label>
-          <label className="block"><input type="checkbox" checked={reReview} onChange={e=>setReReview(e.target.checked)}/> 返工后请求复审（必要审查和过期审批不可跳过）</label>
-          {preview?.data?<ImpactList run={run} preview={preview.data}/>:<p role="status">{preview?.error??(targets.length?'读取影响预览…':'先选定返工目标。')}</p>}
-          <Button size="sm" onClick={()=>void submit('reject')} disabled={!reason.trim()||!targets.length||!preview?.data||!!preview.data.runningNodeIds.length}>确认驳回并返工</Button>
-        </fieldset>}
         <div className="mt-2 flex items-center gap-1.5">
           <Button
             size="sm"
@@ -715,8 +573,8 @@ function ApprovalActions({
           <Button
             size="sm"
             variant="secondary"
-            onClick={() => setRejecting(v=>!v)}
-            disabled={locked || busy !== null}
+            onClick={() => void submit('reject')}
+            disabled={locked || busy !== null || !reason.trim()}
           >
             驳回
           </Button>

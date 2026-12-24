@@ -7,6 +7,7 @@ import { listProviderModels, ModelProviders, ProviderError, providerInput, testP
 import { ownedPath } from './project-files.js';
 import { listCliModels } from './cli-models.js';
 import { listAcpModels } from './runners/acp.js';
+import { NativeNodeRequired } from './probe.js';
 import { listPiModels } from './runners/pi.js';
 import { listCodexModels } from './runners/codex.js';
 import { listClaudeModels } from './runners/claude-sdk.js';
@@ -26,6 +27,7 @@ export function registerModelRoutes(app: FastifyInstance, providers: ModelProvid
       return await action();
     } catch (error) {
       if (error instanceof ProviderError) return reply.code(error.status).send({ message: error.message, diagnostic: error.diagnostic });
+      if (error instanceof NativeNodeRequired) return reply.code(422).send({ message: error.message });
       return reply.code(502).send({ message: '暂时无法读取模型接口，请检查客户端登录、版本或网络。也可以填写模型 ID。' });
     }
   }
@@ -92,12 +94,13 @@ export function registerModelRoutes(app: FastifyInstance, providers: ModelProvid
   }));
   async function getDirectory(agent: AgentProfile, requestedRoot?: string, refresh = false, requestedModel?: string) {
       let workspace: string | undefined;
-      if (agent.cliModelCatalog==='opencode' && requestedRoot!==undefined && !isAbsolute(requestedRoot))
-        throw new ProviderError('OpenCode 工作区必须是可验证的绝对目录。',409);
-      if ((agent.cliModelCatalog === 'opencode' || agent.id === 'dsh-acp') && requestedRoot && isAbsolute(requestedRoot)) {
+      const workspaceClient = agent.cliModelCatalog === 'opencode' ? 'OpenCode' : agent.id === 'dsh-acp' ? 'DeepSeek' : undefined;
+      if (workspaceClient && requestedRoot !== undefined) {
+        if (!isAbsolute(requestedRoot)) throw new ProviderError(workspaceClient + ' 工作区必须是可验证的绝对目录。', 409);
         const actual = await realpath(requestedRoot).catch(() => undefined);
-        if (actual && (await stat(actual).catch(() => undefined))?.isDirectory()) workspace = actual;
-        else if(agent.cliModelCatalog==='opencode')throw new ProviderError('无法核实 OpenCode 工作区；不会读取其他目录的授权。',409);
+        if (!actual || !(await stat(actual).catch(() => undefined))?.isDirectory())
+          throw new ProviderError('无法核实 ' + workspaceClient + ' 工作区；不会读取其他目录的授权。', 409);
+        workspace = actual;
       }
       const selected = agent.cliModelCatalog === 'opencode' || agent.transport === 'acp' || agent.transport === 'pi-rpc' || agent.cliModelCatalog === 'codebuddy' ||
         agent.transport === 'claude-sdk' ? requestedModel?.slice(0, 512) : undefined;

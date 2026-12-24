@@ -306,6 +306,7 @@ export interface WorkflowRunDetail extends WorkflowRunSummary {
  * `AgentEventKind`）：后端加字段时这里只是少一个标记，不会让整页编译不过。
  */
 export interface ConversationEntry {
+  feedbackNodeId?: string;
   journalOrder?: number;
   id: string;
   at: string;

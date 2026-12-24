@@ -126,7 +126,9 @@ export function validateNodeControl(run:RunFacts,cmd:NodeControlCommand,actor:Su
   if([...p.reset,...p.revalidate].some(id=>archivedSupervisorNode(run,id)))return '影响范围包含已归档的交付。';
   if(actor==='pm' && [...p.reset,...p.revalidate].some(id=>{
     const v=run.nodes[id]!;
-    return !!v.mergeReceipt || v.type==='approval' && hasOutcome(v);
+    // A real human rejection authorizes revisiting its inputs, never fabricating approval.
+    return !!v.mergeReceipt || v.type==='approval' && hasOutcome(v) &&
+      !(v.pmReworkRequestedAt && v.failureReason && (cmd.kind==='reset_node'||cmd.kind==='retry_node'));
   })) return '涉及已开始的人工审批或发布，请由用户确认。';
   if(p.active.length)return '请先停止正在执行的节点：'+p.active.join('、');
 }
@@ -134,7 +136,7 @@ function clearOutcome(n:NodeFacts,at:string,reason:string,roots:string[],retry:b
   return {...n,startedAt:undefined,finishedAt:undefined,completion:undefined,verdict:undefined,failureReason:undefined,
     interruptedAt:undefined,escalated:undefined,handoff:undefined,dispatch:undefined,verification:undefined,artifactBytes:undefined,
     artifactFiles:undefined,delivery:undefined,publishedCommit:undefined,publication:undefined,verifiedInputs:undefined,
-    recovery:undefined,mergeReceipt:undefined,mergedBranch:undefined,controlEpoch:(n.controlEpoch??0)+1,
+    pmReworkRequestedAt:undefined,recovery:undefined,mergeReceipt:undefined,mergedBranch:undefined,controlEpoch:(n.controlEpoch??0)+1,
     attempts:n.attempts+Number(retry),evidenceStale:{nodeIds:roots,at,reason}};
 }
 /** Resets change which facts are current. Original artifacts, verdicts and

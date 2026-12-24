@@ -1,5 +1,5 @@
 import { ArchiveIntegrityPanel } from './ArchiveIntegrityPanel';
-import { ModelAssignmentPreview, GrantedRetry } from './ModelAssignmentPreview';
+import { ModelAssignmentPreview } from './ModelAssignmentPreview';
 import { grantMismatch } from '../../lib/model-grants';
 import { SnakeArchiveReleasePanel } from './SnakeArchiveReleasePanel';
 import { WorkspacePreviewPanel } from './WorkspacePreviewPanel';
@@ -12,15 +12,13 @@ import { meetingRoleMismatch, taskRole } from '../../lib/meeting-team';
 import { MeetingDecisionTrace } from './MeetingDecisionTrace';
 import { AcceptanceComparison } from './AcceptanceComparison';
 import { analyzePlan } from './plan-analysis';
-import { ArrowDown, BookOpen, Check, ChevronDown, Circle, CircleAlert, Copy, Download, Folder, Layers3, Loader2, MessageSquare, Pencil, RotateCw, Search } from 'lucide-react';
+import { ArrowDown, BookOpen, Check, ChevronDown, Circle, CircleAlert, Copy, Download, Folder, Layers3, Loader2, MessageSquare, Search } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { checkLabels } from './AcceptanceCaseEditor';
 import { DispatchQueue } from './DispatchQueue';
 import { PlanPreflight } from './PlanPreflight';
-import { confirmPlanDraft, fetchAgents, fetchBlackboard, fetchPlanDraft, retryPlanReview } from '../../lib/api';
+import { confirmPlanDraft, fetchBlackboard, fetchPlanDraft } from '../../lib/api';
 import { cn } from '../../lib/cn';
-import { AgentModelField, canSelectModel, modelLabel } from '../agents/AgentModelField';
-import { RoundedSelect } from '../ui/RoundedSelect';
 import { formatClock, formatDateTime } from '../../lib/format';
 import { useApiResource, useLiveRefresh } from '../../lib/use-api';
 import { displayNodeStatus, nodeStatusMeta, nodeTypeMeta } from '../../lib/workflow-meta';
@@ -28,7 +26,6 @@ import type { PlanDraftView } from '../../types/operations';
 import type { NodeType, SavedTaskFiles, TaskDeliverable, WorkflowNode, WorkflowRunDetail } from '../../types/workflow';
 import { Button, buttonStyles } from '../ui/Button';
 import { MarkdownDocument } from '../ui/MarkdownDocument';
-import { PlanDraftEditor } from './PlanDraftEditor';
 import { filterTaskLayers } from './task-search';
 import { NodeTimes, TaskBreakdown } from './TaskBreakdown';
 
@@ -105,13 +102,14 @@ function PlanFiles({ runId, draft, directory, archive }: { runId: string; draft?
 }
 
 function TaskPlan({
-  runId, tasks, team, liveNodes, onDetails, directories, focusRequest, live = false,
+  runId, tasks, team, liveNodes, onDetails, onFeedback, directories, focusRequest, live = false,
 }: {
   runId: string; tasks: PlanTask[]; team?: WorkflowRunDetail['meetingTeam'];
   liveNodes?: WorkflowNode[];
   live?: boolean;
   directories?: Record<string, {task?: string; recovery?: string}>;
   onDetails?: (id: string) => void;
+  onFeedback?: (task: PlanTask) => void;
   focusRequest?: {id:string};
 }) {
   const plan = useMemo(() => analyzePlan(team?.length ? tasks.map(task => ({ ...task, roleName: taskRole(team, task) })) : tasks), [tasks, team]);
@@ -218,6 +216,7 @@ function TaskPlan({
                 {live && node?.type === 'implement' && node.status === 'completed' && node.publishedCommit &&
                   (!node.delivery || node.delivery.files.some(f => f.path === 'index.html' && f.bytes > 0)) &&
                   <WorkspacePreviewPanel runId={runId} nodeId={task.id} commit={node.publishedCommit} revision={node.delivery?.revision} />}
+                {onFeedback && <Button size="sm" variant="secondary" onClick={() => onFeedback(task)}>向编排器汇报想法</Button>}
                 {onDetails && <Button size="sm" variant="secondary" onClick={() => onDetails(task.id)}>打开节点记录</Button>}
               </div>}
             </article>;
@@ -239,21 +238,19 @@ function FrozenCases({cases}:{cases?:WorkflowRunDetail['acceptanceCases']}){
       </details>;
 }
 
+export type DraftFeedbackTopic = {id:string;title:string;revision:string};
+
 export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onCommit, acceptanceCases, meetingSource, supervised }: {
   supervised?: boolean;
   meetingSource?: boolean;
-  acceptanceCases?:WorkflowRunDetail['acceptanceCases']; runId: string; revision: string; at: string; paused: boolean; onDiscuss: () => void; onCommit: () => void;
+  acceptanceCases?:WorkflowRunDetail['acceptanceCases']; runId: string; revision: string; at: string; paused: boolean; onDiscuss: (topic?:DraftFeedbackTopic) => void; onCommit: () => void;
 }) {
   const { data, loading, reload } = useApiResource(() => fetchPlanDraft(runId), null);
   const { data: board } = useApiResource(() => fetchBlackboard(runId), null);
   const [busy, setBusy] = useState(false);
-  const [retryOpen, setRetryOpen] = useState(false);
-  const [retrying, setRetrying] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const plan = data?.revision === revision ? data : null;
-  const checking = retrying || Boolean(plan?.retrying);
+  const checking = Boolean(plan?.retrying);
   useLiveRefresh(true, reload, { runId, refreshIntervalMs: 250,
     accepts: ({ raw }) => !raw?.type || raw.type === 'plan.checking' || raw.type === 'plan.drafted' || raw.type === 'run.paused' });
   const openIssues = plan?.verification.findings.filter((finding) => finding.severity === 'required').length ?? 0;
@@ -261,21 +258,6 @@ export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onComm
   const blockers=invalidRoles || Boolean(plan?.preflight?.issues.some(issue=>issue.severity==='block')) ||
     Boolean(plan && grantMismatch(plan.modelGrants, plan.dag.nodes));
   const [focusRequest,setFocusRequest]=useState<{id:string}>();
-
-  async function retry(agentId: string, model?: string, modelSlot?: string) {
-    if (!plan || busy || checking || paused || editing) return;
-    setRetrying(true);
-    setError('');
-    try {
-      await retryPlanReview(runId, revision, agentId, model, modelSlot);
-      setRetryOpen(false);
-      reload();
-      onCommit();
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '核对请求未完成。');
-      reload();
-    } finally { setRetrying(false); }
-  }
 
   async function approve() {
     setBusy(true);
@@ -295,14 +277,12 @@ export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onComm
             <p className="mt-1 text-[11px] text-muted">生成于 <time dateTime={at}>{formatDateTime(at)} · {formatClock(at)}</time>{plan && ' · ' + plan.attempts + ' 次生成尝试'}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" disabled={!plan || busy || checking || paused || editing} onClick={() => setEditing(true)}><Pencil className="size-3.5" />{supervised ? '检查或编辑画布' : '临时编辑'}</Button>
-            <Button variant="secondary" size="sm" disabled={saving || checking} onClick={onDiscuss}><MessageSquare className="size-3.5" />补充或要求重拆</Button>
-            <Button size="sm" disabled={!plan || busy || checking || paused || editing || blockers} onClick={() => void approve()}>{blockers ? '需修正阻断项' : busy ? '正在提交…' : openIssues ? (supervised ? '带待核项确认并开工' : '带待核项确认并派发') : (plan?.verification.status === 'unavailable' || plan?.verification.status === 'partial') ? (supervised ? '人工核对后开工' : '人工核对后确认并派发') : supervised ? '确认草案并开工' : '确认草案并派发'}</Button>
+            <Button variant="secondary" size="sm" disabled={checking || busy || paused} onClick={() => onDiscuss()}><MessageSquare className="size-3.5" />向编排器反馈草案</Button>
+            <Button size="sm" disabled={!plan || busy || checking || paused || blockers} onClick={() => void approve()}>{blockers ? '需修正阻断项' : busy ? '正在提交…' : openIssues ? (supervised ? '带待核项确认并开工' : '带待核项确认并派发') : (plan?.verification.status === 'unavailable' || plan?.verification.status === 'partial') ? (supervised ? '人工核对后开工' : '人工核对后确认并派发') : supervised ? '确认草案并开工' : '确认草案并派发'}</Button>
           </div>
         </div>
         {(error || paused) && <p role="status" className={cn('text-xs', error ? 'text-danger' : 'text-muted')}>{error || '运行已暂停，继续后可以确认草案。'}</p>}
         {plan ? <>
-          {!editing && <>
             <MeetingTeam team={plan.meetingTeam} tasks={plan.dag.nodes} onNode={id => setFocusRequest({ id })} />
             {invalidRoles && <p role="alert" className="text-xs text-danger">任务与会议角色不匹配，请让 PM 重新拆解。</p>}
             {plan.modelGrants && <ModelAssignmentPreview grants={plan.modelGrants} tasks={plan.dag.nodes}
@@ -310,59 +290,18 @@ export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onComm
             <PlanPreflight plan={plan} onNode={id => setFocusRequest({ id })} />
             {plan.preflight?.firstDispatch && <DispatchQueue draft preview={plan.preflight.firstDispatch}
               tasks={plan.dag.nodes} onNode={id => setFocusRequest({ id })} />}
-          </>}
           {meetingSource && <MeetingDecisionTrace key={runId} runId={runId} knownSource surface="plan" />}
           <FrozenCases cases={acceptanceCases} />
           <PlanFiles runId={runId} draft directory={board?.directory} />
           <Verification verification={plan.verification} tasks={plan.dag.nodes} />
-          {plan.verification.status === 'unavailable' &&
-            <section className="space-y-3 rounded-xl border border-line bg-surface p-3.5" aria-label="恢复草案核对">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-medium text-ink">{plan.dag.nodes.length} 项草案已保存 · {checking ? '正在重新核对' : '待确认'}</p>
-                <Button variant="secondary" size="sm" disabled={busy || editing || paused || checking}
-                  aria-expanded={retryOpen} onClick={() => setRetryOpen(open => !open)}>
-                  {checking ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCw className="size-3.5" />}
-                  {checking ? '核对中…' : retryOpen ? '收起选项' : '重试核对'}
-                </Button>
-              </div>
-              {retryOpen && (plan.modelGrants
-                ? <GrantedRetry key={plan.revision} grants={plan.modelGrants} disabled={checking || paused || editing || busy} onRetry={retry} />
-                : <PlanCheckRetry plan={plan} disabled={checking || paused || editing || busy} onRetry={retry} />)}
-            </section>}
-          {editing ? <PlanDraftEditor key={plan.revision} runId={runId} plan={plan}
-            onCancel={() => setEditing(false)} onSaving={setSaving} onSaved={() => { setEditing(false); onCommit(); reload(); }} />
-            : <TaskPlan team={plan.meetingTeam} runId={runId} tasks={plan.dag.nodes} focusRequest={focusRequest} />}
+          {plan.verification.status === 'unavailable' && <p role="status" className="rounded-lg border border-line p-3 text-xs text-warning">
+            交叉核对未完成。可将疑问反馈给编排器，或在亲自核验后确认开工。
+          </p>}
+          <TaskPlan team={plan.meetingTeam} runId={runId} tasks={plan.dag.nodes} focusRequest={focusRequest} onFeedback={task => onDiscuss({id:task.id,title:task.title,revision})} />
         </> : <div className="py-6 text-xs text-muted">{loading ? '正在读取草案…' : <Button size="sm" variant="secondary" onClick={reload}>重读草案</Button>}</div>}
       </div>
     </div>
   </section>;
-}
-
-function PlanCheckRetry({ plan, disabled, onRetry }: {
-  plan: PlanDraftView; disabled: boolean; onRetry: (agentId: string, model?: string) => Promise<void>;
-}) {
-  const { data, loading } = useApiResource(fetchAgents, null);
-  const agents = (data ?? []).filter(agent => agent.enabled && agent.availability !== 'missing');
-  const [selected, setSelected] = useState(plan.verification.agentId);
-  const [model, setModel] = useState(plan.verification.model ?? '');
-  const agent = agents.find(entry => entry.id === selected);
-  return <form className="space-y-2" onSubmit={event => {
-    event.preventDefault();
-    if (!disabled && agent) void onRetry(agent.id, canSelectModel(agent) && model ? model : undefined);
-  }}>
-    <p className="text-xs text-muted">只核对这份草案，不重新拆解。核对完成后仍由你确认是否派发。</p>
-    {plan.verification.model && <p className="text-xs text-muted">上次模型：{modelLabel(plan.verification.model)}</p>}
-    <div className="grid gap-2 sm:grid-cols-2">
-      <RoundedSelect aria-label="核对 Agent" disabled={disabled || loading} value={agent?.id ?? ''}
-        onChange={event => { setSelected(event.target.value); setModel(''); }}>
-        <option value="">{loading ? '正在读取 Agent…' : agents.length ? '选择核对 Agent' : '没有可用的 Agent'}</option>
-        {agents.map(entry => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
-      </RoundedSelect>
-      {canSelectModel(agent) && <AgentModelField label="核对模型" agent={agent} value={model} onChange={setModel}
-        workspaceRoot={plan.workspaceRoot} disabled={disabled} />}
-    </div>
-    <Button size="sm" type="submit" disabled={disabled || !agent}>开始核对</Button>
-  </form>;
 }
 
 function Verification({ verification, tasks }: { verification: PlanDraftView['verification']; tasks: PlanTask[] }) {

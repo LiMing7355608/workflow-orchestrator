@@ -11,6 +11,7 @@ import './workflow-chat.css';
 import { sendOrchestratorMessage, stopRun, resumeRun } from '../../lib/api';
 import { SupervisorAudit } from './SupervisorAudit';
 import { RunCompletionActions } from './VersionIteration';
+import type { DraftFeedbackTopic } from './PlanReviewPanel';
 import { PmTimeline } from './PmTimeline';
 import { OrchestratorActivityBar } from './OrchestratorActivity';
 import { ReplyScope } from './AgentReply';
@@ -55,6 +56,7 @@ export interface OrchestratorPanelProps {
   open: boolean;
   focusCall?: AgentInterval | null;
   topicNodeId?: string;
+  draftTopic?: DraftFeedbackTopic;
   onClose: () => void;
   /**
    * 消息落库后重读运行详情。
@@ -69,7 +71,7 @@ export function OrchestratorPanel({
   run,
   open,
   focusCall,
-  topicNodeId,
+  topicNodeId, draftTopic,
   onClose,
   onRunChanged,
 }: OrchestratorPanelProps) {
@@ -79,7 +81,7 @@ export function OrchestratorPanel({
   // createPortal 在渲染期调用：面板由页面深处的按钮触发，父级链上到处是
   // `overflow-hidden`（画布、右栏、页面根容器），留在原地一定会被裁掉。
   return createPortal(
-    <ReplyScope run={run}><PanelSurface key={focusCall?.id ?? topicNodeId ?? 'control'} run={run} focusCall={focusCall} topicNodeId={topicNodeId}
+    <ReplyScope run={run}><PanelSurface key={focusCall?.id ?? JSON.stringify([topicNodeId, draftTopic?.id, draftTopic?.revision])} run={run} focusCall={focusCall} topicNodeId={topicNodeId} draftTopic={draftTopic}
       onClose={onClose} onRunChanged={onRunChanged} /></ReplyScope>,
     document.body,
   );
@@ -151,13 +153,14 @@ function stageBanner(run: WorkflowRunDetail): { title: string; detail: string } 
 export function PanelSurface({
   run,
   focusCall,
-  topicNodeId,
+  topicNodeId, draftTopic,
   onClose,
   onRunChanged,
 }: {
   run: WorkflowRunDetail;
   focusCall?: AgentInterval | null;
   topicNodeId?: string;
+  draftTopic?: DraftFeedbackTopic;
   onClose: () => void;
   onRunChanged: () => void;
 }) {
@@ -172,8 +175,15 @@ export function PanelSurface({
   const coordinator=run.coordinator?{id:run.coordinator.agentId,label:run.coordinator.agentLabel,logo:run.coordinator.agentLogo,model:run.coordinator.model}:undefined;
   const meetingIds = run.sourceMeetingIds?.length ? run.sourceMeetingIds : run.sourceMeetingId ? [run.sourceMeetingId] : [];
   const [draft, setDraft] = useState('');
-  const [reference, setReference] = useState(topicNodeId);
-  const task = reference ? run.nodes.find(node => node.id === reference) : undefined;
+  // Pin the revision visible when the composer was opened. A delayed request must never
+  // target a replacement graph/draft that happens to reuse the same node ID.
+  const [reference, setReference] = useState(()=>draftTopic ? {id:draftTopic.id, draft:draftTopic}
+    : topicNodeId ? {id:topicNodeId, graph:run.graphVersion} : undefined);
+  const targetId = reference?.id;
+  const draftReference = reference?.draft;
+  const task = draftReference
+    ? (run.planDraft?.revision === draftReference.revision && !run.nodes.length ? draftReference : undefined)
+    : reference && reference.graph === run.graphVersion ? run.nodes.find(node => node.id === targetId) : undefined;
   const sendLock = useRef(false);
   const [pending, setPending] = useState(false);
   const [changing, setChanging] = useState(false);
@@ -303,7 +313,7 @@ export function PanelSurface({
   };
 
   const send = async (): Promise<void> => {
-    const text = task ? '关于任务「' + task.id + '」：' + draft.trim() : draft.trim();
+    const text = draft.trim();
     if (closed || paused || !draft.trim() || sendLock.current || view !== 'control' || (reference && !task)) {
       return;
     }
@@ -315,7 +325,10 @@ export function PanelSurface({
     setEcho({text,previousIds});
     setDraft('');
 
-    const result = await sendOrchestratorMessage(run.id, { text });
+    const result = await sendOrchestratorMessage(run.id, {
+      text, ...(task && {nodeId:task.id, ...(draftReference ? {draftRevision:draftReference.revision}
+        : reference?.graph !== undefined ? {expectedGraphVersion:reference.graph} : {})}),
+    });
     sendLock.current = false;
     setPending(false);
 
@@ -481,11 +494,11 @@ export function PanelSurface({
             <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.8} />
             <span>运行已暂停，先继续运行再修改。</span>
           </p>}
-          {reference && <div className="mb-2 flex items-center gap-1.5 text-xs" data-pm-task={reference}>
-            <span className="truncate font-medium text-accent" title={task?.title}>{task ? "关联任务 · " + task.title : "关联任务已变化，移除后再发送。"}</span>
+          {reference && <div className="mb-2 flex items-center gap-1.5 text-xs" data-pm-task={targetId}>
+            <span className="truncate font-medium text-accent" title={task?.title}>{task ? (draftReference ? "草案任务 · " : "关联任务 · ") + task.title : "关联任务已变化，移除后再发送。"}</span>
             <button type="button" disabled={pending} aria-label="移除关联任务" className="rounded p-1 hover:bg-subtle" onClick={() => setReference(undefined)}><X className="size-3.5" /></button>
           </div>}
-          {task && run.supervisorEnabled && !closed && !paused && <p className="mb-2 text-xs text-muted">快捷指令可直接发送「停止」「重试」「暂缓」「解除暂缓」或「转告：具体要求」。其他内容由 PM 分析。</p>}
+          {task && !closed && !paused && <p className="mb-2 text-xs text-muted">想法只发给编排器，不会直接发给执行或审查 Agent。实际调整请查看编排器回执。</p>}
           {!following && !inspectingCall && <ChatFollow scroll={scrollerRef} resume={resumeFollowing} />}
           {closed ? <div className="pm-closed-footer"><p>本轮已结束，对话记录只读。新需求从本轮交付开始，不会改动原运行。</p>
             <RunCompletionActions key={run.id} run={run} entryOnly/></div> : <>

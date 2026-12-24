@@ -87,7 +87,7 @@ import { nativeDeadline } from './native-stream.js';
 
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { acpCommand, safeToolCallId, safeToolName, toolEvidence, type AgentProfile } from '@orchestrator/core';
-import type { ModelDirectory } from '../model-providers.js';
+import { ProviderError, type ModelDirectory } from '../model-providers.js';
 import { reasoningOptions } from '../reasoning.js';
 import { mcodeConfirmedConfig, mcodeSessionModels, selectMcodeModel, type McodeCatalog } from './mcode-models.js';
 import { Readable, Writable } from 'node:stream';
@@ -1441,7 +1441,8 @@ export async function listAcpModels(profile: AgentProfile, cwd: string, selected
       : [{ id: item.value, name: item.name }]) : legacy?.entries ?? [];
     const defaultModel = option?.type === 'select' ? option.currentValue : legacy?.current;
     const wanted = selectedModel ?? defaultModel;
-    const selection = profile.id === 'mcode' ? models.find(item => item.id === wanted)
+    const strictDirectory = profile.id === 'mcode' || profile.id === 'dsh-acp';
+    const selection = strictDirectory ? models.find(item => item.id === wanted)
       : wanted ? matchAcpModel(models.map(item => ({ ...item, value: item.id })), wanted, defaultModel ?? '') : undefined;
     const selected = models.find(({ id }) => id === selection?.id);
     if (selected) {
@@ -1452,9 +1453,9 @@ export async function listAcpModels(profile: AgentProfile, cwd: string, selected
         configuration = (await agent.request(methods.agent.session.setConfigOption, {
           sessionId: opened.sessionId, configId: option.id, value: selected.id,
         })).configOptions;
-        if (profile.id === 'mcode' && !configuration?.some(item =>
+        if (strictDirectory && !configuration?.some(item =>
           item.id === option.id && item.type === 'select' && item.currentValue === selected.id)) {
-          throw new Error('MiniMax Code 未确认切换后的模型目录，未采用其思考档位。');
+          throw new ProviderError((profile.id === 'dsh-acp' ? 'DeepSeek' : 'MiniMax Code') + ' 未确认切换后的模型目录，未采用其思考档位。', 409);
         }
       }
       const effort = configuration?.find((item) => item.category === 'thought_level');
@@ -1464,7 +1465,8 @@ export async function listAcpModels(profile: AgentProfile, cwd: string, selected
     return {
       models, defaultModel, selectedModel: selected?.id,
       source: 'ACP 会话配置', checkedAt: new Date().toISOString(),
-      message: models.length ? undefined : '客户端没有发布可选模型。可以沿用客户端默认配置。',
+      message: !models.length ? '客户端没有发布可选模型。可以沿用客户端默认配置。'
+        : profile.id === 'dsh-acp' && selectedModel && !selected ? '没有完全匹配的本机模型 ID，请从当前目录重新选择。' : undefined,
     };
   } finally {
     signal.removeEventListener('abort', stop);

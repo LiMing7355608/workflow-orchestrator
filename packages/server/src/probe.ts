@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, readFile, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { AgentAvailability, AgentProfile } from '@orchestrator/core';
 import { silentLog, type LogSink } from './log.js';
@@ -91,6 +91,54 @@ export async function npmEntry(path: string): Promise<string | undefined> {
   if ((await stat(entry).catch(() => undefined))?.isFile()) return entry;
 }
 
+export class NativeNodeRequired extends Error {
+  constructor() {
+    super('已找到 npm 客户端，但桌面后端找不到可用的系统 Node.js。请确认终端 node --version 可用，把 node.exe 所在目录加入 PATH，完全退出并重启工作台后重试。');
+  }
+}
+
+interface ShimHost {
+  executable: string;
+  electron: boolean;
+  directories: readonly (string | undefined)[];
+}
+
+async function isNativeNode(executable: string): Promise<boolean> {
+  if (!(await stat(executable).catch(() => undefined))?.isFile()) return false;
+  try {
+    const { stdout } = await execFileAsync(executable, ['-p', 'process.release.name === "node" && !process.versions.electron'], {
+      timeout: PROBE_TIMEOUT_MS, windowsHide: true, maxBuffer: 4096,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+    });
+    return stdout.trim() === 'true';
+  } catch { return false; }
+}
+
+// The desktop backend is Electron in Node mode. Passing its process.execPath to
+// npm clients breaks native add-ons (DSH fails before the first ACP message).
+// Preserve shell-free argv; never search the project cwd for a Node binary.
+export async function nodeForNpmShim(shim: string, host: ShimHost = {
+  executable: process.execPath,
+  electron: Boolean(process.versions.electron),
+  directories: [
+    ...(process.env.PATH ?? '').split(';'), process.env.NVM_SYMLINK,
+    process.env.ProgramFiles && join(process.env.ProgramFiles, 'nodejs'),
+    process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'Programs', 'nodejs'),
+  ],
+}, accepts: (exe: string) => Promise<boolean> = isNativeNode): Promise<string> {
+  if (!host.electron) return host.executable;
+  const seen = new Set([host.executable.toLowerCase()]);
+  for (const item of [dirname(shim), ...host.directories]) {
+    const directory = item?.trim().replace(/^"(.*)"$/, '$1');
+    if (!directory || !isAbsolute(directory)) continue;
+    const candidate = join(directory, 'node.exe');
+    if (seen.has(candidate.toLowerCase())) continue;
+    seen.add(candidate.toLowerCase());
+    if (await accepts(candidate)) return candidate;
+  }
+  throw new NativeNodeRequired();
+}
+
 async function locateBinary(bin: string): Promise<string | undefined> {
   const tool = process.platform === 'win32' ? 'where' : 'which';
   try {
@@ -146,7 +194,7 @@ async function readVersion(
     let stderr = '';
     const entry = await npmEntry(path);
     if (entry) {
-      ({ stdout, stderr } = await execFileAsync(process.execPath, [entry, '--version'], options));
+      ({ stdout, stderr } = await execFileAsync(await nodeForNpmShim(path), [entry, '--version'], options));
     } else if (ext === '.ps1') {
       ({ stdout, stderr } = await execFileAsync(
         'powershell.exe',
@@ -204,7 +252,7 @@ export async function resolveExecutable(
   }
   if (ext === '.cmd' || ext === '.bat') {
     const entry = await npmEntry(located);
-    if (entry) return {command: process.execPath, prefixArgs: [entry], path: located};
+    if (entry) return {command: await nodeForNpmShim(located), prefixArgs: [entry], path: located};
     if (/[&|<>^%!()\r\n"]/.test(located)) return undefined;
     return {
       command: process.env.ComSpec ?? 'cmd.exe',
