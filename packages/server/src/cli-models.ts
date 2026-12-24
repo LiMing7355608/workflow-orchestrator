@@ -139,7 +139,7 @@ export async function listCliModels(agent: AgentProfile, cwd: string, selected?:
   const executable = await resolveExecutable(agent.launch.bin);
   if (!executable) throw new ProviderError('当前未找到客户端，请先重新探测。', 404);
   const execute = (flags: string[], timeoutMs = 12_000) => execFileAsync(executable.command, [...executable.prefixArgs, ...flags], {
-    cwd, timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024,
+    cwd: kind === 'opencode' ? physicalDirectory(cwd) : cwd, timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024,
   });
   let models: ModelDirectory['models'] = [];
   if (kind === 'opencode' && !/^v?1\./.test(agent.version ?? '')) {
