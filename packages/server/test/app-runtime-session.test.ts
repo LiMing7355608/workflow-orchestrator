@@ -1,8 +1,15 @@
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { expect, it, vi } from 'vitest';
-import { RuntimeSession } from '../src/app-runtime-session.js';
+import { RuntimeSession, safeLog } from '../src/app-runtime-session.js';
 import type { RuntimePlan } from '../src/app-runtime-plan.js';
+
+it('safeLog preserves loopback URLs while still redacting local filesystem paths', () => {
+  expect(safeLog('Open http://127.0.0.1:8000/')).toBe('Open http://127.0.0.1:8000/');
+  expect(safeLog('Fetching https://registry.npmjs.org/opt/pkg')).toBe('Fetching https://registry.npmjs.org/opt/pkg');
+  expect(safeLog('Read /Users/alice/notes.txt')).toBe('Read <本地路径>');
+  expect(safeLog('Read C:\\Users\\alice\\notes.txt')).toBe('Read <本地路径>');
+});
 
 const spawn = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', async original => ({

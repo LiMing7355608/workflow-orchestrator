@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { prepareLauncher } from '../src/project-launch.js';
-import { inspectPackageStrategy, packageDeliveryDesktopApp } from '../src/delivery-packager.js';
+import { inspectPackageStrategy, packageDeliveryDesktopApp, resolveNpmNetworkEnv } from '../src/delivery-packager.js';
 import { inspectDeliveryScripts, registerDeliveryActions, type DeliveryActionsSnapshot } from '../src/delivery-actions.js';
 import { initializeResultName, projectOutputPath } from '../src/project-files.js';
 import type { RunStore } from '../src/store.js';
@@ -30,8 +30,8 @@ const hasLocalElectronTools = (() => {
   if (process.env.ELECTRON_SKIP_BINARY_DOWNLOAD === '1') return false;
   try {
     const req = createRequire(resolve(process.cwd(), '../../package.json'));
-    req.resolve('@electron/packager/package.json');
-    req.resolve('electron/package.json');
+    req.resolve('@electron/packager');
+    req.resolve('electron');
     return true;
   } catch {
     return false;
@@ -74,6 +74,26 @@ function createMockStore(root: string, runId: string, revision: string, title: s
 }
 
 describe('交付启动脚本识别与 npm 桌面打包策略', () => {
+  it('自动检测存活系统代理覆盖过期 ~/.npmrc，并在无可用代理时清除死代理回退直连', async () => {
+    const withLiveSystemProxy = await resolveNpmNetworkEnv({
+      env: {},
+      npmrcText: 'proxy=http://127.0.0.1:7892\nhttps-proxy=http://127.0.0.1:7892\n',
+      systemProxy: 'http://127.0.0.1:7897',
+      probeProxy: async (url) => url.endsWith(':7897'),
+    });
+    expect(withLiveSystemProxy.npm_config_proxy).toBe('http://127.0.0.1:7897');
+    expect(withLiveSystemProxy.HTTPS_PROXY).toBe('http://127.0.0.1:7897');
+
+    const withDeadNpmrcOnly = await resolveNpmNetworkEnv({
+      env: {},
+      npmrcText: 'proxy=http://127.0.0.1:7892\nhttps-proxy=http://127.0.0.1:7892\n',
+      systemProxy: '',
+      probeProxy: async () => false,
+    });
+    expect(withDeadNpmrcOnly.npm_config_proxy).toBe('');
+    expect(withDeadNpmrcOnly.npm_config_https_proxy).toBe('');
+  });
+
   it('识别 Vite、Node、FastAPI、静态页与纯文档交付，并区分打包策略', async () => {
     const viteDir = await makeTemp();
     await writeFile(join(viteDir, 'index.html'), '<!doctype html><h1>Vite</h1>');
