@@ -25,7 +25,8 @@ export interface DeliveryIndex {
 
 export type DeliveryPin = Pick<DeliveryItem, 'runId' | 'nodeId' | 'commit' | 'revision'>;
 
-export function deliveryLink(item: DeliveryPin, target: 'evidence' | 'review' | 'workbench') {
+export function deliveryLink(item: DeliveryPin, target: 'evidence' | 'review' | 'workbench' | 'visual') {
+  if (target === 'visual') return '/preview?' + new URLSearchParams({runId:item.runId,nodeId:item.nodeId,visual:'1',expectedCommit:item.commit,expectedRevision:item.revision});
   if (target === 'workbench') {
     return '/preview?' + new URLSearchParams({
       runId: item.runId, files: '1', nodeId: item.nodeId, expectedCommit: item.commit, expectedRevision: item.revision,

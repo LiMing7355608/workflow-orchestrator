@@ -6,7 +6,7 @@ import '@xyflow/react/dist/style.css';
 import './workflow-motion.css';
 import { WorkflowSequence } from './WorkflowSequence';
 import { shortcutIds, localChannels } from './workflow-readable-links';
-import { Activity, ChevronRight, GitBranch, Expand, Focus, Maximize2, Minus, Pause, Play, Plus, Shrink, X } from 'lucide-react';
+import { ChevronRight, GitBranch, Expand, Focus, Maximize2, Minus, Pause, Play, Plus, Shrink, X } from 'lucide-react';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { hasActiveModal } from '../../lib/focus-trap';
 import { cn } from '../../lib/cn';
@@ -311,14 +311,15 @@ function Graph({ run, onInspectNode, onDiscuss, onSequence, pauseMotion, onToggl
     }}>{onDiscuss && run.status !== 'completed' && <button role="menuitem" type="button" onClick={()=>{onDiscuss(menu.id);setMenu(undefined);}}>向编排器汇报想法</button>}
       <button role="menuitem" onClick={()=>{onInspectNode(menu.id);setMenu(undefined);}}>节点详情</button></div>}
     <div className="workflow-graph-header">
-      <div className="workflow-graph-caption"><span className="workflow-graph-sign"><GitBranch size={15} aria-hidden="true" /></span><strong>任务依赖图</strong></div>
-      <div className="workflow-graph-activity flex items-center gap-2 text-xs font-semibold text-ink">
-        <Activity className={cn('size-4', active ? 'text-accent' : 'text-muted')} aria-hidden="true" />
-        <span role="status" aria-live="polite">{canvasActivityLabel(run.status, running.length, waiting.length) ||
-          (run.nodes.some(n => n.status === 'failed') ? '存在失败节点' : run.nodes.length === 0 ? '暂无节点' : completed === run.nodes.length ? '已完成' : '等待调度')}</span>
+      <div className="workflow-graph-readout" aria-label="任务图状态">
+        <div className="workflow-graph-caption"><GitBranch size={15} aria-hidden="true"/><strong>任务依赖图</strong></div>
+        <span className="workflow-graph-activity" data-tone={run.status === 'failed' ? 'failed' : run.status === 'paused' ? 'paused' : waiting.length ? 'waiting' : running.length ? 'running' : 'idle'} role="status" aria-live="polite">
+          <i aria-hidden="true"/>{canvasActivityLabel(run.status, running.length, waiting.length) ||
+            (run.nodes.some(n => n.status === 'failed') ? '存在失败节点' : run.nodes.length === 0 ? '暂无节点' : completed === run.nodes.length ? '已完成' : '等待调度')}
+        </span>
+        <span className="workflow-graph-count" title="已完成节点数 / 节点总数"><span>已完成</span><b>{completed}/{run.nodes.length}</b></span>
+        {run.updatedAt && <time dateTime={run.updatedAt} title={formatDateTime(run.updatedAt)} className="workflow-graph-updated">更新 {formatClock(run.updatedAt)}</time>}
       </div>
-      <span className="text-[11px] tabular-nums text-muted" title="已完成节点数 / 节点总数">节点 {completed}/{run.nodes.length}</span>
-      {run.updatedAt && <time dateTime={run.updatedAt} title={formatDateTime(run.updatedAt)} className="workflow-graph-updated font-mono text-[10px] tabular-nums text-muted">更新 {formatClock(run.updatedAt)}</time>}
       {[...visibleStates].filter(state => state !== 'pending' && state !== 'passed').map(state => (
         <span key={state} data-legend-state={state} className="workflow-graph-legend inline-flex items-center gap-1 whitespace-nowrap text-[10px] text-muted">
           <i aria-hidden="true" className="w-4 border-t-2" style={{ borderColor: edgeMeta[state].color, borderStyle: state === 'running' || state === 'failed' ? 'solid none none' : 'dashed none none' }} />

@@ -353,7 +353,8 @@ describe('POST /api/runs：目标目录的解析与校验', () => {
       'impl-a',
       (value) => value === 'completed' || value === 'failed',
     );
-    expect(status).toBe('completed');
+    const terminal = (await app.inject('/api/runs/' + created.id)).json().nodes.find((n: {id:string}) => n.id === 'impl-a');
+    expect(status, terminal?.failureReason).toBe('completed');
 
     /**
      * worktree 落在目标仓库旁边，这是刻意的：`git worktree` 不能跨文件系统，

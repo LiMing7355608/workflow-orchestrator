@@ -618,16 +618,22 @@ try {
       'return new Response(JSON.stringify({...meeting,status:"running",roles:active?[...meeting.roles].reverse():meeting.roles,turns}),'+
       '{headers:{"Content-Type":"application/json"}})}})()';
     await cdp('Page.addScriptToEvaluateOnNewDocument',{source});
-    const inspect=()=>evaluate('(()=>{const inside=document.querySelector(".meeting-side[aria-label=\\"成员与工作状态\\"]");'+
-      'return [...inside.querySelectorAll(".meeting-member")].map(card=>{const svg=card.querySelector(".agent-mood"), outline=svg?.querySelector(":scope > path"),'+
-      'r=svg?.getBoundingClientRect(), s=svg&&getComputedStyle(svg), badge=card.querySelector(".meeting-lop-profession-badge"), b=badge?.getBoundingClientRect(),'+
-      'button=card.querySelector(".meeting-member-button")?.getBoundingClientRect(), title=card.querySelector(".meeting-member-button strong")?.getBoundingClientRect();'+
-      'return {mood:svg?.dataset.mood,profession:svg?.dataset.lopRole,prop:badge?.querySelector(".lop-role-prop")?.outerHTML,'+
-      'forehead:!!svg?.querySelector(".lop-role-prop"),external:!!badge&&badge.parentElement===svg?.parentElement&&!svg.contains(badge),'+
-      'badgeGap:b&&r?b.left-r.right:null,insideButton:!!(r&&button&&title&&r.left>=title.right-1&&r.top>=button.top-1&&r.bottom<=button.bottom+1&&(!b||(b.right<=button.right+1&&b.top>=button.top-1&&b.bottom<=button.bottom+1))),'+
-      'face:[".agent-mood-eyes",".lop-mouth",".lop-cheeks"].map(x=>svg?.querySelector(x)?.outerHTML).join("|"),'+
-      'outline:outline?.getAttribute("d"),viewBox:svg?.getAttribute("viewBox"),geometry:r&&[r.width,r.height],outer:[s?.transform,s?.rotate,s?.scale],'+
-      'outlineTransform:outline&&getComputedStyle(outline).transform,animated:svg?.getAnimations().length,parts:(svg?.getAnimations({subtree:true}).length??0)+(badge?.getAnimations({subtree:true}).length??0),brows:!!svg?.querySelector("[class*=brow],[data-brow]"),text:card.innerText}})})()');
+    const inspect=()=>evaluate(`(()=>{
+      const inside=document.querySelector('.meeting-side[aria-label="成员与工作状态"]');
+      return [...inside.querySelectorAll('.meeting-member')].map(card=>{
+        const svg=card.querySelector('.agent-mood'), outline=svg?.querySelector('[data-lop-outline]'),
+          coat=svg?.querySelector('.lop-tailored-coat'), stitch=coat?.querySelector('.lop-stitch'),
+          mouth=svg?.querySelector('.lop-mouth'), r=svg?.getBoundingClientRect(), s=svg&&getComputedStyle(svg),
+          button=card.querySelector('.meeting-seat-select')?.getBoundingClientRect(), title=card.querySelector('.meeting-seat-identity strong')?.getBoundingClientRect();
+        return {mood:svg?.dataset.mood,profession:svg?.dataset.lopRole,prop:stitch?.outerHTML,
+          noFloatingBadge:!card.querySelector('.meeting-lop-profession-badge,.lop-role-prop'), seatedStitch:!stitch||!!mouth&&stitch.getBBox().y>mouth.getBBox().y+mouth.getBBox().height+1,
+          insideButton:!!(r&&button&&title&&r.right<=title.left+1&&r.left>=button.left-1&&r.top>=button.top-1&&r.bottom<=button.bottom+1),
+          face:['.agent-mood-eyes','.lop-mouth','.lop-cheeks'].map(x=>svg?.querySelector(x)?.outerHTML).join('|'),
+          outline:outline?.getAttribute('d'),viewBox:svg?.getAttribute('viewBox'),geometry:r&&[r.width,r.height],outer:[s?.transform,s?.rotate,s?.scale],
+          outlineTransform:outline&&getComputedStyle(outline).transform,animated:svg?.getAnimations().length,parts:svg?.getAnimations({subtree:true}).length??0,
+          brows:!!svg?.querySelector('[class*=brow],[data-brow]'),text:card.innerText}
+      })
+    })()`);
     await viewport(1360,850);
     await cdp('Page.navigate',{url:base+'/meetings/'+room.id+'?tab=roles'});
     await until(()=>has('.meeting-member .agent-mood[data-mood=queued]'),'meeting roster did not receive queued fixture');
@@ -640,10 +646,10 @@ try {
     assert.equal(new Set(specialist.map(x=>x.prop)).size,7,'same-status cards need seven distinct professional drawings');
     assert.equal(new Set(specialist.map(x=>x.face)).size,7,'same-status cards need seven distinct professional faces');
     assert(normal.slice(7).every(x=>!x.profession && !x.prop),'unrecognized roles must not be assigned a profession');
-    const originalOutline='M14 3Q12.8 1 11 3Q6.6 1.9 6.4 6Q2.2 6.7 3.2 10.9Q.9 14 3.5 17Q4.3 17.2 5.9 19Q8.6 22.9 12 20Q14 18.4 16 20Q19.4 22.9 22.1 19Q23.7 17.2 24.5 17Q27.1 14 24.8 10.9Q25.8 6.7 21.6 6Q21.4 1.9 17 3Q15.2 1 14 3Z';
-    const verifyGeometry=(rows)=>assert(rows.every(x=>x.outline===originalOutline&&x.viewBox==='0 0 28 24'&&
+    const originalOutline='M5.65 8.45C6.15 5.68 8.88 3.72 12.42 3.79C13.22 2.39 14.92 2.09 16.12 2.54L15.28 3.76C18.5 3.37 21.12 4.9 22.37 7.19C24.51 8.37 25.81 10.42 25.37 13.05C25.06 15.02 24.19 16.21 22.82 16.44C21.78 19.8 18.49 21.88 14.04 21.88C9.94 21.88 6.91 20.28 5.57 17.3C3.71 17.57 2.6 16.19 2.7 14.01C2.83 11.46 3.99 9.5 5.65 8.45Z';
+    const verifyGeometry=(rows)=>assert(rows.every(x=>x.outline===originalOutline&&x.viewBox==='0 0 28 28'&&
       x.geometry.every((v,i)=>v>=28&&v<=48&&Math.abs(v-rows[0].geometry[i])<.3)&&x.outer.every(v=>v==='none')&&x.outlineTransform==='none'&&!x.animated&&!x.brows&&
-      !x.forehead&&x.insideButton&&(!x.profession||(x.external&&x.badgeGap>=1))),JSON.stringify(rows));
+      x.noFloatingBadge&&x.insideButton&&(!x.profession||typeof x.prop==='string')&&x.seatedStitch),JSON.stringify(rows));
     verifyGeometry(normal);
     assert(specialist.every(x=>x.text.includes('已返回')));
     assert(normal[7].text.includes('等待模型名额')&&normal[8].text.includes('调用失败'));
@@ -654,10 +660,12 @@ try {
     }
     await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
     await viewport(920,620);
+    // Chromium evaluates viewport media before the next layout; sample after it paints.
+    await evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))');
     // CDP media changes settle on the next renderer frame; inspect the rule
     // itself, not just whether a one-shot animation happened to expire.
     await until(()=>evaluate('matchMedia("(prefers-reduced-motion: reduce)").matches && '+
-      'Array.from(document.querySelectorAll(".meeting-member .agent-mood *, .meeting-member .meeting-lop-profession-badge *")).every(el=>getComputedStyle(el).animationName==="none")'),
+      'Array.from(document.querySelectorAll(".meeting-member .agent-mood *")).every(el=>getComputedStyle(el).animationName==="none")'),
       'the reduced-motion media rule did not disable facial animation');
     // Wait for Chromium to discard already-canceled animation objects as well.
     const reduced=await until(async()=>{const rows=await inspect(); return rows.every(x=>x.parts===0) && rows;},
@@ -684,7 +692,7 @@ try {
     await until(()=>e.exitCode!==null,'isolated desktop did not exit normally');
     browserServer=undefined;
     console.log('DESKTOP_LOP_AVATAR_SIZE',normal[0].geometry[0],reduced[0].geometry[0]);
-    console.log('DESKTOP_LOP_EXPRESSIONS_OK seven professional faces, separate non-overlapping badges, responsive sizes at 1360/920px, fixed silhouette across status, reduced motion');
+    console.log('DESKTOP_LOP_EXPRESSIONS_OK seven professional faces, tailored role collars below the face, responsive sizes at 1360/920px, fixed silhouette across status, reduced motion');
   } else if (process.argv.includes('lop-motion')) {
     const rail='.collaboration-progress[role=progressbar][aria-label="已完成任务"]';
     await viewport(1160,820);
@@ -1663,8 +1671,8 @@ for(const [name,path,selector] of cases) {
   }
 
   if (name==='meeting-room') {
-    await until(()=>has('.meeting-member-button svg.agent-mood[aria-hidden="true"]'),'meeting Agent card lacks its decorative mood icon');
-    assert(await evaluate(`[...document.querySelectorAll('.meeting-member-button')].every(button => button.textContent.trim().length > 0)`),'meeting status is only conveyed by an icon');
+    await until(()=>has('.meeting-seat-select svg.agent-mood[aria-hidden="true"]'),'meeting Agent card lacks its decorative mood icon');
+    assert(await evaluate(`[...document.querySelectorAll('.meeting-seat-select')].every(button => button.textContent.trim().length > 0)`),'meeting status is only conveyed by an icon');
     console.log('UI_PAGE_OK meeting-agent-card-text-and-icon');
     const review=await evaluate('Array.from(document.querySelectorAll("[role=tab]")).find(el=>el.textContent.includes("方案与复核"))?.id');
     assert(review); await evaluate('document.getElementById('+JSON.stringify(review)+').click()');
@@ -2063,8 +2071,8 @@ if (process.argv.includes('after') && !captureOnly) {
     await until(()=>evaluate('[...document.querySelectorAll("[role=tab]")].find(e=>e.textContent.includes("客户端"))?.id'),'missing client tab');
     const tab=await evaluate('[...document.querySelectorAll("[role=tab]")].find(e=>e.textContent.includes("客户端"))?.id');
     assert(await evaluate('(()=>{const x=document.getElementById('+JSON.stringify(tab)+');if(!x)return false;x.click();return true;})()'));
-    await until(()=>has('.client-catalogue .agent-client-footer'),'client card footer missing');
-    assert(!await evaluate('document.querySelector(".client-catalogue")?.textContent.includes('+JSON.stringify(label)+')'));
+    await until(()=>has('ul.directory-list > [data-client] [role=switch]'),'local client directory controls missing');
+    assert(!await evaluate('document.querySelector("ul.directory-list")?.textContent.includes('+JSON.stringify(label)+')'));
     await cdp('Page.navigate',{url:base+'/settings'});
     const providerRowExpr='[...document.querySelectorAll("[data-provider-panel] .provider-row")].find(e=>e.textContent.includes('+JSON.stringify(label)+'))';
     await until(()=>evaluate('Boolean('+providerRowExpr+')'),'API page omitted saved provider');

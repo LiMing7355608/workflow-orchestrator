@@ -20,7 +20,7 @@ it('shows the actual time limit and prevents calls to an incompatible ACP client
   const html = renderToStaticMarkup(<AgentCard profile={profile} onToggle={()=>{}} onCheck={async()=>{}} />);
   expect(html).toContain('超时 1 分钟 30 秒');
   expect(html).toContain('当前版本不支持 ACP');
-  expect(html.slice(html.indexOf('agent-client-footer'))).toMatch(/<button[^>]*disabled/);
+  expect(html).toMatch(/<button(?=[^>]*aria-label="测试调用 ·)(?=[^>]*disabled)[^>]*>/);
 });
 
 const render = (value?: ReasoningReceipt) => renderToStaticMarkup(<ReasoningBadge value={value} />);
@@ -69,7 +69,7 @@ it('keeps source details out of the footer and offers a test only for installed 
     expect(html).not.toContain('vv1.2.3');
     const details=html.slice(html.indexOf('<details'),html.indexOf('</details>'));
     expect(details).toContain('fixture-link');
-    const footer=html.slice(html.indexOf('agent-client-footer'));
+    const footer=html.match(/<div class="agent-client-footer directory-test">(.*?)<\/div>/s)?.[1] ?? '';
     expect(footer.includes('测试调用')).toBe(availability==='installed');
     expect(footer).not.toContain('fixture-link');
   }

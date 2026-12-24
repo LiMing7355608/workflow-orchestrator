@@ -41,6 +41,17 @@ it('shares branded meeting cards and attributes a recorded call to its actual cl
   }
 });
 
+it('never labels an unreported call with the role’s configured model or wrong client', () => {
+  const room = { host: {agentId:'codex'}, roles:[{name:'产品策划',agentId:'claude',model:'wrong-configured-model',responsibility:'核验',prompt:''}] } as MeetingView;
+  const call = {id:'c', runId:'r', role:'meeting', lane:'产品策划', agentId:'gemini', title:'差异复验 · 产品策划', status:'completed', startedAt:'2026-12-10T00:00:00Z'} as AgentInterval;
+  const html = renderToStaticMarkup(<MeetingMembers room={room} agents={seedAgents} intervals={[call]} selected={null} onSelect={()=>{}}/>);
+  expect(html).toContain('模型未回报');
+  expect(html).toContain('/logos/gemini.svg');
+  expect(html).not.toContain('wrong-configured-model');
+  expect(html).toMatch(/差异复验<\/span>/);
+  expect(html).toContain('差异复验 · 产品策划');
+});
+
 it('decorates actual live work without losing the provider or using a second status point', () => {
   const at='2026-12-13T08:03:13Z';
   const room:MeetingView={id:'test',title:'回放',status:'running',updatedAt:at,round:1,agenda:'确认方案',

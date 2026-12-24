@@ -16,6 +16,10 @@ it('switches a managed entry, preserves prior releases and refuses user files or
     };
     const first=await release('one'),second=await release('two');
     const entry=await updateLauncher(base,first);
+    expect(entry).toBe(join(base,'启动最新版.cmd'));
+    const modern=join(base,'desktop-packages'), modernDir=join(modern,'desktop-current');
+    await mkdir(modernDir,{recursive:true});await writeFile(join(modernDir,'notes.exe'),'fixture');
+    expect(await updateLauncher(modern,join(modernDir,'notes.exe'))).toBe(join(modern,'start-latest.cmd'));
     expect(await updateLauncher(base,second)).toBe(entry);
     expect(await readFile(entry,'utf8')).toContain('desktop-two');
     expect(await readFile(first,'utf8')).toBe('one');

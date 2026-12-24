@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { AgentMood } from '../src/components/agents/AgentMood';
-import { LopProfessionalBadge, lopProfessionalFace, meetingLopProfession } from '../src/components/agents/LopProfession';
+import { lopProfessionalFace, meetingLopProfession } from '../src/components/agents/LopProfession';
 
 const professions = [
   ['主持人', 'host'], ['产品策略负责人', 'product'], ['桌面交互设计负责人', 'design'], ['桌面客户端技术负责人', 'engineering'],
@@ -18,6 +18,21 @@ describe('会议 Lop 的职业与实时状态', () => {
     expect(meetingLopProfession('自定义顾问', false)).toBeUndefined();
   });
 
+  it('large portraits have a single stable coat below the face and distinct stitched role uniforms; small glyphs stay simple', () => {
+    const neckline = new Set<string>();
+    for (const [, job] of professions) {
+      const icon = renderToStaticMarkup(<AgentMood state="running" profession={job}/>);
+      const portrait = renderToStaticMarkup(<AgentMood state="running" profession={job} portrait/>);
+      expect(icon).not.toContain('lop-tailored-coat');
+      expect(portrait).toContain('data-lop-portrait="true"');
+      expect(portrait.indexOf('lop-tailored-coat')).toBeLessThan(portrait.indexOf('lop-coat"'));
+      const seam = portrait.match(/class="lop-stitch" d="([^"]+)"/)?.[1];
+      expect(seam).toBeTruthy();
+      neckline.add(seam!);
+    }
+    expect(neckline.size).toBe(professions.length);
+  });
+
   it('工作和已返回对应独立脸谱，失败等状态继续使用优先级更高的通用表情', () => {
     for (const mood of ['running', 'reviewing', 'completed'] as const) {
       const faces = professions.map(([, job]) => JSON.stringify(lopProfessionalFace(job, mood)));
@@ -31,11 +46,12 @@ describe('会议 Lop 的职业与实时状态', () => {
       const render = (state: 'running' | 'completed') => renderToStaticMarkup(<AgentMood state={state} profession={job} />);
       expect(render('running')).toContain('data-lop-role="' + job + '"');
       expect(render('completed')).not.toContain('class="lop-role-prop"');
-      const badge = renderToStaticMarkup(<LopProfessionalBadge role={job} />);
-      expect(badge).toContain('class="meeting-lop-profession-badge"');
-      expect(badge).toContain('data-lop-profession="' + job + '"');
+      // The same coat is shared across expressions; the face is not swapped
+      // for a profession icon or animated with the body.
+      const coat = (html: string) => html.match(/data-lop-outline="true" d="([^"]+)"/)?.[1];
+      expect(coat(render('running'))).toBeTruthy();
+      expect(coat(render('running'))).toBe(coat(render('completed')));
       expect(render('completed')).not.toContain('data-arrival=');
-      expect(render('running').match(/<path d="([^"]+)"/)?.[1]).toBe(render('completed').match(/<path d="([^"]+)"/)?.[1]);
     }
   });
 });

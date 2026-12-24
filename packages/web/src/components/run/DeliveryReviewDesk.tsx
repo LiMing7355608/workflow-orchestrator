@@ -10,6 +10,7 @@ import { NodeArtifactEvidence, artifactEvidenceState } from './NodeArtifactEvide
 import { AttemptHistory } from './AttemptHistory';
 import { DiffReviewLines } from './DiffReviewLines';
 import { FixedBehaviorComparison } from './FixedBehaviorComparison';
+import { VisualReviewPanel } from './VisualReviewPanel';
 
 export function deliveryReviewNodes(run: WorkflowRunDetail) {
   const rank = (node: WorkflowNode) => {
@@ -168,6 +169,8 @@ function DeliveryEvidence({ run, node, fixedBehaviorRevision }: Omit<DeskProps, 
         当前交付提交 <code className="select-all text-ink">{commit ?? '未取得'}</code>
         {' · '}产物版本 <code className="select-all text-ink">{delivery?.revision ?? '未取得'}</code>
       </div>
+      {commit && delivery && nodeWorkbenchLink(run,node) && <VisualReviewPanel key={JSON.stringify([run.id,node.id,commit,delivery.revision])}
+        pin={{runId:run.id,nodeId:node.id,commit,revision:delivery.revision}} messages={run.conversation} closed={run.status==='completed'} paused={run.status==='paused'} />}
       <AttemptHistory key={node.id} runId={run.id} nodeId={node.id} revision={JSON.stringify([node.attempts,node.status,node.finishedAt,commit])} />
       <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
         <DeliveryDiff key={JSON.stringify([node.id, commit, delivery?.revision, node.verification?.commit, node.attempts, node.finishedAt, node.status])}

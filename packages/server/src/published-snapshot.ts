@@ -13,14 +13,16 @@ export type PublishedBlob = { hash: string; size: number };
 export class SnapshotError extends Error {}
 export class SnapshotChanged extends SnapshotError {}
 
-async function git(root: string, ...args: string[]): Promise<Buffer> {
+async function boundedGit(root: string, bytes: number, ...args: string[]): Promise<Buffer> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)));
   const { stdout } = await exec('git', ['--no-replace-objects', '--literal-pathspecs', ...args], {
-    cwd: root, windowsHide: true, timeout: 5000, maxBuffer: MiB + 1024, encoding: 'buffer',
+    cwd: root, windowsHide: true, timeout: 5000, maxBuffer: bytes + 1024, encoding: 'buffer',
     env: { ...env, GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0', GIT_NO_OPTIONAL_LOCKS: '1' },
   });
   return stdout;
 }
+
+const git = (root: string, ...args: string[]) => boundedGit(root, MiB, ...args);
 
 // Both readers pin the recorded run/node ref and the registered repository. In
 // particular, never discover a parent repository if a project directory moves.
@@ -69,9 +71,9 @@ export async function publishedBlobs(root: string, runId: string, nodeId: string
   return blobs;
 }
 
-export async function readPublishedBlob(root: string, blob: PublishedBlob) {
-  if (!oid.test(blob.hash) || blob.size > MiB) throw new SnapshotError('文件超过预览限制。');
-  const data = await git(root, 'cat-file', 'blob', blob.hash);
+export async function readPublishedBlob(root: string, blob: PublishedBlob, maxBytes = MiB) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0 || maxBytes > 4 * MiB || !Number.isSafeInteger(blob.size) || blob.size < 0 || !oid.test(blob.hash) || blob.size > maxBytes) throw new SnapshotError('文件超过预览限制。');
+  const data = await boundedGit(root, blob.size, 'cat-file', 'blob', blob.hash);
   const hash = createHash(blob.hash.length === 64 ? 'sha256' : 'sha1')
     .update('blob ' + data.length + '\0').update(data).digest('hex');
   if (data.length !== blob.size || hash !== blob.hash) throw new SnapshotError('交付文件读取不完整，请重试。');

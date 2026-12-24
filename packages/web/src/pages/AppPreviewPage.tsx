@@ -1,4 +1,4 @@
-import { AppWindow, ArrowRight, Code2, ExternalLink, ListChecks, RefreshCw } from 'lucide-react';
+import { AppWindow, ArrowRight, Code2, Images, ExternalLink, ListChecks, RefreshCw } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { recentStatus } from '../components/layout/navigation';
 import { Button, buttonStyles } from '../components/ui/Button';
@@ -11,6 +11,7 @@ import { useRunListSource } from '../lib/run-list-source';
 import { TaskSource } from './ArtifactWorkbenchPage';
 import { PublishedTasks } from './DeliveryLibraryPage';
 import { RuntimePanel } from './RuntimePanel';
+import { VisualRunReview } from './VisualReviewPage';
 import './app-preview.css';
 
 const date = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -23,7 +24,8 @@ function PreviewRecords() {
   const matches = ordered.filter(run => run.id === pick[0]);
   const run = pick.length === 1 && matches.length === 1 ? matches[0] : undefined;
   const pinned = ['nodeId', 'expectedCommit', 'expectedRevision'].some(key => params.has(key));
-  const files = pinned || params.get('files') === '1';
+  const visual = params.get('visual') === '1';
+  const files = !visual && (pinned || params.get('files') === '1');
   if (source === 'checking') return <Notice tone="loading">正在读取运行记录…</Notice>;
   if (source !== 'live') return <Notice tone="warning">
     无法核对本机运行记录，已暂停操作。正在运行的应用可能仍在后台。
@@ -57,16 +59,19 @@ function PreviewRecords() {
     </div>
     {run ? <>
       <nav className="app-preview-modes" aria-label="预览内容">
-        <Link aria-current={!files ? 'page' : undefined} to={'/preview?' + new URLSearchParams({ runId: run.id })}>
+        <Link aria-current={!files && !visual ? 'page' : undefined} to={'/preview?' + new URLSearchParams({ runId: run.id })}>
           <AppWindow aria-hidden="true" className="size-4" />启动与实时预览
         </Link>
         <Link data-preview-files="" aria-current={files ? 'page' : undefined}
           to={'/preview?' + new URLSearchParams({ runId: run.id, files: '1' })}>
           <Code2 aria-hidden="true" className="size-4" />源码与静态检查
         </Link>
+        <Link aria-current={visual ? 'page' : undefined} to={'/preview?' + new URLSearchParams({runId:run.id,visual:'1'})}>
+          <Images aria-hidden="true" className="size-4" />视觉交付
+        </Link>
       </nav>
-      {!files && !run.recoveryIssue && <MeetingDecisionTrace key={run.id} runId={run.id} surface="preview" />}
-      {files ? (pinned ? <TaskSource /> : <PublishedTasks runId={run.id} />) :
+      {!visual && !files && !run.recoveryIssue && <MeetingDecisionTrace key={run.id} runId={run.id} surface="preview" />}
+      {visual ? <VisualRunReview key={run.id} runId={run.id}/> : files ? (pinned ? <TaskSource /> : <PublishedTasks runId={run.id} />) :
         run.recoveryIssue ? <Notice tone="warning">这条运行记录需要先核对日志，暂不允许启动。</Notice> :
         <RuntimePanel key={run.id} runId={run.id} title={run.title} canRepair={run.status === 'completed'} />}
     </> : pick.length || pinned ? <Notice tone="warning">
