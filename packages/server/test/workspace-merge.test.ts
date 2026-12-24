@@ -79,6 +79,8 @@ describe('GitWorktreeWorkspace.merge（真实 git）', () => {
     const { root, workspace } = await createRepo();
     const runId = 'run-publish-scope';
     const dir = await workspace.prepare(runId, 'web', []);
+    await expect(workspace.publish(runId, 'web', undefined, {files:['proof.txt'],deliverables:['proof.txt']}))
+      .rejects.toThrow('节点未产生文件改动');
     await mkdir(join(dir, 'src', 'nested'), { recursive: true });
     await writeFile(join(dir, 'src', 'nested', 'page.ts'), 'export {};');
     await writeFile(join(dir, 'proof.txt'), 'proof');

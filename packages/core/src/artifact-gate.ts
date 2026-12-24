@@ -120,6 +120,6 @@ function findBlock(run: RunFacts, node: NodeFacts, passed: (node: NodeFacts) => 
     });
     if(reviews.length && !reviews.some(r=>r.verdict==='approved'&&covers(r)))
       return '保留的任务「'+consumer.title+'」使用过旧输入，须复审当前提交组合。';
-    if(node.action==='merge' && !approvals.some(covers))return '保留的任务「'+consumer.title+'」需要对当前提交组合重新审批。';
+    if(node.action==='merge' && approvals.length && !approvals.some(covers))return '保留的任务「'+consumer.title+'」需要对当前提交组合重新审批。';
   }
 }
