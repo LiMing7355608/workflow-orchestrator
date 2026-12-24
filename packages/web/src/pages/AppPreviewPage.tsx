@@ -84,7 +84,7 @@ export function AppPreviewPage() {
   usePageTitle('运行与预览');
   const [params] = useSearchParams();
   return <div className="studio-page app-preview-page">
-    <PageHeading title="运行与预览" detail="选择已集成的版本，检查本机环境、启动日志和应用交互。" />
+    <PageHeading title="运行与预览" />
     {params.getAll('demo').includes('1')
       ? <Notice>示例回放不读取或启动本机应用。<Link className="underline" to="/preview">切换到本地记录</Link></Notice>
       : <PreviewRecords />}

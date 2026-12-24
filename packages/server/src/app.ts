@@ -4996,6 +4996,17 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   });
   app.addHook('preClose', async () => {
     stopBroadcast();
+    const tasks = [...advancing.values(), ...planning.values()];
+    const activeIds = new Set([...advancing.keys(), ...planning.keys()]);
+    for (const task of tasks) task.controller.abort();
+    for (const controller of planRechecks.values()) controller.abort();
+    await Promise.race([
+      Promise.allSettled([
+        ...tasks.map(task => task.done),
+        ...Array.from(activeIds, async runId => runner.cancel?.({ runId })),
+      ]),
+      new Promise<void>(resolve => setTimeout(resolve, 4000).unref()),
+    ]);
     for (const response of eventStreams) response.end();
     const turns = [...roleTurns.values()];
     for (const turn of turns) turn.controller.abort();

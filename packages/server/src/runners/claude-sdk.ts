@@ -668,7 +668,7 @@ export class ClaudeSdkRunner implements AgentRunner {
        *   拦住等于什么都没干成。隔离靠的是每条 run 一个独立 worktree，不是靠
        *   在这里逐条审批。
        */
-      canUseTool: () =>
+      canUseTool: (_name, input) =>
         permissionMode === 'plan'
           ? Promise.resolve({
               behavior: 'deny' as const,
@@ -676,7 +676,7 @@ export class ClaudeSdkRunner implements AgentRunner {
             })
           : Promise.resolve({
               behavior: 'allow' as const,
-              updatedInput: {},
+              updatedInput: input,
             }),
       onElicitation: () => Promise.resolve({ action: 'decline' as const }),
       // 对话框兜底：不声明 supportedDialogKinds，SDK 就按「本消费者渲染不了

@@ -232,7 +232,7 @@ export function DeliveryActionsCard({
         <div>
           <h2>
             <Terminal className="mr-1.5 inline size-4 text-accent" aria-hidden="true" />
-            交付脚本运行与桌面端打包
+            运行与打包
           </h2>
           <Badge tone={termTone} dot>
             {termLabel}
@@ -293,15 +293,18 @@ export function DeliveryActionsCard({
             variant="secondary"
             disabled={!!busy || packing || !packager.supported}
             title={packager.supported ? packager.strategyLabel : packager.reason}
+            aria-label={packing ? "正在打包" : "npm 一键打包桌面端"}
             data-delivery-action="package"
             onClick={() => void handlePackage()}
           >
             <Package className="size-3.5" aria-hidden="true" />
-            {packing ? 'npm 打包中…' : 'npm 一键打包桌面端'}
+            {packing ? '打包中…' : '打包桌面版'}
           </Button>
         </div>
       </header>
 
+      <details>
+        <summary className="cursor-pointer text-sm text-muted">启动脚本与打包方式</summary>
       <div className="delivery-scripts-strip" aria-label="交付启动脚本">
         <div className="delivery-script-pill" data-active-platform={isMacHost}>
           <Monitor className="size-3.5" aria-hidden="true" />
@@ -322,6 +325,7 @@ export function DeliveryActionsCard({
         </div>
       </div>
 
+      </details>
       {scripts.reason && !scripts.canPreview && <Notice tone="warning">{scripts.reason}</Notice>}
       {!packager.supported && packager.reason && scripts.canPreview && (
         <Notice tone="warning">{packager.reason}</Notice>
@@ -332,7 +336,7 @@ export function DeliveryActionsCard({
 
       {terminal.state === 'starting' && (
         <Notice tone="loading">
-          已启动本机系统终端运行 <code>{terminal.script ?? scripts.currentScript}</code>，正在等待服务监听端口并自动接入下方 Web 预览…
+          正在运行 <code>{terminal.script ?? scripts.currentScript}</code>，等待服务就绪…
         </Notice>
       )}
 

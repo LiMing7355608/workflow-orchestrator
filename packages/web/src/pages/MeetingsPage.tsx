@@ -101,7 +101,7 @@ function MeetingIndex({ agents, sourceSpecId, canBrowse, directory }: {
   }
 
   return <>
-    <PageHeading title={sourceSpecId ? '规格协作会议' : '会议协作'} detail="组织成员、跟踪讨论与查阅历史决策。"
+    <PageHeading title={sourceSpecId ? '规格协作会议' : '会议协作'}
       eyebrow={sourceSpecId && <Link className="inline-flex items-center gap-1 text-accent hover:underline" to={specLink(sourceSpecId)}>
           <ArrowLeft className="size-3.5" />规格访谈
         </Link>} actions={!creating && <Button onClick={() => setCreating(true)}><Plus className="size-4" />新建会议</Button>} />

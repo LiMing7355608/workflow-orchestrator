@@ -523,8 +523,8 @@ function buildWrapperMainJs(): string {
     "const { app, BrowserWindow, shell } = require('electron');",
     "const { createServer, request } = require('node:http');",
     "const { spawn } = require('node:child_process');",
-    "const { existsSync, readFileSync, statSync } = require('node:fs');",
-    "const { extname, join, resolve } = require('node:path');",
+    "const { existsSync, readFileSync, realpathSync, statSync } = require('node:fs');",
+    "const { extname, join, resolve, sep } = require('node:path');",
     '',
     'const MIME = {',
     "  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',",
@@ -595,7 +595,7 @@ function buildWrapperMainJs(): string {
     'function startGateway(webDir, apiPort) {',
     '  return new Promise((resolveUrl, rejectUrl) => {',
     '    const server = createServer((req, res) => {',
-    '      const reqUrl = new URL(req.url || "/", "http://127.0.0.1/");',
+    '      try { const reqUrl = new URL(req.url || "/", "http://127.0.0.1/");',
     '      if (apiPort && (!webDir || reqUrl.pathname.startsWith("/api/") || reqUrl.pathname === "/api")) {',
     '        const targetPath = !webDir && reqUrl.pathname === "/" ? "/docs" : reqUrl.pathname + reqUrl.search;',
     '        const up = request({ host: "127.0.0.1", port: apiPort, method: req.method, path: targetPath, headers: req.headers }, (upRes) => {',
@@ -609,14 +609,15 @@ function buildWrapperMainJs(): string {
     '      if (!webDir) { res.writeHead(404).end(); return; }',
     '      const cleanPath = decodeURIComponent(reqUrl.pathname).replace(/^\\/+/, "");',
     '      let file = resolve(webDir, cleanPath || "index.html");',
-    '      if (!file.startsWith(resolve(webDir))) { res.writeHead(403).end(); return; }',
-    '      if (!existsSync(file) || statSync(file).isDirectory()) {',
-    '        file = resolve(webDir, "index.html");',
-    '      }',
-    '      if (!existsSync(file)) { res.writeHead(404).end(); return; }',
-    '      const ext = extname(file).toLowerCase();',
+    '      const base = realpathSync(webDir);',
+    '    if (file !== resolve(webDir) && !file.startsWith(resolve(webDir) + sep)) { res.writeHead(403).end(); return; }',
+    '    if (!existsSync(file) || statSync(file).isDirectory()) file = resolve(webDir, "index.html");',
+    '    if (!existsSync(file)) { res.writeHead(404).end(); return; }',
+    '    file = realpathSync(file);',
+    '    if (!file.startsWith(base + sep) || !statSync(file).isFile()) { res.writeHead(403).end(); return; }',
+    '    const ext = extname(file).toLowerCase();',
     '      res.writeHead(200, { "Content-Type": MIME[ext] || "application/octet-stream" });',
-    '      res.end(readFileSync(file));',
+    '      res.end(readFileSync(file)); } catch { if (!res.headersSent) res.writeHead(400); res.end(); }',
     '    });',
     '    server.once("error", rejectUrl);',
     '    server.listen(0, "127.0.0.1", () => {',
@@ -772,6 +773,7 @@ export async function packageDeliveryDesktopApp(options: PackageDeliveryOptions)
     NO_COLOR: '1',
   };
 
+  delete baseEnv.ELECTRON_RUN_AS_NODE;
   const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
   const shortRev = revision.replace(/[^a-z0-9]/gi, '').slice(0, 8) || 'local';
   const outputDir = join(outputBaseDir, 'desktop-' + shortRev + '-' + stamp);
