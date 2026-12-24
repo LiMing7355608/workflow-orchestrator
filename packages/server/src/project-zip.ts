@@ -10,9 +10,9 @@ import { isWorkspaceFilePath } from '@orchestrator/core';
 // Portable classic ZIP (UTF-8 filenames, deflate, data descriptors). Only archive
 // regular files from the validated snapshot; never follow a symlink, junction or node worktree.
 export function archiveSafePath(name:string) {
-  if (!isWorkspaceFilePath(name)) return false;
+  if (!isWorkspaceFilePath(name) || name.split('/').some(part => /^(?:\.worktrees|\.workflow-orchestrator|workflow-output)$/i.test(part))) return false;
   return !name.split('/').some(part =>
-    /^(?:node_modules|\.venv|venv|__pycache__|\.ssh|\.aws|\.azure|\.docker|\.kube|\.gnupg|\.pytest_cache|\.npmrc|\.pypirc|\.netrc|_netrc|\.env(?:\..*)?|id_(?:rsa|ecdsa|ed25519)(?:\.pub)?|\.git-credentials)$/i.test(part) ||
+    /^(?:node_modules|\.pnpm-store|\.npm|\.venv|venv|__pycache__|\.ssh|\.aws|\.azure|\.docker|\.kube|\.gnupg|\.pytest_cache|\.npmrc|\.pypirc|\.netrc|_netrc|\.env(?:\..*)?|id_(?:rsa|ecdsa|ed25519)(?:\.pub)?|\.git-credentials)$/i.test(part) ||
     /\.(?:pem|pfx|p12|key|jks|keystore|pyc)$/i.test(part) ||
     /^(?:(?:.*[-_.])?(?:credentials?|secrets?|tokens?|service[-_]?account)(?:[-_.].*)?\.(?:json|ya?ml|toml|ini|txt|xml|properties)|(?:credentials?|secrets?|tokens?))$/i.test(part));
 }

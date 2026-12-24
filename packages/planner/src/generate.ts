@@ -219,6 +219,7 @@ function buildPlannerPrompt(
       : '- 先通读目标、界面流程、限制和验收条件，有既有工程时核实入口与已有模块。',
     '- 按业务主链拆分阶段。先确定共享接口或基础约定，再展开可并行的实施任务，最后串起集成、端到端验证和交付。',
     '- 实现任务的 files 是允许改动的边界，deliverables 是实际要落盘的文件清单。每个交付项给具体相对路径与用途，不使用通配符。若要求删除文件，声明 kind: remove。',
+    '- 界面、游戏或设计任务若需要视觉判断，优先为当前可运行作品规划实际截图；有不同方向时尽量提供两张可比较的图。把确切 PNG/JPEG/WebP 相对路径放进该实现节点的 files 和 deliverables。visuals/captures/ 是实机采集，visuals/concepts/ 是效果图，visuals/demos/ 是演示图；不能把概念图当作实机验收，没有采集或生成能力就说明，不伪造。纯后端或文字任务无需图片。每图建议小于 4 MiB。',
     '- 根目录共享锁文件（如 pnpm-lock.yaml）只能分配给一个节点。若多条并行分支修改依赖声明，由依赖这些分支的节点统一生成锁文件，并将其列入 files 和 deliverables。',
     '- deliverables 仅可添加到 implement 节点。review、approval、route 节点省略 deliverables。',
     '- 实现和审查节点各填 acceptance，写明可以重现的输入、操作与预期结果。审查任务覆盖主路径和与范围相关的失败场景。',

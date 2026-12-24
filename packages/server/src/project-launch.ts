@@ -1,3 +1,4 @@
+import { asciiSlug, releaseLabel, validReleaseLabel } from './delivery-identity.js';
 import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -160,17 +161,9 @@ export async function inspectLaunchLayout(root: string): Promise<
   return { mode: 'unsupported', entry: '', app: '' };
 }
 
-export function archiveFilename(project: string, revision: string, generation = 1) {
-  const title =
-    project
-      .normalize('NFC')
-      .replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 60)
-      .replace(/[. ]+$/, '') || 'Project';
-  const v = Number.isSafeInteger(generation) && generation > 0 ? generation : 1;
-  return '项目-' + title + '-v' + v + '-' + revision.replace(/[^a-z0-9]/gi, '').slice(0, 10) + '.zip';
+export function archiveFilename(project: string, revision: string, generation = 1, version?: string, reserved?: string) {
+  const id = reserved && validReleaseLabel(reserved,revision) ? reserved : releaseLabel(revision,generation,version);
+  return asciiSlug(project) + '-' + id + '.zip';
 }
 
 export async function prepareLauncher(root: string, title: string, version: string): Promise<LauncherMetadata> {

@@ -51,6 +51,9 @@ function DeliveryRow({ item }: { item: DeliveryItem }) {
           <dt>任务</dt><dd><code>{item.runId} / {item.nodeId}</code></dd>
         </dl>
         <div className="flex flex-wrap gap-2">
+          <Link data-delivery-jump="visual" className={buttonStyles({ size: 'sm', variant: 'secondary' })} to={deliveryLink(item, 'visual')}>
+            查看交付图片
+          </Link>
           <Link data-delivery-jump="workbench" className={buttonStyles({ size: 'sm' })} to={deliveryLink(item, 'workbench')}>
             <PackageOpen aria-hidden="true" className="size-3.5" />查看任务源码
           </Link>

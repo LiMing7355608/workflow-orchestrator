@@ -20,7 +20,7 @@ it('uses a readable revision name and never overwrites an existing launch file',
   const root=await temp(); await writeFile(join(root,'START-WINDOWS.cmd'),'original');
   const m=await prepareLauncher(root,'计算器: 迭代 2','version');expect(m.mode).toBe('unsupported');
   expect(m.launch).not.toBe('START-WINDOWS.cmd');expect(await readFile(join(root,'START-WINDOWS.cmd'),'utf8')).toBe('original');
-  expect(archiveFilename('../计算器:迭代','abc-123')).toContain('计算器 迭代-v1-abc123.zip');
+  expect(archiveFilename('../计算器:迭代','abc-123')).toMatch(/^project-r1-[a-f0-9]{12}\.zip$/);
 });
 it.skipIf(!py)('preserves project paths and runs a trusted calculator from the extracted archive',async()=>{
   const root=await temp(), out=await temp(), extracted=join(out,'unpacked');await mkdir(extracted);

@@ -9,11 +9,14 @@ import { buildSupervisorContext, createSupervisorHttpInvoker, createSupervisorOp
 import { AttemptChannels, registerAttemptRoutes } from './attempt-channel.js';
 import { deliveryLibrary, publishedForRun } from './delivery-library.js';
 import { deliveryHandoff } from './delivery-handoff.js';
+import { openSingleFile } from './single-file.js';
+import { compactSignedCheckouts, signedCheckoutPlan } from './worktree-retention.js';
 import { verifyArchiveIntegrity } from './archive-integrity.js';
 import { releaseRuleDigest, verifyReleaseContract } from './release-contract.js';
 import { compareReleaseContracts, frozenReleaseCases } from './release-regression.js';
 import { SnakeArchiveReleaseGate, SNAKE_ARCHIVE_RUN } from './snake-archive-release.js';
-import { localWorkbench, registerPublishedFiles } from './published-files.js';
+import { localWorkbench, publishedSelection, registerPublishedFiles } from './published-files.js';
+import { readVisualEvidence, registerVisualEvidence, visualChoiceInput, visualError, visualFeedbackText } from './visual-evidence.js';
 import { registerAppRuntime } from './app-runtime.js';
 import { registerDeliveryActions } from './delivery-actions.js';
 import { registerWorkspacePreviews } from './workspace-preview.js';
@@ -86,8 +89,7 @@ import {
   type Dag,
 } from '@orchestrator/planner';
 import { ArtifactStore } from './artifacts.js';
-import { archiveFilename } from './project-launch.js';
-import { attachment, deliveryDirectory, deliveryFile, saveIntegratedDelivery, saveTaskDelivery } from './deliveries.js';
+import { attachment, deliveryDownloadName, deliveryDirectory, deliveryFile, saveIntegratedDelivery, saveTaskDelivery } from './deliveries.js';
 import { HttpModelRunner, ModelProviders, ProviderError } from './model-providers.js';
 import type { ProviderKeyProtector } from './provider-key-protector.js';
 import { registerModelRoutes } from './model-routes.js';
@@ -257,6 +259,7 @@ const createRunBodySchema = z.object({
 
 /** 编排器对话：一句话指令 + 可选的自报身份。 */
 const runMessageBodySchema = z.object({
+  visualChoice:visualChoiceInput.optional(),
   text: z.string().trim().min(1).max(8000),
   nodeId:z.string().trim().min(1).max(128).optional(),
   draftRevision:z.string().uuid().optional(),
@@ -552,6 +555,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const recoveryMessage = '运行日志待核验。可以查看已保存的历史，但不能继续、重跑或修改这次运行。';
   const recoveryConflict = { error: 'run_recovery_required', message: recoveryMessage };
   const mutationCounts = new Map<string, number>();
+  const retiringRuns = new Map<string,Promise<void>>();
   const resetRequests = new Map<string, number>();
   const resetting = new Set<string>();
   const retrying = new Set<string>();
@@ -574,6 +578,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         route.url==='/api/runs/:id/plan-review/edit' || route.url==='/api/runs/:id/blackboard' ||
         /^\/api\/runs\/:id\/nodes\/:nodeId\/(?:run|stop|reset|instructions|diff-comments(?:\/.*)?)$/.test(route.url)
       ))return reply.code(409).send(pmOnlyError);
+      if(retiringRuns.has(id)) return reply.code(409).send({error:'checkout_retention_busy',message:'已签收版本正在收纳工作区，请稍后再试。'});
       const reset = route.url === resetRoute;
       if (!reset && resetting.has(id)) return reply.code(409).send({ message:'正在重置节点，请稍后重试。' });
       if (reset) resetRequests.set(id, (resetRequests.get(id) ?? 0) + 1);
@@ -2642,7 +2647,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if (!Object.hasOwn(store.snapshot.runs, runId) || !run || !runIdSchema.safeParse(runId).success) {
       return reply.code(404).send({ error: 'run_not_found', message: '未找到这条运行。' });
     }
-    const busy = () => isRuntimeActive(runId) || isDeliveryActionActive(runId) || nodeDialogues.pendingForRun(runId) || mutationCounts.has(runId) || handingOff.has(runId) ||
+    const busy = () => retiringRuns.has(runId) || isRuntimeActive(runId) || isDeliveryActionActive(runId) || nodeDialogues.pendingForRun(runId) || mutationCounts.has(runId) || handingOff.has(runId) ||
       advancing.has(runId) || planning.has(runId) || amendChains.has(runId) || planControls.has(runId) ||
       [...roleTurns.values()].some((turn) => turn.runId === runId) ||
       run.nodeOrder.some((id) => nodeInFlight.has(nodeInFlightKey(runId, id))) ||
@@ -3010,11 +3015,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }
     const path = gate?.bytes ? undefined : await runArchive(id);
     if (!path && !gate?.bytes) return reply.code(404).send({ error: 'output_not_found', message: integratedNode(id) ? '源文件已集成，但 ZIP 不可用；请查看本地成品目录。' : '尚未完成集成，没有最终交付包。' });
-    return reply
-      .type('application/zip')
-      .header('Content-Disposition', attachment(archiveFilename(store.snapshot.runs[id]?.title || 'Project', integratedNode(id)?.delivery?.revision || id, store.snapshot.runs[id]?.iteration?.generation ?? 1)))
-      .header("Cache-Control", "no-store")
-      .send(gate?.bytes ?? createReadStream(path!));
+    const delivered=integratedNode(id)?.delivery;
+    const filename=await deliveryDownloadName(store.projectWorkspace(id),id,delivered,store.snapshot.runs[id]?.title || 'Project',store.snapshot.runs[id]?.iteration?.generation ?? 1);
+    const file=gate?.bytes ? undefined : await openSingleFile(path!,delivered?.archive?.bytes).catch(()=>undefined);
+    if(!gate?.bytes && !file)return reply.code(404).send({error:'output_unavailable',message:'无法确认本版 ZIP；原文件未改动。'});
+    return reply.type('application/zip').header('Content-Disposition',attachment(filename))
+      .header('Cache-Control','no-store').header('X-Content-Type-Options','nosniff')
+      .send(gate?.bytes ?? file!.createReadStream());
   });
 
   app.get<{ Params: { id: string; nodeId: string }; Querystring: { path?: string; revision?: string } }>(
@@ -3028,10 +3035,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (!root || !node || !current || typeof path !== 'string' || revision !== current.revision) {
         return reply.code(404).send({ message: '没有找到本次落盘的文件。' });
       }
-      const file = await deliveryFile(root, id, nodeId, path, current, node.action === 'merge');
-      return file ? reply.type('application/octet-stream').header('X-Content-Type-Options', 'nosniff')
-        .header('Content-Disposition', attachment(file)).send(createReadStream(file))
-        : reply.code(404).send({ message: '文件已经移走或不存在。' });
+      if (!localWorkbench(request)) return reply.code(403).send({message:'请在本机工作台下载交付文件。'});
+      const file = await deliveryFile(root, id, nodeId, path, current, node.action === 'merge').catch(()=>undefined);
+      const bytes=current.files?.find(f=>f.path===path)?.bytes;
+      const fd=file && bytes!==undefined ? await openSingleFile(file,bytes).catch(()=>undefined) : undefined;
+      return fd ? reply.type('application/octet-stream').header('X-Content-Type-Options','nosniff').header('Cache-Control','private, no-store')
+        .header('Content-Security-Policy',"default-src 'none'; sandbox").header('Content-Disposition',attachment(path)).send(fd.createReadStream())
+        : reply.code(404).send({ message: '该文件未列入本版清单或已移走；历史版本可尝试下载完整交付包。' });
     },
   );
 
@@ -3974,6 +3984,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const { isRuntimeActive } = registerAppRuntime(app, store);
   const { isDeliveryActionActive } = registerDeliveryActions(app, store);
   registerPublishedFiles(app, store, runnerMode === 'real' ? 'real' : 'mock');
+  registerVisualEvidence(app,store);
   registerWorkspacePreviews(app, (id) => store.snapshot.runs[id], (id) => store.projectWorkspace(id), store);
   registerDiffComments(app,store,artifactsFor,(run,id)=>!!run.supervisor && (Boolean(run.pausedAt || run.completedAt)||run.supervisor.awaitingConfirmation||archivedSupervisorNode(run,id)) || resetHasWorker(run,id)||retrying.has(run.id)||advancing.has(run.id)||deletingRuns.has(run.id),resolveActor);
   const resumeTransitions = new Map<string, Promise<void>>();
@@ -4335,6 +4346,35 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     },
     schedule:id=>{void advance(id);},
   });
+  // Source commits, branches, history and revision-specific downloads stay in place. Only
+  // host-enrolled, clean checkouts get retired; the same final receipt is safe to retry after a crash.
+  let retentionClosing=false;
+  function scheduleSignedCompaction(id:string, confirming=false) {
+    if(retentionClosing || workspaceMode!=='git' || worktreeRootOverride || retiringRuns.has(id) ||
+       !store.wasCreatedHere(id) || store.recoveryIssue(id)) return;
+    const run=store.snapshot.runs[id], root=store.projectWorkspace(id);
+    const plan=run && signedCheckoutPlan(run);
+    if(!root || !plan)return;
+    const free=()=>!retentionClosing && !deletingRuns.has(id) && !resetting.has(id) && !retrying.has(id) &&
+      !isRuntimeActive(id) && !isDeliveryActionActive(id) && !nodeDialogues.pendingForRun(id) && (mutationCounts.get(id)??0)===(confirming?1:0) &&
+      !handingOff.has(id) && !advancing.has(id) && !planning.has(id) && !amendChains.has(id) && !planControls.has(id) &&
+      ![...roleTurns.values()].some(t=>t.runId===id) && !run.nodeOrder.some(n=>nodeInFlight.has(nodeInFlightKey(id,n))) &&
+      !baseRunner.snapshot(id).waiting.length && !activity.entries.some(e=>e.runId===id && e.status==='running') &&
+      !store.recoveryIssue(id) && store.snapshot.runs[id]===run;
+    if(!free())return;
+    // Reserve synchronously, before checking the asynchronous process registry.
+    const task=(async()=>{
+      try {
+        const records=await options.registry?.list();
+        if(records?.some(r=>r.runId===id && (()=>{try{process.kill(r.pid,0);return true;}catch(e){return (e as NodeJS.ErrnoException).code!=='ESRCH';}})()))return;
+        const result=await compactSignedCheckouts(root,run,free);
+        if(result.removed.length)app.log.info({run:id,removed:result.removed.length,retained:result.kept.length},'已签收工作区安全收纳；分支和交付均保留。');
+      } catch { /* Unavailable status is not permission to delete. */ }
+    })();
+    retiringRuns.set(id,task);
+    return task.finally(()=>retiringRuns.delete(id));
+  }
+  app.addHook('preClose',async()=>{retentionClosing=true;await Promise.allSettled([...retiringRuns.values()]);});
   function supervisorProfile(run:RunFacts) {
     const agent=findAgent(run.plannerAgentId,catalog);
     if(!agent || !controlledPmRunner(run,agent))return undefined;
@@ -4374,6 +4414,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if(run && pmOnly(run) && input.data.command.kind!=='confirm')return reply.code(409).send(pmOnlyError);
     try{
       const {fingerprint:_fingerprint,...receipt}=await submitSupervisor(req.params.id,'user',input.data);
+      // Windows cannot move a project while a Git child has a directory open. Finish before acknowledging signoff.
+      if (receipt.kind==='confirm') await scheduleSignedCompaction(req.params.id,true);
       return {ok:true,...receipt,deliveryVersion:String(receipt.deliveryVersion)};
     }catch(e){if(e instanceof SupervisorConflict)return reply.code(e.status).send({error:e.code,message:e.message});throw e;}
   });
@@ -4588,6 +4630,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       }
 
       const {nodeId:feedbackNodeId,draftRevision,expectedGraphVersion}=body.data;
+      if(body.data.visualChoice && (!feedbackNodeId || draftRevision || !localWorkbench(request)))
+        return reply.code(403).send({message:'只能在本机向编排器提交明确版本的视觉反馈。'});
       if((draftRevision || expectedGraphVersion!==undefined) && !feedbackNodeId)
         return reply.code(400).send({error:'missing_feedback_node'});
       if(feedbackNodeId){
@@ -4605,7 +4649,34 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         }
       }
       const actor = resolveActor(request.headers, body.data.actor);
-      const text = body.data.text.trim();
+      let text = body.data.text.trim();
+      let visualChoice: ConversationMessage['visualChoice'];
+      const visual = body.data.visualChoice;
+      if (visual && feedbackNodeId) {
+        if(text.length > 2000) return reply.code(400).send({message:'视觉反馈请控制在 2000 字以内。'});
+        const releaseVisual = await acquireAmendSlot(runId);
+        try {
+          const initialGraph=expectedGraphVersion ?? nodeControlVersion(run);
+          const {item}=await readVisualEvidence(store,runId,feedbackNodeId,visual);
+          const latest=store.snapshot.runs[runId];
+          if(!latest || latest.pausedAt || nodeControlVersion(latest)!==initialGraph || !publishedSelection(store,runId,feedbackNodeId,visual.expectedCommit,visual.expectedRevision))
+            return reply.code(409).send({message:'运行状态或版本已变化，请重新选择。'});
+          const closed=Boolean(latest.completedAt);
+          visualChoice={commit:visual.expectedCommit,revision:visual.expectedRevision,path:item.path,blob:item.blob,kind:item.kind,
+            intent:closed?'revision-proposal':'preference'};
+          text=visualFeedbackText(item,visual,text,closed);
+          if(closed) {
+            // The accepted version is immutable. Record a proposal for the PM, never reopen the run or sign anything.
+            await store.emit({type:'orchestrator.message',role:'user',runId,at:now(),text,feedbackNodeId,visualChoice});
+            return {ok:true,reply:'已在编排器对话中记录新修订提议；已签收版本未改动。',applied:[],rejected:[]};
+          }
+          if(latest.supervisor && latest.frozenAt){
+            await store.emit({type:'orchestrator.message',role:'user',runId,at:now(),text,feedbackNodeId,visualChoice});
+            return {ok:true,reply:'已记录；本轮主 Agent 将按可用接入处理。',applied:[],rejected:[],run:deriveRunDetailWithIds(store.snapshot.runs[runId]!,runEvents(runId),resolveAgent)};
+          }
+        } catch(error) { const e=visualError(error); return reply.code(e.status).send({message:e.message}); }
+        finally { releaseVisual(); }
+      }
       const at = now();
 
       /**
@@ -4615,7 +4686,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if(run.supervisor && run.frozenAt){
         if(run.completedAt)return reply.code(409).send({error:'finished',message:'本轮已确认完成。'});
         if(!text||text.length>8000)return reply.code(400).send({error:'invalid_message'});
-        await store.emit({type:'orchestrator.message',role:'user',runId,at,text,...(feedbackNodeId&&{feedbackNodeId})});
+        await store.emit({type:'orchestrator.message',role:'user',runId,at,text,...(feedbackNodeId&&{feedbackNodeId}),...(visualChoice&&{visualChoice})});
         return {ok:true,reply:'已记录；本轮主 Agent 将按可用接入处理。',applied:[],rejected:[],run:deriveRunDetailWithIds(store.snapshot.runs[runId]!,runEvents(runId),resolveAgent)};
       }
       const history = recentConversation(runId);
@@ -4674,6 +4745,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           role: 'user',
           text,
           ...(feedbackNodeId && {feedbackNodeId}),
+          ...(visualChoice && {visualChoice}),
           ...(interrupted ? { interrupt: true } : {}),
         });
 
@@ -5238,6 +5310,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   }
 
   const recovery = await reconcileStaleNodes();
+  app.addHook('onReady',async()=>{ // Preserve old projects; only new, enrolled checkouts qualify.
+    setImmediate(async()=>{for(const run of Object.values(store.snapshot.runs)) {
+      if(retentionClosing)break;
+      if(run.completedAt)await scheduleSignedCompaction(run.id);
+    }});
+  });
   for (const run of Object.values(store.snapshot.runs)) activity.restore(run, store.eventsForRun(run.id));
 
   app.get('/api/health', async () => ({
