@@ -280,7 +280,7 @@ export class SpawnAgentRunner implements AgentRunner {
         : request.agentId === 'opencode' && args.includes('--format') && args.includes('json')
           ? new OpenCodePublicStream(emitPublic, request.onUsage)
         : trae ? new TraeSimpleConsole(emitPublic)
-        : fallback ? new ZCodeDocument(emitPublic) : undefined;
+        : fallback ? new ZCodeDocument(emitPublic,request.supervisorControl===true) : undefined;
       // Only structured streaming clients can earn another bounded window.
       // A final-only adapter or plain console never implies observable progress.
       const graceMs = publicStream && !fallback && !idle && Number.isFinite(request.progressGraceMs)

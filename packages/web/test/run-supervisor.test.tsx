@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SupervisorControls } from '../src/components/run/SupervisorDesk';
-import { SupervisorGraphForm } from '../src/components/run/SupervisorGraphForm';
 import { ReceiptLog } from '../src/components/run/SupervisorAudit';
 import { canEditTask, instructionLabel, intentKey, sendInstruction, sendSupervisor, type SupervisorState } from '../src/lib/run-supervisor';
 import type { WorkflowNode, WorkflowRunDetail } from '../src/types/workflow';
@@ -23,9 +22,9 @@ describe('supervised run UI',()=>{
       expect(canEditTask({...node,...patch})).toBe(false);
     expect(render()).toContain('等待用户澄清');
     expect(render(run,{...state,adapterStatus:'degraded',degradedReason:'只读限制不可用'})).toContain('只读限制不可用');
-    expect(render()).toContain('解除选中节点的暂缓');
-    expect(render({...run,status:'paused'})).toMatch(/<fieldset disabled/);
-    expect(render(run,state,true)).toMatch(/<fieldset disabled/);
+    expect(render()).not.toMatch(/解除选中节点的暂缓|运行中改图|提交这批改图|操作理由/);
+    expect(render({...run,status:'paused'})).not.toContain('操作理由');
+    expect(render(run,state,true)).not.toContain('运行中改图');
     expect(render(run,state,true)).toContain('上次读取');
   });
   it('shows retained releases and gates the exact currently presented delivery',()=>{
@@ -33,14 +32,12 @@ describe('supervised run UI',()=>{
     expect(html).toContain('待你确认当前交付版本');
     expect(html).toContain('确认交付 v2 并结束本轮');
     expect(html).toContain('交付 v1');
-    expect(html).toContain('保留当前版本，追加新任务');
+    expect(html).not.toContain('保留当前版本，追加新任务');
     expect(render({...run,status:'completed'},{...final,awaitingConfirmation:false})).not.toContain('并结束本轮');
     expect(render({...run,status:'paused'},final)).toMatch(/<button[^>]+disabled[^>]*>确认交付 v2 并结束本轮/);
   });
   it('uses only grants from this run and reports the real operation actor',()=>{
-    const html=renderToStaticMarkup(<SupervisorGraphForm run={run} disabled={false} onCommand={async()=>false}/>);
-    expect(html).toContain('opencode · test-model');
-    expect(html).toContain('提交这批改图');
+    expect(render()).not.toContain('提交这批改图');
     const log=renderToStaticMarkup(<ReceiptLog items={[{kind:'hold',actor:'pm',nodeIds:['verify'],requestId:'1',graphVersion:3,reason:'暂停上游'}]}/>);
     expect(log).toContain('PM');expect(log).toContain('verify');expect(log).toContain('暂停上游');
   });

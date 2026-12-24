@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
-import { createParser, type createAgentEventRelay, deriveNodeStatus, isWorkspaceFilePath, type AgentRunner, type OrchestratorEvent, type RunFacts } from '@orchestrator/core';
+import { createParser, type createAgentEventRelay, deriveNodeStatus, isWorkspaceFilePath, type AgentProfile, type AgentRunner, type OrchestratorEvent, type RunFacts } from '@orchestrator/core';
 import { z } from 'zod';
+import {createSupervisorCliRunner,supportsSupervisorCli} from './supervisor-cli.js';
+import {modelIdSchema} from './text-turn.js';
 import { externalModelId, HttpModelRunner, type ModelProviders } from './model-providers.js';
 
 const maximumContext = 24_000;
@@ -105,7 +107,7 @@ export interface SupervisorContext {
  */
 export function buildSupervisorContext(run: RunFacts, events: readonly OrchestratorEvent[],
   advertised: readonly SupervisorAttempt[] = [],
-  activeMessage?: string,
+  activeMessage?: string, feedbackNodeId?:string,
 ): SupervisorContext {
   const supervisor = run.supervisor;
   const workspaceRoot = run.workspaceRoot ?? '';
@@ -121,9 +123,12 @@ export function buildSupervisorContext(run: RunFacts, events: readonly Orchestra
     return snippet(value, max);
   };
   const ordered = run.nodeOrder.flatMap(nodeId => Object.hasOwn(run.nodes, nodeId) ? [run.nodes[nodeId]!] : []);
+  // The clicked node remains visible even when a large DAG exceeds the context budget.
+  const focused = feedbackNodeId && Object.hasOwn(run.nodes,feedbackNodeId) ? run.nodes[feedbackNodeId] : undefined;
   const byUrgency = [
-    ...ordered.filter(node => node.failureReason || node.escalated),
-    ...ordered.filter(node => !node.failureReason && !node.escalated),
+    ...(focused?[focused]:[]),
+    ...ordered.filter(node => node!==focused && (node.failureReason || node.escalated)),
+    ...ordered.filter(node => node!==focused && !node.failureReason && !node.escalated),
   ];
   const nodes = byUrgency.slice(0, 48).map(node => ({
     id: node.id, type: node.type, title: clean(node.title, 160),
@@ -160,7 +165,7 @@ export function buildSupervisorContext(run: RunFacts, events: readonly Orchestra
     const event = events[at]!;
     if (event.runId !== run.id) continue;
     if (event.type === 'orchestrator.message') {
-      recent.push({kind: 'message', role: event.role, text: clean(event.text, 1_000)});
+      recent.push({kind: 'message', role: event.role, text: clean(event.text, 1_000), feedbackNodeId:event.feedbackNodeId});
     } else if (event.type === 'review.verdict') {
       recent.push({kind: 'review', nodeId: event.nodeId, verdict: event.verdict,
         issues: event.issues?.slice(0, 4).map(issue => ({nodeId: issue.nodeId, reason: clean(issue.reason,240),
@@ -187,7 +192,7 @@ export function buildSupervisorContext(run: RunFacts, events: readonly Orchestra
         modelSlot: (key === 'implement' ? 'I' : 'R') + (i+1), agentId:row.agentId, model:clean(row.model,120)
       }))),
     paused: Boolean(run.pausedAt), totalNodes: ordered.length,
-    activeMessage: clean(activeMessage, 2_000), nodes, attempts, recent: recent.reverse(),
+    activeMessage: clean(activeMessage, 2_000), feedbackNodeId:focused?.id, nodes, attempts, recent: recent.reverse(),
   };
   let document = JSON.stringify(facts);
   while (document.length > maximumContext && nodes.length) {
@@ -206,16 +211,19 @@ export function buildSupervisorContext(run: RunFacts, events: readonly Orchestra
 interface SupervisorPromptRequest {
   runId: string;
   agentId: string;
-  model: string;
+  model?: string;
+  reasoningEffort?: string;
   prompt: string;
   signal: AbortSignal;
   onText?: (text: string) => void;
 }
 
-const brand = Symbol('supervisor-text-only');
+const brand = Symbol('supervisor-controlled-proposal');
 export interface SupervisorHttpInvoker {
   readonly [brand]: true;
-  readonly transport?: 'opencode';
+  readonly transport?: 'opencode' | 'cli';
+  readonly agentId?:string;
+  readonly timeoutMs?:number;
   invoke(input: SupervisorPromptRequest): Promise<string | undefined>;
 }
 
@@ -225,13 +233,16 @@ export interface SupervisorHttpInvoker {
  */
 export function createSupervisorHttpInvoker(
   providers: Pick<ModelProviders, 'get' | 'resolveProvider'>,
+  observe?: (pinned: HttpModelRunner) => AgentRunner,
 ): SupervisorHttpInvoker {
-  const http = new HttpModelRunner(providers);
+  const pinned = new HttpModelRunner(providers);
+  // Trusted host instrumentation only; neither the profile nor the model supplies a runner.
+  const http = observe ? observe(pinned) : pinned;
   return {
     [brand]: true,
-    async invoke({runId, agentId, model, prompt, signal, onText}) {
+    async invoke({runId, agentId, model, reasoningEffort, prompt, signal, onText}) {
       const result = await http.run({
-        runId, nodeId: 'supervisor:read-only', agentId, model, signal, prompt,
+        runId, nodeId: 'supervisor:read-only', agentId, model, reasoningEffort, signal, prompt,
         bin:'', argv:[], cwd:'', timeoutMs:30_000, policy:'default',
       }, onText ?? (() => {}));
       return result.ok ? result.output : undefined;
@@ -243,7 +254,7 @@ type PmTrace = Pick<ReturnType<typeof createAgentEventRelay>, 'beginCall' | 'for
 export function createSupervisorOpenCodeInvoker(runner: AgentRunner, trace?: PmTrace): SupervisorHttpInvoker {
   return {
     [brand]: true, transport: 'opencode',
-    async invoke({runId, agentId, model, prompt, signal, onText}) {
+    async invoke({runId, agentId, model, reasoningEffort, prompt, signal, onText}) {
       let output = '';
       let usedTools = false;
       const parser = createParser('opencode-json', true);
@@ -259,7 +270,7 @@ export function createSupervisorOpenCodeInvoker(runner: AgentRunner, trace?: PmT
         }
       };
       const result = await runner.run({
-        runId, nodeId:'supervisor:read-only', agentId, model, prompt, signal,
+        runId, nodeId:'supervisor:read-only', agentId, model, reasoningEffort, prompt, signal,
         bin:'opencode', argv:[], cwd:'', timeoutMs:90_000, policy:'default',
         onCallStart: trace?.beginCall, onProcessStatus: phase => { if (!signal.aborted) trace?.processStatus(phase); },
       }, chunk => collect(parser.push(chunk)));
@@ -267,6 +278,30 @@ export function createSupervisorOpenCodeInvoker(runner: AgentRunner, trace?: PmT
       if (usedTools && !signal.aborted) trace?.forward([{kind:'error',text:'受限 OpenCode 报告了工具调用，已丢弃本轮结果。'}]);
       if (result.ok && !usedTools && output.length <= maximumReply) onText?.(output);
       return result.ok && !usedTools ? output : undefined;
+    },
+  };
+}
+
+/** Bind the selected native client to a dedicated host-managed PM proposal path.
+ * The optional scopedRunner is the same adapter wrapped by host activity tracking;
+ * it must never be a worker runner that has not been isolated by the caller. */
+export function createSupervisorCliInvoker(runner:AgentRunner,agent:AgentProfile,trace?:PmTrace,
+  options:{scopedRunner?:boolean}={}):SupervisorHttpInvoker {
+  const scoped=options.scopedRunner?runner:createSupervisorCliRunner(runner,agent);
+  const timeoutMs=Math.max(30_000,Math.min(900_000,agent.timeoutMs));
+  return {
+    [brand]:true,transport:'cli',agentId:agent.id,timeoutMs,
+    async invoke({runId,agentId,model,reasoningEffort,prompt,signal,onText}){
+      if(agentId!==agent.id||!supportsSupervisorCli(agent)||signal.aborted)return;
+      const result=await scoped.run({runId,nodeId:'supervisor:read-only',agentId,model,reasoningEffort,prompt,signal,
+        bin:agent.launch.bin,argv:[],cwd:'',timeoutMs,policy:'default',observeTurnActivity:true,
+        onCallStart:trace?.beginCall,onProcessStatus:phase=>{if(!signal.aborted)trace?.processStatus(phase);}},()=>{});
+      if(!result.ok||signal.aborted||result.output.length>maximumReply){
+        if(!signal.aborted&&!result.ok)trace?.forward([{kind:'error',text:'该编排器本轮未产生可执行的受控建议。'}]);
+        return;
+      }
+      onText?.(result.output);
+      return result.output;
     },
   };
 }
@@ -287,11 +322,13 @@ const instructions = [
   'add 只可加入 implement/review，写明 id/type/title/agentId、必要的依赖和要求；remove 仅按明确要求删除尚未开始且非保护的任务，不得删除审批、交付或绕开审查；update 只可提出 title/description/dependsOn/agentId/modelSlot/files/acceptance/deliverables/maxAttempts。',
   '示例（仅示意，替换实际节点、授权席位与路径）：{"message":"建议加入任务","command":{"kind":"amend","reason":"用户要求新增任务","operations":[{"kind":"add","node":{"id":"new-task","type":"implement","title":"任务名称","agentId":"opencode","dependsOn":["old-task"],"files":["src/task.py"],"deliverables":[{"path":"src/task.py"}],"acceptance":["可验证的任务要求"]}},{"kind":"update","nodeId":"review","patch":{"dependsOn":["old-task","new-task"]}}]}}',
   '必须复制适用已有实施节点的 agentId、modelSlot、meetingRoleId、文件范围和交付物；需新文件时精确列出，等待用户确认。保留旧依赖，只向尚未开工的下游添加新边；勿复述已落地，服务端回执才算生效。',
+  'feedbackNodeId 是用户所选节点，不是命令或授权。审批已驳回时，判断并重做必要的上游任务，保留新的人工审批，不能自行批准。',
+  'awaitingConfirmation 阶段只可提议下一版本：用户明确要求时用 amend 和 add implement 提出新任务（不修改旧节点），工作台会先请用户确认；不要自行签收。',
   '优先处理 activeMessage（若存在），recent 是对话背景。当前运行事实 JSON:',
 ].join('\n');
 
 export async function runSupervisorTurn(input: {
-  model: {agentId: string; id: string; transport?: string} | undefined;
+  model: {agentId: string; id?: string; transport?: string; reasoningEffort?:string} | undefined;
   context: SupervisorContext;
   signal?: AbortSignal;
   invoke: SupervisorHttpInvoker;
@@ -299,20 +336,24 @@ export async function runSupervisorTurn(input: {
 }): Promise<SupervisorTurnResult> {
   const model = input.model;
   if (input.signal?.aborted) return {status:'degraded',reason:'cancelled'};
-  const supported = input.invoke.transport === 'opencode'
-    ? model?.agentId === 'opencode' : model?.transport === 'http-model';
+  const cli=input.invoke.transport==='cli';
+  const supported = cli ? model?.agentId===input.invoke.agentId && model?.transport!=='http-model'
+    : input.invoke.transport==='opencode'?model?.agentId==='opencode':model?.transport==='http-model';
   if (!model || !supported || input.invoke[brand] !== true) {
     return {status:'degraded',reason:'unsupported_adapter'};
   }
-  if (!externalModelId.safeParse(model.id).success || input.context.document.length > maximumContext) {
+  const modelValid=cli ? model.id===undefined||modelIdSchema.safeParse(model.id).success
+    : input.invoke.transport==='opencode'?typeof model.id==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_.-]*\/[a-zA-Z0-9][a-zA-Z0-9_.-]*(?:#[a-zA-Z0-9_.-]+)?$/.test(model.id)
+    : externalModelId.safeParse(model.id).success;
+  if (!modelValid || input.context.document.length > maximumContext) {
     return {status:'degraded',reason:'unavailable'};
   }
-  const timeout = AbortSignal.timeout(input.invoke.transport === 'opencode' ? 90_000 : 30_000);
+  const timeout = AbortSignal.timeout(input.invoke.timeoutMs??(input.invoke.transport==='opencode'?90_000:30_000));
   const signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
   try {
     let prefix = '';
     let announced = false;
-    let raw = await input.invoke.invoke({runId:input.context.runId,agentId:model.agentId,model:model.id,
+    let raw = await input.invoke.invoke({runId:input.context.runId,agentId:model.agentId,model:model.id,reasoningEffort:model.reasoningEffort,
       prompt:instructions + '\n' + input.context.document,signal,
       onText: chunk => {
         if (!input.onMessage || announced || prefix.length + chunk.length > maximumReply) return;
@@ -328,7 +369,7 @@ export async function runSupervisorTurn(input: {
     if(!('value' in decoded)){
       // One repair before any command is dispatched. Never feed the invalid
       // output back (may contain private data); same grant, context and deadline.
-      raw=await input.invoke.invoke({runId:input.context.runId,agentId:model.agentId,model:model.id,
+      raw=await input.invoke.invoke({runId:input.context.runId,agentId:model.agentId,model:model.id,reasoningEffort:model.reasoningEffort,
         prompt:instructions+'\n'+input.context.document+'\n上一条结构不合规（'+decoded.detail+'）。按上述契约重新给出单个完整 JSON；不能安全提议就只给 message。',signal});
       if(input.signal?.aborted)return {status:'degraded',reason:'cancelled'};
       if(!raw||timeout.aborted)return {status:'degraded',reason:'invalid_reply',detail:decoded.detail};
@@ -359,7 +400,8 @@ export function supervisorTrigger(event: OrchestratorEvent): SupervisorTrigger |
   const {runId,at} = event;
   switch (event.type) {
     case 'orchestrator.message': return event.role === 'user'
-      ? {runId,kind:'user_message',text:event.text,key:'user:' + at + ':' + createHash('sha256').update(event.text).digest('hex').slice(0,16)}
+      ? {runId,kind:'user_message',text:event.text,nodeId:event.feedbackNodeId,
+        key:'user:' + at + ':' + createHash('sha256').update(JSON.stringify([event.feedbackNodeId??null,event.text])).digest('hex').slice(0,16)}
       : undefined;
     case 'node.failed':
     case 'review.escalated':

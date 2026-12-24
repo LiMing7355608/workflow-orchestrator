@@ -632,7 +632,7 @@ export class ClaudeSdkRunner implements AgentRunner {
    * 不给则看 argv 里有没有 `--session-id`，有就把它**钉住**当成这一轮的会话 id。
    */
   private buildOptions(request: AgentRunRequest, slot: SdkSlot, resume?: string): Options {
-    const permissionMode = resolvePermissionMode(request.policy, request.argv);
+    const permissionMode = request.supervisorControl ? 'plan' : resolvePermissionMode(request.policy, request.argv);
     const model = request.model ?? argValue(request.argv, '--model');
     const allowed = argValue(request.argv, '--allowedTools');
 
@@ -690,6 +690,11 @@ export class ClaudeSdkRunner implements AgentRunner {
           : ['AskUserQuestion'],
     };
 
+    if(request.supervisorControl){
+      // Preserve the user's configured endpoint/auth, but no project settings, MCP, skills or built-in tools.
+      options.settingSources=['user']; options.tools=[]; options.allowedTools=[]; options.skills=[]; options.strictMcpConfig=true; options.mcpServers={}; options.persistSession=false;
+    }
+
     if (model !== undefined) {
       // 调用方在 argv 里点了名就照办。不传则用 CLI 自己的配置——
       // 那是运维现场的事，不归编排器替它选。
@@ -697,7 +702,7 @@ export class ClaudeSdkRunner implements AgentRunner {
     }
     const effort = request.reasoningEffort;
     if (effort === 'low' || effort === 'medium' || effort === 'high' || effort === 'xhigh' || effort === 'max') options.effort = effort;
-    if (allowed !== undefined) {
+    if (allowed !== undefined && !request.supervisorControl) {
       const tools = allowed
         .split(',')
         .map((item) => item.trim())

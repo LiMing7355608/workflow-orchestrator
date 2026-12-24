@@ -7,7 +7,7 @@ import { EventStream } from '../components/run/EventStream';
 import { NodeDetailPanel } from '../components/run/NodeDetailPanel';
 import { MemberChatPanel, type ChatMember } from '../components/run/MemberChatPanel';
 import { NodeInspector } from '../components/run/NodeInspector';
-import { PlanningSteps, PlanReviewPanel, RunPlanPanel } from '../components/run/PlanReviewPanel';
+import { PlanningSteps, PlanReviewPanel, RunPlanPanel, type DraftFeedbackTopic } from '../components/run/PlanReviewPanel';
 import { SupervisorDesk } from '../components/run/SupervisorDesk';
 import { OrchestratorPanel } from '../components/run/OrchestratorPanel';
 import { RunBoard } from '../components/run/RunBoard';
@@ -123,6 +123,7 @@ function LocalRunDetail() {
   const [memberChat, setMemberChat] = useState<ChatMember | null>(null);
   const [focusCall, setFocusCall] = useState<AgentInterval | null>(null);
   const [topicNodeId, setTopicNodeId] = useState<string>();
+  const [draftTopic, setDraftTopic] = useState<DraftFeedbackTopic>();
   const [orchestratorOpen, setOrchestratorOpen] = useState(false);
   const receiptCount = run?.supervisorEnabled ? run.conversation.filter(e=>e.role==='orchestrator').length +
     run.events.filter(e=>e.lifecycle==='node.failed'||e.lifecycle==='node.completed').length : 0;
@@ -192,11 +193,12 @@ function LocalRunDetail() {
       }, { replace: true, state });
     }
   };
-  function openPlanner(call: AgentInterval | null = null, nodeId?: string) {
+  function openPlanner(call: AgentInterval | null = null, nodeId?: string, draft?:DraftFeedbackTopic) {
     setMemberChat(null);
     setDetailNodeId(null);
     setFocusCall(call);
     setTopicNodeId(nodeId);
+    setDraftTopic(draft);
     setOrchestratorOpen(true);
   }
   function openActivity(call: AgentInterval) {
@@ -330,7 +332,7 @@ function LocalRunDetail() {
             </div>
           ) : run.planDraft && visibleView === 'plan' ? (
             <PlanReviewPanel supervised={run.supervisorEnabled} meetingSource={Boolean(snapshot && (run.sourceMeetingId || run.sourceMeetingIds?.length))} acceptanceCases={run.acceptanceCases} key={run.planDraft.revision} runId={run.id} revision={run.planDraft.revision}
-              at={run.planDraft.at} paused={run.status === 'paused'} onCommit={reload} onDiscuss={() => openPlanner()} />
+              at={run.planDraft.at} paused={run.status === 'paused'} onCommit={reload} onDiscuss={topic => openPlanner(null, undefined, topic)} />
           ) : planning ? (
             <div className="flex h-full min-h-0 flex-col bg-canvas">
               {run.reviewPlan && planningActive && <PlanningSteps phase={run.planCheckingAt ? 'checking' : 'drafting'} />}
@@ -360,7 +362,7 @@ function LocalRunDetail() {
               </div>
             </div>
           ) : visibleView === 'graph' ? (
-            <WorkflowCanvas key={run.id} run={run} onInspectNode={selectNode} onRunChanged={reload} />
+            <WorkflowCanvas key={run.id} run={run} onInspectNode={selectNode} onDiscuss={id=>openPlanner(null,id)} />
           ) : visibleView === 'plan' ? (
             <RunPlanPanel run={run} live={snapshot !== null} onSelectNode={selectNode} />
           ) : visibleView === 'board' ? (
@@ -386,7 +388,7 @@ function LocalRunDetail() {
           <X className="size-4" />
         </Button></header>
         {contextOpen && <div className="monitor-context-body">
-          <RunBlackboard key={run.id} runId={run.id} />
+          <RunBlackboard key={run.id} runId={run.id} onDiscuss={run.status === 'completed' ? undefined : () => {contextDialog.current?.close();openPlanner();}} />
           <NodeInspector run={run} node={selectedNode} onSelectNode={(nodeId) => {
             contextDialog.current?.close();
             selectNode(nodeId);
@@ -400,7 +402,7 @@ function LocalRunDetail() {
         run={run}
         open={orchestratorOpen}
         focusCall={focusCall}
-        topicNodeId={topicNodeId}
+        topicNodeId={topicNodeId} draftTopic={draftTopic}
         onClose={() => { setOrchestratorOpen(false); setFocusCall(null); }}
         // 消息落库后重读：会话、图与节点状态全部由后端派生
         onRunChanged={reload}

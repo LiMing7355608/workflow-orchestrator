@@ -166,7 +166,6 @@ export function NewRunPage() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [supervisorEnabled, setSupervisorEnabled] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [interviewNotice, setInterviewNotice] = useState('');
@@ -298,8 +297,6 @@ export function NewRunPage() {
   // An unavailable saved PM must be replaced explicitly, not by the next client in the list.
   const planner = usableAgents.find(agent => agent.id === (preferences.plan?.agentId || primary));
   const plannerAgentId = planner?.id ?? '';
-  const supervisorAvailable = planner?.transport === 'http-model' || planner?.id === 'opencode';
-  const enableSupervisor = supervisorAvailable && supervisorEnabled;
   const designer = usableAgents.find(agent => agent.id === preferences.design?.agentId)
     ?? usableAgents.find(agent => agent.id === primary);
   const designerId = designer?.id ?? '';
@@ -492,7 +489,7 @@ export function NewRunPage() {
       sourceMeetingRound: meeting?.focused?.number,
       sourceMeetingTrial: trial || undefined,
       reviewPlan: true,
-      supervisorEnabled: enableSupervisor,
+      supervisorEnabled: true,
       requireApplication,
       requireDeliverables: template ? undefined : true,
       artifactGate: artifactGate || caseEnabled ? 'nonempty-files-v1' : undefined,
@@ -811,17 +808,9 @@ export function NewRunPage() {
             </header>
             <p className="mt-1.5 text-xs leading-5 text-muted">
               {templateId
-                ? '沿用模板任务图，不重新拆解。确认草案后再执行。'
-                : '由 PM 拆解任务，只从你授权的模型中选择。'}
+                ? '沿用模板任务图，不重新拆解。确认草案后由 PM 全程监督，最终交付由你确认。'
+                : '由 PM 拆解并全程监督任务，仅在你授权的模型与范围内调度。开工及最终交付由你确认。'}
             </p>
-            <label className="my-3 flex items-start gap-2 text-xs text-ink">
-              <input type="checkbox" checked={enableSupervisor} disabled={submitting || !supervisorAvailable} className="mt-0.5 accent-accent"
-                onChange={e => setSupervisorEnabled(e.target.checked)} />
-              <span><strong>启用运行监督</strong><span className="block text-muted">沿用下方所选 PM 和模型协调本轮；开工与最终确认由你决定。关闭后按原流程执行。</span></span>
-            </label>
-            {planner && !supervisorAvailable && <p className="mb-3 text-xs text-warning">
-              当前接入将使用普通 PM 规划，确认任务图后由主程序自动执行。若要启用运行监督，请选择 OpenCode 或文本模型 API 作为 PM。实现和审查仍可使用本地 CLI。
-            </p>}
             <details className="new-run-disclosure new-run-planner" data-new-run-models="">
               <summary title="调整 PM 编排器" data-run-assignment="编排器">
                 <AgentAvatar agentId={planner?.id} src={planner?.logo} label={plannerLabel} className="new-run-avatar" />

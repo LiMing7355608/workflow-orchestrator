@@ -66,6 +66,7 @@ function HumanEntry({
         <CornerDownRight aria-hidden="true" className="size-3.5" />
         {interruptLabel}
       </span>}
+      {entry.feedbackNodeId && <p className="mb-1 text-xs font-medium" data-feedback-node={entry.feedbackNodeId}>反馈给编排器 · {entry.feedbackNodeId}</p>}
       <p className="whitespace-pre-wrap">{entry.text}</p>
     </ChatTurn>
   );

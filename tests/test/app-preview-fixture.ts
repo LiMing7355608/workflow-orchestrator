@@ -94,10 +94,12 @@ export async function demo(ctx: TestRoot, scenario: 'ready' | 'broken' | 'docs')
       const prompt = req.prompt ?? req.stdin ?? req.argv.join(' ');
       let answer: string;
       if (prompt.includes('PLANNER_OUTPUT_JSON')) {
-        await writeFile(join(req.cwd, '.orchestrator-plan.json'), JSON.stringify(dag));
-        answer = '已拆解';
+        // A supervised client returns its plan in its public response; no workspace writes.
+        answer = JSON.stringify(dag);
       } else if (prompt.includes('WORKFLOW_PLAN_CHECK_JSON')) {
         answer = JSON.stringify({ summary: '已核对', findings: [] });
+      } else if (req.nodeId === 'supervisor:read-only') {
+        answer = JSON.stringify({ message: '继续按已批准的计划执行。' });
       } else if (req.nodeId === 'web') {
         for (const [name, content] of Object.entries(files)) await writeFile(join(req.cwd, name), content);
         answer = '签到页已完成';
@@ -145,6 +147,14 @@ export async function demo(ctx: TestRoot, scenario: 'ready' | 'broken' | 'docs')
       expectedApprovalId: pending.id, actor: 'owner', decision: 'approve',
     });
     expect(decision.statusCode, decision.body).toBe(200);
+    const acceptance = await until('等待用户确认最终交付', async () => {
+      const state = (await app.inject(url + '/supervisor')).json();
+      return state.awaitingConfirmation ? state : undefined;
+    });
+    expect((await detail()).status).not.toBe('completed');
+    const confirmed = await post(url + '/supervisor/commands', { requestId: 'accept-preview', expectedGraphVersion: acceptance.graphVersion,
+      command: { kind: 'confirm', deliveryVersion: acceptance.deliveryVersion } });
+    expect(confirmed.statusCode, confirmed.body).toBe(200);
     const finished = await until('集成版本', async () => {
       const run = await detail();
       return run.status === 'completed' ? run : undefined;

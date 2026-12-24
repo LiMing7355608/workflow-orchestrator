@@ -68,12 +68,24 @@ export class OpenCodePublicStream {
 export class ZCodeDocument {
   terminal?: Receipt;
   private document=''; private overflow=false;
-  constructor(private readonly emit: Emit) {}
+  constructor(private readonly emit: Emit, private readonly supervisorControl=false) {}
   push(s:string) { if(this.document.length+s.length>BOUND) this.overflow=true; if(this.overflow){this.document='';return;} this.document+=s; }
   finish() {
     let raw: unknown;
     try { raw=JSON.parse(this.document); } catch { /* Never print unparseable buffers. */ }
     this.document='';
+    if(this.supervisorControl) {
+      const queue: unknown[] = [raw];
+      while(queue.length) {
+        const v = queue.pop();
+        if(Array.isArray(v)) { for (const x of v) queue.push(x); continue; }
+        const item=obj(v);
+        if(['tool_use','tool_call','tool_result','tool_started','tool_completed','tool_failed'].includes(String(item.type)) || Array.isArray(item.tool_calls) && item.tool_calls.length > 0) {
+          this.terminal={ok:false,message:'Z Code: supervisory turn reported a tool action.'};return;
+        }
+        for(const x of Object.values(item)) if(x && typeof x==='object') queue.push(x);
+      }
+    }
     const r = obj(Array.isArray(raw) ? raw.filter(x=>obj(x).type==='result').at(-1) : raw);
     const nested=obj(r.result ?? r.data);
     const value = [r.result,r.text,r.content,r.message,r.output,r.response,nested.text,nested.content,nested.output].find(x=>typeof x==='string' && x.trim()) as string | undefined;
