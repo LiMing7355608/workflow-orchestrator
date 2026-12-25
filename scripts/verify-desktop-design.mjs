@@ -1691,8 +1691,13 @@ for(const [name,path,selector] of cases) {
   }
 
   if (name==='meeting-room') {
-    await until(()=>has('.meeting-seat-select svg.agent-mood[aria-hidden="true"]'),'meeting Agent card lacks its decorative mood icon');
-    assert(await evaluate(`[...document.querySelectorAll('.meeting-seat-select')].every(button => button.textContent.trim().length > 0)`),'meeting status is only conveyed by an icon');
+    await until(()=>has('.meeting-seat-select [data-member-role][aria-hidden="true"] .meeting-role-icon'),'meeting Agent card lacks its static semantic role mark');
+    assert(await evaluate(`[...document.querySelectorAll('.meeting-seat-select')].every(button => {
+      const role=button.querySelector('[data-member-role][aria-hidden="true"] .meeting-role-icon');
+      const status=button.querySelector('[data-member-state]');
+      return Boolean(role && status && status.textContent.trim().length && status.querySelector('svg[aria-hidden="true"]') &&
+        button.querySelector('strong')?.textContent.trim().length && !button.querySelector('.agent-mood, [data-lop-outline], .meeting-lop-avatar'));
+    })`),'meeting cards must have semantic role and separate labelled state, never a character face');
     console.log('UI_PAGE_OK meeting-agent-card-text-and-icon');
     const review=await evaluate('Array.from(document.querySelectorAll("[role=tab]")).find(el=>el.textContent.includes("方案与复核"))?.id');
     assert(review); await evaluate('document.getElementById('+JSON.stringify(review)+').click()');
