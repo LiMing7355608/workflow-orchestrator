@@ -1,0 +1,323 @@
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { lstat, readFile, readdir, realpath, stat, unlink } from 'node:fs/promises';
+import { isAbsolute, join, relative as relativePath, resolve, sep } from 'node:path';
+import { promisify } from 'node:util';
+import { z } from 'zod';
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * Host-owned, provider-neutral tools for supervisor turns.
+ *
+ * A provider emits only this data envelope. It never receives a process
+ * handle, a shell string, a cwd, or a native provider tool list. The host
+ * pins cwd and performs the allowlist checks before executing anything.
+ */
+const safeRelativePath = z.string().trim().min(1).max(512).refine(value =>
+  !/[\u0000\r\n;]/.test(value) &&
+  !/^(?:[A-Za-z]:|[\\]{2}|~(?:[\\/]|$))/.test(value) &&
+  !/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(value),
+  'path must stay workspace-relative');
+const safePattern = z.string().trim().min(1).max(256).refine(value =>
+  !/[\u0000\r\n;]/.test(value), 'pattern contains a control character');
+
+export const shellOperation = z.enum(['list_files', 'read_file', 'search_text', 'path_exists']);
+export const gitOperation = z.enum(['status', 'diff', 'log', 'show', 'ls-files', 'grep']);
+/** The only write the host will perform on a model's behalf. */
+export const cleanupOperation = z.enum(['delete_orphan']);
+
+/** The only tool call shape accepted from any local provider. */
+export const supervisorToolCallSchema = z.discriminatedUnion('tool', [
+  z.object({ kind: z.literal('tool'), tool: z.literal('shell'), operation: shellOperation,
+    path: safeRelativePath.optional(), pattern: safePattern.optional() }).strict(),
+  z.object({ kind: z.literal('tool'), tool: z.literal('git'), operation: gitOperation,
+    pattern: safePattern.optional() }).strict(),
+  z.object({ kind: z.literal('tool'), tool: z.literal('cleanup'), operation: cleanupOperation,
+    path: safeRelativePath }).strict(),
+  z.object({ kind: z.literal('tool'), tool: z.literal('graph_edit'),
+    /** Existing supervisor command validation remains authoritative. */
+    command: z.record(z.unknown()), }).strict(),
+]);
+
+export type SupervisorToolCall = z.infer<typeof supervisorToolCallSchema>;
+/** Backwards-compatible name used by the turn broker. */
+export type SupervisorToolRequest = SupervisorToolCall;
+export type SupervisorToolReceipt = {
+  ok: boolean;
+  tool: SupervisorToolCall['tool'];
+  operation: string;
+  summary: string;
+  exitCode?: number;
+  /** Host-owned correlation fields; never accepted from the model payload. */
+  runId?: string;
+  turnId?: string;
+  requestId?: string;
+  toolCallId?: string;
+  phase?: 'tool_completed' | 'tool_failed' | 'tool_rejected';
+  durationMs?: number;
+  /** Graph edits are validated and committed by supervisorCommands, not here. */
+  command?: Record<string, unknown>;
+};
+
+/** Compact receipt shape consumed by the supervisor turn loop and UI trace. */
+export type SupervisorToolResult = {
+  ok: boolean;
+  receipt: {
+    name: SupervisorToolCall['tool'];
+    phase: 'completed' | 'failed';
+    exitCode?: number;
+    durationMs: number;
+  };
+  output: string;
+  error?: string;
+  command?: Record<string, unknown>;
+};
+
+export interface SupervisorToolContext { workspaceRoot: string; maxOutputChars?: number; }
+
+export interface SupervisorToolHostContext extends SupervisorToolContext {
+  runId: string;
+  turnId: string;
+  requestId: string;
+}
+
+export type SupervisorToolReceiptSink = (receipt: SupervisorToolReceipt) => Promise<void> | void;
+
+/** Host wrapper shared by every provider adapter. The returned receipt keeps
+ * the private inspection text for the next model turn; the durable sink gets
+ * only a closed-vocabulary summary and correlation fields. */
+export class SupervisorToolHostBroker {
+  private readonly context: SupervisorToolHostContext;
+  private readonly record: SupervisorToolReceiptSink;
+
+  /** Accept both the original `(context, sink)` host API and the durable
+   * context object form. Keeping one implementation prevents provider adapters
+   * from accidentally diverging in redaction or correlation behaviour. */
+  constructor(context: SupervisorToolHostContext & { record?: SupervisorToolReceiptSink }, record?: SupervisorToolReceiptSink) {
+    this.context = context;
+    this.record = record ?? context.record ?? (() => {});
+  }
+
+  async execute(call: SupervisorToolCall, signal: AbortSignal): Promise<SupervisorToolReceipt> {
+    const started = Date.now();
+    const result = signal.aborted
+      ? failure(call, call.tool === 'graph_edit' ? 'graph_edit' : call.operation, 'cancelled')
+      : await executeSupervisorTool(call, this.context);
+    const receipt: SupervisorToolReceipt = {
+      ...result,
+      runId: this.context.runId,
+      turnId: this.context.turnId,
+      requestId: this.context.requestId,
+      toolCallId: `${this.context.turnId}:${randomUUID()}`,
+      phase: result.phase ?? (result.ok ? 'tool_completed' : 'tool_failed'),
+      durationMs: Math.max(0, Date.now() - started),
+    };
+    // Persist only a closed-vocabulary receipt.  The returned receipt retains
+    // the redacted inspection text for the next model round, but durable
+    // events must not contain file contents, git output, or model-supplied
+    // graph_edit payloads.
+    const durable: SupervisorToolReceipt = {
+      ok: receipt.ok,
+      tool: receipt.tool,
+      operation: receipt.operation,
+      summary: receipt.phase === 'tool_rejected' ? 'tool_rejected' : receipt.ok ? 'tool_completed' : 'tool_failed',
+      ...(receipt.exitCode === undefined ? {} : { exitCode: receipt.exitCode }),
+      runId: receipt.runId,
+      turnId: receipt.turnId,
+      requestId: receipt.requestId,
+      toolCallId: receipt.toolCallId,
+      phase: receipt.phase,
+      durationMs: receipt.durationMs,
+    };
+    await this.record(durable);
+    return receipt;
+  }
+}
+
+/** Prompt contract shared by every local CLI/provider. */
+export const supervisorToolContractPrompt = [
+  'Host tools are provider-neutral and controlled by the orchestrator.',
+  'To inspect the project emit one JSON proposal with kind="tool".',
+  'Shell operations are only list_files, read_file, search_text, path_exists; use workspace-relative path.',
+  'Git operations are only status, diff, log, show, ls-files, grep; never emit a shell command or argv.',
+  'Cleanup is only {"kind":"tool","tool":"cleanup","operation":"delete_orphan","path":"<workspace-relative file>"}: it removes exactly one Git-untracked, zero-byte, regular single-link file and refuses everything else, including tracked, ignored, non-empty, symlinked or multi-link files.',
+  'For a graph change emit {"kind":"tool","tool":"graph_edit","command":<one supervisor command>}; this is a non-writing handoff. The host validates the command and the app then applies its normal preview/confirmation/receipt path.',
+  'A redacted TOOL_RECEIPT is fed back before the next proposal; do not emit native provider tool JSON.',
+].join(' ');
+
+const redact = (value: string, max: number): string => value
+  .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*/g, '[private key omitted]')
+  .replace(/\b(?:sk-[A-Za-z0-9_-]{12,}|(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,})\b/g, '[credential omitted]')
+  .replace(/\b(bearer|api[-_ ]?key|access[-_ ]?token|secret|password)(\s*[:=]\s*)[^\s,;]+/gi, '$1$2[redacted]')
+  .slice(0, max);
+
+async function targetPath(root: string, value = ''): Promise<string> {
+  const pinnedRoot = await realpath(root);
+  const target = resolve(pinnedRoot, value || '.');
+  const rest = relativePath(pinnedRoot, target);
+  if (rest === '..' || rest.startsWith(`..${sep}`) || isAbsolute(rest)) throw new Error('path escaped workspace');
+  // A lexical allowlist is not enough on Windows: a symlink/junction inside
+  // the worktree must not turn a read into an outside-workspace read.
+  const resolvedTarget = await realpath(target).catch(() => target);
+  const resolvedRest = relativePath(pinnedRoot, resolvedTarget);
+  if (resolvedRest === '..' || resolvedRest.startsWith(`..${sep}`) || isAbsolute(resolvedRest)) {
+    throw new Error('path escaped workspace');
+  }
+  return resolvedTarget;
+}
+
+function failure(call: SupervisorToolCall, operation: string, summary: string): SupervisorToolReceipt {
+  return { ok: false, tool: call.tool, operation, summary };
+}
+
+/** A refusal by policy, not a tool crash: the durable receipt records it as
+ * `tool_rejected` so a blocked write is auditable and never looks like a bug. */
+function rejected(call: SupervisorToolCall, operation: string, summary: string): SupervisorToolReceipt {
+  return { ok: false, tool: call.tool, operation, summary, phase: 'tool_rejected' };
+}
+
+function fixedGitArgs(operation: Extract<SupervisorToolCall, { tool: 'git' }>['operation'], pattern?: string): string[] {
+  switch (operation) {
+    case 'status': return ['status', '--short'];
+    case 'diff': return ['diff', '--stat', '--'];
+    case 'log': return ['log', '-n', '20', '--oneline', '--'];
+    case 'show': return ['show', '--stat', '--oneline', 'HEAD', '--'];
+    case 'ls-files': return ['ls-files', '--'];
+    case 'grep': return ['grep', '-n', '--', pattern ?? ''];
+  }
+}
+
+const ignoredDirectories = new Set(['.git', 'node_modules', 'dist', 'build', 'coverage']);
+async function searchFiles(root: string, directory: string, pattern: string, max: number): Promise<string[]> {
+  const output: string[] = [];
+  const queue = [directory];
+  const needle = pattern.toLowerCase();
+  while (queue.length && output.length < 128) {
+    const current = queue.shift()!;
+    const entries = await readdir(current, { withFileTypes: true });
+    for (const entry of entries) {
+      if (output.length >= 128) break;
+      if (entry.isSymbolicLink()) continue;
+      const child = join(current, entry.name);
+      if (entry.isDirectory()) {
+        if (!ignoredDirectories.has(entry.name)) queue.push(child);
+        continue;
+      }
+      try {
+        const info = await stat(child);
+        if (info.size > 512 * 1024) continue;
+        const text = await readFile(child, 'utf8');
+        if (text.toLowerCase().includes(needle)) {
+          const rel = relativePath(root, child).replaceAll('\\', '/');
+          output.push(rel);
+        }
+      } catch { /* transient/unreadable files are not a tool failure */ }
+    }
+  }
+  return output.slice(0, Math.max(1, Math.min(max, 128)));
+}
+
+/**
+ * Remove exactly one confirmed orphan left behind by a failed attempt.
+ *
+ * This is deliberately narrower than a general delete: the path must be a
+ * Git-untracked, non-ignored, regular single-link file of zero bytes inside
+ * the pinned workspace.  Tracked, ignored, non-empty, symlinked, multi-link
+ * and directory targets are all refused, and the file is re-checked
+ * immediately before unlink so a swap cannot slip through the first check.
+ */
+async function deleteOrphan(root: string, target: string, relative: string): Promise<void> {
+  const info = await lstat(target);
+  if (info.isSymbolicLink() || !info.isFile() || info.nlink !== 1) {
+    throw new Error('not a regular single-link file');
+  }
+  if (info.size !== 0) throw new Error('file is not zero-byte');
+  const status = await execFileAsync('git',
+    ['--no-optional-locks', '--literal-pathspecs', '-c', 'core.fsmonitor=false', 'status', '--porcelain=v1', '-z',
+      '--no-renames', '--untracked-files=all', '--ignored=traditional', '--ignore-submodules=all', '--', relative],
+    { cwd: root, timeout: 5_000, windowsHide: true, maxBuffer: 1024 * 1024, encoding: 'utf8' });
+  const code = String(status.stdout ?? '').split('\0').filter(Boolean)
+    .map(record => (record.length >= 4 ? { code: record.slice(0, 2), path: record.slice(3) } : undefined))
+    .find(record => record?.path === relative)?.code;
+  if (code !== '??') throw new Error('file is not a Git-untracked file');
+  const again = await lstat(target);
+  if (again.isSymbolicLink() || !again.isFile() || again.nlink !== 1 || again.size !== 0) {
+    throw new Error('file changed before removal');
+  }
+  await unlink(target);
+}
+
+/** Execute only the closed-vocabulary host tool set. */
+export async function executeSupervisorTool(call: SupervisorToolCall, context: SupervisorToolContext): Promise<SupervisorToolReceipt> {
+  const max = Math.max(256, Math.min(context.maxOutputChars ?? 4_000, 16_000));
+  if (!context.workspaceRoot || !isAbsolute(context.workspaceRoot))
+    return failure(call, call.tool, 'workspace is not pinned');
+  if (call.tool === 'graph_edit')
+    return { ok: true, tool: call.tool, operation: 'graph_edit', summary: 'graph edit queued for supervisor validation', phase: 'tool_completed', command: call.command };
+  try {
+    if (call.tool === 'cleanup') {
+      if (call.operation !== 'delete_orphan') return rejected(call, call.operation, 'unsupported cleanup operation');
+      const pinnedRoot = await realpath(context.workspaceRoot);
+      const target = await targetPath(context.workspaceRoot, call.path);
+      const rest = relativePath(pinnedRoot, target).replaceAll('\\', '/');
+      if (!rest || rest === '..' || rest.startsWith('../') || isAbsolute(rest)) {
+        return rejected(call, call.operation, 'path escaped workspace');
+      }
+      try { await deleteOrphan(context.workspaceRoot, target, rest); }
+      catch (error) {
+        return rejected(call, call.operation, error instanceof Error ? error.message : 'cleanup refused');
+      }
+      return { ok: true, tool: call.tool, operation: call.operation, summary: 'removed one zero-byte untracked orphan' };
+    }
+    if (call.tool === 'shell') {
+      const target = await targetPath(context.workspaceRoot, call.path);
+      if (call.operation === 'path_exists') {
+        try { await stat(target); return { ok: true, tool: call.tool, operation: call.operation, summary: 'true' }; }
+        catch { return { ok: true, tool: call.tool, operation: call.operation, summary: 'false' }; }
+      }
+      if (call.operation === 'read_file') {
+        if (!call.path) return failure(call, call.operation, 'path is required');
+        const text = await readFile(target, 'utf8');
+        return { ok: true, tool: call.tool, operation: call.operation, summary: redact(text, max) };
+      }
+      if (call.operation === 'list_files') {
+        const entries = await readdir(target, { withFileTypes: true });
+        return { ok: true, tool: call.tool, operation: call.operation,
+          summary: entries.slice(0, 256).map(item => `${item.isDirectory() ? '[dir] ' : ''}${item.name}`).join('\n') || '(empty)' };
+      }
+      if (!call.pattern) return failure(call, call.operation, 'pattern is required');
+      const matches = await searchFiles(context.workspaceRoot, target, call.pattern, max);
+      return { ok: true, tool: call.tool, operation: call.operation, summary: matches.join('\n') || '(no matches)' };
+    }
+    const result = await execFileAsync('git', fixedGitArgs(call.operation, call.pattern), {
+      cwd: context.workspaceRoot, windowsHide: true, shell: false, timeout: 15_000, maxBuffer: 512 * 1024,
+    });
+    const text = [String(result.stdout ?? ''), String(result.stderr ?? '')].filter(Boolean).join('\n').trim();
+    return { ok: true, tool: call.tool, operation: call.operation,
+      summary: text ? redact(text, max) : 'command completed with no output', exitCode: 0 };
+  } catch (error) {
+    const failureResult = error && typeof error === 'object' ? error as { stdout?: unknown; stderr?: unknown; code?: unknown } : {};
+    const text = [String(failureResult.stdout ?? ''), String(failureResult.stderr ?? '')].filter(Boolean).join('\n').trim();
+    const exitCode = typeof failureResult.code === 'number' ? failureResult.code : undefined;
+    return { ok: false, tool: call.tool, operation: call.operation,
+      summary: text ? redact(text, max) : 'command failed', ...(exitCode === undefined ? {} : { exitCode }) };
+  }
+}
+
+export function supervisorToolReceiptText(receipt: SupervisorToolReceipt): string {
+  return JSON.stringify({ tool: receipt.tool, operation: receipt.operation, ok: receipt.ok,
+    summary: receipt.summary, ...(receipt.exitCode === undefined ? {} : { exitCode: receipt.exitCode }) });
+}
+
+/** Adapt the host receipt to the turn loop's compact tool result. */
+export function supervisorToolResult(call: SupervisorToolCall, receipt: SupervisorToolReceipt, durationMs: number): SupervisorToolResult {
+  return {
+    ok: receipt.ok,
+    receipt: { name: call.tool, phase: receipt.ok ? 'completed' : 'failed',
+      ...(receipt.exitCode === undefined ? {} : { exitCode: receipt.exitCode }), durationMs },
+    output: supervisorToolReceiptText(receipt),
+    ...(receipt.ok ? {} : { error: receipt.summary }),
+    ...(receipt.command ? { command: receipt.command } : {}),
+  };
+}

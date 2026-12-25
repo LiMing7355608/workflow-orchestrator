@@ -236,6 +236,7 @@ export interface WorkflowEvent {
   supervisorReceipt?: {kind:string; actor:string; graphVersion:number; nodeIds:string[]; reason?:string};
   /** 调度宿主签发的调用标识，对应本次运行的用量记录；旧事件可缺省。 */
   callId?: string;
+  requestId?: string;
   /** 节点的状态边界，不从模型输出或本地化展示文案推断。 */
   lifecycle?: 'node.started' | 'node.completed' | 'node.interrupted' | 'node.reset' | 'node.failed' | 'node.artifact';
   id: string;
@@ -310,6 +311,7 @@ export interface WorkflowRunDetail extends WorkflowRunSummary {
 export interface ConversationEntry {
   feedbackNodeId?: string;
   visualChoice?: {commit:string;revision:string;path:string;blob:string;kind:'capture'|'concept'|'demo'|'asset';intent:'preference'|'revision-proposal'};
+  supervisorAction?: SupervisorAction;
   journalOrder?: number;
   id: string;
   at: string;
@@ -331,6 +333,14 @@ export interface ConversationEntry {
    */
   outputs?: ConversationOutput[];
 }
+
+/** Host-validated PM routing metadata. The client never infers this from prose. */
+export type SupervisorAction =
+  | { kind: 'answer'; phase: 'validated'; requestId: string }
+  | { kind: 'retry_failed'; phase: 'validated'; requestId: string; nodeId: string; scope: 'self' }
+  | { kind: 'resume_failed_node'; phase: 'validated'; requestId: string; nodeId: string }
+  | { kind: 'graph_edit'; phase: 'applied' | 'awaiting_confirmation'; requestId: string; graphVersion: number; nodeIds: string[] }
+  | { kind: 'dispatch_node'; phase: 'applied'; requestId: string; nodeId: string };
 
 /** 拆解过程中的一句输出。 */
 export interface ConversationOutput {

@@ -687,6 +687,7 @@ export function deriveEvents(
       agent: output ? resolve(output.agentId) ?? output.agentId : node ? nodeAgentLabel(node, resolve) : undefined,
       kind,
       ...(output?.callId ? { callId: output.callId } : {}),
+       ...(output?.requestId ? { requestId: output.requestId } : {}),
       toolName: output?.toolName,
       ...(output?.toolPhase ? { toolPhase: output.toolPhase } : {}),
       ...(output?.kind === 'tool' && output.toolEvidence ? { toolEvidence: output.toolEvidence } : {}),
@@ -767,6 +768,7 @@ export function deriveConversation(
           text: event.text,
           ...(event.feedbackNodeId && {feedbackNodeId:event.feedbackNodeId}),
           ...(event.visualChoice && {visualChoice:event.visualChoice}),
+          ...(event.supervisorAction && {supervisorAction:event.supervisorAction}),
           // 只有为 true 才写这个字段：`interrupt: false` 会让「是否打断过」
           // 多出一个假的事实值，界面也得分两种情况判它
           ...(event.interrupt ? { interrupt: true } : {}),

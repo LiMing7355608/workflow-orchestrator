@@ -1,0 +1,35 @@
+{
+  "$comment": "T1 · 静态提取度量（非运行时实测）。本会话 shell/Playwright 不可用，无法执行脚本抓取；以下数值全部来自对 F:\\zhihu2\\cankao\\首页 - 知乎.html 内联 CSS 与 DOM 属性的只读提取，为候选参考值。脚本运行（scripts/capture-baseline.mjs --capture）后将被运行时实测值覆盖。imgList 与哈希：资源目录内图片的实际尺寸/哈希待脚本回填，此处不编造。",
+  "page": "items",
+  "reference": "F:\\zhihu2\\cankao\\首页 - 知乎.html（知乎桌面版已登录首页信息流）",
+  "extractionMethod": "static-extract-from-saved-html",
+  "extractedAt": "2026-12-24",
+  "runtimeMeasured": false,
+  "viewport": { "width": 1440, "height": 900, "dpr": 1, "status": "候选，待签（参考文件未标注，依据布局下限 1378px 推断）" },
+  "documentSize": { "scrollWidth": null, "scrollHeight": null, "note": "待运行时实测" },
+  "layoutFacts": [
+    { "item": "页面最小宽度", "value": "1175px", "evidence": "AppHeader 容器 CSS: min-width:1175px" },
+    { "item": "页头高度", "value": "62px", "evidence": "页头内层 .css-lgijre: height:62px" },
+    { "item": "页头内容最大宽度", "value": "1338px + 左右 padding 20px（合计 1378px）", "evidence": ".css-lgijre: max-width:1338px; padding:0 20px; margin:0 auto" },
+    { "item": "页头背景", "value": "#ffffff，box-shadow: 0 1px 3px rgba(0,0,0,.1)", "evidence": ".css-iilrph" },
+    { "item": "品牌主色", "value": "#1772F6（logo SVG fill、进度条背景）", "evidence": "内联 SVG fill 与 .css-55n9hh" },
+    { "item": "正文基准字号", "value": "15px", "evidence": "body 属性 aria-basefontsize=\"15\"" },
+    { "item": "主文字色", "value": "#121212", "evidence": "Toast 模块样式 color:#121212" },
+    { "item": "页头 logo 尺寸", "value": "64×30（SVG viewBox 0 0 64 30）", "evidence": "内联 SVG width/height" },
+    { "item": "头像/内容列尺寸", "value": "未提取（需运行时实测）", "evidence": "—" }
+  ],
+  "fonts": [
+    { "family": "ZHVipFont", "source": "https://unpkg.zhimg.com/@cfe/assets@1.4.0/dist/fonts/ZHVipFont-Medium.ttf", "offline": false, "sha256": null },
+    { "family": "HYRunYuan-65S", "source": "https://unpkg.zhimg.com/@cfe/assets@1.8.1/dist/fonts/HYRunYuan-65S.ttf", "offline": false, "sha256": null },
+    { "family": "HYXuanSong65S", "source": "https://unpkg.zhimg.com/@cfe/assets@1.8.1/dist/fonts/HYXuanSong65S.ttf", "offline": false, "sha256": null },
+    { "family": "system-ui / -apple-system / BlinkMacSystemFont / PingFang SC / Hiragino Sans GB / Microsoft YaHei（主字体栈）", "source": "系统", "offline": true, "sha256": "n/a" }
+  ],
+  "fontsNote": "三个 @font-face 指向线上 CDN，资源目录内无字体文件；离线快照无法完整还原 CDN 字体。抓取时需记录字体加载结果并在差异清单标注字体风险。",
+  "images": {
+    "note": "参考存档含约 35 张内容图片（v2-*、logo、图标）。逐张实际尺寸与 SHA-256 待脚本回填，不编造。主要已知：wechat-share-logo.39ea9ecd.png（分享 logo）、answer/article/question/video 图标 png、v2-* 内容图（_l 大图/_qhd 头像/_200x0 缩略/_720w 中图/webp）。",
+    "count": null,
+    "list": []
+  },
+  "themes": { "default": "light", "evidence": "html data-theme=\"light\"" },
+  "routes": { "savedFrom": "https://www.zhihu.com/", "bodyClass": "Topstory-body" }
+}

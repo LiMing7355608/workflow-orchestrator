@@ -27,6 +27,7 @@ import { Button } from '../ui/Button';
 import { CallTranscript } from './CallTranscript';
 import { QueuedHuman } from './ConversationBubbles';
 import { MeetingTranscript } from '../meetings/MeetingTranscript';
+import { FailedNodeRetryButton } from './NodeRetryPreview';
 
 /**
  * 编排器大面板：本次运行贯穿始终的那条对话。
@@ -184,6 +185,15 @@ export function PanelSurface({
   const task = draftReference
     ? (run.planDraft?.revision === draftReference.revision && !run.nodes.length ? draftReference : undefined)
     : reference && reference.graph === run.graphVersion ? run.nodes.find(node => node.id === targetId) : undefined;
+  // A failed node is a terminal execution result, not a pending graph amendment.
+  // The explicit retry button below uses the retry endpoint. Natural-language
+  // input is never classified in the browser: it always goes to the PM message
+  // route, where the supervisor returns a validated structured command.
+  const failedTask = task
+    ? ('status' in task && task.status === 'failed' ? task : undefined)
+    : (run.nodes.filter(node => node.status === 'failed').length === 1
+      ? run.nodes.find(node => node.status === 'failed')
+      : undefined);
   const sendLock = useRef(false);
   const [pending, setPending] = useState(false);
   const [changing, setChanging] = useState(false);
@@ -497,6 +507,11 @@ export function PanelSurface({
           {reference && <div className="mb-2 flex items-center gap-1.5 text-xs" data-pm-task={targetId}>
             <span className="truncate font-medium text-accent" title={task?.title}>{task ? (draftReference ? "草案任务 · " : "关联任务 · ") + task.title : "关联任务已变化，移除后再发送。"}</span>
             <button type="button" disabled={pending} aria-label="移除关联任务" className="rounded p-1 hover:bg-subtle" onClick={() => setReference(undefined)}><X className="size-3.5" /></button>
+          </div>}
+          {failedTask && !closed && !paused && <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger/20 bg-danger-soft/40 px-2.5 py-2 text-xs" data-pm-failed-retry>
+            <span className="text-danger">该节点已失败，请预览重跑后再执行。</span>
+             <FailedNodeRetryButton runId={run.id} node={failedTask}
+               onDone={onRunChanged} disabled={pending} />
           </div>}
           {task && !closed && !paused && <p className="mb-2 text-xs text-muted">想法只发给编排器，不会直接发给执行或审查 Agent。实际调整请查看编排器回执。</p>}
           {!following && !inspectingCall && <ChatFollow scroll={scrollerRef} resume={resumeFollowing} />}

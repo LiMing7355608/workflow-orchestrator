@@ -48,6 +48,8 @@ export interface AgentEvent {
   kind: AgentEventKind;
   /** Only set on requested user-visible answer text from a known field. */
   publicText?: true;
+  /** Host-owned request correlation for broker receipts; never provider input. */
+  requestId?: string;
   toolPhase?: 'tool_started' | 'tool_completed' | 'tool_failed';
   toolCallId?: string;
   toolEvidence?: ToolEvidence;
