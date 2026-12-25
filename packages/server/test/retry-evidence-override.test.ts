@@ -380,6 +380,65 @@ describe('失败节点重跑的证据核验', () => {
     }
   }, 45_000);
 
+  it('依赖缓存与写入范围内的 helper 不阻断重跑，超出写入范围仍被明确拒绝', async () => {
+    let calls = 0;
+    const runner: AgentRunner = {
+      async run(request) {
+        calls += 1;
+        if (calls === 1) {
+          await mkdir(join(request.cwd, 'server', 'node_modules', 'pkg'), { recursive: true });
+          await mkdir(join(request.cwd, 'server', 'prototypes', 'api-contract'), { recursive: true });
+          await writeFile(join(request.cwd, 'index.html'), '<!doctype html><title>first</title>\n');
+          await writeFile(join(request.cwd, 'server', 'prototypes', 'api-contract', 'helper.mjs'), 'export {};\n');
+          for (let i = 0; i < 5; i += 1) {
+            await writeFile(join(request.cwd, 'server', 'node_modules', 'pkg', `dep-${i}.js`), '// dep\n');
+          }
+          return { ok: false, exitCode: 23, output: '', error: 'CLI 异常退出' };
+        }
+        await writeFile(join(request.cwd, 'index.html'), '<!doctype html><title>recovered</title>\n');
+        return { ok: true, exitCode: 0, output: 'done' };
+      },
+    };
+    const fixture = await createFixture(runner);
+    const runId = 'run-cache-and-scope';
+    await seedFailed(fixture, runId, {
+      files: ['index.html', 'server/prototypes/api-contract/**'],
+      deliverables: [{ path: 'index.html' }],
+    });
+
+    const shown = await preview(fixture.app, runId);
+    expect(shown).toMatchObject({ allowed: true, interruptedArtifacts: { status: 'changes' } });
+    expect(shown.blockReason).toBeUndefined();
+    const retried = await retry(fixture.app, runId, { nodeId: 'implement', previewToken: shown.token });
+    expect(retried.statusCode, retried.body).toBe(200);
+    expect(calls).toBe(2);
+  }, 45_000);
+
+  it('超出 node.files 的历史文件会被区分报告为写入范围问题，而不是 Git 冲突', async () => {
+    let calls = 0;
+    const fixture = await createFixture({
+      async run() {
+        calls += 1;
+        return { ok: false, exitCode: 23, output: '', error: 'fixture failure' };
+      },
+    });
+    const runId = 'run-outside-scope';
+    await seedFailed(fixture, runId, {
+      files: ['index.html'],
+      deliverables: [{ path: 'index.html' }],
+    });
+    const nodeDir = join(fixture.worktrees, runId, 'implement');
+    await writeFile(join(nodeDir, 'index.html'), '<!doctype html><title>first</title>\n');
+    await writeFile(join(nodeDir, 'unexpected.txt'), 'outside\n');
+
+    const shown = await preview(fixture.app, runId);
+    expect(shown.allowed).toBe(false);
+    expect(shown.blockReason).toContain('超出授权写入范围');
+    expect(shown.blockReason).toContain('unexpected.txt');
+    expect(shown.interruptedArtifacts.reason).toContain('超出授权写入范围');
+    expect(calls).toBe(1);
+  }, 45_000);
+
   it('allows a selected terminal worker retry on a PM run, but still rejects an unscoped retry', async () => {
     let calls = 0;
     const fixture = await createFixture({

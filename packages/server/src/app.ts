@@ -3829,7 +3829,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const paths=[...new Set(node.deliverables?.map(d=>d.path)??[])];
     // Historical nodes may have no declared deliverables at all. This is not an I/O failure.
     if(!paths.length)return blocked;
-    const evidence=await workspace.retryEvidence(run.id,id,paths);
+    const evidence=await workspace.retryEvidence(run.id,id,paths,node.files ?? []);
     const interruptedArtifacts={status:evidence.status,...('count' in evidence && {count:evidence.count}),
       ...('reason' in evidence && {reason:evidence.reason})};
     const token=createHash('sha256').update(JSON.stringify([preview.token,evidence])).digest('hex');
@@ -4400,7 +4400,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         if(cleanup.status==='conflict' || cleanup.status==='unavailable')
           return '节点 '+id+' 的清理失败，无法安全重跑失败尝试：'+cleanup.reason;
       }
-      const evidence=await workspace.retryEvidence(run.id,id,paths);
+      const evidence=await workspace.retryEvidence(run.id,id,paths,node.files ?? []);
       if(evidence.status!=='clean')return '节点 '+id+' 的遗留产物尚未确认：'+
         ('reason' in evidence?evidence.reason:'存在未发布的声明交付文件')+'。工作区已保留，请先使用产物恢复或显式失败重试。';
     }

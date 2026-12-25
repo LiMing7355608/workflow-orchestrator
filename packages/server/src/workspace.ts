@@ -82,6 +82,26 @@ function retryEvidencePathError(path: string): string | undefined {
 const INTEGRATION_DIR = '_integration';
 const packageCaches=['node_modules','.pnpm-store','.npm','__pycache__','.venv'];
 const cachePathspecs=packageCaches.map(name=>':(icase,glob)**/'+name+'/**');
+const cacheExcludePathspecs=packageCaches.map(name=>':(exclude,icase,glob)**/'+name+'/**');
+
+/**
+ * Turn a node's authorized paths (write scope and/or declared deliverables)
+ * into Git pathspecs.  Keep the same component-boundary semantics as `publish`:
+ * a trailing `/` means descendants, `*` patterns stay globs, and plain names
+ * match literally so `server/` never matches `server-old/`.
+ */
+function scopePathspecs(paths: readonly string[]): string[] {
+  return paths
+    .map(raw => raw.trim().replace(/\\/g, '/').replace(/^(?:\.\/)+/, ''))
+    .filter(path => path && !path.startsWith('/') && !path.startsWith('!') && !path.split('/').includes('..'))
+    .flatMap(path => {
+      if (path.endsWith('/')) {
+        const directory = path.replace(/\/+$/, '');
+        return directory ? [':(top,glob)' + directory + '/**'] : [];
+      }
+      return /[*?\[]/.test(path) ? [':(top,glob)' + path] : [':(top,literal)' + path];
+    });
+}
 
 /**
  * 一次 git 调用的结构化结果。
@@ -471,7 +491,7 @@ export class GitWorktreeWorkspace implements WorkspacePort {
    * 所以这里不用 archiveSafePath 的黑名单，只拒绝逃出工作区、绝对路径、
    * 通配符，以及目录 / 符号链接 / 硬链接 / worktree 归属冲突。
    */
-  async retryEvidence(runId:string,nodeId:string,paths:string[]) {
+  async retryEvidence(runId:string,nodeId:string,paths:string[],writeScope:readonly string[] = []) {
     const conflict = (reason:string) => ({status:'conflict' as const, reason});
     const unavailable = (reason:string) => ({status:'unavailable' as const, reason});
     if (!paths.length) return unavailable('节点没有声明产物可核验。');
@@ -507,6 +527,11 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     }
     const git = async (cwd:string,...args:string[]) => (await execFileAsync('git',
       ['--no-optional-locks','--literal-pathspecs','-c','core.fsmonitor=false',...args],
+      {cwd,timeout:5000,windowsHide:true,maxBuffer:1024*1024,encoding:'utf8'})).stdout;
+    // Unlike `git` above, these calls intentionally use Git's magic pathspecs
+    // (exclude cache directories, restrict to the node's authorized scope).
+    const gitPaths = async (cwd:string,...args:string[]) => (await execFileAsync('git',
+      ['--no-optional-locks','-c','core.fsmonitor=false',...args],
       {cwd,timeout:5000,windowsHide:true,maxBuffer:1024*1024,encoding:'utf8'})).stdout;
     try {
       const hash=createHash('sha256').update(JSON.stringify([canonical,record,paths]));
@@ -545,16 +570,28 @@ export class GitWorktreeWorkspace implements WorkspacePort {
       }
       // A failed CLI can leave a declared build output under an ignored directory.
       // Traditional + all reports each file, not just the ignored parent.
-      // Inspect the whole worktree, not only declared outputs.  A failed CLI
-      // may leave an undeclared shell artifact such as `server/{`; treating a
-      // scoped pathspec as evidence would silently carry it into a retry.
-      // Default ignored files remain hidden, so dependency caches do not make
-      // every retry dirty while tracked/modified/untracked user files do.
-      const status=await git(dir,'status','--porcelain=v1','-z','--no-renames',
-        '--untracked-files=all','--ignore-submodules=all','--');
+      // Inspect the whole worktree (excluding dependency caches, which are not
+      // source even when the repository itself has no .gitignore), then compare
+      // every change against the node's authorized paths.  Declared deliverables
+      // are validated above; helper files inside the write scope are allowed to
+      // remain for the retry, while anything outside the scope is still refused.
+      const status=await gitPaths(dir,'status','--porcelain=v1','-z','--no-renames',
+        '--untracked-files=all','--ignore-submodules=all','--',...cacheExcludePathspecs);
       const changes=status.split('\0').filter(Boolean);
-      if(changes.some(line=>/^(?:AA|DD|.U|U.)/.test(line) || !paths.includes(line.slice(3))))
-        return conflict('声明产物存在未解决的 Git 冲突或预期之外的改动路径。');
+      const conflicts=changes.filter(line=>/^(?:AA|DD|.U|U.)/.test(line)).map(line=>line.slice(3));
+      if(conflicts.length)
+        return conflict('节点工作区存在未解决的 Git 合并冲突：'+conflicts.slice(0,8).join('、')+
+          (conflicts.length>8?` 等共 ${conflicts.length} 项`:''));
+      const allowed=scopePathspecs([...paths,...writeScope]);
+      const inScope=allowed.length
+        ? new Set((await gitPaths(dir,'status','--porcelain=v1','-z','--no-renames',
+            '--untracked-files=all','--ignore-submodules=all','--',...allowed,...cacheExcludePathspecs))
+            .split('\0').filter(Boolean).map(line=>line.slice(3)))
+        : new Set<string>();
+      const unexpected=changes.map(line=>line.slice(3)).filter(path=>!inScope.has(path));
+      if(unexpected.length)
+        return conflict('节点工作区存在超出授权写入范围的改动路径：'+unexpected.slice(0,8).join('、')+
+          (unexpected.length>8?` 等共 ${unexpected.length} 项`:'')+'；请人工核对或清理后再试。');
       const index=await git(dir,'ls-files','--stage','-z','--',...paths);
       // A staged deletion and an untracked replacement can name the same output.
       const count=new Set(changes.map(line=>line.slice(3))).size;
