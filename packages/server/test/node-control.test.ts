@@ -185,6 +185,52 @@ afterEach(async () => {
 });
 
 describe('POST /api/runs/:id/nodes/:nodeId/run', () => {
+  it('failed after dispatch is terminal and can be rerun', async () => {
+    let calls = 0;
+    const { app, store, runId } = await createFixture({
+      runner: {
+        run: async () => {
+          calls += 1;
+          if (calls === 1) {
+            throw new Error('scope mismatch');
+          }
+          return { ok: true, exitCode: 0, output: 'recovered' };
+        },
+      },
+    });
+    try {
+      const first = await app.inject({
+        method: 'POST',
+        url: `/api/runs/${runId}/nodes/impl-a/run`,
+      });
+      expect(first.statusCode).toBe(200);
+      const failed = store.snapshot.runs[runId]?.nodes['impl-a'];
+      expect(failed?.failureReason).toBeDefined();
+      expect(failed?.finishedAt).toBeDefined();
+      // Post-dispatch failures retain dispatch metadata for recovery evidence,
+      // but their derived status is terminal rather than running.
+      expect(failed?.dispatch).toBeDefined();
+      expect(first.json().run.nodes.find((node: { id: string }) => node.id === 'impl-a')?.status).toBe(
+        'failed',
+      );
+
+      const second = await app.inject({
+        method: 'POST',
+        url: `/api/runs/${runId}/nodes/impl-a/run`,
+      });
+      expect(second.statusCode).toBe(200);
+      expect(calls).toBe(2);
+      const recovered = store.snapshot.runs[runId]?.nodes['impl-a'];
+      expect(recovered?.failureReason).toBeUndefined();
+      expect(recovered?.finishedAt).toBeDefined();
+      expect(second.json().run.nodes.find((node: { id: string }) => node.id === 'impl-a')?.status).toBe(
+        'completed',
+      );
+    } finally {
+      await app.close();
+    }
+  });
+
   it('执行器抛错后只返回公开失败事实，不把传输层异常原文写入事件或 HTTP', async () => {
     const detail = 'private runner diagnostics';
     const { app, store, runId } = await createFixture({runner:{

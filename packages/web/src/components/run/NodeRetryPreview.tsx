@@ -113,6 +113,9 @@ export function retrySubmissionAllowed(
 ): boolean {
   if (!preview) return false;
   if (preview.allowed) return true;
+  // A conflict may expose only literal host-derived candidates. The server
+  // revalidates and removes them before taking a fresh evidence snapshot.
+  if (!reset && !allowUnverified && (preview.cleanupCandidates?.length ?? 0) > 0) return true;
   return !reset && allowUnverified === true && preview.overrideAllowed === true;
 }
 
@@ -136,6 +139,7 @@ export function RetryPreviewActions({
   onSubmit: (allowUnverified: boolean) => void;
 }) {
   const override = Boolean(preview && !reset && !preview.allowed && preview.overrideAllowed === true);
+  const cleanup = Boolean(preview && !reset && !preview.allowed && (preview.cleanupCandidates?.length ?? 0) > 0);
   return <>
     {!reset && preview && <RetryOverrideWarning preview={preview} />}
     <div className="studio-actions mt-4 justify-end">
@@ -144,7 +148,7 @@ export function RetryPreviewActions({
         <Button size="sm" variant="secondary" onClick={onRefresh} disabled={submitting}>
           {!reset && preview?.interruptedArtifacts ? '刷新核验' : '刷新范围'}<ArrowRight className="size-3" aria-hidden="true" />
         </Button>}
-      {preview?.allowed && <Button size="sm" variant={reset ? 'danger' : 'primary'} onClick={() => onSubmit(false)} disabled={disabled || submitting || loading}>
+      {(preview?.allowed || cleanup) && <Button size="sm" variant={reset ? 'danger' : 'primary'} data-retry-cleanup-submit={cleanup || undefined} onClick={() => onSubmit(false)} disabled={disabled || submitting || loading}>
         {reset ? <RotateCcw className="size-3" aria-hidden="true" /> : <Play className="size-3" aria-hidden="true" />}
         {submitting ? '正在处理…' : reset ? '确认重置' : '确认重跑此节点'}
       </Button>}
@@ -162,17 +166,40 @@ export function FailedNodeRetryButton({
   node,
   onDone,
   disabled,
+  openSignal,
+  reason,
+  cleanupPaths,
 }: {
   runId: string;
   node: Pick<WorkflowNode, 'id' | 'status' | 'interruptedAt'>;
   onDone?: () => void;
   disabled?: boolean;
+  /** Increment to open the authoritative retry preview from a surrounding action. */
+  openSignal?: number;
+  reason?: string;
+  cleanupPaths?: string[];
 }) {
   if (displayNodeStatus(node) !== 'failed') return null;
-  return <NodeRetryPreviewButton runId={runId} nodeId={node.id} onDone={onDone} disabled={disabled} />;
+  return <NodeRetryPreviewButton runId={runId} nodeId={node.id} onDone={onDone} disabled={disabled} openSignal={openSignal} reason={reason} cleanupPaths={cleanupPaths} />;
 }
 
 const phaseLabel:Record<NodeRetryReceipt['state'],string>={accepted:'已登记',running:'处理中',succeeded:'节点已完成',failed:'未通过',unknown:'结果待核实'};
+/** User wording that means "run this already-failed node again". */
+export function isFailedNodeRetryRequest(text: string): boolean {
+  // Treat explicit continuation wording as execution recovery too.  These
+  // messages must not fall through to the PM amendment parser, which is
+  // intentionally unable to mutate an already-dispatched failed node.
+  return /(?:重跑|重试|重新(?:运行|执行)|再跑|继续(?:跑|运行|执行|重试)|接着(?:跑|运行|执行)|恢复(?:运行|执行)|再试一次|rerun|retry)/i.test(text);
+}
+
+/** Extract relative path candidates from a retry instruction. The server
+ * revalidates each candidate before deleting anything. */
+export function extractCleanupPaths(text: string): string[] {
+  const found = new Set<string>();
+  for (const match of text.matchAll(/\b[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.{}\[\]-]+)+/g)) found.add(match[0]!);
+  return [...found];
+}
+
 const receiptLabel = (receipt: NodeRetryReceipt) => receipt.operation === 'reset' && receipt.state === 'succeeded'
   ? '已重置' : phaseLabel[receipt.state];
 const inMemoryKeys=new Map<string,{scope:string;id:string}>();
@@ -238,13 +265,18 @@ export function NodeRetryReceiptHistory({runId,nodeId}:{runId:string;nodeId:stri
     </dialog></>;
 }
 
-export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled, reset = false, notify }: {
+export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled, reset = false, notify, openSignal, reason, cleanupPaths }: {
   reset?: boolean;
   notify?: (message:string) => void;
   runId: string;
   nodeId: string;
   onDone?: () => void;
   disabled?: boolean;
+  openSignal?: number;
+  /** The user's retry instruction, retained through preview/confirmation. */
+  reason?: string;
+  /** Relative path candidates extracted from that instruction. */
+  cleanupPaths?: string[];
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const headingId = useId();
@@ -256,6 +288,7 @@ export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled, reset 
   const [resultMessage, setResultMessage] = useState<string>();
   const revision = useRef(0);
   const posting = useRef(false);
+  const openedSignal = useRef<number | undefined>();
   const action = reset ? '重置' : '重跑';
 
   useEffect(() => () => { revision.current += 1; }, []);
@@ -267,7 +300,11 @@ export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled, reset 
     setError(undefined);
     try {
       const next = await (reset ? fetchNodeResetPreview : fetchNodeRetryPreview)(runId, nodeId);
-      if (revision.current === request) setPreview(next);
+      if (revision.current === request) {
+        const requested = reset ? [] : (cleanupPaths ?? []);
+        const merged = [...new Set([...(next.cleanupCandidates ?? []), ...requested])];
+        setPreview(merged.length ? {...next, cleanupCandidates: merged} : next);
+      }
     } catch (cause) {
       if (revision.current === request) setError(cause instanceof Error ? cause.message : '暂时无法读取'+action+'影响。');
     } finally {
@@ -283,6 +320,12 @@ export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled, reset 
     dialog.showModal();
     void refresh();
   }
+
+  useEffect(() => {
+    if (openSignal === undefined || openedSignal.current === openSignal) return;
+    openedSignal.current = openSignal;
+    open();
+  }, [openSignal]);
 
   function close() {
     if (submitting) return;
@@ -300,10 +343,10 @@ export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled, reset 
     const storageKey=(reset?'wf:node-reset:':'wf:node-retry:')+JSON.stringify([runId,nodeId]);
     let requestId='';
     try {
-      requestId=retryKey(storageKey,JSON.stringify([preview.token,null,null,null,...(override?['unverified']:[])]));
+      requestId=retryKey(storageKey,JSON.stringify([preview.token,reason?.trim().slice(0,600) ?? null,null,null,...(override?['unverified']:[]),...(preview.cleanupCandidates ?? [])]));
       const {receipt}=await (reset
         ? confirmResetWithReceipt(runId,nodeId,preview.token,requestId)
-        : confirmRetryWithReceipt(runId,nodeId,preview.token,requestId,override));
+        : confirmRetryWithReceipt(runId,nodeId,preview.token,requestId,override,preview.cleanupCandidates,reason));
       const message=receiptLabel(receipt)+'：'+receipt.message;
       if(notify)notify(message);else setResultMessage(message);
       if(receipt.state==='succeeded'||receipt.state==='failed')forgetKey(storageKey,requestId);
@@ -330,7 +373,7 @@ export function NodeRetryPreviewButton({ runId, nodeId, onDone, disabled, reset 
   }
 
   return <>
-    <Button size="sm" variant={reset?'secondary':'primary'} aria-haspopup="dialog" onClick={open} disabled={disabled}>
+    <Button size="sm" variant={reset?'secondary':'primary'} aria-haspopup="dialog" data-node-retry-trigger={reset?'reset':'retry-failed'} onClick={open} disabled={disabled}>
       {reset?<RotateCcw className="size-3.5" aria-hidden="true" />:<GitBranch className="size-3.5" aria-hidden="true" />}预览{action}
     </Button>
     {resultMessage && <span className="text-xs text-muted" role="status">{resultMessage}</span>}

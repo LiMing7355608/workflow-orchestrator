@@ -47,6 +47,7 @@ export type {
   RunStatus,
   RunView,
   SavedTaskFiles,
+  SupervisorAction,
   TaskDeliverable,
 } from './types.js';
 
@@ -172,6 +173,6 @@ export { writeScopeConflict, planAdmission } from './write-scope.js';
 
 export { freezeNodeHandoff } from './handoff.js';
 
-export { newSupervisorFacts, supervisorReceipt, supervisorNodeLocked, archivedSupervisorNode, supervisorPhaseBlock, isHeld } from './supervision.js';
+export { newSupervisorFacts, supervisorReceipt, supervisorNodeLocked, retryableFailedNode, archivedSupervisorNode, supervisorPhaseBlock, isHeld } from './supervision.js';
 export type { SupervisorFacts, SupervisorActor, SupervisorReceipt, SupervisorDelivery, SupervisorEvent, SupervisorCommandEvent, SupervisorCommandKind } from './supervision.js';
 export { runSettlementEvent } from './scheduler.js';

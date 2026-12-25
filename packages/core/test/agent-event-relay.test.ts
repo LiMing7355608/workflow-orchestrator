@@ -37,3 +37,22 @@ it('drains buffered same-ms output before changing the admission ID', async () =
   await relay.flush();
   expect(events).toMatchObject([{callId:'first',chunk:'A'}, {callId:'second',chunk:'B'}]);
 });
+
+it('keeps host broker evidence and request correlation on the durable agent.output row', async () => {
+  const events: OrchestratorEvent[] = [];
+  const relay = createAgentEventRelay({
+    now: () => '2026-11-26T01:00:00.000Z',
+    async emit(event) { events.push(event); },
+  }, { runId: 'run-host', agentId: 'opencode' });
+  relay.beginCall('provider-call');
+  relay.forward([{
+    kind: 'tool', toolName: 'read_file', toolPhase: 'tool_completed', toolCallId: 'host-call', requestId: 'pm-request',
+    toolEvidence: { source: 'host', operation: 'read', resultSummary: 'true', exitCode: 0, durationMs: 3 },
+  } as any]);
+  await relay.flush();
+  expect(events[0]).toMatchObject({
+    type: 'agent.output', callId: 'provider-call', requestId: 'pm-request', toolCallId: 'host-call',
+    toolName: 'read_file', toolPhase: 'tool_completed',
+    toolEvidence: { source: 'host', operation: 'read', resultSummary: 'true', exitCode: 0, durationMs: 3 },
+  });
+});

@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
+import { retryableFailedNode } from '@orchestrator/core';
 import { nodeControlVersion, nodeControlReceipt, previewNodeControl, validateNodeControl, type NodeControlCommand, type ControlReceipt, supervisedAcceptanceCaseOwners, isRunSettled, supervisorNodeLocked, supervisorReceipt, type AgentProfile, type DagAmendment,
-  type OrchestratorEvent, type RunFacts, type SupervisorReceipt } from '@orchestrator/core';
+  type OrchestratorEvent, type RunFacts, type SupervisorReceipt,
+  deriveNodeStatus, activeNodes, writeScopeConflict, isHeld, supervisorPhaseBlock } from '@orchestrator/core';
 import { dagNodeSchema, validateDag, type DagNode } from '@orchestrator/planner';
 import { z } from 'zod';
 import { dagFromFacts, diffDag } from './amend.js';
@@ -35,6 +37,7 @@ export const supervisorCommandSchema = z.discriminatedUnion('kind',[
   z.object({kind:z.literal('amend'),operations,preserveHolds:z.literal(true).optional(),positions:z.record(nodeId,point).refine(v=>Object.keys(v).length<=500).optional(),reason}).strict(),
   z.object({kind:z.literal('rescue'),nodeId,reason,instructions:z.string().trim().min(1).max(1200).optional(),
     agentId:z.string().trim().min(1).max(128).optional(),modelSlot:dagNodeSchema.shape.modelSlot}).strict(),
+  z.object({kind:z.literal('dispatch_node'),nodeId,reason}).strict(),
   z.object({kind:z.literal('confirm'),deliveryVersion:version}).strict(),
   z.object({kind:z.literal('extend'),deliveryVersion:version,nodes:z.array(node).min(1).max(96),reason}).strict(),
 ]);
@@ -51,10 +54,18 @@ interface Deps {
   store:RunStore; now:()=>string; catalog:()=>AgentProfile[];
   acquire:(id:string)=>Promise<()=>void>; busy:(id:string,nodeId:string)=>boolean;
   paused:(id:string)=>boolean;
-  checkWorkspace?:(run:RunFacts,nodes:string[])=>Promise<string|undefined>;
+  checkWorkspace?:(run:RunFacts,nodes:string[],reason?:string,cleanupPaths?:readonly string[])=>Promise<string|undefined>;
   retryEvidence:(run:RunFacts,id:string)=>Promise<{allowed:boolean;blockReason?:string}>;
   schedule:(id:string)=>void;
+  /** Start one ready node now. The host owns the executor; the command only
+   * publishes the intent, so this is called after the receipt is durable. */
+  dispatch?:(id:string,nodeId:string)=>void;
 }
+
+/** Status wording used when a start request is refused. The reason has to name
+ * the fact the PM could not see, not a generic failure. */
+const nodeStatusText:Record<string,string>={pending:'依赖未满足',ready:'就绪',running:'执行中',
+  completed:'已完成',failed:'失败',waiting_approval:'等待审批',retry:'待重做',stopped:'已停止'};
 // A graph revision is not an attempt revision. Bind the confirmation to current
 // evidence and approval identities of the *affected* nodes, not unrelated work.
 function nodeToken(run:RunFacts,id:string){
@@ -130,7 +141,26 @@ function makeExtension(run:RunFacts,requested:DagNode[]) {
   if(latest)for(const n of work)if(!n.dependsOn.includes(latest.id))n.dependsOn.push(latest.id);
   return nodes;
 }
-function amendments(run:RunFacts,c:Extract<Command,{kind:'amend'|'extend'}>,deps:Pick<Deps,'catalog'|'busy'>,actor:'user'|'pm'):DagAmendment[] {
+function downstreamIds(run:RunFacts,nodeId:string):string[] {
+  const seen=new Set<string>(),queue=[nodeId];
+  for(let i=0;i<queue.length;i++)for(const id of run.nodeOrder){
+    if(seen.has(id)||id===nodeId)continue;
+    if(run.nodes[id]?.dependsOn.includes(queue[i]!)){seen.add(id);queue.push(id);}
+  }
+  return [...seen];
+}
+function retryableAmendNodes(run:RunFacts,c:Extract<Command,{kind:'amend'|'extend'}>,deps:Pick<Deps,'busy'>,actor:'user'|'pm'):Set<string> {
+  if(actor!=='pm'||c.kind!=='amend')return new Set();
+  const ids=new Set<string>();
+  for(const op of c.operations)if(op.kind==='update' && retryableFailedNode(run,op.nodeId)){
+    // A scope correction must not invalidate an already-attempted successor.
+    if(deps.busy(run.id,op.nodeId) || downstreamIds(run,op.nodeId).some(id=>supervisorNodeLocked(run,id)))
+      continue;
+    ids.add(op.nodeId);
+  }
+  return ids;
+}
+function amendments(run:RunFacts,c:Extract<Command,{kind:'amend'|'extend'}>,deps:Pick<Deps,'catalog'|'busy'>,actor:'user'|'pm',retryNodes=new Set<string>()):DagAmendment[] {
   const current=dagFromFacts(run);
   const next={...current,nodes:current.nodes.map(n=>({...n}))};
   const changed=new Set<string>();
@@ -147,7 +177,8 @@ function amendments(run:RunFacts,c:Extract<Command,{kind:'amend'|'extend'}>,deps
       }else{
         const old=next.nodes.find(n=>n.id===id);
         if(!old)reject('unknown_node','节点不存在。',404);
-        if(supervisorNodeLocked(run,id)||deps.busy(run.id,id))reject('node_started','节点已开始或已被派发。');
+        const retryingFailed=retryNodes.has(id) && retryableFailedNode(run,id);
+        if((supervisorNodeLocked(run,id)&&!retryingFailed)||deps.busy(run.id,id))reject('node_started','节点已开始或已被派发。');
         if(op.kind==='remove'){
           if(old.type==='approval'||old.action==='merge'||old.type==='route')reject('protected_gate','不能删除审批或交付控制节点。',422);
           next.nodes=next.nodes.filter(n=>n.id!==id);
@@ -197,7 +228,7 @@ function amendments(run:RunFacts,c:Extract<Command,{kind:'amend'|'extend'}>,deps
   if(cases.length && (!nextOwners || c.kind==='amend' && JSON.stringify(nextOwners)!==JSON.stringify(supervisedAcceptanceCaseOwners(run,current.nodes,cases))))
     reject('protected_evidence','不能更换冻结验收用例的归属。',422);
   if(c.kind==='extend')return next.nodes.slice(current.nodes.length).map(n=>({kind:'add-node',nodeId:n.id,node:{...n,attempts:0}}));
-  const diff=diffDag(current,next,run,{supervisedAssignment:true});
+  const diff=diffDag(current,next,run,{supervisedAssignment:true,allowRetryFailed:retryNodes});
   if(Object.keys(c.positions??{}).some(id=>!next.nodes.some(n=>n.id===id)))reject('unknown_position','布局包含不存在的节点。',422);
   if(diff.rejected.length || !diff.applied.length && !Object.keys(c.positions??{}).length)reject('amendment_rejected',diff.rejected.map(r=>r.reason).join('；')||'改图未产生变化。',422);
   return diff.applied;
@@ -215,6 +246,10 @@ export function supervisorCommands(deps:Deps) {
     const fingerprint=createHash('sha256').update(JSON.stringify([expectedGraphVersion,c,...(expectedNodeToken?[expectedNodeToken]:[])])).digest('hex');
     const release=await deps.acquire(id);
     let kick=false;
+    // Declared beside the other command outcome flags: a `finally` clause is a
+    // sibling of the `try` block, so a binding declared inside the try body is
+    // not visible here.
+    let dispatchNodeId:string|undefined;
     try{
       const run=Object.hasOwn(deps.store.snapshot.runs,id)?deps.store.snapshot.runs[id]:undefined;
       if(!run)reject('run_not_found','没有这次运行。',404);
@@ -280,6 +315,7 @@ export function supervisorCommands(deps:Deps) {
         return committed;
       }
       let rescueUpdate:{instructions?:string;agentId?:string;modelSlot?:string}|undefined;
+      let retryNodeIds:string[]|undefined;
       let nodeIds:string[]=[],changes:DagAmendment[]|undefined,holds:Record<string,string|null>|undefined;
       if(c.kind==='hold'||c.kind==='release'){
         nodeIds=c.nodeIds;
@@ -306,25 +342,58 @@ export function supervisorCommands(deps:Deps) {
         const preview=await deps.retryEvidence(run,c.nodeId);
         if(!preview.allowed || deps.busy(id,c.nodeId))reject('rescue_blocked',preview.blockReason??'需先处理产物或在途任务。');
         nodeIds=[c.nodeId];
+      }else if(c.kind==='dispatch_node'){
+        // A start request is only a start request: it must name one existing,
+        // ready work node. Every other reason is refused here, so the PM learns
+        // the real blocker instead of publishing a command nobody can run.
+        if(!s)reject('disabled','此运行没有开启主 Agent，无法发布启动命令。');
+        if(!Object.hasOwn(run.nodes,c.nodeId))reject('unknown_node','节点不存在。',404);
+        const target=run.nodes[c.nodeId]!;
+        if(!['implement','review'].includes(target.type))reject('node_not_dispatchable','只有实施或审查任务可以由编排器启动。',422);
+        const phase=supervisorPhaseBlock(run,c.nodeId);
+        if(phase)reject('node_not_dispatchable',phase,409);
+        if(deps.busy(id,c.nodeId))reject('node_running','该节点正在执行。',409);
+        const status=deriveNodeStatus(run,target);
+        if(status!=='ready')reject('node_not_ready','节点当前是「'+(nodeStatusText[status]??status)+'」，只有就绪任务可以启动。',409);
+        // Two agents writing the same declared scope corrupt each other. The
+        // scheduler refuses such a pair too, so the PM is told exactly what the
+        // scheduler would have decided.
+        const conflict=activeNodes(run,{}).find(item=>item.id!==c.nodeId&&writeScopeConflict(item,target));
+        if(conflict)reject('write_scope_busy','写入范围与在途任务「'+conflict.title+'」重叠，等它结束后再启动。',409);
+        nodeIds=[c.nodeId];
       }else{
         if((c.kind==='confirm'||c.kind==='extend') && (c.deliveryVersion!==String(s!.deliveryVersion)||!isRunSettled(run)))reject('delivery_changed','交付条件或版本已变化。');
-        if(c.kind==='amend'||c.kind==='extend'){changes=amendments(run,c,deps,actor);nodeIds=[...new Set([...changes.map(x=>x.nodeId),...Object.keys(c.kind==='amend'?c.positions??{}:{})])];}
+        if(c.kind==='amend'||c.kind==='extend'){
+          const retryNodes=retryableAmendNodes(run,c,deps,actor);
+          changes=amendments(run,c,deps,actor,retryNodes);
+          nodeIds=[...new Set([...changes.map(x=>x.nodeId),...Object.keys(c.kind==='amend'?c.positions??{}:{}),...retryNodes])];
+          if(retryNodes.size)retryNodeIds=[...retryNodes];
+        }
       }
       if(observed && nodeIds.some(n=>nodeToken(observed,n)!==nodeToken(run,n)))
         reject('node_attempt_changed','任务执行已变化，旧提案未应用。');
       checkProposal();
       if(deps.store.snapshot.runs[id]!==run||deps.paused(id))reject('run_changed','运行状态已变化，请重试。');
+      if (retryNodeIds?.length && deps.checkWorkspace) {
+        const workspaceProblem=await deps.checkWorkspace(run,retryNodeIds,
+          'reason' in c ? c.reason : undefined);
+        if(workspaceProblem)reject('workspace_recovery_required',workspaceProblem);
+      }
       const at=deps.now();
-      if(c.kind!=='hold'&&c.kind!=='release'&&c.kind!=='rescue'&&c.kind!=='amend'&&c.kind!=='extend'&&c.kind!=='confirm')reject('invalid_command','未知命令。',400);
-      const receipt:SupervisorReceipt={actor,requestId,fingerprint,kind:c.kind,graphVersion:revision+1,
+      if(c.kind!=='hold'&&c.kind!=='release'&&c.kind!=='rescue'&&c.kind!=='amend'&&c.kind!=='extend'&&c.kind!=='confirm'&&c.kind!=='dispatch_node')reject('invalid_command','未知命令。',400);
+      // A start request publishes intent only. It leaves the task graph exactly
+      // as it was, so its receipt keeps the current graph version.
+      const receipt:SupervisorReceipt={actor,requestId,fingerprint,kind:c.kind,graphVersion:c.kind==='dispatch_node'?revision:revision+1,
         deliveryVersion:(s?.deliveryVersion??1)+(c.kind==='extend'?1:0),at,nodeIds,...('reason' in c&&{reason:c.reason})};
-      const event:OrchestratorEvent={type:'supervisor.command',runId:id,at,receipt,expectedGraphVersion,...(changes&&{changes}),...(c.kind==='amend' && c.positions && {positions:c.positions}),...(c.kind==='amend' && c.preserveHolds && {preserveHolds:true}),...(holds&&{holds}),...(c.kind==='rescue'&&{rescueNodeId:c.nodeId}),...(rescueUpdate&&{rescueUpdate})};
+      const event:OrchestratorEvent={type:'supervisor.command',runId:id,at,receipt,expectedGraphVersion,...(changes&&{changes}),...(retryNodeIds&&{retryNodeIds}),...(c.kind==='amend' && c.positions && {positions:c.positions}),...(c.kind==='amend' && c.preserveHolds && {preserveHolds:true}),...(holds&&{holds}),...(c.kind==='rescue'&&{rescueNodeId:c.nodeId}),...(rescueUpdate&&{rescueUpdate})};
       await deps.store.emit(event);
       const current=deps.store.snapshot.runs[id]!;
       const committed=nodeControlReceipt(current,actor,requestId)??supervisorReceipt(current,actor,requestId);
       if(!committed)reject('command_not_committed','命令未被状态机接受。');
+      // The receipt is durable, so the start may now be handed to the executor.
+      if(c.kind==='dispatch_node')dispatchNodeId=c.nodeId;
       kick=c.kind!=='hold'&&c.kind!=='confirm';
       return committed;
-    }finally{release();if(kick)deps.schedule(id);}
+    }finally{release();if(dispatchNodeId)deps.dispatch?.(id,dispatchNodeId);if(kick)deps.schedule(id);}
   };
 }

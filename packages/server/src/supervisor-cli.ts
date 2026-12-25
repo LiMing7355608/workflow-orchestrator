@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {mkdtemp,realpath,rm} from 'node:fs/promises';
+import {mkdtemp,realpath,rm,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {buildAgentArgv,createParser,DEFAULT_AGENT_PROFILES,type AgentProfile,type AgentRunRequest,type AgentRunner,type AgentRunResult,type AgentEvent} from '@orchestrator/core';
@@ -70,8 +70,15 @@ export function createSupervisorCliRunner(runner:AgentRunner, agent:AgentProfile
       const negotiatesEffort=['acp','pi-rpc','codex-app-server','claude-sdk'].includes(profile.transport??'cli')||profile.cliModelCatalog==='codebuddy';
       if(effort&&(!reasoningIdSchema.safeParse(effort).success||!negotiatesEffort))return fail('客户端未支持所选思考档位；不会自动换档。');
       let cwd:string|undefined;
+      let ownedCwd=false;
       try{
-        cwd=await mkdtemp(join(await realpath(tmpdir()),'workflow-supervisor-cli-'));
+        if(request.cwd?.trim()) {
+          cwd=await realpath(request.cwd);
+          if(!(await stat(cwd)).isDirectory())throw new Error('workspace is not a directory');
+        } else {
+          cwd=await mkdtemp(join(await realpath(tmpdir()),'workflow-supervisor-cli-'));
+          ownedCwd=true;
+        }
         if(request.signal?.aborted)return fail('编排器调用已取消。',true);
         const argv=buildAgentArgv(profile,{prompt,workdir:cwd,policy:'default',model});
         // ZCode uses a single --mode selector; its regular default is build, not PM planning.
@@ -142,7 +149,7 @@ export function createSupervisorCliRunner(runner:AgentRunner, agent:AgentProfile
         onChunk(acceptedFrame(profile,accepted));
         return {ok:true,exitCode:result.exitCode,output:accepted};
       }catch{return fail(request.signal?.aborted?'编排器调用已取消。':'编排器客户端未完成本轮调用。',Boolean(request.signal?.aborted));}
-      finally{if(cwd)await rm(cwd,{recursive:true,force:true,maxRetries:3}).catch(()=>{});}
+      finally{if(cwd&&ownedCwd)await rm(cwd,{recursive:true,force:true,maxRetries:3}).catch(()=>{});}
     },
   };
 }

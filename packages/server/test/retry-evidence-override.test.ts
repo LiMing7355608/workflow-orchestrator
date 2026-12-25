@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, open, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { LightMyRequestResponse } from 'fastify';
 import type { AgentProfile, AgentRunner, NodeFacts, RunFacts } from '@orchestrator/core';
+import { newSupervisorFacts } from '@orchestrator/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp, type AppContext } from '../src/app.js';
 
@@ -321,5 +323,84 @@ describe('失败节点重跑的证据核验', () => {
     expect(conflictCalls).toBe(1);
     expect(conflictFixture.store.eventsForRun(conflictRunId).some((event) =>
       event.type === 'node.reset')).toBe(false);
+  }, 45_000);
+
+  it('cleans only a confirmed zero-byte orphan and then performs a real retry', async () => {
+    let calls = 0;
+    const fixture = await createFixture({
+      async run(request) {
+        calls += 1;
+        if (calls === 1) {
+          return { ok: false, exitCode: 23, output: '', error: 'scope mismatch: server/{' };
+        }
+        await writeFile(join(request.cwd, 'index.html'), '<!doctype html><title>ok</title>\n');
+        return { ok: true, exitCode: 0, output: 'tool receipt: recovered' };
+      },
+    });
+    const runId = 'run-confirmed-cleanup';
+    try {
+      // A tracked user file is inside the declared write scope but is not the
+      // cleanup candidate. It must survive the recovery transition unchanged.
+      await mkdir(join(fixture.root, 'server'), { recursive: true });
+      await writeFile(join(fixture.root, 'server', 'user.txt'), 'keep me\n');
+      git(fixture.root, 'add', 'server/user.txt');
+      git(fixture.root, 'commit', '-q', '-m', 'user file');
+      await seedFailed(fixture, runId, {
+        files: ['index.html', 'server/user.txt'],
+        deliverables: [{ path: 'index.html' }],
+      });
+      const nodeDir = join(fixture.worktrees, runId, 'implement');
+      await mkdir(join(nodeDir, 'server'), { recursive: true });
+      await writeFile(join(nodeDir, 'server', '{'), '');
+      expect(existsSync(join(nodeDir, 'server', '{'))).toBe(true);
+
+      const shown = await preview(fixture.app, runId);
+      expect(shown.allowed).toBe(false);
+      expect(shown.interruptedArtifacts).toMatchObject({ status: 'conflict' });
+
+      const retried = await retry(fixture.app, runId, {
+        nodeId: 'implement',
+        previewToken: shown.token,
+        reason: '用户确认清理 server/{ 后重跑',
+        cleanupPaths: ['server/{'],
+      });
+      expect(retried.statusCode, retried.body).toBe(200);
+      expect(calls).toBe(2);
+      expect(existsSync(join(nodeDir, 'server', '{'))).toBe(false);
+      const preservedUserFile = await readFile(join(nodeDir, 'server', 'user.txt'), 'utf8');
+      expect(preservedUserFile.replace(/\r\n/g, '\n')).toBe('keep me\n');
+
+      const events = fixture.store.eventsForRun(runId);
+      expect(events.filter((event) => event.type === 'node.started')).toHaveLength(2);
+      expect(events.some((event) => event.type === 'node.failed')).toBe(true);
+      expect(events.some((event) => event.type === 'node.reset')).toBe(true);
+      expect(events.some((event) => event.type === 'node.completed')).toBe(true);
+    } finally {
+      await fixture.app.close();
+    }
+  }, 45_000);
+
+  it('allows a selected terminal worker retry on a PM run, but still rejects an unscoped retry', async () => {
+    let calls = 0;
+    const fixture = await createFixture({
+      async run(request) {
+        calls += 1;
+        if (calls === 1) return { ok: false, exitCode: 23, output: '', error: 'fixture failure' };
+        await writeFile(join(request.cwd, 'index.html'), '<!doctype html><title>recovered</title>\n');
+        return { ok: true, exitCode: 0, output: 'done' };
+      },
+    });
+    const runId = 'run-pm-selected-retry';
+    await seedFailed(fixture, runId, { files: ['index.html'], deliverables: [{ path: 'index.html' }] });
+    // This fixture emulates the real PM-supervised run without changing the
+    // worker failure evidence or granting a graph amendment.
+    fixture.store.snapshot.runs[runId]!.supervisor = newSupervisorFacts();
+    const shown = await preview(fixture.app, runId);
+    const unscoped = await retry(fixture.app, runId, {});
+    expect(unscoped.statusCode).toBe(409);
+    expect(unscoped.json().error).toBe('pm_dialogue_only');
+    const selected = await retry(fixture.app, runId, { nodeId: 'implement', previewToken: shown.token });
+    expect(selected.statusCode, selected.body).toBe(200);
+    expect(calls).toBe(2);
   }, 45_000);
 });

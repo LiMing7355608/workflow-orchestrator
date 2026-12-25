@@ -13,6 +13,7 @@ export type SupervisorCommand =
   | {kind:'reset_node'|'retry_node';nodeId:string;scope:ResetScope;reason:string;previewToken?:string;holdAfter?:boolean}
   | {kind:'reassign_node';nodeId:string;agentId:string;modelSlot?:string;reason:string}
   | {kind:'confirm';deliveryVersion:string}
+  | {kind:'dispatch_node';nodeId:string;reason:string}
   | {kind:'extend';deliveryVersion:string;nodes:AddTask[];reason:string};
 
 export interface SupervisorReceipt {

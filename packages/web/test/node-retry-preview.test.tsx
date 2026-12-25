@@ -3,16 +3,26 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { confirmRetryWithReceipt, type NodeRetryPreview } from '../src/lib/api';
 import {
   FailedNodeRetryButton,
+  extractCleanupPaths,
   InterruptedArtifactSummary,
   NodeRetryPreviewButton,
   RetryExecutionSummary,
   RetryOverrideWarning,
   RetryPreviewActions,
   RetryScopeSummary,
+  isFailedNodeRetryRequest,
   retrySubmissionAllowed,
 } from '../src/components/run/NodeRetryPreview';
 
 afterEach(() => vi.unstubAllGlobals());
+
+it.each(['继续跑', '继续执行', '接着跑', '继续重试', '恢复执行', '重新运行'])('routes explicit continuation wording to failed-node retry: %s', (text) => {
+  expect(isFailedNodeRetryRequest(text)).toBe(true);
+});
+
+it('does not classify ordinary PM conversation as a failed-node retry', () => {
+  expect(isFailedNodeRetryRequest('请把这个节点的依赖关系说明一下')).toBe(false);
+});
 
 const allowedPreview: NodeRetryPreview = {
   nodeId: 'calculator', token: 'server-token', allowed: true,
@@ -144,12 +154,33 @@ it('sends allowUnverified only for the explicit override confirmation', async ()
   expect(normalBody).not.toHaveProperty('allowUnverified');
 });
 
+it('preserves a retry instruction and literal cleanup paths through confirmation', async () => {
+  expect(extractCleanupPaths('重跑 server/{ 后再试')).toEqual(['server/{']);
+  const fetchMock = vi.fn(async (_input: string, _init?: RequestInit) => Response.json({
+    ok: true, reused: false,
+    receipt: {
+      requestId: '00000000-0000-4000-8000-000000000000', runId: 'run-1', nodeId: 'calculator',
+      state: 'accepted', createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z',
+      message: '已登记',
+    },
+  }));
+  vi.stubGlobal('fetch', fetchMock);
+  await confirmRetryWithReceipt('run-1', 'calculator', allowedPreview.token,
+    '00000000-0000-4000-8000-000000000000', false, ['server/{'], '重跑 server/{ 后再试');
+  const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+  expect(body).toMatchObject({
+    nodeId: 'calculator', previewToken: allowedPreview.token,
+    cleanupPaths: ['server/{'], reason: '重跑 server/{ 后再试',
+  });
+});
+
 it('offers a direct retry entry for failed nodes on the canvas and hides it otherwise', () => {
   const failed = renderToStaticMarkup(
     <FailedNodeRetryButton runId="run-1" node={{ id: 'impl', status: 'failed' }} />,
   );
   expect(failed).toContain('预览重跑');
   expect(failed).toContain('aria-haspopup="dialog"');
+  expect(failed).toContain('data-node-retry-trigger="retry-failed"');
   for (const status of ['completed', 'running', 'ready', 'pending'] as const) {
     expect(renderToStaticMarkup(
       <FailedNodeRetryButton runId="run-1" node={{ id: 'impl', status }} />,

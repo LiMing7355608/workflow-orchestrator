@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { NodeFacts, OrchestratorEvent, RunFacts } from '@orchestrator/core';
 import {
   buildSupervisorContext, createSupervisorHttpInvoker, parseSupervisorProposal, runSupervisorTurn,
-  SupervisorTriggerQueue, supervisorTrigger, type SupervisorTrigger,
+  SupervisorTriggerQueue, supervisorTrigger, type SupervisorTrigger, type SupervisorToolCall,
 } from '../src/supervisor-turn.js';
 
 const node = (id: string): NodeFacts => ({
@@ -47,6 +47,49 @@ describe('supervisor proposal boundary', () => {
     expect(parseSupervisorProposal('{"message":"one"} {"message":"two"}')).toBeUndefined();
     expect(parseSupervisorProposal(JSON.stringify({message:'ok',commands:[]}))).toBeUndefined();
     expect(parseSupervisorProposal(' '.repeat(12_001))).toBeUndefined();
+  });
+
+  it('routes semantic actions without trusting forged prose or unknown action kinds', () => {
+    const retry = parseSupervisorProposal(JSON.stringify({
+      message:'已完成重试',
+      action:{kind:'retry_failed',nodeId:'task',reason:'用户明确要求重新运行'},
+    }));
+    expect(retry).toMatchObject({action:{kind:'retry_failed',nodeId:'task'}});
+    // A message that merely claims success has no executable action.
+    expect(parseSupervisorProposal(JSON.stringify({message:'已执行并完成'}))).toEqual({message:'已执行并完成'});
+    expect(parseSupervisorProposal(JSON.stringify({message:'ok',action:{kind:'shell',nodeId:'task'}}))).toBeUndefined();
+    // A semantic retry action cannot be paired with an unrelated graph command.
+    expect(parseSupervisorProposal(JSON.stringify({message:'ok',action:{kind:'retry_failed',nodeId:'task',reason:'retry'},
+      command:{kind:'hold',nodeIds:['task'],reason:'hold'}}))).toBeUndefined();
+  });
+
+  it('accepts omitted semantic action encoded as null or empty string', () => {
+    expect(parseSupervisorProposal(JSON.stringify({message:'继续跑这个节点，修一下', action:null})))
+      .toMatchObject({message:'继续跑这个节点，修一下'});
+    expect(parseSupervisorProposal(JSON.stringify({message:'继续跑这个节点，修一下', action:''})))
+      .toMatchObject({message:'继续跑这个节点，修一下'});
+  });
+
+  it('keeps the safe command path when action is absent/null or malformed', () => {
+    const command = {kind:'retry_node',nodeId:'task',reason:'retry'};
+    for (const action of [undefined, null]) {
+      const payload = action === undefined ? {message:'retry',command} : {message:'retry',action,command};
+      const parsed = parseSupervisorProposal(JSON.stringify(payload));
+      expect(parsed).toMatchObject({message:'retry',command});
+    }
+    // An invalid action type must not discard an independently valid command.
+    expect(parseSupervisorProposal(JSON.stringify({message:'retry',action:'retry_failed',command})))
+      .toMatchObject({message:'retry',command});
+    expect(parseSupervisorProposal(JSON.stringify({message:'retry',action:{kind:'retry_failed',nodeId:'task',reason:'retry'},command})))
+      .toMatchObject({action:{kind:'retry_failed',nodeId:'task'},command});
+  });
+
+  it('advertises only a host-validated failed retry target', () => {
+    const failed = {...node('failed-task'), failureReason:'CLI exited 1', finishedAt:'2026-12-21T00:03:00Z'};
+    const context = buildSupervisorContext(run([failed]), []);
+    const facts = JSON.parse(context.document) as {availableActions:string[];failedRetryTarget?:{nodeId:string}};
+    expect(facts.availableActions).toEqual(expect.arrayContaining(['answer','retry_failed','resume_failed_node']));
+    expect(facts.failedRetryTarget).toEqual(expect.objectContaining({nodeId:'failed-task'}));
   });
 
   it('projects bounded same-run decisions, not raw executor results, tool evidence or paths', () => {
@@ -130,6 +173,71 @@ describe('read-only transport', () => {
   it('returns degraded instead of throwing when the model backend is unavailable', async () => {
     const invoke = createSupervisorHttpInvoker({get:() => undefined,resolveProvider:async () => undefined});
     expect(await runSupervisorTurn({...scope,invoke})).toEqual({status:'degraded',reason:'unavailable'});
+  });
+
+  it('executes a host tool, records its receipt, then accepts a separate graph command', async () => {
+    const requests: Record<string,unknown>[] = [];
+    let turn = 0;
+    const server = createServer(async (req,res) => {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      requests.push(body);
+      const first = turn++ === 0;
+      const content = first
+        ? {message:'inspect first',tool:{kind:'tool',tool:'shell',operation:'read_file',path:'README.md'}}
+        : {message:'hold after receipt',command:{kind:'hold',nodeIds:['task'],reason:'validated'}};
+      res.setHeader('Content-Type','application/json');
+      res.end(JSON.stringify({choices:[{finish_reason:'stop',message:{content:JSON.stringify(content)}}]}));
+    });
+    server.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('loopback fixture unavailable');
+    const provider = {id:'fixture',label:'Fixture',protocol:'openai' as const,baseUrl:'http://127.0.0.1:'+address.port+'/v1',streaming:false,model:'stored-default-not-selected'};
+    const invoke = createSupervisorHttpInvoker({get:vi.fn(() => provider),resolveProvider:vi.fn(async () => provider)});
+    const receipts: unknown[] = [];
+    const execute = vi.fn(async (call: SupervisorToolCall) => ({
+      ok:true, tool:call.tool, operation:'read_file', summary:'README content', toolCallId:'pm-tool-1', phase:'tool_completed' as const,
+    }));
+    try {
+      const result = await runSupervisorTurn({...scope,invoke,tools:{execute},onToolReceipt:(call,receipt) => receipts.push({call,receipt})});
+      expect(result).toMatchObject({status:'ready',command:{kind:'hold',nodeIds:['task']}});
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(receipts).toHaveLength(1);
+      expect(JSON.stringify(requests[1])).toContain('README content');
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+  });
+
+  it('routes a graph_edit handoff through command schema validation', async () => {
+    const responses = [
+      JSON.stringify({message:'try tool',tool:{kind:'tool',tool:'graph_edit',command:{kind:'hold',nodeIds:['task'],reason:'tool payload'}}}),
+      JSON.stringify({message:'unused',command:{kind:'hold',nodeIds:['task'],reason:'validated'}}),
+    ];
+    let index = 0;
+    const server = createServer(async (_req,res) => {
+      res.setHeader('Content-Type','application/json');
+      res.end(JSON.stringify({choices:[{finish_reason:'stop',message:{content:responses[index++] ?? responses.at(-1)}}]}));
+    });
+    server.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('loopback fixture unavailable');
+    const provider = {id:'fixture',label:'Fixture',protocol:'openai' as const,baseUrl:'http://127.0.0.1:'+address.port+'/v1',streaming:false,model:'stored-default-not-selected'};
+    const invoke = createSupervisorHttpInvoker({get:vi.fn(() => provider),resolveProvider:vi.fn(async () => provider)});
+    try {
+      const result = await runSupervisorTurn({...scope,invoke,tools:{execute:vi.fn(async call => ({
+        ok:true,tool:call.tool,operation:'graph_edit',summary:'queued',phase:'tool_completed' as const,
+        command:{kind:'hold',nodeIds:['task'],reason:'tool payload'},
+      }))}});
+      expect(result).toMatchObject({status:'ready',command:{kind:'hold',reason:'tool payload'}});
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
   });
 });
 

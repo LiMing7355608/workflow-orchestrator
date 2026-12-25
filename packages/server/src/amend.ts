@@ -1,4 +1,4 @@
-import type { DagAmendment, NodeFacts, RunFacts } from '@orchestrator/core';
+import { retryableFailedNode, type DagAmendment, type NodeFacts, type RunFacts } from '@orchestrator/core';
 import { AMENDABLE_FIELDS, type Dag, type DagNode } from '@orchestrator/planner';
 
 /**
@@ -151,7 +151,7 @@ function sameList(left: string[], right: string[]): boolean {
  * 只有 `run` 里存在并且确实开始过的节点才算「锁定」；新加进来的节点天然
  * 不在事实里，因此永远可改——这正是「把消息模块拆成两个节点」需要的那种自由。
  */
-export function diffDag(current: Dag, next: Dag, run: RunFacts, options: {supervisedAssignment?:boolean} = {}): AmendmentPlan {
+export function diffDag(current: Dag, next: Dag, run: RunFacts, options: {supervisedAssignment?:boolean;allowRetryFailed?:ReadonlySet<string>} = {}): AmendmentPlan {
   const applied: DagAmendment[] = [];
   const rejected: RejectedAmendment[] = [];
 
@@ -192,7 +192,8 @@ export function diffDag(current: Dag, next: Dag, run: RunFacts, options: {superv
 
     // ---- 修改 ----
     const facts = run.nodes[node.id];
-    const locked = isStarted(facts);
+    const retryingFailed = !!facts && options.allowRetryFailed?.has(node.id) && retryableFailedNode(run,node.id);
+    const locked = isStarted(facts) && !retryingFailed;
     if (node.meetingRoleId !== before.meetingRoleId) {
       rejected.push({ nodeId: node.id, reason: '已确认节点的会议角色不可变更。请保留原分工或新增节点。' });
       continue;

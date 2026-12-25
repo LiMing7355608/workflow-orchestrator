@@ -1,5 +1,5 @@
 import { addOptionalReReview,previewNodeControl,applyNodeControl, applyRework, nodeControlVersion, nodeControlReceipt, planMinimalRework } from './node-control.js';
-import { archivedSupervisorNode, snapshotDelivery, supervisorNodeLocked, supervisorReceipt, type SupervisorCommandEvent } from './supervision.js';
+import { archivedSupervisorNode, isHeld, retryableFailedNode, snapshotDelivery, supervisorNodeLocked, supervisorReceipt, type SupervisorCommandEvent } from './supervision.js';
 import { grantedModel } from './model-grants.js';
 import { canCompleteCoordinationTask, isRunSettled } from './scheduler.js';
 import type {
@@ -108,6 +108,11 @@ function resetNode(run: RunFacts, nodeId: string, retryDelivery = false): string
       artifactBytes: undefined,
       artifactFiles: undefined,
       delivery: undefined,
+      // A recovery snapshot is attempt-scoped evidence.  Keeping it across a
+      // confirmed reset leaves the node permanently classified as having
+      // pending artifacts, so the next supervised rescue is rejected even
+      // after the workspace cleanup succeeded.
+      recovery: undefined,
       publishedCommit: undefined,
       publication: undefined,
       verifiedInputs: undefined,
@@ -217,7 +222,10 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
   if (!run || !s || !r || !run.frozenAt || run.pausedAt || run.completedAt ||
       !['user','pm'].includes(r.actor) || !r.requestId || !r.fingerprint || r.at !== e.at ||
       !Array.isArray(r.nodeIds) || nodeControlReceipt(run,r.actor,r.requestId) ||
-      e.expectedGraphVersion !== s.graphVersion || r.graphVersion !== s.graphVersion + 1 ||
+      e.expectedGraphVersion !== s.graphVersion ||
+      // A start request publishes intent only; it never rewrites the task graph,
+      // so its receipt keeps the current graph version instead of bumping it.
+      r.graphVersion !== s.graphVersion + (r.kind === 'dispatch_node' ? 0 : 1) ||
       r.deliveryVersion !== s.deliveryVersion + (r.kind === 'extend' ? 1 : 0)) return state;
   const u = e.rescueUpdate;
   if (u !== undefined && (r.kind !== 'rescue' || !u || typeof u !== 'object' || !Object.keys(u).length ||
@@ -234,6 +242,10 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
   const known = (id:string) => Object.hasOwn(run.nodes,id);
   if(e.preserveHolds!==undefined&&(r.actor!=='user'||r.kind!=='amend'||typeof e.preserveHolds!=='boolean'))return state;
   const positions=Object.entries(e.positions??{});
+  const retryNodeIds=e.retryNodeIds??[];
+  const retrySet=new Set(retryNodeIds);
+  if(retryNodeIds.length!==retrySet.size || retryNodeIds.some(id=>!known(id)) ||
+     (retryNodeIds.length && r.kind!=='amend'))return state;
   if(positions.length && (r.kind!=='amend'||positions.some(([id,p])=>!p || typeof p!=='object' ||
       ![p.x,p.y].every(v=>Number.isFinite(v)&&Math.abs(v)<=1_000_000) ||
       id in Object.prototype || (!known(id)&&!changes.some(c=>c.kind==='add-node'&&c.nodeId===id)) ||
@@ -263,11 +275,14 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
               !!(c.node.startedAt || c.node.finishedAt || c.node.publication || c.node.delivery || c.node.attempts ||
                  c.node.verdict || c.node.failureReason || c.node.mergeReceipt || c.node.publishedCommit ||
                  c.node.controlEpoch || c.node.controlHold || c.node.completion || c.node.lastControl || c.node.evidenceStale);
-            if (r.kind === 'extend' || !known(c.nodeId) || supervisorNodeLocked(run,c.nodeId)) return true;
+            if (r.kind === 'extend' || !known(c.nodeId) ||
+                (supervisorNodeLocked(run,c.nodeId) &&
+                 !(r.kind === 'amend' && retrySet.has(c.nodeId) && retryableFailedNode(run,c.nodeId)))) return true;
             if(c.kind==='remove-node')return run.nodeOrder.some(id=>run.nodes[id]!.dependsOn.includes(c.nodeId) &&
               !changes.some(d=>d.nodeId===id&&(d.kind==='remove-node'||(d.kind==='update-node'&&d.fields?.some(f=>f.field==='dependsOn')&&!d.node?.dependsOn.includes(c.nodeId)))));
             return c.kind !== 'update-node' || c.node?.id !== c.nodeId;
-          })) return state;
+          }) || retryNodeIds.some(id=>!changes.some(c=>c.kind==='update-node'&&c.nodeId===id) ||
+            !retryableFailedNode(run,id) || downstreamIds(run,id).some(d=>supervisorNodeLocked(run,d)))) return state;
       break;
     case 'rescue': {
       const id = e.rescueNodeId;
@@ -302,8 +317,22 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
     case 'confirm':
       if (entries.length || changes.length || e.rescueNodeId || r.nodeIds.length) return state;
       break;
+    case 'dispatch_node': {
+      // The host proved readiness when it accepted the command. The journal only
+      // proves that the receipt it replays still has the shape of a start
+      // request for one existing, unheld work node.
+      const id = r.nodeIds[0];
+      const n = id && known(id) ? run.nodes[id] : undefined;
+      if (!id || !n || !onlyNodes([id]) || changes.length || entries.length || e.rescueNodeId ||
+          !['implement','review'].includes(n.type) || isHeld(run, id)) return state;
+      break;
+    }
     default: return state;
   }
+  // Apply the atomic retry reset before the final graph mutation so the
+  // callback below receives the reset state (and cannot accidentally write
+  // amendments onto a stale pre-reset clone).
+  if(changes.length)for(const id of retryNodeIds)next=resetNodeState(next,run.id,id);
   return withRun(next, run.id, updated => {
     const holds = {...s.holds};
     for (const [id,reason] of entries) {
@@ -312,6 +341,8 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
       } else holds[id] = reason;
     }
     if (changes.length) {
+      // A failed-node scope correction and its retry are one journal
+      // transaction. The retry reset was applied immediately above.
       applyAmendments(updated,changes,true);
       updated.amendments = [...(updated.amendments ?? []), ...changes];
       // A validated edit releases only affected nodes, not unrelated holds.
