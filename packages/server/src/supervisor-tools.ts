@@ -257,7 +257,6 @@ export async function executeSupervisorTool(call: SupervisorToolCall, context: S
     return { ok: true, tool: call.tool, operation: 'graph_edit', summary: 'graph edit queued for supervisor validation', phase: 'tool_completed', command: call.command };
   try {
     if (call.tool === 'cleanup') {
-      if (call.operation !== 'delete_orphan') return rejected(call, call.operation, 'unsupported cleanup operation');
       const pinnedRoot = await realpath(context.workspaceRoot);
       const target = await targetPath(context.workspaceRoot, call.path);
       const rest = relativePath(pinnedRoot, target).replaceAll('\\', '/');
