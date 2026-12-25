@@ -166,6 +166,29 @@ describe('EventJournal', () => {
     expect(store.recoveryIssue('bad-review')?.kind).toBe('invalid-record');
   });
 
+  it('重放 dispatch_node 回执不会触发恢复待核验', async () => {
+    const root = await createRoot();
+    const at = new Date(START).toISOString();
+    const path = join(root, 'events.jsonl');
+    const runId = 'run-dispatch-replay';
+    await writeFile(path, [
+      JSON.stringify({ type: 'run.created', runId, at, run: {
+        id: runId, createdAt: at, frozenAt: at, nodeOrder: ['evidence-pack'],
+        nodes: { 'evidence-pack': { id: 'evidence-pack', type: 'implement', dependsOn: [], files: [] } },
+        supervisor: { enabled: true, graphVersion: 1, deliveryVersion: 1, holds: {},
+          rescueUsed: {}, awaitingConfirmation: false, receipts: [], deliveries: [] },
+      } }),
+      JSON.stringify({ type: 'supervisor.command', runId, at, expectedGraphVersion: 1, receipt: {
+        actor: 'pm', requestId: 'pm:dispatch-1', fingerprint: 'abc', kind: 'dispatch_node',
+        graphVersion: 1, deliveryVersion: 1, at, nodeIds: ['evidence-pack'],
+        reason: '用户要求继续执行',
+      } }),
+    ].join('\n') + '\n');
+    const store = await RunStore.open(path);
+    expect(store.recoveryIssue(runId)).toBeUndefined();
+    expect(store.snapshot.runs[runId]?.supervisor?.receipts).toMatchObject([{ kind: 'dispatch_node' }]);
+  });
+
   it('损坏行被跳过而不是抛异常', async () => {
     const root = await createRoot();
     const journal = new EventJournal({ rootDir: root });
