@@ -298,7 +298,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
       <Badge tone={stale ? 'amber' : inProgress ? 'blue' : room.status === 'complete' ? 'green' : room.status === 'failed' ? 'red' : 'neutral'}>
         {stale ? '上次记录' : rosterReview ? '待确认成员' : statuses[room.status]}
       </Badge>
-      {room.roles.length} 位成员{room.round > 0 && ' · 第 ' + room.round + ' 轮'}{room.focused && ' · ' + phaseTitles[room.focused.phase]}
+      {room.roles.length + 1} 位成员{room.round > 0 && ' · 第 ' + room.round + ' 轮'}{room.focused && ' · ' + phaseTitles[room.focused.phase]}
       {room.needsAdjudication && <Badge tone="amber">待人工裁决</Badge>}
     </span>} actions={<>
       <MeetingConnection stale={stale} lastSuccessAt={lastSuccessAt} reload={reload} />

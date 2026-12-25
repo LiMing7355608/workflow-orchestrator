@@ -45,6 +45,7 @@ describe('会议工作区', () => {
       { ...running, id: 'old', lane: '结束', finishedAt: time },
     ]} onMonitor={() => {}} />);
     expect(html).toContain('2 项处理中 · 1 项排队');
+    expect(html).not.toMatch(/agent-mood|data-lop-/);
     expect(html).toContain('主持人');
     expect(html).toContain('等待模型名额');
     expect(html).toContain('已收到输出片段');
@@ -72,8 +73,8 @@ describe('会议工作区', () => {
     expect(roster).toContain('1 项处理中 · 1 项排队');
     expect(roster).toContain('data-queued="true" data-active="false"');
     expect(roster).toContain('等待模型名额');
-    expect(roster).toContain('data-mood="reviewing"');
-    expect(roster).toContain('data-mood="queued"');
+    expect(roster).toContain('data-member-state="reviewing"');
+    expect(roster).toContain('data-member-state="queued"');
     const frozen = render(true);
     expect(frozen).toContain('状态待同步');
     expect(frozen).not.toMatch(/data-queued="true"|data-active="true"|独立评审中|等待模型名额/);
@@ -91,19 +92,19 @@ describe('会议工作区', () => {
       renderToStaticMarkup(<MeetingMembers room={{ ...room, needsAdjudication: adjudication }} intervals={result}
         agents={[]} selected={null} stale={stale} onSelect={() => {}} />);
     for (const output of [render(calls), render(calls, false, true)]) {
-      expect(output.match(/data-mood="completed"/g)).toHaveLength(3);
+      expect(output.match(/data-member-state="completed"/g)).toHaveLength(3);
       expect(output.match(/>已返回</g)).toHaveLength(3);
-      for (const job of ['host', 'engineering', 'verification']) expect(output).toContain('data-lop-role="' + job + '"');
+      for (const job of ['host', 'engineering', 'verification']) expect(output).toContain('data-member-role="' + job + '"');
       if (!output.includes('上次读取的成员信息')) expect(output).toContain('3 位成员（含主持人）');
-      expect(output).not.toContain('meeting-lop-profession-badge');
+      expect(output).not.toMatch(/class="agent-mood"|data-lop-|meeting-lop-avatar/);
       expect(output.match(/class="meeting-seat-status"/g)).toHaveLength(3);
       expect(output.match(/class="meeting-seat-client"/g)).toHaveLength(3);
-      expect(output.match(/class="meeting-lop-avatar"/g)).toHaveLength(3);
+      expect(output.match(/class="meeting-role-mark"/g)).toHaveLength(3);
     }
     const adjudication = render([calls[0]!, { ...calls[1]!, status: 'failed' }, { ...calls[2]!, skipped: true }], true);
-    expect(adjudication).toMatch(/data-mood="waiting"[\s\S]*?>等待裁决</);
-    expect(adjudication).toMatch(/data-mood="failed"[\s\S]*?>调用失败</);
-    expect(adjudication).toMatch(/data-mood="skipped"[\s\S]*?>已跳过</);
+    expect(adjudication).toMatch(/data-member-state="waiting"[\s\S]*?>等待裁决</);
+    expect(adjudication).toMatch(/data-member-state="failed"[\s\S]*?>调用失败</);
+    expect(adjudication).toMatch(/data-member-state="skipped"[\s\S]*?>已跳过</);
   });
 
   it('同一客户端的主持与成员仍可辨别，人工发言使用独立的人物标记', () => {

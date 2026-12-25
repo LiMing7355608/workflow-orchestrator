@@ -144,8 +144,6 @@
   .meeting-shell > .studio-tabs button[aria-selected=true], .meeting-bubble { border: 1px solid currentColor; }
 }
 
-.meeting-shell:has([data-meeting-monitor-state=stale]) .monitor-status .agent-mood,
-.meeting-shell:has([data-meeting-monitor-state=stale]) .monitor-status .agent-mood * { animation: none; }
 .meeting-resume {
   position: sticky;
   top: calc(var(--studio-topbar) + 6px);
