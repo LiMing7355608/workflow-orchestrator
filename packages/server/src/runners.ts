@@ -12,6 +12,7 @@ import type {
   AgentRunResult,
   AgentRunner,
 } from '@orchestrator/core';
+import { DEFAULT_AGENT_PROFILES } from '@orchestrator/core';
 import {
   PLANNER_AMEND_MARKER,
   PLANNER_PROMPT_MARKER,
@@ -239,9 +240,20 @@ export class SpawnAgentRunner implements AgentRunner {
       return {ok:false, exitCode:null, output:'', error:'批处理入口无法安全传递参数，请改用客户端原生程序或 npm 标准入口。'};
     }
     const args = [...resolved.prefixArgs, ...request.argv.slice(1)];
-    const codeBuddyPlanner = request.agentId === 'workbuddy' && /^attempt-\d+$/.test(request.nodeId) && args.includes('stream-json') &&
+    const profile = DEFAULT_AGENT_PROFILES.find(item => item.id === request.agentId);
+    const profileLaunch = profile?.launch as ({
+      streamAdapter?: 'claude-stream' | 'headless-stream' | 'opencode-stream' | 'final-json' | 'trae-console';
+      streamPlatform?: 'gemini' | 'qwen';
+      publicLabel?: string;
+      publicUsage?: boolean;
+      plannerMode?: 'codebuddy';
+      captureStderr?: boolean;
+      authFailurePattern?: string;
+    } | undefined);
+    const codeBuddy = profileLaunch?.plannerMode === 'codebuddy';
+    const codeBuddyPlanner = codeBuddy && /^attempt-\d+$/.test(request.nodeId) && args.includes('stream-json') &&
       Number.isFinite(request.progressGraceMs) && request.progressGraceMs! > 0 && request.timeoutMode !== 'idle';
-    if (request.agentId === 'workbuddy' && args.includes('-p') && args.includes('stream-json')) {
+    if (codeBuddy && args.includes('-p') && args.includes('stream-json')) {
       const support = await codeBuddyCliFeatures(resolved.command, resolved.prefixArgs, request.cwd);
       if (support.partials && !args.includes('--include-partial-messages')) args.push('--include-partial-messages');
       if (codeBuddyPlanner && support.tools && !args.some(arg => arg === '--tools' || arg.startsWith('--tools=')))
@@ -250,7 +262,16 @@ export class SpawnAgentRunner implements AgentRunner {
         args.push('--max-turns', '8');
     }
     if (request.signal?.aborted) return {ok:false,exitCode:null,output:'',cancelled:true};
-    const trae = request.agentId === 'trae' && args.includes('run');
+    // Public-stream selection is a profile contract. Keep the legacy id
+    // fallback only for old persisted requests written before streamAdapter
+    // was added; new providers do not need a runner code change.
+    const streamAdapter = profileLaunch?.streamAdapter ??
+      (request.agentId === 'opencode' ? 'opencode-stream' :
+        request.agentId === 'gemini' || request.agentId === 'qwen' ? 'headless-stream' :
+          request.agentId === 'trae' ? 'trae-console' : request.agentId === 'zcode' ? 'final-json' : undefined);
+    const streamPlatform = profileLaunch?.streamPlatform ??
+      (request.agentId === 'qwen' ? 'qwen' : request.agentId === 'gemini' ? 'gemini' : undefined);
+    const trae = streamAdapter === 'trae-console' && args.includes('run');
     if (trae && !args.includes('--console-type')) args.push('--console-type','simple');
 
     return new Promise<AgentRunResult>((resolvePromise) => {
@@ -271,13 +292,13 @@ export class SpawnAgentRunner implements AgentRunner {
       };
       const emitPublic = (line: string, progress: boolean) => { if (progress) progressSeen(); if (this.collectPublicTranscript) output += line; onChunk(line); };
       const streamJson = args.includes('stream-json');
-      const fallback = trae || (request.agentId === 'zcode' && args.includes('--json'));
+      const fallback = streamAdapter === 'final-json' && args.includes('--json');
       let reportedFallback = false;
-      const publicStream = (request.agentId === 'workbuddy' || request.agentId === 'qoder') && streamJson
-        ? new CodeBuddyPublicStream(emitPublic, request.agentId === 'qoder' ? 'Qoder' : 'CodeBuddy', request.agentId === 'workbuddy' ? request.onUsage : undefined)
-        : (request.agentId === 'gemini' || request.agentId === 'qwen') && streamJson
-          ? new HeadlessPublicStream(request.agentId, emitPublic, request.onUsage)
-        : request.agentId === 'opencode' && args.includes('--format') && args.includes('json')
+      const publicStream = streamAdapter === 'claude-stream' && streamJson
+        ? new CodeBuddyPublicStream(emitPublic, profileLaunch?.publicLabel ?? 'CodeBuddy', profileLaunch?.publicUsage ? request.onUsage : undefined)
+        : streamAdapter === 'headless-stream' && streamJson
+          ? new HeadlessPublicStream(streamPlatform === 'qwen' ? 'qwen' : 'gemini', emitPublic, request.onUsage)
+        : streamAdapter === 'opencode-stream' && args.includes('--format') && args.includes('json')
           ? new OpenCodePublicStream(emitPublic, request.onUsage)
         : trae ? new TraeSimpleConsole(emitPublic)
         : fallback ? new ZCodeDocument(emitPublic,request.supervisorControl===true) : undefined;
@@ -415,7 +436,7 @@ export class SpawnAgentRunner implements AgentRunner {
       });
       child.stderr?.on('data', (text: string) => {
         if (!publicStream) output += text;
-        if (request.agentId === 'workbuddy') errors = (errors + text).slice(-4096);
+        if (profileLaunch?.captureStderr) errors = (errors + text).slice(-4096);
         else if (!publicStream) onChunk(text);
       });
 
@@ -436,7 +457,7 @@ export class SpawnAgentRunner implements AgentRunner {
         const terminal = publicStream?.terminal;
         const cliFailure = terminal?.ok === false ? terminal.message
           : publicStream && !terminal && code === 0 ? 'CLI 已退出，但未收到最终执行结果。' : undefined;
-        const needsLogin = request.agentId === 'workbuddy' && /authentication required\..*\/login/i.test(errors);
+        const needsLogin = profileLaunch?.authFailurePattern ? new RegExp(profileLaunch.authFailurePattern, 'i').test(errors) : false;
         finish({
           ok: !timedOut && !cancelled && code === 0 && !needsLogin && !cliFailure,
           exitCode: code,

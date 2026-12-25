@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentRunRequest, AgentRunner } from '@orchestrator/core';
@@ -7,7 +7,13 @@ import type { ProcessRegistry } from './registry.js';
 import { SpawnAgentRunner } from './runners.js';
 
 const modelId = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*\/[a-zA-Z0-9][a-zA-Z0-9_.-]*(?:#[a-zA-Z0-9_.-]+)?$/;
-const deny = { '*': 'deny' };
+// Native OpenCode tools are restricted to project inspection. Graph edits and
+// shell/git actions belong to the host broker, not a provider subprocess.
+const readOnlyPermission = { '*': 'deny', read: 'allow', list: 'allow', glob: 'allow', grep: 'allow' };
+const readOnlyTools = new Set(['read', 'read_file', 'read_many_files', 'list', 'list_directory', 'ls', 'glob', 'grep', 'search', 'search_file_content']);
+function isReadOnlyTool(value: unknown): boolean {
+  return typeof value === 'string' && readOnlyTools.has(value.toLowerCase());
+}
 
 export function restrictedOpenCode(agent: { id: string; launch: { bin: string; parser?: string } } | undefined) {
   return agent?.id === 'opencode' && agent.launch.bin === 'opencode' && agent.launch.parser === 'opencode-json';
@@ -28,13 +34,22 @@ export function createOpenCodePmRunner(registry?: ProcessRegistry): AgentRunner 
       const usesVariant=Boolean(effort&&request.argv.some((arg,i)=>arg==='--variant'&&request.argv[i+1]===effort));
       const model=effort?request.model.split('#')[0]+(usesVariant?'':'#'+effort):request.model;
       if(!modelId.test(model))return {ok:false,exitCode:null,output:'',error:'OpenCode 所选模型或档位无效。'};
-      const cwd = await mkdtemp(join(await realpath(tmpdir()), 'workflow-pm-'));
+      const requestedWorkspace = request.cwd?.trim();
+      if (!requestedWorkspace) return { ok: false, exitCode: null, output: '', error: 'PM workspace is not pinned' };
+      let workspaceRoot: string;
+      try {
+        workspaceRoot = await realpath(requestedWorkspace);
+        if (!(await stat(workspaceRoot)).isDirectory()) throw new Error('not a directory');
+      } catch {
+        return { ok: false, exitCode: null, output: '', error: 'PM workspace is unavailable' };
+      }
+      const configDir = await mkdtemp(join(await realpath(tmpdir()), 'workflow-pm-config-'));
       try {
         const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^OPENCODE_/i.test(name)));
         Object.assign(env, {
-          OPENCODE_CONFIG_DIR: cwd,
-          OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission: deny, autoupdate: false }),
-          OPENCODE_PERMISSION: JSON.stringify(deny),
+          OPENCODE_CONFIG_DIR: configDir,
+          OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission: readOnlyPermission, autoupdate: false }),
+          OPENCODE_PERMISSION: JSON.stringify(readOnlyPermission),
           OPENCODE_DISABLE_PROJECT_CONFIG: '1',
           OPENCODE_DISABLE_EXTERNAL_SKILLS: '1',
           OPENCODE_DISABLE_CLAUDE_CODE: '1',
@@ -45,7 +60,7 @@ export function createOpenCodePmRunner(registry?: ProcessRegistry): AgentRunner 
         // This dedicated runner bypasses AgentActivity. Bind each planning/check/supervisor
         // invocation to a host ID, never a CLI-provided session or tool identifier.
         request.onCallStart?.(randomUUID());
-        let usedTool = false;
+        let unsafeTool = false;
         let replyBytes = 0;
         let overflow = false;
         // Keep only already-public answer rows; preserve their order relative to usage.
@@ -56,7 +71,7 @@ export function createOpenCodePmRunner(registry?: ProcessRegistry): AgentRunner 
           pending = [];
         };
         const result = await runner.run({
-          ...request, cwd, bin: 'opencode', sessionId: undefined,
+          ...request, cwd: workspaceRoot, bin: 'opencode', sessionId: undefined,
           argv: ['opencode', 'run', '--standalone', '--archived', '--format', 'json', '-m', model, ...(usesVariant?['--variant',effort!]:[])],
           stdin: request.prompt ?? request.stdin,
         }, chunk => {
@@ -67,11 +82,12 @@ export function createOpenCodePmRunner(registry?: ProcessRegistry): AgentRunner 
             // immediately, but never release a plan/reply before the whole turn is checked:
             // the planner is otherwise allowed to recover a DAG even from a failed turn.
             if (row.type === 'tool_use') {
-              usedTool = true;
+              const tool = row.part?.tool ?? row.tool;
+              if (!isReadOnlyTool(tool)) unsafeTool = true;
               release(false);
               onChunk(chunk);
             } else if (row.type === 'text') {
-              if (usedTool || overflow || typeof row.part?.text !== 'string') return;
+              if (unsafeTool || overflow || typeof row.part?.text !== 'string') return;
               replyBytes += Buffer.byteLength(chunk);
               if (replyBytes > 512_000) { overflow = true; release(false); }
               else pending.push({chunk,answer:true});
@@ -83,8 +99,8 @@ export function createOpenCodePmRunner(registry?: ProcessRegistry): AgentRunner 
             // Standalone archived sessions are never resumed. Do not expose their native IDs.
           } catch { /* Ignore non-structured stdout from the CLI. */ }
         });
-        if (usedTool || overflow) {
-          const message = usedTool ? '受限 OpenCode 报告了工具调用，已丢弃本轮结果。' : '受限 OpenCode 回复超过长度限制，已丢弃本轮结果。';
+        if (unsafeTool || overflow) {
+          const message = unsafeTool ? '受限 OpenCode 报告了工具调用，已丢弃本轮结果。' : '受限 OpenCode 回复超过长度限制，已丢弃本轮结果。';
           onChunk(JSON.stringify({type:'error',message})+'\n');
           return { ok:false, exitCode:1, output:'', error:message };
         }
@@ -92,7 +108,7 @@ export function createOpenCodePmRunner(registry?: ProcessRegistry): AgentRunner 
         release(result.ok);
         return { ...result, output:answer };
       } finally {
-        await rm(cwd, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+        await rm(configDir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
       }
     },
   };

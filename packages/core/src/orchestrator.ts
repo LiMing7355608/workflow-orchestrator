@@ -656,6 +656,7 @@ export function createAgentEventRelay(
         const fields = publicToolFields(item, agentId, callId);
         drain();
         dispatch({ type: 'agent.output', at, runId, nodeId, agentId, kind: 'tool',
+          ...(item.requestId ? { requestId: item.requestId } : {}),
           chunk: fields.toolName ?? '工具调用', ...fields });
         continue;
       }

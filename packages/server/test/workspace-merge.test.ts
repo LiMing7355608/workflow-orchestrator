@@ -99,6 +99,40 @@ describe('GitWorktreeWorkspace.merge（真实 git）', () => {
     expect(beforePublish).toHaveBeenCalledOnce();
   }, 20_000);
 
+  it('treats a trailing-slash scope as a directory, not a partial path prefix', async () => {
+    const { workspace } = await createRepo();
+    const runId = 'run-directory-scope';
+    const dir = await workspace.prepare(runId, 'web', []);
+    await mkdir(join(dir, 'server', 'toolchain'), { recursive: true });
+    await writeFile(join(dir, 'server', 'toolchain', 'entry.txt'), 'inside');
+
+    await expect(workspace.publish(runId, 'web', undefined, {
+      files: ['server/'],
+      deliverables: ['server/toolchain/entry.txt'],
+    })).resolves.toMatch(/^[a-f0-9]+$/);
+  }, 20_000);
+
+  it('keeps a same-prefix sibling and a malformed brace path out of directory scope', async () => {
+    const { workspace } = await createRepo();
+    const runId = 'run-directory-scope-boundary';
+    const dir = await workspace.prepare(runId, 'web', []);
+    await mkdir(join(dir, 'server-old'), { recursive: true });
+    await writeFile(join(dir, 'server-old', 'entry.txt'), 'outside');
+
+    await expect(workspace.publish(runId, 'web', undefined, {
+      files: ['server/'],
+      deliverables: ['server/toolchain/entry.txt'],
+    })).rejects.toThrow('server-old/entry.txt');
+
+    const second = await workspace.prepare(runId, 'brace-scope', []);
+    await mkdir(join(second, 'server'), { recursive: true });
+    await writeFile(join(second, 'server', '{'), 'malformed scope artifact');
+    await expect(workspace.publish(runId, 'brace-scope', undefined, {
+      files: ['server/prototypes/toolchain/**'],
+      deliverables: ['server/prototypes/toolchain/entry.txt'],
+    })).rejects.toThrow('server/{');
+  }, 20_000);
+
   it('指出下游无法汇合的上游节点和 add/add 冲突文件', async () => {
     const { workspace, worktreeRoot } = await createRepo();
     const runId = 'run-lockfile-conflict';

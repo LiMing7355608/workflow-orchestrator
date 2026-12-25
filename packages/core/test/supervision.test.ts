@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { advanceRun, deriveEvents, deriveRunStatus, emptyState, newSupervisorFacts, readyNodes, reduce, replay,
-  runNode, runSettlementEvent, supervisedAcceptanceCaseOwners, supervisorNodeLocked, supervisorReceipt,
+  runNode, runSettlementEvent, supervisedAcceptanceCaseOwners, supervisorNodeLocked, supervisorReceipt, retryableFailedNode,
   deliveryEvidenceFor, type AdvanceDeps, type NodeFacts, type OrchestratorEvent, type RunFacts,
   type SupervisorCommandEvent, type SupervisorReceipt } from '../src/index';
 import { checkDelivery } from '../src/artifact-gate';
@@ -87,6 +87,29 @@ describe('run-scoped durable supervisor',()=>{
     expect(reduce(conflict,rescue)).toBe(conflict);
     const paused=replay([start(base),{type:'run.paused',runId,at}]);expect(reduce(paused,rescue)).toBe(paused);
   });
+  it('clears saved recovery evidence on cleanup reset so a later failed retry can be rescued',()=>{
+    const saved={revision:'recovery-1',storage:'evidence' as const,files:[{path:'server/{',bytes:0}],fileCount:1,removed:[]};
+    const base=makeRun([node('n',{type:'implement',startedAt:at,finishedAt:at})]);
+    const failed=replay([
+      start(base),
+      {type:'node.recovery.saved',runId,at,nodeId:'n',delivery:saved},
+      {type:'node.failed',runId,at,nodeId:'n',reason:'scope mismatch: server/{'},
+    ]);
+    expect(failed.runs[runId]!.nodes.n!.recovery).toEqual(saved);
+
+    const cleaned=reduce(failed,{type:'node.reset',runId,at,nodeId:'n',reason:'confirmed cleanup'});
+    expect(cleaned.runs[runId]!.nodes.n).toMatchObject({failureReason:undefined,recovery:undefined,artifactFiles:undefined});
+
+    // A subsequent attempt fails without producing a recovery snapshot.  The
+    // PM rescue command must now pass the same state-machine gate.
+    const retried=reduce(cleaned,{type:'node.started',runId,at,nodeId:'n'});
+    const failedAgain=reduce(retried,{type:'node.failed',runId,at,nodeId:'n',reason:'adapter unavailable'});
+    const rescue=command('rescue',1,['n'],{rescueNodeId:'n'},{actor:'pm'});
+    const rescued=reduce(failedAgain,rescue);
+    expect(rescued).not.toBe(failedAgain);
+    expect(rescued.runs[runId]!.nodes.n!.failureReason).toBeUndefined();
+    expect(rescued.runs[runId]!.supervisor!.rescueUsed.n).toBe(true);
+  });
   it('rescues with extra instructions and a permitted replacement; never resumes the previous client',()=>{
     const base=makeRun([node('job',{type:'implement',description:'Original contract',agentId:'old',modelSlot:'I1',
       startedAt:at,failureReason:'client offline',nativeSessionId:'old-private',nativeSessionAgentId:'old',lastResumeSessionId:'old-private'})]);
@@ -132,5 +155,22 @@ describe('run-scoped durable supervisor',()=>{
     p2.verification=await checkDelivery(next,p2,at,p2.publishedCommit,p2.delivery,read);
     expect(deliveryEvidenceFor(next)(p2)).toBe('passed');
     expect(supervisedAcceptanceCaseOwners(next,[p1,p2,producer('duplicate')],[rule])).toBeNull();
+  });
+});
+
+describe('retryable failed nodes', () => {
+  const recovery = { revision: 'r1', storage: 'evidence' as const, files: [{ path: 'server/package.json', bytes: 10 }], fileCount: 1, removed: [] };
+  it('keeps a recovery snapshot out of the amend path but allows a host-verified retry', () => {
+    const run = makeRun([node('worker', { type: 'implement', startedAt: at, finishedAt: at, failureReason: 'boom', recovery })]);
+    expect(retryableFailedNode(run, 'worker')).toBe(false);
+    expect(retryableFailedNode(run, 'worker', { allowRecovery: true })).toBe(true);
+  });
+  it('still refuses published, delivered and unfinished nodes even with allowRecovery', () => {
+    const published = makeRun([node('worker', { type: 'implement', finishedAt: at, failureReason: 'boom', recovery, publishedCommit: 'a'.repeat(40) })]);
+    expect(retryableFailedNode(published, 'worker', { allowRecovery: true })).toBe(false);
+    const delivered = makeRun([node('worker', { type: 'implement', finishedAt: at, failureReason: 'boom', recovery, delivery: recovery })]);
+    expect(retryableFailedNode(delivered, 'worker', { allowRecovery: true })).toBe(false);
+    const running = makeRun([node('worker', { type: 'implement', startedAt: at, failureReason: 'boom', recovery })]);
+    expect(retryableFailedNode(running, 'worker', { allowRecovery: true })).toBe(false);
   });
 });

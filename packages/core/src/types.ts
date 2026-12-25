@@ -418,6 +418,20 @@ export interface ReasoningReceipt {
   reason?: string;
 }
 
+/**
+ * A supervisor's validated, semantic result.  This is deliberately not a
+ * command and never claims that an executor finished work: the host only
+ * emits it after checking the proposal against the current run and (for
+ * graph edits) after the durable receipt is committed.  The web client may
+ * render the action or open its existing confirmation UI, but it must not
+ * infer one from prose.
+ */
+export type SupervisorAction =
+  | { kind: 'answer'; phase: 'validated'; requestId: string }
+  | { kind: 'retry_failed'; phase: 'validated'; requestId: string; nodeId: string; scope: 'self' }
+  | { kind: 'resume_failed_node'; phase: 'validated'; requestId: string; nodeId: string }
+  | { kind: 'graph_edit'; phase: 'applied' | 'awaiting_confirmation'; requestId: string; graphVersion: number; nodeIds: string[] };
+
 export type OrchestratorEvent =
   | import('./node-control.js').NodeControlEvent
   | import('./supervision.js').SupervisorEvent
@@ -554,6 +568,8 @@ export type OrchestratorEvent =
       /** User feedback stays on the PM channel. This is context, never an instruction for the worker. */
       feedbackNodeId?:string;
       visualChoice?: {commit:string;revision:string;path:string;blob:string;kind:'capture'|'concept'|'demo'|'asset';intent:'preference'|'revision-proposal'};
+      /** Host-validated semantic PM action. Prose never carries authority. */
+      supervisorAction?: SupervisorAction;
       role: 'user' | 'orchestrator';
       text: string;
       /**
@@ -648,8 +664,10 @@ export type OrchestratorEvent =
        * 解析器给出的细分类型。老日志没有这个字段，读时按 text 处理，
        * 因此它只能是可选的——加必填字段等于让历史事件全部变成非法数据。
        */
-      kind?: AgentEventKind;
-      reasoning?: ReasoningReceipt;
+       kind?: AgentEventKind;
+       /** Host-owned supervisor-tool correlation, when this is a broker receipt. */
+       requestId?: string;
+       reasoning?: ReasoningReceipt;
       model?: string;
       /** kind 为 tool 时的工具名，事件流要显示成「调用工具 X」 */
       toolName?: string;
@@ -869,6 +887,7 @@ export interface EventView {
    * 只是为了让历史日志里的旧数据不被当成正文。
    */
   kind?: AgentEventKind;
+  requestId?: string;
   toolName?: string;
   toolPhase?: ToolEventPhase;
   toolCallId?: string;
@@ -887,6 +906,7 @@ export interface ConversationEntry {
   /** Node the user selected when reporting to the PM, if any. */
   feedbackNodeId?:string;
   visualChoice?: {commit:string;revision:string;path:string;blob:string;kind:'capture'|'concept'|'demo'|'asset';intent:'preference'|'revision-proposal'};
+  supervisorAction?: SupervisorAction;
   journalOrder?: number;
   id: string;
   at: string;

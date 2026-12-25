@@ -61,7 +61,7 @@ describe('restricted PM public trace', () => {
   it('persists correlated native receipts in order on rejected turns, with no sensitive or proposed text', async () => {
     const {journal,relay}=recorder();
     const invoke=createSupervisorOpenCodeInvoker(createOpenCodePmRunner(),relay);
-    const turn = (document:string) => runSupervisorTurn({model,context:{runId:'r',document,attempts:[]},invoke});
+    const turn = (document:string) => runSupervisorTurn({model,context:{runId:'r',turnId:'test-turn',requestId:'test-request',document,attempts:[]},invoke});
     expect(await turn('denied-fixture')).toEqual({status:'degraded',reason:'unavailable'});
     await relay.flush();
     const rows=journal.filter(e=>e.type==='agent.output');
@@ -145,7 +145,7 @@ describe('restricted PM public trace', () => {
 
   it('fails closed when an accepted public reply would exceed the bounded buffer',async() => {
     const {journal,relay}=recorder();
-    const result=await runSupervisorTurn({model,context:{runId:'r',document:'large-fixture',attempts:[]},
+    const result=await runSupervisorTurn({model,context:{runId:'r',turnId:'test-turn',requestId:'test-request',document:'large-fixture',attempts:[]},
       invoke:createSupervisorOpenCodeInvoker(createOpenCodePmRunner(),relay)});
     await relay.flush();
     expect(result.status).toBe('degraded');

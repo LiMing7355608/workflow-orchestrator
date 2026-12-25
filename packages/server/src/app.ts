@@ -6,6 +6,7 @@ import { PendingSupervisorAmendments, extensionFromProposal } from './supervisor
 import { explicitAddTitle, prepareRequestedAmendment } from './supervisor-requested-add.js';
 import { nodeTokens, impactToken, previewControlImpact, resetPreviewSchema, previewSupervisorAmendment, supervisorCommands, supervisorEnvelope, supervisorView, SupervisorConflict } from './supervisor-commands.js';
 import { buildSupervisorContext, createSupervisorHttpInvoker, createSupervisorOpenCodeInvoker, createSupervisorCliInvoker, runSupervisorTurn, supervisorTrigger, SupervisorTriggerQueue, type SupervisorTrigger } from './supervisor-turn.js';
+import { SupervisorToolHostBroker } from './supervisor-tools.js';
 import { AttemptChannels, registerAttemptRoutes } from './attempt-channel.js';
 import { deliveryLibrary, publishedForRun } from './delivery-library.js';
 import { deliveryHandoff } from './delivery-handoff.js';
@@ -33,6 +34,13 @@ import { pmOnly, pmOnlyError, sessionControls } from './session-controls.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { RunEventReplay } from './run-event-replay.js';
 import { createPublicRunProjection } from './public-run-projection.js';
+import { retryableFailedNode } from '@orchestrator/core';
+type SupervisorAction =
+  | { kind: 'answer'; phase: 'validated'; requestId: string }
+  | { kind: 'retry_failed'; phase: 'validated'; requestId: string; nodeId: string; scope: 'self' }
+  | { kind: 'resume_failed_node'; phase: 'validated'; requestId: string; nodeId: string }
+  | { kind: 'graph_edit'; phase: 'applied' | 'awaiting_confirmation'; requestId: string; graphVersion: number; nodeIds: string[] }
+  | { kind: 'dispatch_node'; phase: 'applied'; requestId: string; nodeId: string };
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { lstat, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
@@ -52,6 +60,8 @@ import {
   planAdmission,
   readyNodes,
   createAgentEventRelay,
+  safeToolName,
+  sanitizeToolEvidence,
   deriveBoard,
   deriveEdges,
   downstreamIds,
@@ -313,7 +323,21 @@ const resetNodeBodySchema = z.object({
   previewToken: z.string().regex(/^[a-f0-9]{64}$/),
   requestId: z.string().uuid(),
   reason: z.string().trim().min(1).max(600).default('用户手动重置'),
+  cleanupPaths: z.array(z.string().trim().min(1).max(300)).max(32).optional(),
 }).strict();
+const retryCleanupPathsSchema = z.array(z.string().trim().min(1).max(300)).max(32).optional();
+
+/** Extract literal file candidates from a human confirmation, never globbing. */
+function confirmedCleanupPaths(texts: readonly (string | undefined)[]): string[] {
+  const found = new Set<string>();
+  for (const text of texts) {
+    if (!text) continue;
+    for (const match of text.matchAll(/\b[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.{}\[\]-]+)+/g)) {
+      found.add(match[0]!);
+    }
+  }
+  return [...found];
+}
 const resetRoute = '/api/runs/:id/nodes/:nodeId/reset';
 
 /**
@@ -3809,7 +3833,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const interruptedArtifacts={status:evidence.status,...('count' in evidence && {count:evidence.count}),
       ...('reason' in evidence && {reason:evidence.reason})};
     const token=createHash('sha256').update(JSON.stringify([preview.token,evidence])).digest('hex');
-    if(evidence.status==='conflict')return {...blocked,token,interruptedArtifacts,allowed:false,overrideAllowed:false,
+    if(evidence.status==='conflict')return {...blocked,token,interruptedArtifacts,
+      cleanupCandidates: confirmedCleanupPaths([node.failureReason]),
+      allowed:false,overrideAllowed:false,
       blockReason:`工作区归属或文件状态存在冲突，请人工核对后再试：${evidence.reason}`};
     // Without a complete fingerprint an unchanged token cannot attest to unchanged files.
     // It can still be retried after an explicit human override.
@@ -3831,10 +3857,18 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const run = store.snapshot.runs[runId];
       if (!run) return reply.code(404).send({error:'run_not_found'});
 
-      const options = z.object({ nodeId: z.string().min(1).optional(),previewToken:z.string().regex(/^[a-f0-9]{64}$/).optional(),requestId:z.string().uuid().optional(),allowUnverified:z.boolean().optional() }).strict().safeParse(request.body ?? {});
+      const options = z.object({
+        nodeId: z.string().min(1).optional(),
+        previewToken: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+        requestId: z.string().uuid().optional(),
+        allowUnverified: z.boolean().optional(),
+        reason: z.string().trim().min(1).max(600).optional(),
+        cleanupPaths: retryCleanupPathsSchema,
+      }).strict().safeParse(request.body ?? {});
       if (!options.success) return reply.code(400).send({ error: 'invalid_retry_scope' });
       const selected = options.data.nodeId;
-      if(pmOnly(run)){
+      const selectedRetryable = Boolean(selected && options.data.previewToken && run.nodes[selected]?.failureReason && retryableFailedNode(run, selected));
+      if(pmOnly(run) && !selectedRetryable){
         // Only the host's export of an ALREADY MERGED result may be retried here; never reset a worker.
         const failed=Object.values(run.nodes).filter(n=>n.failureReason);
         if(Object.keys(options.data).length || !failed.length || !failed.every(n=>n.action==='merge' && n.mergeReceipt))
@@ -3847,7 +3881,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const allowUnverified=options.data.allowUnverified===true;
       if(options.data.requestId){
         if(!selected||!options.data.previewToken)return reply.code(400).send({error:'invalid_receipt_scope'});
-        const action={nodeId:selected,previewToken:options.data.previewToken,...(allowUnverified&&{allowUnverified:true})};
+        const action={nodeId:selected,previewToken:options.data.previewToken,
+          ...(allowUnverified&&{allowUnverified:true}),
+          ...(options.data.reason&&{reason:options.data.reason}),
+          ...(options.data.cleanupPaths&&{cleanupPaths:options.data.cleanupPaths})};
         // Reuse the local retry checks without recursively requesting another receipt.
         const result=await retryReceipts.execute(runId,options.data.requestId,action,async()=>{
           const actor=request.headers['x-actor'];
@@ -3867,11 +3904,25 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       }
       let overrideAccepted=false;
       if(selected){
-        const preview=await evidencePreview(run,selected);
+        let preview=await evidencePreview(run,selected);
         if(store.snapshot.runs[runId]!==run)
           return reply.code(409).send({error:'retry_preview_stale',message:'运行已变化，请重新预览。'});
         if(options.data.previewToken && options.data.previewToken!==preview.token)
           return reply.code(409).send({error:'retry_preview_stale',message:'运行已变化，请重新预览。'});
+        // A preview token authenticates the exact dirty state the user saw. A
+        // retry request may additionally confirm one literal orphan from the
+        // failed CLI attempt; clean only then, and re-read evidence afterwards.
+        if(!preview.allowed) {
+          const cleanupPaths=confirmedCleanupPaths([
+            ...(options.data.cleanupPaths ?? []), options.data.reason,
+            run.nodes[selected]?.failureReason,
+          ]);
+          if (cleanupPaths.length) {
+            const problem=await checkControlWorkspace(run,[selected],options.data.reason,cleanupPaths);
+            if (problem) return reply.code(409).send({error:'workspace_recovery_required',message:problem});
+            preview=await evidencePreview(run,selected);
+          }
+        }
         if(!preview.allowed && allowUnverified){
           if(!options.data.previewToken)
             return reply.code(409).send({error:'retry_preview_stale',message:'未核验重跑需要先获取并提交最新预览。'});
@@ -4240,8 +4291,11 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         if (resetBusy(run, nodeId)) return reply.code(409).send({error:'node_running',message:'节点正在执行，等它结束后再重置。'});
         return reply.code(400).send({error:'reset_confirmation_required',message:'请先预览影响，再确认重置。'});
       }
-      const { previewToken, requestId, reason } = parsed.data;
-      const result = await retryReceipts.execute(runId, requestId, {operation:'reset',nodeId,previewToken,reason}, async () => {
+      const { previewToken, requestId, reason, cleanupPaths } = parsed.data;
+      const result = await retryReceipts.execute(runId, requestId, {
+        operation:'reset', nodeId, previewToken, reason,
+        ...(cleanupPaths&&{cleanupPaths}),
+      }, async () => {
         // Reserve before reading the latest facts. A receipt is not permission to
         // apply an old snapshot, and the only side effect here is a reset event.
         const latest = store.snapshot.runs[runId];
@@ -4252,6 +4306,11 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         const preview = retryPreview(store.snapshot,latest,nodeId,false,'reset');
         if (preview.token !== previewToken) return {state:'failed',message:'运行版本或影响范围已变化，请重新预览。'};
         if (!preview.allowed) return {state:'failed',message:preview.blockReason ?? '当前不能重置。'};
+        const cleanupCandidates=confirmedCleanupPaths([
+          ...(cleanupPaths ?? []), reason, latest.nodes[nodeId]?.failureReason,
+        ]);
+        const recoveryProblem=await checkControlWorkspace(latest,[nodeId],reason,cleanupCandidates);
+        if (recoveryProblem) return {state:'failed',message:recoveryProblem};
         const invalidatedNodes = preview.nodes.filter(n=>n.effect==='invalidate').length;
         resetting.add(runId);
         try {
@@ -4293,13 +4352,14 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   }
 
   /** 把编排器的一句话落成事实。回复与用户消息走同一条通道，界面只有一个来源。 */
-  async function replyToConversation(runId: string, text: string): Promise<void> {
+  async function replyToConversation(runId: string, text: string, supervisorAction?: SupervisorAction): Promise<void> {
     await store.emit({
       type: 'orchestrator.message',
       at: now(),
       runId,
       role: 'orchestrator',
       text,
+      ...(supervisorAction && { supervisorAction }),
     });
   }
 
@@ -4311,9 +4371,15 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const supervisorQueue = new SupervisorTriggerQueue();
 
   // Reset and manual disposition cannot silently throw away a failed CLI's
-  // unpublished output. Use the same bounded, read-only Git inspection as the
-  // established failure recovery route; never start, clean or publish here.
-  async function checkControlWorkspace(run:RunFacts,ids:string[]):Promise<string|undefined>{
+  // unpublished output. Use the same bounded Git inspection as the established
+  // failure recovery route; cleanup is permitted only when the caller supplied
+  // an explicit human confirmation and a literal orphan path.
+  async function checkControlWorkspace(
+    run:RunFacts,
+    ids:string[],
+    confirmationReason?:string,
+    cleanupPaths?:readonly string[],
+  ):Promise<string|undefined>{
     if(workspaceMode!=='git')return;
     for(const id of ids){
       const node=run.nodes[id];
@@ -4325,10 +4391,27 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const workspace=workspaceFor(run), paths=[...new Set(node.deliverables?.map(d=>d.path)??[])];
       if(!(workspace instanceof GitWorktreeWorkspace)||!run.workspaceRoot||!paths.length)
         return '无法核对节点 '+id+' 的遗留工作区，请先在失败重试／产物恢复入口处理。';
+      const confirmed=confirmedCleanupPaths([
+        ...(cleanupPaths ?? []), confirmationReason,
+        ...(confirmationReason ? [node.failureReason] : []),
+      ]);
+      if (confirmed.length) {
+        const cleanup=await workspace.cleanupFailedAttempt(run.id,id,confirmed,paths,node.startedAt);
+        if(cleanup.status==='conflict' || cleanup.status==='unavailable')
+          return '节点 '+id+' 的清理失败，无法安全重跑失败尝试：'+cleanup.reason;
+      }
       const evidence=await workspace.retryEvidence(run.id,id,paths);
       if(evidence.status!=='clean')return '节点 '+id+' 的遗留产物尚未确认：'+
         ('reason' in evidence?evidence.reason:'存在未发布的声明交付文件')+'。工作区已保留，请先使用产物恢复或显式失败重试。';
     }
+  }
+  /** Start one task that a PM start request named. The request itself is the
+   * receipt; this is the executor behind it. A refused start is logged, never
+   * swallowed, and the node's own events stay the only truth about the run. */
+  function startDispatchedNode(runId: string, nodeId: string): void {
+    void runNode(runId, nodeId, buildAdvanceDeps()).then(result => {
+      if (!result.ok) log.warn('启动命令未能开始节点', { runId, nodeId, reason: result.reason });
+    }).catch((error: unknown) => log.warn('启动命令执行失败', { runId, nodeId, error }));
   }
   const submitSupervisor = supervisorCommands({
     store,now,catalog:()=>catalog,acquire:acquireAmendSlot,checkWorkspace:checkControlWorkspace,
@@ -4336,7 +4419,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     paused:id=>supervisorPausing.has(id)||deletingRuns.has(id)||resetting.has(id)||retrying.has(id),
     retryEvidence:async(run,id)=>{
       const target=run.nodes[id]!;
-      if(workspaceMode==='git' && target.type==='implement' && (!run.workspaceRoot||!target.dispatch||target.dispatch.at!==target.startedAt||!target.deliverables?.length))
+      // A node that failed before any dispatch never ran an attempt, so there is
+      // no workspace or declared output to verify and a plain retry is safe —
+      // the same skip `checkControlWorkspace` already applies.  Only a real
+      // dispatch that can no longer be tied to this attempt stays blocked.
+      if(workspaceMode==='git' && target.type==='implement' && target.dispatch &&
+         (!run.workspaceRoot||target.dispatch.at!==target.startedAt||!target.deliverables?.length))
         return {allowed:false,blockReason:'无法可靠核对该尝试的工作区及声明产物，需由用户处置。'};
       const p=await evidencePreview(run,id);
       if(('interruptedArtifacts' in p && p.interruptedArtifacts.status!=='clean') ||
@@ -4345,6 +4433,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       return p;
     },
     schedule:id=>{void advance(id);},
+    dispatch:(id,nodeId)=>{ startDispatchedNode(id,nodeId); },
   });
   // Source commits, branches, history and revision-specific downloads stay in place. Only
   // host-enrolled, clean checkouts get retired; the same final receipt is safe to retry after a crash.
@@ -4438,6 +4527,15 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }catch(e){if(e instanceof SupervisorConflict)return reply.code(e.status).send({error:e.code,message:e.message});throw e;}
   });
   let supervisorClosing=false;
+  function hostReceiptEvidence(receipt: { tool: string; operation: string; summary: string; exitCode?: number; durationMs?: number }, phase: 'tool_completed' | 'tool_failed') {
+    const toolName = safeToolName(receipt.operation) ?? safeToolName(receipt.tool) ?? 'tool';
+    const operation = receipt.tool === 'shell'
+      ? receipt.operation === 'read_file' || receipt.operation === 'list_files' ? 'read'
+        : receipt.operation === 'search_text' ? 'search' : 'other'
+      : receipt.tool === 'git' ? 'shell' : receipt.tool === 'cleanup' ? 'write' : 'other';
+    return sanitizeToolEvidence(toolName, phase, { source: 'host', operation,
+      resultSummary: receipt.summary, exitCode: receipt.exitCode, durationMs: receipt.durationMs });
+  }
   async function dispatchSupervisor(trigger:SupervisorTrigger) {
     const {runId}=trigger,run=store.snapshot.runs[runId];
     if(supervisorClosing||!run?.supervisor||run.pausedAt||!run.frozenAt||run.completedAt||store.recoveryIssue(runId)||supervisorPausing.has(runId))return;
@@ -4476,10 +4574,30 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           ? createSupervisorCliInvoker(scoped,model.agent,trace,{scopedRunner:true})
           : createSupervisorHttpInvoker(pinnedSupervisorProviders(run,modelProviders), model?.transport === 'http-model' && scoped
             ? pinned => controlledPmRunner(run,model.agent,model.reasoningEffort,pinned)! : undefined);
+      const controlRoot = store.projectWorkspace(runId) ?? run.workspaceRoot ?? defaultWorkspaceRoot ?? '';
+      const toolTurnId = randomUUID();
+      // Reuse the eventual supervisor.command request id so tool receipts and
+      // the graph mutation share one auditable correlation key.
+      const toolRequestId = 'pm:' + createHash('sha256').update(trigger.key).digest('hex');
+      const hostTools = new SupervisorToolHostBroker({runId,turnId:toolTurnId,requestId:toolRequestId,
+        workspaceRoot:controlRoot,maxOutputChars:8_000}, receipt => {
+          const toolPhase = receipt.phase === 'tool_completed' ? 'tool_completed' as const : 'tool_failed' as const;
+          const toolName = safeToolName(receipt.operation) ?? safeToolName(receipt.tool) ?? 'tool';
+          const evidence = hostReceiptEvidence(receipt, toolPhase);
+          if (trace) {
+            trace.forward([{kind:'tool',toolName,toolPhase,toolCallId:receipt.toolCallId,requestId:receipt.requestId,
+              toolEvidence:evidence} as any]);
+            return trace.flush();
+          }
+          return store.emit({type:'agent.output',at:now(),runId,agentId:model?.agentId ?? 'supervisor',
+            kind:'tool',chunk:toolName,toolName,toolPhase,toolCallId:receipt.toolCallId,requestId:receipt.requestId,toolEvidence:evidence} as any);
+        });
       // Keep model prose provisional. Only the host's validated response and command receipt
       // belong in the conversation; a streamed "already applied" is not a graph transition.
       const result = await runSupervisorTurn({
-        model, context:buildSupervisorContext(run,runEvents(runId),attempts,trigger.text,trigger.kind==='user_message'?trigger.nodeId:undefined), signal:controller.signal, invoke,
+        model, context:buildSupervisorContext(run,runEvents(runId),attempts,trigger.text,trigger.kind==='user_message'?trigger.nodeId:undefined,
+          {turnId:toolTurnId,requestId:toolRequestId}), signal:controller.signal, invoke,
+        tools: hostTools,
       }).finally(() => trace?.flush());
       const current=store.snapshot.runs[runId];
       if(controller.signal.aborted||supervisorClosing||!current||current.pausedAt||current.completedAt||supervisorPausing.has(runId)||store.recoveryIssue(runId))return;
@@ -4488,7 +4606,47 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         if(result.reason!=='cancelled')await replyToConversation(runId,'主 Agent 暂不可用（'+({unsupported_adapter:'当前接入不支持受控监督',unavailable:'接入不可用',invalid_reply:'回复未通过结构校验'+(result.detail?'：'+result.detail:'')}[result.reason])+'）。已确认的图继续执行，没有代为执行，恢复该 PM 后可重新提交想法。');
         return;
       }
+      const semanticAction = result.status === 'ready' ? result.action : undefined;
       let command=result.command;
+      // Newer models may return the semantic retry action without the legacy
+      // low-level command.  Materialize only this narrow, state-bound command;
+      // graph edits still require the explicit amend command payload.
+      if (!command && trigger.kind === 'user_message' && semanticAction?.kind === 'retry_failed') {
+        command = {kind:'retry_node', nodeId:semanticAction.nodeId, reason:semanticAction.reason};
+      } else if (!command && trigger.kind === 'user_message' && semanticAction?.kind === 'resume_failed_node') {
+        command = {kind:'rescue', nodeId:semanticAction.nodeId, reason:semanticAction.reason};
+      } else if (!command && semanticAction?.kind === 'dispatch_node') {
+        // A start request is executable on its own: it names a ready node and
+        // the host re-checks that fact before anything starts.
+        command = {kind:'dispatch_node', nodeId:semanticAction.nodeId, reason:semanticAction.reason};
+      }
+
+      // User recovery requests are routed by the supervisor, then surfaced as
+      // a validated action for the existing evidence/preview UI.  Do not call
+      // submitSupervisor here: the UI must still obtain a fresh host preview
+      // and the user must confirm it.  This is intentionally based on the
+      // structured proposal and current facts, never on message keywords.
+      if (trigger.kind === 'user_message' && command &&
+          (command.kind === 'retry_node' || (command.kind === 'rescue' &&
+            !command.instructions && !command.agentId && !command.modelSlot)) &&
+          current.supervisor?.graphVersion === expectedGraphVersion &&
+          // A PM-only run has no direct retry endpoint: handing the proposal to
+          // the UI preview would dead-end on pm_dialogue_only, so its PM command
+          // is applied through supervisorCommands below instead.
+          !pmOnly(current) &&
+          retryableFailedNode(current, command.nodeId, { allowRecovery: true }) &&
+          !nodeInFlight.has(nodeInFlightKey(runId, command.nodeId))) {
+        const retryCommand = {kind:'retry_node' as const, nodeId:command.nodeId, reason:command.reason};
+        const checked = supervisorEnvelope.safeParse({requestId:toolRequestId, expectedGraphVersion, command:retryCommand});
+        if (checked.success) {
+          const action: SupervisorAction = command.kind === 'retry_node'
+            ? {kind:'retry_failed',phase:'validated',requestId:toolRequestId,nodeId:command.nodeId,scope:'self'}
+            : {kind:'resume_failed_node',phase:'validated',requestId:toolRequestId,nodeId:command.nodeId};
+          await replyToConversation(runId,
+            (result.message || '已识别失败节点恢复请求。') + '\n已通过当前失败事实校验，请在预览中确认执行。', action);
+          return;
+        }
+      }
       if (trigger.kind === 'blocked' && command) {
         // An automatic retry may never use a reset to bypass the rescue limit or saved evidence.
         if (command.kind === 'retry_node' || (command.kind === 'reset_node' && command.scope === 'self'))
@@ -4500,6 +4658,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         }
       }
       let outcome='未更改运行。';
+      let supervisorAction: SupervisorAction = {kind:'answer',phase:'validated',requestId:toolRequestId};
       if(command && current.supervisor?.graphVersion!==expectedGraphVersion)outcome='图版本已更新，建议未执行。';
       else if(title && command && command.kind!=='amend')outcome='本次仅要求新增「'+title+'」，未执行其他命令。';
       else if(command?.kind==='instruction'){
@@ -4532,10 +4691,25 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
             previewSupervisorAmendment(current,ext,{catalog:()=>catalog,busy:(id,n)=>nodeInFlight.has(nodeInFlightKey(id,n))});
             const saved=pendingAmendments.offer(current,checked.data.command,version);
             outcome=saved?'当前交付未更改；请核对并确认 PM 提出的下一版任务。':'续版提案范围不明确，未修改运行。';
+            if (saved) supervisorAction = {
+              kind:'graph_edit', phase:'awaiting_confirmation', requestId:toolRequestId,
+              graphVersion:expectedGraphVersion, nodeIds:checked.data.command.operations.flatMap(op => op.kind === 'add' ? [op.node.id] : [op.nodeId]),
+            };
           }catch(e){outcome='续版提案未通过校验：'+(e instanceof SupervisorConflict?e.message:'未能验证。');}
         }else try{
           const receipt=await submitSupervisor(runId,'pm',checked.data,run);
-          outcome='已执行 '+receipt.kind+'，图版本 '+receipt.graphVersion+'；相关节点：'+receipt.nodeIds.join('、')+'。';
+          if (checked.data.command.kind === 'dispatch_node') {
+            // The receipt proves the start request was accepted. The run itself
+            // continues in the node's own events.
+            outcome='已发布启动命令：节点 '+receipt.nodeIds.join('、')+' 开始执行（结果以节点事件为准）。';
+            supervisorAction = {kind:'dispatch_node', phase:'applied', requestId:toolRequestId, nodeId:receipt.nodeIds[0]!};
+          } else {
+            outcome='已执行 '+receipt.kind+'，图版本 '+receipt.graphVersion+'；相关节点：'+receipt.nodeIds.join('、')+'。';
+            if (checked.data.command.kind === 'amend') supervisorAction = {
+              kind:'graph_edit', phase:'applied', requestId:toolRequestId,
+              graphVersion:receipt.graphVersion, nodeIds:receipt.nodeIds,
+            };
+          }
         }catch(e){
           outcome='命令未应用：'+(e instanceof SupervisorConflict?e.message:'执行未获确认，请核对当前状态。');
           if(e instanceof SupervisorConflict && e.code==='user_scope_required' && trigger.kind==='user_message' && checked.data.command.kind==='amend'){
@@ -4551,7 +4725,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       }
       if(!controller.signal.aborted)await replyToConversation(runId,command?'服务端结果：'+outcome+
         ('reason' in command ? '\n调度依据：'+command.reason : ''):
-        '未修改任务图。'+(title?'未收到与新增「'+title+'」相符的有效命令。':result.status==='ready'?'\n主 Agent 建议（不是执行结果）：'+result.message:''));
+        '未修改任务图。'+(title?'未收到与新增「'+title+'」相符的有效命令。':result.status==='ready'?'\n主 Agent 建议（不是执行结果）：'+result.message:''), supervisorAction);
     }finally{if(supervisorTurns.get(runId)===controller)supervisorTurns.delete(runId);}
   }
   const unsubscribeSupervisor=store.bus.subscribe(event=>{

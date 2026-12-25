@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, rmdirSync } from 'node:fs';
-import { lstat, mkdir, open, realpath, readdir, rm } from 'node:fs/promises';
+import { lstat, mkdir, open, realpath, readdir, rm, stat, unlink } from 'node:fs/promises';
 import { dirname, resolve, relative, isAbsolute } from 'node:path';
 import { promisify } from 'node:util';
 import type {
@@ -25,6 +25,36 @@ function errorText(error: unknown): string {
 }
 
 const RETRY_EVIDENCE_MAX_FILES = 128;
+
+/**
+ * Repository-level Git object writes must not interleave.
+ *
+ * Every node worktree shares one object store, so two concurrent
+ * `merge-tree --write-tree` (or `commit-tree` / `commit`) runs can race on the
+ * same loose object.  The winner creates it read-only, and on Windows the
+ * loser then fails with "unable to write file .git/objects/…: Permission
+ * denied" instead of skipping an object that already exists — which surfaced
+ * as a whole node failing during workspace preparation.  Serializing these
+ * writes keeps that race out of the picture; they are short, and correctness
+ * matters more than the small amount of parallelism they would buy.
+ */
+let repoWriteChain: Promise<unknown> = Promise.resolve();
+function serializeRepoWrite<T>(task: () => Promise<T>): Promise<T> {
+  const result = repoWriteChain.then(task, task);
+  repoWriteChain = result.then(() => undefined, () => undefined);
+  return result;
+}
+
+export type FailedAttemptCleanup =
+  | { status: 'cleaned'; removed: string[] }
+  | { status: 'clean'; removed: [] }
+  | { status: 'conflict' | 'unavailable'; reason: string; removed?: string[] };
+
+function relativePath(value: string): string | undefined {
+  const path = value.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
+  if (!path || path.startsWith('/') || /^[a-zA-Z]:/.test(path) || path.split('/').some(part => !part || part === '.' || part === '..')) return;
+  return path;
+}
 
 /**
  * 证据核验的路径规则与 ZIP 打包无关。
@@ -381,6 +411,10 @@ export class GitWorktreeWorkspace implements WorkspacePort {
   }
 
   async prepare(runId: string, nodeId: string, upstreamIds?: string[], expected?: Readonly<Record<string, string>>): Promise<string> {
+    return serializeRepoWrite(() => this.prepareUnlocked(runId, nodeId, upstreamIds, expected));
+  }
+
+  private async prepareUnlocked(runId: string, nodeId: string, upstreamIds?: string[], expected?: Readonly<Record<string, string>>): Promise<string> {
     const dir = await ownedPath(this.worktreeRoot, runId, nodeId);
     const branch = this.branchOf(runId, nodeId);
     const base = upstreamIds ? await this.dependencyBase(runId, upstreamIds, expected) : 'HEAD';
@@ -511,8 +545,13 @@ export class GitWorktreeWorkspace implements WorkspacePort {
       }
       // A failed CLI can leave a declared build output under an ignored directory.
       // Traditional + all reports each file, not just the ignored parent.
+      // Inspect the whole worktree, not only declared outputs.  A failed CLI
+      // may leave an undeclared shell artifact such as `server/{`; treating a
+      // scoped pathspec as evidence would silently carry it into a retry.
+      // Default ignored files remain hidden, so dependency caches do not make
+      // every retry dirty while tracked/modified/untracked user files do.
       const status=await git(dir,'status','--porcelain=v1','-z','--no-renames',
-        '--untracked-files=all','--ignored=traditional','--ignore-submodules=all','--',...paths);
+        '--untracked-files=all','--ignore-submodules=all','--');
       const changes=status.split('\0').filter(Boolean);
       if(changes.some(line=>/^(?:AA|DD|.U|U.)/.test(line) || !paths.includes(line.slice(3))))
         return conflict('声明产物存在未解决的 Git 冲突或预期之外的改动路径。');
@@ -523,6 +562,107 @@ export class GitWorktreeWorkspace implements WorkspacePort {
         fingerprint:hash.update(status).update(index).digest('hex')};
     } catch (error) {
       return unavailable('读取声明产物或节点工作区状态失败：'+errorText(error));
+    }
+  }
+
+  /**
+   * Remove only a confirmed, isolated artifact left by the failed attempt.
+   *
+   * This is deliberately narrower than retryEvidence: a retry confirmation is
+   * not permission to clean a worktree.  Every candidate must be a literal
+   * relative path, be reported by Git as an untracked file, be a regular
+   * single-link zero-byte file, and have been created/changed during the
+   * failed attempt.  Declared deliverables and all tracked/modified/ignored
+   * files are never removed.  A single uncertain candidate aborts the whole
+   * cleanup before any unlink, so a recovery request cannot partially eat a
+   * user's real changes.
+   */
+  async cleanupFailedAttempt(
+    runId: string,
+    nodeId: string,
+    candidates: readonly string[],
+    declaredPaths: readonly string[] = [],
+    attemptStartedAt?: string,
+  ): Promise<FailedAttemptCleanup> {
+    const raw = candidates.map(relativePath);
+    if (raw.some(path => !path)) {
+      return { status: 'unavailable', reason: '清理路径必须是明确的相对文件路径，且不能超过文件上限。' };
+    }
+    const normalized = [...new Set(raw as string[])];
+    if (normalized.length > RETRY_EVIDENCE_MAX_FILES) {
+      return { status: 'unavailable', reason: '清理路径必须是明确的相对文件路径，且不能超过文件上限。' };
+    }
+    const declared = new Set(declaredPaths.map(relativePath).filter((path): path is string => Boolean(path)));
+    if (normalized.some(path => declared.has(path))) {
+      return { status: 'conflict', reason: '拒绝删除节点声明的交付文件。' };
+    }
+    if (!normalized.length) return { status: 'clean', removed: [] };
+    const startedMs = attemptStartedAt ? Date.parse(attemptStartedAt) : NaN;
+    if (!Number.isFinite(startedMs)) {
+      return { status: 'unavailable', reason: '缺少失败尝试的开始时间，无法判断孤立文件是否由本次尝试产生。' };
+    }
+
+    let dir: string;
+    try {
+      dir = await ownedPath(this.worktreeRoot, runId, nodeId);
+      const canonical = await realpath(dir);
+      const root = await realpath(this.worktreeRoot);
+      const fromRoot = relative(root, canonical);
+      if (fromRoot && (fromRoot.startsWith('..') || isAbsolute(fromRoot))) {
+        return { status: 'conflict', reason: '节点工作区不在受管的 worktree 根目录内。' };
+      }
+      const git = async (...args: string[]) => (await execFileAsync('git',
+        ['--no-optional-locks', '--literal-pathspecs', '-c', 'core.fsmonitor=false', ...args],
+        { cwd: dir, timeout: 5000, windowsHide: true, maxBuffer: 1024 * 1024, encoding: 'utf8' })).stdout;
+      const status = await git('status', '--porcelain=v1', '-z', '--no-renames',
+        '--untracked-files=all', '--ignored=traditional', '--ignore-submodules=all', '--', ...normalized);
+      const records = status.split('\0').filter(Boolean);
+      const byPath = new Map<string, string>();
+      for (const record of records) {
+        if (record.length < 4) continue;
+        byPath.set(record.slice(3), record.slice(0, 2));
+      }
+      const toRemove: { path: string; absolute: string }[] = [];
+      for (const path of normalized) {
+        const absolute = resolve(dir, ...path.split('/'));
+        const rel = relative(dir, absolute);
+        if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
+          return { status: 'unavailable', reason: `清理路径越出节点工作区：${path}` };
+        }
+        let info;
+        try { info = await lstat(absolute); }
+        catch (error) {
+          if (isMissing(error)) continue;
+          return { status: 'unavailable', reason: `无法读取待清理文件：${path}` };
+        }
+        const code = byPath.get(path);
+        if (code !== '??') {
+          return { status: 'conflict', reason: `待清理文件不是 Git 未跟踪文件，拒绝删除：${path}` };
+        }
+        if (info.isSymbolicLink() || !info.isFile() || info.nlink !== 1) {
+          return { status: 'conflict', reason: `待清理文件不是安全的普通单链接文件：${path}` };
+        }
+        if (info.size !== 0) {
+          return { status: 'conflict', reason: `待清理文件并非 0 字节，保留供人工核对：${path}` };
+        }
+        const changedAt = Math.max(info.birthtimeMs || 0, info.ctimeMs || 0, info.mtimeMs || 0);
+        if (changedAt < startedMs - 2000) {
+          return { status: 'conflict', reason: `待清理文件早于本次失败尝试，保留用户文件：${path}` };
+        }
+        toRemove.push({ path, absolute });
+      }
+      for (const item of toRemove) {
+        // Re-lstat immediately before unlink to close the check/use race and
+        // never follow a newly-created link or remove a replaced file.
+        const info = await lstat(item.absolute);
+        if (info.isSymbolicLink() || !info.isFile() || info.nlink !== 1 || info.size !== 0) {
+          return { status: 'conflict', reason: `清理前文件已变化，拒绝删除：${item.path}` };
+        }
+        await unlink(item.absolute);
+      }
+      return toRemove.length ? { status: 'cleaned', removed: toRemove.map(item => item.path) } : { status: 'clean', removed: [] };
+    } catch (error) {
+      return { status: 'unavailable', reason: `清理失败尝试产物时无法确认工作区：${errorText(error)}` };
     }
   }
 
@@ -585,12 +725,23 @@ export class GitWorktreeWorkspace implements WorkspacePort {
         await this.gitValue(['rev-parse', base + '^{tree}'], dir) === await this.gitValue(['rev-parse', head + '^{tree}'], dir))) {
         throw new Error('节点未产生文件改动，不能将基线作为新交付。');
       }
+      // A write scope may name a directory (`server/`) in addition to an
+      // exact file or a glob.  Do not turn the directory into a plain string
+      // prefix: `server/` must match descendants, but never `server-old/`.
+      // Git's glob pathspec gives us the same component boundary semantics
+      // and keeps the check in the repository's canonical path namespace.
       const exclusions = scope.files.map(raw => raw.trim().replace(/\\/g, '/').replace(/^(?:\.\/)+/, ''))
         .filter(path => path && !path.startsWith('/') && !path.startsWith('!') && !path.split('/').includes('..'));
-      const pathspecs = exclusions.flatMap(path => [
-        ':(top,exclude,literal)' + path,
-        ...(/[*?\[]/.test(path) ? [':(top,exclude,glob)' + path] : []),
-      ]);
+      const pathspecs = exclusions.flatMap(path => {
+        if (path.endsWith('/')) {
+          const directory = path.replace(/\/+$/, '');
+          return directory ? [':(top,exclude,glob)' + directory + '/**'] : [];
+        }
+        return [
+          ':(top,exclude,literal)' + path,
+          ...(/[*?\[]/.test(path) ? [':(top,exclude,glob)' + path] : []),
+        ];
+      });
       // Treat renames as a removal and an addition, so both paths are checked.
       const changed = await this.gitRun(
         ['diff', '--name-only', '--no-renames', '-z', base, head, '--', ...pathspecs], dir,
@@ -781,6 +932,13 @@ export class GitWorktreeWorkspace implements WorkspacePort {
    * 不该把一次本来能成的合并拦下来。
    */
   private async commitWorktree(
+    dir: string,
+    nodeId: string,
+  ): Promise<{ ok: true } | { ok: false; reason: string }> {
+    return serializeRepoWrite(() => this.commitWorktreeUnlocked(dir, nodeId));
+  }
+
+  private async commitWorktreeUnlocked(
     dir: string,
     nodeId: string,
   ): Promise<{ ok: true } | { ok: false; reason: string }> {

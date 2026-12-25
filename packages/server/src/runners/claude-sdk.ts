@@ -668,8 +668,9 @@ export class ClaudeSdkRunner implements AgentRunner {
        *   拦住等于什么都没干成。隔离靠的是每条 run 一个独立 worktree，不是靠
        *   在这里逐条审批。
        */
-      canUseTool: (_name, input) =>
-        permissionMode === 'plan'
+      canUseTool: (name, input) =>
+        permissionMode === 'plan' && !(request.supervisorControl &&
+          new Set(['Read', 'Glob', 'Grep', 'LS']).has(String(name)))
           ? Promise.resolve({
               behavior: 'deny' as const,
               message: '只读审查：这个节点不修改文件、也不执行命令。',
@@ -692,7 +693,7 @@ export class ClaudeSdkRunner implements AgentRunner {
 
     if(request.supervisorControl){
       // Preserve the user's configured endpoint/auth, but no project settings, MCP, skills or built-in tools.
-      options.settingSources=['user']; options.tools=[]; options.allowedTools=[]; options.skills=[]; options.strictMcpConfig=true; options.mcpServers={}; options.persistSession=false;
+      options.settingSources=['user']; options.tools=['Read','Glob','Grep','LS']; options.allowedTools=['Read','Glob','Grep','LS']; options.skills=[]; options.strictMcpConfig=true; options.mcpServers={}; options.persistSession=false;
     }
 
     if (model !== undefined) {

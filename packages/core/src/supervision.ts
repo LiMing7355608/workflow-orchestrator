@@ -1,7 +1,9 @@
 import type { DagAmendment, OrchestratorEvent, ProjectState, RunFacts } from './types.js';
 
 export type SupervisorActor = 'user' | 'pm';
-export type SupervisorCommandKind = 'hold' | 'release' | 'complete' | 'amend' | 'rescue' | 'extend' | 'confirm';
+/** `dispatch_node` publishes a start intent for one ready node. It never edits the
+ * task graph, so it keeps the graph version where it is. */
+export type SupervisorCommandKind = 'hold' | 'release' | 'complete' | 'amend' | 'rescue' | 'extend' | 'confirm' | 'dispatch_node';
 
 export interface SupervisorReceipt {
   actor: SupervisorActor;
@@ -47,6 +49,10 @@ export type SupervisorEvent =
       preserveHolds?:boolean;
       positions?:Record<string,{x:number;y:number}>;
       changes?:DagAmendment[]; holds?:Record<string,string|null>; rescueNodeId?:string;
+      /** Failed terminal nodes may carry an atomic reset with a graph amendment.
+       * This is deliberately separate from ordinary amendments so replay can
+       * prove the retry was authorized and never unlock an active node. */
+      retryNodeIds?:string[];
       rescueUpdate?:{instructions?:string;agentId?:string;modelSlot?:string} }
   | { type:'attempt.instruction'; runId:string; at:string; nodeId:string; attemptId:string; requestId:string;
       actor:'user'|'supervisor'; status:'pending'|'acknowledged'|'unconfirmed'|'unsupported'|'expired'; fingerprint:string };
@@ -73,6 +79,29 @@ export function supervisorNodeLocked(run: RunFacts, nodeId: string): boolean {
   return !!(n.startedAt || n.finishedAt || n.interruptedAt || n.attempts || n.verdict || n.failureReason ||
     n.publication || n.publishedCommit || n.delivery || n.recovery || n.verifiedInputs || n.mergeReceipt ||
     n.everStarted || archivedSupervisorNode(run, nodeId));
+}
+
+/**
+ * A failed attempt is amendable only before it has produced any accepted or
+ * recovery evidence.  This narrow predicate is used by the PM's atomic
+ * amend-and-retry path; active, completed, interrupted, or published nodes
+ * remain locked by `supervisorNodeLocked`.
+ *
+ * `allowRecovery` widens only the recovery-snapshot exclusion, and only for
+ * callers that hand the retry back to the host's own workspace check: a failed
+ * attempt may have saved a recovery snapshot before the scope check rejected
+ * it, and such a node is still retryable once the host re-verifies the
+ * worktree.  Amend and replay paths keep the strict default, because there a
+ * recovery snapshot means the attempt already produced evidence that must not
+ * be silently re-planned.
+ */
+export function retryableFailedNode(run: RunFacts, nodeId: string, options?: { allowRecovery?: boolean }): boolean {
+  const n = run.nodes[nodeId];
+  return !!n && !!n.failureReason && !!n.finishedAt &&
+    !(n.startedAt && !n.finishedAt) &&
+    !n.publication && !n.publishedCommit && !n.delivery && (options?.allowRecovery === true || !n.recovery) &&
+    !n.mergeReceipt && !(n.artifactBytes ?? 0) && !n.artifactFiles?.length &&
+    !archivedSupervisorNode(run, nodeId);
 }
 
 export function isHeld(run: RunFacts, nodeId: string): boolean {

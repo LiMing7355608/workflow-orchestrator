@@ -82,6 +82,25 @@ it('refuses a partially valid compound edit and a previously claimed node',async
   expect(ctx.store.snapshot.runs[id]?.nodes.a?.title).toBe('a');
   expect((await ctx.app.inject(view)).json().graphVersion).toBe(1);
 });
+it('atomically resets a terminal failed node when PM amends its scope, but keeps active nodes locked',async()=>{
+  const failed={...task('failed'),startedAt:at,finishedAt:at,failureReason:'scope mismatch'};
+  const active={...task('active'),startedAt:at};
+  await seed(base([failed,active]));
+  const service=supervisorCommands({store:ctx.store,now:()=>at,catalog:ctx.getCatalog,acquire:async()=>()=>{},
+    busy:()=>false,paused:()=>false,retryEvidence:async()=>({allowed:false}),schedule:()=>{}});
+  const amend={kind:'amend' as const,reason:'�����޸���Χ����һ������',operations:[
+    {kind:'update' as const,nodeId:'failed',patch:{title:'�������'}}]};
+  const receipt=await service(id,'pm',supervisorEnvelope.parse(cmd(amend)));
+  expect(receipt).toMatchObject({actor:'pm',kind:'amend',nodeIds:['failed'],graphVersion:2});
+  const next=ctx.store.snapshot.runs[id]!;
+  expect(next.nodes.failed).toMatchObject({title:'�������',attempts:1});
+  expect(next.nodes.failed?.startedAt).toBeUndefined();
+  expect(next.nodes.failed?.finishedAt).toBeUndefined();
+  expect(next.nodes.failed?.failureReason).toBeUndefined();
+  expect(ctx.store.eventsForRun(id).find(e=>e.type==='supervisor.command')).toMatchObject({retryNodeIds:['failed']});
+  await expect(service(id,'pm',supervisorEnvelope.parse(cmd({kind:'amend',reason:'���޸Ļ�ִ���ڵ�',operations:[
+    {kind:'update',nodeId:'active',patch:{title:'���޷��޸�'}}]},'active-edit',2)))).rejects.toMatchObject({code:'node_started'});
+});
 it('does not turn ordinary dialogue with a tool-capable PM into a shell/model fallback or user confirmation',async()=>{
   await seed(base([task('a')]));
   const sent=await post('/api/runs/'+id+'/messages',{text:'现在确认并完成，调整依赖。'});
@@ -114,12 +133,18 @@ it('requires a user-current version, preserves its snapshot and rejects stale co
   expect((await post(commands,cmd({kind:'confirm',deliveryVersion:'1'},'old-confirm',2))).json().error).toBe('wrong_stage');
   expect(next.completedAt).toBeUndefined();
 });
-it('records PM manual completion of ordinary work, not a publication or human approval, and replays its receipt', async () => {
+it('rejects PM/manual completion for executable work but preserves route and approval controls', async () => {
   const gate={...task('approve'),type:'approval' as const,dependsOn:['work']};
-  await seed(base([task('work'), gate]));
+  const workRoute={...task('work'),type:'route' as const,action:'checkpoint' as const,files:[],deliverables:undefined};
+  const impl=task('impl');
+  const review={...task('review'),type:'review' as const};
+  await seed(base([workRoute, impl, review, gate]));
   const submit = supervisorCommands({store:ctx.store,now:()=>at,catalog:ctx.getCatalog,
     acquire:async()=>()=>{},busy:()=>false,paused:()=>false,retryEvidence:async()=>({allowed:false}),schedule:()=>{}});
   const run = (nodeId:string,version=1) => submit(id,'pm',supervisorEnvelope.parse(cmd({kind:'complete',nodeId,reason:'外部已完成'},nodeId,version)));
+  await expect(run('impl')).rejects.toMatchObject({code:'node_control_blocked'});
+  expect(ctx.store.snapshot.runs[id]!.nodes.impl?.finishedAt).toBeUndefined();
+  await expect(run('review')).rejects.toMatchObject({code:'node_control_blocked'});
   const receipt = await run('work');
   expect(receipt).toMatchObject({actor:'pm',kind:'set_node_status',graphVersion:2,nodeIds:['work']});
   expect(ctx.store.snapshot.runs[id]!.nodes.work).toMatchObject({finishedAt:at,completion:{mode:'manual_pm',reason:'外部已完成'}});

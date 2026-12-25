@@ -89,6 +89,18 @@ export interface AgentLaunchSpec {
   /** 提示词走 stdin，避免 Windows 上 shell 拼接重新解释参数 */
   stdin: boolean;
   parser: AgentParserId;
+  /** Public stream adapter used by the host runner. This is a provider
+   * contract, not an agent-id switch, so newly registered local CLIs can
+   * share the same receipt pipeline without being hard-coded in runners.ts. */
+  streamAdapter?: 'claude-stream' | 'headless-stream' | 'opencode-stream' | 'final-json' | 'trae-console';
+  /** Platform token/receipt dialect for a shared stream adapter. */
+  streamPlatform?: 'gemini' | 'qwen';
+  /** Provider-specific presentation/diagnostic knobs, kept in the profile contract. */
+  publicLabel?: string;
+  publicUsage?: boolean;
+  plannerMode?: 'codebuddy';
+  captureStderr?: boolean;
+  authFailurePattern?: string;
   modelArgs?: string[];
 }
 
@@ -363,6 +375,7 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
       args: ['run', '--format', 'json'],
       stdin: true,
       parser: 'opencode-json',
+      streamAdapter: 'opencode-stream',
       modelArgs: ['-m', '{model}'],
     },
     capabilities: { streaming: true, structured: false, resume: true, tools: true },
@@ -390,6 +403,8 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
       args: ['-p', '--output-format', 'stream-json'],
       stdin: true,
       parser: 'claude-stream-json',
+      streamAdapter: 'claude-stream',
+      publicLabel: 'Qoder',
       modelArgs: ['-m', '{model}'],
     },
     capabilities: { streaming: true, structured: true, resume: true, tools: true },
@@ -428,6 +443,9 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
       args: ['-p', '--output-format', 'stream-json', '--verbose'],
       stdin: true,
       parser: 'claude-stream-json',
+      streamAdapter: 'claude-stream',
+      publicLabel: 'CodeBuddy', publicUsage: true, plannerMode: 'codebuddy', captureStderr: true,
+      authFailurePattern: 'authentication required\\..*\\/login',
       modelArgs: ['--model', '{model}'],
     },
     capabilities: { streaming: true, structured: true, resume: false, tools: true },
@@ -466,7 +484,7 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
   },
   {
     id: 'gemini', label: 'Gemini CLI', vendor: 'Google', logo: '/logos/gemini.svg',
-    transport: 'cli', launch: {bin: 'gemini', args: ["-p","Read the task from standard input.","--output-format","stream-json"], stdin: true, parser: 'claude-stream-json', modelArgs: ['--model','{model}']},
+    transport: 'cli', launch: {bin: 'gemini', args: ["-p","Read the task from standard input.","--output-format","stream-json"], stdin: true, parser: 'claude-stream-json', streamAdapter: 'headless-stream', streamPlatform: 'gemini', modelArgs: ['--model','{model}']},
     capabilities: { streaming: true, structured: true, resume: false, tools: true },
     availability: 'missing', enabled: false, timeoutMs: 300_000,
     permissionArgs: {'default': ['--approval-mode','default'], 'accept-edits': ['--approval-mode','default'], 'auto': ['--approval-mode','default'], 'bypass-permissions': ['--approval-mode','default']},
@@ -475,7 +493,7 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
   },
   {
     id: 'qwen', label: 'Qwen Code', vendor: 'Qwen', logo: '/logos/qwen.svg',
-    transport: 'cli', launch: {bin: 'qwen', args: ["-p","Read the task from standard input.","--output-format","stream-json"], stdin: true, parser: 'claude-stream-json', modelArgs: ['--model','{model}']},
+    transport: 'cli', launch: {bin: 'qwen', args: ["-p","Read the task from standard input.","--output-format","stream-json"], stdin: true, parser: 'claude-stream-json', streamAdapter: 'headless-stream', streamPlatform: 'qwen', modelArgs: ['--model','{model}']},
     capabilities: { streaming: true, structured: true, resume: false, tools: true },
     availability: 'missing', enabled: false, timeoutMs: 300_000,
     permissionArgs: {'default': ['--approval-mode','default'], 'accept-edits': ['--approval-mode','default'], 'auto': ['--approval-mode','default'], 'bypass-permissions': ['--approval-mode','default']},
@@ -535,6 +553,7 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
       args: ['--prompt', '{prompt}', '--mode', 'build', '--json'],
       stdin: false,
       parser: 'json-result',
+      streamAdapter: 'final-json',
     },
     capabilities: { streaming: false, structured: true, resume: false, tools: true },
     availability: 'missing',
@@ -561,6 +580,7 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
       args: ['run', '{prompt}'],
       stdin: false,
       parser: 'plain',
+      streamAdapter: 'trae-console',
       modelArgs: ['--model', '{model}'],
     },
     capabilities: { streaming: false, structured: false, resume: false, tools: true },

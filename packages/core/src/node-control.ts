@@ -101,6 +101,11 @@ export function validateNodeControl(run:RunFacts,cmd:NodeControlCommand,actor:Su
   switch(cmd.kind){
     case 'set_node_status':
       if(!['completed','failed','uncompleted','skipped'].includes(cmd.status))return '未知状态。';
+      // PM prose is not an execution receipt. Executable implementation and
+      // review nodes may only become completed through the runner/ACP path,
+      // which supplies delivery and verification evidence.
+      if(cmd.status==='completed' && actor==='pm' && (n.type==='implement'||n.type==='review'))
+        return 'PM/manual completion requires a runner receipt and verified delivery evidence';
       if(n.action==='checkpoint' && cmd.status!=='uncompleted' && n.dependsOn.some(id=>!run.nodes[id]?.finishedAt||run.nodes[id]?.failureReason))
         return '检查点的上游节点尚未完成。';
       if(protectedNode(n))return '审查、人工审批和发布必须通过专用流程。';

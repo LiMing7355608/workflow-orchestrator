@@ -5,10 +5,11 @@ import {describe,expect,it,vi} from 'vitest';
 import {DEFAULT_AGENT_PROFILES, type AgentProfile,type AgentRunRequest,type AgentRunner} from '@orchestrator/core';
 import {createSupervisorCliRunner,supportsSupervisorCli} from '../src/supervisor-cli.js';
 import {createSupervisorCliInvoker,runSupervisorTurn} from '../src/supervisor-turn.js';
+import type { SupervisorToolReceipt } from '../src/supervisor-tools.js';
 
 const reply=JSON.stringify({message:'保留已确认图',command:{kind:'hold',nodeIds:['work'],reason:'需要核对'}});
 const profile=(id:string):AgentProfile=>({...DEFAULT_AGENT_PROFILES.find(x=>x.id===id)!,availability:'ready',enabled:true});
-const context={runId:'r',document:JSON.stringify({title:'fixture',goal:'synthetic'}),attempts:[]};
+const context={runId:'r',turnId:'test-turn',requestId:'test-request',workspaceRoot:process.cwd(),document:JSON.stringify({title:'fixture',goal:'synthetic'}),attempts:[]};
 function frame(p:AgentProfile,text:string):string {
   switch(p.launch.parser){
     case 'claude-stream-json':return JSON.stringify({type:'assistant',message:{content:[{type:'text',text}]}})+'\n';
@@ -44,6 +45,25 @@ describe('all built-in CLI / native protocol supervisor call paths',()=>{
     expect(result).toMatchObject({status:'ready',command:{kind:'hold',nodeIds:['work']}});
     expect(seen).toHaveLength(1);
     await expect(access(seen[0]!.cwd)).rejects.toThrow();
+  });
+  it.each(cliProfiles.map(p=>[p.id,p] as const))('round-trips the same host tool receipt and retry loop for %s',async(_id,p)=>{
+    let calls=0;
+    const receipts: SupervisorToolReceipt[]=[];
+    const runner:AgentRunner={async run(_req,emit){
+      calls++;
+      const output=calls===1
+        ? JSON.stringify({message:'inspect fixture',tool:{kind:'tool',tool:'shell',operation:'read_file',path:'__missing_supervisor_fixture__.txt'}})
+        : reply;
+      emit(frame(p,output));
+      return {ok:true,exitCode:0,output:''};
+    }};
+    const result=await runSupervisorTurn({model:{agentId:p.id,id:'fixture-model',transport:p.transport},
+      invoke:createSupervisorCliInvoker(runner,p),context,
+      onToolReceipt:(_call,receipt)=>receipts.push(receipt)});
+    expect(result).toMatchObject({status:'ready',command:{kind:'hold',nodeIds:['work']}});
+    expect(calls).toBe(2);
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0]).toMatchObject({tool:'shell',operation:'read_file',ok:false});
   });
   it.each(['codex','dsh-acp','mcode','pi','claude','workbuddy'])('pins selected effort on %s instead of falling back',async id=>{
     const p=profile(id);

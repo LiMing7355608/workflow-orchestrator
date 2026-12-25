@@ -3,6 +3,7 @@ import {
   Brain,
   CornerDownRight,
   Info,
+  Play,
   Sparkles,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -45,7 +46,13 @@ export function ConversationEntryItem({
     return <HumanEntry entry={entry} interruptLabel={interruptLabel} />;
   }
   if (entry.role === 'orchestrator' || entry.role === 'agent') {
+    // 启动回执是宿主确认过的动作，不是模型自述：单独标出来，读者一眼能看见
+    // 「这一轮真的开始跑了哪个任务」。
+    const dispatch = entry.supervisorAction?.kind === 'dispatch_node' ? entry.supervisorAction : undefined;
     return <ChatTurn kind={entry.role} label={entry.role === 'orchestrator' ? 'PM 编排器' : '任务执行者'} at={entry.at}>
+      {dispatch && <span className="mb-1 flex items-center gap-1 text-xs font-medium text-accent" data-dispatch-node={dispatch.nodeId}>
+        <Play className="size-3.5 shrink-0" aria-hidden="true" />已派发节点 · {dispatch.nodeId}
+      </span>}
       <AgentReply text={entry.text} />
     </ChatTurn>;
   }

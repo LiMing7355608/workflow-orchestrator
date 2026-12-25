@@ -590,6 +590,8 @@ export interface NodeRetryPreview {
     count?: number;
     reason?: string;
   };
+  /** Literal, host-validated candidates from a failed CLI attempt. */
+  cleanupCandidates?: string[];
   nodeId: string;
   token: string;
   allowed: boolean;
@@ -622,9 +624,9 @@ export interface NodeRetryReceipt {
   requestId:string;runId:string;nodeId:string;state:'accepted'|'running'|'succeeded'|'failed'|'unknown';
   createdAt:string;updatedAt:string;message:string;signal?:'ci'|'review'|'conflict';
 }
-export function confirmRetryWithReceipt(runId:string,nodeId:string,previewToken:string,requestId:string,allowUnverified=false){
+export function confirmRetryWithReceipt(runId:string,nodeId:string,previewToken:string,requestId:string,allowUnverified=false,cleanupCandidates?:string[],reason?:string){
   return operation<{ok:boolean;reused:boolean;receipt:NodeRetryReceipt}>('/api/runs/'+encodeURIComponent(runId)+'/retry-failed','POST',
-    {nodeId,previewToken,requestId,...(allowUnverified?{allowUnverified:true}:{})});
+    {nodeId,previewToken,requestId,...(allowUnverified?{allowUnverified:true}:{}),...(reason?.trim()?{reason:reason.trim().slice(0,600)}:{}),...(cleanupCandidates?.length?{cleanupPaths:cleanupCandidates}:{})});
 }
 export function getRetryReceipts(runId:string,nodeId:string){
   return operation<{receipts:NodeRetryReceipt[]}>('/api/runs/'+encodeURIComponent(runId)+'/nodes/'+encodeURIComponent(nodeId)+'/retry-receipts','GET');

@@ -40,7 +40,7 @@ import { observedActivity, runtimeHint } from './observed-activity';
 
 import { NodeTimeline } from './NodeTimeline';
 import { NodeSubDAG } from './NodeSubDAG';
-import { NodeRetryReceiptHistory } from './NodeRetryPreview';
+import { FailedNodeRetryButton, NodeRetryReceiptHistory } from './NodeRetryPreview';
 /**
  * 节点详情大面板。
  *
@@ -425,6 +425,11 @@ function PanelSurface({
                 notify={message=>setApprovalNotice(message?{nodeId:node.id,message}:undefined)} onDone={onRunChanged} />
           </footer>
         ) : null}
+
+        {displayNodeStatus(node) === 'failed' && run.status !== 'completed' ? <footer className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface px-5 py-3" data-node-failed-retry>
+          <p className="text-xs text-danger">该节点已失败，请先预览并确认范围，再次执行。</p>
+          <FailedNodeRetryButton runId={run.id} node={node} onDone={onRunChanged} />
+        </footer> : null}
 
         {run.status !== 'completed' && onDiscuss && <footer className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface px-5 py-3">
           <p className="text-xs text-muted">节点只读。编排器核对你的想法后，决定如何调整。</p>
