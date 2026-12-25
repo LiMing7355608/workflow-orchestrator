@@ -74,7 +74,7 @@ const rescueUpdate = z.object({
 }).strict().refine(v=>Object.keys(v).length>0);
 const supervisorReceipt = z.object({
   actor:z.enum(['user','pm']),requestId:z.string().min(1),fingerprint:z.string().min(1),
-  kind:z.enum(['hold','release','complete','amend','rescue','extend','confirm']),
+  kind:z.enum(['hold','release','complete','amend','rescue','extend','confirm','dispatch_node']),
   graphVersion:revisionNumber,deliveryVersion:revisionNumber,at:z.string(),reason:z.string().optional(),nodeIds:z.array(z.string()),
 });
 const replayId=z.string().min(1).max(128).refine(id=>!(id in Object.prototype));
