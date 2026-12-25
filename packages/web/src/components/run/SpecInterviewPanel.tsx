@@ -8,7 +8,7 @@ import { MarkdownDocument } from '../ui/MarkdownDocument';
 import { DeleteInterviewButton } from './DeleteInterviewButton';
 
 export function SpecInterviewPanel({
-  session, busy, canStart, locating, settings, onStart, onAnswer, onReset, onDeleted, related,
+  session, busy, canStart, startHint, locating, settings, onStart, onAnswer, onReset, onDeleted, related,
 }: {
   session: InterviewView | null;
   busy: boolean;
@@ -16,6 +16,7 @@ export function SpecInterviewPanel({
   settings: ReactNode;
   related?: ReactNode;
   canStart: boolean;
+  startHint?: string;
   onStart: () => void;
   onAnswer: (answer?: string) => Promise<boolean>;
   onReset: () => void;
@@ -27,6 +28,14 @@ export function SpecInterviewPanel({
   async function send(text?: string) {
     if (await onAnswer(text)) setAnswer('');
   }
+
+  if (!session && !locating) return <section className="new-run-interview" aria-label="规格访谈">
+    {settings}
+    <div className="new-run-next">
+      <span role="status">{startHint}</span>
+      <Button disabled={!canStart || busy} onClick={onStart}>{busy ? '正在启动…' : '开始规格访谈'}</Button>
+    </div>
+  </section>;
 
   return (
     <Card>
@@ -45,15 +54,7 @@ export function SpecInterviewPanel({
       <div className="space-y-3 p-4">
         {deleteError && <p role="alert" className="text-xs text-danger">{deleteError}</p>}
         {!session ? (
-          locating ? <p role="status" className="text-[12px] text-muted">正在恢复访谈记录…</p> : (
-            <>
-              <p className="text-[12px] leading-5 text-muted">写下一句产品想法并选好目标目录。Agent 每轮提问并给出建议，答完再生成可以确认的规格。</p>
-              {settings}
-              <Button disabled={!canStart || busy} onClick={onStart}>
-                {busy ? '正在启动…' : '开始规格访谈'}
-              </Button>
-            </>
-          )
+          <p role="status" className="text-[12px] text-muted">正在恢复访谈记录…</p>
         ) : (
           <>
             {related}

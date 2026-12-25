@@ -4,8 +4,7 @@ import type { AgentInterval, MeetingRole, MeetingView } from '../../types/operat
 import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
 import { modelLabel } from '../agents/AgentModelField';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
-import { AgentMood } from '../agents/AgentMood';
-import { meetingLopProfession } from '../agents/LopProfession';
+import { MeetingRoleMark, meetingRoleKind } from '../agents/MeetingRoleMark';
 import './meeting-members.css';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -55,7 +54,7 @@ export function MeetingMembers({ room, agents, intervals, selected, onSelect, st
         if (before < 0 || after > 0) list.scrollLeft += before < 0 ? Math.floor(before) : Math.ceil(after);
       }}>
       {[host, ...room.roles].map((role, index) => {
-        const profession = meetingLopProfession(role.name, index === 0);
+        const profession = meetingRoleKind(role.name, index === 0);
         const voice: MeetingSpeaker = index === 0 ? 'host' : `role:${role.name}`;
         const calls = intervals.filter((entry) => index === 0 ? isMeetingHost(entry) : !isMeetingHost(entry) && entry.lane === role.name);
         const call = calls.find(entry => pending.includes(entry) && !entry.queue) ?? calls.find(entry => pending.includes(entry)) ?? calls[0];
@@ -69,25 +68,25 @@ export function MeetingMembers({ room, agents, intervals, selected, onSelect, st
         const waiting = !stale && room.needsAdjudication && (!call || call.status === 'completed');
         const label = call && activityLabel(call, index === 0);
         const inspecting = call?.status === 'running' && (label === '复核中' || label === '独立评审中' || label === '核查争议中');
-        // Keep the label and face on the same precedence path. Never animate stale work or
+        // The status icon and label use the same receipt. Never imply stale activity or
         // cover a failed/interrupted call with the room-level adjudication prompt.
-        const state = call?.status === 'running' && (stale || call.finishedAt && !call.skipped) ? { label: '状态待同步', tone: 'neutral', mood: 'pending' } as const :
-          queued ? { label: call?.queue?.reason === 'model' ? '等待模型名额' : '等待总并发名额', tone: 'amber', mood: 'queued' } as const :
-          call?.skipped ? { label: '已跳过', tone: 'neutral', mood: 'skipped' } as const :
-          waiting ? { label: '等待裁决', tone: 'amber', mood: 'waiting' } as const :
-          call && label ? { ...turnStatus[call.status], label, mood: inspecting ? 'reviewing' as const : call.status } :
-            { label: role.agentId ? '待命' : '待配置', tone: 'neutral', mood: role.agentId ? 'idle' : 'pending' } as const;
+        const state = call?.status === 'running' && (stale || call.finishedAt && !call.skipped) ? { label: '状态待同步', tone: 'neutral', kind: 'pending' } as const :
+          queued ? { label: call?.queue?.reason === 'model' ? '等待模型名额' : '等待总并发名额', tone: 'amber', kind: 'queued' } as const :
+          call?.skipped ? { label: '已跳过', tone: 'neutral', kind: 'skipped' } as const :
+          waiting ? { label: '等待裁决', tone: 'amber', kind: 'waiting' } as const :
+          call && label ? { ...turnStatus[call.status], label, kind: inspecting ? 'reviewing' as const : call.status } :
+            { label: role.agentId ? '待命' : '待配置', tone: 'neutral', kind: role.agentId ? 'idle' : 'pending' } as const;
         const StatusIcon = state.tone === 'blue' ? LoaderCircle : state.tone === 'green' ? Check :
-          state.tone === 'red' ? CircleAlert : state.tone === 'amber' ? Clock3 : state.mood === 'skipped' || state.mood === 'interrupted' ? Minus : CircleDashed;
+          state.tone === 'red' ? CircleAlert : state.tone === 'amber' ? Clock3 : state.kind === 'skipped' || state.kind === 'interrupted' ? Minus : CircleDashed;
         const rawTask = call?.title.trim();
         const tail = ' · ' + role.name;
         const task = rawTask?.endsWith(tail) && rawTask.length > tail.length ? rawTask.slice(0, -tail.length) : rawTask;
         return <div key={voice} className="meeting-member agent-brand-surface" data-queued={queued} data-active={!stale && !queued && Boolean(call && pending.includes(call))} data-agent-tone={agentTone(clientId)} data-selected={selected === voice}>
           <button type="button" className="meeting-seat-select" aria-pressed={selected === voice} onClick={() => onSelect(selected === voice ? null : voice)}>
-            <span className="meeting-lop-avatar" data-profession={profession} aria-hidden="true"><AgentMood state={state.mood} profession={profession} portrait /></span>
+            <MeetingRoleMark role={profession} />
             <span className="meeting-seat-identity">
               <strong title={role.name}>{role.name}</strong>
-              <span className="meeting-seat-status" data-tone={state.tone}><StatusIcon aria-hidden="true" /><span>{state.label}</span></span>
+              <span className="meeting-seat-status" data-member-state={state.kind} data-tone={state.tone}><StatusIcon aria-hidden="true" /><span>{state.label}</span></span>
             </span>
           </button>
           <div className="meeting-seat-connection">

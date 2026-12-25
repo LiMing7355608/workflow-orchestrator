@@ -1,4 +1,4 @@
-import { Bot } from 'lucide-react';
+import { Terminal } from 'lucide-react';
 import { findAgent } from '../../data/agents';
 import { cn } from '../../lib/cn';
 import { AgentLogo } from './AgentLogo';
@@ -18,6 +18,6 @@ export function agentTone(agentId?: string): string {
 export function AgentAvatar({ agentId, src, label, className }: { agentId?: string; src?: string; label: string; className?: string }) {
   const logo = src || findAgent(agentId)?.logo || (agentId === 'codebuddy' ? findAgent('workbuddy')?.logo : undefined);
   return <span aria-hidden="true" data-agent-tone={agentTone(agentId)} className={cn('agent-brand-avatar', className)}>
-    {logo ? <AgentLogo key={logo} src={logo} label={label} className="agent-brand-glyph" /> : <Bot className="agent-brand-glyph" />}
+    {logo ? <AgentLogo key={logo} src={logo} label={label} className="agent-brand-glyph" /> : <Terminal className="agent-brand-glyph" />}
   </span>;
 }

@@ -6,22 +6,38 @@ import { checkAgent, fetchAgentModels } from '../src/lib/api';
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('offers a non-prompt DeepSeek sync separately from the explicit inference test, only on a live installed client', async () => {
-  const installed = { ...seedAgents.find(a => a.id === 'dsh-acp')!, enabled: true, availability:'installed' as const };
-  const onCheck = async () => {};
-  const render = (profile = installed, live = true) => renderToStaticMarkup(<AgentCard profile={profile} onToggle={()=>{}} onCheck={live ? onCheck : undefined}/>);
-  const text = render();
-  expect(text).toContain('同步本机模型');
-  expect(text).toContain('不发送提示词');
-  expect(text).toContain('测试调用');
-  expect(render(installed,false)).not.toContain('同步本机模型');
-  expect(render({...installed,id:'workbuddy'})).not.toContain('同步本机模型');
-  expect(render({...installed,enabled:false})).toContain('启用客户端后可同步目录');
-  const fetch = vi.fn(async (_url:string, _init:RequestInit)=> Response.json({ models:[] }));
-  vi.stubGlobal('fetch',fetch);
-  await fetchAgentModels('dsh-acp',true);
+const dsh = seedAgents.find(agent => agent.id === 'dsh-acp')!;
+it.each(['installed', 'ready', 'missing'] as const)('never renders a catalog action in the %s DeepSeek row', availability => {
+  for (const enabled of [true, false]) {
+    for (const live of [true, false]) {
+      const profile = { ...dsh, enabled, availability };
+      const html = renderToStaticMarkup(<AgentCard profile={profile} onToggle={() => {}} onCheck={live ? vi.fn() : undefined}/>);
+      expect(html).not.toMatch(/同步目录|同步本机模型|directory-sync/);
+      expect(html.includes('aria-label="测试调用 ·')).toBe(live && availability !== 'missing');
+    }
+  }
+});
+
+it('retrieves the project-scoped exact model and effort via GET separately from the explicit inference test', async () => {
+  const exactId = JSON.stringify(['deepseek-official', 'deepseek-v4-flash']);
+  const levels = ['off', 'low', 'high', 'max'].map(id => ({ id, label: id }));
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({
+    models: [{ id: exactId, name: 'DeepSeek Flash', reasoning: { levels } }], selectedModel: exactId,
+  }));
+  vi.stubGlobal('fetch', fetch);
+  const root = 'D:/fixture/project A';
+  const result = await fetchAgentModels('dsh-acp', false, root, exactId);
+  expect(result.selectedModel).toBe(exactId);
+  expect(result.models[0]?.reasoning?.levels).toEqual(levels);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  const [url, init] = fetch.mock.calls[0]!;
+  const request = new URL(url, 'http://localhost');
+  expect(request.pathname).toBe('/api/agents/dsh-acp/models');
+  expect(request.searchParams.get('workspaceRoot')).toBe(root);
+  expect(request.searchParams.get('model')).toBe(exactId);
+  expect(init.method).toBe('GET');
+  expect(init.body).toBeUndefined();
   await checkAgent('dsh-acp');
-  expect(fetch.mock.calls.map(([url,init])=>[url,init.method])).toEqual([
-    ['/api/agents/dsh-acp/models?refresh=true','GET'],['/api/agents/dsh-acp/check?scope=local','POST']
-  ]);
+  const [testUrl, testInit] = fetch.mock.calls[1]!;
+  expect([testUrl, testInit.method]).toEqual(['/api/agents/dsh-acp/check?scope=local', 'POST']);
 });

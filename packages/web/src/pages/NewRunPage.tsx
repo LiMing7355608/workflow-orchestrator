@@ -7,15 +7,12 @@ import { composeRunGoal, readRunSpec } from '../lib/run-spec';
 import {
   ArrowRight,
   ChevronRight,
-  Circle,
   CircleCheck,
   Bot,
   FileText,
   FolderOpen,
-  FilePlus,
   Info,
   Paperclip,
-  SlidersHorizontal,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -162,12 +159,15 @@ function IntakeSummary({ title, hint }: { title: string; hint?: string }) {
 
 export function NewRunPage() {
   usePageTitle('新建运行');
+  const intakeRef = useRef<HTMLDivElement>(null);
+  const submitErrorRef = useRef<HTMLDivElement>(null);
   const [text, setText] = useState('');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  useEffect(() => { if (submitError) submitErrorRef.current?.focus(); }, [submitError]);
   const [interviewNotice, setInterviewNotice] = useState('');
   const [inputMode, setMode] = useState<'interview' | 'direct'>('interview');
   const [meetingLoad, setMeetingLoad] = useState<{ id: string; room: MeetingView | null }>();
@@ -406,13 +406,13 @@ export function NewRunPage() {
   }
   const workspaceRootError =
     trimmedWorkspaceRoot.length === 0
-      ? '请选择目标目录：这是 Agent 干活的地方，成果会落在这里'
+      ? '请选择项目目录。'
       : !isAbsolutePath(trimmedWorkspaceRoot)
         ? '需要绝对路径，例如 ' + (isApple ? '/Users/yourname/Projects/calculator' : 'D:\\projects\\calculator')
         : null;
 
   const readyItems = [
-    { label: '规格', ready: Boolean(specification && !readingFiles), hint: readingFiles ? '附件正在读取。' : templateId ? '请选择可用的工作流模板。' : fromMeeting ? '需要一份可用的会议方案。' : mode === 'interview' ? '完成访谈并确认设计规格。' : '填写目标，或添加包含规格的文档。' },
+    { label: '规格', ready: Boolean(specification && !readingFiles), hint: readingFiles ? '附件正在读取。' : templateId ? '请选择可用的工作流模板。' : fromMeeting ? '需要一份可用的会议方案。' : mode === 'interview' ? '请先确认访谈规格。' : '填写目标，或添加规格文件。' },
     { label: '目录', ready: !workspaceRootError && probe.phase === 'observed',
       hint: workspaceRootError ?? (probe.blocked && probe.phase === 'unavailable'
         ? '复查不可用，目录仍受阻。请稍后重新检查。' : probeHints[probe.phase]) },
@@ -423,6 +423,40 @@ export function NewRunPage() {
   // 可选的预检提示不遮住缺少角色、规格等实际阻塞原因。
   const firstUnready = readyItems.find(item => !item.ready && (item.label !== '目录' || workspaceRootError || preflightBlocked))
     ?? readyItems.find(item => !item.ready);
+
+  // A blocked action must point to a real, keyboard-focusable input, even inside a disclosure.
+  function focusRequirement() {
+    const page = intakeRef.current;
+    if (!page || !firstUnready) return;
+    const overLimitRole = templateId
+      ? grants.implement.length > 1 ? 'implement' : grants.review.length > 1 ? 'review' : undefined
+      : undefined;
+    const role = overLimitRole ?? (grantError?.startsWith('审查') || grantError?.startsWith('请为审查') ? 'review' : 'implement');
+    const group = '[data-grant-role="' + role + '"]';
+    const by = (sel: string) => page.querySelector<HTMLElement>(sel);
+    let target: HTMLElement | null;
+    switch (firstUnready.label) {
+      case '目录': target = by('[data-new-run-destination]'); break;
+      case '规格': target = by(templateId ? '[data-new-run-templates] select' : fromMeeting ? '[data-new-run-goal] a' : '[data-new-run-goal] textarea'); break;
+      case '验收用例': {
+        const caseNumber = Number(caseInput.error?.match(/^用例 (\d+)/)?.[1] ?? 1);
+        const row = page.querySelectorAll('[data-acceptance-case]')[caseNumber - 1];
+        const inputs = Array.from(row?.querySelectorAll<HTMLInputElement>('input:not([type=checkbox])') ?? []);
+        target = inputs.find(input => !input.value.trim()) ?? inputs[0] ?? by('[data-new-run-cases] summary'); break;
+      }
+      case '服务': target = by('[data-reload-agents]'); break;
+      default: target = !runtime || !usableAgents.length ? by('[data-reload-agents]') : !planner ? by('[data-new-run-models] select')
+        : overLimitRole ? by(group + ' [data-grant-slot="' + (role === 'implement' ? 'I2' : 'R2') + '"] button[aria-label^="移除"]')
+          ?? by(group + ' h4')
+        : by(group + ' select') ?? by(group + ' [data-grant-edit]:not(:disabled)') ?? by(group + ' [data-grant-add]') ?? by(group + ' h4')
+          ?? by('[data-new-run-grants] summary');
+    }
+    if (!target) return;
+    for (let parent = target.parentElement; parent && parent !== page; parent = parent.parentElement) {
+      if (parent instanceof HTMLDetailsElement) parent.open = true;
+    }
+    target.focus();
+  }
 
   function resetInterview() {
     setParams({}, { replace: true });
@@ -532,18 +566,24 @@ export function NewRunPage() {
   }
 
   return (
-    <div data-new-run-intake="" className="studio-page max-w-[1120px]">
+    <div ref={intakeRef} data-new-run-intake="" className="studio-page max-w-[1120px]">
       <PageHeading title="新建运行" />
       {interview?.lastReasoning && <div className="mb-2"><ReasoningBadge value={interview.lastReasoning} /></div>}
 
       {interviewNotice && <p role="status" className="mt-3 text-xs text-muted">{interviewNotice}</p>}
-      <div className="new-run-grid mt-6">
+      <div className="new-run-grid mt-4">
         <div className="min-w-0 space-y-3">
-        <Card className="overflow-hidden" data-new-run-goal="">
+        <Card className={cn('new-run-goal overflow-hidden', dragging && 'new-run-drop-active')} data-new-run-goal=""
+          onDragOver={event => {
+            if (fromMeeting || interviewId || interviewBusy || !event.dataTransfer.types.includes('Files')) return;
+            event.preventDefault(); setDragging(true);
+          }}
+          onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
+          onDrop={event => { if (event.dataTransfer.types.includes('Files')) handleDrop(event); }}>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3">
             <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-ink">
               <Sparkles aria-hidden="true" className="size-4 shrink-0 text-accent" strokeWidth={1.8} />
-              {fromMeeting ? '会议设计规格' : '描述你的产品与本期目标'}
+              {fromMeeting ? '会议设计规格' : '本次目标'}
             </span>
             <div className="empty:hidden">
               {fromMeeting ? <Link className="text-xs text-accent hover:underline" to={'/meetings/' + encodeURIComponent(fromMeeting) + '?tab=review'}>返回会议方案</Link> : templateId ? null : <Segmented
@@ -558,7 +598,7 @@ export function NewRunPage() {
             </div>
           </div>
 
-          <div className="p-5">
+          <div className="px-5 pt-4 pb-2">
             {fromMeeting && <div className="mb-4 space-y-3">
               {loadedMeeting === undefined ? <Notice tone="loading">正在读取会议规格…</Notice> :
                 meeting?.report ? <>
@@ -578,10 +618,10 @@ export function NewRunPage() {
                 setText(event.target.value);
                 setSubmitError(null);
               }}
-              placeholder={template ? '可补充本次目标或差异。模板的任务与验收可以在草案中核对。' : fromMeeting ? '例如只验证离线录入和数据保存。' : mode === 'interview' ? '例如：我想做一个让室友记账的小工具。' : '粘贴已确认的功能、约束和验收条件。'}
+              placeholder={template ? '可补充与模板不同的目标。' : fromMeeting ? '例如只验证离线录入和数据保存。' : mode === 'interview' ? '例如：我想做一个让室友记账的小工具。' : '粘贴已确认的功能、约束和验收条件。'}
               aria-label={fromMeeting ? '实验补充要求' : '产品设计规格'}
               className={cn('w-full resize-y border-0 bg-transparent p-0 text-[13px] leading-6 text-ink placeholder:text-passive focus:outline-none',
-                fromMeeting ? 'min-h-[80px]' : mode === 'interview' ? 'min-h-[110px]' : 'min-h-[230px]')}
+                fromMeeting ? 'min-h-[72px]' : mode === 'interview' ? 'min-h-[84px]' : 'min-h-[128px]')}
             />
 
             {!fromMeeting && !interviewId && !interviewBusy && <>
@@ -597,43 +637,13 @@ export function NewRunPage() {
               </div>
             ) : null}
 
-            <div
-              onDragOver={(event) => {
-                event.preventDefault();
-                setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={handleDrop}
-              className={cn(
-                'mt-4 rounded-lg border border-dashed px-4 py-3 transition-colors duration-150',
-                dragging
-                  ? 'border-accent bg-accent-soft'
-                  : 'border-line bg-subtle/30',
-              )}
-            >
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
-                <FilePlus
-                  className="h-4 w-4 text-passive"
-                  strokeWidth={1.8}
-                />
-                <span role="status" data-spec-read-status="">{readingFiles
-                  ? '正在读取规格文件…'
-                  : mode === 'interview' && attachments.length > 0
-                    ? '已添加的文件用于「直接使用规格」，不会发送到访谈。'
-                    : '拖入规格文件即可切换为「直接使用规格」'}</span>
-                <span className="text-passive">
-                  UTF-8 .md / .txt · 最多 6 个，每个不超过 96 KiB
-                </span>
-              </div>
-            </div>
-
             </>}
             {error ? (
               <p role="alert" className="mt-2 text-[11px] text-danger">{error}</p>
             ) : null}
 
             {submitError ? (
-              <div role="alert" className="mt-3 flex items-start gap-2 rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-[11px] leading-5 text-danger">
+              <div ref={submitErrorRef} tabIndex={-1} role="alert" className="mt-3 flex items-start gap-2 rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-[11px] leading-5 text-danger">
                 <Info
                   className="mt-0.5 h-3.5 w-3.5 shrink-0"
                   strokeWidth={1.8}
@@ -643,8 +653,7 @@ export function NewRunPage() {
             ) : null}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
-            <div className="flex items-center gap-2">
+          {!fromMeeting && !interviewId && <div className="new-run-filebar">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -656,47 +665,32 @@ export function NewRunPage() {
                   event.target.value = '';
                 }}
               />
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={readingFiles || Boolean(fromMeeting || interviewId) || interviewBusy} onClick={() => fileInputRef.current?.click()}
-              >
-                <Paperclip className="h-3.5 w-3.5" strokeWidth={1.8} />
-                添加规格文件
+              <Button type="button" variant="ghost" size="sm" disabled={readingFiles || interviewBusy}
+                onClick={() => fileInputRef.current?.click()} title="添加或拖入 UTF-8 .md / .txt 文件；最多 6 个，每个 96 KiB">
+                <Paperclip className="size-3.5" aria-hidden="true" />添加规格文件
               </Button>
-            </div>
-            <span className="text-[10px] tabular-nums text-passive">
-              {text.length} 字符
-            </span>
-          </div>
+              <span role="status" data-spec-read-status="" className="text-xs text-muted">{readingFiles ? '读取中…'
+                : mode === 'interview' && attachments.length ? '附件仅用于直接规格，不会发送到访谈。'
+                : dragging ? '松开以导入规格' : '拖入或选取 .md / .txt'}</span>
+            </div>}
         </Card>
-          <Card className="p-4">
-            <div className="flex items-center gap-2 text-[12px] font-medium text-ink">
-              <FolderOpen className="h-4 w-4 text-muted" strokeWidth={1.8} />
-              目标目录 <small className="text-muted">必填</small>
-            </div>
-            <p className="mt-1 text-[10px] leading-4 text-passive">
-              工作区、过程记录、协作记忆和交付产物会保存在这个项目目录内。
-              新目录会自动准备 Git 基线。
-            </p>
-
-            <div className="mt-3">
-              <Field label="目标目录" hint="绝对路径" htmlFor={workspaceInput}>
-                <div className="flex gap-1.5">
+          <Card className="new-run-path p-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <label htmlFor={workspaceInput} className="inline-flex items-center gap-2 text-[13px] font-semibold text-ink">
+                  <FolderOpen className="size-4 text-accent" aria-hidden="true" />项目目录
+                </label>
+                <span className="text-[11px] text-muted">必填 · 绝对路径</span>
+              </div>
+              <div className="mt-2 flex gap-1.5">
                   <input
                     value={workspaceRoot}
                     readOnly={mode === 'interview' && Boolean(interviewId)}
-                    onChange={(event) => {
-                      setWorkspaceRoot(event.target.value);
-                      setSubmitError(null);
-                    }}
+                    onChange={event => { setWorkspaceRoot(event.target.value); setSubmitError(null); }}
                     placeholder={isApple ? '/Users/yourname/Projects/inspection' : 'D:\\projects\\inspection'}
                     id={workspaceInput} required data-new-run-destination=""
                     aria-invalid={Boolean(trimmedWorkspaceRoot && workspaceRootError)}
-                    aria-describedby={`${workspaceInput}-hint`}
-                    spellCheck={false}
-                    autoComplete="off"
-                    className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 font-mono text-[11px] text-ink transition-colors placeholder:text-passive focus:border-line-strong focus:outline-none focus:ring-2 focus:ring-accent/20"
+                    aria-describedby={workspaceInput + '-hint'} spellCheck={false} autoComplete="off"
+                    className="studio-control min-w-0 flex-1 font-mono text-xs"
                   />
                   {/*
                     原生选择框由桌面端或本地服务弹出：浏览器的 showDirectoryPicker()
@@ -733,20 +727,12 @@ export function NewRunPage() {
                       {picking ? '选择中…' : '浏览…'}
                     </Button>
                   ) : null}
-                </div>
-              </Field>
-              {workspaceRootError ? (
-                <p id={`${workspaceInput}-hint`} className={cn("mt-1.5 text-[11px] leading-4", trimmedWorkspaceRoot ? "text-danger" : "text-muted")}>
-                  {workspaceRootError}
-                </p>
-              ) : (
-                <p id={`${workspaceInput}-hint`} className="mt-1.5 text-[11px] leading-4 text-muted">
-                  规格保存在 .workflow-orchestrator，交付文件自动保存到 workflow-output。
-                </p>
-              )}
+              </div>
+              <p id={workspaceInput + '-hint'} className={cn('mt-1.5 text-xs leading-5', trimmedWorkspaceRoot && workspaceRootError ? 'text-danger' : 'text-muted')}>
+                {workspaceRootError || <>交付存入 <code>workflow-output</code>，新目录会初始化 Git。</>}
+              </p>
               <WorkspaceReadinessPanel probe={probe} disabled={Boolean(workspaceRootError) || submitting || interviewBusy}
                 onInspect={() => void inspectWorkspace()} />
-            </div>
           </Card>
 
         {mode === 'interview' && (
@@ -756,6 +742,7 @@ export function NewRunPage() {
             locating={Boolean(interviewId)}
             busy={interviewBusy}
             canStart={Boolean(!readingFiles && text.trim() && designerId && !workspaceRootError && !preflightBlocked)}
+            startHint={!text.trim() ? '先写下本次目标' : workspaceRootError || (preflightBlocked ? '先处理目录预检' : !designerId ? '暂无可用的访谈 Agent' : undefined)}
             settings={<details className="new-run-disclosure"><IntakeSummary title="访谈模型" hint={designer?.label ?? '未配置'} /><div className="new-run-designer mt-3 grid gap-3">
               <label className="space-y-1.5 text-[12px] font-medium text-muted">
                 <span>设计 Agent</span>
@@ -776,42 +763,39 @@ export function NewRunPage() {
             related={interview?.id === interviewId && interview && <SpecMeetings session={interview} onAdopt={setInterview} />}
           />
         )}
-        <AcceptanceCaseEditor drafts={caseDrafts} onChange={setCaseDrafts} error={caseInput.error}
-          onAdd={()=>{const id=++nextCase.current; setCaseDrafts(rows=>rows.length>=8?rows:[...rows,{id,scenario:'',path:'',field:'',expected:'',blocking:true}]);}} />
+        {(mode === 'direct' || finalSpec) && <section className="new-run-next" aria-label="启动前核对">
+          <div id={workspaceInput + '-readiness'} role="status">
+            {firstUnready ? <>{firstUnready.hint} {(!canSubmit || workspaceRootError || preflightBlocked) &&
+              <button type="button" className="new-run-locate" onClick={focusRequirement}>去处理</button>}</> : '可以开始拆解。'}
+          </div>
+          <Button
+              aria-describedby={`${workspaceInput}-readiness`}
+              className="shrink-0"
+              disabled={!canSubmit || submitting || interviewBusy || preflightBlocked || Boolean(workspaceRootError)}
+              onClick={() => void handleSubmit()}
+            >
+              {submitting ? '正在创建…' : template ? '创建模板草案' : trial ? '开始试运行任务拆解' : (finalSpec || meeting) ? '确认规格并开始拆解' : '开始拆解'}
+              <ArrowRight className="h-4 w-4" strokeWidth={1.8} />
+            </Button></section>}
         </div>
 
         <div className="space-y-3">
-      {!fromMeeting && !interviewId && <details className="new-run-disclosure" data-new-run-templates="" open={templateId ? true : undefined}><IntakeSummary title="复用工作流模板" hint={template?.name ?? '可选'} /><div className="pt-3">
-        <label className="block text-sm font-semibold text-ink">
-          工作流模板
-          <RoundedSelect value={templateId ?? ''} disabled={submitting} onChange={(event) => chooseTemplate(event.target.value)}
-            className="mt-2 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm font-normal text-ink">
-            <option value="">不使用模板</option>
-            {templateId && !templates.some(item=>item.id===templateId) && <option value={templateId}>
-              {templatePreview?.name ?? (templatesLoading ? '正在读取…' : '模板不可用')}
-            </option>}
-            {templates.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.nodeCount} 个节点</option>)}
-          </RoundedSelect>
-        </label>
-        {!templateId && <p className="mt-2 text-xs text-muted">可从已完成的运行详情另存模板。</p>}
-        {templateId && <TemplatePreview preview={templatePreview} reload={reloadTemplatePreview} />}
-      </div></details>}
-
           <MeetingTeam {...intake} />
           <Card className="min-w-0 p-4" data-pm-selection="">
             <header className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
                 <Bot aria-hidden="true" className="size-4 text-accent" strokeWidth={1.8} />
-                执行 Agent
+                执行配置
               </h2>
               <span className="text-xs font-medium text-accent">PM 选模</span>
             </header>
             <p className="mt-1.5 text-xs leading-5 text-muted">
               {templateId
-                ? '沿用模板任务图，不重新拆解。确认草案后由 PM 全程监督，最终交付由你确认。'
-                : '由 PM 拆解并全程监督任务，仅在你授权的模型与范围内调度。开工及最终交付由你确认。'}
+                ? '沿用模板任务图，不重新拆解。PM 全程监督，开工及最终交付由你确认。'
+                : 'PM 全程监督；开工及最终交付由你确认。'}
             </p>
-            <details className="new-run-disclosure new-run-planner" data-new-run-models="">
+            <details className="new-run-disclosure new-run-planner" data-new-run-models=""
+              open={!loadingAgents && runtime && usableAgents.length > 0 && !planner ? true : undefined}>
               <summary title="调整 PM 编排器" data-run-assignment="编排器">
                 <AgentAvatar agentId={planner?.id} src={planner?.logo} label={plannerLabel} className="new-run-avatar" />
                 <span className="new-run-planner-copy">
@@ -848,38 +832,44 @@ export function NewRunPage() {
             ) : !runtime || !usableAgents.length ? (
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
                 <p role="status">{!runtime ? '未连接本地服务。' : '暂无可用 Agent，请先启用客户端。'}</p>
-                <Button size="sm" variant="secondary" onClick={() => { void reloadRuntime(); void reloadAgents(); }}>
+                <Button data-reload-agents="" size="sm" variant="secondary" onClick={() => { void reloadRuntime(); void reloadAgents(); }}>
                   重新读取
                 </Button>
               </div>
             ) : (
-              <fieldset className="mt-4 min-w-0" disabled={submitting}>
+              <fieldset className="mt-2 min-w-0" disabled={submitting}>
                 {!planner && <p role="status" className="mb-2 text-xs text-warning">上次使用的编排器不可用，请重新选择。</p>}
                 {runtime.runner === 'mock' && <p role="status" className="mb-2 text-xs text-muted">回放模式仅演示分配，不调用真实 Agent。</p>}
-                <ModelGrantEditor agents={usableAgents} grants={grants} workspaceRoot={trimmedWorkspaceRoot}
+                <details className="new-run-disclosure" data-new-run-grants="">
+                  <IntakeSummary title="模型授权" hint={grants.implement.length || grants.review.length
+                    ? '实现 ' + grants.implement.length + ' · 审查 ' + grants.review.length : '拆解前必选'} />
+                  <ModelGrantEditor agents={usableAgents} grants={grants} workspaceRoot={trimmedWorkspaceRoot}
                   template={Boolean(templateId)} replay={runtime.runner === 'mock'}
                   onChange={next => { setGrants(next); setSubmitError(null); }} />
+                </details>
               </fieldset>
             )}
           </Card>
 
-          <Card className="p-4">
-            <div className="flex items-center gap-2 text-[12px] font-medium text-ink">
-              <SlidersHorizontal
-                className="h-4 w-4 text-muted"
-                strokeWidth={1.8}
-              />
-              {templateId ? '运行设置' : '分解设置'}
-            </div>
-
-            <ul className="new-run-settings-summary" aria-label="当前设置">
-              <li>{templateId?'沿用模板':(granularityOptions.find(option=>option.value===granularity)?.label??'均衡')+'拆解'}</li>
-              <li>{parallelism==='1'?'串行':'最多 '+parallelism+' 个并行'}</li>
-              <li>派发前确认</li>
-              {requireApplication && <li>核对应用源码</li>}
-              {caseEnabled&&<li>{caseDrafts.length} 项验收用例</li>}
-            </ul>
-            <details className="new-run-disclosure" data-new-run-settings=""><IntakeSummary title="调整拆解、并行与验收" /><div className="mt-4 space-y-4">
+          <div className="new-run-options">
+{!fromMeeting && !interviewId && <details className="new-run-disclosure" data-new-run-templates="" open={templateId ? true : undefined}><IntakeSummary title="复用工作流模板" hint={template?.name ?? '可选'} /><div className="pt-3">
+        <label className="block text-sm font-semibold text-ink">
+          工作流模板
+          <RoundedSelect value={templateId ?? ''} disabled={submitting} onChange={(event) => chooseTemplate(event.target.value)}
+            className="mt-2 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm font-normal text-ink">
+            <option value="">不使用模板</option>
+            {templateId && !templates.some(item=>item.id===templateId) && <option value={templateId}>
+              {templatePreview?.name ?? (templatesLoading ? '正在读取…' : '模板不可用')}
+            </option>}
+            {templates.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.nodeCount} 个节点</option>)}
+          </RoundedSelect>
+        </label>
+        {!templateId && <p className="mt-2 text-xs text-muted">可从已完成的运行详情另存模板。</p>}
+        {templateId && <TemplatePreview preview={templatePreview} reload={reloadTemplatePreview} />}
+      </div></details>}
+            <details className="new-run-disclosure" data-new-run-settings=""><IntakeSummary title="运行设置"
+              hint={(templateId ? '沿用模板' : (granularityOptions.find(option=>option.value===granularity)?.label ?? '均衡') + '拆解')
+                + ' · ' + (parallelism === '1' ? '串行' : '最多 ' + parallelism + ' 个并行')} /><div className="mt-3 space-y-4">
               {!templateId && <Field label="分解粒度" hint="规划偏好，不固定任务数量">
                 <Segmented
                   options={granularityOptions}
@@ -922,7 +912,7 @@ export function NewRunPage() {
 
             <p className="mt-3 flex items-start gap-2 text-xs leading-5 text-muted">
               <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-accent" />
-              确认任务草案后才会派发。你可以先核对每个任务的 CLI、模型和档位。
+              派发前确认任务草案、模型和档位。
             </p>
             <label className="mt-2 flex items-start gap-2 rounded-lg border border-line bg-surface px-3 py-2.5 text-xs text-ink">
               <input className="mt-0.5 size-3.5 accent-accent" type="checkbox" checked={requireApplication}
@@ -942,53 +932,15 @@ export function NewRunPage() {
               </span>
             </label>
             </details>
-            <section className="entry-readiness" aria-label="启动前核对">
-              <div className="entry-ready-heading"><strong>启动前核对</strong><span>{readyItems.filter(item => item.ready).length} / {readyItems.length} 项就绪</span></div>
-              <ul>{readyItems.map(({ label, ready }) => <li key={label} data-ready={ready}>
-                {ready ? <CircleCheck aria-hidden="true" /> : <Circle aria-hidden="true" />}
-                {label}<span className="sr-only">{ready ? '已就绪' : '未就绪'}</span>
-              </li>)}</ul>
-              <p id={`${workspaceInput}-readiness`} role="status">{firstUnready?.hint ?? '配置已就绪，可以创建本次运行。'}</p>
-            </section>
-            {(mode === 'direct' || finalSpec) && <Button
-              aria-describedby={`${workspaceInput}-readiness`}
-              className="mt-2 w-full"
-              disabled={!canSubmit || submitting || interviewBusy || preflightBlocked || Boolean(workspaceRootError)}
-              onClick={() => void handleSubmit()}
-            >
-              {submitting ? '正在创建…' : template ? '创建模板草案' : trial ? '开始试运行任务拆解' : (finalSpec || meeting) ? '确认规格并开始拆解' : '开始拆解'}
-              <ArrowRight className="h-4 w-4" strokeWidth={1.8} />
-            </Button>}
-
-            <p className="mt-2 text-[10px] leading-4 text-passive">
-              {mode === 'interview' && !finalSpec
-                ? '访谈使用所选设计 Agent 和规格模型。确认规格后进入 PM 分解。'
-                : templateId ? '提交后请在运行详情中核对模板草案。' : '开始拆解后，任务图和执行进度会显示在运行详情。'}
-            </p>
-          </Card>
-
-          <Card className="p-4">
-            <div className="flex items-center gap-2 text-[11px] font-medium text-muted">
-              <FileText
-                className="h-3.5 w-3.5 text-passive"
-                strokeWidth={1.8}
-              />
-              输入建议
-            </div>
-            <ul className="mt-2 space-y-1.5 text-[11px] leading-5 text-muted">
-              <li>写清楚目标用户、核心场景和本期不做什么。</li>
-              <li>把设计稿或需求文档中的关键信息写进文本框。</li>
-              <li>约束越具体，任务拆分和依赖越稳定。</li>
-            </ul>
-          </Card>
+            <details className="new-run-disclosure" data-new-run-cases="">
+              <IntakeSummary title="验收用例" hint={caseInput.error ? '需修正' : caseDrafts.length ? caseDrafts.length + ' 项' : '可选'} />
+              <AcceptanceCaseEditor drafts={caseDrafts} onChange={setCaseDrafts} error={caseInput.error}
+                onAdd={()=>{const id=++nextCase.current; setCaseDrafts(rows=>rows.length>=8?rows:[...rows,{id,scenario:'',path:'',field:'',expected:'',blocking:true}]);}} />
+            </details>
+          </div>
         </div>
       </div>
       {!interviewId && <div className="mt-4 empty:hidden"><RecentInterviews limit={4} /></div>}
-      <ol className="intake-route" aria-label="从规格到交付的流程">
-        <li><span>01</span><div><strong>明确规格</strong><small>{template ? '选择模板和本次目标' : fromMeeting ? '沿用会议方案' : mode === 'direct' ? '粘贴文本或拖入规格' : '访谈确认目标与约束'}</small></div></li>
-        <li><span>02</span><div><strong>{template ? '核对任务草案' : '拆成任务'}</strong><small>核对交付、依赖和验收</small></div></li>
-        <li><span>03</span><div><strong>执行与交付</strong><small>跟进节点、审查与审批</small></div></li>
-      </ol>
 
     </div>
   );

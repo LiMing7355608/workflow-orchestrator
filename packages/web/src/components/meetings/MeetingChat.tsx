@@ -6,7 +6,6 @@ import { formatClock } from '../../lib/format';
 import type { AgentInterval, MeetingView } from '../../types/operations';
 import { ChatAvatar } from '../run/ChatTurn';
 import { modelLabel } from '../agents/AgentModelField';
-import { AgentMood } from '../agents/AgentMood';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { useMonitorClock } from '../monitor/MonitorTimeline';
 import { Badge } from '../ui/Badge';
@@ -73,7 +72,7 @@ export function MeetingActivity({ intervals, visible, organizing, onMonitor }: {
         return <li key={turn.id} data-stage={turn.queue ? 'queued' : 'active'}>
           <strong title={name}>{name}</strong>
           <span title={turn.title}>{turn.title}</span>
-          <small title={turn.observedAt ? '上次反馈 ' + formatClock(turn.observedAt) + '，距今 ' + elapsed(now, turn.observedAt) : undefined}>{turn.queue ? <Clock3 size={12} aria-hidden /> : <AgentMood state="running" companion />}{activity}</small>
+          <small title={turn.observedAt ? '上次反馈 ' + formatClock(turn.observedAt) + '，距今 ' + elapsed(now, turn.observedAt) : undefined}>{turn.queue ? <Clock3 size={12} aria-hidden /> : <Activity size={12} aria-hidden />}{activity}</small>
           <time dateTime={started} title={(turn.queue ? '开始排队 ' : '阶段开始 ') + formatClock(started)}>{elapsed(now, started)}</time>
         </li>;
       })}
