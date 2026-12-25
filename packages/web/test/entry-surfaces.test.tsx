@@ -95,10 +95,13 @@ describe('entry surfaces', () => {
     expect(plain.indexOf('data-new-run-goal')).toBeLessThan(plain.indexOf('data-new-run-destination'));
     expect(plain.indexOf('data-new-run-destination')).toBeLessThan(plain.indexOf('data-new-run-templates'));
     expect(plain).toMatch(/<input[^>]*required[^>]*data-new-run-destination/);
-    for(const id of ['templates','models','settings'])expect(plain.match(new RegExp('<details[^>]*data-new-run-'+id+'[^>]*>'))?.[0]).not.toContain('open=""');
+    for(const id of ['templates','models','grants','settings','cases'])expect(plain.match(new RegExp('<details[^>]*data-new-run-'+id+'[^>]*>'))?.[0]).not.toContain('open=""');
     expect(markup('/new?template=missing')).toMatch(/<details[^>]*data-new-run-templates[^>]*open=""/);
     expect(plain.match(/96 KiB/g)).toHaveLength(1);
-    expect(plain).toContain('拖入规格文件即可切换为「直接使用规格」');
+    expect(plain).toContain('拖入或选取 .md / .txt');
+    expect(plain).toContain('拆解前必选');
+    expect(plain).not.toMatch(/输入建议|从规格到交付的流程/);
+    expect(plain).toContain('开始规格访谈');
     expect(plain).toMatch(/<details[^>]*data-new-run-templates[^>]*>.*?<select(?![^>]*disabled)/);
     expect(plain).toContain('均衡拆解');
     expect(plain).toMatch(/最多 .*2.* 个并行/);

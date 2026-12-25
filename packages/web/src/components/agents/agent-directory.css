@@ -6,7 +6,7 @@
   --dir-muted: var(--color-muted, #536272);
   --dir-line: var(--color-line, #dbe1e8);
   --dir-inset: clamp(.75rem, 2.1vw, 1.5rem);
-  --dir-columns: minmax(0, 1.25fr) minmax(6rem, .55fr) minmax(5rem, .34fr) 5.15rem 5.15rem 3rem 2rem;
+  --dir-columns: minmax(0, 1.25fr) minmax(6rem, .55fr) minmax(5rem, .34fr) 5.15rem 3rem 2rem;
   color: var(--dir-ink); background: var(--color-surface, white);
 }
 .agent-directory .directory-intro, .agent-directory .directory-toolbar {
@@ -37,8 +37,8 @@
 .directory-columns,.directory-row {display:grid;grid-template-columns:var(--dir-columns);column-gap:.55rem;align-items:center;padding-inline:var(--dir-inset);}
 .directory-columns {padding-block:.47rem; font-size:.68rem; line-height:1.35;font-weight:600; color:var(--dir-muted);
   background:var(--color-subtle,#f6f8fa);border-block:1px solid var(--dir-line);}
-.directory-columns span:nth-child(4) {grid-column:4/6;justify-self:center;}
-.directory-columns span:last-child {grid-column:6;justify-self:center;}
+.directory-columns span:nth-child(4) {grid-column:4;justify-self:center;}
+.directory-columns span:last-child {grid-column:5;justify-self:center;}
 .directory-list {list-style:none;margin:0;padding:0;min-width:0;}
 .directory-row { position:relative; padding-block:.67rem; min-width:0; min-height:3.75rem; }
 .directory-row + .directory-row {border-top:1px solid var(--dir-line);}
@@ -58,15 +58,13 @@
 .directory-verification[data-verification=ready] {color:var(--color-success,#167548);}
 .directory-verification[data-verification=installed] {color:var(--color-warning,#8c5b18);}
 .directory-verification[data-verification=missing] {color:var(--dir-muted);}
-.directory-schedule {grid-column:6;grid-row:1;display:flex;align-items:center;justify-content:center;gap:.25rem;}
+.directory-schedule {grid-column:5;grid-row:1;display:flex;align-items:center;justify-content:center;gap:.25rem;}
 .directory-schedule > span {display:none;}
 .directory-schedule .studio-switch {min-height:24px;min-width:36px;}
-.directory-sync {grid-column:4;grid-row:1;justify-self:center;}
-.directory-test {grid-column:5;grid-row:1;justify-self:center;}
+.directory-test {grid-column:4;grid-row:1;justify-self:center;}
 .directory-test:empty {display:none;}
-.directory-test button,.directory-sync button {min-height:32px;line-height:1.35;display:inline-flex;align-items:center;justify-content:center;
+.directory-test button {min-height:32px;line-height:1.35;display:inline-flex;align-items:center;justify-content:center;
   gap:.32rem;padding:.25rem .35rem;box-shadow:none;white-space:nowrap;font-size:.73rem;}
-.directory-sync button {color:var(--color-accent,#34598d);}
 .directory-details {grid-column:1/-1;min-width:0;}
 .directory-details > summary {list-style:none;position:absolute;right:var(--dir-inset);top:.87rem;cursor:pointer;
   display:flex;align-items:center;justify-content:center;gap:.25rem;width:2rem;height:2rem;border-radius:.45rem;color:var(--dir-muted);}
@@ -91,13 +89,12 @@
   .directory-columns,.directory-connection {display:none;}
   .directory-inline-protocol {display:inline;}
   .directory-list {border-top:1px solid var(--dir-line);}
-  .directory-row {grid-template-columns:minmax(0,1fr) auto auto auto;column-gap:.38rem;row-gap:0;padding-block:.72rem;}
-  .directory-identity {grid-column:1/4;grid-row:1;}
-  .directory-verification,.directory-sync,.directory-test,.directory-schedule {grid-row:2; margin-top:.35rem;}
+  .directory-row {grid-template-columns:minmax(0,1fr) auto auto;column-gap:.38rem;row-gap:0;padding-block:.72rem;}
+  .directory-identity {grid-column:1/-1;grid-row:1;padding-inline-end:2.4rem;}
+  .directory-verification,.directory-test,.directory-schedule {grid-row:2; margin-top:.35rem;}
   .directory-verification {grid-column:1;}
-  .directory-sync {grid-column:2;}
-  .directory-test {grid-column:3;}
-  .directory-schedule {grid-column:4;}
+  .directory-test {grid-column:2;}
+  .directory-schedule {grid-column:3;}
   .directory-schedule > span {display:inline;font-size:.65rem;color:var(--dir-muted);}
   .directory-details > summary {top:.65rem;}
 }
@@ -108,7 +105,7 @@
   .directory-toolbar .studio-search {width:100%;flex-basis:100%;}
   .directory-filters {gap:1px;}
   .directory-filters button {padding-inline:.38rem;}
-  .directory-test button,.directory-sync button {padding-inline:.18rem;}
+  .directory-test button {padding-inline:.18rem;}
 }
 @container agentlist (max-width:18.9rem) { .directory-schedule > span {display:none;} }
 @media (forced-colors:active) {

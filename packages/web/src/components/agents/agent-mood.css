@@ -45,13 +45,12 @@
   }
 }
 @media (forced-colors:active) { .agent-mood { color:CanvasText; } }
-:is(.monitor-status, .meeting-now) .agent-mood:is([data-mood=running],[data-mood=parallel],[data-mood=reviewing],[data-mood=retrying]) { color:currentColor; }
 
 /* Companion body has fixed geometry in the dock, progress and loading surfaces. */
 svg.agent-mood[data-lop-companion] { animation:none; transform:none; translate:none; rotate:none; scale:none; }
 
 
-/* The same drawn character works as an 18px glyph or a larger staff portrait. */
+/* The help companion uses the same silhouette at every display size. */
 .agent-mood .lop-coat { fill:var(--lop-paper,var(--color-surface)); stroke:currentColor; stroke-width:1.22; }
 .agent-mood .lop-ear-fold { fill:none; stroke:currentColor; stroke-width:.8; opacity:.54; }
 .agent-mood .lop-undercoat { fill:currentColor; stroke:none; opacity:.09; }

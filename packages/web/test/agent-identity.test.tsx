@@ -13,7 +13,9 @@ it('uses local client icons and a neutral fallback for unknown IDs', () => {
   const html = renderToStaticMarkup(<AgentAvatar agentId="gemini" label="Gemini CLI" />);
   expect(html).toContain('/logos/gemini.svg');
   expect(html).toContain('data-agent-tone="sky"');
-  expect(renderToStaticMarkup(<AgentAvatar agentId="custom" label="Custom" />)).not.toContain('<img');
+  const unknown = renderToStaticMarkup(<AgentAvatar agentId="custom" label="Custom" />);
+  expect(unknown).not.toMatch(/<img|lucide-bot|agent-mood/);
+  expect(unknown).toContain('lucide-terminal');
 });
 
 it('shares branded meeting cards and attributes a recorded call to its actual client', () => {
@@ -62,12 +64,12 @@ it('decorates actual live work without losing the provider or using a second sta
   const markup=(calls:AgentInterval[])=>renderToStaticMarkup(<MeetingMembers room={room} intervals={calls} agents={seedAgents}
     selected={null} onSelect={()=>{}}/>);
   const live=markup([{...call,id:'b',status:'completed'},call]);
-  expect(live).toContain('data-mood="running"');
+  expect(live).toContain('data-member-state="running"');
   expect(live).toContain('正在处理');
   expect(live).toContain('/logos/gemini.svg');
   expect(live).not.toContain('meeting-member-dot');
   const skipped=markup([{...call,status:'failed',skipped:true}]);
   expect(skipped).toContain('已跳过');
   expect(skipped).not.toContain('调用失败');
-  expect(skipped).not.toContain('data-mood="running"');
+  expect(skipped).not.toContain('data-member-state="running"');
 });

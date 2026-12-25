@@ -18,7 +18,6 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Toggle } from '../ui/Toggle';
 import { AgentAvatar } from './AgentIdentity';
-import { DeepSeekModelSync } from './DeepSeekModelSync';
 
 interface AgentCardProps {
   profile: AgentProfile;
@@ -88,7 +87,6 @@ export function AgentCard({ profile, onToggle, toggleDisabled, onCheck }: AgentC
       <span className="directory-verification" data-verification={profile.availability} title={availability.description}>
         <StatusIcon size={13} aria-hidden="true"/>{statusLabel}
       </span>
-      {canTest && profile.id === 'dsh-acp' && <DeepSeekModelSync key={String(profile.version) + ':' + profile.enabled} enabled={profile.enabled}/>}
       <div className="agent-client-footer directory-test">
         {canTest && <Button type="button" size="sm" variant="ghost" disabled={checking || Boolean(outdated)}
           title={outdated ? '当前版本不支持 ACP' : '发送一条短请求验证模型回复，可能计费'}
