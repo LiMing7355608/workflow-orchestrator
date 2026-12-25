@@ -430,7 +430,8 @@ export type SupervisorAction =
   | { kind: 'answer'; phase: 'validated'; requestId: string }
   | { kind: 'retry_failed'; phase: 'validated'; requestId: string; nodeId: string; scope: 'self' }
   | { kind: 'resume_failed_node'; phase: 'validated'; requestId: string; nodeId: string }
-  | { kind: 'graph_edit'; phase: 'applied' | 'awaiting_confirmation'; requestId: string; graphVersion: number; nodeIds: string[] };
+  | { kind: 'graph_edit'; phase: 'applied' | 'awaiting_confirmation'; requestId: string; graphVersion: number; nodeIds: string[] }
+  | { kind: 'dispatch_node'; phase: 'applied'; requestId: string; nodeId: string };
 
 export type OrchestratorEvent =
   | import('./node-control.js').NodeControlEvent
