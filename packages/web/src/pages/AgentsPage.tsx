@@ -154,7 +154,7 @@ export function AgentsPage() {
         </div>
         {probeError && <Notice tone="error">{probeError}</Notice>}
         <p role="status" className="sr-only">匹配 {filtered.length} 个客户端</p>
-        {source === 'live' && <p className="directory-note">同步目录不调用模型；「测试调用」会发送短请求，可能计费。</p>}
+        {source === 'live' && <p className="directory-note">「测试调用」会发送一条短请求，可能计费。</p>}
         <div className="directory-columns" aria-hidden="true"><span>客户端 / 版本</span><span className="directory-connection-heading">协议 / 会话</span><span>验证状态</span><span>操作</span><span>调度</span></div>
         <ul className="directory-list" aria-label="本机客户端目录">
           {filtered.map((agent) => <AgentCard key={agent.id} profile={agent}

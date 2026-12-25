@@ -143,7 +143,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
                   <span title={role.positioning ?? role.responsibility}>{latest?.agentLabel ?? profile?.label ?? (role.agentId || '待分配客户端')}{model && ' · ' + modelLabel(model)}</span>
                   <ReasoningBadge value={latest?.reasoning} />
                 </span>
-                <MonitorStatus face receiving={Boolean(latest?.progress?.trim())} state={callState(latest)}
+                <MonitorStatus withIcon receiving={Boolean(latest?.progress?.trim())} state={callState(latest)}
                   label={latest ? callLabel(latest) : role.agentId ? '待命' : '待配置'} />
                 <ArrowUpRight className="monitor-agent-open" aria-hidden="true" />
               </button>
@@ -176,7 +176,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
               </span>
               <ArrowUpRight aria-hidden="true" />
             </button>
-            {latestHost?.status === 'running' && <MonitorStatus face receiving={Boolean(latestHost.progress?.trim())} state={callState(latestHost)} label={callLabel(latestHost)} />}
+            {latestHost?.status === 'running' && <MonitorStatus withIcon receiving={Boolean(latestHost.progress?.trim())} state={callState(latestHost)} label={callLabel(latestHost)} />}
           </div>
           <div className="monitor-objective">
             <p className="monitor-muted">会议议题</p><h4 title={room.agenda}>{room.agenda}</h4>

@@ -105,7 +105,7 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onTime
               {slots.length > 0 && <span className="monitor-agent-slots" title={'模型槽位：' + slots.join(' / ')}>{slots.join(' / ')}</span>}
               {agent.reasoning ? <ReasoningBadge value={agent.reasoning} /> : model && <span>思考 未记录</span>}
             </span>
-            <MonitorStatus face state={state} label={agent.stageLabel} />
+            <MonitorStatus withIcon state={state} label={agent.stageLabel} />
             <ScrollText className="monitor-agent-open" aria-hidden="true" />
           </button>
           {(focus || onTimeline && agent.calls.length > 0) && <div className="monitor-agent-activity">
