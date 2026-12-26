@@ -25,7 +25,7 @@ export function CustomerPlan({visual:v,title,markdown,round,unresolved}:Props) {
     <header className="brief-cover">
       <div className="brief-kicker"><span className="brief-kicker-rule" aria-hidden="true"/>客户阅读版<span className="brief-dot" aria-hidden="true">·</span>第 {round} 轮会议</div>
       <h1>{title}</h1><p className="brief-deck">{v.overview}</p>
-      {(unresolved||pending>0)&&<p className="brief-open">{unresolved?'仅执行已满足前置条件的任务。':'其余事项见会议记录。'}{pending>0&&<span> {pending} 项条件见会议复核与执行规格。</span>}</p>}
+      {(unresolved||pending>0)&&<p className="brief-open">{unresolved?'仅执行已满足前置条件的任务。':'其余事项见会议记录。'}{pending>0&&<span> {pending} 项条件见会议复核记录。</span>}</p>}
       {limits.length>0&&<div className="brief-limits"><strong>交付有限制</strong><ul>{limits.map((s,i)=><li key={i}>{s}</li>)}</ul></div>}
       {notice.length>0&&<div className="brief-notices">{notice.map((n,i)=><p key={i}>{n}</p>)}</div>}
       {v.terms?.length ? <details className="brief-terms"><summary>文中用到的词：{v.terms.map(t=>t.abbr).join('、')}</summary>
@@ -47,7 +47,7 @@ export function CustomerPlan({visual:v,title,markdown,round,unresolved}:Props) {
       <SectionTitle kind="scope">执行范围</SectionTitle>
       <DecisionTable rows={decisions.slice(0,8)} caption="首期功能与边界"/>
       {decisions.length>8&&<details className="brief-more"><summary>再看 {decisions.length-8} 项安排</summary><DecisionTable rows={decisions.slice(8)} caption="其余事项"/></details>}
-      {Boolean(v.moreDecisions)&&<p className="brief-note">另有 {v.moreDecisions} 项未列在图表中，请查看执行规格。</p>}
+      {Boolean(v.moreDecisions)&&<p className="brief-note">另有 {v.moreDecisions} 项未列在图表中，请查看任务与决策记录。</p>}
     </section>}
     {v.deliverables?.length ? <section className="brief-section">
       <SectionTitle kind="output">你会拿到什么</SectionTitle>

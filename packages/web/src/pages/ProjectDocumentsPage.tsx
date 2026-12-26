@@ -52,22 +52,22 @@ function MeetingDocument({id,fromReview}:{id:string;fromReview:boolean}){
     return room?.id===id ? {room,hash:await documentReportHash(room.report)} : null;
   });
   const room=data?.room;
-  const [technical,setTechnical]=useState(false);
   if(loading)return <Notice tone="loading">正在读取计划书…</Notice>;
   if(!room||room.id!==id||!room.reportOutcome||!room.report?.trim())return <Notice tone="warning">没有找到这份已交付的计划书。<Retry onClick={reload}/><Back to="/documents">返回列表</Back></Notice>;
-  const brief=matchingHumanBrief(room,data?.hash),pin=meetingRunPin(room,data?.hash),reading=Boolean(brief&&!technical);
+  const brief=matchingHumanBrief(room,data?.hash),pin=meetingRunPin(room,data?.hash),reading=Boolean(brief);
   const link='/meetings/'+encodeURIComponent(room.id)+(fromReview?'?tab=review':'?tab=discussion');
   const visual=reading && !(brief?.mode==='derived'&&brief.visual?.origin==='chair') ? checkedReadingVisual(brief?.visual) : undefined;
   const action=pin?{to:documentRunLink(pin),label:pin.mode==='confirmed'?'用此规格运行':'用此规格试运行',
     hint:pin.mode==='confirmed'?'打开新建运行，核对规格、目录和授权后再确认。':'仍有待确认条件。只打开试运行配置，不派发任务。'}:
     {label:'用此规格运行',hint:room.reportStale?'规格已变更，请回会议重新交付。':room.needsAdjudication?'待裁决，请先回会议确认。':'尚未开放运行，请先核对会议交付。'};
-  const description=reading?(brief!.mode==='chair'?'主持人根据本轮会议回执整理':'根据已交付的会议规格整理，不是新的主持人发言')+(brief!.fileState==='embedded'?' · 单独文件未写入，可下载当前版本':''):
-    brief?'原始执行规格，用于任务拆解与验收。':room.focused?.phase==='delivered'&&!room.focused.plan?'本轮未形成有效计划；以下是评审记录，不能用于正式运行。':'历史交付原文，未附单独的主持人阅读版。';
-  return <div className="docs-focused-report"><PlanReader text={reading?brief!.markdown:publishedMeetingReport(room.report)} filename={reading?'project-plan.md':'execution-spec.md'}
+  const description=brief?.fileState==='embedded'?'可下载当前版本':!room.focused?.plan && room.focused?.phase==='delivered'?'本轮未形成有效计划；以下是评审记录，不能用于正式运行。':!brief?'历史交付原文':undefined;
+  const original=publishedMeetingReport(room.report);
+  const tasks=!room.reportStale && room.focused?.phase==='delivered' && (!brief || room.focused.number===brief.round)
+    ? room.focused.plan?.tasks : undefined;
+  return <div className="docs-focused-report"><PlanReader text={brief?.markdown||original} original={original} tasks={tasks} filename="project-plan.md"
     title={room.title} stale={room.reportStale} unresolved={room.reportOutcome==='unresolved'} description={description} backLink={{to:'/documents',label:'返回计划书列表'}}
     runAction={action} readingKey={data?.hash&&!room.reportStale?JSON.stringify([room.id,room.revision,room.focused?.number,data.hash,reading?'reader':'spec']):undefined} customerView={visual&&brief?{visual,round:brief.round}:undefined} relatedLink={{to:link,label:fromReview?'返回复核与裁决':'返回会议协作',prominent:true}}
-    editionBar={<>{brief&&<div role="group" aria-label="计划书版本"><button type="button" aria-pressed={reading} onClick={()=>setTechnical(false)}>用户计划书</button>
-      <button type="button" aria-pressed={!reading} onClick={()=>setTechnical(true)}>执行规格</button></div>}<PlanSupportingRecords room={room}/></>}/></div>;
+    editionBar={<PlanSupportingRecords room={room}/>}/></div>;
 }
 function Plans() {
   const {data,loading,reload}=useLiveSnapshot(()=>fetchMeetings(AbortSignal.timeout(8000)));

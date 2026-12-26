@@ -19,12 +19,25 @@ function monitorModel(raw?: string) {
   return raw;
 }
 
-export function MonitorAgents({ agents, coordinationCalls, selected, now, onTimeline, onOpen, onTask, onCall }: {
-  agents: MonitorAgent[]; coordinationCalls: AgentInterval[]; selected?: string; now?: number;
+type Usage = import('../../types/operations').TokenUsageView;
+export function cardUsage(calls: AgentInterval[], rows: Map<string, Usage['rows'][number]>) {
+  const ids = new Set(calls.map(c=>c.id));
+  const reported = [...ids].flatMap(id=>{
+    const count=rows.get(id)?.tokens?.total;
+    return count===undefined ? [] : [count];
+  });
+  if(!reported.length) return 'Token 未上报';
+  return reported.reduce((n,x)=>n+x,0).toLocaleString('en-US')+' Token'+
+    (reported.length<ids.size ? ' · 部分上报' : '');
+}
+
+export function MonitorAgents({ usage, agents, coordinationCalls, selected, now, onTimeline, onOpen, onTask, onCall }: {
+  usage?: Usage; agents: MonitorAgent[]; coordinationCalls: AgentInterval[]; selected?: string; now?: number;
   onTimeline?: (id: string) => void;
   onOpen: (agent: MonitorAgent) => void; onTask: (task: MonitorTask) => void; onCall: (call: AgentInterval) => void;
 }) {
   const sync = useTaskChain();
+  const usageRows = new Map(usage?.rows.map(row=>[row.id,row] as const));
   const scope = useId();
   const [local, setLocal] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const overrides = sync?.overrides ?? local;
@@ -104,6 +117,7 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onTime
                 title={client}>{client}</span>
               {slots.length > 0 && <span className="monitor-agent-slots" title={'模型槽位：' + slots.join(' / ')}>{slots.join(' / ')}</span>}
               {agent.reasoning ? <ReasoningBadge value={agent.reasoning} /> : model && <span>思考 未记录</span>}
+              {agent.calls.length>0 && <small className="monitor-card-usage">{cardUsage(agent.calls,usageRows)}</small>}
             </span>
             <MonitorStatus withIcon state={state} label={agent.stageLabel} />
             <ScrollText className="monitor-agent-open" aria-hidden="true" />

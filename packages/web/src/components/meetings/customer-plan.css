@@ -57,3 +57,13 @@
 .brief-copy[open]>.markdown-body{margin-top:12px;color:var(--brief-ink)}
 @container(max-width:560px){.brief-sequence{grid-auto-flow:row;grid-auto-columns:auto;gap:12px}.brief-sequence li{display:grid;grid-template-columns:27px minmax(0,1fr);gap:10px;align-items:start}.brief-number{height:25px;width:25px;margin:0;font-size:11px}.brief-sequence>li:not(:last-child):before{left:12px;top:28px;bottom:-9px;right:auto;border:0;border-left:1.5px solid #76a193}.brief-sequence>li:not(:last-child):after{width:4px;height:4px;left:10.5px;top:auto;bottom:-9px;transform:rotate(135deg)}.brief-table{font-size:12px}.brief-table th,.brief-table td{padding:6px}.brief-table th:first-child{width:5.6em}.brief-figure{padding:8px 10px 10px}.brief-heading{font-size:16px}.brief-cover{padding-bottom:12px}.brief-section{margin-top:16px}}
 @media print{.brief-document{max-width:none;font-size:11pt;color:#172d31}.brief-cover,.brief-figure,.brief-example,.brief-stages>div,.brief-table tr{break-inside:avoid}.brief-cover h1,.brief-heading{break-after:avoid}.brief-copy{display:none}.brief-source{margin-top:12px}.brief-number,.brief-tag{print-color-adjust:exact;-webkit-print-color-adjust:exact}.brief-sequence{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}.brief-table thead{display:table-header-group}}
+
+.brief-document .brief-scenarios{grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr))}
+.brief-document .brief-scenarios strong{font-weight:500;line-height:1.75}
+.brief-document .brief-deck{font-size:16px;line-height:1.8}
+.plan-roadmap{margin:24px auto;max-width:980px;overflow-wrap:anywhere}
+.plan-roadmap>ol{border-left:2px solid #b9d8d3;list-style:none;padding-left:18px}
+.plan-roadmap>ol>li{position:relative;padding:9px 0;border-bottom:1px solid var(--color-line)}
+.plan-roadmap>ol>li:before{content:'';position:absolute;left:-24px;top:16px;background:#23776b;border-radius:50%;width:10px;height:10px}
+.plan-roadmap summary{cursor:pointer;font-size:14px}
+.plan-roadmap small{display:block;color:var(--color-muted);margin:4px 0 0 16px}

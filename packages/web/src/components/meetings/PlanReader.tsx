@@ -12,10 +12,10 @@ import { CustomerPlan } from './CustomerPlan';
 import './plan-reader.css';
 
 type NavLink = { to:string; label:string; prominent?:boolean };
-type Props = {text:string; download?:string; title?:string; filename?:string; stale?:boolean; unresolved?:boolean;
+type Props = {text:string;original?:string; tasks?:import('../../types/operations').MeetingTask[]; download?:string; title?:string; filename?:string; stale?:boolean; unresolved?:boolean;
   onDelivery?:()=>void; focusLink?:string; plain?:boolean; backLink?:NavLink; relatedLink?:NavLink;
   editionBar?:ReactNode; description?:string; customerView?:{visual:MeetingReadingVisual;round:number};readingKey?:string; runAction?:{to?:string;label:string;hint:string}};
-export function PlanReader({text,download,title='项目计划书',filename='solution.md',stale,unresolved,onDelivery,focusLink,plain,backLink,relatedLink,editionBar,description,customerView,readingKey,runAction}:Props) {
+export function PlanReader({text,original,tasks,download,title='项目计划书',filename='solution.md',stale,unresolved,onDelivery,focusLink,plain,backLink,relatedLink,editionBar,description,customerView,readingKey,runAction}:Props) {
   const body=useRef<HTMLElement>(null), toc=useRef<HTMLElement>(null), frame=useRef<HTMLElement>(null),tocToggle=useRef<HTMLButtonElement>(null);
   const restoring=useRef<ReturnType<typeof takeReaderPosition>>(undefined);
   const [sections,setSections]=useState<HTMLElement[]>([]),[active,setActive]=useState(0);
@@ -105,7 +105,7 @@ export function PlanReader({text,download,title='项目计划书',filename='solu
           onClick={()=>{setShowToc(!showOutline);if(!showOutline&&narrow)requestAnimationFrame(()=>toc.current?.querySelector<HTMLButtonElement>('.outline-link[aria-current],.outline-link')?.focus());}}><ListTree size={15} aria-hidden="true"/>目录</Button>}
         <Button size="sm" variant="ghost" aria-pressed={source} onClick={()=>setSource(!source)}><Code2 size={14} aria-hidden="true"/>{source?'返回阅读':'源文'}</Button>
         {download?<a className={buttonStyles({size:'sm',variant:'ghost'})} href={download} download={filename}><Download size={14} aria-hidden="true"/>原文件</a>
-          :<Button size="sm" variant="ghost" onClick={()=>saveDocumentBlob(new Blob([text],{type:'text/markdown;charset=utf-8'}),filename)}><Download size={14} aria-hidden="true"/>原文件</Button>}
+          :<Button size="sm" variant="ghost" onClick={()=>saveDocumentBlob(new Blob([original??text],{type:'text/markdown;charset=utf-8'}),original?'execution-spec.md':filename)}><Download size={14} aria-hidden="true"/>原文件</Button>}
         {!source&&<Button size="sm" variant="ghost" onClick={()=>{const page=body.current?.firstElementChild;if(page)saveDocumentBlob(readingEdition(page,title,[description,status].filter(Boolean).join(' · ')),fileBase+'-reader.html');}}><BookOpenText size={14} aria-hidden="true"/>下载阅读版</Button>}
         {focusLink&&<Link className={buttonStyles({size:'sm',variant:'ghost'})} to={focusLink}>专注阅读<ChevronRight size={14}/></Link>}
         {relatedLink&&<Link to={relatedLink.to} className={buttonStyles({size:'sm',variant:relatedLink.prominent?'secondary':'ghost'})} data-related-meeting={relatedLink.prominent||undefined} onClick={e=>{
@@ -120,7 +120,18 @@ export function PlanReader({text,download,title='项目计划书',filename='solu
     {(editionBar||description||runAction)&&<div className="reader-editions">{editionBar}<span>{description}</span>
       {runAction&&<span id={runHintId} className={runAction.to?'sr-only':'reader-hint'}>{runAction.hint}</span>}</div>}
     <div className="plan-layout">
-      <article ref={body} tabIndex={0} aria-label="文档正文">{source||plain?<div className="plan-plain"><pre>{text}</pre></div>:customerView?<CustomerPlan visual={customerView.visual} round={customerView.round} markdown={text} title={title} unresolved={unresolved}/>:<MarkdownText text={formatted}/>}</article>
+      <article ref={body} tabIndex={0} aria-label="文档正文">{source||plain?<div className="plan-plain"><pre>{original??text}</pre></div>:<div>{customerView?<CustomerPlan visual={customerView.visual} round={customerView.round} markdown={text} title={title} unresolved={unresolved}/>:<MarkdownText text={formatted}/>}
+        {tasks?.length ? <section className="plan-roadmap"><h2>执行路径与验收</h2>
+          <ol>{tasks.map(t=><li key={t.id}><details>
+            <summary><strong>{t.id} · {t.title}</strong> · {t.owner} · {t.state==='conditional'?'有前置条件':'可安排'}
+              <small>{t.stage} · {t.dependsOn.length?'依赖 '+t.dependsOn.join('、'):'无前置任务'}</small>
+            </summary>
+            <p>{t.objective}</p>
+            <ol>{t.steps.map((step,i)=><li key={i}>{step}</li>)}</ol>
+            <p>交付物 · {t.artifacts.join('、')}</p>
+            {t.acceptance.map((a,i)=><p key={i}>验收 · {a.procedure} → {a.expected}</p>)}
+          </details></li>)}</ol>
+        </section>:null}</div>}</article>
       {!source&&showOutline&&sections.length>0&&<aside id={tocId} aria-label="目录栏" onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();setShowToc(false);tocToggle.current?.focus();}}}>
         <div className="outline-heading"><ListTree size={15} aria-hidden="true"/>章节目录</div>
         <nav ref={toc} aria-label="文档章节目录"><ol>{tree.roots.map(row)}</ol></nav>

@@ -1,6 +1,6 @@
 import {
   Background, BackgroundVariant, BaseEdge, MarkerType, MiniMap, ReactFlow, ReactFlowProvider,
-  getNodesBounds, getSmoothStepPath, getViewportForBounds, useReactFlow, useStore, type Edge, type EdgeProps, type EdgeTypes, type NodeTypes,
+  getNodesBounds, getBezierPath, getSmoothStepPath, getViewportForBounds, useReactFlow, useStore, type Edge, type EdgeProps, type EdgeTypes, type NodeTypes,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import './workflow-motion.css';
@@ -29,11 +29,13 @@ function ZoomReadout({ reset }: { reset: () => void }) {
   const percent = useStore(zoomPercent);
   return <button type="button" onClick={reset} className="workflow-scale" aria-label="画布缩放比例" aria-description={`${percent}%，点击恢复原始大小`} title="恢复 100% 阅读大小">{percent}%</button>;
 }
-type DependencyEdge = Edge<{ state: DependencyState; ink: string; related: boolean; dim: boolean; rail?: SharedRail; detour?: { x:number; top:number; bottom:number } }, 'dependency'>;
+type DependencyEdge = Edge<{ state: DependencyState; ink: string; related: boolean; dim: boolean; moved: boolean; shortcut: boolean; rail?: SharedRail; detour?: { x:number; top:number; bottom:number } }, 'dependency'>;
 
 function WorkflowDependency({ id, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, data, markerEnd }: EdgeProps<DependencyEdge>) {
   const clipId = useId();
-  const path = data?.detour !== undefined && targetY - sourceY > 54
+  const path = data?.moved
+    ? getBezierPath({sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, curvature: .38})[0]
+    : data?.detour !== undefined && targetY - sourceY > 54
     ? bypassDependencyPath(sourceX, sourceY, targetX, targetY, data.detour)
     : ((data?.related && sourcePosition === 'bottom' && targetPosition === 'top'
         ? focusedDependencyPath(sourceX, sourceY, targetX, targetY) : undefined)
@@ -54,7 +56,7 @@ function WorkflowDependency({ id, sourceX, sourceY, sourcePosition, targetX, tar
   const laneX = data?.detour?.x ?? sourceX;
   const left = Math.min(sourceX, targetX, laneX) - 4;
   const right = Math.max(sourceX, targetX, laneX) + 4;
-  return <g className="workflow-dependency" style={ink} data-state={data?.state} data-related={data?.related} data-dim={data?.dim} data-route={data?.detour !== undefined ? 'bypass' : 'adjacent'}>
+  return <g className="workflow-dependency" style={ink} data-shortcut={data?.shortcut} data-state={data?.state} data-related={data?.related} data-dim={data?.dim} data-route={data?.detour !== undefined ? 'bypass' : 'adjacent'}>
     {crossing && <>
       <clipPath id={clipId}>
         <rect x={left} y={crossing.top} width={right - left} height={crossing.bottom - crossing.top} />
@@ -99,6 +101,7 @@ function Graph({ run, onInspectNode, onDiscuss, onSequence, pauseMotion, onToggl
   const [expanded, setExpanded] = useState<string | null>(null);
   const [compact, setCompact] = useState(run.nodes.length > 18);
   const [fullscreen, setFullscreen] = useState(false);
+  const [moved, setMoved] = useState(new Map<string,{x:number;y:number}>());
   const [allLinks, setAllLinks] = useState(false);
   const [onlyRelated, setOnlyRelated] = useState(false);
   const viewport = useRef<HTMLDivElement>(null);
@@ -195,20 +198,20 @@ function Graph({ run, onInspectNode, onDiscuss, onSequence, pauseMotion, onToggl
     return shortcutIds(ids,pairs.map(([source,target])=>({ source,target,id:JSON.stringify([source,target]) })));
   }, [shape]);
   const drawable = useMemo(() => allLinks ? edges : edges.filter(e =>
-    selected === e.source || selected === e.target || !shortcuts.has(JSON.stringify([e.source,e.target]))
+    !shortcuts.has(JSON.stringify([e.source,e.target]))
   ), [allLinks,edges,selected,shortcuts]);
   const layout = useMemo(() => layoutTopology(shape, {
       nodeWidth: width, nodeHeight: compactHeight, horizontalGap: 36, verticalGap: rankGap,
       heightByNode: expanded ? new Map([[expanded, EXPANDED_HEIGHT]]) : undefined,
   }), [shape, width, compactHeight, expanded]);
-  const positions = useMemo(()=>new Map([...layout].map(([id,pos])=>[id,byId.get(id)?.position??pos])),[layout,byId]);
+  const positions = useMemo(()=>new Map([...layout].map(([id,pos])=>[id,moved.get(id)??byId.get(id)?.position??pos])),[layout,byId,moved]);
   const flowNodes = useMemo<WorkflowFlowNode[]>(() => {
     return nodes.map((node) => ({
       id: node.id, type: 'workflow', position: positions.get(node.id) ?? { x: 0, y: 0 },
       width, height: expanded === node.id ? EXPANDED_HEIGHT : compactHeight,
       data: { node, grants: run.modelGrants, compact, expanded: expanded === node.id, onToggle: toggle, onInspect: onInspectNode },
       selected: node.id === selected,
-      draggable: false,
+      draggable: true,
       ariaLabel: node.title + ' · ' + nodeStatusMeta[displayNodeStatus(node)].label,
     }));
   }, [nodes, run.modelGrants, positions, width, compactHeight, expanded, compact, selected, toggle, onInspectNode]);
@@ -281,14 +284,16 @@ function Graph({ run, onInspectNode, onDiscuss, onSequence, pauseMotion, onToggl
     const state = dependencyState(source && displayNodeStatus(source), target && displayNodeStatus(target));
     const ink = related ? selectionInk : allLinks || state === 'running' ? edgeMeta[state].color : structureInk;
     return {
-      ...edge, type: 'dependency', data: { state, ink, related, detour: outerRoutes.get(edge.id), dim: Boolean(focusId && !related && state !== 'running' && !onlyRelated) },
+      ...edge, type: 'dependency', data: { state, ink, related, shortcut: shortcuts.has(JSON.stringify([edge.source,edge.target])),
+        moved: moved.has(edge.source) || moved.has(edge.target),
+        detour: moved.has(edge.source) || moved.has(edge.target) ? undefined : outerRoutes.get(edge.id), dim: Boolean(focusId && !related && state !== 'running' && !onlyRelated) },
       markerEnd: { type: MarkerType.Arrow, color: ink, width: 10, height: 10, markerUnits: 'userSpaceOnUse', strokeWidth: 1.45 },
       ariaLabel: (source?.title ?? edge.source) + ' → ' + (target?.title ?? edge.target) + '：' + edgeMeta[state].label,
       zIndex: related ? 2 : state === 'running' ? 1 : 0, selectable: false,
     };
     });
     // A virtualised off-screen edge cannot own a rail shared by visible siblings.
-    if (run.nodes.length > 80) return logical;
+    if (moved.size || allLinks || run.nodes.length > 80) return logical;
     const focused = focusId
       ? focusedRails(logical.map(e => ({id:e.id, source:e.source, target:e.target, detour:e.data?.detour})), focusId, positions)
       : undefined;
@@ -299,7 +304,7 @@ function Graph({ run, onInspectNode, onDiscuss, onSequence, pauseMotion, onToggl
     const rails = sharedDependencyRails(context.map(e=>({id:e.id, source:e.source, target:e.target, state:e.data!.state})),positions,!allLinks);
     focused?.forEach((rail, id) => rails.set(id, rail));
     return logical.map(e=> e.data?.detour === undefined && rails.has(e.id) ? {...e, data:{...e.data!, rail:rails.get(e.id)}} : e);
-  }, [drawable, byId, selected, onlyRelated, positions, active?.id, outerRoutes, allLinks, run.nodes.length]);
+  }, [drawable, byId, selected, onlyRelated, positions, active?.id, outerRoutes, allLinks, run.nodes.length, moved, shortcuts]);
   const visibleStates = useMemo(() => new Set(flowEdges.map(e => e.data!.state)), [flowEdges]);
 
   return <section className={cn('workflow-canvas rounded-2xl border border-line bg-surface relative flex h-full min-h-0 w-full flex-col overflow-hidden', fullscreen && 'fixed inset-0 z-40')} data-fullscreen={fullscreen}
@@ -329,8 +334,9 @@ function Graph({ run, onInspectNode, onDiscuss, onSequence, pauseMotion, onToggl
       <div className="workflow-line-switch" role="group" aria-label="依赖线显示方式">
         <button type="button" aria-label="返回流程顺序" onClick={onSequence}>任务顺序</button>
         <button type="button" aria-pressed={!allLinks} aria-label="显示结构连线" onClick={() => setAllLinks(false)}
-          title="串行直连、并行任务同层；选择节点查看直接依赖">流程图</button>
-        <button type="button" aria-pressed={allLinks} aria-label="显示全部依赖" onClick={() => setAllLinks(true)}>全部依赖</button>
+          title="显示主流程，隐藏可经其他节点到达的依赖">实线流程</button>
+        <button type="button" aria-pressed={allLinks} aria-label="显示全部依赖" onClick={() => setAllLinks(true)} title="叠加跨级依赖虚线">全部依赖 · 虚线</button>
+        {moved.size > 0 && <button type="button" onClick={()=>{setMoved(new Map());fitAfterChange();}}>恢复布局</button>}
       </div>
       <span
         className="workflow-link-count"
@@ -371,7 +377,14 @@ function Graph({ run, onInspectNode, onDiscuss, onSequence, pauseMotion, onToggl
         onPaneClick={() => { setSelected(null); setExpanded(null); setOnlyRelated(false); }}
         onMoveStart={(event) => { if (event) manualView.current = true; }}
         onInit={() => fit()} minZoom={graphZoom.minimum} maxZoom={graphZoom.maximum}
-        nodesDraggable={false} nodesConnectable={false} elementsSelectable
+        onNodesChange={changes=>{
+          const updates = changes.flatMap(change=>change.type==='position' && change.position
+            ? [[change.id,change.position] as const] : []);
+          if (!updates.length) return;
+          manualView.current = true;
+          setMoved(previous=>new Map([...previous,...updates]));
+        }}
+        nodeDragThreshold={4} nodesDraggable nodesConnectable={false} elementsSelectable
         proOptions={flowOptions}
         onlyRenderVisibleElements={run.nodes.length > 80}
       >

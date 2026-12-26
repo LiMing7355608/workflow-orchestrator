@@ -25,7 +25,7 @@ const summary={id,title,round:2,updatedAt:'2026-12-20T08:30:00Z',status:'complet
 const room={...summary,agenda:'线下借阅服务',workspaceRoot:'D:/demo/library',mode:'manual',host:{agentId:'codex',model:'test'},roles:[{id:'a',name:'产品',agentId:'codex',model:'test',perspective:'产品'}],revision:1,turns:[],messages:[],report};
 // One source of truth for the technical plan and its user-facing edition. No writes reach a model.
 room.runHandoff='trial';
-room.focused={number:2,revision:1,phase:'delivered',reviewers:[],reviews:[],checks:[],investigations:[],evidence:[],issues:[],warnings:[],openIssueIds:[],outcome:'unresolved',plan:{summary:'办理柜台借还',tasks:[]}};
+room.focused={number:2,revision:1,phase:'delivered',reviewers:[],reviews:[],checks:[],investigations:[],evidence:[],issues:[],warnings:[],openIssueIds:[],outcome:'unresolved',plan:{summary:'办理柜台借还',tasks:[{id:'T1',title:'登记借阅',stage:'首期',owner:'前端',objective:'保存借阅记录',steps:['扫描借阅证'],dependsOn:[],artifacts:['借阅单'],acceptance:[{procedure:'查询',expected:'展示借阅单'}],state:'ready',issueIds:[]}]}};
 room.humanBrief={version:1,meetingId:id,revision:1,round:2,mode:'chair',reportSha256:'a'.repeat(64),markdown:report};
 const technical=report+'\n\n## 执行附录\n\n技术规格快照 v2。';
 room.report=technical;room.humanBrief.reportSha256=createHash('sha256').update(technical+'\n').digest('hex');
@@ -100,9 +100,11 @@ try{
   await go('/meetings/'+id+'?tab=plan');await wait('location.pathname==="/documents" && !!document.querySelector(".plan-layout article h1")');
   await shot('reader');await mt('reader');assert.equal(metrics.reader.overflow,0);assert(metrics.reader.reader>500);
   assert(metrics['reader-1920'].bodyWidth>850);assert(metrics['reader-1280'].bodyWidth>650);
-  await wait('document.querySelector(".reader-editions [aria-pressed=true]")?.textContent==="用户计划书"');
-  await ev(button('执行规格')+'.click()');await wait('document.querySelector(".plan-layout article")?.textContent.includes("技术规格快照 v2")');
-  await ev(button('用户计划书')+'.click()');await wait('!!document.querySelector(".plan-layout nav .outline-link") && !document.querySelector(".plan-layout article").textContent.includes("技术规格快照 v2")');
+  await wait('!!document.querySelector(".plan-roadmap summary") && !document.querySelector("[aria-label=计划书版本]")');
+  await ev('document.querySelector(".plan-roadmap summary").click()');
+  assert(await ev('document.querySelector(".plan-roadmap").innerText.includes("展示借阅单")'));
+
+await wait('!!document.querySelector(".plan-layout nav .outline-link") && !document.querySelector(".plan-layout article").textContent.includes("技术规格快照 v2")');
   await cdp('Emulation.setDeviceMetricsOverride',{width:1280,height:520,deviceScaleFactor:1,mobile:false});
   const sectionSelector='.outline-toggle[aria-label^="展开：4."]';await click(sectionSelector);
   const dest='[...document.querySelectorAll(".outline-link")].find(b=>b.textContent==="待决事项")';
@@ -151,13 +153,14 @@ try{
    real=await startDocumentFixture(dist); const {origin:actual,id:meeting,sha,techMarker,chairGoal}=real;
    await cdp('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
    await cdp('Page.navigate',{url:actual+'/documents?meeting='+meeting});await wait('document.querySelector(".plan-layout article")?.textContent.includes('+JSON.stringify(chairGoal)+')');
-   assert(!await ev('document.querySelector(".plan-layout article").textContent.includes('+JSON.stringify(techMarker)+')'));await shot('actual-server-reader');
-   await ev(button('执行规格')+'.click()');await wait('document.querySelector(".plan-layout article")?.textContent.includes('+JSON.stringify(techMarker)+')');
+   assert(await ev('document.querySelector(".plan-roadmap details").textContent.includes('+JSON.stringify(techMarker)+')'));
+   assert(!await ev('document.querySelector(".plan-layout article").innerText.includes('+JSON.stringify(techMarker)+')'));await shot('actual-server-reader');
+   await ev(button('源文')+'.click()');await wait('document.querySelector(".plan-layout article")?.textContent.includes('+JSON.stringify(techMarker)+')');
    await ev(button('原文件')+'.click()'); const exported=await until(()=>readFile(join(downloads,'execution-spec.md')),'pinned original download');assert.equal(createHash('sha256').update(exported).digest('hex'),sha);
    const href=await ev(getRunLink+'.getAttribute("href")');assert.equal(new URL(href,actual).searchParams.get('docHash'),sha);assert.equal(new URL(href,actual).searchParams.get('meeting'),meeting);
    await ev(getRunLink+'.click()');await wait('document.querySelector("[aria-label=已带入的会议规格]")?.textContent.includes('+JSON.stringify(techMarker)+')');assert(!await ev('document.querySelector("[aria-label=已带入的会议规格]").textContent.includes('+JSON.stringify(chairGoal)+')'));
    assert(await ev('[...document.querySelectorAll("button")].some(b=>b.textContent.includes("确认规格并开始拆解")&&b.disabled)'));assert.deepEqual(real.runIds(),real.initialRuns);assert.equal(real.calls.length,real.initialCalls);assert.deepEqual(real.requests,[]);
-   metrics.realServer={renderedChair:true,technicalOnlyOnIntake:true,correctDigest:true,staleHash:409,modeMismatch:409,newRuns:real.runIds().length-real.initialRuns.length,browserWrites:real.requests.length,transport:real.calls};
+   metrics.realServer={renderedChair:true,technicalStepsInDetails:true,correctDigest:true,staleHash:409,modeMismatch:409,newRuns:real.runIds().length-real.initialRuns.length,browserWrites:real.requests.length,transport:real.calls};
    await cdp('Page.navigate',{url:'about:blank'});
   }
   assert(!calls.some(s=>s.includes('private.env')||s.includes('src%2Fapp.ts')));assert.deepEqual(writes,[]);

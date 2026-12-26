@@ -12,7 +12,7 @@ import { MonitorConnections } from './MonitorConnections';
 import { MonitorCoordinator } from './MonitorCoordinator';
 import { MonitorDeliveries } from './MonitorDeliveries';
 import { TokenUsageDetails } from './TokenUsageDetails';
-import { MonitorMetrics } from './MonitorMetrics';
+
 import { MonitorTimeline } from './MonitorTimeline';
 import { buildAgents, buildTasks, callState, monitorCalls, summarizeMonitorFlow, type MonitorAgent, type MonitorTask } from './monitor-data';
 import './monitor.css';
@@ -31,7 +31,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
 }) {
   // RunMonitor is keyed by run id. Coalesce event bursts: a slow read must
   // complete even if the next SSE invalidation arrives before its response.
-  const { data, reload, refresh, loading } = useLiveSnapshot(() => fetchAgentActivity(run.id, false, true));
+  const { data, reload, refresh, loading } = useLiveSnapshot(() => fetchAgentActivity(run.id));
   const { data: board, refresh: refreshBoard, loading: boardLoading } = useLiveSnapshot(() => fetchBlackboard(run.id));
   useLiveRefresh(true, refresh, { runId: run.id, refreshIntervalMs: 150,
     accepts: ({ raw }) => !raw?.type || (raw.type === 'agent.activity' || raw.type === 'agent.usage') });
@@ -43,7 +43,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
   const [selected, setSelected] = useState<string>();
   const [focused, setFocused] = useState<string>();
   const [timelineAgent, setTimelineAgent] = useState<string>();
-  const timeline = useRef<HTMLDivElement>(null);
+  const timeline = useRef<HTMLDetailsElement>(null);
   const topology = useRef<HTMLDivElement>(null);
   const waiting = useMemo(() => data?.pool?.waiting.filter(t => t.runId === run.id) ?? [], [data?.pool, run.id]);
   const calls = useMemo(() => monitorCalls(run.id, data?.intervals ?? noCalls, waiting, run.nodes),
@@ -121,8 +121,8 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
         {!board && !boardLoading && <button type="button" data-monitor-retry="board" onClick={refreshBoard}>重读交付记录</button>}
       </div>}
     </header>
-    <MonitorMetrics calls={started} events={run.events} available={Boolean(data)} usage={data?.tokenUsage} />
-    <TokenUsageDetails key={run.id} runId={run.id} usage={data?.tokenUsage} nodes={run.nodes} onNode={onNode} reload={reload} loading={loading} />
+
+
     {blocked && <button type="button" className="monitor-phase-gate" onClick={() => onNode(blocked.id)}>
       <span className="monitor-phase-gate-mark" aria-hidden="true" />
       <span><strong>{blocked.title}</strong> · {blockedReason}{blockedDependants > 0 ? ' · ' + blockedDependants + ' 个直接下游等待' : ''}</span>
@@ -135,18 +135,19 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
 
       </div>
     </div>
-    <MonitorDeliveries key={run.id} run={run} board={board} boardLoading={boardLoading} onNode={onNode} onEvents={onEvents} renderTopology={(delivery, openDelivery) => <div ref={topology} className="monitor-topology monitor-topology-quiet"
+    <MonitorDeliveries key={run.id} run={run} board={board} boardLoading={boardLoading} onNode={onNode} onEvents={onEvents} renderTopology={(delivery, openDelivery) => <div ref={topology} className="monitor-topology"
       onPointerOver={(event) => setFocused((event.target as Element).closest<HTMLElement>('[data-flow-row]')?.dataset.flowRow)}
       onPointerLeave={() => setFocused(undefined)}
       onFocusCapture={(event) => setFocused(event.target.closest<HTMLElement>('[data-flow-row]')?.dataset.flowRow)}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined);
       }}>
-      <MonitorConnections topology={topology} selected={selected} focused={focused} quiet />
+      <MonitorConnections topology={topology} selected={selected} focused={focused} />
       <TaskChainSync root={topology} tasks={tasks} agents={agents} coordinationCalls={coordinationCalls} key={run.id}>
-      <MonitorAgents agents={agents} coordinationCalls={coordinationCalls} selected={selected}
+      <MonitorAgents usage={data?.tokenUsage} agents={agents} coordinationCalls={coordinationCalls} selected={selected}
         onTimeline={(id) => {
           setTimelineAgent(id); setSelected(id);
+          if (timeline.current) timeline.current.open = true;
           timeline.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
           timeline.current?.focus({ preventScroll: true });
         }} onOpen={openAgent} onTask={openTask} onCall={openCall} />
@@ -155,9 +156,11 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
       </TaskChainSync>
       {delivery}
     </div>} />
-    <div ref={timeline} tabIndex={-1} aria-label="成员调用追踪">
+    <details className="monitor-history" ref={timeline} tabIndex={-1} aria-label="成员调用追踪">
+      <summary>调用时间轴 · {started.length} 次调用</summary>
       <MonitorTimeline live={live} availability={data ? 'ready' : loading ? 'loading' : 'unavailable'} agents={agents} nodes={run.nodes} clockRunning={clockRunning} picked={picked?.id} focusAgent={timelineAgent}
         onFocusAgent={(id) => { setTimelineAgent(id); setSelected(id); }} onCall={openCall} onNode={onNode} />
-    </div>
+      <TokenUsageDetails key={run.id} runId={run.id} usage={data?.tokenUsage} nodes={run.nodes} onNode={onNode} reload={reload} loading={loading} />
+    </details>
   </div>;
 }

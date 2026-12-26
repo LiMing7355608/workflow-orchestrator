@@ -366,14 +366,14 @@
 .monitor-connection[data-state='waiting'] .monitor-link-base { stroke-dasharray: 2 5; }
 .monitor-connection[data-state='running'] .monitor-link-base { opacity: .88; }
 .monitor-link-tracer {
-  stroke: color-mix(in srgb, currentColor 30%, white);
   stroke-width: 1.25;
-  opacity: 0;
-  animation: monitor-route-signal 720ms ease-out 1;
+  opacity: .95;
+  stroke: currentColor;
+  stroke-dasharray: 7 12;
+  animation: monitor-route-signal 2.4s linear infinite;
 }
 @keyframes monitor-route-signal {
-  0%, 100% { opacity: 0; }
-  30% { opacity: .7; }
+  to { stroke-dashoffset: -38; }
 }
 .monitor-timeline-summary { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.1rem; padding: .5rem 1rem; font-size: .77rem; color: var(--muted, #506479); background: var(--surface-subtle, #f6f8fb); }
 .monitor-timeline-summary span { min-width:0; overflow-wrap:anywhere; display: inline-flex; gap: .42rem; align-items: center; }
@@ -425,3 +425,16 @@
 
 .run-monitor .monitor-agent-job-name,.run-monitor .monitor-task-description strong{min-width:0;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .run-monitor .monitor-report p,.run-monitor .monitor-log p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+
+.run-monitor .monitor-connection[data-state=running] .monitor-link-base{opacity:.32}
+.run-monitor .monitor-link-tracer{stroke-width:2.4}
+.monitor-card-usage{display:block;font-size:11px;color:#546983;font-variant-numeric:tabular-nums}
+.monitor-history{margin-top:10px;border-top:1px solid var(--color-line)}
+.monitor-history>summary{cursor:pointer;padding:10px 12px;font-size:12px;color:var(--color-muted)}
+.monitor-atlas .monitor-topology{align-items:start}
+.monitor-atlas .monitor-agent-card .monitor-agent-top{padding:6px 9px}
+.monitor-atlas .monitor-agent-card .monitor-agent-job-row{padding-block:4px;min-height:30px}
+.monitor-atlas .monitor-coordinator-head,.monitor-atlas .monitor-objective{padding:7px 12px}
+.monitor-atlas .monitor-task-list .monitor-task{min-height:36px;padding-block:5px}
+.monitor-atlas .monitor-task-description>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(prefers-reduced-motion:reduce){.run-monitor .monitor-connection[data-state=running] .monitor-link-base{opacity:1}}

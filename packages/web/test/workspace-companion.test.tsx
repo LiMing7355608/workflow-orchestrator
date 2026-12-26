@@ -108,14 +108,9 @@ describe('workspace companion', () => {
     expect(guide(held)).toMatch(/data-guide-topic="verify"[^>]*aria-selected="true"/);
     expect(guide(running)).not.toContain('data-contextual=');
   });
-  it('distinguishes the listening face from an offline resting face', () => {
-    const alert = render('live', []).match(/<svg[^>]*data-mood="waiting".*?<\/svg>/)?.[0];
-    expect(alert).toContain('cx="10" cy="11.55"');
-    expect(alert).toContain('cx="18" cy="11.15"');
-    expect(alert).toMatch(/<circle class="lop-mouth" cx="14"/);
-    const offline = render('offline').match(/<svg[^>]*data-mood="offline".*?<\/svg>/)?.[0];
-    expect(offline).toContain('class="lop-mouth"');
-    expect(offline).not.toMatch(/<circle class="lop-mouth"/);
+  it('uses the desktop mark and retains the current mood', () => {
+    expect(render('live', [])).toMatch(/<img[^>]*workflow-icon.svg[^>]*data-mood="waiting"/);
+    expect(render('offline')).toMatch(/<img[^>]*workflow-icon.svg[^>]*data-mood="offline"/);
   });
   it('keeps every Lop face browless while retaining its eyes and mouth', () => {
     for (const state of ['idle', 'queued', 'running', 'parallel', 'reviewing', 'checking', 'waiting', 'pending', 'completed', 'retrying', 'interrupted', 'offline', 'failed', 'skipped'] as const) {
