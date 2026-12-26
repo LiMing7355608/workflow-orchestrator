@@ -407,10 +407,11 @@ async function sortingDialogue(initialReply:string, algorithmPaths=['src/sorts.p
   await ctx.store.emit({type:'run.frozen',at,runId,nodes:settled?nodes.map(n=>({...n,startedAt:at,finishedAt:at,...(n.type==='review'&&{verdict:'approved' as const})})):windowsGraph?nodes.map(n=>n.id==='impl-sorting'||n.id==='impl-benchmark'
     ? {...n,startedAt:at,finishedAt:at,attempts:1,everStarted:true,failureReason:'工作区准备失败'}:n):nodes.map(n=>n.id===algorithms.id?{...n,finishedAt:at,startedAt:at,attempts:1}:
     n.id===benchmark.id?{...n,startedAt:at,attempts:1}:n)});
-  const messages=()=>ctx.store.eventsForRun(runId).filter(e=>e.type==='orchestrator.message'&&e.role==='orchestrator');
+  // Lifecycle receipts can arrive while the PM is still responding to the user.
+  const messages=()=>ctx.store.eventsForRun(runId).filter(e=>e.type==='orchestrator.message'&&e.role==='orchestrator'&&!e.text.startsWith('流程监控 · '));
   const say=async(text:string)=>{
     const size=messages().length;const response=await post(url+'/messages',{text});expect(response.statusCode,response.body).toBe(200);
-    await vi.waitFor(()=>expect(messages().length).toBeGreaterThan(size));
+    await vi.waitFor(()=>expect(messages().length).toBeGreaterThan(size),{timeout:5000});
   };
   return {runId,url,prompts,say,state:()=>ctx.store.snapshot.runs[runId]!,reply:(s:string)=>{raw=s;},messages,
     close:async()=>{const closed=once(stub,'close');stub.close();stub.closeAllConnections();await closed;}};
