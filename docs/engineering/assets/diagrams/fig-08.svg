@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="245" viewBox="0 0 1100 245">
+<rect width="100%" height="100%" fill="white"/>
+<rect x="9.0" y="16" rx="8" width="252" height="64" fill="#e9f1f7"/>
+<text x="135" y="56.5" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="25">浏览器</text>
+<rect x="424.0" y="16" rx="8" width="252" height="64" fill="#145f65"/>
+<text x="550" y="56.5" fill="white" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="25">Web 开发服务</text>
+<rect x="839.0" y="16" rx="8" width="252" height="64" fill="#dff2ed"/>
+<text x="965" y="56.5" fill="#145f65" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="25">本地后端</text>
+<polyline points="261,48 423,48" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="423,48 410.39374056706254,54.08951747755722 410.39374056706254,41.91048252244278" fill="#537588"/>
+<text x="342" y="32.8" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="20">5173</text>
+<polyline points="676,48 838,48" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="838,48 825.3937405670625,54.08951747755722 825.3937405670625,41.91048252244278" fill="#537588"/>
+<text x="757" y="32.8" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="20">代理至 3000</text>
+<rect x="9.0" y="162" rx="8" width="252" height="64" fill="#e9f1f7"/>
+<text x="135" y="202.5" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="25">桌面窗口</text>
+<rect x="424.0" y="162" rx="8" width="252" height="64" fill="#145f65"/>
+<text x="550" y="200.46" fill="white" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="19">Electron 主进程</text>
+<rect x="839.0" y="162" rx="8" width="252" height="64" fill="#dff2ed"/>
+<text x="965" y="202.5" fill="#145f65" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="25">子进程后端</text>
+<polyline points="261,194 423,194" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="423,194 410.39374056706254,200.08951747755722 410.39374056706254,187.91048252244278" fill="#537588"/>
+<text x="342" y="178.8" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="20">受限桥接</text>
+<polyline points="676,194 838,194" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="838,194 825.3937405670625,200.08951747755722 825.3937405670625,187.91048252244278" fill="#537588"/>
+<text x="757" y="178.8" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="20">启动与管理</text>
+<text x="550" y="129.48" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="22">两种入口均可使用本机工具与 Git，运行目录须分别核对</text>
+</svg>

@@ -12,6 +12,10 @@
 - [验收、成果审查与交付](guide/delivery.md)
 - [返回项目首页与手绘功能地图](../README.md#功能地图)
 
+## 第二组课程工程文档
+
+[正文与附录索引](engineering/README.md) · [Word 初稿](engineering/final/第二组-工程文档初稿.docx) · [PDF 阅读版](engineering/final/第二组-工程文档初稿.pdf) · [待补材料](engineering/appendices/附录D-定稿前材料清单.md)
+
 ## 工程文档归档
 
 | 目录 | 用途 | 命名建议 |

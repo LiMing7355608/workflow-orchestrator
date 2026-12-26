@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="302" viewBox="0 0 1100 302">
+<rect width="100%" height="100%" fill="white"/>
+<rect x="209.0" y="15" rx="8" width="202" height="64" fill="#dff2ed"/>
+<text x="310" y="55.16" fill="#145f65" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="24">field-ui</text>
+<polyline points="164,151 185,151 185,47 209,47" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="209,47 196.39374056706254,53.08951747755722 196.39374056706254,40.91048252244278" fill="#537588"/>
+<polyline points="411,47 435,47 435,151 462,151" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="462,151 449.39374056706254,157.08951747755722 449.39374056706254,144.91048252244278" fill="#537588"/>
+<rect x="209.0" y="119" rx="8" width="202" height="64" fill="#dff2ed"/>
+<text x="310" y="159.16" fill="#145f65" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="24">offline-queue</text>
+<polyline points="164,151 185,151 185,151 209,151" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="209,151 196.39374056706254,157.08951747755722 196.39374056706254,144.91048252244278" fill="#537588"/>
+<polyline points="411,151 435,151 435,151 462,151" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="462,151 449.39374056706254,157.08951747755722 449.39374056706254,144.91048252244278" fill="#537588"/>
+<rect x="209.0" y="223" rx="8" width="202" height="64" fill="#dff2ed"/>
+<text x="310" y="263.16" fill="#145f65" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="24">mock-sync</text>
+<polyline points="164,151 185,151 185,255 209,255" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="209,255 196.39374056706254,261.08951747755725 196.39374056706254,248.91048252244278" fill="#537588"/>
+<polyline points="411,255 435,255 435,151 462,151" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="462,151 449.39374056706254,157.08951747755722 449.39374056706254,144.91048252244278" fill="#537588"/>
+<rect x="4.0" y="119" rx="8" width="160" height="64" fill="#fbeed9"/>
+<text x="84" y="159.16" fill="#794017" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="24">contract</text>
+<rect x="462.0" y="119" rx="8" width="140" height="64" fill="#145f65"/>
+<text x="532" y="159.16" fill="white" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="24">replay</text>
+<rect x="637.0" y="119" rx="8" width="140" height="64" fill="#e9f1f7"/>
+<text x="707" y="159.16" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="24">review</text>
+<rect x="805.0" y="119" rx="8" width="262" height="64" fill="#fbeed9"/>
+<text x="936" y="159.16" fill="#794017" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="24">release-decision</text>
+<polyline points="602,151 637,151" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="637,151 624.3937405670625,157.08951747755722 624.3937405670625,144.91048252244278" fill="#537588"/>
+<polyline points="777,151 805,151" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="805,151 792.3937405670625,157.08951747755722 792.3937405670625,144.91048252244278" fill="#537588"/>
+<rect x="846.0" y="227" rx="8" width="180" height="64" fill="#145f65"/>
+<text x="936" y="267.16" fill="white" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="24">merge</text>
+<polyline points="936,183 936,227" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="936,227 929.9104825224427,214.39374056706254 942.0895174775573,214.39374056706254" fill="#537588"/>
+</svg>
