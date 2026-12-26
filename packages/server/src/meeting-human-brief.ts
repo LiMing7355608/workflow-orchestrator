@@ -75,7 +75,7 @@ export function makeHumanBrief(id: string, title: string, review: FocusedReview,
   const openIds = new Set(review.openIssueIds ?? []);
   const issues = review.issues ?? [];
   const late = review.warnings.length > 0;
-  const open = issues.filter((issue) => openIds.has(issue.id));
+  const open = issues.filter((issue) => openIds.has(issue.id) && issue.impact !== 'minor');
   const visual = readingVisual(review,copy);
 
   const parts: string[] = ['# ' + plain(title) + ' · 项目计划书'];
@@ -91,7 +91,7 @@ export function makeHumanBrief(id: string, title: string, review: FocusedReview,
     : '> 部分条件尚未满足。这份计划可供讨论，未决部分不能当作已经批准。');
   section('## 要解决什么问题', [plain(visual.overview)]);
   // One table shows scope and decisions; individual conditions and any additional issues remain below.
-  section('## 范围与决定', readingTable(['事项','内容','当前说法'],visual.decisions.map((row) =>
+  section('## 范围与决定', readingTable(['事项','内容','当前说法'],visual.decisions.filter(row => row.status !== 'verify' && row.status !== 'pending').map((row) =>
     [row.topic,row.detail,statusNames[row.status]])));
   if (visual.moreDecisions) parts.push('另有 ' + visual.moreDecisions + ' 条事项，请在原规格的范围和关键争议章节查看。');
   section('## 使用时是什么样', visual.flow.kind === 'sequence'
@@ -114,9 +114,9 @@ export function makeHumanBrief(id: string, title: string, review: FocusedReview,
   const undecided = open.filter((issue) => issue.kind === 'human' && !issue.input);
   section('## 需要你决定', excerpts(undecided.map((issue) => shortQuote(issue.question)), 5));
   const verify = open.filter((issue) => !undecided.includes(issue));
-  section('## 仍要核实', excerpts(verify.map((issue) => {
+  section('## 执行前提', excerpts(verify.map((issue) => {
     const returned = review.checks.find((check) => check.issueId === issue.id && check.verdict === 'open');
-    return shortQuote(issue.question) + (returned ? ' 复验反馈：' + shortQuote(returned.explanation) : '');
+    return shortQuote(issue.question) + (returned ? ' 前置条件：' + shortQuote(returned.explanation) : '');
   }), 4));
   if (late) section('## 交付限制', excerpts(review.warnings, 3));
   if (review.outcome === 'unresolved' && !open.length && !late)
@@ -131,7 +131,7 @@ export function makeHumanBrief(id: string, title: string, review: FocusedReview,
       verifications: unique(review.checks.filter((r) => r.by === role).map((r) => r.issueId)) };
   }) };
   const returned = receipts.members.filter((member) => member.independent === 'returned').length;
-  const checked = new Set(review.checks.map((r) => r.issueId)).size;
+  const checked = new Set(review.checks.filter(c=>c.by!=='主持人').map((r) => r.issueId)).size;
   section('## 这份计划依据什么', [
     copy ? '主持人根据成员有效意见和争议核查撰写正文；交付时另按实际复验回执标注条件。'
       : '这是从主持人已交付的执行规格提取的阅读摘要，不是新的主持人发言。',

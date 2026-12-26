@@ -63,8 +63,8 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
   const review = room.focused;
   const currentRound = review?.number ?? round?.number;
   const roundTurns = (calls: AgentInterval[]) => {
-    const latest = calls.filter((turn) => !currentRound || turn.round === currentRound).slice(0, 3);
-    return calls.filter((turn) => turn.canRetry || latest.includes(turn)).reverse();
+    const latest = calls.filter((turn) => !currentRound || turn.round === currentRound).slice(0, 1);
+    return calls.filter((turn) => turn.canRetry || turn.status === 'running' || latest.includes(turn)).reverse();
   };
   const roles = room.roles.map((role) => {
     const profile = catalogue.find((agent) => agent.id === role.agentId);
@@ -156,13 +156,15 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
                 {current.map((turn) => <div key={turn.id} className="border-b border-line last:border-b-0">
                   <button type="button" className="monitor-agent-job-row"
                   data-flow-row={'meeting:' + turn.id} data-state={callState(turn)} data-brand={brand} onClick={() => onTurn(turn.id)} title={turn.title}>
-                  <span className="monitor-agent-job-name">{callSubject(turn.title, role.name)}</span>
+                  <span className="monitor-agent-job-name" title={turn.title + ' · ' + role.responsibility}>
+                    {callSubject(turn.title,role.name)}{role.responsibility && ' · ' + role.responsibility.split(/[。；\n]/u)[0]}
+                  </span>
                   {current.length > 1 && <MonitorStatus receiving={Boolean(turn.progress?.trim())} state={callState(turn)} label={callLabel(turn)} />}
                   <span className="monitor-port monitor-port-source" data-flow-start={'meeting:' + turn.id} aria-hidden="true" />
                   </button>
                   {retryActions(turn)}
                 </div>)}
-                {!current.length && <p className="monitor-empty">{role.responsibility}</p>}
+                {!current.length && <p className="monitor-empty" title={role.responsibility}>{role.responsibility}</p>}
               </div>
             </article>;
           })}
@@ -192,7 +194,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
               data-state={callState(turn)} data-brand={brand} data-flow-row={'meeting:' + turn.id} onClick={() => onTurn(turn.id)}>
               <span className="monitor-port monitor-port-target" data-flow-end={'meeting:' + turn.id} aria-hidden="true" />
               <span className="monitor-task-description"><strong title={turn.title}>{callSubject(turn.title, role.name)}</strong>
-                <span className="monitor-task-owner">{role.name}</span></span>
+                <span className="monitor-task-owner" title={role.name}>{role.name}</span></span>
               <MonitorStatus receiving={Boolean(turn.progress?.trim())} state={callState(turn)} label={callLabel(turn)} />
             </button>))}
             {roundTurns(hostCalls).map((turn) => <div key={turn.id} className="border-b border-line last:border-b-0">

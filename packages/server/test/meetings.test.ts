@@ -863,3 +863,27 @@ it('重新进入页面或重启后可恢复规格，关联会议与其主持决�
     await rm(directory, { recursive: true, force: true });
   }
 }, 15_000);
+
+it.each(['design','human','fact','wrong-task','blocking'] as const)('chair settles only covered, delegated choices: %s', async scenario => {
+  const {runFocusedMeeting}=await import('../src/meeting-convergence.js');
+  const kind=scenario==='human'||scenario==='fact'?scenario:'design';
+  const review:import('../src/meeting-delivery.js').FocusedReview={
+    revision:1,number:1,phase:'revision',evidence:[],reviewers:['产品'],
+    reviews:[{author:'产品',approach:'离线优先',findings:[]}],
+    issues:[{id:'I-1',kind,title:'课程读取',question:'如何读取？',impact:scenario==='blocking'?'blocking':'material',sources:[]}],
+    investigated:[],investigations:[],verified:[],checks:[],warnings:[],
+  };
+  let calls=0;
+  const result=await runFocusedMeeting({
+    roles:[],agenda:'课表',known:new Map(),evidence:[],signal:new AbortController().signal,
+    get:()=>review,save:async update=>update(review),
+    call:async (_who,_title,_desc,_prompt,schema)=>{
+      calls++;
+      return schema.parse({...planFor(review.issues),rulings:[{issueId:'I-1',
+        taskIds:[scenario==='wrong-task'?'T1':'T2'],decision:'采用内置数据，断网后打开首页筛选。'}]});
+    }
+  });
+  expect(calls).toBe(1);
+  expect(result.outcome).toBe(scenario==='design'?'converged':'unresolved');
+  expect(review.checks.map(c=>c.by)).toEqual(scenario==='design'?['主持人']:[]);
+});

@@ -149,7 +149,7 @@ export function MonitorAgents({ agents, coordinationCalls, selected, now, onTime
                 aria-current={sync?.currentId === row.id ? 'step' : undefined}
                 data-agent-current={focus === row || undefined}
                 data-state={row.state} data-brand={row.brand} onClick={row.onOpen} title={row.title}>
-                <span className="monitor-agent-job-name">{row.title}</span>
+                <span className="monitor-agent-job-name" title={row.title}>{row.title}</span>
                 <span className="monitor-agent-job-meta">
                   {start && (end || row.state === 'running' || row.call?.queue) &&
                     <MonitorDuration start={start} end={end} now={now} visible={open} />}

@@ -263,7 +263,7 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
       <label>
         <span className="sr-only">给主持人留言，群内可见</span>
         <textarea value={note} onChange={event => editDraft(room.id, event.target.value)} maxLength={4000}
-          rows={2} aria-describedby={help} placeholder="给主持人留言，补充想法或提问…"
+          rows={1} aria-describedby={help} placeholder="给主持人留言，补充想法或提问…"
           onKeyDown={event => {
             if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing || event.repeat) return;
             event.preventDefault();

@@ -153,6 +153,7 @@ export function readingVisual(review: FocusedReview, copy?: ChairDraft): Meeting
   const excluded = new Set(plan.exclusions.map(key));
   const rows: MeetingReadingVisual['decisions'] = [];
   for (const i of review.issues ?? []) {
+    if (review.outcome === 'converged' && i.impact === 'minor' && open.has(i.id)) continue;
     const lastOpen = review.checks.find((c) => c.issueId === i.id && c.verdict === 'open');
     const unresolved = open.has(i.id) || !!lastOpen || i.kind === 'fact';
     const chosen = i.kind === 'human' && !!i.input?.trim();
@@ -166,8 +167,8 @@ export function readingVisual(review: FocusedReview, copy?: ChairDraft): Meeting
       if (accepted) rows.push({topic:compact(i.title,70), detail:compact(accepted.explanation), status:'planned'});
     }
   }
-  // Give missing decisions space first; the full, unabridged source remains available in the reading room.
-  const priority = {pending:0,verify:0,confirmed:1,planned:2,excluded:2};
+  // Keep the scope visible even when the audit trail is long.
+  const priority = {pending:3,verify:3,confirmed:1,planned:2,excluded:2};
   const decisions = rows.sort((a,b) => priority[a.status] - priority[b.status]).slice(0,22);
   const scope = distinct(plan.scope), exclusions = distinct(plan.exclusions).filter((v) => !included.has(key(v)));
   const moreDecisions = Math.max(0,rows.length - 22) + Math.max(0,scope.length - 5) + Math.max(0,exclusions.length - 3);

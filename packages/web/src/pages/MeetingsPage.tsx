@@ -257,12 +257,12 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
 
   if (!room) return <Notice tone={loading ? 'loading' : 'error'}>{loading ? '正在读取会议…' : <>无法读取这场会议。<Button size="sm" variant="ghost" onClick={reload}>重新读取</Button></>}</Notice>;
   // Old bookmarks open the same document as the left navigation, never a second reader.
-  if (query.get('tab') === 'plan') return <Navigate replace to={room.report
-    ? reportLink(id) : '/meetings/' + encodeURIComponent(id) + '?tab=delivery'} />;
+  if (query.get('tab') === 'plan' || (query.get('tab') === 'delivery' && room.report)) return <Navigate replace to={room.report
+    ? reportLink(id) : '/meetings/' + encodeURIComponent(id) + '?tab=review'} />;
   const openPlan = () => navigate(reportLink(id));
   const hasFailedCall = room.turns.some((turn) => turn.canRetry);
   const tabs = rooms.map((tab) => (tab.id === 'adjudication' && room.needsAdjudication) || (tab.id === 'flow' && hasFailedCall) ||
-    (tab.id === 'roles' && (room.rosterNeedsReview || editing !== null)) || (tab.id === 'delivery' && room.reportStale)
+    (tab.id === 'roles' && (room.rosterNeedsReview || editing !== null)) || (tab.id === 'review' && room.reportStale)
     ? { ...tab, indicator: '待处理' } : tab);
   function selectSpeaker(voice: MeetingSpeaker | null) {
     setSpeaker(voice);
@@ -270,7 +270,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
     window.requestAnimationFrame(() => discussionRef.current?.scrollIntoView({ block: 'nearest' }));
   }
   function openReview(delivery = false) {
-    setView(delivery ? 'delivery' : 'review');
+    setView('review');
     window.requestAnimationFrame(() => {
       const target = delivery ? deliveryRef.current : reviewRef.current;
       target?.scrollIntoView({ block: 'nearest' });
@@ -278,7 +278,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
     });
   }
   const blocked = stale || busy || editingRevision !== undefined;
-  const singleColumn = view === 'discussion' || view === 'roles' || view === 'flow' || view === 'delivery';
+  const singleColumn = view === 'discussion' || view === 'roles' || view === 'flow';
   const runHandoff = !stale && room.runHandoff && <Link to={'/new?meeting=' + encodeURIComponent(id)} className={buttonStyles({ size: 'sm' })}>
     {room.runHandoff === 'trial' ? '用当前规格试运行' : '用方案新建运行'}<ArrowUpRight className="size-3.5" />
   </Link>;
@@ -424,11 +424,11 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
               window.requestAnimationFrame(() => discussionRef.current?.querySelector('textarea')?.focus({ preventScroll: true }));
             }} />}</div>
           </>}
-          {view === 'delivery' && <>
+          {view === 'review' && <>
             <div ref={deliveryRef} tabIndex={-1} aria-label="会议方案交付">
               <Card className="space-y-3 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-sm font-semibold text-ink">计划书交付</h2>
+                  <h2 className="text-sm font-semibold text-ink">项目计划书</h2>
                   {draft}
                   {runHandoff}
                   {!inProgress && (!room.focused || !room.report || room.reportStale) && (room.report || room.messages.some((entry) => entry.kind === 'agent')) &&

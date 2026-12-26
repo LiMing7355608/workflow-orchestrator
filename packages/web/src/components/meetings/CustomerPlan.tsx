@@ -18,13 +18,14 @@ function DecisionTable({rows,caption}:{rows:MeetingReadingVisual['decisions'];ca
  * task records, arbitrary SVG, private member notes or executable diagram syntax. */
 export function CustomerPlan({visual:v,title,markdown,round,unresolved}:Props) {
   const caption=useId(),notice=readingNotices(markdown),limits=readingLimits(markdown), ordered=v.flow.kind==='sequence'&&v.flow.items.length>1;
-  const pending=v.decisions.some(d=>d.status==='pending'||d.status==='verify');
+  const decisions=v.decisions.filter(d=>d.status!=='pending'&&d.status!=='verify');
+  const pending=v.decisions.length-decisions.length;
   const FlowList=ordered?'ol':'ul';
   return <div className="brief-document" data-customer-plan>
     <header className="brief-cover">
       <div className="brief-kicker"><span className="brief-kicker-rule" aria-hidden="true"/>客户阅读版<span className="brief-dot" aria-hidden="true">·</span>第 {round} 轮会议</div>
       <h1>{title}</h1><p className="brief-deck">{v.overview}</p>
-      {(unresolved||pending)&&<p className="brief-open"><strong>还有事项没定</strong>{pending?'请先看下方需要决定或核实的事项。':'当前不能按最终方案执行，请核对完整规格中的前置条件。'}</p>}
+      {(unresolved||pending>0)&&<p className="brief-open">{unresolved?'仅执行已满足前置条件的任务。':'其余事项见会议记录。'}{pending>0&&<span> {pending} 项条件见会议复核与执行规格。</span>}</p>}
       {limits.length>0&&<div className="brief-limits"><strong>交付有限制</strong><ul>{limits.map((s,i)=><li key={i}>{s}</li>)}</ul></div>}
       {notice.length>0&&<div className="brief-notices">{notice.map((n,i)=><p key={i}>{n}</p>)}</div>}
       {v.terms?.length ? <details className="brief-terms"><summary>文中用到的词：{v.terms.map(t=>t.abbr).join('、')}</summary>
@@ -42,10 +43,10 @@ export function CustomerPlan({visual:v,title,markdown,round,unresolved}:Props) {
         </FlowList>
       </figure>
     </section>}
-    {v.decisions.length>0&&<section className="brief-section">
-      <SectionTitle kind="scope">这次做什么，哪些还没定</SectionTitle>
-      <DecisionTable rows={v.decisions.slice(0,8)} caption="会议确定的范围、取舍与待办"/>
-      {v.decisions.length>8&&<details className="brief-more"><summary>再看 {v.decisions.length-8} 项安排</summary><DecisionTable rows={v.decisions.slice(8)} caption="其余事项"/></details>}
+    {decisions.length>0&&<section className="brief-section">
+      <SectionTitle kind="scope">执行范围</SectionTitle>
+      <DecisionTable rows={decisions.slice(0,8)} caption="首期功能与边界"/>
+      {decisions.length>8&&<details className="brief-more"><summary>再看 {decisions.length-8} 项安排</summary><DecisionTable rows={decisions.slice(8)} caption="其余事项"/></details>}
       {Boolean(v.moreDecisions)&&<p className="brief-note">另有 {v.moreDecisions} 项未列在图表中，请查看执行规格。</p>}
     </section>}
     {v.deliverables?.length ? <section className="brief-section">

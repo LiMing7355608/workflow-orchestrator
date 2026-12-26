@@ -22,10 +22,10 @@ export function FocusedReviewPanel({ room, onAdjudicate }: { room: MeetingView; 
   const unresolved = new Set(review.openIssueIds);
   const issues = review.issues ?? [];
   const pendingCritical = issues.filter((issue) => unresolved.has(issue.id) && issue.impact !== 'minor').length;
-  const reviewers = review.reviews.filter((item) => item.approach).length;
+  const reviewers = (review.reviews ?? []).filter((item) => item.approach).length;
   return <Card className="overflow-hidden" aria-label="提案与复核">
     <div className="studio-panel-padded">
-      <PanelHeading title="争议与决策" detail={reviewers + ' / ' + review.reviewers.length + ' 位角色已完成独立评审'}
+      <PanelHeading title="争议与决策" detail={reviewers + ' / ' + (review.reviewers ?? room.roles).length + ' 位角色已完成独立评审'}
         actions={history.length > 0 && <RoundedSelect aria-label="研判记录" className="studio-control studio-control-small"
           value={choice} onChange={(event) => setChoice(event.target.value)}>
           <option value="">当前研判</option>
@@ -41,10 +41,10 @@ export function FocusedReviewPanel({ room, onAdjudicate }: { room: MeetingView; 
     <div className="studio-panel-padded space-y-3">
       {review.outcome && <div className="flex flex-wrap items-center gap-2">
         <Badge dot tone={review.outcome === 'converged' ? 'green' : 'amber'}>{review.outcome === 'converged' ? '可交接 PM' : '有条件交付'}</Badge>
-        <span className="text-xs text-muted">{pendingCritical} 项关键待确认 · {unresolved.size - pendingCritical} 项一般核对 · {review.checks.length} 项差异复验</span>
+        <span className="text-xs text-muted">{pendingCritical} 项关键待确认 · {unresolved.size - pendingCritical} 项一般核对 · {review.checks.filter(c=>c.by!=='主持人').length} 项差异复验 · {review.checks.filter(c=>c.by==='主持人').length} 项主持裁定</span>
         {onAdjudicate && room.needsAdjudication && review === current && <Button variant="secondary" size="sm" onClick={onAdjudicate}>打开人工裁决</Button>}
       </div>}
-      {review.warnings.map((warning) => <p key={warning} className="text-xs text-warning">{warning}</p>)}
+      {(review.warnings ?? []).map((warning) => <p key={warning} className="text-xs text-warning">{warning}</p>)}
       {issues.length === 0 ? <p className="text-xs text-muted">{review.issues ? '独立评审未提出结构化争议。' : '争议将根据独立评审归并。'}</p> :
         <div className="divide-y divide-line rounded-studio border border-line">
           {issues.map((issue) => {
@@ -61,7 +61,7 @@ export function FocusedReviewPanel({ room, onAdjudicate }: { room: MeetingView; 
                 <ul className="space-y-1 text-muted">{issue.sources.map((source, index) => <li key={index}>{source.author} · {source.criterion}</li>)}</ul>
                 {issue.input && <ReadableReply text={'**人工裁决** ' + issue.input} />}
                 {record && <ReadableReply text={'**' + record.by + '核查** ' + record.analysis + '\n\n**建议修订** ' + record.revision} />}
-                {check && <ReadableReply text={'**' + check.by + '差异复验** ' + check.explanation} />}
+                {check && <ReadableReply text={'**' + check.by + (check.by==='主持人'?'裁定** ':'差异复验** ') + check.explanation} />}
               </div>
             </details>;
           })}

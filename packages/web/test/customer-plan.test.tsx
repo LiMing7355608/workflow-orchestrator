@@ -7,7 +7,7 @@ import { ChairReceipt } from '../src/components/meetings/ChairReceipt';
 import type { MeetingReadingVisual } from '../../core/src/meeting-reading-visual';
 import { meetingTimeline } from '../src/components/meetings/meeting-timeline';
 import type { MeetingView } from '../src/types/operations';
-const visual:MeetingReadingVisual={version:1,origin:'chair',overview:'让读者在柜台借还。',decisions:[{topic:'续借次数',detail:'请确认次数。',status:'pending'}],
+const visual:MeetingReadingVisual={version:1,origin:'chair',overview:'让读者在柜台借还。',decisions:[{topic:'借还',detail:'扫码登记',status:'planned'},{topic:'续借次数',detail:'请确认次数。',status:'pending'}],
  flow:{kind:'sequence',items:[{title:'查找图书'},{title:'登记借出'},{title:'显示到期日'}]},deliverables:['柜台借阅台'],milestones:[{label:'柜台试用',outcome:'可借还',conditional:true}],
  examples:[{title:'归还图书',action:'扫描书号',result:'书籍可借',conditional:true}]};
 const markdown='# 借阅方案\n\n> 示例回放，不是实测结果。\n\n> 有条件交付。\n\n## 使用\n\n1. 借书。';
@@ -18,7 +18,7 @@ describe('可核对的客户图文版',()=>{
   for(const v of [undefined,null,[],{...visual,version:2},{...visual,flow:{kind:'unknown',items:[]}},{...visual,flow:{kind:'sequence',items:[{title:null}]}},{...visual,deliverables:[5]},{...visual,examples:new Array(31).fill(visual.examples[0])},{...visual,milestones:[{...visual.milestones[0],conditional:'yes'}]}])expect(checkedReadingVisual(v)).toBeUndefined();
  });
  it('图标是本地装饰、流程是真正有顺序的列表、表格有表头，示例与条件明确',()=>{
-  const s=html(visual);for(const k of ['<figure','<ol','brief-sequence','<table','scope="col"','scope="row"','操作示例','预期看到','不是成品截图或实测结果','有前置条件','等你决定','柜台借阅台','示例回放','有条件交付'])expect(s).toContain(k);
+  const s=html(visual);expect(s).not.toContain('请确认次数');for(const k of ['<figure','<ol','brief-sequence','<table','scope="col"','scope="row"','操作示例','预期看到','不是成品截图或实测结果','有前置条件','项条件见会议复核','柜台借阅台','示例回放','有条件交付'])expect(s).toContain(k);
  });
  it('术语释义只在有数据时显示，超量退回；回群聊时只接受同一目标的一次阅读位置',()=>{
   const t={abbr:'CSV',meaning:'交换表格的文本格式。'};expect(html({...visual,terms:[t]})).toContain('交换表格的文本格式。');expect(html(visual)).not.toContain('文中用到的词');expect(checkedReadingVisual({...visual,terms:new Array(7).fill(t)})).toBeUndefined();

@@ -422,3 +422,6 @@
 .monitor-storage > p { margin: 0; padding: .35rem .4rem .55rem; overflow-wrap: anywhere; }
 .monitor-report-content { min-width: 0; overflow-wrap: anywhere; }
 .monitor-report-content p { white-space: normal; }
+
+.run-monitor .monitor-agent-job-name,.run-monitor .monitor-task-description strong{min-width:0;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.run-monitor .monitor-report p,.run-monitor .monitor-log p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}

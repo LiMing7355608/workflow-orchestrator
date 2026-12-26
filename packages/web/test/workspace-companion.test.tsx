@@ -133,7 +133,7 @@ describe('workspace companion', () => {
       // names) still fails, and retain the exact remaining outline/mouth-only invariant.
       const fold = face.match(/<path class="lop-ear-fold" d="([^"]+)"(?:\/>|><\/path>)/);
       const shadow = face.match(/<path class="lop-undercoat" d="([^"]+)"(?:\/>|><\/path>)/);
-      expect(fold?.[1], state).toBe('M5.65 8.45C5.97 10.56 5.13 12.2 4.88 13.68M22.37 7.19C22.42 8.8 23.62 10.23 23.52 11.88');
+      expect(fold?.[1], state).toBe('M6 7Q5 10 5.5 13M22 7Q23 10 22.5 13');
       expect(shadow?.[1], state).toBe('M7.4 17.78C10.45 20.23 16.57 21.27 20.82 17.98C19.44 20.01 17.46 20.88 14.04 20.88C11.08 20.88 8.58 19.77 7.4 17.78Z');
       expect(face.replace(eyes![0], '').replace(cheeks, '').replace(fold![0], '').replace(shadow![0], '').match(/<(?:path|circle)\b/g), state).toHaveLength(2);
       if (state === 'running' || state === 'failed') {

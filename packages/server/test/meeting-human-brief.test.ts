@@ -132,9 +132,9 @@ describe('主持人交付的用户计划与机器规格相互独立', () => {
     const b=makeHumanBrief(id,'书架',done,'原规格',copy)!;
     expect(b.markdown).toContain('你已确认的选择');
     expect(b.markdown).toContain('只用公开书目。');
-    expect(b.markdown).toContain('仍要核实');
+    expect(b.markdown).toContain('执行前提');
     expect(b.markdown).toContain('1 项争议有可追溯的复验回执。');
-    expect(b.markdown).toContain('复验反馈：仍待查目录。');
+    expect(b.markdown).toContain('前置条件：仍待查目录。');
     expect(b.receipts).toMatchObject({to:'chair',members:[{role:'编辑',independent:'returned'},{role:'设计',independent:'missing',verifications:['I-a']}]});
     expect(b.markdown).not.toContain('## 需要你决定');
   });

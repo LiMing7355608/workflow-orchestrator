@@ -26,7 +26,7 @@ const fixture=()=>{const roles=names.slice(0,count).map((name,i)=>({name,agentId
  const latestReview=messages.at(-1); latestReview.text='建议：柜台借出或归还时直接显示书名和结果。\n\n原因：工作人员不用再到记录页来回查找。';
  if(extra)messages.push({id:'latest',kind:'host',author:'主持人',text:'已收到新增回执，无需重复发送。',round:1,at:at(120)});
  return {id,title:'借阅服务 · 开发会议',agenda,round:1,updatedAt:at(120),status:'running',host:{agentId:'opencode',model:models[1]},mode:'auto',roles,revision:1,turns,messages,workspaceRoot:'D:/fixture/library',report:published?report:undefined,reportOutcome:published?'unresolved':undefined,reportStale:false,
- focused:{number:1,phase:'independent',reviews:legacy?undefined:[{author:latestReview.author,approach:latestReview.text,note:{suggestion:'借出或归还时，直接显示书名和结果。',reason:'工作人员不用再到记录页来回查找。'}}],evidence:[{id:'brief',label:'离线柜台记录',excerpt:'旧台账的登记流程'}],checks:[],openIssueIds:[],issues:[]}};};
+ focused:{number:1,reviewers:roles.map(r=>r.name),warnings:[],investigations:[],phase:'independent',reviews:legacy?undefined:[{author:latestReview.author,approach:latestReview.text,note:{suggestion:'借出或归还时，直接显示书名和结果。',reason:'工作人员不用再到记录页来回查找。'}}],evidence:[{id:'brief',label:'离线柜台记录',excerpt:'旧台账的登记流程'}],checks:[],openIssueIds:[],issues:[]}};};
 const mime={'.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.woff2':'font/woff2','.html':'text/html;charset=utf-8'};
 const server=createServer(async(req,res)=>{const p=new URL(req.url,'http://127.0.0.1').pathname;
  const json=(v,status=200)=>res.writeHead(status,{'content-type':'application/json;charset=utf-8','cache-control':'no-store'}).end(JSON.stringify(v));
@@ -66,7 +66,7 @@ try{
  await cdp('Runtime.enable');await cdp('Page.enable');await cdp('Page.addScriptToEvaluateOnNewDocument',{source:'window.orchestratorDesktop={isDesktop:true,windowChrome:"windows-overlay"};'});await cdp('Emulation.setFocusEmulationEnabled',{enabled:true});
  for(const [w,h,roles] of [[1920,1080,5],[1280,800,8],[900,850,5],[390,844,5]]){
    count=roles;extra=false;legacy=w===900;await set(w,h);await go('flow');await wait('document.querySelectorAll(".monitor-agent-card").length==='+count);
-   await shot('monitor-'+w);metrics['monitor'+w]=await measure();console.log(tag,'monitor',w,JSON.stringify(metrics['monitor'+w]));assert.equal(metrics['monitor'+w].xOverflow,0);if(!baseline){assert.equal(metrics['monitor'+w].tabCount,6);if(w>=1280){assert(metrics['monitor'+w].visibleAgents>=5);assert(metrics['monitor'+w].agentHeight<87);}}
+   await shot('monitor-'+w);metrics['monitor'+w]=await measure();console.log(tag,'monitor',w,JSON.stringify(metrics['monitor'+w]));assert.equal(metrics['monitor'+w].xOverflow,0);if(!baseline){assert.equal(metrics['monitor'+w].tabCount,5);if(w>=1280){assert(metrics['monitor'+w].visibleAgents>=roles);assert(metrics['monitor'+w].agentHeight<87);}}
    await go('discussion');await wait('document.querySelectorAll(".meeting-line").length>=20');
    await shot('chat-'+w);metrics['chat'+w]=await measure();const m=metrics['chat'+w];console.log(tag,'chat',w,JSON.stringify(m));if(!baseline)assert.equal(m.xOverflow,0);
    if(!baseline){assert(m.feedHeight>=110,'readable chat '+JSON.stringify(m));assert(m.bottomGap>=m.mobileNav&&m.bottomGap<=m.mobileNav+42,'visible anchored composer '+JSON.stringify(m));}
@@ -120,9 +120,9 @@ try{
  }
  if(!baseline){await set(1280,800);published=true;
  const reader='[...document.querySelectorAll(".meeting-workspace a")].find(a=>a.pathname==="/documents"&&new URL(a.href).searchParams.get("meeting")==='+JSON.stringify(id)+')';
- await go('delivery');await wait('!!('+reader+')');await ev(reader+'.click()');
+ await go('review');await wait('!!('+reader+')');await ev(reader+'.click()');
  await wait('location.pathname==="/documents"&&new URLSearchParams(location.search).get("meeting")==="'+id+'"');
- await go('plan');await wait('location.pathname==="/documents"&&new URLSearchParams(location.search).get("meeting")==="'+id+'"');published=false;await go('plan');await wait('new URLSearchParams(location.search).get("tab")==="delivery"');
- await wait('document.querySelector(".studio-tabs [aria-selected=true]")?.innerText.includes("交付与运行")');assert.equal(await ev('!!document.querySelector(".plan-reader")'),false);}
+ await go('plan');await wait('location.pathname==="/documents"&&new URLSearchParams(location.search).get("meeting")==="'+id+'"');published=false;await go('plan');await wait('new URLSearchParams(location.search).get("tab")==="review"');
+ await wait('document.querySelector(".studio-tabs [aria-selected=true]")?.innerText.includes("方案与复核")');assert.equal(await ev('!!document.querySelector(".plan-reader")'),false);}
  assert.deepEqual(errors,[]);assert.deepEqual(writes,baseline?[]:['/api/meetings/'+id+'/note']);await writeFile(join(out,tag+'-metrics.json'),JSON.stringify(metrics,null,2));console.log(tag,JSON.stringify(metrics));
 }finally{if(ws?.readyState===1&&cdp)await cdp('Browser.close').catch(()=>{});ws?.close();await Promise.race([exit,sleep(1250)]);if(browser.exitCode===null&&browser.signalCode===null)browser.kill();server.closeAllConnections();server.close();const made=await realpath(profile).catch(()=>null);if(made&&dirname(made)===temp&&basename(made).startsWith('meeting-layout-'))await rm(made,{recursive:true,maxRetries:5,retryDelay:200,force:true});}

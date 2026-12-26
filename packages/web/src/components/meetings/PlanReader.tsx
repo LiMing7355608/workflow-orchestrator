@@ -22,7 +22,15 @@ export function PlanReader({text,download,title='项目计划书',filename='solu
   const [source,setSource]=useState(false),[narrow,setNarrow]=useState(false);
   const [showToc,setShowToc]=useState<boolean|null>(null),[open,setOpen]=useState<Set<number>>(new Set());
   const tocId=useId(),runHintId=useId(),showOutline=showToc??!narrow;
-  const formatted=useMemo(()=>plain?text:readableWorkDocument(text),[text,plain]);
+  const formatted=useMemo(()=>{
+    if(plain)return text;
+    // Older generated reading copies included raw dispute rows. Preserve the
+    // signed source, downloads and execution spec; only compact the reading view.
+    const content=filename==='project-plan.md' && text.includes('| 事项 | 内容 | 当前说法 |')
+      ? text.replace(/^\|[^\n]+\| (?:还要核实|等你决定) \|[ \t]*\r?\n/gmu,'')
+      : text;
+    return readableWorkDocument(content);
+  },[text,plain,filename]);
   const tree=useMemo(()=>headingBranches(sections.map(h=>Number(h.tagName[1]))),[sections]);
   const trail=useMemo(()=>branchPath(tree.flat,active),[tree,active]);
   const status=[stale?'计划待更新':'',unresolved?'存在待决事项':''].filter(Boolean).join(' · ');

@@ -25,7 +25,10 @@ interface FocusedMeeting<T extends Participant> {
 const keyIssues = 4;
 // A missing/ill-formed reading copy must never invalidate a valid executable plan or cause a paid retry.
 const independentReceipt = independentReview.and(z.object({ note: z.unknown().optional() }));
-const chairDelivery = deliveryPlan.and(z.object({ reader: z.unknown().optional() }));
+const chairDelivery = deliveryPlan.and(z.object({ reader: z.unknown().optional(),
+  rulings: z.array(z.object({
+    issueId: z.string(), taskIds: z.array(z.string()).min(1), decision: z.string().trim().min(1).max(1400),
+  })).max(48).catch([]) }));
 
 async function finishCalls(calls: Promise<void>[]) {
   const results = await Promise.allSettled(calls);
@@ -77,7 +80,7 @@ export async function runFocusedMeeting<T extends Participant>(io: FocusedMeetin
       const result = await tryCall(role, '独立评审 · ' + role.name, role.responsibility, [
         'WORKFLOW_MEETING_INDEPENDENT_JSON',
         '独立设计和评审给定议题。你只看到用户材料。用简短 Markdown 给出首选方案和验收方向。你的回执交给主持人，不直接向客户发言。',
-        '列出真正改变架构、范围或验收的发现。每个发现只问一个问题；能确定的直接给方案。',
+        '对可逆的技术选型直接给出默认方案和验收办法，交主持人决定；不要把设计偏好、尚未实施的验收写成人工审批或外部事实。列出真正改变架构、范围或验收的发现。每个发现只问一个问题；能确定的直接给方案。',
         'impact 分 blocking（阻断交付）、material（影响主要设计与验收）、minor（轻微）。',
         'kind 分 design（可通过设计推导核对）、fact（需外部证据）、human（只有用户能确认）。criterion 写明怎样复验。evidenceIds 仅填写实际支持该发现的材料 ID；议题是背景，不是默认依据。无直接材料就留空。',
         '另附 note 短回执：suggestion 一句我建议做什么，reason 一句为什么对使用者有用，question 仅在确需主持人决定时写。请从 approach 或 findings.question 的完整原句中摘取；没有理由或问题不填，不可填无意义的占位语。详细论据仍保留在原字段。不要用只对开发者有意义的缩写。',
@@ -147,7 +150,9 @@ export async function runFocusedMeeting<T extends Participant>(io: FocusedMeetin
       '先看材料中的回执、用户已做的选择和未决问题，再用自己的话告诉初次接触此项目的人：谁在什么场景会用、点哪里或做什么、然后看到什么。不要把成员建议直接拼在一起。表格的单元格用短句，避免长复句。首次出现不得不用的英文缩写要用中文解释；不用表情装饰。不要把提出的建议、假数据或等待复验的内容写成已确定事实。',
       'scope 和 exclusions 各写一件让客户能理解的事；建议写成“想做什么：解决什么麻烦”。执行规格的技术细节放在任务里。若确有一条严格先后关系的用户路径，在 userFlows 某项写“用户动作 → 页面或服务回应 → 用户看到的结果”（2–5 个短句，每步不超过 60 字）；分支、互不相关的场景分开叙述，不要硬接箭头。不足以判断先后顺序时不画流程图。',
       '可在 reader 里补 flow:{source:从 1 起的 userFlows 项号,steps:[逐字照录该项中箭头之间的全部短句]}；examples:[{taskId:"已有任务ID",artifact:从 1 起的 artifacts 项号,check:从 1 起的 acceptance 项号}]（最多 3 件）。验收步骤写用户怎么试、会看到什么。使用示例只说明计划成品的用法，不声称真的存在截图或已通过测试。没有依据的内容留空，不填造数。日期、预算、比例等没有确定就不写，缺口写成普通人能回答的问题。',
-      '输出包含 reader 及以下执行字段的单个 JSON：{"summary":"取舍和目标","scope":["具体范围"],"exclusions":[],"userFlows":["流程及异常"],"architecture":["模块或接口及实现方法"],"rollout":["发布、回退、风险"],"tasks":[{"id":"T1","title":"具体任务","stage":"里程碑","owner":"角色","objective":"目标","steps":["细化步骤"],"dependsOn":[],"artifacts":["可检查的计划产物"],"acceptance":[{"procedure":"如何复验","expected":"观察到什么"}],"issueIds":[],"state":"ready|conditional"}]}。',
+      '你是本次方案最终决策人。对设计争议直接选定一种实现，对用户已答的问题按原决定落实，不要求成员重复表决。把决定写入任务步骤和验收条款，rulings 逐项列出实际覆盖该争议的全部任务 ID 和具体决定。缺少外部事实、授权、存在硬性冲突时保留条件，禁止代替用户授权。',
+      '阅读稿只写决定、具体操作、交付物和验收标准，每项一句。评审问题和分歧留在会议记录。范围每行一件事，不写提问、轮次、投票或待复核标签。',
+      '输出包含 reader 及以下执行字段的单个 JSON：{"rulings":[{"issueId":"争议 ID","taskIds":["T1"],"decision":"选定的做法及对应验收"}],"summary":"取舍和目标","scope":["具体范围"],"exclusions":[],"userFlows":["流程及异常"],"architecture":["模块或接口及实现方法"],"rollout":["发布、回退、风险"],"tasks":[{"id":"T1","title":"具体任务","stage":"里程碑","owner":"角色","objective":"目标","steps":["细化步骤"],"dependsOn":[],"artifacts":["可检查的计划产物"],"acceptance":[{"procedure":"如何复验","expected":"观察到什么"}],"issueIds":[],"state":"ready|conditional"}]}。',
     ], { ...material, independent: review.reviews, issues: review.issues, investigations: review.investigations,
       pastProposals: io.archive, priorPlan: io.previous?.plan }, chairDelivery);
     const executable = result && deliveryPlan.parse(result); // strip reader before persisting the technical handoff
@@ -170,6 +175,19 @@ export async function runFocusedMeeting<T extends Participant>(io: FocusedMeetin
           checkpoint.checks.push(check);
         }
       }
+      // Only settle explicit, fully mapped design choices. Missing evidence and
+      // unanswered user decisions cannot be closed by a chair declaration.
+      for (const ruling of result?.rulings ?? []) {
+        const issue = checkpoint.issues?.find(i => i.id === ruling.issueId);
+        if (!issue || checkpoint.verified.includes(issue.id) || issue.kind === 'fact' ||
+            (issue.kind === 'human' && !issue.input?.trim()) || issue.impact === 'blocking') continue;
+        const mapped = checkpoint.plan?.tasks.filter(t => t.issueIds.includes(issue.id)) ?? [];
+        if (!mapped.length || mapped.some(t => t.state !== 'ready' || !ruling.taskIds.includes(t.id)) ||
+            ruling.taskIds.some(id => !mapped.some(t => t.id === id))) continue;
+        checkpoint.checks.push({by:'主持人', issueId:issue.id, verdict:'addressed',
+          taskIds:mapped.map(t => t.id), explanation:ruling.decision});
+        checkpoint.verified.push(issue.id);
+      }
       checkpoint.phase = 'verification';
       if (!result) checkpoint.warnings.push('主持未返回通过任务依赖与验收校验的完整计划，已保存本次材料和待办。');
     }, undefined, chairDraft);
@@ -188,7 +206,7 @@ export async function runFocusedMeeting<T extends Participant>(io: FocusedMeetin
     }
     const result = await tryCall(role, '差异复验 · ' + role.name, '只检查修改过的任务与验收条款', [
       'WORKFLOW_MEETING_VERIFY_JSON',
-      '逐项检查当前修改是否满足争议的验收口径。只核对提供的任务和证据。能按明确步骤验证才标 addressed；仍有疑问标 open 并说明原因。',
+      '对用户已有明确选择的事项只检查计划是否落实，不再要求用户重选或提供上线后的实测结果。逐项检查当前修改是否满足争议的验收口径。只核对提供的任务和证据。能按明确步骤验证才标 addressed；仍有疑问标 open 并说明原因。',
       '这里检查方案是否覆盖，不要声称实现已完成或试验已通过。',
       '只输出 JSON {"checks":[{"issueId":"争议 ID","verdict":"addressed|open","taskIds":["任务 ID"],"explanation":"依据与复验方式"}]}。',
     ], { ...material, role, issues, revised }, verificationResponse);
