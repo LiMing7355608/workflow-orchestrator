@@ -55,10 +55,10 @@ export function PlanReader({text,download,stale,unresolved,onDelivery}:Props) {
       {!source&&<aside><strong><ListTree size={16}/>目录</strong>
         <nav ref={toc} aria-label="计划书目录">
           {sections.map((h,i)=><button key={i} aria-current={active===i?'location':undefined}
-            style={{paddingLeft:10+(Number(h.tagName[1])-1)*11}} onClick={()=>{
+            style={{paddingLeft:10+(Number(h.tagName[1])-1)*11}} onClick={event=>{
               const el=body.current!;
               el.scrollTop+=h.getBoundingClientRect().top-el.getBoundingClientRect().top-20;
-              h.focus({preventScroll:true});
+              if(event.detail===0)h.focus({preventScroll:true});
             }}>{h.textContent}</button>)}
           {!sections.length&&<p>正文没有章节标题</p>}
         </nav>

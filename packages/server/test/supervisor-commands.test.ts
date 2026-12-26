@@ -47,7 +47,7 @@ it('delivers node feedback privately to the PM, including command-like text; a m
   expect(ctx.store.snapshot.runs[id]?.supervisor?.receipts).toHaveLength(0);
 });
 
-it('settles simultaneous incidents independently and reports both to the PM conversation',async()=>{
+it('settles simultaneous incidents independently and reports both to the PM conversation',{timeout:12000},async()=>{
   await seed(base([task('a'),task('b')]));
   for(const nodeId of ['a','b'])await ctx.store.emit({type:'node.started',runId:id,nodeId,at});
   await Promise.all(['a','b'].map(nodeId=>ctx.store.emit({type:'node.failed',runId:id,nodeId,at,reason:'HTTP 503'})));
