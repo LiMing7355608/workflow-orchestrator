@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="406" viewBox="0 0 1100 406">
+<rect width="100%" height="100%" fill="white"/>
+<rect x="7.0" y="4" rx="8" width="196" height="64" fill="#145f65"/>
+<text x="105" y="44.5" fill="white" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="25">负责人</text>
+<polyline points="105,68 105,401" stroke="#b8cbd4" stroke-width="2.5" fill="none"/>
+<rect x="307.0" y="4" rx="8" width="196" height="64" fill="#145f65"/>
+<text x="405" y="44.5" fill="white" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="25">工作台</text>
+<polyline points="405,68 405,401" stroke="#b8cbd4" stroke-width="2.5" fill="none"/>
+<rect x="607.0" y="4" rx="8" width="196" height="64" fill="#145f65"/>
+<text x="705" y="44.5" fill="white" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="25">规划与调度</text>
+<polyline points="705,68 705,401" stroke="#b8cbd4" stroke-width="2.5" fill="none"/>
+<rect x="897.0" y="4" rx="8" width="196" height="64" fill="#145f65"/>
+<text x="995" y="44.5" fill="white" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="25">执行者</text>
+<polyline points="995,68 995,401" stroke="#b8cbd4" stroke-width="2.5" fill="none"/>
+<polyline points="105,110 405,110" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="405,110 392.39374056706254,116.08951747755722 392.39374056706254,103.91048252244278" fill="#537588"/>
+<text x="255.0" y="98.14" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="21">提交目标</text>
+<polyline points="405,157 705,157" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="705,157 692.3937405670625,163.08951747755722 692.3937405670625,150.91048252244278" fill="#537588"/>
+<text x="555.0" y="145.14" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="21">请求拆解与校验</text>
+<polyline points="705,204 105,204" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="105,204 117.60625943293748,197.91048252244278 117.60625943293748,210.08951747755722" fill="#537588"/>
+<text x="405.0" y="192.14" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="21">经工作台展示草案</text>
+<polyline points="105,251 405,251" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="405,251 392.39374056706254,257.08951747755725 392.39374056706254,244.91048252244278" fill="#537588"/>
+<text x="255.0" y="239.14" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="21">确认当前版本</text>
+<polyline points="405,298 705,298" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="705,298 692.3937405670625,304.08951747755725 692.3937405670625,291.91048252244275" fill="#537588"/>
+<text x="555.0" y="286.14" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="21">启动已确认计划</text>
+<polyline points="705,345 995,345" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="995,345 982.3937405670625,351.08951747755725 982.3937405670625,338.91048252244275" fill="#537588"/>
+<text x="850.0" y="333.14" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="21">分派就绪任务</text>
+<polyline points="995,392 405,392" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="405,392 417.60625943293746,385.91048252244275 417.60625943293746,398.08951747755725" fill="#537588"/>
+<text x="700.0" y="380.14" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="21">返回事件与产物引用</text>
+</svg>

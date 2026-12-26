@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="240" viewBox="0 0 1100 240">
+<rect width="100%" height="100%" fill="white"/>
+<rect x="19.0" y="13" rx="8" width="228" height="64" fill="#e9f1f7"/>
+<text x="133" y="53.5" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="25">有失败原因</text>
+<rect x="19.0" y="158" rx="8" width="228" height="64" fill="#fbeed9"/>
+<text x="133" y="198.5" fill="#794017" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="25">失败</text>
+<polyline points="133,77 133,158" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="133,158 126.91048252244278,145.39374056706254 139.08951747755722,145.39374056706254" fill="#537588"/>
+<polyline points="247,45 296,45" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="296,45 283.39374056706254,51.08951747755722 283.39374056706254,38.91048252244278" fill="#537588"/>
+<rect x="296.0" y="13" rx="8" width="228" height="64" fill="#e9f1f7"/>
+<text x="410" y="53.5" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="25">启动未结束</text>
+<rect x="296.0" y="158" rx="8" width="228" height="64" fill="#dff2ed"/>
+<text x="410" y="198.5" fill="#145f65" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="25">运行或等审批</text>
+<polyline points="410,77 410,158" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="410,158 403.91048252244275,145.39374056706254 416.08951747755725,145.39374056706254" fill="#537588"/>
+<polyline points="524,45 573,45" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="573,45 560.3937405670625,51.08951747755722 560.3937405670625,38.91048252244278" fill="#537588"/>
+<rect x="573.0" y="13" rx="8" width="228" height="64" fill="#e9f1f7"/>
+<text x="687" y="53.5" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="25">已有结束时间</text>
+<rect x="573.0" y="158" rx="8" width="228" height="64" fill="#145f65"/>
+<text x="687" y="198.5" fill="white" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="25">核验后判定</text>
+<polyline points="687,77 687,158" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="687,158 680.9104825224427,145.39374056706254 693.0895174775573,145.39374056706254" fill="#537588"/>
+<polyline points="801,45 850,45" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="850,45 837.3937405670625,51.08951747755722 837.3937405670625,38.91048252244278" fill="#537588"/>
+<rect x="850.0" y="13" rx="8" width="228" height="64" fill="#e9f1f7"/>
+<text x="964" y="53.5" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="25">检查依赖与门禁</text>
+<rect x="850.0" y="158" rx="8" width="228" height="64" fill="#dff2ed"/>
+<text x="964" y="198.5" fill="#145f65" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="25">就绪或待定</text>
+<polyline points="964,77 964,158" stroke="#537588" stroke-width="2.5" fill="none"/>
+<polygon points="964,158 957.9104825224427,145.39374056706254 970.0895174775573,145.39374056706254" fill="#537588"/>
+<text x="550" y="122.46000000000001" fill="#17334a" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="19">按顺序取首个符合条件的分支</text>
+</svg>
