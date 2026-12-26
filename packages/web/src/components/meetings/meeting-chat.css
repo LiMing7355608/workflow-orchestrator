@@ -158,8 +158,3 @@
 }
 .meeting-resume button { flex: none; }
 .meeting-resume ~ .meeting-shell :is(.meeting-left, .meeting-right) { top: calc(var(--studio-topbar) + 72px); }
-.meeting-workspace[data-view=discussion]:has(.meeting-chat[data-expanded=true]) {
-  grid-template-columns: minmax(0, 1fr);
-}
-.meeting-workspace[data-view=discussion]:has(.meeting-chat[data-expanded=true]) > :is(.meeting-left, .meeting-right) { display: none; }
-.meeting-shell:has(.meeting-workspace[data-view=discussion] .meeting-chat[data-expanded=true]) .meeting-jumps { display: none; }

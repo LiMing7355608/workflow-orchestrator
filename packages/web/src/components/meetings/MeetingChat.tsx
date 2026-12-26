@@ -1,9 +1,12 @@
+import { ChairReceipt } from './ChairReceipt';
+import { beginNote, bookmark, editDraft, finishNote, readBookmark, readComposer, subscribeComposer } from './meeting-chat-session';
 import { shortcutModifier } from '../../lib/platform';
-import { Activity, ArrowDown, ArrowUp, Clock3, MessageCircle, MessagesSquare, Radio, RefreshCw, WifiOff } from 'lucide-react';
-import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { getRunEventConnection, inviteMeetingMember, sendMeetingNote, watchRunEventConnection, type RunEventConnection } from '../../lib/api';
+import { Activity, ArrowDown, ArrowUp, ChevronDown, Clock3, MessageCircle, MessagesSquare, Radio, RefreshCw, WifiOff } from 'lucide-react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { getRunEventConnection, sendMeetingNote, watchRunEventConnection, type RunEventConnection } from '../../lib/api';
 import { formatClock } from '../../lib/format';
 import type { AgentInterval, MeetingView } from '../../types/operations';
+import { MeetingRoleMark, meetingRoleKind } from '../agents/MeetingRoleMark';
 import { ChatAvatar } from '../run/ChatTurn';
 import { modelLabel } from '../agents/AgentModelField';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
@@ -23,13 +26,6 @@ const channelLabels: Record<RunEventConnection, string> = {
   reconnecting: '事件流重连中', unavailable: '事件流不可用',
 };
 const idle = (): RunEventConnection => 'idle';
-const compactActivityQuery = '(max-width: 40rem)';
-const compactActivity = () => typeof window !== 'undefined' && window.matchMedia?.(compactActivityQuery).matches === true;
-function onCompactActivity(change: () => void) {
-  const query = window.matchMedia?.(compactActivityQuery);
-  query?.addEventListener('change', change);
-  return () => query?.removeEventListener('change', change);
-}
 type Snapshot = { stale: boolean; lastSuccessAt?: number; reload: () => void };
 
 export function MeetingConnection({ stale, lastSuccessAt, reload }: Snapshot) {
@@ -58,7 +54,6 @@ function elapsed(now: number, at: string) {
 export function MeetingActivity({ intervals, visible, organizing, onMonitor }: {
   intervals: AgentInterval[]; visible: boolean; organizing: boolean; onMonitor: () => void;
 }) {
-  const compact = useSyncExternalStore(onCompactActivity, compactActivity, () => false);
   const [showDetails, setShowDetails] = useState(false);
   const activityId = useId();
   const current = intervals.filter(turn => turn.status === 'running' && !turn.skipped && !turn.finishedAt);
@@ -72,12 +67,12 @@ export function MeetingActivity({ intervals, visible, organizing, onMonitor }: {
           organizing ? '正在准备角色分配' : '会议进行中，等待下一项活动'}
       </span>
       <span className="meeting-activity-actions">
-        {compact && current.length > 0 && <button type="button" aria-expanded={showDetails} aria-controls={activityId}
-          onClick={() => setShowDetails(!showDetails)}>{showDetails ? '收起明细' : '活动明细'}</button>}
+        {current.length > 0 && <button type="button" aria-expanded={showDetails} aria-controls={activityId}
+          onClick={() => setShowDetails(!showDetails)}>{showDetails ? '收起进展' : '查看进展'}<ChevronDown size={12} aria-hidden /></button>}
         <button type="button" onClick={onMonitor}>查看监控</button>
       </span>
     </header>
-    {current.length > 0 && <ul id={activityId} hidden={compact && !showDetails} aria-label="当前活动明细" tabIndex={current.length > 2 ? 0 : undefined}>
+    {current.length > 0 && <ul id={activityId} hidden={!showDetails} aria-label="当前活动明细" tabIndex={current.length > 2 ? 0 : undefined}>
       {current.map(turn => {
         const started = turn.queue?.queuedAt ?? turn.startedAt;
         const activity = turn.queue ? (turn.queue.reason === 'model' ? '等待模型名额' : '等待总并发名额') :
@@ -99,11 +94,13 @@ type Entry = ReturnType<typeof meetingTimeline>[number];
 export function MeetingMessage({ message, divider }: { message: Entry; divider: boolean }) {
 
   const receipt = Boolean(message.requestId || message.attempts);
-  return <div className="meeting-line">
+  return <div className="meeting-line" data-message-id={message.id}>
     {divider && <div className="meeting-round-divider">第 {message.round} 轮</div>}
     <article className="meeting-message" data-author={message.kind} data-tone={message.tone} aria-label={message.author + '的发言'}>
-      <ChatAvatar kind={message.kind === 'human' ? 'user' : message.kind} agentId={message.agentId}
-        logo={message.agentLogo} label={message.author} />
+      {message.kind === 'agent' && !message.agentId && !message.agentLogo
+        ? <MeetingRoleMark role={meetingRoleKind(message.author, false)} />
+        : <ChatAvatar kind={message.kind === 'human' ? 'user' : message.kind} agentId={message.agentId}
+            logo={message.agentLogo} label={message.author} />}
       <div className="meeting-message-content">
         <header className="meeting-message-meta">
           <strong>{message.author}</strong>
@@ -112,38 +109,41 @@ export function MeetingMessage({ message, divider }: { message: Entry; divider: 
           <time dateTime={message.at} title={new Date(message.at).toLocaleString('zh-CN')}>{formatClock(message.at)}</time>
         </header>
         <div className="meeting-bubble">
-          <ReadableReply text={message.text} previewAt={Infinity} />
+          {message.chairNote ? <ChairReceipt note={message.chairNote} text={message.text} /> : <ReadableReply text={message.text} previewAt={Infinity} />}
         </div>
-        {(message.model || message.reasoning || receipt) && <footer className="meeting-receipt">
-          {message.model && <span className="truncate" title={message.model}>{modelLabel(message.model)}</span>}
-          <ReasoningBadge value={message.reasoning} />
-          {receipt && <details>
-            <summary>调用明细</summary>
-            {message.attempts != null && <p>本阶段调用 {message.attempts} 次</p>}
-            {message.requestId && <p>请求 ID <code>{message.requestId}</code></p>}
-          </details>}
-        </footer>}
+        {(message.model || message.reasoning || receipt) && <details className="meeting-message-details">
+          <summary>发言详情</summary>
+          <div className="meeting-receipt">
+            {message.model && <span>模型：{modelLabel(message.model)}</span>}
+            <ReasoningBadge value={message.reasoning} />
+            {message.attempts != null && <span>本阶段调用 {message.attempts} 次</span>}
+            {message.requestId && <span>请求 ID <code>{message.requestId}</code></span>}
+          </div>
+        </details>}
       </div>
     </article>
   </div>;
 }
 
-export function MeetingChat({ room, intervals, inProgress, reload, visible, speaker, onClearSpeaker, stale, onMonitor }: {
+export function MeetingChat({ room, intervals, inProgress, reload, visible, speaker, onClearSpeaker, stale, onMonitor, tools }: {
   room: MeetingView; intervals: AgentInterval[]; inProgress: boolean; reload: () => void; visible: boolean;
-  speaker: MeetingSpeaker | null; onClearSpeaker: () => void; stale: boolean; onMonitor: () => void;
+  speaker: MeetingSpeaker | null; onClearSpeaker: () => void; stale: boolean; onMonitor: () => void; tools?: ReactNode;
 }) {
   const help = useId();
-  const [note, setNote] = useState('');
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState('');
-  const [expanded, setExpanded] = useState(false);
-  const [limit, setLimit] = useState(80);
+  const { text: note, sending, error } = useSyncExternalStore(subscribeComposer, () => readComposer(room.id), () => readComposer(room.id));
+  const [initial] = useState(() => {
+    const old = readBookmark(room.id);
+    return old?.speaker === speaker ? old.history : undefined;
+  });
+  const restore = useRef(initial);
+  const priorSpeaker = useRef(speaker);
+  const [limit, setLimit] = useState(initial?.limit ?? 80);
   const scroll = useRef<HTMLDivElement>(null);
-  const follow = useRef(true);
+  const follow = useRef(!initial);
   // A long reply is positioned at its beginning by us, not by the reader.
   const programmaticTop = useRef<number | null>(null);
-  const [readingHistory, setReadingHistory] = useState(false);
-  const seen = useRef(0);
+  const [readingHistory, setReadingHistory] = useState(Boolean(initial));
+  const seen = useRef(initial?.seen ?? 0);
   const prepend = useRef<{ height: number; top: number } | null>(null);
   const name = speaker === 'host' ? '主持人' : speaker?.slice(5);
   const all = useMemo(() => meetingTimeline(room, intervals)
@@ -151,8 +151,20 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
   const windowed = meetingWindow(all.length, limit, readingHistory ? seen.current : null);
   const messages = all.slice(windowed.start, windowed.end);
   useLayoutEffect(() => {
-    follow.current = true; seen.current = 0; prepend.current = null; programmaticTop.current = null; setReadingHistory(false); setLimit(80);
-  }, [speaker]);
+    if (priorSpeaker.current === speaker) return;
+    priorSpeaker.current = speaker;
+    bookmark(room.id, speaker);
+    restore.current = undefined; follow.current = true; seen.current = 0; prepend.current = null; programmaticTop.current = null; setReadingHistory(false); setLimit(80);
+  }, [room.id, speaker]);
+  useLayoutEffect(() => {
+    const target = restore.current;
+    const feed = scroll.current;
+    if (!visible || !feed || !target) return;
+    restore.current = undefined;
+    const row = target.anchor && Array.from(feed.children).find(child => (child as HTMLElement).dataset.messageId === target.anchor);
+    feed.scrollTop = row ? feed.scrollTop + row.getBoundingClientRect().top - feed.getBoundingClientRect().top - (target.offset ?? 0) : target.top;
+    programmaticTop.current = feed.scrollTop;
+  }, [visible, all.length]);
   useLayoutEffect(() => {
     const view = scroll.current;
     if (view && prepend.current && visible) {
@@ -175,30 +187,24 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
     seen.current = all.length;
   }, [all.length, inProgress, speaker, visible, readingHistory]);
 
-  async function speak(interrupt: boolean, invite = false) {
-    if (!note.trim() || sending || stale) return;
-    setSending(true);
-    setError('');
+  async function speak(interrupt: boolean) {
+    if (stale || !beginNote(room.id, note)) return;
     try {
-      if (invite && speaker?.startsWith('role:')) await inviteMeetingMember(room.id, speaker.slice(5), note.trim());
-      else await sendMeetingNote(room.id, note.trim(), interrupt);
-      // The user may already be composing the next note when the previous POST resolves.
-      setNote(current => current === note ? '' : current);
-    }
-    catch (failure) { setError((failure as Error).message); }
-    finally { setSending(false); reload(); }
+      // Filtering a speaker only changes what is displayed; it never opens a direct message.
+      await sendMeetingNote(room.id, note.trim(), interrupt);
+      finishNote(room.id, note);
+    } catch (failure) { finishNote(room.id, note, (failure as Error).message || '发送失败，请重试。'); }
+    finally { reload(); }
   }
 
   const disabled = !note.trim() || sending || stale;
   let previousRound: number | undefined;
-  return <Card className="meeting-chat min-w-0 overflow-hidden" data-meeting-chat data-expanded={expanded} data-stale={stale}>
+  return <Card className="meeting-chat min-w-0 overflow-hidden" data-meeting-chat data-stale={stale}>
     <header className="meeting-chat-heading">
-      <h2><MessageCircle size={16} aria-hidden />{name ? name + '的会议记录' : '会议群聊'}</h2>
-      {speaker ? <Button size="sm" variant="ghost" onClick={onClearSpeaker}>查看群聊</Button> :
-        <span className="meeting-chat-count">{all.length} 条记录</span>}
-      <Button size="sm" variant="secondary" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>
-        {expanded ? '恢复分栏' : '展开群聊'}
-      </Button>
+      <div className="meeting-chat-identity"><h2><MessageCircle size={17} aria-hidden />{name ? name + '的会议记录' : '会议群聊'}</h2>
+        {speaker ? <button type="button" data-chat-clear onClick={onClearSpeaker}>查看群聊</button> : <span className="meeting-chat-count">{all.length} 条消息</span>}
+      </div>
+      {tools}
     </header>
     {inProgress && !stale && <MeetingActivity intervals={intervals} visible={visible} organizing={room.status === 'organizing'} onMonitor={onMonitor} />}
     <div ref={scroll} onScroll={() => {
@@ -213,6 +219,18 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
       if (follow.current) seen.current = all.length;
       follow.current = atEnd;
       if (atEnd) seen.current = all.length;
+      if (atEnd) bookmark(room.id, speaker);
+      else {
+        // Locate the first visible message by bisection, not a full layout walk on every scroll.
+        const top = view.getBoundingClientRect().top;
+        let lo = 0, hi = view.children.length;
+        while (lo < hi) { const mid = (lo + hi) >>> 1;
+          if (view.children[mid]!.getBoundingClientRect().bottom <= top) lo = mid + 1; else hi = mid;
+        }
+        const row = view.children[lo] as HTMLElement | undefined;
+        bookmark(room.id, speaker, { seen: seen.current, limit, top: view.scrollTop,
+          anchor: row?.dataset.messageId, offset: row ? row.getBoundingClientRect().top - top : undefined });
+      }
       setReadingHistory(!atEnd);
     }} className="meeting-chat-feed" role="log" aria-relevant="additions" aria-live={readingHistory || stale || !visible ? 'off' : 'polite'} aria-label="会议发言" tabIndex={0}>
       {!messages.length && <div className="meeting-empty" data-meeting-empty>
@@ -238,14 +256,14 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
       <button type="button" onClick={() => {
         const feed = scroll.current;
         if (feed) { feed.scrollTop = feed.scrollHeight; feed.focus({ preventScroll: true }); }
-        follow.current = true; seen.current = all.length; setReadingHistory(false);
+        follow.current = true; seen.current = all.length; bookmark(room.id, speaker); setReadingHistory(false);
       }}><ArrowDown size={14} aria-hidden="true" />{windowed.unread > 0 ? `查看 ${windowed.unread} 条新发言` : '回到最新发言'}</button>
     </div>}
     <form className="meeting-composer" data-meeting-composer onSubmit={event => { event.preventDefault(); void speak(false); }}>
       <label>
-        <span className="sr-only">向群聊发言</span>
-        <textarea value={note} onChange={event => setNote(event.target.value)} maxLength={4000}
-          rows={2} aria-describedby={help} placeholder="补充约束、提出问题，或纠正讨论方向…"
+        <span className="sr-only">给主持人留言，群内可见</span>
+        <textarea value={note} onChange={event => editDraft(room.id, event.target.value)} maxLength={4000}
+          rows={2} aria-describedby={help} placeholder="给主持人留言，补充想法或提问…"
           onKeyDown={event => {
             if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing || event.repeat) return;
             event.preventDefault();
@@ -254,16 +272,13 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
       </label>
       {error && <Notice tone="error">{error}</Notice>}
       <div className="meeting-composer-actions">
-        <span id={help}>{stale ? '草稿保留，恢复后再发送' : speaker ? '发言对群聊可见' : shortcutModifier + ' + Enter 发送'}
+        <span id={help}>{stale ? '草稿保留，恢复后再发送' : speaker ? '仅筛选发言，留言仍对群聊可见' : shortcutModifier + ' + Enter 发送'}
           {note.length >= 3600 && <span className="tabular-nums"> · {note.length}/4000</span>}
         </span>
-        {speaker?.startsWith('role:') && !room.rosterNeedsReview &&
-          <Button type="button" data-meeting-send="invite" size="sm" variant="secondary" disabled={disabled || inProgress}
-            onClick={() => void speak(false, true)}>请所选成员回应</Button>}
         {inProgress && <Button type="button" data-meeting-send="interrupt" size="sm" variant="secondary" disabled={disabled}
           onClick={() => void speak(true)}>打断并发送</Button>}
         <Button type="submit" data-meeting-send="note" size="sm" disabled={disabled}>
-          <ArrowUp size={15} aria-hidden />{sending ? '正在发送…' : '发送发言'}
+          <ArrowUp size={15} aria-hidden />{sending ? '正在发送…' : '发送'}
         </Button>
       </div>
     </form>

@@ -5,6 +5,8 @@ import '../components/meetings/meeting-workspace.css';
 import { ArrowLeft, ArrowUpRight, FastForward, Pause, Play, Plus, Settings2, UsersRound } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { MeetingChatTools } from '../components/meetings/MeetingChatTools';
+import { readBookmark } from '../components/meetings/meeting-chat-session';
 import { MeetingChat, MeetingConnection } from '../components/meetings/MeetingChat';
 import { DeleteMeetingButton } from '../components/meetings/DeleteMeetingButton';
 import { FocusedReviewPanel, MeetingTaskPlan, phaseTitles } from '../components/meetings/FocusedReviewPanel';
@@ -161,12 +163,10 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
   const { data: room, connected, loading, reload, refresh, stale, lastSuccessAt } = useLiveSnapshot(() => fetchMeeting(id), { retainOnError: true });
   useLiveRefresh(connected, refresh, { runId: id, refreshIntervalMs: 300 });
   const [picked, setPicked] = useState<string | null>(null);
-  const [speaker, setSpeaker] = useState<MeetingSpeaker | null>(null);
+  const [speaker, setSpeaker] = useState<MeetingSpeaker | null>(() => readBookmark(id)?.speaker ?? null);
   const [query, setQuery] = useSearchParams();
-  const [compactPane, setCompactPane] = useState('main');
   const view = meetingTab(query.get('tab'), query.get('section'), room);
   function setView(next: RoomTab) {
-    setCompactPane('main');
     setQuery((previous) => {
       const params = new URLSearchParams(previous);
       params.set('tab', next);
@@ -278,7 +278,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
     });
   }
   const blocked = stale || busy || editingRevision !== undefined;
-  const wide = view === 'roles' || view === 'flow' || view === 'delivery';
+  const singleColumn = view === 'discussion' || view === 'roles' || view === 'flow' || view === 'delivery';
   const runHandoff = !stale && room.runHandoff && <Link to={'/new?meeting=' + encodeURIComponent(id)} className={buttonStyles({ size: 'sm' })}>
     {room.runHandoff === 'trial' ? '用当前规格试运行' : '用方案新建运行'}<ArrowUpRight className="size-3.5" />
   </Link>;
@@ -343,21 +343,18 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
     </div>}
     <Card className="meeting-shell">
       <WorkspaceTabs items={tabs} active={view} onChange={setView} label="会议工作区" panel={panelId} />
-      {view === 'discussion' && editingRevision === undefined && <MeetingDecisionDesk room={room}
-        onReview={() => setView('review')} onAdjudicate={() => setView('adjudication')} />}
-      {!wide && <nav className="meeting-jumps" aria-label="会议面板快捷定位">
+      {!singleColumn && <nav className="meeting-jumps" aria-label="会议面板快捷定位">
         {[[ 'main', rooms.find((tab) => tab.id === view)?.label ], [ 'roster', '成员' ], [ 'brief', '议题与证据' ]].map(([target, label]) =>
           <button key={target} type="button" aria-controls={panelId + '-' + target}
-            aria-pressed={view === 'discussion' ? compactPane === target : undefined} onClick={() => {
-            if (view === 'discussion' && target) setCompactPane(target);
+            onClick={() => {
             window.requestAnimationFrame(() => {
               const panel = document.getElementById(panelId + '-' + target);
               panel?.focus({ preventScroll: true }); panel?.scrollIntoView({ block: 'nearest' });
             });
           }}>{label}</button>)}
       </nav>}
-      <div className="meeting-workspace" data-view={view} data-pane={compactPane} id={panelId} role="tabpanel" tabIndex={0} aria-labelledby={`${panelId}-${view}`}>
-        {!wide && <div className="meeting-left" id={panelId + '-roster'} tabIndex={-1} role="region" aria-label="会议成员"><MeetingMembers stale={stale} room={room} agents={agents} intervals={intervals} selected={speaker}
+      <div className="meeting-workspace" data-view={view} id={panelId} role="tabpanel" tabIndex={0} aria-labelledby={`${panelId}-${view}`}>
+        {!singleColumn && <div className="meeting-left" id={panelId + '-roster'} tabIndex={-1} role="region" aria-label="会议成员"><MeetingMembers stale={stale} room={room} agents={agents} intervals={intervals} selected={speaker}
           onSelect={(voice) => { setPicked(null); selectSpeaker(voice); }} /></div>}
         <div className="meeting-main space-y-3" id={panelId + '-main'} tabIndex={-1} role="region" aria-label={rooms.find((tab) => tab.id === view)?.label}>
           <div hidden={view !== 'roles'}>
@@ -390,7 +387,18 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
           </div>
           <div ref={discussionRef} data-chat-panel hidden={view !== 'discussion'}>
             <MeetingChat room={room} intervals={intervals} inProgress={inProgress} stale={stale} reload={reload} onMonitor={() => setView('flow')}
-              visible={view === 'discussion'} speaker={speaker} onClearSpeaker={() => { setPicked(null); setSpeaker(null); }} />
+              visible={view === 'discussion'} speaker={speaker} onClearSpeaker={() => { setPicked(null); setSpeaker(null); }}
+              tools={<MeetingChatTools id={id} count={room.roles.length + 1} report={Boolean(room.reportOutcome && room.report?.trim())} stale={Boolean(room.reportStale)}
+                pending={Boolean(room.needsAdjudication)}
+                members={close => <MeetingMembers room={room} agents={agents} intervals={intervals} selected={speaker} stale={stale}
+                  onSelect={voice => { close(); setPicked(null); selectSpeaker(voice); }} />}
+                brief={close => <>
+                  {editingRevision === undefined && <MeetingDecisionDesk room={room} onReview={() => { close(); setView('review'); }}
+                    onAdjudicate={() => { close(); setView('adjudication'); }} />}
+                  <MeetingBriefPanel room={room} onReview={() => { close(); openReview(); }} onDelivery={() => { close(); openPlan(); }}
+                    onAdjudicate={() => { close(); setView('adjudication'); }}>
+                    {draft && <div onClickCapture={close}>{draft}</div>}
+                  </MeetingBriefPanel></>} />} />
           </div>
           <div hidden={view !== 'adjudication'}>
             <MeetingAdjudication room={room} busy={blocked || inProgress}
@@ -450,7 +458,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
             {!stale && room.linkedRunId && <MeetingRunProgress key={room.linkedRunId} id={room.linkedRunId} />}
           </>}
         </div>
-        {!wide && <div className="meeting-right" id={panelId + '-brief'} tabIndex={-1} role="region" aria-label="议题与证据"><MeetingBriefPanel room={room} onReview={() => openReview()}
+        {!singleColumn && <div className="meeting-right" id={panelId + '-brief'} tabIndex={-1} role="region" aria-label="议题与证据"><MeetingBriefPanel room={room} onReview={() => openReview()}
           onDelivery={openPlan} onAdjudicate={() => setView('adjudication')}>{draft}</MeetingBriefPanel></div>}
       </div>
     </Card>

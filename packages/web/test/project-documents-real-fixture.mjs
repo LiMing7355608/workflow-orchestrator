@@ -8,7 +8,7 @@ import {basename,dirname,join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {createHash} from 'node:crypto';
 
-export async function startDocumentFixture(webRoot){
+export async function startDocumentFixture(webRoot,{buildApp:providedBuildApp}={}){
   const parent=await realpath(tmpdir()),root=await realpath(await mkdtemp(join(parent,'workflow-reader-contract-')));
   assert.equal(dirname(root),parent);assert(basename(root).startsWith('workflow-reader-contract-'));
   const workspaceRoot=join(root,'project'),dir=join(root,'runtime');
@@ -17,13 +17,14 @@ export async function startDocumentFixture(webRoot){
   Object.assign(process.env,vars);
   const chairGoal='让值班同学在没有网络时也能办理借还。';
   const techMarker='同步账本后核对借阅编号';
+  const receiptMarker='只在独立回执内记录的试读标识。';
   const modelCalls=[]; const reply=x=>({ok:true,exitCode:0,output:JSON.stringify(x)});
   const runner={async run(req){
     const prompt=req.prompt??req.stdin??req.argv.join(' ');
-    if(prompt.startsWith('WORKFLOW_MEETING_INDEPENDENT_JSON')){modelCalls.push('independent');return reply({approach:'先做到柜台借还。',findings:[]});}
-    if(prompt.startsWith('WORKFLOW_MEETING_DELIVERY_JSON')){modelCalls.push('chair');return reply({summary:'离线借还工作台。',scope:['借阅登记'],exclusions:['线上预约'],userFlows:['选择图书再登记读者'],architecture:['本地登记'],rollout:['验收两次借阅'],
-      tasks:[{id:'T1',title:'借阅工作台',stage:'开发',owner:'柜台负责人',objective:'归还后清账',steps:[techMarker],dependsOn:[],artifacts:['desk.txt'],acceptance:[{procedure:'归还图书',expected:'图书恢复可借'}],state:'ready'}],
-      reader:{goal:chairGoal,scope:['柜台借出和归还'],excluded:['不做线上预约'],journey:['找书、登记，然后确认到期日。'],experience:['先显示上次归还的书。'],milestones:[{label:'第一次试用',outcome:'值班同学能完成一次借还。',taskIds:['T1']}],delivery:['可离线使用的借阅工作台']}});}
+    if(prompt.startsWith('WORKFLOW_MEETING_INDEPENDENT_JSON')){modelCalls.push('independent');return reply({approach:'先做到柜台借还。'+receiptMarker,note:{suggestion:'先做到柜台借还。'},findings:[]});}
+    if(prompt.startsWith('WORKFLOW_MEETING_DELIVERY_JSON')){modelCalls.push('chair');return reply({summary:'离线借还工作台。',scope:['柜台办理借出和归还','随时查看已借图书的到期日','可读入图书清单（CSV 表格）'],exclusions:['线上预约'],userFlows:['查找图书 → 登记借出 → 查看到期日'],architecture:['本地登记'],rollout:['验收两次借阅'],
+      tasks:[{id:'T1',title:'借阅工作台',stage:'开发',owner:'柜台负责人',objective:'归还后清账',steps:[techMarker],dependsOn:[],artifacts:['柜台借还工作台'],acceptance:[{procedure:'归还图书',expected:'图书恢复可借'}],state:'ready'}],
+      reader:{goal:chairGoal,scope:['柜台借出和归还'],excluded:['不做线上预约'],journey:['查找图书','登记借出','查看到期日'],flow:{source:1,steps:['查找图书','登记借出','查看到期日']},examples:[{taskId:'T1',artifact:1,check:1}],experience:['先显示上次归还的书。'],milestones:[{label:'第一次试用',outcome:'值班同学能完成一次借还。',taskIds:['T1']}],delivery:['可离线使用的借阅工作台']}});}
     throw Error('Unexpected transport, no real model is enabled');
   }};
   let ctx;
@@ -31,7 +32,7 @@ export async function startDocumentFixture(webRoot){
     const target=await realpath(root).catch(()=>null);if(target===root&&dirname(root)===parent&&basename(root).startsWith('workflow-reader-contract-'))await rm(root,{recursive:true,force:true,maxRetries:4,retryDelay:100});}};
   try{
     await mkdir(workspaceRoot);await mkdir(dir,{recursive:true});
-    const {buildApp}=await import('../../server/src/app.ts');
+    const buildApp=providedBuildApp??(await import('../../server/src/app.ts')).buildApp;
     ctx=await buildApp({logPath:join(dir,'events.jsonl'),logger:false,webRoot,runner});
     const requests=[];ctx.app.addHook('onRequest',async(request)=>{if(request.method!=='GET'&&request.method!=='HEAD')requests.push(request.method+' '+request.url.split('?')[0]);});
     const actor={agentId:'codex',model:'offline-fixture'};
@@ -51,6 +52,6 @@ export async function startDocumentFixture(webRoot){
     assert.equal(await deny({sourceMeetingTrial:true}),409);
     const origin=await ctx.app.listen({host:'127.0.0.1',port:0});
     requests.length=0; const initialRuns=Object.keys(ctx.store.snapshot.runs).sort(),initialCalls=modelCalls.length;
-    return {origin,id,sha,chairGoal,techMarker,calls:modelCalls,initialRuns,initialCalls,requests,runIds:()=>Object.keys(ctx.store.snapshot.runs).sort(),close};
+    return {origin,id,sha,chairGoal,techMarker,receiptMarker,calls:modelCalls,initialRuns,initialCalls,requests,runIds:()=>Object.keys(ctx.store.snapshot.runs).sort(),close};
   }catch(e){await close();throw e;}
 }

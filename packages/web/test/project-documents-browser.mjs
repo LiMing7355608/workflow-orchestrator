@@ -83,6 +83,13 @@ try{
  await cdp('Page.addScriptToEvaluateOnNewDocument',{source:"window.orchestratorDesktop={isDesktop:true,windowChrome:'windows-overlay'};"});
  await cdp('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
  const visibleMetrics=()=>ev('(()=>{const a=document.querySelector(".plan-layout article"),b=a.querySelector(".markdown-body"),s=getComputedStyle(b),c=a.getBoundingClientRect(),d=b.getBoundingClientRect();return {articleWidth:a.clientWidth,bodyWidth:Math.round(d.width),padLeft:Math.round(d.left-c.left),padRight:Math.round(c.right-d.right),font:s.fontSize,lineHeight:s.lineHeight,readerHeight:a.clientHeight,overflowX:document.documentElement.scrollWidth-document.documentElement.clientWidth};})()');
+ const customerMode=process.argv.includes('--customer-plan');
+ if(customerMode){
+  const {startDocumentFixture}=await import('./project-documents-real-fixture.mjs');
+  const {checkCustomerPlan,oldBuildFactory}=await import('./customer-plan-browser-case.mjs');
+  real=await startDocumentFixture(dist,{buildApp:await oldBuildFactory(before?process.env.DOCS_BASE_SERVER:undefined)});
+  await checkCustomerPlan({fixture:real,cdp,ev,button,wait,shot,until,output,profile,before,metrics});
+ }else{
  const sizes=[[1920,1080],[1280,800],[900,760],[390,844]];
  for(const [width,height] of sizes){
   await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});await go('/documents?meeting='+id);await wait('!!document.querySelector(".plan-layout article h1")');await shot('reader-'+width);metrics['reader-'+width]=await visibleMetrics();assert.equal(metrics['reader-'+width].overflowX,0);
@@ -154,6 +161,7 @@ try{
    await cdp('Page.navigate',{url:'about:blank'});
   }
   assert(!calls.some(s=>s.includes('private.env')||s.includes('src%2Fapp.ts')));assert.deepEqual(writes,[]);
+ }
  }
  assert.deepEqual(errors,[]);await writeFile(join(output,tag+'-metrics.json'),JSON.stringify(metrics,null,2));console.log(tag,JSON.stringify(metrics));
 }finally{

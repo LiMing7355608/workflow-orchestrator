@@ -5,15 +5,19 @@ import { MarkdownText } from '../ui/MarkdownDocument';
 import { Button, buttonStyles } from '../ui/Button';
 import { readableWorkDocument } from '../../lib/readable-work-document';
 import { readingEdition, saveDocumentBlob } from '../../lib/reading-edition';
+import { rememberReaderPosition, takeReaderPosition } from '../../lib/document-return';
 import { headingBranches, branchPath, type HeadingBranch } from '../../lib/document-outline';
+import type { MeetingReadingVisual } from '../../../../core/src/meeting-reading-visual';
+import { CustomerPlan } from './CustomerPlan';
 import './plan-reader.css';
 
-type NavLink = { to:string; label:string };
+type NavLink = { to:string; label:string; prominent?:boolean };
 type Props = {text:string; download?:string; title?:string; filename?:string; stale?:boolean; unresolved?:boolean;
   onDelivery?:()=>void; focusLink?:string; plain?:boolean; backLink?:NavLink; relatedLink?:NavLink;
-  editionBar?:ReactNode; description?:string; runAction?:{to?:string;label:string;hint:string}};
-export function PlanReader({text,download,title='项目计划书',filename='solution.md',stale,unresolved,onDelivery,focusLink,plain,backLink,relatedLink,editionBar,description,runAction}:Props) {
+  editionBar?:ReactNode; description?:string; customerView?:{visual:MeetingReadingVisual;round:number};readingKey?:string; runAction?:{to?:string;label:string;hint:string}};
+export function PlanReader({text,download,title='项目计划书',filename='solution.md',stale,unresolved,onDelivery,focusLink,plain,backLink,relatedLink,editionBar,description,customerView,readingKey,runAction}:Props) {
   const body=useRef<HTMLElement>(null), toc=useRef<HTMLElement>(null), frame=useRef<HTMLElement>(null),tocToggle=useRef<HTMLButtonElement>(null);
+  const restoring=useRef<ReturnType<typeof takeReaderPosition>>(undefined);
   const [sections,setSections]=useState<HTMLElement[]>([]),[active,setActive]=useState(0);
   const [source,setSource]=useState(false),[narrow,setNarrow]=useState(false);
   const [showToc,setShowToc]=useState<boolean|null>(null),[open,setOpen]=useState<Set<number>>(new Set());
@@ -29,7 +33,7 @@ export function PlanReader({text,download,title='项目计划书',filename='solu
   },[]);
   useLayoutEffect(()=>{
     const el=body.current!;el.scrollTop=0;
-    const headings=Array.from(el.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6'));
+    const headings=Array.from(el.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6')).filter(h=>!h.closest('.brief-copy'));
     headings.forEach(h=>{h.tabIndex=-1;});
     setSections(headings);setActive(0);
     setOpen(new Set(headings[0]?.tagName==='H1' ? [0] : []));
@@ -40,11 +44,23 @@ export function PlanReader({text,download,title='项目计划书',filename='solu
       else {while(lo<hi){const mid=(lo+hi)>>>1;if(offsets[mid]!<=el.scrollTop+35)lo=mid+1;else hi=mid;}i=Math.max(0,lo-1);}
       setActive(i);};
     const scroll=()=>{if(!raf)raf=requestAnimationFrame(sync);};
-    const resize=()=>{cache();sync();};resize();
+    const resize=()=>{cache();sync();};
+    const saved=takeReaderPosition(source?undefined:readingKey);
+    if(saved)restoring.current=saved;
+    resize();
     el.addEventListener('scroll',scroll,{passive:true});
     const ro=new ResizeObserver(resize);ro.observe(el);if(el.firstElementChild)ro.observe(el.firstElementChild);
     return()=>{el.removeEventListener('scroll',scroll);ro.disconnect();cancelAnimationFrame(raf);};
-  },[text,source,plain]);
+  },[text,source,plain,customerView?.visual,readingKey]);
+  useLayoutEffect(()=>{
+    // Wait for the outline column (which changes wrapping and available scroll range)
+    // to be committed before restoring the saved section on the visible page.
+    const pos=restoring.current,el=body.current,h=pos&&sections[pos.section];
+    if(source||!readingKey||pos?.key!==readingKey||!el||!h||!h.isConnected)return;
+    const restore=()=>{el.scrollTop+=h.getBoundingClientRect().top-el.getBoundingClientRect().top+pos.offset;};
+    restore();const raf=requestAnimationFrame(()=>{restore();restoring.current=undefined;});
+    return ()=>cancelAnimationFrame(raf);
+  },[sections,readingKey,source]);
   useLayoutEffect(()=>{
     const ancestors=trail.slice(0,-1);
     if(ancestors.length)setOpen(prev=>ancestors.every(n=>prev.has(n))?prev:new Set([...prev,...ancestors]));
@@ -84,7 +100,10 @@ export function PlanReader({text,download,title='项目计划书',filename='solu
           :<Button size="sm" variant="ghost" onClick={()=>saveDocumentBlob(new Blob([text],{type:'text/markdown;charset=utf-8'}),filename)}><Download size={14} aria-hidden="true"/>原文件</Button>}
         {!source&&<Button size="sm" variant="ghost" onClick={()=>{const page=body.current?.firstElementChild;if(page)saveDocumentBlob(readingEdition(page,title,[description,status].filter(Boolean).join(' · ')),fileBase+'-reader.html');}}><BookOpenText size={14} aria-hidden="true"/>下载阅读版</Button>}
         {focusLink&&<Link className={buttonStyles({size:'sm',variant:'ghost'})} to={focusLink}>专注阅读<ChevronRight size={14}/></Link>}
-        {relatedLink&&<Link to={relatedLink.to} className={buttonStyles({size:'sm',variant:'ghost'})}>{relatedLink.label}<ChevronRight size={14}/></Link>}
+        {relatedLink&&<Link to={relatedLink.to} className={buttonStyles({size:'sm',variant:relatedLink.prominent?'secondary':'ghost'})} data-related-meeting={relatedLink.prominent||undefined} onClick={e=>{
+          if(relatedLink.prominent&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&!source&&body.current&&sections[active])
+            rememberReaderPosition(readingKey,active,body.current.getBoundingClientRect().top-sections[active]!.getBoundingClientRect().top);
+        }}>{relatedLink.label}<ChevronRight size={14} aria-hidden="true"/></Link>}
         {onDelivery&&<Button size="sm" variant="ghost" onClick={onDelivery}>交付与运行</Button>}
         {runAction&&(runAction.to?<Link className={buttonStyles({size:'sm',variant:'primary'})} to={runAction.to} title={runAction.hint} aria-describedby={runHintId}><Play size={13} aria-hidden="true"/>{runAction.label}</Link>:
           <Button size="sm" variant="secondary" disabled aria-describedby={runHintId}>{runAction.label}</Button>)}
@@ -93,7 +112,7 @@ export function PlanReader({text,download,title='项目计划书',filename='solu
     {(editionBar||description||runAction)&&<div className="reader-editions">{editionBar}<span>{description}</span>
       {runAction&&<span id={runHintId} className={runAction.to?'sr-only':'reader-hint'}>{runAction.hint}</span>}</div>}
     <div className="plan-layout">
-      <article ref={body} tabIndex={0} aria-label="文档正文">{source||plain?<div className="plan-plain"><pre>{text}</pre></div>:<MarkdownText text={formatted}/>}</article>
+      <article ref={body} tabIndex={0} aria-label="文档正文">{source||plain?<div className="plan-plain"><pre>{text}</pre></div>:customerView?<CustomerPlan visual={customerView.visual} round={customerView.round} markdown={text} title={title} unresolved={unresolved}/>:<MarkdownText text={formatted}/>}</article>
       {!source&&showOutline&&sections.length>0&&<aside id={tocId} aria-label="目录栏" onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();setShowToc(false);tocToggle.current?.focus();}}}>
         <div className="outline-heading"><ListTree size={15} aria-hidden="true"/>章节目录</div>
         <nav ref={toc} aria-label="文档章节目录"><ol>{tree.roots.map(row)}</ol></nav>

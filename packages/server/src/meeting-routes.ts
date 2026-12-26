@@ -1,3 +1,4 @@
+import { technicalReview } from './meeting-delivery.js';
 import { publishedMeetingReport } from '../../core/src/meeting-report-bytes.js';
 import { realpath } from 'node:fs/promises';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -24,7 +25,7 @@ export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, 
         ? { queuedAt: ticket.queuedAt, reason: ticket.reason } : undefined;
       return { ...turn, queue, progress: queue ? undefined : turn.progress };
     });
-    return { ...room, ...executionLinks(room), humanBrief: meetings.readableBrief(id), turns };
+    return { ...room, ...executionLinks(room), focused:meetings.readingReview(id), humanBrief: meetings.readableBrief(id), turns };
   }
 
   function roomReply(reply: FastifyReply, action: () => Promise<{ id: string }>) {
@@ -112,6 +113,6 @@ export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, 
   app.get<{ Params: { id: string } }>('/api/meetings/:id/handoff', (request, reply) => respond(reply, () => {
     const room = meetings.get(request.params.id);
     if (room.focused?.phase !== 'delivered') return reply.code(404).send({ message: '尚未保存开发计划书的结构化记录。' });
-    return reply.header('Content-Disposition', 'attachment; filename="handoff.json"').send(room.focused);
+    return reply.header('Content-Disposition', 'attachment; filename="handoff.json"').send(technicalReview(room.focused));
   }));
 }

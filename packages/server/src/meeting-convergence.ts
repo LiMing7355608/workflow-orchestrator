@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { receiptNote } from './meeting-reading-visual.js';
 import { validChairDraft, type ChairDraft } from './meeting-human-brief.js';
 import {
   decisionFor, deliveryPlan, groupIssues, independentReview, investigationResponse, triageResponse, verificationResponse,
@@ -23,6 +24,7 @@ interface FocusedMeeting<T extends Participant> {
 
 const keyIssues = 4;
 // A missing/ill-formed reading copy must never invalidate a valid executable plan or cause a paid retry.
+const independentReceipt = independentReview.and(z.object({ note: z.unknown().optional() }));
 const chairDelivery = deliveryPlan.and(z.object({ reader: z.unknown().optional() }));
 
 async function finishCalls(calls: Promise<void>[]) {
@@ -74,17 +76,19 @@ export async function runFocusedMeeting<T extends Participant>(io: FocusedMeetin
     await finishCalls(roles.filter(({ name }) => !completed.has(name)).map(async (role) => {
       const result = await tryCall(role, '独立评审 · ' + role.name, role.responsibility, [
         'WORKFLOW_MEETING_INDEPENDENT_JSON',
-        '独立设计和评审给定议题。你只看到用户材料。用简短 Markdown 给出首选方案和验收方向。',
+        '独立设计和评审给定议题。你只看到用户材料。用简短 Markdown 给出首选方案和验收方向。你的回执交给主持人，不直接向客户发言。',
         '列出真正改变架构、范围或验收的发现。每个发现只问一个问题；能确定的直接给方案。',
         'impact 分 blocking（阻断交付）、material（影响主要设计与验收）、minor（轻微）。',
         'kind 分 design（可通过设计推导核对）、fact（需外部证据）、human（只有用户能确认）。criterion 写明怎样复验。evidenceIds 仅填写实际支持该发现的材料 ID；议题是背景，不是默认依据。无直接材料就留空。',
-        '只输出 JSON {"approach":"完整的独立建议","findings":[{"title":"短标题","question":"具体的不确定性","impact":"material","kind":"design","criterion":"可核验的条件","evidenceIds":[]}]}。',
-      ], { ...material, role }, independentReview, true);
+        '另附 note 短回执：suggestion 一句我建议做什么，reason 一句为什么对使用者有用，question 仅在确需主持人决定时写。请从 approach 或 findings.question 的完整原句中摘取；没有理由或问题不填，不可填无意义的占位语。详细论据仍保留在原字段。不要用只对开发者有意义的缩写。',
+        '只输出 JSON {"approach":"完整的独立建议","note":{"suggestion":"完整原句","reason":"完整原句"},"findings":[{"title":"短标题","question":"具体的不确定性","impact":"material","kind":"design","criterion":"可核验的条件","evidenceIds":[]}]}。',
+      ], { ...material, role }, independentReceipt, true);
       const position = roles.indexOf(role) + 1;
       const findings = (result?.findings ?? []).map((item, n) => ({ ...item, author: role.name,
         id: 'R' + position + '-' + (n + 1), evidenceIds: item.evidenceIds.filter((id) => evidenceIds.has(id)) }));
+      const note = result && receiptNote(result.note,result.approach,findings.map((f) => f.question));
       await io.save((review) => {
-        review.reviews.push({ author: role.name, approach: result?.approach, findings });
+        review.reviews.push({ author: role.name, approach: result?.approach, findings, ...(note ? {note} : {}) });
       }, result && { author: role, text: result.approach });
     }));
     await io.save((review) => { review.phase = 'issues'; });
@@ -140,6 +144,9 @@ export async function runFocusedMeeting<T extends Participant>(io: FocusedMeetin
       '你是向用户交付的会议主持人。除技术规格外，在同一个 JSON 的 reader 字段另写一份给发起人读的项目计划。读完要知道这个项目解决什么、怎么用、何时能看到什么成果、如何判断值不值得做。不要复述各角色发言、验收命令、任务编号或内部流程，也不要把这份计划写成已经完成的事实。',
       'reader 使用简明自然的中文，不要照抄长段落。goal 一到两句（不超过 220 字）；scope/excluded 写确定的首期边界；journey 用用户动作与看到的结果；experience 仅写有依据的界面或操作体验，无依据时留空。milestones 每项给短标题 label、可观察结果 outcome 与可追溯的已存在 taskIds。delivery 列实际约定要给用户的成品，不凭空许诺日期、数量、指标；待决条件由交付时的真实回执另列。',
       '对照议题、人工补充、独立意见、已接受的裁决和核查，不把孤立建议写成共识。reader 格式：{"goal":"项目要解决的问题","scope":[],"excluded":[],"journey":[],"experience":[],"milestones":[{"label":"阶段名称","outcome":"可看到的结果","taskIds":["T1"]}],"delivery":[]}。最多 5 个范围、5 个用户步骤、3 条体验、5 个阶段与 5 件成品；数组成员是短句。',
+      '先看材料中的回执、用户已做的选择和未决问题，再用自己的话告诉初次接触此项目的人：谁在什么场景会用、点哪里或做什么、然后看到什么。不要把成员建议直接拼在一起。表格的单元格用短句，避免长复句。首次出现不得不用的英文缩写要用中文解释；不用表情装饰。不要把提出的建议、假数据或等待复验的内容写成已确定事实。',
+      'scope 和 exclusions 各写一件让客户能理解的事；建议写成“想做什么：解决什么麻烦”。执行规格的技术细节放在任务里。若确有一条严格先后关系的用户路径，在 userFlows 某项写“用户动作 → 页面或服务回应 → 用户看到的结果”（2–5 个短句，每步不超过 60 字）；分支、互不相关的场景分开叙述，不要硬接箭头。不足以判断先后顺序时不画流程图。',
+      '可在 reader 里补 flow:{source:从 1 起的 userFlows 项号,steps:[逐字照录该项中箭头之间的全部短句]}；examples:[{taskId:"已有任务ID",artifact:从 1 起的 artifacts 项号,check:从 1 起的 acceptance 项号}]（最多 3 件）。验收步骤写用户怎么试、会看到什么。使用示例只说明计划成品的用法，不声称真的存在截图或已通过测试。没有依据的内容留空，不填造数。日期、预算、比例等没有确定就不写，缺口写成普通人能回答的问题。',
       '输出包含 reader 及以下执行字段的单个 JSON：{"summary":"取舍和目标","scope":["具体范围"],"exclusions":[],"userFlows":["流程及异常"],"architecture":["模块或接口及实现方法"],"rollout":["发布、回退、风险"],"tasks":[{"id":"T1","title":"具体任务","stage":"里程碑","owner":"角色","objective":"目标","steps":["细化步骤"],"dependsOn":[],"artifacts":["可检查的计划产物"],"acceptance":[{"procedure":"如何复验","expected":"观察到什么"}],"issueIds":[],"state":"ready|conditional"}]}。',
     ], { ...material, independent: review.reviews, issues: review.issues, investigations: review.investigations,
       pastProposals: io.archive, priorPlan: io.previous?.plan }, chairDelivery);

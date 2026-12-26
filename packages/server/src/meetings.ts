@@ -6,7 +6,7 @@ import { publicTurnActivity } from './turn-activity.js';
 import { z } from 'zod';
 import { PROJECT_DATA, ownedPath, readOptional, writeAtomic } from './project-files.js';
 import type { DiscussionBudget, DiscussionRound, EvidenceReference } from './meeting-review.js';
-import { deliveryMarkdown, type FocusedReview } from './meeting-delivery.js';
+import { deliveryMarkdown, technicalReview, type FocusedReview } from './meeting-delivery.js';
 import { makeHumanBrief, reportDigest, type ChairDraft, type HumanBrief, type ReadingCheckpoint, type ReadingOrigin } from './meeting-human-brief.js';
 import { sealHumanBrief } from './meeting-brief-file.js';
 import { runFocusedMeeting } from './meeting-convergence.js';
@@ -249,9 +249,16 @@ export class Meetings {
     const room = this.meetings.get(id);
     if (!room) throw new MeetingError('未找到该会议。', 404);
     const runHandoff = runHandoffFor(room);
-    return { ...room, runHandoff, canHandoff: runHandoff === 'confirmed', needsAdjudication: Boolean(pendingAdjudication(room) || unresolvedQuestion(room)),
+    // Machine consumers freeze and compare this projection (including early handoffs and trace).
+    // Never mix optional editorial notes into their immutable acceptance snapshot.
+    return { ...room, focused:room.focused && technicalReview(room.focused), runHandoff, canHandoff: runHandoff === 'confirmed', needsAdjudication: Boolean(pendingAdjudication(room) || unresolvedQuestion(room)),
       turns: room.turns.map((turn) => ({ ...turn, ...this.progress.get(turn.id),
         canRetry: turn.status === 'failed' && this.turnDecisions.has(turn.id) })) };
+  }
+
+  /** The public meeting discussion and the chair alone can also see editorial receipts. */
+  readingReview(id: string): FocusedReview | undefined {
+    return this.meetings.get(id)?.focused;
   }
 
   /** Read-time view, never a migration; historical reports with no exact source remain verbatim. */
@@ -263,6 +270,18 @@ export class Meetings {
     let result: HumanBrief | undefined;
     if (stored?.version === 1 && stored.meetingId === id && stored.reportSha256 === reportDigest(room.report)) {
       result = stored;
+      // A sealed pre-chart brief stays byte-for-byte intact. Backfill a read-only view only when the
+      // complete technical record, revision and round are a strict match; never "upgrade" its files.
+      if (!stored.visual && !room.reportStale && room.status === 'complete' && room.focused?.phase === 'delivered' &&
+          room.focused.number === room.round && room.focused.revision === room.revision &&
+          stored.revision === room.revision && stored.round === room.round && room.focused.outcome === room.reportOutcome) {
+        try {
+          if (deliveryMarkdown(room.title, room.agenda, room.focused).trimEnd() === room.report) {
+            const derived = makeHumanBrief(id,room.title,room.focused,room.report,undefined,readingOrigin(room,room.focused));
+            if (derived?.visual) result = { ...stored, visual:derived.visual };
+          }
+        } catch { /* Leave older partial records exactly as they were. */ }
+      }
     } else if (!stored && !room.reportStale && room.status === 'complete' && room.focused?.phase === 'delivered' &&
         room.focused.number === room.round && room.focused.revision === room.revision && room.focused.outcome === room.reportOutcome) {
       try {
@@ -538,7 +557,7 @@ export class Meetings {
   }
 
   private async focus(room: Meeting, signal: AbortSignal): Promise<void> {
-    const before = room.focused;
+    const before = this.readingReview(room.id);
     const noteId = latestHuman(room);
     const delivered = before?.phase === 'delivered';
     const resume = before && !delivered && before.revision === room.revision && before.humanNoteId === noteId;
@@ -599,7 +618,7 @@ export class Meetings {
       agenda: prepared.agenda, roles: prepared.roles, evidence: checkpoint.evidence, known: accepted, signal,
       archive,
       previous: reuse ? before : undefined,
-      get: () => this.get(room.id).focused!,
+      get: () => this.readingReview(room.id)!,
       save: async (mutate, note, chairDraft) => {
         await this.update(room.id, (draft) => {
           signal.throwIfAborted();
@@ -642,7 +661,8 @@ export class Meetings {
           .then((path) => sealHumanBrief(path, markdown), () => 'embedded' as const);
       }
       await writeAtomic(await this.path(draft.workspaceRoot, draft.id, 'solution.md'), report);
-      await writeAtomic(await this.path(draft.workspaceRoot, draft.id, 'handoff.json'), JSON.stringify(review, null, 2) + '\n');
+      // Reading cards and illustrations never become machine instructions. Keep raw findings and decisions untouched.
+      await writeAtomic(await this.path(draft.workspaceRoot, draft.id, 'handoff.json'), JSON.stringify(technicalReview(review), null, 2) + '\n');
       delete draft.pendingReaderDraft;
       draft.report = report.trimEnd();
       draft.reportOutcome = review.outcome;
