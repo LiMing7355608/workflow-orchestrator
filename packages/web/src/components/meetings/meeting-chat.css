@@ -1,7 +1,8 @@
 /* Work areas are navigable in either direction; the selected tab isn't a completion claim. */
 .meeting-shell > .studio-tabs {
   display: grid;
-  grid-template-columns: repeat(6, minmax(max-content, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   overflow-x: auto;
   gap: 3px;
   padding: 4px;

@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowRight, BookOpenText, FileText, Files, Image, List } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { PlanSupportingRecords } from '../components/meetings/PlanSupportingRecords';
 import { PlanReader } from '../components/meetings/PlanReader';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Notice, SearchControl } from '../components/ui/Workspace';
@@ -45,7 +46,7 @@ function RunSpec({id,title}:{id:string;title:string}) {
   if(data===null)return <Notice tone="warning">这条运行的规格文件尚未写入或暂不可读。<Retry onClick={reload}/><Back to={backLink.to}>{backLink.label}</Back></Notice>;
   return <div className="docs-focused-report"><PlanReader text={data} filename="spec.md" title={title} backLink={backLink} relatedLink={{to:'/runs/'+encodeURIComponent(id)+'?view=plan',label:'任务拆解'}}/></div>;
 }
-function MeetingDocument({id}:{id:string}){
+function MeetingDocument({id,fromReview}:{id:string;fromReview:boolean}){
   const {data,loading,reload}=useLiveSnapshot(async()=>{
     const room=await fetchMeeting(id,AbortSignal.timeout(8000));
     return room?.id===id ? {room,hash:await documentReportHash(room.report)} : null;
@@ -55,7 +56,7 @@ function MeetingDocument({id}:{id:string}){
   if(loading)return <Notice tone="loading">正在读取计划书…</Notice>;
   if(!room||room.id!==id||!room.reportOutcome||!room.report?.trim())return <Notice tone="warning">没有找到这份已交付的计划书。<Retry onClick={reload}/><Back to="/documents">返回列表</Back></Notice>;
   const brief=matchingHumanBrief(room,data?.hash),pin=meetingRunPin(room,data?.hash),reading=Boolean(brief&&!technical);
-  const link='/meetings/'+encodeURIComponent(room.id)+'?tab=discussion';
+  const link='/meetings/'+encodeURIComponent(room.id)+(fromReview?'?tab=review':'?tab=discussion');
   const visual=reading && !(brief?.mode==='derived'&&brief.visual?.origin==='chair') ? checkedReadingVisual(brief?.visual) : undefined;
   const action=pin?{to:documentRunLink(pin),label:pin.mode==='confirmed'?'用此规格运行':'用此规格试运行',
     hint:pin.mode==='confirmed'?'打开新建运行，核对规格、目录和授权后再确认。':'仍有待确认条件。只打开试运行配置，不派发任务。'}:
@@ -64,9 +65,9 @@ function MeetingDocument({id}:{id:string}){
     brief?'原始执行规格，用于任务拆解与验收。':room.focused?.phase==='delivered'&&!room.focused.plan?'本轮未形成有效计划；以下是评审记录，不能用于正式运行。':'历史交付原文，未附单独的主持人阅读版。';
   return <div className="docs-focused-report"><PlanReader text={reading?brief!.markdown:publishedMeetingReport(room.report)} filename={reading?'project-plan.md':'execution-spec.md'}
     title={room.title} stale={room.reportStale} unresolved={room.reportOutcome==='unresolved'} description={description} backLink={{to:'/documents',label:'返回计划书列表'}}
-    runAction={action} readingKey={data?.hash&&!room.reportStale?JSON.stringify([room.id,room.revision,room.focused?.number,data.hash,reading?'reader':'spec']):undefined} customerView={visual&&brief?{visual,round:brief.round}:undefined} relatedLink={{to:link,label:'返回会议协作',prominent:true}}
-    editionBar={brief&&<div role="group" aria-label="计划书版本"><button type="button" aria-pressed={reading} onClick={()=>setTechnical(false)}>用户计划书</button>
-      <button type="button" aria-pressed={!reading} onClick={()=>setTechnical(true)}>执行规格</button></div>}/></div>;
+    runAction={action} readingKey={data?.hash&&!room.reportStale?JSON.stringify([room.id,room.revision,room.focused?.number,data.hash,reading?'reader':'spec']):undefined} customerView={visual&&brief?{visual,round:brief.round}:undefined} relatedLink={{to:link,label:fromReview?'返回复核与裁决':'返回会议协作',prominent:true}}
+    editionBar={<>{brief&&<div role="group" aria-label="计划书版本"><button type="button" aria-pressed={reading} onClick={()=>setTechnical(false)}>用户计划书</button>
+      <button type="button" aria-pressed={!reading} onClick={()=>setTechnical(true)}>执行规格</button></div>}<PlanSupportingRecords room={room}/></>}/></div>;
 }
 function Plans() {
   const {data,loading,reload}=useLiveSnapshot(()=>fetchMeetings(AbortSignal.timeout(8000)));
@@ -153,6 +154,6 @@ export function ProjectDocumentsPage(){
       <Link aria-current={files?'page':undefined} to={filesHome}><List size={16}/>交付文件</Link></nav>
     {p.getAll('demo').includes('1')?<Notice>示例回放不读取本机项目文档。</Notice>:
       p.getAll('meeting').length>1||p.getAll('run').length>1||p.getAll('tab').length>1||((files||specs)&&p.has('meeting'))||(!specs&&p.has('run'))||(p.has('meeting')&&!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(p.get('meeting')!))?<Notice tone="warning">无法确定文档。<Back to="/documents">返回列表</Back></Notice>:
-      files?<Published params={p}/>:specs?<Specs id={p.get('run')}/>:p.has('meeting')?<MeetingDocument key={p.get('meeting')} id={p.get('meeting')!}/>:<Plans/>}
+      files?<Published params={p}/>:specs?<Specs id={p.get('run')}/>:p.has('meeting')?<MeetingDocument key={p.get('meeting')} id={p.get('meeting')!} fromReview={p.get('from')==='review'}/>:<Plans/>}
   </div>;
 }

@@ -147,7 +147,6 @@
 /* Discussion is always one conversation; context panels open only on demand. */
 .studio-shell .meeting-shell .meeting-workspace[data-view=discussion] {grid-template-columns:minmax(0,1fr);}
 @media (max-width:40rem) {
-  .meeting-room-page .meeting-shell > .studio-tabs {grid-template-columns:repeat(6,minmax(max-content,1fr));}
   .meeting-room-page .meeting-shell > .studio-tabs button {min-height:1.9rem;padding-inline:3px;font-size:.71rem;}
   .meeting-room-page .meeting-chat-heading {flex-wrap:wrap;}
   .meeting-room-page .meeting-composer-actions > span {flex:1 1 6rem;}
@@ -272,3 +271,18 @@
   .meeting-monitor .monitor-agent-list:has(.monitor-agent-card:nth-child(6)) .meeting-flow-meta{font-size:11px;line-height:1.2}
   .meeting-monitor .monitor-agent-list:has(.monitor-agent-card:nth-child(6)){gap:3px}
 }
+
+/* One grid track per visible tab; the review lane is not a member directory. */
+.studio-shell .meeting-shell .meeting-workspace[data-view=review]{grid-template-columns:minmax(0,1fr)}
+.meeting-review-hub{min-width:0;color:var(--color-ink)}
+.meeting-review-hub:not([hidden]){display:grid;gap:10px}
+.meeting-review-intro{display:flex;align-items:center;justify-content:space-between;gap:8px 18px;flex-wrap:wrap;padding:10px 13px;border:1px solid var(--color-line);border-radius:var(--radius-studio);background:var(--color-surface)}
+.meeting-review-title{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;min-width:0}
+.meeting-review-title h2{font-size:15px;font-weight:650}
+.meeting-review-title svg{color:var(--color-accent)}
+.meeting-review-body{display:grid;align-items:start;gap:10px;min-width:0}
+.meeting-review-body > div:empty{display:none}
+.meeting-review-body > div,.meeting-review-notes{min-width:0;scroll-margin-block:5rem}
+.meeting-review-hub summary:focus-visible,.meeting-review-hub [tabindex="-1"]:focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}
+@container (min-width:56rem){.meeting-review-body[data-split=true]{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}}
+@media (max-width:40rem){.meeting-room-page .meeting-shell>.studio-tabs button{font-size:12px;padding-inline:2px;white-space:normal;line-height:1.25}.meeting-review-intro{padding:8px}}

@@ -76,7 +76,7 @@ describe('workspace companion', () => {
   });
   it('distinguishes meeting trial, example replay, and actual application checks', () => {
     const markup = render('live');
-    for (const label of ['用当前规格试运行', '向编排器汇报想法', '示例回放', '不读取、不启动本机应用', '不代表交互已经实测']) {
+    for (const label of ['用此规格试运行', '向编排器汇报想法', '示例回放', '不读取、不启动本机应用', '不代表交互已经实测']) {
       expect(markup).toContain(label);
     }
     expect(markup).toContain('data-guide-jump="preview" href="/preview"');

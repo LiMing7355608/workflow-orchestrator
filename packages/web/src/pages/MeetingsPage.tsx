@@ -1,20 +1,18 @@
 import { RoundedSelect } from '../components/ui/RoundedSelect';
 import { MeetingDecisionDesk } from '../components/meetings/MeetingDecisionDesk';
-import { MeetingDecisionRehearsal } from '../components/meetings/MeetingDecisionRehearsal';
 import '../components/meetings/meeting-workspace.css';
-import { ArrowLeft, ArrowUpRight, FastForward, Pause, Play, Plus, Settings2, UsersRound } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, BookOpenText, FastForward, Pause, Play, Plus, Scale, Settings2, UsersRound } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { MeetingChatTools } from '../components/meetings/MeetingChatTools';
 import { readBookmark } from '../components/meetings/meeting-chat-session';
 import { MeetingChat, MeetingConnection } from '../components/meetings/MeetingChat';
 import { DeleteMeetingButton } from '../components/meetings/DeleteMeetingButton';
-import { FocusedReviewPanel, MeetingTaskPlan, phaseTitles } from '../components/meetings/FocusedReviewPanel';
-import { MeetingAdjudication } from '../components/meetings/MeetingAdjudication';
+import { FocusedReviewPanel, phaseTitles } from '../components/meetings/FocusedReviewPanel';
+import { MeetingAdjudication, MeetingDecisionHistory } from '../components/meetings/MeetingAdjudication';
 import { MeetingEditor } from '../components/meetings/MeetingEditor';
 import { isMeetingHost, MeetingFlow, type MeetingSpeaker } from '../components/meetings/MeetingFlow';
 import { MeetingReview } from '../components/meetings/MeetingReview';
-import { MeetingRunProgress } from '../components/meetings/MeetingRunProgress';
 import { MeetingBriefPanel, MeetingMembers } from '../components/meetings/MeetingWorkspacePanels';
 import { inMeetingQueue, meetingQueueLink, meetingTab, meetingTabs as rooms, type RoomTab, type MeetingQueue } from '../components/meetings/meeting-records';
 import { Badge } from '../components/ui/Badge';
@@ -166,18 +164,34 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
   const [speaker, setSpeaker] = useState<MeetingSpeaker | null>(() => readBookmark(id)?.speaker ?? null);
   const [query, setQuery] = useSearchParams();
   const view = meetingTab(query.get('tab'), query.get('section'), room);
-  function setView(next: RoomTab) {
+  type ReviewSection = 'decisions' | 'evidence' | 'report';
+  function setView(next: RoomTab, section?: ReviewSection) {
     setQuery((previous) => {
       const params = new URLSearchParams(previous);
       params.set('tab', next);
-      params.delete('section');
+      if (next === 'review' && section) params.set('section', section); else params.delete('section');
       return params;
     }, { replace: true });
   }
   const panelId = useId();
   const discussionRef = useRef<HTMLDivElement>(null);
   const reviewRef = useRef<HTMLDivElement>(null);
-  const deliveryRef = useRef<HTMLDivElement>(null);
+  const decisionsRef = useRef<HTMLDivElement>(null);
+  const reportRef = useRef<HTMLElement>(null);
+  const targetSection = query.get('section');
+  const loaded = Boolean(room);
+  useEffect(() => {
+    if (view !== 'review' || !loaded || !targetSection) return;
+    const frame = requestAnimationFrame(() => {
+      const form = decisionsRef.current;
+      const target = targetSection === 'decisions'
+        ? (form?.firstElementChild ? form : document.querySelector<HTMLElement>('[data-decision-history] > summary') ?? reportRef.current)
+        : targetSection === 'evidence' ? reviewRef.current : targetSection === 'report' ? reportRef.current : null;
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [view, targetSection, loaded]);
   const [editing, setEditing] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [handoff, setHandoff] = useState<Awaited<ReturnType<typeof previewMeetingDraft>>>();
@@ -256,32 +270,35 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
   }
 
   if (!room) return <Notice tone={loading ? 'loading' : 'error'}>{loading ? '正在读取会议…' : <>无法读取这场会议。<Button size="sm" variant="ghost" onClick={reload}>重新读取</Button></>}</Notice>;
-  // Old bookmarks open the same document as the left navigation, never a second reader.
-  if (query.get('tab') === 'plan' || (query.get('tab') === 'delivery' && room.report)) return <Navigate replace to={room.report
-    ? reportLink(id) : '/meetings/' + encodeURIComponent(id) + '?tab=review'} />;
-  const openPlan = () => navigate(reportLink(id));
+  const hasDocument = Boolean(room.reportOutcome && room.report?.trim());
+  // Replace old bookmarks, preserving the room and unrelated query parameters.
+  // A delivery or plan link must never issue a mutation or open Run by itself.
+  const legacyTab = query.get('tab');
+  if (legacyTab === 'adjudication' || legacyTab === 'plan' || legacyTab === 'delivery') {
+    if (legacyTab !== 'adjudication' && hasDocument) return <Navigate replace to={reportLink(id)} />;
+    const mapped = new URLSearchParams(query);
+    mapped.set('tab', 'review');
+    if (legacyTab === 'adjudication') mapped.set('section', 'decisions'); else mapped.set('section', 'report');
+    return <Navigate replace to={{ search: '?' + mapped.toString() }} />;
+  }
+  const openPlan = () => hasDocument ? navigate(reportLink(id)) : setView('review', 'report');
+  const pending = room.adjudications?.slice().reverse().find(batch => !batch.reply);
+  const needsDecision = Boolean(pending || room.needsAdjudication);
+  const hasEvidence = Boolean(room.focused || room.reviewRounds?.length);
   const hasFailedCall = room.turns.some((turn) => turn.canRetry);
-  const tabs = rooms.map((tab) => (tab.id === 'adjudication' && room.needsAdjudication) || (tab.id === 'flow' && hasFailedCall) ||
-    (tab.id === 'roles' && (room.rosterNeedsReview || editing !== null)) || (tab.id === 'review' && room.reportStale)
+  const tabs = rooms.map((tab) => (tab.id === 'flow' && hasFailedCall) ||
+    (tab.id === 'roles' && (room.rosterNeedsReview || editing !== null)) || (tab.id === 'review' && (room.reportStale || needsDecision))
     ? { ...tab, indicator: '待处理' } : tab);
   function selectSpeaker(voice: MeetingSpeaker | null) {
     setSpeaker(voice);
     setView('discussion');
     window.requestAnimationFrame(() => discussionRef.current?.scrollIntoView({ block: 'nearest' }));
   }
-  function openReview(delivery = false) {
-    setView('review');
-    window.requestAnimationFrame(() => {
-      const target = delivery ? deliveryRef.current : reviewRef.current;
-      target?.scrollIntoView({ block: 'nearest' });
-      target?.focus({ preventScroll: true });
-    });
-  }
+  function openReview(section: ReviewSection = 'evidence') { setView('review', section); }
   const blocked = stale || busy || editingRevision !== undefined;
-  const singleColumn = view === 'discussion' || view === 'roles' || view === 'flow';
-  const runHandoff = !stale && room.runHandoff && <Link to={'/new?meeting=' + encodeURIComponent(id)} className={buttonStyles({ size: 'sm' })}>
-    {room.runHandoff === 'trial' ? '用当前规格试运行' : '用方案新建运行'}<ArrowUpRight className="size-3.5" />
-  </Link>;
+  const reviewStatus = stale ? '上次读取的记录' : pending ? `${pending.questions.length} 项等你确认` : room.needsAdjudication ? '等待裁决' :
+    room.reportStale ? '方案待更新' : room.reportOutcome === 'unresolved' ? '有条件交付' :
+    room.reportOutcome === 'converged' ? '已达共识' : hasEvidence ? '复核中' : '尚无复核记录';
   const draft = room.earlyExecutionRunId ? <Link to={'/runs/' + encodeURIComponent(room.earlyExecutionRunId)}
     className={buttonStyles({ variant: 'secondary', size: 'sm' })}>查看关联运行<ArrowUpRight className="size-3.5" /></Link>
     : !room.runHandoff && !room.linkedRunId && <Button size="sm" variant="secondary" disabled={blocked}
@@ -291,7 +308,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
     <Button variant="secondary" disabled={busy} onClick={() => void action('pause')}><Pause className="size-4" />暂停讨论</Button> :
     rolesNeeded ? view !== 'roles' && <Button onClick={() => setView('roles')}><UsersRound className="size-4" />
       {editingRevision !== undefined ? '确认成员配置' : '分配角色'}</Button> :
-    room.needsAdjudication ? view !== 'adjudication' && <Button onClick={() => setView('adjudication')}>处理人工裁决</Button> :
+    needsDecision ? view !== 'review' && <Button onClick={() => openReview('decisions')}>处理待决事项</Button> :
     <Button variant={room.report && !room.reportStale && room.status !== 'paused' ? 'secondary' : 'primary'} disabled={busy} onClick={() => void action('discuss')}>
       <Play className="size-4" />{room.status === 'paused' || room.reportStale ? '继续研判' : room.round ? '重新研判' : '开始研判'}
     </Button>);
@@ -343,19 +360,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
     </div>}
     <Card className="meeting-shell">
       <WorkspaceTabs items={tabs} active={view} onChange={setView} label="会议工作区" panel={panelId} />
-      {!singleColumn && <nav className="meeting-jumps" aria-label="会议面板快捷定位">
-        {[[ 'main', rooms.find((tab) => tab.id === view)?.label ], [ 'roster', '成员' ], [ 'brief', '议题与证据' ]].map(([target, label]) =>
-          <button key={target} type="button" aria-controls={panelId + '-' + target}
-            onClick={() => {
-            window.requestAnimationFrame(() => {
-              const panel = document.getElementById(panelId + '-' + target);
-              panel?.focus({ preventScroll: true }); panel?.scrollIntoView({ block: 'nearest' });
-            });
-          }}>{label}</button>)}
-      </nav>}
       <div className="meeting-workspace" data-view={view} id={panelId} role="tabpanel" tabIndex={0} aria-labelledby={`${panelId}-${view}`}>
-        {!singleColumn && <div className="meeting-left" id={panelId + '-roster'} tabIndex={-1} role="region" aria-label="会议成员"><MeetingMembers stale={stale} room={room} agents={agents} intervals={intervals} selected={speaker}
-          onSelect={(voice) => { setPicked(null); selectSpeaker(voice); }} /></div>}
         <div className="meeting-main space-y-3" id={panelId + '-main'} tabIndex={-1} role="region" aria-label={rooms.find((tab) => tab.id === view)?.label}>
           <div hidden={view !== 'roles'}>
             {(view === 'roles' || editingRevision !== undefined) && <Card className="meeting-setup">
@@ -393,17 +398,12 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
                 members={close => <MeetingMembers room={room} agents={agents} intervals={intervals} selected={speaker} stale={stale}
                   onSelect={voice => { close(); setPicked(null); selectSpeaker(voice); }} />}
                 brief={close => <>
-                  {editingRevision === undefined && <MeetingDecisionDesk room={room} onReview={() => { close(); setView('review'); }}
-                    onAdjudicate={() => { close(); setView('adjudication'); }} />}
+                  {editingRevision === undefined && <MeetingDecisionDesk room={room} onReview={() => { close(); openReview('evidence'); }}
+                    onAdjudicate={() => { close(); openReview('decisions'); }} />}
                   <MeetingBriefPanel room={room} onReview={() => { close(); openReview(); }} onDelivery={() => { close(); openPlan(); }}
-                    onAdjudicate={() => { close(); setView('adjudication'); }}>
+                    onAdjudicate={() => { close(); openReview('decisions'); }}>
                     {draft && <div onClickCapture={close}>{draft}</div>}
                   </MeetingBriefPanel></>} />} />
-          </div>
-          <div hidden={view !== 'adjudication'}>
-            <MeetingAdjudication room={room} busy={blocked || inProgress}
-              clarifying={!stale && intervals.some((turn) => turn.status === 'running' && turn.title === '整理人工裁决')}
-              onClarify={() => void action('clarify')} onSaved={() => { reload(); }} />
           </div>
           {view === 'flow' && <MeetingFlow stale={stale} room={room} catalogue={agents} intervals={intervals} speaker={speaker} picked={picked}
             onSpeaker={(voice) => { setPicked(null); selectSpeaker(voice); }}
@@ -416,50 +416,42 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
               setPicked(turnId);
               const turn = intervals.find((item) => item.id === turnId);
               if (turn?.lane) selectSpeaker(isMeetingHost(turn) ? 'host' : `role:${turn.lane}`);
-            }} onReview={() => openReview()} onDelivery={() => room.report ? openPlan() : openReview(true)} />}
-          {view === 'review' && <>
-            <div ref={reviewRef} tabIndex={-1}>{room.focused ? <FocusedReviewPanel room={room} onAdjudicate={() => setView('adjudication')} /> : <MeetingReview room={room} onIntervene={() => {
-              if (room.needsAdjudication) { setView('adjudication'); return; }
-              selectSpeaker(null);
-              window.requestAnimationFrame(() => discussionRef.current?.querySelector('textarea')?.focus({ preventScroll: true }));
-            }} />}</div>
-          </>}
-          {view === 'review' && <>
-            <div ref={deliveryRef} tabIndex={-1} aria-label="会议方案交付">
-              <Card className="space-y-3 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-sm font-semibold text-ink">项目计划书</h2>
-                  {draft}
-                  {runHandoff}
-                  {!inProgress && (!room.focused || !room.report || room.reportStale) && (room.report || room.messages.some((entry) => entry.kind === 'agent')) &&
-                    <Button size="sm" variant="secondary" disabled={blocked} onClick={() => void action('summarize')}>
-                      {room.reportStale ? '更新完整计划书' : '生成完整计划书'}
-                    </Button>}
-                </div>
-                {room.report ? <>
-                  {room.reportStale && <p className="text-xs text-warning">已收到新材料，可以更新计划。</p>}
-                  {!room.focused && <p className="text-xs text-muted">历史摘要可继续查看。生成完整计划书后可发起 PM 交接。</p>}
-                  {room.reportOutcome === 'unresolved' && <p className="text-xs text-warning">有条件交付 · 请先核对待决事项与受影响任务。</p>}
-                  <Link to={reportLink(id)} className={buttonStyles({ variant: 'secondary' })}>
-                    在项目文档中阅读计划书<ArrowUpRight className="size-3.5" aria-hidden />
-                  </Link>
-                  <MeetingDecisionRehearsal room={room} stale={stale} />
-                  {room.focused?.plan && <details className="studio-disclosure">
-                    <summary className="cursor-pointer">执行明细 · {room.focused.plan.tasks.length} 项任务与依赖</summary>
-                    <MeetingTaskPlan tasks={room.focused.plan.tasks} review={room.focused} />
-                  </details>}
-                  <div className="flex flex-wrap gap-2">
-                    {room.focused?.phase === 'delivered' && <a href={'/api/meetings/' + id + '/handoff'} download
-                      className={buttonStyles({ variant: 'secondary', size: 'sm' })}>下载任务与决策记录</a>}
-                  </div>
-                </> : <p className="text-xs text-muted">研判结束后，这里会保存计划书和待确认事项。</p>}
-              </Card>
+            }} onReview={() => openReview()} onDelivery={openPlan} />}
+          <div hidden={view !== 'review'} className="meeting-review-hub">
+            {view === 'review' && <header className="meeting-review-intro" ref={reportRef} tabIndex={-1} data-review-summary>
+              <div className="meeting-review-title">
+                <Scale size={18} aria-hidden="true"/><h2>复核与裁决</h2>
+                <Badge dot tone={needsDecision || room.reportStale || stale || room.reportOutcome === 'unresolved' ? 'amber' : room.reportOutcome === 'converged' ? 'green' : 'neutral'}>{reviewStatus}</Badge>
               </div>
-            {!stale && room.linkedRunId && <MeetingRunProgress key={room.linkedRunId} id={room.linkedRunId} />}
-          </>}
+              <div className="studio-actions">
+                {hasDocument && <Link data-review-plan to={reportLink(id, 'review')} className={buttonStyles({variant:'secondary',size:'sm'})}>
+                  <BookOpenText size={15} aria-hidden="true"/>{room.reportStale ? '查看上版计划书' : '查看项目计划书'}<ArrowUpRight size={14} aria-hidden="true"/>
+                </Link>}
+                {!inProgress && (!room.focused || !room.report || room.reportStale) && (room.report || room.messages.some(entry => entry.kind === 'agent')) &&
+                  <Button size="sm" variant="secondary" disabled={blocked} onClick={() => void action('summarize')}>
+                    {room.reportStale ? '更新完整计划书' : '生成完整计划书'}
+                  </Button>}
+                {!stale && room.linkedRunId ? <Link to={'/runs/' + encodeURIComponent(room.linkedRunId)} className={buttonStyles({variant:'ghost',size:'sm'})}>
+                  查看关联运行<ArrowUpRight size={14} aria-hidden="true"/>
+                </Link> : draft}
+              </div>
+            </header>}
+            <div className="meeting-review-body" data-split={needsDecision && hasEvidence}>
+              {/* Keep the draft in memory while switching tabs; navigation never submits it. */}
+              <div ref={decisionsRef} tabIndex={-1} data-review-decisions><MeetingAdjudication room={room} busy={blocked || inProgress}
+                clarifying={!stale && intervals.some(turn => turn.status === 'running' && turn.title === '整理人工裁决')}
+                onClarify={() => void action('clarify')} onSaved={reload}/></div>
+              {view === 'review' && hasEvidence && <div ref={reviewRef} tabIndex={-1} data-review-evidence>
+                {room.focused ? <FocusedReviewPanel room={room}/> : <MeetingReview room={room} onIntervene={() => {
+                  if (needsDecision) { openReview('decisions'); return; }
+                  selectSpeaker(null);
+                  window.requestAnimationFrame(() => discussionRef.current?.querySelector('textarea')?.focus({ preventScroll: true }));
+                }}/>}
+              </div>}
+            </div>
+            {view === 'review' && <MeetingDecisionHistory room={room}/>}
+          </div>
         </div>
-        {!singleColumn && <div className="meeting-right" id={panelId + '-brief'} tabIndex={-1} role="region" aria-label="议题与证据"><MeetingBriefPanel room={room} onReview={() => openReview()}
-          onDelivery={openPlan} onAdjudicate={() => setView('adjudication')}>{draft}</MeetingBriefPanel></div>}
       </div>
     </Card>
   </>;

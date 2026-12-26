@@ -20,12 +20,12 @@ export function FocusedReviewPanel({ room, onAdjudicate }: { room: MeetingView; 
   const stages = Object.keys(phaseTitles) as Array<keyof typeof phaseTitles>;
   const phase = stages.indexOf(review.phase);
   const unresolved = new Set(review.openIssueIds);
-  const issues = review.issues ?? [];
+  const issues = [...(review.issues ?? [])].sort((a,b) => Number(unresolved.has(b.id)) - Number(unresolved.has(a.id)));
   const pendingCritical = issues.filter((issue) => unresolved.has(issue.id) && issue.impact !== 'minor').length;
   const reviewers = (review.reviews ?? []).filter((item) => item.approach).length;
   return <Card className="overflow-hidden" aria-label="提案与复核">
     <div className="studio-panel-padded">
-      <PanelHeading title="争议与决策" detail={reviewers + ' / ' + (review.reviewers ?? room.roles).length + ' 位角色已完成独立评审'}
+      <PanelHeading title="复核依据" detail={reviewers + ' / ' + (review.reviewers ?? room.roles).length + ' 位角色已完成独立评审'}
         actions={history.length > 0 && <RoundedSelect aria-label="研判记录" className="studio-control studio-control-small"
           value={choice} onChange={(event) => setChoice(event.target.value)}>
           <option value="">当前研判</option>

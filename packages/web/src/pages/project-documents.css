@@ -35,3 +35,12 @@
 .docs-focused-report>.plan-reader>header,.docs-focused-report>.plan-reader>.reader-editions{flex:none}
 .docs-page .docs-focused-report .plan-layout{height:auto;flex:1;min-height:0}
 @media(max-width:640px){.docs-page:has(.docs-focused-report){padding-inline:7px;padding-bottom:5px}.docs-tabs a{padding:5px 6px;gap:3px}}
+
+.plan-supporting-dialog{margin:auto;inset:0;width:min(47rem,calc(100% - 1.5rem));max-height:80dvh;background:var(--color-surface);color:var(--color-ink);border:1px solid var(--color-line);border-radius:var(--radius-studio);padding:0}
+.plan-supporting-dialog[open]{display:flex;flex-direction:column}
+.plan-supporting-dialog::backdrop{background:rgb(15 23 42 / .32)}
+.plan-supporting-dialog header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border-bottom:1px solid var(--color-line)}
+.plan-supporting-dialog header small{color:var(--color-muted);font-size:11px}
+.plan-supporting-dialog h2{font-size:15px;font-weight:650}
+.plan-supporting-body{display:grid;gap:12px;overflow:auto;padding:14px 16px;overscroll-behavior:contain}
+.plan-supporting-body>a{justify-self:start}
