@@ -88,18 +88,18 @@ it('atomically resets a terminal failed node when PM amends its scope, but keeps
   await seed(base([failed,active]));
   const service=supervisorCommands({store:ctx.store,now:()=>at,catalog:ctx.getCatalog,acquire:async()=>()=>{},
     busy:()=>false,paused:()=>false,retryEvidence:async()=>({allowed:false}),schedule:()=>{}});
-  const amend={kind:'amend' as const,reason:'�����޸���Χ����һ������',operations:[
-    {kind:'update' as const,nodeId:'failed',patch:{title:'�������'}}]};
+  const amend={kind:'amend' as const,reason:'修正失败任务的执行范围',operations:[
+    {kind:'update' as const,nodeId:'failed',patch:{title:'修订任务'}}]};
   const receipt=await service(id,'pm',supervisorEnvelope.parse(cmd(amend)));
   expect(receipt).toMatchObject({actor:'pm',kind:'amend',nodeIds:['failed'],graphVersion:2});
   const next=ctx.store.snapshot.runs[id]!;
-  expect(next.nodes.failed).toMatchObject({title:'�������',attempts:1});
+  expect(next.nodes.failed).toMatchObject({title:'修订任务',attempts:1});
   expect(next.nodes.failed?.startedAt).toBeUndefined();
   expect(next.nodes.failed?.finishedAt).toBeUndefined();
   expect(next.nodes.failed?.failureReason).toBeUndefined();
   expect(ctx.store.eventsForRun(id).find(e=>e.type==='supervisor.command')).toMatchObject({retryNodeIds:['failed']});
-  await expect(service(id,'pm',supervisorEnvelope.parse(cmd({kind:'amend',reason:'���޸Ļ�ִ���ڵ�',operations:[
-    {kind:'update',nodeId:'active',patch:{title:'���޷��޸�'}}]},'active-edit',2)))).rejects.toMatchObject({code:'node_started'});
+  await expect(service(id,'pm',supervisorEnvelope.parse(cmd({kind:'amend',reason:'尝试修改执行中节点',operations:[
+    {kind:'update',nodeId:'active',patch:{title:'不允许修改'}}]},'active-edit',2)))).rejects.toMatchObject({code:'node_started'});
 });
 it('does not turn ordinary dialogue with a tool-capable PM into a shell/model fallback or user confirmation',async()=>{
   await seed(base([task('a')]));
