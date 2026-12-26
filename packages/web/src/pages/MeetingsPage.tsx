@@ -409,7 +409,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
           </>}
           {view === 'plan' && (room.report
             ? <PlanReader key={room.id} text={room.report} download={reportUrl} stale={room.reportStale}
-                unresolved={room.reportOutcome === 'unresolved'} onDelivery={() => openReview(true)} />
+                focusLink={'/documents?' + new URLSearchParams({ meeting: room.id })} unresolved={room.reportOutcome === 'unresolved'} onDelivery={() => openReview(true)} />
             : <Card className="p-6"><h2 className="mb-3 font-semibold">计划书尚未生成</h2>
               <Button variant="secondary" onClick={() => openReview(true)}>前往交付与运行</Button></Card>)}
           {view === 'delivery' && <>

@@ -20,6 +20,7 @@ const RunRecordsPage = lazy(() => import('../pages/RunRecordsPage').then((module
 const MeetingsPage = lazy(() => import('../pages/MeetingsPage').then((module) => ({ default: module.MeetingsPage })));
 const ModelSettingsPage = lazy(() => import('../pages/ModelSettingsPage').then((module) => ({ default: module.ModelSettingsPage })));
 const AppPreviewPage = lazy(() => import('../pages/AppPreviewPage').then((module) => ({ default: module.AppPreviewPage })));
+const ProjectDocumentsPage = lazy(() => import('../pages/ProjectDocumentsPage').then((module) => ({ default: module.ProjectDocumentsPage })));
 const ProposalCenterPage = lazy(() => import('../pages/ProposalCenterPage').then((module) => ({ default: module.ProposalCenterPage })));
 
 // Old links remain pinned to the exact task. Never turn a source link into an application launch.
@@ -60,6 +61,7 @@ export default function App() {
           <Route path="runs/:runId/recovery" element={<RecoveryWorkbenchPage />} />
           <Route path="agents" element={<AgentsPage />} />
           <Route path="meetings/:meetingId?" element={<MeetingsPage />} />
+          <Route path="documents" element={<ProjectDocumentsPage />} />
           <Route path="proposals" element={<ProposalCenterPage />} />
           <Route path="preview" element={<AppPreviewPage />} />
           <Route path="deliveries" element={<LegacyPreview />} />

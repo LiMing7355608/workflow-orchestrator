@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { DeliveryLocation } from './DeliveryLocation';
 import { ArchiveIntegrityPanel } from './ArchiveIntegrityPanel';
 import { ModelAssignmentPreview } from './ModelAssignmentPreview';
@@ -90,6 +91,7 @@ function PlanFiles({ runId, draft, directory, archive }: { runId: string; draft?
       <Button variant="secondary" size="sm" aria-expanded={spec !== null} disabled={reading} onClick={() => void toggleSpec()}>
         <BookOpen className="size-3.5" />{reading ? '正在读取…' : spec !== null ? '收起规格' : '阅读规格'}
       </Button>
+      <Link to={'/documents?'+new URLSearchParams({tab:'specs',run:runId})} className={buttonStyles({size:'sm',variant:'ghost'})}>专注阅读</Link>
       <a href={base + '/plan-files/' + (draft ? 'plan-draft.json' : 'plan.json')}
         className={buttonStyles({ size: 'sm', variant: 'secondary', className: 'font-mono text-[11px]' })}>
         <Download className="size-3" />{draft ? 'plan-draft.json' : 'plan.json'}
