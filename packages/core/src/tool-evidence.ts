@@ -122,7 +122,7 @@ export function sanitizeToolEvidence(name: unknown, phase: unknown, value: unkno
   if (phase !== 'tool_started' && (source === 'codex' || source === 'opencode' || source === 'dsh-acp' || source === 'host')) {
     const exit = bounded(facts.exitCode, -2147483648, 2147483647);
     const duration = bounded(facts.durationMs, 0, 86_400_000);
-    if (operation === 'shell' && exit !== undefined) result.exitCode = exit;
+    if ((operation === 'shell' || source === 'host') && exit !== undefined) result.exitCode = exit;
     if (duration !== undefined) result.durationMs = duration;
   }
   return result;
