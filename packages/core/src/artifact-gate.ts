@@ -76,8 +76,14 @@ function findBlock(run: RunFacts, node: NodeFacts, passed: (node: NodeFacts) => 
   // A preserved intermediate task may already be finished before the targeted
   // producer reruns. A reopened gate still joins the original repair targets.
   const validating=node.type==='review'||node.type==='approval'||node.action==='merge';
+  // All nodes in evidenceStale.nodeIds are reset together as one repair wave.
+  // A repair root must not wait for another root in the same wave. The actual
+  // DAG dependency check below still serializes dependent roots, for example
+  // issue-register before evidence-pack. Without this distinction two roots
+  // would each see the other as unfinished and neither could become ready.
+  const repairRoots=new Set(node.evidenceStale?.nodeIds??[]);
   for(const id of node.evidenceStale?.nodeIds??[]){
-    if(id===node.id)continue;
+    if(repairRoots.has(node.id))continue;
     const input=run.nodes[id];
     if(!input?.finishedAt||input.failureReason)return '等待返工任务「'+(input?.title??id)+'」重新完成。';
   }
