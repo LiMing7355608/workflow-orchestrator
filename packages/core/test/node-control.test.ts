@@ -27,7 +27,13 @@ describe('explicit task control: ordinary progress is not a delivery',()=>{
     const start=init([n('A','implement',[],{files:['out.txt'],deliverables:[{path:'out.txt'}]}),n('B','route',['A'])],
       {artifactGate:'nonempty-files-v1',...(actor==='pm'?{supervisor:newSupervisorFacts()}:{})});
     const event=setStatus('A','completed',1,actor);let state=reduce(start,event);
-    const run=r(state);expect(run.nodes.A).toMatchObject({finishedAt:at,completion:{mode:'manual_'+actor,actor,at,reason:'because'}});
+    const run=r(state);
+    if(actor==='pm') {
+      expect(run.nodes.A).toEqual(start.runs[runId]!.nodes.A);
+      expect(nodeControlReceipt(run,actor,event.requestId)).toBeUndefined();
+      return;
+    }
+    expect(run.nodes.A).toMatchObject({finishedAt:at,completion:{mode:'manual_user',actor,at,reason:'because'}});
     for(const key of ['startedAt','publishedCommit','handoff','delivery','verification','dispatch']) expect(run.nodes.A![key as keyof NodeFacts]).toBeUndefined();
     expect(deriveNodeStatus(run,run.nodes.A!)).toBe('completed');
     expect(readyNodes(run).map(n=>n.id)).toEqual(['B']);expect(reduce(state,event)).toBe(state);
