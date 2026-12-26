@@ -455,9 +455,12 @@ export class SpawnAgentRunner implements AgentRunner {
         // 一次被中途掐断的运行没有产出可信结果，让它冒充成功会污染下游审查。
         const cancelled = entry.cancelled && !timedOut;
         const terminal = publicStream?.terminal;
+        const hint = publicStream && 'failureHint' in publicStream ? publicStream.failureHint : undefined;
         const cliFailure = terminal?.ok === false ? terminal.message
-          : publicStream && !terminal && code === 0 ? 'CLI 已退出，但未收到最终执行结果。' : undefined;
-        const needsLogin = profileLaunch?.authFailurePattern ? new RegExp(profileLaunch.authFailurePattern, 'i').test(errors) : false;
+          : !terminal && hint ? hint : publicStream && !terminal && code === 0 ? 'CLI 已退出，但未收到最终执行结果。' : undefined;
+        // A stale warning on stderr cannot overrule a successful final receipt; conversely, an
+        // explicit login diagnostic still explains an otherwise unclassified or absent receipt.
+        const needsLogin = terminal?.ok !== true && !hint && !!profileLaunch?.authFailurePattern && new RegExp(profileLaunch.authFailurePattern, 'i').test(errors);
         finish({
           ok: !timedOut && !cancelled && code === 0 && !needsLogin && !cliFailure,
           exitCode: code,
@@ -469,9 +472,8 @@ export class SpawnAgentRunner implements AgentRunner {
             ? 'timeout'
             : cancelled
               ? 'cancelled'
-              : needsLogin
-                ? 'CodeBuddy CLI 需要登录。请在终端打开 codebuddy 并输入 /login。'
-                : cliFailure ?? (code === 0 ? undefined : `exit code ${code ?? 'unknown'}`),
+              : needsLogin ? 'CodeBuddy CLI 需要登录。请在终端打开 codebuddy 并输入 /login。'
+              : cliFailure ?? (code === 0 ? undefined : `exit code ${code ?? 'unknown'}`),
         });
       });
 

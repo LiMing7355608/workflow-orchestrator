@@ -2282,17 +2282,16 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const nodeId = 'reply';
     const scratch = new TempDirWorkspace(dirname(resolve(options.logPath)));
     const marker = 'WORKFLOW_OK';
-    let received = false;
     let failure = '';
     try {
       try {
         const cwd = await scratch.prepare(runId, nodeId);
-        await runTextTurn(baseRunner, agent, {
+        const [answer] = await runTextTurn(baseRunner, agent, {
           runId, nodeId, cwd, timeoutMs: 45000, model: agent.defaultModel,
           prompt: 'Reply with WORKFLOW_OK and nothing else. Do not use tools.',
-          onText: (text) => { if (text.trim().replace(/[`"']/g, '') === marker) received = true; },
         });
-        if (!received) failure = '已启动客户端，但没有收到预期的模型回复。';
+        // Only the settled final answer counts. A transient streaming prefix is not a receipt.
+        if (answer?.trim().replace(/^[`"']|[`"']$/g, '') !== marker) failure = '已启动客户端，但没有收到预期的模型回复。';
       } catch (error) {
         failure = error instanceof Error ? error.message.slice(0, 350) : '客户端调用失败。';
       } finally {
