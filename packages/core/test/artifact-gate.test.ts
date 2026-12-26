@@ -28,6 +28,17 @@ it('empty, unavailable and stale evidence cannot satisfy opt-in delivery',async(
  expect(upstreamGateBlock({...gated,nodes:{p:stale,next:consumer}},consumer)).toBeTruthy();
 });
 
+it('allows the first node of a shared rework wave to start without waiting on downstream roots',()=>{
+  const issue:NodeFacts={...node,id:'issue-register',files:['docs/decisions/**'],deliverables:[{path:'docs/decisions/issue-register.md'}],evidenceStale:{
+    nodeIds:['issue-register','evidence-pack'],at,reason:'返工审查要求',
+  }};
+  const evidence:NodeFacts={...node,id:'evidence-pack',dependsOn:['issue-register'],files:['docs/evidence/**'],deliverables:[{path:'docs/evidence/evidence-index.md'}],evidenceStale:issue.evidenceStale};
+  const wave:RunFacts={...run,nodes:{'issue-register':issue,'evidence-pack':evidence},nodeOrder:['issue-register','evidence-pack']};
+  expect(upstreamGateBlock(wave,issue)).toBeUndefined();
+  expect(deriveNodeStatus(wave,issue)).toBe('ready');
+  expect(deriveNodeStatus(wave,evidence)).toBe('pending');
+});
+
 it('replay, scheduling and final integration require the same itemized proof, not just a green SHA', async () => {
   const gated: RunFacts = { ...run, artifactGate:'nonempty-files-v1', acceptanceCases: [
     { path:'x', field:'/lines', check:'count', equals:2, scenario:'两条记录', blocking:true },
