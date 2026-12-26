@@ -3818,11 +3818,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return root?projectRunPath(root,id,'retry-receipts.json'):ownedPath(dirname(resolve(options.logPath)),'retry-receipts',id+'.json');
   });
   registerRetryReceipts(app,retryReceipts,({id,nodeId})=>Object.hasOwn(store.snapshot.runs,id)&&Object.hasOwn(store.snapshot.runs[id]!.nodes,nodeId));
-  const previewSelected=(run:RunFacts,id:string)=>retryPreview(store.snapshot,run,id,
-    advancing.has(run.id)||retrying.has(run.id)||[id,...downstreamIds(run,id)].some(n=>resetHasWorker(run,n)),
+  // A PM rescue holds the amendment slot and revalidates affected workers.
+  // Unrelated tasks in the same wave cannot invalidate its local evidence.
+  const previewSelected=(run:RunFacts,id:string,incident=false)=>retryPreview(store.snapshot,run,id,
+    (!incident && advancing.has(run.id))||retrying.has(run.id)||[id,...downstreamIds(run,id)].some(n=>resetHasWorker(run,n)),
     'retry',findAgent(run.nodes[id]?.agentId,catalog));
-  async function evidencePreview(run:RunFacts,id:string) {
-    const preview=previewSelected(run,id);
+  async function evidencePreview(run:RunFacts,id:string,incident=false) {
+    const preview=previewSelected(run,id,incident);
     const node=run.nodes[id]!;
     const blocked={...preview,overrideAllowed:false};
     if(!preview.allowed || workspaceMode!=='git' || node.type!=='implement' ||
@@ -4430,7 +4432,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if(workspaceMode==='git' && target.type==='implement' && target.dispatch &&
          (!run.workspaceRoot||target.dispatch.at!==target.startedAt||!target.deliverables?.length))
         return {allowed:false,blockReason:'无法可靠核对该尝试的工作区及声明产物，需由用户处置。'};
-      const p=await evidencePreview(run,id);
+      const p=await evidencePreview(run,id,true);
       if(('interruptedArtifacts' in p && p.interruptedArtifacts.status!=='clean') ||
          p.nodes.some(n=>n.effect==='invalidate') || store.snapshot.approvals.some(a=>a.runId===run.id && [id,...downstreamIds(run,id)].includes(a.nodeId)))
         return {allowed:false,blockReason:'补救将作废现有审批或执行事实，需要用户决定。'};

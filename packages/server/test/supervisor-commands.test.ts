@@ -47,6 +47,18 @@ it('delivers node feedback privately to the PM, including command-like text; a m
   expect(ctx.store.snapshot.runs[id]?.supervisor?.receipts).toHaveLength(0);
 });
 
+it('settles simultaneous incidents independently and reports both to the PM conversation',async()=>{
+  await seed(base([task('a'),task('b')]));
+  for(const nodeId of ['a','b'])await ctx.store.emit({type:'node.started',runId:id,nodeId,at});
+  await Promise.all(['a','b'].map(nodeId=>ctx.store.emit({type:'node.failed',runId:id,nodeId,at,reason:'HTTP 503'})));
+  await vi.waitFor(()=>expect(ctx.store.snapshot.runs[id]?.supervisor?.rescueUsed).toEqual({a:true,b:true}),{timeout:5000});
+  await vi.waitFor(()=>{
+    const rows=ctx.store.eventsForRun(id).flatMap(e=>e.type==='orchestrator.message'&&e.text.startsWith('流程监控')?[e.text]:[]).join(' ');
+    for(const nodeId of ['a','b'])expect(rows).toContain(nodeId+' · opencode · 失败');
+  },{timeout:3000});
+  expect(ctx.store.eventsForRun(id).filter(e=>e.type==='supervisor.command'&&e.receipt.kind==='rescue')).toHaveLength(2);
+});
+
 it('automatically recovers one transient failure through the audited PM channel', async () => {
   await seed(base([task('a')]));
   await ctx.store.emit({type:'node.started',runId:id,nodeId:'a',at});
