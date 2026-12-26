@@ -7,6 +7,7 @@ export const meetingTabs = [
   { id: 'flow', label: '协作监控' },
   { id: 'review', label: '方案与复核' },
   { id: 'adjudication', label: '人工裁决' },
+  { id: 'plan', label: '项目计划书' },
   { id: 'delivery', label: '交付与运行' },
 ] as const;
 export type RoomTab = (typeof meetingTabs)[number]['id'];

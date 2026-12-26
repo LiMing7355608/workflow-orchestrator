@@ -18,7 +18,8 @@ import { inMeetingQueue, meetingQueueLink, meetingTab, meetingTabs as rooms, typ
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
-import { MarkdownDocument, MarkdownText } from '../components/ui/MarkdownDocument';
+import { PlanReader } from '../components/meetings/PlanReader';
+import { MarkdownText } from '../components/ui/MarkdownDocument';
 import { ConfirmDialog, Notice, PageHeading, SearchControl, WorkspaceTabs } from '../components/ui/Workspace';
 import { createMeeting, decideMeetingTurn, fetchAgents, fetchInterview, fetchMeeting, fetchMeetings, fetchRuntime, meetingAction, previewMeetingDraft, startMeetingExecution, updateMeeting } from '../lib/api';
 import { useApiResource, useLiveRefresh } from '../lib/use-api';
@@ -272,7 +273,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
     });
   }
   const blocked = stale || busy || editingRevision !== undefined;
-  const wide = view === 'roles' || view === 'flow' || view === 'delivery';
+  const wide = view === 'roles' || view === 'flow' || view === 'delivery' || view === 'plan';
   const runHandoff = !stale && room.runHandoff && <Link to={'/new?meeting=' + encodeURIComponent(id)} className={buttonStyles({ size: 'sm' })}>
     {room.runHandoff === 'trial' ? '用当前规格试运行' : '用方案新建运行'}<ArrowUpRight className="size-3.5" />
   </Link>;
@@ -406,6 +407,11 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
               window.requestAnimationFrame(() => discussionRef.current?.querySelector('textarea')?.focus({ preventScroll: true }));
             }} />}</div>
           </>}
+          {view === 'plan' && (room.report
+            ? <PlanReader key={room.id} text={room.report} download={reportUrl} stale={room.reportStale}
+                unresolved={room.reportOutcome === 'unresolved'} onDelivery={() => openReview(true)} />
+            : <Card className="p-6"><h2 className="mb-3 font-semibold">计划书尚未生成</h2>
+              <Button variant="secondary" onClick={() => openReview(true)}>前往交付与运行</Button></Card>)}
           {view === 'delivery' && <>
             <div ref={deliveryRef} tabIndex={-1} aria-label="会议方案交付">
               <Card className="space-y-3 p-4">
@@ -424,7 +430,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
                   {room.reportOutcome === 'unresolved' && <p className="text-xs text-warning">有条件交付 · 请先核对待决事项与受影响任务。</p>}
                   <MeetingDecisionRehearsal room={room} stale={stale} />
                   {room.focused?.plan && <MeetingTaskPlan tasks={room.focused.plan.tasks} review={room.focused} />}
-                  <MarkdownDocument title="开发计划书 Markdown" text={room.report} filename="solution.md" downloadHref={reportUrl} />
+                  <Button variant="secondary" onClick={() => setView('plan')}>阅读项目计划书</Button>
                   <div className="flex flex-wrap gap-2">
                     {room.focused?.phase === 'delivered' && <a href={'/api/meetings/' + id + '/handoff'} download
                       className={buttonStyles({ variant: 'secondary', size: 'sm' })}>下载任务与决策记录</a>}

@@ -17,7 +17,7 @@ const room = {
 
 describe('会议工作区', () => {
   it('按工作顺序排列，角色未分配或未确认时先引导配置，保留用户指定入口', () => {
-    expect(meetingTabs.map(tab => tab.id)).toEqual(['roles', 'discussion', 'flow', 'review', 'adjudication', 'delivery']);
+    expect(meetingTabs.map(tab => tab.id)).toEqual(['roles', 'discussion', 'flow', 'review', 'adjudication', 'plan', 'delivery']);
     expect(meetingTab(null, null, { status: 'draft', roles: [] })).toBe('roles');
     expect(meetingTab(null, null, { status: 'failed', roles: [] })).toBe('roles');
     expect(meetingTab(null, null, { status: 'paused', roles: [] })).toBe('discussion');

@@ -1,0 +1,17 @@
+.meeting-workspace[data-view=plan] {grid-template-columns:minmax(0,1fr)}
+.plan-reader {border:1px solid var(--color-line);border-radius:12px;background:var(--color-surface);overflow:hidden}
+.plan-reader header,.plan-reader aside strong {display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 18px;font-size:14px}
+.plan-reader header {border-bottom:1px solid var(--color-line)}
+.plan-layout {display:flex;height:clamp(360px,68dvh,1100px)}
+.plan-layout article {flex:1;min-width:0;padding:20px clamp(18px,4cqw,64px) 80px;overflow:auto;overflow-wrap:anywhere}
+.plan-layout article .markdown-body {max-width:76ch;margin:auto;font-size:15px;line-height:1.85}
+.plan-layout aside {display:flex;flex-direction:column;width:clamp(210px,24%,320px);background:var(--color-subtle);border-left:1px solid var(--color-line)}
+.plan-layout nav {overflow:auto;padding:0 10px 14px;font-size:13px;color:var(--color-muted)}
+.plan-layout nav button {display:block;width:100%;text-align:left;padding:7px 8px;overflow-wrap:anywhere;border-radius:6px;cursor:pointer}
+.plan-layout nav button:hover {background:var(--color-surface)}
+.plan-layout nav [aria-current] {color:var(--color-accent);background:color-mix(in srgb,var(--color-accent) 9%,transparent);font-weight:600}
+@container (max-width:670px) {
+ .plan-layout {flex-direction:column-reverse}
+ .plan-layout aside {width:100%;max-height:30%;border-left:0;border-bottom:1px solid var(--color-line)}
+ .plan-layout article {min-height:0}
+}
