@@ -1,4 +1,4 @@
-import { Activity, CircleCheck, CirclePause, FilePenLine, Hand, OctagonAlert, AppWindow, Bot, Files, History, LayoutDashboard, SlidersHorizontal, UsersRound } from 'lucide-react';
+import { BookOpenText, Activity, CircleCheck, CirclePause, FilePenLine, Hand, OctagonAlert, AppWindow, Bot, Files, History, LayoutDashboard, SlidersHorizontal, UsersRound } from 'lucide-react';
 
 export const recentStatus = {
   running: [Activity, '运行中'], waiting_for_boss: [Hand, '待处理'], failed: [OctagonAlert, '失败'],
@@ -10,6 +10,7 @@ export const navigation = [
     { to: '/', label: '工作台', short: '概览', icon: LayoutDashboard },
     { to: '/meetings', label: '会议协作', short: '会议', icon: UsersRound },
     { to: '/proposals', label: '方案中心', short: '方案', icon: Files },
+    { to: '/documents', label: '项目文档', short: '文档', icon: BookOpenText },
     { to: '/runs', label: '运行记录', short: '记录', icon: History },
     { to: '/preview', label: '运行与预览', short: '预览', icon: AppWindow },
   ] },

@@ -21,7 +21,7 @@ function frame(p:AgentProfile,text:string):string {
   }
 }
 function request(id:string,extra:Partial<AgentRunRequest>={}):AgentRunRequest {
-  return {agentId:id,runId:'r',nodeId:'attempt-1',policy:'bypass-permissions',bin:'ignored',argv:['ignored','--resume','PRIVATE-SESSION'],cwd:'PRIVATE-WORKER',prompt:'fixture',timeoutMs:1000,
+  return {agentId:id,runId:'r',nodeId:'attempt-1',policy:'bypass-permissions',bin:'ignored',argv:['ignored','--resume','PRIVATE-SESSION'],cwd:'',prompt:'fixture',timeoutMs:1000,
     sessionId:'PRIVATE-SESSION',instructionAttemptId:'PRIVATE-ATTEMPT',...extra};
 }
 const cliProfiles=DEFAULT_AGENT_PROFILES.filter(p=>p.id!=='opencode').map(p=>profile(p.id));
@@ -41,7 +41,7 @@ describe('all built-in CLI / native protocol supervisor call paths',()=>{
     }};
     expect(supportsSupervisorCli(p)).toBe(true);
     const use=createSupervisorCliInvoker(runner,p);
-    const result=await runSupervisorTurn({model:{agentId:p.id,id:explicit,transport:p.transport},invoke:use,context});
+    const result=await runSupervisorTurn({model:{agentId:p.id,id:explicit,transport:p.transport},invoke:use,context:{...context,workspaceRoot:''}});
     expect(result).toMatchObject({status:'ready',command:{kind:'hold',nodeIds:['work']}});
     expect(seen).toHaveLength(1);
     await expect(access(seen[0]!.cwd)).rejects.toThrow();
@@ -57,7 +57,7 @@ describe('all built-in CLI / native protocol supervisor call paths',()=>{
       emit(frame(p,output));
       return {ok:true,exitCode:0,output:''};
     }};
-    const result=await runSupervisorTurn({model:{agentId:p.id,id:'fixture-model',transport:p.transport},
+    const result=await runSupervisorTurn({model:{agentId:p.id,id:p.id==='zcode'?undefined:'fixture-model',transport:p.transport},
       invoke:createSupervisorCliInvoker(runner,p),context,
       onToolReceipt:(_call,receipt)=>receipts.push(receipt)});
     expect(result).toMatchObject({status:'ready',command:{kind:'hold',nodeIds:['work']}});

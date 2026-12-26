@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -357,7 +358,14 @@ it('独立评审往返一次，关键争议只复验受影响任务，完整计�
     if (source.startsWith('WORKFLOW_MEETING_INVESTIGATE_JSON')) return answer({ findings: input.issues.map(({ id }: { id: string }) => ({
       issueId: id, analysis: '课程和筛选状态均可在端侧验证。', revision: '每次刷新从内置数据重建筛选。', evidenceIds: ['agenda'],
     })) });
-    if (source.startsWith('WORKFLOW_MEETING_DELIVERY_JSON')) return answer(planFor(input.issues));
+    if (source.startsWith('WORKFLOW_MEETING_DELIVERY_JSON')) {
+      expect(input.independent).toHaveLength(2);
+      expect(input.investigations).toEqual(expect.arrayContaining([expect.objectContaining({ analysis: expect.any(String) })]));
+      return answer({ ...planFor(input.issues), reader: { goal: '不必连网，学生也知道下一节是什么课。',
+        scope: ['查看周一到周五的课程'], journey: ['打开书签选择星期一，看到当天上课安排。'],
+        experience: ['无课时显示明确提示。'], milestones: [{ label: '先试课表', outcome: '可以切换日期。', taskIds: ['T2'] }],
+        delivery: ['本地课表和试用说明'] } });
+    }
     if (source.startsWith('WORKFLOW_MEETING_VERIFY_JSON')) {
       expect(input.revised.map(({ id }: { id: string }) => id)).toEqual(['T2']);
       return answer({ checks: input.issues.map(({ id }: { id: string }) => ({
@@ -397,7 +405,20 @@ it('独立评审往返一次，关键争议只复验受影响任务，完整计�
     expect(room.report).toContain('上游完成后可执行。 一般事项随验收核对。');
     expect(room.report).toContain('上游：T1 定义课程数据');
     expect((await app.inject(url + '/report')).body).toBe(room.report + '\n');
-    expect((await app.inject(url + '/handoff')).json().plan.tasks).toHaveLength(2);
+    const technical = (await app.inject(url + '/handoff')).json();
+    expect(technical.plan.tasks).toHaveLength(2);
+    expect(technical.plan).not.toHaveProperty('reader');
+    expect(technical).not.toHaveProperty('pendingReaderDraft');
+    expect(room).not.toHaveProperty('pendingReaderDraft');
+    expect(room.humanBrief).toMatchObject({ meetingId: id, revision: room.revision, round: 1, mode: 'chair' });
+    expect(room.humanBrief.reportSha256).toBe(createHash('sha256').update((await app.inject(url + '/report')).rawPayload).digest('hex'));
+    expect(room.humanBrief.receipts).toMatchObject({ to:'chair',members:expect.arrayContaining([expect.objectContaining({independent:'returned',verifications:[room.focused.issues[0].id]})]) });
+    expect(room.humanBrief.markdown).toContain('学生也知道下一节是什么课');
+    expect(room.humanBrief.markdown).toContain('1 项争议有可追溯的复验回执');
+    expect(room.humanBrief.markdown).toContain('示例回放');
+    expect(room.humanBrief.markdown).not.toContain('courses.json');
+    const publishedBrief = join(root, '.workflow-orchestrator', 'meetings', id, 'project-plan-v0-r1.md');
+    expect(await readFile(publishedBrief, 'utf8')).toBe(room.humanBrief.markdown);
 
     const run = await app.inject({ method: 'POST', url: '/api/runs', payload: {
       title: '创建课表项目', goal: '加入人工验收补充', workspaceRoot: root, sourceMeetingId: id,
@@ -407,6 +428,7 @@ it('独立评审往返一次，关键争议只复验受影响任务，完整计�
     const spec = await readFile(join(root, '.workflow-orchestrator', 'runs', run.json().id, 'spec.md'), 'utf8');
     expect(spec).toContain(room.report);
     expect(spec).toContain('加入人工验收补充');
+    expect(spec).not.toContain('学生也知道下一节是什么课');
     expect((await get()).decisionRunId).toBe(run.json().id);
     expect((await app.inject('/api/runs/' + run.json().id + '/meeting-trace')).json()).toMatchObject({
       mode: 'formal', unavailable: false, meetings: [{ meetingId: id, current: 'same', round: 1, tasks: [
@@ -449,7 +471,8 @@ it('先落盘有条件计划，裁决后只追踪受影响争议且保留早期�
         recommendation: '使用模拟课程，并且不接入帐号系统。' }] }),
       WORKFLOW_MEETING_INVESTIGATE_JSON: () => ({ findings: input.issues.map(({ id }: { id: string }) =>
         ({ issueId: id, analysis: '采纳已经提交的模拟数据约束。', revision: '验收使用模拟课程。', evidenceIds: ['agenda'] })) }),
-      WORKFLOW_MEETING_DELIVERY_JSON: () => planFor(input.issues),
+      // A malformed optional reader must not cost another model call, reject the valid plan, or bypass adjudication.
+      WORKFLOW_MEETING_DELIVERY_JSON: () => ({...planFor(input.issues), reader:{ goal:'不完整的阅读稿' }}),
       WORKFLOW_MEETING_VERIFY_JSON: () => ({ checks: input.issues.map(({ id }: { id: string }) =>
         ({ issueId: id, taskIds: ['T2'], verdict: 'addressed', explanation: '按裁决仅使用本地测试数据。' })) }),
     };
@@ -474,6 +497,9 @@ it('先落盘有条件计划，裁决后只追踪受影响争议且保留早期�
     const waiting = await read();
     expect(waiting).toMatchObject({ needsAdjudication: true, canHandoff: false, reportOutcome: 'unresolved', runHandoff: 'trial' });
     expect(waiting.report).toContain('有条件交付');
+    expect(waiting.humanBrief).toMatchObject({ mode: 'derived', round: 1 });
+    expect(waiting.humanBrief.markdown).toContain('首版是否使用模拟课程？');
+    expect(waiting.humanBrief.markdown).not.toContain('已确认的选择');
     expect(waiting.report).toContain('模拟课程');
     expect(called).toHaveLength(4);
     const experiment = join(root, 'experiment');
@@ -513,6 +539,12 @@ it('先落盘有条件计划，裁决后只追踪受影响争议且保留早期�
     expect(called.filter((name) => name === 'WORKFLOW_MEETING_VERIFY_JSON')).toHaveLength(1);
     expect(completed.focusedHistory[0].outcome).toBe('unresolved');
     expect(completed.report).toContain('只用模拟课程');
+    expect(completed.humanBrief).toMatchObject({ round: 2, revision: completed.revision });
+    expect(completed.humanBrief.markdown).toContain('你已确认的选择');
+    expect(completed.humanBrief.markdown).toContain('只用模拟课程');
+    const sealed = join(root,'.workflow-orchestrator','meetings',waiting.id);
+    expect(await readFile(join(sealed,'project-plan-v0-r1.md'),'utf8')).toBe(waiting.humanBrief.markdown);
+    expect(await readFile(join(sealed,'project-plan-v0-r2.md'),'utf8')).toBe(completed.humanBrief.markdown);
     expect(await trace()).toMatchObject({ mode: 'trial', meetings: [{ current: 'changed', round: waiting.round,
       tasks: [{ id: 'T1' }, { id: 'T2', state: 'conditional' }],
     }] });
@@ -831,3 +863,27 @@ it('重新进入页面或重启后可恢复规格，关联会议与其主持决�
     await rm(directory, { recursive: true, force: true });
   }
 }, 15_000);
+
+it.each(['design','human','fact','wrong-task','blocking'] as const)('chair settles only covered, delegated choices: %s', async scenario => {
+  const {runFocusedMeeting}=await import('../src/meeting-convergence.js');
+  const kind=scenario==='human'||scenario==='fact'?scenario:'design';
+  const review:import('../src/meeting-delivery.js').FocusedReview={
+    revision:1,number:1,phase:'revision',evidence:[],reviewers:['产品'],
+    reviews:[{author:'产品',approach:'离线优先',findings:[]}],
+    issues:[{id:'I-1',kind,title:'课程读取',question:'如何读取？',impact:scenario==='blocking'?'blocking':'material',sources:[]}],
+    investigated:[],investigations:[],verified:[],checks:[],warnings:[],
+  };
+  let calls=0;
+  const result=await runFocusedMeeting({
+    roles:[],agenda:'课表',known:new Map(),evidence:[],signal:new AbortController().signal,
+    get:()=>review,save:async update=>update(review),
+    call:async (_who,_title,_desc,_prompt,schema)=>{
+      calls++;
+      return schema.parse({...planFor(review.issues),rulings:[{issueId:'I-1',
+        taskIds:[scenario==='wrong-task'?'T1':'T2'],decision:'采用内置数据，断网后打开首页筛选。'}]});
+    }
+  });
+  expect(calls).toBe(1);
+  expect(result.outcome).toBe(scenario==='design'?'converged':'unresolved');
+  expect(review.checks.map(c=>c.by)).toEqual(scenario==='design'?['主持人']:[]);
+});

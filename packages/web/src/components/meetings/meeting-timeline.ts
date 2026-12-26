@@ -1,8 +1,11 @@
+import type { ChairReceiptNote } from '../../../../core/src/meeting-reading-visual';
+import { checkedReceiptNote } from '../../lib/visual-reading';
 import type { AgentInterval, MeetingView, ReasoningReceipt } from '../../types/operations';
 import { isMeetingHost, type MeetingSpeaker } from './MeetingFlow';
 
 type TimelineEntry = MeetingView['messages'][number] & {
   speaker: MeetingSpeaker | null;
+  chairNote?: ChairReceiptNote;
   phase?: '提案' | '复核' | '主持判断' | '人工裁决' | '已中断' | '已跳过' | '回复格式' | '接口超时' | '连接中断' | '输出截断' | '接口错误' | '调用失败';
   tone?: 'blue' | 'violet' | 'green' | 'red' | 'amber' | 'neutral';
   stance?: '支持' | '有异议' | '暂不表态';
@@ -14,6 +17,7 @@ type TimelineEntry = MeetingView['messages'][number] & {
 }
 
 export function meetingTimeline(room: MeetingView, turns: AgentInterval[]): TimelineEntry[] {
+  const rounds=[room.focused, ...(Array.isArray(room.focusedHistory)?room.focusedHistory:[])];
   const entries: TimelineEntry[] = room.messages.map((message) => {
     const speaker = message.kind === 'human' ? null : message.kind === 'host' ? 'host' : `role:${message.author}` as const;
     const matches = turns.filter((turn) => turn.round === message.round && turn.finishedAt && turn.finishedAt <= message.at &&
@@ -23,7 +27,12 @@ export function meetingTimeline(room: MeetingView, turns: AgentInterval[]): Time
     const call = matchingModel.length === 1 ? matchingModel[0] : undefined;
     const identity = new Set(matchingModel.map(turn => turn.agentId)).size === 1 ? matchingModel[0] : undefined;
     const phase = message.kind === 'host' ? '主持判断' : message.kind === 'human' && message.text.startsWith('### 人工裁决\n') ? '人工裁决' : undefined;
-    return { ...message, speaker, model: message.model ?? call?.model, reasoning: call?.reasoning, agentId: identity?.agentId, agentLogo: identity?.agentLogo,
+    // Exact round, role and original text only. Never attach a neighbouring member’s recommendation.
+    const snapshots = message.kind==='agent'&&Number.isSafeInteger(message.round) ? rounds.filter(r=>r&&r.number===message.round) : [];
+    const snapshot=snapshots.length===1?snapshots[0]:undefined;
+    const receipts = Array.isArray(snapshot?.reviews) ? snapshot.reviews.filter(r=>r?.author===message.author && r?.approach===message.text) : undefined;
+    const chairNote = receipts?.length===1 ? checkedReceiptNote(receipts[0]?.note) : undefined;
+    return { ...message, speaker, ...(chairNote ? {chairNote} : {}), model: message.model ?? call?.model, reasoning: call?.reasoning, agentId: identity?.agentId, agentLogo: identity?.agentLogo,
       phase, tone: phase === '主持判断' ? 'violet' : phase === '人工裁决' ? 'green' : undefined, attempts: call?.attempts };
   });
   for (const round of room.reviewRounds ?? []) {

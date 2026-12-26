@@ -203,7 +203,7 @@ export const MonitorConnections = memo(function MonitorConnections({ topology, s
       data-dimmed={Boolean(focused && !link.members.includes(focused))} className="monitor-connection">
       <path d={link.path} className="monitor-link-halo" />
       <path d={link.path} className="monitor-link-base" />
-      {tracer === link.id && <path d={link.path} pathLength={100} className="monitor-link-tracer" />}
+      {(tracer === link.id || link.state === 'running') && <path d={link.path} pathLength={100} className="monitor-link-tracer" />}
     </g>)}
   </svg>;
 });

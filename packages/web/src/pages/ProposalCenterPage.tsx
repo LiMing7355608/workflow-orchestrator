@@ -59,7 +59,7 @@ export function ProposalCenterPage() {
   const categories = [{ id: '', title: '全部方案' }, ...groups] as const;
 
   return <div className="studio-page max-w-[1150px]">
-    <PageHeading title="方案中心" />
+    <PageHeading title="方案中心" actions={<Link className={buttonStyles({size:'sm',variant:'secondary'})} to="/documents">阅读项目计划书<ArrowUpRight size={14} aria-hidden="true"/></Link>}/>
     <Card>
       {proposals.length > 0 && <div className="proposal-tools">
         <div className="proposal-filters" role="group" aria-label="方案状态">

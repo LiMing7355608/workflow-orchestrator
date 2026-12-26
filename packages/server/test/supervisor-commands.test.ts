@@ -47,6 +47,18 @@ it('delivers node feedback privately to the PM, including command-like text; a m
   expect(ctx.store.snapshot.runs[id]?.supervisor?.receipts).toHaveLength(0);
 });
 
+it('settles simultaneous incidents independently and reports both to the PM conversation',{timeout:12000},async()=>{
+  await seed(base([task('a'),task('b')]));
+  for(const nodeId of ['a','b'])await ctx.store.emit({type:'node.started',runId:id,nodeId,at});
+  await Promise.all(['a','b'].map(nodeId=>ctx.store.emit({type:'node.failed',runId:id,nodeId,at,reason:'HTTP 503'})));
+  await vi.waitFor(()=>expect(ctx.store.snapshot.runs[id]?.supervisor?.rescueUsed).toEqual({a:true,b:true}),{timeout:5000});
+  await vi.waitFor(()=>{
+    const rows=ctx.store.eventsForRun(id).flatMap(e=>e.type==='orchestrator.message'&&e.text.startsWith('流程监控')?[e.text]:[]).join(' ');
+    for(const nodeId of ['a','b'])expect(rows).toContain(nodeId+' · opencode · 失败');
+  },{timeout:3000});
+  expect(ctx.store.eventsForRun(id).filter(e=>e.type==='supervisor.command'&&e.receipt.kind==='rescue')).toHaveLength(2);
+});
+
 it('automatically recovers one transient failure through the audited PM channel', async () => {
   await seed(base([task('a')]));
   await ctx.store.emit({type:'node.started',runId:id,nodeId:'a',at});
@@ -88,18 +100,18 @@ it('atomically resets a terminal failed node when PM amends its scope, but keeps
   await seed(base([failed,active]));
   const service=supervisorCommands({store:ctx.store,now:()=>at,catalog:ctx.getCatalog,acquire:async()=>()=>{},
     busy:()=>false,paused:()=>false,retryEvidence:async()=>({allowed:false}),schedule:()=>{}});
-  const amend={kind:'amend' as const,reason:'�����޸���Χ����һ������',operations:[
-    {kind:'update' as const,nodeId:'failed',patch:{title:'�������'}}]};
+  const amend={kind:'amend' as const,reason:'修正失败任务的执行范围',operations:[
+    {kind:'update' as const,nodeId:'failed',patch:{title:'修订任务'}}]};
   const receipt=await service(id,'pm',supervisorEnvelope.parse(cmd(amend)));
   expect(receipt).toMatchObject({actor:'pm',kind:'amend',nodeIds:['failed'],graphVersion:2});
   const next=ctx.store.snapshot.runs[id]!;
-  expect(next.nodes.failed).toMatchObject({title:'�������',attempts:1});
+  expect(next.nodes.failed).toMatchObject({title:'修订任务',attempts:1});
   expect(next.nodes.failed?.startedAt).toBeUndefined();
   expect(next.nodes.failed?.finishedAt).toBeUndefined();
   expect(next.nodes.failed?.failureReason).toBeUndefined();
   expect(ctx.store.eventsForRun(id).find(e=>e.type==='supervisor.command')).toMatchObject({retryNodeIds:['failed']});
-  await expect(service(id,'pm',supervisorEnvelope.parse(cmd({kind:'amend',reason:'���޸Ļ�ִ���ڵ�',operations:[
-    {kind:'update',nodeId:'active',patch:{title:'���޷��޸�'}}]},'active-edit',2)))).rejects.toMatchObject({code:'node_started'});
+  await expect(service(id,'pm',supervisorEnvelope.parse(cmd({kind:'amend',reason:'尝试修改执行中节点',operations:[
+    {kind:'update',nodeId:'active',patch:{title:'不允许修改'}}]},'active-edit',2)))).rejects.toMatchObject({code:'node_started'});
 });
 it('does not turn ordinary dialogue with a tool-capable PM into a shell/model fallback or user confirmation',async()=>{
   await seed(base([task('a')]));
@@ -395,10 +407,11 @@ async function sortingDialogue(initialReply:string, algorithmPaths=['src/sorts.p
   await ctx.store.emit({type:'run.frozen',at,runId,nodes:settled?nodes.map(n=>({...n,startedAt:at,finishedAt:at,...(n.type==='review'&&{verdict:'approved' as const})})):windowsGraph?nodes.map(n=>n.id==='impl-sorting'||n.id==='impl-benchmark'
     ? {...n,startedAt:at,finishedAt:at,attempts:1,everStarted:true,failureReason:'工作区准备失败'}:n):nodes.map(n=>n.id===algorithms.id?{...n,finishedAt:at,startedAt:at,attempts:1}:
     n.id===benchmark.id?{...n,startedAt:at,attempts:1}:n)});
-  const messages=()=>ctx.store.eventsForRun(runId).filter(e=>e.type==='orchestrator.message'&&e.role==='orchestrator');
+  // Lifecycle receipts can arrive while the PM is still responding to the user.
+  const messages=()=>ctx.store.eventsForRun(runId).filter(e=>e.type==='orchestrator.message'&&e.role==='orchestrator'&&!e.text.startsWith('流程监控 · '));
   const say=async(text:string)=>{
     const size=messages().length;const response=await post(url+'/messages',{text});expect(response.statusCode,response.body).toBe(200);
-    await vi.waitFor(()=>expect(messages().length).toBeGreaterThan(size));
+    await vi.waitFor(()=>expect(messages().length).toBeGreaterThan(size),{timeout:5000});
   };
   return {runId,url,prompts,say,state:()=>ctx.store.snapshot.runs[runId]!,reply:(s:string)=>{raw=s;},messages,
     close:async()=>{const closed=once(stub,'close');stub.close();stub.closeAllConnections();await closed;}};

@@ -379,6 +379,8 @@ export interface CreateRunInput {
   sourceMeetingId?: string;
   sourceMeetingRound?: number;
   sourceMeetingRevision?: number;
+  sourceMeetingUpdatedAt?: string;
+  sourceMeetingReportSha256?: string;
   sourceMeetingTrial?: boolean;
   reviewPlan?: boolean;
   requireDeliverables?: boolean;

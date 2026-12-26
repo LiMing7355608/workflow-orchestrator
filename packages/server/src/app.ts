@@ -27,6 +27,7 @@ import { retryPreview } from './retry-preview.js';
 import {RetryReceipts,registerRetryReceipts} from './retry-receipts.js';
 import { journalAttempts, registerAttemptHistory } from './attempt-history.js';
 import { registerRunComparison } from './run-comparison.js';
+import { reportDigest } from './meeting-human-brief.js';
 import { decisionRunFor, registerMeetingTrace } from './meeting-trace.js';
 import { registerNodeDialogueRoutes } from './node-dialogue.js';
 import { meetingTeam, snapshotRoles } from './meeting-team.js';
@@ -215,6 +216,8 @@ const createRunBodySchema = z.object({
   expectedIterationCommit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).optional(),
   sourceMeetingRound: z.number().int().positive().optional(),
   sourceMeetingRevision: z.number().int().nonnegative().optional(),
+  sourceMeetingUpdatedAt: z.string().datetime().optional(),
+  sourceMeetingReportSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   sourceMeetingTrial: z.boolean().optional(),
   reviewPlan: z.boolean().optional(),
   requireDeliverables: z.boolean().optional(),
@@ -861,7 +864,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }) });
   }
   const meetings = new Meetings(dirname(resolve(options.logPath)), baseRunner, () => catalog,
-    (runId) => store.bus.publish({ type: 'meeting.updated', runId, at: now() }), resolveReasoning);
+    (runId) => store.bus.publish({ type: 'meeting.updated', runId, at: now() }), resolveReasoning, runnerMode === 'mock');
   await meetings.load();
   app.addHook('onClose', () => meetings.close());
 
@@ -1375,6 +1378,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           runId,
         })
         .catch(() => {});
+      if (store.snapshot.runs[runId]?.supervisor && !signal.aborted) {
+        await replyToConversation(runId,'调度异常 · 已暂停推进并保留现场。请检查服务日志和工作区，再决定是否继续。')
+          .catch(err => log.warn('调度异常回执写入失败',{err}));
+      }
       // 事实只能表达「这一轮停了」，原因与堆栈属于运维信息，进日志
       app.log.error({ err: error, runId }, '推进失败，已把运行置为暂停');
     }
@@ -2278,17 +2285,16 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const nodeId = 'reply';
     const scratch = new TempDirWorkspace(dirname(resolve(options.logPath)));
     const marker = 'WORKFLOW_OK';
-    let received = false;
     let failure = '';
     try {
       try {
         const cwd = await scratch.prepare(runId, nodeId);
-        await runTextTurn(baseRunner, agent, {
+        const [answer] = await runTextTurn(baseRunner, agent, {
           runId, nodeId, cwd, timeoutMs: 45000, model: agent.defaultModel,
           prompt: 'Reply with WORKFLOW_OK and nothing else. Do not use tools.',
-          onText: (text) => { if (text.trim().replace(/[`"']/g, '') === marker) received = true; },
         });
-        if (!received) failure = '已启动客户端，但没有收到预期的模型回复。';
+        // Only the settled final answer counts. A transient streaming prefix is not a receipt.
+        if (answer?.trim().replace(/^[`"']|[`"']$/g, '') !== marker) failure = '已启动客户端，但没有收到预期的模型回复。';
       } catch (error) {
         failure = error instanceof Error ? error.message.slice(0, 350) : '客户端调用失败。';
       } finally {
@@ -3450,6 +3456,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       try {
         const room = meetings.get(input.sourceMeetingId);
         if (!room.runHandoff || !room.report ||
+            input.sourceMeetingUpdatedAt !== undefined && room.updatedAt !== input.sourceMeetingUpdatedAt ||
+            input.sourceMeetingReportSha256 !== undefined && (reportDigest(room.report) !== input.sourceMeetingReportSha256 || room.runHandoff !== (input.sourceMeetingTrial === true ? 'trial' : 'confirmed')) ||
             input.sourceMeetingRevision !== undefined && room.revision !== input.sourceMeetingRevision ||
             input.sourceMeetingRound !== undefined && room.focused?.number !== input.sourceMeetingRound) {
           return reply.code(409).send({ message: '会议规格尚未生成或已经更新，请返回会议重新载入计划书。' });
@@ -3531,7 +3539,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       // displayed handoff with a different team or a superseded specification.
       if (meetingSource) {
         const latest = meetings.get(meetingSource.id);
-        if (latest.updatedAt !== meetingSource.updatedAt || latest.revision !== meetingSource.revision ||
+        if (latest.updatedAt !== meetingSource.updatedAt || latest.revision !== meetingSource.revision || latest.report !== meetingSource.report ||
             latest.runHandoff !== meetingSource.runHandoff || latest.focused?.number !== meetingSource.focused?.number) {
           return reply.code(409).send({ message: '会议角色或规格已更新，请回到会议重新载入。' });
         }
@@ -3814,11 +3822,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return root?projectRunPath(root,id,'retry-receipts.json'):ownedPath(dirname(resolve(options.logPath)),'retry-receipts',id+'.json');
   });
   registerRetryReceipts(app,retryReceipts,({id,nodeId})=>Object.hasOwn(store.snapshot.runs,id)&&Object.hasOwn(store.snapshot.runs[id]!.nodes,nodeId));
-  const previewSelected=(run:RunFacts,id:string)=>retryPreview(store.snapshot,run,id,
-    advancing.has(run.id)||retrying.has(run.id)||[id,...downstreamIds(run,id)].some(n=>resetHasWorker(run,n)),
+  // A PM rescue holds the amendment slot and revalidates affected workers.
+  // Unrelated tasks in the same wave cannot invalidate its local evidence.
+  const previewSelected=(run:RunFacts,id:string,incident=false)=>retryPreview(store.snapshot,run,id,
+    (!incident && advancing.has(run.id))||retrying.has(run.id)||[id,...downstreamIds(run,id)].some(n=>resetHasWorker(run,n)),
     'retry',findAgent(run.nodes[id]?.agentId,catalog));
-  async function evidencePreview(run:RunFacts,id:string) {
-    const preview=previewSelected(run,id);
+  async function evidencePreview(run:RunFacts,id:string,incident=false) {
+    const preview=previewSelected(run,id,incident);
     const node=run.nodes[id]!;
     const blocked={...preview,overrideAllowed:false};
     if(!preview.allowed || workspaceMode!=='git' || node.type!=='implement' ||
@@ -4426,13 +4436,22 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if(workspaceMode==='git' && target.type==='implement' && target.dispatch &&
          (!run.workspaceRoot||target.dispatch.at!==target.startedAt||!target.deliverables?.length))
         return {allowed:false,blockReason:'无法可靠核对该尝试的工作区及声明产物，需由用户处置。'};
-      const p=await evidencePreview(run,id);
+      const p=await evidencePreview(run,id,true);
       if(('interruptedArtifacts' in p && p.interruptedArtifacts.status!=='clean') ||
          p.nodes.some(n=>n.effect==='invalidate') || store.snapshot.approvals.some(a=>a.runId===run.id && [id,...downstreamIds(run,id)].includes(a.nodeId)))
         return {allowed:false,blockReason:'补救将作废现有审批或执行事实，需要用户决定。'};
       return p;
     },
-    schedule:id=>{void advance(id);},
+    schedule:id=>{
+      const wave=advancing.get(id);
+      if (!wave) { void advance(id); return; }
+      // A command can now commit while unrelated workers are still settling.
+      void wave.done.then(()=>{
+        const latest=store.snapshot.runs[id];
+        if(!wave.controller.signal.aborted && !supervisorClosing && latest && !latest.pausedAt &&
+            !latest.completedAt && !supervisorPausing.has(id)) return advance(id);
+      }).catch(error=>log.warn('调度接续失败',{error}));
+    },
     dispatch:(id,nodeId)=>{ startDispatchedNode(id,nodeId); },
   });
   // Source commits, branches, history and revision-specific downloads stay in place. Only
@@ -4551,7 +4570,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       });
       // Reuse the same evidence checks and durable one-shot allowance as model decisions.
       if (failed?.failureReason && !run.supervisor.rescueUsed[failed.id] &&
-          /ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up|HTTP (502|503|504)\b/i.test(failed.failureReason)) {
+          /ECONNRESET|ETIMEDOUT|EAI_AGAIN|UND_ERR_(SOCKET|CONNECT_TIMEOUT)|socket hang up|HTTP (408|502|503|504)\b|连接被重置|连接超时/i.test(failed.failureReason)) {
         try {
           const receipt = await submitSupervisor(runId, 'pm', {
             requestId:'pm:'+createHash('sha256').update(trigger.key).digest('hex'), expectedGraphVersion,
@@ -4596,7 +4615,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       // belong in the conversation; a streamed "already applied" is not a graph transition.
       const result = await runSupervisorTurn({
         model, context:buildSupervisorContext(run,runEvents(runId),attempts,trigger.text,trigger.kind==='user_message'?trigger.nodeId:undefined,
-          {turnId:toolTurnId,requestId:toolRequestId}), signal:controller.signal, invoke,
+          {turnId:toolTurnId,requestId:toolRequestId},trigger.kind==='blocked'?trigger.nodeId:undefined), signal:controller.signal, invoke,
         tools: hostTools,
       }).finally(() => trace?.flush());
       const current=store.snapshot.runs[runId];
@@ -4611,9 +4630,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       // Newer models may return the semantic retry action without the legacy
       // low-level command.  Materialize only this narrow, state-bound command;
       // graph edits still require the explicit amend command payload.
-      if (!command && trigger.kind === 'user_message' && semanticAction?.kind === 'retry_failed') {
+      if (!command && (trigger.kind === 'user_message' || trigger.kind === 'blocked') && semanticAction?.kind === 'retry_failed') {
         command = {kind:'retry_node', nodeId:semanticAction.nodeId, reason:semanticAction.reason};
-      } else if (!command && trigger.kind === 'user_message' && semanticAction?.kind === 'resume_failed_node') {
+      } else if (!command && (trigger.kind === 'user_message' || trigger.kind === 'blocked') && semanticAction?.kind === 'resume_failed_node') {
         command = {kind:'rescue', nodeId:semanticAction.nodeId, reason:semanticAction.reason};
       } else if (!command && semanticAction?.kind === 'dispatch_node') {
         // A start request is executable on its own: it names a ready node and
@@ -4646,6 +4665,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
             (result.message || '已识别失败节点恢复请求。') + '\n已通过当前失败事实校验，请在预览中确认执行。', action);
           return;
         }
+      }
+      if (trigger.kind === 'blocked' && failed?.failureReason && trigger.nodeId) {
+        const latest=current.nodes[trigger.nodeId];
+        if(!latest?.failureReason || latest.finishedAt!==failed.finishedAt || latest.controlEpoch!==failed.controlEpoch) return;
       }
       if (trigger.kind === 'blocked' && command) {
         // An automatic retry may never use a reset to bypass the rescue limit or saved evidence.
@@ -4728,23 +4751,73 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         '未修改任务图。'+(title?'未收到与新增「'+title+'」相符的有效命令。':result.status==='ready'?'\n主 Agent 建议（不是执行结果）：'+result.message:''), supervisorAction);
     }finally{if(supervisorTurns.get(runId)===controller)supervisorTurns.delete(runId);}
   }
+  const reports = new Map<string,{timer:ReturnType<typeof setTimeout>; lines:Map<string,string>}>();
+  function reportProgress(run:RunFacts,event:OrchestratorEvent) {
+    const id=run.id;
+    const nodeId=event.type==='approval.requested'?event.record.nodeId:'nodeId' in event?event.nodeId:undefined;
+    const node=nodeId?run.nodes[nodeId]:undefined;
+    const status=event.type==='plan.started'?'正在拆解任务':
+      event.type==='plan.checking'?'正在交叉核对方案':
+      event.type==='plan.failed'?'规划失败，等待调整':
+      event.type==='run.frozen'?'任务图已确认':
+      event.type==='node.started'?'开始执行':
+      event.type==='node.completed'?'已完成':
+      event.type==='node.failed'?'失败，已转入诊断':
+      event.type==='node.interrupted'?'执行中断':
+      event.type==='node.reset'?'已重置':
+      event.type==='approval.requested'?'等待人工审批':
+      event.type==='review.verdict'?(event.verdict==='approved'?'审查通过':'审查要求修改'):
+      event.type==='review.escalated'?'审查升级，等待裁决':
+      event.type==='supervisor.delivery.ready'?'交付就绪，等待确认':
+      event.type==='run.completed'?'本轮已完成':undefined;
+    if(!status)return;
+    let batch=reports.get(id);
+    if(!batch){
+      const timer=setTimeout(()=>{
+        const pending=reports.get(id);
+        reports.delete(id);
+        if(!pending || supervisorClosing || deletingRuns.has(id) || !store.snapshot.runs[id])return;
+        const rows=[...pending.lines.values()];
+        const summary=rows.slice(-8).join('\n')+(rows.length>8?'\n共 '+rows.length+' 项变动，完整记录见事件流。':'');
+        void replyToConversation(id,'流程监控 · '+summary).catch(error=>log.warn('监控回执写入失败',{error}));
+      },400);
+      timer.unref();
+      batch={timer,lines:new Map()};
+      reports.set(id,batch);
+    }
+    const label=node ? node.title.slice(0,72)+(node.agentId?' · '+node.agentId:'')+' · ' : '';
+    batch.lines.set((nodeId??'run')+':'+event.type,label+status);
+  }
   const unsubscribeSupervisor=store.bus.subscribe(event=>{
+    if(event.type==='run.deleted'){
+      clearTimeout(reports.get(event.runId)?.timer);
+      reports.delete(event.runId);
+      return;
+    }
     const run=store.snapshot.runs[event.runId];
-    if(!run?.supervisor||run.pausedAt||!run.frozenAt||run.completedAt)return;
+    if(!run?.supervisor||supervisorClosing)return;
+    reportProgress(run,event);
+    if(run.pausedAt||!run.frozenAt||run.completedAt)return;
     const trigger=supervisorTrigger(event);
     if(trigger?.kind==='user_message') pendingAmendments.clear(event.runId);
     if (trigger?.kind === 'blocked' && advancing.has(event.runId)) {
-      // The failure event is published BEFORE the execution lock is released.
-      // Retry evidence cannot be inspected until this wave has settled.
-      const wave = advancing.get(event.runId)!;
-      void wave.done.then(() => {
-        if (!wave.controller.signal.aborted && !supervisorClosing)
-          supervisorQueue.enqueue(trigger,dispatchSupervisor);
-      }).catch(error => log.warn('等待执行结算失败',{error}));
+      // Wait only for this worker's publication lock, not every parallel worker.
+      const wave=advancing.get(event.runId)!;
+      const release=()=>{
+        if(wave.controller.signal.aborted||supervisorClosing||supervisorPausing.has(event.runId))return;
+        if(trigger.nodeId && nodeInFlight.has(nodeInFlightKey(event.runId,trigger.nodeId))){
+          setTimeout(release,120).unref();
+          return;
+        }
+        supervisorQueue.enqueue(trigger,dispatchSupervisor);
+      };
+      queueMicrotask(release);
     } else if(trigger) supervisorQueue.enqueue(trigger,dispatchSupervisor);
   });
   app.addHook('preClose',async()=>{
     supervisorClosing=true;unsubscribeSupervisor();
+    for(const batch of reports.values())clearTimeout(batch.timer);
+    reports.clear();
     for(const [id,c] of supervisorTurns){supervisorQueue.cancel(id);c.abort();}
   });
 

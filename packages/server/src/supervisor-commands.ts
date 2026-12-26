@@ -284,6 +284,8 @@ export function supervisorCommands(deps:Deps) {
       if((c.kind==='reset_node'||c.kind==='retry_node')&&c.previewToken&&c.previewToken!==impactToken(run,[c.nodeId],c.scope??'self',deps.busy,deps.store))
         reject('preview_changed','节点执行、审批或证据已变化，请重新预览。');
       if(control){
+        if(observed && nodeToken(observed,control.nodeId)!==nodeToken(run,control.nodeId))
+          reject('node_attempt_changed','任务执行已变化，未应用基于旧状态的 PM 操作。');
         const blocked=validateNodeControl(run,control,actor);
         if(blocked)reject('node_control_blocked',blocked);
         const impact=previewNodeControl(run,control);

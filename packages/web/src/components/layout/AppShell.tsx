@@ -11,6 +11,7 @@ import { InboxContext, useInboxData } from '../home/WorkbenchInbox';
 import { RunListContext, useRunListSource } from '../../lib/run-list-source';
 import { GlobalInbox, useGlobalInbox } from './GlobalInbox';
 import './desktop-chrome.css';
+import './compact-workspace.css';
 
 declare global {
   interface Window {
@@ -64,7 +65,7 @@ export function AppShell() {
           className={
             isRunDetail
               ? 'min-h-screen'
-              : 'min-h-[calc(100vh-56px)]'
+              : 'min-h-[calc(100dvh-var(--studio-topbar)-var(--studio-bottom-nav))]'
           }
         >
           <Suspense fallback={<WorkspaceLoading label="正在打开工作区…" />}>

@@ -1,9 +1,11 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { reportLink } from '../../lib/meeting-document';
 import { fetchMeeting } from '../../lib/api';
 import { useApiResource } from '../../lib/use-api';
 import type { MeetingView } from '../../types/operations';
 import { MarkdownText } from '../ui/MarkdownDocument';
-import { Button } from '../ui/Button';
+import { Button, buttonStyles } from '../ui/Button';
 import { MeetingMessage } from './MeetingChat';
 import { meetingTimeline } from './meeting-timeline';
 import { FocusedReviewPanel } from './FocusedReviewPanel';
@@ -38,8 +40,9 @@ function TranscriptBody({ id }: { id: string }) {
     {messages.map((message, index) => <MeetingMessage key={message.id} message={message}
       divider={message.round !== undefined && message.round !== messages[index - 1]?.round} />)}
     {room.focused && <FocusedReviewPanel room={room} />}
+    {room.report && room.reportOutcome && <Link to={reportLink(room.id)} className={buttonStyles({size:'sm',variant:'secondary'})}>查看项目计划书</Link>}
     {room.report && <details>
-      <summary className="cursor-pointer font-semibold">会议方案{room.reportStale && '（待更新）'}</summary>
+      <summary className="cursor-pointer font-semibold">查看会议原始执行规格{room.reportStale && '（待更新）'}</summary>
       <MarkdownText text={room.report} />
     </details>}
   </section>;

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentRunner, AgentRunRequest } from '@orchestrator/core';
 import { expect, it, vi } from 'vitest';
+import { reportDigest } from '../src/meeting-human-brief.js';
 import { buildApp, type AppContext } from '../src/app.js';
 
 const team = [
@@ -84,9 +85,11 @@ it.each(['trial', 'formal'] as const)('pins the %s meeting team through PM repla
     const room = await get(meetingUrl);
     expect(room.runHandoff).toBe(mode === 'trial' ? 'trial' : 'confirmed');
     const input = { title: room.title, goal: '验证登记', workspaceRoot, sourceMeetingId: room.id,
-      sourceMeetingTrial: mode === 'trial', sourceMeetingRound: room.focused.number, sourceMeetingRevision: room.revision,
+      sourceMeetingTrial: mode === 'trial', sourceMeetingRound: room.focused.number, sourceMeetingRevision: room.revision, sourceMeetingUpdatedAt: room.updatedAt, sourceMeetingReportSha256: reportDigest(room.report),
       plannerAgentId: 'codex', roleModels: { plan: 'coordinator' }, modelGrants, reviewPlan: false };
     expect((await post('/api/runs', { ...input, sourceMeetingRevision: room.revision + 1 })).statusCode).toBe(409);
+    expect((await post('/api/runs', { ...input, sourceMeetingUpdatedAt: '2000-01-01T00:00:00.000Z' })).statusCode).toBe(409);
+    expect((await post('/api/runs', { ...input, sourceMeetingReportSha256: '0'.repeat(64) })).statusCode).toBe(409);
     const created = await post('/api/runs', input);
     expect(created.statusCode, created.body).toBe(201);
     const id = created.json().id;

@@ -73,8 +73,8 @@ export function AgentMood({ state, companion = false, personality = companion ? 
   return <svg ref={face} aria-hidden="true" focusable="false" viewBox={companion ? "0 -2 28 28" : "0 0 28 24"} width="20" height="20"
     fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
     className="agent-mood" data-mood={state} data-lop-personality={state === 'completed' ? personality : undefined} data-lop-companion={companion || undefined}>
-    <path className="lop-coat" data-lop-outline="true" d="M5.65 8.45C6.15 5.68 8.88 3.72 12.42 3.79C13.22 2.39 14.92 2.09 16.12 2.54L15.28 3.76C18.5 3.37 21.12 4.9 22.37 7.19C24.51 8.37 25.81 10.42 25.37 13.05C25.06 15.02 24.19 16.21 22.82 16.44C21.78 19.8 18.49 21.88 14.04 21.88C9.94 21.88 6.91 20.28 5.57 17.3C3.71 17.57 2.6 16.19 2.7 14.01C2.83 11.46 3.99 9.5 5.65 8.45Z" />
-    <path className="lop-ear-fold" d="M5.65 8.45C5.97 10.56 5.13 12.2 4.88 13.68M22.37 7.19C22.42 8.8 23.62 10.23 23.52 11.88" />
+    <path className="lop-coat" data-lop-outline="true" d="M6 7Q8 3.5 14 3.5T22 7C26 10 27 17 22.5 16.5Q21 21 14 21T5.5 16.5C1 17 2 10 6 7Z" />
+    <path className="lop-ear-fold" d="M6 7Q5 10 5.5 13M22 7Q23 10 22.5 13" />
     <path className="lop-undercoat" d="M7.4 17.78C10.45 20.23 16.57 21.27 20.82 17.98C19.44 20.01 17.46 20.88 14.04 20.88C11.08 20.88 8.58 19.77 7.4 17.78Z" />
     {companion && !quiet && <g className="lop-paws" strokeWidth="1.05">
       <ellipse cx="8" cy="19" rx="2.05" ry="1.7" />

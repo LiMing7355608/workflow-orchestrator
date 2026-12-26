@@ -3,7 +3,16 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), {
+    name: 'escape-parser-replacement-literals',
+    apply: 'build',
+    enforce: 'post',
+    renderChunk: { order: 'post', handler(code) {
+      // Markdown decoders intentionally return U+FFFD for invalid entities.
+      // Keep the value at runtime without writing a literal corruption marker.
+      return code.includes('\uFFFD') ? code.replaceAll('"\uFFFD"', '"\\uFFFD"') : null;
+    } },
+  }],
   server: {
     port: 5173,
     /**

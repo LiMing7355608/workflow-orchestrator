@@ -72,3 +72,9 @@ body:has(.studio-shell[data-window-chrome=windows]) > .run-modal-layer {
 }
 .run-board-surface [data-board-task] { scroll-margin-block-start:4.5rem; }
 .run-board-surface [data-board-task]:focus-visible { outline:2px solid var(--color-accent); outline-offset:1px; }
+
+.run-main:has(.draft-scroll),.run-main:has(>section[aria-label="任务拆解"]){overflow:clip;contain:layout paint}
+.draft-scroll{overscroll-behavior:contain;scrollbar-gutter:stable}
+.draft-scroll>div,.run-main>section[aria-label="任务拆解"]>div{display:flow-root;contain:layout}
+.run-main [data-plan-layer]{padding-block:.4rem}
+.run-main .plan-task-row{padding-block:.45rem}
