@@ -7,6 +7,8 @@ import { z } from 'zod';
 import { PROJECT_DATA, ownedPath, readOptional, writeAtomic } from './project-files.js';
 import type { DiscussionBudget, DiscussionRound, EvidenceReference } from './meeting-review.js';
 import { deliveryMarkdown, type FocusedReview } from './meeting-delivery.js';
+import { makeHumanBrief, reportDigest, type ChairDraft, type HumanBrief, type ReadingCheckpoint, type ReadingOrigin } from './meeting-human-brief.js';
+import { sealHumanBrief } from './meeting-brief-file.js';
 import { runFocusedMeeting } from './meeting-convergence.js';
 import { chooseReasoning, offerReasoning, raiseReasoning, reasoningIdSchema, reasoningRequest, type ReasoningReceipt, type ResolveReasoning } from './reasoning.js';
 import { InvalidTurnOutput, modelIdSchema, readTurnJson, runTextTurn, supportsModel, TextTurnFailure } from './text-turn.js';
@@ -100,8 +102,21 @@ interface Meeting extends Settings {
   adjudications?: Adjudication[];
   reportOutcome?: 'converged' | 'unresolved';
   report?: string;
+  humanBrief?: HumanBrief;
+  // Older records and the initial unfocused archive may contain demonstration inputs.
+  // Once a focused round exists, only its checkpoint determines whether those inputs were reused.
+  readerReplay?: boolean;
+  readingSource?: ReadingCheckpoint;
+  // Keep unfinished chair copy out of published reports and machine handoff snapshots.
+  pendingReaderDraft?: { round: number; revision: number; copy: ChairDraft };
   reportStale?: boolean;
   error?: string;
+}
+
+function readingOrigin(room: Meeting, review: FocusedReview | undefined): ReadingOrigin {
+  const checkpoint = room.readingSource;
+  if (review && checkpoint?.round === review.number && checkpoint.revision === review.revision) return checkpoint.origin;
+  return room.readerReplay ? 'replay' : 'legacy';
 }
 
 function latestHuman(room: Meeting) {
@@ -168,6 +183,7 @@ export class MeetingError extends Error {
 
 export class Meetings {
   private readonly meetings = new Map<string, Meeting>();
+  private readonly renderedBriefs = new WeakMap<Meeting, HumanBrief | null>();
   private readonly tasks = new Map<string, { controller: AbortController; done: Promise<void> }>();
   private readonly writes = new Map<string, Promise<Meeting>>();
   private readonly removing = new Set<string>();
@@ -181,6 +197,7 @@ export class Meetings {
     private readonly catalog: () => AgentProfile[],
     private readonly notify: (id: string) => void,
     private readonly resolveReasoning: ResolveReasoning = async () => undefined,
+    private readonly replay = false,
   ) {}
 
   async load(): Promise<void> {
@@ -235,6 +252,27 @@ export class Meetings {
     return { ...room, runHandoff, canHandoff: runHandoff === 'confirmed', needsAdjudication: Boolean(pendingAdjudication(room) || unresolvedQuestion(room)),
       turns: room.turns.map((turn) => ({ ...turn, ...this.progress.get(turn.id),
         canRetry: turn.status === 'failed' && this.turnDecisions.has(turn.id) })) };
+  }
+
+  /** Read-time view, never a migration; historical reports with no exact source remain verbatim. */
+  readableBrief(id: string): HumanBrief | undefined {
+    const room = this.meetings.get(id);
+    if (!room?.report) return undefined;
+    if (this.renderedBriefs.has(room)) return this.renderedBriefs.get(room) ?? undefined;
+    const stored = room.humanBrief;
+    let result: HumanBrief | undefined;
+    if (stored?.version === 1 && stored.meetingId === id && stored.reportSha256 === reportDigest(room.report)) {
+      result = stored;
+    } else if (!stored && !room.reportStale && room.status === 'complete' && room.focused?.phase === 'delivered' &&
+        room.focused.number === room.round && room.focused.revision === room.revision && room.focused.outcome === room.reportOutcome) {
+      try {
+        if (deliveryMarkdown(room.title, room.agenda, room.focused).trimEnd() === room.report) {
+          result = makeHumanBrief(id, room.title, room.focused, room.report, undefined, readingOrigin(room, room.focused));
+        }
+      } catch { /* Unstructured old records remain readable as their archived original. */ }
+    }
+    this.renderedBriefs.set(room, result ?? null);
+    return result;
   }
 
   nativeSessionIds(): string[] {
@@ -338,6 +376,7 @@ export class Meetings {
     const initialized = this.update(id, (draft) => {
       if (draft.revision !== current.revision) throw new MeetingError('会议设置已更新，请重试。');
       draft.status = action === 'organize' ? 'organizing' : 'running';
+      if (this.replay && !draft.focused) draft.readerReplay = true;
       draft.error = undefined;
       if (action === 'discuss' || action === 'summarize') finishBudget(draft);
       if (action === 'discuss' || action === 'summarize') draft.reportStale = Boolean(draft.report);
@@ -518,11 +557,25 @@ export class Meetings {
       before.reviews.every(({ approach }) => Boolean(approach));
     const reuse = delivered && before?.revision === room.revision &&
       (accepted.size > 0 || Boolean((remaining || resumeDelivery) && before.humanNoteId === noteId));
+    const archive = !before ? [
+      ...(room.reviewRounds ?? []).flatMap((item) => item.proposal ? [{ label: '历史提案 ' + item.number, text: item.proposal.text }] : []).slice(-4),
+      ...(room.report ? [{ label: '早期会议报告', text: room.report }] : []),
+      ...room.messages.filter((item) => item.kind !== 'human').slice(-8).map((item) => ({ label: item.author, text: item.text })),
+    ] : undefined;
+    // Only preserve the replay/unknown flag when reusing those materials.
+    // Switching an independently reevaluated round back to a live runner must not poison the whole room.
+    const origin: ReadingOrigin = this.replay ? 'replay'
+      : resume || reuse || archive?.length ? readingOrigin(room, before) : 'meeting';
     const prepared = await this.update(room.id, (draft) => {
       signal.throwIfAborted();
-      if (resume) return;
+      if (resume) {
+        draft.readingSource = { round: before.number, revision: before.revision, origin };
+        return;
+      }
       if (delivered && before) (draft.focusedHistory ??= []).push(before);
+      delete draft.pendingReaderDraft;
       draft.round += 1;
+      draft.readingSource = { round: draft.round, revision: draft.revision, origin };
       draft.focused = {
         number: draft.round, revision: draft.revision, humanNoteId: noteId,
         phase: reuse ? 'issues' : 'independent', evidence: this.evidence(draft),
@@ -544,17 +597,14 @@ export class Meetings {
     const checkpoint = prepared.focused!;
     const decision = await runFocusedMeeting({
       agenda: prepared.agenda, roles: prepared.roles, evidence: checkpoint.evidence, known: accepted, signal,
-      archive: !before ? [
-        ...(room.reviewRounds ?? []).flatMap((item) => item.proposal ? [{ label: '历史提案 ' + item.number, text: item.proposal.text }] : []).slice(-4),
-        ...(room.report ? [{ label: '早期会议报告', text: room.report }] : []),
-        ...room.messages.filter((item) => item.kind !== 'human').slice(-8).map((item) => ({ label: item.author, text: item.text })),
-      ] : undefined,
+      archive,
       previous: reuse ? before : undefined,
       get: () => this.get(room.id).focused!,
-      save: async (mutate, note) => {
+      save: async (mutate, note, chairDraft) => {
         await this.update(room.id, (draft) => {
           signal.throwIfAborted();
           mutate(draft.focused!);
+          if (chairDraft) draft.pendingReaderDraft = { round: checkpoint.number, revision: checkpoint.revision, copy: chairDraft };
           if (note) {
             const actor = note.author === 'host' ? draft.host : note.author;
             draft.messages.push({ id: randomUUID(), at: draft.updatedAt, kind: note.author === 'host' ? 'host' : 'agent',
@@ -581,15 +631,27 @@ export class Meetings {
         if (batch) (draft.adjudications ??= []).push(batch);
       }
       const report = deliveryMarkdown(draft.title, draft.agenda, review);
+      const copy = draft.pendingReaderDraft;
+      draft.humanBrief = makeHumanBrief(draft.id, draft.title, review, report,
+        copy?.round === review.number && copy.revision === review.revision ? copy.copy : undefined,
+        readingOrigin(draft, review));
+      if (draft.humanBrief) {
+        const markdown = draft.humanBrief.markdown;
+        draft.humanBrief.fileState = await this.path(draft.workspaceRoot, draft.id,
+          'project-plan-v' + review.revision + '-r' + review.number + '.md')
+          .then((path) => sealHumanBrief(path, markdown), () => 'embedded' as const);
+      }
       await writeAtomic(await this.path(draft.workspaceRoot, draft.id, 'solution.md'), report);
       await writeAtomic(await this.path(draft.workspaceRoot, draft.id, 'handoff.json'), JSON.stringify(review, null, 2) + '\n');
+      delete draft.pendingReaderDraft;
       draft.report = report.trimEnd();
       draft.reportOutcome = review.outcome;
       draft.reportStale = newerInput;
       draft.status = 'complete';
       draft.messages.push({ id: randomUUID(), at: draft.updatedAt, kind: 'host', author: '主持人',
-        text: review.outcome === 'converged' ? '开发计划书已交付。可查看任务依赖、验收步骤和对应复验记录。' :
-          '已保存有条件交付的计划书。请核对未决事项、受影响任务及其开始条件。',
+        text: !review.plan ? '本轮未形成有效的主持人计划。已保留评审材料和待办，不能据此正式开工。'
+          : review.outcome === 'converged' ? '主持人已汇集本轮回执。项目计划书介绍范围、使用流程和交付步骤；执行规格另存。'
+          : '主持人已汇集本轮回执，计划书列出了尚未确认的条件。未决部分不作已批准处理。',
         agentId: draft.host.agentId, model: draft.host.model, round: review.number });
     });
   }

@@ -4,18 +4,21 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { PlanReader } from '../components/meetings/PlanReader';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Notice, SearchControl } from '../components/ui/Workspace';
-import { fetchDeliveryIndex, fetchMeetings } from '../lib/api';
+import { fetchDeliveryIndex, fetchMeeting, fetchMeetings } from '../lib/api';
 import { readArtifact, readArtifactPin, readManifest, type ArtifactFile } from '../lib/artifact-workbench';
 import { deliveryLink, type DeliveryPin } from '../lib/delivery-library';
 import { useLiveSnapshot } from '../lib/use-live-snapshot';
 import { useRunListSource } from '../lib/run-list-source';
 import { usePageTitle } from '../lib/use-page-title';
+import { publishedMeetingReport } from '../../../core/src/meeting-report-bytes';
+import { reportLink } from '../lib/meeting-document';
+import { matchingHumanBrief, meetingRunPin, documentRunLink, documentReportHash } from '../lib/document-handoff';
 import './project-documents.css';
 
 const filesHome='/documents?tab=files';
 const date=(s:string)=>Number.isFinite(Date.parse(s))?new Date(s).toLocaleDateString('zh-CN'):'';
 const versionKey=(pin:DeliveryPin)=>JSON.stringify([pin.runId,pin.nodeId,pin.commit,pin.revision]);
-export const reportLink=(id:string)=>'/documents?'+new URLSearchParams({meeting:id});
+export { reportLink };
 export function documentFilesLink(item:DeliveryPin, file?:string) {
   const p=new URLSearchParams({tab:'files',runId:item.runId,nodeId:item.nodeId,expectedCommit:item.commit,expectedRevision:item.revision});
   if(file)p.set('file',file);return '/documents?'+p;
@@ -29,30 +32,46 @@ function Retry({onClick}: {onClick:()=>void}) {return <Button size="sm" variant=
 function Back({to,children}:{to:string;children:React.ReactNode}){return <Link to={to} className={originalLink}><ArrowLeft size={14} aria-hidden="true"/>{children}</Link>;}
 function More({total,limit,more}:{total:number;limit:number;more:()=>void}){return total>limit?<Button variant="ghost" size="sm" onClick={more}>再看 {Math.min(40,total-limit)} 项</Button>:null;}
 function Empty({title,detail}: {title:string;detail:string}) {return <section className="docs-empty" role="status"><BookOpenText size={22} aria-hidden="true"/><div><strong>{title}</strong><p>{detail}</p></div></section>;}
-function Report({id,title,stale,unresolved,spec=false}:{id:string;title:string;stale?:boolean;unresolved?:boolean;spec?:boolean}) {
-  const download=spec?'/api/runs/'+encodeURIComponent(id)+'/plan-files/spec.md':'/api/meetings/'+encodeURIComponent(id)+'/report';
+function RunSpec({id,title}:{id:string;title:string}) {
   const {data,loading,reload}=useLiveSnapshot(async()=>{
-    const r=await fetch(download,{cache:'no-store',signal:AbortSignal.timeout(8000)});
+    const url='/api/runs/'+encodeURIComponent(id)+'/plan-files/spec.md';
+    const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(8000)});
     if(!r.ok||!/^text\/markdown(?:[;\s]|$)/i.test(r.headers.get('content-type')??''))return null;
     const body=await r.text();return body.trim().length?body:null;
   });
-  const backLink={to:spec?'/documents?tab=specs':'/documents',label:spec?'返回运行规格列表':'返回计划书列表'};
-  const relatedLink={to:spec?'/runs/'+encodeURIComponent(id)+'?view=plan':'/meetings/'+encodeURIComponent(id)+'?tab=delivery',label:spec?'任务拆解':'交付与运行'};
+  const backLink={to:'/documents?tab=specs',label:'返回运行规格列表'};
   if(loading)return <Notice tone="loading">正在读取文档…</Notice>;
-  if(data===null)return <Notice tone="warning">{spec?'这条运行的规格文件尚未写入或暂不可读。':'未能读取此计划书。'}<Retry onClick={reload}/><Back to={backLink.to}>{backLink.label}</Back></Notice>;
-  return <div className="docs-focused-report"><PlanReader text={data} download={download} filename={spec?'spec.md':'project-plan.md'} title={title} stale={stale} unresolved={unresolved} backLink={backLink} relatedLink={relatedLink}/></div>;
+  if(data===null)return <Notice tone="warning">这条运行的规格文件尚未写入或暂不可读。<Retry onClick={reload}/><Back to={backLink.to}>{backLink.label}</Back></Notice>;
+  return <div className="docs-focused-report"><PlanReader text={data} filename="spec.md" title={title} backLink={backLink} relatedLink={{to:'/runs/'+encodeURIComponent(id)+'?view=plan',label:'任务拆解'}}/></div>;
 }
-function Plans({id}:{id:string|null}) {
+function MeetingDocument({id}:{id:string}){
+  const {data,loading,reload}=useLiveSnapshot(async()=>{
+    const room=await fetchMeeting(id,AbortSignal.timeout(8000));
+    return room?.id===id ? {room,hash:await documentReportHash(room.report)} : null;
+  });
+  const room=data?.room;
+  const [technical,setTechnical]=useState(false);
+  if(loading)return <Notice tone="loading">正在读取计划书…</Notice>;
+  if(!room||room.id!==id||!room.reportOutcome||!room.report?.trim())return <Notice tone="warning">没有找到这份已交付的计划书。<Retry onClick={reload}/><Back to="/documents">返回列表</Back></Notice>;
+  const brief=matchingHumanBrief(room,data?.hash),pin=meetingRunPin(room,data?.hash),reading=Boolean(brief&&!technical);
+  const link='/meetings/'+encodeURIComponent(room.id)+'?tab=delivery';
+  const action=pin?{to:documentRunLink(pin),label:pin.mode==='confirmed'?'用此规格运行':'用此规格试运行',
+    hint:pin.mode==='confirmed'?'打开新建运行，核对规格、目录和授权后再确认。':'仍有待确认条件。只打开试运行配置，不派发任务。'}:
+    {label:'用此规格运行',hint:room.reportStale?'规格已变更，请回会议重新交付。':room.needsAdjudication?'待裁决，请先回会议确认。':'尚未开放运行，请先核对会议交付。'};
+  const description=reading?(brief!.mode==='chair'?'主持人根据本轮会议回执整理':'根据已交付的会议规格整理，不是新的主持人发言')+(brief!.fileState==='embedded'?' · 单独文件未写入，可下载当前版本':''):
+    brief?'原始执行规格，用于任务拆解与验收。':room.focused?.phase==='delivered'&&!room.focused.plan?'本轮未形成有效计划；以下是评审记录，不能用于正式运行。':'历史交付原文，未附单独的主持人阅读版。';
+  return <div className="docs-focused-report"><PlanReader text={reading?brief!.markdown:publishedMeetingReport(room.report)} filename={reading?'project-plan.md':'execution-spec.md'}
+    title={room.title} stale={room.reportStale} unresolved={room.reportOutcome==='unresolved'} description={description} backLink={{to:'/documents',label:'返回计划书列表'}}
+    runAction={action} relatedLink={{to:link,label:'回会议'}}
+    editionBar={brief&&<div role="group" aria-label="计划书版本"><button type="button" aria-pressed={reading} onClick={()=>setTechnical(false)}>用户计划书</button>
+      <button type="button" aria-pressed={!reading} onClick={()=>setTechnical(true)}>执行规格</button></div>}/></div>;
+}
+function Plans() {
   const {data,loading,reload}=useLiveSnapshot(()=>fetchMeetings(AbortSignal.timeout(8000)));
   const [query,setQuery]=useState(''),[limit,setLimit]=useState(40);
   if(loading)return <Notice tone="loading">正在读取文档索引…</Notice>;
   if(!data)return <Notice tone="warning">未能连接计划书索引。<Retry onClick={reload}/></Notice>;
   const reports=data.filter(i=>i.reportOutcome);
-  if(id!==null){
-    const hit=reports.find(i=>i.id===id);
-    return hit?<Report key={id} id={id} title={hit.title} stale={hit.reportStale} unresolved={hit.reportOutcome==='unresolved'}/>:
-      <Notice tone="warning">没有找到这份已交付的计划书。<Back to="/documents">返回列表</Back></Notice>;
-  }
   const matched=reports.filter(i=>i.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   return <section className="docs-library" aria-label="已交付计划书">
     <div className="docs-tools"><span>{reports.length} 份计划书</span><SearchControl label="搜索计划书" value={query} onChange={v=>{setQuery(v);setLimit(40);}}/></div>
@@ -95,7 +114,7 @@ function Specs({id}:{id:string|null}){
   if(source==='checking')return <Notice tone="loading">正在读取运行记录…</Notice>;
   if(source!=='live')return <Notice tone="warning">无法核对本机运行记录。<Retry onClick={reload}/></Notice>;
   if(id!==null){const row=runs.find(r=>r.id===id&&!r.recoveryIssue);
-    return row?<Report key={id} id={id} title={row.title} spec/>:<Notice tone="warning">未找到可核对的运行。<Back to="/documents?tab=specs">返回列表</Back></Notice>;}
+    return row?<RunSpec key={id} id={id} title={row.title}/>:<Notice tone="warning">未找到可核对的运行。<Back to="/documents?tab=specs">返回列表</Back></Notice>;}
   const rows=runs.filter(r=>!r.recoveryIssue&&r.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   return <section className="docs-library"><div className="docs-tools"><span>按运行查看规格</span><SearchControl label="搜索运行规格" value={query} onChange={v=>{setQuery(v);setLimit(40);}}/></div>
     {rows.length?<ul className="docs-rows">{rows.slice(0,limit).map(r=><li key={r.id}><Link to={'/documents?'+new URLSearchParams({tab:'specs',run:r.id})}>
@@ -131,7 +150,7 @@ export function ProjectDocumentsPage(){
       <Link aria-current={specs?'page':undefined} to="/documents?tab=specs"><FileText size={16}/>运行规格</Link>
       <Link aria-current={files?'page':undefined} to={filesHome}><List size={16}/>交付文件</Link></nav>
     {p.getAll('demo').includes('1')?<Notice>示例回放不读取本机项目文档。</Notice>:
-      p.getAll('meeting').length>1||p.getAll('run').length>1||p.getAll('tab').length>1||((files||specs)&&p.has('meeting'))?<Notice tone="warning">无法确定文档。<Back to="/documents">返回列表</Back></Notice>:
-      files?<Published params={p}/>:specs?<Specs id={p.get('run')}/>:<Plans id={p.get('meeting')}/>}
+      p.getAll('meeting').length>1||p.getAll('run').length>1||p.getAll('tab').length>1||((files||specs)&&p.has('meeting'))||(!specs&&p.has('run'))||(p.has('meeting')&&!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(p.get('meeting')!))?<Notice tone="warning">无法确定文档。<Back to="/documents">返回列表</Back></Notice>:
+      files?<Published params={p}/>:specs?<Specs id={p.get('run')}/>:p.has('meeting')?<MeetingDocument key={p.get('meeting')} id={p.get('meeting')!}/>:<Plans/>}
   </div>;
 }

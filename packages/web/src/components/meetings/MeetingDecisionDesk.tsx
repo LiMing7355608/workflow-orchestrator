@@ -1,4 +1,4 @@
-import { ArrowRight, ListChecks } from 'lucide-react';
+import { ArrowRight, ChevronRight, ListChecks } from 'lucide-react';
 import type { MeetingView } from '../../types/operations';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -9,10 +9,12 @@ export function MeetingDecisionDesk({room,onReview,onAdjudicate}:{room:MeetingVi
   const desk = decisionDesk(room);
   if (!desk.review && !desk.adjudicate && !room.reportOutcome && !desk.stale) return null;
   return <Card className="meeting-decision-overview" aria-label="当前会议决策摘要">
-    <header className="meeting-decision-title"><ListChecks aria-hidden="true" size={16} /><h2>当前决策</h2>
+    <details className="meeting-decision-fold">
+    <summary className="meeting-decision-title"><ListChecks aria-hidden="true" size={16} /><h2>当前决策</h2>
       {desk.round != null && <span className="text-xs text-muted">第 {desk.round} 轮</span>}
       <Badge dot tone={desk.agreed ? 'green' : 'amber'}>{desk.stale ? '旧结论待复核' : desk.adjudicate ? '待人工裁决' : desk.agreed ? '已达共识' : '尚未达成共识'}</Badge>
-    </header>
+      <span className="meeting-decision-receipts">{desk.open.length ? desk.open.length + ' 项争议 · ' : ''}查看依据<ChevronRight size={14} aria-hidden /></span>
+    </summary>
     <div className="meeting-decision-columns">
       <section><h3 className="font-semibold text-ink">{desk.stale ? '上次复核记录' : '争议与依据'}{desk.open.length ? ' · '+desk.open.length : ''}</h3>
         {!desk.open.length ? <p className="mt-1 text-muted">{desk.agreed ? '本轮没有待决争议。' : '暂无结构化争议记录。'}</p> :
@@ -29,5 +31,6 @@ export function MeetingDecisionDesk({room,onReview,onAdjudicate}:{room:MeetingVi
         <Button size="sm" variant="secondary" onClick={desk.adjudicate ? onAdjudicate : onReview}>{desk.adjudicate ? '查看待裁决问题' : '查看方案与复核记录'}<ArrowRight size={14} aria-hidden="true" /></Button>
       </section>
     </div>
+    </details>
   </Card>;
 }

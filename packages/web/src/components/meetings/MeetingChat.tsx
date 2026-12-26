@@ -23,6 +23,13 @@ const channelLabels: Record<RunEventConnection, string> = {
   reconnecting: '事件流重连中', unavailable: '事件流不可用',
 };
 const idle = (): RunEventConnection => 'idle';
+const compactActivityQuery = '(max-width: 40rem)';
+const compactActivity = () => typeof window !== 'undefined' && window.matchMedia?.(compactActivityQuery).matches === true;
+function onCompactActivity(change: () => void) {
+  const query = window.matchMedia?.(compactActivityQuery);
+  query?.addEventListener('change', change);
+  return () => query?.removeEventListener('change', change);
+}
 type Snapshot = { stale: boolean; lastSuccessAt?: number; reload: () => void };
 
 export function MeetingConnection({ stale, lastSuccessAt, reload }: Snapshot) {
@@ -51,6 +58,9 @@ function elapsed(now: number, at: string) {
 export function MeetingActivity({ intervals, visible, organizing, onMonitor }: {
   intervals: AgentInterval[]; visible: boolean; organizing: boolean; onMonitor: () => void;
 }) {
+  const compact = useSyncExternalStore(onCompactActivity, compactActivity, () => false);
+  const [showDetails, setShowDetails] = useState(false);
+  const activityId = useId();
   const current = intervals.filter(turn => turn.status === 'running' && !turn.skipped && !turn.finishedAt);
   const now = useMonitorClock(visible && current.length > 0);
   const queued = current.filter(turn => turn.queue).length;
@@ -61,9 +71,13 @@ export function MeetingActivity({ intervals, visible, organizing, onMonitor }: {
         {current.length ? [active && active + ' 项处理中', queued && queued + ' 项排队'].filter(Boolean).join(' · ') :
           organizing ? '正在准备角色分配' : '会议进行中，等待下一项活动'}
       </span>
-      <button type="button" onClick={onMonitor}>查看监控</button>
+      <span className="meeting-activity-actions">
+        {compact && current.length > 0 && <button type="button" aria-expanded={showDetails} aria-controls={activityId}
+          onClick={() => setShowDetails(!showDetails)}>{showDetails ? '收起明细' : '活动明细'}</button>}
+        <button type="button" onClick={onMonitor}>查看监控</button>
+      </span>
     </header>
-    {current.length > 0 && <ul aria-label="当前活动明细" tabIndex={current.length > 2 ? 0 : undefined}>
+    {current.length > 0 && <ul id={activityId} hidden={compact && !showDetails} aria-label="当前活动明细" tabIndex={current.length > 2 ? 0 : undefined}>
       {current.map(turn => {
         const started = turn.queue?.queuedAt ?? turn.startedAt;
         const activity = turn.queue ? (turn.queue.reason === 'model' ? '等待模型名额' : '等待总并发名额') :
@@ -126,6 +140,8 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
   const [limit, setLimit] = useState(80);
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  // A long reply is positioned at its beginning by us, not by the reader.
+  const programmaticTop = useRef<number | null>(null);
   const [readingHistory, setReadingHistory] = useState(false);
   const seen = useRef(0);
   const prepend = useRef<{ height: number; top: number } | null>(null);
@@ -135,7 +151,7 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
   const windowed = meetingWindow(all.length, limit, readingHistory ? seen.current : null);
   const messages = all.slice(windowed.start, windowed.end);
   useLayoutEffect(() => {
-    follow.current = true; seen.current = 0; prepend.current = null; setReadingHistory(false); setLimit(80);
+    follow.current = true; seen.current = 0; prepend.current = null; programmaticTop.current = null; setReadingHistory(false); setLimit(80);
   }, [speaker]);
   useLayoutEffect(() => {
     const view = scroll.current;
@@ -147,6 +163,7 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
   useLayoutEffect(() => {
     const panel = scroll.current;
     if (!visible || !panel || !follow.current) return;
+    const previousTop = panel.scrollTop;
     const newest = panel.lastElementChild;
     // A long reply should open at its first line. Explicit jumps to the latest stay at the end.
     if (all.length > seen.current && newest && newest.clientHeight > panel.clientHeight) {
@@ -154,6 +171,7 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
     } else {
       panel.scrollTop = panel.scrollHeight;
     }
+    if (Math.abs(previousTop - panel.scrollTop) > 0.5) programmaticTop.current = panel.scrollTop;
     seen.current = all.length;
   }, [all.length, inProgress, speaker, visible, readingHistory]);
 
@@ -177,7 +195,7 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
     <header className="meeting-chat-heading">
       <h2><MessageCircle size={16} aria-hidden />{name ? name + '的会议记录' : '会议群聊'}</h2>
       {speaker ? <Button size="sm" variant="ghost" onClick={onClearSpeaker}>查看群聊</Button> :
-        <span>{all.length} 条记录</span>}
+        <span className="meeting-chat-count">{all.length} 条记录</span>}
       <Button size="sm" variant="secondary" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>
         {expanded ? '恢复分栏' : '展开群聊'}
       </Button>
@@ -186,6 +204,11 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
     <div ref={scroll} onScroll={() => {
       const view = scroll.current;
       if (!view || !visible) return;
+      if (programmaticTop.current !== null) {
+        const ours = Math.abs(view.scrollTop - programmaticTop.current) <= .5;
+        programmaticTop.current = null;
+        if (ours) return;
+      }
       const atEnd = view.scrollHeight - view.scrollTop - view.clientHeight < 48;
       if (follow.current) seen.current = all.length;
       follow.current = atEnd;

@@ -1,4 +1,5 @@
-import type { z } from 'zod';
+import { z } from 'zod';
+import { validChairDraft, type ChairDraft } from './meeting-human-brief.js';
 import {
   decisionFor, deliveryPlan, groupIssues, independentReview, investigationResponse, triageResponse, verificationResponse,
   type DecisionIssue, type FocusedReview,
@@ -16,11 +17,13 @@ interface FocusedMeeting<T extends Participant> {
   previous?: FocusedReview;
   signal: AbortSignal;
   get(): FocusedReview;
-  save(mutate: (review: FocusedReview) => void, note?: DisplayNote): Promise<void>;
+  save(mutate: (review: FocusedReview) => void, note?: DisplayNote, chairDraft?: ChairDraft): Promise<void>;
   call<O>(speaker: T | 'host', title: string, description: string, prompt: string, schema: z.ZodType<O, z.ZodTypeDef, unknown>, cold?: boolean): Promise<O>;
 }
 
 const keyIssues = 4;
+// A missing/ill-formed reading copy must never invalidate a valid executable plan or cause a paid retry.
+const chairDelivery = deliveryPlan.and(z.object({ reader: z.unknown().optional() }));
 
 async function finishCalls(calls: Promise<void>[]) {
   const results = await Promise.allSettled(calls);
@@ -128,18 +131,23 @@ export async function runFocusedMeeting<T extends Participant>(io: FocusedMeetin
 
   if (io.get().phase === 'revision') {
     const review = io.get();
-    const result = await tryCall('host', '修订完整开发计划', '整理执行依赖、验收步骤与待决条件', [
+    const result = await tryCall('host', '修订完整开发计划', '汇集成员回执，分别撰写用户计划与执行规格', [
       'WORKFLOW_MEETING_DELIVERY_JSON',
       '根据议题、独立意见和争议核查，写出可单独阅读、按步骤执行和验收的完整开发计划。展开全部关键设计内容，把版本缩写、短代号和“沿用上版”改为实际内容。',
       '说明首期范围、明确移出的功能、角色及主流程、数据和接口边界、异常处理、发布与回退。将实现拆为约 4–12 个可调度任务，简单项目可以更少。',
       '每个任务给出真实目标、上游任务ID、可操作实现步骤、计划文件或验收证据、可复验操作与预期。任务 ID 唯一，依赖必须存在且无环。',
       '涉及仍待确认事实或裁决的任务标 conditional。每项任务用 issueIds 数组关联它处理、核对或依赖的争议。引用本次提供的真实 ID，无关联则填空数组。事实、设计方案和实测待验项要写清楚。有人裁决后保留未受影响任务的 ID 和条款。',
-      '只输出 JSON {"summary":"取舍和目标","scope":["具体范围"],"exclusions":[],"userFlows":["流程及异常"],"architecture":["模块或接口及实现方法"],"rollout":["发布、回退、风险"],"tasks":[{"id":"T1","title":"具体任务","stage":"里程碑","owner":"角色","objective":"目标","steps":["细化步骤"],"dependsOn":[],"artifacts":["可检查的计划产物"],"acceptance":[{"procedure":"如何复验","expected":"观察到什么"}],"issueIds":[],"state":"ready|conditional"}]}。',
+      '你是向用户交付的会议主持人。除技术规格外，在同一个 JSON 的 reader 字段另写一份给发起人读的项目计划。读完要知道这个项目解决什么、怎么用、何时能看到什么成果、如何判断值不值得做。不要复述各角色发言、验收命令、任务编号或内部流程，也不要把这份计划写成已经完成的事实。',
+      'reader 使用简明自然的中文，不要照抄长段落。goal 一到两句（不超过 220 字）；scope/excluded 写确定的首期边界；journey 用用户动作与看到的结果；experience 仅写有依据的界面或操作体验，无依据时留空。milestones 每项给短标题 label、可观察结果 outcome 与可追溯的已存在 taskIds。delivery 列实际约定要给用户的成品，不凭空许诺日期、数量、指标；待决条件由交付时的真实回执另列。',
+      '对照议题、人工补充、独立意见、已接受的裁决和核查，不把孤立建议写成共识。reader 格式：{"goal":"项目要解决的问题","scope":[],"excluded":[],"journey":[],"experience":[],"milestones":[{"label":"阶段名称","outcome":"可看到的结果","taskIds":["T1"]}],"delivery":[]}。最多 5 个范围、5 个用户步骤、3 条体验、5 个阶段与 5 件成品；数组成员是短句。',
+      '输出包含 reader 及以下执行字段的单个 JSON：{"summary":"取舍和目标","scope":["具体范围"],"exclusions":[],"userFlows":["流程及异常"],"architecture":["模块或接口及实现方法"],"rollout":["发布、回退、风险"],"tasks":[{"id":"T1","title":"具体任务","stage":"里程碑","owner":"角色","objective":"目标","steps":["细化步骤"],"dependsOn":[],"artifacts":["可检查的计划产物"],"acceptance":[{"procedure":"如何复验","expected":"观察到什么"}],"issueIds":[],"state":"ready|conditional"}]}。',
     ], { ...material, independent: review.reviews, issues: review.issues, investigations: review.investigations,
-      pastProposals: io.archive, priorPlan: io.previous?.plan }, deliveryPlan);
+      pastProposals: io.archive, priorPlan: io.previous?.plan }, chairDelivery);
+    const executable = result && deliveryPlan.parse(result); // strip reader before persisting the technical handoff
+    const chairDraft = result && validChairDraft(result.reader, result);
     await io.save((checkpoint) => {
       const validIds = new Set(checkpoint.issues?.map(({ id }) => id));
-      checkpoint.plan = result && { ...result, tasks: result.tasks.map((item) => ({
+      checkpoint.plan = executable && { ...executable, tasks: executable.tasks.map((item) => ({
         ...item, issueIds: item.issueIds.filter((id) => validIds.has(id)),
       })) };
       if (checkpoint.plan && io.previous?.plan) {
@@ -157,7 +165,7 @@ export async function runFocusedMeeting<T extends Participant>(io: FocusedMeetin
       }
       checkpoint.phase = 'verification';
       if (!result) checkpoint.warnings.push('主持未返回通过任务依赖与验收校验的完整计划，已保存本次材料和待办。');
-    });
+    }, undefined, chairDraft);
   }
 
   const candidate = io.get();

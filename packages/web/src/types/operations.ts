@@ -296,6 +296,9 @@ export interface MeetingView extends MeetingSettings, MeetingSummary {
     model?: string;
   }>;
   report?: string;
+  /** Reader copy only; report and verified handoffs remain the inputs to execution. */
+  humanBrief?: { version: 1; meetingId: string; revision: number; round: number; mode: 'chair' | 'derived'; reportSha256: string; markdown: string; fileState?: 'sealed' | 'embedded';
+    receipts?: { to: 'chair'; members: Array<{ role: string; independent: 'returned' | 'missing'; investigations: string[]; verifications: string[] }> } };
   reportStale?: boolean;
   reviewRounds?: MeetingReviewRound[];
   adjudications?: MeetingAdjudication[];

@@ -26,6 +26,12 @@ const callState = (turn?: AgentInterval): MonitorState => turn?.skipped ? 'inter
 const callLabel = (turn: AgentInterval) => turn.skipped ? '已跳过' : turn.status === 'running' && turn.queue
   ? turn.queue.reason === 'model' ? '等待模型名额' : '等待全局名额' : stateLabels[turn.status];
 
+// Call labels often repeat the whole role name already printed next to them.
+export function callSubject(title: string, owner: string) {
+  const suffix = ' · ' + owner;
+  return title.endsWith(suffix) && title.length > suffix.length ? title.slice(0, -suffix.length) : title;
+}
+
 export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpeaker, onTurn, onDecision, onDelivery, onReview, stale = false }: {
   room: MeetingView;
   catalogue: AgentProfile[];
@@ -133,25 +139,24 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
         <header className="monitor-section-heading"><h3><UsersRound aria-hidden="true" />执行角色</h3><span>{roles.length} 位</span></header>
         <div className="monitor-agent-list" role="region" tabIndex={0} aria-label="角色与本轮调用">
           {roles.map(({ role, current, latest, profile, model, brand }) => {
+            const clientLabel = latest?.agentLabel ?? profile?.label ?? (role.agentId || '待分配客户端');
+            const connection = [clientLabel, model && modelLabel(model)].filter(Boolean).join(' · ');
             const voice = `role:${role.name}` as const;
             return <article className="monitor-agent-card" key={role.name} data-brand={brand} data-agent-port={voice}
               data-selected={speaker === voice} data-state={callState(latest)}>
               <button className="monitor-agent-top agent-brand-surface" data-agent-tone={agentTone(latest?.agentId ?? role.agentId)} type="button" onClick={() => onSpeaker(voice)} aria-label={'查看' + role.name + '的发言'}>
                 <AgentAvatar agentId={latest?.agentId ?? role.agentId} src={latest?.agentLogo ?? (latest && latest.agentId !== role.agentId ? undefined : profile?.logo)} label={latest?.agentLabel ?? profile?.label ?? role.name} />
-                <span className="monitor-agent-identity">
-                  <strong title={role.name}>{role.name}</strong>
-                  <span title={role.positioning ?? role.responsibility}>{latest?.agentLabel ?? profile?.label ?? (role.agentId || '待分配客户端')}{model && ' · ' + modelLabel(model)}</span>
-                  <ReasoningBadge value={latest?.reasoning} />
-                </span>
+                <strong className="meeting-flow-role" title={role.name}>{role.name}</strong>
                 <MonitorStatus withIcon receiving={Boolean(latest?.progress?.trim())} state={callState(latest)}
                   label={latest ? callLabel(latest) : role.agentId ? '待命' : '待配置'} />
-                <ArrowUpRight className="monitor-agent-open" aria-hidden="true" />
+                <span className="meeting-flow-meta"><span className="meeting-flow-client" title={connection}>{connection}</span><ReasoningBadge value={latest?.reasoning} /></span>
+                <span className="sr-only">{role.positioning ?? role.responsibility}</span>
               </button>
               <div className="monitor-agent-jobs">
                 {current.map((turn) => <div key={turn.id} className="border-b border-line last:border-b-0">
                   <button type="button" className="monitor-agent-job-row"
                   data-flow-row={'meeting:' + turn.id} data-state={callState(turn)} data-brand={brand} onClick={() => onTurn(turn.id)} title={turn.title}>
-                  <span className="monitor-agent-job-name">{turn.title}</span>
+                  <span className="monitor-agent-job-name">{callSubject(turn.title, role.name)}</span>
                   {current.length > 1 && <MonitorStatus receiving={Boolean(turn.progress?.trim())} state={callState(turn)} label={callLabel(turn)} />}
                   <span className="monitor-port monitor-port-source" data-flow-start={'meeting:' + turn.id} aria-hidden="true" />
                   </button>
@@ -186,7 +191,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
             {roles.flatMap(({ role, brand, current }) => current.map((turn) => <button key={turn.id} type="button" className="monitor-task"
               data-state={callState(turn)} data-brand={brand} data-flow-row={'meeting:' + turn.id} onClick={() => onTurn(turn.id)}>
               <span className="monitor-port monitor-port-target" data-flow-end={'meeting:' + turn.id} aria-hidden="true" />
-              <span className="monitor-task-description"><strong title={turn.title}>{turn.title}</strong>
+              <span className="monitor-task-description"><strong title={turn.title}>{callSubject(turn.title, role.name)}</strong>
                 <span className="monitor-task-owner">{role.name}</span></span>
               <MonitorStatus receiving={Boolean(turn.progress?.trim())} state={callState(turn)} label={callLabel(turn)} />
             </button>))}
@@ -214,7 +219,7 @@ export function MeetingFlow({ room, catalogue, intervals, speaker, picked, onSpe
               <MonitorStatus state={reportState} label={reportState === 'completed' ? '已落盘' : reportState === 'waiting' ? '待更新' : undefined} />
             </header>
             {room.report ? <div className="monitor-file-switch">
-              <button type="button" onClick={onDelivery}><span className="font-semibold text-accent">阅读 solution.md</span></button>
+              <button type="button" onClick={onDelivery}><span className="font-semibold text-accent">阅读项目计划书</span></button>
               <a href={'/api/meetings/' + encodeURIComponent(room.id) + '/report'} aria-label="下载会议方案" className="p-1 text-accent"><Download className="size-3.5" /></a>
             </div> : <p className="monitor-empty">{runningSummary ? '正在整理方案' : '等待汇总'}</p>}
           </section>

@@ -26,3 +26,12 @@
 .docs-page .plan-layout{height:clamp(245px,calc(100dvh - var(--studio-titlebar-height,0px) - var(--studio-topbar) - var(--studio-bottom-nav) - 148px),1200px);}
 .docs-focused-report .plan-layout{height:clamp(245px,calc(100dvh - var(--studio-titlebar-height,0px) - var(--studio-topbar) - var(--studio-bottom-nav) - 109px),1200px);}
 @media(max-width:640px){.docs-page .plan-layout{height:clamp(235px,calc(100dvh - var(--studio-topbar) - var(--studio-bottom-nav) - 172px),1100px);}.docs-tools{gap:6px;}.docs-rows a{gap:7px;padding:8px;}}
+
+/* The reader occupies the remaining shell height; its body, not the entire page,
+ * scrolls. Tool rows can wrap at 390px without hard-coded header deductions. */
+.docs-page:has(.docs-focused-report){display:flex;flex-direction:column;width:100%;max-width:none;min-height:0;height:max(28rem,calc(100dvh - var(--studio-titlebar-height,0px) - var(--studio-topbar) - var(--studio-bottom-nav)));padding-inline:clamp(10px,1.4vw,23px);padding-bottom:10px}
+.docs-page:has(.docs-focused-report)>.docs-tabs{flex:none;margin-bottom:7px}
+.docs-focused-report,.docs-focused-report>.plan-reader{display:flex;flex-direction:column;min-height:0;flex:1}
+.docs-focused-report>.plan-reader>header,.docs-focused-report>.plan-reader>.reader-editions{flex:none}
+.docs-page .docs-focused-report .plan-layout{height:auto;flex:1;min-height:0}
+@media(max-width:640px){.docs-page:has(.docs-focused-report){padding-inline:7px;padding-bottom:5px}.docs-tabs a{padding:5px 6px;gap:3px}}

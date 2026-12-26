@@ -1,3 +1,4 @@
+import { publishedMeetingReport } from '../../core/src/meeting-report-bytes.js';
 import { realpath } from 'node:fs/promises';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -14,7 +15,7 @@ export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, 
   // for a slot. Project live ticket facts only; never persist a queue on a turn
   // or expose its private provider session to the renderer.
   function roomView({ id }: { id: string }) {
-    const room = meetings.get(id);
+    const { pendingReaderDraft: _draft, ...room } = meetings.get(id);
     const tickets = new Map(waitingFor(id).filter(ticket => ticket.runId === id)
       .map(ticket => [ticket.nodeId, ticket]));
     const turns = room.turns.map(({ sessionId: _session, ...turn }) => {
@@ -23,7 +24,7 @@ export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, 
         ? { queuedAt: ticket.queuedAt, reason: ticket.reason } : undefined;
       return { ...turn, queue, progress: queue ? undefined : turn.progress };
     });
-    return { ...room, ...executionLinks(room), turns };
+    return { ...room, ...executionLinks(room), humanBrief: meetings.readableBrief(id), turns };
   }
 
   function roomReply(reply: FastifyReply, action: () => Promise<{ id: string }>) {
@@ -106,7 +107,7 @@ export function registerMeetingRoutes(app: FastifyInstance, meetings: Meetings, 
     const room = meetings.get(request.params.id);
     if (!room.report) return reply.code(404).send({ message: '该会议尚未产出方案。' });
     return reply.header('Content-Disposition', 'attachment; filename="solution.md"')
-      .type('text/markdown; charset=utf-8').send(room.report + '\n');
+      .type('text/markdown; charset=utf-8').send(publishedMeetingReport(room.report));
   }));
   app.get<{ Params: { id: string } }>('/api/meetings/:id/handoff', (request, reply) => respond(reply, () => {
     const room = meetings.get(request.params.id);

@@ -27,6 +27,7 @@ import { retryPreview } from './retry-preview.js';
 import {RetryReceipts,registerRetryReceipts} from './retry-receipts.js';
 import { journalAttempts, registerAttemptHistory } from './attempt-history.js';
 import { registerRunComparison } from './run-comparison.js';
+import { reportDigest } from './meeting-human-brief.js';
 import { decisionRunFor, registerMeetingTrace } from './meeting-trace.js';
 import { registerNodeDialogueRoutes } from './node-dialogue.js';
 import { meetingTeam, snapshotRoles } from './meeting-team.js';
@@ -215,6 +216,8 @@ const createRunBodySchema = z.object({
   expectedIterationCommit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).optional(),
   sourceMeetingRound: z.number().int().positive().optional(),
   sourceMeetingRevision: z.number().int().nonnegative().optional(),
+  sourceMeetingUpdatedAt: z.string().datetime().optional(),
+  sourceMeetingReportSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   sourceMeetingTrial: z.boolean().optional(),
   reviewPlan: z.boolean().optional(),
   requireDeliverables: z.boolean().optional(),
@@ -861,7 +864,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }) });
   }
   const meetings = new Meetings(dirname(resolve(options.logPath)), baseRunner, () => catalog,
-    (runId) => store.bus.publish({ type: 'meeting.updated', runId, at: now() }), resolveReasoning);
+    (runId) => store.bus.publish({ type: 'meeting.updated', runId, at: now() }), resolveReasoning, runnerMode === 'mock');
   await meetings.load();
   app.addHook('onClose', () => meetings.close());
 
@@ -3453,6 +3456,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       try {
         const room = meetings.get(input.sourceMeetingId);
         if (!room.runHandoff || !room.report ||
+            input.sourceMeetingUpdatedAt !== undefined && room.updatedAt !== input.sourceMeetingUpdatedAt ||
+            input.sourceMeetingReportSha256 !== undefined && (reportDigest(room.report) !== input.sourceMeetingReportSha256 || room.runHandoff !== (input.sourceMeetingTrial === true ? 'trial' : 'confirmed')) ||
             input.sourceMeetingRevision !== undefined && room.revision !== input.sourceMeetingRevision ||
             input.sourceMeetingRound !== undefined && room.focused?.number !== input.sourceMeetingRound) {
           return reply.code(409).send({ message: '会议规格尚未生成或已经更新，请返回会议重新载入计划书。' });
@@ -3534,7 +3539,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       // displayed handoff with a different team or a superseded specification.
       if (meetingSource) {
         const latest = meetings.get(meetingSource.id);
-        if (latest.updatedAt !== meetingSource.updatedAt || latest.revision !== meetingSource.revision ||
+        if (latest.updatedAt !== meetingSource.updatedAt || latest.revision !== meetingSource.revision || latest.report !== meetingSource.report ||
             latest.runHandoff !== meetingSource.runHandoff || latest.focused?.number !== meetingSource.focused?.number) {
           return reply.code(409).send({ message: '会议角色或规格已更新，请回到会议重新载入。' });
         }
