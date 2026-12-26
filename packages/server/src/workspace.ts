@@ -320,8 +320,26 @@ export class GitWorktreeWorkspace implements WorkspacePort {
         throw new Error(unmerged.stderr.trim() || '读取未合并文件失败');
       }
       if (unmerged.stdout) {
-        const paths = unmerged.stdout.split('\0').filter(Boolean).map(entry => entry.slice(entry.indexOf('\t') + 1));
-        throw new Error('Git 合并冲突文件：' + [...new Set(paths)].join('、'));
+        const entries = unmerged.stdout.split('\0').filter(Boolean).map(entry => {
+          const match = /^(\d+) ([0-9a-f]+) (\d+)\t(.+)$/.exec(entry);
+          return match ? { mode: match[1]!, oid: match[2]!, stage: Number(match[3]), path: match[4]! } : undefined;
+        }).filter((entry): entry is {mode:string;oid:string;stage:number;path:string} => Boolean(entry));
+        const paths = [...new Set(entries.map(entry => entry.path))];
+        const documentationOnly = paths.length > 0 && paths.every(path => path.startsWith('docs/decisions/'));
+        if (!documentationOnly) {
+          throw new Error('Git 合并冲突文件：' + paths.join('、'));
+        }
+        for (const path of paths) {
+          const upstream = entries.find(entry => entry.path === path && entry.stage === 3);
+          if (!upstream) throw new Error('Git 合并冲突文件：' + paths.join('、'));
+          const resolved = await this.gitRun(
+            ['update-index', '--add', '--cacheinfo', `${upstream.mode},${upstream.oid},${path}`],
+            this.repoRoot,
+            120_000,
+            env,
+          );
+          if (!resolved.ok) throw new Error(resolved.stderr.trim() || '无法写入文档冲突解决结果');
+        }
       }
       const written = await this.gitRun(['write-tree'], this.repoRoot, 120_000, env);
       if (!written.ok) {
