@@ -105,8 +105,8 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
     });
   }
 
-  const [detail,setDetail]=useState(false);
-  const overview=!detail && tasks.length>0 && agents.length>0;
+  const [mode,setMode]=useState<'normal'|'compact'|'detail'>('normal');
+  const overview=mode!=='detail' && tasks.length>0 && agents.length>0;
   const scheduled = agents.filter(a=>a.tasks.some(t=>t.state==='running')).length;
   const label = data?.mode === 'mock' ? '运行回放' : data ? '运行记录' : loading ? '正在连接' : '调用记录暂不可用';
 
@@ -133,13 +133,18 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
       <ArrowUpRight aria-hidden="true" />
     </button>}
     <div className="monitor-map-caption">
-      <div><strong>协作拓扑</strong>{tasks.length>0 && agents.length>0 && <button className="text-xs text-accent" type="button" onClick={()=>setDetail(!detail)}>{overview?'展开详情':'全景走线'}</button>}</div>
+      <div><strong>协作拓扑</strong>{tasks.length>0 && agents.length>0 && <div className="route-modes" role="group" aria-label="走线图密度">
+        {(['normal','compact','detail'] as const).map(value=><button type="button" key={value}
+          aria-pressed={mode===value} onClick={()=>setMode(value)}>
+          {{normal:'标准',compact:'紧凑',detail:'详情'}[value]}
+        </button>)}
+      </div>}</div>
       <div className="monitor-map-legend" aria-label="连线图例">
         <span><i data-mark="active" />活动</span><span><i data-mark="idle" />等待</span><span><i data-mark="issue" />失败</span>
 
       </div>
     </div>
-    <MonitorDeliveries key={run.id} run={run} board={board} boardLoading={boardLoading} onNode={onNode} onEvents={onEvents} renderTopology={(delivery, openDelivery) => <div ref={topology} className={overview?"monitor-topology route-map":"monitor-topology"}
+    <MonitorDeliveries key={run.id} run={run} board={board} boardLoading={boardLoading} onNode={onNode} onEvents={onEvents} renderTopology={(delivery, openDelivery) => <div ref={topology} data-density={mode} className={overview?"monitor-topology route-map":"monitor-topology"}
       onPointerOver={(event) => setFocused((event.target as Element).closest<HTMLElement>('[data-flow-row]')?.dataset.flowRow)}
       onPointerLeave={() => setFocused(undefined)}
       onFocusCapture={(event) => setFocused(event.target.closest<HTMLElement>('[data-flow-row]')?.dataset.flowRow)}
@@ -147,7 +152,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined);
       }}>
       <MonitorConnections topology={topology} selected={selected} focused={focused} />
-      {overview?<RouteOverview agents={agents} tasks={tasks} run={run} usage={data?.tokenUsage}
+      {overview?<RouteOverview followEnabled={mode==='normal'} agents={agents} tasks={tasks} run={run} usage={data?.tokenUsage}
         planner={calls.find(c=>c.role==='plan'||c.role==='amend')} onAgent={openAgent} onTask={openTask} onDelivery={openDelivery}/>:
       <TaskChainSync root={topology} tasks={tasks} agents={agents} coordinationCalls={coordinationCalls} key={run.id}>
       <MonitorAgents usage={data?.tokenUsage} agents={agents} coordinationCalls={coordinationCalls} selected={selected}

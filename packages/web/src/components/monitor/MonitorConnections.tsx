@@ -72,7 +72,7 @@ export function monitorRoutePath(x: number, y: number, toX: number, toY: number)
 
 export function visiblePort(port: HTMLElement, rect: DOMRect, bounds: (element: Element) => DOMRect) {
   if (rect.width === 0 || rect.height === 0 || port.closest('.monitor-agent-disclosure:not([open])')) return false;
-  const selector = '.monitor-agent-jobs, .monitor-agent-list, .monitor-task-list';
+  const selector = '.monitor-agent-jobs, .monitor-agent-list, .monitor-task-list, .route-wheel';
   // An inner job row can be fully visible in its card while the card itself is clipped.
   for (let scroll = port.closest(selector); scroll; scroll = scroll.parentElement?.closest(selector) ?? null) {
     const view = bounds(scroll);
