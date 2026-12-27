@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ChairReceiptNote } from '../../core/src/meeting-reading-visual.js';
 import type { EvidenceReference } from './meeting-review.js';
 
 const text = (max: number) => z.string().trim().min(1).max(max);
@@ -95,7 +96,7 @@ export interface FocusedReview {
   humanNoteId?: string;
   evidence: EvidenceReference[];
   reviewers: string[];
-  reviews: Array<{ author: string; approach?: string; findings: Finding[] }>;
+  reviews: Array<{ author: string; approach?: string; findings: Finding[]; note?: ChairReceiptNote }>;
   issues?: DecisionIssue[];
   investigationTarget?: string[];
   investigated: string[];
@@ -106,6 +107,16 @@ export interface FocusedReview {
   warnings: string[];
   outcome?: 'converged' | 'unresolved';
   openIssueIds?: string[];
+}
+
+/** Presentation-only receipts never change the downloadable executable handoff. */
+export function technicalReview(review: FocusedReview): FocusedReview {
+  if (!Array.isArray(review.reviews) || !review.reviews.some((r) => r?.note)) return review;
+  return { ...review, reviews:review.reviews.map((r) => {
+    if (!r?.note) return r;
+    const {note: _note,...raw} = r;
+    return raw;
+  }) };
 }
 
 type DraftGroup = z.infer<typeof triageResponse>['groups'][number];

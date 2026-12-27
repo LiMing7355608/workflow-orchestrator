@@ -1913,8 +1913,8 @@ if (process.argv.includes('after') && !captureOnly) {
       await evaluate('(()=>{const l=document.querySelector(".monitor-task-list[data-task-chain]");const p=document.querySelector(".run-monitor-scroll");p.scrollTop += l.getBoundingClientRect().top-p.getBoundingClientRect().top-260;})()');
       await sleep(420);
       const routeTracers = '.monitor-connection[data-state=running] .monitor-link-tracer';
-      assert(await evaluate(`document.querySelectorAll(${JSON.stringify(routeTracers)}).length <= 1`),'one task change must not animate several links');
-      assert(await evaluate(`[...document.querySelectorAll(${JSON.stringify(routeTracers)})].every(el=>getComputedStyle(el).animationIterationCount==='1')`),'running link animation loops');
+      assert(await evaluate(`document.querySelectorAll(${JSON.stringify(routeTracers)}).length === document.querySelectorAll('.monitor-connection[data-state=running]').length`),'each running connection needs one tracer');
+      assert(await evaluate(`[...document.querySelectorAll(${JSON.stringify(routeTracers)})].every(el=>getComputedStyle(el).animationIterationCount==='infinite')`),'running link motion stopped');
       await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
       assert(await evaluate(`[...document.querySelectorAll(${JSON.stringify(routeTracers)})].every(el=>getComputedStyle(el).display==='none')`),'running tracer bypasses reduced motion');
       await cdp('Emulation.setEmulatedMedia',{features:[]});

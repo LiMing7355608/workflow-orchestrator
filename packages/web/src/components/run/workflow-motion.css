@@ -295,3 +295,12 @@
 .workflow-graph-count b {font-size:.72rem;font-weight:650;color:var(--color-ink,#20324a);font-variant-numeric:tabular-nums;}
 .workflow-graph-readout .workflow-graph-updated {font-size:.67rem;color:var(--color-muted,#536272);font-variant-numeric:tabular-nums;white-space:nowrap;}
 @media (forced-colors:active) {.workflow-graph-readout .workflow-graph-activity {border:1px solid CanvasText;background:Canvas;color:CanvasText;}}
+
+.workflow-canvas[data-links] .workflow-graph-stage .workflow-dependency[data-shortcut=false] .workflow-dependency-base {stroke-dasharray:none;stroke-linecap:round}
+.workflow-canvas[data-links=all] .workflow-graph-stage .workflow-dependency[data-shortcut=true] .workflow-dependency-base {stroke-dasharray:4 7;stroke-linecap:round}
+@media (prefers-reduced-motion:no-preference) {
+  .workflow-canvas[data-motion=active][data-links] .workflow-graph-stage .workflow-dependency[data-state=running] .workflow-dependency-base {
+    stroke-dasharray:9 6;stroke-linecap:round;animation:workflow-stream 2.2s linear infinite;
+  }
+}
+@keyframes workflow-stream {to{stroke-dashoffset:-30}}

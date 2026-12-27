@@ -21,9 +21,10 @@ vi.mock('../src/lib/identity-store', () => ({ useIdentity: (get: (s: typeof fixt
 describe('application chrome', () => {
   it('organizes workflow and management destinations without hiding mobile destinations', () => {
     expect(navigation.map(group => group.items.map(item => item.to))).toEqual([
-      ['/', '/meetings', '/proposals', '/runs', '/preview'], ['/agents', '/settings'],
+      ['/', '/meetings', '/proposals', '/documents', '/runs', '/preview'], ['/agents', '/settings'],
     ]);
-    expect(new Set(navigation.flatMap(group => group.items.map(item => item.short))).size).toBe(7);
+    expect(new Set(navigation.flatMap(group => group.items.map(item => item.short))).size).toBe(8);
+    expect(routeLabel('/documents')).toBe('项目文档');
     expect(routeLabel('/preview')).toBe('运行与预览');
     expect(routeLabel('/settings')).toBe('网页 API');
     expect(routeSection('/new')).toBe('工作流程');

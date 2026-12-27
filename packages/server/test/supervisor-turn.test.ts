@@ -84,6 +84,15 @@ describe('supervisor proposal boundary', () => {
       .toMatchObject({action:{kind:'retry_failed',nodeId:'task'},command});
   });
 
+  it('separates concurrent automatic incidents without fabricating user feedback',()=>{
+    const failed=['A','B'].map(id=>({...node(id),failureReason:'timeout',finishedAt:'2026-12-21T00:03:00Z'}));
+    const facts=JSON.parse(buildSupervisorContext(run(failed),[],[],undefined,undefined,undefined,'B').document);
+    expect(facts.failedRetryTarget.nodeId).toBe('B');
+    expect(facts.incidentNodeId).toBe('B');
+    expect(facts.feedbackNodeId).toBeUndefined();
+    expect(JSON.parse(buildSupervisorContext(run(failed),[]).document).failedRetryTarget).toBeUndefined();
+  });
+
   it('advertises only a host-validated failed retry target', () => {
     const failed = {...node('failed-task'), failureReason:'CLI exited 1', finishedAt:'2026-12-21T00:03:00Z'};
     const context = buildSupervisorContext(run([failed]), []);

@@ -120,3 +120,30 @@ it('keeps one runtime catalog but scopes reads and switches to only the intended
     await rm(data, { recursive: true, force: true });
   }
 });
+
+it('requires an exact final reply; an earlier partial marker or a default-CLI authentication failure clears only its evidence', async () => {
+  vi.stubEnv('AGENT_RUNNER', 'real');
+  const data = await mkdtemp(join(tmpdir(), 'agent-settled-check-'));
+  const entry = DEFAULT_AGENT_PROFILES.find(a=>a.id==='workbuddy')!;
+  const catalog=[{...entry,launch:{...entry.launch,bin:'node'}}];
+  let mode: 'success' | 'prefix' | 'auth' = 'success';
+  let calls=0;
+  const runner:AgentRunner={ async run(_req,chunk){
+    calls++;
+    const emit = (x:unknown)=>chunk(JSON.stringify(x)+'\n');
+    emit({type:'assistant',message:{content:[{type:'text',text:'WORKFLOW_OK'}]}});
+    if(mode==='auth')return {ok:false,exitCode:0,error:'CodeBuddy：登录已失效或尚未登录。请在本机终端运行 codebuddy，输入 /login；完成后再点「测试调用」。',output:''};
+    emit({type:'result',subtype:'success',is_error:false,result:mode==='prefix'?'WORKFLOW_OK but not really':'WORKFLOW_OK'});
+    return {ok:true,exitCode:0,output:''};
+  }};
+  const ctx=await buildApp({logger:false,logPath:join(data,'events.jsonl'),catalog,runner});
+  try{
+    const check=()=>ctx.app.inject({method:'POST',url:'/api/agents/workbuddy/check?scope=local'});
+    const profile=async()=>(await ctx.app.inject('/api/agents?scope=local')).json()[0];
+    expect((await check()).statusCode).toBe(200);expect((await profile()).verifiedAt).toBeTruthy();
+    mode='prefix';expect((await check()).statusCode).toBe(422);expect((await profile()).verifiedAt).toBeUndefined();
+    mode='success';expect((await check()).statusCode).toBe(200);
+    mode='auth';const fail=await check();expect(fail.statusCode).toBe(422);expect(fail.body).toContain('/login');
+    expect((await profile()).verifiedAt).toBeUndefined();expect(calls).toBe(4);
+  }finally{await ctx.app.close();await rm(data,{recursive:true,force:true});}
+});

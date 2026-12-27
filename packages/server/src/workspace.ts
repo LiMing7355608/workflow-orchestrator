@@ -12,6 +12,7 @@ import type {
   WorkspacePort,
 } from '@orchestrator/core';
 import { checkoutBirthKey, recordCheckoutBirth, releaseCleanTransient } from './worktree-retention.js';
+import {editProjectFile,type ProjectEdit} from './supervisor-edit.js';
 import { assertRunId, isMissing, ownedPath } from './project-files.js';
 
 
@@ -159,6 +160,15 @@ export async function isGitWorkTree(dir: string): Promise<boolean> {
  * 工程里塞一堆还要他自己清理的垃圾，`git status` 也会被污染。
  */
 export class GitWorktreeWorkspace implements WorkspacePort {
+  // A retry checks out its pinned base, not the mutable project directory.
+  // Apply only the exact edits of a committed rescue, once, before execution.
+  private readonly repairs=new Map<string,{edits:ProjectEdit[]; current:()=>boolean}>();
+  queueRepair(runId:string,nodeId:string,edits:ProjectEdit[],current:()=>boolean) {
+    const key=JSON.stringify([runId,nodeId]);
+    const repair={edits,current};
+    this.repairs.set(key,repair);
+    return ()=>{if(this.repairs.get(key)===repair)this.repairs.delete(key);};
+  }
   private readonly transientBirths = new Map<string,string>();
   constructor(
     private readonly repoRoot: string,
@@ -498,6 +508,12 @@ export class GitWorktreeWorkspace implements WorkspacePort {
       if (!previous || oldTree !== newTree) {
         await this.gitValue(['update-ref', ref, base]);
       }
+    }
+    const key=JSON.stringify([runId,nodeId]);
+    const repair=this.repairs.get(key);
+    if(upstreamIds && repair && repair.current()){
+      this.repairs.delete(key);
+      for(const edit of repair.edits)await editProjectFile(dir,edit,repair.current);
     }
     return dir;
   }

@@ -741,18 +741,21 @@ describe('项目级运行与规格访谈', () => {
     apps.push(ctx);
     const {app}=ctx;
     const start=await app.inject({method:'POST',url:'/api/runs',payload:{
-      title:'中断核验',goal:'核验声明产物',workspaceRoot:root,dag:{title:'中断核验',nodes:[dag.nodes[0]]},
+      title:'中断核验',goal:'核验声明产物',workspaceRoot:root,dag:{title:'中断核验',nodes:[{...dag.nodes[0],files:['index.html','other.txt','.gitignore','saved.html']}]},
     }});
     expect(start.statusCode,start.body).toBe(201);
     const url='/api/runs/'+start.json().id;
     const preview=async()=> (await app.inject(url+'/nodes/implement/retry-preview')).json();
     await vi.waitFor(async()=>expect((await preview()).allowed).toBe(true),{timeout:10000});
     const first=await preview();
-    expect(first.interruptedArtifacts).toEqual({status:'changes',count:1});
+    expect(first.interruptedArtifacts).toEqual({status:'changes',count:2});
     expect(JSON.stringify(first)).not.toMatch(/draft-one|other\.txt|index\.html/);
     expect((await preview()).token).toBe(first.token);
     // Ignored build outputs are still real files. Narrow the query to declared
     // paths, including when a broader ignore rule also hides unrelated files.
+    await writeFile(join(cwd,'unexpected.txt'),'unowned');
+    expect(await preview()).toMatchObject({allowed:false,interruptedArtifacts:{status:'conflict'}});
+    await rm(join(cwd,'unexpected.txt'));
     await writeFile(join(cwd,'.gitignore'),'index.html\nother.txt\n');
     const ignored=await preview();
     expect(ignored.interruptedArtifacts).toEqual({status:'changes',count:1});
@@ -770,7 +773,12 @@ describe('项目级运行与规格访谈', () => {
     expect(retry.statusCode,retry.body).toBe(409);
     expect(retry.json().error).toBe('retry_preview_stale');
     await rename(join(cwd,'index.html'),join(cwd,'saved.html'));
+    expect((await preview()).interruptedArtifacts).toEqual({status:'changes',count:2});
+    await rm(join(cwd,'saved.html'));
+    await rm(join(cwd,'.gitignore'));
+    await rm(join(cwd,'other.txt'));
     expect((await preview()).interruptedArtifacts).toEqual({status:'clean',count:0});
+    await writeFile(join(cwd,'saved.html'),'draft-two');
     git(cwd,'switch','-q','-c','manual');
     expect(await preview()).toMatchObject({allowed:false,interruptedArtifacts:{status:'conflict'}});
     expect(await readFile(join(cwd,'saved.html'),'utf8')).toBe('draft-two');
@@ -804,7 +812,7 @@ describe('项目级运行与规格访谈', () => {
     const started = await app.inject({ method: 'POST', url: '/api/runs', payload: {
       title: '公告恢复验证', goal: '核对节点产物', workspaceRoot: root, dag: {
         title: '公告恢复验证', nodes: [{
-          id: 'implement', type: 'implement', title: '离线公告', agentId: 'opencode', files: ['index.html', 'TEST.md'],
+          id: 'implement', type: 'implement', title: '离线公告', agentId: 'opencode', files: ['index.html', 'TEST.md','local.db'],
           deliverables: [{ path: 'index.html' }, { path: 'TEST.md' }], acceptance: ['核对离线打开'],
         }],
       },

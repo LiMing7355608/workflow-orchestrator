@@ -5,15 +5,13 @@ export const meetingTabs = [
   { id: 'roles', label: '分配角色' },
   { id: 'discussion', label: '会议讨论' },
   { id: 'flow', label: '协作监控' },
-  { id: 'review', label: '方案与复核' },
-  { id: 'adjudication', label: '人工裁决' },
-  { id: 'delivery', label: '交付与运行' },
+  { id: 'review', label: '复核与裁决' },
 ] as const;
 export type RoomTab = (typeof meetingTabs)[number]['id'];
 
 export function meetingTab(tab: string | null, section: string | null,
   room: Pick<MeetingView, 'rosterNeedsReview' | 'roles' | 'status'> | null): RoomTab {
-  if (tab === 'review' && section === 'report') return 'delivery';
+  if (tab === 'adjudication' || tab === 'delivery' || tab === 'plan' || tab === 'review' && section === 'report') return 'review';
   const selected = meetingTabs.find(item => item.id === tab);
   if (selected) return selected.id;
   if (room && (room.rosterNeedsReview || room.status === 'organizing' || (!room.roles.length && (room.status === 'draft' || room.status === 'failed')))) return 'roles';

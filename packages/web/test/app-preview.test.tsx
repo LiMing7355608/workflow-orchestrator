@@ -44,7 +44,10 @@ afterEach(() => { vi.unstubAllGlobals(); snapshot.mockReset(); });
 
 describe('运行与预览', () => {
   it('offers one preview entry from a real completed run and command palette', () => {
+    snapshot.mockReturnValue({ data: { total: 12345, rows: [{tokens:{input:321}}] } });
     const header = (live: boolean) => renderToStaticMarkup(<StaticRouter><RunHeader run={run} allowPreview={live} /></StaticRouter>);
+    expect(header(true)).toContain('12,345 Token');
+    expect(header(true)).toContain('近期输入 321');
     expect(header(true)).toContain('href="/preview?runId=release-12"');
     expect(header(false)).not.toContain('data-run-preview-entry');
     expect(quickMatches('预览', []).pages.map(item => item.to)).toEqual(['/preview']);

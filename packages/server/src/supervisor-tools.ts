@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat, readFile, readdir, realpath, stat, unlink } from 'node:fs/promises';
 import { isAbsolute, join, relative as relativePath, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
+import {editProjectFile} from './supervisor-edit.js';
 import { z } from 'zod';
 
 const execFileAsync = promisify(execFile);
@@ -24,7 +25,7 @@ const safePattern = z.string().trim().min(1).max(256).refine(value =>
 
 export const shellOperation = z.enum(['list_files', 'read_file', 'search_text', 'path_exists']);
 export const gitOperation = z.enum(['status', 'diff', 'log', 'show', 'ls-files', 'grep']);
-/** The only write the host will perform on a model's behalf. */
+/** Orphan cleanup is separate from project edits. */
 export const cleanupOperation = z.enum(['delete_orphan']);
 
 /** The only tool call shape accepted from any local provider. */
@@ -33,6 +34,8 @@ export const supervisorToolCallSchema = z.discriminatedUnion('tool', [
     path: safeRelativePath.optional(), pattern: safePattern.optional() }).strict(),
   z.object({ kind: z.literal('tool'), tool: z.literal('git'), operation: gitOperation,
     pattern: safePattern.optional() }).strict(),
+  z.object({kind:z.literal('tool'),tool:z.literal('project'),operation:z.literal('edit_file'),
+    path:safeRelativePath,before:z.string().max(10000).nullable(),after:z.string().max(10000)}).strict(),
   z.object({ kind: z.literal('tool'), tool: z.literal('cleanup'), operation: cleanupOperation,
     path: safeRelativePath }).strict(),
   z.object({ kind: z.literal('tool'), tool: z.literal('graph_edit'),
@@ -74,7 +77,7 @@ export type SupervisorToolResult = {
   command?: Record<string, unknown>;
 };
 
-export interface SupervisorToolContext { workspaceRoot: string; maxOutputChars?: number; }
+export interface SupervisorToolContext { workspaceRoot: string; maxOutputChars?: number; canWrite?:(path:string)=>boolean; }
 
 export interface SupervisorToolHostContext extends SupervisorToolContext {
   runId: string;
@@ -103,7 +106,7 @@ export class SupervisorToolHostBroker {
     const started = Date.now();
     const result = signal.aborted
       ? failure(call, call.tool === 'graph_edit' ? 'graph_edit' : call.operation, 'cancelled')
-      : await executeSupervisorTool(call, this.context);
+      : await executeSupervisorTool(call, {...this.context,canWrite:path=>!signal.aborted && !!this.context.canWrite?.(path)});
     const receipt: SupervisorToolReceipt = {
       ...result,
       runId: this.context.runId,
@@ -138,7 +141,9 @@ export class SupervisorToolHostBroker {
 /** Prompt contract shared by every local CLI/provider. */
 export const supervisorToolContractPrompt = [
   'Host tools are provider-neutral and controlled by the orchestrator.',
-  'To inspect the project emit one JSON proposal with kind="tool".',
+  'Use only host tools, never native CLI tools. Exact read envelope: {"message":"检查文件","tool":{"kind":"tool","tool":"shell","operation":"read_file","path":"src/a.ts"}}.',
+  'To fix a project file directly: {"message":"修正配置","tool":{"kind":"tool","tool":"project","operation":"edit_file","path":"src/a.ts","before":"unique exact old text","after":"new text"}}. Use null before ONLY for creation. Read before editing. Keep edits minimal. Wait for ok. Never touch credentials, control data or unrelated changes.',
+  'When a failure has a safe fix, repair it, then request rescue for that failed node. Ask only for irreversible choices, missing authority or conflicting requirements. Answer in Chinese.',
   'Shell operations are only list_files, read_file, search_text, path_exists; use workspace-relative path.',
   'Git operations are only status, diff, log, show, ls-files, grep; never emit a shell command or argv.',
   'Cleanup is only {"kind":"tool","tool":"cleanup","operation":"delete_orphan","path":"<workspace-relative file>"}: it removes exactly one Git-untracked, zero-byte, regular single-link file and refuses everything else, including tracked, ignored, non-empty, symlinked or multi-link files.',
@@ -256,6 +261,15 @@ export async function executeSupervisorTool(call: SupervisorToolCall, context: S
   if (call.tool === 'graph_edit')
     return { ok: true, tool: call.tool, operation: 'graph_edit', summary: 'graph edit queued for supervisor validation', phase: 'tool_completed', command: call.command };
   try {
+    if (call.tool === 'project') {
+      if(!context.canWrite?.(call.path))return rejected(call,call.operation,'run changed or project unavailable');
+      try {
+        await editProjectFile(context.workspaceRoot,call,()=>!!context.canWrite?.(call.path));
+        return {ok:true,tool:call.tool,operation:call.operation,summary:'project file updated'};
+      } catch(error) {
+        return rejected(call,call.operation,error instanceof Error && !('code' in error)?error.message:'file unavailable or already exists');
+      }
+    }
     if (call.tool === 'cleanup') {
       const pinnedRoot = await realpath(context.workspaceRoot);
       const target = await targetPath(context.workspaceRoot, call.path);

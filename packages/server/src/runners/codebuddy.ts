@@ -2,26 +2,36 @@ import { leadingCommand, safeToolCallId, safeToolName, toolEvidence,
   type AgentRunRequest, type ToolEvidence } from '@orchestrator/core';
 import { codeBuddyTokens } from '../token-usage.js';
 import { execFile } from 'node:child_process';
+import { cliFailureReason, publicCliFailure, type CliFailure } from './cli-failure.js';
 interface CodeBuddyCliFeatures { partials: boolean; tools: boolean; maxTurns: boolean }
-const cliFeatures = new Map<string, Promise<CodeBuddyCliFeatures>>();
+// In-place CLI upgrades can keep the same npm shim. Re-probe without a model call or app restart.
+const FEATURE_TTL_MS = 5 * 60_000;
+const cliFeatures = new Map<string, { promise: Promise<CodeBuddyCliFeatures>; until: number }>();
 // Probe the resolved CLI's self-documentation, never a project prompt or model call.
 export function codeBuddyCliFeatures(command: string, prefixArgs: string[], cwd: string): Promise<CodeBuddyCliFeatures> {
   const key = JSON.stringify([command, prefixArgs]);
-  let found = cliFeatures.get(key);
-  if (!found) {
-    found = new Promise(resolve => execFile(command, [...prefixArgs, '--help'],
-      { cwd, windowsHide: true, timeout: 4000, maxBuffer: 512 * 1024 }, (error, stdout) => {
-        const advertises = (flag: string) => !error && stdout.split(/\r?\n/).some(line => line.trimStart().startsWith(flag + ' '));
-        resolve({ partials: advertises('--include-partial-messages'), tools: advertises('--tools'), maxTurns: advertises('--max-turns') });
-      }));
-    cliFeatures.set(key, found);
-  }
-  return found;
+  const cached = cliFeatures.get(key), now = Date.now();
+  if (cached && cached.until > now) return cached.promise;
+  cliFeatures.delete(key);
+  const promise = new Promise<CodeBuddyCliFeatures>(resolve => execFile(command, [...prefixArgs, '--help'],
+    { cwd, windowsHide: true, timeout: 4000, maxBuffer: 512 * 1024 }, (error, stdout) => {
+      // A timeout, missing executable or removed cwd must not freeze an empty capability set.
+      if (error && cliFeatures.get(key)?.promise === promise) cliFeatures.delete(key);
+      const flags = new Set(error ? [] : stdout.split(/\r?\n/).map(line => /^\s*(?:-\w,\s*)?(--[\w-]+)(?:[\s=]|$)/.exec(line)?.[1]));
+      resolve({ partials: flags.has('--include-partial-messages'), tools: flags.has('--tools'), maxTurns: flags.has('--max-turns') });
+    }));
+  if (cliFeatures.size >= 64) cliFeatures.delete(cliFeatures.keys().next().value!);
+  cliFeatures.set(key, { promise, until: now + FEATURE_TTL_MS });
+  return promise;
 }
 // Convert CodeBuddy's JSONL to a public-only subset before logging or buffering it.
 export class CodeBuddyPublicStream {
   // Exit code 0 only means the CLI closed normally, not that the model turn succeeded.
   terminal?: { ok: true } | { ok: false; message: string };
+  private providerHint?: CliFailure;
+  get failureHint(): string | undefined {
+    return this.providerHint && publicCliFailure(this.providerHint, this.label);
+  }
   private pending = '';
   private skipping = false;
   private partial = new Map<string, string>();
@@ -69,6 +79,12 @@ export class CodeBuddyPublicStream {
         const old=this.partial.get(k)!;
         if(old.length+e.delta.text.length<=262144){this.partial.set(k,old+e.delta.text); if(e.delta.text)text(e.delta.text);}
       }
+      return;
+    }
+    if (r.type === 'assistant' && (r.error || r.message?.error || r.is_error === true)) {
+      // Some Claude-shaped clients send an assistant error before the final receipt. Its body is
+      // provider diagnostics, not user-visible prose. A later explicitly successful turn still wins.
+      this.providerHint = cliFailureReason(r.error, r.message?.error) ?? this.providerHint;
       return;
     }
     if (r.type === 'system' && r.subtype === 'init') {
@@ -122,12 +138,13 @@ export class CodeBuddyPublicStream {
       const signals = [r.subtype, r.result, r._meta?.['codebuddy.ai/errorMessage'], r._meta?.['codebuddy.ai/finishReason'], ...(Array.isArray(r.errors) ? r.errors.slice(0,8) : [])]
         .filter((s): s is string => typeof s === 'string').map(s => s.slice(0, 2000)).join(' ');
       // Only return fixed public categories. Provider error messages may quote prompts or credentials.
-      const message = /empty[_ ]model[_ ]response|empty[_ ]stream|only placeholder chunks/i.test(signals)
+      const reason = is_error ? cliFailureReason(r.errors_info, r.error, r.errors, r._meta?.['codebuddy.ai/errorMessage'], r.result, r.subtype) ?? this.providerHint : undefined;
+      const message = reason ? publicCliFailure(reason, this.label) : /empty[_ ]model[_ ]response|empty[_ ]stream|only placeholder chunks/i.test(signals)
         ? `${this.label}：模型未返回有效响应。`
         : /stream[_ ]timeout|stream timed out|流式响应超时/i.test(signals) ? `${this.label}：模型响应流超时。`
         : /error_max_turns/.test(r.subtype ?? '') ? `${this.label}：达到 CLI 轮次上限。`
         : `${this.label}：模型执行失败（CLI 返回了错误结果）。`;
-      if (is_error) this.terminal = { ok: false, message };
+      if (is_error) { this.providerHint = reason; this.terminal = { ok: false, message }; }
       else if (!this.terminal) this.terminal = { ok: true };
       send({ type: 'result', is_error, result: is_error ? message : typeof r.result === 'string' ? r.result : '', session_id, usage }, false);
     }

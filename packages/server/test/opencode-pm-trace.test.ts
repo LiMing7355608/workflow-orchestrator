@@ -18,7 +18,8 @@ const script = `
 let stdin = ''; for await (const part of process.stdin) stdin += part;
 const send = o => process.stdout.write(JSON.stringify(o)+'\\n');
 if (JSON.stringify(process.argv.slice(2)) !== JSON.stringify(['run','--standalone','--archived','--format','json','-m','fixture/flash']) ||
-    process.env.OPENCODE_CONFIG_DIR !== process.cwd() || process.env.OPENCODE_PURE !== '1' ||
+    !process.env.OPENCODE_CONFIG_DIR || process.env.OPENCODE_CONFIG_DIR === process.cwd() ||
+    process.env.OPENCODE_DISABLE_PROJECT_CONFIG !== '1' || JSON.parse(process.env.OPENCODE_PERMISSION).read !== 'allow' || process.env.OPENCODE_PURE !== '1' ||
     JSON.parse(process.env.OPENCODE_PERMISSION)['*'] !== 'deny' ||
     JSON.parse(process.env.OPENCODE_CONFIG_CONTENT).permission['*'] !== 'deny') process.exit(2);
 const text = t => send({type:'text',part:{type:'text',text:t}});
@@ -61,7 +62,7 @@ describe('restricted PM public trace', () => {
   it('persists correlated native receipts in order on rejected turns, with no sensitive or proposed text', async () => {
     const {journal,relay}=recorder();
     const invoke=createSupervisorOpenCodeInvoker(createOpenCodePmRunner(),relay);
-    const turn = (document:string) => runSupervisorTurn({model,context:{runId:'r',turnId:'test-turn',requestId:'test-request',document,attempts:[]},invoke});
+    const turn = (document:string) => runSupervisorTurn({model,context:{workspaceRoot:dir,runId:'r',turnId:'test-turn',requestId:'test-request',document,attempts:[]},invoke});
     expect(await turn('denied-fixture')).toEqual({status:'degraded',reason:'unavailable'});
     await relay.flush();
     const rows=journal.filter(e=>e.type==='agent.output');
@@ -145,7 +146,7 @@ describe('restricted PM public trace', () => {
 
   it('fails closed when an accepted public reply would exceed the bounded buffer',async() => {
     const {journal,relay}=recorder();
-    const result=await runSupervisorTurn({model,context:{runId:'r',turnId:'test-turn',requestId:'test-request',document:'large-fixture',attempts:[]},
+    const result=await runSupervisorTurn({model,context:{workspaceRoot:dir,runId:'r',turnId:'test-turn',requestId:'test-request',document:'large-fixture',attempts:[]},
       invoke:createSupervisorOpenCodeInvoker(createOpenCodePmRunner(),relay)});
     await relay.flush();
     expect(result.status).toBe('degraded');

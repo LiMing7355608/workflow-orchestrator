@@ -59,3 +59,11 @@ svg.agent-mood[data-lop-companion] { animation:none; transform:none; translate:n
   .agent-mood .lop-coat { fill:Canvas; stroke:CanvasText; }
   .agent-mood .lop-undercoat { display:none; }
 }
+
+.agent-mood .lop-undercoat{display:none}
+.agent-mood[data-mood=running]{--lop-paper:#e5efff}
+.agent-mood[data-mood=reviewing]{--lop-paper:#eeebfc}
+.agent-mood[data-mood=waiting]{--lop-paper:#fff1ce}
+.agent-mood[data-mood=failed]{--lop-paper:#ffe2e2}
+.agent-mood[data-mood=completed]{--lop-paper:#e0f5ec}
+.agent-mood[data-mood=offline]{--lop-paper:#e9edf3}

@@ -10,6 +10,7 @@ import {
   Play,
   Square,
 } from 'lucide-react';
+import { RunUsage } from './RunUsage';
 import { useState } from 'react';
 import { useRunRecordsBack } from '../../lib/run-record-return';
 import { Link } from 'react-router-dom';
@@ -224,6 +225,7 @@ export function RunHeader({
           <span className="min-w-[3ch] text-right tabular-nums">{run.progress}%</span>
         </div>
         <div className="run-header-metadata">
+          <RunUsage key={run.id} id={run.id} updated={run.updatedAt}/>
           <span className="inline-flex items-center gap-1" title="本次运行采用的需求文档版本">
             <FileText className="size-3" strokeWidth={1.8} aria-hidden="true" />
             需求版本 {run.specVersion || '未记录'}

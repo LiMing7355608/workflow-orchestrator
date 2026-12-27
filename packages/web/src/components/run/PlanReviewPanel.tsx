@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { DeliveryLocation } from './DeliveryLocation';
 import { ArchiveIntegrityPanel } from './ArchiveIntegrityPanel';
 import { ModelAssignmentPreview } from './ModelAssignmentPreview';
@@ -90,6 +91,7 @@ function PlanFiles({ runId, draft, directory, archive }: { runId: string; draft?
       <Button variant="secondary" size="sm" aria-expanded={spec !== null} disabled={reading} onClick={() => void toggleSpec()}>
         <BookOpen className="size-3.5" />{reading ? '正在读取…' : spec !== null ? '收起规格' : '阅读规格'}
       </Button>
+      <Link to={'/documents?'+new URLSearchParams({tab:'specs',run:runId})} className={buttonStyles({size:'sm',variant:'ghost'})}>专注阅读</Link>
       <a href={base + '/plan-files/' + (draft ? 'plan-draft.json' : 'plan.json')}
         className={buttonStyles({ size: 'sm', variant: 'secondary', className: 'font-mono text-[11px]' })}>
         <Download className="size-3" />{draft ? 'plan-draft.json' : 'plan.json'}
@@ -121,7 +123,8 @@ function TaskPlan({
   const labels = useMemo(() => new Map(tasks.map((task) => [task.id, task.title])), [tasks]);
   const actual = useMemo(() => new Map(liveNodes?.map((node) => [node.id, node])), [liveNodes]);
   const [opened, setOpened] = useState<Set<string>>(() => new Set());
-  const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
+  const [collapsed, setCollapsed] = useState<Set<number>>(() =>
+    new Set(groups.flatMap((group,index)=>groups.length>6 && index>=3 && group.every(t=>t.type!=='approval')?[index]:[])));
   const focusId=useId();
   const requestedId=focusRequest?.id;
   useEffect(()=>{
@@ -175,14 +178,14 @@ function TaskPlan({
     {plan.unresolved.length > 0 && <p role="alert" className="text-warning">有 {plan.unresolved.length} 项无法确定顺序。{plan.missing.length ? '引用了不存在的节点：' + plan.missing.join('、') : '请检查循环依赖或重复编号。'}</p>}
     {query.trim() && <p role="status" className="text-xs text-muted">{matches.length ? '匹配 ' + matches.reduce((sum, layer) => sum + layer.tasks.length, 0) + ' 项任务' : '没有匹配的任务。试试任务名称、负责人或文件名。'}</p>}
     {matches.map(({ tasks: group, index }) => {
-      const shown = !collapsed.has(index);
+      const shown = Boolean(query.trim()) || !collapsed.has(index);
       const layerId = focusId + '-layer-' + index;
       const fullCount = groups[index]?.length ?? group.length;
       return <div key={index} className="overflow-hidden rounded-xl border border-line bg-surface">
         <button type="button" data-plan-layer={index + 1} aria-expanded={shown} aria-controls={layerId}
-          onClick={() => setCollapsed((current) => toggle(current, index))} className="plan-layer-heading">
+          disabled={Boolean(query.trim())} onClick={() => setCollapsed((current) => toggle(current, index))} className="plan-layer-heading">
           <span className="plan-layer-icon"><Layers3 className="size-3.5" aria-hidden="true" /></span>
-          <span className="plan-layer-title">{index === plan.layers.length ? '依赖待修正' : '依赖层 ' + (index + 1)}</span>
+          <span className="plan-layer-title">{index === plan.layers.length ? '依赖待修正' : '依赖层 ' + (index + 1)}{!shown && <span className="ml-3 font-normal text-muted">{group[0]?.title}{group.length>1 && ' …'}</span>}</span>
           <span className="plan-layer-count">{group.length < fullCount ? group.length + ' / ' + fullCount : group.length} 项任务</span>
           <ChevronDown aria-hidden="true" className={cn('size-4 text-muted transition-transform motion-reduce:transition-none', !shown && '-rotate-90')} />
         </button>
@@ -270,7 +273,7 @@ export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onComm
 
   return <section className="flex h-full min-h-0 flex-col bg-canvas" aria-label="任务草案">
     <PlanningSteps phase="approval" />
-    <div className="min-h-0 flex-1 overflow-auto p-4 sm:p-5">
+    <div className="draft-scroll min-h-0 flex-1 overflow-auto p-4 sm:p-5">
       <div className="mx-auto max-w-[980px] space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
