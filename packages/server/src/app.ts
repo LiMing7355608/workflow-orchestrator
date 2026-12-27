@@ -13,8 +13,8 @@ import { AttemptChannels, registerAttemptRoutes } from './attempt-channel.js';
 import { deliveryLibrary, publishedForRun } from './delivery-library.js';
 import { deliveryHandoff } from './delivery-handoff.js';
 import { openSingleFile } from './single-file.js';
-import { compactSignedCheckouts, signedCheckoutPlan } from './worktree-retention.js';
-import { verifyArchiveIntegrity } from './archive-integrity.js';
+import { compactSignedCheckouts, readableEvidence, signedCheckoutPlan } from './worktree-retention.js';
+import { validArchiveStamp, verifyArchiveIntegrity, verifyOpenArchive } from './archive-integrity.js';
 import { releaseRuleDigest, verifyReleaseContract } from './release-contract.js';
 import { compareReleaseContracts, frozenReleaseCases } from './release-regression.js';
 import { SnakeArchiveReleaseGate, SNAKE_ARCHIVE_RUN } from './snake-archive-release.js';
@@ -2785,7 +2785,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       }])));
     reply.header('Cache-Control', 'no-store');
     return { directory, nodeDirectories, deliveryDirectory: savedDirectory(visible), resultDirectory: savedDirectory(result),
-      hasOutput, releaseGate, archiveStatus: archiveHeld ? 'held' : hasOutput ? 'ready' : merge ? 'unavailable' : 'not-integrated', entries: await memory.board(id) };
+      hasOutput, outputRevision: merge?.delivery?.revision, releaseGate, archiveStatus: archiveHeld ? 'held' : hasOutput ? 'ready' : merge ? 'unavailable' : 'not-integrated', entries: await memory.board(id) };
   });
 
   app.post<{ Params: { id: string } }>('/api/runs/:id/blackboard', async (request, reply) => {
@@ -3010,10 +3010,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if (delivery.revision !== request.query.revision) return reply.code(409).send({ status: 'stale' });
     const stamp = delivery.archive;
     if (!stamp) return { status: 'unrecorded', revision: delivery.revision };
-    if (stamp.algorithm !== 'sha256' || !/^[a-f0-9]{64}$/.test(stamp.digest) ||
-        !/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(stamp.commit) ||
-        !Number.isSafeInteger(stamp.bytes) || stamp.bytes <= 0 || stamp.bytes >= 0xffffffff) return { status: 'unavailable' };
-    if (node.mergeReceipt?.commit && node.mergeReceipt.commit !== stamp.commit) return { status: 'unavailable' };
+    if (!validArchiveStamp(stamp, node?.mergeReceipt?.commit)) return { status: 'unavailable' };
     if (archiveCheckRunning) return reply.code(429).send({ status: 'busy' });
     archiveCheckRunning = true;
     const cancel = new AbortController();
@@ -3032,8 +3029,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }
   });
 
-  app.get<{ Params: { id: string } }>('/api/runs/:id/output', async (request, reply) => {
+  app.get<{ Params: { id: string }; Querystring: { revision?: string } }>('/api/runs/:id/output', async (request, reply) => {
     const { id } = request.params;
+    reply.header('Cache-Control', 'no-store');
+    const pinned = integratedNode(id);
+    const delivered = pinned?.delivery;
+    const stale = () => reply.code(409).send({ error: 'delivery_version_changed', message: '交付版本已变化，请刷新后再下载。' });
+    if (request.query.revision !== undefined && request.query.revision !== delivered?.revision) return stale();
     const candidate = snakeArchiveCandidate(id);
     const gate = candidate && await snakeArchiveRelease.inspect(candidate);
     if (gate && gate.status.status !== 'disabled' && !gate.bytes) {
@@ -3047,13 +3049,33 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }
     const path = gate?.bytes ? undefined : await runArchive(id);
     if (!path && !gate?.bytes) return reply.code(404).send({ error: 'output_not_found', message: integratedNode(id) ? '源文件已集成，但 ZIP 不可用；请查看本地成品目录。' : '尚未完成集成，没有最终交付包。' });
-    const delivered=integratedNode(id)?.delivery;
     const filename=await deliveryDownloadName(store.projectWorkspace(id),id,delivered,store.snapshot.runs[id]?.title || 'Project',store.snapshot.runs[id]?.iteration?.generation ?? 1);
     const file=gate?.bytes ? undefined : await openSingleFile(path!,delivered?.archive?.bytes).catch(()=>undefined);
     if(!gate?.bytes && !file)return reply.code(404).send({error:'output_unavailable',message:'无法确认本版 ZIP；原文件未改动。'});
-    return reply.type('application/zip').header('Content-Disposition',attachment(filename))
+    const stamp = delivered?.archive;
+    const cancel = new AbortController();
+    const disconnect = () => cancel.abort();
+    reply.raw.once('close', disconnect);
+    let streaming = false;
+    try {
+      if (stamp && (!validArchiveStamp(stamp, pinned?.mergeReceipt?.commit) ||
+          (file ? await verifyOpenArchive(path!, file, stamp, cancel.signal) !== 'matched' :
+            !gate?.bytes || gate.bytes.length !== stamp.bytes || createHash('sha256').update(gate.bytes).digest('hex') !== stamp.digest))) {
+        return reply.code(409).send({ error:'archive_integrity_mismatch', message:'交付包与集成记录不符，已停止下载。请核对本地成品和归档版本。' });
+      }
+      const current = integratedNode(id);
+      if (!current || current.id !== pinned?.id || current.delivery?.revision !== delivered?.revision ||
+          current.delivery?.archive?.digest !== stamp?.digest || current.mergeReceipt?.commit !== pinned.mergeReceipt?.commit) return stale();
+      const body = gate?.bytes ?? file!.createReadStream();
+      const response = reply.type('application/zip').header('Content-Disposition',attachment(filename))
       .header('Cache-Control','no-store').header('X-Content-Type-Options','nosniff')
-      .send(gate?.bytes ?? file!.createReadStream());
+        .send(body);
+      streaming = true;
+      return response;
+    } finally {
+      reply.raw.off('close', disconnect);
+      if (!streaming) await file?.close();
+    }
   });
 
   app.get<{ Params: { id: string; nodeId: string }; Querystring: { path?: string; revision?: string } }>(
@@ -4427,6 +4449,23 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   }
   const submitSupervisor = supervisorCommands({
     store,now,catalog:()=>catalog,acquire:acquireAmendSlot,checkWorkspace:checkControlWorkspace,
+    async checkDelivery(run) {
+      const node = integratedNode(run.id);
+      const root = store.projectWorkspace(run.id);
+      const delivery = node?.delivery;
+      if (node && delivery?.storage === 'project') {
+        const readable = root && await deliveryDirectory(root, run.id, node.id, delivery, 'integrated')
+          .then(folder => readableEvidence(folder, delivery)).catch(() => false);
+        if (!readable) return '本地成品目录缺失或清单文件与记录不符。未签收，工作区已保留。';
+      }
+      const stamp = delivery?.archive;
+      if (!stamp) return; // A folder-only release or legacy run never promised an archive.
+      const path = await runArchive(run.id);
+      if (!path || !validArchiveStamp(stamp, node?.mergeReceipt?.commit) ||
+          await verifyArchiveIntegrity(path, stamp) !== 'matched') {
+        return '签收前核验未通过，交付包缺失或与集成记录不符。未签收，工作区已保留。';
+      }
+    },
     busy:(id,n)=>nodeInFlight.has(nodeInFlightKey(id,n)),
     paused:id=>supervisorPausing.has(id)||deletingRuns.has(id)||resetting.has(id)||retrying.has(id),
     retryEvidence:async(run,id)=>{
@@ -4497,7 +4536,22 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const run=Object.hasOwn(store.snapshot.runs,req.params.id)?store.snapshot.runs[req.params.id]:undefined;
     if(!run)return reply.code(404).send({error:'run_not_found'});
     const profile=supervisorProfile(run);
-    return {...supervisorView(run),pendingAmendment:pendingAmendments.current(run),adapterStatus:!run.supervisor?'disabled':profile?'ready':'degraded',
+    const integration = integratedNode(run.id);
+    reply.header('Cache-Control','no-store');
+    const oversight = {
+      stage: run.stage,
+      paused: Boolean(run.pausedAt), completed: Boolean(run.completedAt),
+      activeNodeIds: run.nodeOrder.filter(id => nodeInFlight.has(nodeInFlightKey(run.id, id))),
+      failedNodeIds: run.nodeOrder.filter(id => run.nodes[id]?.failureReason),
+      pendingApprovalIds: store.snapshot.approvals.filter(a => a.runId === run.id && a.status === 'pending').map(a => a.id),
+      handlingEvent: supervisorTurns.has(run.id),
+      projectEdit: !profile || !projectTurnWritable(run) ? 'unavailable' : 'host-checked',
+      integration: integration && {
+        nodeId: integration.id, commit: integration.mergeReceipt?.commit,
+        revision: integration.delivery?.revision, archiveRecorded: Boolean(integration.delivery?.archive),
+      },
+    };
+    return {...supervisorView(run),oversight,pendingAmendment:pendingAmendments.current(run),adapterStatus:!run.supervisor?'disabled':profile?'ready':'degraded',
       ...(run.supervisor&&!profile&&{degradedReason:'所选 PM 接入不可用、适配不受支持或服务地址已变化。监督与权限门禁仍保留；已确认的图可继续执行。'})};
   });
   app.post<{Params:{id:string}}>('/api/runs/:id/supervisor/reset-preview',async(req,reply)=>{
@@ -4557,6 +4611,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return sanitizeToolEvidence(toolName, phase, { source: 'host', operation,
       resultSummary: receipt.summary, exitCode: receipt.exitCode, durationMs: receipt.durationMs });
   }
+  // Run-level availability only. Each file still requires a fresh version, path and ownership check.
+  function projectTurnWritable(run: RunFacts) {
+    return Boolean(run.supervisor && run.frozenAt && !run.pausedAt && !run.completedAt &&
+      !run.supervisor.awaitingConfirmation && store.projectWorkspace(run.id) && !supervisorClosing &&
+      !deletingRuns.has(run.id) && !supervisorPausing.has(run.id) && !resetting.has(run.id) &&
+      !retrying.has(run.id) && !store.recoveryIssue(run.id));
+  }
   async function dispatchSupervisor(trigger:SupervisorTrigger) {
     const {runId}=trigger,run=store.snapshot.runs[runId];
     if(supervisorClosing||!run?.supervisor||run.pausedAt||!run.frozenAt||run.completedAt||store.recoveryIssue(runId)||supervisorPausing.has(runId))return;
@@ -4590,7 +4651,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         ? createAgentEventRelay({ emit: event => store.emit(event), now }, { runId, agentId:model.agentId })
         : undefined;
       const scoped = model && controlledPmRunner(run,model.agent,model.reasoningEffort);
-      const invoke = model?.openCode && scoped ? createSupervisorOpenCodeInvoker(scoped,trace)
+      const invoke = model?.openCode && scoped ? createSupervisorOpenCodeInvoker(scoped,trace,model.agent.timeoutMs)
         : model && model.transport!=='http-model' && scoped
           ? createSupervisorCliInvoker(scoped,model.agent,trace,{scopedRunner:true})
           : createSupervisorHttpInvoker(pinnedSupervisorProviders(run,modelProviders), model?.transport === 'http-model' && scoped
@@ -4604,9 +4665,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         workspaceRoot:controlRoot,maxOutputChars:8_000,
         canWrite:path=>{
           const active=store.snapshot.runs[runId];
-          if(!active?.supervisor || !active.frozenAt || active.completedAt || active.pausedAt ||
-            supervisorClosing || deletingRuns.has(runId) || supervisorPausing.has(runId) ||
-            controller.signal.aborted || store.recoveryIssue(runId) || store.projectWorkspace(runId)!==controlRoot ||
+          if(!active?.supervisor || !projectTurnWritable(active) ||
+            controller.signal.aborted || store.projectWorkspace(runId)!==controlRoot ||
             active.supervisor.graphVersion!==expectedGraphVersion || trigger.kind==='awaiting_confirmation')return false;
           if(failed && (active.nodes[failed.id]?.finishedAt!==failed.finishedAt ||
             active.nodes[failed.id]?.controlEpoch!==failed.controlEpoch || active.supervisor.rescueUsed[failed.id]))return false;
@@ -4754,9 +4814,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
             const node=current.nodes[checked.data.command.nodeId];
             const workspace=workspaceFor(current);
             if(node?.type==='implement' && workspace instanceof GitWorktreeWorkspace){
-              const paths=[...node.files,...(node.deliverables??[]).map(d=>d.path)].map(p=>p.replaceAll('\\','/'));
-              const scoped=patches.filter(edit=>paths.some(path=>edit.path.replaceAll('\\','/')===path ||
-                (path.endsWith('/') && edit.path.replaceAll('\\','/').startsWith(path))));
+              const scoped = await workspace.scopedRepairs(patches, [
+                ...node.files, ...(node.deliverables ?? []).map(d => d.path),
+              ]);
               if(scoped.length)discard=workspace.queueRepair(runId,node.id,scoped,()=>{
                 const active=store.snapshot.runs[runId];
                 return !!active?.supervisor?.receipts.some(r=>r.requestId===toolRequestId && r.kind==='rescue') &&
@@ -4794,6 +4854,14 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if(!controller.signal.aborted)await replyToConversation(runId,command?'服务端结果：'+outcome+
         ('reason' in command ? '\n调度依据：'+command.reason : ''):
         '未修改任务图。'+(title?'未收到与新增「'+title+'」相符的有效命令。':result.status==='ready'?'\n主 Agent 建议（不是执行结果）：'+result.message:''), supervisorAction);
+    } catch (error) {
+      const latest = store.snapshot.runs[runId];
+      if (!controller.signal.aborted && !supervisorClosing && !deletingRuns.has(runId) &&
+          latest?.supervisor && !latest.pausedAt && !latest.completedAt) {
+        log.warn('监督调度异常', {runId, kind: trigger.kind, error: error instanceof Error ? error.name : 'unknown'});
+        await replyToConversation(runId, '监督调度中断 · ' + (failed ? failed.title.slice(0,72) + ' · ' : '') +
+          '本次处理结果未确认，请核对工具回执与节点状态。');
+      }
     }finally{if(supervisorTurns.get(runId)===controller)supervisorTurns.delete(runId);}
   }
   const reports = new Map<string,{timer:ReturnType<typeof setTimeout>; lines:Map<string,string>}>();
@@ -4803,14 +4871,23 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const node=nodeId?run.nodes[nodeId]:undefined;
     const status=event.type==='plan.started'?'正在拆解任务':
       event.type==='plan.checking'?'正在交叉核对方案':
+      event.type==='plan.drafted'?'草案已生成，等待确认':
+      event.type==='run.paused'?'运行已暂停':
+      event.type==='run.resumed'?'运行已恢复':
       event.type==='plan.failed'?'规划失败，等待调整':
       event.type==='run.frozen'?'任务图已确认':
       event.type==='node.started'?'开始执行':
-      event.type==='node.completed'?'已完成':
+      event.type==='node.published'?'已发布 '+event.commit.slice(0,8):
+      event.type==='node.merged'?'已集成 '+event.merged.length+' 个节点'+(event.commit?' · '+event.commit.slice(0,8):''):
+      event.type==='node.merge_conflict'?'集成冲突，未合并':
+      event.type==='node.completed'?(node?.action==='merge' && event.delivery ?
+        (event.delivery.archive ? '已保存成品和归档' : '已保存成品，未记录归档') : '已完成'):
       event.type==='node.failed'?'失败，已转入诊断':
       event.type==='node.interrupted'?'执行中断':
       event.type==='node.reset'?'已重置':
       event.type==='approval.requested'?'等待人工审批':
+      event.type==='approval.decided'?(event.decision==='approve'?'审批通过':event.decision==='reject'?'审批驳回':'审批已转交'):
+      event.type==='supervisor.command' && event.receipt.kind==='confirm' && run.completedAt?'已签收交付，本轮完成':
       event.type==='review.verdict'?(event.verdict==='approved'?'审查通过':'审查要求修改'):
       event.type==='review.escalated'?'审查升级，等待裁决':
       event.type==='supervisor.delivery.ready'?'交付就绪，等待确认':

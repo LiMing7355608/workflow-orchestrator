@@ -198,9 +198,33 @@ it('HTTP final confirmation kicks off reclamation, and a restart can finish a pr
     await ctx.store.registerProjectRun(run.id,f.root,true);
     await ctx.store.emit({type:'run.created',at,runId:run.id,run});
     await git(f.root,'worktree','lock',f.dir);
-    const command='/api/runs/'+f.id+'/supervisor/commands';
+    const supervisor='/api/runs/'+f.id+'/supervisor';
+    const command=supervisor+'/commands';
+    expect((await ctx.app.inject(supervisor)).json().oversight).toMatchObject({
+      completed:false, projectEdit:'unavailable', failedNodeIds:[], pendingApprovalIds:[],
+      integration:{nodeId:'merge',revision:run.nodes.merge!.delivery!.revision,archiveRecorded:true},
+    });
+    const zip = await projectRunPath(f.root, f.id, 'output', run.nodes.merge!.delivery!.revision + '.zip');
+    const folder = await deliveryDirectory(f.root, f.id, 'merge', run.nodes.merge!.delivery!, 'integrated');
+    const file = join(folder, run.nodes.merge!.delivery!.files[0]!.path);
+    await rename(file, file + '.moved');
+    const missing = await ctx.app.inject({method:'POST',url:command,payload:{requestId:'final-signoff',expectedGraphVersion:1,command:{kind:'confirm',deliveryVersion:'1'}}});
+    expect(missing.statusCode).toBe(409);
+    expect(missing.json().error).toBe('delivery_unverified');
+    await rename(file + '.moved', file);
+    const originalZip = await readFile(zip);
+    const broken = Buffer.from(originalZip);
+    broken[0] = broken[0]! ^ 1;
+    await writeFile(zip, broken);
+    const rejected = await ctx.app.inject({method:'POST',url:command,payload:{requestId:'final-signoff',expectedGraphVersion:1,command:{kind:'confirm',deliveryVersion:'1'}}});
+    expect(rejected.statusCode).toBe(409);
+    expect(rejected.json().error).toBe('delivery_unverified');
+    expect(ctx.store.snapshot.runs[f.id]?.completedAt).toBeUndefined();
+    expect(existsSync(f.integration)).toBe(true);
+    await writeFile(zip, originalZip);
     const response=await ctx.app.inject({method:'POST',url:command,payload:{requestId:'final-signoff',expectedGraphVersion:1,command:{kind:'confirm',deliveryVersion:'1'}}});
     expect(response.statusCode,response.body).toBe(200);expect(response.json()).toMatchObject({kind:'confirm',actor:'user'});
+    expect((await ctx.app.inject(supervisor)).json().oversight).toMatchObject({completed:true, projectEdit:'unavailable'});
     expect(signedCheckoutPlan(ctx.store.snapshot.runs[run.id]!), 'signed first request').toBeDefined();
     expect(existsSync(f.integration),'integrated checkout still held after signing').toBe(false);
     expect(existsSync(f.dir)).toBe(true);

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createParser, publicToolFields, type createAgentEventRelay, deriveNodeStatus, isHeld, isWorkspaceFilePath, retryableFailedNode, type AgentProfile, type AgentRunner, type OrchestratorEvent, type RunFacts } from '@orchestrator/core';
 import { z } from 'zod';
+import { isReadOnlyOpenCodeTool } from './opencode-pm.js';
 import {createSupervisorCliRunner,supportsSupervisorCli} from './supervisor-cli.js';
 import {executeSupervisorTool, supervisorToolCallSchema, supervisorToolContractPrompt, supervisorToolReceiptText,
   type SupervisorToolCall, type SupervisorToolReceipt} from './supervisor-tools.js';
@@ -390,17 +391,25 @@ export function createSupervisorHttpInvoker(
 }
 
 type PmTrace = Pick<ReturnType<typeof createAgentEventRelay>, 'beginCall' | 'forward' | 'processStatus'>;
-export function createSupervisorOpenCodeInvoker(runner: AgentRunner, trace?: PmTrace): SupervisorHttpInvoker {
+export function createSupervisorOpenCodeInvoker(runner: AgentRunner, trace?: PmTrace, configuredTimeoutMs = 90_000): SupervisorHttpInvoker {
+  // A diagnosis may need multiple read/edit/verify calls. Share the client's
+  // bounded turn budget with all of them instead of cutting off at 90 seconds.
+  const timeoutMs = Math.max(30_000, Math.min(900_000, configuredTimeoutMs));
   return {
-    [brand]: true, transport: 'opencode',
+    [brand]: true, transport: 'opencode', timeoutMs,
     async invoke({runId, agentId, model, reasoningEffort, prompt, cwd, signal, onText}) {
       let output = '';
-      let usedTools = false;
+      let unsafeTool = false;
       const parser = createParser('opencode-json', true);
       const collect = (events: ReturnType<typeof parser.push>) => {
         if (signal.aborted) return;
         for (const event of events) {
-          if (event.kind === 'tool') { usedTools = true; trace?.forward([event]); }
+          if (event.kind === 'tool') {
+            // The restricted runner permits inspection. A read receipt is not a
+            // mutation and must not invalidate a subsequent PM repair proposal.
+            if (!isReadOnlyOpenCodeTool(event.toolName)) unsafeTool = true;
+            trace?.forward([event]);
+          }
           if (event.kind === 'text' && event.publicText && event.text) {
             // The restricted runner already caps its journal; keep the supervisor accumulator
             // bounded too. An oversized turn cannot become an executable proposal by slicing.
@@ -410,13 +419,13 @@ export function createSupervisorOpenCodeInvoker(runner: AgentRunner, trace?: PmT
       };
       const result = await runner.run({
         runId, nodeId:'supervisor:read-only', agentId, model, reasoningEffort, prompt, signal,
-        bin:'opencode', argv:[], cwd:cwd ?? '', timeoutMs:90_000, policy:'default',
+        bin:'opencode', argv:[], cwd:cwd ?? '', timeoutMs, policy:'default',
         onCallStart: trace?.beginCall, onProcessStatus: phase => { if (!signal.aborted) trace?.processStatus(phase); },
       }, chunk => collect(parser.push(chunk)));
       collect(parser.finish());
-      if (usedTools && !signal.aborted) trace?.forward([{kind:'error',text:'受限 OpenCode 报告了工具调用，已丢弃本轮结果。'}]);
-      if (result.ok && !usedTools && output.length <= maximumReply) onText?.(output);
-      return result.ok && !usedTools ? output : undefined;
+      if (unsafeTool && !signal.aborted) trace?.forward([{kind:'error',text:'受限 OpenCode 报告了工具调用，已丢弃本轮结果。'}]);
+      if (result.ok && !unsafeTool && output.length <= maximumReply) onText?.(output);
+      return result.ok && !unsafeTool ? output : undefined;
     },
   };
 }

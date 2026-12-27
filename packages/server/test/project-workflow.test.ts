@@ -685,6 +685,22 @@ describe('项目级运行与规格访谈', () => {
     expect(delivery.statusCode).toBe(200);
     expect(delivery.headers['content-disposition']).toContain(integrated.artifact!.filename);
     expect(delivery.rawPayload.subarray(0, 2).toString()).toBe('PK');
+    const zip = await projectRunPath(root, runId, 'output', integrated.revision + '.zip');
+    const changed = Buffer.from(delivery.rawPayload);
+    changed[0] = changed[0]! ^ 1;
+    await writeFile(zip, changed);
+    const integrity = runUrl + '/output-integrity?revision=' + integrated.revision;
+    expect((await app.inject(integrity)).json().status).toBe('mismatch');
+    const blocked = await app.inject(runUrl + '/output');
+    expect(blocked.statusCode).toBe(409);
+    expect(blocked.json().error).toBe('archive_integrity_mismatch');
+    expect(blocked.headers['content-disposition']).toBeUndefined();
+    expect(await readFile(zip)).toEqual(changed);
+    await writeFile(zip, delivery.rawPayload);
+    expect((await app.inject(runUrl + '/output?revision=old')).statusCode).toBe(409);
+    const restored = await app.inject(runUrl + '/output?revision=' + integrated.revision);
+    expect(restored.statusCode).toBe(200);
+    expect(restored.rawPayload).toEqual(delivery.rawPayload);
     expect(git(root, 'status', '--porcelain')).toBe('');
 
     const reloaded = await RunStore.open(logPath);

@@ -54,6 +54,7 @@ interface Deps {
   store:RunStore; now:()=>string; catalog:()=>AgentProfile[];
   acquire:(id:string)=>Promise<()=>void>; busy:(id:string,nodeId:string)=>boolean;
   paused:(id:string)=>boolean;
+  checkDelivery?: (run: RunFacts) => Promise<string | undefined>;
   checkWorkspace?:(run:RunFacts,nodes:string[],reason?:string,cleanupPaths?:readonly string[])=>Promise<string|undefined>;
   retryEvidence:(run:RunFacts,id:string)=>Promise<{allowed:boolean;blockReason?:string}>;
   schedule:(id:string)=>void;
@@ -365,6 +366,10 @@ export function supervisorCommands(deps:Deps) {
         nodeIds=[c.nodeId];
       }else{
         if((c.kind==='confirm'||c.kind==='extend') && (c.deliveryVersion!==String(s!.deliveryVersion)||!isRunSettled(run)))reject('delivery_changed','交付条件或版本已变化。');
+        if (c.kind === 'confirm' && deps.checkDelivery) {
+          const failure = await deps.checkDelivery(run);
+          if (failure) reject('delivery_unverified', failure);
+        }
         if(c.kind==='amend'||c.kind==='extend'){
           const retryNodes=retryableAmendNodes(run,c,deps,actor);
           changes=amendments(run,c,deps,actor,retryNodes);
