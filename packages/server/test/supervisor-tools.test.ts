@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { readFile, link, symlink, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { GitWorktreeWorkspace } from '../src/workspace.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -134,5 +135,56 @@ describe('provider-neutral supervisor tool contract', () => {
     const refused = await cleanup(root, relative);
     expect(refused.ok).toBe(false);
     await expect(stat(join(outside, 'victim.txt'))).resolves.toBeTruthy();
+  });
+});
+
+describe('direct project repair',()=>{
+  const change={kind:'tool',tool:'project',operation:'edit_file',path:'settings.json',before:'8088',after:'8080'} as const;
+  it('writes only for a live host grant and refuses stale and ambiguous edits',async()=>{
+    const root=await repository();
+    const file=join(root,change.path);
+    await writeFile(file,'8088');
+    const context={workspaceRoot:root,canWrite:()=>true};
+    expect((await executeSupervisorTool(change,{workspaceRoot:root})).ok).toBe(false);
+    expect((await executeSupervisorTool(change,context)).ok).toBe(true);
+    expect(await readFile(file,'utf8')).toBe('8080');
+    expect((await executeSupervisorTool(change,context)).ok).toBe(false);
+    await writeFile(file,'8088 8088');
+    expect((await executeSupervisorTool(change,context)).ok).toBe(false);
+    expect(await readFile(file,'utf8')).toBe('8088 8088');
+    const create={...change,path:'src/nested/main.ts',before:null};
+    expect((await executeSupervisorTool(create,context)).ok).toBe(true);
+    expect((await executeSupervisorTool(create,context)).ok).toBe(false);
+    expect(await readFile(join(root,create.path),'utf8')).toBe(change.after);
+  });
+  it('blocks control files, links and cancellation and never journals the patch',async()=>{
+    const root=await repository(),outside=await repository();
+    await writeFile(join(outside,'victim'),'8088');
+    await symlink(outside,join(root,'escape'),'junction');
+    await link(join(outside,'victim'),join(root,'alias'));
+    const log:unknown[]=[];
+    const host=new SupervisorToolHostBroker({runId:'r',requestId:'request',turnId:'t',workspaceRoot:root,canWrite:()=>true},r=>{log.push(r);});
+    for(const path of ['.git/config','.workflow-orchestrator/journal','escape/victim','alias','../victim','note:stream']){
+      expect((await host.execute({...change,path},new AbortController().signal)).ok).toBe(false);
+    }
+    expect((await host.execute({...change,before:null},AbortSignal.abort())).ok).toBe(false);
+    expect((await host.execute({...change,before:null},new AbortController().signal)).ok).toBe(true);
+    expect(await readFile(join(outside,'victim'),'utf8')).toBe('8088');
+    expect(JSON.stringify(log)).not.toContain('8080');
+  });
+  it('carries a committed repair once into an isolated Git retry worktree',async()=>{
+    const root=await repository();
+    await writeFile(join(root,change.path),'8088');
+    await commitAll(root);
+    const space=new GitWorktreeWorkspace(root,join(root,'.worktrees'));
+    const dir=await space.prepare('run-repair','task',[]);
+    const peer = await space.prepare('run-repair','peer',[]);
+    expect(peer).not.toBe(dir);
+    space.queueRepair('run-repair','task',[change],()=>true);
+    await space.prepare('run-repair','task',[]);
+    expect(await readFile(join(dir,change.path),'utf8')).toBe('8080');
+    await space.prepare('run-repair','task',[]);
+    expect(await readFile(join(peer,change.path),'utf8')).toBe('8088');
+    expect(await readFile(join(root,change.path),'utf8')).toBe('8088');
   });
 });

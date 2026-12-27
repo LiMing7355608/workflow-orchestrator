@@ -119,3 +119,11 @@
   .run-header-stages { gap: .3rem; }
   .run-header-progress { padding-inline-start: 0; border-inline-start: 0; }
 }
+
+.run-header-title{display:block;white-space:nowrap;text-overflow:ellipsis;min-width:0;font-size:1rem}
+.run-header-identity{min-height:2.25rem;padding-block:3px 0}
+.run-header-context{min-height:1.35rem;padding-block:0 4px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+.run-header-metadata{flex-wrap:nowrap;flex-basis:auto;gap:10px}
+.run-usage{color:#475d79;font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+@container run-header (max-width:58rem){.run-header-metadata>span:not(.run-usage){display:none}}
+@container run-header (max-width:41rem){.run-header-context .run-header-stages{display:none}.run-header-context{padding-inline-start:12px}}

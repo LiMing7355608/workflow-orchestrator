@@ -7,6 +7,7 @@ import type { AgentInterval, PlanDraftView } from '../../types/operations';
 import type { WorkflowRunDetail } from '../../types/workflow';
 import type { ChatMember } from '../run/MemberChatPanel';
 import { TaskChainSync } from './TaskChainSync';
+import { RouteOverview } from './RouteOverview';
 import { MonitorAgents } from './MonitorAgents';
 import { MonitorConnections } from './MonitorConnections';
 import { MonitorCoordinator } from './MonitorCoordinator';
@@ -104,6 +105,9 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
     });
   }
 
+  const [detail,setDetail]=useState(false);
+  const overview=!detail && tasks.length>0 && agents.length>0;
+  const scheduled = agents.filter(a=>a.tasks.some(t=>t.state==='running')).length;
   const label = data?.mode === 'mock' ? '运行回放' : data ? '运行记录' : loading ? '正在连接' : '调用记录暂不可用';
 
   return <div className="run-monitor monitor-atlas" data-monitor-skin="light">
@@ -112,7 +116,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
         <h2><Activity aria-hidden="true" />Agent 监控</h2>
         <p className="monitor-live"><span data-live={current > 0} aria-hidden="true" />{label}
           {data && <><span className="monitor-header-divider" aria-hidden="true" />
-            <strong>{working}</strong> 个 Agent 工作中 <strong>{current}</strong> 项调用
+            <strong>{working || scheduled}</strong> {working?'个 Agent 工作中':scheduled?'个成员调度中':'个 Agent 工作中'} <strong>{current}</strong> 项调用
             {waiting.length > 0 && <span> · {waiting.length} 项排队</span>}</>}
         </p>
       </div>
@@ -129,13 +133,13 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
       <ArrowUpRight aria-hidden="true" />
     </button>}
     <div className="monitor-map-caption">
-      <div><strong>协作拓扑</strong><small>成员、任务与交付</small></div>
+      <div><strong>协作拓扑</strong>{tasks.length>0 && agents.length>0 && <button className="text-xs text-accent" type="button" onClick={()=>setDetail(!detail)}>{overview?'展开详情':'全景走线'}</button>}</div>
       <div className="monitor-map-legend" aria-label="连线图例">
         <span><i data-mark="active" />活动</span><span><i data-mark="idle" />等待</span><span><i data-mark="issue" />失败</span>
 
       </div>
     </div>
-    <MonitorDeliveries key={run.id} run={run} board={board} boardLoading={boardLoading} onNode={onNode} onEvents={onEvents} renderTopology={(delivery, openDelivery) => <div ref={topology} className="monitor-topology"
+    <MonitorDeliveries key={run.id} run={run} board={board} boardLoading={boardLoading} onNode={onNode} onEvents={onEvents} renderTopology={(delivery, openDelivery) => <div ref={topology} className={overview?"monitor-topology route-map":"monitor-topology"}
       onPointerOver={(event) => setFocused((event.target as Element).closest<HTMLElement>('[data-flow-row]')?.dataset.flowRow)}
       onPointerLeave={() => setFocused(undefined)}
       onFocusCapture={(event) => setFocused(event.target.closest<HTMLElement>('[data-flow-row]')?.dataset.flowRow)}
@@ -143,6 +147,8 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined);
       }}>
       <MonitorConnections topology={topology} selected={selected} focused={focused} />
+      {overview?<RouteOverview agents={agents} tasks={tasks} run={run} usage={data?.tokenUsage}
+        planner={calls.find(c=>c.role==='plan'||c.role==='amend')} onAgent={openAgent} onTask={openTask} onDelivery={openDelivery}/>:
       <TaskChainSync root={topology} tasks={tasks} agents={agents} coordinationCalls={coordinationCalls} key={run.id}>
       <MonitorAgents usage={data?.tokenUsage} agents={agents} coordinationCalls={coordinationCalls} selected={selected}
         onTimeline={(id) => {
@@ -153,7 +159,7 @@ export function RunMonitor({ run, onCall, onNode, onMember, onPlan, onEvents }: 
         }} onOpen={openAgent} onTask={openTask} onCall={openCall} />
       <MonitorCoordinator run={run} tasks={tasks} calls={calls} coordinationCalls={coordinationCalls} onTask={openTask} onCall={openCall}
         onDelivery={openDelivery} />
-      </TaskChainSync>
+      </TaskChainSync>}
       {delivery}
     </div>} />
     <details className="monitor-history" ref={timeline} tabIndex={-1} aria-label="成员调用追踪">

@@ -6,6 +6,8 @@ import { PendingSupervisorAmendments, extensionFromProposal } from './supervisor
 import { explicitAddTitle, prepareRequestedAmendment } from './supervisor-requested-add.js';
 import { nodeTokens, impactToken, previewControlImpact, resetPreviewSchema, previewSupervisorAmendment, supervisorCommands, supervisorEnvelope, supervisorView, SupervisorConflict } from './supervisor-commands.js';
 import { buildSupervisorContext, createSupervisorHttpInvoker, createSupervisorOpenCodeInvoker, createSupervisorCliInvoker, runSupervisorTurn, supervisorTrigger, SupervisorTriggerQueue, type SupervisorTrigger } from './supervisor-turn.js';
+import type {ProjectEdit} from './supervisor-edit.js';
+import {writeScopeConflict} from '@orchestrator/core';
 import { SupervisorToolHostBroker } from './supervisor-tools.js';
 import { AttemptChannels, registerAttemptRoutes } from './attempt-channel.js';
 import { deliveryLibrary, publishedForRun } from './delivery-library.js';
@@ -48,7 +50,7 @@ import type { ServerResponse } from 'node:http';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { dirname, extname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -4551,7 +4553,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const operation = receipt.tool === 'shell'
       ? receipt.operation === 'read_file' || receipt.operation === 'list_files' ? 'read'
         : receipt.operation === 'search_text' ? 'search' : 'other'
-      : receipt.tool === 'git' ? 'shell' : receipt.tool === 'cleanup' ? 'write' : 'other';
+      : receipt.tool === 'git' ? 'shell' : receipt.tool === 'cleanup' || receipt.tool === 'project' ? 'write' : 'other';
     return sanitizeToolEvidence(toolName, phase, { source: 'host', operation,
       resultSummary: receipt.summary, exitCode: receipt.exitCode, durationMs: receipt.durationMs });
   }
@@ -4599,7 +4601,25 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       // the graph mutation share one auditable correlation key.
       const toolRequestId = 'pm:' + createHash('sha256').update(trigger.key).digest('hex');
       const hostTools = new SupervisorToolHostBroker({runId,turnId:toolTurnId,requestId:toolRequestId,
-        workspaceRoot:controlRoot,maxOutputChars:8_000}, receipt => {
+        workspaceRoot:controlRoot,maxOutputChars:8_000,
+        canWrite:path=>{
+          const active=store.snapshot.runs[runId];
+          if(!active?.supervisor || !active.frozenAt || active.completedAt || active.pausedAt ||
+            supervisorClosing || deletingRuns.has(runId) || supervisorPausing.has(runId) ||
+            controller.signal.aborted || store.recoveryIssue(runId) || store.projectWorkspace(runId)!==controlRoot ||
+            active.supervisor.graphVersion!==expectedGraphVersion || trigger.kind==='awaiting_confirmation')return false;
+          if(failed && (active.nodes[failed.id]?.finishedAt!==failed.finishedAt ||
+            active.nodes[failed.id]?.controlEpoch!==failed.controlEpoch || active.supervisor.rescueUsed[failed.id]))return false;
+          const key=path.replaceAll('\\','/').toLowerCase();
+          // A second run may have reserved the same project path.
+          const target = { id: 'supervisor', type: 'implement' as const, files: [key] };
+          return !Object.entries(store.snapshot.runs).some(([id, other]) => {
+            const root = store.projectWorkspace(id) ?? other.workspaceRoot;
+            if (!root || relative(controlRoot, root)) return false;
+            return other.nodeOrder.some(nodeId => nodeInFlight.has(nodeInFlightKey(id, nodeId)) &&
+              writeScopeConflict(other.nodes[nodeId]!, target));
+          });
+        }}, receipt => {
           const toolPhase = receipt.phase === 'tool_completed' ? 'tool_completed' as const : 'tool_failed' as const;
           const toolName = safeToolName(receipt.operation) ?? safeToolName(receipt.tool) ?? 'tool';
           const evidence = hostReceiptEvidence(receipt, toolPhase);
@@ -4613,16 +4633,23 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         });
       // Keep model prose provisional. Only the host's validated response and command receipt
       // belong in the conversation; a streamed "already applied" is not a graph transition.
+      const edited=new Set<string>();
+      const patches:ProjectEdit[]=[];
       const result = await runSupervisorTurn({
         model, context:buildSupervisorContext(run,runEvents(runId),attempts,trigger.text,trigger.kind==='user_message'?trigger.nodeId:undefined,
           {turnId:toolTurnId,requestId:toolRequestId},trigger.kind==='blocked'?trigger.nodeId:undefined), signal:controller.signal, invoke,
         tools: hostTools,
+        onToolReceipt:(call,receipt)=>{
+          if(call.tool==='project' && receipt.ok){edited.add(call.path);patches.push(call);}
+        },
       }).finally(() => trace?.flush());
+      if(edited.size && !deletingRuns.has(runId))await replyToConversation(runId,
+        '项目修复 · 已写入 '+[...edited].join('、')+'。文件已落盘，验收以重跑结果为准。');
       const current=store.snapshot.runs[runId];
       if(controller.signal.aborted||supervisorClosing||!current||current.pausedAt||current.completedAt||supervisorPausing.has(runId)||store.recoveryIssue(runId))return;
       const title=trigger.kind==='user_message'?explicitAddTitle(trigger.text):undefined;
       if(result.status==='degraded'){
-        if(result.reason!=='cancelled')await replyToConversation(runId,'主 Agent 暂不可用（'+({unsupported_adapter:'当前接入不支持受控监督',unavailable:'接入不可用',invalid_reply:'回复未通过结构校验'+(result.detail?'：'+result.detail:'')}[result.reason])+'）。已确认的图继续执行，没有代为执行，恢复该 PM 后可重新提交想法。');
+        if(result.reason!=='cancelled')await replyToConversation(runId,'主 Agent 暂不可用（'+({unsupported_adapter:'当前接入不支持受控监督',unavailable:'接入不可用',invalid_reply:'回复未通过结构校验'+(result.detail?'：'+result.detail:'')}[result.reason])+'）。未执行新的调度命令，请查看项目修复回执。');
         return;
       }
       const semanticAction = result.status === 'ready' ? result.action : undefined;
@@ -4670,6 +4697,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         const latest=current.nodes[trigger.nodeId];
         if(!latest?.failureReason || latest.finishedAt!==failed.finishedAt || latest.controlEpoch!==failed.controlEpoch) return;
       }
+      if (!command && !semanticAction && edited.size && trigger.kind==='blocked' && failed?.failureReason)
+        command={kind:'rescue',nodeId:failed.id,reason:'编排器已修复项目文件，重跑验证'};
       if (trigger.kind === 'blocked' && command) {
         // An automatic retry may never use a reset to bypass the rescue limit or saved evidence.
         if (command.kind === 'retry_node' || (command.kind === 'reset_node' && command.scope === 'self'))
@@ -4720,7 +4749,23 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
             };
           }catch(e){outcome='续版提案未通过校验：'+(e instanceof SupervisorConflict?e.message:'未能验证。');}
         }else try{
-          const receipt=await submitSupervisor(runId,'pm',checked.data,run);
+          let discard:(()=>void)|undefined;
+          if(patches.length && checked.data.command.kind==='rescue' && workspaceMode==='git'){
+            const node=current.nodes[checked.data.command.nodeId];
+            const workspace=workspaceFor(current);
+            if(node?.type==='implement' && workspace instanceof GitWorktreeWorkspace){
+              const paths=[...node.files,...(node.deliverables??[]).map(d=>d.path)].map(p=>p.replaceAll('\\','/'));
+              const scoped=patches.filter(edit=>paths.some(path=>edit.path.replaceAll('\\','/')===path ||
+                (path.endsWith('/') && edit.path.replaceAll('\\','/').startsWith(path))));
+              if(scoped.length)discard=workspace.queueRepair(runId,node.id,scoped,()=>{
+                const active=store.snapshot.runs[runId];
+                return !!active?.supervisor?.receipts.some(r=>r.requestId===toolRequestId && r.kind==='rescue') &&
+                  !active.pausedAt && !active.completedAt && !supervisorClosing && !supervisorPausing.has(runId) &&
+                  !deletingRuns.has(runId) && !store.recoveryIssue(runId);
+              });
+            }
+          }
+          const receipt=await submitSupervisor(runId,'pm',checked.data,run).catch(error=>{discard?.();throw error;});
           if (checked.data.command.kind === 'dispatch_node') {
             // The receipt proves the start request was accepted. The run itself
             // continues in the node's own events.

@@ -1,21 +1,13 @@
-// Waveball: a symmetric, genuinely transparent line mascot.
-const outline = 'M10 41 C6 38 6 32 9 28 C7 22 11 17 16 16 C16 10 22 7 28 10 C30 6 34 6 36 10 C42 7 48 10 48 16 C53 17 57 22 55 28 C58 32 58 38 54 41';
-const wave = 'M8 42 C14 42 16 50 22 50 C26 50 28 46 32 46 C36 46 38 50 42 50 C48 50 50 42 56 42';
-const smile = 'M29.6 35 Q32 37.8 34.4 35';
-
-function lines(ink: string, rim = 0): string {
-  return `<g stroke-linecap="round" stroke-linejoin="round">
-    <path d="${outline}" stroke="${ink}" stroke-width="${3.5+rim}"/>
-    <path d="${wave}" stroke="${ink}" stroke-width="${3.5+rim}"/>
-    <circle cx="23" cy="29.5" r="${2.15+rim/2}" fill="${ink}"/>
-    <circle cx="41" cy="29.5" r="${2.15+rim/2}" fill="${ink}"/>
-    <path d="${smile}" stroke="${ink}" stroke-width="${2.15+rim}"/>
-  </g>`;
+// Lop shares one silhouette across the title bar, tray and reminder button.
+// Keep the eyes legible at 16 px and retain a light keyline on dark desktops.
+function lop(shell:boolean){
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+    <path d="M9 30C7 21 8 10 13 8C17 6 23 12 26 15Q32 14 38 15C42 11 47 6 51 8C56 10 57 21 55 30C62 46 50 56 32 56S2 46 9 30Z" fill="#233958" stroke="${shell?'#ffffff':'#233958'}" stroke-width="2.4" stroke-linejoin="round"/>
+    <path d="M13 23Q12 10 20 18L22 20ZM51 23Q52 10 44 18L42 20Z" fill="#9cbaef"/>
+    <path d="M13 37C13 28 20 24 26 26Q32 28 38 26C45 24 51 28 51 37S43 50 32 50S13 46 13 37Z" fill="#f4f8ff"/>
+    <g fill="#182c48"><circle cx="23" cy="36" r="3"/><circle cx="41" cy="36" r="3"/></g>
+    <path d="M29 41Q32 44 35 41" stroke="#233958" stroke-width="2.3" stroke-linecap="round"/>
+  </svg>`;
 }
-
-const start = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">';
-// The app's sidebar is light even when Windows itself is dark.
-export const workflowMarkSvg = start + lines('#202124') + '</svg>';
-// An ICO cannot adapt to a wallpaper: the dark keyline keeps white strokes
-// legible on pale desktops, while the white core reads on dark surfaces.
-export const workflowShellMarkSvg = start + lines('#202124', 1.7) + lines('#ffffff') + '</svg>';
+export const workflowMarkSvg=lop(false);
+export const workflowShellMarkSvg=lop(true);
