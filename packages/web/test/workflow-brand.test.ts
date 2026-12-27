@@ -11,7 +11,8 @@ describe('Lop mascot', () => {
       expect(svg).toContain('cx="41" cy="36" r="3"');
       expect(svg).toContain('M29 41Q32 44 35 41');
     }
-    expect(workflowMarkSvg).not.toContain('#ffffff');
+    expect(workflowMarkSvg).toBe(workflowShellMarkSvg);
+    expect(workflowMarkSvg).toContain('stroke="#161616"');
     expect(workflowShellMarkSvg).toContain('#ffffff');
   });
 });

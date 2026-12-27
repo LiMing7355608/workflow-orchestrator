@@ -434,7 +434,7 @@ try {
   const verifyPmEntry = async (runId) => {
     await cdp('Page.navigate',{url:base+'/runs/'+runId+'?view=monitor'});
     await evaluate('(()=>{const original=window.fetch;window.__memberHistoryWrites=0;window.fetch=async(...args)=>{if(new URL(String(args[0]),location.href).pathname.startsWith('+JSON.stringify('/api/runs/'+runId)+')&&(args[1]?.method??"GET")!=="GET")window.__memberHistoryWrites++;return original(...args);};})()');
-    const agentButton = '.monitor-agent-top';
+    const agentButton = '.route-worker, .monitor-agent-top';
     await until(()=>has(agentButton),'Agent monitoring entry missing');
     assert(await click(agentButton));
     const channel = 'dialog[data-member-chat][open]';
@@ -861,6 +861,32 @@ try {
       };
     })()`});
     await cdp('Page.navigate', {url:base+'/runs/'+fleetRun+'?view=monitor'});
+    const spotlight = '.route-step[data-spotlight=true]';
+    await until(()=>has(spotlight),'active task did not receive focus');
+    await until(()=>evaluate(`(() => {
+      const row=document.querySelector('.route-step[data-spotlight=true]');
+      const wheel=row?.parentElement;
+      if(!wheel || wheel.scrollTop===0) return false;
+      const a=row.getBoundingClientRect(),b=wheel.getBoundingClientRect();
+      return a.top>=b.top && a.bottom<=b.bottom+1 && !!document.querySelector('.monitor-connections path');
+    })()`),'active task did not scroll into view');
+    await sleep(500);
+    if (process.argv.includes('wheel-only')) {
+      await viewport(1440,900);
+      await sleep(700);
+      await screenshot();
+    }
+    await evaluate("document.querySelector('.route-schedule .route-wheel').dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:100}))");
+    await until(()=>has('.route-follow[aria-pressed=false]'),'manual scroll did not pause');
+    assert(await click('.route-follow'));
+    await until(()=>has(spotlight),'follow did not resume');
+    assert(await click('.route-modes button:nth-child(2)'));
+    await until(()=>has('[data-density=compact]'),'compact mode unavailable');
+    assert(await click('.route-modes button:last-child'));
+    if (process.argv.includes('wheel-only')) {
+      await until(()=>has('[data-agent-fleet]'),'member details unavailable');
+      console.log('DESKTOP_WHEEL_OK');
+    } else {
     const focused = '[data-agent-fleet] [data-flow-row="task:'+fleetFocus+'"]';
     const isVisible = `(() => {
       const fleet=document.querySelector('[data-agent-fleet]');
@@ -953,6 +979,7 @@ try {
     await until(()=>e.exitCode!==null,'isolated desktop did not exit normally');
     browserServer=undefined;
     console.log('DESKTOP_QUALITY_MONITOR_OK visible card header, nested follow, manual browsing and folding, model identity');
+    }
   } else if (process.argv.includes('decision-trace')) {
     const url='/api/runs/'+decisionRun+'/meeting-trace';
     const result=await fetch(base+url);
