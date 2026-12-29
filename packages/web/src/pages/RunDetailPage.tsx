@@ -285,7 +285,7 @@ function LocalRunDetail() {
         className="shrink-0 border-b border-line"
       />
 
-      <RunFocus onDelivery={()=>supervisorEntry.current?.click()} run={run} showActions={snapshot !== null} onNode={selectNode} onFailure={id => {
+      <RunFocus inMonitor={visibleView==='monitor'} onDelivery={()=>supervisorEntry.current?.click()} run={run} showActions={snapshot !== null} onNode={selectNode} onFailure={id => {
         setParams(previous => clearDeliveryPin(failureFocusParams(previous, id)), { replace: true, state });
       }} onView={view => {
         const next = clearDeliveryPin(new URLSearchParams(params));

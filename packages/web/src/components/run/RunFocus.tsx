@@ -4,12 +4,13 @@ import type { WorkflowRunDetail } from '../../types/workflow';
 
 import { RunCompletionActions } from './VersionIteration';
 
-export function RunFocus({ run, showActions, onNode, onView, onFailure, onDelivery }: {
-  run: WorkflowRunDetail; showActions?: boolean; onFailure?: (id?: string) => void; onNode: (id: string) => void;
+export function RunFocus({ inMonitor, run, showActions, onNode, onView, onFailure, onDelivery }: {
+  inMonitor?:boolean; run: WorkflowRunDetail; showActions?: boolean; onFailure?: (id?: string) => void; onNode: (id: string) => void;
   onDelivery?: () => void;
   onView: (view: 'events' | 'plan' | 'monitor') => void;
 }) {
   const cue = runCue(run);
+  if(inMonitor && cue.tone==='normal' && cue.target==='monitor' && !run.iteration)return null;
   return <section className="run-focus" data-tone={cue.tone} aria-label="当前运行重点">
     <Compass className="size-4 shrink-0" aria-hidden="true" />
     <strong>{cue.title}</strong><span className="run-focus-detail" title={cue.detail}>{cue.detail}</span>

@@ -1,12 +1,11 @@
 import { adjudicationRecords } from './decision-desk';
-import { ChevronDown, ClipboardCheck, MessageSquarePlus, Scale } from 'lucide-react';
+import { ChevronDown, History, MessageSquarePlus, Scale } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { submitMeetingAdjudication } from '../../lib/api';
 import type { MeetingAdjudication as Batch, MeetingView } from '../../types/operations';
 import { Badge } from '../ui/Badge';
 import { Button, buttonStyles } from '../ui/Button';
 import { Card } from '../ui/Card';
-import { EmptyState } from '../ui/EmptyState';
 import { MarkdownText } from '../ui/MarkdownDocument';
 import { ReadableReply } from '../ui/ReadableReply';
 import { Notice, PanelHeading } from '../ui/Workspace';
@@ -16,12 +15,14 @@ export function MeetingAdjudication({ room, busy, clarifying, onClarify, onSaved
 }) {
   const batches = room.adjudications ?? [];
   const pending = batches.slice().reverse().find((batch) => !batch.reply);
-  const history = batches.filter((batch) => batch.reply).reverse();
   const review = room.reviewRounds?.slice().reverse().find((round) => round.decision?.outcome === 'needs_human');
   const hasProposal = room.reviewRounds?.some((round) => round.proposal);
-  return <Card className="divide-y divide-line" aria-label="人工裁决">
+  if (!pending && !room.needsAdjudication) return hasProposal ? <Button variant="ghost" size="sm" disabled={busy} onClick={onClarify}>
+    <MessageSquarePlus aria-hidden="true" className="size-4" />{clarifying ? '主持人正在梳理…' : '请主持人梳理'}
+  </Button> : null;
+  return <Card className="divide-y divide-line" aria-label="待你确认">
     <div className="studio-panel-padded">
-      <PanelHeading title={<span className="flex items-center gap-2"><Scale aria-hidden="true" className="size-4 text-accent" />人工裁决</span>}
+      <PanelHeading title={<span className="flex items-center gap-2"><Scale aria-hidden="true" className="size-4 text-accent" />待你确认</span>}
         detail={pending ? `第 ${pending.round} 轮 · ${pending.questions.length} 项需要你确认` : undefined}
         actions={hasProposal && (!pending || pending.questions.every((question) => !question.recommendation)) &&
           <Button variant="secondary" size="sm" disabled={busy} onClick={onClarify}>
@@ -32,11 +33,16 @@ export function MeetingAdjudication({ room, busy, clarifying, onClarify, onSaved
       room.needsAdjudication ? <div className="studio-panel-padded space-y-3">
         <Notice tone="warning">请主持人把上一轮待决事项拆成问题，再逐项裁决。</Notice>
         {review?.decision?.reason && <ReadableReply text={review.decision.reason} previewAt={380} action="查看主持判断" />}
-      </div> : !history.length && <EmptyState icon={ClipboardCheck} title="没有待裁决事项"
-        description={hasProposal ? '可以请主持人核对当前提案，并整理需要你决定的事项。' : '提案生成后，可在这里核对和回复待决问题。'}
-        className="py-8" />}
-    {history.length > 0 && <section className="studio-panel-padded space-y-2">
-      <PanelHeading title="裁决记录" />
+      </div> : null}
+  </Card>;
+}
+
+export function MeetingDecisionHistory({room}:{room:MeetingView}) {
+  const history=(room.adjudications ?? []).filter(batch=>batch.reply).slice().reverse();
+  if(!history.length) return null;
+  return <details className="meeting-review-notes studio-disclosure" data-decision-history>
+    <summary className="cursor-pointer font-semibold"><History aria-hidden="true" className="mr-1 inline size-4 text-accent" />已提交的裁决 · {history.length} 轮</summary>
+    <div className="mt-2 space-y-2">
       {history.map((batch) => <details key={batch.id} className="studio-disclosure">
         <summary className="cursor-pointer">
           第 {batch.round} 轮 · {batch.questions.length} 项 · {batch.reply!.actor}
@@ -49,8 +55,8 @@ export function MeetingAdjudication({ room, busy, clarifying, onClarify, onSaved
           </div>)}
         </dl>
       </details>)}
-    </section>}
-  </Card>;
+    </div>
+  </details>;
 }
 
 function DecisionForm({ batch, room, busy, onSaved }: { batch: Batch; room: MeetingView; busy: boolean; onSaved: () => void }) {

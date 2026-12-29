@@ -217,7 +217,7 @@ export function LopPet({ trigger, guideId, onGuide, mood, status, current, activ
       }}>
       {/* An overview can load an old failure after a live run. Only the same run
           may animate a handoff; the overview uses verified fresh notices below. */}
-      <AgentMood key={runId ? 'run:' + runId : 'overview:' + face} state={face} companion />
+      <img src="/workflow-icon.svg" width="32" height="32" alt="" data-mood={face} data-lop-companion="" />
       {first ? <b aria-hidden="true" data-failure="">!</b> : ready && entries.length > 0 &&
         <b aria-hidden="true">{entries.length > 99 ? '99+' : entries.length}</b>}
     </button>

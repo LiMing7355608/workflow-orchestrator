@@ -45,6 +45,8 @@ import { Segmented } from '../components/ui/Segmented';
 import { TemplatePreview, useTemplatePreview } from '../components/run/TemplatePreview';
 import { isApple } from '../lib/platform';
 import { createRun, fetchWorkspaceReadiness, fetchAgents, fetchMeeting, fetchInterview, fetchRuntime, fetchWorkflowTemplates, pickDirectory, startInterview, submitInterviewAnswer } from '../lib/api';
+import { hasReaderPin, validReaderQuery, matchesReaderPin, documentReportHash } from '../lib/document-handoff';
+import { reportLink } from '../lib/meeting-document';
 import { cn } from '../lib/cn';
 import { formatFileSize } from '../lib/format';
 import { useApiResource } from '../lib/use-api';
@@ -170,7 +172,7 @@ export function NewRunPage() {
   useEffect(() => { if (submitError) submitErrorRef.current?.focus(); }, [submitError]);
   const [interviewNotice, setInterviewNotice] = useState('');
   const [inputMode, setMode] = useState<'interview' | 'direct'>('interview');
-  const [meetingLoad, setMeetingLoad] = useState<{ id: string; room: MeetingView | null }>();
+  const [meetingLoad, setMeetingLoad] = useState<{ id: string; room: MeetingView | null; hash?:string }>();
   const [interview, setInterview] = useState<InterviewView | null>(null);
   const [interviewBusy, setInterviewBusy] = useState(false);
   const mounted = useRef(false);
@@ -181,17 +183,19 @@ export function NewRunPage() {
   const { values: preferences, error: preferenceError, choose, load } = useNewRunAgentStore();
   useEffect(() => { void load(); }, [load]);
   const [params, setParams] = useSearchParams();
-  const interviewId = params.get('spec');
+  const pinned=hasReaderPin(params), malformed=pinned && !validReaderQuery(params);
+  const interviewId = pinned ? null : params.get('spec');
   const interviewRoot = params.get('project');
   const navigate = useNavigate();
-  const fromMeeting = params.get('meeting');
-  const templateId = !fromMeeting && !interviewId ? params.get('template') : null;
+  const fromMeeting = malformed ? null : params.get('meeting');
+  const templateId = !pinned && !fromMeeting && !interviewId ? params.get('template') : null;
   const mode = fromMeeting || templateId ? 'direct' : inputMode;
   const { data: templates, loading: templatesLoading } = useApiResource(fetchWorkflowTemplates, []);
   const { preview: templatePreview, reload: reloadTemplatePreview } = useTemplatePreview(templateId);
   const template = templatePreview ?? templates.find((item) => item.id === templateId);
   const loadedMeeting = meetingLoad?.id === fromMeeting ? meetingLoad?.room : undefined;
-  const meeting = loadedMeeting?.runHandoff && loadedMeeting.report ? loadedMeeting : undefined;
+  const invalidReaderPin = malformed || pinned && (!fromMeeting || Boolean(loadedMeeting && !matchesReaderPin(params,loadedMeeting,meetingLoad?.hash)));
+  const meeting = !invalidReaderPin && loadedMeeting?.id === fromMeeting && loadedMeeting?.runHandoff && loadedMeeting.report ? loadedMeeting : undefined;
   const trial = meeting?.runHandoff === 'trial';
   const [granularity, setGranularity] = useState<Granularity>('medium');
   const [parallelism, setParallelism] = useState<Parallelism>('2');
@@ -225,9 +229,10 @@ export function NewRunPage() {
   useEffect(() => {
     if (!fromMeeting) return;
     const controller = new AbortController();
-    void fetchMeeting(fromMeeting, controller.signal).then((room) => {
+    void fetchMeeting(fromMeeting, controller.signal).then(async (room) => {
+      const hash=pinned ? await documentReportHash(room?.report) : undefined;
       if (controller.signal.aborted) return;
-      setMeetingLoad({ id: fromMeeting, room });
+      setMeetingLoad({ id: fromMeeting, room, hash });
       setSubmitError(null);
       if (room?.runHandoff && room.report) {
         setText('');
@@ -235,7 +240,7 @@ export function NewRunPage() {
       }
     });
     return () => controller.abort();
-  }, [fromMeeting]);
+  }, [fromMeeting,pinned]);
 
   useEffect(() => {
     if (interviewId) { setMode('interview'); setSubmitError(null); }
@@ -377,7 +382,7 @@ export function NewRunPage() {
       ? '复用模板时，实现和审查各保留一组模型。'
       : grantReadiness(grants, usableAgents);
   const rolesReady = !grantError;
-  const canSubmit = Boolean(!caseInput.error && !readingFiles && specification && runtime && rolesReady);
+  const canSubmit = Boolean(!invalidReaderPin && !caseInput.error && !readingFiles && specification && runtime && rolesReady);
   function chooseTemplate(id: string) {
     const next = new URLSearchParams(params);
     if (id) next.set('template', id);
@@ -520,6 +525,8 @@ export function NewRunPage() {
       templateRevision: templatePreview?.revision,
       sourceMeetingId: meeting?.id,
       sourceMeetingRevision: meeting?.revision,
+      sourceMeetingUpdatedAt: pinned ? meeting?.updatedAt : undefined,
+      sourceMeetingReportSha256: pinned ? meetingLoad?.hash : undefined,
       sourceMeetingRound: meeting?.focused?.number,
       sourceMeetingTrial: trial || undefined,
       reviewPlan: true,
@@ -564,6 +571,8 @@ export function NewRunPage() {
     // 的唯一结果是用户对着按钮转圈几十秒——之前那版正是这么做的。
     navigate(`/runs/${outcome.run.id}`);
   }
+
+  if(invalidReaderPin)return <div className="studio-page"><PageHeading title="新建运行"/><Notice tone="warning">计划书版本或交付条件已变化，未带入其他规格。<Link className="underline" to={fromMeeting?reportLink(fromMeeting):'/documents'}>重新查看计划书</Link></Notice></div>;
 
   return (
     <div ref={intakeRef} data-new-run-intake="" className="studio-page max-w-[1120px]">

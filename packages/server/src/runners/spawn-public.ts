@@ -1,4 +1,5 @@
 import { leadingCommand, safeToolCallId, safeToolName, toolEvidence, type AgentRunRequest } from '@orchestrator/core';
+import { cliFailureReason, publicCliFailure } from './cli-failure.js';
 import { openCodeTokens } from '../token-usage.js';
 
 // CLI formats are not interchangeable: emit only fields from that CLI's public contract.
@@ -59,7 +60,10 @@ export class OpenCodePublicStream {
           this.terminal=p.reason==='length'?{ok:false,message:'OpenCode：达到模型输出上限。'}:{ok:true};
       }
       if(r.type==='error' || r.type==='step_finish' && p.reason==='error') {
-        this.terminal={ok:false,message:'OpenCode：CLI 返回了错误结果。'}; send({type:'error',message:this.terminal.message},false);
+        const reason = cliFailureReason(r.error, p.error, r.message);
+        const prior = this.terminal?.ok === false ? this.terminal.message : undefined;
+        this.terminal={ok:false,message:reason ? publicCliFailure(reason,'OpenCode') : prior ?? 'OpenCode：CLI 返回了错误结果。'};
+        send({type:'error',message:this.terminal.message},false);
       }
     });
   }
@@ -89,7 +93,11 @@ export class ZCodeDocument {
     const r = obj(Array.isArray(raw) ? raw.filter(x=>obj(x).type==='result').at(-1) : raw);
     const nested=obj(r.result ?? r.data);
     const value = [r.result,r.text,r.content,r.message,r.output,r.response,nested.text,nested.content,nested.output].find(x=>typeof x==='string' && x.trim()) as string | undefined;
-    if(!value || r.is_error===true || r.type==='error' || r.error) {this.terminal={ok:false,message:'Z Code：未收到有效的最终结果。'};return;}
+    const failed = r.is_error===true || r.type==='error' || !!r.error;
+    if(!value || failed) {
+      const reason = failed ? cliFailureReason(r.error, r.message, r.errors, r.result) : undefined;
+      this.terminal={ok:false,message:reason ? publicCliFailure(reason,'Z Code') : 'Z Code：未收到有效的最终结果。'};return;
+    }
     this.terminal={ok:true};this.emit(JSON.stringify({type:'result',result:value})+'\n',true);
   }
 }

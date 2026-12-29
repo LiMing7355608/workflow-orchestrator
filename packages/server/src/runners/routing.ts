@@ -6,6 +6,8 @@ import type {
   AgentRunner,
   AgentTransport,
 } from '@orchestrator/core';
+import { DEFAULT_AGENT_PROFILES } from '@orchestrator/core';
+import { cliFailureReason, publicCliFailure } from './cli-failure.js';
 import { AcpRunner } from './acp.js';
 import { ClaudeSdkRunner } from './claude-sdk.js';
 import { CodexAppServerRunner } from './codex.js';
@@ -76,11 +78,18 @@ export class RoutingAgentRunner implements AgentRunner {
     }
   }
 
-  run(
+  async run(
     request: AgentRunRequest,
     onChunk: (chunk: string) => void,
   ): Promise<AgentRunResult> {
-    return this.pick(request.agentId).run(request, onChunk);
+    const result = await this.pick(request.agentId).run(request, onChunk);
+    const transport = this.resolveTransport(request.agentId);
+    // Structured CLI parsers already project their own receipts. Native CLI RPC/SDK transports
+    // can instead report an HTTP/auth error in the failure envelope. Never scan their replies.
+    if (result.ok || result.cancelled || result.timedOut || transport === 'http-model' || transport === 'cli') return result;
+    const reason = cliFailureReason({status:result.diagnostic?.status},result.error);
+    const label = DEFAULT_AGENT_PROFILES.find(p=>p.id===request.agentId)?.label;
+    return reason && label ? {...result,error:publicCliFailure(reason,label)} : result;
   }
 
   /**

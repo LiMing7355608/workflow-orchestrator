@@ -1,6 +1,7 @@
 /** Gemini/Qwen JSONL -> the existing public Claude-shaped stream understood by core.
  * Unrecognized records, user echoes, tool I/O, reasoning and stderr never enter this adapter's log. */
 import type { AgentRunRequest } from '@orchestrator/core';
+import { cliFailureReason, publicCliFailure, type CliFailure } from './cli-failure.js';
 import { geminiCliTokens } from '../token-usage.js';
 
 export type HeadlessPlatform = 'gemini' | 'qwen';
@@ -10,6 +11,9 @@ export class HeadlessPublicStream {
   terminal?: {ok:true} | {ok:false;message:string};
   private buffer = '';
   private discarded = false;
+  private providerHint?: CliFailure;
+  private get label() { return this.platform === 'gemini' ? 'Gemini CLI' : 'Qwen Code'; }
+  get failureHint(): string | undefined { return this.providerHint && publicCliFailure(this.providerHint, this.label); }
   private answer = '';
   private stopped = false;
   constructor(private readonly platform:HeadlessPlatform, private readonly emit:(line:string,progress:boolean)=>void,
@@ -17,7 +21,7 @@ export class HeadlessPublicStream {
   private send(event:object, progress=true) {this.emit(JSON.stringify(event)+'\n',progress);}
   private fail(detail:string) {
     if(this.terminal?.ok===false) return;
-    const message=(this.platform==='gemini'?'Gemini CLI':'Qwen Code')+'：'+detail;
+    const message=this.label+'：'+detail;
     this.terminal={ok:false,message};this.stopped=true;
     this.send({type:'result',is_error:true,result:message},false);
   }
@@ -42,7 +46,13 @@ export class HeadlessPublicStream {
       if(this.answer.length+t.length>8_388_608){this.fail('公开回复超出大小限制。');return;}
       this.answer+=t;this.send({type:'assistant',message:{content:[{type:'text',text:t}]}});};
     const end=(ok:boolean,stats:unknown,result?:unknown)=>{
-      if(!ok){this.fail('CLI 返回执行失败，请在本机核对登录、权限和模型。');return;}
+      if(!ok){
+        this.providerHint=cliFailureReason(r.error, r.errors_info, r.errors, r.result) ?? this.providerHint;
+        if(this.failureHint){this.terminal={ok:false,message:this.failureHint};this.stopped=true;
+          this.send({type:'result',is_error:true,result:this.failureHint},false);}
+        else this.fail('CLI 返回执行失败，请在本机核对登录、权限和模型。');
+        return;
+      }
       const usage:Record<string,number>={};
       for(const key of ['input_tokens','output_tokens','total_tokens']){
         const n=record(stats)[key];if(typeof n==='number' && Number.isSafeInteger(n) && n>=0) usage[key]=n;
@@ -55,7 +65,10 @@ export class HeadlessPublicStream {
       else if(r.type==='message'&&r.role==='assistant' && r.thought!==true && r.thinking!==true)update(r.content);
       else if(r.type==='tool_use')tool(r.tool_name);
       else if(r.type==='tool_result')status(r.status==='error'?'tool_failed':'tool_finished');
-      else if(r.type==='error')status('provider_notice');
+      else if(r.type==='error'){
+        if(r.severity==='error')this.providerHint=cliFailureReason(r.error,r.message) ?? this.providerHint;
+        status('provider_notice');
+      }
       else if(r.type==='result'){
         if (r.status === 'success' || r.status === 'error') {
           const tokens = geminiCliTokens(r.stats);
@@ -66,6 +79,9 @@ export class HeadlessPublicStream {
         end(r.status==='success',r.stats);
       }
     } else {
+      if(r.type==='assistant' && !r.parent_tool_use_id && (r.error || record(r.message).error || r.is_error === true)) {
+        this.providerHint=cliFailureReason(r.error,record(r.message).error) ?? this.providerHint;return;
+      }
       if(r.parent_tool_use_id) return; // nested calls are not top-level user-visible replies
       if(r.type==='system' && (r.subtype==='init'||r.subtype==='session_start'))begin();
       else if(r.type==='assistant' || r.type==='user'){

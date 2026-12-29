@@ -76,7 +76,7 @@ describe('workspace companion', () => {
   });
   it('distinguishes meeting trial, example replay, and actual application checks', () => {
     const markup = render('live');
-    for (const label of ['用当前规格试运行', '向编排器汇报想法', '示例回放', '不读取、不启动本机应用', '不代表交互已经实测']) {
+    for (const label of ['用此规格试运行', '向编排器汇报想法', '示例回放', '不读取、不启动本机应用', '不代表交互已经实测']) {
       expect(markup).toContain(label);
     }
     expect(markup).toContain('data-guide-jump="preview" href="/preview"');
@@ -108,14 +108,9 @@ describe('workspace companion', () => {
     expect(guide(held)).toMatch(/data-guide-topic="verify"[^>]*aria-selected="true"/);
     expect(guide(running)).not.toContain('data-contextual=');
   });
-  it('distinguishes the listening face from an offline resting face', () => {
-    const alert = render('live', []).match(/<svg[^>]*data-mood="waiting".*?<\/svg>/)?.[0];
-    expect(alert).toContain('cx="10" cy="11.55"');
-    expect(alert).toContain('cx="18" cy="11.15"');
-    expect(alert).toMatch(/<circle class="lop-mouth" cx="14"/);
-    const offline = render('offline').match(/<svg[^>]*data-mood="offline".*?<\/svg>/)?.[0];
-    expect(offline).toContain('class="lop-mouth"');
-    expect(offline).not.toMatch(/<circle class="lop-mouth"/);
+  it('uses the desktop mark and retains the current mood', () => {
+    expect(render('live', [])).toMatch(/<img[^>]*workflow-icon.svg[^>]*data-mood="waiting"/);
+    expect(render('offline')).toMatch(/<img[^>]*workflow-icon.svg[^>]*data-mood="offline"/);
   });
   it('keeps every Lop face browless while retaining its eyes and mouth', () => {
     for (const state of ['idle', 'queued', 'running', 'parallel', 'reviewing', 'checking', 'waiting', 'pending', 'completed', 'retrying', 'interrupted', 'offline', 'failed', 'skipped'] as const) {
@@ -133,7 +128,7 @@ describe('workspace companion', () => {
       // names) still fails, and retain the exact remaining outline/mouth-only invariant.
       const fold = face.match(/<path class="lop-ear-fold" d="([^"]+)"(?:\/>|><\/path>)/);
       const shadow = face.match(/<path class="lop-undercoat" d="([^"]+)"(?:\/>|><\/path>)/);
-      expect(fold?.[1], state).toBe('M5.65 8.45C5.97 10.56 5.13 12.2 4.88 13.68M22.37 7.19C22.42 8.8 23.62 10.23 23.52 11.88');
+      expect(fold?.[1], state).toBe('M6 7Q5 10 5.5 13M22 7Q23 10 22.5 13');
       expect(shadow?.[1], state).toBe('M7.4 17.78C10.45 20.23 16.57 21.27 20.82 17.98C19.44 20.01 17.46 20.88 14.04 20.88C11.08 20.88 8.58 19.77 7.4 17.78Z');
       expect(face.replace(eyes![0], '').replace(cheeks, '').replace(fold![0], '').replace(shadow![0], '').match(/<(?:path|circle)\b/g), state).toHaveLength(2);
       if (state === 'running' || state === 'failed') {

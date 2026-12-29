@@ -1,4 +1,4 @@
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {expect,it,vi} from 'vitest';
@@ -65,7 +65,11 @@ it.each(['codex','dsh-acp','mcode','pi','opencode'])('binds planning, blocked wo
     for(const req of pmCalls){
       expect(req).toMatchObject({agentId:agent,model:pmModel,policy:'default',supervisorControl:true});
       expect(req.sessionId).toBeUndefined(); expect(req.instructionAttemptId).toBeUndefined();
-      if(agent!=='opencode') expect(req.cwd).toContain('workflow-supervisor-cli-'); // dedicated real OpenCode directory covered in opencode-pm-trace
+      if(agent!=='opencode') {
+        const project = await realpath(root);
+        if(req.nodeId.startsWith('attempt-')) expect(req.cwd.startsWith(join(project,'work',id,'plan-'))).toBe(true);
+        else expect(req.cwd).toBe(project);
+      }
       expect(req.prompt).not.toContain('PRIVATE_WORKER_STDOUT');
     }
     expect(calls.find(req=>req.nodeId.startsWith('check-'))).toMatchObject({agentId:'codex',model:'reviewer',supervisorControl:true});
