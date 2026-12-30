@@ -188,3 +188,34 @@ describe('direct project repair',()=>{
     expect(await readFile(join(root,change.path),'utf8')).toBe('8088');
   });
 });
+
+describe('recoverable supervisor project deletion',()=>{
+  it('pins the observed bytes, current grant and committed recovery; reports actual success and preserves raw evidence',async()=>{
+    const root=await repository(), outside=await repository();
+    await mkdir(join(root,'src'));await writeFile(join(root,'src','old.txt'),'obsolete asset');
+    await writeFile(join(root,'src','keep.txt'),'needed');await writeFile(join(root,'dirty.txt'),'committed');
+    await writeFile(join(root,'.env'),'not shared');await commitAll(root);
+    await writeFile(join(root,'dirty.txt'),'uncommitted edit');await writeFile(join(root,'untracked'),'user work');
+    await writeFile(join(outside,'outside'),'outside');await symlink(outside,join(root,'escape'),'junction');
+    const ws=new GitWorktreeWorkspace(root,join(outside,'worktrees'));const cwd=await ws.prepare('run-delete-safe','build',[]);
+    let canWrite=true;const audit:unknown[]=[];
+    const host=new SupervisorToolHostBroker({runId:'r',turnId:'t',requestId:'a',workspaceRoot:root,canWrite:()=>canWrite},e=>{audit.push(e)});
+    const exec=(call: Parameters<SupervisorToolHostBroker['execute']>[0])=>host.execute(call,new AbortController().signal);
+    const info=(path:string)=>exec({kind:'tool',tool:'shell',operation:'file_info',path});
+    const del=(path:string,expectedSha256:string)=>exec({kind:'tool',tool:'project',operation:'delete_file',path,expectedSha256});
+    const name='src/old.txt', digest=JSON.parse((await info(name)).summary).sha256 as string;
+    expect(digest).toMatch(/^[a-f0-9]{64}$/);expect((await info('.env')).ok).toBe(false);
+    expect((await del(name,'0'.repeat(64))).ok).toBe(false);canWrite=false;expect((await del(name,digest)).ok).toBe(false);canWrite=true;
+    for(const path of ['dirty.txt','untracked'])expect((await del(path,JSON.parse((await info(path)).summary).sha256)).ok).toBe(false);
+    for(const path of ['.env','.workflow-orchestrator/events.jsonl','escape/outside'])expect((await del(path,digest)).ok).toBe(false);
+    expect(await readFile(join(outside,'outside'),'utf8')).toBe('outside');
+    expect((await del(name,digest)).ok).toBe(true);await expect(stat(join(root,name))).rejects.toMatchObject({code:'ENOENT'});
+    expect((await git(root,'show','HEAD:'+name)).stdout).toBe('obsolete asset');
+    const op={path:name,operation:'delete_file' as const,expectedSha256:digest};
+    expect(await ws.scopedRepairs([op],['other.ts'])).toEqual([]);expect(await ws.scopedRepairs([op],['src'])).toEqual([op]);
+    ws.queueRepair('run-delete-safe','build',[op],()=>true);await ws.prepare('run-delete-safe','build',[]);
+    await expect(stat(join(cwd,name))).rejects.toMatchObject({code:'ENOENT'});expect(await readFile(join(cwd,'src/keep.txt'),'utf8')).toBe('needed');
+    expect(await readFile(join(root,'dirty.txt'),'utf8')).toBe('uncommitted edit');expect(JSON.stringify(audit)).not.toContain('obsolete asset');
+    expect(audit).toEqual(expect.arrayContaining([expect.objectContaining({tool:'project',operation:'delete_file',phase:'tool_completed'})]));
+  });
+});

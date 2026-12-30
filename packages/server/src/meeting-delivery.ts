@@ -6,16 +6,23 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 const items = (max: number, length = 750) => z.array(text(length)).max(max);
 const ids = items(40, 140);
 
+// Some clients return definite design requirements as assertions rather than questions.
+// Carry their exact acceptance text forward; this does not verify, close, or waive the item.
+const independentFinding = z.object({
+  title: text(100), question: z.string().trim().max(1000).nullish(), impact: z.enum(['blocking', 'material', 'minor']),
+  kind: z.enum(['design', 'fact', 'human']), criterion: text(1000), evidenceIds: ids,
+}).transform((item, ctx): {title:string;question:string;impact:typeof item.impact;kind:typeof item.kind;criterion:string;evidenceIds:string[];questionSource?:'criterion'} => {
+  if (item.question) return { ...item, question: item.question };
+  if (item.kind === 'design') return { ...item, question: item.criterion, questionSource: 'criterion' as const };
+  ctx.addIssue({ code: 'custom', path: ['question'], message: '事实或人工裁决项必须写明具体待确认的问题。' });
+  return z.NEVER;
+});
 export const independentReview = z.object({
-  approach: text(3500),
-  findings: z.array(z.object({
-    title: text(100), question: text(1000), impact: z.enum(['blocking', 'material', 'minor']),
-    kind: z.enum(['design', 'fact', 'human']), criterion: text(1000), evidenceIds: ids,
-  })).max(6),
+  approach: text(3500), findings: z.array(independentFinding).max(8),
 });
 
 type Review = z.infer<typeof independentReview>;
-export type Finding = Review['findings'][number] & { id: string; author: string };
+export type Finding = Omit<Review['findings'][number], 'questionSource'> & { questionSource?: 'criterion'; id: string; author: string };
 export const triageResponse = z.object({
   groups: z.array(z.object({ sourceIds: ids.min(1), title: text(100), question: text(1000),
     checker: text(60).nullish(), recommendation: text(1000).nullish() })).max(48),
@@ -212,7 +219,7 @@ export function deliveryMarkdown(title: string, agenda: string, review: FocusedR
       const investigation = review.investigations.find(({ issueId }) => issueId === issue.id);
       return [
         '### ' + issue.id + ' · ' + issue.title + '（' + grade[issue.impact] + '）', '',
-        '- 问题：' + issue.question,
+        (issue.sources.some((s) => s.questionSource === 'criterion' && s.question === issue.question) ? '- 核对条件：' : '- 问题：') + issue.question,
         '- 判定：' + (unresolved.has(issue.id) ? '待确认或验证' : '在方案中已核对'),
         ...issue.sources.map((source) => '- ' + source.author + '：' + source.question + '。验收口径：' + source.criterion +
           (sourceLabel(source) ? '。依据：' + sourceLabel(source) : '')),

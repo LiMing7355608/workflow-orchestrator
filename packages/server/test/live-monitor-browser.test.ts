@@ -14,7 +14,7 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
   vi.stubEnv('AGENT_ARTIFACT_DIR', join(root, 'artifacts'));
   vi.stubEnv('AGENT_RUNNER', 'mock');
   vi.stubEnv('AGENT_WORKSPACE', 'temp');
-  const webRoot = resolve(process.cwd(), '../web/dist');
+  const webRoot = resolve(process.env.WORKFLOW_TEST_WEB_ROOT || resolve(process.cwd(), '../web/dist'));
   const { app, store } = await buildApp({ logPath: join(root, 'events.jsonl'), logger: false, catalog: [], webRoot });
   let browser: ReturnType<typeof spawn> | undefined;
   let socket: WebSocket | undefined;
@@ -60,7 +60,7 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
     const profile = join(root, 'browser');
     const route = base + '/runs/' + runId + '?view=monitor';
     browser = spawn(process.env.WORKFLOW_TEST_CHROMIUM!, ['--headless=new', '--disable-gpu',
-      '--disable-background-timer-throttling', '--remote-debugging-port=0', '--no-first-run',
+      '--disable-background-timer-throttling','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost', '--remote-debugging-port=0', '--no-first-run',
       '--user-data-dir=' + profile, route], { windowsHide: true, stdio: 'ignore' });
     const until = async <T>(fn: () => Promise<T>, timeout = 8000): Promise<NonNullable<T>> => {
       const expires = Date.now() + timeout;
@@ -92,11 +92,16 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
       ws.send(JSON.stringify({ id: current, method, params }));
     });
     const evaluate = async <T>(expression: string): Promise<T> => (await cdp<{ result: { value: T } }>('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
+    const openLedger = async () => {
+      await until(() => evaluate<boolean>(`!!document.querySelector('.monitor-topology[data-density=detail]')`));
+      await evaluate(`document.querySelector('.monitor-history').open=true;`);
+      await until(() => evaluate<boolean>(`!!document.querySelector('.monitor-topology[data-density=detail] [data-agent-fleet]')`));
+    };
     await until(() => evaluate<boolean>('!!document.querySelector(".monitor-timeline")'));
     await cdp('Emulation.setDeviceMetricsOverride',{width:1536,height:940,deviceScaleFactor:1,mobile:false});
     await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
     await evaluate(`localStorage.setItem('workflow-monitor-appearance','night')`);
-    await cdp('Page.reload',{});
+    await cdp('Page.reload',{});await openLedger();
     await until(() => evaluate<boolean>(`!!document.querySelector('.monitor-atlas[data-monitor-skin=light]')`));
     expect(await evaluate<string>(`getComputedStyle(document.querySelector('.monitor-atlas')).backgroundColor`)).toBe('rgb(255, 255, 255)');
     expect(await evaluate<boolean>(`[...document.querySelectorAll('.monitor-files,.monitor-report-list')]
@@ -160,23 +165,21 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
       if(!button)return false;
       button.click(); return true;
     })()`));
-    await until(() => evaluate<boolean>(`!!document.querySelector('[data-member-chat] textarea[aria-label="给成员的消息"]') &&
-      document.querySelector('[data-member-chat]').innerText.includes('Codex')`));
-    await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-    await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-    await until(() => evaluate<boolean>(`!document.querySelector('[data-member-chat]')`));
-    console.log('MEMBER_CHAT_ENTRY_OK exact member opens chat and Escape closes');
-    const openRoles = () => evaluate(`document.querySelector('button[aria-label="角色对话"]').click()`);
+    await until(() => evaluate<boolean>(`!!document.querySelector('[data-member-chat] [data-member-channel]') &&
+      !document.querySelector('[data-member-chat] textarea') && document.querySelector('[data-member-chat]').innerText.includes('Codex')`));
+    // The redesigned platform sends edits to the PM, never directly to implementers or reviewers.
+    await evaluate(`document.querySelector('[data-member-chat] [data-discuss-with-pm]').click()`);
+    await until(() => evaluate<boolean>(`!!document.querySelector('[data-flow-dialogue-identity="control"]') && !document.querySelector('[data-member-chat]')`));
+    expect(await evaluate<number>(`document.querySelectorAll('[data-workflow-role]').length`)).toBe(0);
+    await evaluate(`document.querySelector('[aria-label="关闭编排器对话"]').click()`);
+    await until(() => evaluate<boolean>(`!document.querySelector('[data-flow-dialogue]')`));
+    const openRoles = () => evaluate(`document.querySelector('button[aria-label="PM 对话"]').click()`);
     await openRoles();
     await until(() => evaluate<boolean>(`!!document.querySelector('[data-flow-dialogue-identity="control"]')`));
-    for (const role of ['product','engineering','review']) {
-      await evaluate(`document.querySelector('[data-workflow-role="${role}"]').click()`);
-      await until(() => evaluate<boolean>(`!!document.querySelector('[data-flow-dialogue-identity="${role}"]') &&
-        !!document.querySelector('[data-workflow-role="${role}"][aria-pressed=true]')`));
-    }
-    await evaluate(`document.querySelector('[aria-label="关闭流程对话"]').click()`);
+    await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
     await until(() => evaluate<boolean>(`!document.querySelector('[data-flow-dialogue]')`));
-    console.log('ROLE_CHAT_DIRECTORY_OK switch between control and all assigned roles');
+    console.log('MEMBER_AND_PM_ENTRY_OK read-only member record, exact-member handoff, sole PM composer and Escape');
     expect(await evaluate<boolean>(`!!document.querySelector('section[aria-label="实时公开输出"]')`)).toBe(false);
     await until(() => evaluate<boolean>(`(() => {
       const item = document.querySelector('.monitor-task[data-flow-row="task:sample"]');
@@ -303,7 +306,7 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
       nodeOrder:compactTasks.map(task=>task.id), nodes:Object.fromEntries(compactTasks.map(task=>[task.id,task])),
     }});
     const firstJobs = '.monitor-agent-jobs:has([data-flow-row="task:compact-8"])';
-    await cdp('Page.navigate',{url:base+'/runs/'+compactId+'?view=monitor'});
+    await cdp('Page.navigate',{url:base+'/runs/'+compactId+'?view=monitor'});await openLedger();
     await until(() => evaluate<boolean>(`!!document.querySelector(${JSON.stringify(firstJobs)})`));
     for (const width of [1536, 710]) {
       await cdp('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
@@ -356,7 +359,7 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
         return scroll.apply(this,args);
       };
     })()`});
-    await cdp('Page.navigate',{url:base+'/runs/'+fleetId+'?view=monitor'});
+    await cdp('Page.navigate',{url:base+'/runs/'+fleetId+'?view=monitor'});await openLedger();
     await until(() => evaluate<boolean>(`(() => {
       const fleet=document.querySelector('[data-agent-fleet]');
       return fleet?.querySelectorAll('.monitor-agent-card').length===12 && fleet.scrollHeight>fleet.clientHeight;
@@ -400,7 +403,7 @@ it.skipIf(!process.env.WORKFLOW_TEST_CHROMIUM)('browser applies the running outp
         verification:{rule:'nonempty-files-v1',status:'failed',at:ago(11),checks:[{path:'entry.md',status:'failed',reason:'缺少文件'}]}});
       await store.emit({type:'node.completed',at:ago(4),runId:previewId,nodeId:'task-3'});
       await cdp('Emulation.setDeviceMetricsOverride',{width:1536,height:1120,deviceScaleFactor:1,mobile:false});
-      await cdp('Page.navigate',{url:base+'/runs/'+previewId+'?view=monitor'});
+      await cdp('Page.navigate',{url:base+'/runs/'+previewId+'?view=monitor'});await openLedger();
       await until(() => evaluate<boolean>(`document.body.innerText.includes('设备借用审批') &&
         !!document.querySelector('[data-link="task:task-1"] .monitor-link-tracer') &&
         !!document.querySelector('.monitor-evidence [data-tone="issue"]') && !!document.querySelector('.monitor-span')`));

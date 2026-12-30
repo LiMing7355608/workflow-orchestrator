@@ -33,6 +33,15 @@
 .meeting-seat-status[data-tone=blue] { color:var(--color-accent); }
 .meeting-seat-status[data-tone=amber] { color:color-mix(in srgb,var(--color-warning) 82%,var(--color-ink)); }
 .meeting-seat-status[data-tone=red] { color:var(--color-danger); }
+/* Only an admitted, unsettled call spins. Queue/wait/stale/completed icons
+   keep their semantic shape; animation changes only this small SVG transform. */
+@keyframes meeting-call-spin { to { transform:rotate(360deg); } }
+.meeting-member[data-active=true] .meeting-seat-status:is([data-member-state=running],[data-member-state=reviewing]) > svg {
+  transform-box:fill-box; transform-origin:center; animation:meeting-call-spin 1s linear infinite;
+}
+@media (prefers-reduced-motion:reduce) {
+  .meeting-member[data-active=true] .meeting-seat-status:is([data-member-state=running],[data-member-state=reviewing]) > svg {animation:none;}
+}
 
 .meeting-role-mark {
   display:inline-grid; place-items:center; flex:0 0 1.875rem; inline-size:1.875rem; block-size:1.875rem;
@@ -75,6 +84,48 @@
 @media (max-width:40rem) {
   .meeting-left .meeting-members .meeting-member { flex:0 0 min(15rem,83%); }
 }
+/* A roster is a set of individual people, not another panel inside the setup card. */
+.meeting-setup .meeting-members {
+  container:role-roster / inline-size; min-inline-size:0; border:0; border-radius:0;
+  background:transparent; box-shadow:none;
+}
+.meeting-setup .meeting-members .meeting-roster-header {padding:.33rem .06rem .68rem;border:0;}
+.meeting-setup .meeting-members .meeting-roster-list {padding:.12rem;gap:.72rem;grid-template-columns:minmax(0,1fr);}
+@container role-roster (min-width:33rem) {
+  .meeting-setup .meeting-members .meeting-roster-list {grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+@container role-roster (min-width:52rem) {
+  .meeting-setup .meeting-members .meeting-roster-list {grid-template-columns:repeat(3,minmax(0,1fr));}
+}
+.meeting-setup .meeting-roster-list .meeting-member[data-meeting-profession][data-agent-tone] {
+  border-radius:.85rem; border-color:color-mix(in srgb,var(--role-ink) 19%,var(--color-surface));
+  background:linear-gradient(118deg,color-mix(in srgb,var(--role-tint) 60%,var(--color-surface)),color-mix(in srgb,var(--role-tint) 17%,var(--color-surface)) 62%,var(--color-surface));
+  box-shadow:0 1px 2px #192e4409;
+}
+.meeting-setup .meeting-roster-list .meeting-member[data-meeting-profession][data-selected=true] {
+  border-color:var(--color-accent);outline:2px solid var(--color-accent);outline-offset:-2px;
+}
+.meeting-setup .meeting-seat-select {gap:.65rem;padding:.65rem .77rem .35rem;}
+.meeting-setup .meeting-seat-select:hover {background-color:color-mix(in srgb,var(--role-tint) 45%,transparent);}
+.meeting-setup .meeting-seat-identity strong {font-size:.92rem;line-height:1.38;}
+.meeting-setup .meeting-role-mark {flex-basis:2.22rem;inline-size:2.22rem;block-size:2.22rem;border-radius:.64rem;box-shadow:inset 0 1px #ffffff85;}
+.meeting-setup .meeting-seat-status {
+  border:1px solid color-mix(in srgb,currentColor 16%,var(--color-surface));border-radius:2rem;
+  background-color:var(--color-surface);padding:.16rem .43rem;font-size:.7rem;
+}
+.meeting-setup .meeting-seat-connection {padding:.13rem .8rem .65rem;gap:.15rem;}
+.meeting-setup .meeting-seat-model {font-size:.74rem;}
+.meeting-setup .meeting-seat-task {border-color:color-mix(in srgb,var(--role-ink) 13%,var(--color-surface));background:var(--color-surface);}
+.meeting-setup .meeting-seat-task summary {padding-inline:.78rem;}
+@media (prefers-contrast:more) and (forced-colors:none) {
+  .meeting-setup .meeting-roster-list .meeting-member[data-meeting-profession][data-agent-tone] {border-color:var(--color-passive);box-shadow:none;}
+}
+@media (forced-colors:active) {
+  .meeting-setup .meeting-roster-list .meeting-member[data-meeting-profession][data-agent-tone],
+  .meeting-setup .meeting-seat-status {background:Canvas;color:CanvasText;border-color:CanvasText;box-shadow:none;}
+  .meeting-setup .meeting-roster-list .meeting-member[data-meeting-profession][data-selected=true] {outline:2px solid Highlight;}
+}
+
 @media (prefers-reduced-motion:reduce) {
   .meeting-members .meeting-seat-select { animation:none!important; transition:none!important; }
 }

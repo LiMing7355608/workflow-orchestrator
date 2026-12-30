@@ -80,7 +80,9 @@ export function createSupervisorCliRunner(runner:AgentRunner, agent:AgentProfile
           ownedCwd=true;
         }
         if(request.signal?.aborted)return fail('编排器调用已取消。',true);
-        const argv=buildAgentArgv(profile,{prompt,workdir:cwd,policy:'default',model});
+        if(request.requireSameSession && (!request.sessionId || !profile.capabilities.resume))return fail('无法确认原 CLI 会话；未另开会话。');
+        const argv=buildAgentArgv(profile,{prompt,workdir:cwd,policy:'default',model,
+          ...(request.requireSameSession ? {session:request.sessionId,resume:true}: {})});
         // ZCode uses a single --mode selector; its regular default is build, not PM planning.
         if(profile.id==='zcode'){
           const mode=argv.indexOf('--mode');
@@ -105,6 +107,7 @@ export function createSupervisorCliRunner(runner:AgentRunner, agent:AgentProfile
         const collect=(events:AgentEvent[])=>{
           if(request.signal?.aborted)return;
           for(const event of events){
+            if(event.kind==='session'&&event.sessionId) request.onNativeSession?.(event.sessionId);
             if(event.kind==='tool')usedTool=true;
             if(event.kind==='error')hadError=true;
             // TraeSimpleConsole has already selected the official final-result panel,
@@ -124,6 +127,8 @@ export function createSupervisorCliRunner(runner:AgentRunner, agent:AgentProfile
           runId:request.runId,nodeId:request.nodeId,agentId:profile.id,bin:profile.launch.bin,argv,cwd,prompt,
           stdin:profile.launch.stdin?prompt:undefined,model,exactModel:Boolean(model),policy:'default',supervisorControl:true,
           timeoutMs:request.timeoutMs,signal:request.signal,observeTurnActivity:request.observeTurnActivity,
+          ...(request.onNativeSession&&{onNativeSession:request.onNativeSession}),
+          ...(request.requireSameSession&&{sessionId:request.sessionId,requireSameSession:true}),
           requireDeliverables:request.requireDeliverables,onProcessStatus:request.onProcessStatus,onUsage:request.onUsage,
         },effort);
         const result=await runner.run(scoped,chunk=>{

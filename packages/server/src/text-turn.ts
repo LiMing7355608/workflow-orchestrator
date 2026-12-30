@@ -1,6 +1,7 @@
 import { buildAgentArgv, createParser, longTurnLimitMs, type AgentEvent, type AgentProfile, type AgentRunner, type AgentRunRequest, type AgentRunResult } from '@orchestrator/core';
 import { z } from 'zod';
 import { withReasoning } from './reasoning.js';
+import { planReviewHardLimitMs } from './review-progress-deadline.js';
 
 export const modelIdSchema = z.string().trim().min(1).max(512).refine((id) => !/[\x00-\x1f\x7f]/.test(id), '模型选择含有无效字符。');
 
@@ -23,12 +24,18 @@ interface TextTurn {
   signal?: AbortSignal;
   timeoutMs?: number;
   longTurn?: boolean;
+  /** Host-only; plan verification has its own bounded deliberation budget. */
+  reviewTurn?: boolean;
   /** Allow bounded progress grace only inside known streaming CLI adapters. */
   progressGraceMs?: number;
+  progressDeadline?: AgentRunRequest['progressDeadline'];
   onProcessStatus?: AgentRunRequest['onProcessStatus'];
   onText?: (text: string) => void;
   capturePublicAnswer?: boolean;
   publicAnswersOnly?: boolean;
+  /** Resume a native thread without falling back to starting a different one. */
+  requireSameSession?: boolean;
+  onNativeSession?: AgentRunRequest['onNativeSession'];
   onEvents?: (events: AgentEvent[]) => void;
 }
 
@@ -55,7 +62,8 @@ export async function runTextTurn(runner: AgentRunner, agent: AgentProfile, turn
       }
     }
   }
-  const timeoutMs = turn.longTurn ? Math.min(longTurnLimitMs(agent), turn.timeoutMs ?? Infinity) :
+  const timeoutMs = turn.reviewTurn ? Math.min(planReviewHardLimitMs(agent), turn.timeoutMs ?? Infinity) :
+    turn.longTurn ? Math.min(longTurnLimitMs(agent), turn.timeoutMs ?? Infinity) :
     Math.min(agent.timeoutMs, turn.timeoutMs ?? (agent.transport === 'http-model' ? agent.timeoutMs : 180_000));
   const result = await runner.run(withReasoning(agent, {
     runId: turn.runId, nodeId: turn.nodeId, agentId: agent.id, bin: agent.launch.bin,
@@ -64,7 +72,9 @@ export async function runTextTurn(runner: AgentRunner, agent: AgentProfile, turn
     argv, cwd: turn.cwd, policy, model: turn.model, reasoningEffort: turn.reasoningEffort, sessionId: turn.sessionId, signal: turn.signal,
     stdin: agent.launch.stdin ? turn.prompt : undefined, prompt: turn.prompt,
     timeoutMs,
-    progressGraceMs: turn.progressGraceMs, onProcessStatus: turn.onProcessStatus,
+    ...(turn.requireSameSession && { requireSameSession: true }),
+    ...(turn.onNativeSession && {onNativeSession:turn.onNativeSession}),
+    progressGraceMs: turn.progressGraceMs, progressDeadline: turn.progressDeadline, onProcessStatus: turn.onProcessStatus,
     ...(turn.longTurn && { observeTurnActivity: true }),
   }, turn.reasoningEffort), (chunk) => collect(parser.push(chunk)));
   collect(parser.finish());
@@ -74,7 +84,8 @@ export async function runTextTurn(runner: AgentRunner, agent: AgentProfile, turn
       const limitMs = result.diagnostic?.limitMs ?? timeoutMs;
       const limit = Math.ceil(limitMs / 1000);
       const timeoutSource = result.diagnostic?.timeoutSource ?? 'overall';
-      const message = timeoutSource === 'inactivity' ? `已连续 ${limit} 秒未收到可确认的进展。` : `本机调用已达到 ${limit} 秒时限。`;
+      const message = timeoutSource === 'first-response' ? `等待首次公开回复已达到 ${limit} 秒时限。` :
+        timeoutSource === 'inactivity' ? `已连续 ${limit} 秒未收到可确认的进展。` : `本机调用已达到 ${limit} 秒时限。`;
       const suggestion = agent.transport === 'http-model' ? '可缩短议题，或在模型接口设置调整单次时限。'
         : '可缩短议题后重试此轮。';
       throw new TextTurnFailure({ ...result, error: message + suggestion,

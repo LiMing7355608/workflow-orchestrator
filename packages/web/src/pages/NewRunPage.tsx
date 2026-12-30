@@ -1,4 +1,4 @@
-import { suggestsApplication } from '../../../core/src/application-intent';
+import { sourceEnabledByDefault } from '../../../core/src/application-intent';
 import { AcceptanceCaseEditor, parseAcceptanceCases, type AcceptanceCaseDraft } from '../components/run/AcceptanceCaseEditor';
 import { RoundedSelect } from '../components/ui/RoundedSelect';
 import './entry-surfaces.css';
@@ -33,8 +33,6 @@ import { Notice, PageHeading } from '../components/ui/Workspace';
 import { RecentInterviews } from '../components/run/RecentInterviews';
 import { currentProbe, probeHints, updateProbes, workspaceKey } from '../lib/workspace-probes';
 import { WorkspaceReadinessPanel } from '../components/run/WorkspaceReadinessPanel';
-import { MeetingTeam } from '../components/run/MeetingTeam';
-import { intakeTeam } from '../lib/meeting-team';
 import { SpecMeetings } from '../components/run/SpecMeetings';
 import { SpecInterviewPanel } from '../components/run/SpecInterviewPanel';
 import { Button } from '../components/ui/Button';
@@ -54,6 +52,7 @@ import { usePageTitle } from '../lib/use-page-title';
 import { useNewRunAgentStore } from '../lib/new-run-agent-store';
 import type { AgentProfile, ModelGrants } from '../types/agent';
 import { ModelGrantEditor } from '../components/run/ModelGrantEditor';
+import { RunPlannerFields } from '../components/run/RunPlannerFields';
 import { grantReadiness } from '../lib/model-grants';
 import type { InterviewView, MeetingView } from '../types/operations';
 
@@ -183,8 +182,9 @@ export function NewRunPage() {
   const { values: preferences, error: preferenceError, choose, load } = useNewRunAgentStore();
   useEffect(() => { void load(); }, [load]);
   const [params, setParams] = useSearchParams();
-  const pinned=hasReaderPin(params), malformed=pinned && !validReaderQuery(params);
-  const interviewId = pinned ? null : params.get('spec');
+  const pinned=hasReaderPin(params), malformed=pinned ? !validReaderQuery(params) :
+    params.has('meeting')&&(params.getAll('meeting').length!==1 || ['template','spec','project'].some(k=>params.has(k)));
+  const interviewId = pinned||malformed||params.has('meeting') ? null : params.get('spec');
   const interviewRoot = params.get('project');
   const navigate = useNavigate();
   const fromMeeting = malformed ? null : params.get('meeting');
@@ -195,13 +195,13 @@ export function NewRunPage() {
   const template = templatePreview ?? templates.find((item) => item.id === templateId);
   const loadedMeeting = meetingLoad?.id === fromMeeting ? meetingLoad?.room : undefined;
   const invalidReaderPin = malformed || pinned && (!fromMeeting || Boolean(loadedMeeting && !matchesReaderPin(params,loadedMeeting,meetingLoad?.hash)));
-  const meeting = !invalidReaderPin && loadedMeeting?.id === fromMeeting && loadedMeeting?.runHandoff && loadedMeeting.report ? loadedMeeting : undefined;
+  const meeting = !invalidReaderPin && loadedMeeting?.id === fromMeeting && loadedMeeting?.runHandoff && loadedMeeting.report && meetingLoad?.hash ? loadedMeeting : undefined;
   const trial = meeting?.runHandoff === 'trial';
   const [granularity, setGranularity] = useState<Granularity>('medium');
   const [parallelism, setParallelism] = useState<Parallelism>('2');
   const [reviewRounds, setReviewRounds] = useState<ReviewRounds>('2');
   const [grants, setGrants] = useState<ModelGrants>({ implement: [], review: [] });
-  const [artifactGate, setArtifactGate] = useState(false);
+  const [artifactGate, setArtifactGate] = useState(true);
   const [applicationChoice, setApplicationChoice] = useState<boolean>();
   const [caseDrafts,setCaseDrafts]=useState<AcceptanceCaseDraft[]>([]);
   const nextCase=useRef(0);
@@ -230,11 +230,11 @@ export function NewRunPage() {
     if (!fromMeeting) return;
     const controller = new AbortController();
     void fetchMeeting(fromMeeting, controller.signal).then(async (room) => {
-      const hash=pinned ? await documentReportHash(room?.report) : undefined;
+      const hash=await documentReportHash(room?.report);
       if (controller.signal.aborted) return;
       setMeetingLoad({ id: fromMeeting, room, hash });
       setSubmitError(null);
-      if (room?.runHandoff && room.report) {
+      if (room?.runHandoff && room.report && hash && (!pinned || matchesReaderPin(params,room,hash))) {
         setText('');
         setWorkspaceRoot(room.workspaceRoot);
       }
@@ -371,10 +371,9 @@ export function NewRunPage() {
   }
 
   const finalSpec = mode === 'interview' && interview?.id === interviewId && interview.status === 'ready' ? interview.spec : undefined;
-  const intake = intakeTeam(meeting, finalSpec ? interview?.meetings : undefined);
   const directGoal = composeRunGoal(text, attachments);
   const specification = templateId ? templatePreview?.name : fromMeeting ? meeting?.report : mode === 'direct' ? directGoal : finalSpec;
-  const suggestedApp = !trial && suggestsApplication([text, specification].filter(Boolean).join('\n'));
+  const suggestedApp = sourceEnabledByDefault([text, specification].filter(Boolean).join('\n'));
   const requireApplication = runtime?.workspace === 'git' && (applicationChoice ?? suggestedApp);
   const grantError = !planner
     ? '请选择可用的 PM 编排器。'
@@ -525,8 +524,8 @@ export function NewRunPage() {
       templateRevision: templatePreview?.revision,
       sourceMeetingId: meeting?.id,
       sourceMeetingRevision: meeting?.revision,
-      sourceMeetingUpdatedAt: pinned ? meeting?.updatedAt : undefined,
-      sourceMeetingReportSha256: pinned ? meetingLoad?.hash : undefined,
+      sourceMeetingUpdatedAt: meeting?.updatedAt,
+      sourceMeetingReportSha256: meeting ? meetingLoad?.hash : undefined,
       sourceMeetingRound: meeting?.focused?.number,
       sourceMeetingTrial: trial || undefined,
       reviewPlan: true,
@@ -617,8 +616,8 @@ export function NewRunPage() {
                     role="region" aria-label="已带入的会议规格" tabIndex={0}>
                     <MarkdownText text={meeting.report} />
                   </div>
-                  <p className="text-xs text-muted">可补充本次实验的范围和验收要求。</p>
-                </> : <Notice tone="warning">暂时无法使用会议规格。请返回会议查看最新的完整计划书。</Notice>}
+                  <p className="text-xs text-muted">只带入会议规格；执行模型由右侧本次配置授权。可补充范围和验收要求。</p>
+                </> : <Notice tone="warning">暂时无法核验会议规格。请返回会议查看最新的完整计划书。</Notice>}
             </div>}
             <textarea
               value={text}
@@ -789,7 +788,6 @@ export function NewRunPage() {
         </div>
 
         <div className="space-y-3">
-          <MeetingTeam {...intake} />
           <Card className="min-w-0 p-4" data-pm-selection="">
             <header className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
@@ -819,20 +817,10 @@ export function NewRunPage() {
                 <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
               </summary>
               <div className="space-y-3 border-t border-line pt-3">
-                <label className="block space-y-1.5 text-xs font-medium text-muted">
-                  <span>PM 编排器</span>
-                  <RoundedSelect aria-label="编排器" value={plannerAgentId} disabled={!usableAgents.length || submitting}
-                    className="studio-control w-full text-xs text-ink"
-                    onChange={event => { choose('plan', event.target.value); setSubmitError(null); }}>
-                    {!planner && <option value="" disabled>{usableAgents.length ? '请重新选择编排器' : '暂无可用 Agent'}</option>}
-                    {usableAgents.map(agent => <option key={agent.id} value={agent.id}>
-                      {agent.label}{agent.availability !== 'ready' && '（已安装）'}
-                    </option>)}
-                  </RoundedSelect>
-                </label>
-                {planner && <AgentModelField agent={planner} label="编排器模型" value={plannerModel} disabled={submitting}
-                  onChange={model => { choose('plan', plannerAgentId, model); setSubmitError(null); }}
-                  reasoning={plannerEffort} useClientDepth workspaceRoot={trimmedWorkspaceRoot} />}
+                <RunPlannerFields agents={usableAgents} plannerId={plannerAgentId} model={plannerModel} reasoning={plannerEffort}
+                  workspaceRoot={trimmedWorkspaceRoot} disabled={submitting}
+                  onAgent={value=>{choose('plan',value);setSubmitError(null);}}
+                  onModel={model=>{choose('plan',plannerAgentId,model);setSubmitError(null);}}/>
               </div>
             </details>
             {preferenceError && <p role="status" className="mt-2 text-xs text-warning">{preferenceError}</p>}
@@ -926,19 +914,12 @@ export function NewRunPage() {
             <label className="mt-2 flex items-start gap-2 rounded-lg border border-line bg-surface px-3 py-2.5 text-xs text-ink">
               <input className="mt-0.5 size-3.5 accent-accent" type="checkbox" checked={requireApplication}
                 disabled={runtime?.workspace !== 'git'} onChange={(event) => setApplicationChoice(event.target.checked)} />
-              <span><strong className="font-medium">要求应用源码</strong>
-                {runtime?.runner === 'mock' && requireApplication && <span className="mt-1 block text-muted">回放模式仅生成固定彩排清单，不会按实际需求开发，请使用空目录。</span>}
-                {applicationChoice === undefined && requireApplication && <span className="ml-1 text-accent">按目标建议</span>}
-                <span className="mt-1 block leading-5 text-muted">{runtime?.workspace !== 'git' ? '需要 Git 工作区。' :
-                  '草案须声明入口，集成时核对实际源码。仅文档不放行，启动结果请到「运行与预览」查看。'}</span>
-              </span>
+              <strong className="font-medium" title={runtime?.workspace !== 'git' ? '需要 Git 工作区' : runtime?.runner==='mock'?'回放模式只生成演练文件，请使用空目录。':undefined}>要求应用源码</strong>
             </label>
             <label className="mt-2 flex items-start gap-2 rounded-lg border border-line bg-surface px-3 py-2.5 text-xs text-ink">
               <input className="mt-0.5 size-3.5 accent-accent" type="checkbox" checked={artifactGate || caseEnabled} disabled={caseEnabled}
                 onChange={(event) => setArtifactGate(event.target.checked)} />
-              <span><strong className="font-medium">检查实现节点的交付文件</strong>
-                <span className="mt-1 block leading-5 text-muted">放行前核对声明的文件已保存且非空，要求删除的文件已删除。缺少证据不放行；此项不验证业务逻辑。</span>
-              </span>
+              <strong className="font-medium">检查实现节点的交付文件</strong>
             </label>
             </details>
             <details className="new-run-disclosure" data-new-run-cases="">

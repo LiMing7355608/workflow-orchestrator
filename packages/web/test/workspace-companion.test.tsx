@@ -108,29 +108,28 @@ describe('workspace companion', () => {
     expect(guide(held)).toMatch(/data-guide-topic="verify"[^>]*aria-selected="true"/);
     expect(guide(running)).not.toContain('data-contextual=');
   });
-  it('uses the desktop mark and retains the current mood', () => {
-    expect(render('live', [])).toMatch(/<img[^>]*workflow-icon.svg[^>]*data-mood="waiting"/);
-    expect(render('offline')).toMatch(/<img[^>]*workflow-icon.svg[^>]*data-mood="offline"/);
+  it('distinguishes the listening face from an offline resting face', () => {
+    const alert = render('live', []).match(/<svg[^>]*data-mood="waiting".*?<\/svg>/)?.[0];
+    expect(alert).toContain('cx="10" cy="11.55"');
+    expect(alert).toContain('cx="18" cy="11.15"');
+    expect(alert).toMatch(/<circle class="lop-mouth" cx="14"/);
+    const offline = render('offline').match(/<svg[^>]*data-mood="offline".*?<\/svg>/)?.[0];
+    expect(offline).toContain('class="lop-mouth"');
+    expect(offline).not.toMatch(/<circle class="lop-mouth"/);
   });
   it('keeps every Lop face browless while retaining its eyes and mouth', () => {
     for (const state of ['idle', 'queued', 'running', 'parallel', 'reviewing', 'checking', 'waiting', 'pending', 'completed', 'retrying', 'interrupted', 'offline', 'failed', 'skipped'] as const) {
       const face = renderToStaticMarkup(<AgentMood state={state} companion />);
       const eyes = face.match(/<g class="agent-mood-eyes">.*?<\/g>(?:<\/g>)?/);
       expect(eyes, state).not.toBeNull();
+      expect(face, state).toContain('data-lop-outline="true" d="M14 2.6Q12.3.4 10.3 2.6Q6.1 1.6 5.8 6.4');
       // Outside the eye group, allow the outline, the mouth, and an explicit accent below eye level.
       const cheeks = face.match(/<g class="lop-cheeks".*?<\/g>/)?.[0] ?? '';
       if (cheeks) {
         expect(state).toBe('completed');
         expect(cheeks).toContain('14.4');
       }
-      // The new sculpted silhouette has one fixed lateral ear crease and one below-face coat shadow.
-      // Pin their actual geometry before excluding them, so adding a brow (even under these class
-      // names) still fails, and retain the exact remaining outline/mouth-only invariant.
-      const fold = face.match(/<path class="lop-ear-fold" d="([^"]+)"(?:\/>|><\/path>)/);
-      const shadow = face.match(/<path class="lop-undercoat" d="([^"]+)"(?:\/>|><\/path>)/);
-      expect(fold?.[1], state).toBe('M6 7Q5 10 5.5 13M22 7Q23 10 22.5 13');
-      expect(shadow?.[1], state).toBe('M7.4 17.78C10.45 20.23 16.57 21.27 20.82 17.98C19.44 20.01 17.46 20.88 14.04 20.88C11.08 20.88 8.58 19.77 7.4 17.78Z');
-      expect(face.replace(eyes![0], '').replace(cheeks, '').replace(fold![0], '').replace(shadow![0], '').match(/<(?:path|circle)\b/g), state).toHaveLength(2);
+      expect(face.replace(eyes![0], '').replace(cheeks, '').match(/<(?:path|circle)\b/g), state).toHaveLength(2);
       if (state === 'running' || state === 'failed') {
         expect(eyes![0]).toContain('class="lop-gaze"');
         expect(eyes![0].match(/<circle /g)).toHaveLength(2);

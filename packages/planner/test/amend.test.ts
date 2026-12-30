@@ -526,24 +526,19 @@ describe('改图校验失败重试复用工作区与会话', () => {
     expect(disk.released).toEqual(disk.prepared);
   });
 
-  it('续跑会话不一致时作废本轮并用全量提示重试', async () => {
+  it('续跑回执 ID 不符就停止，不发第三次或切换到新对话', async () => {
     const resumeAgent = cliAgent('resume-cli', true);
     const disk = diskWorkspace();
     const repaired = amended({ title: '续跑修复后的图' });
     const fake = amendFileRunner([invalidPlan, amended(), repaired],
       ['sess-a', 'sess-other', 'sess-b']);
-    const plan = await amendDag('做一个消息模块', currentDag, '审查那个节点换成 codex', [...catalog, resumeAgent], {
+    await expect(amendDag('做一个消息模块', currentDag, '审查那个节点换成 codex', [...catalog, resumeAgent], {
       runner: fake.runner,
       workspace: disk.workspace,
-    }, { agentId: resumeAgent.id, maxAttempts: 2 });
-
-    expect(plan.attempts).toBe(3);
-    expect(plan.dag.title).toBe('续跑修复后的图');
-    expect(fake.requests[2]!.sessionId).toBeUndefined();
-    expect(fake.requests[2]!.argv).not.toContain('--session');
-    expect(fake.requests[2]!.prompt).toContain('## 允许的改动');
-    expect(fake.requests[2]!.prompt).toContain('续跑未回到原会话');
-    expect(plan.issues.map((issue) => issue.kind)).toContain('session-mismatch');
+    }, { agentId: resumeAgent.id, maxAttempts: 2 })).rejects.toThrow('原 CLI 会话');
+    expect(fake.requests).toHaveLength(2);
+    expect(fake.requests[1]).toMatchObject({requireSameSession:true,sessionId:'sess-a'});
+    expect(disk.released).toEqual(disk.prepared);
   });
 
   it('新增实现通过修改未开始审批节点依赖接入交付链并通过校验', async () => {

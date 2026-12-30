@@ -92,6 +92,9 @@ it('retains all model cards and shows the current job even before opening its ta
   expect(html.match(/data-agent-port=/g)).toHaveLength(4);
   expect(html.match(/class="monitor-agent-disclosure" open=""/g)).toHaveLength(2);
   expect(html.match(/data-current-task=/g)).toHaveLength(2);
+  expect(html).toContain('data-task-context="active"');
+  expect(html).not.toMatch(/<b>(当前|最近|选中)<\/b>/);
+  expect(html).toContain('class="monitor-current-task-title"');
   expect(html).toContain('data-current-task="task:newest"');
   expect(html).toContain('data-current-task="task:parallel"');
   expect(html).not.toContain('data-current-task="task:older"');

@@ -466,3 +466,26 @@ it('uses the same per-run journal positions for PM messages, tools and host rece
   expect(new Set(conversation.map(c=>c.id)).size).toBe(4);
   expect(deriveEvents(run,[rows[2]!],undefined,undefined,false)[0]?.journalOrder).toBeUndefined();
 });
+
+
+it('retains the final integrated user receipt after restart, not a misleading pause', () => {
+  const commit='a'.repeat(40), revision='00000000-0000-4000-8000-000000000000';
+  const delivery={revision,storage:'project',files:[],fileCount:1,removed:[],archive:{algorithm:'sha256',digest:'b'.repeat(64),bytes:123,commit}} as const;
+  const run=buildRun([
+    node({id:'implementation',type:'implement',finishedAt:AT}),
+    node({id:'merge',type:'implement',action:'merge',dependsOn:['implementation'],finishedAt:AT,mergedBranch:'release',
+      delivery:{...delivery,files:[],removed:[]},mergeReceipt:{commit} as NodeFacts['mergeReceipt']})
+  ]);
+  run.pausedAt=LATER;
+  run.supervisor={...newSupervisorFacts(),awaitingConfirmation:true,
+    deliveries:[{version:1,graphVersion:1,at:AT,nodeIds:['implementation','merge'],outputs:[{nodeId:'merge',revision,commit}],approvalIds:[]}]};
+  expect(deriveRunStatus(run)).toBe('waiting_for_boss');
+  run.supervisor.deliveries[0]!.outputs[0]!.commit='c'.repeat(40);
+  expect(deriveRunStatus(run)).toBe('paused');
+  run.supervisor.deliveries[0]!.outputs[0]!.commit=commit;
+  delete run.nodes.implementation!.finishedAt;
+  expect(deriveRunStatus(run)).toBe('paused');
+  run.nodes.implementation!.finishedAt=AT;
+  run.supervisor.awaitingConfirmation=false;run.completedAt=LATER;
+  expect(deriveRunStatus(run)).toBe('completed');
+});

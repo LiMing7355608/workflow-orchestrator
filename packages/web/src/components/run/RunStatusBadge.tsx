@@ -1,4 +1,4 @@
-import type { RunStatus } from '../../types/workflow';
+import type { ConditionalDeliveryView,RunStatus } from '../../types/workflow';
 import { Badge, type BadgeTone } from '../ui/Badge';
 
 const statusMap: Record<RunStatus, { label: string; tone: BadgeTone }> = {
@@ -13,6 +13,7 @@ const statusMap: Record<RunStatus, { label: string; tone: BadgeTone }> = {
 
 interface RunStatusBadgeProps {
   status: RunStatus;
+  conditional?:ConditionalDeliveryView;
   recoveryHold?: boolean;
   awaitingFinal?: boolean;
   /**
@@ -31,11 +32,13 @@ interface RunStatusBadgeProps {
 
 export function RunStatusBadge({
   status,
+  conditional,
   hasGraph,
   recoveryHold,
   awaitingFinal,
   className,
 }: RunStatusBadgeProps) {
+  if(conditional)return <Badge tone={conditional.status==='conditional-completed'?'green':'amber'} dot className={className}>{conditional.status==='conditional-completed'?'条件交付完成':conditional.status==='awaiting-merge'?'待条件合并':'条件待审批'}</Badge>;
   if (recoveryHold) return <Badge tone="amber" dot className={className}>恢复待核验</Badge>;
   if (status === 'waiting_for_boss' && awaitingFinal) return <Badge tone="coral" dot className={className}>待确认完成</Badge>;
   const item = statusMap[status];

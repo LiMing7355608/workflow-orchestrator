@@ -48,7 +48,8 @@ export interface DeliveryTerminalStatus {
 
 export interface DeliveryPackagerStatus {
   supported: boolean;
-  strategy: 'project-script' | 'electron-wrapper' | 'unsupported';
+  strategy: 'project-script' | 'electron-wrapper' | 'verified-windows' | 'unsupported';
+  packageFingerprint?: string;
   strategyLabel: string;
   mode: LauncherMode;
   detectedScript?: string;
@@ -68,6 +69,8 @@ export interface DeliveryPackagerStatus {
 
 export interface DeliveryActionsSnapshot {
   runId: string;
+  generation?: number;
+  parentRunId?: string;
   revision: string;
   commit: string;
   title: string;
@@ -97,11 +100,12 @@ function isLogs(value: unknown): value is DeliveryLogLine[] {
   );
 }
 
-export function isDeliveryActions(value: unknown, runId: string): value is DeliveryActionsSnapshot {
+export function isDeliveryActions(value: unknown, runId: string, generation?: number): value is DeliveryActionsSnapshot {
   const data = value as DeliveryActionsSnapshot;
   return (
     Boolean(data) &&
     data.runId === runId &&
+    (generation === undefined || data.generation === generation) &&
     typeof data.revision === 'string' &&
     typeof data.directory === 'string' &&
     Boolean(data.scripts) &&
@@ -122,12 +126,12 @@ export function terminalPreviewUrl(terminal: DeliveryTerminalStatus, parentPort:
   return terminal.url;
 }
 
-async function parseSnapshot(response: Response, runId: string): Promise<DeliveryActionsSnapshot> {
+async function parseSnapshot(response: Response, runId: string, generation?: number): Promise<DeliveryActionsSnapshot> {
   const body = await response.json().catch(() => null);
   if (!response.ok) {
     throw new Error(typeof body?.message === 'string' && body.message ? body.message : '请求失败，请刷新后重试。');
   }
-  if (!isDeliveryActions(body, runId)) {
+  if (!isDeliveryActions(body, runId, generation)) {
     throw new Error('返回的交付运行信息格式无效。');
   }
   return body;
@@ -140,13 +144,13 @@ function actorHeaders() {
   };
 }
 
-export async function readDeliveryActions(runId: string, signal?: AbortSignal): Promise<DeliveryActionsSnapshot | null> {
+export async function readDeliveryActions(runId: string, signal?: AbortSignal, generation?: number): Promise<DeliveryActionsSnapshot | null> {
   const response = await fetch(endpoint(runId), {
     cache: 'no-store',
     signal: signal ?? AbortSignal.timeout(12_000),
   });
   if (response.status === 404) return null;
-  return parseSnapshot(response, runId);
+  return parseSnapshot(response, runId, generation);
 }
 
 export async function startTerminalPreview(runId: string, revision: string): Promise<DeliveryActionsSnapshot> {
@@ -169,11 +173,11 @@ export async function stopTerminalPreview(runId: string, sessionId: string): Pro
   return parseSnapshot(response, runId);
 }
 
-export async function startDesktopPackage(runId: string, revision: string): Promise<DeliveryActionsSnapshot> {
+export async function startDesktopPackage(runId: string, revision: string, packageFingerprint?: string): Promise<DeliveryActionsSnapshot> {
   const response = await fetch(endpoint(runId) + '/package', {
     method: 'POST',
     headers: actorHeaders(),
-    body: JSON.stringify({ revision }),
+    body: JSON.stringify({ revision, ...(packageFingerprint ? {packageFingerprint} : {}) }),
     signal: AbortSignal.timeout(25_000),
   });
   return parseSnapshot(response, runId);

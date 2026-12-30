@@ -1,9 +1,10 @@
+import { projectLineage } from './run-lineage.js';
 import { deliveryEvidenceFor, hasPublishedDelivery, type DeliveryEvidence, type NodeFacts, type RunFacts } from '@orchestrator/core';
 import type { RunStore } from './store.js';
 
 const LIMIT = 500;
 type Entry = {
-  runId: string; runTitle: string; nodeId: string; nodeTitle: string;
+  runId: string; runTitle: string; generation: number; parentRunId?: string; nodeId: string; nodeTitle: string;
   commit: string; revision: string; at: string; fileCount: number; removedCount: number; evidence: DeliveryEvidence;
 };
 
@@ -12,6 +13,7 @@ function published(run: RunFacts, node: NodeFacts, evidence: ReturnType<typeof d
   const { publishedCommit: commit, delivery, finishedAt } = node;
   return {
     runId: run.id, runTitle: typeof run.title === 'string' ? run.title : run.id,
+    generation:run.iteration?.generation??1,...(run.iteration?{parentRunId:run.iteration.parentRunId}:{}),
     nodeId: node.id, nodeTitle: typeof node.title === 'string' ? node.title : node.id,
     commit, revision: delivery.revision, at: new Date(finishedAt).toISOString(),
     fileCount: delivery.fileCount, removedCount: delivery.removed.length, evidence: evidence(node),
@@ -37,19 +39,20 @@ export function* publishedForRun(store: RunStore, run: RunFacts): Generator<Entr
     return node?.id === id ? [node] : [];
   });
   const evidence = deliveryEvidenceFor(run);
+  const edition = projectLineage(run,store.snapshot.runs);
   for (const node of nodes) {
     if (duplicate.has(node.id)) continue;
     const item = published(run, node, evidence);
-    if (item) yield item;
+    if (item) yield {...item, runTitle:edition.title || item.runTitle};
   }
 }
 
 /** One read of the live replay projection. No event history, filesystem, Git or agent access. */
-export function deliveryLibrary(store: RunStore, runner: 'mock' | 'real') {
+export function deliveryLibrary(store: RunStore, runner: 'mock' | 'real',historical:ReadonlyMap<string,RunFacts>=new Map()) {
   const items: Entry[] = [];
   let total = 0;
   for (const run of Object.values(store.snapshot.runs)) {
-    for (const item of publishedForRun(store, run)) {
+    for (const item of publishedForRun(store,historical.get(run.id)??run)) {
       total++;
       items.push(item);
       // Keep a bounded working set even for years of run history.

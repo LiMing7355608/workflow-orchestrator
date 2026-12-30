@@ -8,6 +8,7 @@ export function createPublicRunProjection() {
   const cache = new WeakMap<OrchestratorEvent, OrchestratorEvent | null>();
 
   function project(event: OrchestratorEvent): OrchestratorEvent | null {
+    if(event.type==='review.external'){const {body: _privateEvidence,...summary}=event;return summary;}
     if (event.type !== 'agent.output' && event.type !== 'node.controlled' && event.type !== 'attempt.instruction' && event.type !== 'supervisor.command' &&
         !(event.type === 'run.created' && (event.run.meetingTeam || event.run.supervisor || event.run.controlReceipts))) return event;
     const cached = cache.get(event);

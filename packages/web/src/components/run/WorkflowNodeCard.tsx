@@ -6,7 +6,7 @@ import { formatDuration } from '../../lib/format';
 import { displayNodeStatus, nodeStatusMeta, nodeTypeMeta } from '../../lib/workflow-meta';
 import type { WorkflowNode } from '../../types/workflow';
 import { nodeModel, modelSummary } from '../../lib/node-model';
-import { modelLabel } from '../agents/AgentModelField';
+import { ModelMark, ModelDisplay } from '../agents/ModelIdentity';
 import { ReasoningStrength } from '../agents/ReasoningBadge';
 import type { ModelGrants } from '../../types/agent';
 import { AgentChip } from '../agents/AgentChip';
@@ -17,6 +17,17 @@ export const NODE_HEIGHT = 124;
 export const EXPANDED_HEIGHT = 258;
 export const COMPACT_WIDTH = 234;
 export const COMPACT_HEIGHT = 90;
+export const PORT_SIZE = 6;
+/** Fixed physical ports sit on the non-animated frame. Supply React Flow the
+ * same local bounds before first paint and on each controlled drag update;
+ * otherwise adopting a new userNode discards both DOM-measured handles. */
+export function workflowPorts(width:number,height:number): NonNullable<WorkflowFlowNode['handles']> {
+  const half=PORT_SIZE/2, x=width/2-half;
+  return [
+    {type:'target',position:Position.Top,x,y:-half,width:PORT_SIZE,height:PORT_SIZE},
+    {type:'source',position:Position.Bottom,x,y:height-half,width:PORT_SIZE,height:PORT_SIZE},
+  ];
+}
 
 export interface WorkflowNodeData extends Record<string, unknown> {
   node: WorkflowNode;
@@ -45,14 +56,14 @@ export const WorkflowNodeCard = memo(function WorkflowNodeCard({ data, selected 
     <div data-state={state} data-selected={Boolean(selected)} data-expanded={expanded} data-compact={compact} data-node-type={node.type} className={cn('workflow-node relative rounded-xl border bg-surface shadow-sm transition-colors',
       selected ? 'border-accent ring-2 ring-accent/20' : 'border-line hover:border-line-strong',
       state === 'running' && !selected && 'border-accent/55',
-    )} style={{ width, height, '--step-tint': typeMeta.color } as CSSProperties}>
+    )} style={{ width, height, '--step-tint': typeMeta.color, '--workflow-port': PORT_SIZE+'px' } as CSSProperties}>
       <Handle type="target" position={Position.Top} className="!size-1.5 !border-0" />
       <div className="workflow-card-body flex h-full min-w-0 overflow-hidden flex-col gap-1 px-3 py-2">
         <div className="workflow-step-heading flex shrink-0 items-center gap-1.5">
           <span className="workflow-step-glyph" aria-hidden="true"><Icon className="size-3.5" /></span>
           <span className="workflow-step-kind text-[10px] font-semibold text-muted">{typeMeta.label}</span>
           <span className={cn('workflow-step-status ml-auto inline-flex shrink-0 items-center gap-1 text-[10px]', statusMeta.text)}>
-            <span className={cn('size-1.5 rounded-full motion-reduce:animate-none', statusMeta.dot)} />{statusMeta.label}
+            <span className={cn('size-1.5 rounded-full motion-reduce:animate-none', statusMeta.dot)} />{node.ownerReviewLabel??statusMeta.label}
           </span>
           <button type="button" onClick={(event) => { event.stopPropagation(); onToggle(node.id); }}
             aria-expanded={expanded} aria-label={expanded ? '收起 ' + node.title : '展开 ' + node.title}
@@ -69,8 +80,9 @@ export const WorkflowNodeCard = memo(function WorkflowNodeCard({ data, selected 
         </div>}
         {summary && <div className="flex min-w-0 shrink-0 items-center gap-1 rounded bg-accent-soft px-1.5 text-[11px] leading-5 text-accent"
           title={[node.agent, node.modelSlot, identity.model, summary].filter(Boolean).join(' · ')}>
+          {identity.model && <ModelMark className="workflow-node-model-mark" raw={identity.model}/>}
           {node.modelSlot && <b className="shrink-0">{node.modelSlot}</b>}
-          <span className="truncate font-medium">{identity.model ? modelLabel(identity.model) : '模型未记录'}</span>
+          <span className="truncate font-medium"><ModelDisplay raw={identity.model}/></span>
           <span className="ml-auto inline-flex max-w-[52%] shrink-0 items-center gap-1">
             <ReasoningStrength level={identity.reasoning?.level} />
             <span className="truncate">思考 {identity.reasoning?.label ?? '未记录'}</span>

@@ -49,7 +49,7 @@ export type NodeStatus =
    * 仍然给 ready/pending，因为节点必须还能被重新调度。这一份声明承载的是
    * 展示态：由 `displayNodeStatus` 在读取时算出来，见 lib/workflow-meta.ts。
    */
-  | 'interrupted';
+  | 'interrupted' | 'conditional_waived' | 'deferred' | 'deferred_approved';
 
 export type ArtifactScalar = string | number | boolean | null;
 export type ArtifactGate = 'nonempty-files-v1';
@@ -66,7 +66,9 @@ export interface ArtifactVerification {
     field?: string; expected?: ArtifactScalar; actual?: ArtifactScalar; scenario?:string; blocking?:boolean }>;
 }
 
+export interface ConditionalDeliveryView {branchId:string;scope:'local-trial-only';formalStatus:'not-accepted';formalRunStatus:string;status:'conditional-completed'|'awaiting-merge'|'awaiting-approval';sourceGraph:number;activeGraph:number;packageFile:string;packageBytes:number;packageSha256:string;sourceCommit:string;reviewNodeId:string;latestReview:{attempt:number;callId:string;verdict:'changes_requested';at:string};reviewVerdict:'CHANGES_REQUESTED';assessment:'PASS_FOR_LOCAL_TRIAL';acceptedAt?:string;mergedAt?:string;caveats:string[];disposition:'waived-for-local-trial-only';packageUrl:string;completedCount:number;totalCount:number;}
 export interface WorkflowRunSummary {
+  conditionalDelivery?:ConditionalDeliveryView;
   recoveryIssue?:
     | { shard: string; line: number; kind: 'truncated-tail' | 'invalid-record' | 'foreign-run' }
     | { kind: 'inconsistent-completion'; eventNumber: number };
@@ -75,6 +77,11 @@ export interface WorkflowRunSummary {
   artifactExpectation?: ArtifactExpectation;
   acceptanceCases?: AcceptanceCase[];
   id: string;
+  /** Recorded product generation; separate from the spec and delivery revision. */
+  generation?: number;
+  parentRunId?: string;
+  parentRunTitle?: string;
+  iteration?: { parentRunId: string; baseCommit: string; generation: number };
   title: string;
   /** 目标摘要：只取首段，用于表格与卡片 */
   summary: string;
@@ -144,6 +151,11 @@ export interface MeetingTeamRole {
 }
 
 export interface WorkflowNode {
+  conditionalDisposition?:'reused'|'waived'|'deferred'|'accepted'|'merged';
+  conditionalDeferredApprovedAt?:string;
+  conditionalNote?:string;
+  originalTitle?:string;
+  ownerReviewLabel?:string;
   canEditTask?:boolean;
   lastControl?:{actor:'user'|'pm';at:string;kind:string;reason:string;status?:string};
   position?: { x:number; y:number };
@@ -154,9 +166,14 @@ export interface WorkflowNode {
   gateBlock?:string;
   meetingRoleId?: string;
   modelSlot?: string;
-  executionModel?: { model?: string; reasoning?: import('./operations').ReasoningReceipt };
+  executionModel?: { model?: string; reportedModel?:string;requestedModel?:string;reasoning?: import('./operations').ReasoningReceipt };
   dispatch?: NodeDispatch;
   reviewVerdict?: string;
+  /** Host-accepted, version-bound external review. Never a provider call or token receipt. */
+  externalReview?: {
+    executor: string; assignedModel?: string; verdict: 'approved' | 'changes_requested';
+    reviewHead: string; receiptId: string; at: string; reportSha256: string;
+  };
   verification?: ArtifactVerification;
   deliveryEvidence?: 'passed' | 'failed' | 'stale' | 'unverified';
   handoff?: NodeHandoff;
@@ -269,7 +286,32 @@ export interface DispatchPreview {
   >;
 }
 
+export type ReviewReceiptInfo={
+  at:string;historical?:boolean;approvalId?:string;callId?:string;agentId?:string;bound?:boolean;reportedModel?:string;requestedModel?:string;
+  issues:{nodeId:string;reason:string;files:string[];requiredChanges:string[];confirmedTarget:boolean}[];
+  scopeNotes:{nodeId:string;graphVersion:number;at:string}[];appliedTargets:string[];
+  pm?:{requestId:string;phase:'requested'|'decided'|'unavailable';action?:'accept'|'rework'|'recheck'|'human';reason:string;quality?:string;cost?:string;
+    hostReason?:string;agentId?:string;model?:string;targets:string[];items:{index:number;disposition:string;basis:string}[]};
+};
+
+export interface FlowEntry {
+  id:string; journalOrder:number; at:string; type:string; label:string; nodeId?:string; title?:string; actor?:string;
+  level:'neutral'|'live'|'good'|'attention'|'error';detail?:string;notice?:true;
+}
+export interface OwnerReviewView {
+ originalVerdict?:string;
+ trial?:{gateId:string;mergeId:string;projection:string;stage:'pending'|'accepted'|'merged';package?:{bytes:number;fileCount:number;digest:string}};
+ decisionToken?:string;
+ token:string;approvalId:string;graphVersion:number;reviewCallId:string;requestId:string;pmCallId?:string;
+ reviewer?:string;pm?:string;reason:string;quality?:string;cost?:string;issues:{nodeId:string;reason:string;basis?:string}[];
+ roots:string[];reset:string[];revalidate:string[];canRerun:boolean;canWaive:boolean;hardBlock?:string;rerunBlock?:string;outcome?:'rerun'|'waive';
+}
 export interface WorkflowRunDetail extends WorkflowRunSummary {
+  formalHistory?:Pick<WorkflowRunDetail,'status'|'progress'|'updatedAt'|'nodes'|'graphVersion'|'pendingApprovals'|'dispatchQueue'|'nodeTokens'|'supervisorAwaitingConfirmation'>;
+  ownerReviewChoices?:Record<string,OwnerReviewView>;
+  flowMonitor?: {entries:FlowEntry[];legacy:Array<{id:string;at:string;text:string;sources:string[]}>};
+  /** Explicitly dismissed failures in this run's current fleet only; the audit is untouched. */
+  monitorHiddenCallIds?: string[];
   graphVersion?:number;
   nodeTokens?:Record<string,string>;
   supervisorEnabled?: boolean;
@@ -279,8 +321,8 @@ export interface WorkflowRunDetail extends WorkflowRunSummary {
   sourceMeetingId?: string;
   sourceMeetingIds?: string[];
   dispatchQueue?: DispatchPreview;
+  reviewReceipts?: Record<string,ReviewReceiptInfo>;
   pendingApprovals?: {id:string;nodeId:string;reworkOnly?:boolean;requestedAt:string;verifiedInputs?:{nodeId:string;commit:string}[];handedOffTo?:string}[];
-  iteration?: { parentRunId: string; baseCommit: string; generation: number };
   coordinator?: { agentId: string; agentLabel: string; agentLogo?: string; model?: string };
   nodes: WorkflowNode[];
   edges: WorkflowEdge[];

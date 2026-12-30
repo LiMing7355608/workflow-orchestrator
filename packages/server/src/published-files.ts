@@ -1,8 +1,10 @@
+import { conditionalTrialLocked } from './trial-reception.js';
 import { isWorkspaceFilePath } from '@orchestrator/core';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { publishedForRun } from './delivery-library.js';
 import { checkedText, checkPublishedRef, fileKind, imageType, publishedBlobs, readPublishedBlob, SnapshotChanged, SnapshotError } from './published-snapshot.js';
+import { verifiedConditionalPreview } from './conditional-preview.js';
 import type { RunStore } from './store.js';
 
 const pin = z.object({
@@ -37,6 +39,19 @@ export function publishedSelection(store: RunStore, id: string, nodeId: string, 
   return { root, entry, files, removed, fingerprint: JSON.stringify([root, entry, files, removed]) };
 }
 
+export async function readablePublishedSelection(store:RunStore,id:string,nodeId:string,commit:string,revision:string){
+  const live=publishedSelection(store,id,nodeId,commit,revision);
+  // A normal receipt-bound read must retain the original two mount checks.
+  // Only an explicit conditional branch permits an alternate historical pin.
+  if(live&&!await conditionalTrialLocked(live.root,id))return live;
+  const history=await verifiedConditionalPreview(store,id);if(!history?.sourceRun||!history.view.branch?.reusedNodes.some(n=>n.id===nodeId&&n.commit===commit))return;
+  const run=history.sourceRun,root=store.projectWorkspace(id),node=run.nodes[nodeId],delivery=node?.delivery;
+  const entry=[...publishedForRun(store,run)].find(n=>n.nodeId===nodeId);
+  if(!root||!entry||!delivery||entry.commit!==commit||entry.revision!==revision)return;
+  const paths=[...delivery.files.map(f=>f.path),...delivery.removed];if(paths.length>pathLimit||!paths.every(isWorkspaceFilePath)||new Set(paths.map(p=>p.normalize('NFC').toLowerCase())).size!==paths.length)return;
+  const files=delivery.files.map(({path,bytes})=>({path,bytes})),removed=[...delivery.removed];
+  return {root,entry,files,removed,conditionalGraphVersion:history.view.branch!.sourceGraph,fingerprint:JSON.stringify([root,entry,files,removed,history.view.token])};
+}
 export function registerPublishedFiles(app: FastifyInstance, store: RunStore, runner: 'mock' | 'real') {
   for (const read of [false, true]) {
     const url = '/api/runs/:id/nodes/:nodeId/published-files' + (read ? '/content' : '');
@@ -47,8 +62,8 @@ export function registerPublishedFiles(app: FastifyInstance, store: RunStore, ru
       if (!parsed.success) return reply.code(400).send({ message: '缺少有效的交付版本或文件路径。' });
       const { expectedCommit: commit, expectedRevision: revision } = parsed.data;
       const { id: runId, nodeId } = request.params;
-      const current = () => publishedSelection(store, runId, nodeId, commit, revision);
-      const selection = current();
+      const current = () => readablePublishedSelection(store, runId, nodeId, commit, revision);
+      const selection = await current();
       if (!selection) return reply.code(409).send({ message: changed });
       const { root, entry, files, removed } = selection;
       const path = 'path' in parsed.data ? parsed.data.path : undefined;
@@ -74,7 +89,7 @@ export function registerPublishedFiles(app: FastifyInstance, store: RunStore, ru
           result = { ...entry, files: listing, removed, previewable, runner };
         }
         await checkPublishedRef(root, runId, nodeId, commit);
-        if (current()?.fingerprint !== selection.fingerprint) return reply.code(409).send({ message: changed });
+        if ((await current())?.fingerprint !== selection.fingerprint) return reply.code(409).send({ message: changed });
         return reply.send(result);
       } catch (error) {
         if (error instanceof SnapshotChanged) return reply.code(409).send({ message: changed });

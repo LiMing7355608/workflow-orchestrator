@@ -1,5 +1,5 @@
 import { taskRole } from '../../lib/meeting-team';
-import { modelSummary, nodeModel, type ModelIdentity } from '../../lib/node-model';
+import { nodeModel, type ModelIdentity } from '../../lib/node-model';
 import { findAgent } from '../../data/agents';
 import { displayNodeStatus, nodeStatusMeta, nodeTypeMeta } from '../../lib/workflow-meta';
 import type { AgentInterval, ModelPoolView, PlanDraftView } from '../../types/operations';
@@ -11,6 +11,10 @@ export const monitorStatus: Record<MonitorState, string> = {
   running: '运行中', completed: '已完成', failed: '失败',
   pending: '待执行', waiting: '等待中', interrupted: '已停止',
 };
+/** Presentation only. A dependency wait is not a model queue or a running task. */
+export function monitorWaitKind(state:MonitorState,label?:string){
+  return state==='waiting'?(label==='等待依赖'?'dependency':'queue'):undefined;
+}
 
 /** Only task execution carries node timing and scheduler wait receipts. */
 const isExecutionCall = (call: AgentInterval) => call.role === 'implement' || call.role === 'review';
@@ -39,7 +43,7 @@ export function monitorCalls(runId: string, intervals: AgentInterval[], waiting:
     const node = byNode.get(call.nodeId);
     if (!node || node.agentId !== call.agentId || node.type !== call.role) return false;
     const status = displayNodeStatus(node);
-    if (status === 'completed' || status === 'failed' || status === 'interrupted') return false;
+    if (status === 'completed' || status==='conditional_waived'||status==='deferred'||status==='deferred_approved'||status === 'failed' || status === 'interrupted') return false;
     return !node.startedAt || Date.parse(call.startedAt) >= Date.parse(node.startedAt);
   }) : intervals;
   const tickets = new Map(waiting.filter(t => t.runId === runId).map(t => [JSON.stringify([t.nodeId, t.agentId]), t]));
@@ -110,8 +114,20 @@ export function memberKey(agentId: string, { model, reasoning, roleId, lane }: W
   return model || reasoning ? JSON.stringify([agentId, model, reasoning?.level ?? reasoning?.mode]) : agentId;
 }
 
+/** A monitoring receipt is an identity, not a selection label: keep the provider
+ * when different endpoints report the same model name. Never change the value sent to a CLI. */
+export function monitorModel(raw?: string) {
+  if (!raw?.startsWith('[')) return raw;
+  try {
+    const parts: unknown = JSON.parse(raw);
+    if (Array.isArray(parts) && parts.length && parts.every(id => typeof id === 'string')) return parts.join(' / ');
+  } catch { /* Literal model IDs may also start with a bracket. */ }
+  return raw;
+}
+
 export function memberLabel(agent: MonitorAgent) {
-  return [agent.roleLabel, agent.label, modelSummary(agent)].filter(Boolean).join(' · ');
+  const identity = [monitorModel(agent.model) || '模型未记录', agent.reasoning ? '思考 ' + agent.reasoning.label : undefined];
+  return [agent.roleLabel, agent.label, ...identity].filter(Boolean).join(' · ');
 }
 
 export interface MonitorAgent extends WorkerIdentity {
@@ -126,6 +142,8 @@ export interface MonitorAgent extends WorkerIdentity {
   currentTask?: MonitorTask;
   state: MonitorState;
   stageLabel?: string;
+  /** Fleet-only completed coordination stage; individual calls are unchanged. */
+  completedCoordination?: true;
 }
 
 const priority: Record<MonitorState, number> = {
@@ -173,8 +191,14 @@ export function buildTasks(run: WorkflowRunDetail, draft?: PlanDraftView | null,
     const queueLabel = (reason ?? live?.queue?.reason) === 'total' ? '等待全局名额' : '等待模型名额';
     const wait = status === 'ready' ? waits.get(node.id) : undefined;
     const state: MonitorState = queued || status === 'waiting_approval' || blocked || node.waitingOnWrite || wait
-      ? 'waiting' : status === 'ready' || status === 'retry' ? 'pending' : status;
+      ? 'waiting' : status === 'ready' || status === 'retry' ? 'pending' : status==='conditional_waived'||status==='deferred'||status==='deferred_approved'?'completed':status;
     const assigned = nodeModel(node, run.modelGrants);
+    // A takeover is a distinct actor, not an extra invocation of the assigned model.
+    // The host records the original assignment in the version-bound review receipt.
+    if (node.externalReview?.assignedModel && assigned.model !== node.externalReview.assignedModel) {
+      assigned.model = node.externalReview.assignedModel;
+      assigned.reasoning = undefined;
+    }
     const identity = live && state === 'running' ? {
       model: live.model ?? assigned.model,
       reasoning: live.reasoning ?? (!live.model || live.model === assigned.model ? assigned.reasoning : undefined),
@@ -235,10 +259,45 @@ export function buildAgents(tasks: MonitorTask[], calls: AgentInterval[]): Monit
       id, agentId, label: orderedCalls[0]?.agentLabel ?? currentTask?.agentLabel ?? profile?.label ?? agentId,
       logo: orderedCalls[0]?.agentLogo ?? profile?.logo, brand: brandOf(agentId),
       ...identity, reasoning: currentCall?.reasoning ?? identity.reasoning, tasks, calls: orderedCalls, currentCall, currentTask,
-      state, stageLabel: dispatching ? '调度中' : !active && queued ? callLabel(queued) : undefined,
+      state, stageLabel: currentTask?.node?.conditionalDisposition==='waived'?'有条件放行':dispatching ? '调度中' : !active && queued ? callLabel(queued) : undefined,
     };
   }).sort((a, b) => (a.agentId ?? a.id).localeCompare(b.agentId ?? b.id) ||
     (a.model ?? '').localeCompare(b.model ?? '') || order(a) - order(b) || priority[a.state] - priority[b.state]);
+}
+
+/** One durable audit, two views. Hiding a resolved fleet alert must not rewrite a
+ * provider receipt, the timeline, usage, or another run. An assigned worker (or
+ * one with other outstanding calls) is never removed with its dismissed alert. */
+export function monitorAgentViews(tasks: MonitorTask[], calls: AgentInterval[],
+  run: Pick<WorkflowRunDetail, 'id' | 'monitorHiddenCallIds'> &
+    Partial<Pick<WorkflowRunDetail, 'nodes' | 'stage' | 'status' | 'supervisorAwaitingConfirmation'>>) {
+  const history = buildAgents(tasks, calls);
+  let fleet = history;
+  if (run.monitorHiddenCallIds?.length) {
+    const ids = new Set(run.monitorHiddenCallIds);
+    const hidden = new Set(calls.filter(c => c.runId === run.id && c.status === 'failed' && !c.skipped && ids.has(c.id)));
+    if (hidden.size) {
+      const dismissed = new Set(history.filter(agent => !agent.tasks.length && agent.calls[0] && hidden.has(agent.calls[0]) &&
+        !agent.calls.some(c => !hidden.has(c) && (c.status === 'failed' || c.status === 'running'))).map(agent => agent.id));
+      fleet = buildAgents(tasks, calls.filter(c => !hidden.has(c))).filter(agent => !dismissed.has(agent.id));
+    }
+  }
+  // The fleet shows the current graph, not the last historical request. A
+  // failed amendment of the PM does not invalidate a later verified graph.
+  // Only settle a real former coordinator who made a successful contribution,
+  // after every current node is complete and the host accepted delivery or is
+  // waiting for final sign-off. No positive inference from percentages alone.
+  const settled = run.stage === 'execute' && (run.status === 'completed' || run.supervisorAwaitingConfirmation === true) &&
+    !!run.nodes?.length && run.nodes.every(n => n.status === 'completed') &&
+    tasks.length === run.nodes.length && tasks.every(t => t.state === 'completed') &&
+    !calls.some(c => c.runId !== run.id || c.status === 'running');
+  if (!settled) return { history, fleet };
+  const coordination = new Set<AgentInterval['role']>(['plan', 'amend', 'check', 'spec']);
+  fleet = fleet.map(agent => !agent.tasks.length && agent.state === 'failed' &&
+    agent.calls.every(c => coordination.has(c.role)) &&
+    agent.calls.some(c => !c.skipped && c.status === 'completed')
+    ? { ...agent, state: 'completed', completedCoordination: true } : agent);
+  return { history, fleet };
 }
 
 export function summarizeMonitorFlow(run: WorkflowRunDetail) {

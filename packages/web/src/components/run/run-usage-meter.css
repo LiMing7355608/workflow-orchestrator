@@ -1,0 +1,55 @@
+/* Compact, evidence-based usage badge. The arc measures receipt coverage,
+   never a nonexistent model-context or quota denominator. */
+.run-usage.run-usage-meter {display:inline-flex;align-items:center;flex:none;min-width:0;font-variant-numeric:tabular-nums;}
+.run-usage-meter-trigger {
+  --dial-ink:#416b9f; --dial-track:#dce5ef; --dial-label:#52667c;
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:23px;max-width:100%;
+  padding:1px 5px 1px 3px;border:1px solid #dce5ef;border-radius:7px;background:#f6f9fc;color:#29445e;
+  white-space:nowrap;font:500 11px/1.3 system-ui,sans-serif;cursor:pointer;font-variant-numeric:tabular-nums;
+}
+.run-usage-meter[data-usage-state=partial] .run-usage-meter-trigger {--dial-ink:#9b6b27;--dial-label:#805718;}
+.run-usage-meter[data-usage-state=complete] .run-usage-meter-trigger {--dial-ink:#347e69;}
+.run-usage-meter:is([data-usage-state=empty],[data-usage-state=loading],[data-usage-state=unavailable],[data-usage-state=unreported],[data-usage-state=unknown]) .run-usage-meter-trigger{--dial-ink:#75879b;}
+.run-usage-meter-trigger:hover,.run-usage-meter-trigger[aria-expanded=true] {border-color:#adc3dc;background:#eef4fb;}
+.run-usage-meter-trigger:focus-visible {outline:2px solid #426fa5;outline-offset:1px;}
+.run-usage-dial {display:block;flex:none;width:24px;height:20px;}
+.run-usage-dial path {stroke-width:2.5;stroke-linecap:round;}
+.usage-dial-track {stroke:var(--dial-track);}
+.usage-dial-fill {stroke:var(--dial-ink);}
+.usage-dial-center {fill:var(--dial-ink);}
+.run-usage-amount {font-weight:700;font-size:12px;color:#253d55;line-height:1;}
+.run-usage-unit {color:#586d84;font-size:10px;}
+.run-usage-coverage-label {color:var(--dial-label);font-size:10px;font-weight:600;margin-inline-start:1px;}
+.run-usage-popover {
+  position:fixed;z-index:1200;border:1px solid #d6e0ed;border-radius:10px;background:#fff;color:#334862;
+  max-height:calc(100dvh - 16px);overflow:auto;box-shadow:0 8px 25px #233e6126;padding:12px;
+  font:500 12px/1.45 system-ui,sans-serif;box-sizing:border-box;
+}
+.run-usage-popover header {display:flex;align-items:center;justify-content:space-between;gap:8px;color:#203a56;font-size:13px;margin-bottom:10px;}
+.run-usage-popover header button {display:grid;place-items:center;border:0;border-radius:6px;width:24px;height:24px;background:#edf3f9;color:#35526e;}
+.run-usage-popover header button:focus-visible {outline:2px solid #426fa5;}
+.run-usage-popover dl{display:grid;gap:7px;margin:0;}
+.run-usage-popover dl>div{display:flex;align-items:baseline;justify-content:space-between;gap:10px;}
+.run-usage-popover dt{color:#596b80;min-width:0;}
+.run-usage-popover dd{margin:0;text-align:right;font-weight:700;color:#203a56;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+.run-usage-popover p{border-top:1px solid #e3eaf2;margin:10px 0 0;padding-top:8px;color:#586a7d;font-size:11px;}
+@container run-header (max-width:24rem) {
+  .run-usage-meter-trigger {gap:3px;padding-inline:2px 4px;}
+  .run-usage-dial {width:20px;}
+}
+@media (forced-colors:active) {
+  .run-usage-meter-trigger,.run-usage-popover{color:CanvasText;background:Canvas;border-color:CanvasText;}
+  .run-usage-meter-trigger :is(strong,span),.run-usage-popover :is(dt,dd,p){color:CanvasText;}
+  .usage-dial-track{stroke:GrayText;}.usage-dial-fill{stroke:Highlight;}.usage-dial-center{fill:CanvasText;}
+}
+
+.run-usage-ledger {position:fixed;inset:0;margin:auto;width:min(54rem,calc(100vw - 2rem));max-height:82dvh;padding:0;overflow:auto;border:1px solid var(--color-line,#d9e2ed);border-radius:1rem;background:var(--color-surface,#fff);color:var(--color-ink,#20324a);box-shadow:0 18px 64px #20324a24;}
+.run-usage-ledger::backdrop {background:#20324a40;}
+.run-usage-ledger>div {padding:clamp(.75rem,2vw,1.4rem);}
+.run-usage-ledger header {display:flex;align-items:center;justify-content:space-between;margin-bottom:.8rem;}
+.run-usage-ledger h2 {font-size:1rem;font-weight:650;}
+.run-usage-ledger header button {display:grid;place-items:center;width:2rem;height:2rem;border-radius:50%;background:var(--color-subtle,#edf2f7);}
+
+.run-usage-ledger-totals {display:flex;flex-wrap:wrap;gap:.5rem 1.4rem;padding:.6rem .8rem;margin:0 0 1rem;border-radius:.5rem;background:var(--color-subtle,#eff3f8);}
+.run-usage-ledger-totals dt {font-size:.68rem;color:var(--color-muted,#52667c);}
+.run-usage-ledger-totals dd {font-size:.83rem;font-weight:630;font-variant-numeric:tabular-nums;}

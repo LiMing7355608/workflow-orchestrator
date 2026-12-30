@@ -32,7 +32,10 @@ export function inboxEntries(runs:WorkflowRunSummary[],details:Record<string,Wor
    const link=base+'&node='+encodeURIComponent(n.id);
    if (n.status === 'waiting_approval' && (r.status === 'waiting_for_boss' ||
      (r.status === 'running' && r.pendingApprovalNodeIds?.includes(n.id)))) {
-     entries.push({id:'approval:'+r.id+':'+n.id,kind:'approval',title:n.title,evidence:r.title+' · 需要人工批准或退回。',href:link,at:r.updatedAt});
+     const request=d?.pendingApprovals?.find(a=>a.nodeId===n.id&&a.reworkOnly),receipt=d?.reviewReceipts?.[n.id];
+     const owner=d?.ownerReviewChoices?.[n.id];
+     const count=receipt?.approvalId===request?.id&&receipt?new Set(receipt.issues.filter(i=>i.confirmedTarget).map(i=>i.nodeId)).size:0;
+     entries.push({id:'approval:'+r.id+':'+n.id,kind:'approval',title:n.title,evidence:r.title+(owner?(owner.outcome==='waive'?' · 已跳过重跑，待条件验收':' · 编排器已回执，等待你决定是否重跑'):request?' · 查看返工回执'+(count?'（'+count+' 个建议节点）':''):' · 需要人工批准或退回。'),href:link,at:request?.requestedAt??r.updatedAt});
    }
    if(n.status!=='failed'||!n.verification)continue;
    const state=artifactEvidenceState(n,r.artifactGate,r.artifactExpectation);

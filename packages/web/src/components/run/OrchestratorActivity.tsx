@@ -70,7 +70,8 @@ export function resolveOrchestratorActivity(
 ): OrchestratorActivityView | null {
   if (run.status === 'paused' || run.status === 'completed') return null;
   const planning = run.nodes.length === 0 && run.status === 'draft';
-  const last = run.conversation.at(-1);
+  let last=run.conversation.at(-1);
+  for(let i=run.conversation.length-2;last?.id.startsWith('notice-flow-')&&i>=0;i--)last=run.conversation[i];
   const awaitingReply = last?.role === 'user' && last.id !== 'conv-goal';
   if (!pending && !planning && !awaitingReply) return null;
   return activityViewForEvent(latestActivityEvent(run.events));

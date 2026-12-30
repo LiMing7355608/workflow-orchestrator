@@ -136,3 +136,21 @@ it('keeps the same round companion outline through every expression', () => {
   expect(new Set(paths).size).toBe(1);
   expect(poses[4]).toContain('<circle cx="10" cy="12.2"');
 });
+
+
+it('renders one face on the real sidebar entry without the outlined circles that read as a second mouth', () => {
+  const base = { monitor: true, onOpen: () => {} };
+  const silhouette = (svg: string) => svg.match(/data-lop-outline="true" d="([^"]+)"/)?.[1];
+  const original = silhouette(renderToStaticMarkup(<AgentMood state="idle" companion />));
+  expect(original).toBeTruthy();
+  for (const status of ['running','waiting_for_boss','completed','failed','paused','draft'] as const) {
+    const html = render('live', true, { ...base, run: { ...run, status } });
+    const face = html.match(/<svg[^>]*data-lop-face="dock"[^>]*>.*?<\/svg>/)?.[0] ?? '';
+    expect(silhouette(face), status).toBe(original);
+    expect(face).toContain('aria-hidden="true"');
+    expect(face).not.toMatch(/lop-paws|lop-cheeks|<ellipse/);
+    expect(face.match(/class="lop-mouth(?: lop-smile)?"/g)).toHaveLength(1);
+    expect(face.match(/class="agent-mood-eyes"/g)).toHaveLength(1);
+    if (status !== 'waiting_for_boss') expect(face).toMatch(/class="lop-mouth(?: lop-smile)?"[^>]*fill="none"/);
+  }
+});

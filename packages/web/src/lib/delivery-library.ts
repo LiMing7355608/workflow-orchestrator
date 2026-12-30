@@ -5,6 +5,8 @@ export type DeliveryEvidence = 'passed' | 'failed' | 'stale' | 'unverified';
 export interface DeliveryItem {
   runId: string;
   runTitle: string;
+  generation?: number;
+  parentRunId?: string;
   nodeId: string;
   nodeTitle: string;
   commit: string;

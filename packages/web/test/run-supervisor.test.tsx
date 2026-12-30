@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SupervisorControls } from '../src/components/run/SupervisorDesk';
+import { StaticRouter } from 'react-router-dom';
+import { deliveryConfirmationBlock, SupervisorControls } from '../src/components/run/SupervisorDesk';
 import { ReceiptLog } from '../src/components/run/SupervisorAudit';
 import { canEditTask, instructionLabel, intentKey, sendInstruction, sendSupervisor, type SupervisorState } from '../src/lib/run-supervisor';
 import type { WorkflowNode, WorkflowRunDetail } from '../src/types/workflow';
@@ -11,7 +12,7 @@ const run:WorkflowRunDetail={id:'run-x',title:'监督验收',goal:'生成样例'
   updatedAt:'2026-12-21T00:00:00Z',nodeCount:1,specVersion:'1',edges:[],events:[],conversation:[],nodeConversations:{},
   nodes:[node],supervisorEnabled:true,modelGrants:{implement:[{agentId:'opencode',model:'test-model'}],review:[]}};
 const state:SupervisorState={enabled:true,graphVersion:3,holds:[{nodeId:node.id,reason:'等待用户澄清'}],awaitingConfirmation:false,deliveries:[]};
-const final:SupervisorState={...state,deliveryVersion:'2',awaitingConfirmation:true,deliveries:[
+const final:SupervisorState={...state,holds:[],deliveryVersion:'2',awaitingConfirmation:true,deliveries:[
   {version:'1',graphVersion:1,at:run.updatedAt},{version:'2',graphVersion:3,at:run.updatedAt}]};
 const render=(r=run,s=state,stale=false)=>renderToStaticMarkup(<SupervisorControls run={r} state={s} stale={stale} onChanged={()=>{}}/>);
 afterEach(()=>vi.unstubAllGlobals());
@@ -28,13 +29,20 @@ describe('supervised run UI',()=>{
     expect(render(run,state,true)).toContain('上次读取');
   });
   it('shows retained releases and gates the exact currently presented delivery',()=>{
-    const html=render({...run,status:'waiting_for_boss'},final);
-    expect(html).toContain('待你确认当前交付版本');
-    expect(html).toContain('确认交付 v2 并结束本轮');
+    const ready={...run,status:'waiting_for_boss' as const,nodes:[{...node,status:'completed' as const}]};
+    const html=render(ready,final);
+    expect(html).toContain('待确认');
+    expect(html).toContain('确认交付 v2 · 结束本轮');
+    expect(html).not.toContain('aria-label="监督操作"');
+    expect(html).not.toContain('没有由监督操作暂缓的节点');
+    expect(html.match(/<h3>交付 v2<\/h3>/g)).toHaveLength(1);
+    expect(html).toContain('历史交付');
+    expect(html).not.toMatch(/<details[^>]*open=""/);
     expect(html).toContain('交付 v1');
     expect(html).not.toContain('保留当前版本，追加新任务');
-    expect(render({...run,status:'completed'},{...final,awaitingConfirmation:false})).not.toContain('并结束本轮');
-    expect(render({...run,status:'paused'},final)).toMatch(/<button[^>]+disabled[^>]*>确认交付 v2 并结束本轮/);
+    expect(render({...ready,status:'completed'},{...final,awaitingConfirmation:false})).not.toContain('结束本轮');
+    expect(render({...ready,status:'paused'},final)).toMatch(/<button[^>]+disabled[^>]*>确认交付 v2 · 结束本轮/);
+    expect(render({...ready,status:'paused'},final)).toContain('请先恢复运行');
   });
   it('uses only grants from this run and reports the real operation actor',()=>{
     expect(render()).not.toContain('提交这批改图');
@@ -65,4 +73,41 @@ describe('supervised run UI',()=>{
     await expect(sendSupervisor('r','key',3,{kind:'release',nodeIds:['verify'],reason:'已核实'})).rejects.toThrow('版本失效');
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+});
+
+it('blocks a stale, version-mismatched, unfinished or unverified delivery rather than sending a command',()=>{
+  const ready={...run,status:'waiting_for_boss' as const,graphVersion:3,nodes:[{...node,status:'completed' as const}]};
+  const base={graph:3,delivery:'2'};
+  expect(deliveryConfirmationBlock(ready,final,base,false)).toBeUndefined();
+  expect(deliveryConfirmationBlock(ready,final,base,true)).toContain('上次读取');
+  expect(deliveryConfirmationBlock(ready,final,{...base,graph:2},false)).toContain('版本已变更');
+  expect(deliveryConfirmationBlock({...ready,graphVersion:4},final,base,false)).toContain('版本已变更');
+  expect(deliveryConfirmationBlock(ready,{...final,deliveries:[]},base,false)).toContain('无可核验');
+  expect(deliveryConfirmationBlock(ready,{...final,holds:[{nodeId:node.id,reason:'待核对'}]},base,false)).toContain('仍有');
+  expect(deliveryConfirmationBlock({...ready,nodes:[node]},final,base,false)).toContain('未完成');
+  expect(deliveryConfirmationBlock({...ready,status:'paused'},final,base,false)).toContain('恢复');
+  expect(deliveryConfirmationBlock({...ready,recoveryIssue:{kind:'inconsistent-completion',eventNumber:3}},final,base,false)).toContain('待恢复');
+  const stale=render(ready,final,true);
+  expect(stale).toMatch(/<button[^>]+disabled[^>]*>确认交付 v2 · 结束本轮/);
+  expect(stale).toContain('重新读取');
+});
+it('offers a legitimate next-round entry only after both durable signoff views agree and a baseline exists',()=>{
+  const confirmed=renderToStaticMarkup(<StaticRouter location="/runs/run-x">
+    <SupervisorControls run={{...run,status:'completed',nodes:[{...node,type:'route',action:'merge',status:'completed',
+      finishedAt:run.updatedAt,integrationCommit:'a'.repeat(40)}]}} state={{...final,awaitingConfirmation:false}}
+      onChanged={()=>{}}/>
+  </StaticRouter>);
+  expect(confirmed).toContain('基于本版迭代');
+  expect(confirmed).toContain('已确认');
+  expect(confirmed).not.toContain('确认交付 v2 · 结束本轮');
+  expect(render({...run,status:'completed'},final)).not.toContain('基于本版迭代');
+  expect(render({...run,status:'completed'},{...final,awaitingConfirmation:false})).not.toContain('基于本版迭代');
+});
+it('keeps all returned history receipts accessible, but collapsed by default in the ready-state modal',()=>{
+  const receipts=Array.from({length:27},(_,i)=>({kind:'hold',actor:'user',requestId:String(i),graphVersion:i+1,reason:'历史回执'+i}));
+  const html=render({...run,status:'waiting_for_boss',nodes:[{...node,status:'completed'}]},{...final,receipts});
+  expect(html).toContain('27 条');
+  expect(html).toContain('历史回执0');
+  expect(html).toContain('历史回执26');
+  expect(html).not.toMatch(/<details[^>]*open=""/);
 });

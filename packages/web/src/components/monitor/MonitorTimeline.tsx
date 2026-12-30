@@ -1,3 +1,4 @@
+import './monitor-timeline-ledger.css';
 import { RoundedSelect } from '../ui/RoundedSelect';
 import { Clock3, GanttChart, List, MoveRight, Minus, Plus } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -6,7 +7,7 @@ import { useMonitorClock } from '../../lib/monitor-clock';
 import { formatClock, formatDuration } from '../../lib/format';
 import type { AgentInterval } from '../../types/operations';
 import type { WorkflowNode } from '../../types/workflow';
-import { modelLabel } from '../agents/AgentModelField';
+import { modelPresentation, modelConnection } from '../../lib/model-presentation';
 import { MonitorStatus } from './MonitorStatus';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { brandOf, memberLabel, callLabel, callState, monitorStatus, type MonitorAgent, type MonitorState } from './monitor-data';
@@ -19,7 +20,7 @@ interface Span {
   end: number;
   current?: boolean;
   unknownEnd?: boolean;
-  detail?: string;
+  detail?: string; label?: string;
   model?: string;
   call?: AgentInterval;
   nodeId?: string;
@@ -28,15 +29,18 @@ interface Span {
 type Plotted = Span & ReturnType<typeof timelinePlacement>;
 
 const steps = [2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 43200, 86400, 172800, 604800];
-const spanLabel = (span: Span) => span.call ? callLabel(span.call) :
-  span.state === 'waiting' ? (span.current ? '等待审批' : '审批等待已结束') : monitorStatus[span.state];
+const spanLabel = (span: Span) => span.label ?? (span.call ? callLabel(span.call) :
+  span.state === 'waiting' ? (span.current ? '等待审批' : '审批等待已结束') : monitorStatus[span.state]);
 
 // Pack the actual 24px hit boxes, not just the painted intervals. A short
 // call keeps its true position inside the target, even at either boundary.
 export function timelinePlacement(from: number, to: number, trackWidth: number, instant: boolean) {
   const unit = 100 / Math.max(1, trackWidth);
-  const ink = Math.min(100, instant ? 8 * unit : Math.max(5 * unit, to - from));
-  const origin = Math.max(0, Math.min(100 - ink, instant ? from - ink / 2 : from));
+  // Only the transparent pointer target is expanded. The ink follows the real
+  // interval; a true zero-duration event is represented by an instant glyph.
+  const boundedFrom = Math.max(0, Math.min(100, from));
+  const ink = instant ? Math.min(100, 8 * unit) : Math.max(0, Math.min(100, to) - boundedFrom);
+  const origin = Math.max(0, Math.min(100 - ink, instant ? boundedFrom - ink / 2 : boundedFrom));
   const width = Math.min(100, Math.max(24 * unit, ink));
   const left = Math.max(0, Math.min(100 - width, origin - (width - ink) / 2));
   return { left, width, inkPixels: ink / unit, inkLeft: (origin - left) * 100 / width, inkWidth: ink * 100 / width };
@@ -73,25 +77,43 @@ function pack(plotted: Plotted[]) {
 
 const axisTime = { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false } as const;
 const dateTicks = new Intl.DateTimeFormat('zh-CN', axisTime);
+const minuteTicks = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
 const tooltipTime = new Intl.DateTimeFormat('zh-CN', { ...axisTime, second: '2-digit' }).format;
 
-function timelineLanes(agents: MonitorAgent[], nodes: WorkflowNode[], now: number) {
+// Two lines on the rail. Full receipt values are available to keyboard, pointer
+// and touch users; provider qualifiers are never treated as the CLI identity.
+export function timelineLaneIdentity(agent: MonitorAgent) {
+  const meeting = agent.id === 'host' || agent.id.startsWith('role:');
+  const role = meeting ? agent.label : agent.roleLabel;
+  const cli = (agent.currentCall ?? agent.calls[0])?.agentLabel || (meeting ? undefined : agent.label);
+  const model = agent.model ? modelPresentation(agent.model).name : undefined;
+  const thinking = agent.reasoning?.label;
+  const primary = (meeting ? role : model) || role || cli || agent.label;
+  const secondary = meeting ? (model || cli) : (cli !== primary ? cli : role);
+  const details = [role && '角色：' + role, cli && '客户端：' + cli,
+    agent.model && '模型 ID：' + agent.model, (agent.model || thinking) && '思考：' + (thinking || '未记录')]
+    .filter((s): s is string => Boolean(s));
+  return { primary, secondary, thinking, details };
+}
+
+function timelineLanes(agents: MonitorAgent[], nodes: WorkflowNode[], now: number, uncertainCallIds?:ReadonlySet<string>) {
   const lanes = agents.map((agent) => ({
-    id: agent.id, label: [agent.roleLabel, agent.label].filter(Boolean).join(' · '), name: memberLabel(agent), model: agent.model, reasoning: agent.reasoning, brand: agent.brand, state: agent.state,
-    spans: agent.calls.map<Span>((call) => ({
+    identity: timelineLaneIdentity(agent), id: agent.id, label: [agent.roleLabel, agent.label].filter(Boolean).join(' · '), name: memberLabel(agent), model: agent.model, reasoning: agent.reasoning, brand: agent.brand, state: agent.state,
+    spans: agent.calls.map<Span>((call) => { const uncertain=uncertainCallIds?.has(call.id); return {
       id: call.id, title: call.title,
-      state: callState(call),
-      current: !call.skipped && call.status === 'running', call,
+      state: uncertain ? 'waiting' : callState(call), label: uncertain ? '状态待同步' : undefined,
+      current: !uncertain&&!call.skipped && call.status === 'running', call,
       start: Date.parse(call.status === 'running' && call.queue && !call.skipped ? call.queue.queuedAt : call.startedAt),
-      end: call.finishedAt ? Date.parse(call.finishedAt) : !call.skipped && call.status === 'running' ? now : Date.parse(call.startedAt),
-      unknownEnd: !call.finishedAt && (call.skipped || call.status !== 'running'),
+      end: call.finishedAt ? Date.parse(call.finishedAt) : uncertain?Date.parse(call.observedAt??call.startedAt):!call.skipped && call.status === 'running' ? now : Date.parse(call.startedAt),
+      unknownEnd: !call.finishedAt && (uncertain||call.skipped || call.status !== 'running'),
       model: call.model, detail: call.status === 'failed' ? call.error ?? call.progress : undefined,
-    })),
+    };}),
   }));
   const byTask = new Map(agents.flatMap((agent, i) => agent.tasks.map(task => [task.id, lanes[i]] as const)));
   const approvals = nodes.filter((node) => node.type === 'approval' && node.startedAt && (node.finishedAt || node.status === 'waiting_approval'));
   if (approvals.length > 0) {
     lanes.push({
+      identity: { primary: '人工审批', secondary: '人工节点', thinking: undefined, details: ['成员：人工审批'] },
       id: 'approval', label: '人工审批', name: '人工审批', reasoning: undefined, model: undefined, brand: brandOf('approval'),
       state: approvals.some((node) => node.status === 'waiting_approval') ? 'waiting' : 'completed',
       spans: approvals.map((node) => ({
@@ -117,9 +139,9 @@ function timelineLanes(agents: MonitorAgent[], nodes: WorkflowNode[], now: numbe
 
 export { useMonitorClock } from '../../lib/monitor-clock';
 
-export function MonitorTimeline({ agents, nodes = [], now: fixedNow, live = false, clockRunning = live, availability = 'ready', picked, focusAgent, onFocusAgent, onCall, onNode }: {
+export function MonitorTimeline({ agents, nodes = [], now: fixedNow, live = false, clockRunning = live, availability = 'ready', picked, focusAgent, onFocusAgent, onCall, onNode, uncertainCallIds, directDetails = false }: {
   agents: MonitorAgent[]; nodes?: WorkflowNode[]; now?: number; live?: boolean; clockRunning?: boolean; availability?: 'loading' | 'ready' | 'unavailable'; picked?: string;
-  focusAgent?: string; onFocusAgent?: (id?: string) => void;
+  focusAgent?: string; onFocusAgent?: (id?: string) => void; uncertainCallIds?:ReadonlySet<string>; directDetails?:boolean;
   onCall: (call: AgentInterval) => void; onNode?: (id: string) => void;
 }) {
   const clock = useMonitorClock(fixedNow === undefined && clockRunning);
@@ -133,7 +155,9 @@ export function MonitorTimeline({ agents, nodes = [], now: fixedNow, live = fals
   const axis = useRef<HTMLDivElement>(null);
   const [trackWidth, setTrackWidth] = useState(640);
   const tooltipId = useId();
-  const allLanes = timelineLanes(agents, nodes, now);
+  const identityId = useId();
+  const [identityLane, setIdentityLane] = useState<string>();
+  const allLanes = timelineLanes(agents, nodes, now, uncertainCallIds);
   const members = focusAgent ? allLanes.filter(lane => lane.id === focusAgent) : allLanes;
   const valid = members.flatMap(lane => lane.spans).filter(span => Number.isFinite(span.start) && Number.isFinite(span.end));
   // Live filters share wall time. Replay and full history fit the selected member’s actual activity.
@@ -146,6 +170,7 @@ export function MonitorTimeline({ agents, nodes = [], now: fixedNow, live = fals
     ...lane,
     spans: lane.spans.filter(span => Number.isFinite(span.start) && Number.isFinite(span.end) && span.end >= visibleStart && (!followNow || span.start <= last)),
   }));
+  const shownIdentity = view === 'chart' && lanes.find(lane => lane.id === identityLane);
   const [localSelection, selectSpan] = useState<string>();
   const selection = lanes.flatMap(lane => lane.spans.map(span => ({ span, lane })))
     .find(({ span }) => span.id === (localSelection ?? picked));
@@ -163,15 +188,18 @@ export function MonitorTimeline({ agents, nodes = [], now: fixedNow, live = fals
   const queuedCount = spans.filter((span) => span.current && span.state === 'waiting' && span.call?.queue).length;
   const returnedCount = spans.filter((span) => span.call && span.state === 'completed').length;
   const blockedCount = agents.filter(agent => !focusAgent || focusAgent === agent.id).reduce((sum, agent) => sum + agent.tasks.filter((task) => task.state === 'waiting' && task.statusLabel === '等待依赖').length, 0);
+  const activeLanes = lanes.filter(lane => lane.spans.some(s => s.current && s.state === 'running'));
+  const activeNames = activeLanes.map(lane => lane.name).join('、');
+  const activeSuffix = activeLanes.length === 1 ? ' · ' + activeLanes[0]!.identity.primary : '';
   const current = spans.some((span) => span.current);
   const step = (steps.find((value) => value * 1000 >= (last - visibleStart) / 6) ??
     Math.ceil((last - visibleStart) / 518_400_000) * 86_400) * 1000;
   const start = Math.floor(visibleStart / step) * step;
-  const end = Math.ceil((last + step / 8) / step) * step;
+  const end = Math.max(start + step, Math.ceil(last / step) * step);
   const scale = (at: number) => (at - start) / (end - start) * 100;
   const ticks = Array.from({ length: Math.round((end - start) / step) + 1 }, (_, index) => start + index * step);
 
-  const dated = end - start >= 86_400_000;
+  const dated = end - start >= 86_400_000 || new Date(start).toDateString() !== new Date(end).toDateString();
   const labels = timelineTickLabels(ticks.length, trackWidth, dated);
 
   // Only materialize/sort the event list when the user chooses it; the chart keeps its original render path.
@@ -186,8 +214,10 @@ export function MonitorTimeline({ agents, nodes = [], now: fixedNow, live = fals
   }
 
   function openSpan(span: Span) {
+    setIdentityLane(undefined);
     setHover(undefined);
     selectSpan(span.id);
+    if (directDetails) openDetail(span);
   }
 
   function inspect(span: Span, element: HTMLButtonElement) {
@@ -198,12 +228,12 @@ export function MonitorTimeline({ agents, nodes = [], now: fixedNow, live = fals
   }
 
   const hovered = hover && spans.find(span => span.id === hover.span.id);
-  return <section className="monitor-surface monitor-timeline" aria-label="多 Agent 时间轴">
+  return <section className="monitor-surface monitor-timeline monitor-ledger" aria-label="多 Agent 时间轴">
     <header className="monitor-timeline-heading">
       <h3><Clock3 aria-hidden="true" />多 Agent 时间轴</h3>
       {(valid.length > 0 || (onFocusAgent && allLanes.length > 0)) && <div className="monitor-timeline-actions">
         {onFocusAgent && allLanes.length > 0 && <RoundedSelect aria-label="筛选时间轴成员" value={focusAgent ?? ''}
-          onChange={(e) => { selectSpan(undefined); setHover(undefined); setLimit(12); onFocusAgent(e.target.value || undefined); }}>
+          onChange={(e) => { selectSpan(undefined); setIdentityLane(undefined); setHover(undefined); setLimit(12); onFocusAgent(e.target.value || undefined); }}>
           <option value="">全部成员</option>{allLanes.map(lane => <option key={lane.id} value={lane.id}>{lane.name}</option>)}
         </RoundedSelect>}
         <div className="monitor-view-switch" role="group" aria-label="时间轴视图">
@@ -231,7 +261,7 @@ export function MonitorTimeline({ agents, nodes = [], now: fixedNow, live = fals
     </header>
     <div className="monitor-timeline-summary" aria-label="调用与依赖概览">
       {availability !== 'ready' ? <span role="status">{availability === 'loading' ? '正在读取调用记录…' : '调用记录暂不可用'}</span> : <>
-      <span data-tone={runningCount ? 'active' : 'quiet'}><i />{runningCount ? runningCount + ' 个调用进行中 · ' + lanes.filter(lane => lane.spans.some(s => s.current && s.state === 'running')).map(lane => lane.name).join('、') : '暂无进行中的调用'}</span>
+      <span data-tone={runningCount ? 'active' : 'quiet'} title={activeNames || undefined}><i /><b className="monitor-active-copy">{runningCount ? runningCount + ' 个调用进行中' + activeSuffix : '暂无进行中的调用'}</b></span>
       {queuedCount > 0 && <span data-tone="blocked"><i />{queuedCount} 个调用排队</span>}
       <span data-tone="returned"><i />{returnedCount} 个调用已返回</span></>}
       {blockedCount > 0 && <span data-tone="blocked"><i />{blockedCount} 个节点等待依赖</span>}
@@ -251,11 +281,11 @@ export function MonitorTimeline({ agents, nodes = [], now: fixedNow, live = fals
       onScroll={() => setHover(undefined)}>
       <div className="monitor-chart" style={{ width: (zoom * 100) + '%' }}>
         <div className="monitor-chart-row monitor-time-scale">
-          <span className="monitor-lane-caption">成员 · 时间</span>
+          <span className="monitor-lane-caption">成员 / 时间</span>
           <div className="monitor-track" ref={axis}>
             {ticks.map((tick, index) => labels.has(index) && <time title={tooltipTime(tick)} key={tick} dateTime={new Date(tick).toISOString()}
               data-edge={index === 0 ? 'start' : index === ticks.length - 1 ? 'end' : 'none'} style={{ left: scale(tick) + '%' }}>
-              {dated ? dateTicks.format(tick) : formatClock(new Date(tick).toISOString())}
+              {dated ? dateTicks.format(tick) : step >= 60_000 ? minuteTicks.format(tick) : formatClock(new Date(tick).toISOString())}
             </time>)}
           </div>
         </div>
@@ -265,23 +295,27 @@ export function MonitorTimeline({ agents, nodes = [], now: fixedNow, live = fals
             return { ...span, ...timelinePlacement(left, scale(span.end), trackWidth, span.end === span.start) };
           });
           return <div className="monitor-chart-row" key={lane.id} data-brand={lane.brand}>
-            <div className="monitor-lane-label">
-              <strong title={lane.label}><i />{lane.label}</strong>
-              <span title={lane.model ?? monitorStatus[lane.state]}>{lane.model ? modelLabel(lane.model) : monitorStatus[lane.state]}</span>
-              {(lane.reasoning || lane.model) && <span>思考 {lane.reasoning?.label ?? '未记录'}</span>}
-            </div>
+            <button type="button" className="monitor-lane-label" title={lane.identity.details.join(' · ')}
+              aria-label={lane.identity.primary + '，查看成员详情：' + lane.identity.details.join('，')}
+              aria-expanded={identityLane === lane.id} aria-controls={identityLane === lane.id ? identityId : undefined}
+              onClick={() => { setHover(undefined); setIdentityLane(previous => previous === lane.id ? undefined : lane.id); }}>
+              <strong><i aria-hidden="true" />{lane.identity.primary}</strong>
+              <small>{lane.identity.secondary && <span>{lane.identity.secondary}</span>}
+                {(lane.identity.thinking || lane.model) && <span className="monitor-lane-thinking">思考 {lane.identity.thinking || '未记录'}</span>}
+              </small>
+            </button>
             <div className="monitor-track monitor-track-body">
               {ticks.map((tick) => <i className="monitor-tick-line" key={tick} style={{ left: scale(tick) + '%' }} />)}
               {current && <i className="monitor-now-line" title="当前时间" style={{ left: scale(now) + '%' }} />}
               {!plotted.length && <p className="monitor-no-span">此范围暂无调用</p>}
               {pack(plotted).map((track, index) => <div className="monitor-track-row" key={index}>
                 {track.map((span) => <button type="button" key={span.id} className="monitor-span" data-state={span.state}
-                  data-instant={span.end === span.start} aria-pressed={span.id === selection?.span.id}
+                  data-instant={span.end === span.start} data-hairline={span.end !== span.start && span.inkPixels < 1} aria-pressed={span.id === selection?.span.id}
                   aria-label={lane.name + ' · ' + span.title + ' · ' + spanLabel(span) + ' · ' + spanDuration(span)}
                   aria-describedby={hover?.span.id === span.id ? tooltipId : undefined}
                   style={{ left: span.left + '%', width: span.width + '%' }}
                   onPointerEnter={(event) => inspect(span, event.currentTarget)} onPointerLeave={() => setHover(undefined)}
-                  onFocus={() => { setHover(undefined); selectSpan(span.id); }} onBlur={() => setHover(undefined)}
+                  onFocus={() => { setIdentityLane(undefined); setHover(undefined); selectSpan(span.id); }} onBlur={() => setHover(undefined)}
                   onKeyDown={(event) => { if (event.key === 'Escape') setHover(undefined); }}
                   onClick={() => openSpan(span)}>
                   <span className="monitor-span-mark" aria-hidden="true" style={{ left: span.inkLeft + '%', width: span.inkWidth + '%' }}>
@@ -294,7 +328,11 @@ export function MonitorTimeline({ agents, nodes = [], now: fixedNow, live = fals
         })}
       </div>
     </div>}
-    {selection && <div className="monitor-span-selection" aria-label="所选时间记录">
+    {shownIdentity && <div className="monitor-lane-inspector" id={identityId} role="region" aria-label="成员详情">
+      <strong>{shownIdentity.identity.primary}</strong>
+      {shownIdentity.identity.details.map(value => <span key={value}>{value}</span>)}
+    </div>}
+    {!directDetails && selection && !shownIdentity && <div className="monitor-span-selection" aria-label="所选时间记录">
       <div><small>所选记录 · {selection.lane.name}</small><strong>{selection.span.title}</strong></div>
       <dl><div><dt>开始</dt><dd>{tooltipTime(selection.span.start)}</dd></div>
         <div><dt>{selection.span.current ? '截至当前' : '结束'}</dt><dd>{selection.span.unknownEnd ? '未记录' : tooltipTime(selection.span.end)}</dd></div>
@@ -306,7 +344,7 @@ export function MonitorTimeline({ agents, nodes = [], now: fixedNow, live = fals
       style={{ left: hover.x, top: hover.y }}>
       <strong>{hovered.title}</strong>
       <span>{spanLabel(hovered)} · {spanDuration(hovered)}
-        {hovered.model && ' · ' + modelLabel(hovered.model)}</span>
+        {hovered.model && ' · ' + modelConnection(hovered.model, modelPresentation(hovered.model).name)}</span>
       <ReasoningBadge value={hovered.call?.reasoning} />
       <span>开始 {tooltipTime(hovered.start)}</span>
       {!hovered.current && <span>结束 {hovered.unknownEnd ? '未记录' : tooltipTime(hovered.end)}</span>}

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { retryableFailedNode } from '@orchestrator/core';
+import { partialDeliveryFailure, retryableFailedNode, pausedFinalDeliveryReady } from '@orchestrator/core';
+import {missingDelivery} from './partial-evidence.js';
 import { nodeControlVersion, nodeControlReceipt, previewNodeControl, validateNodeControl, type NodeControlCommand, type ControlReceipt, supervisedAcceptanceCaseOwners, isRunSettled, supervisorNodeLocked, supervisorReceipt, type AgentProfile, type DagAmendment,
   type OrchestratorEvent, type RunFacts, type SupervisorReceipt,
   deriveNodeStatus, activeNodes, writeScopeConflict, isHeld, supervisorPhaseBlock } from '@orchestrator/core';
@@ -254,6 +255,7 @@ export function supervisorCommands(deps:Deps) {
     try{
       const run=Object.hasOwn(deps.store.snapshot.runs,id)?deps.store.snapshot.runs[id]:undefined;
       if(!run)reject('run_not_found','没有这次运行。',404);
+      if(Object.values(run.nodes).some(n=>n.ownerReviewGate))reject('review_owner_choice_required','审查须由项目负责人决定，未安排返工。');
       const s=run.supervisor;
       if(!s && (actor!=='user'||['extend','rescue','confirm'].includes(c.kind)))reject('disabled','此运行没有开启主 Agent。');
       const revision=nodeControlVersion(run);
@@ -261,7 +263,11 @@ export function supervisorCommands(deps:Deps) {
       if(old){if(old.fingerprint!==fingerprint)reject('request_id_conflict','请求编号已用于不同命令。');return old;}
       const checkProposal=()=>{if(proposalStillCurrent && !proposalStillCurrent())reject('stale_proposal','反馈或提案已更新，请核对最新提案。');};
       checkProposal();
-      if(deps.store.recoveryIssue(id)||run.pausedAt||deps.paused(id)||run.completedAt||!run.frozenAt)reject('run_not_mutable','运行已暂停、结束，或尚未开工。');
+      const pausedReceipt=Boolean(run.pausedAt&&c.kind==='confirm'&&actor==='user'&&
+        pausedFinalDeliveryReady(run,deps.store.snapshot.approvals)&&deps.checkDelivery);
+      if(deps.store.recoveryIssue(id)||(run.pausedAt&&!pausedReceipt)||deps.paused(id)||run.completedAt||!run.frozenAt)
+        reject('run_not_mutable','运行已暂停、结束，或交付记录不再满足签收条件。');
+      if(pausedReceipt&&run.nodeOrder.some(n=>deps.busy(id,n)))reject('delivery_changed','仍有运行中的节点，不能签收。');
       if(revision!==expectedGraphVersion)reject('graph_version_conflict','图版本已变化；请刷新后再提交。');
       if((s?.receipts.length??0)+(run.controlReceipts?.length??0)>=5000)reject('receipt_limit','本轮命令记录已达上限。');
       if((c.kind==='confirm'||c.kind==='extend') && actor!=='user')reject('user_only','此操作只允许用户确认。',403);
@@ -332,8 +338,10 @@ export function supervisorCommands(deps:Deps) {
         if(!Object.hasOwn(run.nodes,c.nodeId))reject('unknown_node','节点不存在。',404);
         if(s!.rescueUsed[c.nodeId])reject('rescue_exhausted','自动补救额度已用尽，需要用户决定。');
         const target=run.nodes[c.nodeId]!;
-        if(!['implement','review'].includes(target.type) || target.recovery || target.publication || target.delivery || target.publishedCommit || target.mergeReceipt || target.artifactBytes || target.artifactFiles?.length)
+        if(!['implement','review'].includes(target.type) || (target.recovery && !partialDeliveryFailure(run,c.nodeId)) || target.publication || target.delivery || target.publishedCommit || target.mergeReceipt || target.artifactBytes || target.artifactFiles?.length)
           reject('rescue_blocked','此任务已有待处理产物或需人工决定。');
+        if(actor==='pm' && missingDelivery(target) && ((c.agentId && c.agentId!==target.agentId) || (c.modelSlot && c.modelSlot!==target.modelSlot)))
+          reject('rescue_assignment_changed','原交付已有恢复文件，自动补件不能更换 Agent 或模型席位。');
         if(c.instructions || c.agentId || c.modelSlot){
           if(c.modelSlot && !run.modelGrants)reject('invalid_assignment','未授权该模型席位。',422);
           const graph=dagFromFacts(run),n=graph.nodes.find(n=>n.id===c.nodeId)!;
@@ -380,7 +388,7 @@ export function supervisorCommands(deps:Deps) {
       if(observed && nodeIds.some(n=>nodeToken(observed,n)!==nodeToken(run,n)))
         reject('node_attempt_changed','任务执行已变化，旧提案未应用。');
       checkProposal();
-      if(deps.store.snapshot.runs[id]!==run||deps.paused(id))reject('run_changed','运行状态已变化，请重试。');
+      if(deps.store.snapshot.runs[id]!==run||deps.paused(id)||pausedReceipt&&run.nodeOrder.some(n=>deps.busy(id,n)))reject('run_changed','运行状态已变化，请重试。');
       if (retryNodeIds?.length && deps.checkWorkspace) {
         const workspaceProblem=await deps.checkWorkspace(run,retryNodeIds,
           'reason' in c ? c.reason : undefined);

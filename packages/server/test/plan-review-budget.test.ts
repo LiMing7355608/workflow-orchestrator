@@ -54,7 +54,8 @@ it('keeps a valid compact graph context and the original saved draft intact', as
     },
   };
   const result = await verifyPlan({ ...base, runner });
-  expect(request).toMatchObject({ timeoutMs: 180_000, progressGraceMs: 60_000 });
+  expect(request).toMatchObject({ timeoutMs: 900_000, progressDeadline: { firstResponseMs: 480_000, inactivityMs: 180_000 } });
+  expect(request?.progressGraceMs).toBeUndefined();
   const snapshot = JSON.parse(request!.stdin!.split('\n').at(-1)!);
   expect(snapshot.goal).toContain('开头标记');
   expect(snapshot.goal).toContain('最后验收');
@@ -67,19 +68,21 @@ it('keeps a valid compact graph context and the original saved draft intact', as
   expect(result).toMatchObject({ status: 'checked', summary: expect.stringContaining('节录') });
 });
 
-it.each(['overall', 'inactivity'] as const)(
+it.each(['overall', 'first-response', 'inactivity', 'provider'] as const)(
   'reports a timed-out review as unavailable and continues to require human confirmation (%s)',
   async timeoutSource => {
     const onEvents = vi.fn();
+    const kind = timeoutSource === 'provider' ? 'http' as const : 'timeout' as const;
     const run = vi.fn(async () => ({
       ok: false, exitCode: null, timedOut: true, output: '', error: 'timeout',
-      diagnostic: { kind: 'timeout' as const, timeoutSource, limitMs: 180000 },
+      diagnostic: { kind, timeoutSource, limitMs: 180000 },
     }));
     const result = await verifyPlan({ ...base, runner: { run }, onEvents });
     expect(run).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({
-      status: 'unavailable', summary: expect.stringContaining(timeoutSource === 'overall' ? '调用总时限' : '等待公开进展超时'),
-      diagnostic: { kind: 'timeout', timeoutSource, limitMs: 180_000 },
+      status: 'unavailable', summary: expect.stringContaining(timeoutSource === 'overall' ? '调用总时限' :
+        timeoutSource === 'first-response' ? '等待首次公开回复超时' : timeoutSource === 'provider' ? '模型服务或网关提前超时' : '等待公开进展超时'),
+      diagnostic: { kind, timeoutSource, limitMs: 180_000 },
       findings: [],
     });
     expect(onEvents).toHaveBeenCalledWith([{ kind: 'error', text: result.summary }]);

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject, type WheelEvent } from 'react';
 import { callState, memberKey, type MonitorAgent, type MonitorTask } from './monitor-data';
 import type { AgentInterval } from '../../types/operations';
+import { useFloatingWheels, type WheelFocus } from './FloatingWheels';
 
 // Newest start wins. Simultaneous branches retain DAG order, independent of polling order.
 export function latestRunningIndex(tasks: MonitorTask[]) {
@@ -16,6 +17,18 @@ export function latestRunningIndex(tasks: MonitorTask[]) {
     }
   });
   return index;
+}
+
+/** Stable automatic focus. A current real running branch stays centered
+ * while peers start; on completion choose the newest surviving running branch.
+ * Prefer actual admitted calls over provisional scheduled work. */
+export function stableRunningIndex(tasks:MonitorTask[],previous?:string,active?:ReadonlySet<string>) {
+  const confirmed=Boolean(active?.size&&tasks.some(t=>t.state==='running'&&active.has(t.id)));
+  const eligible=(task:MonitorTask)=>task.state==='running'&&(!confirmed||active!.has(task.id));
+  const retained=tasks.findIndex(t=>t.id===previous&&eligible(t));
+  if(retained>=0)return retained;
+  const pool=tasks.filter(eligible),next=pool[latestRunningIndex(pool)];
+  return next?tasks.indexOf(next):-1;
 }
 
 const viewports = '[data-agent-chain], [data-task-chain]';
@@ -46,7 +59,7 @@ export function locateTask(root: HTMLElement, id: string, source?: HTMLElement, 
   const moves: Array<{ list: HTMLElement; top: number }> = [];
   let projected: { top: number; bottom: number } | undefined;
   function queue(list: HTMLElement | null, position: number, height: number) {
-    if (!list || list === source || !list.clientHeight || list.scrollHeight <= list.clientHeight) return 0;
+    if (!list || list === source || list.dataset?.wheelList || !list.clientHeight || list.scrollHeight <= list.clientHeight) return 0;
     const offset = position - list.getBoundingClientRect().top - list.clientTop;
     if (offset >= -1 && offset + height <= list.clientHeight + 1) return 0;
     const shift = height > list.clientHeight ? offset : offset - (list.clientHeight - height) / 2;
@@ -88,20 +101,52 @@ export function locateTask(root: HTMLElement, id: string, source?: HTMLElement, 
   return instant ? [] : moves.map(move => move.list);
 }
 
-function useTracking(root: RefObject<HTMLDivElement>, tasks: MonitorTask[], agents?: MonitorAgent[], coordinationCalls?: AgentInterval[]) {
+function useTracking(root: RefObject<HTMLDivElement>, tasks: MonitorTask[], agents?: MonitorAgent[], coordinationCalls?: AgentInterval[], floatingWheel = false, activeTaskIds?:ReadonlySet<string>) {
   // Pausing freezes automatic disclosures too: the reader must not lose their
   // place when another model starts. Explicit choices survive live snapshots.
   const [paused, setPaused] = useState<ReadonlyMap<string, boolean>>();
   const following = !paused;
+  const pauseLatch = useRef(false);
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [request, setRequest] = useState(0);
   const [filter, setFilter] = useState('all');
-  const current = latestRunningIndex(tasks);
+  const [inspection, setInspection] = useState<WheelFocus>();
+  const previousRunning=useRef<string>();
+  const current=floatingWheel?stableRunningIndex(tasks,previousRunning.current,activeTaskIds):latestRunningIndex(tasks);
   const target = tasks[current];
+  usePositionEffect(()=>{previousRunning.current=target?.id;},[target?.id]);
   const call = !tasks.length && coordinationCalls?.find(entry => callState(entry) === 'running');
   const currentId = target ? 'task:' + target.id : call ? 'call:' + call.id : undefined;
   const currentAgent = target?.agentId ? memberKey(target.agentId, target) :
     call ? agents?.find(agent => agent.calls.includes(call))?.id : undefined;
+  const ownerOf = (flow?: string) => agents?.find(agent => flow?.startsWith('task:')
+    ? agent.tasks.some(task => 'task:' + task.id === flow)
+    : agent.calls.some(entry => 'call:' + entry.id === flow));
+  const last = tasks.filter(task => task.state === 'completed' || task.state === 'failed' || task.state === 'interrupted').reduce<MonitorTask|undefined>((best,task)=>!best||(task.node?.finishedAt??'')>=(best.node?.finishedAt??'')?task:best,undefined);
+  const standby = tasks[Math.min(Math.floor(tasks.length / 2), 3)];
+  const fallback = last ?? standby;
+  const fallbackFlow = fallback ? 'task:' + fallback.id : coordinationCalls?.[0] ? 'call:' + coordinationCalls[0].id : undefined;
+  const automatic: WheelFocus = { flow: currentId ?? fallbackFlow,
+    agent: ownerOf(currentId ?? fallbackFlow)?.id ?? currentAgent ?? (!(currentId ?? fallbackFlow) ? agents?.[Math.min(2, (agents?.length ?? 1) - 1)]?.id : undefined) };
+  const wheelFocus = inspection ?? automatic;
+  const inspectWheel = (next: WheelFocus) => setInspection(previous => previous?.agent===next.agent && previous?.flow===next.flow ? previous : next);
+  function pickWheel(side: 'agent' | 'flow', id: string) {
+    pause();
+    if (side === 'flow') {
+      inspectWheel({ flow: id, agent: ownerOf(id)?.id });
+      return;
+    }
+    const member = agents?.find(a => a.id === id);
+    if (!member) return;
+    const matches = member.tasks.filter(task => filter === 'all' || task.state === filter || tasks.length <= 6);
+    if (!matches.length && member.tasks.length && filter !== 'all') setFilter('all');
+    const pool = matches.length ? matches : member.tasks;
+    const task = pool.find(t => 'task:' + t.id === wheelFocus.flow) ?? pool[latestRunningIndex(pool)] ??
+      pool.filter(t => t.state === 'completed' || t.state === 'failed' || t.state === 'interrupted').at(-1) ?? pool[0];
+    const call = member.calls.find(entry => coordinationCalls?.includes(entry) && callState(entry) === 'running') ?? member.calls.find(entry => coordinationCalls?.includes(entry));
+    inspectWheel({ agent: id, flow: task ? 'task:' + task.id : call ? 'call:' + call.id : undefined });
+  }
+  useFloatingWheels(root, floatingWheel, wheelFocus, following, pickWheel, pause);
   // A delayed model receipt can split a CLI into several cards while the
   // current task ID stays constant. A clock tick alone never restarts motion.
   const layout = JSON.stringify(agents?.map(agent => [agent.id, agent.tasks.length,
@@ -121,7 +166,7 @@ function useTracking(root: RefObject<HTMLDivElement>, tasks: MonitorTask[], agen
     const position = () => {
       if (disposed || !root.current) return;
       const container = root.current;
-      const needsReveal = revealed.current !== request && Boolean(currentAgent);
+      const needsReveal = !floatingWheel && revealed.current !== request && Boolean(currentAgent);
       const firstReveal = needsReveal && revealWindow.current?.request !== request;
       if (firstReveal) revealWindow.current = { request, until: performance.now() + 500 };
       moving.current = locateTask(container, currentId, undefined, false, firstReveal);
@@ -166,10 +211,11 @@ function useTracking(root: RefObject<HTMLDivElement>, tasks: MonitorTask[], agen
     // On initial mount the parent's host ref attaches after child layout effects.
     if (root.current) position(); else queueMicrotask(position);
     return () => { disposed = true; clearTimeout(settle); resize?.disconnect(); stopMotion(); };
-  }, [root, currentId, currentAgent, following, filter, request, layout, overrides]);
+  }, [root, currentId, currentAgent, following, filter, request, layout, overrides, floatingWheel]);
 
   function pause() {
-    if (!following || !root.current) return;
+    if (!following || pauseLatch.current || !root.current) return;
+    pauseLatch.current = true;
     stopMotion();
     // Cancel only on manual input, not effect cleanup: late model telemetry
     // can regroup the rail while the one-time page reveal is still settling.
@@ -182,9 +228,11 @@ function useTracking(root: RefObject<HTMLDivElement>, tasks: MonitorTask[], agen
     for (const list of root.current.querySelectorAll<HTMLElement>('[data-agent-chain]')) {
       open.set(list.dataset.agentChain!, Boolean(list.closest('details')?.open));
     }
+    if (floatingWheel) setInspection(previous => previous ?? automatic);
     setPaused(open);
   }
   function resume() {
+    pauseLatch.current = false;
     if (currentAgent) setOverrides(previous => {
       if (!previous.has(currentAgent)) return previous;
       const next = new Map(previous);
@@ -193,13 +241,18 @@ function useTracking(root: RefObject<HTMLDivElement>, tasks: MonitorTask[], agen
     });
     if (filter !== 'running' && filter !== 'all') setFilter('all');
     setPaused(undefined);
+    setInspection(undefined);
     setRequest(n => n + 1);
   }
   function selectFilter(value: string) {
     setFilter(value);
     if (value !== 'all' && value !== 'running') pause();
+    if (floatingWheel && value !== 'all' && (value !== 'running' || !following)) {
+      const frame = tasks.find(task => 'task:' + task.id === wheelFocus.flow && task.state === value) ?? tasks.find(task => task.state === value);
+      if (frame) setInspection({ flow: 'task:' + frame.id, agent: ownerOf('task:' + frame.id)?.id });
+    }
     const chain = root.current?.querySelector<HTMLElement>('[data-task-chain]');
-    if (chain) chain.scrollTop = 0;
+    if (chain && !floatingWheel) chain.scrollTop = 0;
   }
   const handlers = {
     onWheel: (event: WheelEvent) => {
@@ -213,7 +266,7 @@ function useTracking(root: RefObject<HTMLDivElement>, tasks: MonitorTask[], agen
     onFocusCapture(event: FocusEvent<HTMLDivElement>) {
       pause();
       const id = event.target.closest<HTMLElement>('[data-flow-row]')?.dataset.flowRow;
-      if (id && root.current && event.target.matches(':focus-visible')) locateTask(root.current, id, event.currentTarget);
+      if (id && root.current && event.target.matches(':focus-visible') && (!floatingWheel || event.target.closest('.monitor-agent-jobs'))) locateTask(root.current, id, event.currentTarget);
     },
   };
   const fleetHandlers = {
@@ -224,14 +277,14 @@ function useTracking(root: RefObject<HTMLDivElement>, tasks: MonitorTask[], agen
     },
   };
   return { currentId, following, filter, selectFilter, toggle: following ? pause : resume, handlers, fleetHandlers,
-    resume, pause, paused, overrides, setOverrides };
+    resume, pause, paused, overrides, setOverrides, floatingWheel, wheelFocus };
 }
 
 const Chain = createContext<ReturnType<typeof useTracking> | null>(null);
-export function TaskChainSync({ root, tasks, agents, coordinationCalls, children }: {
-  root: RefObject<HTMLDivElement>; tasks: MonitorTask[]; agents?: MonitorAgent[]; coordinationCalls?: AgentInterval[]; children: ReactNode;
+export function TaskChainSync({ root, tasks, agents, coordinationCalls, children, floatingWheel = false, activeTaskIds }: {
+  root: RefObject<HTMLDivElement>; tasks: MonitorTask[]; agents?: MonitorAgent[]; coordinationCalls?: AgentInterval[]; children: ReactNode; floatingWheel?: boolean; activeTaskIds?:ReadonlySet<string>;
 }) {
-  const value = useTracking(root, tasks, agents, coordinationCalls);
+  const value = useTracking(root, tasks, agents, coordinationCalls, floatingWheel, activeTaskIds);
   return <Chain.Provider value={value}>{children}</Chain.Provider>;
 }
 

@@ -1,3 +1,4 @@
+import { cliChildEnv } from './child-env.js';
 /**
  * Pi RPC (not ACP): configure a new ephemeral process before admitting the prompt.
  * Official protocol: github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md
@@ -128,7 +129,7 @@ async function connect(bin: string, cwd: string, tools: string | undefined, log 
   if (!exe) throw fault('找不到 Pi 客户端。请先在本机安装并登录 Pi。');
   const args = [...safeFlags, ...(offline?['--offline']:[]), ...(tools?['--tools',tools]:['--no-tools'])];
   // Never append profile/request argv; only the resolved executable and constant flags reach the shell shim.
-  const proc = spawn(exe.command, [...exe.prefixArgs, ...args], {
+  const proc = spawn(exe.command, [...exe.prefixArgs, ...args], { env: cliChildEnv(),
     cwd, windowsHide: true, detached: process.platform !== 'win32', stdio:['pipe','pipe','pipe'],
   });
   return new PiPeer(proc, log);
@@ -220,6 +221,7 @@ export class PiRpcRunner implements AgentRunner {
         }
         if (f.type==='agent_start' || f.type==='turn_start') { output=''; clean=false; usage=undefined; }
         if (f.type==='tool_execution_start' || f.type==='tool_execution_end') {
+          if(req.supervisorControl){p.fail('Pi 无工具会话报告了工具调用，未采用回复。');return;}
           const name=str(f.toolName), callId=str(f.toolCallId);
           if (!name || !knownTools.has(name)) return;
           deadline.observe();
@@ -229,6 +231,9 @@ export class PiRpcRunner implements AgentRunner {
         }
         if (f.type==='message_end') {
           const m=obj(f.message); if (m.role!=='assistant') return;
+          if(req.supervisorControl&&Array.isArray(m.content)&&m.content.some(b=>/tool|function_call/i.test(String(obj(b).type??'')))){
+            p.fail('Pi 无工具会话返回工具块，未采用回复。');return;
+          }
           // A private thinking block, tool inputs, tool output or provider errors must not become the public answer.
           output=Array.isArray(m.content)?m.content.filter(b=>obj(b).type==='text').map(b=>publicText(obj(b).text)).join(''):'';
           if (output.trim()) deadline.observe();

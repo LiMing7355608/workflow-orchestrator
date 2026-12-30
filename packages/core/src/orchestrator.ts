@@ -1,3 +1,4 @@
+import { executionReviewBudget } from './long-turn.js';
 import { changedHandoffInputs } from './artifact-gate.js';
 import { planMinimalRework,type ReviewIssue } from './node-control.js';
 import { meetingWorkerPrompt, validMeetingAssignment } from './meeting-team.js';
@@ -29,11 +30,17 @@ import type {
   OrchestratorEvent,
   PublishedInput,
   ReviewVerdict,
+  ReviewDecisionReceipt,
   RunFacts,
   SavedTaskFiles,
 } from './types.js';
 
 export interface AdvanceDeps {
+  /** Desktop policy: negative independent review needs a separate owner decision. */
+  reviewOwnerConsent?:boolean;
+  /** Owner-approved, scoped artifact application. Never create a native session, infer token usage,
+   * or invoke an AgentRunner for this path; publication still uses the ordinary evidence gates. */
+  externalWork?:{nodeId:string;prepare:(inputs:{nodeId:string;commit:string}[])=>Promise<string>;summary:import('./types.js').ExternalImplementation;apply:(cwd:string,active:()=>boolean)=>Promise<void>};
   /** Allow a pending human amendment to settle before issuing another batch. */
   waitBeforeDispatch?: (runId: string) => Promise<void> | undefined;
   getRun(runId: string): RunFacts | undefined;
@@ -49,6 +56,9 @@ export interface AdvanceDeps {
    * 因为审批、普通路由节点这些零执行节点也会走到这条取值路径上。
    */
   workspaceFor: (run: RunFacts) => WorkspacePort;
+  temporaryExecutor?(run:RunFacts,node:NodeFacts):{agent:AgentProfile;model:string}|undefined;
+  assessReview?(run:RunFacts,review:NodeFacts,verdict:ReviewVerdict,callId:string|undefined,inputs:PublishedInput[],issues:ReviewIssue[],evidence:string,cwd:string):Promise<ReviewDecisionReceipt>;
+  assessRework?(run:RunFacts,review:NodeFacts,targets:string[],evidence:string,cwd:string):Promise<string[]|undefined>;
   resolveAgent(agentId: string): AgentProfile | undefined;
   now(): string;
   concurrency?: number;
@@ -61,6 +71,8 @@ export interface AdvanceDeps {
    * 不注入时 uuidv5 类平台一律降级为新跑——比让它们带着空 session 启动安全。
    */
   deriveSessionId?: (runId: string, nodeId: string) => string;
+  /** Real local execution refuses a new conversation for a prior dispatch. Replay mode is stateless. */
+  strictNativeSessions?: boolean;
   /**
    * 排障日志。续跑判定里的「为什么没续上」不写成事件（正常降级不该刷屏），
    * 但也不该消失，因此只走这条可选通道。
@@ -83,6 +95,7 @@ export interface AdvanceDeps {
   loadArtifact?: (runId: string, nodeId: string, commit?: string) => Promise<string | undefined>;
   readExpectedField?:FieldReader;
   saveTaskFiles?: (run: RunFacts, node: NodeFacts, cwd: string, commit?: string) => Promise<SavedTaskFiles | undefined>;
+  missingWorktreeDeliverables?: (run: RunFacts, node: NodeFacts, cwd: string) => Promise<string[] | undefined>;
   saveRecoveryFiles?: (run: RunFacts, node: NodeFacts, cwd: string) => Promise<SavedTaskFiles | undefined>;
   exportDelivery?: (run: RunFacts, node: NodeFacts, result: Extract<MergeResult, { ok: true }>) => Promise<SavedTaskFiles | undefined>;
   memory?: {
@@ -291,7 +304,7 @@ async function reviewChangesSection(
   return lines;
 }
 
-function latestReviewRequest(events: readonly OrchestratorEvent[], runId: string, reviewer: NodeFacts) {
+export function latestReviewRequest(events: readonly OrchestratorEvent[], runId: string, reviewer: NodeFacts) {
   for (let i = events.length - 1; i >= 0; i--) {
     const verdict = events[i]!;
     if (verdict.runId !== runId || verdict.type !== 'review.verdict' || verdict.nodeId !== reviewer.id) continue;
@@ -351,8 +364,14 @@ function reviewFeedbackSection(
       continue;
     }
 
-    const assigned=latest.verdict.issues?.filter(i=>i.nodeId===node.id);
-    const body=assigned?.length?assigned.map(i=>[i.reason,...i.files,...i.requiredChanges].join('；')).join('\n'):latest.body;
+    const pm=latest.verdict.decisionReceipt;
+    const assigned=latest.verdict.issues?.filter((i,index)=>i.nodeId===node.id&&
+      (!pm?.items||pm.items.some(row=>row.index===index&&row.disposition==='fix')));
+    const relevant=pm?.items?.filter(d=>d.disposition==='fix'&&latest.verdict.issues?.[d.index]?.nodeId===node.id);
+    const body=assigned?.length?(relevant?.length ? relevant.map(d=>'证据位置：'+
+      (latest.verdict.issues?.[d.index]?.files??[]).join('、')+'；核准安排：'+d.basis).join('\n')+
+      '\n编排器研判：'+pm!.reason+'。只修复核准项，不改变冻结验收标准。':
+      assigned.map(i=>[i.reason,...i.files,...i.requiredChanges].join('；')).join('\n')) : pm?.items ? '' : latest.body;
     if (!body) {
       // 审查没留下正文时不要凭空编一段「它说……」，只报事实
       blocks.push(`### ${reviewer.title}（${reviewer.id}）`, latest.verdict.callId
@@ -425,12 +444,18 @@ async function buildPrompt(
       lines.push('复审必查：保留了「'+preserved.id+'」的产物，但其原输入「'+old.nodeId+'」为 '+old.commit+
         '，当前为 '+(run.nodes[old.nodeId]?.publishedCommit??'未取得提交')+'。请核验组合兼容性；不能确认时要求针对性返工。');
     }
+    const previous=latestReviewRequest(deps.eventsForRun?.(run.id)??[],run.id,node);
+    if(previous?.verdict.decisionReceipt?.phase==='decided'){
+      const pm=previous.verdict.decisionReceipt;
+      lines.push('## 编排器上轮研判（供独立核对，不是通过授权）',pm.reason,
+        ...(pm.items??[]).map(x=>'#'+(x.index+1)+' '+x.disposition+'：'+x.basis));
+    }
     lines.push(...(await reviewChangesSection(run.id, upstream, deps)));
     lines.push(
       '',
       '## 审查要求',
       '只读审查，不得编辑项目文件、创建测试脚本或提交改动。可运行不改变工作区的检查。发现问题时在回复中给出证据，交由实现节点修改。',
-      '若需返工，在最终裁决的上一行写 ISSUES: {"issues":[{"nodeId":"实际实现节点 ID","reason":"具体证据","files":["相关路径"],"requiredChanges":["必须修订的内容"]}]}。只列需重做的实现节点；无法确认时不要猜。',
+      '若有 BLACKBOARD 请放在 ISSUES 之前。若需返工，在最终裁决的上一行写 ISSUES: {"issues":[{"nodeId":"实际实现节点 ID","reason":"具体证据","files":["相关路径"],"requiredChanges":["必须修订的内容"]}]}。只列需重做的实现节点；无法确认时不要猜。',
       '最后一行必须给出裁决标记，二选一：',
       'VERDICT: APPROVED',
       'VERDICT: CHANGES_REQUESTED',
@@ -439,8 +464,19 @@ async function buildPrompt(
     lines.push(
       '',
       '## 交付要求',
+      '单文件授权不含同目录其他文件。新增的性能报告、原始样本和辅助脚本也必须保存在授权范围内，引用路径须同步。',
       `只在下列范围内改动：${node.files.join(', ') || '整个仓库'}`,
       '完成后简要说明你做了什么。',
+    );
+  }
+
+  // Shared, before provider transport: the same rule reaches every CLI that executes a node.
+  if (node.type === 'implement' || node.type === 'review') {
+    lines.push('', '## 如需在本机验证浏览器',
+      '优先复用已授权的测试入口；此说明不授权安装浏览器、创建脚本、改项目或放宽只读审查及验收范围。',
+      '不要手拼 Windows 用户路径。Node 用 fs.mkdtempSync(path.join(os.tmpdir(), "workflow-browser-"))；PowerShell 用 [IO.Path]::GetTempPath()、Join-Path 和随机子目录。先在新建的独占目录写入、读回并删除自己的小探针；失败就报告，不启动、不提权、不改权限。',
+      '将 "--user-data-dir=" + profile 作为独立参数：Node 用 spawn(exe, browserArgs, {shell:false, windowsHide:true})，PowerShell 用 & $exe @browserArgs。不拼 shell 字符串，不借用个人浏览器配置。',
+      '如需 CDP，仅监听回环和动态端口，从本次 profile 的 DevToolsActivePort 核验就绪。不要复用其他会话的端口或按进程名关闭浏览器；只清理本次进程和目录。启动失败不算验收通过。',
     );
   }
 
@@ -449,7 +485,9 @@ async function buildPrompt(
     for (const item of node.deliverables) {
       lines.push(`- ${item.kind === 'remove' ? '删除' : '交付'} ${item.path}${item.description ? ' · ' + item.description : ''}`);
     }
-    lines.push('离开前逐项核对实际工程文件。请把交付文件保存在指定路径。');
+    lines.push('离开前逐项核对实际工程文件。请把交付文件保存在指定路径。必须用工具逐个验证上表完整相对路径，不能用其他目录的同名文件替代。');
+    if (node.type === 'implement') lines.push('测量、构建或截图依赖后台子进程时，本轮必须等待其结束并检查退出状态；不要把“后台运行中，稍后继续”当作最终交付。在当前工作目录核对必交文件，失败时说明具体阻碍并保留部分文件，不得伪造证据。');
+    if(node.attempts>0 || node.nativeSessionId)lines.push('这是重跑。先检查已有文件，只修复遗漏或错误。若实验脚本把报告写入 out 等子目录，请同步修正脚本输出路径并重新生成，保留已正确的产物。');
   }
   if (node.acceptance?.length) {
     lines.push('', '## 验收条件', ...node.acceptance.map((criterion) => '- ' + criterion));
@@ -508,7 +546,17 @@ export function reworkTarget(run: RunFacts, node: NodeFacts): NodeFacts | undefi
 // Only a dedicated JSON object immediately before the final verdict can select
 // work, never an example, quoted transcript or arbitrary filename in prose.
 export function parseReviewIssues(output:string):ReviewIssue[]|undefined {
-  const body=output.trim().split(/\r?\n/).slice(0,-1).join('\n').trim();
+  // The shared memory prompt also asks for a BLACKBOARD line before VERDICT.
+  // Accept only this exact trailer, never prose after an example or duplicate directives.
+  const lines=output.trim().split(/\r?\n/);
+  const last=lines.pop()?.trim();
+  let body=lines.join('\n').trim();
+  if (/^VERDICT:\s*CHANGES_REQUESTED$/i.test(last??'') &&
+      /^BLACKBOARD:[^\n]*$/i.test(body.split('\n').at(-1)??'')) {
+    body=body.slice(0,body.lastIndexOf('\n')).trimEnd();
+    if(!/(?:^|\n)ISSUES:[^\n]+$/i.test(body))return;
+  }
+  if ((body.match(/^ISSUES:/gim)?.length??0)>1) return;
   const structured=structuredVerdict(output);
   const json=structured?JSON.stringify(structured):body.match(/(?:^|\n)ISSUES:[ \t]*(.+)$/i)?.[1]
     ??body.match(/(?:^|\n)```(?:json)?\s*([\s\S]*?)\s*```$/i)?.[1]
@@ -568,7 +616,7 @@ function formatUsage(usage: AgentUsage | undefined): string | undefined {
  */
 export function createAgentEventRelay(
   deps: Pick<AdvanceDeps, 'emit' | 'now'>,
-  target: { runId: string; agentId: string; nodeId?: string },
+  target: { runId: string; agentId: string; nodeId?: string; plannerLane?: 'generate'|'amend'|'check'; sessionModel?:string }, 
 ) {
   const { runId, nodeId, agentId } = target;
 
@@ -613,7 +661,8 @@ export function createAgentEventRelay(
         }
         drain();
         lastSessionId = item.sessionId;
-        dispatch({ type: 'agent.session', at, runId, nodeId, agentId, sessionId: item.sessionId });
+        dispatch({ type: 'agent.session', at, runId, nodeId, agentId, sessionId: item.sessionId,
+          ...(target.plannerLane && {plannerLane:target.plannerLane,sessionModel:target.sessionModel}) });
         continue;
       }
 
@@ -886,6 +935,7 @@ async function executeMerge(
       type: 'node.failed', at: deps.now(), runId, nodeId: node.id,
       reason: `「${stale.title}」的当前产物版本缺少匹配的审查或人工审批。请重新核对该交付路径。`,
     });
+    if(upstream.some(n=>n.externalReview||n.externalImplementation))return; // an external handoff must never schedule a metered re-review on drift
     // Replay the earliest missing evidence, not the already-published implementation.
     const input = inputs.find((item) => item.nodeId === stale.id)!;
     const relevant = upstream.filter((item) => upstreamOf(run, item).some((source) => source.id === stale.id));
@@ -899,7 +949,11 @@ async function executeMerge(
 
   let result: MergeResult;
   try {
-    result = await merge({ runId, nodeIds, targetBranch, ...(inputs.length ? { expectedCommits: commitMap(inputs) } : {}) });
+    const reviewed=upstream.find(n=>n.type==='review'&&n.externalReview?.verdict==='approved'&&n.verdict==='approved'&&
+      inputs.every(i=>n.verifiedInputs?.some(v=>v.nodeId===i.nodeId&&v.commit===i.commit))&&
+      upstream.some(g=>g.type==='approval'&&g.finishedAt&&!g.failureReason&&g.dependsOn.includes(n.id)&&inputs.every(i=>g.verifiedInputs?.some(v=>v.nodeId===i.nodeId&&v.commit===i.commit))));
+    result = await merge({ runId, nodeIds, targetBranch, ...(inputs.length ? { expectedCommits: commitMap(inputs) } : {}),
+      ...(reviewed?.externalReview?{approvedExternalReview:{nodeId:reviewed.id,head:reviewed.externalReview.reviewHead}}:{}) });
   } catch (error) {
     // 端口约定实现方不抛异常，但宿主实现可能违约。
     // 这里兜住，让它变成一条可读的失败事实，而不是打崩整轮推进。
@@ -952,7 +1006,7 @@ async function executeMerge(
     nodeId: node.id,
     reason: `${result.conflicts.length > 0 ? '合并冲突' : '合并失败'}（${result.branch}），${detail}${done}`,
   });
-  if (result.conflicts.length && result.failedNodeId && nodeIds.includes(result.failedNodeId)) {
+  if (!upstream.some(n=>n.externalReview||n.externalImplementation) && result.conflicts.length && result.failedNodeId && nodeIds.includes(result.failedNodeId)) {
     const target = run.nodes[result.failedNodeId];
     await reopenIntegrationPath(run, node, target, inputs, 'conflict',
       '合并「' + (target?.title ?? result.failedNodeId) + '」时冲突。请比对下列版本，协调已有实现，不要覆盖其他节点的改动。冲突文件：' +
@@ -995,7 +1049,7 @@ async function executeNode(
   }
 
   const run = deps.getRun(runId);
-  if (!run || run.nodes[node.id]?.controlEpoch!==node.controlEpoch || supervisorPhaseBlock(run, node.id)) return;
+  if (!run || Object.values(run.nodes).some(n=>n.ownerReviewGate) || (run.externalRework && !deps.externalWork) || run.nodes[node.id]?.controlEpoch!==node.controlEpoch || supervisorPhaseBlock(run, node.id)) return;
   const epoch=node.controlEpoch??0, writeEvent=deps.emit.bind(deps);
   deps={...deps,emit:async(event)=>{
     if('nodeId' in event && event.nodeId===node.id || event.type==='approval.requested'&&event.record.nodeId===node.id) {
@@ -1024,11 +1078,12 @@ async function executeNode(
   const stoppedBeforeStart = () => {
     const latest = deps.getRun(runId);
     const current = latest?.nodes[node.id];
-    return !current || (current.controlEpoch??0)!==epoch || !!(latest && supervisorPhaseBlock(latest,node.id)) || (current.interruptedAt !== undefined && current.interruptedAt !== node.interruptedAt);
+    return !current || Object.values(latest?.nodes??{}).some(n=>n.ownerReviewGate) || (current.controlEpoch??0)!==epoch || !!(latest && supervisorPhaseBlock(latest,node.id)) || (current.interruptedAt !== undefined && current.interruptedAt !== node.interruptedAt);
   };
   let dispatch: NodeFacts['dispatch'];
   const stillRunning = (at: string) => {
-    const current = deps.getRun(runId)?.nodes[node.id];
+    const latest=deps.getRun(runId), current = latest?.nodes[node.id];
+    if(deps.externalWork && (latest?.pausedAt || latest?.externalRework?.bundleId!==deps.externalWork.summary.bundleId))return false;
     return current?.startedAt === at && (current.controlEpoch??0)===epoch && current.finishedAt === undefined &&
       (!dispatch || current.dispatch === dispatch);
   };
@@ -1096,6 +1151,18 @@ async function executeNode(
       };
       try {
         if (!publishedCommit) {
+          // A saved partial worktree must remain editable on same-session retry. Do not pin
+          // an incomplete Git ref or let a caller infer delivery from a model's stop receipt.
+          if (node.deliverables?.length && deps.missingWorktreeDeliverables) {
+            const missing = await deps.missingWorktreeDeliverables(run!, node, cwd);
+            checkActive();
+            if (missing?.length) {
+              const removals = new Set(node.deliverables.filter(d => d.kind === 'remove').map(d => d.path));
+              const remaining = missing.filter(path => removals.has(path));
+              if (remaining.length) throw new Error('应删除的文件仍在工程内或无法核验。' + remaining.join('、'));
+              throw new Error('未找到已写入的交付文件。' + missing.join('、'));
+            }
+          }
           // Record the exact ref transition before Git can make it visible.
           // A prepared transition is not a receipt and never skips verification.
           publishedCommit = (await workspace.publish?.(runId, node.id,
@@ -1154,6 +1221,21 @@ async function executeNode(
   }
 
   if (stoppedBeforeStart()) return 'interrupted';
+  if(deps.externalWork){
+    const external=deps.externalWork;
+    if(node.type!=='implement'||external.nodeId!==node.id||!run.externalRework||run.externalRework.bundleId!==external.summary.bundleId||
+       !run.externalRework.targets.some(t=>t.id===node.id&&t.priorCommit===external.summary.priorCommit)||!workspace.publish||
+       node.dependsOn.some(id=>!run.nodes[id]?.finishedAt||run.nodes[id]?.failureReason))return;
+    const at=deps.now();await deps.emit({type:'node.started',runId,nodeId:node.id,at,handoff,externalImplementation:{...external.summary,at}});
+    if(!stillRunning(at))return;
+    try{
+      const cwd=await external.prepare(inputs);if(!stillRunning(at))return;
+      await external.apply(cwd,()=>stillRunning(at)&&!deps.signal?.aborted);
+      if(stillRunning(at))await finishDelivery(cwd,at);
+    }catch(e){if(stillRunning(at))await deps.emit({type:'node.failed',runId,nodeId:node.id,at:deps.now(),reason:'外部修订未发布：'+(e instanceof Error?e.message:'版本或文件无法核实')});}
+    return;
+  }
+  if(run.externalRework)return;
   if (node.publication && node.interruptedAt) {
     const {commit} = node.publication;
     let restored: string;
@@ -1191,10 +1273,11 @@ async function executeNode(
       reason: '会议角色未匹配本次分工，已停止派发。请核对任务草案。' });
     return;
   }
-  const agent = deps.resolveAgent(node.agentId ?? '');
+  const temporary=deps.temporaryExecutor?.(run,node);
+  const agent = temporary?.agent ?? deps.resolveAgent(node.agentId ?? '');
   if (run.modelGrants) {
     const grant = grantedModel(run.modelGrants, node);
-    if (!grant || !agent?.enabled || grant.agentId !== agent.id || agent.availability === 'missing' ||
+    if (!grant || !agent?.enabled || (!temporary && grant.agentId !== agent.id) || agent.availability === 'missing' ||
       agent.transport === 'http-model' || (node.type === 'implement' && !agent.capabilities.tools)) {
       await deps.emit({ type: 'node.failed', at: deps.now(), runId, nodeId: node.id, beforeDispatch: true,
         reason: '模型许可失效或所选客户端不可用，已停止派发。请检查任务分配与本机配置。' });
@@ -1221,8 +1304,16 @@ async function executeNode(
   // 续跑判定只能在这里做：此刻 node 是「这一轮」的事实快照，
   // attempts 已经反映了被退回的次数，nativeSessionId 也已经是上一轮捕获到的值。
   const deriveId = deps.deriveSessionId;
-  const session = resolveSession(agent, node, deriveId, runId);
+  const switching=!!temporary && (node.nativeSessionAgentId!==agent.id || node.nativeDispatch?.agentId!==agent.id || node.nativeDispatch?.model!==temporary.model);
+  const session = resolveSession(agent, switching ? {...node,nativeSessionId:undefined,nativeSessionAgentId:undefined,nativeDispatch:undefined} : node, deriveId, runId);
 
+  const { model, modelSource } = temporary ? {model:temporary.model,modelSource:'profile' as const}:nodeRequestedModel(run, node, agent);
+  const strict = deps.strictNativeSessions && agent.transport !== 'http-model';
+  if (strict && !switching && node.nativeDispatch && (!session.resumable || node.nativeDispatch.agentId !== agent.id || node.nativeDispatch.model !== model)) {
+    await deps.emit({type:'node.failed',at:deps.now(),runId,nodeId:node.id,beforeDispatch:true,
+      reason:'本节点已经调用过 CLI，未能验证原会话或原模型。未另开对话；请恢复原客户端会话，或明确改派任务。'});
+    return;
+  }
   let cwd: string;
   try {
     const upstreamIds = upstream
@@ -1255,7 +1346,6 @@ async function executeNode(
     await releaseUnused();
     return 'interrupted';
   }
-  const { model, modelSource } = nodeRequestedModel(run, node, agent);
   let argv: string[];
   try {
     argv = buildAgentArgv(agent, {
@@ -1272,7 +1362,7 @@ async function executeNode(
     return;
   }
 
-  if (session.resumable && session.sessionId) {
+  if (session.resumable && session.sessionId && !strict) {
     // 先落一条「复用会话」事实再启动：CLI 一旦起来，看板就该能解释
     // 这一轮的上下文是接来的还是新开的
     await deps.emit({
@@ -1319,10 +1409,20 @@ async function executeNode(
   const relay = createAgentEventRelay(deps, { runId, nodeId: node.id, agentId: agent.id });
   const timeoutMode = node.type === 'implement' && agent.transport !== 'http-model' ? 'idle' as const : undefined;
 
-  let reviewOutput = '';
+  const budget = node.type === 'review' ? executionReviewBudget(agent) : { timeoutMs: agent.timeoutMs };
+  let reviewOutput = '', reviewResult = '', reviewOverflow = false;
   let memoryText = '';
   let finalMemoryText = '';
+  let observedSession: string | undefined;
+  let sessionMismatch=false;
   const forward = (events: ReturnType<typeof parser.push>): void => {
+    if(strict) {
+      for (const e of events) if(e.kind==='session' && e.sessionId) {
+        if((observedSession && observedSession!==e.sessionId) || (session.resumable && session.sessionId!==e.sessionId))sessionMismatch=true;
+        else observedSession=e.sessionId;
+      }
+      if(sessionMismatch || (session.resumable && !observedSession)) return; // never replace the original anchor or publish another thread's answer.
+    }
     if (deps.memory) {
       for (const event of events) {
         if (event.kind === 'text' && event.text) memoryText = (memoryText + event.text).slice(-8000);
@@ -1332,7 +1432,13 @@ async function executeNode(
     if (node.type === 'review') {
       for (const event of events) {
         if (event.kind === 'text' || event.kind === 'result') {
-          reviewOutput = (event.kind === 'result' && event.text ? event.text : reviewOutput + (event.text ?? '')).slice(-4000);
+          // Preserve the complete public trailer. A 4k tail dropped multi-owner ISSUES.
+          // Never turn an oversized/ambiguous reply into an executable subset.
+          if (event.kind === 'result' && event.text) {
+            if(event.text.length>131072)reviewOverflow=true; else reviewResult=event.text;
+          } else if (!reviewOverflow && event.text) {
+            if(reviewOutput.length + event.text.length>131072)reviewOverflow=true; else reviewOutput+=event.text;
+          }
         }
       }
     }
@@ -1344,18 +1450,22 @@ async function executeNode(
       nodeId: node.id,
       agentId: agent.id,
       model,
+      ...(temporary && {reasoningEffort:'low'}),
       bin: agent.launch.bin,
       argv,
       stdin: agent.launch.stdin ? prompt : undefined,
       prompt,
       cwd,
-      timeoutMs: agent.timeoutMs,
+      ...budget,
       timeoutMode,
+      ...(timeoutMode === 'idle' && agent.id === 'opencode' && node.deliverables?.length && deps.missingWorktreeDeliverables ? {
+        declaredOutputsReady: async () => stillRunning(startedAt) && (await deps.missingWorktreeDeliverables!(run!, node, cwd))?.length === 0,
+      } : {}),
       onCallStart: (id) => {
         // One node execution can make two independent calls after a reasoning upgrade.
         if (activeCallId !== undefined) {
           forward(parser.finish());
-          reviewOutput = '';
+          reviewOutput = '';reviewResult='';reviewOverflow=false;
           parser = createParser(agent.launch.parser);
         }
         relay.beginCall(id);
@@ -1367,7 +1477,7 @@ async function executeNode(
       // 走 SDK / 走协议的执行器用的——它们的会话是协议对象，不看 argv。
       // 复用它而不是各算一遍：续不续、续哪个，只能由 resolveSession 说了算。
       ...(session.resumable && session.sessionId
-        ? { sessionId: session.sessionId }
+        ? { sessionId: session.sessionId, requireSameSession: Boolean(strict) }
         : {}),
       signal: deps.signal,
     },
@@ -1396,6 +1506,12 @@ async function executeNode(
   try {
     forward(parser.finish());
     await relay.flush();
+    if(strict && !result.cancelled) {
+      if(sessionMismatch || (result.ok && session.resumable && !observedSession))
+        result={ok:false,exitCode:result.exitCode,output:'',error:'客户端未确认原会话或返回 ID 不一致，已拒绝本轮输出；不会另开对话。'};
+      else if(session.resumable && observedSession && stillRunning(startedAt))
+        await deps.emit({type:'node.resumed_session',at:deps.now(),runId,nodeId:node.id,agentId:agent.id,sessionId:observedSession,reason:'已核实原生会话回执'});
+    }
   } catch (cause) {
     rejection ??= {cause};
     result = {ok:false,output:'',exitCode:null,error:'执行输出写入失败，请检查磁盘与运行日志。'};
@@ -1451,7 +1567,12 @@ async function executeNode(
       nodeId: node.id,
       // 超时与普通非零退出必须分开措辞：前者是 Agent 自己没跑完，
       // 后者是它跑完了但报错，用户看到的下一步动作完全不同。
-      reason: result.diagnostic?.timeoutSource === 'overall'
+      reason: node.type === 'review' && result.timedOut && result.diagnostic?.timeoutSource !== 'provider'
+        ? (result.diagnostic?.timeoutSource === 'inactivity' ? '审查连续无可观察进展' :
+            result.diagnostic?.timeoutSource === 'first-response' ? '审查未收到首个公开进展' : '审查达到本地接收总时限') +
+          '（' + Math.round((result.diagnostic?.limitMs ?? budget.timeoutMs) / 1000) +
+          ' 秒）。本次调用未取得最终回执；请先核对原会话，不要重复提交。'
+        : result.diagnostic?.timeoutSource === 'overall'
         ? `Agent 达到本地总时限（${Math.round((result.diagnostic.limitMs ?? agent.timeoutMs) / 1000)} 秒）`
         : result.diagnostic?.timeoutSource === 'inactivity'
           ? `Agent 连续 ${Math.round((result.diagnostic.limitMs ?? agent.timeoutMs) / 1000)} 秒无可观察进展`
@@ -1470,7 +1591,14 @@ async function executeNode(
   }
 
   if (node.type === 'review') {
-    const output=reviewOutput.trim()?reviewOutput:result.output;
+    // A CLI may publish its analysis as text and a result containing only the verdict.
+    // Keep their common call boundary; refuse competing verdicts or truncated evidence.
+    const bare=/^VERDICT:\s*(?:APPROVED|CHANGES_REQUESTED)$/i;
+    const resultVerdict=reviewResult && parseVerdict(reviewResult), streamedVerdict=reviewOutput && parseVerdict(reviewOutput);
+    const conflict=!!resultVerdict && !!streamedVerdict && resultVerdict!==streamedVerdict;
+    const output=reviewOverflow || conflict ? '' : reviewResult.trim() ?
+      (bare.test(reviewResult.trim()) && reviewOutput.trim() ? (streamedVerdict?reviewOutput:reviewOutput+'\n'+reviewResult) : reviewResult)
+      : reviewOutput.trim()?reviewOutput:result.output.length<=131072?result.output:'';
     const verdict = parseVerdict(output);
     try {
       await workspace.assertReviewInput?.(runId, node.id);
@@ -1480,33 +1608,80 @@ async function executeNode(
         reason: '审查工作区与上游交付版本不一致或无法核验，已保留现场并拒绝裁决。请在原始版本上重新审查。' });
       return;
     }
-    await workspace.release(runId, node.id).catch(() => {});
-    if (!stillRunning(startedAt)) return;
+    if (!stillRunning(startedAt)) { await workspace.release(runId,node.id).catch(()=>{}); return; }
     if (!verdict) {
+      await workspace.release(runId,node.id).catch(()=>{});
       await deps.emit({
         type: 'node.failed', at: deps.now(), runId, nodeId: node.id,
         reason: '审查缺少有效的最终裁决（APPROVED 或 CHANGES_REQUESTED）',
       });
       return;
     }
-    if (verdict === 'approved') {
-      await deps.emit({ type: 'review.verdict', at: deps.now(), runId, nodeId: node.id, verdict, callId: activeCallId, verifiedInputs: inputs });
+    const issues=verdict==='changes_requested'?parseReviewIssues(output):undefined;
+    let receipt:ReviewDecisionReceipt|undefined;
+    try{
+      if(run.supervisor && deps.assessReview)receipt=await deps.assessReview(deps.getRun(runId)??run,node,verdict,activeCallId,inputs,issues??[],output,cwd);
+    } catch(error) {
+      if(!deps.reviewOwnerConsent || !run.supervisor)throw error;
+      // No provider attribution or invented PM assessment if arbitration could not settle.
+    } finally { await workspace.release(runId,node.id).catch(()=>{}); }
+    if(deps.signal?.aborted || !stillRunning(startedAt))return;
+    if (verdict === 'approved' && !(run.supervisor&&deps.reviewOwnerConsent&&(!receipt||receipt.phase!=='decided'||receipt.action!=='accept'||receipt.hostReason))) {
+      if(receipt && (receipt.phase!=='decided'||receipt.action!=='accept'||receipt.hostReason)){
+        await deps.emit({type:'node.failed',at:deps.now(),runId,nodeId:node.id,
+          reason:'审查意见尚未获编排器采纳：'+(receipt.hostReason??receipt.reason)});
+        return;
+      }
+      await deps.emit({ type: 'review.verdict', at: deps.now(), runId, nodeId: node.id, verdict, callId: activeCallId, verifiedInputs: inputs, ...(receipt&&{decisionReceipt:receipt}) });
       await deps.emit({ type: 'node.completed', at: deps.now(), runId, nodeId: node.id, handoff: freezeNodeHandoff(node, inputs) });
       return;
     }
 
-    const issues=parseReviewIssues(output);
+    if(run.supervisor && deps.reviewOwnerConsent){
+      const current=deps.getRun(runId);
+      if(!current?.supervisor || current.pausedAt || current.completedAt)return;
+      if(!activeCallId){await deps.emit({type:'node.failed',at:deps.now(),runId,nodeId:node.id,
+        reason:'审查缺少本轮调用标识，已保留现有交付，不会自动返工。'});return;}
+      await deps.emit({type:'review.verdict',runId,nodeId:node.id,at:deps.now(),verdict,callId:activeCallId,
+        verifiedInputs:inputs,issues:issues??[],rework:{},...(receipt&&{decisionReceipt:receipt}),
+        ownerGate:{id:'ap-'+globalThis.crypto.randomUUID(),graphVersion:current.supervisor.graphVersion}});
+      return;
+    }
+    // A reviewer unable to start its own runtime has no evidence that a
+    // worker rewrite would help. Preserve the publication for another review.
+    const unavailable=/app runtime provisioning service (?:is )?unavailable/i;
+    if(issues?.length ? issues.every(issue=>unavailable.test(issue.reason)) : unavailable.test(output)){
+      await deps.emit({type:'node.failed',at:deps.now(),runId,nodeId:node.id,
+        reason:'审查运行环境无法启动，已保留上游交付。请恢复本机运行服务或更换审查客户端后重审。'});
+      return;
+    }
     const fresh=deps.getRun(runId)??run;
     // A legacy review with exactly one possible owner is unambiguous. A
     // malformed explicit selection is not permission to substitute an owner.
     const sole=!issues&&!/ISSUES:|["']issues["']\s*:/i.test(output)?reworkTarget(fresh,node):undefined;
-    const targets=issues?[...new Set(issues.map(i=>i.nodeId))]:sole?[sole.id]:[];
-    const plan=planMinimalRework(fresh,node.id,targets);
+    const proposed=issues?[...new Set(issues.map(i=>i.nodeId))]:sole?[sole.id]:[];
+    const decision=receipt ? receipt.phase==='decided' && receipt.action==='rework' && !receipt.hostReason ? receipt.targets : [] : fresh.supervisor && deps.assessRework && proposed.length
+      ? await deps.assessRework(fresh,node,proposed,output,cwd).catch(()=>undefined) : proposed;
+    if(deps.signal?.aborted || !stillRunning(startedAt))return;
+    const targets=decision?.length && decision.every(id=>proposed.includes(id)) ? [...new Set(decision)] : [];
+    const plan=targets.length?planMinimalRework(fresh,node.id,targets):undefined;
     const safe=!!plan&&!plan.active.some(id=>id!==node.id) && ![...plan.reset,...plan.revalidate].some(id=>id!==node.id&&deps.nodeInFlight?.has(nodeInFlightKey(runId,id)));
-    const attempt = node.attempts + 1;
+    // Infrastructure retries do not consume a round of corrective work.
+    // Independent PM decisions spend the allowance of the selected owners,
+    // not that of an unrelated target corrected in an earlier round.
+    const history=fresh.supervisor && (deps.assessRework||deps.assessReview) && issues?.length && targets.length
+      ? deps.eventsForRun?.(runId) : undefined;
+    const repairs=history?.filter(e=>e.type==='review.verdict' && e.nodeId===node.id && e.minimalRework);
+    const attempt = receipt && history && targets.length ? 1+Math.max(...targets.map(id=>new Set(history.filter(e=>e.type==='review.verdict'&&e.nodeId===node.id&&
+      (e.minimalRework?.nodeIds.includes(id)||e.rework?.nodeId===id)).map(e=>e.type==='review.verdict'?(e.callId??e.at):e.at)).size)) : (repairs?.length ? Math.max(...targets.map(id=>repairs.filter(e=>
+      e.type==='review.verdict' && e.minimalRework?.nodeIds.includes(id)).length)) : node.reviewRounds ?? node.attempts) + 1;
     const at = deps.now();
+    if(receipt && receipt.action==='rework' && (!safe || attempt>node.maxAttempts))receipt={...receipt,hostReason:receipt.hostReason ??
+      (receipt.action==='rework'?(attempt>node.maxAttempts?'该节点已用完自动整改次数，需人工决定是否追加预算。':'返工影响范围不明确或有任务运行中，未重置节点。'):
+      receipt.reason)};
     await deps.emit({
-      type: 'review.verdict', at, runId, nodeId: node.id, verdict, callId: activeCallId,
+      type: 'review.verdict', at, runId, nodeId: node.id, verdict, callId: activeCallId, verifiedInputs:inputs,
+      ...(receipt && {decisionReceipt:receipt}),
       ...(issues?{issues}:{}),
       ...(safe && attempt<=node.maxAttempts?{minimalRework:{nodeIds:targets,scope:'self' as const}}:{}),
       rework: safe && targets.length===1 && attempt<=node.maxAttempts ? {nodeId:targets[0]!} : {},
@@ -1630,6 +1805,7 @@ export async function runNode(
   }
 
   if (run.supervisor || run.controlVersion) {
+    if(Object.values(run.nodes).some(n=>n.ownerReviewGate))return {ok:false,reason:'请先在审查决策卡选择是否重跑。'};
     if(run.pausedAt)return {ok:false,reason:'运行已暂停。'};
     const reason = supervisorPhaseBlock(run, nodeId);
     if (reason) return {ok:false, reason};
@@ -1725,6 +1901,7 @@ async function captureArtifact(
 export async function advanceRun(runId: string, deps: AdvanceDeps): Promise<AdvanceResult> {
   const executed: string[] = [];
   const initial = deps.getRun(runId);
+  if(initial?.externalRework)return {executed,stopped:'awaiting_human'};
   const maxRounds = deps.maxRounds ?? Math.max(50, (initial?.nodeOrder.length ?? 0) * 3 + 1);
   // Only interruptions already present at the start of this advance may
   // resume. A late success can otherwise make a stopped node 'ready' again
@@ -1762,6 +1939,7 @@ export async function advanceRun(runId: string, deps: AdvanceDeps): Promise<Adva
       if (failure || interrupted || deps.signal?.aborted) return { executed, stopped: 'cancelled' };
       const run = deps.getRun(runId);
       if (!run) return { executed, stopped: 'missing_run' };
+      if (Object.values(run.nodes).some(n=>n.ownerReviewGate)) return {executed,stopped:'awaiting_human'};
       if (!run.frozenAt) return { executed, stopped: 'idle' };
       if (run.pausedAt) return { executed, stopped: 'paused' };
 

@@ -136,6 +136,9 @@ export interface RoleDialogueView {
 }
 
 export interface TokenUsageView {
+  /** Meeting ledgers may not cover historical calls or unfinished measurements. */
+  historyIncomplete?: boolean;
+  measurementIncomplete?: boolean;
   calls?: Record<"completed" | "failed" | "interrupted" | "pending", number>;
   tracked: number;
   reported: number;
@@ -288,10 +291,14 @@ export interface MeetingView extends MeetingSettings, MeetingSummary {
   earlyExecutionRunId?: string;
   revision: number;
   turns: Omit<AgentInterval, 'agentLabel'>[];
+  chairFeed?: MeetingView['messages'];
+  chairChat?: {available:boolean;pending:boolean};
   messages: Array<{
     id: string;
     at: string;
     kind: 'human' | 'agent' | 'host';
+    publicKind?: '组织回执'|'争议回执'|'方案答复'|'本轮回执'|'待裁决'|'主持人答复';
+    turnId?:string; agentId?:string; delivery?:string; replyTo?:string;
     author: string;
     text: string;
     round?: number;

@@ -63,6 +63,8 @@ export interface PlannerOptions {
   meetingTeam?: MeetingRole[];
   /** Only the built-in replay runner lacks a PM to choose an entry. */
   replayAssignments?: boolean;
+  /** A production/local CLI lane persisted by its owner. Missing prior proof never creates a replacement. */
+  continuation?: { id?: string; required?: boolean };
   runId?: string;
   signal?: AbortSignal;
   /** 指定用哪个 Agent 规划；留空则按能力与可用性自动挑 */
@@ -208,6 +210,7 @@ function buildPlannerPrompt(
     ]),
     '',
     '## 输出要求',
+    '验收每节点最多 12 条，每条建议不超过 300 字（硬上限 1600 字）；每节点最多 40 个交付文件，每个说明最多 640 字。优先给出具体路径和短小可测的条件，过长的工作包按依赖合理拆开。',
     '任务图是一个 JSON 对象，不要包含解释文字，也不要用 Markdown 代码块包裹。',
     '- 实现节点只可选择具备工程工具的 Agent。HTTP 文本模型可以承担规划或文本审查。',
     '可承担实现的 agentId：' + (implementers.join(', ') || '无，请明确指出缺少工程执行者，不要虚构分工。'),
@@ -499,12 +502,19 @@ export async function runPlannerAttempt(
   let answer = '';
   let final = '';
   let sessionId: string | undefined;
+  let mismatch = false;
+  const capture = (id:string) => {
+    if (!id || id.length > 256) return;
+    if ((resumeSessionId && id !== resumeSessionId) || (sessionId && id !== sessionId)) { mismatch=true; return; }
+    if (!sessionId) { sessionId=id; execution.onEvents?.([{kind:'session',sessionId:id}]); }
+  };
   const collect = (events: AgentEvent[]): void => {
-    execution.onEvents?.(events);
+    for(const event of events) if (event.kind==='session' && event.sessionId) capture(event.sessionId);
+    if(mismatch || (options.continuation && resumeSessionId && !sessionId)) return;
+    execution.onEvents?.(events.filter(event => event.kind !== 'session'));
     for (const event of events) {
       if (event.kind === 'text') answer += event.text ?? '';
       if (event.kind === 'result' && event.text) final = event.text;
-      if (event.kind === 'session' && event.sessionId) sessionId = event.sessionId;
     }
   };
 
@@ -527,7 +537,8 @@ export async function runPlannerAttempt(
       timeoutMs: limit - grace,
       ...(operation === 'generate' && { observeTurnActivity: true }),
       ...(grace ? { progressGraceMs: grace } : {}),
-      ...(resumeSessionId ? { sessionId: resumeSessionId } : {}),
+      ...(options.continuation && {onNativeSession:capture}),
+      ...(resumeSessionId ? { sessionId: resumeSessionId, requireSameSession: true } : {}),
       signal: options.signal,
       policy,
     },
@@ -537,6 +548,10 @@ export async function runPlannerAttempt(
     },
   );
   collect(parser.finish());
+  if (mismatch || (options.continuation && resumeSessionId && sessionId !== resumeSessionId)) {
+    throw new DagGenerationError('无法确认续跑回到原 CLI 会话，已停止；未采纳本轮结果，也不会另开会话。' +
+      (result.error ? ' '+result.error.slice(0,240) : ''), attempt, issues);
+  }
 
   options.signal?.throwIfAborted();
   const submittedFile = execution.restrictedTextReply || agent.transport === 'http-model'
@@ -600,19 +615,20 @@ export async function generateDag(
   // 交付文件还留在那里，新一轮若因为模型没写文件（或还没来得及写），
   // readSubmittedPlan 就会把上一次的计划读回来——用户看到「写计算器」
   // 展开成「起草 README」。用一次性目录从根上避免这种事。
-  const workspaceRunId = `planner-${Date.now().toString(36)}-${Math.random()
+  const workspaceRunId = options.continuation ? 'native-generate' : `planner-${Date.now().toString(36)}-${Math.random()
     .toString(36)
     .slice(2, 8)}`;
   const cwd = await preparePlannerWorkspace('generate', execution, options, workspaceRunId);
-  let limit = maxAttempts;
-  let extendedForSession = false;
-  let lastSessionId: string | undefined;
+  const limit = maxAttempts;
+  let lastSessionId = options.continuation?.id;
 
   try {
     for (let attempt = 1; attempt <= limit; attempt += 1) {
+      if (options.continuation && (attempt > 1 || options.continuation.required || lastSessionId) && (!lastSessionId || !agent.capabilities.resume))
+        throw new DagGenerationError('未能核实原规划 CLI 会话；已保留运行记录，未新建会话。', attempt-1, issues);
       const resumeSessionId = agent.capabilities.resume && lastSessionId ? lastSessionId : undefined;
       const prompt = [
-        resumeSessionId
+        resumeSessionId && attempt > 1
           ? buildPlannerRetryPrompt(feedback.current, Boolean(textOnly), boundedCodeBuddy)
           : buildPlannerPrompt(goal, catalog, feedback.current, Boolean(textOnly), files, boundedCodeBuddy),
         ...(options.meetingTeam?.length ? [teamPrompt(options.meetingTeam)] : []),
@@ -640,27 +656,6 @@ export async function generateDag(
           ? `规划 Agent 连续 ${timeoutSeconds} 秒没有可确认的进度`
           : `规划 Agent 达到单次执行时限（${timeoutSeconds} 秒）`;
 
-      if (resumeSessionId && sessionId && sessionId !== resumeSessionId) {
-        const mismatch = `续跑未回到原会话（期望 ${resumeSessionId}，实际 ${sessionId}）`;
-        if (timedOut) {
-          throw new DagGenerationError(mismatch + '；本轮已超时，没有自动重新调用。', attempt, issues);
-        }
-        lastSessionId = undefined;
-        feedback.reject([{
-          kind: 'session-mismatch',
-          nodeIds: [],
-          message: mismatch + '；本轮结果作废，改用完整提示词重新规划。',
-        }]);
-        if (attempt >= limit) {
-          if (extendedForSession) {
-            throw new DagGenerationError(mismatch + '，且没有剩余重试次数。', attempt, issues);
-          }
-          limit += 1;
-          extendedForSession = true;
-        }
-        await execution.onRetry?.(attempt, mismatch);
-        continue;
-      }
       if (sessionId) {
         lastSessionId = sessionId;
       }

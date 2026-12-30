@@ -157,5 +157,7 @@
   font-size: var(--text-ui-body);
   box-shadow: 0 4px 12px rgb(22 50 86 / 9%);
 }
+.meeting-chair-reference { display:block; margin:0 0 .4rem; padding:.1rem .45rem; border-inline-start:2px solid #a9a2d3; color:#5b5d72; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width: min(30rem,62vw); }
+.meeting-chair-delivery { display:block; margin:3px 3px 0; font-size:var(--text-ui-small,.76rem); color:var(--color-text-muted,#53677a); }
 .meeting-resume button { flex: none; }
 .meeting-resume ~ .meeting-shell :is(.meeting-left, .meeting-right) { top: calc(var(--studio-topbar) + 72px); }

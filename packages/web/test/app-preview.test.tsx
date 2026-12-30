@@ -46,8 +46,13 @@ describe('运行与预览', () => {
   it('offers one preview entry from a real completed run and command palette', () => {
     snapshot.mockReturnValue({ data: { total: 12345, rows: [{tokens:{input:321}}] } });
     const header = (live: boolean) => renderToStaticMarkup(<StaticRouter><RunHeader run={run} allowPreview={live} /></StaticRouter>);
-    expect(header(true)).toContain('12,345 Token');
-    expect(header(true)).toContain('近期输入 321');
+    const liveHeader = header(true);
+    expect(liveHeader).toContain('data-usage-state="unknown"');
+    expect(liveHeader).toContain('data-usage-coverage="unknown"');
+    expect(liveHeader).toContain('class="run-usage-amount">12,345</strong><span class="run-usage-unit">Token</span>');
+    expect(liveHeader).toContain('累计已上报 Token 12,345');
+    expect(liveHeader).toContain('最近有记录的输入 321');
+    expect(liveHeader).not.toContain('usage-dial-fill');
     expect(header(true)).toContain('href="/preview?runId=release-12"');
     expect(header(false)).not.toContain('data-run-preview-entry');
     expect(quickMatches('预览', []).pages.map(item => item.to)).toEqual(['/preview']);

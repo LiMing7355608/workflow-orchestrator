@@ -280,3 +280,21 @@ describe('审查驳回后，实现节点的提示词带上审查意见', () => {
     expect(runner.prompts[0]).not.toContain('上一轮审查意见');
   });
 });
+
+it('does not truncate the five-owner, 11k public ISSUES frame, even when the final result only repeats the verdict',async()=>{
+ const ids=['ui-pilot','integrate-app','data-statistics','offline-candidate','ui-management'];
+ const nodes=ids.map(id=>node({id,type:'implement',finishedAt:AT}));
+ const review=node({...reviewer,id:'long-review',dependsOn:ids,startedAt:undefined});
+ const run={...buildRun(),nodeOrder:[...ids,review.id],nodes:Object.fromEntries([...nodes,review].map(n=>[n.id,n]))};
+ let state:ProjectState={runs:{[RUN]:run},approvals:[]};const seen:OrchestratorEvent[]=[];
+ const issues=ids.map(id=>({nodeId:id,files:['app.ts'],reason:'Evidence '+id+' '+ 'x'.repeat(1050),requiredChanges:['fix exact case']}));
+ const body='evidence '.repeat(670)+'\nISSUES: '+JSON.stringify({issues})+'\nVERDICT: CHANGES_REQUESTED';
+ const profile={...agent,launch:{...agent.launch,parser:'opencode-json' as const}};
+ await runSingleNode(RUN,review,{getRun:id=>state.runs[id],emit:async e=>{seen.push(e);state=reduce(state,e)},
+  runner:{run:async(req,chunk)=>{req.onCallStart?.('call-long');for(const part of [body.slice(0,8192),body.slice(8192)])
+   chunk(JSON.stringify({type:'text',part:{type:'text',text:part}})+'\n');
+   return {ok:true,exitCode:0,output:'VERDICT: CHANGES_REQUESTED'};}},
+  workspaceFor:()=>workspace,resolveAgent:()=>profile,now:()=>AT,eventsForRun:()=>seen});
+ const decision=seen.find((e):e is Extract<OrchestratorEvent,{type:'review.verdict'}>=>e.type==='review.verdict');
+ expect(decision?.issues?.map(i=>i.nodeId)).toEqual(ids);expect(decision?.minimalRework?.nodeIds).toEqual(ids);
+});

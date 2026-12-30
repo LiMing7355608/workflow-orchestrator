@@ -1,3 +1,4 @@
+import { cliChildEnv } from './runners/child-env.js';
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, readFile, readdir, stat } from 'node:fs/promises';
@@ -187,7 +188,7 @@ async function readVersion(
   path: string,
 ): Promise<string | undefined> {
   const ext = extensionOf(path);
-  const options = { timeout: PROBE_TIMEOUT_MS, windowsHide: true };
+  const options = { env: cliChildEnv(), timeout: PROBE_TIMEOUT_MS, windowsHide: true };
 
   try {
     let stdout = '';
@@ -271,7 +272,7 @@ export async function probeBinary(bin: string): Promise<ProbeResult> {
     try {
       const { stdout, stderr } = await execFileAsync(bin, ['--version'], {
         timeout: PROBE_TIMEOUT_MS,
-        windowsHide: true,
+        env: cliChildEnv(), windowsHide: true,
       });
       return { installed: true, version: extractVersion(`${stdout}\n${stderr}`) };
     } catch (error) {

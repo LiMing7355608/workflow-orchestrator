@@ -16,8 +16,8 @@ it.each(['finishes', 'quiet', 'hard-cap', 'missing-terminal'] as const)(
     const tokens = { type: 'step_finish', part: { reason: 'tool-calls', id: 'x', tokens: { input: 1 } } };
     const final = { type: 'step_finish', part: { reason: 'stop' } };
     const records = mode === 'quiet' ? [session, thinking, pending, tokens] : [output];
-    const script = 'const emit = (rows) => rows.forEach(r => console.log(JSON.stringify(r)));' +
-      'const tick = setInterval(() => emit(' + JSON.stringify(records) + '), 60);' +
+    const script = 'let n=0; const emit = (rows) => rows.forEach(r => console.log(JSON.stringify(r)));' +
+      'const tick = setInterval(() => emit(' + JSON.stringify(records) + '.map(r=>r.part?.type===\'text\'?{...r,part:{...r.part,text:r.part.text+(n++)}}:r)), 60);' +
       (mode === 'finishes' ? 'setTimeout(() => { clearInterval(tick); emit(' + JSON.stringify([final]) + '); }, 830);' :
        mode === 'missing-terminal' ? 'setTimeout(() => clearInterval(tick), 220);' : '');
     const result = await new SpawnAgentRunner().run({

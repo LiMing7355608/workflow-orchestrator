@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { dependencyOrder, type PlanWorkMap, type WorkPackage } from '../../core/src/plan-work-map.js';
+import { validOutlineModule,type EnterpriseModule } from '../../core/src/enterprise-outline.js';
+import type { EnterpriseReading } from '../../core/src/enterprise-reading.js';
 import type { ChairReceiptNote, MeetingReadingVisual } from '../../core/src/meeting-reading-visual.js';
 import type { DeliveryPlan, FocusedReview } from './meeting-delivery.js';
 import type { ChairDraft } from './meeting-human-brief.js';
@@ -66,12 +69,18 @@ export function validSample(plan: DeliveryPlan, h: z.infer<typeof exampleHints>[
   return mentions.length === 0 || mentions.includes(artifact);
 }
 
-export function conditionalTasks(review: FocusedReview): Set<string> {
+function directConditionalTasks(review: FocusedReview): Set<string> {
   const plan = review.plan!;
   const open = new Set(review.openIssueIds ?? []);
   const gates = new Set((review.issues ?? []).filter((i) => i.impact !== 'minor' && (open.has(i.id) ||
     i.kind === 'human' && !i.input || i.kind === 'fact' || review.checks.some((c) => c.issueId === i.id && c.verdict === 'open'))).map((i) => i.id));
   const pending = new Set(plan.tasks.filter((t) => t.state === 'conditional' || t.issueIds.some((id) => gates.has(id))).map((t) => t.id));
+  return pending;
+}
+
+export function conditionalTasks(review: FocusedReview): Set<string> {
+  const plan=review.plan!;
+  const pending=directConditionalTasks(review);
   for (let n = pending.size; ; n = pending.size) {
     for (const t of plan.tasks) if (t.dependsOn.some((id) => pending.has(id))) pending.add(t.id);
     if (pending.size === n) return pending;
@@ -145,6 +154,72 @@ function promisedArtifacts(plan: DeliveryPlan, copy: ChairDraft | undefined, exc
   return distinct([...selected,...candidates]).slice(0,5).map((s) => compact(s));
 }
 
+// Technical commands, paths and internal transcripts belong in the original, not in a customer export.
+const canPublishLine = (s:string) => !!s.trim() && !/(?:[\r\n\x60<>]|(?:https?|file):\/\/|[a-z]:[\\/]|(?:^|[\s(（:：])[.~]?[\\/]|(?:^|[^\w])\.env(?:\b|$)|\b(?:pnpm|npm|curl|pytest|vitest|tsc)\s|(?:password|api[_-]?key|authorization|token)\s*[:=])/iu.test(s);
+export function customerWorkMap(review:FocusedReview):PlanWorkMap|undefined {
+  const p=review.plan;if(!p||!dependencyOrder(p.tasks)||p.tasks.some(t=>![t.title,t.stage,t.owner].every(canPublishLine)))return;
+  const direct=directConditionalTasks(review),gated=conditionalTasks(review),excluded=new Set(p.exclusions.map(key));
+  const tasks:WorkPackage[]=p.tasks.map(t=>{
+    const check=t.acceptance.find(c=>canPublishLine(c.procedure)&&canPublishLine(c.expected));
+    return {id:t.id,title:compact(t.title,130),stage:compact(t.stage,100),owner:compact(t.owner,100),
+      dependsOn:[...t.dependsOn],gate:direct.has(t.id)?'direct':gated.has(t.id)?'upstream':'none',
+      outputs:distinct(t.artifacts.filter(s=>canPublishLine(s)&&readableArtifact(s)&&!excluded.has(key(s)))).map(s=>compact(s,110)),
+      checks:t.acceptance.length,...(check?{acceptance:{action:compact(check.procedure,190),expected:compact(check.expected,190)}}:{})};
+  });
+  const picks=(s:string[])=>distinct(s.filter(canPublishLine)).slice(0,3).map(v=>compact(v,190));
+  return {tasks,approach:picks(p.architecture),rollout:picks(p.rollout)};
+}
+
+// Expanded customer edition follows PM²'s planning/work/acceptance logs and the business-case structure.
+ // Full task objectives and customer checks are sourced from the sealed plan; no project metrics are made up.
+function enterpriseReading(review:FocusedReview,copy:ChairDraft|undefined,work:PlanWorkMap):EnterpriseReading {
+  const p=review.plan!;let omitted=0;
+  const txt=(s:string,cap:number)=>canPublishLine(s.replace(/\s+/gu,' ').trim())?compact(s,cap):(omitted++,'');
+  const list=(entries:string[],cap=500)=>entries.flatMap(s=>{const v=txt(s,cap);return v?[v]:[];});
+  const taskDetails=p.tasks.map(t=>{
+    const selected=copy?.activities?.find(a=>a.taskId===t.id)?.steps??[];
+    const activities=list(selected.flatMap(i=>t.steps[i-1]?[t.steps[i-1]!]:[]),360),acceptance=t.acceptance.flatMap(a=>{
+      const action=txt(a.procedure,500),expected=txt(a.expected,500);return action&&expected?[{action,expected}]:[];
+    });
+    return {id:t.id,objective:txt(t.objective,800)||'具体目标见执行规格。',activities,acceptance,omittedActivities:t.steps.length-activities.length,omittedChecks:t.acceptance.length-acceptance.length};
+  });
+  const open = new Set(review.openIssueIds??[]);
+  const issues:EnterpriseReading['issues']=(review.issues??[]).flatMap(i=>{
+    const title=txt(i.title,100),question=txt(i.question,600);if(!title||!question)return [];
+    const unresolved=open.has(i.id)||i.kind==='fact'||review.checks.some(c=>c.issueId===i.id&&c.verdict==='open');
+    const checked=review.checks.find(c=>c.issueId===i.id&&c.verdict===(unresolved?'open':'addressed'));
+    const status=i.kind==='human'&&!i.input?'pending':unresolved?'verify':i.kind==='human'?'confirmed':'planned';
+    const response=txt(i.input||checked?.explanation||'未记录具体处理意见。',600);
+    return [{id:i.id,title,question,status,consequence:i.impact,...(response?{response}:{}),taskIds:p.tasks.filter(t=>t.issueIds.includes(i.id)).map(t=>t.id)}];
+  });
+  const result:EnterpriseReading={context:txt(p.summary,1300)||'业务详情见本轮原规格。',scope:list(p.scope),excluded:list(p.exclusions),scenarios:list(p.userFlows,700),
+    experience:list(copy?.experience??[]),architecture:list(p.architecture,700),rollout:list(p.rollout,700),taskDetails,issues,omitted};
+  const original={scope:p.scope,scenarios:p.userFlows,architecture:p.architecture,experience:copy?.experience??[],rollout:p.rollout};
+  const projectionPositions=(entries:string[],cap:number)=>{
+    let position=0;
+    return entries.map(value=>canPublishLine(value.replace(/\s+/gu,' ').trim())&&compact(value,cap)?position++:-1);
+  };
+  // Keep a source-index mapping, not a text lookup. Two equal published
+  // descriptions may be separate original references; omitted text may not
+  // inherit the location of another line.
+  const projected={scope:projectionPositions(original.scope,500),scenarios:projectionPositions(original.scenarios,700),
+    architecture:projectionPositions(original.architecture,700),experience:projectionPositions(original.experience,500),
+    rollout:projectionPositions(original.rollout,700)};
+  const modules:EnterpriseModule[]=[];
+  const usedRefs=new Set<string>(),usedTasks=new Set<string>();
+  for(const hint of copy?.outline??[]){
+    const refs=hint.refs.flatMap(ref=>{
+      const i=projected[ref.field][ref.index-1];return i===undefined||i<0?[]:[{field:ref.field,index:i}];
+    });
+    // A partial or invalid reference must not redirect a module to a different work package.
+    if(refs.length!==hint.refs.length||refs.some(r=>usedRefs.has(r.field+':'+r.index))||hint.taskIds.some(id=>usedTasks.has(id)))continue;
+    const m={kind:hint.kind,title:compact(hint.title,70),refs,taskIds:[...new Set(hint.taskIds)]};
+    if(!validOutlineModule(result,work,m))continue;
+    refs.forEach(r=>usedRefs.add(r.field+':'+r.index));m.taskIds.forEach(id=>usedTasks.add(id));modules.push(m);
+  }
+  if(modules.length)result.outline=modules;
+  return result;
+}
 export function readingVisual(review: FocusedReview, copy?: ChairDraft): MeetingReadingVisual {
   const plan = review.plan!;
   const inherited = conditionalTasks(review);
@@ -218,6 +293,7 @@ export function readingVisual(review: FocusedReview, copy?: ChairDraft): Meeting
   }
   const visual:MeetingReadingVisual = { version:1, origin:copy ? 'chair':'spec', overview:compact(copy?.goal ?? plan.summary,220),
     decisions, ...(moreDecisions ? {moreDecisions} : {}), flow, milestones, examples, deliverables:promisedArtifacts(plan,copy,excluded) };
+  const work=customerWorkMap(review); if(work){visual.work=work;visual.enterprise=enterpriseReading(review,copy,work);}
   const terms = glossary(visual);
   if (terms.length) visual.terms = terms;
   return visual;

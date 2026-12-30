@@ -75,6 +75,17 @@ afterEach(async () => {
 });
 
 describe('GitWorktreeWorkspace.merge（真实 git）', () => {
+  it('only refreshes a clean workspace pinned to its publication',async()=>{
+    const {workspace}=await createRepo();
+    const dir=await workspace.prepare('run','producer',[]);
+    await writeFile(join(dir,'result'),'value');
+    const commit=await workspace.publish('run','producer');
+    const nodes=[{id:'producer',commit}];
+    expect(await workspace.cleanPublishedBranch('run',nodes)).toBe(true);
+    expect(await workspace.cleanPublishedBranch('run',[{id:'producer',commit:'wrong'}])).toBe(false);
+    await writeFile(join(dir,'local'),'keep');
+    expect(await workspace.cleanPublishedBranch('run',nodes)).toBe(false);
+  });
   it('forwards only matching repairs to the pinned retry checkout, including directory globs', async () => {
     const { root, workspace } = await createRepo();
     const id = 'run-scope-repair';

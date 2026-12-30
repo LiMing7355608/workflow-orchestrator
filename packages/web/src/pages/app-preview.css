@@ -187,3 +187,10 @@
   min-height: 4.2rem;
   max-height: 13rem;
 }
+
+/* Explicit edition context independent of the application status and revision. */
+.app-preview-version { display:flex; align-items:center; flex-wrap:wrap; gap:.45rem .7rem; padding:.5rem .75rem; margin:-.45rem 0 .7rem; border:1px solid var(--color-line); border-radius:var(--radius-md); background:var(--color-subtle); font-size:.74rem; color:var(--color-muted); }
+.app-preview-version-detail { display:flex; gap:.38rem; align-items:baseline; flex:1; min-width:0; flex-wrap:wrap; }
+.app-preview-version-detail code { color:var(--color-ink); overflow-wrap:anywhere; font-size:.69rem; }
+.app-preview-version > a { display:inline-flex; gap:.3rem; align-items:center; color:var(--color-accent); white-space:nowrap; }
+.app-preview-version > a:hover { text-decoration:underline; }

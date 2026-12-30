@@ -1,9 +1,14 @@
+import { existingOpenCodeSession } from './runners/opencode-existing-session.js';
+import type {ReviewIdentityJob} from './iteration-cli-catalog.js';
+import { cliChildEnv } from './runners/child-env.js';
 import { applicationInstruction } from './application-integrity.js';
 import { demoChecklist } from './demo-checklist.js';
 import { OpenCodePublicStream, ZCodeDocument, TraeSimpleConsole } from './runners/spawn-public.js';
 import { HeadlessPublicStream } from './runners/headless-public.js';
 import { CodeBuddyPublicStream, codeBuddyCliFeatures } from './runners/codebuddy.js';
+import { startStructuredProgressDeadline, structuredProgressPolicy, type ProgressTimeout } from './review-progress-deadline.js';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type {
@@ -250,11 +255,18 @@ export class SpawnAgentRunner implements AgentRunner {
       captureStderr?: boolean;
       authFailurePattern?: string;
     } | undefined);
+    if (request.requireSameSession && request.agentId === 'opencode') {
+      const id=request.sessionId, flag=args.indexOf('--session');
+      if (!id || flag < 0 || args[flag+1] !== id || args.includes('--continue') || args.includes('--fork') ||
+          !await existingOpenCodeSession(resolved.command,resolved.prefixArgs,{id,cwd:request.cwd,model:request.model},cliChildEnv(this.environment),request.signal))
+        return {ok:false,exitCode:null,output:'',error:'未核实 OpenCode 原会话（可能仍在执行、已删除或归档，或模型、目录不一致），未发送任务、未新建会话。'};
+    }
     const codeBuddy = profileLaunch?.plannerMode === 'codebuddy';
     const codeBuddyPlanner = codeBuddy && /^attempt-\d+$/.test(request.nodeId) && args.includes('stream-json') &&
       Number.isFinite(request.progressGraceMs) && request.progressGraceMs! > 0 && request.timeoutMode !== 'idle';
     if (codeBuddy && args.includes('-p') && args.includes('stream-json')) {
       const support = await codeBuddyCliFeatures(resolved.command, resolved.prefixArgs, request.cwd);
+      if (request.requireSameSession && request.sessionId && (!support.resume || !args.includes('--resume'))) return {ok:false,exitCode:null,output:'',error:'当前 CodeBuddy 未确认支持指定 ID 续聊，未发送任务或新建会话。'};
       if (support.partials && !args.includes('--include-partial-messages')) args.push('--include-partial-messages');
       if (codeBuddyPlanner && support.tools && !args.some(arg => arg === '--tools' || arg.startsWith('--tools=')))
         args.push('--tools', 'Read,Glob,Grep,Write');
@@ -278,44 +290,80 @@ export class SpawnAgentRunner implements AgentRunner {
       let output = '';
       let errors = '';
       let quiet = false;
+      let activityRevision = 0;
+      const invokedAt = Date.now();
+      let finalDrain: NodeJS.Timeout | undefined;
+      let cleanupRetry: NodeJS.Timeout | undefined;
+      let inspectedTurn: {sessionId: string} | undefined;
+      let cleanedTurn: {sessionId: string} | undefined;
+      let checkingFinal: {turn: {sessionId:string}; result: Promise<boolean>} | undefined;
       let silenceLimit: NodeJS.Timeout | undefined;
       const idle = request.timeoutMode === 'idle';
+      const requestedStage = !idle ? structuredProgressPolicy(request) : undefined;
+      let stagedDeadline: ReturnType<typeof startStructuredProgressDeadline> | undefined;
       const progressSeen = () => {
         if (settled || timedOut || entry.cancelled || child.exitCode !== null || child.signalCode !== null) return;
+        activityRevision++;
         if (idle) {
           clearTimeout(silenceLimit);
           if (quiet) request.onProcessStatus?.('cli_active');
           quiet = false;
-          timer.refresh();
+          timer?.refresh();
         }
-        progressTimer?.refresh();
+        if (stagedDeadline) stagedDeadline.observe();
+        else progressTimer?.refresh();
       };
-      const emitPublic = (line: string, progress: boolean) => { if (progress) progressSeen(); if (this.collectPublicTranscript) output += line; onChunk(line); };
+      const reviewFrames = new Set<string>();
+      // Non-OpenCode structured adapters already project public fields, but some
+      // expose tool notices without call identity. Those and duplicate answer frames
+      // may be displayed; they may not refresh a strict review watchdog.
+      const freshReviewProgress = (line: string): boolean => {
+        try {
+          const row = JSON.parse(line);
+          const blocks = row.type === 'assistant' && Array.isArray(row.message?.content) ? row.message.content : [];
+          const useful = blocks.some((b: {type?:string; text?:unknown; toolCallId?:unknown}) =>
+            b.type === 'text' && typeof b.text === 'string' && Boolean(b.text.trim()) ||
+            b.type === 'tool_use' && typeof b.toolCallId === 'string' && Boolean(b.toolCallId)) ||
+            row.type === 'status' && ['tool_finished','tool_failed'].includes(row.phase) && typeof row.toolCallId === 'string' && Boolean(row.toolCallId);
+          if (!useful || reviewFrames.size >= 10_000) return false;
+          const key = createHash('sha256').update(line).digest('hex');
+          if (reviewFrames.has(key)) return false;
+          reviewFrames.add(key);
+          return true;
+        } catch { return false; }
+      };
+      const emitPublic = (line: string, progress: boolean) => {
+        if (progress && (!stagedDeadline || streamAdapter === 'opencode-stream' || freshReviewProgress(line))) progressSeen();
+        if (this.collectPublicTranscript) output += line;
+        onChunk(line);
+      };
       const streamJson = args.includes('stream-json');
       const fallback = streamAdapter === 'final-json' && args.includes('--json');
       let reportedFallback = false;
       const publicStream = streamAdapter === 'claude-stream' && streamJson
-        ? new CodeBuddyPublicStream(emitPublic, profileLaunch?.publicLabel ?? 'CodeBuddy', profileLaunch?.publicUsage ? request.onUsage : undefined)
+        ? new CodeBuddyPublicStream(emitPublic, profileLaunch?.publicLabel ?? 'CodeBuddy', profileLaunch?.publicUsage || request.reviewTextOnly ? request.onUsage : undefined,request.reviewTextOnly===true)
         : streamAdapter === 'headless-stream' && streamJson
-          ? new HeadlessPublicStream(streamPlatform === 'qwen' ? 'qwen' : 'gemini', emitPublic, request.onUsage)
+          ? new HeadlessPublicStream(streamPlatform === 'qwen' ? 'qwen' : 'gemini', emitPublic, request.onUsage, request.reviewTextOnly ? (request as ReviewIdentityJob).reviewReportIdentity : undefined)
         : streamAdapter === 'opencode-stream' && args.includes('--format') && args.includes('json')
-          ? new OpenCodePublicStream(emitPublic, request.onUsage)
+          ? new OpenCodePublicStream(emitPublic, request.onUsage, Boolean(requestedStage), request.sessionId, idle)
         : trae ? new TraeSimpleConsole(emitPublic)
         : fallback ? new ZCodeDocument(emitPublic,request.supervisorControl===true) : undefined;
       // Only structured streaming clients can earn another bounded window.
       // A final-only adapter or plain console never implies observable progress.
-      const graceMs = publicStream && !fallback && !idle && Number.isFinite(request.progressGraceMs)
+      const stagedPolicy = publicStream && !fallback ? requestedStage : undefined;
+      const graceMs = !stagedPolicy && publicStream && !fallback && !idle && Number.isFinite(request.progressGraceMs)
         ? Math.max(0, Math.min(request.progressGraceMs!, 60_000)) : 0;
       const hardLimitMs = request.timeoutMs + graceMs;
       let timedOut = false;
-      let timeoutSource: 'overall' | 'inactivity' = 'overall';
+      let timeoutSource: ProgressTimeout = 'overall';
+      let timeoutLimitMs = hardLimitMs;
       let settled = false;
 
       const child = spawn(resolved.command, args, {
         cwd: request.cwd,
         detached: process.platform !== 'win32',
         windowsHide: true,
-        ...(trae ? { env: { ...process.env, NO_COLOR: '1', PYTHONUNBUFFERED: '1' } } : { env: this.environment }),
+        env: { ...cliChildEnv(request.reviewTextOnly?(request as ReviewIdentityJob).reviewRuntimeEnv??this.environment:this.environment), ...(request.reviewTextOnly&&request.agentId==='qwen'?{QWEN_CODE_UNATTENDED_RETRY:'0'}:{}), ...(trae && { NO_COLOR: '1', PYTHONUNBUFFERED: '1' }) },
         stdio: ['pipe', 'pipe', 'pipe'],
       });
 
@@ -388,7 +436,10 @@ export class SpawnAgentRunner implements AgentRunner {
         settled = true;
         clearTimeout(timer);
         clearTimeout(silenceLimit);
+        clearTimeout(finalDrain);
+        clearTimeout(cleanupRetry);
         clearTimeout(progressTimer);
+        stagedDeadline?.close();
         request.signal?.removeEventListener('abort', onAbort);
         forget();
         // 注销不阻塞结算：结果已经确定，删记录失败最多留一条孤儿记录，
@@ -403,14 +454,62 @@ export class SpawnAgentRunner implements AgentRunner {
         resolvePromise(result);
       };
 
-      // A silent but living implementation process is not a failed implementation.
-      // close/error and explicit cancellation are the authoritative lifecycle events.
-      const timer = setTimeout(() => {
+      // Only an explicit final frame AND fresh, matching native session.get metadata may settle a
+      // lingering OpenCode implementation. A quiet PID, usage, tool end, or prose is never a receipt.
+      const openCode = idle && publicStream instanceof OpenCodePublicStream ? publicStream : undefined;
+      const live = () => !settled && !timedOut && !entry.cancelled && !request.signal?.aborted && child.exitCode === null && child.signalCode === null;
+      const drainFinal = async (atLimit: boolean): Promise<boolean> => {
+        const turn = openCode?.completedTurn;
+        if (!turn || !openCode?.terminal?.ok || !live()) return false;
+        if (cleanedTurn === turn) {
+          // If the first cleanup failed, the ordinary outer bound still has to stop this child.
+          return !atLimit;
+        }
+        // Pending evidence may still be written by a real background child. Give it the full existing
+        // observation window. No polling of unrelated files and no extra provider turn.
+        if (!atLimit && !(await request.declaredOutputsReady?.().catch(() => false))) return false;
+        if (!live() || openCode.completedTurn !== turn || !openCode.terminal?.ok) return false;
+        if (checkingFinal?.turn !== turn) {
+          const result = existingOpenCodeSession(resolved.command, resolved.prefixArgs,
+            {id:turn.sessionId,cwd:request.cwd,model:request.model},cliChildEnv(this.environment),request.signal,invokedAt);
+          checkingFinal = {turn, result};
+          void result.then(() => { if (checkingFinal?.result === result) checkingFinal = undefined; },
+            () => { if (checkingFinal?.result === result) checkingFinal = undefined; });
+        }
+        const confirmed = await checkingFinal.result;
+        if (!confirmed || !live() || openCode.completedTurn !== turn || !openCode.terminal?.ok) return false;
+        if (cleanedTurn !== turn) {
+          cleanedTurn = turn;
+          void killProcessTree(child.pid, {force:true,log:this.log});
+          // A request to close is not proof of exit. Keep a bounded retry and wait for close below.
+          cleanupRetry = setTimeout(() => { if (live()) void killProcessTree(child.pid,{force:true,log:this.log}); }, 1500);
+          cleanupRetry.unref();
+        }
+        return true;
+      };
+      const timer = stagedPolicy ? undefined : setTimeout(() => {
         if (settled || entry.cancelled || child.exitCode !== null || child.signalCode !== null) return;
         if (idle) {
           if (child.pid !== undefined && isPidAlive(child.pid)) {
             quiet = true;
-            silenceLimit = setTimeout(() => expire('inactivity'), Math.max(30_000, request.timeoutMs));
+            const grace = Math.max(30_000, request.timeoutMs), at = activityRevision;
+            void drainFinal(false).catch(() => {});
+            const quietSince = Date.now();
+            const checkSilence = async () => {
+              if (!live() || at !== activityRevision || await drainFinal(true).catch(() => false)) return;
+              const id = openCode?.sessionOwner;
+              // A long shell tool need not emit stdout. Only extend a verified busy
+              // turn in this exact worktree, never a quiet PID or another session.
+              const active = id && request.model && Date.now() - quietSince < 90 * 60_000 &&
+                await existingOpenCodeSession(resolved.command, resolved.prefixArgs,
+                  {id, cwd:request.cwd, model:request.model}, cliChildEnv(this.environment),
+                  request.signal, undefined, invokedAt).catch(() => false);
+              if (!live() || at !== activityRevision) return;
+              if (!active) return expire('inactivity', hardLimitMs + Date.now() - quietSince);
+              silenceLimit = setTimeout(() => void checkSilence(), grace);
+              silenceLimit.unref();
+            };
+            silenceLimit = setTimeout(() => void checkSilence(), grace);
             silenceLimit.unref();
             request.onProcessStatus?.('cli_quiet');
           }
@@ -418,21 +517,39 @@ export class SpawnAgentRunner implements AgentRunner {
         }
         expire('overall');
       }, hardLimitMs);
-      const expire = (source: 'overall' | 'inactivity'): void => {
+      const expire = (source: ProgressTimeout, limitMs = source === 'inactivity' ? request.timeoutMs : hardLimitMs): void => {
         if (settled || timedOut || entry.cancelled || child.exitCode !== null || child.signalCode !== null) return;
         timedOut = true;
         timeoutSource = source;
+        timeoutLimitMs = limitMs;
         void killProcessTree(child.pid, { force: true, log: this.log });
       };
       const progressTimer = graceMs ? setTimeout(() => expire('inactivity'), request.timeoutMs) : undefined;
+      if (stagedPolicy) stagedDeadline = startStructuredProgressDeadline(stagedPolicy, expire);
+      let terminalStop = false;
 
       child.stdout?.setEncoding('utf8');
       child.stderr?.setEncoding('utf8');
       child.stdout?.on('data', (text: string) => {
         if (idle && !publicStream && text.trim()) progressSeen();
         if (fallback && text.trim() && !reportedFallback) { reportedFallback = true; request.onProcessStatus?.('cli_waiting_result'); }
-        if (publicStream) publicStream.push(text);
-        else { output += text; onChunk(text); }
+        if (publicStream) {
+          publicStream.push(text);
+          if (openCode?.completedTurn && inspectedTurn !== openCode.completedTurn && openCode.terminal?.ok) {
+            inspectedTurn = openCode.completedTurn;
+            clearTimeout(finalDrain);
+            finalDrain = setTimeout(() => { void drainFinal(false).catch(() => {}); }, 1500);
+            finalDrain.unref();
+          }
+          // A protocol's explicitly failed terminal outcome cannot be recovered into
+          // a checked result by this invocation. Stop its process tree promptly,
+          // retaining the failure receipt. Keep the hard deadline as a stop backstop.
+          if (stagedPolicy && publicStream.terminal?.ok === false && !terminalStop && !timedOut &&
+              !entry.cancelled && child.exitCode === null && child.signalCode === null) {
+            terminalStop = true;
+            void killProcessTree(child.pid, { force: true, log: this.log });
+          }
+        } else { output += text; onChunk(text); }
       });
       child.stderr?.on('data', (text: string) => {
         if (!publicStream) output += text;
@@ -449,12 +566,16 @@ export class SpawnAgentRunner implements AgentRunner {
         });
       });
 
-      child.on('close', (code) => {
+      child.on('close', (code, signal) => {
         publicStream?.finish();
         // 被取消的执行一律不算成功，哪怕 CLI 收到 SIGTERM 后自己以 0 退出：
         // 一次被中途掐断的运行没有产出可信结果，让它冒充成功会污染下游审查。
         const cancelled = entry.cancelled && !timedOut;
         const terminal = publicStream?.terminal;
+        // Preserve the actual exit code. An independently nonzero exit is an error; only the
+        // expected result of our own verified, process-scoped cleanup can hand off to file validation.
+        const cleanExit = code === 0 || (cleanedTurn !== undefined && cleanedTurn === openCode?.completedTurn && terminal?.ok === true &&
+          (signal === 'SIGKILL' || (process.platform === 'win32' && code === 1 && signal === null)));
         const hint = publicStream && 'failureHint' in publicStream ? publicStream.failureHint : undefined;
         const cliFailure = terminal?.ok === false ? terminal.message
           : !terminal && hint ? hint : publicStream && !terminal && code === 0 ? 'CLI 已退出，但未收到最终执行结果。' : undefined;
@@ -462,18 +583,18 @@ export class SpawnAgentRunner implements AgentRunner {
         // explicit login diagnostic still explains an otherwise unclassified or absent receipt.
         const needsLogin = terminal?.ok !== true && !hint && !!profileLaunch?.authFailurePattern && new RegExp(profileLaunch.authFailurePattern, 'i').test(errors);
         finish({
-          ok: !timedOut && !cancelled && code === 0 && !needsLogin && !cliFailure,
+          ok: !timedOut && !cancelled && cleanExit && !needsLogin && !cliFailure,
           exitCode: code,
           output,
           timedOut,
-          diagnostic: timedOut ? { kind: 'timeout', timeoutSource, limitMs: timeoutSource === 'inactivity' ? request.timeoutMs : hardLimitMs } : !cancelled && cliFailure ? { kind: 'response' } : undefined,
+          diagnostic: timedOut ? { kind: 'timeout', timeoutSource, limitMs: timeoutLimitMs } : !cancelled && cliFailure ? { kind: 'response' } : undefined,
           cancelled,
           error: timedOut
             ? 'timeout'
             : cancelled
               ? 'cancelled'
               : needsLogin ? 'CodeBuddy CLI 需要登录。请在终端打开 codebuddy 并输入 /login。'
-              : cliFailure ?? (code === 0 ? undefined : `exit code ${code ?? 'unknown'}`),
+              : cliFailure ?? (cleanExit ? undefined : `exit code ${code ?? 'unknown'}`),
         });
       });
 

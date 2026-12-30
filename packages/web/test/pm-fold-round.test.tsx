@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StaticRouter } from 'react-router-dom';
 import { describe,expect,it,vi } from 'vitest';
-import { pmTimeline,pmTurns,rowKey } from '../src/lib/pm-timeline';
+import { pmTimeline,rowKey } from '../src/lib/pm-timeline';
 import { PmTimeline } from '../src/components/run/PmTimeline';
 import { RunCompletionActions,iterationBaseline } from '../src/components/run/VersionIteration';
 import { RunFocus } from '../src/components/run/RunFocus';
@@ -21,20 +21,21 @@ const run={id:'a',title:'亲本',goal:'需求',summary:'',stage:'execute',status
   nodes:[merge],edges:[],events:[],conversation:[],nodeConversations:{},supervisorEnabled:true} as unknown as WorkflowRunDetail;
 const view=(el:React.ReactNode)=>renderToStaticMarkup(<StaticRouter location="/runs/a">{el}</StaticRouter>);
 describe('PM reading view',()=>{
-  it('all actual occurrences including identical text/text/result and repeat replies survive grouping in exact journal order',()=>{
+  it('all actual occurrences including identical text/text/result and repeat replies appear inline in exact journal order',()=>{
     const conversations=[chat('u','user','第一轮',0),chat('p1','orchestrator','未应用：原因甲',4),chat('p2','orchestrator','未应用：原因甲',5),chat('u2','user','第二轮',8)];
     const events=[event('1','text','相同输出',1),event('2','text','相同输出',2),event('3','result','相同输出',3),
       event('t','tool','SECRET',6,{toolName:'read',toolPhase:'tool_completed'}),event('t2','tool','SECRET',7,{toolName:'grep',toolPhase:'tool_failed'}),
       event('hidden','thinking','PRIVATE',9),event('long','summary','a'.repeat(701),10)];
     const before=JSON.stringify({events,conversations});
-    const rows=pmTimeline(conversations,events);const turns=pmTurns(rows);
-    expect(turns.map(t=>t.count)).toEqual([8,2]);
-    expect(turns.flatMap(t=>t.groups.flatMap(g=>g.rows)).map(rowKey)).toEqual(['chat:u','activity:1','activity:2','activity:3','chat:p1','chat:p2','activity:t','activity:t2','chat:u2','activity:long']);
+    const rows=pmTimeline(conversations,events);
+    expect(rows.map(rowKey)).toEqual(['chat:u','activity:1','activity:2','activity:3','chat:p1','chat:p2','activity:t','activity:t2','chat:u2','activity:long']);
     expect(JSON.stringify({events,conversations})).toBe(before);
     const html=view(<PmTimeline run={{conversation:conversations,events}} active/>);
     expect(html.match(/data-pm-record=/g)).toHaveLength(rows.length);
-    expect(html).toContain('公开记录 10 条');expect(html.match(/重复回复 · 2 条/g)).toHaveLength(2);
-    expect(html).toContain('工具记录 · 2 条（成功 1，失败 1）');expect(html).toContain('展开全文');expect(html).not.toMatch(/SECRET|PRIVATE/);
+    expect(html).not.toMatch(/全部展开|全部折叠|公开记录 10 条|回合 [0-9]+|data-pm-fold="(?:turn|repeat|tools|long)"|展开全文/);
+    expect(Array.from(html.matchAll(/data-pm-record="([^"]+)"/g),m=>m[1])).toEqual(rows.map(rowKey));
+    expect(html).toContain('工具已完成：read');expect(html).toContain('工具失败：grep');expect(html).toContain('a'.repeat(701));
+    expect(html).not.toMatch(/SECRET|PRIVATE/);
   });
   it('retains each public fragment across private-tag and interleaved structured streams',()=>{
     const events=[event('1','text','甲<th',1,{callId:'tag'}),event('2','text','ink>HIDDEN',2,{callId:'tag'}),

@@ -1,3 +1,5 @@
+import { enterpriseKinds,enterpriseFields,enterpriseModules } from '../../core/src/enterprise-outline.js';
+import { dependencyOrder } from '../../core/src/plan-work-map.js';
 import { publishedMeetingReport } from '../../core/src/meeting-report-bytes.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -20,6 +22,8 @@ export const chairDraftSchema = z.object({
   delivery: lines(5).min(1),
   flow: flowHint.optional().catch(undefined),
   examples: exampleHints.optional().catch(undefined),
+  outline:z.array(z.object({kind:z.enum(enterpriseKinds),title:sentence(70),refs:z.array(z.object({field:z.enum(enterpriseFields),index:z.number().int().min(1).max(20)})).max(20),taskIds:z.array(sentence(40)).max(36)})).max(48).optional().catch(undefined),
+  activities:z.array(z.object({taskId:sentence(40),steps:z.array(z.number().int().min(1).max(12)).min(1).max(12)})).max(36).optional().catch(undefined),
 });
 export type ChairDraft = z.infer<typeof chairDraftSchema>;
 export type ReadingOrigin = 'meeting' | 'replay' | 'legacy';
@@ -62,6 +66,7 @@ export function validChairDraft(input: unknown, plan: DeliveryPlan): ChairDraft 
   const draft = parsed.data;
   if (!draft.milestones.every((m) => m.taskIds.every((id) => ids.has(id))) || !supportedCopy(draft,plan)) return undefined;
   if (draft.flow && !selectedSteps(plan,draft.flow)) delete draft.flow;
+  if(draft.activities){const seen=new Set<string>();draft.activities=draft.activities.filter(a=>{const task=plan.tasks.find(t=>t.id===a.taskId);if(!task||seen.has(a.taskId)||!a.steps.every(i=>i<=task.steps.length))return false;seen.add(a.taskId);a.steps=[...new Set(a.steps)].sort((x,y)=>x-y);return true;});}
   if (draft.examples) draft.examples = draft.examples.filter((sample) => validSample(plan,sample));
   return draft;
 }
@@ -90,9 +95,13 @@ export function makeHumanBrief(id: string, title: string, review: FocusedReview,
       : '> 方案可以交接。这是计划，不代表项目已经完成或通过验收。')
     : '> 部分条件尚未满足。这份计划可供讨论，未决部分不能当作已经批准。');
   section('## 要解决什么问题', [plain(visual.overview)]);
+  const enterprise=visual.enterprise;if(enterprise&&enterprise.context!==visual.overview)section('### 业务背景',[plain(enterprise.context)]);
   // One table shows scope and decisions; individual conditions and any additional issues remain below.
-  section('## 范围与决定', readingTable(['事项','内容','当前说法'],visual.decisions.filter(row => row.status !== 'verify' && row.status !== 'pending').map((row) =>
-    [row.topic,row.detail,statusNames[row.status]])));
+  const scopeRows=visual.decisions.filter(row=>row.status!=='verify'&&row.status!=='pending');
+  const scopeText=(s:string)=>s.normalize('NFKC').replace(/[\s\p{P}]/gu,'').toLowerCase();
+  const fullRows:MeetingReadingVisual['decisions']=enterprise?[...enterprise.scope.map(s=>({topic:'这次会做',detail:s,status:'planned' as const})),...enterprise.excluded.map(s=>({topic:'这次不做',detail:s,status:'excluded' as const}))]:[];
+  for(const row of scopeRows)if(!fullRows.some(r=>r.status===row.status&&[row.detail,row.topic+'：'+row.detail].some(s=>scopeText(s)===scopeText(r.detail))))fullRows.push(row);
+  section('## 范围与决定',readingTable(['事项','内容','当前说法'],fullRows.map(row=>[row.topic,row.detail,statusNames[row.status]])));
   if (visual.moreDecisions) parts.push('另有 ' + visual.moreDecisions + ' 条事项，请在原规格的范围和关键争议章节查看。');
   section('## 使用时是什么样', visual.flow.kind === 'sequence'
     ? ['使用流程：' + visual.flow.items.map((step) => plain(step.title)).join(' → ')]
@@ -101,6 +110,35 @@ export function makeHumanBrief(id: string, title: string, review: FocusedReview,
 
   section('## 分几步交付', readingTable(['阶段','计划看到的结果'],visual.milestones.map((m) =>
     [m.label,m.outcome + (m.conditional ? '（有前置条件）' : '')])));
+  if(visual.work){
+    const work=visual.work, byId=new Map(work.tasks.map(t=>[t.id,t]));
+    const graph=dependencyOrder(work.tasks)!;
+    const label=(tid:string)=>{const t=byId.get(tid)!;return t.title+'（'+t.id+'）';};
+    section('### 任务之间怎样衔接',graph.edges
+      ? ['按任务数选取一条已登记的依赖路径，不代表工期：',graph.path.map(id=>plain(label(id))).join(' → ')]
+      : ['本轮任务没有登记相互依赖；开始前仍需核对各自条件。']);
+    section('### 职责、交付与前置条件',readingTable(['工作包','负责角色','需要先完成','计划交付','前置说明'],
+      graph.order.map(id=>{const t=byId.get(id)!;return [label(id),t.owner,t.dependsOn.map(label).join('、')||'无上游任务',
+        t.outputs.join('、')||'见执行规格',t.gate==='direct'?'本项有待满足条件':t.gate==='upstream'?'受上游条件影响':'未标记额外条件'];})));
+    section('### 实现与发布要点',excerpts([...work.approach,...work.rollout],6));
+  }
+  if(enterprise&&visual.work){
+    const flowText=visual.flow.items.map(s=>scopeText(s.title)).join('');
+    const additionalScenes=enterprise.scenarios.filter(s=>visual.flow.kind==='sequence'?scopeText(s.replace(/(?:→|⇒|⟶|->)/gu,''))!==flowText:!visual.flow.items.some(f=>scopeText(f.title)===scopeText(s)));
+    section('## 其他使用场景',excerpts(additionalScenes,20));
+    const work=visual.work.tasks;
+    for(const group of enterpriseModules(enterprise,visual.work)){
+      parts.push('## '+plain(group.title));
+      for(const m of group.modules){const single=m.taskIds.length===1&&!m.refs.length&&work.find(w=>w.id===m.taskIds[0])?.title===m.title;
+        if(!single)parts.push('### '+plain(m.title));
+        if(m.refs.length)parts.push(excerpts(m.refs.map(r=>enterprise[r.field][r.index]!),20).join('\n'));
+        for(const id of m.taskIds){const w=work.find(w=>w.id===id)!,t=enterprise.taskDetails.find(t=>t.id===id)!;section((single?'### ':'#### ')+plain(w.id+' '+w.title),[
+          '责任角色：'+plain(w.owner),'目标：'+plain(t.objective),'交付：'+plain(w.outputs.join('、')||'见原规格'),
+          ...excerpts(t.activities,12),...readingTable(['验收操作','预期通过条件'],t.acceptance.map(a=>[a.action,a.expected])),...(t.omittedChecks?['技术验收条款见原规格。']:[])]);}
+      }
+    }
+    section('## 上线与回退安排',excerpts(enterprise.rollout,15));
+  }
   section('## 成品会怎么用', visual.examples.length ? ['以下取自计划中的验收步骤，只是使用示例，不是实机截图或已完成的成果。','',
     ...readingTable(['计划成品','你可以怎么试','预期看到什么'],visual.examples.map((e) =>
       [e.title + (e.conditional ? '（有前置条件）' : ''),e.action,e.result]))] :

@@ -176,7 +176,7 @@ function usageAccumulator() {
   return { add, finish };
 }
 
-function usageView(entries: AgentUsageRow[], limit: number) {
+export function usageView(entries: AgentUsageRow[], limit: number) {
   const stats = usageAccumulator();
   for (const entry of entries) stats.add(entry);
   return { ...stats.finish(), rows:entries.slice(-limit).reverse() };

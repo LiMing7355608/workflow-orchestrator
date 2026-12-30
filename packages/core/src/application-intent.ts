@@ -11,3 +11,9 @@ export function suggestsApplication(goal: string): boolean {
   }
   return false;
 }
+
+/** New interactive builds default to source, except when the user explicitly asks for documents only. */
+export function sourceEnabledByDefault(goal: string): boolean {
+  const text = goal.normalize('NFKC').slice(0, 4000).replace(/不仅|不只(?:是)?|不单(?:是)?/g, '');
+  return !/(?:仅限|只需|仅需|只要|仅|只)(?:做|输出|提交|生成|需要|交付|编写|写|提供|修改|更新|优化|一份|的|本轮|[ \t]){0,6}(?:文档|报告|设计稿|方案|原型图|说明书|计划书)|(?:无需|不要|不必|暂不|不需要)[^，。；\n]{0,8}(?:开发|实现|编码|编写代码|写代码|代码)|\b(?:docs?|documentation|design|report)[-\s]+only\b|\b(?:no code|do not (?:build|implement|write code))\b/i.test(text);
+}

@@ -112,7 +112,7 @@ it('会议交接校验预览，重启后仍等待人工确认草案，重复请�
   let ctx: AppContext | undefined;
   try {
     ctx = await buildApp({ logPath, logger: false, runner });
-    const agent = { agentId: 'codex' };
+    const agent = { agentId: 'codex', model:'meeting-only-early-fixture' };
     const made = await ctx.app.inject({ method: 'POST', url: '/api/meetings', payload: {
       title: '离线课表', agenda: '做一页可以断网查看的课程表。', workspaceRoot: root, mode: 'manual', host: agent,
       roles: ['前端', '验收'].map((name) => ({ ...agent, name, responsibility: name, prompt: '' })),
@@ -165,6 +165,8 @@ it('会议交接校验预览，重启后仍等待人工确认草案，重复请�
     expect(dispatched()).toHaveLength(0);
     expect(planned).toHaveLength(1);
     expect(prompt(planned[0]!)).toContain('先只显示周一课程。');
+    expect(planned[0]?.model).not.toBe('meeting-only-early-fixture');
+    expect(ctx.store.snapshot.runs[runId]?.meetingTeam).toBeUndefined();
     const duplicate = await post('start-execution', { token });
     expect(duplicate.statusCode).toBe(200);
     expect(duplicate.json().id).toBe(runId);
@@ -849,8 +851,8 @@ it('重新进入页面或重启后可恢复规格，关联会议与其主持决�
     expect(prompts.some((text) => text.includes('"meetingDecisions":[{') && text.includes('课程表范围评审'))).toBe(true);
     const run = await post('/api/runs', { specId: id, title: '课程表', goal: '交接规格', workspaceRoot: directory, reviewPlan: true });
     expect(run.statusCode).toBe(201);
-    expect(run.json().meetingTeam).toEqual([{ roleId: 'M1', meetingId: room.id, name: '验收', responsibility: '核对用户流程' }]);
-    expect(ctx.store.snapshot.runs[id]?.meetingTeam?.[0]?.prompt).toBe('只给验收执行者的私有风格');
+    expect(run.json().meetingTeam).toBeUndefined();
+    expect(ctx.store.snapshot.runs[id]?.meetingTeam).toBeUndefined();
     expect(await read(roomUrl)).toMatchObject({ linkedRunId: id, decisionRunId: id });
     expect(await read('/api/runs/' + id + '/meeting-trace')).toMatchObject({
       mode: 'interview', unavailable: false, meetings: [{ meetingId: room.id, current: 'same' }],

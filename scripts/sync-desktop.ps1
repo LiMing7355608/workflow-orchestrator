@@ -1,7 +1,8 @@
 param(
   [Parameter(Mandatory)]
   [string] $Destination,
-  [switch] $UseExistingBuild
+  [switch] $UseExistingBuild,
+  [ValidatePattern('^[a-zA-Z0-9_-]{1,64}$')] [string] $BuildSlot
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,6 +12,19 @@ $installParent = (Resolve-Path -LiteralPath (Split-Path -Parent $destinationPath
 $destinationPath = Join-Path $installParent (Split-Path -Leaf $destinationPath)
 $source = Join-Path $repository 'apps\desktop\out\WorkflowOrchestrator-win32-x64'
 $exe = 'workflow-orchestrator.exe'
+if ($BuildSlot) {
+  if (!$UseExistingBuild) { throw 'BuildSlot requires UseExistingBuild.' }
+  $source = $repository
+  foreach ($part in @('.tmp', $BuildSlot, 'WorkflowOrchestrator-win32-x64')) {
+    $source = Join-Path $source $part
+    $entry = Get-Item -LiteralPath $source -Force
+    if (!$entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+      throw 'Expected a local build directory without links.'
+    }
+  }
+  if (!(Test-Path -LiteralPath (Join-Path $source $exe) -PathType Leaf)) { throw 'Missing desktop executable.' }
+}
+
 
 if ((Split-Path -Leaf $destinationPath) -ne 'WorkflowOrchestrator-win32-x64' -or
     $destinationPath -eq $source -or $destinationPath.StartsWith($repository + '\', [StringComparison]::OrdinalIgnoreCase)) {

@@ -1,148 +1,69 @@
 import { describe, expect, it } from 'vitest';
-import { bypassDependencyPath, crossingWindow, railY, focusedDependencyPath, focusedRails, forwardDependencyCurve as path, sharedDependencyRails } from '../src/components/run/workflow-edge-geometry';
+import { crossingWindow, dependencyCurve } from '../src/components/run/workflow-edge-geometry';
+import { localChannels } from '../src/components/run/workflow-readable-links';
 
-describe('workflow dependency drawing', () => {
-  it.each([[100, 10, 380, 51], [500, 0, 50, 200], [90, 200, 90, 201], [-320, -60, 80, -21]])(
-    'preserves port locations, vertical tangents and forward travel (%i,%i) -> (%i,%i)',
-    (x0, y0, x1, y1) => {
-      const curve = path(x0, y0, x1, y1, 'bottom', 'top');
-      const values = curve?.match(/-?\d+(?:\.\d+)?/g)?.map(Number);
-      expect(curve).toMatch(/^M .* C /);
-      expect(values?.slice(0, 3)).toEqual([x0, y0, x0]);
-      expect(values?.slice(6)).toEqual([x1, y1]);
-      expect(values?.[4]).toBe(x1);
-      expect(values![3]).toBeGreaterThan(y0);
-      expect(values![3]).toBeLessThanOrEqual(values![5]!);
-      expect(values![5]).toBeLessThan(y1);
-    },
-  );
-  it('keeps existing routing for backwards, lateral and co-located ports', () => {
-    expect(path(100, 90, 140, 20, 'bottom', 'top')).toBeUndefined();
-    expect(path(100, 90, 140, 90, 'bottom', 'top')).toBeUndefined();
-    expect(path(100, 0, 140, 90, 'right', 'left')).toBeUndefined();
+type Point = [number,number];
+type Cubic = [Point,Point,Point,Point];
+function parse(path:string) {
+  expect(path).not.toMatch(/[LHVQSTA]/i);
+  expect(path).not.toMatch(/NaN|Infinity/);
+  const values=(s:string)=>s.trim().split(/[ ,]+/).map(Number);
+  const [m,...cs]=path.replace(/^M\s*/,'').split(' C ');
+  let last=values(m!) as Point;
+  return cs.map(c=>{
+    const n=values(c), segment:Cubic=[last,[n[0]!,n[1]!],[n[2]!,n[3]!],[n[4]!,n[5]!]];
+    expect(n).toHaveLength(6);last=segment[3];return segment;
   });
-});
-
-describe('dependency rail grouping',()=>{
-  const positions = new Map([['logic',{x:0,y:0}],['render',{x:280,y:0}],['shell',{x:280,y:150}],['test',{x:0,y:150}]]);
-  const group = ['logic','render'].flatMap(source=>['shell','test'].map(target=>({id:source+'-'+target,source,target,state:'passed'})));
-  it('draws a shared relationship with one rail, two inbound and two outbound stems',()=>{
-    const rails = sharedDependencyRails(group,positions);
-    expect([...rails.keys()].sort()).toEqual(group.map(e=>e.id).sort());
-    const pieces=[...rails.values()];
-    expect(pieces.filter(x=>x.span)).toHaveLength(1);
-    expect(pieces.filter(x=>x.from)).toHaveLength(2);
-    expect(pieces.filter(x=>x.to)).toHaveLength(2);
-    expect([...sharedDependencyRails([...group].reverse(),positions)]).toEqual([...rails]);
+}
+const pointAt = (c:Cubic,t:number):Point=>[0,1].map(i=>c[0][i]!*(1-t)**3+3*c[1][i]!*(1-t)**2*t+3*c[2][i]!*(1-t)*t*t+c[3][i]!*t**3) as Point;
+describe('workflow dependency curves',()=>{
+  it.each([[100,10,380,51],[500,0,50,200],[90,200,90,201],[-320,-60,80,-21]])(
+    'uses a single cubic and true port tangents in an empty gutter', (x,y,tx,ty)=>{
+      const curves=parse(dependencyCurve(x,y,tx,ty));
+      expect(curves).toHaveLength(1);
+      const [p,c1,c2,q]=curves[0]!;
+      expect([p,q]).toEqual([[x,y],[tx,ty]]);
+      expect(c1[0]).toBe(x);expect(c1[1]).toBeGreaterThan(y);
+      expect(c2[0]).toBe(tx);expect(c2[1]).toBeLessThan(ty);
+      expect(c1[1]).toBeLessThanOrEqual(c2[1]);
+    });
+  it.each([0,.01,.25,8,12,36,-.01,-12,240])('keeps narrow and normal bypasses smooth without overshoot: %f',delta=>{
+    const curves=parse(dependencyCurve(100,20,100+2*delta,180,{x:100+delta,top:48,bottom:150}));
+    let last:Point=[100,20];
+    for(const c of curves){
+      expect(c[0]).toEqual(last);expect(c[1][0]).toBe(c[0][0]);expect(c[2][0]).toBe(c[3][0]);
+      for(let i=1;i<=32;i++){const p=pointAt(c,i/32);expect((p[0]-last[0])*Math.sign(delta)).toBeGreaterThanOrEqual(-1e-8);expect(p[1]).toBeGreaterThanOrEqual(last[1]);last=p;}
+    }
+    expect(last).toEqual([100+2*delta,180]);
   });
-  it('never bundles a partial fan, mixed state, running group, or skipped rank',()=>{
-    expect(sharedDependencyRails(group.filter(e=>e.id!=='render-test'),positions).size).toBe(0);
-    expect(sharedDependencyRails(group.map((e,i)=>i===0?{...e,state:'failed'}:e),positions).size).toBe(0);
-    expect(sharedDependencyRails(group.map(e=>({...e,state:'running'})),positions).size).toBe(0);
-    expect(sharedDependencyRails(group,new Map([...positions,['middle',{x:0,y:75}]] as const)).size).toBe(0);
+  it.each([0,20,300])('routes inverted or level ports around both card rectangles (%i)',targetY=>{
+    const y=300,x=100,tx=300,lane={x:470,top:y,bottom:targetY};
+    const curves=parse(dependencyCurve(x,y,tx,targetY,lane,130));
+    expect(curves[0]![1][1]).toBeGreaterThan(y);
+    expect(curves.at(-1)![2][1]).toBeLessThan(targetY);
+    for(const c of curves)for(let i=1;i<64;i++){const p=pointAt(c,i/64);expect(p[1]>targetY && p[1]<y && p[0]<465).toBe(false);}
   });
-});
-
-describe('isolated fork and join rails', () => {
-  const branches = Array.from({ length: 12 }, (_, i) => 'task' + i);
-  const positions = new Map([['start', { x: 550, y: 0 }], ['end', { x: 550, y: 240 }]]);
-  branches.forEach((id, i) => positions.set(id, { x: 100 * i, y: 120 }));
-  const links = branches.flatMap(id => [
-    { id: 'from-' + id, source: 'start', target: id, state: 'pending' },
-    { id: 'to-' + id, source: id, target: 'end', state: 'pending' },
-  ]);
-  it('uses exactly two rails for twelve parallel tasks without dropping any task or stem', () => {
-    const rails = sharedDependencyRails(links, positions);
-    expect(rails.size).toBe(24);
-    const pieces = [...rails.values()];
-    expect(pieces.filter(r => r.span)).toHaveLength(2);
-    expect(pieces.filter(r => r.from)).toHaveLength(13);
-    expect(pieces.filter(r => r.to)).toHaveLength(13);
-    expect([...sharedDependencyRails(links.slice().reverse(), positions)]).toEqual([...rails]);
+  it('keeps a flat fork stable when a same-rank peer moves a fraction of a pixel',()=>{
+    const nodes=new Map([['a',{x:151,y:0}],['l',{x:0,y:172}],['r',{x:302,y:172}],['end',{x:151,y:344}]]);
+    const edges=[{id:'al',source:'a',target:'l'},{id:'ar',source:'a',target:'r'},{id:'le',source:'l',target:'end'}];
+    for(const delta of [0,.01,.7,1,8,-1,-4]){
+      nodes.set('r',{x:302+delta,y:172+delta});
+      expect(localChannels(edges,nodes,266,124,null,258).size).toBe(0);
+    }
   });
-  it('does not conceal an active branch or turn a serial pair into a rail', () => {
-    expect(sharedDependencyRails([links[0]!], positions).size).toBe(0);
-    const mixed = sharedDependencyRails(links.map((e, i) => i === 0 ? { ...e, state: 'running' } : e), positions);
-    expect([...mixed.keys()].every(id => id.startsWith('to-'))).toBe(true);
-    expect(mixed.size).toBe(12);
+  it('uses the actual card-free corridor for a rank-skipping curve before and after dragging',()=>{
+    const nodes=new Map([['a',{x:0,y:0}],['b',{x:0,y:172}],['c',{x:0,y:344}]]);
+    const edges=[{id:'ac',source:'a',target:'c'}];
+    for(const dx of [0,1,28,-16]){
+      nodes.set('c',{x:dx,y:344});
+      const lane=localChannels(edges,nodes,266,124,null,258).get('ac');
+      expect(lane).toBeDefined();
+      for(const c of parse(dependencyCurve(133,127,133+dx,341,lane)))for(let i=0;i<=64;i++){const [x,y]=pointAt(c,i/64);expect(x>0&&x<266&&y>=172&&y<=296).toBe(false);}
+    }
   });
-});
-
-
-describe('stopped and mixed parallel branches', () => {
-  const positions = new Map([['root', {x:300,y:0}], ['left',{x:0,y:160}], ['middle',{x:300,y:160}], ['right',{x:600,y:160}]]);
-  const edges = ['left','middle','right'].map(target => ({id:target,source:'root',target,state:'failed'}));
-
-  it('draws a stopped three-way split as one stem with three arrows in structural view', () => {
-    const rails = [...sharedDependencyRails(edges,positions,true).values()];
-    expect(rails.filter(r=>r.from)).toHaveLength(1);
-    expect(rails.filter(r=>r.span).map(r=>r.span)).toEqual([[-300,300]]);
-    expect(rails.filter(r=>r.to)).toHaveLength(3);
-    expect(sharedDependencyRails(edges,positions,false).size).toBe(0);
-    expect(sharedDependencyRails(edges.map((e,i)=>i===1 ? {...e,state:'running'} : e),positions,true).size).toBe(0);
-  });
-
-  it('places the crossbar below the tallest sibling and clear of the receiving handle', () => {
-    expect(railY(157)).toBe(136);
-  });
-
-  it('clips crossing paint away from both ports, protecting mixed and virtualised fans', () => {
+  it('keeps crossing paint away from shared ports',()=>{
     expect(crossingWindow(115,157)).toEqual({top:129,bottom:143});
     expect(crossingWindow(100,400,{top:117,bottom:383})).toEqual({top:126,bottom:374});
-    expect(crossingWindow(100,100)).toBeUndefined();
     expect(crossingWindow(101,100)).toBeUndefined();
   });
-});
-
-describe('selected dependency routes', () => {
-  it('removes both zero-width elbows on a straight bypass', () => {
-    expect(bypassDependencyPath(50,0,50,400,{x:50,top:17,bottom:383})).toBe('M50,0 V400');
-  });
-  it.each([0.01,0.25,1,5,8,12,17,36,-0.01,-0.25,-5,-12,-48])('never backtracks across a narrow offset %s', dx => {
-    const path=bypassDependencyPath(100,20,100+2*dx,180,{x:100+dx,top:37,bottom:163});
-    const coords=[...path.matchAll(/([MVHQ])([^MVHQ]+)/g)];
-    let x=100,y=20;
-    for (const [,op,points] of coords) {
-      const nums=points!.trim().split(/[, ]+/).map(Number);
-      const next=(nx:number,ny:number)=>{
-        expect((nx-x)*Math.sign(dx)).toBeGreaterThanOrEqual(0);
-        expect(ny).toBeGreaterThanOrEqual(y);
-        x=nx; y=ny;
-      };
-      if(op==='H') next(nums[0]!,y);
-      if(op==='V') next(x,nums[0]!);
-      if(op==='Q') { next(nums[0]!,nums[1]!); next(nums[2]!,nums[3]!); }
-    }
-    expect([x,y]).toEqual([100+2*dx,180]);
-  });
-  it('shares a focused departure without absorbing a cross-rank lane or unrelated links', () => {
-    const positions=new Map([['focus',{x:151,y:0}],['peer',{x:453,y:0}],['left',{x:0,y:148}],['right',{x:302,y:148}],['later',{x:151,y:296}]]);
-    const edges=[
-      {id:'a',source:'focus',target:'left'}, {id:'b',source:'focus',target:'right'},
-      {id:'c',source:'focus',target:'later',detour:{x:151}}, {id:'d',source:'peer',target:'right'},
-    ];
-    const rails=focusedRails(edges,'focus',positions);
-    expect([...rails.keys()]).toEqual(['a','b']);
-    expect([...rails.values()].filter(r=>r.from)).toHaveLength(1);
-    expect([...rails.values()].filter(r=>r.to)).toHaveLength(2);
-    expect([...rails.values()].filter(r=>r.span)).toHaveLength(1);
-  });
-});
-
-it('keeps a selected adjacent link on a straight shoulder, not a diagonal arc', () => {
-  expect(focusedDependencyPath(170,30,970,78)).toBe('M170,30 V45 Q170,54 179,54 H961 Q970,54 970,63 V78');
-  expect(focusedDependencyPath(170,30,170,78)).toBe('M170,30 V78');
-  expect(focusedDependencyPath(170,30,970,15)).toBeUndefined();
-});
-
-it('bundles equally painted structure edges only, without changing their statuses', () => {
-  const pos = new Map([['a',{x:170,y:0}],['b',{x:0,y:148}],['c',{x:340,y:148}]]);
-  const links = [
-    {id:'b',source:'a',target:'b',state:'passed'},
-    {id:'c',source:'a',target:'c',state:'waiting'},
-  ];
-  expect(sharedDependencyRails(links,pos,true).size).toBe(2);
-  expect(sharedDependencyRails(links,pos,false).size).toBe(0);
-  expect(links.map(e=>e.state)).toEqual(['passed','waiting']);
-  expect(sharedDependencyRails([...links,{id:'x',source:'a',target:'unknown',state:'pending'}],pos,true).size).toBe(0);
 });

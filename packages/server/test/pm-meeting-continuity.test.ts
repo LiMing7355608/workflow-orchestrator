@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentRunner, AgentRunRequest } from '@orchestrator/core';
@@ -20,7 +20,7 @@ const answer = (value: object) => ({ ok: true, exitCode: 0, output: JSON.stringi
 
 // Real meeting, planner, draft approval, journal recovery and task dispatcher. Only the
 // transport is substituted, so the assertions inspect prompts and models at the CLI boundary.
-it.each(['trial', 'formal'] as const)('pins the %s meeting team through PM replanning and restart, isolating each persona from model grants', async (mode) => {
+it.each(['trial', 'formal'] as const)('keeps the %s plan and independent model grants through replanning and restart, never imports the meeting roster', async (mode) => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'pm-meeting-')));
   const workspaceRoot = join(root, 'project');
   const logPath = join(root, 'runtime', 'events.jsonl');
@@ -45,16 +45,17 @@ it.each(['trial', 'formal'] as const)('pins the %s meeting team through PM repla
     });
     if (prompt.includes('PLANNER_OUTPUT_JSON')) {
       plans.push(req);
-      // Neither a non-existent meeting seat nor a model granted to another CLI can be dispatched.
+      // Even an originally valid meeting seat is not a newly authorized role.
+      // Nor may a model granted to another CLI be dispatched.
       return answer({ title: '登记原型', nodes: [
         { id: 'prototype', title: '制作原型', type: 'implement', files: ['prototype.txt'],
           deliverables: [{ path: 'prototype.txt' }], acceptance: ['显示编号'], agentId: 'opencode',
-          meetingRoleId: plans.length === 1 ? 'M8' : 'M1', modelSlot: plans.length === 2 ? 'I1' : 'I2' },
+          ...(plans.length === 1 ? { meetingRoleId: 'M1' } : {}), modelSlot: plans.length === 2 ? 'I1' : 'I2' },
         { id: 'catalog', title: '产出设备数据', type: 'implement', files: ['catalog.txt'],
           deliverables: [{ path: 'catalog.txt' }], acceptance: ['具有设备编号'], agentId: 'opencode',
-          meetingRoleId: 'M3', modelSlot: 'I2' },
+          modelSlot: 'I2' },
         { id: 'verify', title: '核对登记', type: 'review', dependsOn: ['prototype', 'catalog'], acceptance: ['重复登记有提示'],
-          agentId: 'codex', modelSlot: 'R2', meetingRoleId: 'M2' },
+          agentId: 'codex', modelSlot: 'R2' },
         { id: 'approval', title: '人工复核', type: 'approval', dependsOn: ['verify'] },
         { id: 'merge', title: '集成', type: 'route', action: 'merge', dependsOn: ['approval'] },
       ] });
@@ -87,11 +88,16 @@ it.each(['trial', 'formal'] as const)('pins the %s meeting team through PM repla
     const input = { title: room.title, goal: '验证登记', workspaceRoot, sourceMeetingId: room.id,
       sourceMeetingTrial: mode === 'trial', sourceMeetingRound: room.focused.number, sourceMeetingRevision: room.revision, sourceMeetingUpdatedAt: room.updatedAt, sourceMeetingReportSha256: reportDigest(room.report),
       plannerAgentId: 'codex', roleModels: { plan: 'coordinator' }, modelGrants, reviewPlan: false };
+    const beforeCreateCalls=calls.length, existingRuns=Object.keys(ctx.store.snapshot.runs);
+    expect((await post('/api/runs', { ...input, specId:'unrelated-interview' })).statusCode).toBe(400);
     expect((await post('/api/runs', { ...input, sourceMeetingRevision: room.revision + 1 })).statusCode).toBe(409);
     expect((await post('/api/runs', { ...input, sourceMeetingUpdatedAt: '2000-01-01T00:00:00.000Z' })).statusCode).toBe(409);
     expect((await post('/api/runs', { ...input, sourceMeetingReportSha256: '0'.repeat(64) })).statusCode).toBe(409);
+    expect(Object.keys(ctx.store.snapshot.runs)).toEqual(existingRuns);
+    expect(calls.length).toBe(beforeCreateCalls);
     const created = await post('/api/runs', input);
     expect(created.statusCode, created.body).toBe(201);
+    expect(created.json().meetingTeam).toBeUndefined();
     const id = created.json().id;
     const runUrl = '/api/runs/' + id;
     const draftUrl = runUrl + '/plan-review';
@@ -106,9 +112,14 @@ it.each(['trial', 'formal'] as const)('pins the %s meeting team through PM repla
     const initial = await awaitDraft();
     expect(plans.length).toBe(3);
     expect(initial.dag.nodes.slice(0, 3)).toMatchObject([
-      { meetingRoleId: 'M1', modelSlot: 'I2' }, { meetingRoleId: 'M3', modelSlot: 'I2' }, { meetingRoleId: 'M2', modelSlot: 'R2' },
+      { modelSlot: 'I2' }, { modelSlot: 'I2' }, { modelSlot: 'R2' },
     ]);
+    expect(initial.meetingTeam).toBeUndefined();
+    expect(initial.dag.nodes.every((n:{meetingRoleId?:string})=>!n.meetingRoleId)).toBe(true);
     expect(calls.some(req => ['prototype', 'catalog', 'verify'].includes(req.nodeId))).toBe(false);
+    const spec=await readFile(join(workspaceRoot,'.workflow-orchestrator','runs',id,'spec.md'),'utf8');
+    expect(spec).toContain(room.report.trim());
+    expect(spec).toContain('前端开发'); // original owner in the confirmed planning document, not an execution role
     const changedRoles = settings.roles.map(role => ({ ...role, prompt: '会后变更，不应影响已创建的运行。' }));
     const changed = await post(meetingUrl + '/settings', { ...settings, revision: room.revision, roles: changedRoles });
     expect(changed.statusCode, changed.body).toBe(200);
@@ -120,10 +131,11 @@ it.each(['trial', 'formal'] as const)('pins the %s meeting team through PM repla
     const plan = promptOf(plans.at(-1)!);
     expect(plan).toContain(instruction);
     for (const role of team) {
-      expect(plan).toContain(role.responsibility);
       expect(plan).not.toContain(role.prompt);
+      expect(plan).not.toContain(role.responsibility);
     }
-    expect(plan).toContain('meetingRoleId');
+    expect(plan).not.toContain('会议角色交接');
+    expect(plan).toContain('不是执行 Agent、模型或权限授权');
     expect(plan).toContain('local/prototype');
     const checker = calls.find(req => promptOf(req).startsWith('WORKFLOW_PLAN_CHECK_JSON'));
     expect(checker).toMatchObject({ ...modelGrants.review[0]!, exactModel: true });
@@ -146,22 +158,23 @@ it.each(['trial', 'formal'] as const)('pins the %s meeting team through PM repla
     await vi.waitFor(() => expect(ctx!.store.snapshot.runs[id]?.nodes.verify?.verdict).toBe('approved'), { timeout: 7000 });
     const detail = await get(runUrl);
     expect(detail.modelGrants).toEqual(modelGrants);
-    expect(detail.meetingTeam).toMatchObject(team.map(({ prompt: _, ...role }, i) => ({ ...role, roleId: 'M' + (i + 1), meetingId: room.id })));
+    expect(detail.meetingTeam).toBeUndefined();
+    expect(detail.nodes.every((n:{meetingRoleId?:string})=>!n.meetingRoleId)).toBe(true);
     expect(detail.nodes.slice(0, 3)).toMatchObject([
-      { id: 'prototype', meetingRoleId: 'M1', modelSlot: 'I2', dispatch: { requestedModel: 'local/prototype' } },
-      { id: 'catalog', meetingRoleId: 'M3', modelSlot: 'I2', dispatch: { requestedModel: 'local/prototype' } },
-      { id: 'verify', meetingRoleId: 'M2', modelSlot: 'R2', dispatch: { requestedModel: 'acceptance' } },
+      { id: 'prototype', modelSlot: 'I2', dispatch: { requestedModel: 'local/prototype' } },
+      { id: 'catalog', modelSlot: 'I2', dispatch: { requestedModel: 'local/prototype' } },
+      { id: 'verify', modelSlot: 'R2', dispatch: { requestedModel: 'acceptance' } },
     ]);
     const activity = await get('/api/agents/activity?runId=' + id);
-    // Shared CLI + same model, but different per-task prompts.
+    // Shared CLI + same model, but execution context comes from authorized task scopes only.
     for (const [index, node] of ['prototype', 'verify', 'catalog'].entries()) {
       const work = calls.filter(req => req.nodeId === node);
       expect(work.length).toBe(1);
       const target = node === 'verify' ? modelGrants.review[1]! : modelGrants.implement[1]!;
       expect(work[0]).toMatchObject({ ...target, exactModel: true, policy: node === 'verify' ? 'default' : 'accept-edits' });
       const prompt = promptOf(work[0]!);
-      expect(prompt).toContain(team[index]!.prompt);
-      for (const [other, member] of team.entries()) if (other !== index) expect(prompt).not.toContain(member.prompt);
+      expect(prompt).not.toContain('会议角色交接');
+      for (const member of team) expect(prompt).not.toContain(member.prompt);
       expect(prompt).not.toContain(changedRoles[0]!.prompt);
       expect(JSON.stringify(detail)).not.toContain(team[index]!.prompt);
       expect(activity.intervals).toContainEqual(expect.objectContaining({ nodeId: node, ...target }));

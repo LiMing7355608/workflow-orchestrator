@@ -17,3 +17,19 @@ it('bounds deliberate turns but keeps custom/shorter explicit timeouts unchanged
   expect(longTurnLimitMs({...builtin,transport:'http-model',timeoutMs:240_000})).toBe(240_000);
   expect(longTurnLimitMs({...builtin,transport:'http-model',timeoutMs:240_000,longTurnTimeoutMs:900_000})).toBe(900_000);
 });
+
+import { executionReviewBudget } from '../src/long-turn.js';
+
+it.each(DEFAULT_AGENT_PROFILES)('gives only the default $id review route a 20-minute finite total budget',p=>{
+  expect(executionReviewBudget(p).timeoutMs).toBe(1_200_000);
+  expect(executionReviewBudget({...p,timeoutMs:90_000}).timeoutMs).toBe(90_000);
+  expect(executionReviewBudget({...p,longTurnTimeoutMs:60_000}).timeoutMs).toBe(60_000);
+  expect(executionReviewBudget({...p,longTurnTimeoutMs:9_000_000}).timeoutMs).toBe(1_200_000);
+});
+it('preserves custom client/HTTP limits and never pretends final-only protocols can signal progress',()=>{
+ const p=DEFAULT_AGENT_PROFILES.find(x=>x.id==='opencode')!;
+ expect(executionReviewBudget({...p,transport:'http-model',timeoutMs:72_000})).toEqual({timeoutMs:72_000});
+ expect(executionReviewBudget({...p,transport:'http-model',timeoutMs:240_000,longTurnTimeoutMs:900_000})).toEqual({timeoutMs:900_000});
+ expect(executionReviewBudget({...p,id:'custom',timeoutMs:45_000}).progressDeadline).toEqual({firstResponseMs:45_000,inactivityMs:45_000});
+ expect(executionReviewBudget({...p,launch:{...p.launch,streamAdapter:undefined}}).progressDeadline).toBeUndefined();
+});

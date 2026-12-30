@@ -74,6 +74,7 @@ it('切换非回放客户端后独立求解的新轮不继承旧演示状态，�
   expect(firstBrief.fileState).toBe('sealed');
   expect(firstBrief.markdown).toContain('示例回放');
   expect(first.runHandoff).toBe('trial');
+  const archive1=await replay.archive(mid);expect(archive1.status).toBe('conditional');expect(archive1.publication?.round).toBe(1);
   expect(independent).toBe(2);
   const live=service(false);
   await live.load();
@@ -82,8 +83,10 @@ it('切换非回放客户端后独立求解的新轮不继承旧演示状态，�
   const second=await complete(live,mid);
   expect(second.humanBrief!.markdown).toContain('示例回放');
   expect(second.runHandoff).toBe('confirmed');
+  const archive2=await live.archive(mid);expect(archive2.status).toBe('ready');expect(archive2.directory).toBe(archive1.directory);expect(archive2.publication?.round).toBe(2);
   expect(independent).toBe(2);
   await live.configure(mid,updateMeetingSchema.parse({...settings,revision:second.revision}));
+  const protectedArchive=await live.archive(mid);expect(protectedArchive.status).toBe('protected');expect(protectedArchive.publication).toEqual(archive2.publication);
   requireChoice=false;
   const folder=join(root,'.workflow-orchestrator','meetings',mid);
   const conflict=join(folder,'project-plan-v1-r3.md');
@@ -93,12 +96,14 @@ it('切换非回放客户端后独立求解的新轮不继承旧演示状态，�
   expect(third.humanBrief).toMatchObject({round:3,revision:1,fileState:'embedded'});
   expect(third.humanBrief!.markdown).not.toContain('示例回放');
   expect(third.runHandoff).toBe('confirmed');
+  const archive3=await live.archive(mid);expect(archive3.status).toBe('ready');expect(archive3.directory).toBe(archive2.directory);expect(archive3.publication?.round).toBe(3);
   expect(await readFile(conflict,'utf8')).toBe('我的独立笔记，切勿覆盖。');
   expect(await readFile(join(folder,'project-plan-v0-r1.md'),'utf8')).toBe(firstBrief.markdown);
   expect(await readFile(join(folder,'project-plan-v0-r2.md'),'utf8')).toBe(second.humanBrief!.markdown);
   const recovered=service(false);
   await recovered.load();
   expect(recovered.readableBrief(mid)).toEqual(third.humanBrief);
+  expect((await recovered.archive(mid)).publication).toEqual(archive3.publication);
 });
 
 describe('主持人交付的用户计划与机器规格相互独立', () => {

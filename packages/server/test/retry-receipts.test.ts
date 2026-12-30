@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import type {AgentRunner,RunFacts} from '@orchestrator/core';
+import {newSupervisorFacts,type AgentRunner,type RunFacts} from '@orchestrator/core';
 import {expect,it,afterEach,vi} from 'vitest';
 import {buildApp,type AppContext} from '../src/app.js';
 import {RetryReceipts} from '../src/retry-receipts.js';
@@ -150,4 +150,20 @@ it('does not overwrite a changed binding when a worker returns',async()=>{
     return {state:'succeeded',message:'fixture'};
   })).rejects.toMatchObject({statusCode:409,code:'inconsistent_retry_receipts'});
   expect(await readFile(file,'utf8')).toBe(changed);
+});
+
+it('continues an automatic supervised wave after a single confirmed retry',async()=>{
+  const seen:string[]=[];
+  const {store}=await open({async run(r){seen.push(r.nodeId);return {ok:true,output:'done',exitCode:0};}});
+  const start=at();
+  const fix={id:nodeId,type:'implement' as const,title:'fix',description:'',agentId:'codex',files:[],dependsOn:[],attempts:0,maxAttempts:3};
+  const run:RunFacts={id,title:'续跑',summary:'',goal:'自动补救',workspaceRoot:root,specVersion:'v1',createdAt:start,stage:'execute',
+    supervisor:newSupervisorFacts(),frozenAt:start,nodeOrder:[nodeId,'after'],nodes:{
+      fix:{...fix,startedAt:start,finishedAt:start,failureReason:'fixture failure',dispatch:{
+        at:start,agentId:'codex',agentLabel:'Codex',trigger:'automatic',policy:'accept-edits',resumed:false,modelSource:'profile'}},
+      after:{...fix,id:'after',title:'after',dependsOn:[nodeId]}}};
+  await store.emit({type:'run.created',at:start,runId:id,run});
+  const result=await post(url+'/retry-failed',{nodeId,previewToken:await preview()});
+  expect(result.statusCode,result.body).toBe(200);
+  await vi.waitFor(()=>expect(seen).toEqual([nodeId,'after']),{timeout:4000});
 });

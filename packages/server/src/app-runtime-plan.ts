@@ -1,9 +1,11 @@
 import { z } from 'zod';
+import type { Prepared } from './app-runtime-prepared.js';
 import { inspectNode, inspectPython, type EnvironmentTool } from './app-runtime-environment.js';
 
 export interface RuntimePlan {
   kind: 'static' | 'vite' | 'fastapi' | 'fullstack' | 'unsupported';
   commands: string[];
+  preparedFingerprint?: string;
   requirements: string[];
   blockers: string[];
   environment: { platform: string; tools: EnvironmentTool[] };
@@ -16,6 +18,7 @@ export type Recipe = {
   vite?: Frontend;
   python?: Backend;
   staticDir?: string;
+  native?: Prepared;
 };
 
 const deps = z.record(z.string().max(200).regex(/^(?:latest|[0-9a-zA-Z*~^<>=.|+ -]+)$/));

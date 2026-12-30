@@ -77,7 +77,9 @@
 .monitor-status[data-state='running'] { --badge-bg: #eaf1ff; --badge-text: #345ba7; --badge-dot: #5278d9; }
 .monitor-status[data-state='completed'] { --badge-bg: #ebf7ee; --badge-text: #286a48; --badge-dot: #4a9b6d; }
 .monitor-status[data-state='failed'] { --badge-bg: #fdecf0; --badge-text: #aa3751; --badge-dot: #c54b66; }
-.monitor-status[data-state='waiting'], .monitor-status[data-state='interrupted'] { --badge-bg: #fff4df; --badge-text: #875b1e; --badge-dot: #bc8835; }
+.monitor-status[data-state='waiting'] { --badge-bg: #eaf5fb; --badge-text: #365f7b; --badge-dot: #6698b8; }
+.monitor-status[data-wait-kind='dependency'] { --badge-bg: #fff4df; --badge-text: #805519; --badge-dot: #b68438; }
+.monitor-status[data-state='interrupted'] { --badge-bg: #eef0f4; --badge-text: #4e6074; --badge-dot: #8796a9; }
 
 .monitor-agent-list, .monitor-task-list, .monitor-files, .monitor-report-list {
   overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #ccd6e5 transparent;
@@ -284,8 +286,11 @@
 .monitor-span[data-state=running] .monitor-span-mark {
   background:color-mix(in srgb, var(--brand, #5278d9) 15%, white); border-right:2px solid currentColor;
 }
-.monitor-span:is([data-state=waiting],[data-state=interrupted]) .monitor-span-mark {
-  background:#fff4de; border-color:#946622; border-style:dashed; color:#765016;
+.monitor-span[data-state=waiting] .monitor-span-mark {
+  background:#eaf5fb; border-color:#6698b8; border-style:dashed; color:#365f7b;
+}
+.monitor-span[data-state=interrupted] .monitor-span-mark {
+  background:#eef0f4; border-color:#8796a9; border-style:dashed; color:#4e6074;
 }
 .monitor-span[data-state=failed] .monitor-span-mark {background:#fce7ec; border-color:#a53851; color:#a53851;}
 .monitor-span[data-state=completed] .monitor-span-mark {background:#e5f3ed; border-color:#528871; color:#28624b;}
@@ -428,7 +433,6 @@
 
 .run-monitor .monitor-connection[data-state=running] .monitor-link-base{opacity:.32}
 .run-monitor .monitor-link-tracer{stroke-width:2.4}
-.monitor-card-usage{display:block;font-size:11px;color:#546983;font-variant-numeric:tabular-nums}
 .monitor-history{margin-top:10px;border-top:1px solid var(--color-line)}
 .monitor-history>summary{cursor:pointer;padding:10px 12px;font-size:12px;color:var(--color-muted)}
 .monitor-atlas .monitor-topology{align-items:start}

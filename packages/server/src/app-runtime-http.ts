@@ -78,12 +78,13 @@ export function preflightPage(assets: Map<string, Buffer>) {
 
 // Keep one public origin even for two processes. Never forward the workbench's
 // cookies, Referer, arbitrary Host, redirects or upstream response policies.
-function proxy(req: IncomingMessage, res: ServerResponse, port: number, path: string) {
+function proxy(req: IncomingMessage, res: ServerResponse, port: number, path: string, interactive=false) {
   const headers: Record<string, string> = {};
   for (const name of ['content-type', 'content-length', 'accept']) {
     const value = req.headers[name];
     if (typeof value === 'string') headers[name] = value;
   }
+  const idempotency=req.headers['idempotency-key'];if(interactive&&typeof idempotency==='string'&&idempotency.length>=8&&idempotency.length<=128&&/^[\x20-\x7e]+$/.test(idempotency))headers['idempotency-key']=idempotency;
   if (Number(headers['content-length']) > 4 * 1024 * 1024) return res.writeHead(413).end();
   const upstream = request({ host: local, port, method: req.method, path, headers, agent: false }, response => {
     const status = response.statusCode ?? 502;
@@ -100,9 +101,9 @@ function proxy(req: IncomingMessage, res: ServerResponse, port: number, path: st
 }
 
 export async function openPreview(assets: Map<string, Buffer> | undefined, api: number | undefined,
-  parentOrigin: string, report: (text: string) => void) {
+  parentOrigin: string, report: (text: string) => void, checkBackend?:()=>Promise<boolean>,interactive=false) {
   let url = '';
-  const server = createServer((req, res) => {
+  const server = createServer(async (req, res) => {
     const { host, origin } = req.headers;
     const method = req.method ?? '';
     if (!url || 'http://' + host + '/' !== url || (origin && origin + '/' !== url) ||
@@ -127,7 +128,8 @@ export async function openPreview(assets: Map<string, Buffer> | undefined, api: 
       if (api && (!assets || /^api(?:\/|$)/.test(name))) {
         if (method !== 'GET' && method !== 'HEAD' && !origin && req.headers['sec-fetch-site'] !== 'same-origin')
           return res.writeHead(403).end();
-        return proxy(req, res, api, !assets && target.pathname === '/' ? '/openapi.json' : target.pathname + target.search);
+        if(checkBackend && !await checkBackend())return res.writeHead(503).end();
+        return proxy(req, res, api, !assets && target.pathname === '/' ? '/openapi.json' : target.pathname + target.search,interactive);
       }
       if (method !== 'GET' && method !== 'HEAD') return res.writeHead(405).end();
       const entry = assets?.has(name) ? name : !extname(name) && req.headers.accept?.includes('text/html') ? 'index.html' : name;

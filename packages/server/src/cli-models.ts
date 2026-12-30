@@ -1,3 +1,4 @@
+import { cliChildEnv } from './runners/child-env.js';
 import { realpathSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -134,12 +135,12 @@ export async function scopedOpenCodeModels(cwd:string, selected:string|undefined
   return models;
 }
 
-export async function listCliModels(agent: AgentProfile, cwd: string, selected?: string): Promise<ModelDirectory> {
+export async function listCliModels(agent: AgentProfile, cwd: string, selected?: string, env?:NodeJS.ProcessEnv): Promise<ModelDirectory> {
   const kind = agent.cliModelCatalog!;
   const executable = await resolveExecutable(agent.launch.bin);
   if (!executable) throw new ProviderError('当前未找到客户端，请先重新探测。', 404);
   const execute = (flags: string[], timeoutMs = 12_000) => execFileAsync(executable.command, [...executable.prefixArgs, ...flags], {
-    cwd: kind === 'opencode' ? physicalDirectory(cwd) : cwd, timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024,
+    cwd: kind === 'opencode' ? physicalDirectory(cwd) : cwd, env: cliChildEnv(env), timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024,
   });
   let models: ModelDirectory['models'] = [];
   if (kind === 'opencode' && !/^v?1\./.test(agent.version ?? '')) {

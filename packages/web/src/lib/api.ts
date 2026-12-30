@@ -1,5 +1,5 @@
 import type { AgentProfile, ModelDirectory, ModelProvider, ModelProviderSettings } from '../types/agent';
-import type { ActivityView, AgentPreferenceRole, AgentPreferences, BlackboardView, InterviewSummary, InterviewView, MeetingSettings, MeetingSummary, MeetingView, PlanDraftView, TokenUsagePage, RoleDialogueView, RunRole, SessionCleanup } from '../types/operations';
+import type { ActivityView, AgentPreferenceRole, AgentPreferences, BlackboardView, InterviewSummary, InterviewView, MeetingSettings, MeetingSummary, MeetingView, PlanDraftView, TokenUsagePage, TokenUsageView, RoleDialogueView, RunRole, SessionCleanup } from '../types/operations';
 import type {
   AmendmentRejection,
   ConversationEntry,
@@ -21,7 +21,7 @@ import type { DeliveryIndex } from './delivery-library';
 const API_BASE = '';
 
 export class HttpOperationError extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
+  constructor(message: string, readonly status: number, readonly code?:string) { super(message); }
 }
 
 export async function operation<T>(path: string, method: 'GET' | 'POST' | 'DELETE', body?: unknown): Promise<T> {
@@ -34,10 +34,10 @@ export async function operation<T>(path: string, method: 'GET' | 'POST' | 'DELET
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const data = await response.json().catch(() => null) as (T & { message?: string; diagnostic?: { requestId?: string } }) | null;
+  const data = await response.json().catch(() => null) as (T & { message?: string; error?:string; diagnostic?: { requestId?: string } }) | null;
   if (!response.ok || !data) {
     const message = data?.message ?? '操作失败，请检查本地服务后重试。';
-    throw new HttpOperationError(data?.diagnostic?.requestId ? message + ' 请求 ID ' + data.diagnostic.requestId : message, response.status);
+    throw new HttpOperationError(data?.diagnostic?.requestId ? message + ' 请求 ID ' + data.diagnostic.requestId : message, response.status,typeof data?.error==='string'?data.error:undefined);
   }
   return data;
 }
@@ -79,9 +79,11 @@ export function submitInterviewAnswer(session: InterviewView, answer?: string) {
   });
 }
 
-export function startRunIteration(id: string, requirement: string, expectedIterationCommit?: string) {
+export function startRunIteration(id: string, requirement: string, expectedIterationCommit?: string, iterationReview?: import('./iteration-review').IterationPick, iterationRequestId?: string, configuration?: import('./iteration-review').IterationTeam, deliveryRevision?:string) {
   return operation<WorkflowRunDetail>('/api/runs', 'POST', {
-    iterateFrom: id, title: requirement.trim().slice(0, 60), goal: requirement.trim(), expectedIterationCommit, supervisorEnabled: true,
+    iterateFrom: id, title: requirement.trim().slice(0, 60), goal: requirement.trim(), expectedIterationCommit, supervisorEnabled: true, ...(iterationReview ? {iterationReview} : {}), ...(iterationRequestId ? {iterationRequestId} : {}), ...(configuration ? {iterationReconfigure:true,iterationDeliveryRevision:deliveryRevision,
+      ...(configuration.requireApplication!==undefined?{requireApplication:configuration.requireApplication}:{}),
+      ...(configuration.verifyDeliveryFiles?{artifactGate:'nonempty-files-v1'}:{}),concurrency:configuration.concurrency,plannerAgentId:configuration.plannerAgentId,modelGrants:configuration.modelGrants,roleModels:{plan:configuration.planModel||undefined},roleReasoning:{plan:configuration.planReasoning},reviewPlan:true,specSettings:{granularity:configuration.granularity,reviewRounds:configuration.reviewRounds}} : {}),
   });
 }
 
@@ -195,6 +197,10 @@ export function startMeetingExecution(id: string, token: string) {
   return operation<{ id: string }>('/api/meetings/' + encodeURIComponent(id) + '/start-execution', 'POST', { token });
 }
 
+export function askMeetingChair(id:string,text:string,requestId:string) {
+  return operation<MeetingView>('/api/meetings/'+encodeURIComponent(id)+'/chair-reply','POST',{text,requestId});
+}
+
 export function sendMeetingNote(id: string, text: string, interrupt = false) {
   return operation<MeetingView>('/api/meetings/' + encodeURIComponent(id) + (interrupt ? '/interrupt' : '/note'), 'POST', { text });
 }
@@ -218,6 +224,10 @@ export function fetchAgentActivity(runId?: string, activeOnly = false, compactUs
   if (activeOnly) params.set('active', 'true');
   if (compactUsage) params.set('usageRows','none');
   return requestJson<ActivityView>('/api/agents/activity?' + params);
+}
+
+export function fetchMeetingTokenUsage(id: string, signal?: AbortSignal) {
+  return requestJson<TokenUsageView>('/api/meetings/' + encodeURIComponent(id) + '/token-usage',{signal});
 }
 
 export function fetchRunTokenUsage(
@@ -659,7 +669,7 @@ export function stopRun(runId: string): Promise<StopRunResult | null> {
 export interface ApprovalDecisionInput {
   // A human approves or rejects a pinned request, never provides a reset plan.
   expectedApprovalId: string;
-  decision: 'approve' | 'reject' | 'handoff';
+  decision: 'approve' | 'reject' | 'handoff' | 'review_rework';
   actor: string;
   reason?: string;
   handoffTo?: string;

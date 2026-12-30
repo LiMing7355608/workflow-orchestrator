@@ -42,7 +42,7 @@ export function BoardCard({ card, selected, onSelect }: BoardCardProps) {
           {card.implement.title}
         </p>
         <Badge tone={statusMeta.tone} className="shrink-0 whitespace-nowrap">
-          {statusMeta.label}
+          {card.focusNode.ownerReviewLabel??statusMeta.label}
         </Badge>
       </div>
 

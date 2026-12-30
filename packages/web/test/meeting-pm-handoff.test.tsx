@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { getRunDetail } from '../src/data/run-detail';
-import { intakeTeam, meetingRoleMismatch, taskRole } from '../src/lib/meeting-team';
+import { meetingRoleMismatch, taskRole } from '../src/lib/meeting-team';
 import { MeetingTeam } from '../src/components/run/MeetingTeam';
 import { MemberChatSurface } from '../src/components/run/MemberChatPanel';
 import { MonitorAgents } from '../src/components/monitor/MonitorAgents';
@@ -12,7 +12,7 @@ import type { AgentInterval, PlanDraftView } from '../src/types/operations';
 const roles = ['前端开发', '服务端开发', '集成验收'].map(name => ({
   agentId: 'never-grant', model: 'meeting-only', name, positioning: '稳健', responsibility: name + '职责', prompt: 'private-prompt',
 }));
-const { team } = intakeTeam({ id: 'room', roles });
+const team = roles.map(({name,positioning,responsibility},index)=>({roleId:'M'+(index+1),meetingId:'room',name,positioning,responsibility}));
 const grant = { agentId: 'cli', model: 'same-model' };
 const modelGrants = { implement: [grant], review: [grant] };
 const base = getRunDetail('run-collab-core')!;
@@ -24,23 +24,13 @@ const nodes = ['M1', 'M2', 'M3'].map((meetingRoleId, index) => ({
 const run = { ...base, nodes, meetingTeam: team, modelGrants };
 const noop = () => {};
 
-it('previews only meeting role data and never turns a meeting model or raw persona into UI/grants', () => {
-  const html = renderToStaticMarkup(<MeetingTeam team={team} />);
-  expect(html).toContain('沿用会议角色');
-  expect(html).toContain('集成验收职责');
-  expect(html).toContain('确认草案后再派发');
-  expect(JSON.stringify(team) + html).not.toMatch(/private-prompt|never-grant|meeting-only/);
+it('shows historical task assignments only, never a new-run candidate roster or role permissions',()=>{
+  expect(renderToStaticMarkup(<MeetingTeam team={team} />)).toBe('');
   expect(renderToStaticMarkup(<MeetingTeam />)).toBe('');
-});
-
-it('previews the latest adopted meeting first and reports omitted roles without mutating the originals', () => {
-  const meetings = Array.from({ length: 4 }, (_, i) => ({ id: 'r' + i, title: '方案', report: '', at: String(i), roles }));
-  const preview = intakeTeam(undefined, meetings);
-  expect(preview.team.map(r => r.meetingId)).toEqual(['r3','r3','r3','r2','r2','r2','r1','r1']);
-  expect(preview.team.at(-1)?.roleId).toBe('M8');
-  expect(preview.omitted).toBe(4);
-  expect(meetings[0]?.id).toBe('r0');
-  expect(intakeTeam(undefined, [{ ...meetings[0]!, roles: undefined }]).team).toEqual([]);
+  const history=renderToStaticMarkup(<MeetingTeam team={team} tasks={nodes}/>);
+  expect(history).toContain('PM 分工');
+  expect(history).not.toContain('沿用会议角色');
+  expect(JSON.stringify(team)+history).not.toMatch(/private-prompt|never-grant|meeting-only/);
 });
 
 it('separates model authorization from specialist identity, including deliberate general fallback', () => {

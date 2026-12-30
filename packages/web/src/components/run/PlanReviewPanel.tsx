@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { DeliveryLocation } from './DeliveryLocation';
 import { ArchiveIntegrityPanel } from './ArchiveIntegrityPanel';
 import { ModelAssignmentPreview } from './ModelAssignmentPreview';
-import { grantMismatch } from '../../lib/model-grants';
+import { assignedGrant, grantMismatch } from '../../lib/model-grants';
 import { SnakeArchiveReleasePanel } from './SnakeArchiveReleasePanel';
 import { WorkspacePreviewPanel } from './WorkspacePreviewPanel';
 import { DeliveryReviewDesk } from './DeliveryReviewDesk';
@@ -15,7 +15,7 @@ import { MeetingDecisionTrace } from './MeetingDecisionTrace';
 import { AcceptanceComparison } from './AcceptanceComparison';
 import { analyzePlan } from './plan-analysis';
 import { BookOpen, Check, ChevronDown, Circle, CircleAlert, Download, Folder, Layers3, Loader2, MessageSquare, Search } from 'lucide-react';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { checkLabels } from './AcceptanceCaseEditor';
 import { DispatchQueue } from './DispatchQueue';
 import { PlanPreflight } from './PlanPreflight';
@@ -29,6 +29,10 @@ import type { NodeType, SavedTaskFiles, TaskDeliverable, WorkflowNode, WorkflowR
 import { Button, buttonStyles } from '../ui/Button';
 import { MarkdownDocument } from '../ui/MarkdownDocument';
 import { filterTaskLayers } from './task-search';
+import { ModelDisplay } from '../agents/ModelIdentity';
+import { findAgent } from '../../data/agents';
+import { participantIdentity } from '../../lib/run-participants';
+import type { ModelGrants } from '../../types/agent';
 import { NodeTimes, TaskBreakdown } from './TaskBreakdown';
 
 interface PlanTask {
@@ -40,6 +44,7 @@ interface PlanTask {
   files: string[];
   agentId?: string;
   agent?: string;
+  modelSlot?:string;
   meetingRoleId?: string;
   roleName?: string;
   deliverables?: TaskDeliverable[];
@@ -105,9 +110,9 @@ function PlanFiles({ runId, draft, directory, archive, outputRevision }: { runId
 }
 
 function TaskPlan({
-  runId, tasks, team, liveNodes, onDetails, onFeedback, directories, focusRequest, live = false,
+  runId, tasks, team, grants, liveNodes, onDetails, onFeedback, directories, focusRequest, live = false,
 }: {
-  runId: string; tasks: PlanTask[]; team?: WorkflowRunDetail['meetingTeam'];
+  runId: string; tasks: PlanTask[]; grants?:ModelGrants; team?: WorkflowRunDetail['meetingTeam'];
   liveNodes?: WorkflowNode[];
   live?: boolean;
   directories?: Record<string, {task?: string; recovery?: string}>;
@@ -149,26 +154,26 @@ function TaskPlan({
     return next;
   }
 
-  return <section aria-label="分层任务清单" className="space-y-3">
+  return <section aria-label="分层任务清单" className="plan-task-list space-y-2.5">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div>
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-ink"><Layers3 className="size-4 text-accent" />按依赖展开</h3>
-        <p className="mt-0.5 text-[11px] text-muted">{tasks.length} 个节点 · {plan.layers.length} 个依赖层 · {fileCount} 项计划文件{finished !== undefined && ' · ' + finished + ' 个已完成'}</p>
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-ink"><Layers3 className="size-4 text-accent" />任务清单 <small className="font-normal text-muted">{tasks.length} 项 · {plan.layers.length} 阶段{finished!==undefined?' · 已完成 '+finished:''}</small></h3>
+        {liveNodes&&liveNodes.some(n=>n.status==='waiting_approval'||n.status==='failed')&&<p className="plan-pending-summary">{liveNodes.filter(n=>n.status==='waiting_approval').length>0&&<span>{liveNodes.filter(n=>n.status==='waiting_approval').length} 项待你确认</span>}{liveNodes.filter(n=>n.status==='failed').length>0&&<span className="text-danger">{liveNodes.filter(n=>n.status==='failed').length} 项失败</span>}</p>}
       </div>
       <div className="flex gap-0.5">
-        <Button variant="ghost" size="sm" onClick={() => { setCollapsed(new Set()); setOpened(new Set(tasks.map((task) => task.id))); }}>展开全部</Button>
+        <Button variant="ghost" size="sm" onClick={() => { setCollapsed(new Set()); setOpened(new Set(tasks.map((task) => task.id))); }}>展开详情</Button>
         <Button variant="ghost" size="sm" onClick={() => setOpened(new Set())}>收起详情</Button>
       </div>
     </div>
     <div className="flex flex-wrap items-center gap-2">
       <label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-muted focus-within:border-accent">
         <Search aria-hidden="true" className="size-3.5 shrink-0" />
-        <input type="search" aria-label="查找任务" placeholder="查找任务、负责人或文件路径" value={query} onChange={event => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent py-2 text-xs text-ink outline-none" />
+        <input type="search" aria-label="查找任务" placeholder="查找任务、负责人或文件" value={query} onChange={event => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent py-2 text-xs text-ink outline-none" />
       </label>
       {query.trim() && <Button size="sm" variant="ghost" onClick={() => setQuery('')}>清除筛选</Button>}
     </div>
     <details className="px-1 text-xs text-muted">
-      <summary className="w-fit cursor-pointer font-medium">计划说明</summary>
+      <summary className="w-fit cursor-pointer font-medium">依赖与验收说明 · {fileCount} 项计划文件</summary>
       <div className="mt-2 space-y-1 rounded-lg border border-line bg-subtle/35 px-3 py-2">
       <p><strong className="text-ink">并行机会：</strong>{plan.parallelLayers ? plan.parallelLayers + ' 层包含彼此无依赖的任务' : '无多任务并行层'}。依赖满足后才有机会同时执行，不代表已启动；实际还受并发上限、审批和文件冲突约束。</p>
       <p><strong className="text-ink">审查与审批：</strong>{gates.length ? gates.map(t => t.title).join('、') : '此图未单列审查或审批节点'}。</p>
@@ -181,12 +186,12 @@ function TaskPlan({
       const shown = Boolean(query.trim()) || !collapsed.has(index);
       const layerId = focusId + '-layer-' + index;
       const fullCount = groups[index]?.length ?? group.length;
-      return <div key={index} className="overflow-hidden rounded-xl border border-line bg-surface">
+      return <div key={index} className="plan-stage overflow-hidden rounded-xl border border-line bg-surface">
         <button type="button" data-plan-layer={index + 1} aria-expanded={shown} aria-controls={layerId}
-          disabled={Boolean(query.trim())} onClick={() => setCollapsed((current) => toggle(current, index))} className="plan-layer-heading">
+          title={'依赖层 '+(index+1)} disabled={Boolean(query.trim())} onClick={() => setCollapsed((current) => toggle(current, index))} className="plan-layer-heading">
           <span className="plan-layer-icon"><Layers3 className="size-3.5" aria-hidden="true" /></span>
-          <span className="plan-layer-title">{index === plan.layers.length ? '依赖待修正' : '依赖层 ' + (index + 1)}{!shown && <span className="ml-3 font-normal text-muted">{group[0]?.title}{group.length>1 && ' …'}</span>}</span>
-          <span className="plan-layer-count">{group.length < fullCount ? group.length + ' / ' + fullCount : group.length} 项任务</span>
+          <span className="plan-layer-title">{index === plan.layers.length ? '依赖待修正' : '阶段 ' + (index + 1)}{!shown && <span className="ml-3 font-normal text-muted">{group[0]?.title}{group.length>1 && ' …'}</span>}</span>
+          <span className="plan-layer-count">{group.length < fullCount ? group.length + ' / ' + fullCount : group.length} 项{index<plan.layers.length&&fullCount>1&&<small> · 可并行候选</small>}</span>
           <ChevronDown aria-hidden="true" className={cn('size-4 text-muted transition-transform motion-reduce:transition-none', !shown && '-rotate-90')} />
         </button>
         <div id={layerId} hidden={!shown} className="divide-y divide-line border-t border-line">
@@ -195,18 +200,24 @@ function TaskPlan({
             const meta = nodeTypeMeta[task.type];
             const status = node && nodeStatusMeta[displayNodeStatus(node)];
             const expanded = opened.has(task.id);
+            const identity=node?participantIdentity(node,grants):undefined;
+            const model=identity&&'model' in identity?identity.model:grants?assignedGrant(grants,task)?.model:undefined;
+            const owner=task.type==='approval'?'人工审批':task.type==='route'?'系统编排':node?.agent||task.agent||findAgent(task.agentId)?.label||task.agentId||'待分配';
+            const deps=task.dependsOn.map(id=>labels.get(id)??('未定位：'+id));
             return <article key={task.id} className={cn(expanded && 'bg-accent-soft/15')}>
               <button id={focusId+task.id} data-plan-task={task.id} type="button" aria-expanded={expanded} onClick={() => setOpened((current) => toggle(current, task.id))}
                 className="plan-task-row">
-                <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg', meta.tile)} title={meta.label}><meta.icon className="size-4" aria-hidden="true" /></span>
+                <span className={cn('plan-task-type grid size-7 shrink-0 place-items-center rounded-lg', meta.tile)} title={meta.label}><meta.icon className="size-3.5" aria-hidden="true" /></span>
                 <span className="min-w-0">
                   <span className="block break-words text-sm font-semibold text-ink">{task.title}</span>
                   <span className="sr-only">，{meta.label}节点</span>
-                  {task.type === 'approval' ? <span className="plan-task-owner">人工审批</span> :
-                    (task.agent || task.agentId || task.type === 'route') && <span className="plan-task-owner" title={task.agent || task.agentId}>
-                      {task.roleName && <span data-meeting-role-id={task.meetingRoleId}>{task.roleName} · </span>}
-                      {task.type === 'route' ? '编排器' : task.agent || task.agentId}
-                    </span>}
+                  <span className="plan-task-owner">
+                    {task.roleName&&<span data-meeting-role-id={task.meetingRoleId}>{task.roleName} · </span>}{owner}
+                    {model&&<span className="plan-task-model"> · <ModelDisplay raw={model}/></span>}
+                  </span>
+                  <span className="plan-task-deps" data-plan-dependencies={task.dependsOn.length} title={deps.join('、')}>
+                    {deps.length?'前置：'+deps.slice(0,2).join('、')+(deps.length>2?' +'+(deps.length-2):''):'无前置'}
+                  </span>
                 </span>
                 <span className="plan-task-state">
                   {status && <span className={status.text}>{status.label}</span>}
@@ -229,6 +240,18 @@ function TaskPlan({
       </div>;
     })}
   </section>;
+}
+
+/** Low-frequency evidence/config stays mounted; native disclosure and deep
+ * links remain usable. A targeted delivery link opens its parent before the
+ * existing delivery component scrolls to the exact record. */
+function PlanTechnical({title,hint,children,target=false}:{title:string;hint?:string;children:ReactNode;target?:boolean}){
+  const panel=useRef<HTMLDetailsElement>(null);
+  useEffect(()=>{if(target&&panel.current)panel.current.open=true;},[target]);
+  return <details className="plan-technical" data-plan-technical="" ref={panel} open={target||undefined}>
+    <summary><span>{title}</span>{hint&&<small>{hint}</small>}<ChevronDown aria-hidden="true"/></summary>
+    <div className="plan-technical-body">{children}</div>
+  </details>;
 }
 
 function FrozenCases({cases}:{cases?:WorkflowRunDetail['acceptanceCases']}){
@@ -262,6 +285,10 @@ export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onComm
   const blockers=invalidRoles || Boolean(plan?.preflight?.issues.some(issue=>issue.severity==='block')) ||
     Boolean(plan && grantMismatch(plan.modelGrants, plan.dag.nodes));
   const [focusRequest,setFocusRequest]=useState<{id:string}>();
+  const preflightIssues=plan?.preflight?.issues??[];
+  const safetyBlock=preflightIssues.some(issue=>issue.severity==='block');
+  const needsVerification=plan&& (plan.verification.status!=='checked'||openIssues>0||!!plan.verification.coverage?.excerpt);
+  const invalidGrants=Boolean(plan&&grantMismatch(plan.modelGrants,plan.dag.nodes));
 
   async function approve() {
     setBusy(true);
@@ -277,8 +304,8 @@ export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onComm
       <div className="mx-auto max-w-[980px] space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-xl font-semibold tracking-tight text-ink">任务草案</h2>
-            <p className="mt-1 text-[11px] text-muted">生成于 <time dateTime={at}>{formatDateTime(at)} · {formatClock(at)}</time>{plan && ' · ' + plan.attempts + ' 次生成尝试'}</p>
+            <h2 className="text-base font-semibold text-ink">待确认任务</h2>
+            <p className="mt-1 text-[11px] text-muted">{plan&&plan.dag.nodes.length+' 项 · '}<time dateTime={at}>{formatDateTime(at)}</time>{plan&&' · '+plan.attempts+' 次生成'}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" disabled={checking || busy || paused} onClick={() => onDiscuss()}><MessageSquare className="size-3.5" />向编排器反馈草案</Button>
@@ -287,21 +314,24 @@ export function PlanReviewPanel({ runId, revision, at, paused, onDiscuss, onComm
         </div>
         {(error || paused) && <p role="status" className={cn('text-xs', error ? 'text-danger' : 'text-muted')}>{error || '运行已暂停，继续后可以确认草案。'}</p>}
         {plan ? <>
-            <MeetingTeam team={plan.meetingTeam} tasks={plan.dag.nodes} onNode={id => setFocusRequest({ id })} />
-            {invalidRoles && <p role="alert" className="text-xs text-danger">任务与会议角色不匹配，请让 PM 重新拆解。</p>}
-            {plan.modelGrants && <ModelAssignmentPreview grants={plan.modelGrants} tasks={plan.dag.nodes}
-              draft onNode={id => setFocusRequest({ id })} />}
-            <PlanPreflight plan={plan} onNode={id => setFocusRequest({ id })} />
-            {plan.preflight?.firstDispatch && <DispatchQueue draft preview={plan.preflight.firstDispatch}
-              tasks={plan.dag.nodes} onNode={id => setFocusRequest({ id })} />}
-          {meetingSource && <MeetingDecisionTrace key={runId} runId={runId} knownSource surface="plan" />}
-          <FrozenCases cases={acceptanceCases} />
-          <PlanFiles runId={runId} draft directory={board?.directory} />
-          <Verification verification={plan.verification} tasks={plan.dag.nodes} />
-          {plan.verification.status === 'unavailable' && <p role="status" className="rounded-lg border border-line p-3 text-xs text-warning">
-            交叉核对未完成。可将疑问反馈给编排器，或在亲自核验后确认开工。
-          </p>}
-          <TaskPlan team={plan.meetingTeam} runId={runId} tasks={plan.dag.nodes} focusRequest={focusRequest} onFeedback={task => onDiscuss({id:task.id,title:task.title,revision})} />
+          {invalidRoles&&<p role="alert" className="rounded-lg bg-danger-soft p-2 text-xs text-danger">任务与历史会议分工不匹配，请让 PM 重新拆解。</p>}
+          {invalidGrants&&<p role="alert" className="rounded-lg bg-danger-soft p-2 text-xs text-danger">部分任务未匹配本次授权模型，请让 PM 修正。</p>}
+          {safetyBlock&&<PlanPreflight plan={plan} onNode={id=>setFocusRequest({id})}/>}
+          {needsVerification&&<Verification verification={plan.verification} tasks={plan.dag.nodes}/>}
+          {plan.verification.status==='unavailable'&&<p role="status" className="rounded-lg border border-line p-3 text-xs text-warning">交叉核对未完成。可反馈给编排器，或亲自核验后确认开工。</p>}
+          {meetingSource&&<MeetingDecisionTrace key={runId} runId={runId} knownSource surface="plan"/>}
+          <TaskPlan team={plan.meetingTeam} grants={plan.modelGrants} runId={runId} tasks={plan.dag.nodes} focusRequest={focusRequest} onFeedback={task=>onDiscuss({id:task.id,title:task.title,revision})}/>
+          <PlanTechnical title="分配与开跑检查" hint={safetyBlock?'含阻断':preflightIssues.length+' 项体检提示'}>
+            <MeetingTeam team={plan.meetingTeam} tasks={plan.dag.nodes} onNode={id=>setFocusRequest({id})}/>
+            {plan.modelGrants&&<ModelAssignmentPreview grants={plan.modelGrants} tasks={plan.dag.nodes} draft onNode={id=>setFocusRequest({id})}/>}
+            {!safetyBlock&&<PlanPreflight plan={plan} onNode={id=>setFocusRequest({id})}/>}
+            {plan.preflight?.firstDispatch&&<DispatchQueue draft preview={plan.preflight.firstDispatch} tasks={plan.dag.nodes} onNode={id=>setFocusRequest({id})}/>}
+            {!needsVerification&&<Verification verification={plan.verification} tasks={plan.dag.nodes}/>}
+          </PlanTechnical>
+          <PlanTechnical title="规格与冻结验收" hint={acceptanceCases?.length?acceptanceCases.length+' 项用例':'规划文件'}>
+            <FrozenCases cases={acceptanceCases}/>
+            <PlanFiles runId={runId} draft directory={board?.directory}/>
+          </PlanTechnical>
         </> : <div className="py-6 text-xs text-muted">{loading ? '正在读取草案…' : <Button size="sm" variant="secondary" onClick={reload}>重读草案</Button>}</div>}
       </div>
     </div>
@@ -353,10 +383,13 @@ export function RunPlanPanel({ run, live, onSelectNode }: { run: WorkflowRunDeta
   const outputDirectory = board?.resultDirectory ?? board?.deliveryDirectory;
   return <section className="workspace-scroll h-full bg-canvas p-4 sm:p-5" aria-label="任务拆解" tabIndex={0}>
     <div className="mx-auto max-w-[980px] space-y-3">
-      <h2 className="text-xl font-semibold tracking-tight text-ink">任务拆解</h2>
+      <TaskPlan team={run.meetingTeam} grants={run.modelGrants} live={live} directories={board?.nodeDirectories} tasks={run.nodes} liveNodes={run.nodes} runId={run.id} onDetails={onSelectNode}/>
+      {(run.meetingTeam?.length||run.modelGrants||run.dispatchQueue)&&<PlanTechnical title="执行配置与调度" hint={run.dispatchQueue?'可派发 '+run.dispatchQueue.eligible.length+' · 排队 '+run.dispatchQueue.waiting.length:undefined}>
       <MeetingTeam team={run.meetingTeam} tasks={run.nodes} onNode={onSelectNode} />
       {run.modelGrants && <ModelAssignmentPreview grants={run.modelGrants} tasks={run.nodes} onNode={onSelectNode} />}
       {run.dispatchQueue && <DispatchQueue preview={run.dispatchQueue} tasks={run.nodes} onNode={onSelectNode} />}
+      </PlanTechnical>}
+      {(live||outputDirectory||board?.hasOutput||board?.directory||run.applicationGate)&&<PlanTechnical title="交付记录与技术证据" hint={integration?.delivery?integration.delivery.fileCount+' 个集成文件':'规格 / 产物 / 版本'} target={typeof window!=='undefined'&&new URLSearchParams(window.location.search).has('deliveryNode')}>
       {outputDirectory && <DeliveryLocation key={outputDirectory} path={outputDirectory} runId={run.id}
         published={!!board?.resultDirectory} delivery={integration?.delivery}>
         {board?.resultDirectory && integration?.delivery && typeof window !== 'undefined' && window.orchestratorDesktop?.openLocalDelivery &&
@@ -377,10 +410,11 @@ export function RunPlanPanel({ run, live, onSelectNode }: { run: WorkflowRunDeta
       {live && board?.releaseGate?.eligible && (integration || board.releaseGate.status !== 'disabled') && <SnakeArchiveReleasePanel key={run.id} runId={run.id} gate={board.releaseGate} reload={reload} />}
       <DeliveryReviewDesk key={run.id} run={run} live={live}
         fixedBehaviorRevision={board?.releaseGate?.eligible ? integration?.delivery?.revision : undefined} />
+      {live && run.iteration && <AcceptanceComparison key={run.id} run={run} />}
+      </PlanTechnical>}
       {live && (run.sourceMeetingId || run.sourceMeetingIds?.length) ? <MeetingDecisionTrace key={run.id} runId={run.id} knownSource surface="plan" /> : null}
       {live ? <AcceptanceMatrix run={run} /> : <FrozenCases cases={run.acceptanceCases} />}
-      {live && run.iteration && <AcceptanceComparison key={run.id} run={run} />}
-      <TaskPlan team={run.meetingTeam} live={live} directories={board?.nodeDirectories} tasks={run.nodes} liveNodes={run.nodes} runId={run.id} onDetails={onSelectNode} />
+
     </div>
   </section>;
 }

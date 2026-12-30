@@ -25,6 +25,7 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import { z } from 'zod';
+import { replayExternal } from './external-review.js';
 import { meetingRoleId, savedMeetingTeam } from './meeting-team.js';
 import type { OrchestratorEvent } from '@orchestrator/core';
 import { silentLog, type LogSink } from './log.js';
@@ -139,7 +140,14 @@ function hasReplayPayload(event: OrchestratorEvent): boolean {
     case 'attempt.instruction':
       return ['nodeId','attemptId','requestId','fingerprint'].every(k=>typeof event[k as keyof typeof event]==='string') &&
         ['user','supervisor'].includes(event.actor) && ['pending','acknowledged','unconfirmed','unsupported','expired'].includes(event.status);
+    case 'external.rework_opened': return z.object({bundleId:z.string().regex(/^[a-f0-9]{64}$/),priorReceipt:z.string().regex(/^[a-f0-9]{64}$/),previousHead:commitHash,
+      at:z.string(),reviewId:replayId,targets:z.array(z.object({id:replayId,priorCommit:commitHash,paths:z.array(z.string().min(1)).min(1).max(24)})).min(1).max(12)}).strict().safeParse(event.plan).success;
+    case 'review.external': return /^[a-f0-9]{64}$/.test(event.binding) && typeof event.gate==='string' && replayExternal(event);
+    case 'monitor.calls_hidden': return z.array(z.string().uuid()).min(1).max(32).safeParse(event.callIds).success;
     case 'review.verdict':
+      if(event.ownerGate && (!z.object({id:z.string().min(1).max(180),graphVersion:revisionNumber}).strict().safeParse(event.ownerGate).success||
+        !event.callId||!['approved','changes_requested'].includes(event.verdict)||event.minimalRework||event.rework?.nodeId))return false;
+      if(event.recoveredApprovalId!==undefined && (typeof event.recoveredApprovalId!=='string'||!event.recoveredApprovalId))return false;
       return (event.minimalRework===undefined||reworkSelection.safeParse(event.minimalRework).success) &&
         (event.issues===undefined||z.array(z.object({nodeId:replayId,reason:z.string(),files:z.array(z.string()),requiredChanges:z.array(z.string())})).safeParse(event.issues).success);
     case 'review.escalated':
@@ -149,10 +157,20 @@ function hasReplayPayload(event: OrchestratorEvent): boolean {
     case 'approval.requested':
       return pendingApproval.safeParse(event.record).success && event.record.runId === event.runId;
     case 'approval.decided':
+      if(event.ownerChoice&&!z.object({kind:z.enum(['rerun','waive']),scope:z.enum(['formal-rerun','conditional-only']),
+        requestId:z.string().min(1),reviewCallId:z.string().min(1),pmCallId:z.string().min(1).optional(),graphVersion:revisionNumber,
+        token:z.string().regex(/^[a-f0-9]{64}$/),fingerprint:z.string().regex(/^[a-f0-9]{64}$/).optional(),
+        roots:z.array(replayId),reset:z.array(replayId),revalidate:z.array(replayId)}).strict().safeParse(event.ownerChoice).success)return false;
       if (typeof event.approvalId !== 'string' || !['approve', 'reject', 'handoff'].includes(event.decision)) return false;
       if(event.rework!==undefined && (event.decision!=='reject'||!reworkSelection.safeParse(event.rework).success))return false;
       return event.nextRecord === undefined || (pendingApproval.safeParse(event.nextRecord).success &&
         event.nextRecord.runId === event.runId && event.nextRecord.nodeId === event.nodeId);
+    case 'orchestrator.message': {
+      if(!event.ownerTrial)return typeof event.text==='string'&&['user','orchestrator'].includes(event.role);
+      return z.object({stage:z.enum(['accepted','merged']),token:z.string().regex(/^[a-f0-9]{64}$/),reviewId:replayId,
+        approvalId:z.string().min(1),gateId:replayId,mergeId:replayId,graphVersion:revisionNumber,projection:z.string().regex(/^[a-f0-9]{64}$/),
+        package:z.object({digest:z.string().regex(/^[a-f0-9]{64}$/),bytes:z.number().int().positive(),fileCount:z.number().int().positive()}).optional()}).strict().safeParse(event.ownerTrial).success;
+    }
     case 'agent.output':
       return typeof event.chunk === 'string';
     case 'agent.usage':

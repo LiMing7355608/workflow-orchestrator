@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Background, Controls, MarkerType, ReactFlow, ReactFlowProvider, useReactFlow, type Connection, type Edge, type XYPosition } from '@xyflow/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Background, BaseEdge, Controls, MarkerType, ReactFlow, ReactFlowProvider, useReactFlow, type Connection, type Edge, type EdgeProps, type XYPosition } from '@xyflow/react';
 import { Button } from '../ui/Button';
 import { HttpOperationError } from '../../lib/api';
 import { canEditTask,humanError,intentKey,listLines,readSupervisor,sendSupervisor } from '../../lib/run-supervisor';
@@ -8,7 +8,15 @@ import type { WorkflowNode,WorkflowRunDetail } from '../../types/workflow';
 import { GraphNodeControl,ImpactList,useControlPreview } from './GraphNodeControl';
 import { WorkflowNodeCard,NODE_WIDTH,NODE_HEIGHT,type WorkflowFlowNode } from './WorkflowNodeCard';
 import { autoLayout,change,deleteTask,draftChanges,draftLinks,grantsFor,makeDraft,newNode,plug,reachable,redo,undo,unplug,updateTask,type CanvasDraft,type History,type Link } from './canvas-draft';
+import { dependencyCurve, type CurveLane } from './workflow-edge-geometry';
+import { localChannels } from './workflow-readable-links';
 import './canvas-editor.css';
+type DraftEdge = Edge<{ lane?: CurveLane }, 'draftDependency'>;
+function DraftDependency({id,sourceX,sourceY,targetX,targetY,data,style,markerEnd,interactionWidth}:EdgeProps<DraftEdge>) {
+  return <BaseEdge id={id} path={dependencyCurve(sourceX,sourceY,targetX,targetY,data?.lane,NODE_WIDTH)}
+    style={style} markerEnd={markerEnd} interactionWidth={interactionWidth}/>;
+}
+const edgeTypes={draftDependency:DraftDependency};
 const types={workflow:WorkflowNodeCard};
 type Props={run:WorkflowRunDetail;onChanged?:()=>void;onExit:()=>void};
 export function GraphDraftEditor(props:Props){return <ReactFlowProvider><Editor {...props}/></ReactFlowProvider>;}
@@ -106,13 +114,15 @@ function Editor({run,onChanged,onExit}:Props) {
       }})();
     };
   },[run.id]);
-  const links=draftLinks(d.nodes);
+  const links=useMemo(()=>draftLinks(d.nodes).map(e=>({...e,id:linkKey(e)})),[d.nodes]);
+  const rest=useMemo(()=>new Map(Object.entries(base.positions)),[base]);
+  const lanes=useMemo(()=>localChannels(links,new Map(Object.entries({...d.positions,...drag})),NODE_WIDTH,NODE_HEIGHT,null,NODE_HEIGHT,rest),[links,d.positions,drag,rest]);
   const nodes:WorkflowFlowNode[]=d.nodes.map(n=>{
     const l=live.get(n.id);const display=l?{...l,...n,status:l.status,interruptedAt:l.interruptedAt}:n;
     return {id:n.id,type:'workflow',position:drag[n.id]??d.positions[n.id]??{x:0,y:0},width:NODE_WIDTH,height:NODE_HEIGHT,
       selected:n.id===selection,data:{node:display,grants:run.modelGrants,compact:false,expanded:false,onToggle:pick,onInspect:pick},ariaLabel:n.title+' · '+nodeStatusMeta[displayNodeStatus(display)].label};
   });
-  const edges:Edge[]=links.map(e=>({id:linkKey(e),...e,selected:!!edge&&linkKey(edge)===linkKey(e),interactionWidth:24,type:'smoothstep',markerEnd:{type:MarkerType.ArrowClosed}}));
+  const edges:DraftEdge[]=links.map(e=>({...e,selected:!!edge&&linkKey(edge)===e.id,interactionWidth:24,type:'draftDependency',data:{lane:lanes.get(e.id)},markerEnd:{type:MarkerType.ArrowClosed}}));
   const hasEdge=edge&&links.some(e=>linkKey(e)===linkKey(edge));
   const current=selected&&live.get(selected.id);
   return <section className="workflow-canvas canvas-editor" aria-label="任务图编辑器">
@@ -126,7 +136,7 @@ function Editor({run,onChanged,onExit}:Props) {
     {stale&&<p className="editor-warning" role="alert">图版本已变化；本地草稿仍在，不能覆盖服务器。核对修改后取消，重新进入编辑。</p>}
     {notice&&<p className="editor-warning" role="status">{notice}</p>}
     <div className="editor-body"><div ref={stage} className="editor-stage">
-      <ReactFlow<WorkflowFlowNode,Edge> nodes={nodes} edges={edges} nodeTypes={types} fitView fitViewOptions={{maxZoom:1,padding:.17}} minZoom={.1} maxZoom={2}
+      <ReactFlow<WorkflowFlowNode,DraftEdge> nodes={nodes} edges={edges} edgeTypes={edgeTypes} nodeTypes={types} fitView fitViewOptions={{maxZoom:1,padding:.17}} minZoom={.1} maxZoom={2}
         nodesDraggable={!disabled} nodesConnectable={!disabled} edgesReconnectable={!disabled} deleteKeyCode={null} proOptions={{hideAttribution:true}}
         onNodesChange={changes=>{const moved=changes.filter(c=>c.type==='position'&&c.position&&c.dragging===true);if(moved.length)setDrag(old=>{const next={...old};for(const c of moved)if(c.type==='position'&&c.position)next[c.id]=c.position;return next;});}}
         onNodeDragStop={(_,n)=>{setDrag({});patch({...d,positions:{...d.positions,[n.id]:n.position}});}}

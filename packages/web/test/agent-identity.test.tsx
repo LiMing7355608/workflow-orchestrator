@@ -33,14 +33,28 @@ it('shares branded meeting cards and attributes a recorded call to its actual cl
   const roster = renderToStaticMarkup(<MeetingMembers {...common} agents={seedAgents} selected={null} onSelect={()=>{}} />);
   const topology = renderToStaticMarkup(<MeetingFlow {...common} catalogue={seedAgents} speaker={null} picked={null}
     onSpeaker={()=>{}} onTurn={()=>{}} onDecision={async()=>{}} onDelivery={()=>{}} onReview={()=>{}} />);
+  // The original roster retains its provider-colored cards. The new orbit
+  // has a single role satellite, where model identity and actual CLI source
+  // remain independent instead of reusing the retired relay card surface.
+  expect(roster).toContain('agent-brand-surface');
+  expect(roster).toContain('data-agent-tone="sky"');
+  expect(topology.match(/class="galaxy-member" data-member="role:复核员"/g)).toHaveLength(1);
+  expect(topology).toContain('class="galaxy-hub"');
+  expect(topology).not.toMatch(/class="relay-worker|class="relay-contact/);
   for (const html of [roster, topology]) {
-    expect(html).toContain('agent-brand-surface');
-    expect(html).toContain('data-agent-tone="sky"');
-    expect(html).toContain('/logos/gemini.svg');
-    expect(html).toContain('/logos/codex.svg');
     expect(html).not.toContain('/logos/claude.svg');
+    expect(html).toContain('Gemini CLI');
     expect(html).toContain('gemini-fixture');
+    expect(html).toContain('data-model-family="unknown"');
   }
+  // Both role assignment and the monitor use independent source badges;
+  // unknown model artwork still remains neutral, never the client's logo.
+  expect(roster).toContain('/logos/gemini.svg');
+  expect(roster).toContain('/logos/codex.svg');
+  expect(topology).toContain('/logos/gemini.svg');
+  expect(topology).toContain('/logos/codex.svg');
+  expect(topology).toContain('data-model-mark="local-identifier"');
+  expect(topology).toContain('data-client-mark="catalogue" data-client-id="gemini"');
 });
 
 it('never labels an unreported call with the role’s configured model or wrong client', () => {

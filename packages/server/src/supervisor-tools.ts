@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { lstat, readFile, readdir, realpath, stat, unlink } from 'node:fs/promises';
 import { isAbsolute, join, relative as relativePath, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import {editProjectFile} from './supervisor-edit.js';
+import {editProjectFile,protectedProjectPath} from './supervisor-edit.js';
 import { z } from 'zod';
+import {openSingleFile} from './single-file.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -23,7 +24,7 @@ const safeRelativePath = z.string().trim().min(1).max(512).refine(value =>
 const safePattern = z.string().trim().min(1).max(256).refine(value =>
   !/[\u0000\r\n;]/.test(value), 'pattern contains a control character');
 
-export const shellOperation = z.enum(['list_files', 'read_file', 'search_text', 'path_exists']);
+export const shellOperation = z.enum(['list_files', 'read_file', 'search_text', 'path_exists', 'file_info']);
 export const gitOperation = z.enum(['status', 'diff', 'log', 'show', 'ls-files', 'grep']);
 /** Orphan cleanup is separate from project edits. */
 export const cleanupOperation = z.enum(['delete_orphan']);
@@ -41,7 +42,10 @@ export const supervisorToolCallSchema = z.discriminatedUnion('tool', [
   z.object({ kind: z.literal('tool'), tool: z.literal('graph_edit'),
     /** Existing supervisor command validation remains authoritative. */
     command: z.record(z.unknown()), }).strict(),
-]);
+]).or(z.object({kind:z.literal('tool'),tool:z.literal('project'),operation:z.literal('delete_file'),
+  path:safeRelativePath,expectedSha256:z.string().regex(/^[a-f0-9]{64}$/)}).strict())
+  .or(z.object({kind:z.literal('tool'),tool:z.literal('receipt'),operation:z.literal('append_correction'),
+    receiptId:z.string().regex(/^[a-f0-9]{64}$/),note:z.string().trim().min(1).max(400).refine(v=>!/[\u0000-\u0008\u000b-\u001f]/.test(v))}).strict());
 
 export type SupervisorToolCall = z.infer<typeof supervisorToolCallSchema>;
 /** Backwards-compatible name used by the turn broker. */
@@ -77,7 +81,7 @@ export type SupervisorToolResult = {
   command?: Record<string, unknown>;
 };
 
-export interface SupervisorToolContext { workspaceRoot: string; maxOutputChars?: number; canWrite?:(path:string)=>boolean; }
+export interface SupervisorToolContext { workspaceRoot: string; maxOutputChars?: number; canWrite?:(path:string)=>boolean; appendCorrection?:(receiptId:string,note:string)=>Promise<boolean>; }
 
 export interface SupervisorToolHostContext extends SupervisorToolContext {
   runId: string;
@@ -143,8 +147,10 @@ export const supervisorToolContractPrompt = [
   'Host tools are provider-neutral and controlled by the orchestrator.',
   'Use only host tools, never native CLI tools. Exact read envelope: {"message":"检查文件","tool":{"kind":"tool","tool":"shell","operation":"read_file","path":"src/a.ts"}}.',
   'To fix a project file directly: {"message":"修正配置","tool":{"kind":"tool","tool":"project","operation":"edit_file","path":"src/a.ts","before":"unique exact old text","after":"new text"}}. Use null before ONLY for creation. Read before editing. Keep edits minimal. Wait for ok. Never touch credentials, control data or unrelated changes.',
+  'If a previous public receipt needs context or correction: receipt.append_correction(receiptId,note), using only a receipt from recentReceipts. It appends a labeled explanation; it cannot change original facts or approval.',
+  'To remove a committed project file, first shell.file_info(path), then project.delete_file(path,expectedSha256). The host refuses private settings and any file not byte-for-byte recoverable from Git HEAD. Do not delete a directory or modify an original receipt.',
   'When a failure has a safe fix, repair it, then request rescue for that failed node. Ask only for irreversible choices, missing authority or conflicting requirements. Answer in Chinese.',
-  'Shell operations are only list_files, read_file, search_text, path_exists; use workspace-relative path.',
+  'Shell operations are only list_files, read_file, search_text, path_exists, file_info; use workspace-relative path.',
   'Git operations are only status, diff, log, show, ls-files, grep; never emit a shell command or argv.',
   'Cleanup is only {"kind":"tool","tool":"cleanup","operation":"delete_orphan","path":"<workspace-relative file>"}: it removes exactly one Git-untracked, zero-byte, regular single-link file and refuses everything else, including tracked, ignored, non-empty, symlinked or multi-link files.',
   'For a graph change emit {"kind":"tool","tool":"graph_edit","command":<one supervisor command>}; this is a non-writing handoff. The host validates the command and the app then applies its normal preview/confirmation/receipt path.',
@@ -169,6 +175,7 @@ async function targetPath(root: string, value = ''): Promise<string> {
   if (resolvedRest === '..' || resolvedRest.startsWith(`..${sep}`) || isAbsolute(resolvedRest)) {
     throw new Error('path escaped workspace');
   }
+  if(protectedProjectPath(resolvedRest))throw new Error('protected project data');
   return resolvedTarget;
 }
 
@@ -189,7 +196,9 @@ function fixedGitArgs(operation: Extract<SupervisorToolCall, { tool: 'git' }>['o
     case 'log': return ['log', '-n', '20', '--oneline', '--'];
     case 'show': return ['show', '--stat', '--oneline', 'HEAD', '--'];
     case 'ls-files': return ['ls-files', '--'];
-    case 'grep': return ['grep', '-n', '--', pattern ?? ''];
+    case 'grep': return ['-c','core.fsmonitor=false','-c','core.pager=cat','grep','-l','--',pattern??'', '--',
+      ':(top,exclude,icase,glob)**/.env*',':(top,exclude,icase,glob)**/.npmrc',':(top,exclude,icase,glob)**/*.pem',
+      ':(top,exclude,icase,glob)**/*.key',':(top,exclude,icase,glob)**/.workflow-orchestrator*/**',':(top,exclude,icase,glob)**/workflow-output/**'];
   }
 }
 
@@ -203,7 +212,7 @@ async function searchFiles(root: string, directory: string, pattern: string, max
     const entries = await readdir(current, { withFileTypes: true });
     for (const entry of entries) {
       if (output.length >= 128) break;
-      if (entry.isSymbolicLink()) continue;
+      if (entry.isSymbolicLink() || protectedProjectPath(entry.name)) continue;
       const child = join(current, entry.name);
       if (entry.isDirectory()) {
         if (!ignoredDirectories.has(entry.name)) queue.push(child);
@@ -211,8 +220,9 @@ async function searchFiles(root: string, directory: string, pattern: string, max
       }
       try {
         const info = await stat(child);
-        if (info.size > 512 * 1024) continue;
-        const text = await readFile(child, 'utf8');
+        if (info.size > 512 * 1024 || info.nlink!==1 || !info.isFile()) continue;
+        const fd=await openSingleFile(child,undefined,512*1024);
+        const text=await fd.readFile('utf8').finally(()=>fd.close());
         if (text.toLowerCase().includes(needle)) {
           const rel = relativePath(root, child).replaceAll('\\', '/');
           output.push(rel);
@@ -261,16 +271,22 @@ export async function executeSupervisorTool(call: SupervisorToolCall, context: S
   if (call.tool === 'graph_edit')
     return { ok: true, tool: call.tool, operation: 'graph_edit', summary: 'graph edit queued for supervisor validation', phase: 'tool_completed', command: call.command };
   try {
+    if (call.tool === 'receipt') {
+      const ok=await context.appendCorrection?.(call.receiptId,redact(call.note,400));
+      return ok?{ok:true,tool:call.tool,operation:call.operation,summary:'correction appended; original unchanged'}
+        :rejected(call,call.operation,'original receipt is not available for this run');
+    }
     if (call.tool === 'project') {
       if(!context.canWrite?.(call.path))return rejected(call,call.operation,'run changed or project unavailable');
       try {
         await editProjectFile(context.workspaceRoot,call,()=>!!context.canWrite?.(call.path));
-        return {ok:true,tool:call.tool,operation:call.operation,summary:'project file updated'};
+        return {ok:true,tool:call.tool,operation:call.operation,summary:call.operation==='delete_file'?'committed project file removed':'project file updated'};
       } catch(error) {
         return rejected(call,call.operation,error instanceof Error && !('code' in error)?error.message:'file unavailable or already exists');
       }
     }
     if (call.tool === 'cleanup') {
+      if(context.canWrite && !context.canWrite(call.path))return rejected(call,call.operation,'run changed or project unavailable');
       const pinnedRoot = await realpath(context.workspaceRoot);
       const target = await targetPath(context.workspaceRoot, call.path);
       const rest = relativePath(pinnedRoot, target).replaceAll('\\', '/');
@@ -284,14 +300,22 @@ export async function executeSupervisorTool(call: SupervisorToolCall, context: S
       return { ok: true, tool: call.tool, operation: call.operation, summary: 'removed one zero-byte untracked orphan' };
     }
     if (call.tool === 'shell') {
+      if(call.path && protectedProjectPath(call.path))return rejected(call,call.operation,'protected project data');
       const target = await targetPath(context.workspaceRoot, call.path);
+      if(call.operation==='file_info'){
+        if(!call.path || relativePath(resolve(context.workspaceRoot,call.path),target))return rejected(call,call.operation,'not a direct project file');
+        const fd=await openSingleFile(target,undefined,16*1024*1024);
+        const body=await fd.readFile().finally(()=>fd.close());
+        return {ok:true,tool:call.tool,operation:call.operation,summary:JSON.stringify({bytes:body.length,sha256:createHash('sha256').update(body).digest('hex')})};
+      }
       if (call.operation === 'path_exists') {
         try { await stat(target); return { ok: true, tool: call.tool, operation: call.operation, summary: 'true' }; }
         catch { return { ok: true, tool: call.tool, operation: call.operation, summary: 'false' }; }
       }
       if (call.operation === 'read_file') {
         if (!call.path) return failure(call, call.operation, 'path is required');
-        const text = await readFile(target, 'utf8');
+        const fd=await openSingleFile(target,undefined,16*1024*1024);
+        const text=await fd.readFile('utf8').finally(()=>fd.close());
         return { ok: true, tool: call.tool, operation: call.operation, summary: redact(text, max) };
       }
       if (call.operation === 'list_files') {
@@ -306,7 +330,8 @@ export async function executeSupervisorTool(call: SupervisorToolCall, context: S
     const result = await execFileAsync('git', fixedGitArgs(call.operation, call.pattern), {
       cwd: context.workspaceRoot, windowsHide: true, shell: false, timeout: 15_000, maxBuffer: 512 * 1024,
     });
-    const text = [String(result.stdout ?? ''), String(result.stderr ?? '')].filter(Boolean).join('\n').trim();
+    const text = call.operation==='grep' ? String(result.stdout??'').split(/\r?\n/).filter(s=>s&&!protectedProjectPath(s)).join('\n') :
+      [String(result.stdout ?? ''), String(result.stderr ?? '')].filter(Boolean).join('\n').trim();
     return { ok: true, tool: call.tool, operation: call.operation,
       summary: text ? redact(text, max) : 'command completed with no output', exitCode: 0 };
   } catch (error) {

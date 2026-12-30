@@ -8,6 +8,9 @@ export interface MeetingReadingVisual {
   version: 1;
   origin: 'chair' | 'spec';
   overview: string;
+  /** Optional read-only delivery and dependency view from the corresponding published plan. */
+  work?: import('./plan-work-map.js').PlanWorkMap;
+  enterprise?: import('./enterprise-reading.js').EnterpriseReading;
   decisions: Array<{ topic: string; detail: string; status: 'planned' | 'excluded' | 'confirmed' | 'pending' | 'verify' }>;
   /** Common software abbreviations actually present in this view; explanations are definitions, not promises. */
   terms?: Array<{abbr:string; meaning:string}>;

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { advanceRun, deriveEvents, deriveRunStatus, emptyState, newSupervisorFacts, readyNodes, reduce, replay,
-  runNode, runSettlementEvent, supervisedAcceptanceCaseOwners, supervisorNodeLocked, supervisorReceipt, retryableFailedNode,
+  runNode, runSettlementEvent, supervisedAcceptanceCaseOwners, supervisorNodeLocked, supervisorReceipt, staleMergeSource, retryableFailedNode,
   deliveryEvidenceFor, type AdvanceDeps, type NodeFacts, type OrchestratorEvent, type RunFacts,
   type SupervisorCommandEvent, type SupervisorReceipt } from '../src/index';
 import { checkDelivery } from '../src/artifact-gate';
@@ -86,6 +86,35 @@ describe('run-scoped durable supervisor',()=>{
     const conflict=replay([start(makeRun([node('n',{failureReason:'uncertain',artifactBytes:9})]))]);
     expect(reduce(conflict,rescue)).toBe(conflict);
     const paused=replay([start(base),{type:'run.paused',runId,at}]);expect(reduce(paused,rescue)).toBe(paused);
+  });
+  it('distinguishes old inherited input from a real same-version merge conflict',()=>{
+    const source=node('exp',{type:'implement',dependsOn:['api'],finishedAt:at,publishedCommit:'e',handoff:{
+      version:1,declared:{writeFiles:[],deliverables:[],acceptance:[]},consumedInputs:[{nodeId:'api',commit:'old'}],observed:{publishedCommit:'e'}}});
+    const failed=node('join',{type:'implement',startedAt:at,finishedAt:at,dependsOn:['exp'],
+      failureReason:'工作区准备失败：无法将上游节点「exp」与「api」汇合：Git 合并冲突文件：api.py'});
+    const api=node('api',{type:'implement',finishedAt:at,publishedCommit:'new'});
+    expect(staleMergeSource(makeRun([api,source,failed]),'join')).toBe('exp');
+    expect(staleMergeSource(makeRun([{...api,publishedCommit:'old'},source,failed]),'join')).toBeUndefined();
+    expect(staleMergeSource(makeRun([api,source,{...failed,dependsOn:[]}]),'join')).toBeUndefined();
+  });
+  it('repairs a complete scope rejection once and preserves previously reviewed siblings',()=>{
+    const target=node('n',{type:'implement',startedAt:at,finishedAt:at,files:['src/**'],deliverables:[{path:'src/app'}],
+      failureReason:'节点产物保存失败：节点改动超出声明的文件范围：extra.json',
+      dispatch:{at,agentId:'opencode',agentLabel:'OpenCode',trigger:'automatic',policy:'accept-edits',modelSource:'role',resumed:true},
+      recovery:{revision:'saved',storage:'evidence',files:[{path:'src/app',bytes:3}],fileCount:1,removed:[],recoveryMissing:[]}});
+    const saved=node('other',{type:'implement',dependsOn:['n'],finishedAt:at});
+    const review=node('gate',{type:'review',dependsOn:['other'],controlEpoch:1,evidenceStale:{nodeIds:['n'],at,reason:'fix'}});
+    const repair=command('rescue',1,['n'],{rescueNodeId:'n'},{actor:'pm'});
+    const state=replay([start(makeRun([target,saved,review]))]);
+    const ok=reduce(state,repair).runs[runId]!;
+    expect(ok.supervisor!.rescueUsed.n).toBe(true);
+    expect(ok.nodes.n!.failureReason).toBeUndefined();
+    expect(ok.nodes.other!.finishedAt).toBe(at);
+    expect(ok.nodes.gate!.finishedAt).toBeUndefined();
+    for(const nodes of [[target,saved],[{...target,recovery:{...target.recovery!,recoveryMissing:['src/app']}}],[target,saved,{...review,startedAt:at}]]){
+      const blocked=replay([start(makeRun(nodes))]);
+      expect(reduce(blocked,repair)).toBe(blocked);
+    }
   });
   it('clears saved recovery evidence on cleanup reset so a later failed retry can be rescued',()=>{
     const saved={revision:'recovery-1',storage:'evidence' as const,files:[{path:'server/{',bytes:0}],fileCount:1,removed:[]};

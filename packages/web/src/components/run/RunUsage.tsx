@@ -1,8 +1,12 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { X } from 'lucide-react';
+import type { WorkflowNode } from '../../types/workflow';
+import { TokenUsageDetails } from '../monitor/TokenUsageDetails';
 import { fetchRunTokenUsage } from '../../lib/api';
 import { useLiveSnapshot } from '../../lib/use-live-snapshot';
+import { TokenUsageMeter, usageMeterSummary } from './TokenUsageMeter';
 
-export function RunUsage({id,updated}:{id:string;updated:string}){
+export function RunUsage({id,updated,nodes=[],onNode}:{id:string;updated:string;nodes?:WorkflowNode[];onNode?:(id:string)=>void}){
   const {data,refresh,loading}=useLiveSnapshot(()=>fetchRunTokenUsage(id,{}));
   const last = useRef(updated);
   useEffect(() => {
@@ -10,11 +14,23 @@ export function RunUsage({id,updated}:{id:string;updated:string}){
     last.current = updated;
     refresh();
   }, [updated, refresh]);
-  const tokens=data?.total;
-  const input=data?.rows.find(row=>row.tokens?.input!==undefined)?.tokens?.input;
-  const label=tokens===undefined?(loading?'读取用量…':data?'Token 未上报':'用量不可用'):
-    tokens.toLocaleString('en-US')+' Token'+(data && data.totalsReported<data.tracked?' · 部分':'');
-  return <span className="run-usage" title="累计已上报的 Token。近期输入是最近一次有记录的输入量，客户端未提供实时上下文占用比例。">
-    {label}{input!==undefined && ' · 近期输入 '+input.toLocaleString('en-US')}
-  </span>;
+  const ledgerId=useId();
+  const summary=usageMeterSummary(data,loading);
+  const [ledger, setLedger] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(()=>{if(ledger && dialog.current && !dialog.current.open)dialog.current.showModal();},[ledger]);
+  const close=()=>dialog.current?.close();
+  return <><TokenUsageMeter data={data} loading={loading} ledger={{id:ledgerId,open:ledger,show:()=>setLedger(true)}}/>
+    {ledger && <dialog id={ledgerId} ref={dialog} className="run-usage-ledger" aria-label="调用明细" onClose={()=>setLedger(false)}
+      onClick={e=>{if(e.target===dialog.current)close();}}>
+      <div><header><h2>调用明细</h2><button type="button" aria-label="关闭调用明细" onClick={close}><X size={18}/></button></header>
+        <dl className="run-usage-ledger-totals" aria-label="Token 用量">
+          <div><dt>累计已上报</dt><dd>{summary.exact}</dd></div>
+          <div><dt>最近输入</dt><dd>{summary.recentInput?.toLocaleString('en-US')??'—'}</dd></div>
+          <div><dt>上报覆盖</dt><dd>{summary.coverageLabel}</dd></div>
+        </dl>
+        <TokenUsageDetails standalone runId={id} usage={data??undefined} nodes={onNode ? nodes : []} onNode={node=>{close();onNode?.(node);}} reload={refresh} loading={loading}/>
+      </div>
+    </dialog>}
+  </>;
 }

@@ -47,15 +47,18 @@ it('delivers node feedback privately to the PM, including command-like text; a m
   expect(ctx.store.snapshot.runs[id]?.supervisor?.receipts).toHaveLength(0);
 });
 
-it('settles simultaneous incidents independently and reports both to the PM conversation',{timeout:12000},async()=>{
+it('settles simultaneous incidents independently, with system alerts and no synthetic PM replies',{timeout:12000},async()=>{
   await seed(base([task('a'),task('b')]));
   for(const nodeId of ['a','b'])await ctx.store.emit({type:'node.started',runId:id,nodeId,at});
   await Promise.all(['a','b'].map(nodeId=>ctx.store.emit({type:'node.failed',runId:id,nodeId,at,reason:'HTTP 503'})));
   await vi.waitFor(()=>expect(ctx.store.snapshot.runs[id]?.supervisor?.rescueUsed).toEqual({a:true,b:true}),{timeout:5000});
-  await vi.waitFor(()=>{
-    const rows=ctx.store.eventsForRun(id).flatMap(e=>e.type==='orchestrator.message'&&e.text.startsWith('流程监控')?[e.text]:[]).join(' ');
-    for(const nodeId of ['a','b'])expect(rows).toContain(nodeId+' · opencode · 失败');
-  },{timeout:3000});
+  const detail=(await ctx.app.inject({url:'/api/runs/'+id})).json();
+  for(const nodeId of ['a','b']){
+    expect(detail.flowMonitor.entries).toContainEqual(expect.objectContaining({nodeId,label:'执行失败',level:'error'}));
+    expect(detail.conversation).toContainEqual(expect.objectContaining({role:'system',text:expect.stringContaining(nodeId+' · 执行失败')}));
+  }
+  await new Promise(resolve=>setTimeout(resolve,450));
+  expect(ctx.store.eventsForRun(id).some(e=>e.type==='orchestrator.message'&&e.text.startsWith('流程监控 · '))).toBe(false);
   expect(ctx.store.eventsForRun(id).filter(e=>e.type==='supervisor.command'&&e.receipt.kind==='rescue')).toHaveLength(2);
 });
 
@@ -561,4 +564,68 @@ it('does not infer a donor for a PM-authored task without an explicit dependency
   if(command?.kind!=='amend')throw Error('malformed fixture');
   expect(prepareRequestedAmendment(run,'选择排序',command).operations[0]).toMatchObject({kind:'add',node:{files:[],dependsOn:[]}});
   expect(()=>prepareRequestedAmendment(base([...g,{...task('previous'),title:'实现选择排序'}]),'选择排序',command)).toThrow('同名');
+});
+
+it('summarizes failed tools once in the monitor receipt, scoped to the latest node attempt',async()=>{
+  await seed(base([task('a'),task('b')]));
+  const start=(nodeId:string)=>ctx.store.emit({type:'node.started',runId:id,nodeId,at});
+  const fail=(nodeId:string,toolName:string,toolCallId?:string)=>ctx.store.emit({
+    type:'agent.output',runId:id,nodeId,at,agentId:'opencode',kind:'tool',chunk:'PRIVATE',
+    toolName,toolCallId,toolPhase:'tool_failed',
+  });
+  await start('a');
+  await fail('a','patch');
+  await start('a');
+  await start('b');
+  await fail('b','read');
+  await fail('a','webfetch','same');
+  await fail('a','webfetch','same');
+  for(let n=0;n<4;n++)await fail('a','webfetch');
+  await fail('a','PRIVATE command');
+  await ctx.store.emit({type:'node.completed',runId:id,nodeId:'a',at});
+  const detail=(await ctx.app.inject({url:'/api/runs/'+id})).json();
+  const row=detail.flowMonitor.entries.findLast((e:{nodeId?:string})=>e.nodeId==='a');
+  expect(row.label).toBe('已完成');
+  expect(row.detail).toContain('期间有工具失败记录');
+  expect(row.detail).toContain('webfetch ×5');
+  expect(row.detail).not.toMatch(/PRIVATE|patch ×|read ×/);
+
+});
+it('allows a partial delivery repair only after evidence verification and charges one rescue', async()=>{
+  const node:NodeFacts={...task('import'),startedAt:at,finishedAt:at,
+    failureReason:'节点产物保存失败：未找到已写入的交付文件。env.txt',
+    deliverables:[{path:'import.txt'},{path:'env.txt'}],
+    dispatch:{at,trigger:'automatic',agentId:'opencode',agentLabel:'OpenCode',policy:'accept-edits',modelSource:'profile',resumed:false},
+    recovery:{storage:'evidence',revision:'rev',files:[{path:'import.txt',bytes:20}],fileCount:1,removed:[]}};
+  await seed(base([node]));
+  let verified=false;
+  const submit=supervisorCommands({store:ctx.store,now:()=>at,catalog:ctx.getCatalog,acquire:async()=>()=>{},busy:()=>false,paused:()=>false,
+    retryEvidence:async()=>({allowed:verified}),schedule:()=>{}});
+  const retry=()=>submit(id,'pm',supervisorEnvelope.parse(cmd({kind:'rescue',nodeId:'import',reason:'修正输出目录'})));
+  await expect(retry()).rejects.toMatchObject({code:'rescue_blocked'});
+  expect(ctx.store.snapshot.runs[id]?.nodes.import?.recovery).toEqual(node.recovery);
+  verified=true;
+  await retry();
+  expect(ctx.store.snapshot.runs[id]?.supervisor?.rescueUsed).toEqual({import:true});
+  expect(ctx.store.snapshot.runs[id]?.nodes.import?.attempts).toBe(1);
+  expect(ctx.store.snapshot.runs[id]?.nodes.import?.failureReason).toBeUndefined();
+});
+
+it('recovers a handed-off review from its own public call without approving or recounting it',async()=>{
+  const commit='b'.repeat(40), verifiedInputs=[{nodeId:'work',commit}];
+  await seed(base([{...task('work'),finishedAt:at,publishedCommit:commit},
+    {...task('review'),type:'review',dependsOn:['work'],startedAt:at}]));
+  const common={runId:id,nodeId:'review',at};
+  await ctx.store.emit({...common,type:'agent.output',agentId:'opencode',kind:'text',callId:'r1',
+    chunk:'ISSUES: {"issues":[{"nodeId":"work","reason":"startup"}]}\nBLACKBOARD: summary\nVERDICT: CHANGES_REQUESTED'});
+  await ctx.store.emit({...common,type:'review.verdict',callId:'r1',verdict:'changes_requested',rework:{}});
+  await ctx.store.emit({...common,type:'review.escalated',record:{id:'pending-fix',runId:id,nodeId:'review',requestedAt:at,status:'pending',reworkOnly:true,verifiedInputs,handedOffTo:'下一节点'}});
+  const route='/api/runs/'+id+'/nodes/review/approval', body={decision:'review_rework',expectedApprovalId:'pending-fix'};
+  expect((await post(route,{...body,expectedApprovalId:'old'})).statusCode).toBe(409);
+  const response=await post(route,body);
+  expect(response.statusCode,response.body).toBe(200);
+  expect(response.json().targets).toEqual(['work']);
+  expect(ctx.store.snapshot.approvals.find(a=>a.id==='pending-fix')?.status).toBe('superseded');
+  expect(ctx.store.snapshot.runs[id]?.nodes.review?.attempts).toBe(1);
+  expect((await post(route,body)).statusCode).not.toBe(200);
 });

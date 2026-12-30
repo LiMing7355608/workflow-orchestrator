@@ -1,6 +1,7 @@
 import { AppWindow, ArrowDownToLine, Box, Cable, ExternalLink, Play, RefreshCw, RotateCcw, ShieldCheck, Sparkles, Square, Terminal } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { RunVersionBadge } from '../components/run/RunVersionBadge';
 import { Badge, type BadgeTone } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -125,8 +126,9 @@ function Approval({ plan, title, restart, cancel, approve }: {
     <Steps plan={plan} />
     <p>仅在信任该版本的源码和依赖时继续。{plan.kind === 'static'
       ? '网页脚本将在浏览器中运行。'
+      : plan.preparedFingerprint ? '使用已核验的本机运行包与本机已有依赖，不联网安装；若有匹配的运行进程则接入，否则使用独立试运行数据。临时目录不是系统沙箱，代码可能访问你的文件和网络。'
       : '工作台会联网安装依赖并在本机执行项目代码。临时目录不是系统沙箱，代码可能访问你的文件和网络。'}
-      {restart && '重启会停止当前会话并重建临时环境。'}</p>
+      {restart && (plan.preparedFingerprint ? '重启会刷新工作台会话，不会关闭已接入的外部服务。' : '重启会停止当前会话并重建临时环境。')}</p>
     <div className="studio-actions justify-end">
       <Button variant="secondary" autoFocus onClick={cancel}>取消</Button>
       <Button name="confirm-preview" onClick={approve}>{restart ? '信任并重启' : '信任并启动'}</Button>
@@ -139,7 +141,7 @@ function LiveFrame({ plan, url }: { plan: AppRuntime; url: string }) {
   const [openError, setOpenError] = useState(false);
   const desktop = typeof window !== 'undefined' && window.orchestratorDesktop;
   const openText = <><ExternalLink className="size-3.5" aria-hidden="true" />浏览器打开</>;
-  return <section className="app-live" aria-label="应用窗口">
+  return <section className="app-live" aria-label="应用窗口" data-managed-runtime-live="">
     <header>
       <strong>实时预览</strong>
       <code>{url}</code>
@@ -209,13 +211,13 @@ function RepairDialog({ draft, plan, cancel }: { draft: RepairDraft; plan: AppRu
 
 function planKey(plan: AppRuntime) {
   return JSON.stringify([plan.runId, plan.revision, plan.commit, plan.sessionId, plan.state, plan.kind,
-    plan.commands, plan.requirements, plan.blockers, plan.environment]);
+    plan.commands, plan.requirements, plan.blockers, plan.environment, plan.preparedFingerprint]);
 }
 
-export function RuntimePanel({ runId, title, canRepair }: { runId: string; title: string; canRepair: boolean }) {
+export function RuntimePanel({ runId, title, canRepair, generation }: { runId: string; title: string; canRepair: boolean; generation?: number }) {
   const [draft, setDraft] = useState<RepairDraft>();
   const { data, loading, connected, stale, lastSuccessAt, reload, refresh } =
-    useLiveSnapshot(() => readRuntime(runId), { retainOnError: true });
+    useLiveSnapshot(() => readRuntime(runId, generation), { retainOnError: true });
   const [approval, setApproval] = useState<string>();
   const [busy, setBusy] = useState<RuntimeAction | 'repair'>();
   const [error, setError] = useState('');
@@ -265,8 +267,9 @@ export function RuntimePanel({ runId, title, canRepair }: { runId: string; title
 
   if (loading) return <Notice tone="loading">正在核对集成版本和本机环境…</Notice>;
   if (!plan) return <section className="app-runtime" aria-label="应用运行环境">
-    {!stale && <DeliveryActionsCard runId={runId} />}
+    {!stale && <DeliveryActionsCard runId={runId} generation={generation} />}
     <Notice tone="warning">
+      {generation && generation > 1 && !stale && <strong className="block">V{generation} 仅显示本版交付与预览；上一版保留在原运行记录。</strong>}
       {!stale && data && 'message' in data ? data.message : '暂时无法核对本机状态。已启动的应用可能仍在后台。'}
       {stale && snapshot && <> 操作已暂停，仅显示{lastSuccessAt ? logTime.format(lastSuccessAt) : '上次'}核对的日志。</>}
       <Button size="sm" variant="ghost" onClick={reload}>重新检查</Button>
@@ -281,10 +284,16 @@ export function RuntimePanel({ runId, title, canRepair }: { runId: string; title
   const starting = plan.state === 'starting' || busy === 'start' || busy === 'restart';
   const [status, tone] = phases[plan.state];
   return <section className="app-runtime" aria-label="应用运行环境" data-app-state={plan.state}>
-    <DeliveryActionsCard runId={runId} />
-    <Card className="app-runtime-card">
+    <DeliveryActionsCard runId={runId} generation={generation} runtimePlan={plan} runtimeBusy={!!busy}
+      onManagedPreview={() => {
+        if (!key || busy) return;
+        if (!active && mayLaunch(plan)) setApproval(key);
+        else document.querySelector(url ? '[data-managed-runtime-live]' : '[data-managed-runtime-card]')?.scrollIntoView({block:'start'});
+      }} />
+    <Card className="app-runtime-card" data-managed-runtime-card="">
       <header className="app-runtime-head">
         <div>
+          <RunVersionBadge run={plan} />
           <h2>{runtimeKinds[plan.kind]}</h2>
           <Badge tone={blocked && !active ? 'amber' : tone} dot>
             {blocked && !active ? '环境未就绪' : status}
@@ -331,7 +340,7 @@ export function RuntimePanel({ runId, title, canRepair }: { runId: string; title
             <p>{starting ? '服务返回有效地址后，预览会自动出现。' : '查看源码不会启动项目。只有通过启动检查的服务才可嵌入。'}</p></div>
         </div>}
       <p className="app-runtime-note">{running
-        ? '仅确认服务已启动，不代表功能验收通过。切换页面不会停止应用，请在演示后点击停止。'
+        ? plan.preparedFingerprint ? '仅确认服务已启动，不代表功能验收通过。停止预览仅结束工作台拥有的会话或断开已接入的本机进程。' : '仅确认服务已启动，不代表功能验收通过。切换页面不会停止应用，请在演示后点击停止。'
         : active ? '请留意控制台。离开页面不会中断当前操作。'
         : '有集成版本不代表应用可以正常运行。请先检查启动步骤，只运行可信项目。'}</p>
     </Card>

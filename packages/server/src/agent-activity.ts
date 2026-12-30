@@ -60,7 +60,7 @@ export function executionModels(run: RunFacts, events: OrchestratorEvent[]) {
         (previous.id === row.id || row.status === 'pending'))) latest.set(id, row);
   }
   return new Map([...latest].map(([id, row]) => [id, {
-    model: row.requestedModel ?? row.reportedModel, reasoning: row.reasoning,
+    model: row.requestedModel ?? row.reportedModel, reportedModel:row.reportedModel, requestedModel:row.requestedModel, reasoning: row.reasoning,
   }]));
 }
 
@@ -77,6 +77,7 @@ function describe(run: RunFacts, nodeId?: string): Pick<AgentInterval, 'role' | 
   if (nodeId?.startsWith('check-')) {
     return { role: 'check', title: '任务草案交叉核对', description: '核对需求覆盖、依赖关系和验收条件' };
   }
+  if (nodeId==='supervisor:final-delivery') return {role:'amend',title:'条件交付最终核对',description:'仅核对已人工批准的原候选包和原宿主合并凭证；无图修改'};
   if (run.frozenAt && nodeId) {
     return { role: 'amend', title: '调整任务图', description: '根据补充要求更新尚未开始的任务' };
   }
@@ -190,17 +191,24 @@ export class AgentActivity {
         const cancelled: AgentRunResult = { ok:false, output:'', exitCode:null, cancelled:true };
         const role = details.role === 'implement' ? 'implement' : ['review', 'check'].includes(details.role) ? 'review' : 'plan';
         const configuredId = role === 'implement' ? run.implementAgentId : role === 'review' ? run.reviewAgentId : run.plannerAgentId;
-        const grant = resolveWorkerGrant(run, request, details.role, details.roleScope);
+        const original = resolveWorkerGrant(run, request, details.role, details.roleScope);
+        const delegated=!!run.supervisor && process.env.ORCHESTRATOR_DELEGATE_RUN===run.id &&
+          process.env.ORCHESTRATOR_DELEGATE_MODEL==='gpt-6-luna' && request.agentId==='codex' && request.model==='gpt-6-luna' &&
+          run.nodes[request.nodeId]?.agentId==='opencode' && dispatch?.agentId==='codex' && dispatch.requestedModel===request.model;
+        const delegatedPlanner=!!run.supervisor && process.env.ORCHESTRATOR_DELEGATE_RUN===run.id &&
+          process.env.ORCHESTRATOR_DELEGATE_MODEL==='gpt-6-luna' && request.agentId==='codex' && request.model==='gpt-6-luna' &&
+          run.plannerAgentId==='codex' && request.nodeId==='supervisor:read-only' && role==='plan';
+        const grant=delegated && original ? {...original,agentId:request.agentId,model:'gpt-6-luna',reasoning:'low'}:original;
         const denied = (error: string): AgentRunResult => ({ ok: false, output: '', exitCode: null, error });
         if (run.modelGrants) {
           const worker = role !== 'plan' || request.dialogueNodeId || details.roleScope === 'engineering' || details.roleScope === 'review';
           if (!agent?.enabled || agent.availability === 'missing' || (worker
             ? !grant || grant.agentId !== request.agentId || grant.model !== request.model
-            : request.agentId !== run.plannerAgentId || request.model !== run.roleModels?.plan)) {
+            : request.agentId !== run.plannerAgentId || (!delegatedPlanner && request.model !== run.roleModels?.plan))) {
             return denied('调用不在本次运行的模型许可内，未启动客户端。');
           }
         }
-        const configured = grant ? grant.reasoning : request.agentId === configuredId ? run.roleReasoning?.[role] : undefined;
+        const configured = delegated || delegatedPlanner ? 'low' : grant ? grant.reasoning : request.agentId === configuredId ? run.roleReasoning?.[role] : undefined;
         // A second, freshly-created ACP catalog session cannot attest a resumed DSH or MiniMax session.
         // Dispatch only the frozen request; the transport must confirm both fields on that
         // exact session before sending any prompt. This is not a model-availability receipt.
@@ -297,7 +305,11 @@ export class AgentActivity {
             const parser = agent ? createParser(agent.launch.parser, details.role === 'plan') : undefined;
             const { onCallStart, ...transportInput } = input;
             let accepting = true;
-            const monitored: AgentRunRequest = { ...transportInput, onProcessStatus: phase => {
+            const expected=input.requireSameSession?input.sessionId:undefined;
+            let attested=false,wrong=false,held='';
+            const attest=(id:string)=>{if(!expected)return;if(id===expected)attested=true;else wrong=true;};
+            const monitored: AgentRunRequest = { ...transportInput,
+              ...(input.onNativeSession&&{onNativeSession:(id:string)=>{attest(id);if(!wrong)input.onNativeSession!(id);}}),onProcessStatus: phase => {
               if (!accepting) return;
               interval.progress = cliProcessStatusText[phase];
               interval.observedAt = new Date().toISOString();
@@ -325,7 +337,7 @@ export class AgentActivity {
             const opening = ledger?.write(run.id, row).then(() => true, () => false);
             try {
               onCallStart?.(interval.id);
-              const result = await transport.run({
+              let result = await transport.run({
                 ...(agent ? withReasoning(agent, monitored, interval.reasoning?.level) : monitored),
                 ...(actualNode && onCallStart && !input.dialogueNodeId &&
                   (details.role === 'implement' || details.role === 'review')
@@ -338,14 +350,23 @@ export class AgentActivity {
                 },
               }, (chunk) => {
                 if (!accepting) return;
-                onChunk(chunk);
-                if (parser) consume(interval, parser.push(chunk));
+                const rows=parser?.push(chunk)??[];
+                for(const e of rows)if(e.kind==='session'&&e.sessionId)attest(e.sessionId);
+                if(wrong)return;
+                if(expected&&!attested){if(held.length+chunk.length<=65_536)held+=chunk;else wrong=true;return;}
+                onChunk(held+chunk);held='';
+                consume(interval,rows);
               });
-              if (parser) consume(interval, parser.finish());
+              const rest=parser?.finish()??[];
+              for(const e of rest)if(e.kind==='session'&&e.sessionId)attest(e.sessionId);
+              if(expected && !result.cancelled && (wrong || (result.ok && !attested)))
+                result={ok:false,exitCode:result.exitCode,output:'',error:'没有收到与原 CLI 会话一致的回执，已拒绝本轮结果；不会另开对话。'};
+              else if(!wrong&&(!expected||attested)){if(held)onChunk(held);consume(interval,rest);}
               status = result.cancelled ? 'interrupted' : result.ok ? 'completed' : 'failed';
               if (result.timedOut || result.diagnostic?.timeoutSource === 'provider') {
                 interval.progress = result.diagnostic?.timeoutSource === 'provider' ? '模型服务或网关提前超时' :
-                  result.diagnostic?.timeoutSource === 'inactivity' ? '等待公开进展超时' : '调用已达到本机时限';
+                  result.diagnostic?.timeoutSource === 'first-response' ? '等待首次公开回复超时' :
+                    result.diagnostic?.timeoutSource === 'inactivity' ? '等待公开进展超时' : '调用已达到本机时限';
               }
               return result;
             } finally {
@@ -391,7 +412,7 @@ export class AgentActivity {
             });
             text = '';
             final = '';
-            result = await invoke({ ...request, argv, sessionId, timeoutMs, prompt: resumed, stdin: agent.launch.stdin ? resumed : undefined });
+            result = await invoke({ ...request, argv, sessionId, requireSameSession: true, timeoutMs, prompt: resumed, stdin: agent.launch.stdin ? resumed : undefined });
             if (result.ok && reasoningRequest([final, text, result.output])) {
               result = { ...result, ok: false, error: '本次调用已提升一次思考深度，请核对任务条件。' };
             }

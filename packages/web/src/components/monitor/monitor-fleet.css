@@ -1,0 +1,585 @@
+/* The detailed ledger is the sole monitoring surface. Compact colored floating
+   members sit beside its original task chain and delivery evidence. */
+.run-monitor.monitor-atlas .detail-topology {border-radius:14px;align-items:start;background:radial-gradient(ellipse at 52% 17%,#ebf0fc 0,transparent 64%),#f7f9fd;}
+.monitor-floating-fleet .monitor-section-heading {min-height:23px;margin-bottom:6px;gap:2px;}
+.monitor-floating-fleet .monitor-agent-tools {justify-content:flex-start;}
+.monitor-floating-fleet .monitor-section-heading h3 {font-size:.8rem;}
+.monitor-floating-fleet .monitor-agent-tools {gap:3px 6px;}
+.monitor-atlas .monitor-floating-fleet .monitor-agent-list[data-agent-fleet] {gap:6px;max-height:clamp(27rem,64vh,50rem);padding:4px 7px 8px 2px;margin:0 -3px 0 -2px;scrollbar-width:thin;}
+.monitor-floating-fleet .monitor-agent-card {
+  position:relative;overflow:visible;border-radius:12px;border:1px solid #dce4ee;
+  background:linear-gradient(102deg,var(--brand-light,#f3f6fa),#fff 76%);box-shadow:0 3px 9px #314c7110;
+}
+.monitor-floating-fleet .monitor-agent-card[data-state=running] {border-color:#adc3e7;box-shadow:0 3px 12px #476b9f18;}
+.monitor-floating-fleet .monitor-agent-card[data-concurrent=true] {border-color:#8eafd6;}
+.monitor-floating-fleet .monitor-agent-card .monitor-agent-top {padding:6px 7px 4px;display:grid;grid-template-columns:26px minmax(0,1fr) auto;align-items:start;gap:5px;background:none!important;border-radius:12px;}
+.monitor-floating-fleet .monitor-agent-top .agent-brand-avatar {--agent-emblem-size:26px;margin-top:2px;}
+.monitor-floating-fleet .monitor-agent-top .monitor-agent-open {display:none;}
+.monitor-floating-fleet .monitor-agent-top .monitor-status {padding:2px 4px;font-size:10px;margin:1px 0 0;line-height:1.35;}
+.monitor-floating-fleet .monitor-agent-identity {gap:1px;}
+.monitor-floating-fleet .monitor-agent-identity .monitor-agent-model {font-size:12.5px;line-height:1.24;color:#26354c;display:block;overflow:visible;white-space:normal;font-weight:680;}
+.monitor-floating-fleet .monitor-agent-identity .monitor-model-line {display:block;white-space:normal;overflow-wrap:anywhere;font:10.5px/1.3 ui-monospace,Consolas,monospace;color:#4e607a;}
+.monitor-floating-fleet .monitor-agent-identity .monitor-fleet-meta {white-space:normal;font-size:10px;line-height:1.35;color:#62728a;}
+.monitor-floating-fleet .monitor-agent-slots {font-size:10px;color:#5c6e88;line-height:1.2;}
+.monitor-floating-fleet .monitor-agent-activity {position:relative;padding:0 7px 1px;gap:3px;}
+.monitor-floating-fleet .monitor-agent-current {font-size:10.5px;min-height:20px;position:static;flex:1;}
+.monitor-floating-fleet .monitor-agent-current b {font-size:9px;}
+.monitor-floating-fleet .monitor-agent-current>.monitor-port {right:-2px;}
+.monitor-floating-fleet .monitor-trace-link {padding:1px 0;min-height:20px;gap:2px;font-size:10px;}
+.monitor-floating-fleet .monitor-agent-disclosure {border-top:1px solid #dce5f08c;}
+.monitor-floating-fleet .monitor-agent-disclosure>summary {min-height:18px;padding:1px 7px;font-size:10px;}
+.monitor-floating-fleet .monitor-agent-disclosure>summary b {font-size:10px;}
+.monitor-fleet-parallel {border-radius:999px;padding:1px 6px;color:#285d8d;background:#e1edf9;font-weight:630;white-space:nowrap;}
+.monitor-concurrent {margin:5px 8px 4px;border:1px solid #d3dfef;background:linear-gradient(130deg,#eff5ff,#f7fbff);padding:7px;border-radius:10px;min-width:0;}
+.monitor-concurrent>header {display:flex;align-items:center;gap:5px;font-size:11px;color:#355d94;margin:0 1px 5px;}
+.monitor-concurrent>header svg {flex:none;width:14px;height:14px;}
+.monitor-concurrent>header small {margin-inline-start:auto;color:#526882;font-weight:500;font-size:10px;}
+.monitor-concurrent-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(102px,100%),1fr));gap:5px;max-height:160px;overflow:auto;overscroll-behavior:contain;}
+.monitor-concurrent-list button {display:grid;grid-template-columns:minmax(0,1fr);text-align:start;gap:2px;align-items:center;min-width:0;border:1px solid #d7e2f1;border-left:2px solid var(--brand,#597cc3);background:#fff;border-radius:7px;padding:5px 6px;}
+.monitor-concurrent-list button>small {display:none;font:10px ui-monospace,Consolas,monospace;color:#6982a3;}
+.monitor-concurrent-list button>span:nth-child(2) {display:grid;min-width:0;gap:2px;}
+.monitor-concurrent-list strong {font-size:11px;font-weight:620;line-height:1.25;overflow-wrap:anywhere;}
+.monitor-concurrent-list button>span:nth-child(2)>small {display:none;font-size:10px;color:#586b86;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.monitor-concurrent-list .monitor-status{font-size:9px;padding:0 3px;line-height:1.45;background:none;}
+.monitor-task-rail-item[data-parallel-active=true] .monitor-task-rail-dot{box-shadow:0 0 0 3px #dcecff,0 0 0 5px #ecf4fe;}
+
+@container(max-width:649px){
+ .monitor-floating-fleet .monitor-agent-list[data-agent-fleet]{max-height:clamp(20rem,55vh,28rem);}
+}
+@media(prefers-reduced-motion:no-preference){
+ .monitor-floating-fleet .monitor-agent-card{transition:border-color 180ms ease,box-shadow 180ms ease;}
+}
+@media(forced-colors:active){
+ .monitor-floating-fleet .monitor-agent-card,.monitor-concurrent,.monitor-concurrent-list button{background:Canvas!important;border:1px solid CanvasText;}
+}
+
+
+/* Motion is local to a reel or seat. These values never belong to descendants.
+   Registering non-inherited typed properties prevents a single per-frame
+   focal update from invalidating hundreds of unrelated card text/icon styles. */
+@property --wheel-scale { syntax: '<number>'; inherits: false; initial-value: 1; }
+
+
+@property --wheel-focal-y { syntax: '<length-percentage>'; inherits: false; initial-value: 50%; }
+
+
+/* Two real, linked picker reels. Keep all seats in normal layout and their
+   DOM ports inside the transformed elements; no flattened screenshots or
+   cloned records. The focal depth moves toward the real first/last card
+   instead of expanding the scrollable content with empty end spacers. */
+.monitor-atlas .monitor-floating-fleet .monitor-agent-list[data-wheel-list],
+.monitor-atlas .monitor-center .monitor-task-list[data-wheel-list] {
+  position:relative; overscroll-behavior-y:contain; overflow-anchor:none;
+  scrollbar-width:thin; scrollbar-color:#c9d4e4 transparent; scrollbar-gutter:stable both-edges;
+  background:linear-gradient(180deg,#eaf0f8a6 0%,#f9fbfe 31%,#f9fbfe 69%,#eaf0f8a6 100%);
+  border-radius:12px; padding:8px 8px 10px;
+}
+.monitor-atlas .monitor-floating-fleet .monitor-agent-list[data-wheel-list] {
+  gap:5px; max-height:clamp(20rem,calc(100dvh - 175px),46rem); margin:0;
+}
+.monitor-atlas .monitor-center .monitor-task-list[data-wheel-list] {
+  max-height:clamp(15rem,40vh,29rem); padding-inline:8px;
+}
+.monitor-atlas [data-wheel-list] [data-wheel-seat] {
+  position:relative; min-width:0; transform-origin:50% 50%;
+  transform:scale(var(--wheel-scale,1));
+  opacity:1;
+}
+.monitor-atlas [data-wheel-seat][data-wheel-centered=true] {z-index:2;}
+.monitor-atlas [data-wheel-list]:not([data-wheel-moving=true]) [data-wheel-seat][data-wheel-centered=true] {opacity:1;transform:none;}
+.monitor-atlas [data-wheel-seat]:focus-within {opacity:1;}
+.monitor-floating-fleet [data-wheel-seat] .monitor-agent-card {
+  border:1px solid #d6e0ed; box-shadow:0 2px 7px #324b7115;
+  background:linear-gradient(110deg,var(--brand-light,#f3f6fa),#fff 76%);
+}
+.monitor-floating-fleet [data-wheel-seat][data-wheel-centered=true] .monitor-agent-card {
+  border-color:#8fa9ce; box-shadow:0 7px 18px #365b8723,0 0 0 2px #e6eefb;
+  background:linear-gradient(118deg,var(--brand-light,#edf3fa),#fff 68%);
+}
+.monitor-floating-fleet [data-wheel-seat] .monitor-agent-card[data-concurrent=true] {border-color:#97b6df;box-shadow:0 3px 9px #365b8719;}
+.monitor-floating-fleet [data-wheel-seat][data-wheel-centered=true] .monitor-agent-card[data-concurrent=true] {box-shadow:0 7px 18px #365b8723,0 0 0 2px #dce9fa;}
+.monitor-floating-fleet [data-wheel-seat] .monitor-agent-top {padding-block:6px 3px;}
+.monitor-floating-fleet [data-wheel-seat] .monitor-agent-identity {gap:0;}
+.monitor-floating-fleet [data-wheel-seat] .monitor-agent-identity .monitor-fleet-meta {line-height:1.24;}
+.monitor-floating-fleet [data-wheel-seat] .monitor-agent-disclosure>summary {min-height:17px;}
+.monitor-floating-fleet .monitor-wheel-extra {padding-bottom:1px;}
+.monitor-floating-fleet .monitor-wheel-extra .monitor-agent-current {font-size:10px; min-height:19px;}
+.monitor-floating-fleet .monitor-wheel-extra .monitor-agent-current b {color:#456b9d;}
+.monitor-floating-fleet .monitor-wheel-extra .monitor-agent-current .monitor-port {right:-2px;}
+.monitor-atlas .monitor-task-list[data-wheel-list] .monitor-task-rail {
+  display:grid; gap:6px; --task-axis:12px;
+}
+.monitor-task-list[data-wheel-list] .monitor-task-rail-item::before,
+.monitor-task-list[data-wheel-list] .monitor-task-rail-item::after {display:none;}
+.monitor-atlas .monitor-task-list[data-wheel-list] .monitor-task {
+  align-items:center; min-height:50px; padding:8px 8px 8px 25px;
+  border:1px solid #dbe4ef; border-radius:10px;
+  background:linear-gradient(105deg,#fff,#f7f9fd);
+  box-shadow:0 2px 6px #3e567413;
+}
+.monitor-task-list[data-wheel-list] .monitor-task::before {display:none;}
+.monitor-task-list[data-wheel-list] .monitor-task-description strong {
+  font-size:.77rem; line-height:1.32; white-space:normal; overflow-wrap:anywhere;
+}
+.monitor-atlas .monitor-task-list[data-wheel-list] .monitor-task-owner {
+  color:#60718a; font-size:.65rem;
+}
+.monitor-task-list[data-wheel-list] .monitor-task-rail-dot {width:7px;height:7px;}
+.monitor-atlas .monitor-task-list[data-wheel-list] [data-wheel-centered=true] .monitor-task {
+  border-color:#8fadd4; background:linear-gradient(107deg,#eaf1ff,#fff 88%);
+  box-shadow:0 6px 15px #365b8720,0 0 0 2px #e7eefb;
+}
+.monitor-atlas .monitor-task-list[data-wheel-list] [data-wheel-centered=true] .monitor-task-rail-dot {
+  box-shadow:0 0 0 3px #d5e3fa;
+}
+.monitor-task-list[data-wheel-list] [data-parallel-active=true] .monitor-task {
+  border-color:#b1c9e9; background:linear-gradient(100deg,#eff5ff,#fff 85%);
+}
+.monitor-task-list[data-wheel-list] [data-task-state=failed] .monitor-task {border-color:#e8bfca;}
+.monitor-floating-fleet .monitor-section-heading {gap:4px; margin-bottom:7px;}
+.monitor-floating-fleet .monitor-agent-tools {gap:3px 5px;}
+.monitor-floating-fleet .monitor-agent-tools button {padding:2px 3px; white-space:nowrap;}
+@container (width < 650px) {
+  .monitor-atlas .monitor-floating-fleet .monitor-agent-list[data-wheel-list] {max-height:clamp(19rem,53vh,28rem);}
+  .monitor-atlas .monitor-center .monitor-task-list[data-wheel-list] {max-height:clamp(14rem,40vh,24rem);}
+}
+@media (prefers-reduced-motion: reduce) {
+  .monitor-atlas [data-wheel-list] [data-wheel-seat] {
+    transform:scale(var(--wheel-scale,1));
+    transition:none;
+  }
+  .monitor-atlas [data-wheel-list]:not([data-wheel-moving=true]) [data-wheel-seat][data-wheel-centered=true] {transform:none;}
+}
+@media (forced-colors:active), (prefers-contrast:more) {
+  .monitor-atlas [data-wheel-list] [data-wheel-seat] {opacity:1;}
+  .monitor-atlas .monitor-task-list[data-wheel-list] [data-wheel-centered=true] .monitor-task,
+  .monitor-floating-fleet [data-wheel-seat][data-wheel-centered=true] .monitor-agent-card {outline:2px solid Highlight;outline-offset:-2px;}
+}
+
+/* Card anatomy: identity and state, full-width job, independent model source,
+   tools. The reel keeps its existing seats, depth and port coordinates. */
+.monitor-atlas .monitor-floating-fleet .monitor-agent-list[data-wheel-list] {
+  background:transparent; border-radius:0;
+}
+.monitor-floating-fleet .monitor-agent-card,
+.monitor-floating-fleet [data-wheel-seat] .monitor-agent-card {
+  background:#fff; border:1px solid #d9e1eb; border-radius:10px;
+  box-shadow:0 1px 4px #24374c0e;
+}
+.monitor-floating-fleet [data-wheel-seat][data-wheel-centered=true] .monitor-agent-card {
+  background:#fff; border-color:#9ab3d6; box-shadow:0 4px 11px #294b7916,0 0 0 1px #e1eaf6;
+}
+.monitor-floating-fleet :is(.monitor-agent-card[data-state=running],.monitor-agent-card[data-concurrent=true]),
+.monitor-floating-fleet [data-wheel-seat] :is(.monitor-agent-card[data-state=running],.monitor-agent-card[data-concurrent=true]) {
+  border-color:#a3bcdf; box-shadow:0 1px 5px #25476f13;
+}
+.monitor-floating-fleet [data-wheel-seat][data-wheel-centered=true] .monitor-agent-card[data-concurrent=true] {
+  box-shadow:0 4px 11px #294b7916,0 0 0 1px #e1eaf6;
+}
+.monitor-floating-fleet .monitor-agent-card .monitor-agent-top.agent-brand-surface,
+.monitor-floating-fleet [data-wheel-seat] .monitor-agent-top.agent-brand-surface {
+  display:grid; grid-template-columns:34px minmax(0,1fr) auto; grid-template-areas:"mark role status" "mark model model";
+  gap:1px 7px; padding:5px 9px 3px; align-items:start; border-radius:10px;
+  min-height:0; background:none!important;
+}
+.monitor-floating-fleet .monitor-agent-card[data-fleet-role=false] .monitor-agent-top.agent-brand-surface {
+  grid-template-areas:"mark model status"; align-items:center;
+}
+.monitor-floating-fleet .monitor-agent-top .model-mark {
+  grid-area:mark; --model-size:30px; margin-top:0; align-self:center;
+}
+.monitor-floating-fleet .monitor-agent-top .monitor-agent-identity {display:contents;}
+.monitor-floating-fleet .monitor-agent-top .monitor-role-label {
+  grid-area:role; font:650 12px/1.3 system-ui,sans-serif; color:#39495d;
+}
+.monitor-floating-fleet .monitor-agent-top .model-name-label {
+  grid-area:model; font:720 13px/1.3 system-ui,sans-serif!important; color:#172b43!important;
+}
+.monitor-floating-fleet .monitor-agent-top .monitor-role-label,
+.monitor-floating-fleet .monitor-agent-top .model-name-label {
+  display:block!important; white-space:normal; overflow:visible; overflow-wrap:anywhere; -webkit-line-clamp:unset;
+  min-width:0; text-overflow:clip;
+}
+.monitor-floating-fleet .monitor-agent-top .monitor-status {
+  grid-area:status; font-size:10.5px; line-height:1.3; align-self:start;
+  padding:0; margin:1px 0 0; background:transparent; border-color:transparent; font-weight:630;
+}
+.monitor-floating-fleet .monitor-agent-top .monitor-status svg {width:12px;height:12px;}
+.monitor-floating-fleet .monitor-agent-activity {
+  display:block; position:relative; padding:0 9px 2px; min-width:0;
+}
+.monitor-floating-fleet .monitor-agent-current,
+.monitor-floating-fleet .monitor-wheel-extra .monitor-agent-current {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:start;
+  width:100%; min-height:22px; padding:3px 5px; gap:6px; border:1px solid #edf1f6;
+  border-radius:5px; background:#f7f9fc; font-size:12px; line-height:1.32; text-align:start;
+}
+.monitor-floating-fleet .monitor-agent-current:has(.monitor-current-task-title):not(:has(b:last-child)) {
+  grid-template-columns:auto minmax(0,1fr);
+}
+.monitor-floating-fleet .monitor-agent-current .monitor-current-task-title {
+  display:block; color:#23384f; font-weight:600; white-space:normal; overflow:visible; overflow-wrap:anywhere;
+  text-overflow:clip; line-height:1.32; min-width:0; max-width:100%;
+}
+.monitor-floating-fleet .monitor-agent-current b {
+  font:600 10.5px/1.4 system-ui,sans-serif; color:#466f9c; margin-top:1px; white-space:nowrap;
+}
+.monitor-floating-fleet .monitor-agent-current[data-state=running] {background:#f0f5fd;border-color:#e4edf8;}
+.monitor-floating-fleet .monitor-agent-current:hover {background:#edf4fb;border-color:#cfdded;}
+.monitor-floating-fleet .monitor-agent-current .monitor-port {right:-2px;}
+.monitor-floating-fleet .monitor-agent-source {
+  display:flex;align-items:flex-start;flex:1 1 min-content;min-width:0;max-width:100%;min-height:20px;padding-top:2px;
+  color:#596d85;font:500 11px/1.34 system-ui,sans-serif;
+}
+.monitor-floating-fleet .monitor-source-key {color:#596d85;white-space:nowrap;}
+.monitor-floating-fleet .monitor-source-value {white-space:normal;overflow-wrap:anywhere;min-width:0;}
+.monitor-floating-fleet .monitor-agent-facts {
+  display:flex;flex-wrap:wrap;align-items:flex-start;gap:3px 4px;min-width:0;
+  padding:2px 7px; font:500 10.5px/1.3 system-ui,sans-serif; color:#536780;
+}
+.monitor-floating-fleet .monitor-agent-facts .monitor-trace-link {
+  display:inline-flex;align-items:center;gap:3px;flex:none;width:auto;min-width:0;min-height:15px;
+  padding:1px 0;margin-inline-start:auto;font:550 10.5px/1.3 system-ui,sans-serif;
+  color:#466f9c;white-space:nowrap;
+}
+.monitor-floating-fleet .monitor-agent-facts .monitor-trace-link svg{width:12px;height:12px;flex:none;}
+
+.monitor-floating-fleet .monitor-agent-disclosure {border-top:1px solid #edf1f6;}
+.monitor-floating-fleet .monitor-agent-disclosure>summary,
+.monitor-floating-fleet [data-wheel-seat] .monitor-agent-disclosure>summary {
+  min-height:19px; padding:1px 9px; font-size:10.5px; line-height:1.3;
+}
+.monitor-floating-fleet .monitor-agent-disclosure>summary b {font-size:10.5px;}
+.monitor-atlas .monitor-task-list[data-wheel-list] .monitor-task {background:#fff;box-shadow:0 1px 4px #24374c0e;}
+.monitor-atlas .monitor-task-list[data-wheel-list] [data-wheel-centered=true] .monitor-task,
+.monitor-atlas .monitor-task-list[data-wheel-list] [data-parallel-active=true] .monitor-task {background:#f1f6fd;}
+.monitor-floating-fleet .monitor-agent-top:focus-visible,
+.monitor-floating-fleet .monitor-agent-current:focus-visible,
+.monitor-floating-fleet .monitor-agent-facts button:focus-visible {outline:2px solid #5180b8;outline-offset:-2px;}
+@media(forced-colors:active){
+  .monitor-floating-fleet :is(.monitor-agent-card,.monitor-agent-current) {
+    background:Canvas!important;color:CanvasText!important;border-color:CanvasText!important;box-shadow:none!important;
+  }
+  .monitor-floating-fleet :is(.monitor-role-label,.model-name-label,.monitor-current-task-title,.monitor-source-key,.monitor-source-value,.monitor-agent-current b) {color:CanvasText!important;}
+  .monitor-floating-fleet [data-wheel-seat][data-wheel-centered=true] .monitor-agent-card {outline:2px solid Highlight;}
+}
+
+
+/* Finite picker boundaries are flush; the focal point travels rather than
+   inserting large blank spaces before or after the real cards. */
+.monitor-atlas .monitor-floating-fleet .monitor-agent-list[data-wheel-list],
+.monitor-atlas .monitor-center .monitor-task-list[data-wheel-list] {
+  padding-block:8px 10px;
+}
+.monitor-atlas [data-wheel-list][data-wheel-moving=true] {cursor:ns-resize;user-select:none;}
+@container (min-width:885px) {
+  .run-monitor.monitor-atlas .detail-topology > .monitor-glass-delivery {align-self:center;}
+}
+@media(prefers-reduced-motion:reduce) {
+  .monitor-atlas [data-wheel-list][data-wheel-moving=true] {cursor:auto;}
+}
+
+/* Fit the focal slot into the usable desktop work area. At narrower desktop
+   widths reclaim padding, not model/source text or the accessible job title. */
+@container (min-width:650px) {
+  .monitor-atlas .monitor-floating-fleet .monitor-agent-list[data-wheel-list] {
+    max-height:min(clamp(20rem,calc(40dvh + 216px),44rem),clamp(20rem,calc(100dvh - 215px),46rem));
+  }
+}
+@container (min-width:650px) and (max-width:1100px) {
+  .monitor-atlas .monitor-floating-fleet .monitor-agent-list[data-wheel-list] {gap:3px;}
+  .monitor-atlas .monitor-floating-fleet [data-wheel-seat] .monitor-agent-top.agent-brand-surface {padding-block:3px 1px;}
+  .monitor-atlas .monitor-floating-fleet [data-wheel-seat] .monitor-agent-current {padding-block:1px;min-height:20px;}
+  .monitor-atlas .monitor-floating-fleet [data-wheel-seat] .monitor-agent-activity {padding-block-end:1px;}
+
+  .monitor-atlas .monitor-floating-fleet [data-wheel-seat] .monitor-agent-facts {padding-block:2px;}
+  .monitor-atlas .monitor-floating-fleet [data-wheel-seat] .monitor-agent-disclosure>summary {min-height:17px;padding-block:0;}
+}
+/* A quiet adaptive focal band follows the real card position during motion;
+   only real cards carry status, ports and model identities. */
+/* No painted focus rectangle behind a card. A neutral canvas makes each
+   upright card independently legible, whether a run is active or blocked. */
+.monitor-atlas .monitor-floating-fleet .monitor-agent-list[data-wheel-list],
+.monitor-atlas .monitor-center .monitor-task-list[data-wheel-list] {
+  background:transparent;padding-inline:8px;margin-inline:0;
+}
+.monitor-atlas [data-wheel-list] {cursor:grab;}
+.monitor-atlas [data-wheel-list][data-wheel-moving=true] {cursor:grabbing;}
+@container (min-width:885px) and (max-width:1100px) {
+  .monitor-atlas .monitor-floating-fleet .monitor-section-heading {flex-wrap:nowrap;gap:3px;margin-bottom:5px;}
+  .monitor-atlas .monitor-floating-fleet .monitor-section-heading h3 {white-space:nowrap;flex:none;gap:4px;}
+  .monitor-atlas .monitor-floating-fleet .monitor-agent-tools {justify-content:flex-end;gap:2px 3px;min-width:0;}
+  .monitor-atlas .monitor-floating-fleet .monitor-agent-list[data-wheel-list] {max-height:min(clamp(20rem,calc(40dvh + 216px),44rem),clamp(20rem,calc(100dvh - 215px),46rem));}
+}
+/* Quiet collaboration canvas. No animated filters, moving gradients or
+   inherited wheel variables: the static surface cannot expand frame work. */
+.run-monitor.monitor-atlas {
+  padding:clamp(.45rem,1.1vw,.9rem);
+  border-color:#dbe4ef;background:#eef2f8;box-shadow:0 1px 6px #31466a08;
+}
+.run-monitor.monitor-atlas .detail-topology {
+  border-color:#dce5f0;
+  background:radial-gradient(circle,#b6c6da66 .6px,transparent 1px) 0 0/20px 20px,#f3f6fb;
+}
+.run-monitor.monitor-atlas .monitor-coordinator {
+  background:#f4f7fc;border-color:#d5e0f0;
+}
+.run-monitor.monitor-atlas .monitor-objective {background:#edf3fb;border-color:#dfe8f5;}
+.run-monitor.monitor-atlas .monitor-task-heading {background:#f4f7fc;}
+.run-monitor.monitor-atlas .monitor-outlets,.run-monitor.monitor-atlas .monitor-totals {background:#eef3fa;}
+.run-monitor.monitor-atlas .monitor-totals {border-radius:0 0 16px 16px;}
+
+/* True request-depth indicator. Keep the level from the receipt/grant, never
+   infer an ordinal from a provider label or invent a missing level. */
+.monitor-floating-fleet .monitor-agent-reasoning {
+  display:inline-flex;min-width:0;max-width:100%;align-items:center;
+}
+.monitor-floating-fleet .monitor-agent-reasoning .reasoning-badge {
+  padding:1px 2px;gap:3px;font:600 11px/1.35 system-ui,sans-serif;
+  color:#405d7b;background:#edf2f8;border-radius:4px;white-space:normal;
+}
+.monitor-floating-fleet .monitor-agent-reasoning .reasoning-strength {width:19px;height:14px;}
+.monitor-floating-fleet .monitor-agent-reasoning[data-reasoning-known=false] .reasoning-badge {
+  color:#5b6e84;background:#f1f4f7;
+}
+.monitor-floating-fleet .monitor-agent-reasoning .reasoning-badge[data-raised=true] {color:#315a9c;background:#e4eefb;}
+.monitor-atlas .monitor-floating-fleet article.monitor-agent-card .monitor-status,
+.monitor-atlas .monitor-task-rail .monitor-status {
+  font-size:11.5px;line-height:1.35;gap:4px;font-weight:650;
+}
+.monitor-atlas .monitor-floating-fleet article.monitor-agent-card .monitor-status svg,
+.monitor-atlas .monitor-task-rail .monitor-status svg {width:14px;height:14px;flex:none;}
+.monitor-atlas .monitor-agent-current .monitor-current-state-label {font-size:11px;line-height:1.35;}
+.monitor-floating-fleet .monitor-agent-facts .monitor-trace-link {
+  justify-content:center;min-height:24px;min-width:24px;padding:3px;
+  border:1px solid transparent;border-radius:6px;background:none;color:#536b86;
+}
+.monitor-floating-fleet .monitor-agent-facts .monitor-trace-link:hover,
+.monitor-floating-fleet .monitor-agent-facts .monitor-trace-link:focus-visible {background:#e6effb;border-color:#b9cce6;text-decoration:none;}
+.monitor-floating-fleet .monitor-agent-facts .monitor-trace-link svg {width:13px;height:13px;}
+
+/* A real compact disclosure rather than a full-width footer strip. */
+.run-monitor.monitor-atlas .monitor-history {
+  margin-top:10px;border:0;
+}
+.run-monitor.monitor-atlas .monitor-history > .monitor-history-trigger {
+  display:inline-flex;align-items:center;gap:7px;padding:6px 10px;
+  border:1px solid #cddcec;border-radius:8px;background:#f8fafd;
+  font-size:12px;line-height:1.4;font-weight:650;color:#2d4969;cursor:pointer;
+  list-style:none;max-width:100%;min-height:34px;
+}
+.monitor-history-trigger::-webkit-details-marker {display:none;}
+.monitor-history-trigger svg {width:15px;height:15px;flex:none;color:#416c9e;}
+.monitor-history-count {font-size:11px;padding:1px 5px;border-radius:5px;background:#eaf0f8;color:#466581;white-space:nowrap;font-variant-numeric:tabular-nums;}
+.monitor-history-trigger .monitor-history-chevron {width:13px;height:13px;color:#5c7591;}
+.monitor-history[open] > .monitor-history-trigger .monitor-history-chevron {transform:rotate(180deg);}
+.monitor-history[open] > .monitor-history-trigger,.monitor-history-trigger:hover {border-color:#a4bddd;background:#eaf2fd;}
+.monitor-history-context {display:flex;align-items:center;flex-wrap:wrap;gap:7px 12px;margin:10px 0;color:#526880;font-size:11px;}
+.monitor-history-context > span + span {border-inline-start:1px solid #d5e0ee;padding-inline-start:11px;}
+.monitor-retry-actions {margin-top:8px;}
+.monitor-center .monitor-section-heading .monitor-phase-gate-compact {
+  width:auto;max-width:100%;min-height:24px;padding:2px 6px;gap:4px;
+  border-color:#eddbc0;border-radius:6px;background:#fff4e2;
+  font-size:11px;line-height:1.3;color:#79541f;font-weight:620;
+}
+.monitor-center .monitor-phase-gate-compact > span:nth-child(2) {white-space:nowrap;}
+.monitor-center .monitor-phase-gate-compact > svg {width:13px;height:13px;}
+.monitor-center .monitor-phase-gate-compact:hover {background:#feedcd;}
+@media(forced-colors:active){
+  .run-monitor.monitor-atlas,.run-monitor.monitor-atlas .detail-topology,
+  .run-monitor.monitor-atlas :is(.monitor-coordinator,.monitor-objective,.monitor-task-heading,.monitor-outlets,.monitor-totals),
+  .run-monitor.monitor-atlas :is(.monitor-history-trigger,.monitor-history-count,.monitor-phase-gate-compact,.reasoning-badge,.monitor-trace-link) {
+    background:Canvas!important;color:CanvasText!important;border-color:CanvasText!important;
+  }
+}
+
+/* The status belongs to the badge, not to a separate vertical stripe inside a
+   card. The article provides the one physical surface (including its hit area). */
+.monitor-atlas .monitor-floating-fleet article.monitor-agent-card[data-state] {
+  position:relative;isolation:isolate;
+}
+.monitor-atlas .monitor-floating-fleet article.monitor-agent-card[data-state]::before {content:none;}
+.monitor-atlas .monitor-floating-fleet article.monitor-agent-card > * {position:relative;z-index:1;}
+
+/* A run seat has one authentic model avatar in the existing 34px grid
+   column. The meeting-only profession emblem and watermark do not belong
+   to task execution cards. */
+/* The actual client name remains intact. The optional provider can wrap
+   naturally within that group; if the three values do not fit, the thinking
+   and trace group stays together on the next line rather than splitting words. */
+.monitor-floating-fleet .monitor-agent-actions {display:inline-flex;flex:0 0 auto;flex-wrap:wrap;align-items:center;gap:4px;max-width:100%;margin-inline-start:auto;}
+.monitor-floating-fleet .monitor-agent-actions .monitor-agent-reasoning {max-width:100%;}
+.monitor-floating-fleet .monitor-agent-facts .monitor-source-value {display:flex;flex-wrap:wrap;align-items:center;gap:0;max-width:100%;}
+.monitor-floating-fleet .monitor-source-client {flex:0 1 auto;min-width:0;max-width:100%;}
+.monitor-floating-fleet .monitor-source-client .client-source-text {white-space:normal!important;overflow-wrap:break-word;}
+.monitor-floating-fleet .monitor-source-provider {max-width:100%;overflow-wrap:anywhere;margin-inline-start:3px;}
+/* All actual links share one round-cap width. Colour, dashes and
+   the moving signal still encode observed dispatch/return receipts. */
+.run-monitor.monitor-atlas .monitor-connection :is(.monitor-link-base,.monitor-link-tracer,.monitor-delivery-pulse) {
+  stroke-width:1.6;stroke-linecap:round;vector-effect:non-scaling-stroke;fill:none;
+  marker-start:none;marker-mid:none;marker-end:none;
+}
+/* Receipt direction stays in the data. Use colour and the subdued moving
+   signal, not triangular endpoints or overlapping differently coloured paths. */
+.run-monitor.monitor-atlas .monitor-connection[data-real-dispatch=true]:not([data-real-return]):not([data-state=failed]) {--link-color:#648fcb;}
+.run-monitor.monitor-atlas .monitor-connection[data-real-return]:not([data-state=failed]) {--link-color:#458a78;}
+.run-monitor.monitor-atlas .monitor-connection[data-state=failed] {--link-color:#c86a7e;}
+.run-monitor.monitor-atlas .monitor-connection[data-real-dispatch=true]:not([data-real-return]) .monitor-link-tracer {animation-direction:reverse;}
+/* A delivery signal is a brief effect on the already measured route, not a
+   looping "saving" state. A waiting merge or running review is static. */
+.run-monitor.monitor-atlas .monitor-connection:is([data-link=files],[data-link=reports]) .monitor-link-base {opacity:.72;}
+.run-monitor.monitor-atlas .monitor-connection[data-delivery-pulse] .monitor-link-base {opacity:.42;}
+.run-monitor.monitor-atlas .monitor-delivery-pulse {
+  stroke:currentColor;opacity:.95;stroke-dasharray:12 88;
+  animation:monitor-delivery-signal 1.1s linear 2;
+  pointer-events:none;
+}
+@keyframes monitor-delivery-signal {from{stroke-dashoffset:0;}to{stroke-dashoffset:-100;}}
+@media(prefers-reduced-motion:reduce) {
+  .run-monitor.monitor-atlas .monitor-delivery-pulse {animation:none;display:none;}
+}
+
+
+/* On wide workbenches the coordinator's taller title/host block creates
+   a larger vertical offset. Match the optical rows, not a hidden spacer. */
+@container (min-width:1101px) {
+  .monitor-atlas .monitor-floating-fleet .monitor-agent-list[data-wheel-list] {
+    max-height:min(clamp(20rem,calc(40dvh + 250px),44rem),clamp(20rem,calc(100dvh - 215px),46rem));
+  }
+}
+
+/* The real parallel receipt strip follows the task wheel in DOM/visual order:
+   concurrent work must not push the task focus out of the optical axis.
+   Its taller execution cards get a few extra rows' breathing room. */
+@container (min-width:650px) {
+  .monitor-atlas .detail-topology:has(.monitor-concurrent) .monitor-floating-fleet .monitor-agent-list[data-wheel-list] {
+    max-height:min(clamp(20rem,calc(40dvh + 260px),46rem),clamp(20rem,calc(100dvh - 175px),46rem));
+  }
+}
+@container (min-width:1101px) {
+  .monitor-atlas .detail-topology:has(.monitor-concurrent) .monitor-floating-fleet .monitor-agent-list[data-wheel-list] {
+    max-height:min(clamp(20rem,calc(40dvh + 294px),46rem),clamp(20rem,calc(100dvh - 175px),46rem));
+  }
+}
+
+/* All real cards have full text contrast, including completed/blocked ones.
+   Only a live focus floats forward, using a clean surface and a tiny shadow. */
+.monitor-atlas [data-wheel-list] [data-wheel-seat]:not([data-wheel-offstage=true]) {opacity:1;}
+.monitor-atlas [data-wheel-list] [data-wheel-seat][data-wheel-centered=true] {z-index:2;}
+.monitor-atlas .monitor-floating-fleet [data-wheel-seat] article.monitor-agent-card[data-state] {
+  background:#fcfdfe;border-color:#dbe3ec;box-shadow:0 1px 3px #24374c0b;
+}
+.monitor-atlas .monitor-floating-fleet [data-wheel-seat][data-wheel-centered=true] article.monitor-agent-card[data-state] {
+  border-color:#b2c5d8;box-shadow:0 1px 4px #294b7910;
+}
+.monitor-atlas .monitor-floating-fleet [data-wheel-seat] article.monitor-agent-card[data-state=running] {
+  background:linear-gradient(155deg,#fff 44%,#f5f9ff);border-color:#b8cbe2;box-shadow:0 4px 10px -5px #3655774a,0 1px 3px #294b7910;
+}
+.monitor-atlas .monitor-floating-fleet [data-wheel-seat][data-wheel-centered=true] article.monitor-agent-card[data-state=running] {
+  border-color:#9fb8d6;box-shadow:0 7px 15px -6px #375b8663,0 2px 4px #294b7910;
+}
+.monitor-atlas .monitor-floating-fleet [data-wheel-seat] article.monitor-agent-card[data-state=failed] {border-color:#e5c6ce;}
+/* Native-sized task cards and their dots share a physical sequence axis.
+   Half-segments extend exactly half the 6px measured grid gap; the first
+   and last logical rows deliberately have no link to each other at the
+   visual wrap seam. The line describes shown order, never a fabricated DAG. */
+.monitor-atlas .monitor-task-list[data-wheel-list] .monitor-task-rail {
+  --task-axis:7px;--task-rail-line:#c9d6e4;--task-gap:6px;gap:var(--task-gap);
+}
+.monitor-atlas .monitor-task-list[data-wheel-list] .monitor-task-rail-item:not(:first-child)::before,
+.monitor-atlas .monitor-task-list[data-wheel-list] .monitor-task-rail-item:not(:last-child)::after {
+  display:block;left:calc(var(--task-axis) - .625px);width:1.25px;background:var(--task-rail-line);
+}
+.monitor-atlas .monitor-task-list[data-wheel-list] .monitor-task-rail-item:not(:first-child)::before {inset-block:calc(-.5 * var(--task-gap)) 50%;}
+.monitor-atlas .monitor-task-list[data-wheel-list] .monitor-task-rail-item:not(:last-child)::after {inset-block:50% calc(-.5 * var(--task-gap));}
+.monitor-atlas .monitor-task-list[data-wheel-list] .monitor-task {
+  /* Keep the real button, not merely its list item, on the section axis.
+     The left gutter carries the sequence; its right counterpart is breathing room. */
+  --task-card-inset:18px;
+  width:calc(100% - 2 * var(--task-card-inset));margin-inline:var(--task-card-inset);padding-inline-start:10px;
+  background:#fcfdfe;border-color:#dce4ed;box-shadow:0 1px 3px #24374c0b;
+}
+.monitor-atlas .monitor-task-list[data-wheel-list] [data-wheel-centered=true] .monitor-task {
+  background:#fcfdfe;border-color:#b2c5d8;box-shadow:0 1px 4px #294b7910;
+}
+.monitor-atlas .monitor-task-list[data-wheel-list] [data-task-state=running] .monitor-task {
+  background:#f3f7fd;border-color:#c4d4e9;
+}
+.monitor-atlas .monitor-task-list[data-wheel-list] [data-task-state=running][data-wheel-centered=true] .monitor-task {
+  background:#f1f6ff;border-color:#9eb8d8;box-shadow:0 3px 9px #294b791a;
+}
+.monitor-atlas .monitor-task-list[data-wheel-list] [data-task-state=failed] .monitor-task {border-color:#e5c6ce;}
+.monitor-atlas .monitor-task-list[data-wheel-list] [data-wheel-seat]:not([data-task-state=running]) .monitor-task[aria-current=step] strong {
+  color:#26394e;
+}
+.monitor-atlas .monitor-task-list[data-wheel-list] .monitor-task-rail-dot {width:8px;height:8px;box-shadow:0 0 0 2px #f4f7fc;}
+.monitor-atlas .monitor-task-list[data-wheel-list] [data-task-state=running] .monitor-task-rail-dot {box-shadow:0 0 0 3px #dfe9ff;}
+.monitor-atlas .monitor-task-heading .monitor-order-caption {font-size:10px;line-height:1.3;font-weight:500;color:#64758a;white-space:nowrap;}
+@media (forced-colors:active), (prefers-contrast:more) {
+  .monitor-atlas .monitor-task-list[data-wheel-list] .monitor-task-rail {--task-rail-line:CanvasText;}
+  .monitor-atlas .monitor-task-list[data-wheel-list] .monitor-task-rail-dot {box-shadow:0 0 0 2px Canvas;}
+}
+/* Real surfaces and sockets are independent composited layers. The source
+   socket cancels the surface's travel; a newly revealed socket adopts the
+   card's existing animation time once, never a per-frame geometry loop.
+   The task socket is already a sibling of the surface on the order rail. */
+.monitor-atlas .monitor-task-list[data-wheel-list] .monitor-task > :is(.monitor-task-description,.monitor-status) {
+  transform:none;transition:none;
+}
+.monitor-atlas .monitor-floating-fleet .monitor-agent-job-row:is([data-state=running],[aria-current=step]) {box-shadow:none;}
+.monitor-atlas .monitor-floating-fleet[data-compact-docked] {translate:0 var(--monitor-compact-dock-y);}
+.monitor-status [data-live-ring] {transform-box:view-box;transform-origin:center;opacity:.72;}
+@media (prefers-reduced-motion:no-preference) and (prefers-contrast:no-preference) and (forced-colors:none) {
+  .monitor-atlas [data-wheel-seat]:not([data-wheel-offstage=true]) > :is(article.monitor-agent-card,.monitor-task)[data-state=running] {
+    animation:monitor-surface-float 3.1s ease-in-out infinite;
+  }
+  .monitor-atlas [data-wheel-seat]:not([data-wheel-offstage=true]) > article.monitor-agent-card[data-state=running] .monitor-port-source {
+    animation:monitor-socket-stay 3.1s ease-in-out infinite;
+  }
+  .monitor-atlas .monitor-status[data-state=running] [data-live-ring] {
+    animation:monitor-status-beacon 1.6s ease-out infinite;
+  }
+  .monitor-atlas [data-wheel-list][data-wheel-moving=true] [data-state=running],
+  .monitor-atlas [data-wheel-list][data-wheel-moving=true] .monitor-port-source,
+  .monitor-atlas [data-wheel-list][data-wheel-moving=true] [data-live-ring],
+  .monitor-atlas [data-wheel-offstage=true] [data-live-ring] {animation-play-state:paused!important;}
+}
+@keyframes monitor-surface-float {
+  0%,100% {translate:0 0;} 50% {translate:0 -2.75px;}
+}
+@keyframes monitor-socket-stay {
+  0%,100% {translate:0 0;} 50% {translate:0 2.75px;}
+}
+@keyframes monitor-status-beacon {
+  0% {transform:scale(.58);opacity:.90;} 76%,100% {transform:scale(1.05);opacity:0;}
+}
+@media (forced-colors:active), (prefers-contrast:more) {
+  .monitor-atlas [data-wheel-list] [data-wheel-seat]:not([data-wheel-offstage=true]) {opacity:1!important;}
+}
+
+/* Second identity baseline: keep the actual CLI next to its receipt, not below it. */
+.run-monitor .monitor-coordinator-identity > span:last-child {display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:2px;}
+.run-monitor .monitor-coordinator-identity .monitor-coordinator-meta {
+  display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;white-space:nowrap;
+}
+.run-monitor .monitor-coordinator-meta .model-route-label {display:inline-flex;align-items:center;flex:0 1 auto;min-width:0;max-width:100%;}
+.run-monitor .monitor-coordinator-meta .client-source-text {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.run-monitor .monitor-coordinator-identity .monitor-coordinator-meta .reasoning-badge {flex:none;width:max-content;margin:0;white-space:nowrap;}
+.run-monitor .monitor-objective {container-type:inline-size;}
+.run-monitor .monitor-objective h4 {
+  display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;-webkit-line-clamp:unset;
+  font-size:clamp(.82rem,2.9cqi,1rem);line-height:1.4;
+}
+
+/* Keep the client, optional provider, and reasoning on one compact facts row.
+   The tooltip retains the full route if this very narrow card elides it. */
+.monitor-floating-fleet .monitor-agent-card .monitor-agent-facts {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:4px;
+}
+.monitor-floating-fleet .monitor-agent-facts .monitor-agent-source {min-height:0;padding-top:0;align-items:center;}
+.monitor-floating-fleet .monitor-agent-facts .monitor-source-value {flex-wrap:nowrap;min-width:0;align-items:center;}
+.monitor-floating-fleet .monitor-agent-facts .monitor-source-client {display:inline-flex;flex:0 0 auto;min-width:0;max-width:100%;}
+.monitor-floating-fleet .monitor-agent-facts .client-source-text,
+.monitor-floating-fleet .monitor-agent-facts .monitor-source-provider {overflow:hidden;text-overflow:ellipsis;white-space:nowrap!important;}
+.monitor-floating-fleet .monitor-agent-facts .monitor-source-provider {flex:0 3 auto;min-width:0;overflow-wrap:normal;}
+.monitor-floating-fleet .monitor-agent-facts .monitor-agent-actions {flex-wrap:nowrap;align-items:center;}

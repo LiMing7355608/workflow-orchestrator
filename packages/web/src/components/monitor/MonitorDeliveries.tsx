@@ -1,5 +1,6 @@
 import { ArrowDownRight, ChevronDown, Download, File, FileCode2, FileText, Folder, Image as ImageIcon } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { runVersion } from '../../lib/run-version';
 import { nodeFileHref } from '../../lib/api';
 import { formatClock, formatDateTime, formatFileSize } from '../../lib/format';
 import type { BlackboardView } from '../../types/operations';
@@ -48,7 +49,7 @@ export function MonitorDeliveries({ run, board, boardLoading, onNode, onEvents, 
   const failures = run.nodes.filter((node) => node.status === 'failed');
   const highlights = run.events.filter((event) => event.type === 'review' || event.type === 'approval').slice(-3).reverse();
   const deliveryActive = run.nodes.some((node) => node.action === 'merge' && node.status === 'running');
-  const deliveryState = board?.resultDirectory || board?.hasOutput ? 'completed' : deliveryActive ? 'running' :
+  const deliveryState = run.conditionalDelivery?.status==='conditional-completed'?'completed':board?.resultDirectory || board?.hasOutput ? 'completed' : deliveryActive ? 'running' :
     run.nodes.some((node) => node.action === 'merge' && node.status === 'failed') ? 'failed' : 'pending';
 
   const missingBoard = !board && (boardLoading ? '读取中…' : '记录未读取');
@@ -73,10 +74,11 @@ export function MonitorDeliveries({ run, board, boardLoading, onNode, onEvents, 
 
   const overview = <section className="monitor-deliveries monitor-glass-delivery" aria-label="产物与报告">
     <header className="monitor-section-heading">
-      <h3><Folder aria-hidden="true" />产物与报告</h3>
-      <span className="monitor-glass-status" data-state={deliveryState}>{deliveryState === 'completed' ? '已交付' :
+      <h3><Folder aria-hidden="true" />{runVersion(run) && runVersion(run) + ' · '}产物与报告</h3>
+      <span className="monitor-glass-status" data-state={deliveryState}>{deliveryState === 'completed' ? (run.conditionalDelivery?'条件已交付':'已交付') :
         deliveryState === 'running' ? '交付中' : deliveryState === 'failed' ? '交付失败' : missingBoard || '待集成'}</span>
     </header>
+    {run.conditionalDelivery&&<div className="monitor-evidence"><span>{run.conditionalDelivery.packageFile} · {formatFileSize(run.conditionalDelivery.packageBytes)}</span>{run.conditionalDelivery.status==='conditional-completed'&&<a href={run.conditionalDelivery.packageUrl} className="text-accent">下载已核验 ZIP</a>}<small>正式干净机复演未验证</small></div>}
     {evidence.length > 0 && <div className="monitor-evidence" aria-label="实现节点验收证据">
       <span>交付验证</span>
       <div>{evidenceGroups.filter(({ items }) => items.length).map(({ tone, label, items }) => <button key={tone}

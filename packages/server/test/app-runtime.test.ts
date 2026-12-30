@@ -11,7 +11,7 @@ import { registerAppRuntime } from '../src/app-runtime.js';
 import { detectRuntime } from '../src/app-runtime-plan.js';
 import { safeLog, type RuntimeStatus } from '../src/app-runtime-session.js';
 import { writeProjectZip } from '../src/project-zip.js';
-import { projectRunPath } from '../src/project-files.js';
+import { projectRunPath, initializeOutputName, initializeResultName, projectOutputPath } from '../src/project-files.js';
 import type { RunStore } from '../src/store.js';
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -208,3 +208,68 @@ it.skipIf(process.env.RUN_APP_RUNTIME_SMOKE !== '1')('installs a Vite + FastAPI 
   expect(active()).toBe(false);
   await expect(fetch(result.url!)).rejects.toThrow();
 }, 360_000);
+
+it('V1/V2 in the same project never borrow another run’s delivery, launch root or preview process',async()=>{
+  const app=Fastify(),root=await mkdtemp(join(tmpdir(),'version-isolation-'));
+  cleanups.push(async()=>{await app.close();await rm(root,{recursive:true,force:true,maxRetries:4});});
+  const parent='signed-v1',child='fresh-v2',secondCommit='b'.repeat(40);
+  const src1=join(root,'source1'),src2=join(root,'source2');
+  await mkdir(src1);await mkdir(src2);
+  await writeFile(join(src1,'index.html'),'<main>VERIFIED V1</main>');
+  await writeFile(join(src2,'index.html'),'<main>VERIFIED V2</main>');
+  await initializeOutputName(root,parent,'同一项目');
+  await initializeOutputName(root,child,'同一项目');
+  const out1=await projectOutputPath(root,parent),out2=await projectOutputPath(root,child);
+  expect(out1).not.toBe(out2);
+  // Fixed launchers belong to distinct per-run roots even when title and project coincide.
+  const launcher1=join(out1,'desktop-packages','desktop-current','sentinel.txt');
+  const launcher2=join(out2,'desktop-packages','desktop-current','sentinel.txt');
+  await mkdir(dirname(launcher1),{recursive:true});await writeFile(launcher1,'V1 original');
+  expect(launcher2).not.toBe(launcher1);
+  await expect(readFile(launcher2)).rejects.toMatchObject({code:'ENOENT'});
+  async function delivery(runId:string,source:string,head:string,generation:number){
+    const revision=randomUUID();
+    await initializeResultName(root,runId,revision,generation);
+    const dir=await projectOutputPath(root,runId,'result',revision);
+    const zip=await projectRunPath(root,runId,'output',revision+'.zip');
+    await mkdir(dirname(zip),{recursive:true});
+    const archive={...await writeProjectZip(source,zip),commit:head};
+    return {dir,revision,zip,commit:head,node:{id:'integrate',action:'merge',finishedAt:new Date().toISOString(),
+      mergedBranch:'release-'+runId,mergeReceipt:{commit:head},delivery:{revision,archive}}};
+  }
+  const a=await delivery(parent,src1,commit,1);
+  const runs:Record<string,any>={[parent]:{id:parent,nodes:{integrate:a.node}},
+    [child]:{id:child,nodes:{},iteration:{generation:2,parentRunId:parent,baseCommit:commit}}};
+  const store={snapshot:{runs},projectWorkspace:()=>root,wasDeleted:()=>false,isUnavailable:()=>false,recoveryIssue:()=>undefined} as unknown as RunStore;
+  registerAppRuntime(app,store);
+  const url=(id:string)=>'/api/runs/'+id+'/app-runtime';
+  const get=async(id:string)=>app.inject(url(id));
+  const post=(id:string,action:string,payload:object)=>app.inject({method:'POST',url:url(id)+'/'+action,payload});
+  const wait=async(id:string)=>{for(let i=0;i<100;i++){const res=(await get(id)).json();if(res.state==='running')return res;
+    await delay(30);}throw Error('preview not ready');};
+  expect((await get(parent)).json()).toMatchObject({runId:parent,generation:1,revision:a.revision});
+  const pin1={revision:a.revision,commit:a.commit,approved:true};
+  expect((await post(parent,'start',pin1)).statusCode).toBe(202);
+  const old=await wait(parent);expect(await (await fetch(old.url)).text()).toContain('VERIFIED V1');
+  expect((await get(child)).statusCode).toBe(404);
+  expect((await post(child,'start',pin1)).statusCode).toBe(404);
+  expect((await post(child,'stop',{sessionId:old.sessionId})).statusCode).toBe(409);
+  expect((await get(parent)).json().sessionId).toBe(old.sessionId);
+  const b=await delivery(child,src2,secondCommit,2);
+  expect(a.dir).not.toBe(b.dir);expect(b.dir).toMatch(/r2-[a-f0-9]{12}$/);
+  expect(a.zip).not.toBe(b.zip);expect(a.revision).not.toBe(b.revision);
+  // A newly published V2 never starts using the V1 run's pin.
+  runs[child].nodes={integrate:b.node};
+  expect((await get(child)).json()).toMatchObject({runId:child,generation:2,parentRunId:parent,revision:b.revision,commit:secondCommit});
+  expect((await post(child,'start',pin1)).statusCode).toBe(409);
+  const pin2={revision:b.revision,commit:b.commit,approved:true};
+  expect((await post(child,'start',pin2)).statusCode).toBe(202);
+  const next=await wait(child);
+  expect(next.url).not.toBe(old.url);expect(next.sessionId).not.toBe(old.sessionId);
+  expect(await (await fetch(next.url)).text()).toContain('VERIFIED V2');
+  expect(await (await fetch(old.url)).text()).toContain('VERIFIED V1');
+  expect((await post(child,'stop',{sessionId:next.sessionId})).json().state).toBe('stopped');
+  expect((await get(parent)).json()).toMatchObject({runId:parent,generation:1,sessionId:old.sessionId,state:'running'});
+  expect(await (await fetch(old.url)).text()).toContain('VERIFIED V1');
+  expect(await readFile(launcher1,'utf8')).toBe('V1 original');
+});

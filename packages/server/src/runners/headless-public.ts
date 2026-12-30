@@ -17,7 +17,7 @@ export class HeadlessPublicStream {
   private answer = '';
   private stopped = false;
   constructor(private readonly platform:HeadlessPlatform, private readonly emit:(line:string,progress:boolean)=>void,
-    private readonly onUsage?: AgentRunRequest['onUsage']) {}
+    private readonly onUsage?: AgentRunRequest['onUsage'],private readonly reviewIdentity?:(model:string)=>void) {}
   private send(event:object, progress=true) {this.emit(JSON.stringify(event)+'\n',progress);}
   private fail(detail:string) {
     if(this.terminal?.ok===false) return;
@@ -39,6 +39,14 @@ export class HeadlessPublicStream {
     if(skip || !line.trim() || this.stopped) return;
     let raw:unknown;try{raw=JSON.parse(line);}catch{return;}
     const r=record(raw);
+    if(this.reviewIdentity){
+      const model=(v:unknown)=>{if(typeof v==='string'&&v.length<=256&&/^[A-Za-z0-9][A-Za-z0-9_.:/@+~-]*$/.test(v))this.reviewIdentity!(v);};
+      // A selected model in argv is NOT a receipt. Only the native peer's identity
+      // fields may attest a result; private reasoning/model output is never parsed.
+      if(r.type==='system'&&['init','session_start'].includes(String(r.subtype))||r.type==='init')model(r.model);
+      if(r.type==='assistant')model(record(r.message).model);
+      if(r.type==='result')for(const id of Object.keys(record(r.modelUsage??record(r.stats).models)))model(id);
+    }
     const status=(phase:string)=>this.send({type:'status',phase},phase==='tool_finished' || phase==='tool_failed');
     const begin=()=>{const session_id=safeName(r.session_id);if(session_id)this.send({type:'system',session_id},false);status('turn_start');};
     const tool=(v:unknown)=>{this.answer='';this.send({type:'assistant',message:{content:[{type:'tool_use',name:safeName(v)??'tool'}]}});};

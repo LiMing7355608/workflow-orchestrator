@@ -6,7 +6,8 @@ import { isMeetingHost, type MeetingSpeaker } from './MeetingFlow';
 type TimelineEntry = MeetingView['messages'][number] & {
   speaker: MeetingSpeaker | null;
   chairNote?: ChairReceiptNote;
-  phase?: '提案' | '复核' | '主持判断' | '人工裁决' | '已中断' | '已跳过' | '回复格式' | '接口超时' | '连接中断' | '输出截断' | '接口错误' | '调用失败';
+  replyPreview?: string;
+  phase?: MeetingView['messages'][number]['publicKind'] | '提案' | '复核' | '主持判断' | '人工裁决' | '已中断' | '已跳过' | '回复格式' | '接口超时' | '连接中断' | '输出截断' | '接口错误' | '调用失败';
   tone?: 'blue' | 'violet' | 'green' | 'red' | 'amber' | 'neutral';
   stance?: '支持' | '有异议' | '暂不表态';
   requestId?: string;
@@ -18,22 +19,24 @@ type TimelineEntry = MeetingView['messages'][number] & {
 
 export function meetingTimeline(room: MeetingView, turns: AgentInterval[]): TimelineEntry[] {
   const rounds=[room.focused, ...(Array.isArray(room.focusedHistory)?room.focusedHistory:[])];
-  const entries: TimelineEntry[] = room.messages.map((message) => {
+  const publicMessages=[...new Map([...room.messages,...room.chairFeed??[]].map(m=>[m.id,m])).values()];
+  const questions=new Map(publicMessages.filter(m=>m.kind==='human').map(m=>[m.id,m.text]));
+  const entries: TimelineEntry[] = publicMessages.map((message) => {
     const speaker = message.kind === 'human' ? null : message.kind === 'host' ? 'host' : `role:${message.author}` as const;
     const matches = turns.filter((turn) => turn.round === message.round && turn.finishedAt && turn.finishedAt <= message.at &&
       (speaker === 'host' ? isMeetingHost(turn) : Boolean(speaker) && !isMeetingHost(turn) && turn.lane === message.author));
     const matchingModel = matches.filter(turn => turn.status === 'completed' && !turn.skipped && (!message.model || turn.model === message.model));
     // A nearby failure, skip or sibling turn is not evidence of a reply's model or effort.
-    const call = matchingModel.length === 1 ? matchingModel[0] : undefined;
+    const call = message.turnId ? matchingModel.find(t=>t.id===message.turnId) : matchingModel.length === 1 ? matchingModel[0] : undefined;
     const identity = new Set(matchingModel.map(turn => turn.agentId)).size === 1 ? matchingModel[0] : undefined;
-    const phase = message.kind === 'host' ? '主持判断' : message.kind === 'human' && message.text.startsWith('### 人工裁决\n') ? '人工裁决' : undefined;
+    const phase = message.kind === 'host' ? message.publicKind ?? '主持判断' : message.kind === 'human' && message.text.startsWith('### 人工裁决\n') ? '人工裁决' : undefined;
     // Exact round, role and original text only. Never attach a neighbouring member’s recommendation.
     const snapshots = message.kind==='agent'&&Number.isSafeInteger(message.round) ? rounds.filter(r=>r&&r.number===message.round) : [];
     const snapshot=snapshots.length===1?snapshots[0]:undefined;
     const receipts = Array.isArray(snapshot?.reviews) ? snapshot.reviews.filter(r=>r?.author===message.author && r?.approach===message.text) : undefined;
     const chairNote = receipts?.length===1 ? checkedReceiptNote(receipts[0]?.note) : undefined;
-    return { ...message, speaker, ...(chairNote ? {chairNote} : {}), model: message.model ?? call?.model, reasoning: call?.reasoning, agentId: identity?.agentId, agentLogo: identity?.agentLogo,
-      phase, tone: phase === '主持判断' ? 'violet' : phase === '人工裁决' ? 'green' : undefined, attempts: call?.attempts };
+    return { ...message, speaker, replyPreview:message.replyTo ? questions.get(message.replyTo)?.replace(/\s+/g,' ').slice(0,80) : undefined, ...(chairNote ? {chairNote} : {}), model: message.model ?? call?.model, reasoning: call?.reasoning, agentId: message.agentId ?? call?.agentId ?? identity?.agentId, agentLogo: call?.agentLogo ?? identity?.agentLogo,
+      phase, tone: message.kind === 'host' ? 'violet' : phase === '人工裁决' ? 'green' : undefined, attempts: call?.attempts };
   });
   for (const round of room.reviewRounds ?? []) {
     const proposal = round.proposal;
@@ -63,5 +66,5 @@ export function meetingTimeline(room: MeetingView, turns: AgentInterval[]): Time
       tone: turn.skipped || interrupted ? 'neutral' : kind === 'format' || kind === 'timeout' || kind === 'truncated' ? 'amber' : 'red',
       requestId: turn.diagnostic?.requestId, attempts: turn.attempts });
   }
-  return entries.sort((left, right) => left.at.localeCompare(right.at));
+  return [...new Map(entries.map(entry=>[entry.id,entry])).values()].sort((left, right) => left.at.localeCompare(right.at));
 }

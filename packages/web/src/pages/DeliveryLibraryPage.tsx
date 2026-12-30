@@ -1,6 +1,7 @@
 import { ArrowUpRight, ChevronRight, FileStack, GitCommitHorizontal, PackageOpen, RefreshCw } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { RunVersionBadge } from '../components/run/RunVersionBadge';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -30,7 +31,7 @@ function DeliveryRow({ item }: { item: DeliveryItem }) {
         <span className="delivery-icon"><FileStack aria-hidden="true" className="size-[18px]" /></span>
         <span className="delivery-title">
           <span className="block font-semibold">{item.nodeTitle || item.nodeId}</span>
-          <span className="mt-1 block text-xs text-muted">{item.runTitle || item.runId}</span>
+          <span className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted"><RunVersionBadge run={item} /><span className="truncate">{item.runTitle || item.runId}</span></span>
         </span>
         <span className="delivery-meta">
           <span className="inline-flex items-center gap-1">
@@ -47,7 +48,7 @@ function DeliveryRow({ item }: { item: DeliveryItem }) {
         <dl>
           <dt>文件</dt><dd>交付 {item.fileCount} 个 · 删除 {item.removedCount} 个</dd>
           <dt>提交</dt><dd><code>{item.commit}</code></dd>
-          <dt>版本</dt><dd><code>{item.revision}</code></dd>
+          <dt>交付修订</dt><dd><code>{item.revision}</code></dd>
           <dt>任务</dt><dd><code>{item.runId} / {item.nodeId}</code></dd>
         </dl>
         <div className="flex flex-wrap gap-2">
