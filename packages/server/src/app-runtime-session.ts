@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { findPreparedProcess, guardPreparedProcess } from './app-runtime-prepared.js';
 import { tmpdir } from 'node:os';
@@ -43,7 +43,7 @@ function environment(root: string, executable: string): NodeJS.ProcessEnv {
   return {
     ...(windows && system ? { SystemRoot: system, WINDIR: system, ComSpec: join(system, 'System32/cmd.exe') } : {}),
     PATH: windows ? [bin, join(bin, 'Library/bin'), ...(system ? [join(system, 'System32'), system] : [])].join(delimiter)
-      : [bin, '/usr/local/bin', '/usr/bin', '/bin'].join(delimiter),
+      : [bin, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].join(delimiter),
     HOME: root, USERPROFILE: root, APPDATA: root, LOCALAPPDATA: root, TMP: root, TEMP: root, TMPDIR: root,
     CI: 'true', NO_COLOR: '1', LANG: 'C.UTF-8', PIP_CONFIG_FILE: windows ? 'NUL' : '/dev/null',
     npm_config_cache: join(root, 'npm-cache'), npm_config_userconfig: join(root, 'empty.npmrc'),
@@ -222,10 +222,11 @@ export class RuntimeSession {
           port=running.port;
           this.log('工作台','已核对原项目启动进程与监听端口，接入现有本机服务；停止或重启预览不会关闭外部服务。');
         } else {
-          if (process.platform !== 'win32') throw new StartupError('此带 Windows 启动清单的试运行包当前仅支持 Windows 启动。');
+          if (process.platform !== 'win32' && !(process.platform === 'darwin' && native.showcase))
+            throw new StartupError('此带 Windows 启动清单的试运行包当前仅支持 Windows 启动。');
           // Only approved, verified package bytes enter an isolated execution
           // directory. Never launch scripts from the mutable output tree.
-          const root=scratch=await mkdtemp(join(tmpdir(),'workflow-native-preview-'));
+          const root=scratch=await realpath(await mkdtemp(join(tmpdir(),'workflow-native-preview-')));
           const project=join(root,'project');
           for(const [name,content] of native.files){
             this.signal.throwIfAborted();

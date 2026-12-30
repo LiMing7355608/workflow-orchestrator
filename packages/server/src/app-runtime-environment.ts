@@ -47,7 +47,7 @@ const probe: Probe = (file, args) => new Promise(resolveResult => {
 });
 
 function conventional(kind: 'node' | 'python', env: NodeJS.ProcessEnv): Promise<string[]> {
-  if (!windows) return Promise.resolve(['/usr/local/bin', '/usr/bin', '/bin']);
+  if (!windows) return Promise.resolve(['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin']);
   const roots = [env.ProgramW6432, env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA]
     .filter((dir): dir is string => !!dir && localAbsolute(dir));
   if (kind === 'node') return Promise.resolve(roots.map(dir => join(dir, 'nodejs')));

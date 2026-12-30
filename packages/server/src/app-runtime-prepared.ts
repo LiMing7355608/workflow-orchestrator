@@ -138,14 +138,44 @@ async function windowsIdentity(pid:number,dir:string,entry:string=launcher):Prom
     return {pid,port:row.port,created:row.created};
   }catch{return;}
 }
+async function posixIdentity(pid:number,dir:string,entry:string=launcher):Promise<Identity|undefined>{
+  if(process.platform==='win32' || !Number.isSafeInteger(pid)||pid<1||pid>0x7fffffff)return;
+  const psBin=process.platform==='darwin'?'/bin/ps':'ps';
+  const lsofBin=process.platform==='darwin'?'/usr/sbin/lsof':'lsof';
+  try{
+    const [{stdout:startedRaw},{stdout:argsRaw},{stdout:lsofRaw}]=await Promise.all([
+      promisify(execFile)(psBin,['-ww','-o','lstart=','-p',String(pid)],{timeout:5000,maxBuffer:4096}),
+      promisify(execFile)(psBin,['-ww','-o','args=','-p',String(pid)],{timeout:5000,maxBuffer:16*1024}),
+      promisify(execFile)(lsofBin,['-nP','-a','-p',String(pid),'-iTCP','-sTCP:LISTEN','-Fn'],{timeout:5000,maxBuffer:16*1024}),
+    ]);
+    const created=startedRaw.trim(), cmd=argsRaw.trim();
+    if(!created||!cmd)return;
+    const ports=lsofRaw.split(/\r?\n/).filter(l=>l.startsWith('n')).map(l=>l.slice(1).trim());
+    if(ports.length!==1)return;
+    const match=/^127\.0\.0\.1:(\d{4,5})$/.exec(ports[0]!);
+    if(!match)return;
+    const port=Number(match[1]);
+    if(!Number.isInteger(port)||port<1024||port>65535)return;
+    const scriptPath=join(dir,entry);
+    const expected=['--app-root',dir,'--db',join(dir,'data/library.db'),...(entry==='showcase_start.py'?[]:['--host','127.0.0.1']),'--port',String(port),'--no-browser'].join(' ');
+    const idx=cmd.indexOf(scriptPath+' '+expected);
+    if(idx<0 || idx+scriptPath.length+1+expected.length!==cmd.length)return;
+    const head=cmd.slice(0,idx).trim().split(/\s+/);
+    while(head.length>1 && ['-B','-I','-u','-P'].includes(head.at(-1)??''))head.pop();
+    const exe=head.join(' ');
+    if(!/^python(?:3(?:\.\d+)?)?$/i.test(basename(exe)))return;
+    return {pid,port,created};
+  }catch{return;}
+}
 export async function findPreparedProcess(dir:string,entry:string=launcher) {
   try{
     const p=(await regular(dir,'logs/app.pid',24)).toString().trim();
     if(!/^[1-9]\d{0,9}$/.test(p))return;
-    return windowsIdentity(Number(p),dir,entry);
+    const probe=process.platform==='win32'?windowsIdentity:posixIdentity;
+    return probe(Number(p),dir,entry);
   }catch{return;}
 }
-export function guardPreparedProcess(dir:string,id:Identity, hooks={probe:windowsIdentity,alive:(pid:number)=>{try{process.kill(pid,0);return true;}catch{return false;}},now:Date.now},entry:string=launcher){
+export function guardPreparedProcess(dir:string,id:Identity, hooks={probe:process.platform==='win32'?windowsIdentity:posixIdentity,alive:(pid:number)=>{try{process.kill(pid,0);return true;}catch{return false;}},now:Date.now},entry:string=launcher){
   // id was acquired from the OS immediately before this gate. Do not place
   // a slow Windows CIM query on the latency-critical API request path. Hold
   // only a short-lived identity, refresh it in the background, and fail

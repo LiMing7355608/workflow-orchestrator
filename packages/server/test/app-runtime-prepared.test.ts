@@ -1,5 +1,5 @@
 import { createHash,randomUUID } from 'node:crypto';
-import { mkdtemp,mkdir,readFile,rm,writeFile } from 'node:fs/promises';
+import { mkdtemp,mkdir,readFile,realpath,rm,writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname,join } from 'node:path';
 import { afterEach,expect,it } from 'vitest';
@@ -21,7 +21,7 @@ const code={
  'deployment/trial/stop.bat':'echo stop',
 };
 async function fixture(){
- const root=await mkdtemp(join(tmpdir(),'prepared-preview-'));roots.push(root);
+ const root=await realpath(await mkdtemp(join(tmpdir(),'prepared-preview-')));roots.push(root);
  const selection={root,revision:randomUUID(),commit:'a'.repeat(40),stamp:{digest:'b'.repeat(64)}};
  const source=new Map(Object.entries(code).map(([k,v])=>[k,Buffer.from(v)]));
  const dir=join(dirname(await projectOutputPath(root,id,'result',selection.revision)),'local-trial-build');

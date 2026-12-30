@@ -3,15 +3,17 @@ import {createHash,randomUUID} from 'node:crypto';
 import {lstat,readFile,realpath,mkdir,writeFile,open,readdir,rename} from 'node:fs/promises';
 import {join,resolve,relative,dirname,sep} from 'node:path';
 import {z} from 'zod';
-import {spawn} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
 import {createReadStream} from 'node:fs';
+import {promisify} from 'node:util';
 import type {RunStore} from './store.js';
 import {deriveRunView} from '@orchestrator/core';
 import {archiveSafePath} from './project-zip.js';
 import {localWorkbench} from './published-files.js';
 import {verifiedConditionalPreview,planConditionalCandidate} from './conditional-preview.js';
 import {inspectOfflineDesktop,packageVerifiedDesktop} from './verified-desktop-packager.js';
-import {inspectPython} from './app-runtime-environment.js';
+import {inspectPython,type EnvironmentTool} from './app-runtime-environment.js';
+import {resolveDataDir} from './paths.js';
 import type {Recipe} from './app-runtime-plan.js';
 import {staticAssets,preflightPage} from './app-runtime-http.js';
 import {RuntimeSession} from './app-runtime-session.js';
@@ -57,6 +59,23 @@ export async function readPortableShowcase(id:string,outer:string,onInvalid?:(re
  const spec=specFor(id);if(!spec)return;
  return checkedShowcase(outer,{run:{id},root:outer,spec},onInvalid);
 }
+async function resolveShowcasePython():Promise<{python:string;tool:EnvironmentTool}>{
+ const candidates=[
+  process.env.ORCHESTRATOR_SHOWCASE_PYTHON?.trim(),
+  join(resolveDataDir(),'showcase-python',process.platform==='win32'?'Scripts/python.exe':'bin/python'),
+ ].filter((item):item is string=>Boolean(item));
+ for(const candidate of candidates){
+  try{
+   const {stdout}=await promisify(execFile)(candidate,['-B','-P','-c','import sys, fastapi, uvicorn, pydantic, yaml; print(".".join(map(str, sys.version_info[:3])))'],{timeout:4000,windowsHide:true});
+   const reported=stdout.trim();
+   const match=/^(\d+)\.(\d+)\.(\d+)$/.exec(reported);
+   if(match && (Number(match[1])>3 || (Number(match[1])===3 && Number(match[2])>=11))){
+    return {python:candidate,tool:{id:'python',status:'ready',version:reported,detail:'已验证独立展示 Python 环境（含锁定依赖）。'}};
+   }
+  }catch{/* fall through */}
+ }
+ return inspectPython();
+}
 async function checkedShowcase<T extends {run:{id:string};root:string;spec:NonNullable<ReturnType<typeof specFor>>}>(directory:string,e:T,onInvalid?:(reason:string)=>void){
  try{
  const outer=await safeDir(directory);const bytes=await ownedFile(outer,'manifest.json',3*1024*1024),m=manifest.parse(JSON.parse(bytes.toString('utf8')));
@@ -64,7 +83,7 @@ async function checkedShowcase<T extends {run:{id:string};root:string;spec:NonNu
  const source=await safeDir(join(outer,m.sourcePath)),files=await checkedRows(source,m.files),images=await checkedRows(outer,m.screenshots,true);
  if(!files.has(e.spec.launcher)||!files.has(e.spec.indexFile)||!files.has('backend/requirements.txt'))throw Error('没有固定启动入口或锁定依赖');
  const assets=staticAssets(files,e.spec.dist),issue=preflightPage(assets);if(issue)throw Error(issue);
- const pin=h(bytes),py=await inspectPython();
+ const pin=h(bytes),py=await resolveShowcasePython();
  return {...e,outer,source,m,files,images,assets,pin,python:py.python,pythonTool:py.tool};
  }catch(err){onInvalid?.(err instanceof Error?err.message:String(err));return;}
 }
@@ -196,8 +215,8 @@ export function registerShowcaseDelivery(app:FastifyInstance,store:RunStore|unde
    if(!p.success||starting.has(id)||sessions.get(id)?.active)return reply.code(409).send({message:'展示预览正在运行或准备中。'});
    starting.add(id);try{
     const d=await load(id);if(!d||d.pin!==p.data.pin||!d.python)return reply.code(409).send({message:'展示快照改变或缺少本机 Python。'});
-    if(process.platform!=='win32')return reply.code(422).send({message:'该展示包固定启动入口仅适配 Windows；其他平台可查看源码和截图。'});
-    const plan:Recipe['plan']={kind:'fullstack',requirements:['后续展示优化版 · 已核对独立源码清单 · 独立临时数据库'],blockers:[],commands:['固定启动入口 · 仅回环动态端口 · no-browser'],environment:{platform:'Windows',tools:[d.pythonTool,{id:'static',status:'ready',detail:'展示版实际首页与资源已核验'}]}};
+    if(process.platform!=='win32'&&process.platform!=='darwin')return reply.code(422).send({message:'该展示包固定启动入口仅适配 Windows 与 macOS；其他平台可查看源码和截图。'});
+    const plan:Recipe['plan']={kind:'fullstack',requirements:['后续展示优化版 · 已核对独立源码清单 · 独立临时数据库'],blockers:[],commands:['固定启动入口 · 仅回环动态端口 · no-browser'],environment:{platform:process.platform==='win32'?'Windows':'macOS',tools:[d.pythonTool,{id:'static',status:'ready',detail:'展示版实际首页与资源已核验'}]}};
     const recipe:Recipe={plan,native:{dir:'',files:d.files,assets:d.assets,python:d.python,fingerprint:d.pin,launcher:d.spec.launcher,isolateOnly:true,showcase:true}};
     const stamp={...plan,runId:id,revision:d.pin.slice(0,32),commit:d.m.sourceCommit,generation:d.spec.version==='V1'?1:2};
     const session=new RuntimeSession(stamp,d.pin);sessions.set(id,session);session.start(recipe,d.files,req.headers.origin||'http://'+req.headers.host,()=>sessions.get(id)===session);
