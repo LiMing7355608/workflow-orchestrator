@@ -2,7 +2,7 @@
 
 ## E.1 版本与资料边界
 
-基线 ecc25e44ead1a46d493a1956d190b0ae8b1d5310。检索日为 2026 年 12 月 26 日。下表的编号可跳转到各组代表材料。完整文件索引见同名 Markdown 附录。
+S01–S13 保留 2026 年 12 月 26 日的历史索引，源码为 ecc25e4。S14–S19 按 2026 年 12 月 31 日的 89ebf6a 与本机记录补录。固定链接见 Markdown。
 
 |编号|代表材料|能支持的判断及限制|
 |---|---|---|
@@ -13,7 +13,7 @@
 |S05|请求与执行|接口契约、轮次决策、目录探测|
 |S06|页面与交付|事件订阅、快照、交付版本检查|
 |S07|桌面端|进程职责和凭据保护，不证明签名有效|
-|S08|巡点样例|示例输入与三条断言，不证明真机行为|
+|S08|巡点样例|示例输入与三项测试，不证明真机行为|
 |S09|历史质量记录|旧版问题和命令退出码|
 |S10|基线自动测试|运行 51909994852，按平台分别统计|
 |S11|版本历史|按提交作者归并，未统计工时|
@@ -129,3 +129,28 @@
 |[#81](https://github.com/LiMing7355608/workflow-orchestrator/pull/81)|dankingzzzing|main|完善 Agent 工作台、交付视觉反馈与 Git 工作区管理|
 |[#82](https://github.com/LiMing7355608/workflow-orchestrator/pull/82)|dankingzzzing|main|精简新建运行与 Agent 模型入口，统一会议角色图标|
 |[#83](https://github.com/LiMing7355608/workflow-orchestrator/pull/83)|LiMing7355608|main|feat(pm): dispatch_node 启动命令与受限恢复路径|
+
+## E.4 本版复核入口
+
+|索引|证据|用途和边界|
+|---|---|---|
+|S14|#84、#86、#85、#87、#88 与对应提交|区分功能开发、文档合入与合并人|
+|S15|portable-demo.ts、showcase-delivery.ts 及测试|只读规则、例外与平台条件|
+|S16|app.ts、api.ts、iteration-review.ts、run-native-continuity.test.ts|接入、重试令牌、身份绑定|
+|S17|附录 G、证据摘录和本地差异清单|Mac 分批运行，未作为官方 CI|
+|S18|Smart Library OS 清单、详情、来源映射及附录 H|历史事实和公开副本校验|
+|S19|Actions 52801268571 与 ci.yml|平台与排队快照，不能判为成功|
+
+- S14　[app.ts](https://github.com/LiMing7355608/workflow-orchestrator/blob/89ebf6a6bafbde728169b3e39f81a5e27153f266/packages/server/src/app.ts)、[AgentsPage.tsx](https://github.com/LiMing7355608/workflow-orchestrator/blob/89ebf6a6bafbde728169b3e39f81a5e27153f266/packages/web/src/pages/AgentsPage.tsx)
+
+- S15　[portable-demo.ts](https://github.com/LiMing7355608/workflow-orchestrator/blob/89ebf6a6bafbde728169b3e39f81a5e27153f266/packages/server/src/portable-demo.ts)、[showcase-delivery.ts](https://github.com/LiMing7355608/workflow-orchestrator/blob/89ebf6a6bafbde728169b3e39f81a5e27153f266/packages/server/src/showcase-delivery.ts)、[portable-demo.test.ts](https://github.com/LiMing7355608/workflow-orchestrator/blob/89ebf6a6bafbde728169b3e39f81a5e27153f266/packages/server/test/portable-demo.test.ts)
+
+- S16　[api.ts](https://github.com/LiMing7355608/workflow-orchestrator/blob/89ebf6a6bafbde728169b3e39f81a5e27153f266/packages/web/src/lib/api.ts)、[iteration-review.ts](https://github.com/LiMing7355608/workflow-orchestrator/blob/89ebf6a6bafbde728169b3e39f81a5e27153f266/packages/web/src/lib/iteration-review.ts)、[run-native-continuity.test.ts](https://github.com/LiMing7355608/workflow-orchestrator/blob/89ebf6a6bafbde728169b3e39f81a5e27153f266/packages/server/test/run-native-continuity.test.ts)
+
+- S18　[manifest.json](https://github.com/LiMing7355608/workflow-orchestrator/blob/89ebf6a6bafbde728169b3e39f81a5e27153f266/demo-projects/smart-library-os/manifest.json)、[provenance.json](https://github.com/LiMing7355608/workflow-orchestrator/blob/89ebf6a6bafbde728169b3e39f81a5e27153f266/demo-projects/smart-library-os/provenance.json)、[redactions.json](https://github.com/LiMing7355608/workflow-orchestrator/blob/89ebf6a6bafbde728169b3e39f81a5e27153f266/demo-projects/smart-library-os/redactions.json)、[artifact-index.json](https://github.com/LiMing7355608/workflow-orchestrator/blob/89ebf6a6bafbde728169b3e39f81a5e27153f266/demo-projects/smart-library-os/artifact-index.json)、[detail.json](https://github.com/LiMing7355608/workflow-orchestrator/blob/89ebf6a6bafbde728169b3e39f81a5e27153f266/demo-projects/smart-library-os/runs/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/detail.json)
+
+- S19　[ci.yml](https://github.com/LiMing7355608/workflow-orchestrator/blob/89ebf6a6bafbde728169b3e39f81a5e27153f266/.github/workflows/ci.yml)
+
+- S14　[#84](https://github.com/LiMing7355608/workflow-orchestrator/pull/84)、[#85](https://github.com/LiMing7355608/workflow-orchestrator/pull/85)、[#86](https://github.com/LiMing7355608/workflow-orchestrator/pull/86)、[#87](https://github.com/LiMing7355608/workflow-orchestrator/pull/87)、[#88](https://github.com/LiMing7355608/workflow-orchestrator/pull/88)
+- S17　[测试记录](../复核记录.md)
+- S19　[主线作业](https://github.com/LiMing7355608/workflow-orchestrator/actions/runs/52801268571)
