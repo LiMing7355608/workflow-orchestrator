@@ -1,0 +1,279 @@
+{
+  "schema": "smart-library-os-v2/ui-pilot-review/v1",
+  "generatedAt": "2026-12-30T08:20:00+08:00",
+  "generatedByNode": "ui-pilot",
+  "iterationRunId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+  "worktree": "@project\\.workflow-orchestrator\\worktrees\\run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420\\ui-pilot",
+  "evidenceBoundary": "本文件是 V2 驾驶舱与借还两页的对照样稿与同源预览记录：样稿、设计令牌、组件态、键盘脚本与需集成后实测项。它是开发机预览证据，不是干净机验收、不是正式视觉/性能结论，不替代冻结验收条件与审批。所有“未实测/待集成”项均明确标注，不补造证据。",
+  "baselineBinding": {
+    "signedRun": "run-my70krft-bf30d492",
+    "signedCommit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+    "signedDelivery": "d830be47-71d5-4745-a61a-5ee64ce9dab6",
+    "reviewSession": "266e5fa4-d45a-42ee-b218-94f15258c236",
+    "planSourceSha256": "650e763449c1f097181c00a84826537ea24503a6b4808a2ab316e9a1b12834ef",
+    "planRevisionSha256": "e4afdea87729f3fa0bf2c83694d25d8dce2d3f8fa3499b975c7ab898d336ff47",
+    "bindingEvidence": [
+      "v2/evidence/baseline/source-lock.json",
+      "v2/evidence/baseline/observations.json",
+      "v2/evidence/baseline/frozen-gates.json",
+      "v2/evidence/baseline/open-issues.json"
+    ],
+    "signedScreenshots": [
+      {
+        "page": "dashboard",
+        "path": "visuals/captures/v2/baseline/dashboard.png",
+        "sha256": "33e206399ac86e768dd67e35bbde7747248747884f74a6fc7c517fbe49da7771",
+        "bytes": 176296,
+        "dimensions": "1920x1080",
+        "browser": "Microsoft Edge 159.0.4402.78（Chromium，headless，Chrome 缺装为已登记偏离）",
+        "state": "真实模式驾驶舱稳态（冷启动 500 后点重试恢复；默认筛选 [2026-11-01, 2026-12-01)，借出册次 10038）"
+      },
+      {
+        "page": "circulation",
+        "path": "visuals/captures/v2/baseline/circulation.png",
+        "sha256": "9e53040adbe57afcb51862cbf2b11075360e20b4c06e79dd2a9a2fa430164e20",
+        "bytes": 148789,
+        "dimensions": "1920x1080",
+        "browser": "Microsoft Edge 159.0.4402.78（Chromium，headless）",
+        "state": "馆员任务借出成功态：L300001 · R00001 × K000001 · businessAt 2026-11-30T23:59:59+08:00 · HTTP 201"
+      }
+    ],
+    "baselineDataVersion": {
+      "datasetId": "trial-formal-20261228",
+      "dataLabel": "模拟数据",
+      "cutoffAt": "2026-11-30T23:59:59+08:00",
+      "seed": 20261228,
+      "scale": { "book": 10000, "copy": 50000, "reader": 20000, "loan": 300000 }
+    }
+  },
+  "deliverables": {
+    "applicationEntry": {
+      "entry": "v2/ui/pilot.html",
+      "sha256": "118da350c44a131db9aa5cddebb38837f277a874706c2342513761f32c1ace0d",
+      "bytes": 11667,
+      "requiredSources": [
+        { "path": "v2/ui/workbench.css", "sha256": "9eb043410b6bc452681553c6bcf6b60d0ecad36363be977668cafb12eae7e6c2", "bytes": 35408 },
+        { "path": "v2/ui/workbench.mjs", "sha256": "0240603dfbb17be2dd4c7d5450b85d8fcb1b09b2d9232ef7287121bee68d6756", "bytes": 93789 },
+        { "path": "v2/ui/dashboard.mjs", "sha256": "f0ecaed223ee5bcddd5bdc91ef3e874e07082ca9f644eb77994ec8f6384b2830", "bytes": 60592 },
+        { "path": "v2/ui/circulation.mjs", "sha256": "628b9fc15e1edbf052d19a2653be64b0494a245e095566e3ddcb1ffb5b4938ec", "bytes": 35432 }
+      ],
+      "conceptMocks": [
+        { "path": "visuals/concepts/v2/dashboard.png", "sha256": "a78f1528def8b220f17530cc3b6a5fdf4e70224e656ff0c922d9bfbd52108fd5", "bytes": 184598, "dimensions": "1920x1080" },
+        { "path": "visuals/concepts/v2/circulation.png", "sha256": "45d27a48e9261d1fc151b63b3740c33fdfdf3ccfd7190a7796bc87772581bd9a", "bytes": 197052, "dimensions": "1920x1080" }
+      ],
+      "noBuildRequired": "纯 ES Module + 静态资源，无构建步骤、无外部依赖、无网络资源（系统字体）。",
+      "startupModes": {
+        "A_sameOriginRealMode_perSourceLock": {
+          "description": "按 v2/evidence/baseline/source-lock.json 的 startCommand 启动同源应用（app.main:app，仅回环）；样稿页面置于前端产物目录内一起托管（本节点用仓库外临时暂存目录：签收版 dist + v2/ui/**；正式接线由 integrate-app 的 v2/ui/app.mjs 完成）。",
+          "command": "$env:LIBRARY_DB_PATH='<运行库副本>'; $env:APP_DIST_DIR='<含 index.html、assets/**、v2/ui/** 的产物目录>'; python -m uvicorn app.main:app --host 127.0.0.1 --port 8000",
+          "open": "http://127.0.0.1:8000/v2/ui/pilot.html?page=dashboard（同源 /api/v1 自动探测为真实模式，页头显示“真实 API · /api/v1”）",
+          "verifiedIn": "本轮实测：http://127.0.0.1:18901（端口 18901，fresh formal 种子库副本 runtime-pilot.db；结束后已 Stop-Process 并核对端口关闭）"
+        },
+        "B_standaloneMockPreview": {
+          "description": "零后端样稿预览：任意静态服务器直接打开入口；/api/v1 探测失败时自动进入样稿模式，使用内置“基线模拟库”（createBaselineEngine）。",
+          "command": "python -m http.server 8080 --bind 127.0.0.1（仓库根目录）",
+          "open": "http://127.0.0.1:8080/v2/ui/pilot.html?page=dashboard（页头显示“样稿预览 · 内置基线快照”）",
+          "verifiedIn": "本轮实测：http://127.0.0.1:18099 静态托管仓库根目录，自动回退样稿模式，驾驶舱/热力网格正常渲染"
+        },
+        "urlParameters": "page=dashboard|circulation（默认 dashboard）；api=auto|real|mock（默认 auto：探测同源 /api/v1/health）；fault=delay|empty|500|timeout（仅样稿模式三态注入）"
+      },
+      "observableAcceptanceBehaviors": [
+        "驾驶舱首屏：页头常驻“模拟数据/样稿数据”“数据集截止 cutoffAt”“契约版本”“数据来源模式”四个徽标；分区标题行显示“来源端点 · 口径 · 统计时点 asOf · 服务端筛选回显”。",
+        "Enter 提交筛选、清除筛选恢复默认，提交期间双按钮禁用，状态行（aria-live）回显已提交筛选；各分区显示服务端回显 filters（不混入本地状态）。",
+        "指标卡按口径分组（时点/窗口），每卡带口径标签与类别脚注；可下钻卡有“明细 →”按钮；不适用条目显示 FILTER_NOT_APPLICABLE 与不适用参数，不显示为 0。",
+        "五个数据分区（趋势/馆藏总览/热力图/排行/健康）各有加载、空、失败三态与重试；图表提供键盘等价入口（趋势 SVG 漫游 + 数据表、库存柱状 SVG、热力网格原生按钮、排行/健康原生按钮）。",
+        "下钻打开明细对话框：焦点入对话框、Tab 圈闭、Esc 关闭后焦点返回触发处；对话框内展示 metricId/metricVersion/asOf/HTTP/requestId、服务端 filters 与 drill 回显、图表参考值与 total 的一致性标注（不一致时明确警示，不静默视为一致）。",
+        "借还工作台：按冻结契约 POST /loans（201）、同键同体重放（201 + Idempotent-Replayed）、同键异请求（409 IDEMPOTENCY_KEY_CONFLICT）、受限读者（409 READER_RESTRICTED）、不可借册（409 COPY_NOT_AVAILABLE）、越界业务时间（422 BUSINESS_TIME_OUT_OF_RANGE）、重复归还（409 LOAN_ALREADY_RETURNED）、归还早于借出（422 BUSINESS_TIME_OUT_OF_ORDER）；并发抢借（预期 1 个 201 + 1 个 409）。",
+        "排除范围不变：无读者自助、预约、续借、罚金赔偿、支付、跨馆、登录入口；导航中未改版的四个管理页以禁用占位说明，不提供跳转。"
+      ]
+    }
+  },
+  "designTokens": {
+    "source": "v2/ui/workbench.css（:root 令牌块）",
+    "typeScale": { "xs": "12px 辅助/表头脚注", "sm": "13px 表格/提示/徽标", "base": "14px 正文/表单", "md": "16px 小标题", "lg": "20px 页面标题", "xl": "24px 分区标题", "kpi": "28px 指标数值", "lineHeight": "1.25 标题 / 1.55 正文" },
+    "colors": {
+      "ink900_正文": "#17233b ≈15.0:1", "ink700_次要": "#33445f ≈9.4:1", "ink500_辅助": "#4e5f78 ≈6.0:1",
+      "accent_主操作": "#1d4ed8（白字 6.6:1；hover #173bb0）", "accentSoft": "#e9effc",
+      "ok": "#067647 / 底 #e8f6ef（5.4:1）", "warn": "#7a4b00 / 底 #fdf3df（≈6.0:1）",
+      "danger": "#b42318 / 底 #fdecea（6.0:1）", "info": "#1849a9 / 底 #e8f0fb（≈7.0:1）",
+      "chartPalette": "沿用签收版 Okabe-Ito 色盲安全序列 #0072b2/#e69f00/#009e73/#cc79a7/#56b4e9/#d55e00（版本延续）"
+    },
+    "spacing": "4/8/12/16/20/24/32（--sl-sp-1..7）；分隔以 1px 边线与虚线为主，仅对话框与卡片用轻度阴影（无大面积渐变/模糊/动画装饰）。",
+    "focus": ":focus-visible 全局 2px #1d4ed8 外环（offset 2px）；输入聚焦附加 3px 半透明光圈；跳转链接 skip-link。",
+    "motion": "prefers-reduced-motion 下关闭过渡与骨架动画（VIS-02/无障碍）。",
+    "theme": "默认浅色（P-09 暂定，正式走查按 VIS-01..03 复验）；全部资源本地化，系统字体，不加载网络字体/图标/遥测（VIS-04）。",
+    "contrastNote": "按 4.5:1（正文）/3:1（大字号）设计；正式对比度复扫（axe/全量）按冻结门槛在候选包上另行执行，本样稿不宣称通过。"
+  },
+  "componentStates": [
+    { "component": "按钮 .btn", "states": ["default", "hover", "active", "focus-visible", "disabled", "primary/danger-plain/warn-plain/ghost/link 变体", "sm 尺寸"], "promotionNote": "管理页表格行内操作直接复用 btn--sm/btn--ghost。" },
+    { "component": "输入与下拉 .input/.select", "states": ["default", "hover", "focus", "invalid（内联错误文案 .inline-err）", "disabled"], "promotionNote": "书目/读者筛选与表单同构。" },
+    { "component": "筛选卡 .filter-card", "states": ["编辑中", "提交中（busy 双按钮禁用）", "已应用（状态行 + 生效筛选 chips）", "恢复默认", "非法日期内联错误"], "promotionNote": "六页统一 createFilterForm；管理页仅需替换默认值与维度下拉。" },
+    { "component": "指标卡 .kpi-card", "states": ["ready（数值+口径标签+类别脚注）", "可下钻", "不适用 FILTER_NOT_APPLICABLE", "加载骨架", "失败（重试）"], "promotionNote": "管理页复用 kpiCard 渲染逻辑（dashboard.mjs 内导出结构）。" },
+    { "component": "图表区块 .chart-block", "states": ["ready", "loading 骨架", "empty 空集", "error（稳定错误码+requestId+重试）", "等价数据表展开/收起", "键盘漫游焦点点", "热力单元格 selected"], "promotionNote": "库存分析页四图直接复用。" },
+    { "component": "表格 .sl-table", "states": ["ready（斑马/hover/行内操作）", "loading", "empty", "error+重试", "横向滚动包裹（窄视口不破版）"], "promotionNote": "书目/馆藏册/读者/库存四页表格直接复用 buildTable。" },
+    { "component": "提示 .notice", "states": ["success", "error（错误码+HTTP+requestId+幂等键）", "info", "可关闭", "aria-live 语义（error=assertive）"], "promotionNote": "六页统一 createNotice。" },
+    { "component": "对话框 .sl-dialog", "states": ["open（焦点入标题）", "Tab 圈闭", "Esc 关闭", "焦点返回触发处", "内部加载/空/失败三态"], "promotionNote": "管理页行级详情复用 createDialogManager。" },
+    { "component": "导航 .sl-nav", "states": ["当前页 aria-current=page", "hover", "未改版占位（disabled + title 说明）"], "promotionNote": "ui-management 节点补齐四个管理页后移除占位。" }
+  ],
+  "unifiedStateCopy": {
+    "source": "v2/ui/workbench.mjs STATE_COPY（导出常量，供六页复用）",
+    "loading": "正在加载「〈名称〉」…",
+    "empty": "「〈名称〉」当前筛选条件下无数据（服务端返回空集 / total = 0）。可点击“清除筛选”或调整阅览区、分类、读者类型后重试。",
+    "error": "「〈名称〉」加载失败，本次不显示旧数据。请核对下方稳定错误码与 requestId 后重试。",
+    "retry": "重试",
+    "notApplicable": "服务端判定该条目不适用（FILTER_NOT_APPLICABLE），不适用参数：〈参数〉；按契约不伪造为 0。",
+    "errorCodeExplanations": "explainErrorCode 覆盖 404/409/422 全部稳定错误码（含 BUSINESS_TIME_OUT_OF_ORDER，对应 lending-reliability 黑板 D-01 登记项），与签收版 api.ts explainError 同口径。"
+  },
+  "comparisons": [
+    {
+      "page": "dashboard（运营驾驶舱）",
+      "baseline": { "screenshot": "visuals/captures/v2/baseline/dashboard.png", "sha256": "33e206399ac86e768dd67e35bbde7747248747884f74a6fc7c517fbe49da7771" },
+      "concept": { "screenshot": "visuals/concepts/v2/dashboard.png", "sha256": "a78f1528def8b220f17530cc3b6a5fdf4e70224e656ff0c922d9bfbd52108fd5" },
+      "viewportConsistency": "两张均为 1920×1080、deviceScaleFactor=1、默认浅色主题、fullPage=false 视口截图；样稿为真实浏览器截图（非合成图）。",
+      "dataVersionConsistency": "同一数据版本 trial-formal-20261228（签收基线使用 observations.json 记录的正式库运行实例；样稿用同种子库的全新副本，借出前时点一致），核心数值逐项一致：馆藏册总数 50,000 / 在借册 3,726 / 未结借阅 3,726 / 当前在借逾期 809 / 逾期读者 785 / 借出册次 10,038 / 归还册次 9,825 / 逾期后归还 1,835 / 按期归还 7,990 / 活跃读者 6,969 / 人均 1.4404 / 读者类型 20,000。",
+      "caliberExamplesConsistent": "默认窗口 [2026-11-01, 2026-12-01)、时点口径 asOf=2026-11-30T23:59:59+08:00、左闭右开区间标注、指标英文 key + 中文名双标识，均与签收版一致。",
+      "observedDifferences": [
+        "首屏信息层级：V2 页头增加“当前位置（页名）+ 下一步（去办理借还 →）+ 口径说明（数据集截止 vs 统计时点）”；签收版首屏为筛选+卡片直排。",
+        "KPI 分组：V2 按“时点指标/窗口指标”两组展示，组头带统计时点与窗口说明，卡内口径标签按指标类别区分（时点/窗口/档案/比率 + 类别脚注）——修正签收版 VP-08“统一去重脚注”误标问题。",
+        "图表实现：签收版为 ECharts canvas（下钻依赖指针与快捷 chips）；V2 为 SVG/DOM 渲染，趋势图支持键盘漫游（左右移动数据点/上下切序列/Enter 下钻），每个图都提供“数据表（键盘等价）”展开视图，热力网格为原生 button（Tab 直达 + Enter 下钻 + aria-pressed 高亮）。",
+        "下钻形态：签收版为页内明细面板（URL 状态驱动）；V2 样稿采用对话框（焦点圈闭 + Esc + 焦点返回触发处），并显示 metricVersion/asOf/HTTP/requestId/服务端 filters 与 drill 回显/参考值一致性标注。",
+        "趋势按日桶下钻同时发送 bucket 与 bucketEnd（契约“子区间左闭右开”语义）；签收版按日仅传 bucket（observations.json 已登记 VP-03/I-R2-5 待复验项）。实测明细 total=357 与图表桶值一致（RC-6 一致）。",
+        "诊断信息收起：签收版的试运行边界横幅在 V2 收起为单行 details（可展开），页头徽标常驻模拟标识与数据集截止。",
+        "筛选交互：统一“应用筛选 (Enter)/清除筛选”双按钮 + 状态行回显 + 服务端 filters 回显逐分区展示；快捷对照组合保留（无结果组合 Z02+C01+staff、零馆藏 Z05、Z01 对照）。"
+      ],
+      "decisionPoints": [
+        "下钻用对话框还是页内面板：样稿选对话框（可访问性优先）；若集成评审要求保留 URL 可分享的下钻状态，需在 integrate-app 恢复 URL 同步（样稿保留 ?page= 参数框架，未实现明细深链）。",
+        "趋势按日桶 bucketEnd 的发送：按契约语义成对发送（与签收版行为不同），需同候选包复验明细 total 与图表值一致性（本轮真实接口已一致）。",
+        "KPI 键名以省略号截断（如 on_loan_copy_cou…）：完整键在下钻对话框与 tooltip 中可见；如评审要求完整展示需加宽卡片或换行。",
+        "SVG/DOM 图表替代 ECharts：样稿无构建依赖；若集成阶段要求与签收版一致的图表交互（tooltip/缩放），可回接 ECharts，但键盘等价入口必须保留。"
+      ]
+    },
+    {
+      "page": "circulation（借阅归还）",
+      "baseline": { "screenshot": "visuals/captures/v2/baseline/circulation.png", "sha256": "9e53040adbe57afcb51862cbf2b11075360e20b4c06e79dd2a9a2fa430164e20" },
+      "concept": { "screenshot": "visuals/concepts/v2/circulation.png", "sha256": "45d27a48e9261d1fc151b63b3740c33fdfdf3ccfd7190a7796bc87772581bd9a" },
+      "viewportConsistency": "同上（1920×1080、DPR=1、浅色、真实浏览器截图）。",
+      "taskConsistency": "同一馆员任务：读者 R00001 · 馆藏册 K000001（条码 3100000000001）· businessAt 2026-11-30T23:59:59+08:00 · HTTP 201 · loanId L300001 · dueDate 2026-12-14；成功后册件切到下一可借 K000003、在借表首行 L300001，与签收版截图任务一一对应。",
+      "observedDifferences": [
+        "当前任务结构：借出表单按 1 选择读者 → 2 选择馆藏册 → 3 业务时间 → 4 幂等键 四步编号；读者提示改为服务端精确查询（GET /loans?readerId=…&loanStatus=active 的 total），修正签收版“仅取最新 200 条前端计数”的展示口径缺陷（observations.json uiObservationEarlierAttempt：曾出现“在借数量由 0 变为 0”）。",
+        "馆藏册下拉默认仅列可借册，并保留“仅显示可借册”勾选（取消后可看待借/遗失册用于冲突对照）；选中册显示状态徽标与阅览区/状态更新时间。",
+        "反馈统一到页首提示区（success/error/info + 稳定错误码 tag + HTTP/requestId/幂等键/耗时），错误附 explainErrorCode 中文解释；成功提示含“由 X 变为 Y（服务端精确查询）”。",
+        "幂等键在每次已发出的提交（无论成败）后轮换，避免同一表单后续修改再次提交时与上一次被拒请求发生 IDEMPOTENCY_KEY_CONFLICT（本轮真实接口行为验证：C8 场景在签收版行为下曾误报 409）。",
+        "归还面板增加“当前逾期（相对 2026-11-30）”列与“越界归还时间（测 422）”快捷项；重复归还对照保留（近期已归还表 + 再次归还按钮）。",
+        "表格三态完备：未结借阅/近期已归还/在借总览均有加载、空、失败（错误码+requestId+重试）与横向滚动包裹。"
+      ],
+      "decisionPoints": [
+        "幂等键失败后轮换：可用性优先；若评审认为应保留原键以便同键重试，需回退该行为并保留轮换开关。",
+        "读者在借计数改为服务端精确查询（每次读者切换 +1 请求）：性能影响在正式性能门槛下复验（PERF-01..04）。",
+        "归还/借出的快捷对照按钮（越界时间、并发抢借等）属试运行验证工具：是否在正式版保留由用户决定；本轮保留以满足冻结契约行为验证（BIZ/API 门槛复演需要）。"
+      ]
+    }
+  ],
+  "keyboardScript": {
+    "method": "Playwright-core 1.49.1 驱动 Microsoft Edge 159.0.4402.78（Chromium）headless，1920×1080 viewport/screen、deviceScaleFactor=1、colorScheme=light、locale zh-CN；对同源真实模式页面执行键盘序列并读取焦点与 DOM 状态。脚本与原始结果存于仓库外临时目录（@home\\AppData\\Local\\Temp\\opencode\\v2-ui-pilot\\pilot-check.mjs 与 pilot-browser-results.json），本轮已内联抄录关键结果。",
+    "steps": [
+      { "id": "kb-filter-enter", "keys": "Tab 至“开始日期”输入框 → Enter（表单提交）", "expected": "筛选提交，状态行 aria-live 回显", "observed": "“筛选已应用；各分区标题下方显示服务端回显 filters。 区间 [2026-11-01, 2026-12-01）…”，全部六分区重载", "result": "pass" },
+      { "id": "kb-filter-clear", "keys": "焦点移至“清除筛选”按钮 → Enter", "expected": "恢复默认筛选并重载", "observed": "状态行“已恢复默认筛选，正在刷新…”→ 最终文案“已恢复默认筛选（区间 [2026-11-01, 2026-12-01），全部维度）。”", "result": "pass" },
+      { "id": "kb-kpi-drill", "keys": "焦点至“借出册次”卡的“明细 →”按钮 → Enter", "expected": "明细对话框打开且焦点在对话框内", "observed": "focusInDialog=true；对话框 meta：metricId loan_out_count · metricVersion 1.0.0-trial · asOf 2026-11-30T23:59:59+08:00 · total=10,038 · HTTP 200 · requestId 在案", "result": "pass" },
+      { "id": "kb-kpi-drill-close", "keys": "Esc", "expected": "对话框关闭，焦点返回触发按钮", "observed": "document.activeElement = kpi-drill-loan_out_count（触发按钮本身）", "result": "pass" },
+      { "id": "kb-trend-roving", "keys": "趋势图 [role=img] 聚焦 → ArrowRight → ArrowDown", "expected": "焦点数据点移动并经 aria-live 播报", "observed": "afterRight=“2026-11-02 · 借出册次 357 册次”，afterDown=“2026-11-02 · 归还册次 315 册次”", "result": "pass" },
+      { "id": "kb-trend-drill", "keys": "Enter（当前序列当前点）→ 读对话框 → Esc", "expected": "桶明细打开（bucket+bucketEnd）且焦点返回图表", "observed": "标题“借出趋势桶 2026-11-02（日）”；服务端 drill 回显 bucket=2026-11-02 · bucketEnd=2026-11-03；参考值 357 与 total 一致；Esc 后 activeElement role=img", "result": "pass" },
+      { "id": "kb-heatmap-drill", "keys": "Tab 至非零热力单元格 → Enter → Esc", "expected": "单元格下钻（zoneId+weekday）并保持高亮，Esc 后焦点回单元格", "observed": "cell=“一层综合阅览区 · 周一：借出 649 册次”；filters 回显 zoneId=Z01；drill 回显 weekday=1；total 649 与参考值一致；Esc 后 activeElement class=heat-cell（aria-pressed=true）", "result": "pass" },
+      { "id": "kb-data-table", "keys": "点击“数据表（键盘等价）”切换按钮（鼠标可点、键盘可 Tab+Enter）", "expected": "图表数据以表格呈现且每行带下钻按钮", "observed": "趋势数据表 30 行、60 个下钻按钮（借出/归还各一）", "result": "pass" },
+      { "id": "kb-circulation-submit", "keys": "Tab 至“确认借出”提交按钮 → Enter（默认已选 R00001/K000001/截止时刻）", "expected": "按冻结契约借出成功", "observed": "成功提示含 L300001、由 0 变为 1（服务端精确查询）、HTTP 201、幂等键/loanAt/dueDate/耗时", "result": "pass" }
+    ],
+    "focusReturnSummary": "三处对话框（KPI 明细 / 趋势桶明细 / 热力单元格明细）Esc 关闭后焦点均返回触发处；热力网格 setSelected 采用原位 aria-pressed 更新（不重建 DOM），保证触发元素仍在文档中。"
+  },
+  "previewChecks": {
+    "environment": {
+      "server": "app.main:app（同源，127.0.0.1:18901，仅回环）",
+      "dist": "签收版 frontend/dist（VITE_API_MODE=real 构建）+ v2/ui/**（仓库外临时暂存目录）",
+      "database": "formal-seed-20261228.db 的全新副本（每轮核验前重置），journal_mode 由 app 连接时切 WAL",
+      "browser": "Microsoft Edge 159.0.4402.78（Chromium）headless；Chrome 未安装（GAP-01 延续）",
+      "coldStartNote": "新复制种子库首查存在 database is locked/超预算的签收基线现象（本轮至少一次复现：/meta/dataset 首查失败，页头按预算重试后恢复并显示徽标）；分区级错误态与重试按钮已按三态设计处理。"
+    },
+    "results": [
+      { "id": "A1-header-badges", "requirement": "模拟标识常驻、数据集截止、契约版本、来源模式标签", "result": "pass", "detail": "模拟数据 | 数据集截止 2026-11-30T23:59:59+08:00 | 契约 0.1.0-trial (DRAFT) | 真实 API · /api/v1" },
+      { "id": "A2-cutoff-vs-asof", "requirement": "数据集截止与统计时点分别标注", "result": "pass", "detail": "页头注释与各分区 caliber 行同时显示" },
+      { "id": "A3-nav-current", "requirement": "当前页 aria-current=page", "result": "pass" },
+      { "id": "A4-kpi-values", "requirement": "12 项指标与签收基线一致", "result": "pass", "detail": "50000/3726/3726/809/785/10038/9825/1835/7990/6969/1.4404/20000 全部一致" },
+      { "id": "A5-kpi-caliber-tags", "requirement": "口径标签 + 不适用条目处理", "result": "pass", "detail": "caliber tags=12；默认筛选下无 N/A 卡（在带 readerType 筛选时由真实服务端返回并展示）" },
+      { "id": "A6-section-caliber-line", "requirement": "分区行显示来源/口径/asOf/筛选回显/合计", "result": "pass" },
+      { "id": "A7-heatmap-cells", "requirement": "热力网格渲染非零单元格", "result": "pass", "detail": "28 个非零格（4 馆藏区 × 7 天；Z05 无馆藏）" },
+      { "id": "A8-conservation", "requirement": "库存守恒常驻展示", "result": "pass", "detail": "守恒校验 通过：50000=50000；3726=3726" },
+      { "id": "B1..B2-filter-kb", "requirement": "键盘提交/清除筛选", "result": "pass", "detail": "见 keyboardScript" },
+      { "id": "B3..B4-kpi-drill-kb", "requirement": "键盘下钻 + 对话框焦点返回", "result": "pass" },
+      { "id": "B5..B7-trend-kb", "requirement": "趋势键盘漫游 + 桶明细（bucket+bucketEnd）+ 焦点返回", "result": "pass", "detail": "明细 total=357 与图表值一致（RC-6）；bucketEnd 已发送并被服务端应用" },
+      { "id": "B8..B9-heatmap-kb", "requirement": "热力格键盘下钻（zoneId+weekday）+ 焦点返回", "result": "pass", "detail": "filters 回显 zoneId=Z01、drill 回显 weekday=1；total 649 一致" },
+      { "id": "B10-chart-table", "requirement": "图表键盘等价数据表", "result": "pass", "detail": "30 行 × 2 下钻按钮" },
+      { "id": "B11-empty-combo", "requirement": "无结果组合（Z02+C01+staff）空态", "result": "pass", "detail": "库存空态 + 排行空态 + 趋势全零图 + loan_out KPI=0（服务端返回空集/0，不伪造数据）" },
+      { "id": "B12-restore-default", "requirement": "清除筛选恢复默认", "result": "pass" },
+      { "id": "C1..C2-circ-context", "requirement": "借还首屏默认任务与读者提示", "result": "pass", "detail": "reader=R00001, copy=K000001, businessAt=2026-11-30T23:59:59+08:00；提示“读者当前在借：0 / 10（按服务端查询 readerId=R00001 的 total）；正常”" },
+      { "id": "C3..C5-checkout-success", "requirement": "冻结契约借出成功（与签收基线同一任务）", "result": "pass", "detail": "HTTP 201 · L300001 · 由 0 变为 1 · dueDate 2026-12-14；截图已采集" },
+      { "id": "C6-restricted", "requirement": "受限读者 409", "result": "pass", "detail": "R00022（真实库受限读者）→ 409 READER_RESTRICTED，数据未变更" },
+      { "id": "C7-copy-not-available", "requirement": "不可借册 409", "result": "pass", "detail": "取消“仅显示可借”后在借册 → 409 COPY_NOT_AVAILABLE" },
+      { "id": "C8-beyond-cutoff", "requirement": "越界业务时间 422", "result": "pass", "detail": "2026-12-01T00:00:00+08:00 → 422 BUSINESS_TIME_OUT_OF_RANGE" },
+      { "id": "C9-idempotent-replay", "requirement": "同键同体重放", "result": "pass", "detail": "201 + Idempotent-Replayed: true，返回首次借阅单 L300001" },
+      { "id": "C10-key-conflict", "requirement": "同键异请求 409", "result": "pass", "detail": "409 IDEMPOTENCY_KEY_CONFLICT" },
+      { "id": "C11..C12-return", "requirement": "归还成功 + 重复归还 409", "result": "pass", "detail": "200 归还；再次归还 409 LOAN_ALREADY_RETURNED" },
+      { "id": "C13-return-out-of-order", "requirement": "归还早于借出 422", "result": "pass", "detail": "422 BUSINESS_TIME_OUT_OF_ORDER（对应黑板 D-01 待补契约错误码）" },
+      { "id": "D1..D2-narrow-1280", "requirement": "1280×720 窄视口不破版", "result": "pass", "detail": "两页 maxScrollX=0；表格经 .table-wrap 横向滚动，长中文（如“逾期后归还册次（历史逾期归还）”）正常换行/截断省略" },
+      { "id": "E1..E2-mock-mode", "requirement": "零后端样稿模式（内置基线模拟库）", "result": "pass", "detail": "自动回退样稿模式；页头“样稿数据（内置基线快照）”；聚合值与基线一致（loan_out=10038）" },
+      { "id": "E3..E5-mock-contract", "requirement": "样稿模式契约行为（受限 409/借出 201+样稿回执标识/重放）", "result": "pass", "detail": "样稿回执带“样稿回执 · 未写入真实服务”标签" },
+      { "id": "E6..E10-three-states", "requirement": "加载/空/失败三态（延迟、空集、500、超时注入）", "result": "pass", "detail": "delay→骨架加载态；empty→空态文案；500→错误态含 INTERNAL_ERROR+requestId+重试；timeout→REQUEST_TIMEOUT（HTTP 0，明确“非 5xx”）" }
+    ],
+    "summary": { "pass": 46, "fail": 0, "partial": 0, "durationSeconds": 30, "rawResults": "仓库外临时目录 @home\\AppData\\Local\\Temp\\opencode\\v2-ui-pilot\\pilot-browser-results.json（pilot-check.mjs 为脚本；该目录可能被系统清理，故关键结果已内联）" }
+  },
+  "mockLibrary": {
+    "name": "内置基线模拟库（workbench.mjs createBaselineEngine）",
+    "provenance": {
+      "recordedFromBaseline": "聚合值取自签收基线实测（v2/evidence/baseline/observations.json 借出 L300001 前的时点）：copy_total 50000、五态 43713/3726/528/433/1600、open_loan 3726、逾期 809/785、窗口指标 10038/9825/1835/7990/6969/1.4404、reader_type 20000、Z03=14774 与 Z05=0；阅览区/分类名称取自正式生成器（experiments/data/generate_trial.py ZONES/CATEGORIES）。",
+      "synthetic": "日/周/分类分布、阅览区×星期热力格、分类排行、明细行与样稿读者/册件/借阅样本（R00001..R00008、K000001..K000008）为确定性合成示例；真实数值以同源 /api/v1 为准。"
+    },
+    "contractFidelity": "响应结构、参数白名单、FILTER_NOT_APPLICABLE（复合端点逐条目、单指标端点整体 422）、幂等三行为（重放/同键异体 409/处理中）、BUSINESS_TIME 越界 422、重复归还 409、OUT_OF_ORDER 422、库存守恒结构，均按 contracts/trial/openapi.yaml 与 metrics.yaml 实现；故障注入 __delay/__empty/__status/__timeout 与签收版 mock 约定一致。",
+    "limits": [
+      "明细行为合成示例，数值一致性（RC-6）只在真实模式验证；",
+      "样稿写入仅存内存（页头与提示均带“样稿回执 · 未写入真实服务”标识）；",
+      "样稿筛选缩放为合成口径（除“分类-阅览区归属不一致→空”这一真实生成器语义外），不作为数值结论。"
+    ]
+  },
+  "integrationRetests": [
+    { "id": "IR-01", "item": "v2/ui 接入同源应用（integrate-app：v2/ui/app.mjs + runtime/entrypoints.json），使样稿随包直接托管并保留真实模式探测；本节点以临时暂存目录完成等价验证。", "owner": "integrate-app" },
+    { "id": "IR-02", "item": "Chrome 缺装：Chrome 当前稳定版 1920×1080 双页截图与键盘复演（GAP-01 延续；本机仅 Edge 159.0.4402.78）。", "owner": "integrate-app/独立验收" },
+    { "id": "IR-03", "item": "真实有头最大化窗口与 100% 缩放（本节点 headless 精确视口等效，outer 尺寸非真实最大化；GAP-02 延续）。", "owner": "独立验收" },
+    { "id": "IR-04", "item": "其余三视口矩阵（1280×720 已做布局冒烟；1366×768、2560×1440 未测）与全量 axe 对比度复扫（含 VP-07 复验）。", "owner": "ui-management/集成" },
+    { "id": "IR-05", "item": "趋势按日桶 bucketEnd 行为与签收版差异的同包复验（明细 total 与图表值逐桶一致），连同 VP-03/I-R2-5 下钻口径一并裁决。", "owner": "integrate-app/data-statistics" },
+    { "id": "IR-06", "item": "幂等键“失败后轮换”与“同键重试”策略的评审决定（样稿默认轮换）；如保留原键需回归 IDEMPOTENCY_KEY_CONFLICT 链式场景。", "owner": "lending-reliability/评审" },
+    { "id": "IR-07", "item": "读者在借计数的每次服务端查询在正式性能门槛（PERF-01..04，参考机 p95）下的影响复验。", "owner": "integrate-app/性能" },
+    { "id": "IR-08", "item": "BUSINESS_TIME_OUT_OF_ORDER 错误码补入 openapi.yaml x-error-codes（lending-reliability 黑板 D-01），随后 UI 文案无需改动。", "owner": "lending-reliability" },
+    { "id": "IR-09", "item": "管理页（书目/馆藏册/读者/库存）按本样稿组件态与统一文案推广，并补齐导航占位。", "owner": "ui-management" },
+    { "id": "IR-10", "item": "驾驶舱/借还页在全量馆员任务复演（含库存守恒与三态矩阵）中的逐屏记录（版本绑定候选包/数据版本/证据路径）。", "owner": "review-candidate/独立验收" }
+  ],
+  "frozenConstraintsRespected": {
+    "scopeExclusions": "无读者自助、预约、续借、罚金赔偿、支付、跨馆、登录、分馆/调拨、阅读时长/满意度等入口（页脚与样稿说明中明确）。",
+    "singleOperator": "仅馆员单操作员语义，无登录/身份入口；保留仅回环预览。",
+    "conservation": "库存守恒台账展示（balanced 校验条）保留。",
+    "serverSideStats": "页面数值只来自 API 响应；无前端指标推导、无分桶求和、无机器时间推断业务状态（业务时间均为显式输入）。",
+    "noSilentDrop": "不适用条目显示 FILTER_NOT_APPLICABLE 与参数名；明细/分区严格回显服务端 filters/drill。",
+    "oldDataMasking": "三态不保留旧数据冒充（加载/失败时由状态块替换内容）。",
+    "frozenGatesUntouched": "未改动任何冻结验收门槛；未声明正式视觉/性能/离线通过。",
+    "openIssuesCarried": "I-R2-1、I-R1-1、I-R2-3、I-R2-4、I-R2-5、I-R2-6、I-R3-1、I-R3-2、I-R3-4、I-R4-2、I-R6-2、I-R6-6、I-R5-5、R6-1、R6-5（不纳入续借）原登记与解除条件不变。"
+  },
+  "gaps": [
+    { "id": "GAP-P1", "missing": "Chrome 当前稳定版复演与截图（本机未安装 Chrome）", "impact": "IR-02" },
+    { "id": "GAP-P2", "missing": "真实有头最大化窗口（headless 精确视口等效）", "impact": "IR-03" },
+    { "id": "GAP-P3", "missing": "1366×768 / 2560×1440 视口与全量对比度扫描", "impact": "IR-04" },
+    { "id": "GAP-P4", "missing": "正式性能样本（参考机 p95、冷热缓存、SQL/绘制追踪）", "impact": "IR-07" },
+    { "id": "GAP-P5", "missing": "候选包（V2）尚不存在；本节点全部真实模式证据基于签收版后端 + fresh formal 种子库副本，非候选包", "impact": "IR-01/IR-10" },
+    { "id": "GAP-P6", "missing": "断网干净机与回退演练", "impact": "OFF-01..06（offline-candidate 节点）" }
+  ],
+  "cleanupAndBoundary": {
+    "repoChangesIntended": [
+      "v2/ui/pilot.html", "v2/ui/workbench.css", "v2/ui/workbench.mjs", "v2/ui/dashboard.mjs", "v2/ui/circulation.mjs",
+      "v2/evidence/ui/pilot-review.json", "visuals/concepts/v2/dashboard.png", "visuals/concepts/v2/circulation.png"
+    ],
+    "tempArtifacts": "仓库外 @home\\AppData\\Local\\Temp\\opencode\\v2-ui-pilot\\（stage 暂存目录、runtime-pilot.db、shots 原始截图、pilot-check.mjs、pilot-browser-results.json、调试脚本）；不属于交付路径，可能被清理。",
+    "serverProcess": "本轮启动的 uvicorn（127.0.0.1:18901）与静态服务器（18099）均已 Stop-Process 并核对端口关闭；未把“后台运行中”当作交付。",
+    "noBackendChanges": "未修改 backend/app/contracts 任何文件；后端冷启动 database is locked 现象为签收基线已登记问题（lending-reliability/data-statistics 黑板记录），前端样稿以预算内重试与错误态呈现，不在本节点修复后端。"
+  }
+}

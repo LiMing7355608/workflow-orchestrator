@@ -1,0 +1,436 @@
+{
+  "revision": "d830be47-71d5-4745-a61a-5ee64ce9dab6",
+  "commit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+  "filename": "smart-library-os-r1-7f11906b604b.zip",
+  "artifact": {
+    "id": "r1-7f11906b604b",
+    "filename": "smart-library-os-r1-7f11906b604b.zip"
+  },
+  "launcher": {
+    "title": "Smart Library OS — 离线智慧图书馆可视化分析平台立项 · 试运行",
+    "version": "r1-7f11906b604b",
+    "mode": "unsupported",
+    "entry": "",
+    "app": "",
+    "launch": "START-WINDOWS.cmd",
+    "macLaunch": "START-MAC.command",
+    "docs": "workflow-launch/README.md"
+  },
+  "files": [
+    {
+      "path": "app/evidence.py",
+      "bytes": 42977
+    },
+    {
+      "path": "app/main.py",
+      "bytes": 5247
+    },
+    {
+      "path": "app/README.md",
+      "bytes": 5754
+    },
+    {
+      "path": "app/walkthrough.mjs",
+      "bytes": 23889
+    },
+    {
+      "path": "backend/devserver.py",
+      "bytes": 2241
+    },
+    {
+      "path": "backend/library.py",
+      "bytes": 102512
+    },
+    {
+      "path": "backend/main.py",
+      "bytes": 27754
+    },
+    {
+      "path": "backend/performance-report.md",
+      "bytes": 7743
+    },
+    {
+      "path": "backend/perf_trial.json",
+      "bytes": 66718
+    },
+    {
+      "path": "backend/perf_trial.py",
+      "bytes": 22706
+    },
+    {
+      "path": "backend/requirements.txt",
+      "bytes": 80
+    },
+    {
+      "path": "backend/seed_trial.py",
+      "bytes": 14674
+    },
+    {
+      "path": "backend/trial_evidence.py",
+      "bytes": 65805
+    },
+    {
+      "path": "backend/trial_schema.sql",
+      "bytes": 9929
+    },
+    {
+      "path": "backend/__init__.py",
+      "bytes": 65
+    },
+    {
+      "path": "contracts/trial/check_contracts.py",
+      "bytes": 37449
+    },
+    {
+      "path": "contracts/trial/metrics.yaml",
+      "bytes": 37878
+    },
+    {
+      "path": "contracts/trial/openapi.yaml",
+      "bytes": 62442
+    },
+    {
+      "path": "deployment/trial/backup_restore.py",
+      "bytes": 25957
+    },
+    {
+      "path": "deployment/trial/evidence/browser/browser-probe.json",
+      "bytes": 41857
+    },
+    {
+      "path": "deployment/trial/evidence/browser/offline-dashboard-1920x1080.png",
+      "bytes": 166932
+    },
+    {
+      "path": "deployment/trial/evidence/browser/static-scan-package.json",
+      "bytes": 41339
+    },
+    {
+      "path": "deployment/trial/evidence/browser/static-scan-repo.json",
+      "bytes": 44102
+    },
+    {
+      "path": "deployment/trial/evidence/rollback-drill/candidate-console.log",
+      "bytes": 2162
+    },
+    {
+      "path": "deployment/trial/evidence/rollback-drill/candidate-last-start.json",
+      "bytes": 4098
+    },
+    {
+      "path": "deployment/trial/evidence/rollback-drill/candidate-launch.log",
+      "bytes": 1038
+    },
+    {
+      "path": "deployment/trial/evidence/rollback-drill/candidate-startup-failure.log",
+      "bytes": 2749
+    },
+    {
+      "path": "deployment/trial/evidence/rollback-drill/failed-db-summary.json",
+      "bytes": 1866
+    },
+    {
+      "path": "deployment/trial/evidence/rollback-drill/library-pre-release.db.manifest.json",
+      "bytes": 4684
+    },
+    {
+      "path": "deployment/trial/evidence/rollback-drill/rollback-restore-report.json",
+      "bytes": 3708
+    },
+    {
+      "path": "deployment/trial/evidence/rollback-drill/rollback-verification.json",
+      "bytes": 22240
+    },
+    {
+      "path": "deployment/trial/launch.py",
+      "bytes": 26498
+    },
+    {
+      "path": "deployment/trial/offline_drill.py",
+      "bytes": 131971
+    },
+    {
+      "path": "deployment/trial/probe_browser.mjs",
+      "bytes": 11650
+    },
+    {
+      "path": "deployment/trial/runbook.md",
+      "bytes": 22995
+    },
+    {
+      "path": "deployment/trial/scan_offline.py",
+      "bytes": 11417
+    },
+    {
+      "path": "deployment/trial/stage_package.py",
+      "bytes": 6965
+    },
+    {
+      "path": "deployment/trial/start.bat",
+      "bytes": 2403
+    },
+    {
+      "path": "deployment/trial/stop.bat",
+      "bytes": 1960
+    },
+    {
+      "path": "docs/trial/run-protocol.md",
+      "bytes": 19647
+    },
+    {
+      "path": "docs/trial/scope-and-decisions.md",
+      "bytes": 32605
+    },
+    {
+      "path": "docs/trial/traceability.csv",
+      "bytes": 35711
+    },
+    {
+      "path": "experiments/data/check_invariants.py",
+      "bytes": 76938
+    },
+    {
+      "path": "experiments/data/common.py",
+      "bytes": 14575
+    },
+    {
+      "path": "experiments/data/compare_candidates.py",
+      "bytes": 83917
+    },
+    {
+      "path": "experiments/data/generate_trial.py",
+      "bytes": 55105
+    },
+    {
+      "path": "experiments/data/README.md",
+      "bytes": 4880
+    },
+    {
+      "path": "experiments/data/run_experiments.py",
+      "bytes": 86402
+    },
+    {
+      "path": "experiments/data/__init__.py",
+      "bytes": 499
+    },
+    {
+      "path": "frontend/.gitignore",
+      "bytes": 31
+    },
+    {
+      "path": "frontend/index.html",
+      "bytes": 652
+    },
+    {
+      "path": "frontend/interaction-trial.md",
+      "bytes": 47168
+    },
+    {
+      "path": "frontend/mock/generate.mjs",
+      "bytes": 63697
+    },
+    {
+      "path": "frontend/mock/selftest.mjs",
+      "bytes": 20036
+    },
+    {
+      "path": "frontend/mock/server.mjs",
+      "bytes": 3642
+    },
+    {
+      "path": "frontend/package-lock.json",
+      "bytes": 76301
+    },
+    {
+      "path": "frontend/package.json",
+      "bytes": 1042
+    },
+    {
+      "path": "frontend/README.md",
+      "bytes": 3243
+    },
+    {
+      "path": "frontend/reports/trial/browser-requests.json",
+      "bytes": 52568
+    },
+    {
+      "path": "frontend/reports/trial/cli-and-offline-cache.json",
+      "bytes": 1354
+    },
+    {
+      "path": "frontend/reports/trial/exclusion-scan.json",
+      "bytes": 420
+    },
+    {
+      "path": "frontend/reports/trial/screenshots/00-dashboard-default-1920.png",
+      "bytes": 340841
+    },
+    {
+      "path": "frontend/reports/trial/screenshots/01-filter-zone-reader-linked.png",
+      "bytes": 333931
+    },
+    {
+      "path": "frontend/reports/trial/screenshots/02-url-restore-new-tab.png",
+      "bytes": 421388
+    },
+    {
+      "path": "frontend/reports/trial/screenshots/03-trend-drill-detail.png",
+      "bytes": 424826
+    },
+    {
+      "path": "frontend/reports/trial/screenshots/circulation-conflicts.png",
+      "bytes": 173293
+    },
+    {
+      "path": "frontend/reports/trial/screenshots/copies-register-transition-conflicts.png",
+      "bytes": 144007
+    },
+    {
+      "path": "frontend/reports/trial/screenshots/I-6-empty-state.png",
+      "bytes": 383307
+    },
+    {
+      "path": "frontend/reports/trial/screenshots/I-7-http-500-error.png",
+      "bytes": 305013
+    },
+    {
+      "path": "frontend/reports/trial/screenshots/loading-delay-state.png",
+      "bytes": 275620
+    },
+    {
+      "path": "frontend/reports/trial/screenshots/production-preview-dashboard.png",
+      "bytes": 340907
+    },
+    {
+      "path": "frontend/reports/trial/screenshots/reader-restriction-409.png",
+      "bytes": 120814
+    },
+    {
+      "path": "frontend/reports/trial/screenshots/real-api-config-switch.png",
+      "bytes": 339367
+    },
+    {
+      "path": "frontend/reports/trial/screenshots/rework-backend-mismatch-warning.png",
+      "bytes": 442659
+    },
+    {
+      "path": "frontend/reports/trial/screenshots/rework-filter-not-applicable-notice.png",
+      "bytes": 389051
+    },
+    {
+      "path": "frontend/reports/trial/screenshots/timeout-error-state.png",
+      "bytes": 329192
+    },
+    {
+      "path": "frontend/reports/trial/visual/axe-contrast-dev.json",
+      "bytes": 648
+    },
+    {
+      "path": "frontend/reports/trial/visual/dashboard-1280x720.png",
+      "bytes": 117528
+    },
+    {
+      "path": "frontend/reports/trial/visual/dashboard-1366x768.png",
+      "bytes": 122815
+    },
+    {
+      "path": "frontend/reports/trial/visual/dashboard-1920x1080.png",
+      "bytes": 175234
+    },
+    {
+      "path": "frontend/reports/trial/visual/dashboard-2560x1440.png",
+      "bytes": 241314
+    },
+    {
+      "path": "frontend/reports/trial/visual/dist-url-scan.json",
+      "bytes": 19780
+    },
+    {
+      "path": "frontend/reports/trial/visual/viewport-precheck.json",
+      "bytes": 561
+    },
+    {
+      "path": "frontend/reports/trial/walkthrough-results.json",
+      "bytes": 20924
+    },
+    {
+      "path": "frontend/scripts/generate-contract-meta.mjs",
+      "bytes": 3185
+    },
+    {
+      "path": "frontend/scripts/walkthrough.mjs",
+      "bytes": 49960
+    },
+    {
+      "path": "frontend/src/api.ts",
+      "bytes": 22730
+    },
+    {
+      "path": "frontend/src/App.vue",
+      "bytes": 9280
+    },
+    {
+      "path": "frontend/src/components/BooksView.vue",
+      "bytes": 6769
+    },
+    {
+      "path": "frontend/src/components/ChartBlock.vue",
+      "bytes": 5823
+    },
+    {
+      "path": "frontend/src/components/CirculationView.vue",
+      "bytes": 16675
+    },
+    {
+      "path": "frontend/src/components/CopiesView.vue",
+      "bytes": 12066
+    },
+    {
+      "path": "frontend/src/components/DashboardView.vue",
+      "bytes": 38157
+    },
+    {
+      "path": "frontend/src/components/DetailPanel.vue",
+      "bytes": 15174
+    },
+    {
+      "path": "frontend/src/components/InventoryView.vue",
+      "bytes": 5841
+    },
+    {
+      "path": "frontend/src/components/ReadersView.vue",
+      "bytes": 11470
+    },
+    {
+      "path": "frontend/src/components/ResultNotice.vue",
+      "bytes": 1895
+    },
+    {
+      "path": "frontend/src/dashboard.ts",
+      "bytes": 34423
+    },
+    {
+      "path": "frontend/src/generated/openapi-meta.ts",
+      "bytes": 14635
+    },
+    {
+      "path": "frontend/src/generated/openapi-types.ts",
+      "bytes": 73804
+    }
+  ],
+  "fileCount": 131,
+  "application": {
+    "rule": "source-entry-v1",
+    "commit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+    "revision": "d830be47-71d5-4745-a61a-5ee64ce9dab6",
+    "entry": "frontend/index.html",
+    "entrySha256": "470643b8a83f409ebf90bfbd46980cb504a601598044d067d212ea64ec7ecf46",
+    "behavior": "not-executed"
+  },
+  "archive": {
+    "algorithm": "sha256",
+    "digest": "3b3361b53e3684d8e814ef01ebd806aa973e19da2ce8dabb975897de6844cb0b",
+    "bytes": 6913539,
+    "commit": "9e4436c7449a070970e912cc75a1566fa5f29751"
+  }
+}

@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "status": "failed",
+  "startedAt": "2026-12-29T15:25:46.949+08:00",
+  "pid": 34972,
+  "appRoot": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\release-v2-candidate",
+  "dbPath": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\release-v2-candidate\\data\\library.db",
+  "host": "127.0.0.1",
+  "port": 8000,
+  "python": "3.13.9",
+  "executable": "python",
+  "command": "python.exe deployment/trial/launch.py --app-root @workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\release-v2-candidate --db @workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\release-v2-candidate\\data\\library.db --host 127.0.0.1 --port 8000",
+  "logFile": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\release-v2-candidate\\logs\\launch.log",
+  "finishedAt": "2026-12-29T15:25:47.506+08:00",
+  "errorCode": "STATIC_ARTIFACT_MISSING",
+  "errorMessage": "缺少前端构建产物 @workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\release-v2-candidate\\frontend\\dist\\index.html；请先按 runbook 以 VITE_API_MODE=real VITE_API_BASE=/api/v1 构建 frontend/dist",
+  "checks": {
+    "python": {
+      "version": "3.13.9",
+      "implementation": "cpython",
+      "executable": "python",
+      "platform": "win32",
+      "sqlite": "3.51.0"
+    },
+    "dependencies": {
+      "requirementsFile": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\release-v2-candidate\\backend\\requirements.txt",
+      "requirementsSha256": "73dcc96904b10a483083e115295c096bb92d3044907565b4edf12292c2664d49",
+      "pins": [
+        {
+          "name": "fastapi",
+          "expected": "0.166.0",
+          "installed": "0.166.0",
+          "ok": true
+        },
+        {
+          "name": "httpx",
+          "expected": "0.28.1",
+          "installed": "0.28.1",
+          "ok": true
+        },
+        {
+          "name": "pyyaml",
+          "expected": "6.0.3",
+          "installed": "6.0.3",
+          "ok": true
+        },
+        {
+          "name": "pytest",
+          "expected": "8.4.2",
+          "installed": "8.4.2",
+          "ok": true
+        },
+        {
+          "name": "uvicorn",
+          "expected": "0.56.0",
+          "installed": "0.56.0",
+          "ok": true
+        }
+      ],
+      "imports": [
+        {
+          "module": "fastapi",
+          "ok": true,
+          "version": "0.166.0"
+        },
+        {
+          "module": "uvicorn",
+          "ok": true,
+          "version": "0.56.0"
+        },
+        {
+          "module": "pydantic",
+          "ok": true,
+          "version": "2.12.4"
+        },
+        {
+          "module": "yaml",
+          "ok": true,
+          "version": "6.0.3"
+        }
+      ]
+    },
+    "static": {
+      "distDir": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\release-v2-candidate\\frontend\\dist",
+      "indexHtml": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\release-v2-candidate\\frontend\\dist\\index.html",
+      "indexExists": false,
+      "assets": [],
+      "referencedAssets": [],
+      "realApiModeMarker": false,
+      "apiBaseMarker": false
+    }
+  }
+}

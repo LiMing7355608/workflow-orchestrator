@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "kind": "trial-restore-drill-result",
+  "restoredAt": "2026-12-29T15:25:50.526+08:00",
+  "tool": "deployment/trial/backup_restore.py",
+  "status": "ok",
+  "target": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\rollback-v1\\data\\library.db",
+  "backup": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\backups\\library-pre-release.db",
+  "manifest": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\backups\\library-pre-release.db.manifest.json",
+  "backupSha256": "f8fb833090dc385094b1120d944beac800752e6dffdb5d844ce7fe04e893a993",
+  "backupSizeBytes": 208896,
+  "guardrails": {
+    "confirmDrillTargetMatched": true,
+    "targetIsSeparateTrialCopy": true,
+    "backupSource": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\release-v1\\data\\library.db",
+    "existingTargetBeforeRestore": false,
+    "targetBeforeCounts": null
+  },
+  "restored": {
+    "path": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\rollback-v1\\data\\library.db",
+    "sizeBytes": 208896,
+    "sha256": "ed321951ca2dfcec05e3cf77128d8befe3f0330fe66967e3920c2f3c82bcfd78",
+    "journalMode": "wal",
+    "quickCheck": "ok",
+    "counts": {
+      "book": 2,
+      "copy": 5,
+      "reader": 3,
+      "loan": 8,
+      "copy_status_history": 11,
+      "idempotency_record": 3,
+      "dataset_meta": 9
+    },
+    "openLoans": 5,
+    "dataset": {
+      "datasetId": "trial-fixture-control-v1",
+      "dataLabel": "模拟数据",
+      "cutoffAt": "2026-11-30T23:59:59+08:00",
+      "snapshotDate": "2026-11-30",
+      "seed": "20261228",
+      "generatorVersion": "0.1.0-trial"
+    },
+    "tableDigests": {
+      "book": "e02a5dec798dbf33571b78118fcd5433c4106ed23914fa4d1bf30c2ede051b76",
+      "copy": "3a023bec51deaa5148c1bab4b1057ea373250b441b7d28104b27c3e7c7ba2f67",
+      "reader": "1262f93f574d9724748327202bfd2b801325e5520446dd4242c174de4f2c4c8c",
+      "loan": "1aa87c51578447dd6c35ef83b628921fe1dfb60ec29fbbd81d5b1e34ad216b8d",
+      "copy_status_history": "23252b0b035974ca90acfc77989642d323541944dc1302af2aa8fd932e38b310",
+      "idempotency_record": "96fdce4ccdc375eb32bac389662bb3a87021a3a9b7ca2399ad90bce77284cc0c",
+      "dataset_meta": "4d3733ac7d0c57c54e99964a5fc0f306bc7f86a91a3b8377d7437aedfaad9466"
+    },
+    "businessDigest": "ee8f4f094f993087a7629d01cf87e85dd7186618aa3550079d1e78f305c61a29"
+  },
+  "checks": {
+    "integrityCheck": "ok",
+    "countsMatch": true,
+    "digestsMatch": true,
+    "metaMatch": true,
+    "openLoansMatch": true,
+    "businessDigestMatch": true,
+    "rawSha256EqualsBackup": false
+  },
+  "comparison": {
+    "countsMatch": true,
+    "digestsMatch": true,
+    "metaMatch": true,
+    "openLoansMatch": true,
+    "businessDigestMatch": true,
+    "mismatchedTables": [],
+    "expectedCounts": {
+      "book": 2,
+      "copy": 5,
+      "reader": 3,
+      "loan": 8,
+      "copy_status_history": 11,
+      "idempotency_record": 3,
+      "dataset_meta": 9
+    },
+    "actualCounts": {
+      "book": 2,
+      "copy": 5,
+      "reader": 3,
+      "loan": 8,
+      "copy_status_history": 11,
+      "idempotency_record": 3,
+      "dataset_meta": 9
+    }
+  }
+}

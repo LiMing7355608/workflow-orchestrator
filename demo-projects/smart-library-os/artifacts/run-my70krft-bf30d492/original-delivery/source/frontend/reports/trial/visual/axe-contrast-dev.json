@@ -1,0 +1,34 @@
+{
+  "note": "开发机 headless Edge 预检（非 T10 正式走查）",
+  "totalAxeViolations": 0,
+  "pages": {
+    "dashboard": {
+      "violationCount": 0,
+      "nodes": []
+    },
+    "readers": {
+      "violationCount": 0,
+      "nodes": []
+    },
+    "reader-edit-dialog": {
+      "violationCount": 0,
+      "nodes": []
+    },
+    "circulation": {
+      "violationCount": 0,
+      "nodes": []
+    },
+    "books": {
+      "violationCount": 0,
+      "nodes": []
+    },
+    "copies": {
+      "violationCount": 0,
+      "nodes": []
+    },
+    "inventory": {
+      "violationCount": 0,
+      "nodes": []
+    }
+  }
+}

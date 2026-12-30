@@ -1,0 +1,12 @@
+{
+  "runId": "run-my70krft-bf30d492",
+  "originalJournalSha256": "16ddc18cd25db32199f18d0464b34c50242e981feb7290053753fe904e09334e",
+  "originalEvents": 4516,
+  "publicRecordedEvents": 451,
+  "excludedTypes": {
+    "agent.output": 4026,
+    "agent.session": 27,
+    "node.resumed_session": 12
+  },
+  "note": "顺序与真实时间不变；原生会话与输出流（可含隐私、工具、思考）不公开；没有重建或改写原运行历史。"
+}

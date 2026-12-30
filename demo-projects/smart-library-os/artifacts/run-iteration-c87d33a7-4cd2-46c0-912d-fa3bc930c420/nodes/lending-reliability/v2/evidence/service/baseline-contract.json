@@ -1,0 +1,1066 @@
+{
+ "schema": "smart-library-os-v2/service/baseline-contract/v1",
+ "generatedAt": "2026-12-29T18:01:14Z",
+ "generatedByNode": "lending-reliability",
+ "boundCommit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+ "boundRun": "run-my70krft-bf30d492",
+ "boundDelivery": "d830be47-71d5-4745-a61a-5ee64ce9dab6",
+ "purpose": "按冻结契约 (openapi.yaml DRAFT 0.1.0-trial + metrics.yaml) 对来源服务做真实模式全量回归: 记录每个借还接口的字段、状态码、稳定错误码与请求号, 以及借阅/册件/流水/幂等四类记录变化; 差异登记复现、影响与修复项。并发、回滚与重启重试的细节见 transaction-replay.json",
+ "executionEnvironment": {
+  "os": "Windows 11 x64 开发机 (非参考机/干净机, 与基线节点同机型环境)",
+  "python": "CPython 3.13.9",
+  "packages": {
+   "fastapi": "0.166.0",
+   "uvicorn": "0.56.0",
+   "httpx": "0.28.1",
+   "pytest": "8.4.2",
+   "PyYAML": "6.0.3"
+  },
+  "sqlite": "3.51.0",
+  "serverEntry": "backend.main:app (源码登记入口 backend/main.py), uvicorn 绑定 127.0.0.1 随机空闲端口, LIBRARY_DB_PATH 指向隔离夹具副本",
+  "database": "每组独立种子副本: backend.seed_trial.seed_database (controlDataset trial-fixture-control-v1: book=2, copy=5, reader=3, loan=6, copy_status_history=8); 组间不复用写状态",
+  "auxiliaryArtifacts": "复演脚本/日志/隔离库位于仓库外临时目录 @home\\AppData\\Local\\Temp\\opencode\\lending-reliability (run_replay.py, run_sql_replay.py, http-groups.json, sql-replay.json, uvicorn-*.log, *.db), 不属于授权交付路径; 全部关键结果已内联进入本证据文件",
+  "serverShutdown": "每组 uvicorn 子进程均经 terminate()+wait(timeout) 回收并记录退出码 (见 executionLog.serverExits); Windows 下 uvicorn 被 terminate 后退出码为 1 (信号处理路径), wait() 返回即进程已结束, 无后台运行中交付"
+ },
+ "commands": [
+  {
+   "label": "契约结构与筛选模型检查",
+   "command": "python contracts/trial/check_contracts.py",
+   "exitCode": 0,
+   "observedSummary": {
+    "errors": [],
+    "openapiPaths": 20,
+    "metrics": 19,
+    "checks": {
+     "structure": 185,
+     "filterModel": 73,
+     "controlQueries": 29,
+     "sweepCombinations": 144,
+     "sweepAssertions": 1188
+    },
+    "traceRows": 70,
+    "openapiSpecValidator": "passed",
+    "warnings": [
+     "evidence paths checked against the working tree only"
+    ]
+   }
+  },
+  {
+   "label": "核心与对账测试 (真实 FastAPI 应用路径)",
+   "command": "python -m pytest tests/trial_core/test_library.py tests/trial_integration/test_reconciliation.py -q",
+   "exitCode": 0,
+   "observedSummary": "52 passed, 108 warnings in 140.18s (warnings 为 sqlite3 命名绑定 DeprecationWarning, 非失败)"
+  },
+  {
+   "label": "Mock/真实契约对齐测试",
+   "command": "python -m pytest tests/trial_integration/test_contract.py -q",
+   "exitCode": 1,
+   "observedSummary": "3 passed, 8 errors in 39.43s; 8 个 ERROR 均在 mock_server fixture 启动阶段 (node frontend/mock/server.mjs 导入 'yaml' 失败, 工作树无 frontend/node_modules), 与基线节点 observations 记录一致; 非断言失败"
+  },
+  {
+   "label": "真实 HTTP 借还分组复演 (LEN-01..LEN-12)",
+   "command": "python <TMP>/run_replay.py (uvicorn backend.main:app 子进程 + httpx, 每组独立夹具库)",
+   "exitCode": 0,
+   "observedSummary": "G1..G6 六组全部完成, 结果见 caseResults 与 transaction-replay.json; 每次请求记录 status/error.code/error.requestId/Idempotent-Replayed 与四类记录快照"
+  },
+  {
+   "label": "SQL 层隔离复演 (v2/service/lending.sql)",
+   "command": "python <TMP>/run_sql_replay.py (按 -- @statement 标记拆分、命名参数绑定执行)",
+   "exitCode": 0,
+   "observedSummary": "加载命名语句 29 条; S1 同册并发一成一败, S2 故障回滚+重试+归还+唯一索引探针全部符合预期"
+  }
+ ],
+ "contractCoverage": {
+  "openapiPathsTotal": 20,
+  "httpRealModeCoveredInThisNode": [
+   "POST /api/v1/loans (LEN-01/02/03/07/08/09/10/12a/12c/12d/12f, 含权限头缺失)",
+   "POST /api/v1/loans/{loanId}/return (LEN-04/05/06/12b/12e)",
+   "PUT /api/v1/readers/{readerId}/restriction (LEN-07 setup)",
+   "POST /api/v1/readers, POST /api/v1/copies (LEN-08/10 setup)",
+   "GET 读路径全量抽查 23 请求 (见 sweep): health, meta/dataset, meta/dimensions, books 列表/详情/404, copies 列表/详情, readers 列表/详情, loans 列表, inventory/summary (含 422 不适用), analytics cards/trend/heatmap/rankings/health/details (含逐条目不适用、零分母、不可下钻 422)"
+  ],
+  "coveredByPytestInThisNode": "POST /api/v1/books 与 POST /api/v1/copies/{copyId}/transitions 等非借还写路径由 tests/trial_core/test_library.py 经真实 FastAPI 应用覆盖 (52 passed 含 test_reconciliation.py); 本节点未单独发 HTTP 请求, 不冒充 HTTP 已验",
+  "sweepRequests": [
+   {
+    "label": "/health",
+    "status": "ok",
+    "errorCode": null,
+    "requestId": null,
+    "contractVersion": "0.1.0-trial"
+   },
+   {
+    "label": "/meta/dataset",
+    "status": 200,
+    "errorCode": null,
+    "requestId": null,
+    "datasetId": "trial-fixture-control-v1",
+    "dataLabel": "模拟数据",
+    "counts": {
+     "book": 2,
+     "copy": 5,
+     "reader": 3,
+     "loan": 6
+    }
+   },
+   {
+    "label": "/meta/dimensions",
+    "status": 200,
+    "errorCode": null,
+    "requestId": null
+   },
+   {
+    "label": "/books?page=1&pageSize=2",
+    "status": 200,
+    "errorCode": null,
+    "requestId": null,
+    "total": 2,
+    "page": 1,
+    "pageSize": 2,
+    "itemsCount": 2,
+    "firstItem": {
+     "bookId": "B0001",
+     "isbn": "9787000000001",
+     "title": "模拟书目 B0001",
+     "author": "模拟作者",
+     "categoryId": "C01",
+     "publishYear": 2019
+    }
+   },
+   {
+    "label": "/books/B0001",
+    "status": 200,
+    "errorCode": null,
+    "requestId": null
+   },
+   {
+    "label": "/books/B9999",
+    "status": 404,
+    "errorCode": "NOT_FOUND",
+    "requestId": "f9aad3efe14140d7"
+   },
+   {
+    "label": "/copies/K02",
+    "status": "available",
+    "errorCode": null,
+    "requestId": null
+   },
+   {
+    "label": "/copies?status=available&page=1&pageSize=2",
+    "status": 200,
+    "errorCode": null,
+    "requestId": null,
+    "total": 1,
+    "page": 1,
+    "pageSize": 2,
+    "itemsCount": 1,
+    "firstItem": {
+     "copyId": "K02",
+     "bookId": "B0001",
+     "barcode": "3100000000002",
+     "zoneId": "Z01",
+     "status": "available",
+     "statusUpdatedAt": "2026-11-25T10:00:00+08:00"
+    }
+   },
+   {
+    "label": "/readers/R01",
+    "status": 200,
+    "errorCode": null,
+    "requestId": null
+   },
+   {
+    "label": "/readers?page=1&pageSize=2",
+    "status": 200,
+    "errorCode": null,
+    "requestId": null,
+    "total": 3,
+    "page": 1,
+    "pageSize": 2,
+    "itemsCount": 2,
+    "firstItem": {
+     "readerId": "R01",
+     "cardNo": "620000000001",
+     "displayName": "模拟读者 R01",
+     "readerType": "student",
+     "loanLimit": 5,
+     "restricted": false,
+     "restrictedReason": null
+    }
+   },
+   {
+    "label": "/loans?copyId=K02&page=1&pageSize=5",
+    "status": 200,
+    "errorCode": null,
+    "requestId": null,
+    "total": 1,
+    "page": 1,
+    "pageSize": 5,
+    "itemsCount": 1,
+    "firstItem": {
+     "loanId": "L0002",
+     "readerId": "R01",
+     "copyId": "K02",
+     "bookId": "B0001",
+     "loanAt": "2026-11-05T10:00:00+08:00",
+     "dueDate": "2026-11-19",
+     "returnedAt": "2026-11-25T10:00:00+08:00",
+     "status": "returned"
+    }
+   },
+   {
+    "label": "/inventory/summary?groupBy=none",
+    "status": 200,
+    "errorCode": null,
+    "requestId": null,
+    "groupBy": "none",
+    "asOf": "2026-11-30T23:59:59+08:00",
+    "itemsCount": 1,
+    "firstItem": {
+     "groupKey": "all",
+     "groupLabel": "全馆",
+     "copyTotal": 5,
+     "statusCounts": {
+      "available": 1,
+      "on_loan": 4,
+      "lost": 0,
+      "damaged": 0,
+      "withdrawn": 0
+     }
+    },
+    "conservation": {
+     "copyTotal": 5,
+     "sumOfStatuses": 5,
+     "openLoanCount": 4,
+     "onLoanCopyCount": 4,
+     "balanced": true
+    }
+   },
+   {
+    "label": "/inventory/summary?readerType=staff",
+    "status": 422,
+    "errorCode": "FILTER_NOT_APPLICABLE",
+    "requestId": "0cc0123e5f3a4d6a"
+   },
+   {
+    "label": "/analytics/cards?metricIds=copy_total,on_loan_copy_count,open_loan_count",
+    "status": 200,
+    "errorCode": null,
+    "requestId": null,
+    "dataLabel": "模拟数据",
+    "asOf": "2026-11-30T23:59:59+08:00",
+    "itemsCount": 3,
+    "firstItem": {
+     "metricId": "copy_total",
+     "label": "馆藏册总数",
+     "status": "OK",
+     "errorCode": null,
+     "value": 5,
+     "unit": "册",
+     "numerator": null,
+     "denominator": null,
+     "total": 5,
+     "appliedFilters": [],
+     "notApplicableFilters": []
+    }
+   },
+   {
+    "label": "/analytics/cards?startDate=2026-11-01&metricIds=copy_total",
+    "status": 200,
+    "errorCode": null,
+    "requestId": null,
+    "dataLabel": "模拟数据",
+    "asOf": "2026-11-30T23:59:59+08:00",
+    "itemsCount": 1,
+    "firstItem": {
+     "metricId": "copy_total",
+     "label": "馆藏册总数",
+     "status": "FILTER_NOT_APPLICABLE",
+     "errorCode": "FILTER_NOT_APPLICABLE",
+     "value": null,
+     "unit": "册",
+     "numerator": null,
+     "denominator": null,
+     "total": null,
+     "appliedFilters": [],
+     "notApplicableFilters": [
+      "startDate"
+     ]
+    }
+   },
+   {
+    "label": "/analytics/cards?endDate=2026-12-02",
+    "status": 422,
+    "errorCode": "SNAPSHOT_RANGE_EXCEEDED",
+    "requestId": "9e16a1f1dc744717"
+   },
+   {
+    "label": "/analytics/trend?startDate=2026-11-01&endDate=2026-12-01&granularity=month",
+    "status": 200,
+    "errorCode": null,
+    "requestId": null,
+    "asOf": "2026-11-30T23:59:59+08:00",
+    "itemsCount": 1,
+    "firstItem": {
+     "bucketStart": "2026-11-01",
+     "loanOutCount": 6,
+     "returnCount": 2
+    },
+    "totals": {
+     "loanOutCount": 6,
+     "returnCount": 2
+    }
+   },
+   {
+    "label": "/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01",
+    "status": 200,
+    "errorCode": null,
+    "requestId": null,
+    "total": 6,
+    "metricId": "loan_out_count",
+    "asOf": "2026-11-30T23:59:59+08:00",
+    "itemsCount": 6,
+    "firstItem": {
+     "zoneId": "Z01",
+     "weekday": 2,
+     "loanOutCount": 1
+    }
+   },
+   {
+    "label": "/analytics/rankings/categories?startDate=2026-11-01&endDate=2026-12-01",
+    "status": 200,
+    "errorCode": null,
+    "requestId": null,
+    "total": 6,
+    "metricId": "category_loan_count",
+    "asOf": "2026-11-30T23:59:59+08:00",
+    "itemsCount": 2,
+    "firstItem": {
+     "rank": 1,
+     "categoryId": "C01",
+     "categoryName": "文学",
+     "loanOutCount": 4
+    }
+   },
+   {
+    "label": "/analytics/health?zoneId=Z03&metricIds=on_loan_rate,overdue_open_rate",
+    "status": 200,
+    "errorCode": null,
+    "requestId": null,
+    "asOf": "2026-11-30T23:59:59+08:00",
+    "itemsCount": 2,
+    "firstItem": {
+     "metricId": "on_loan_rate",
+     "label": "在借率",
+     "status": "OK",
+     "errorCode": null,
+     "value": null,
+     "unit": "比率",
+     "numerator": 0,
+     "denominator": 0,
+     "total": null,
+     "appliedFilters": [
+      "zoneId"
+     ],
+     "notApplicableFilters": []
+    }
+   },
+   {
+    "label": "/analytics/details/loan_out_count?startDate=2026-11-01&endDate=2026-12-01&page=1&pageSize=2",
+    "status": 200,
+    "errorCode": null,
+    "requestId": null,
+    "total": 6,
+    "page": 1,
+    "pageSize": 2,
+    "metricId": "loan_out_count",
+    "asOf": "2026-11-30T23:59:59+08:00",
+    "itemsCount": 2,
+    "firstItem": {
+     "loanId": "L0006",
+     "loanAt": "2026-11-27T10:00:00+08:00",
+     "copyId": "K01",
+     "readerId": "R02",
+     "zoneId": "Z01",
+     "categoryId": "C01"
+    }
+   },
+   {
+    "label": "/analytics/details/on_loan_rate",
+    "status": 422,
+    "errorCode": "METRIC_NOT_DRILLABLE",
+    "requestId": "3a765159c8d54579"
+   },
+   {
+    "label": "/analytics/details/copy_total?status=available",
+    "status": 200,
+    "errorCode": null,
+    "requestId": null,
+    "total": 1,
+    "page": 1,
+    "pageSize": 50,
+    "metricId": "copy_total",
+    "asOf": "2026-11-30T23:59:59+08:00",
+    "itemsCount": 1,
+    "firstItem": {
+     "copyId": "K02",
+     "bookId": "B0001",
+     "zoneId": "Z01",
+     "categoryId": "C01",
+     "status": "available"
+    }
+   }
+  ]
+ },
+ "caseResults": [
+  {
+   "id": "LEN-01",
+   "title": "借出主路径",
+   "expected": {
+    "status": 201
+   },
+   "observed": [
+    {
+     "status": 201,
+     "errorCode": null,
+     "requestId": null,
+     "replayedHeader": false,
+     "errorDetails": null
+    }
+   ],
+   "expectDbDelta": "loan 6->7 active L0007; K02 available->on_loan; history[K02] +1; idem +1 (201); daily_agg 行+1",
+   "verdict": "pass",
+   "observedBody": {
+    "loanId": "L0007",
+    "readerId": "R03",
+    "copyId": "K02",
+    "bookId": "B0001",
+    "loanAt": "2026-11-28T10:00:00+08:00",
+    "dueDate": "2026-12-12",
+    "returnedAt": null,
+    "status": "active"
+   }
+  },
+  {
+   "id": "LEN-02",
+   "title": "同键同请求重放",
+   "expected": {
+    "status": 201,
+    "replayedHeader": true
+   },
+   "observed": [
+    {
+     "status": 201,
+     "errorCode": null,
+     "requestId": null,
+     "replayedHeader": true,
+     "errorDetails": null
+    }
+   ],
+   "expectDbDelta": "四类计数与 LEN-01 后不变 (loan=7,history=9,idem=1)",
+   "verdict": "pass"
+  },
+  {
+   "id": "LEN-03",
+   "title": "同键异请求",
+   "expected": {
+    "status": 409,
+    "errorCode": "IDEMPOTENCY_KEY_CONFLICT"
+   },
+   "observed": [
+    {
+     "status": 409,
+     "errorCode": "IDEMPOTENCY_KEY_CONFLICT",
+     "requestId": "bff1ffd7bc0e473c",
+     "replayedHeader": false,
+     "errorDetails": {
+      "scope": "POST POST /api/v1/loans",
+      "idempotencyKey": "len01-checkout-main-0001"
+     }
+    }
+   ],
+   "expectDbDelta": "四类计数不变 (idem 仍 1 行)",
+   "verdict": "pass"
+  },
+  {
+   "id": "LEN-04",
+   "title": "归还主路径",
+   "expected": {
+    "status": 200
+   },
+   "observed": [
+    {
+     "status": 200,
+     "errorCode": null,
+     "requestId": null,
+     "replayedHeader": false,
+     "errorDetails": null
+    }
+   ],
+   "expectDbDelta": "L0007 active->returned; K02 on_loan->available; history +1; idem +1 (200)",
+   "verdict": "pass"
+  },
+  {
+   "id": "LEN-05",
+   "title": "重复归还 (新键)",
+   "expected": {
+    "status": 409,
+    "errorCode": "LOAN_ALREADY_RETURNED"
+   },
+   "observed": [
+    {
+     "status": 409,
+     "errorCode": "LOAN_ALREADY_RETURNED",
+     "requestId": "a2027b08c4974c0a",
+     "replayedHeader": false,
+     "errorDetails": {
+      "loanId": "L0007"
+     }
+    }
+   ],
+   "expectDbDelta": "业务四类不变; idem +1 (409 持久化, 共 3 行)",
+   "verdict": "pass"
+  },
+  {
+   "id": "LEN-06",
+   "title": "重复归还 409 重放",
+   "expected": {
+    "status": 409,
+    "errorCode": "LOAN_ALREADY_RETURNED",
+    "replayedHeader": true
+   },
+   "observed": [
+    {
+     "status": 409,
+     "errorCode": "LOAN_ALREADY_RETURNED",
+     "requestId": "a2027b08c4974c0a",
+     "replayedHeader": true,
+     "errorDetails": {
+      "loanId": "L0007"
+     }
+    }
+   ],
+   "expectDbDelta": "业务四类不变; idem 不新增",
+   "verdict": "pass"
+  },
+  {
+   "id": "LEN-07",
+   "title": "受限读者拦截",
+   "expected": {
+    "status": 409,
+    "errorCode": "READER_RESTRICTED"
+   },
+   "observed": [
+    {
+     "status": 200,
+     "errorCode": null,
+     "requestId": null,
+     "replayedHeader": false,
+     "errorDetails": null
+    },
+    {
+     "status": 409,
+     "errorCode": "READER_RESTRICTED",
+     "requestId": "aa821d1f3cc3404f",
+     "replayedHeader": false,
+     "errorDetails": {
+      "readerId": "R03"
+     }
+    }
+   ],
+   "expectDbDelta": "K02 仍 available; loan/history 不增; idem 含 restriction 200 行 + 借出 409 行",
+   "verdict": "pass"
+  },
+  {
+   "id": "LEN-08",
+   "title": "读者上限拦截",
+   "expected": {
+    "status": 409,
+    "errorCode": "READER_LIMIT_REACHED"
+   },
+   "observed": [
+    {
+     "status": 201,
+     "errorCode": null,
+     "requestId": null,
+     "replayedHeader": false,
+     "errorDetails": null
+    },
+    {
+     "status": 201,
+     "errorCode": null,
+     "requestId": null,
+     "replayedHeader": false,
+     "errorDetails": null
+    },
+    {
+     "status": 201,
+     "errorCode": null,
+     "requestId": null,
+     "replayedHeader": false,
+     "errorDetails": null
+    },
+    {
+     "status": 409,
+     "errorCode": "READER_LIMIT_REACHED",
+     "requestId": "9a42e0268b214004",
+     "replayedHeader": false,
+     "errorDetails": {
+      "readerId": "R0004",
+      "loanLimit": 1,
+      "activeLoans": 1
+     }
+    }
+   ],
+   "expectDbDelta": "newReader=R0004 newCopy=K0006; 新册仍 available; loan 不增; idem 409 落账",
+   "verdict": "pass"
+  },
+  {
+   "id": "LEN-09",
+   "title": "同册并发 (同步触发)",
+   "expected": {
+    "statusesSorted": [
+     201,
+     409
+    ],
+    "loserErrorCode": "COPY_NOT_AVAILABLE"
+   },
+   "observed": [
+    {
+     "status": 201,
+     "errorCode": null,
+     "requestId": null,
+     "replayedHeader": false,
+     "errorDetails": null
+    },
+    {
+     "status": 409,
+     "errorCode": "COPY_NOT_AVAILABLE",
+     "requestId": "6778c6819a074dd0",
+     "replayedHeader": false,
+     "errorDetails": {
+      "copyId": "K02",
+      "currentStatus": "on_loan"
+     }
+    }
+   ],
+   "expectDbDelta": "loan 6->7; K02 on_loan; active(K02)=1; history[K02] +1; idem +2 (201+409)",
+   "verdict": "pass"
+  },
+  {
+   "id": "LEN-10",
+   "title": "同书目不同册并发 (同步触发)",
+   "expected": {
+    "statuses": [
+     201,
+     201
+    ]
+   },
+   "observed": [
+    {
+     "status": 201,
+     "errorCode": null,
+     "requestId": null,
+     "replayedHeader": false,
+     "errorDetails": null
+    },
+    {
+     "status": 201,
+     "errorCode": null,
+     "requestId": null,
+     "replayedHeader": false,
+     "errorDetails": null
+    }
+   ],
+   "expectDbDelta": "loan 6->8 (两册同 bookId=B0001); 两册 on_loan; history +2",
+   "verdict": "pass"
+  },
+  {
+   "id": "LEN-12a",
+   "title": "异常补充 LEN-12a",
+   "expected": {
+    "status": 422,
+    "errorCode": "BUSINESS_TIME_OUT_OF_RANGE"
+   },
+   "observed": [
+    {
+     "status": 422,
+     "errorCode": "BUSINESS_TIME_OUT_OF_RANGE",
+     "requestId": "1e2dc58139054ff1",
+     "replayedHeader": false,
+     "errorDetails": {
+      "field": "businessAt",
+      "businessAt": "2026-12-01T00:00:00+08:00",
+      "cutoffAt": "2026-11-30T23:59:59+08:00"
+     }
+    }
+   ],
+   "expectDbDelta": "四类业务记录零增量 (快照 before/after 仅 LEN-12b setup 借出 +1); 422/404 探针 idem 行均不存在 (直查确认)",
+   "verdict": "pass"
+  },
+  {
+   "id": "LEN-12b",
+   "title": "异常补充 LEN-12b",
+   "expected": {
+    "status": 422,
+    "errorCode": "BUSINESS_TIME_OUT_OF_ORDER"
+   },
+   "observed": [
+    {
+     "status": 422,
+     "errorCode": "BUSINESS_TIME_OUT_OF_ORDER",
+     "requestId": "6a290820c9cc4b9d",
+     "replayedHeader": false,
+     "errorDetails": {
+      "loanId": "L0007",
+      "businessAt": "2026-11-28T09:00:00+08:00",
+      "loanAt": "2026-11-28T10:00:00+08:00"
+     }
+    }
+   ],
+   "expectDbDelta": "四类业务记录零增量 (快照 before/after 仅 LEN-12b setup 借出 +1); 422/404 探针 idem 行均不存在 (直查确认)",
+   "verdict": "pass"
+  },
+  {
+   "id": "LEN-12c",
+   "title": "异常补充 LEN-12c",
+   "expected": {
+    "status": 404,
+    "errorCode": "NOT_FOUND"
+   },
+   "observed": [
+    {
+     "status": 404,
+     "errorCode": "NOT_FOUND",
+     "requestId": "5488b04aded046f3",
+     "replayedHeader": false,
+     "errorDetails": {
+      "resource": "reader",
+      "id": "R9999"
+     }
+    }
+   ],
+   "expectDbDelta": "四类业务记录零增量 (快照 before/after 仅 LEN-12b setup 借出 +1); 422/404 探针 idem 行均不存在 (直查确认)",
+   "verdict": "pass"
+  },
+  {
+   "id": "LEN-12d",
+   "title": "异常补充 LEN-12d",
+   "expected": {
+    "status": 404,
+    "errorCode": "NOT_FOUND"
+   },
+   "observed": [
+    {
+     "status": 404,
+     "errorCode": "NOT_FOUND",
+     "requestId": "b6a010a4c3ca4ce8",
+     "replayedHeader": false,
+     "errorDetails": {
+      "resource": "copy",
+      "id": "K9999"
+     }
+    }
+   ],
+   "expectDbDelta": "四类业务记录零增量 (快照 before/after 仅 LEN-12b setup 借出 +1); 422/404 探针 idem 行均不存在 (直查确认)",
+   "verdict": "pass"
+  },
+  {
+   "id": "LEN-12e",
+   "title": "异常补充 LEN-12e",
+   "expected": {
+    "status": 404,
+    "errorCode": "NOT_FOUND"
+   },
+   "observed": [
+    {
+     "status": 404,
+     "errorCode": "NOT_FOUND",
+     "requestId": "0b6afcf09e654a60",
+     "replayedHeader": false,
+     "errorDetails": {
+      "resource": "loan",
+      "id": "L9999"
+     }
+    }
+   ],
+   "expectDbDelta": "四类业务记录零增量 (快照 before/after 仅 LEN-12b setup 借出 +1); 422/404 探针 idem 行均不存在 (直查确认)",
+   "verdict": "pass"
+  },
+  {
+   "id": "LEN-12f",
+   "title": "异常补充 LEN-12f",
+   "expected": {
+    "status": 422,
+    "errorCode": "VALIDATION_ERROR"
+   },
+   "observed": [
+    {
+     "status": 422,
+     "errorCode": "VALIDATION_ERROR",
+     "requestId": "fa92c5f9ce364eeb",
+     "replayedHeader": null,
+     "errorDetails": null
+    }
+   ],
+   "expectDbDelta": "四类业务记录零增量 (快照 before/after 仅 LEN-12b setup 借出 +1); 422/404 探针 idem 行均不存在 (直查确认)",
+   "verdict": "pass"
+  }
+ ],
+ "idempotencyRowsDirectQuery": {
+  "g1.db": {
+   "rows": [
+    {
+     "scope": "POST POST /api/v1/loans",
+     "idem_key": "len01-checkout-main-0001",
+     "status_code": 201,
+     "created_at": "2026-11-30T23:59:59+08:00"
+    },
+    {
+     "scope": "POST POST /api/v1/loans/{loanId}/return",
+     "idem_key": "len04-return-main-0001",
+     "status_code": 200,
+     "created_at": "2026-11-30T23:59:59+08:00"
+    },
+    {
+     "scope": "POST POST /api/v1/loans/{loanId}/return",
+     "idem_key": "len05-dup-return-0001",
+     "status_code": 409,
+     "created_at": "2026-11-30T23:59:59+08:00"
+    }
+   ],
+   "totalCountsAfterGroup": {
+    "loan": 7,
+    "copy": 5,
+    "copy_status_history": 10,
+    "idempotency_record": 3,
+    "daily_loan_agg": 10
+   }
+  },
+  "g2.db": {
+   "rows": [
+    {
+     "scope": "POST POST /api/v1/loans",
+     "idem_key": "len07-restricted-0001",
+     "status_code": 409,
+     "created_at": "2026-11-30T23:59:59+08:00"
+    },
+    {
+     "scope": "PUT PUT /api/v1/readers/{readerId}/restriction",
+     "idem_key": "len07-restrict-0001",
+     "status_code": 200,
+     "created_at": "2026-11-30T23:59:59+08:00"
+    }
+   ],
+   "totalCountsAfterGroup": {
+    "loan": 6,
+    "copy": 5,
+    "copy_status_history": 8,
+    "idempotency_record": 2,
+    "daily_loan_agg": 8
+   }
+  },
+  "g3.db": {
+   "rows": [
+    {
+     "scope": "POST POST /api/v1/copies",
+     "idem_key": "len08-copy-000001",
+     "status_code": 201,
+     "created_at": "2026-11-30T23:59:59+08:00"
+    },
+    {
+     "scope": "POST POST /api/v1/loans",
+     "idem_key": "len08-first-000001",
+     "status_code": 201,
+     "created_at": "2026-11-30T23:59:59+08:00"
+    },
+    {
+     "scope": "POST POST /api/v1/loans",
+     "idem_key": "len08-limit-000001",
+     "status_code": 409,
+     "created_at": "2026-11-30T23:59:59+08:00"
+    },
+    {
+     "scope": "POST POST /api/v1/readers",
+     "idem_key": "len08-reader-000001",
+     "status_code": 201,
+     "created_at": "2026-11-30T23:59:59+08:00"
+    }
+   ],
+   "totalCountsAfterGroup": {
+    "loan": 7,
+    "copy": 6,
+    "copy_status_history": 9,
+    "idempotency_record": 4,
+    "daily_loan_agg": 9
+   }
+  },
+  "g4.db": {
+   "rows": [
+    {
+     "scope": "POST POST /api/v1/loans",
+     "idem_key": "len09-race-a-0001",
+     "status_code": 201,
+     "created_at": "2026-11-30T23:59:59+08:00"
+    },
+    {
+     "scope": "POST POST /api/v1/loans",
+     "idem_key": "len09-race-b-0001",
+     "status_code": 409,
+     "created_at": "2026-11-30T23:59:59+08:00"
+    }
+   ],
+   "totalCountsAfterGroup": {
+    "loan": 7,
+    "copy": 5,
+    "copy_status_history": 9,
+    "idempotency_record": 2,
+    "daily_loan_agg": 9
+   }
+  },
+  "g5.db": {
+   "rows": [
+    {
+     "scope": "POST POST /api/v1/copies",
+     "idem_key": "len10-copy-000001",
+     "status_code": 201,
+     "created_at": "2026-11-30T23:59:59+08:00"
+    },
+    {
+     "scope": "POST POST /api/v1/loans",
+     "idem_key": "len10-race-a-0001",
+     "status_code": 201,
+     "created_at": "2026-11-30T23:59:59+08:00"
+    },
+    {
+     "scope": "POST POST /api/v1/loans",
+     "idem_key": "len10-race-b-0001",
+     "status_code": 201,
+     "created_at": "2026-11-30T23:59:59+08:00"
+    }
+   ],
+   "totalCountsAfterGroup": {
+    "loan": 8,
+    "copy": 6,
+    "copy_status_history": 10,
+    "idempotency_record": 3,
+    "daily_loan_agg": 10
+   }
+  },
+  "g6.db": {
+   "rows": [
+    {
+     "scope": "POST POST /api/v1/loans",
+     "idem_key": "len12b-setup-0001",
+     "status_code": 201,
+     "created_at": "2026-11-30T23:59:59+08:00"
+    }
+   ],
+   "totalCountsAfterGroup": {
+    "loan": 7,
+    "copy": 5,
+    "copy_status_history": 9,
+    "idempotency_record": 1,
+    "daily_loan_agg": 9
+   }
+  },
+  "n1.db": {
+   "rows": [
+    {
+     "scope": "POST POST /api/v1/loans",
+     "idem_key": "leninflight-0001",
+     "status_code": 201,
+     "created_at": "2026-11-30T23:59:59+08:00"
+    }
+   ],
+   "totalCountsAfterGroup": {
+    "loan": 7,
+    "copy": 5,
+    "copy_status_history": 9,
+    "idempotency_record": 1,
+    "daily_loan_agg": 9
+   }
+  },
+  "n2.db": {
+   "rows": [
+    {
+     "scope": "POST POST /api/v1/loans",
+     "idem_key": "len11-fail-0001",
+     "status_code": 201,
+     "created_at": "2026-11-30T23:59:59+08:00"
+    },
+    {
+     "scope": "POST POST /api/v1/loans/{loanId}/return",
+     "idem_key": "len11-return-001",
+     "status_code": 200,
+     "created_at": "2026-11-30T23:59:59+08:00"
+    }
+   ],
+   "totalCountsAfterGroup": {
+    "loan": 7,
+    "copy": 5,
+    "copy_status_history": 10,
+    "idempotency_record": 2,
+    "daily_loan_agg": 10
+   }
+  }
+ },
+ "crossLayerScopeProbe": {
+  "db": "g1.db (LEN-01 HTTP 借出后)",
+  "canonicalScopeHits": 0,
+  "legacyDoublePrefixHits": 1,
+  "conclusion": "规范单前缀未命中、双前缀命中 => D-02 成立"
+ },
+ "findings": [
+  {
+   "id": "D-01",
+   "severity": "medium (契约漂移, 行为本身稳定)",
+   "title": "BUSINESS_TIME_OUT_OF_ORDER 未登记在 openapi 错误码表中",
+   "reproduction": "LEN-12b: 对已借出借阅以早于 loan_at 的 businessAt 归还 -> HTTP 422 error.code=BUSINESS_TIME_OUT_OF_ORDER (requestId=6a290820c9cc4b9d); 另借出/状态迁移的台账乱序守卫同样使用该码 (backend/library.py _require_not_before_event)",
+   "evidence": "contracts/trial/openapi.yaml components/schemas/Error#x-error-codes 的 422 列表仅 [VALIDATION_ERROR, BUSINESS_TIME_OUT_OF_RANGE, SNAPSHOT_RANGE_EXCEEDED, FILTER_NOT_APPLICABLE, METRIC_NOT_DRILLABLE], 全文无 BUSINESS_TIME_OUT_OF_ORDER; check_contracts.py 仅校验结构不校验该码, 故结构检查为 exit 0 但漂移未被拦截",
+   "impact": "严格按 x-error-codes 校验错误码的前端/测试消费者会把该 422 判为未知错误; 借还工作台现有前端按 HTTP 状态+通用文案处理, 暂未见功能阻断",
+   "fixSuggestion": "在 openapi.yaml x-error-codes 422 列表与 ValidationError 示例中补登记 BUSINESS_TIME_OUT_OF_ORDER (含示例与 details 字段说明), 并让 check_contracts.py 增补“源码稳定错误码 ⊆ 契约表”断言; 合同变更须走 I-R2-4 五方会签流程, 本节点不直接改契约",
+   "status": "登记复现, 待契约会签修复"
+  },
+  {
+   "id": "D-02",
+   "severity": "high for V2 integration (跨层互操作), 基线内部自洽无功能故障",
+   "title": "幂等作用域 scope 落库为双前缀 “POST POST /api/v1/loans”, 与契约 (方法, 路径模板) 三元组不一致",
+   "reproduction": "HTTP 借出 LEN-01 后直查 g1.db: idempotency_record.scope='POST POST /api/v1/loans' (另归还为 'POST POST /api/v1/loans/{loanId}/return'); 交叉探针: 规范作用域 'POST /api/v1/loans' 命中 0 行, 双前缀命中 1 行; 原生在途调用的 details.scope 同样为 'POST POST /api/v1/loans'",
+   "evidence": "backend/main.py _IDEMPOTENT_SCOPES 的值已含方法前缀 (如 'POST /api/v1/loans'), 而 backend/library.py run_idempotent() 再以 scope=f'{method} {path_template}' 拼接, 形成双前缀; 基线内所有写端点一致双前缀, 故 HTTP 内部重放/冲突自洽 (LEN-02/03/06 全过)",
+   "impact": "按 openapi 规范单前缀实现的 SQL 执行器 (本交付 lending.sql 的规范作用域) 在同一库上 idem.lookup 将未命中既有 HTTP 幂等行: 同键重放退化为再次执行 (重复借出尝试被册件状态/唯一索引挡为 409 而非重放 201), 同键异请求不再返回 IDEMPOTENCY_KEY_CONFLICT 而按新请求处理 — 幂等语义被静默破坏",
+   "fixSuggestion": "集成节点二选一并登记: (a) 修 run_idempotent 作用域构造为规范单前缀 (path_template 已含方法则不重复拼接, 或将 _IDEMPOTENT_SCOPES 改裸模板), 同时对存量双前缀行做双查兼容或一次性迁移更新 scope; (b) 过渡期执行器 idem.lookup 先规范后双前缀双查、idem.insert 写规范作用域。修复后须以 HTTP 写+SQL 重放、SQL 写+HTTP 重放的跨层用例复验 LEN-02/03/06 (见 transaction-replay.pendingAssertions)",
+   "status": "登记复现, 待 integrate-app 修复并跨层复验; lending.sql 已加警示与双查过渡约定"
+  },
+  {
+   "id": "D-03",
+   "severity": "low (本机环境缺口, 同基线)",
+   "title": "test_contract.py 在当前工作树无法运行 Mock 对齐部分 (8 errors)",
+   "reproduction": "python -m pytest tests/trial_integration/test_contract.py -q -> 3 passed, 8 errors; 错误均为 mock_server fixture: node frontend/mock/server.mjs 导入 'yaml' ERR_MODULE_NOT_FOUND (frontend/node_modules 未装)",
+   "impact": "Mock 与真实 API 同序对齐断言本轮未形成结论; 真实 API 侧借还语义已由本节点 HTTP 分组 + test_library/test_reconciliation (52 passed) 覆盖, Mock 侧漂移 (历史 MO-04/MO-10 等) 不在本节点范围",
+   "fixSuggestion": "集成环境安装前端依赖 (npm ci --offline) 后重跑 test_contract.py 并在集成证据中登记",
+   "status": "环境缺口, 待集成环境复跑"
+  },
+  {
+   "id": "N-01-note",
+   "severity": "info (与契约一致, 非缺陷)",
+   "title": "重放的 409 错误体携带首次请求的 requestId; 成功响应无 requestId 字段",
+   "reproduction": "LEN-05 首次重复归还 409 requestId=a2027b08c4974c0a; LEN-06 同键重放 409 requestId 同为 a2027b08c4974c0a 且 Idempotent-Replayed=true — 符合 x-idempotency-test-protocol.replay “返回首次响应体”; 全部成功响应 (201/200) 无 requestId, 与 openapi 成功 schema 一致, 全部错误响应均有 requestId",
+   "impact": "审计按 requestId 索引时, 重放请求与首次请求同号, 需结合 Idempotent-Replayed 头区分",
+   "fixSuggestion": "无须改代码; 证据与前端诊断文案应提示该口径",
+   "status": "已核对, 与冻结契约一致"
+  }
+ ],
+ "inheritedNotRetested": [
+  "基线节点在正式规模 delete 模式种子库上观察到的冷启动并发首查 WAL 切换 database is locked / 3000ms 超时 (见 v2/evidence/baseline/source-lock.json与 observations.json): 本节点夹具库种子时已为 WAL, 未复现也未证伪, 仍为开放风险, 留待正式规模复验",
+  "历史 contractFindings MO-04/MO-10/MO-11/MO-12: 本节点聚焦借还路径, 未逐项复验, 不标关闭"
+ ],
+ "conclusion": {
+  "lendingHttpContract": "LEN-01..LEN-10 与 LEN-12a..12f 共 15 组断言全部 pass (逐项见 caseResults.verdict; LEN-INFLIGHT 的 HTTP 同步触发与 LEN-11 的重启重试不在本文件计数, 见 transaction-replay.json 分层结论)",
+  "differences": "登记 D-01 (错误码未入契约表)、D-02 (scope 双前缀, 集成阻断级互操作问题)、D-03 (Mock 对齐测试环境缺口); 均含复现/影响/修复建议, 未在本节点越权修改契约或后端代码",
+  "unverifiedScopes": [
+   "正式规模/参考机性能 (非本节点范围)",
+   "断网干净机 (I-R2-1)",
+   "Chrome 视觉矩阵 (非本节点范围)"
+  ]
+ }
+}

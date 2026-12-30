@@ -1,0 +1,221 @@
+{
+  "schema": "smart-library-os-v2/runtime/entrypoints/v1",
+  "generatedByNode": "integrate-app",
+  "iterationRunId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+  "baselineBinding": {
+    "signedRun": "run-my70krft-bf30d492",
+    "signedCommit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+    "signedDelivery": "d830be47-71d5-4745-a61a-5ee64ce9dab6",
+    "sourceLock": "v2/evidence/baseline/source-lock.json",
+    "upstreamCommitsIntegrated": {
+      "bind-baseline": "814c8e960446ee00fee4eed8ca31f4cdbc5f7590",
+      "lending-reliability": "9dfeb64b3e748f1f285b0c6e20d374a10185c9b0",
+      "data-statistics": "c25750e7d90eb23ba165e0cc6b49c55788f96ea0",
+      "ui-pilot": "2e3a10acf1414e56c0835441ce947a6667602cf2",
+      "ui-management": "c772a653654a4a3f514cf1a9e00b5e0a6a814db6"
+    }
+  },
+  "nativeEntries": {
+    "sameOriginApp": {
+      "path": "app/main.py",
+      "sha256": "b3d9fc229453d5f50720dd1b55cb49791114a09dcfc152d604cae3a23aea78d3",
+      "bytes": 5247,
+      "moduleFactory": "app.main:create_app",
+      "uvicornTarget": "app.main:app",
+      "command": "python -m uvicorn app.main:app --host 127.0.0.1 --port 8000",
+      "environment": {
+        "LIBRARY_DB_PATH": "SQLite runtime DB path (default data/library.db)",
+        "APP_DIST_DIR": "static staging dir served at / (must contain index.html and assets/)"
+      },
+      "behavior": "Reuses backend.main /api/v1 routes in-process, serves dist_dir index.html at /, /assets/** statically, SPA fallback for non-API paths, 404 NOT_FOUND JSON for unknown /api/** paths. Unchanged by this node."
+    },
+    "backendApi": {
+      "path": "backend/main.py",
+      "sha256": "512c9c77805601922f99f28ac1b4290ba6c4b969b95573bff47dada06d242ecc",
+      "bytes": 27754,
+      "moduleFactory": "backend.main:create_app",
+      "uvicornTarget": "backend.main:app",
+      "command": "python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000",
+      "behavior": "API-only entry (/api/v1, 20 paths per contracts/trial/openapi.yaml). Unchanged by this node; its _IDEMPOTENT_SCOPES values already carry the method prefix, which backend/library.py run_idempotent now normalizes (see sourceChanges)."
+    },
+    "legacyVueFrontend": {
+      "entryHtml": "frontend/index.html",
+      "entryHtmlSha256": "470643b8a83f409ebf90bfbd46980cb504a601598044d067d212ea64ec7ecf46",
+      "sourceEntry": "frontend/src/main.ts",
+      "rootComponent": "frontend/src/App.vue",
+      "buildTool": "Vite 6.4.3 + vue-tsc 2.2.12 (frontend/package.json scripts.build)",
+      "buildCommand": "$env:VITE_API_MODE='real'; $env:VITE_API_BASE='/api/v1'; npm --prefix frontend run build",
+      "verifiedBuild": "Rebuilt in this node from the current tree (offline node_modules in a temp copy): exit 0, dist hashes identical to source-lock.json baseline build (index-Dd1Qiw6L.js sha256 98b1a403...). Served unchanged via app.main:app in the native-entry check; frontend sources were not modified by this node.",
+      "views": [
+        "frontend/src/components/DashboardView.vue",
+        "frontend/src/components/CirculationView.vue",
+        "frontend/src/components/BooksView.vue",
+        "frontend/src/components/CopiesView.vue",
+        "frontend/src/components/ReadersView.vue",
+        "frontend/src/components/InventoryView.vue"
+      ],
+      "legacyRoutesPreserved": "?view=dashboard|circulation|books|copies|readers|inventory on the Vue shell; the V2 shell accepts the same ?view= deep links and maps books->catalog."
+    }
+  },
+  "productionV2Frontend": {
+    "entryHtml": {
+      "path": "v2/ui/app.html",
+      "sha256": "2325e67bb4680cf7225beaa9bcbd3a017da798cbbbd94d54312f5c359b80ff1e",
+      "bytes": 4453,
+      "role": "Static production shell: header badges, six-button formal navigation (none disabled), #main-content, #dialog-root; loads /v2/ui/workbench.css and /v2/ui/app.mjs by absolute path so the same file works at / and at /v2/ui/app.html."
+    },
+    "entryModule": {
+      "path": "v2/ui/app.mjs",
+      "sha256": "5b73bcd8529514a396955b80d831c464ada08a55cce32bf6d5ccae6e06a09e6c",
+      "bytes": 12279,
+      "role": "Production assembly: resolves api mode (auto-probe /api/v1/health, real, or mock preview), loads meta/dataset+dimensions+health with 3-attempt budget retry, registers the management switcher, wires formal navigation and popstate, mounts the selected page factory. Auto-boots when the shell is present; also exports bootV2App/V2_FACTORIES/resolveInitialPage for embedding/tests.",
+      "routes": "?page=dashboard|circulation|catalog|copies|readers|inventory (canonical; default dashboard); legacy ?view=books|copies|readers|inventory|dashboard|circulation accepted and mapped (books->catalog); api=auto|real|mock; fault=delay|empty|500|timeout (mock preview only).",
+      "pageFactories": {
+        "dashboard": {
+          "module": "v2/ui/dashboard.mjs",
+          "export": "createDashboardPage"
+        },
+        "circulation": {
+          "module": "v2/ui/circulation.mjs",
+          "export": "createCirculationPage"
+        },
+        "catalog": {
+          "module": "v2/ui/management/catalog.mjs",
+          "export": "createCatalogPage"
+        },
+        "copies": {
+          "module": "v2/ui/management/copies.mjs",
+          "export": "createCopiesPage"
+        },
+        "readers": {
+          "module": "v2/ui/management/readers.mjs",
+          "export": "createReadersPage"
+        },
+        "inventory": {
+          "module": "v2/ui/management/inventory.mjs",
+          "export": "createInventoryPage"
+        }
+      },
+      "sharedModules": [
+        "v2/ui/workbench.mjs (createTransport/probeRealApi/createBaselineEngine/createDialogManager/STATE_COPY)",
+        "v2/ui/workbench.css (design tokens/component states)",
+        "v2/ui/management/catalog.mjs (registerManagementSwitcher, withManagementAdapter for mock preview)"
+      ],
+      "noBuildRequired": "Plain ES modules + static CSS, system fonts, no network resources. The Vue dist is not required for the V2 shell."
+    },
+    "pilotShellRetained": "v2/ui/pilot.html (ui-pilot deliverable) is unchanged and remains served at /v2/ui/pilot.html for preview comparison; app.html/app.mjs are the production assembly it pointed to."
+  },
+  "integrationRuntime": {
+    "startScript": {
+      "path": "v2/runtime/start.ps1",
+      "sha256": "25065eb6f6948e761d6d07247f179e031c93665c0e330d4fbfd8f9378d9f076b",
+      "bytes": 6634,
+      "command": "powershell -NoProfile -File v2/runtime/start.ps1",
+      "parameters": {
+        "Port": "default $env:LIBRARY_PORT else 8000",
+        "DbPath": "default %TEMP%\\smart-library-os-v2\\runtime.db (isolated copy)",
+        "SourceDb": "default resolution: $env:LIBRARY_SOURCE_DB, then existing $env:LIBRARY_DB_PATH, then %TEMP%\\opencode\\v2-bind-baseline\\formal-seed-20261228.db; if none exists, seeds the control fixture via backend.seed_trial",
+        "StageDir": "default %TEMP%\\smart-library-os-v2-stage (must be under %TEMP%; rebuilt each launch)",
+        "Python": "default $env:LIBRARY_PYTHON else python",
+        "Fresh": "rebuild isolated DB from source/fixture (default reuses it)"
+      },
+      "stagingLayout": {
+        "index.html": "<- v2/ui/app.html (production root page)",
+        "v2/ui/**": "<- workspace v2/ui/** (served at /v2/ui/**)",
+        "assets/**": "<- frontend/dist/assets if a native build exists (fallback only)",
+        "legacy-vue-index.html": "<- frontend/dist/index.html if built (reference only)"
+      },
+      "launchChain": "start.ps1 -> sets LIBRARY_DB_PATH=<isolated copy>, APP_DIST_DIR=<stage> -> python -m uvicorn app.main:app --host 127.0.0.1 --port <Port> (blocking; prints http://127.0.0.1:<Port>/ before exec)",
+      "observed": "-Port/-Fresh/-SourceDb launch (18934) and no-Fresh reuse launch (18935) verified end-to-end: health 200, / 200 with six-page nav, /v2/ui/app.mjs 200 containing all six factories, pilot.html 200, inventory conservation balanced 50000/3726/3726. A no-arg launch printed the reuse + http://127.0.0.1:8000/ lines but port 8000 was already occupied by a pre-existing server not started by this node (left untouched), so 8000 itself was not attributed; see real-mode.json. All processes started by this node were stopped (taskkill /T) and waited."
+    },
+    "verificationScripts": [
+      {
+        "path": "v2/runtime/verify_integration.py",
+        "sha256": "3784cac30a24d380ae7c59d4b511d4bbca0d8bfd719b5956103f73f824c9a234",
+        "bytes": 29327,
+        "command": "python v2/runtime/verify_integration.py --formal-src <formal.db> [--work-dir <dir>] [--out <results.json>]",
+        "role": "Real-HTTP fixture lending replay + cross-layer idempotency + restart replay; formal cold-concurrent/warm timings + SQL reconciliation subset; corrupt/empty DB probes. Self-terminates servers and waits for exits."
+      },
+      {
+        "path": "v2/runtime/browser_check.mjs",
+        "sha256": "1c57a4fc6e354c4d52a09af6cefda84ea63402b04b70573c167b96569c0b98ce",
+        "bytes": 7629,
+        "command": "INTEGRATE_BASE=http://127.0.0.1:<port> node v2/runtime/browser_check.mjs",
+        "role": "Edge-headless six-page navigation/drill/checkout/legacy-link verification with paint timings (see v2/evidence/integration/real-mode.json). Requires playwright-core (frontend dependency)."
+      }
+    ]
+  },
+  "callGraph": [
+    "v2/runtime/start.ps1 -> uvicorn app.main:app (127.0.0.1) -> backend.main routes (/api/v1/*) -> backend/library.py (StatsService, run_idempotent, connect/ensure_database)",
+    "Browser / or /v2/ui/app.html -> v2/ui/app.mjs -> page factory (dashboard|circulation|catalog|copies|readers|inventory) -> workbench.mjs createTransport -> same-origin /api/v1",
+    "Cross-page jumps: catalog/copies/readers/inventory -> registerManagementSwitcher (registered by app.mjs) -> app.mjs switchPage(page, preset)",
+    "Legacy Vue build (frontend/dist) -> served by app.main:app when APP_DIST_DIR=frontend/dist (native entry check in real-mode.json)"
+  ],
+  "sourceChangesThisNode": [
+    {
+      "path": "v2/ui/app.mjs",
+      "kind": "new production frontend assembly module",
+      "purpose": "Assemble the six approved/promoted page factories behind the formal navigation with canonical ?page= routing, legacy ?view= mapping (books->catalog), real-mode probing, meta retry and header badges; register the management switcher for preset cross-page jumps."
+    },
+    {
+      "path": "v2/ui/app.html",
+      "kind": "new production shell",
+      "purpose": "Static shell for the V2 production entry (six enabled nav buttons, badges, main/dialog roots), servable both at / (as staged index.html) and /v2/ui/app.html."
+    },
+    {
+      "path": "v2/runtime/start.ps1",
+      "kind": "new workspace integration launcher",
+      "purpose": "Rebuild the staging dir, prepare/reuse an isolated DB copy (never writes the source DB), and launch the verified native chain app.main:app on 127.0.0.1 in real mode, printing the local URL."
+    },
+    {
+      "path": "v2/runtime/verify_integration.py",
+      "kind": "new auxiliary verification script",
+      "purpose": "Reproducible real-HTTP replay/perf/reconciliation/old-DB checks used to produce the integration evidence JSONs."
+    },
+    {
+      "path": "v2/runtime/browser_check.mjs",
+      "kind": "new auxiliary verification script",
+      "purpose": "Reproducible Edge-headless six-page browser checks used for the real-mode evidence."
+    },
+    {
+      "path": "backend/library.py",
+      "kind": "modified (integration fixes only; no contract semantics change)",
+      "sha256After": "6a779a7ceba71e213ef7e272067d920c531ab2b2dc5f5cee813bc4042561a5bc",
+      "changes": [
+        "D-02 (lending-reliability): run_idempotent normalizes the idempotency scope to the canonical single prefix (e.g. 'POST /api/v1/loans'); new rows are written canonical, lookups fall back to the legacy double-prefix scope ('POST POST /api/v1/loans') so stock DBs still replay/conflict correctly and v2/service/lending.sql canonical lookups interlock with HTTP.",
+        "Cold-start WAL: connect() reads journal_mode first and only switches delete->WAL when needed, with bounded backoff retries on transient 'database is locked'; ensure_database() performs one startup connect (WAL conversion; abnormal DBs left untouched on sqlite errors).",
+        "Startup ledger warmup: ensure_database() runs one conservation() probe at startup to fill the max(rowid) incremental cache, moving the ~0.6s x2 ledger-probe SQL off the first inventory request (semantics unchanged: cache still invalidates when the latest event id changes).",
+        "返工(慢聚合): connect() 页缓存上限 2MB->32MB(cache_size=-32000)——正式规模维度聚合随机访问在默认缓存下抖动(open_loan/在借读者/热力图 1.4-2.9s)，32MB 后同查询 0.15-0.6s；仅缓存上限语义不变。",
+        "返工(慢聚合): open_loan_count 强制 INDEXED BY idx_loan_active_due——规划器原误选 book->copy->loan 逐册访问(约1.5s)，改走在借部分索引先取未结借阅(约12ms)，谓词不变。",
+        "返工(慢聚合): active_reader_count 带阅览区/分类维度时强制 INDEXED BY idx_loan_copy，使有窗/无窗走同一执行计划(显式全窗由约1.3s降至约0.7s)；无该维度保留覆盖索引快速路径。",
+        "返工(慢聚合): heatmap 改走 daily_loan_agg 按日聚合(星期由 agg.day 导出)，无窗全维度由约2.5s降至HTTP中位约18-58ms；双库22组合与事实表旧实现逐格等价，非零格口径不变。"
+      ]
+    },
+    {
+      "path": "contracts/trial/openapi.yaml",
+      "kind": "modified (contract drift fix D-01)",
+      "sha256After": "d091145becdc2a774ff654dce1a7c83642eaec32c83d113663efbd4cd06d71c4",
+      "changes": [
+        "Added BUSINESS_TIME_OUT_OF_ORDER to components.schemas.Error x-error-codes[422] (behaviour already existed in backend; check_contracts.py still passes 185/73/29/144/1188)."
+      ]
+    }
+  ],
+  "unchangedByThisNode": [
+    "app/main.py, backend/main.py (native entries reused as-is)",
+    "frontend/** (Vue sources untouched; build re-verified byte-identical dist)",
+    "v2/ui/pilot.html, v2/ui/dashboard.mjs, v2/ui/circulation.mjs, v2/ui/workbench.*, v2/ui/management/** (upstream deliverables reused as-is)",
+    "v2/service/lending.sql, v2/stats/*.sql (reused as the cross-layer/reconciliation counterparts)",
+    "contracts/trial/metrics.yaml, backend/trial_schema.sql, backend/seed_trial.py"
+  ],
+  "dependencies": {
+    "python": "CPython 3.11+ (verified 3.13.9); backend/requirements.txt: fastapi==0.166.0, uvicorn==0.56.0, PyYAML==6.0.3, httpx==0.28.1, pytest==8.4.2 (verification only)",
+    "sqlite": "3.51.0 (CPython bundled)",
+    "nodeForBuildAndBrowserChecksOnly": "Node >=20.19 (verified v24.18.0); runtime serving needs no Node. Frontend deps via npm ci --offline (frontend/package.json); playwright-core 1.49.1 for browser_check.mjs via frontend/node_modules",
+    "browser": "Microsoft Edge 159.0.4402.78 headless for checks (Chrome not installed on this dev machine; recorded as a gap, not substituted for Chrome evidence)",
+    "externalNetwork": "none: loopback only, no remote fonts/icons/telemetry in V2 shell or staging"
+  },
+  "evidence": [
+    "v2/evidence/integration/real-mode.json",
+    "v2/evidence/integration/performance-trace.json"
+  ]
+}

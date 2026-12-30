@@ -1,0 +1,14 @@
+{
+  "version": "V1",
+  "runId": "run-my70krft-bf30d492",
+  "kind": "public-redacted-copy-of-original-delivery",
+  "originalArchiveSha256": "3b3361b53e3684d8e814ef01ebd806aa973e19da2ce8dabb975897de6844cb0b",
+  "originalArchiveBytes": 6913539,
+  "originalEntryCount": 137,
+  "exportArchiveSha256": "8026c8e76bda5458786494f783da5c597482fba44db35a2a3f0b86bc8a29a17e",
+  "exportArchiveBytes": 6891435,
+  "files": 134,
+  "archivePath": "artifacts/run-my70krft-bf30d492/original-delivery/sanitized-delivery.zip",
+  "verifiedAgainstOriginal": true,
+  "note": "公开脱敏副本；不宣称与原签收ZIP字节相同；正式验收及原签收保留本地。"
+}

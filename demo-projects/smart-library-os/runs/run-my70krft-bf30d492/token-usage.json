@@ -1,0 +1,816 @@
+{
+  "calls": {
+    "completed": 49,
+    "failed": 6,
+    "interrupted": 0,
+    "pending": 0
+  },
+  "tracked": 55,
+  "reported": 17,
+  "totalsReported": 17,
+  "total": 332766935,
+  "fields": {
+    "input": {
+      "reported": 17,
+      "subtotal": 331022161
+    },
+    "output": {
+      "reported": 17,
+      "subtotal": 1744774
+    },
+    "cacheRead": {
+      "reported": 17,
+      "subtotal": 319527553
+    },
+    "cacheWrite": {
+      "reported": 17,
+      "subtotal": 902134
+    },
+    "reasoning": {}
+  },
+  "rows": [
+    {
+      "id": "bcd8dde0-d995-4978-9062-dfeebc7bfb4e",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6-luna",
+      "startedAt": "2026-12-29T07:42:39.614Z",
+      "finishedAt": "2026-12-29T07:42:47.130Z",
+      "status": "failed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "97fa798e-bd82-4790-8850-c676c63f1442",
+      "agentId": "codex",
+      "nodeId": "trial-review",
+      "title": "trial-review",
+      "attempt": 6,
+      "requestedModel": "gpt-6-luna",
+      "startedAt": "2026-12-29T07:42:14.375Z",
+      "finishedAt": "2026-12-29T07:42:39.470Z",
+      "status": "failed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "ff2d6d6f-e1f6-4b73-90a0-c46495232caa",
+      "agentId": "codex",
+      "nodeId": "trial-contract",
+      "title": "trial-contract",
+      "attempt": 3,
+      "requestedModel": "gpt-6-luna",
+      "startedAt": "2026-12-29T07:40:16.622Z",
+      "finishedAt": "2026-12-29T07:42:07.965Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "ffe8bef9-594f-4ec5-a20a-aa597f8b5bcd",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6-luna",
+      "startedAt": "2026-12-29T07:39:53.824Z",
+      "finishedAt": "2026-12-29T07:40:04.953Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "35879540-5586-4f27-99a2-813bbed6164d",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6-luna",
+      "startedAt": "2026-12-29T07:39:44.321Z",
+      "finishedAt": "2026-12-29T07:39:53.818Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "9d35ef98-2e2d-4b62-829a-39877481c3f7",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6-luna",
+      "startedAt": "2026-12-29T07:39:35.185Z",
+      "finishedAt": "2026-12-29T07:39:44.184Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "cc629d48-aecb-4e95-a076-373ea278b4bb",
+      "agentId": "codex",
+      "nodeId": "trial-review",
+      "title": "trial-review",
+      "attempt": 5,
+      "requestedModel": "gpt-6-luna",
+      "startedAt": "2026-12-29T07:38:32.976Z",
+      "finishedAt": "2026-12-29T07:39:34.759Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "1e6adc6a-8e71-4370-9459-1fc9b2265541",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6-luna",
+      "startedAt": "2026-12-29T07:35:11.476Z",
+      "finishedAt": "2026-12-29T07:35:22.797Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "fb5c0b30-3eaf-4fee-84a5-72fc81a8e68d",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6-luna",
+      "startedAt": "2026-12-29T07:35:01.543Z",
+      "finishedAt": "2026-12-29T07:35:11.469Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "f427cc54-14f9-4107-9f1c-b10a3b59c68a",
+      "agentId": "codex",
+      "nodeId": "trial-review",
+      "title": "trial-review",
+      "attempt": 4,
+      "requestedModel": "gpt-6-luna",
+      "startedAt": "2026-12-29T07:34:51.913Z",
+      "finishedAt": "2026-12-29T07:35:00.972Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "d387b900-f9dc-44d8-a4d4-1fd96e2dbcf8",
+      "agentId": "codex",
+      "nodeId": "trial-offline",
+      "title": "trial-offline",
+      "attempt": 3,
+      "requestedModel": "gpt-6-luna",
+      "startedAt": "2026-12-29T07:34:23.936Z",
+      "finishedAt": "2026-12-29T07:34:44.947Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "bd2ce5b3-e988-4574-9691-5234e341c82f",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6-luna",
+      "startedAt": "2026-12-29T07:33:13.078Z",
+      "finishedAt": "2026-12-29T07:33:21.482Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "c563e13f-9faf-423c-bfa6-606d0a2e5135",
+      "agentId": "codex",
+      "nodeId": "trial-review",
+      "title": "trial-review",
+      "attempt": 3,
+      "requestedModel": "gpt-6-luna",
+      "startedAt": "2026-12-29T07:25:40.100Z",
+      "finishedAt": "2026-12-29T07:29:28.176Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "c4a9a18e-c92b-491d-8947-1a9137b79efa",
+      "agentId": "codex",
+      "nodeId": "trial-visual-performance",
+      "title": "trial-visual-performance",
+      "attempt": 3,
+      "requestedModel": "gpt-6-luna",
+      "startedAt": "2026-12-29T07:20:09.280Z",
+      "finishedAt": "2026-12-29T07:25:31.732Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "c565cf74-2687-4782-9250-13ab4120f254",
+      "agentId": "codex",
+      "nodeId": "trial-offline",
+      "title": "trial-offline",
+      "attempt": 2,
+      "requestedModel": "gpt-6-luna",
+      "startedAt": "2026-12-29T07:20:06.300Z",
+      "finishedAt": "2026-12-29T07:24:14.786Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "4bf9cf71-e38a-4022-afe2-9d69ceae4c73",
+      "agentId": "codex",
+      "nodeId": "trial-integrate",
+      "title": "trial-integrate",
+      "attempt": 4,
+      "requestedModel": "gpt-6-luna",
+      "startedAt": "2026-12-29T06:34:29.236Z",
+      "finishedAt": "2026-12-29T07:19:47.432Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "72f10a1f-974f-475e-b620-7d3fffb85cfb",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-29T05:28:33.945Z",
+      "finishedAt": "2026-12-29T05:28:39.219Z",
+      "status": "failed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "98f74b9c-e1a4-40d2-a374-fd19e5fe2bec",
+      "agentId": "opencode",
+      "nodeId": "trial-integrate",
+      "title": "trial-integrate",
+      "attempt": 2,
+      "requestedModel": "opencode-go/glm-5.3-flash",
+      "startedAt": "2026-12-29T05:01:37.566Z",
+      "finishedAt": "2026-12-29T05:27:32.932Z",
+      "status": "failed",
+      "source": "opencode",
+      "tokens": {
+        "input": 35258947,
+        "output": 40530,
+        "cacheRead": 34780480,
+        "cacheWrite": 0,
+        "total": 35299477
+      },
+      "agentLabel": "opencode"
+    },
+    {
+      "id": "3db82c66-f6a9-411d-9b16-02ee10e09677",
+      "agentId": "opencode",
+      "nodeId": "trial-data-experiments",
+      "title": "trial-data-experiments",
+      "attempt": 2,
+      "requestedModel": "opencode-go/deepseek-v4.1-flash",
+      "startedAt": "2026-12-29T04:41:04.007Z",
+      "finishedAt": "2026-12-29T05:01:32.252Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 35681490,
+        "output": 73343,
+        "cacheRead": 35577856,
+        "cacheWrite": 0,
+        "total": 35754833
+      },
+      "agentLabel": "opencode"
+    },
+    {
+      "id": "ef06e060-a490-447d-8b1f-ab584b92c682",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-29T04:40:21.429Z",
+      "finishedAt": "2026-12-29T04:40:33.704Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "bade6563-60e2-4090-9345-d762c829b471",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-29T04:40:06.389Z",
+      "finishedAt": "2026-12-29T04:40:21.423Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "e1bd0d88-64d9-45bc-9d07-339e7a9832f7",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-29T04:36:57.687Z",
+      "finishedAt": "2026-12-29T04:37:07.491Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "95c8af8c-4b76-4e56-bf21-c2f3d2a3aee9",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-29T04:36:38.634Z",
+      "finishedAt": "2026-12-29T04:36:57.684Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "7950466a-39cf-4f59-88ce-adb769070fab",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-29T04:36:26.894Z",
+      "finishedAt": "2026-12-29T04:36:38.544Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "daae997e-a8d7-419a-b0e1-f379bc13ffe1",
+      "agentId": "opencode",
+      "nodeId": "trial-backend",
+      "title": "trial-backend",
+      "attempt": 3,
+      "requestedModel": "opencode-go/glm-5.3-flash",
+      "startedAt": "2026-12-29T04:30:23.373Z",
+      "finishedAt": "2026-12-29T04:36:22.593Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 10103070,
+        "output": 5249,
+        "cacheRead": 9558080,
+        "cacheWrite": 0,
+        "total": 10108319
+      },
+      "agentLabel": "opencode"
+    },
+    {
+      "id": "19c5a985-4c40-41e9-a9a0-339b249447bb",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-29T03:57:23.220Z",
+      "finishedAt": "2026-12-29T03:57:38.676Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "4004f5bc-0c78-4aa3-a2cb-e888f2921e1e",
+      "agentId": "opencode",
+      "nodeId": "trial-frontend",
+      "title": "trial-frontend",
+      "attempt": 2,
+      "requestedModel": "opencode-go/kimi-k3.2-flash",
+      "startedAt": "2026-12-29T01:44:03.168Z",
+      "finishedAt": "2026-12-29T02:07:23.375Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 24179801,
+        "output": 119439,
+        "cacheRead": 23652416,
+        "cacheWrite": 0,
+        "total": 24299240
+      },
+      "agentLabel": "opencode"
+    },
+    {
+      "id": "0c519bd7-d7c5-4cae-8138-7d696eaf54cb",
+      "agentId": "opencode",
+      "nodeId": "trial-backend",
+      "title": "trial-backend",
+      "attempt": 2,
+      "requestedModel": "opencode-go/glm-5.3-flash",
+      "startedAt": "2026-12-29T01:44:02.190Z",
+      "finishedAt": "2026-12-29T03:57:21.529Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 84972915,
+        "output": 208502,
+        "cacheRead": 80429440,
+        "cacheWrite": 0,
+        "total": 85181417
+      },
+      "agentLabel": "opencode"
+    },
+    {
+      "id": "8eafb7f7-2f96-4bc2-8200-957f78f7e625",
+      "agentId": "opencode",
+      "nodeId": "trial-contract",
+      "title": "trial-contract",
+      "attempt": 2,
+      "requestedModel": "opencode-go/claude-haiku-5-5",
+      "startedAt": "2026-12-29T01:31:45.388Z",
+      "finishedAt": "2026-12-29T01:43:57.861Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 12284938,
+        "output": 170806,
+        "cacheRead": 11858315,
+        "cacheWrite": 426530,
+        "total": 12455744
+      },
+      "agentLabel": "opencode"
+    },
+    {
+      "id": "0a1d3a37-0d0e-4b7c-b964-c12e37c9c275",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-29T01:25:56.043Z",
+      "finishedAt": "2026-12-29T01:26:14.493Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "e54c3489-1441-41af-93a0-e859f3f9f4d0",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-29T01:25:32.883Z",
+      "finishedAt": "2026-12-29T01:25:55.540Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "2df63589-0a79-4517-831e-af8046df7c08",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-29T01:25:13.982Z",
+      "finishedAt": "2026-12-29T01:25:32.764Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "c2cb3a15-f67f-4764-9e78-e8046012e7e4",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-29T01:24:55.988Z",
+      "finishedAt": "2026-12-29T01:25:13.857Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "f766340f-b6bb-4e0e-b3cc-a266baffc776",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-29T01:24:36.942Z",
+      "finishedAt": "2026-12-29T01:24:55.984Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "4ca2859b-d043-44c8-9262-118382422079",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-29T01:24:16.799Z",
+      "finishedAt": "2026-12-29T01:24:36.813Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "3a81b2ff-3910-4cad-826e-af1f730528a3",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-29T01:23:49.990Z",
+      "finishedAt": "2026-12-29T01:24:16.795Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "e19b1da2-d518-4f3d-8fe8-13e4a2719dd3",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-29T01:20:17.844Z",
+      "finishedAt": "2026-12-29T01:20:32.877Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "db8709d5-e4d0-46e8-bb2f-cb2e078b76aa",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-29T01:19:53.808Z",
+      "finishedAt": "2026-12-29T01:20:17.841Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "539bb3f1-8936-4b51-8415-b2f8ca3648d3",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-29T01:19:37.476Z",
+      "finishedAt": "2026-12-29T01:19:53.803Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "2481aa5e-5ebc-43ba-b134-2cdcd8a93eee",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-29T01:17:46.469Z",
+      "finishedAt": "2026-12-29T01:18:00.117Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "09e04e92-71f0-40c4-a95c-89d400a16d06",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-29T01:17:33.508Z",
+      "finishedAt": "2026-12-29T01:17:46.465Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "34fe6909-b13f-4a62-8ff6-7fca12a7dce8",
+      "agentId": "opencode",
+      "nodeId": "trial-review",
+      "title": "trial-review",
+      "attempt": 2,
+      "requestedModel": "opencode-go/minimax-m3.1-flash",
+      "startedAt": "2026-12-29T01:13:17.562Z",
+      "finishedAt": "2026-12-29T01:17:29.176Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 2030938,
+        "output": 7158,
+        "cacheRead": 1805824,
+        "cacheWrite": 0,
+        "total": 2038096
+      },
+      "agentLabel": "opencode"
+    },
+    {
+      "id": "fbcc9c31-d362-4562-a065-6e4b112a48de",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-28T15:27:54.938Z",
+      "finishedAt": "2026-12-28T15:28:05.651Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "612269f0-e666-4d93-8c17-4f209c1b7097",
+      "agentId": "opencode",
+      "nodeId": "trial-review",
+      "title": "trial-review",
+      "attempt": 1,
+      "requestedModel": "opencode-go/minimax-m3.1-flash",
+      "startedAt": "2026-12-28T15:22:53.457Z",
+      "finishedAt": "2026-12-28T15:27:53.821Z",
+      "status": "failed",
+      "source": "opencode",
+      "tokens": {
+        "input": 1861481,
+        "output": 13737,
+        "cacheRead": 1722624,
+        "cacheWrite": 0,
+        "total": 1875218
+      },
+      "agentLabel": "opencode"
+    },
+    {
+      "id": "b5d56cca-86e6-43cd-83e3-c13a009793d8",
+      "agentId": "opencode",
+      "nodeId": "trial-visual-performance",
+      "title": "trial-visual-performance",
+      "attempt": 2,
+      "requestedModel": "opencode-go/kimi-k3.2-flash",
+      "startedAt": "2026-12-28T15:21:50.883Z",
+      "finishedAt": "2026-12-28T15:22:46.568Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 1827376,
+        "output": 3557,
+        "cacheRead": 1797952,
+        "cacheWrite": 0,
+        "total": 1830933
+      },
+      "agentLabel": "opencode"
+    },
+    {
+      "id": "3c62106f-b411-48da-9d89-ac2a69ec3b28",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-28T15:11:08.012Z",
+      "finishedAt": "2026-12-28T15:11:20.786Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    },
+    {
+      "id": "769c9b5d-c226-4a9c-b194-6f97e7e4240c",
+      "agentId": "opencode",
+      "nodeId": "trial-offline",
+      "title": "trial-offline",
+      "attempt": 1,
+      "requestedModel": "opencode-go/deepseek-v4.1-flash",
+      "startedAt": "2026-12-28T13:12:01.027Z",
+      "finishedAt": "2026-12-28T13:43:01.062Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 12968972,
+        "output": 157481,
+        "cacheRead": 12687360,
+        "cacheWrite": 0,
+        "total": 13126453
+      },
+      "agentLabel": "opencode"
+    },
+    {
+      "id": "993b18f6-f5db-4647-ae6c-2fe87d928032",
+      "agentId": "opencode",
+      "nodeId": "trial-visual-performance",
+      "title": "trial-visual-performance",
+      "attempt": 1,
+      "requestedModel": "opencode-go/kimi-k3.2-flash",
+      "startedAt": "2026-12-28T13:11:57.072Z",
+      "finishedAt": "2026-12-28T13:54:16.325Z",
+      "status": "failed",
+      "source": "opencode",
+      "tokens": {
+        "input": 10448859,
+        "output": 123514,
+        "cacheRead": 10179008,
+        "cacheWrite": 0,
+        "total": 10572373
+      },
+      "agentLabel": "opencode"
+    },
+    {
+      "id": "422a10f9-45c2-4ccd-b07c-364c6e52e47c",
+      "agentId": "opencode",
+      "nodeId": "trial-integrate",
+      "title": "trial-integrate",
+      "attempt": 1,
+      "requestedModel": "opencode-go/glm-5.3-flash",
+      "startedAt": "2026-12-28T11:24:30.200Z",
+      "finishedAt": "2026-12-28T13:11:46.646Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 51562275,
+        "output": 141285,
+        "cacheRead": 49104160,
+        "cacheWrite": 0,
+        "total": 51703560
+      },
+      "agentLabel": "opencode"
+    },
+    {
+      "id": "95ff2746-5f88-4ea9-99ac-4ba397f69eda",
+      "agentId": "opencode",
+      "nodeId": "trial-data-experiments",
+      "title": "trial-data-experiments",
+      "attempt": 1,
+      "requestedModel": "opencode-go/deepseek-v4.1-flash",
+      "startedAt": "2026-12-28T10:16:03.208Z",
+      "finishedAt": "2026-12-28T11:24:23.082Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 17739850,
+        "output": 235031,
+        "cacheRead": 17604608,
+        "cacheWrite": 0,
+        "total": 17974881
+      },
+      "agentLabel": "opencode"
+    },
+    {
+      "id": "9ea06f37-6228-4f43-b270-62fef0d8a62c",
+      "agentId": "opencode",
+      "nodeId": "trial-backend",
+      "title": "trial-backend",
+      "attempt": 1,
+      "requestedModel": "opencode-go/glm-5.3-flash",
+      "startedAt": "2026-12-28T09:23:39.951Z",
+      "finishedAt": "2026-12-28T10:15:55.478Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 12322685,
+        "output": 112955,
+        "cacheRead": 11493440,
+        "cacheWrite": 0,
+        "total": 12435640
+      },
+      "agentLabel": "opencode"
+    },
+    {
+      "id": "ac825d4e-cbf7-43ae-accd-7c39c480e4e6",
+      "agentId": "opencode",
+      "nodeId": "trial-frontend",
+      "title": "trial-frontend",
+      "attempt": 1,
+      "requestedModel": "opencode-go/kimi-k3.2-flash",
+      "startedAt": "2026-12-28T09:23:38.605Z",
+      "finishedAt": "2026-12-28T10:07:24.882Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 14746338,
+        "output": 186923,
+        "cacheRead": 14443776,
+        "cacheWrite": 291325,
+        "total": 14933261
+      },
+      "agentLabel": "opencode"
+    },
+    {
+      "id": "745e49b3-a7ae-43ab-bc39-a966b9259d9a",
+      "agentId": "opencode",
+      "nodeId": "trial-contract",
+      "title": "trial-contract",
+      "attempt": 1,
+      "requestedModel": "opencode-go/claude-haiku-5-5",
+      "startedAt": "2026-12-28T09:13:07.353Z",
+      "finishedAt": "2026-12-28T09:23:33.373Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 3016541,
+        "output": 136105,
+        "cacheRead": 2832214,
+        "cacheWrite": 184279,
+        "total": 3152646
+      },
+      "agentLabel": "opencode"
+    },
+    {
+      "id": "64816e0a-f33e-42ed-9c3b-1a97ec64548e",
+      "agentId": "opencode",
+      "title": "编排器或计划调用",
+      "requestedModel": "opencode-go/minimax-m3.1-flash",
+      "startedAt": "2026-12-28T08:30:34.614Z",
+      "finishedAt": "2026-12-28T08:34:24.162Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 15685,
+        "output": 9159,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 24844
+      },
+      "agentLabel": "opencode"
+    },
+    {
+      "id": "2474cf17-4819-4bb7-b076-1124c1cea6a8",
+      "agentId": "codex",
+      "title": "编排器或计划调用",
+      "requestedModel": "gpt-6.2-sol",
+      "startedAt": "2026-12-28T08:27:27.527Z",
+      "finishedAt": "2026-12-28T08:30:31.867Z",
+      "status": "completed",
+      "agentLabel": "codex"
+    }
+  ],
+  "matched": 55,
+  "start": 1,
+  "end": 55,
+  "agents": [
+    {
+      "id": "codex",
+      "label": "codex"
+    },
+    {
+      "id": "opencode",
+      "label": "opencode"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "trial-review",
+      "title": "trial-review"
+    },
+    {
+      "id": "trial-contract",
+      "title": "trial-contract"
+    },
+    {
+      "id": "trial-offline",
+      "title": "trial-offline"
+    },
+    {
+      "id": "trial-visual-performance",
+      "title": "trial-visual-performance"
+    },
+    {
+      "id": "trial-integrate",
+      "title": "trial-integrate"
+    },
+    {
+      "id": "trial-data-experiments",
+      "title": "trial-data-experiments"
+    },
+    {
+      "id": "trial-backend",
+      "title": "trial-backend"
+    },
+    {
+      "id": "trial-frontend",
+      "title": "trial-frontend"
+    }
+  ]
+}

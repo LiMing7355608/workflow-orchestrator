@@ -1,0 +1,947 @@
+{
+  "schema": "smart-library-os-v2/evidence-candidate/offline-rehearsal/v1",
+  "generatedAt": "2026-12-30T14:31:45.068+00:00",
+  "generatedByNode": "offline-candidate",
+  "iterationRunId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+  "evidenceBoundary": "开发机（Windows 11 x64，宿主 Python 3.13.9，代理黑洞模拟断网）对新候选包（zip sha256 f1fbd296054f…，含 integrate-app 返工提交 9f430458…）解包副本的离线演练；不是断网干净机（无预装 Python/Docker）与独立验收回执。",
+  "binding": {
+    "candidateZip": "v2/release/Smart-Library-OS-V2-offline.zip",
+    "candidateZipSha256": "f1fbd296054f8579d2020d5be01886e915a99427d5e923c255793a8161c7a910",
+    "candidateZipBytes": 2022846,
+    "packageManifestSha256": "0f58d2aa892f6aaf8d91061c9c9849f2d81d1514f1787b3c314757b23bd16a0d",
+    "sourceVersion": {
+      "iterationRunId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "node": "offline-candidate",
+      "boundSignedRun": "run-my70krft-bf30d492",
+      "boundSignedCommit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+      "boundSignedDelivery": "d830be47-71d5-4745-a61a-5ee64ce9dab6",
+      "reviewSession": "266e5fa4-d45a-42ee-b218-94f15258c236",
+      "planSourceSha256": "650e763449c1f097181c00a84826537ea24503a6b4808a2ab316e9a1b12834ef",
+      "planRevisionSha256": "e4afdea87729f3fa0bf2c83694d25d8dce2d3f8fa3499b975c7ab898d336ff47",
+      "integratedUpstreams": {
+        "bind-baseline": "814c8e960446ee00fee4eed8ca31f4cdbc5f7590",
+        "lending-reliability": "9dfeb64b3e748f1f285b0c6e20d374a10185c9b0",
+        "data-statistics": "c25750e7d90eb23ba165e0cc6b49c55788f96ea0",
+        "ui-pilot": "2e3a10acf1414e56c0835441ce947a6667602cf2",
+        "ui-management": "c772a653654a4a3f514cf1a9e00b5e0a6a814db6",
+        "integrate-app": "9f4304583f9b5c0b57cf69133398b69e95c14ba2",
+        "integrate-app-previous": "4c5ae8ee54b81fbb7b2c302233c7ce989cfb496e"
+      },
+      "integrateAppRework": {
+        "commit": "9f4304583f9b5c0b57cf69133398b69e95c14ba2",
+        "summary": "带维度无窗聚合慢路径返工：connect() cache_size=-32000；open_loan_count INDEXED BY idx_loan_active_due；active_reader_count 带 zone/category 维度统一 INDEXED BY idx_loan_copy；heatmap 改走 daily_loan_agg 聚合（语义/口径不变）",
+        "workspaceEvidence": [
+          "v2/evidence/integration/real-mode.json",
+          "v2/evidence/integration/performance-trace.json#rerunFixupSlowAggregation",
+          "v2/runtime/verify_integration.py#comboMatrix"
+        ]
+      }
+    },
+    "dataVersion": {
+      "dataset": "trial-formal-20261228",
+      "seed": 20261228,
+      "asOf": "2026-11-30T23:59:59+08:00",
+      "snapshotDate": "2026-11-30",
+      "windowStart": "2023-12-01T00:00:00+08:00",
+      "windowEndExclusive": "2026-12-01T00:00:00+08:00",
+      "windowMonths": 36,
+      "contentHash": "125105c56d8585d16d518c5f8275e89c1eca594417082db824d7ddff4a9cb604",
+      "scale": {
+        "book": 10000,
+        "copy": 50000,
+        "reader": 20000,
+        "loan": 300000
+      },
+      "formalSeedDbSha256": "2ee14683cb99d14278bef0ff2f08196e392bba4dd80e5ff0ffcb4bd2fc3141ab",
+      "formalSeedDbBytes": 338841600
+    }
+  },
+  "environment": {
+    "machine": "dev machine AMD Ryzen 7 8845H 8c/16t, 23.26GB RAM, SSD, Windows 11 x64 (NOT the confirmed 4-core/8GB reference / clean machine)",
+    "python": "3.13.9 (python); bundled runtime absent (gap)",
+    "sqlite": "3.51.0 (CPython bundled)",
+    "node": "v24.18.0 (only for offline legacy Vue build / Playwright edge checks)",
+    "browserEdge": "Microsoft Edge 159.0.4402.78 (C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe), headless via CDP loopback dynamic port (own temp profile) + playwright-core 1.49.1 connectOverCDP",
+    "browserScope": "current acceptance scope: Microsoft Edge 159.0.4402.78 only at 1920x1080 / 1280x720 / 1366x768 / 2560x1440 x six pages = 24 delivered Edge PNGs; no other browser claim",
+    "display": "host physical display 1463x914 @96 DPI; 1920x1080 / 1280x720 / 1366x768 / 2560x1440 are browser viewport emulations (headless), not OS-maximized physical windows",
+    "offlineEmulation": "HTTP(S)_PROXY/ALL_PROXY=http://127.0.0.1:9 + NO_PROXY=127.0.0.1,localhost + browser request logging; not a physically air-gapped clean machine",
+    "bundledRuntime": false,
+    "hostPython": "3.13.9",
+    "pinnedRequirements": "fastapi==0.166.0, uvicorn==0.56.0, PyYAML==6.0.3, httpx==0.28.1, pytest==8.4.2",
+    "offlineEnv": {
+      "HTTP_PROXY": "http://127.0.0.1:9",
+      "HTTPS_PROXY": "http://127.0.0.1:9",
+      "ALL_PROXY": "http://127.0.0.1:9",
+      "NO_PROXY": "127.0.0.1,localhost"
+    }
+  },
+  "samePackageRebuild": {
+    "source": "verification-evidence.zip#reproducibility/same-package-rebuild.json",
+    "candidateZipSha256": "f1fbd296054f8579d2020d5be01886e915a99427d5e923c255793a8161c7a910",
+    "packageManifestSha256": "0f58d2aa892f6aaf8d91061c9c9849f2d81d1514f1787b3c314757b23bd16a0d",
+    "unpackCheck": {
+      "missing": [],
+      "extra": [],
+      "hashMismatches": [],
+      "allVerified": true
+    },
+    "restageRebuild": {
+      "command": "python deployment/candidate/restage.py --root <unpacked package>",
+      "exitCode": 0,
+      "distFileCount": 18,
+      "allDistFilesIdenticalAfterRebuild": true,
+      "different": []
+    },
+    "resourceScan": {
+      "exitCode": 0,
+      "status": "pass",
+      "filesScanned": 47,
+      "violations": 0,
+      "byClassification": {
+        "license-or-comment": 1,
+        "xml-namespace": 59,
+        "comment": 10,
+        "loopback": 5
+      },
+      "sinkMatches": 0,
+      "fontFaces": 0
+    },
+    "legacyVueRebuild": {
+      "command": "$env:VITE_API_MODE='real'; $env:VITE_API_BASE='/api/v1'; npm run build (offline node_modules junction from dev cache)",
+      "exitCode": 0,
+      "rebuiltFileCount": 6,
+      "identical": true,
+      "note": "node_modules comes from dev offline cache (not bundled in package); rebuild verifies bundled frontend sources reproduce packaged frontend/dist"
+    },
+    "note": "解包副本运行包内 restage.py 重建 dist/ 18 文件与包内 PACKAGE-MANIFEST 哈希逐字节一致；legacy Vue 从包内 frontend 源码离线重建产物与 frontend/dist 一致；scan_resources.py 通过。"
+  },
+  "scriptsTraceability": {
+    "location": "shipped inside candidate ZIP only (repo exclusive write scope excludes these paths; no repo write path added; historical launch/restage/scan/start/stop/start authored in node temp and packed into zip)",
+    "inRepoSourceTree": false,
+    "inPackageManifest": true,
+    "scripts": {
+      "start.bat": {
+        "sha256": "8f28d4c6eb1c8f3a1d41d38ffe67719b7b5ba2ea09acc86665988dbfe89b04fa",
+        "bytes": 2496,
+        "inPackageManifest": true
+      },
+      "stop.bat": {
+        "sha256": "e32eb50615ec6066d89c9b6651d14e0525c6856b5d491964773fe6bd877b9b9d",
+        "bytes": 1986,
+        "inPackageManifest": true
+      },
+      "recover.ps1": {
+        "sha256": "64db84a0669271561bd4b0c74c2e4af45a8db89c8d8c286b1e7bfddc70c79c36",
+        "bytes": 10720,
+        "inPackageManifest": true
+      },
+      "deployment/candidate/launch.py": {
+        "sha256": "c0e2dbf0e7b6fb89862633f812754e45790219933af47d3007afd6ba922e3107",
+        "bytes": 26726,
+        "inPackageManifest": true
+      },
+      "deployment/candidate/restage.py": {
+        "sha256": "f3b4c13613f46e1f17700cfa59ed733f4552c01698809092c2a46ea48f3ca692",
+        "bytes": 2700,
+        "inPackageManifest": true
+      },
+      "deployment/candidate/scan_resources.py": {
+        "sha256": "4b683915cd97ab54ba29c05eb31bf07a7339030c78c6bdac505e50bffce019d8",
+        "bytes": 9867,
+        "inPackageManifest": true
+      }
+    }
+  },
+  "packageVerification": {
+    "unpack": {
+      "zipSha256": "f1fbd296054f8579d2020d5be01886e915a99427d5e923c255793a8161c7a910",
+      "zipBytes": 2022846,
+      "extractedTo": "@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\final-unpacked\\Smart-Library-OS-V2",
+      "manifestFileCount": 146,
+      "actualFileCount": 146,
+      "missing": [],
+      "extra": [],
+      "hashMismatches": [],
+      "allVerified": true,
+      "packageManifestSha256": "0f58d2aa892f6aaf8d91061c9c9849f2d81d1514f1787b3c314757b23bd16a0d"
+    },
+    "staticResourceScan": {
+      "status": "pass",
+      "filesScanned": 47,
+      "bytesScanned": 3409226,
+      "urlMatches": 75,
+      "byClassification": {
+        "license-or-comment": 1,
+        "xml-namespace": 59,
+        "comment": 10,
+        "loopback": 5
+      },
+      "sinkMatches": 0,
+      "fontFaces": 0,
+      "cssUrlCounts": {
+        "local": 2,
+        "data": 4,
+        "external": 0,
+        "other": 0
+      },
+      "violations": 0,
+      "rule": "https?:// only in license/comment, XML namespace, or loopback; no external resource sinks; no external @font-face/url()"
+    },
+    "cssFonts": {
+      "fontFaceCount": 0,
+      "fontFamilyDeclarations": [
+        "var(--sl-font)",
+        "var(--sl-font-mono)"
+      ],
+      "cssUrlCount": 0
+    },
+    "licenses": {
+      "fileCount": 36,
+      "noticeFile": "licenses/THIRD-PARTY-NOTICES.md",
+      "indexFile": "licenses/licenses-index.json",
+      "pythonPackages": [
+        "annotated-types",
+        "anyio",
+        "certifi",
+        "click",
+        "fastapi",
+        "h11",
+        "httpcore",
+        "httpx",
+        "idna",
+        "iniconfig",
+        "packaging",
+        "pluggy",
+        "pydantic",
+        "pydantic-core",
+        "pytest",
+        "pyyaml",
+        "sniffio",
+        "starlette",
+        "typing-extensions",
+        "typing-inspection",
+        "uvicorn"
+      ],
+      "npmPackages": [
+        "@element-plus/icons-vue",
+        "dayjs",
+        "echarts",
+        "element-plus",
+        "lodash-es",
+        "vue",
+        "zrender"
+      ],
+      "allHaveLicenseFiles": true,
+      "files": [
+        "licenses/THIRD-PARTY-NOTICES.md",
+        "licenses/licenses-index.json",
+        "licenses/npm/@element-plus__icons-vue/LICENSE",
+        "licenses/npm/dayjs/LICENSE",
+        "licenses/npm/echarts/LICENSE",
+        "licenses/npm/echarts/NOTICE",
+        "licenses/npm/element-plus/LICENSE",
+        "licenses/npm/lodash-es/LICENSE",
+        "licenses/npm/vue/LICENSE",
+        "licenses/npm/zrender/LICENSE",
+        "licenses/python/annotated-types/LICENSE",
+        "licenses/python/anyio/LICENSE",
+        "licenses/python/certifi/LICENSE",
+        "licenses/python/click/LICENSE.txt",
+        "licenses/python/fastapi/LICENSE",
+        "licenses/python/h11/LICENSE.txt",
+        "licenses/python/httpcore/LICENSE.md",
+        "licenses/python/httpx/LICENSE.md",
+        "licenses/python/idna/LICENSE.md",
+        "licenses/python/iniconfig/LICENSE",
+        "licenses/python/packaging/LICENSE",
+        "licenses/python/packaging/LICENSE.APACHE",
+        "licenses/python/packaging/LICENSE.BSD",
+        "licenses/python/pluggy/LICENSE",
+        "licenses/python/pydantic-core/LICENSE",
+        "licenses/python/pydantic/LICENSE",
+        "licenses/python/pytest/AUTHORS",
+        "licenses/python/pytest/LICENSE",
+        "licenses/python/pyyaml/LICENSE",
+        "licenses/python/sniffio/LICENSE",
+        "licenses/python/sniffio/LICENSE.APACHE2",
+        "licenses/python/sniffio/LICENSE.MIT",
+        "licenses/python/starlette/LICENSE.md",
+        "licenses/python/typing-extensions/LICENSE",
+        "licenses/python/typing-inspection/LICENSE",
+        "licenses/python/uvicorn/LICENSE.md"
+      ]
+    }
+  },
+  "offlinePrecheck": {
+    "proxyBlackhole": {
+      "HTTP_PROXY": "http://127.0.0.1:9",
+      "HTTPS_PROXY": "http://127.0.0.1:9",
+      "ALL_PROXY": "http://127.0.0.1:9",
+      "NO_PROXY": "127.0.0.1,localhost"
+    },
+    "browserRequestCheck": {
+      "liveFlowsRequests": 69,
+      "externalRequests": 0,
+      "failedRequests": 0,
+      "noNetworkFonts": "font-like resource entries=0; resourceEntries=77",
+      "matrixExternalRequests": 0,
+      "matrixConsoleErrors": 0
+    },
+    "conclusion": "静态扫描 0 违规（无外部 URL、无 @font-face、无外部加载写法）；浏览器所有请求仅回环 127.0.0.1 同源；系统字体栈无网络字体；真实物理断网/干净机仍缺（GAP-CLEAN-MACHINE）"
+  },
+  "firstInit": {
+    "startupMsUntilHealth": 2434.3,
+    "pageMs": 2438.8,
+    "pageStatus": 200,
+    "healthBody": {
+      "status": "ok",
+      "contractVersion": "0.1.0-trial"
+    },
+    "listeners": [
+      "TCP    127.0.0.1:18941        0.0.0.0:0              LISTENING       49384"
+    ],
+    "rootStatus": 200,
+    "rootHasSixNav": true,
+    "legacyVueIndexStatus": 200,
+    "assetStatus": {
+      "index-Dd1Qiw6L.js": 200,
+      "index-CfBHrjm4.css": 200,
+      "echarts-BKzmD5N_.js": 200
+    },
+    "moduleStatuses": {
+      "v2/ui/app.mjs": 200,
+      "v2/ui/workbench.css": 200,
+      "v2/ui/workbench.mjs": 200,
+      "v2/ui/dashboard.mjs": 200,
+      "v2/ui/circulation.mjs": 200,
+      "v2/ui/management/catalog.mjs": 200,
+      "v2/ui/management/copies.mjs": 200,
+      "v2/ui/management/readers.mjs": 200,
+      "v2/ui/management/inventory.mjs": 200
+    },
+    "appMjsContentType": "text/javascript; charset=utf-8",
+    "dbCreated": true,
+    "dbCounts": {
+      "book": 2,
+      "copy": 5,
+      "reader": 3,
+      "loan": 6,
+      "copy_status_history": 8,
+      "idempotency_record": 0,
+      "daily_loan_agg": 8,
+      "openLoans": 4
+    },
+    "datasetId": "trial-fixture-control-v1",
+    "cutoffAt": "2026-11-30T23:59:59+08:00",
+    "launcherStatus": "starting",
+    "dbMode": "initialized-from-fixture",
+    "result": "pass"
+  },
+  "lifecycle": {
+    "borrow": {
+      "status": 201,
+      "loanId": "L0007",
+      "statusField": "active",
+      "dueDate": "2026-12-12"
+    },
+    "walOnlineBackup": {
+      "exit": 0,
+      "backupSha256": "51d1470ff7ff2342fd2e94898a9c9eaff7e79cbf3188f2d75e7eaeb8115bf888",
+      "walPresentAtBackup": false,
+      "manifest": "backups/library-after-borrow.db.manifest.json",
+      "counts": "{\"status\": \"ok\", \"action\": \"backup\", \"backupPath\": \"@home\\\\AppData\\\\Local\\\\Temp\\\\opencode\\\\v2-offline-candidate\\\\rehearsal\\\\backups\\\\library-after-borrow.db\", \"manifestPath\": \"@users/"
+    },
+    "stopAfterBorrow": {
+      "stopBatExit": 0,
+      "stopStdout": "[stop] stopped process 49384",
+      "startProcessExit": 4294967295,
+      "portClosed": true
+    },
+    "restartPersistence": {
+      "startupMsUntilHealth": 2198.0,
+      "dbMode": "existing-preserved",
+      "persistedLoanId": "L0007",
+      "persistedStatus": "active"
+    },
+    "return": {
+      "status": 200,
+      "loanStatus": "returned",
+      "returnedAt": "2026-11-29T10:00:00+08:00"
+    },
+    "duplicateReturn": {
+      "status": 409,
+      "errorCode": "LOAN_ALREADY_RETURNED"
+    },
+    "countsAfter": {
+      "book": 2,
+      "copy": 5,
+      "reader": 3,
+      "loan": 7,
+      "copy_status_history": 10,
+      "idempotency_record": 3,
+      "daily_loan_agg": 10,
+      "openLoans": 4
+    },
+    "stopAfterReturn": {
+      "stopBatExit": 0,
+      "stopStdout": "[stop] stopped process 55768",
+      "startProcessExit": 4294967295,
+      "portClosed": true
+    },
+    "result": "pass"
+  },
+  "abnormalOldDb": {
+    "cases": {
+      "corruptText": {
+        "exitCode": 6,
+        "sha256Before": "0860d08d47056d6ad1fa1b7853d1bc360fb1b75fd3733b94d832559e1037dbab",
+        "sha256After": "0860d08d47056d6ad1fa1b7853d1bc360fb1b75fd3733b94d832559e1037dbab",
+        "bytesBefore": 54,
+        "bytesAfter": 54,
+        "preservedByteIdentical": true,
+        "listenerDuringAfter": []
+      },
+      "emptyZeroByte": {
+        "exitCode": 6,
+        "sha256Before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sha256After": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytesBefore": 0,
+        "bytesAfter": 0,
+        "preservedByteIdentical": true,
+        "listenerDuringAfter": []
+      },
+      "foreignSqlite": {
+        "exitCode": 6,
+        "sha256Before": "0fd5e569cf8f49c50f6cf6635794327ea3525b2e2d0a4b3b96997e8221e7ce05",
+        "sha256After": "0fd5e569cf8f49c50f6cf6635794327ea3525b2e2d0a4b3b96997e8221e7ce05",
+        "bytesBefore": 8192,
+        "bytesAfter": 8192,
+        "preservedByteIdentical": true,
+        "listenerDuringAfter": []
+      }
+    },
+    "startupFailureLogEntries": [
+      {
+        "timestamp": "2026-12-30T21:44:51.012+08:00",
+        "errorCode": "EXISTING_DB_INVALID",
+        "exitCode": 6,
+        "dbPath": "@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\abnormal\\corruptText.db",
+        "dbPreserved": true,
+        "dbSha256": "0860d08d47056d6ad1fa1b7853d1bc360fb1b75fd3733b94d832559e1037dbab",
+        "message": "已存在的数据库无法读取（不会覆盖，已原样保留）：@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\abnormal\\corruptText.db：file is not a database"
+      },
+      {
+        "timestamp": "2026-12-30T21:44:52.177+08:00",
+        "errorCode": "EXISTING_DB_INVALID",
+        "exitCode": 6,
+        "dbPath": "@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\abnormal\\emptyZeroByte.db",
+        "dbPreserved": true,
+        "dbSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "message": "已存在的文件不是 Smart Library 数据库（缺少表 ['book', 'copy', 'reader', 'loan', 'copy_status_history', 'dataset_meta', 'idempotency_record', 'daily_loan_agg', 'zone', 'category']）；不会覆盖或初始化，已原样保留：@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\abnormal\\emptyZeroByte.db；如为异常旧库请用 recover.ps1 从备份恢复到新目录"
+      },
+      {
+        "timestamp": "2026-12-30T21:44:53.368+08:00",
+        "errorCode": "EXISTING_DB_INVALID",
+        "exitCode": 6,
+        "dbPath": "@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\abnormal\\foreignSqlite.db",
+        "dbPreserved": true,
+        "dbSha256": "0fd5e569cf8f49c50f6cf6635794327ea3525b2e2d0a4b3b96997e8221e7ce05",
+        "message": "已存在的文件不是 Smart Library 数据库（缺少表 ['book', 'copy', 'reader', 'loan', 'copy_status_history', 'dataset_meta', 'idempotency_record', 'daily_loan_agg', 'zone', 'category']）；不会覆盖或初始化，已原样保留：@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\abnormal\\foreignSqlite.db；如为异常旧库请用 recover.ps1 从备份恢复到新目录"
+      }
+    ],
+    "logsLocation": "@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\abnormal-extract\\Smart-Library-OS-V2\\logs",
+    "behavior": "启动器在启动 uvicorn 之前只读检查已有库；quick_check/缺表/非 SQLite 任一异常均以退出码 6 失败并原样保留文件字节，写 logs/startup-failure.log，不监听端口、不初始化覆盖",
+    "result": "pass"
+  },
+  "upgrade": {
+    "fromVersion": {
+      "package": "V1 trial-offline package copy (release-v1)",
+      "sourceManifestSha256": "7c283cd6afbb4e9576aee08d1e31f99fa32aaff3497faf8390770fde589d5d81",
+      "startupMsUntilHealth": 2148.0,
+      "datasetId": "trial-fixture-control-v1",
+      "borrowLoanId": "L0007",
+      "preUpgradeBackupSha256": "202e25790e79f3a2190026f9f97c4aeae63016272f0d971ea39dceac49e10cde",
+      "stop": {
+        "stopBatExit": 0,
+        "stopStdout": "[stop] stopped process 55556",
+        "startProcessExit": 4294967295,
+        "portClosed": true
+      }
+    },
+    "toCandidate": {
+      "startupMsUntilHealth": 2156.0,
+      "dbMode": "existing-preserved",
+      "datasetIdPreserved": "trial-fixture-control-v1",
+      "countsAfterStart": {
+        "book": 2,
+        "copy": 5,
+        "reader": 3,
+        "loan": 7,
+        "copy_status_history": 9,
+        "idempotency_record": 1,
+        "daily_loan_agg": 9,
+        "openLoans": 5
+      },
+      "v1LoanVisible": true,
+      "listeners": [
+        "TCP    127.0.0.1:18944        0.0.0.0:0              LISTENING       53444"
+      ]
+    },
+    "newWritesAfterUpgrade": {
+      "newCopy": {
+        "status": 201,
+        "copyId": "K0006",
+        "barcode": "310099900101"
+      },
+      "newCheckout": {
+        "status": 201,
+        "loanId": "L0008"
+      },
+      "newReturn": {
+        "status": 200,
+        "statusField": "returned"
+      },
+      "countsAfterWrites": {
+        "book": 2,
+        "copy": 6,
+        "reader": 3,
+        "loan": 8,
+        "copy_status_history": 11,
+        "idempotency_record": 4,
+        "daily_loan_agg": 10,
+        "openLoans": 5
+      }
+    },
+    "stop": {
+      "stopBatExit": 0,
+      "stopStdout": "[stop] stopped process 53444",
+      "startProcessExit": 4294967295,
+      "portClosed": true
+    },
+    "failLibraryForRollbackDrill": {
+      "path": "@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\failed-library\\library.db",
+      "sha256": "161727311fe16bd452b6f226c1d4ef6543aa0238a2806d3e316c8fd1bc8f51a8",
+      "bytes": 208896,
+      "note": "copy of post-upgrade DB with header damaged to simulate a failed candidate state; original upgrade DB retained"
+    },
+    "result": "pass (independent directory upgrade with V1 data backup preserved and new writes accepted)"
+  },
+  "rollback": {
+    "recoverEntry": "recover.ps1",
+    "guardrailProtectedPath": {
+      "exit": 2,
+      "stdout": "[recover] REFUSED/FAILED (2): destination path contains protected directory 'app': @home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\app\\bad-guardrail"
+    },
+    "recoverExit": 0,
+    "recoverStdout": "[recover] status=ok restored=@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\rollback\\data\\library.db report=@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\rollback\\recovery-report.json\n[recover] failedLibraryPreserved=@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\rollback\\failed-library\\library.db logsCopied=3",
+    "report": {
+      "status": "ok",
+      "checks": {
+        "restoreExit": 0,
+        "verifyExit": 0,
+        "integrityCheck": "ok",
+        "countsMatch": true,
+        "digestsMatch": true,
+        "metaMatch": true,
+        "openLoansMatch": true,
+        "backupSha256UnchangedAfterRestore": true
+      },
+      "backup": {
+        "path": "@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\backups\\library-pre-upgrade-v1.db",
+        "sha256": "202e25790e79f3a2190026f9f97c4aeae63016272f0d971ea39dceac49e10cde",
+        "manifest": "@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\backups\\library-pre-upgrade-v1.db.manifest.json",
+        "manifestSha256": "94bb17c81a691bf412fcc5fb66e42d6c9452916b3076ec3c784681f7c895aa26"
+      },
+      "restored": {
+        "path": "@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\rollback\\data\\library.db",
+        "counts": {
+          "book": 2,
+          "copy": 5,
+          "reader": 3,
+          "loan": 7,
+          "copy_status_history": 9,
+          "idempotency_record": 1,
+          "dataset_meta": 9
+        },
+        "openLoans": 5,
+        "journalMode": "wal",
+        "sha256": "29ec2d0918cd8343ade0b564b744d127793ea3d1e0775abec12f9d30757c5a15"
+      },
+      "logLocations": {
+        "launcherLog": "@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\abnormal-extract\\Smart-Library-OS-V2\\logs\\launch.log",
+        "serverLog": "@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\abnormal-extract\\Smart-Library-OS-V2\\logs\\server.log",
+        "startupFailureLog": "@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\abnormal-extract\\Smart-Library-OS-V2\\logs\\startup-failure.log",
+        "lastStart": "@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\abnormal-extract\\Smart-Library-OS-V2\\logs\\last-start.json",
+        "preservedLogsDir": "@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\rollback\\preserved-logs"
+      }
+    },
+    "failedLibraryPreserved": {
+      "copy": "@home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\rollback\\failed-library\\library.db",
+      "copyMatchesSource": true,
+      "sourceUnchanged": true,
+      "logsCopied": [
+        "last-start.json",
+        "launch.log",
+        "startup-failure.log"
+      ]
+    },
+    "guardrailExistingTarget": {
+      "exit": 2,
+      "stdout": "[recover] REFUSED/FAILED (2): restore target already exists (use a new independent directory): @home\\AppData\\Local\\Temp\\opencode\\v2-offline-candidate\\rehearsal\\rollback\\data\\library.db"
+    },
+    "postRestoreStart": {
+      "startupMsUntilHealth": 2122.5,
+      "dbMode": "existing-preserved",
+      "datasetId": "trial-fixture-control-v1",
+      "counts": {
+        "book": 2,
+        "copy": 5,
+        "reader": 3,
+        "loan": 7,
+        "copy_status_history": 9,
+        "idempotency_record": 1,
+        "daily_loan_agg": 9,
+        "openLoans": 5
+      },
+      "L0007Active": true,
+      "listeners": [
+        "TCP    127.0.0.1:18945        0.0.0.0:0              LISTENING       9652"
+      ]
+    },
+    "postRestoreWrites": {
+      "newCopy": {
+        "status": 201,
+        "copyId": "K0006"
+      },
+      "borrow": {
+        "status": 201,
+        "loanId": "L0008"
+      },
+      "return": {
+        "status": 200
+      },
+      "stop": {
+        "stopBatExit": 0,
+        "stopStdout": "[stop] stopped process 9652",
+        "startProcessExit": 4294967295,
+        "portClosed": true
+      }
+    },
+    "result": "pass (restored into new independent dir; counts/digests/meta/openLoans match backup manifest; failed library byte-identical copy preserved; logs preserved; post-restore health + data + borrow/return verified)"
+  },
+  "permissions": {
+    "bind": {
+      "listenersObserved": [
+        "TCP    127.0.0.1:18941        0.0.0.0:0              LISTENING       49384",
+        "TCP    127.0.0.1:18944        0.0.0.0:0              LISTENING       53444",
+        "TCP    127.0.0.1:18945        0.0.0.0:0              LISTENING       9652"
+      ],
+      "rule": "launcher rejects non-127.0.0.1 host (NON_LOOPBACK_HOST)",
+      "noWildcardListener": true
+    },
+    "acl": {
+      "initAppDataDir": {
+        "owner": "TANGKING\\[owner-redacted]",
+        "accessSddl": "D:AI(A;OICIID;0x1301bf;;;S-1-5-21-2383535511-1257922500-544595942-1002)(A;OICIID;0x1301bf;;;S-1-5-21-369143723-1123891053-329857317-2436096861)(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;FA;;;S-1-5-21-2383535511-1257922500-544595942-1001)",
+        "decodedKeyIdentities": "D:AI(A;OICIID;0x1301bf;;;TANGKING\\[owner-redacted] (owner user))(A;OICIID;0x1301bf;;;S-1-5-21-369143723-1123891053-329857317-2436096861)(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;FA;;;S-1-5-21-2383535511-1257922500-544595942-1001)"
+      },
+      "initAppDb": {
+        "owner": "TANGKING\\[owner-redacted]",
+        "accessSddl": "D:AI(A;ID;0x1301bf;;;S-1-5-21-2383535511-1257922500-544595942-1002)(A;ID;0x1301bf;;;S-1-5-21-369143723-1123891053-329857317-2436096861)(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;S-1-5-21-2383535511-1257922500-544595942-1001)",
+        "decodedKeyIdentities": "D:AI(A;ID;0x1301bf;;;TANGKING\\[owner-redacted] (owner user))(A;ID;0x1301bf;;;S-1-5-21-369143723-1123891053-329857317-2436096861)(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;S-1-5-21-2383535511-1257922500-544595942-1001)"
+      },
+      "initAppLogsDir": {
+        "owner": "TANGKING\\[owner-redacted]",
+        "accessSddl": "D:AI(A;OICIID;0x1301bf;;;S-1-5-21-2383535511-1257922500-544595942-1002)(A;OICIID;0x1301bf;;;S-1-5-21-369143723-1123891053-329857317-2436096861)(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;FA;;;S-1-5-21-2383535511-1257922500-544595942-1001)",
+        "decodedKeyIdentities": "D:AI(A;OICIID;0x1301bf;;;TANGKING\\[owner-redacted] (owner user))(A;OICIID;0x1301bf;;;S-1-5-21-369143723-1123891053-329857317-2436096861)(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;FA;;;S-1-5-21-2383535511-1257922500-544595942-1001)"
+      },
+      "initAppLaunchLog": {
+        "owner": "TANGKING\\[owner-redacted]",
+        "accessSddl": "D:AI(A;ID;0x1301bf;;;S-1-5-21-2383535511-1257922500-544595942-1002)(A;ID;0x1301bf;;;S-1-5-21-369143723-1123891053-329857317-2436096861)(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;S-1-5-21-2383535511-1257922500-544595942-1001)",
+        "decodedKeyIdentities": "D:AI(A;ID;0x1301bf;;;TANGKING\\[owner-redacted] (owner user))(A;ID;0x1301bf;;;S-1-5-21-369143723-1123891053-329857317-2436096861)(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;S-1-5-21-2383535511-1257922500-544595942-1001)"
+      },
+      "initAppServerLog": {
+        "owner": "TANGKING\\[owner-redacted]",
+        "accessSddl": "D:AI(A;ID;0x1301bf;;;S-1-5-21-2383535511-1257922500-544595942-1002)(A;ID;0x1301bf;;;S-1-5-21-369143723-1123891053-329857317-2436096861)(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;S-1-5-21-2383535511-1257922500-544595942-1001)",
+        "decodedKeyIdentities": "D:AI(A;ID;0x1301bf;;;TANGKING\\[owner-redacted] (owner user))(A;ID;0x1301bf;;;S-1-5-21-369143723-1123891053-329857317-2436096861)(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;S-1-5-21-2383535511-1257922500-544595942-1001)"
+      },
+      "abnormalStartupFailureLog": {
+        "owner": "TANGKING\\[owner-redacted]",
+        "accessSddl": "D:AI(A;ID;0x1301bf;;;S-1-5-21-2383535511-1257922500-544595942-1002)(A;ID;0x1301bf;;;S-1-5-21-369143723-1123891053-329857317-2436096861)(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;S-1-5-21-2383535511-1257922500-544595942-1001)",
+        "decodedKeyIdentities": "D:AI(A;ID;0x1301bf;;;TANGKING\\[owner-redacted] (owner user))(A;ID;0x1301bf;;;S-1-5-21-369143723-1123891053-329857317-2436096861)(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;S-1-5-21-2383535511-1257922500-544595942-1001)"
+      },
+      "rollbackRestoredDb": {
+        "owner": "TANGKING\\[owner-redacted]",
+        "accessSddl": "D:AI(A;ID;0x1301bf;;;S-1-5-21-2383535511-1257922500-544595942-1002)(A;ID;0x1301bf;;;S-1-5-21-369143723-1123891053-329857317-2436096861)(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;S-1-5-21-2383535511-1257922500-544595942-1001)",
+        "decodedKeyIdentities": "D:AI(A;ID;0x1301bf;;;TANGKING\\[owner-redacted] (owner user))(A;ID;0x1301bf;;;S-1-5-21-369143723-1123891053-329857317-2436096861)(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;S-1-5-21-2383535511-1257922500-544595942-1001)"
+      },
+      "restoredLibraryDir": {
+        "owner": "TANGKING\\[owner-redacted]",
+        "accessSddl": "D:AI(A;OICIID;0x1301bf;;;S-1-5-21-2383535511-1257922500-544595942-1002)(A;OICIID;0x1301bf;;;S-1-5-21-369143723-1123891053-329857317-2436096861)(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;FA;;;S-1-5-21-2383535511-1257922500-544595942-1001)",
+        "decodedKeyIdentities": "D:AI(A;OICIID;0x1301bf;;;TANGKING\\[owner-redacted] (owner user))(A;OICIID;0x1301bf;;;S-1-5-21-369143723-1123891053-329857317-2436096861)(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;FA;;;S-1-5-21-2383535511-1257922500-544595942-1001)"
+      }
+    },
+    "aclNote": "DB/log files inherit ACL of the extraction/temp directory (owner user FullControl + SYSTEM + Administrators + sandbox group inherited); no application-level ACL hardening; deploy to a user-only directory in real use",
+    "logRedactionScan": {
+      "files": {
+        "initApp/last-start.json": {
+          "bytes": 8179,
+          "lines": 214,
+          "sensitivePatternHits": [],
+          "hasAccessLogLines": false
+        },
+        "initApp/launch.log": {
+          "bytes": 2641,
+          "lines": 12,
+          "sensitivePatternHits": [],
+          "hasAccessLogLines": false
+        },
+        "initApp/server.log": {
+          "bytes": 678,
+          "lines": 8,
+          "sensitivePatternHits": [],
+          "hasAccessLogLines": false
+        },
+        "abnormalApp/last-start.json": {
+          "bytes": 6786,
+          "lines": 160,
+          "sensitivePatternHits": [],
+          "hasAccessLogLines": false
+        },
+        "abnormalApp/launch.log": {
+          "bytes": 3612,
+          "lines": 15,
+          "sensitivePatternHits": [],
+          "hasAccessLogLines": false
+        },
+        "abnormalApp/startup-failure.log": {
+          "bytes": 14442,
+          "lines": 3,
+          "sensitivePatternHits": [],
+          "hasAccessLogLines": false
+        },
+        "upgradeApp/last-start.json": {
+          "bytes": 8111,
+          "lines": 214,
+          "sensitivePatternHits": [],
+          "hasAccessLogLines": false
+        },
+        "upgradeApp/launch.log": {
+          "bytes": 1277,
+          "lines": 6,
+          "sensitivePatternHits": [],
+          "hasAccessLogLines": false
+        },
+        "upgradeApp/server.log": {
+          "bytes": 339,
+          "lines": 4,
+          "sensitivePatternHits": [],
+          "hasAccessLogLines": false
+        },
+        "rollbackApp/last-start.json": {
+          "bytes": 8118,
+          "lines": 214,
+          "sensitivePatternHits": [],
+          "hasAccessLogLines": false
+        },
+        "rollbackApp/launch.log": {
+          "bytes": 1281,
+          "lines": 6,
+          "sensitivePatternHits": [],
+          "hasAccessLogLines": false
+        },
+        "rollbackApp/server.log": {
+          "bytes": 338,
+          "lines": 4,
+          "sensitivePatternHits": [],
+          "hasAccessLogLines": false
+        }
+      },
+      "sensitivePatternHitsTotal": 0,
+      "accessLogLinesFound": false,
+      "design": "uvicorn access log disabled; launcher redacts cardNo/displayName/Idempotency-Key/Authorization patterns in launch/failure logs"
+    },
+    "loopbackIsNotAuthentication": "单馆员单操作员，无登录/多账号；回环监听不等于身份认证，不限制本机其他进程访问 /api/v1",
+    "writeOriginConstraint": {
+      "verdict": "gap-recorded (OFF-03)",
+      "probe": "foreign-origin-write-probe: POST /api/v1/loans with Origin/Referer https://evil.example processed as normal business request -> HTTP 409 COPY_NOT_AVAILABLE",
+      "note": "backend has no Origin/Host write-source check; loopback bind is the only boundary; not fixed in this node (outside scope)"
+    }
+  },
+  "localResources": {
+    "staticScanPass": true,
+    "fonts": {
+      "fontFaces": 0,
+      "fontFamilyDeclarations": [
+        "var(--sl-font)",
+        "var(--sl-font-mono)"
+      ],
+      "cssUrls": {
+        "local": 2,
+        "data": 4,
+        "external": 0,
+        "other": 0
+      },
+      "networkFontsInBrowser": 0
+    },
+    "icons": "inline text/SVG in V2 ui; legacy element-plus icons bundled in dist/assets",
+    "telemetry": "none (static scan sinkMatches=0; browser external requests=0)",
+    "browserResourceEvidence": "verification-evidence.zip#resources/resource-requests.json"
+  },
+  "serverLevelOldDbProbesFromRehearsalIndependentHarness": {
+    "note": "verify_integration.py old_db_probes starts uvicorn directly (bypassing launcher guard) to check server-level behavior: corrupt DB preserved byte-identical (54->54) with meta 500 INTERNAL_ERROR; empty 0-byte file gains 4096-byte SQLite header when opened directly by sqlite (server-level probe only; launcher-level rehearsal above refuses before opening and keeps 0 bytes)"
+  },
+  "defects": [
+    {
+      "id": "FUNC-D1",
+      "severity": "blocker",
+      "page": "dashboard",
+      "browser": "Edge 159.0.4402.78",
+      "foundAtViewports": [
+        "1920x1080",
+        "1280x720",
+        "1366x768"
+      ],
+      "title": "驾驶舱筛选默认占位项 value 丢失：默认提交发送中文选项文字，返回 422 VALIDATION_ERROR 且分区错误态仍显示“筛选已应用”",
+      "detail": "workbench.mjs el() 跳过 value='' 属性；dashboard.mjs 的 filter-zone/filter-category/filter-reader 的“全部…”选项无 value 属性，select.value 退化为选项文字。按 Enter 或点击应用筛选时请求 zoneId=全部阅览区&categoryId=全部分类&readerType=全部读者类型，5 个请求 422 VALIDATION_ERROR，4 个分区 .state-block--error；显式选择 Z01/C01/student 等真实值后成功；清除筛选可恢复。管理页四个筛选用另一样式辅助函数（hasValueAttr=true），默认应用无 422。",
+      "evidence": [
+        "verification-evidence.zip#edge/defect-retest.json",
+        "verification-evidence.zip#accessibility/keyboard-and-a11y-results.json(kb-filter-enter)",
+        "verification-evidence.zip#edge/shots/defect-dashboard-filter-default-1920x1080.png"
+      ]
+    },
+    {
+      "id": "ACC-D1",
+      "severity": "high",
+      "page": "circulation",
+      "browser": "Edge 159.0.4402.78",
+      "foundAtViewports": [
+        "1920x1080",
+        "1280x720",
+        "1366x768"
+      ],
+      "title": "借还页表单 2 个 select、2 个 input 无可访问名称（axe label/select-name critical）",
+      "detail": "checkout-reader / checkout-copy / checkout-key / return-time 无 aria-label、无 label[for]、无包裹 label、无 title；axe full rules 报 label(2)+select-name(2)。",
+      "evidence": [
+        "verification-evidence.zip#accessibility/contrast-axe.json",
+        "verification-evidence.zip#edge/defect-retest.json(circulationA11y)",
+        "verification-evidence.zip#accessibility/keyboard-and-a11y-results.json(kb-circulation-form-labels)"
+      ]
+    },
+    {
+      "id": "ACC-D2",
+      "severity": "low-medium",
+      "page": "circulation",
+      "browser": "Edge 159.0.4402.78",
+      "foundAtViewports": [
+        "1920x1080",
+        "1280x720",
+        "1366x768"
+      ],
+      "title": "（更正）全局通知已可朗读；行内字段错误 .inline-err 未单独播报/未与输入关联",
+      "detail": "全局通知：createNotice 为成功/信息通知动态创建 role=\"status\"、错误通知 role=\"alert\"（插入 circulation-notice 并把焦点移至 .notice-title）；同包实测（flows noticeA11y + Edge 缺陷探针 1920/1280/1366）：校验错误 form-error role=alert（焦点在通知内）、借出成功 checkout-success status、幂等重放 replay-notice status、业务冲突 conflict-notice status、越界 checkout-error alert、归还成功 return-success status、重复归还 dup-return-notice status，均使用可朗读 role 且焦点在通知内，全局通知可被朗读。行内错误：p.inline-err[data-err=\"time\"]（及 data-err=\"return-time\"）为普通 <p>，无 role/aria-live/aria-atomic 且不在任何 live 区域；输入仅加 class is-invalid，无 aria-invalid/aria-describedby/aria-errormessage；行内错误文本变化不被单独播报，仅靠全局通知兜底。",
+      "evidence": [
+        "verification-evidence.zip#accessibility/acc-d2-notice-vs-inline.json",
+        "verification-evidence.zip#accessibility/keyboard-and-a11y-results.json(acc-d2-global-notice-announced pass; acc-d2-inline-error-announcement fail)",
+        "verification-evidence.zip#accessibility/real-mode-ui-flows.json(noticeA11y roles)",
+        "verification-evidence.zip#edge/defect-retest.json(circulationA11y globalNotice/inlineError across 1920/1280/1366)"
+      ]
+    },
+    {
+      "id": "VIS-D1",
+      "severity": "medium",
+      "page": "dashboard",
+      "browser": "Edge 159.0.4402.78",
+      "foundAtViewports": [
+        "1920x1080",
+        "1280x720",
+        "1366x768",
+        "2560x1440"
+      ],
+      "title": "驾驶舱 KPI 英文指标键 .kpi-key 被省略号截断且无 title/完整替代文本",
+      "detail": "1920x1080 截断 6 项（如 overdue_open_reader_count 176px→124px、on_loan_copy_count 127→124）；1280x720 截断 4 项；1366x768 截断 5 项；2560x1440 截断 6 项；1024x640 与 960x540@DPR2 各截断 4 项；CSS .kpi-key 使用 overflow:hidden;text-overflow:ellipsis，无 title/aria-label。中文标签与数值完整。",
+      "evidence": [
+        "verification-evidence.zip#edge/defect-retest.json(kpiTruncation)",
+        "v2/evidence/candidate/visual-matrix.json rows edge-1920/1280/1366/2560 dashboard"
+      ]
+    },
+    {
+      "id": "ACC-D3",
+      "severity": "medium",
+      "page": "dashboard",
+      "browser": "Edge 159.0.4402.78",
+      "foundAtViewports": [
+        "1024x640 (small viewport)",
+        "960x540@DPR2 (emulated 200% zoom)"
+      ],
+      "title": "小视口与 200% 缩放模拟下驾驶舱 .kpi-key 截断 4 项",
+      "detail": "1024x640 与 960x540@DPR2 下 dashboard 无页面横向溢出，但 .kpi-key 截断 4 项（overdue_open_loan_count/overdue_open_reader_count/overdue_returned_count/returned_on_time_count）；其余五页通过。",
+      "evidence": [
+        "verification-evidence.zip#accessibility/keyboard-and-a11y-results.json(small-1024-dashboard, zoom200-dashboard)"
+      ]
+    },
+    {
+      "id": "PERF-D2",
+      "severity": "medium-precheck",
+      "page": "dashboard",
+      "component": "/api/v1/analytics/cards（flow 组）",
+      "title": "聚合组合复测残余：flow 卡片含 active_reader_count 的全维度无窗/36 月全窗组合 p95 约 0.86–0.98s > 500ms（开发机预检）",
+      "detail": "integrate-app 返工后同包复测（3 轮×30 样本/组合）：stock 全组合 p95 8.6–127.6ms、heatmap 全组合 p95 9.7–89.3ms、flow 有窗(2026-11) 组合 p95 29.2/138.1ms 均达标；cards_flow_nowin_dims p95 975.39ms(med 739.91)、cards_flow_full36_dims p95 862.39ms(med 735.83) 超 500ms 门槛，根因 active_reader_count 带 zone/category 维度全窗/无窗扫描约 0.7s（upstream 已登记为全窗残余待参考机 PERF-03）。未放宽客户端 3000ms 超时。",
+      "evidence": [
+        "v2/evidence/candidate/performance-samples.csv (metricGroup=aggregation_combos)",
+        "verification-evidence.zip#performance/performance-summary.json",
+        "verification-evidence.zip#http/aggregation-combo-matrix.json"
+      ]
+    }
+  ],
+  "resolvedOnDevPrecheck": [
+    {
+      "id": "PERF-D1",
+      "status": "resolved on dev-machine precheck after integrate-app rework (reference machine PERF-03 pending)",
+      "title": "筛选后图表重绘端到端 p95 由返工前约 2s 降至 306ms（≤1000ms 门槛）；首屏数据 666ms、可交互 632ms 均达标",
+      "detail": "同包同数据复测（Edge 159 headless，筛选 Z01+C01+student 显式提交）：filter_repaint_e2e 3 轮×5 样本 p95 306ms；首屏数据 p95 666ms、可交互 p95 632ms；汇总筛选 heatmap p95 9.7ms、inventory p95 232ms、明细分页 p95 13.3ms。重绘主因 stock cards 无窗带维度由约 2s 降至 127.6ms。",
+      "evidence": [
+        "v2/evidence/candidate/performance-samples.csv",
+        "verification-evidence.zip#performance/performance-summary.json"
+      ]
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-REPO-SCRIPTS",
+      "scope": "informational",
+      "summary": "start.bat、stop.bat、recover.ps1、deployment/candidate/{launch,restage,scan_resources}.py 仅随 ZIP 交付（本轮仓库独占写入范围不含这些路径，未新增仓库写入路径）；其哈希锁定于 manifest.json buildInputs 与包内 PACKAGE-MANIFEST.json；解包副本运行 restage.py 重建 dist 18 文件逐字节一致，legacy Vue 离线重建产物一致（verification-evidence.zip#reproducibility/）。如需将这些脚本纳入仓库源码树需人工决定",
+      "evidence": "manifest.json#scriptsTraceability / verification-evidence.zip#reproducibility/same-package-rebuild.json"
+    },
+    {
+      "id": "GAP-MAXIMIZED",
+      "summary": "开发机物理显示 1463x914，无法真实最大化到 1920x1080；四档视口为 Edge headless viewport 模拟（DPR1，100% 缩放，默认浅色主题）",
+      "evidence": "visual-matrix.json captureProtocol"
+    },
+    {
+      "id": "GAP-CLEAN-MACHINE",
+      "summary": "断网干净机（无预装 Python/Docker）与独立验收回执未执行；本证据均为开发机预检",
+      "evidence": "offline-rehearsal.json"
+    },
+    {
+      "id": "GAP-PY-RUNTIME",
+      "summary": "候选包未内置便携 Python 运行时（BIZ-01/OFF-01/I-R2-1 未关闭）；依赖宿主 Python 3.11+ 与锁定依赖",
+      "evidence": "offline-rehearsal.json#environment"
+    },
+    {
+      "id": "GAP-ORIGIN",
+      "summary": "后端未实现写请求 Origin/Host 来源限制；带外源 Origin 的写请求仍按业务请求处理（返回业务码）",
+      "evidence": "offline-rehearsal.json#permissions.writeOriginConstraint"
+    },
+    {
+      "id": "A11Y-CONTRAST-INCOMPLETE",
+      "summary": "axe color-contrast 违规 0，但 gradient 背景导致 incomplete（dashboard/inventory 等）；计算样式抽样通过（min 5.95:1），仍需干净机 axe DevTools/Lighthouse 全量+人工复核关闭 VIS-02",
+      "evidence": "verification-evidence.zip#accessibility/contrast-axe.json"
+    },
+    {
+      "id": "GAP-REF-PERF",
+      "summary": "参考机（四核/8GB/SSD）正式性能 3 轮×100 全协议未执行；聚合组合为开发机 3 轮×30 预检、浏览器慢指标约 5 样本/轮；PERF-D2 残余 active_reader 组合待参考机复验",
+      "evidence": "performance-samples.csv / performance-summary.json"
+    }
+  ]
+}

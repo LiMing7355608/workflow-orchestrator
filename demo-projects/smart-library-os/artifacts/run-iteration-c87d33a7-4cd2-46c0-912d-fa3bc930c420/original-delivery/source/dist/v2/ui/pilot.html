@@ -1,0 +1,216 @@
+<!doctype html>
+<!--
+  Smart Library OS V2 · 双页对照样稿入口（ui-pilot）
+  ============================================================================
+  应用入口（可运行）：
+    - 交付范围：v2/ui/pilot.html + workbench.css + workbench.mjs + dashboard.mjs + circulation.mjs
+    - 模式 A（同源服务，按 v2/evidence/baseline/source-lock.json 的 startCommand）：
+        1) 准备前端产物目录（签收版 dist + 本样稿目录），例如临时暂存目录包含
+           index.html、assets/**（签收版真实模式构建产物）与 v2/ui/**（本样稿）；
+        2) $env:LIBRARY_DB_PATH='<运行库副本>'; $env:APP_DIST_DIR='<暂存目录>';
+           python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+        3) 浏览器打开 http://127.0.0.1:8000/v2/ui/pilot.html?page=dashboard
+           —— 同源 /api/v1 自动探测为真实模式（页头显示“真实 API · /api/v1”）。
+    - 模式 B（零后端样稿预览）：
+        仓库根目录执行 python -m http.server 8080 后打开
+        http://127.0.0.1:8080/v2/ui/pilot.html?page=dashboard
+        —— /api/v1 探测失败时自动进入样稿模式，使用内置“基线模拟库”
+        （createBaselineEngine，聚合值来自签收基线实测、明细为合成示例）。
+  URL 参数：
+    page=dashboard|circulation（默认 dashboard）
+    api=auto|real|mock（默认 auto：探测同源 /api/v1/health）
+  可观察的验收行为：
+    - 驾驶舱首屏显示全局筛选、分组指标卡（含口径标签与统计时点）与五个数据分区；
+      Enter 提交/清除筛选；图表提供键盘等价入口；下钻打开明细对话框且焦点返回触发处。
+    - 借还工作台按冻结契约对接原服务（真实模式）或在样稿模式演示同一契约行为；
+      借出 201 / 重复借出 409 COPY_NOT_AVAILABLE / 受限 409 READER_RESTRICTED /
+      越界业务时间 422 BUSINESS_TIME_OUT_OF_RANGE / 同键异请求 409 IDEMPOTENCY_KEY_CONFLICT。
+    - 页头“模拟数据/样稿数据”标识常驻；数据集截止与指标统计时点（asOf）分别标注。
+  ============================================================================
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smart Library OS V2 · 馆员工作台对照样稿（运营驾驶舱 + 借阅归还）</title>
+  <link rel="stylesheet" href="./workbench.css">
+</head>
+<body>
+  <div class="sl-shell">
+    <a class="skip-link" href="#main-content">跳转到主内容</a>
+
+    <header class="sl-topbar">
+      <div class="sl-topbar-inner">
+        <div class="sl-brand">
+          <div class="sl-brand-mark" aria-hidden="true">SL</div>
+          <div>
+            <div class="sl-brand-title">Smart Library OS <span class="sl-brand-sub">V2 馆员工作台对照样稿</span></div>
+            <div class="sl-brand-desc">离线智慧图书馆可视化分析平台 · 单馆多阅览区 · 单馆员操作 · 本样稿覆盖运营驾驶舱与借阅归还两页</div>
+          </div>
+        </div>
+        <div class="sl-badges" data-testid="header-badges">
+          <span class="sl-badge sl-badge--sim" data-testid="simulation-label">模拟数据</span>
+          <span class="sl-badge sl-badge--cutoff" data-testid="cutoff-badge" title="数据集截止时刻（cutoffAt）：业务时间与指标的硬上界">数据集截止 加载中…</span>
+          <span class="sl-badge" data-testid="contract-badge" title="契约版本（GET /api/v1/health 的 contractVersion）">契约 0.1.0-trial (DRAFT)</span>
+          <span class="sl-badge sl-badge--mode" data-testid="api-mode-tag" title="数据来源模式：真实模式为同源 /api/v1；样稿模式为内置基线模拟库">探测中…</span>
+        </div>
+      </div>
+      <nav class="sl-nav" aria-label="馆员功能导航" data-testid="main-nav">
+        <button type="button" class="sl-nav-btn" data-page="dashboard" data-testid="nav-dashboard" aria-current="page">运营驾驶舱</button>
+        <button type="button" class="sl-nav-btn" data-page="circulation" data-testid="nav-circulation">借阅归还</button>
+        <button type="button" class="sl-nav-btn" disabled title="本样稿未包含该页：管理页将在样式推广阶段复用 v2/ui/workbench 样式与模块（见 pilot-review.json 组件态登记）">图书书目（待推广）</button>
+        <button type="button" class="sl-nav-btn" disabled title="本样稿未包含该页：管理页将在样式推广阶段复用同一套样式与模块">馆藏册（待推广）</button>
+        <button type="button" class="sl-nav-btn" disabled title="本样稿未包含该页：管理页将在样式推广阶段复用同一套样式与模块">读者档案（待推广）</button>
+        <button type="button" class="sl-nav-btn" disabled title="本样稿未包含该页：管理页将在样式推广阶段复用同一套样式与模块">库存分析（待推广）</button>
+      </nav>
+    </header>
+
+    <main id="main-content" class="sl-main" tabindex="-1" aria-label="馆员工作台主内容">
+      <div class="state-block" data-testid="boot-state">
+        <span class="state-title">正在启动样稿…</span>
+        <div class="skeleton"><div class="skeleton-line w-60"></div><div class="skeleton-line w-80"></div></div>
+      </div>
+    </main>
+
+    <footer class="sl-footer">
+      <span>Smart Library OS V2 · ui-pilot 对照样稿 · 所有数据均为模拟数据 · 仅本机回环预览，无外部网络请求</span>
+      <span>正式视觉/性能/离线结论以干净机候选包验收为准；本样稿不替代冻结验收条件与审批。</span>
+    </footer>
+  </div>
+
+  <div id="dialog-root"></div>
+
+  <script type="module">
+    import { createTransport, probeRealApi, createBaselineEngine, createDialogManager, explainErrorCode, toApiError } from './workbench.mjs';
+    import { createDashboardPage } from './dashboard.mjs';
+    import { createCirculationPage } from './circulation.mjs';
+
+    const params = new URLSearchParams(window.location.search);
+    const factories = { dashboard: createDashboardPage, circulation: createCirculationPage };
+    const VALID_PAGES = Object.keys(factories);
+    let currentPage = VALID_PAGES.includes(params.get('page')) ? params.get('page') : 'dashboard';
+    const apiParam = (params.get('api') || 'auto').toLowerCase();
+    // 故障注入（仅样稿模式，供三态走查）：fault=delay|empty|500|timeout
+    const faultParam = (params.get('fault') || '').toLowerCase();
+    const FAULT_QUERY = {
+      delay: { __delay: '1400' },
+      empty: { __empty: '1' },
+      500: { __status: '500' },
+      timeout: { __timeout: '1' },
+    }[faultParam] || null;
+
+    const mainEl = document.getElementById('main-content');
+    const dialogRoot = document.getElementById('dialog-root');
+    const dialogs = createDialogManager(dialogRoot);
+
+    let transport = null;
+    let meta = null;
+    let dims = null;
+    let pageInstance = null;
+
+    function setBadge(id, text, cls) {
+      const node = document.querySelector(`[data-testid="${id}"]`);
+      if (!node) return;
+      node.textContent = text;
+      if (cls !== undefined) node.className = cls;
+    }
+
+    async function boot() {
+      const engine = apiParam === 'real' ? null : createBaselineEngine();
+      let mode = apiParam;
+      if (mode === 'auto') {
+        mode = (await probeRealApi('/api/v1')) ? 'real' : 'mock';
+      }
+      transport = createTransport({
+        mode,
+        engine: mode === 'mock' ? (FAULT_QUERY
+          ? { handle: (ctx) => engine.handle({ ...ctx, query: { ...(ctx.query || {}), ...FAULT_QUERY } }) }
+          : engine)
+        : null,
+        base: '/api/v1',
+      });
+      setBadge('api-mode-tag', mode === 'real' ? '真实 API · /api/v1' : '样稿预览 · 内置基线快照',
+        mode === 'real' ? 'sl-badge sl-badge--mode' : 'sl-badge sl-badge--sim');
+
+      // 元数据（dataset/dimensions/health）：真实与样稿模式同契约路径；
+      // 冷启动（新复制种子库切 WAL）时首查可能超时或 5xx，按预算重试最多 3 次。
+      let metaError = '';
+      let health = null;
+      for (let attempt = 1; attempt <= 3 && !meta; attempt += 1) {
+        try {
+          const [ds, dim, h] = await Promise.all([
+            transport.request('/meta/dataset'),
+            transport.request('/meta/dimensions'),
+            transport.request('/health'),
+          ]);
+          meta = ds.data;
+          dims = dim.data;
+          health = h.data;
+        } catch (err) {
+          meta = null;
+          const e = toApiError(err);
+          metaError = explainErrorCode(e);
+          if (attempt < 3) {
+            setBadge('api-mode-tag', mode === 'real' ? `真实 API · /api/v1（基础清单重试 ${attempt}/2…）` : `样稿预览 · 内置基线快照（重试 ${attempt}/2…）`,
+              mode === 'real' ? 'sl-badge sl-badge--mode' : 'sl-badge sl-badge--sim');
+            await new Promise((r) => setTimeout(r, 1200));
+          }
+        }
+      }
+      if (meta) {
+        setBadge('api-mode-tag', mode === 'real' ? '真实 API · /api/v1' : '样稿预览 · 内置基线快照',
+          mode === 'real' ? 'sl-badge sl-badge--mode' : 'sl-badge sl-badge--sim');
+        setBadge('simulation-label', meta.dataLabel || '模拟数据', 'sl-badge sl-badge--sim');
+        setBadge('cutoff-badge', `数据集截止 ${meta.cutoffAt}`, 'sl-badge sl-badge--cutoff');
+        if (health && health.contractVersion) {
+          setBadge('contract-badge', `契约 ${health.contractVersion} (DRAFT)`);
+        }
+        document.title = `Smart Library OS V2 · ${meta.dataLabel || '模拟数据'} · 馆员工作台对照样稿`;
+        metaError = '';
+      }
+
+      if (metaError) {
+        const strip = document.createElement('div');
+        strip.className = 'warn-strip';
+        strip.setAttribute('role', 'alert');
+        strip.setAttribute('data-testid', 'meta-error');
+        strip.textContent = `基础清单加载失败：${metaError}`;
+        mainEl.prepend(strip);
+      }
+
+      window.addEventListener('popstate', () => {
+        const next = new URLSearchParams(window.location.search);
+        const page = VALID_PAGES.includes(next.get('page')) ? next.get('page') : 'dashboard';
+        if (page !== currentPage) switchPage(page, { skipPush: true });
+      });
+
+      await switchPage(currentPage, { skipPush: true });
+    }
+
+    async function switchPage(page, { skipPush = false } = {}) {
+      currentPage = page;
+      if (!skipPush) {
+        const url = `${window.location.pathname}?page=${encodeURIComponent(page)}`;
+        window.history.pushState({ pilotPage: page }, '', url);
+      }
+      document.querySelectorAll('.sl-nav-btn[data-page]').forEach((btn) => {
+        if (btn.dataset.page === page) btn.setAttribute('aria-current', 'page');
+        else btn.removeAttribute('aria-current');
+      });
+      if (pageInstance && pageInstance.destroy) pageInstance.destroy();
+      mainEl.textContent = '';
+      const factory = factories[page];
+      pageInstance = factory({ root: mainEl, transport, meta, dims, dialogs });
+      await pageInstance.mount();
+      const heading = document.getElementById('page-heading');
+      if (heading) heading.focus({ preventScroll: true });
+    }
+
+    document.querySelectorAll('.sl-nav-btn[data-page]').forEach((btn) => {
+      btn.addEventListener('click', () => { if (btn.dataset.page !== currentPage) switchPage(btn.dataset.page); });
+    });
+
+    boot();
+  </script>
+</body>
+</html>

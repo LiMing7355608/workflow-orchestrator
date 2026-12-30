@@ -1,0 +1,421 @@
+{
+  "specVersion": "v1.0",
+  "title": "Smart Library OS 离线试运行任务图",
+  "summary": "PLANNER_OUTPUT_JSON。交付可启动的馆员业务与驾驶舱原型，以同一 SQLite 库贯通借还、库存、趋势和明细。为 T1–T10 的未决条件保留编号及验证证据。并行上限 2，审查 1 轮，人工审批和合并仅覆盖试运行成果。下列路径为拟新增路径，执行时核对项目已有入口。",
+  "nodes": [
+    {
+      "id": "trial-contract",
+      "type": "implement",
+      "title": "建立试运行范围、接口草案与争议台账",
+      "description": "",
+      "dependsOn": [],
+      "files": [
+        "docs/trial/**",
+        "contracts/trial/**"
+      ],
+      "deliverables": [
+        {
+          "path": "docs/trial/scope-and-decisions.md",
+          "description": "逐项记录原争议编号、会议依据、已裁决内容、待确认条件、暂缓功能、验证节点和解除条件。将试运行假设与生产裁决分别标注。"
+        },
+        {
+          "path": "docs/trial/traceability.csv",
+          "description": "将 T1–T10 和可见行为映射到实现节点、实验节点、预期与证据。保留未纳入试运行的交付项和放行条件。"
+        },
+        {
+          "path": "docs/trial/run-protocol.md",
+          "description": "记录试运行技术栈、启动前置、数据和时钟参数、验证矩阵、原始证据路径与判定方法。"
+        },
+        {
+          "path": "contracts/trial/openapi.yaml",
+          "description": "标记为草案的原型 OpenAPI。约定管理、借还、库存、趋势、热力图、分页与错误示例，供原型前后端共同使用。生产 v1.0.0 待会签。"
+        },
+        {
+          "path": "contracts/trial/metrics.yaml",
+          "description": "原型指标及组合筛选、排序、明细映射。为可加计数、跨桶去重和比率分别定义对照样例及复算规则。"
+        }
+      ],
+      "acceptance": [
+        "以人工裁决和计划书为输入，核对馆员单操作员、单馆多阅览区、全离线目标与首期排除项；标明 R6-5 续借用例冲突及已采纳裁决。将遗失、损坏、维修恢复、注销和逾期行为标为待验证规则，证据写入争议台账。",
+        "逐项登记 I-R2-1、I-R1-1、I-R2-3、I-R2-4、I-R2-5、I-R2-6、I-R3-1、I-R3-2、I-R3-4、I-R4-2、I-R6-2、I-R6-6、I-R5-5。每项可定位验证、缺失输入和解除条件；记录 R6-1 浏览器口径差异，以及参考机提供方、硬件、验收人、工期、预算和实名负责人待定。",
+        "校验 OpenAPI 草案并检查正常、空集、分页、筛选回显、时间与 404/409/422 示例。约定同键同请求重放及同键异请求冲突的原型测试口径，记录假设和覆盖清单。生产契约冻结须另有全路径覆盖证据及会签。",
+        "检查追踪矩阵和运行规程。规模、设备、性能与视觉阈值采用计划书当前口径；历史冲突值仅保留追溯记录。正式契约、正式状态迁移、正式指标字典、干净机复验及产品放行均有明确解除条件。"
+      ],
+      "agentId": "opencode",
+      "modelSlot": "I3",
+      "maxAttempts": 2
+    },
+    {
+      "id": "trial-backend",
+      "type": "implement",
+      "title": "实现册件级借还、馆员管理与统计试运行 API",
+      "description": "",
+      "dependsOn": [
+        "trial-contract"
+      ],
+      "files": [
+        "backend/**",
+        "tests/trial_core/**",
+        "reports/trial/backend.json"
+      ],
+      "deliverables": [
+        {
+          "path": "backend/main.py",
+          "description": "FastAPI 独立入口及应用工厂。从仓库根目录执行 python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000，可调用馆员管理、借还、库存统计和明细 API。"
+        },
+        {
+          "path": "backend/library.py",
+          "description": "馆员业务事务、幂等记录、受限与上限校验、统一统计筛选和稳定分页实现。"
+        },
+        {
+          "path": "backend/trial_schema.sql",
+          "description": "仅供原型的 SQLite WAL 模型。分离书目、馆藏册、读者、借阅和状态流水，并限制同一册仅有一笔 active 借阅。"
+        },
+        {
+          "path": "backend/seed_trial.py",
+          "description": "执行 python -m backend.seed_trial --output <试运行数据库路径> 创建可借册、受限读者、有结果和无结果筛选的合成夹具。"
+        },
+        {
+          "path": "backend/requirements.txt",
+          "description": "Python 3.11 原型运行与测试依赖，在该节点集中维护版本。"
+        },
+        {
+          "path": "tests/trial_core/test_library.py",
+          "description": "业务事务、并发、幂等、回滚、查询和重启复测。"
+        },
+        {
+          "path": "reports/trial/backend.json",
+          "description": "API 请求、响应、前后数据库对账及重启读取结果。"
+        }
+      ],
+      "acceptance": [
+        "用独立夹具启动 backend.main:app，用 API 登记书目和两册、登记读者、更新读者档案，再按条码借出与归还。下一次库存查询分别显示可借减一和恢复；按相同筛选读取在借明细，重启后记录仍可查询。保存请求、响应及 SQL 校验。",
+        "用两个不同幂等键并发借同一册，预期 201 与 409 各一；同书目两册在额度允许时并发借出均成功。同键同请求重放首次结果；同键异请求、重复归还、受限或超限请求返回草案约定的冲突结果。保存借阅、册件、流水前后差异。",
+        "提交不存在资源及格式错误请求，分别检查 404、422、稳定错误码和请求号。注入事务中段失败后检查业务行、流水及幂等记录未部分落账，再重试验证可恢复。证据保存至 backend.json。",
+        "用有结果和无结果的时间、阅览区、分类及读者类型组合查询，核对趋势、热力图、库存卡片和分页明细的筛选回显及原型 asOf。空查询返回约定结构与 total=0；SQL 对账使用同一数据库。",
+        "检查原型仅执行已明确的馆员基础流程；遗失、损坏、维修、注销、正式逾期和截止语义进入独立实验。检查服务绑定回环地址，测试与启动均使用明确的试运行库路径。"
+      ],
+      "agentId": "opencode",
+      "modelSlot": "I2",
+      "maxAttempts": 2
+    },
+    {
+      "id": "trial-frontend",
+      "type": "implement",
+      "title": "实现馆员界面与驾驶舱交互原型",
+      "description": "",
+      "dependsOn": [
+        "trial-contract"
+      ],
+      "files": [
+        "frontend/**"
+      ],
+      "deliverables": [
+        {
+          "path": "frontend/index.html",
+          "description": "前端入口。从仓库根目录用 npm --prefix frontend run dev 启动本地 Mock 预览，打开命令输出的回环地址办理模拟借还并查看筛选与下钻。"
+        },
+        {
+          "path": "frontend/package.json",
+          "description": "Vue 3、Vite、TypeScript、Element Plus、ECharts 的构建和 Mock 预览命令。"
+        },
+        {
+          "path": "frontend/package-lock.json",
+          "description": "前端唯一依赖锁，由该节点生成并验证离线缓存安装。"
+        },
+        {
+          "path": "frontend/vite.config.ts",
+          "description": "本地服务及构建设置，通过 VITE_API_MODE 和 VITE_API_BASE 选择生成的 Mock 或真实 API。"
+        },
+        {
+          "path": "frontend/src/main.ts",
+          "description": "Vue 应用入口。"
+        },
+        {
+          "path": "frontend/src/App.vue",
+          "description": "馆员管理、借还和试运行驾驶舱，包含库存、趋势、热力图和分页下钻。"
+        },
+        {
+          "path": "frontend/src/api.ts",
+          "description": "草案契约请求、错误处理与筛选编码。"
+        },
+        {
+          "path": "frontend/src/dashboard.ts",
+          "description": "筛选与下钻 URL 状态、图表渲染、三态和键盘交互。"
+        },
+        {
+          "path": "frontend/mock/generate.mjs",
+          "description": "由原型 OpenAPI 生成 Mock 响应并支持本地延迟、空集和失败注入。业务样例由 Mock API 返回。"
+        },
+        {
+          "path": "frontend/interaction-trial.md",
+          "description": "逐图列出联动维度、下钻、返回、URL 参数、三态触发、键盘行为与暂缓项。"
+        },
+        {
+          "path": "frontend/visual-trial.md",
+          "description": "默认主题、关键视图、对比度测量与走查清单。实机图像由集成后验收节点采集。"
+        }
+      ],
+      "acceptance": [
+        "输入 OpenAPI 草案，生成 Mock 并启动 frontend/index.html。用带不同区域和读者类型的示例切换筛选，检查库存、趋势、热力图请求同步变化；点击图表进入明细，返回、刷新和复制 URL 到新标签页均可恢复状态。记录复演步骤和预期请求。",
+        "分别注入本地延迟、空集、HTTP 500 和超时，检查加载、空态和错误提示，恢复请求后清除错误。检查 Tab 焦点、Enter 提交、Esc 返回和数据截至日来源，记入交互走查清单。",
+        "使用 Mock 检查登记、档案编辑、借还表单及冲突提示。扫描路由和菜单，无预约、续借、读者自助、支付、登录或跨馆入口；待决处置与未定指标不暴露为可办理业务。",
+        "用本地缓存完成构建，从浏览器检查 ECharts、图标和字体请求。业务数值来自 API，真实地址可用配置切换。记录构建命令和本地资源来源，供集成验证。"
+      ],
+      "agentId": "opencode",
+      "modelSlot": "I1",
+      "maxAttempts": 2
+    },
+    {
+      "id": "trial-data-experiments",
+      "type": "implement",
+      "title": "验证固定种子、时间边界和库存状态候选规则",
+      "description": "",
+      "dependsOn": [
+        "trial-backend"
+      ],
+      "files": [
+        "experiments/data/**",
+        "reports/trial/data-experiments.json"
+      ],
+      "deliverables": [
+        {
+          "path": "experiments/data/generate_trial.py",
+          "description": "运行 python -m experiments.data.generate_trial，以原型 SQLite 模型顺序生成合成库，支持显式种子、截止时刻和输出路径，并输出生成环境、规范化哈希与空筛选清单。该库可供 backend.main:app 和集成入口读取。"
+        },
+        {
+          "path": "experiments/data/check_invariants.py",
+          "description": "检查引用、业务顺序、额度、状态流水回放、分组守恒和同库对账。"
+        },
+        {
+          "path": "experiments/data/compare_candidates.py",
+          "description": "在独立夹具中比较截至日与逾期定义、五态库存及遗失联动等候选规则，供人工复核。"
+        },
+        {
+          "path": "reports/trial/data-experiments.json",
+          "description": "生成参数、两次运行的表行数与哈希、抽样事件、守恒差异、边界实值和待跨机复验记录。"
+        }
+      ],
+      "acceptance": [
+        "对 I-R2-3 与 I-R6-2，在两个干净目录使用种子 20261228 和候选截止 2026-11-30T23:59:59+08:00 生成 2023-12-01 至 2026-11-30 的 10000 书目、50000 册件、20000 读者、300000 借阅。按同一主键排序和序列化规则比较核心表内容哈希及行数，预期一致；留存命令、版本、行数、哈希及空筛选。跨机结论等待实际参考机数据。",
+        "按时间顺序抽查入藏、注册、借还、热门分类及学期与假期波动。检查注册前借出、同册重叠借阅、提前归还、额度违规及真实身份字段均为零；库存从事件回放核对，不从图表反推。留存抽样键和差异明细。",
+        "对 I-R3-1，用快照日前、日后及跨年三种伪时钟重算同一库，并覆盖快照日到期、前一日到期、月末借次月还、截止时刻及其后一秒。分别输出当前在借逾期和历史逾期归还，对照候选口径预期前者对伪时钟不变、等日不逾期、前日计一天；记录边界差异及待裁决点。",
+        "对 I-R1-1、I-R3-2 和 I-R3-4，用隔离夹具比较五种册件状态与三种借阅状态。检查全馆、分类、书目及馆内阅览区守恒、在借与 active 双向一一对应、遗失同时关闭未结借阅且逾期不重复计库存。注入孤儿状态验证检测能报差异；保留夹具、命中规则和对账记录。"
+      ],
+      "agentId": "opencode",
+      "modelSlot": "I4",
+      "maxAttempts": 2
+    },
+    {
+      "id": "trial-integrate",
+      "type": "implement",
+      "title": "集成单进程本地应用并复算真实接口",
+      "description": "",
+      "dependsOn": [
+        "trial-frontend",
+        "trial-data-experiments"
+      ],
+      "files": [
+        "app/**",
+        "tests/trial_integration/**",
+        "reports/trial/integration.json",
+        "reports/trial/metric-reconciliation.csv"
+      ],
+      "deliverables": [
+        {
+          "path": "app/main.py",
+          "description": "集成应用入口，复用 backend/main.py 与 frontend/index.html 的构建产物。从仓库根目录先构建真实 API 模式，再运行 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000，浏览器可完成管理、借还和驾驶舱追溯。"
+        },
+        {
+          "path": "app/README.md",
+          "description": "Python 3.11 与本地前端依赖、真实模式构建、试运行库初始化、环境变量、启动和复验命令。"
+        },
+        {
+          "path": "tests/trial_integration/test_contract.py",
+          "description": "逐路径及方法比对 Mock 与真实 API，验证筛选、分页、空值、时间、错误及幂等语义。"
+        },
+        {
+          "path": "tests/trial_integration/test_reconciliation.py",
+          "description": "独立 SQL 对账及借还前后同筛选即时读取实验。"
+        },
+        {
+          "path": "reports/trial/integration.json",
+          "description": "页面与接口覆盖、试运行入口及启动实测、状态用例和即时一致性实验记录。"
+        },
+        {
+          "path": "reports/trial/metric-reconciliation.csv",
+          "description": "原型指标和分析候选的固定抽样种子、筛选、SQL、期望、API 或页面实值及差异。"
+        }
+      ],
+      "acceptance": [
+        "以固定种子库的独立副本启动 app.main:app。先从 Mock 切到真实 /api/v1，再在浏览器完成登记读者、借出、库存查询、下钻和归还。预期切换只改配置，真实请求和写入均可追溯，应用重启后仍可查到该次操作。保存命令、HTTP 和逐页结果。",
+        "对 I-R2-4，从原型 OpenAPI 逐个枚举路径和方法，用同一套断言复验 Mock 与真实 API。注入响应字段变更，预期契约测试失败并指向具体操作；记录覆盖清单、失败样例和生产会签缺口。",
+        "对 I-R2-5，以固定抽样种子核对在用指标及草案候选，至少复算十项，逐项标明页面比对或候选 SQL 对照。可加计数差为零；去重按全筛选集合复算；比率核查分子、分母和舍入。记录同一筛选、metricId、版本、asOf、SQL 及实际差异，检查无源指标不展示。",
+        "对 I-R4-2，用独立库对比写入前、借出成功后首个查询、归还成功后首个查询；在无补偿任务的同一进程读取库存和明细。预期每次首查对应当次事务提交；以滞后汇总夹具作对照并确认检测能识别。保留请求顺序、读数、SQL 与差异。",
+        "复演受限读者、重复归还、同册冲突、空筛选和接口失败。页面解释错误且拒绝操作不产生新业务行；空筛选和 URL 下钻复现有实测记录。"
+      ],
+      "agentId": "opencode",
+      "modelSlot": "I2",
+      "maxAttempts": 2
+    },
+    {
+      "id": "trial-visual-performance",
+      "type": "implement",
+      "title": "对集成原型采集视觉、交互与性能证据",
+      "description": "",
+      "dependsOn": [
+        "trial-integrate"
+      ],
+      "files": [
+        "tests/trial_experience/**",
+        "reports/trial/experience.md",
+        "reports/trial/performance-samples.csv",
+        "visuals/captures/trial-dashboard-default-1920.png",
+        "visuals/captures/trial-dashboard-filtered-1920.png",
+        "visuals/captures/trial-dashboard-loading-1920.png",
+        "visuals/captures/trial-dashboard-empty-1920.png",
+        "visuals/captures/trial-dashboard-error-1920.png"
+      ],
+      "deliverables": [
+        {
+          "path": "tests/trial_experience/measure.py",
+          "description": "测量真实 app/main.py 提供的 API、首屏与筛选重绘，输出原始样本、缓存分组及最近秩 p95。"
+        },
+        {
+          "path": "tests/trial_experience/walkthrough.md",
+          "description": "按 app/README.md 启动真实模式。列出管理、驾驶舱、下钻、键盘、三态和分辨率走查的输入、操作与预期。"
+        },
+        {
+          "path": "reports/trial/experience.md",
+          "description": "试运行视觉与性能报告。记录操作环境、精确浏览器版本、视口、实际表现、缺陷和正式复验缺口。"
+        },
+        {
+          "path": "reports/trial/performance-samples.csv",
+          "description": "逐请求或浏览器事件原始测量值，包含轮次、查询、缓存状态和样本结果。"
+        },
+        {
+          "path": "visuals/captures/trial-dashboard-default-1920.png",
+          "description": "集成原型默认筛选实机图。"
+        },
+        {
+          "path": "visuals/captures/trial-dashboard-filtered-1920.png",
+          "description": "同环境组合筛选并展开真实明细的实机图，用于与默认状态比较。"
+        },
+        {
+          "path": "visuals/captures/trial-dashboard-loading-1920.png",
+          "description": "本地延迟触发的加载态实机图。"
+        },
+        {
+          "path": "visuals/captures/trial-dashboard-empty-1920.png",
+          "description": "使用数据清单空筛选得到的实机图。"
+        },
+        {
+          "path": "visuals/captures/trial-dashboard-error-1920.png",
+          "description": "本地失败注入触发的错误态实机图。"
+        }
+      ],
+      "acceptance": [
+        "对 I-R2-6 和 I-R5-5，启动真实构建，在 1920×1080 用可用的 Chrome 与 Edge 走查；在 1280×720、1366×768、2560×1440 用 Chrome 走查并在 Edge 复测缺陷。统一 100% 缩放、最大化和默认主题。逐页记录滚动、截断、裁切、键盘和排除入口，记录浏览器精确版本及未覆盖组合。",
+        "用本地延迟、预置无结果组合和 500 或超时分别触发三态，采集指定 PNG；同时记录图表文字在内的对比度审计及抽样人工测量，正文至少 4.5:1、大字号至少 3:1。图像建议小于 4 MiB；遇到采集能力缺失，记录缺项及复演方法，不生成替代图。",
+        "对 I-R2-3，用完整原型库、固定查询组合和单机单用户测量，预热两轮、正式三轮、每组每轮 100 次，冷热分记并按最近秩计算 p95。四并发仅记录稳定性。保存全部样本、命令、数据哈希、CPU、内存、SSD、OS、Python、SQLite 和浏览器版本。",
+        "分别对照汇总 p95≤500 ms、分页 p95≤300 ms、冷缓存首屏数据 p95≤2 s、首屏可交互≤3 s、筛选变更到受影响图表重绘完成的端到端 p95≤1 s。未测或未达标逐项记录；客户确认的四核、8 GB、SSD 参考机及正式包到位后复验。"
+      ],
+      "agentId": "opencode",
+      "modelSlot": "I1",
+      "maxAttempts": 2
+    },
+    {
+      "id": "trial-offline",
+      "type": "implement",
+      "title": "验证 Windows 本地启动、离线依赖与备份回退",
+      "description": "",
+      "dependsOn": [
+        "trial-integrate"
+      ],
+      "files": [
+        "deployment/trial/**",
+        "reports/trial/offline.md",
+        "reports/trial/offline-inventory.json"
+      ],
+      "deliverables": [
+        {
+          "path": "deployment/trial/start.bat",
+          "description": "试运行 Windows 启动入口，使用指定的本地运行时启动 app/main.py。绑定 127.0.0.1:8000，无运行库时从指定夹具初始化，已有库时保持持久化。"
+        },
+        {
+          "path": "deployment/trial/launch.py",
+          "description": "本地启动源码，检查本地依赖、静态产物和已有数据库后启动集成应用。"
+        },
+        {
+          "path": "deployment/trial/backup_restore.py",
+          "description": "SQLite 一致性备份和恢复工具，只对显式指定的试运行副本执行恢复演练。"
+        },
+        {
+          "path": "deployment/trial/runbook.md",
+          "description": "从本地资源准备、初始化、启动、停止、重启到候选版本故障和恢复的可复演步骤，以及正式离线包的输入缺口。"
+        },
+        {
+          "path": "reports/trial/offline.md",
+          "description": "启动、断网访问、外部请求扫描和回退演练结果，附健康请求、耗时、命令与失败记录。"
+        },
+        {
+          "path": "reports/trial/offline-inventory.json",
+          "description": "记录已验证运行资源、版本、校验值、许可证及正式交付物缺项。"
+        }
+      ],
+      "acceptance": [
+        "对 I-R2-1，用已取得的本地运行时、锁定依赖、构建产物和种子夹具，在隔离外网的新目录运行 start.bat。保留启动命令和 HTTP 记录，对照 60 秒内 200；完成借还并重启验证持久化，再用单独的空目录验证初始化。记录系统是否预装 Python 或 Docker；正式干净机未确认则保持待验。",
+        "在外网隔离且回环可用的环境访问管理和驾驶舱，用浏览器网络日志和静态扫描检查 CDN、字体、图标、瓦片、遥测等外部引用。预期页面可用且运行请求仅走本机；静态匹配仅允许许可证或注释。记录所有匹配定位和浏览器请求证据。",
+        "使用带一笔已提交业务的 SQLite WAL 试运行库，创建一致性备份。在新目录副本制造候选启动失败，保存失败库和日志，再用上一版可运行副本及备份恢复并执行健康检查和一次借还。核对恢复前后核心行数与业务记录。",
+        "对 I-R6-6，从新目录照试运行文档逐步执行，记录环境、步骤、预期、实际、证据和严重级。核对源码、种子库与生成器、锁文件、运行时和离线安装物、契约、视觉规范、走查清单、部署回退、测试报告与已知问题；每个正式缺项写明解除条件。"
+      ],
+      "agentId": "opencode",
+      "modelSlot": "I4",
+      "maxAttempts": 2
+    },
+    {
+      "id": "trial-review",
+      "type": "review",
+      "title": "独立复验原型主路径、失败场景与证据范围",
+      "description": "",
+      "dependsOn": [
+        "trial-visual-performance",
+        "trial-offline"
+      ],
+      "files": [],
+      "acceptance": [
+        "从本地依赖和试运行库按文档实际启动 app/main.py，并核对 frontend/index.html 的真实构建。登记书目、册件和读者，执行借还、库存、筛选、热力图及下钻；重启后核对记录。审查记录附命令、请求及 SQL；无法复现可运行源码时阻断审批。",
+        "重放同册并发、同键重试、重复归还、受限读者、失败回滚、空筛选和接口错误。检查 404/409/422、稳定错误码、库存与明细及数据不变断言，点明运行结果和复用的证据路径。",
+        "复核 Mock 和真实契约操作覆盖、同筛选 SQL 对账、两次种子哈希、边界对照和原始性能样本。抽查截图、浏览器版本、外部请求与回退记录，按实际执行范围记录复验或缺项。",
+        "逐项核查原争议编号和待决条件，确认未会签的生产契约、状态与指标、正式兼容性、跨机数据、参考机与客户验收均保留实际状态。发现原型阻断缺陷、错误的通过结论或缺少核心运行实证时，阻断试运行合并。"
+      ],
+      "agentId": "opencode",
+      "modelSlot": "R1",
+      "maxAttempts": 1
+    },
+    {
+      "id": "trial-approve",
+      "type": "approval",
+      "title": "人工核准可运行原型及试运行证据",
+      "description": "",
+      "dependsOn": [
+        "trial-review"
+      ],
+      "files": [],
+      "executor": "本次试运行人工审批人",
+      "maxAttempts": 3
+    },
+    {
+      "id": "trial-merge",
+      "type": "route",
+      "title": "合并已批准的试运行源码与证据",
+      "description": "",
+      "dependsOn": [
+        "trial-approve"
+      ],
+      "files": [],
+      "maxAttempts": 3,
+      "action": "merge"
+    }
+  ]
+}

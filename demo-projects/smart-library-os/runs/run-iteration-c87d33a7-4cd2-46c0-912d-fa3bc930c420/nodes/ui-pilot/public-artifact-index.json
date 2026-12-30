@@ -1,0 +1,82 @@
+{
+  "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+  "nodeId": "ui-pilot",
+  "revision": "bef758ea-c27c-45f5-9b75-84989f689201",
+  "sourcePublishedCommit": "2e3a10acf1414e56c0835441ce947a6667602cf2",
+  "originalFileCount": 8,
+  "publicFileCount": 6,
+  "files": [
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "ui-pilot",
+      "revision": "bef758ea-c27c-45f5-9b75-84989f689201",
+      "originalPath": "v2/ui/pilot.html",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/ui-pilot/v2/ui/pilot.html",
+      "sourceSha256": "118da350c44a131db9aa5cddebb38837f277a874706c2342513761f32c1ace0d",
+      "originalBytes": 11667,
+      "sha256": "118da350c44a131db9aa5cddebb38837f277a874706c2342513761f32c1ace0d",
+      "bytes": 11667,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "ui-pilot",
+      "revision": "bef758ea-c27c-45f5-9b75-84989f689201",
+      "originalPath": "v2/ui/workbench.css",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/ui-pilot/v2/ui/workbench.css",
+      "sourceSha256": "9eb043410b6bc452681553c6bcf6b60d0ecad36363be977668cafb12eae7e6c2",
+      "originalBytes": 35408,
+      "sha256": "9eb043410b6bc452681553c6bcf6b60d0ecad36363be977668cafb12eae7e6c2",
+      "bytes": 35408,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "ui-pilot",
+      "revision": "bef758ea-c27c-45f5-9b75-84989f689201",
+      "originalPath": "v2/ui/workbench.mjs",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/ui-pilot/v2/ui/workbench.mjs",
+      "sourceSha256": "0240603dfbb17be2dd4c7d5450b85d8fcb1b09b2d9232ef7287121bee68d6756",
+      "originalBytes": 93789,
+      "sha256": "0240603dfbb17be2dd4c7d5450b85d8fcb1b09b2d9232ef7287121bee68d6756",
+      "bytes": 93789,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "ui-pilot",
+      "revision": "bef758ea-c27c-45f5-9b75-84989f689201",
+      "originalPath": "v2/ui/dashboard.mjs",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/ui-pilot/v2/ui/dashboard.mjs",
+      "sourceSha256": "f0ecaed223ee5bcddd5bdc91ef3e874e07082ca9f644eb77994ec8f6384b2830",
+      "originalBytes": 60592,
+      "sha256": "f0ecaed223ee5bcddd5bdc91ef3e874e07082ca9f644eb77994ec8f6384b2830",
+      "bytes": 60592,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "ui-pilot",
+      "revision": "bef758ea-c27c-45f5-9b75-84989f689201",
+      "originalPath": "v2/ui/circulation.mjs",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/ui-pilot/v2/ui/circulation.mjs",
+      "sourceSha256": "628b9fc15e1edbf052d19a2653be64b0494a245e095566e3ddcb1ffb5b4938ec",
+      "originalBytes": 35432,
+      "sha256": "628b9fc15e1edbf052d19a2653be64b0494a245e095566e3ddcb1ffb5b4938ec",
+      "bytes": 35432,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "ui-pilot",
+      "revision": "bef758ea-c27c-45f5-9b75-84989f689201",
+      "originalPath": "v2/evidence/ui/pilot-review.json",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/ui-pilot/v2/evidence/ui/pilot-review.json",
+      "sourceSha256": "44d53272b8339e2ab9884154df385ceadadd4ae7ad94cd914ad9886d77bf9ad1",
+      "originalBytes": 36512,
+      "sha256": "2c856367361bde0f64f1611bff14e4d4889de033a34bf7f79891bd9bb77e1577",
+      "bytes": 36444,
+      "publicRedacted": true
+    }
+  ]
+}

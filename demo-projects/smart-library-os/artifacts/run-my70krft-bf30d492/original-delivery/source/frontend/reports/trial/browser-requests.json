@@ -1,0 +1,1410 @@
+[
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/meta/dataset"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/meta/dimensions"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/health"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count&zoneId=Z01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none&zoneId=Z01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate&zoneId=Z01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count&zoneId=Z01&readerType=student"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01&readerType=student"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count&readerType=student"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none&zoneId=Z01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01&readerType=student"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01&readerType=student"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01&readerType=student"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate&zoneId=Z01&readerType=student"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01&readerType=student"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count&zoneId=Z02&readerType=student"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&readerType=student"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count&readerType=student"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none&zoneId=Z02"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&readerType=student"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&readerType=student"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&readerType=student"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate&zoneId=Z02&readerType=student"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&readerType=student"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count&zoneId=Z02&readerType=public"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&readerType=public"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count&readerType=public"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none&zoneId=Z02"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&readerType=public"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&readerType=public"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&readerType=public"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate&zoneId=Z02&readerType=public"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&readerType=public"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-02&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-02&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-02&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-02&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-02&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/details/loan_out_count?page=1&pageSize=10&startDate=2026-11-01&endDate=2026-12-01&bucket=2026-11-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/details/loan_out_count?page=1&pageSize=10&startDate=2026-11-01&endDate=2026-12-01&bucket=2026-11-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/meta/dataset"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/meta/dimensions"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/health"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/details/loan_out_count?page=1&pageSize=10&startDate=2026-11-01&endDate=2026-12-01&categoryId=C01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/details/loan_out_count?page=1&pageSize=10&startDate=2026-11-01&endDate=2026-12-01&categoryId=C01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/details/loan_out_count?page=1&pageSize=10&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&weekday=5"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/details/loan_out_count?page=1&pageSize=10&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01&weekday=2"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/details/loan_out_count?page=1&pageSize=5&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/meta/dataset"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/meta/dimensions"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/health"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/details/loan_out_count?page=2&pageSize=5&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count&zoneId=Z02&categoryId=C01&readerType=staff"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&categoryId=C01&readerType=staff"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count&readerType=staff"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none&zoneId=Z02&categoryId=C01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&categoryId=C01&readerType=staff"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&categoryId=C01&readerType=staff"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&categoryId=C01&readerType=staff"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate&zoneId=Z02&categoryId=C01&readerType=staff"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&categoryId=C01&readerType=staff"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/details/loan_out_count?page=1&pageSize=5&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&categoryId=C01&readerType=staff"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count&__delay=1800"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01&__delay=1800"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count&__delay=1800"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none&__delay=1800"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01&__delay=1800"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01&__delay=1800"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01&__delay=1800"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate&__delay=1800"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01&__delay=1800"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count&__status=500"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01&__status=500"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count&__status=500"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none&__status=500"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01&__status=500"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01&__status=500"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01&__status=500"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate&__status=500"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01&__status=500"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "POST",
+    "url": "http://127.0.0.1:5199/api/v1/__mock/fault"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "POST",
+    "url": "http://127.0.0.1:5199/api/v1/__mock/fault"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count&__empty=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01&__empty=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count&__empty=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none&__empty=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01&__empty=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01&__empty=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01&__empty=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate&__empty=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01&__empty=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count&__timeout=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01&__timeout=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count&__timeout=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none&__timeout=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01&__timeout=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01&__timeout=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01&__timeout=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate&__timeout=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01&__timeout=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/readers?pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/copies?pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/loans?loanStatus=active&pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/loans?loanStatus=returned&pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/loans?pageSize=200"
+  },
+  {
+    "method": "POST",
+    "url": "http://127.0.0.1:5199/api/v1/loans"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/readers?pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/copies?pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/loans?loanStatus=active&pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/loans?loanStatus=returned&pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/loans?pageSize=200"
+  },
+  {
+    "method": "POST",
+    "url": "http://127.0.0.1:5199/api/v1/loans"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/readers?pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/copies?pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/loans?loanStatus=active&pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/loans?loanStatus=returned&pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/loans?pageSize=200"
+  },
+  {
+    "method": "POST",
+    "url": "http://127.0.0.1:5199/api/v1/loans"
+  },
+  {
+    "method": "POST",
+    "url": "http://127.0.0.1:5199/api/v1/loans/L0007/return"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/readers?pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/copies?pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/loans?loanStatus=active&pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/loans?loanStatus=returned&pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/loans?pageSize=200"
+  },
+  {
+    "method": "POST",
+    "url": "http://127.0.0.1:5199/api/v1/loans/L0007/return"
+  },
+  {
+    "method": "POST",
+    "url": "http://127.0.0.1:5199/api/v1/loans"
+  },
+  {
+    "method": "POST",
+    "url": "http://127.0.0.1:5199/api/v1/loans"
+  },
+  {
+    "method": "POST",
+    "url": "http://127.0.0.1:5199/api/v1/loans"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/readers?pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/copies?pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/loans?loanStatus=active&pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/loans?loanStatus=returned&pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/loans?pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/readers?page=1&pageSize=8"
+  },
+  {
+    "method": "PUT",
+    "url": "http://127.0.0.1:5199/api/v1/readers/R03/restriction"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/readers?page=1&pageSize=8"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/copies?status=available&pageSize=1"
+  },
+  {
+    "method": "POST",
+    "url": "http://127.0.0.1:5199/api/v1/loans"
+  },
+  {
+    "method": "PUT",
+    "url": "http://127.0.0.1:5199/api/v1/readers/R03/restriction"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/readers?page=1&pageSize=8"
+  },
+  {
+    "method": "POST",
+    "url": "http://127.0.0.1:5199/api/v1/readers"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/books?pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/copies?page=1&pageSize=8"
+  },
+  {
+    "method": "POST",
+    "url": "http://127.0.0.1:5199/api/v1/copies"
+  },
+  {
+    "method": "POST",
+    "url": "http://127.0.0.1:5199/api/v1/copies"
+  },
+  {
+    "method": "POST",
+    "url": "http://127.0.0.1:5199/api/v1/copies"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/copies?page=1&pageSize=8"
+  },
+  {
+    "method": "POST",
+    "url": "http://127.0.0.1:5199/api/v1/copies/K01/transitions"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/books?page=1&pageSize=10"
+  },
+  {
+    "method": "POST",
+    "url": "http://127.0.0.1:5199/api/v1/books"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=zone"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/meta/dataset"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/meta/dimensions"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/health"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/details/loan_out_count?page=1&pageSize=10&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01&weekday=5"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/details/loan_out_count?page=1&pageSize=10&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01&weekday=5"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/meta/dataset"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/meta/dimensions"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/health"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/details/loan_out_count?page=1&pageSize=10&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01&weekday=5"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/meta/dataset"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/meta/dimensions"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/health"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/details/loan_out_count?page=1&pageSize=10&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01&weekday=5"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/meta/dataset"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/meta/dimensions"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/health"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/readers?page=1&pageSize=8"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/readers?pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/copies?pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/loans?loanStatus=active&pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/loans?loanStatus=returned&pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/loans?pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/books?page=1&pageSize=10"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/books?pageSize=200"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/copies?page=1&pageSize=8"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=zone"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/cards?metricIds=reader_type_count"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/inventory/summary?groupBy=none"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/meta/dataset"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/meta/dimensions"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:5199/api/v1/health"
+  }
+]

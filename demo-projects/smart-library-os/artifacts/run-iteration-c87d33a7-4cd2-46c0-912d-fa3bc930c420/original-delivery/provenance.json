@@ -1,0 +1,14 @@
+{
+  "version": "V2",
+  "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+  "kind": "public-redacted-copy-of-original-delivery",
+  "originalArchiveSha256": "f1fbd296054f8579d2020d5be01886e915a99427d5e923c255793a8161c7a910",
+  "originalArchiveBytes": 2022846,
+  "originalEntryCount": 147,
+  "exportArchiveSha256": "9191bfba1a40662dd56fdb580e6c36264f8ea865e8a68709e16cdb2547bd5aca",
+  "exportArchiveBytes": 2028259,
+  "files": 147,
+  "archivePath": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/original-delivery/sanitized-delivery.zip",
+  "verifiedAgainstOriginal": true,
+  "note": "公开脱敏副本；不宣称与原签收ZIP字节相同；正式验收及原签收保留本地。"
+}

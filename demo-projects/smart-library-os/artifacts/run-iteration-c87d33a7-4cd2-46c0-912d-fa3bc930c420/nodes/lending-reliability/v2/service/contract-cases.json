@@ -1,0 +1,158 @@
+{
+  "schema": "smart-library-os-v2/lending-contract-cases/v1",
+  "purpose": "冻结借还契约用例：主路径与异常输入、请求操作及 HTTP 与数据库联合预期。仅覆盖借出 POST /api/v1/loans 与归还 POST /api/v1/loans/{loanId}/return（含幂等、受限、超限、并发与事务失败）；不含续借（R6-5 裁决，禁恢复）。",
+  "boundCommit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+  "boundRun": "run-my70krft-bf30d492",
+  "frozenSources": [
+    "contracts/trial/openapi.yaml#x-idempotency-test-protocol /paths./loans /paths./loans/{loanId}/return /components/schemas/Error#x-error-codes",
+    "contracts/trial/metrics.yaml#controlDataset (trial-fixture-control-v1) /negativeControls NC-1..NC-5",
+    "backend/trial_schema.sql (uq_loan_active_per_copy, CHECK status IN 五态/三态)",
+    "backend/library.py checkout()/return_loan()/run_idempotent() (守卫顺序与 409 持久化规则)",
+    "docs/trial/scope-and-decisions.md BR-2/BR-7, API-03/API-04/API-07 (见 v2/evidence/baseline/frozen-gates.json)"
+  ],
+  "environment": {
+    "database": "SQLite 单文件, backend/seed_trial.py 控制夹具 (book=2 B0001/B0002, copy=5 K01..K05, reader=3 R01..R03, loan=6 L0001..L0006); 每组用例在独立副本上执行, 用例间互不污染",
+    "fixtureInitialState": {
+      "copies": {"K01": "on_loan(L0006/R02)", "K02": "available", "K03": "on_loan(L0003/R02)", "K04": "on_loan(L0004/R03)", "K05": "on_loan(L0005/R01)"},
+      "readers": {"R01": {"loanLimit": 5, "activeLoans": 1, "restricted": false}, "R02": {"loanLimit": 5, "activeLoans": 2, "restricted": false}, "R03": {"loanLimit": 5, "activeLoans": 1, "restricted": false}},
+      "counts": {"loan": 6, "copy_status_history": 8, "idempotency_record": 0},
+      "cutoffAt": "2026-11-30T23:59:59+08:00"
+    },
+    "conventions": [
+      "所有写请求必须带 Idempotency-Key (8..128 字符); businessAt 带 +08:00 且 <= cutoffAt",
+      "错误体统一 {error:{code,message,requestId,details}}; 成功响应无 requestId 字段, 请求号以错误体为准记录",
+      "Idempotent-Replayed: true 仅出现在重放响应头",
+      "数据库联合预期以相对用例开始快照的增量 delta 表示: loan/copy_status_history/idempotency_record 行数与目标行状态",
+      "同键并发在途 (IDEMPOTENCY_IN_PROGRESS) 的 HTTP 确定性触发见 case LEN-INFLIGHT 的分层说明: 原生实现为进程内非阻塞锁, HTTP 层无法同步注入延迟, 故该断言先在原生 run_idempotent 层(in-process)复验, HTTP 同步触发列为待接入断言"
+    ]
+  },
+  "idempotencyScopes": {
+    "checkout": "POST /api/v1/loans",
+    "return": "POST /api/v1/loans/{loanId}/return"
+  },
+  "cases": [
+    {
+      "id": "LEN-01-checkout-main",
+      "title": "借出主路径",
+      "request": {"method": "POST", "path": "/api/v1/loans", "headers": {"Idempotency-Key": "len01-checkout-main-0001"}, "body": {"readerId": "R03", "copyId": "K02", "businessAt": "2026-11-28T10:00:00+08:00"}},
+      "expectHttp": {"status": 201, "bodySubset": {"readerId": "R03", "copyId": "K02", "bookId": "B0001", "loanAt": "2026-11-28T10:00:00+08:00", "dueDate": "2026-12-12", "returnedAt": null, "status": "active"}, "loanIdGenerated": "L<next> (夹具起始为 L0007)"},
+      "expectDbDelta": {"loan": "+1 active", "copy.K02.status": "available -> on_loan", "copy_status_history[K02]": "+1 (available->on_loan, cascadedLoanStatus=active)", "idempotency_record": "+1 (scope=POST /api/v1/loans, status_code=201)", "daily_loan_agg[2026-11-28,Z01,C01,student].loan_count": "+1"},
+      "source": "openapi checkoutLoan 201; NC-5 正向对照"
+    },
+    {
+      "id": "LEN-02-replay-same-key-same-body",
+      "title": "同键同请求重放",
+      "setup": "LEN-01 已成功",
+      "request": {"method": "POST", "path": "/api/v1/loans", "headers": {"Idempotency-Key": "len01-checkout-main-0001"}, "body": {"readerId": "R03", "copyId": "K02", "businessAt": "2026-11-28T10:00:00+08:00"}},
+      "expectHttp": {"status": 201, "bodyEqualsFirstResponse": true, "headers": {"Idempotent-Replayed": "true"}},
+      "expectDbDelta": {"loan": "0", "copy": "0", "copy_status_history": "0", "idempotency_record": "0 (不新增行)"},
+      "source": "A-10 replay; x-idempotency-test-protocol.replay"
+    },
+    {
+      "id": "LEN-03-same-key-different-body",
+      "title": "同键异请求冲突",
+      "setup": "LEN-01 已成功",
+      "request": {"method": "POST", "path": "/api/v1/loans", "headers": {"Idempotency-Key": "len01-checkout-main-0001"}, "body": {"readerId": "R01", "copyId": "K02", "businessAt": "2026-11-28T10:00:00+08:00"}},
+      "expectHttp": {"status": 409, "errorCode": "IDEMPOTENCY_KEY_CONFLICT", "hasRequestId": true},
+      "expectDbDelta": {"loan": "0", "copy": "0", "copy_status_history": "0", "idempotency_record": "0 (冲突拒绝不新增行, 保留 LEN-01 行)"},
+      "source": "A-10 conflictSameKeyDifferentBody"
+    },
+    {
+      "id": "LEN-04-return-main",
+      "title": "归还主路径",
+      "setup": "LEN-01 已借出 (K02 on_loan)",
+      "request": {"method": "POST", "path": "/api/v1/loans/{loanId}/return", "pathParam": {"loanId": "<LEN-01 loanId>"}, "headers": {"Idempotency-Key": "len04-return-main-0001"}, "body": {"businessAt": "2026-11-29T10:00:00+08:00"}},
+      "expectHttp": {"status": 200, "bodySubset": {"status": "returned", "returnedAt": "2026-11-29T10:00:00+08:00"}},
+      "expectDbDelta": {"loan[loanId].status": "active -> returned", "copy.K02.status": "on_loan -> available", "copy_status_history[K02]": "+1 (on_loan->available, cascadedLoanStatus=returned)", "idempotency_record": "+1 (scope=POST /api/v1/loans/{loanId}/return, 200)", "daily_loan_agg[2026-11-29,...].return_count": "+1, on_time_count+1 (到期 2026-12-12)"},
+      "source": "openapi returnLoan 200; BR-7 active->returned"
+    },
+    {
+      "id": "LEN-05-duplicate-return-new-key",
+      "title": "重复归还 (新键)",
+      "setup": "LEN-04 已归还",
+      "request": {"method": "POST", "path": "/api/v1/loans/{loanId}/return", "pathParam": {"loanId": "<LEN-01 loanId>"}, "headers": {"Idempotency-Key": "len05-dup-return-0001"}, "body": {"businessAt": "2026-11-29T11:00:00+08:00"}},
+      "expectHttp": {"status": 409, "errorCode": "LOAN_ALREADY_RETURNED", "hasRequestId": true},
+      "expectDbDelta": {"loan": "0 (returned_at 不变)", "copy": "0", "copy_status_history": "0", "idempotency_record": "+1 (409 业务冲突按 A-10 持久化)"},
+      "source": "NC-3; BR-7 重复归还 409 数据不变"
+    },
+    {
+      "id": "LEN-06-duplicate-return-replay",
+      "title": "重复归还的 409 重放 (同键同请求)",
+      "setup": "LEN-05 已持久化 409",
+      "request": {"method": "POST", "path": "/api/v1/loans/{loanId}/return", "pathParam": {"loanId": "<LEN-01 loanId>"}, "headers": {"Idempotency-Key": "len05-dup-return-0001"}, "body": {"businessAt": "2026-11-29T11:00:00+08:00"}},
+      "expectHttp": {"status": 409, "errorCode": "LOAN_ALREADY_RETURNED", "bodyEqualsFirst409": true, "headers": {"Idempotent-Replayed": "true"}},
+      "expectDbDelta": {"loan": "0", "copy": "0", "copy_status_history": "0", "idempotency_record": "0"},
+      "source": "A-10 persistence: 409 可重放"
+    },
+    {
+      "id": "LEN-07-restricted-reader",
+      "title": "受限读者借阅拦截",
+      "setup": "独立副本: PUT /api/v1/readers/R03/restriction {restricted:true, reason:'复演受限', businessAt:'2026-11-28T09:00:00+08:00'} -> 200 (该设置本身同键重放/冲突规则同 LEN-02/LEN-03)",
+      "request": {"method": "POST", "path": "/api/v1/loans", "headers": {"Idempotency-Key": "len07-restricted-0001"}, "body": {"readerId": "R03", "copyId": "K02", "businessAt": "2026-11-28T10:00:00+08:00"}},
+      "expectHttp": {"status": 409, "errorCode": "READER_RESTRICTED", "hasRequestId": true},
+      "expectDbDelta": {"loan": "0", "copy.K02": "仍 available", "copy_status_history": "0", "idempotency_record": "+1 (409 持久化; restriction 设置的幂等行另计)"},
+      "source": "BR-2; NC 相关受限用例 (冻结门槛 API-03/04)"
+    },
+    {
+      "id": "LEN-08-reader-limit",
+      "title": "读者可借上限拦截",
+      "setup": "独立副本: POST /api/v1/readers {cardNo:'620000000099', displayName:'模拟限额读者', readerType:'public', loanLimit:1, businessAt:'2026-11-27T09:00:00+08:00'} -> 201 <newReader>; POST /api/v1/copies {bookId:'B0001', barcode:'3100000000999', zoneId:'Z01', businessAt:'2026-11-27T09:30:00+08:00'} -> 201 <newCopy available, 同书目 B0001>; 先借 <newReader>/K02 -> 201 (在借=1=上限)",
+      "request": {"method": "POST", "path": "/api/v1/loans", "headers": {"Idempotency-Key": "len08-limit-000001"}, "body": {"readerId": "<newReader>", "copyId": "<newCopy>", "businessAt": "2026-11-28T10:00:00+08:00"}},
+      "expectHttp": {"status": 409, "errorCode": "READER_LIMIT_REACHED", "hasRequestId": true},
+      "expectDbDelta": {"loan": "0", "copy.<newCopy>": "仍 available", "copy_status_history": "0", "idempotency_record": "+1 (409 持久化)"},
+      "source": "openapi x-error-codes 409 READER_LIMIT_REACHED; checkout 守卫顺序: 受限->册件可用->上限"
+    },
+    {
+      "id": "LEN-09-concurrent-same-copy",
+      "title": "同册并发借阅 (同步触发)",
+      "setup": "独立副本; 两线程经 Barrier 同步发帖: T1 {R01,K02} 键 len09-race-a-0001, T2 {R02,K02} 键 len09-race-b-0001, 同 businessAt 2026-11-28T10:00:00+08:00",
+      "expectHttp": {"statusesSorted": [201, 409], "loserErrorCode": "COPY_NOT_AVAILABLE", "winnerHasLoanId": true, "loserHasRequestId": true},
+      "expectDbDelta": {"loan": "+1 (loser 不新增)", "copy.K02.status": "on_loan", "loan[copy_id=K02 AND status=active]": "恰 1 行", "copy_status_history[K02]": "+1 (仅赢家)", "idempotency_record": "+2 (201 与 409 各一行)"},
+      "source": "I-R3-2/G-12; NC-4; 部分唯一索引 uq_loan_active_per_copy 第二道防线"
+    },
+    {
+      "id": "LEN-10-concurrent-same-book-different-copies",
+      "title": "同书目不同册并发借阅 (同步触发)",
+      "setup": "独立副本: POST /api/v1/copies {bookId:'B0001', barcode:'3100000000888', zoneId:'Z01', businessAt:'2026-11-27T09:30:00+08:00'} -> 201 <newCopyB1 available>; 两线程同步: {R01,K02} 与 {R02,<newCopyB1>}",
+      "expectHttp": {"statuses": [201, 201]},
+      "expectDbDelta": {"loan": "+2 (book_id 均为 B0001)", "copy.K02": "on_loan", "copy.<newCopyB1>": "on_loan", "copy_status_history": "+2 (每册各一)", "idempotency_record": "+2 (不含登记新册的幂等行)"},
+      "source": "I-R3-2: 同书目不同册按各自状态处理, 不得按 book_id 串行拒绝"
+    },
+    {
+      "id": "LEN-INFLIGHT-same-key-concurrent",
+      "title": "同键并发在途",
+      "request": "同 scope+同 Idempotency-Key+同请求体两请求并发, 第一笔仍在事务内时第二笔到达",
+      "expectHttp": {"status": 409, "errorCode": "IDEMPOTENCY_IN_PROGRESS", "hasRequestId": true},
+      "expectDbDelta": {"loan": "仅第一笔的增量 (第二笔 0)", "idempotency_record": "仅第一笔完成后的行 (第二笔不落账)"},
+      "source": "A-10 inFlight; x-idempotency-test-protocol.inFlight",
+      "verificationLevel": "原生 run_idempotent 为进程内非阻塞 threading.Lock (backend/library.py _inflight_lock), HTTP 同步触发需在服务端事务中间点注入阻塞, 试运行无此 HTTP 注入面。故本案断言在原生层以故障钩子阻塞第一笔后同键第二笔调用复验; HTTP 触发列为待接入断言 (integrate-app 新增可控注入面后须复验), 不得标 HTTP 已验"
+    },
+    {
+      "id": "LEN-11-txn-failure-rollback-then-retry-after-restart",
+      "title": "事务中段失败回滚 + 重启后同请求重试",
+      "setup": "独立副本; 原生层在 checkout.after_loan_insert (借阅已插、册件未改) 注入异常, 并在 return.before_commit 另行注入一次归还失败",
+      "request": "与 LEN-01/LEN-04 同键同体重试 (先原生层 execute 路径注入失败, 再以真实 HTTP 服务重启同一 DB 文件重试)",
+      "expectHttp": {"afterRestartRetry": {"checkout": 201, "return": 200}, "replayAfterSuccess": {"status": 201, "headers": {"Idempotent-Replayed": "true"}}},
+      "expectDbDelta": {"afterInjectedFailure": {"loan": "0 (插入回滚)", "copy": "0 (状态与 status_updated_at 不变)", "copy_status_history": "0", "idempotency_record": "0 (失败不落账, 可同键重试)", "daily_loan_agg": "0"}, "afterRetry": "与 LEN-01/LEN-04 相同增量, 且无重复行 (loan_id 唯一)"},
+      "source": "run_idempotent docstring: execute 中段异常整体回滚; 失败注入点与 backend.library._fail_point 同名"
+    },
+    {
+      "id": "LEN-12-business-time-and-notfound",
+      "title": "业务时间越界 / 乱序 / 资源不存在 (补充异常组)",
+      "cases": [
+        {"sub": "12a cutoff 后借出", "request": {"readerId": "R01", "copyId": "K02", "businessAt": "2026-12-01T00:00:00+08:00"}, "expectHttp": {"status": 422, "errorCode": "BUSINESS_TIME_OUT_OF_RANGE"}, "expectDbDelta": "四类记录均 0, 且 422 不落幂等行 (NC-1)"},
+        {"sub": "12b 归还早于借出", "setup": "LEN-01 借出后以更早 businessAt 归还该 loanId", "request": {"businessAt": "2026-11-28T09:00:00+08:00"}, "expectHttp": {"status": 422, "errorCode": "BUSINESS_TIME_OUT_OF_ORDER"}, "expectDbDelta": "四类记录均 0, 不落幂等行; 注: 该码未列入 openapi x-error-codes, 见差异 D-01"},
+        {"sub": "12c 读者不存在", "request": {"readerId": "R9999", "copyId": "K02", "businessAt": "2026-11-28T10:00:00+08:00"}, "expectHttp": {"status": 404, "errorCode": "NOT_FOUND", "details.resource": "reader"}, "expectDbDelta": "四类记录均 0, 404 不落幂等行"},
+        {"sub": "12d 册件不存在", "request": {"readerId": "R01", "copyId": "K9999", "businessAt": "2026-11-28T10:00:00+08:00"}, "expectHttp": {"status": 404, "errorCode": "NOT_FOUND", "details.resource": "copy"}, "expectDbDelta": "四类记录均 0, 404 不落幂等行"},
+        {"sub": "12e 借阅不存在的归还", "request": {"path": "/api/v1/loans/L9999/return", "businessAt": "2026-11-28T10:00:00+08:00"}, "expectHttp": {"status": 404, "errorCode": "NOT_FOUND", "details.resource": "loan"}, "expectDbDelta": "四类记录均 0, 404 不落幂等行"}
+      ]
+    }
+  ],
+  "globalInvariants": [
+    "任一時刻 snapshot.active_per_copy_violations 为空 (同册至多一笔 active)",
+    "每笔成功借出/归还后, 下一次查询立即一致 (copy.status 与 loan.status 及台账末事件一致, verify.ledger_replay_copy 差 0)",
+    "422/404 后同键可修正重提 (不被首次失败锁死); 409 后同键重放返回首次 409 体",
+    "失败与回滚后四类记录与操作前快照逐项一致 (含 daily_loan_agg)"
+  ],
+  "excluded": ["续借 (R6-5 不可变裁决)", "逾期罚金/赔偿/支付 (G-4)", "跨馆/调拨/on_hold (G-4/G-5, I-R3-4)"]
+}

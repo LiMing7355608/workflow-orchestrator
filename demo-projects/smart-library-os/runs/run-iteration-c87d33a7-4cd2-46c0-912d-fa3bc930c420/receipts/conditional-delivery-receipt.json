@@ -1,0 +1,47 @@
+{
+  "format": "conditional-trial-merge-v1",
+  "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+  "branchSha256": "a557a4b9ac8da695d887e4aa5584d2f5f7920861951e790c0ae942e555920def",
+  "packageSha256": "f1fbd296054f8579d2020d5be01886e915a99427d5e923c255793a8161c7a910",
+  "reviewSha256": "680e32e96ac62d76000d128dbee56f826833acb1f47544be9db8191278ed71a7",
+  "assessmentSha256": "59dc3c822d02164f875cd5335a6581a14d3cbc406e6a104c30268feb1e47fa21",
+  "latestReviewEventSha256": "2bfb77539b6b8193bec4e3f04648ae216580578a7a406c97638e17e288bd942f",
+  "sourceCommit": "1115cc482ae0747d1ab3d5f1b98b27df84a2852b",
+  "sourceGraph": 4,
+  "packageFile": "Smart-Library-OS-V2-offline.zip",
+  "inputs": [
+    {
+      "nodeId": "bind-baseline",
+      "commit": "814c8e960446ee00fee4eed8ca31f4cdbc5f7590"
+    },
+    {
+      "nodeId": "lending-reliability",
+      "commit": "9dfeb64b3e748f1f285b0c6e20d374a10185c9b0"
+    },
+    {
+      "nodeId": "data-statistics",
+      "commit": "c25750e7d90eb23ba165e0cc6b49c55788f96ea0"
+    },
+    {
+      "nodeId": "ui-pilot",
+      "commit": "2e3a10acf1414e56c0835441ce947a6667602cf2"
+    },
+    {
+      "nodeId": "ui-management",
+      "commit": "c772a653654a4a3f514cf1a9e00b5e0a6a814db6"
+    },
+    {
+      "nodeId": "integrate-app",
+      "commit": "9f4304583f9b5c0b57cf69133398b69e95c14ba2"
+    },
+    {
+      "nodeId": "offline-candidate",
+      "commit": "1115cc482ae0747d1ab3d5f1b98b27df84a2852b"
+    }
+  ],
+  "actor": "orchestrator-host",
+  "scope": "local-trial-only",
+  "formalAcceptance": "not_granted",
+  "mergedAt": "2026-12-30T15:46:43.678Z",
+  "approvedAt": "2026-12-30T15:46:42.405Z"
+}

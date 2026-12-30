@@ -1,0 +1,963 @@
+{
+  "schema": "smart-library-os-v2/evidence-data-seed-replay/v1",
+  "generatedAt": "2026-12-29T18:04:48Z",
+  "generatedByNode": "data-statistics",
+  "boundCommit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+  "boundRun": "run-my70krft-bf30d492",
+  "scopeNote": "本文件登记同一开发机上的双次独立生成复现与回放/守恒对账。临时库未随交付提交（每库约 339MB），路径为本机临时目录；跨机复现 PCM-01 与参考机结论仍待验，不由本文件关闭。",
+  "frozenScale": {
+    "seed": 20261228,
+    "asOf": "2026-11-30T23:59:59+08:00",
+    "snapshotDate": "2026-11-30",
+    "windowStart": "2023-12-01T00:00:00+08:00",
+    "windowEndExclusive": "2026-12-01T00:00:00+08:00",
+    "windowMonths": 36,
+    "daysInWindow": 1096,
+    "fourFrozenCounts": {
+      "book": 10000,
+      "copy": 50000,
+      "reader": 20000,
+      "loan": 300000
+    },
+    "clarification": "冻结规模是单一 formal 档：代码中 FORMAL_SCALE 四个核心计数（book/copy/reader/loan）。生成器无多档 scale 参数，故未虚构四档规模各自生成；双次生成的每库同时核对此四类计数与全部 9 表规范化哈希。",
+    "generator": "experiments/data/generate_trial.py",
+    "generatorVersion": "1.1.0-trial-data-exp"
+  },
+  "generationCommandTemplate": "python -m experiments.data.generate_trial --seed 20261228 --as-of 2026-11-30T23:59:59+08:00 --output <cleanDir>/library.db --json-out <cleanDir>/manifest.json",
+  "runs": {
+    "A": {
+      "runId": "A",
+      "cleanDir": "@home\\AppData\\Local\\Temp\\opencode\\v2-data-statistics\\runA",
+      "outputDatabase": "@home\\AppData\\Local\\Temp\\opencode\\v2-data-statistics\\runA\\library.db",
+      "databaseSizeBytes": 338841600,
+      "seed": 20261228,
+      "asOf": "2026-11-30T23:59:59+08:00",
+      "snapshotDate": "2026-11-30",
+      "windowStart": "2023-12-01T00:00:00+08:00",
+      "windowEndExclusive": "2026-12-01T00:00:00+08:00",
+      "daysInWindow": 1096,
+      "generatorVersion": "1.1.0-trial-data-exp",
+      "contentHash": "125105c56d8585d16d518c5f8275e89c1eca594417082db824d7ddff4a9cb604",
+      "tableHashes": {
+        "zone": {
+          "rows": 5,
+          "sha256": "e1f9d9b10642caaefb084a25f0477aeb311ebb9a591568400a9fb432ab1d6efb"
+        },
+        "category": {
+          "rows": 12,
+          "sha256": "c6c21dae3264220423e82f3bad3c7e678ee3da55ad383d0a2d3b8bfdc8396760"
+        },
+        "book": {
+          "rows": 10000,
+          "sha256": "c57f0a9078cdc165109acfc762c7c28d5cbcc0a7bb5d29bf567076e38a5b806b"
+        },
+        "copy": {
+          "rows": 50000,
+          "sha256": "6ddab852363c46d353f9b73bfca5dd7ff06ef009497b1ceadfcaf5c8a0ccd181"
+        },
+        "reader": {
+          "rows": 20000,
+          "sha256": "b2a7d1126a22b90415e5319b05a7786bb181101da5002f7e71bd545b6e5b4233"
+        },
+        "loan": {
+          "rows": 300000,
+          "sha256": "cbbf8193db41d410ff78fff836fbdd10b60a884e6a1a56c741e733c19f22a29a"
+        },
+        "copy_status_history": {
+          "rows": 599844,
+          "sha256": "f5a421e120aaa18d75cab2354ebaaefbccd6565cdc88ff05e17eb0f39e194f4b"
+        },
+        "reader_loan_span": {
+          "rows": 18880,
+          "sha256": "e7d6fa9fe3dd4a056ec4dd816a6cb049e91b01b854688ed384fdb18858af530d"
+        },
+        "daily_loan_agg": {
+          "rows": 35614,
+          "sha256": "ba0940ae0960e0e8b27a62a41db83c6f54a91081ba454e35304edf835df94f47"
+        }
+      },
+      "coreCountsFrozenFour": {
+        "book": 10000,
+        "copy": 50000,
+        "reader": 20000,
+        "loan": 300000
+      },
+      "allTableCounts": {
+        "book": 10000,
+        "category": 12,
+        "copy": 50000,
+        "copy_status_history": 599844,
+        "daily_loan_agg": 35614,
+        "dataset_meta": 0,
+        "idempotency_record": 0,
+        "loan": 300000,
+        "reader": 20000,
+        "reader_loan_span": 18880,
+        "zone": 5
+      },
+      "derivedCounts": {
+        "reader_loan_span": 18880,
+        "daily_loan_agg": 35614
+      },
+      "simulationStats": {
+        "loanSlots": 300000,
+        "skippedSlots": 0,
+        "damageEvents": 1200,
+        "repairEvents": 650,
+        "withdrawEvents": 1600,
+        "lostAvailableEvents": 120,
+        "lostInLoanEvents": 511,
+        "returnedEvents": 295763,
+        "orphanAdjustSkips": 0,
+        "loansCreated": 300000,
+        "historyEvents": 599844
+      },
+      "emptyFiltersPassed": true,
+      "zeroDenominatorPassed": true,
+      "independentHashRecompute": {
+        "rule": "normalized-content-v2: 对 CORE_TABLE_ORDER 中 9 张表（zone/category/book/copy/reader/loan/copy_status_history/reader_loan_span/daily_loan_agg），按 CORE_TABLES 的主键列（复合主键逐列）COLLATE BINARY 升序读取，取 CORE_TABLES 定义的列顺序（含生成列 loan.returned_on_time）；表头写入 'table=<name>\\ncolumns=<c1,c2,...>\\n'，每行写入 canonical JSON 数组（ensure_ascii=True, separators=(',',':')，NULL→null，整数不加引号）加换行；末尾写入 'rows=<n>\\n'。每表摘要为 SHA-256 十六进制；总哈希为对 'normalized-content-v2\\n' 与依次拼接的各表 '<table>:<sha256>\\n' 再做 SHA-256。dataset_meta / idempotency_record 不参与内容哈希。",
+        "tables": {
+          "zone": {
+            "rows": 5,
+            "sha256": "e1f9d9b10642caaefb084a25f0477aeb311ebb9a591568400a9fb432ab1d6efb"
+          },
+          "category": {
+            "rows": 12,
+            "sha256": "c6c21dae3264220423e82f3bad3c7e678ee3da55ad383d0a2d3b8bfdc8396760"
+          },
+          "book": {
+            "rows": 10000,
+            "sha256": "c57f0a9078cdc165109acfc762c7c28d5cbcc0a7bb5d29bf567076e38a5b806b"
+          },
+          "copy": {
+            "rows": 50000,
+            "sha256": "6ddab852363c46d353f9b73bfca5dd7ff06ef009497b1ceadfcaf5c8a0ccd181"
+          },
+          "reader": {
+            "rows": 20000,
+            "sha256": "b2a7d1126a22b90415e5319b05a7786bb181101da5002f7e71bd545b6e5b4233"
+          },
+          "loan": {
+            "rows": 300000,
+            "sha256": "cbbf8193db41d410ff78fff836fbdd10b60a884e6a1a56c741e733c19f22a29a"
+          },
+          "copy_status_history": {
+            "rows": 599844,
+            "sha256": "f5a421e120aaa18d75cab2354ebaaefbccd6565cdc88ff05e17eb0f39e194f4b"
+          },
+          "reader_loan_span": {
+            "rows": 18880,
+            "sha256": "e7d6fa9fe3dd4a056ec4dd816a6cb049e91b01b854688ed384fdb18858af530d"
+          },
+          "daily_loan_agg": {
+            "rows": 35614,
+            "sha256": "ba0940ae0960e0e8b27a62a41db83c6f54a91081ba454e35304edf835df94f47"
+          }
+        },
+        "contentHash": "125105c56d8585d16d518c5f8275e89c1eca594417082db824d7ddff4a9cb604",
+        "matchesManifest": true
+      },
+      "command": "python -m experiments.data.generate_trial --seed 20261228 --as-of 2026-11-30T23:59:59+08:00 --output \"@home\\AppData\\Local\\Temp\\opencode\\v2-data-statistics\\runA\\library.db\" --json-out \"@home\\AppData\\Local\\Temp\\opencode\\v2-data-statistics\\runA\\manifest.json\"",
+      "exitCode": 0,
+      "durationSeconds": 73.274
+    },
+    "B": {
+      "runId": "B",
+      "cleanDir": "@home\\AppData\\Local\\Temp\\opencode\\v2-data-statistics\\runB",
+      "outputDatabase": "@home\\AppData\\Local\\Temp\\opencode\\v2-data-statistics\\runB\\library.db",
+      "databaseSizeBytes": 338841600,
+      "seed": 20261228,
+      "asOf": "2026-11-30T23:59:59+08:00",
+      "snapshotDate": "2026-11-30",
+      "windowStart": "2023-12-01T00:00:00+08:00",
+      "windowEndExclusive": "2026-12-01T00:00:00+08:00",
+      "daysInWindow": 1096,
+      "generatorVersion": "1.1.0-trial-data-exp",
+      "contentHash": "125105c56d8585d16d518c5f8275e89c1eca594417082db824d7ddff4a9cb604",
+      "tableHashes": {
+        "zone": {
+          "rows": 5,
+          "sha256": "e1f9d9b10642caaefb084a25f0477aeb311ebb9a591568400a9fb432ab1d6efb"
+        },
+        "category": {
+          "rows": 12,
+          "sha256": "c6c21dae3264220423e82f3bad3c7e678ee3da55ad383d0a2d3b8bfdc8396760"
+        },
+        "book": {
+          "rows": 10000,
+          "sha256": "c57f0a9078cdc165109acfc762c7c28d5cbcc0a7bb5d29bf567076e38a5b806b"
+        },
+        "copy": {
+          "rows": 50000,
+          "sha256": "6ddab852363c46d353f9b73bfca5dd7ff06ef009497b1ceadfcaf5c8a0ccd181"
+        },
+        "reader": {
+          "rows": 20000,
+          "sha256": "b2a7d1126a22b90415e5319b05a7786bb181101da5002f7e71bd545b6e5b4233"
+        },
+        "loan": {
+          "rows": 300000,
+          "sha256": "cbbf8193db41d410ff78fff836fbdd10b60a884e6a1a56c741e733c19f22a29a"
+        },
+        "copy_status_history": {
+          "rows": 599844,
+          "sha256": "f5a421e120aaa18d75cab2354ebaaefbccd6565cdc88ff05e17eb0f39e194f4b"
+        },
+        "reader_loan_span": {
+          "rows": 18880,
+          "sha256": "e7d6fa9fe3dd4a056ec4dd816a6cb049e91b01b854688ed384fdb18858af530d"
+        },
+        "daily_loan_agg": {
+          "rows": 35614,
+          "sha256": "ba0940ae0960e0e8b27a62a41db83c6f54a91081ba454e35304edf835df94f47"
+        }
+      },
+      "coreCountsFrozenFour": {
+        "book": 10000,
+        "copy": 50000,
+        "reader": 20000,
+        "loan": 300000
+      },
+      "allTableCounts": {
+        "book": 10000,
+        "category": 12,
+        "copy": 50000,
+        "copy_status_history": 599844,
+        "daily_loan_agg": 35614,
+        "dataset_meta": 0,
+        "idempotency_record": 0,
+        "loan": 300000,
+        "reader": 20000,
+        "reader_loan_span": 18880,
+        "zone": 5
+      },
+      "derivedCounts": {
+        "reader_loan_span": 18880,
+        "daily_loan_agg": 35614
+      },
+      "simulationStats": {
+        "loanSlots": 300000,
+        "skippedSlots": 0,
+        "damageEvents": 1200,
+        "repairEvents": 650,
+        "withdrawEvents": 1600,
+        "lostAvailableEvents": 120,
+        "lostInLoanEvents": 511,
+        "returnedEvents": 295763,
+        "orphanAdjustSkips": 0,
+        "loansCreated": 300000,
+        "historyEvents": 599844
+      },
+      "emptyFiltersPassed": true,
+      "zeroDenominatorPassed": true,
+      "independentHashRecompute": {
+        "rule": "normalized-content-v2: 对 CORE_TABLE_ORDER 中 9 张表（zone/category/book/copy/reader/loan/copy_status_history/reader_loan_span/daily_loan_agg），按 CORE_TABLES 的主键列（复合主键逐列）COLLATE BINARY 升序读取，取 CORE_TABLES 定义的列顺序（含生成列 loan.returned_on_time）；表头写入 'table=<name>\\ncolumns=<c1,c2,...>\\n'，每行写入 canonical JSON 数组（ensure_ascii=True, separators=(',',':')，NULL→null，整数不加引号）加换行；末尾写入 'rows=<n>\\n'。每表摘要为 SHA-256 十六进制；总哈希为对 'normalized-content-v2\\n' 与依次拼接的各表 '<table>:<sha256>\\n' 再做 SHA-256。dataset_meta / idempotency_record 不参与内容哈希。",
+        "tables": {
+          "zone": {
+            "rows": 5,
+            "sha256": "e1f9d9b10642caaefb084a25f0477aeb311ebb9a591568400a9fb432ab1d6efb"
+          },
+          "category": {
+            "rows": 12,
+            "sha256": "c6c21dae3264220423e82f3bad3c7e678ee3da55ad383d0a2d3b8bfdc8396760"
+          },
+          "book": {
+            "rows": 10000,
+            "sha256": "c57f0a9078cdc165109acfc762c7c28d5cbcc0a7bb5d29bf567076e38a5b806b"
+          },
+          "copy": {
+            "rows": 50000,
+            "sha256": "6ddab852363c46d353f9b73bfca5dd7ff06ef009497b1ceadfcaf5c8a0ccd181"
+          },
+          "reader": {
+            "rows": 20000,
+            "sha256": "b2a7d1126a22b90415e5319b05a7786bb181101da5002f7e71bd545b6e5b4233"
+          },
+          "loan": {
+            "rows": 300000,
+            "sha256": "cbbf8193db41d410ff78fff836fbdd10b60a884e6a1a56c741e733c19f22a29a"
+          },
+          "copy_status_history": {
+            "rows": 599844,
+            "sha256": "f5a421e120aaa18d75cab2354ebaaefbccd6565cdc88ff05e17eb0f39e194f4b"
+          },
+          "reader_loan_span": {
+            "rows": 18880,
+            "sha256": "e7d6fa9fe3dd4a056ec4dd816a6cb049e91b01b854688ed384fdb18858af530d"
+          },
+          "daily_loan_agg": {
+            "rows": 35614,
+            "sha256": "ba0940ae0960e0e8b27a62a41db83c6f54a91081ba454e35304edf835df94f47"
+          }
+        },
+        "contentHash": "125105c56d8585d16d518c5f8275e89c1eca594417082db824d7ddff4a9cb604",
+        "matchesManifest": true
+      },
+      "command": "python -m experiments.data.generate_trial --seed 20261228 --as-of 2026-11-30T23:59:59+08:00 --output \"@home\\AppData\\Local\\Temp\\opencode\\v2-data-statistics\\runB\\library.db\" --json-out \"@home\\AppData\\Local\\Temp\\opencode\\v2-data-statistics\\runB\\manifest.json\"",
+      "exitCode": 0,
+      "durationSeconds": 74.725
+    }
+  },
+  "comparison": {
+    "fourFrozenCountsEqual": true,
+    "fourFrozenCounts": {
+      "book": {
+        "expected": 10000,
+        "runA": 10000,
+        "runB": 10000,
+        "equal": true
+      },
+      "copy": {
+        "expected": 50000,
+        "runA": 50000,
+        "runB": 50000,
+        "equal": true
+      },
+      "reader": {
+        "expected": 20000,
+        "runA": 20000,
+        "runB": 20000,
+        "equal": true
+      },
+      "loan": {
+        "expected": 300000,
+        "runA": 300000,
+        "runB": 300000,
+        "equal": true
+      }
+    },
+    "allTableCountsEqual": true,
+    "allTableCountsNote": "manifest.counts 为生成器在写入 dataset_meta 前的快照口径（dataset_meta=0 是清单快照值，不是库内实际行数）；内容哈希按 HASH_RULE 不含 dataset_meta/idempotency_record，9 表行数见 perTable。",
+    "perTableHashesEqual": true,
+    "perTable": {
+      "zone": {
+        "runA": {
+          "rows": 5,
+          "sha256": "e1f9d9b10642caaefb084a25f0477aeb311ebb9a591568400a9fb432ab1d6efb"
+        },
+        "runB": {
+          "rows": 5,
+          "sha256": "e1f9d9b10642caaefb084a25f0477aeb311ebb9a591568400a9fb432ab1d6efb"
+        },
+        "equal": true
+      },
+      "category": {
+        "runA": {
+          "rows": 12,
+          "sha256": "c6c21dae3264220423e82f3bad3c7e678ee3da55ad383d0a2d3b8bfdc8396760"
+        },
+        "runB": {
+          "rows": 12,
+          "sha256": "c6c21dae3264220423e82f3bad3c7e678ee3da55ad383d0a2d3b8bfdc8396760"
+        },
+        "equal": true
+      },
+      "book": {
+        "runA": {
+          "rows": 10000,
+          "sha256": "c57f0a9078cdc165109acfc762c7c28d5cbcc0a7bb5d29bf567076e38a5b806b"
+        },
+        "runB": {
+          "rows": 10000,
+          "sha256": "c57f0a9078cdc165109acfc762c7c28d5cbcc0a7bb5d29bf567076e38a5b806b"
+        },
+        "equal": true
+      },
+      "copy": {
+        "runA": {
+          "rows": 50000,
+          "sha256": "6ddab852363c46d353f9b73bfca5dd7ff06ef009497b1ceadfcaf5c8a0ccd181"
+        },
+        "runB": {
+          "rows": 50000,
+          "sha256": "6ddab852363c46d353f9b73bfca5dd7ff06ef009497b1ceadfcaf5c8a0ccd181"
+        },
+        "equal": true
+      },
+      "reader": {
+        "runA": {
+          "rows": 20000,
+          "sha256": "b2a7d1126a22b90415e5319b05a7786bb181101da5002f7e71bd545b6e5b4233"
+        },
+        "runB": {
+          "rows": 20000,
+          "sha256": "b2a7d1126a22b90415e5319b05a7786bb181101da5002f7e71bd545b6e5b4233"
+        },
+        "equal": true
+      },
+      "loan": {
+        "runA": {
+          "rows": 300000,
+          "sha256": "cbbf8193db41d410ff78fff836fbdd10b60a884e6a1a56c741e733c19f22a29a"
+        },
+        "runB": {
+          "rows": 300000,
+          "sha256": "cbbf8193db41d410ff78fff836fbdd10b60a884e6a1a56c741e733c19f22a29a"
+        },
+        "equal": true
+      },
+      "copy_status_history": {
+        "runA": {
+          "rows": 599844,
+          "sha256": "f5a421e120aaa18d75cab2354ebaaefbccd6565cdc88ff05e17eb0f39e194f4b"
+        },
+        "runB": {
+          "rows": 599844,
+          "sha256": "f5a421e120aaa18d75cab2354ebaaefbccd6565cdc88ff05e17eb0f39e194f4b"
+        },
+        "equal": true
+      },
+      "reader_loan_span": {
+        "runA": {
+          "rows": 18880,
+          "sha256": "e7d6fa9fe3dd4a056ec4dd816a6cb049e91b01b854688ed384fdb18858af530d"
+        },
+        "runB": {
+          "rows": 18880,
+          "sha256": "e7d6fa9fe3dd4a056ec4dd816a6cb049e91b01b854688ed384fdb18858af530d"
+        },
+        "equal": true
+      },
+      "daily_loan_agg": {
+        "runA": {
+          "rows": 35614,
+          "sha256": "ba0940ae0960e0e8b27a62a41db83c6f54a91081ba454e35304edf835df94f47"
+        },
+        "runB": {
+          "rows": 35614,
+          "sha256": "ba0940ae0960e0e8b27a62a41db83c6f54a91081ba454e35304edf835df94f47"
+        },
+        "equal": true
+      }
+    },
+    "contentHashEqual": true,
+    "contentHash": "125105c56d8585d16d518c5f8275e89c1eca594417082db824d7ddff4a9cb604",
+    "emptyFiltersEqual": true,
+    "zeroDenominatorEqual": true,
+    "independentRecomputeMatchesManifest": {
+      "A": true,
+      "B": true
+    },
+    "expectedHistoricalContentHash": "125105c56d8585d16d518c5f8275e89c1eca594417082db824d7ddff4a9cb604",
+    "matchesHistoricalReport": true
+  },
+  "environment": {
+    "python": "3.13.9",
+    "pythonImplementation": "CPython",
+    "pythonCompiler": "MSC v.1929 64 bit (AMD64)",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "system": "Windows",
+    "release": "11",
+    "machine": "AMD64",
+    "processor": "AMD64 Family 25 Model 117 Stepping 2, AuthenticAMD",
+    "cpuCount": 16,
+    "sqlite": "3.51.0",
+    "generatorVersion": "1.1.0-trial-data-exp",
+    "experimentVersion": "1.1.0-trial-data-exp",
+    "hashAlgorithm": "sha256"
+  },
+  "conclusion": "同机双次生成：四类冻结计数、9 表行数、9 表规范化哈希与总 contentHash 逐项相等，且独立重算（按 HASH_RULE 逐表重实现）与生成器清单一致。仅证明同机同版本可复现；跨机/参考机（PCM-01、I-R6-2 解除条件）未验。",
+  "pending": [
+    "PCM-01 干净参考机重跑并比对哈希未验",
+    "临时库本体未交付（338MB/库），复现依赖生成器命令重跑"
+  ],
+  "reconcileSqlEvidence": {
+    "sourceFile": "v2/stats/reconcile.sql",
+    "method": "逐条执行 reconcile.sql 全部 @query（绑定 asOf/snapshotDate，窗口探针 2026-11-01..2026-12-01，分页探针日 2026-11-15 pageSize=50），在 runA 与 runB 两库各执行一次并记录原始行。期望：fk/orphan/chain/replay/bijection/conservation/daily_agg/reader_span 各 diff 列为 0；overdue_candidates 与 distinct_trap 为探针报告值（非 0 期望）。",
+    "runA": {
+      "meta_binding": [
+        {
+          "key": "asOf",
+          "value": "2026-11-30T23:59:59+08:00"
+        },
+        {
+          "key": "contentHash",
+          "value": "125105c56d8585d16d518c5f8275e89c1eca594417082db824d7ddff4a9cb604"
+        },
+        {
+          "key": "cutoffAt",
+          "value": "2026-11-30T23:59:59+08:00"
+        },
+        {
+          "key": "dataLabel",
+          "value": "模拟数据"
+        },
+        {
+          "key": "datasetId",
+          "value": "trial-formal-20261228"
+        },
+        {
+          "key": "generatorVersion",
+          "value": "1.1.0-trial-data-exp"
+        },
+        {
+          "key": "scale",
+          "value": "formal"
+        },
+        {
+          "key": "seed",
+          "value": "20261228"
+        },
+        {
+          "key": "snapshotDate",
+          "value": "2026-11-30"
+        },
+        {
+          "key": "timezone",
+          "value": "Asia/Shanghai"
+        },
+        {
+          "key": "windowEndExclusive",
+          "value": "2026-12-01T00:00:00+08:00"
+        },
+        {
+          "key": "windowStart",
+          "value": "2023-12-01T00:00:00+08:00"
+        }
+      ],
+      "table_counts_all": {
+        "zone_rows": 5,
+        "category_rows": 12,
+        "book_rows": 10000,
+        "copy_rows": 50000,
+        "reader_rows": 20000,
+        "loan_rows": 300000,
+        "history_rows": 599844,
+        "reader_loan_span_rows": 18880,
+        "daily_loan_agg_rows": 35614,
+        "idempotency_rows": 0
+      },
+      "fk_violations": {
+        "diff": 0
+      },
+      "orphan_relations": {
+        "loan_copy_orphan": 0,
+        "loan_reader_orphan": 0,
+        "history_copy_orphan": 0,
+        "cascade_copy_mismatch": 0,
+        "copy_book_orphan": 0
+      },
+      "loan_book_mismatch": {
+        "diff": 0
+      },
+      "single_active_per_copy": {
+        "diff": 0
+      },
+      "onloan_active_bijection": {
+        "onloan_without_active": 0,
+        "active_not_onloan": 0,
+        "onloan_copies": 3726,
+        "active_loans": 3726
+      },
+      "replay_final_mismatch": {
+        "diff": 0
+      },
+      "replay_chain_breaks_and_illegal": {
+        "chain_breaks": 0,
+        "illegal_transitions": 0
+      },
+      "replay_time_anomalies": {
+        "before_registration": 0,
+        "same_second_groups": 0,
+        "after_asof": 0
+      },
+      "cascade_semantics": {
+        "diff": 0
+      },
+      "loan_terminal_consistency": {
+        "returned_without_time": 0,
+        "open_with_return_time": 0,
+        "return_before_loan": 0,
+        "due_not_plus14": 0,
+        "loan_before_copy_reg": 0,
+        "loan_before_reader_reg": 0
+      },
+      "conservation_global": {
+        "copy_total": 50000,
+        "sum_statuses": 50000,
+        "loan_total": 300000,
+        "sum_loan_statuses": 300000,
+        "onloan_copies": 3726,
+        "active_loans": 3726
+      },
+      "conservation_by_zone": [
+        {
+          "group_key": "Z01",
+          "copy_total": 16864,
+          "onloan_copies": 1378,
+          "active_loans": 1378,
+          "diff_onloan_minus_active": 0
+        },
+        {
+          "group_key": "Z02",
+          "copy_total": 11552,
+          "onloan_copies": 873,
+          "active_loans": 873,
+          "diff_onloan_minus_active": 0
+        },
+        {
+          "group_key": "Z03",
+          "copy_total": 14774,
+          "onloan_copies": 1084,
+          "active_loans": 1084,
+          "diff_onloan_minus_active": 0
+        },
+        {
+          "group_key": "Z04",
+          "copy_total": 6810,
+          "onloan_copies": 391,
+          "active_loans": 391,
+          "diff_onloan_minus_active": 0
+        },
+        {
+          "group_key": "Z05",
+          "copy_total": 0,
+          "onloan_copies": 0,
+          "active_loans": 0,
+          "diff_onloan_minus_active": 0
+        }
+      ],
+      "conservation_by_zone_mismatch_count": {
+        "diff": 0
+      },
+      "conservation_by_category_mismatch_count": {
+        "diff": 0
+      },
+      "conservation_by_book_mismatch_count": {
+        "diff": 0
+      },
+      "daily_agg_vs_facts": {
+        "mismatched_keys": 0
+      },
+      "daily_agg_totals_vs_facts": {
+        "agg_loan_out": 300000,
+        "fact_loan_out": 300000,
+        "agg_return": 295763,
+        "fact_return": 295763,
+        "agg_on_time": 237018,
+        "fact_on_time": 237018,
+        "agg_overdue_returned": 58745,
+        "fact_overdue_returned": 58745
+      },
+      "reader_span_vs_facts": {
+        "mismatched": 0,
+        "orphan_span_rows": 0
+      },
+      "returned_on_time_column_vs_business_date": {
+        "column_vs_business_mismatch": 0,
+        "early_morning_returns": 0,
+        "utc_vs_business_date_diff": 0
+      },
+      "overdue_candidates_formal": {
+        "cand_A_loans": 809,
+        "cand_A_readers": 785,
+        "cand_B_loans": 877,
+        "cand_B_readers": 849,
+        "cand_C_loans_probe_today": 809,
+        "due_on_snapshot_active": 68,
+        "due_prev_day_active": 42
+      },
+      "overdue_returned_candidates_formal": {
+        "cand_A_business_date": 1835,
+        "cand_C_generated_column": 1835,
+        "cand_D_ts_after_due_midnight": 2338,
+        "cand_E_ts_after_due_end": 1835
+      },
+      "distinct_trap_active_readers": {
+        "overall_readers": 6969,
+        "sum_by_category": 9330,
+        "sum_by_zone": 8922
+      },
+      "ratio_crosscheck": {
+        "numerator": 3726,
+        "denominator": 50000,
+        "float_round4": 0.0745,
+        "int_half_up4": 0.0745
+      },
+      "page_partition_probe": [
+        {
+          "page_no": 1,
+          "rows_in_page": 50,
+          "distinct_loans_in_page": 50
+        },
+        {
+          "page_no": 2,
+          "rows_in_page": 50,
+          "distinct_loans_in_page": 50
+        },
+        {
+          "page_no": 3,
+          "rows_in_page": 50,
+          "distinct_loans_in_page": 50
+        },
+        {
+          "page_no": 4,
+          "rows_in_page": 50,
+          "distinct_loans_in_page": 50
+        },
+        {
+          "page_no": 5,
+          "rows_in_page": 50,
+          "distinct_loans_in_page": 50
+        },
+        {
+          "page_no": 6,
+          "rows_in_page": 15,
+          "distinct_loans_in_page": 15
+        }
+      ],
+      "_bucketDayLoanCount": 265
+    },
+    "runB": {
+      "meta_binding": [
+        {
+          "key": "asOf",
+          "value": "2026-11-30T23:59:59+08:00"
+        },
+        {
+          "key": "contentHash",
+          "value": "125105c56d8585d16d518c5f8275e89c1eca594417082db824d7ddff4a9cb604"
+        },
+        {
+          "key": "cutoffAt",
+          "value": "2026-11-30T23:59:59+08:00"
+        },
+        {
+          "key": "dataLabel",
+          "value": "模拟数据"
+        },
+        {
+          "key": "datasetId",
+          "value": "trial-formal-20261228"
+        },
+        {
+          "key": "generatorVersion",
+          "value": "1.1.0-trial-data-exp"
+        },
+        {
+          "key": "scale",
+          "value": "formal"
+        },
+        {
+          "key": "seed",
+          "value": "20261228"
+        },
+        {
+          "key": "snapshotDate",
+          "value": "2026-11-30"
+        },
+        {
+          "key": "timezone",
+          "value": "Asia/Shanghai"
+        },
+        {
+          "key": "windowEndExclusive",
+          "value": "2026-12-01T00:00:00+08:00"
+        },
+        {
+          "key": "windowStart",
+          "value": "2023-12-01T00:00:00+08:00"
+        }
+      ],
+      "table_counts_all": {
+        "zone_rows": 5,
+        "category_rows": 12,
+        "book_rows": 10000,
+        "copy_rows": 50000,
+        "reader_rows": 20000,
+        "loan_rows": 300000,
+        "history_rows": 599844,
+        "reader_loan_span_rows": 18880,
+        "daily_loan_agg_rows": 35614,
+        "idempotency_rows": 0
+      },
+      "fk_violations": {
+        "diff": 0
+      },
+      "orphan_relations": {
+        "loan_copy_orphan": 0,
+        "loan_reader_orphan": 0,
+        "history_copy_orphan": 0,
+        "cascade_copy_mismatch": 0,
+        "copy_book_orphan": 0
+      },
+      "loan_book_mismatch": {
+        "diff": 0
+      },
+      "single_active_per_copy": {
+        "diff": 0
+      },
+      "onloan_active_bijection": {
+        "onloan_without_active": 0,
+        "active_not_onloan": 0,
+        "onloan_copies": 3726,
+        "active_loans": 3726
+      },
+      "replay_final_mismatch": {
+        "diff": 0
+      },
+      "replay_chain_breaks_and_illegal": {
+        "chain_breaks": 0,
+        "illegal_transitions": 0
+      },
+      "replay_time_anomalies": {
+        "before_registration": 0,
+        "same_second_groups": 0,
+        "after_asof": 0
+      },
+      "cascade_semantics": {
+        "diff": 0
+      },
+      "loan_terminal_consistency": {
+        "returned_without_time": 0,
+        "open_with_return_time": 0,
+        "return_before_loan": 0,
+        "due_not_plus14": 0,
+        "loan_before_copy_reg": 0,
+        "loan_before_reader_reg": 0
+      },
+      "conservation_global": {
+        "copy_total": 50000,
+        "sum_statuses": 50000,
+        "loan_total": 300000,
+        "sum_loan_statuses": 300000,
+        "onloan_copies": 3726,
+        "active_loans": 3726
+      },
+      "conservation_by_zone": [
+        {
+          "group_key": "Z01",
+          "copy_total": 16864,
+          "onloan_copies": 1378,
+          "active_loans": 1378,
+          "diff_onloan_minus_active": 0
+        },
+        {
+          "group_key": "Z02",
+          "copy_total": 11552,
+          "onloan_copies": 873,
+          "active_loans": 873,
+          "diff_onloan_minus_active": 0
+        },
+        {
+          "group_key": "Z03",
+          "copy_total": 14774,
+          "onloan_copies": 1084,
+          "active_loans": 1084,
+          "diff_onloan_minus_active": 0
+        },
+        {
+          "group_key": "Z04",
+          "copy_total": 6810,
+          "onloan_copies": 391,
+          "active_loans": 391,
+          "diff_onloan_minus_active": 0
+        },
+        {
+          "group_key": "Z05",
+          "copy_total": 0,
+          "onloan_copies": 0,
+          "active_loans": 0,
+          "diff_onloan_minus_active": 0
+        }
+      ],
+      "conservation_by_zone_mismatch_count": {
+        "diff": 0
+      },
+      "conservation_by_category_mismatch_count": {
+        "diff": 0
+      },
+      "conservation_by_book_mismatch_count": {
+        "diff": 0
+      },
+      "daily_agg_vs_facts": {
+        "mismatched_keys": 0
+      },
+      "daily_agg_totals_vs_facts": {
+        "agg_loan_out": 300000,
+        "fact_loan_out": 300000,
+        "agg_return": 295763,
+        "fact_return": 295763,
+        "agg_on_time": 237018,
+        "fact_on_time": 237018,
+        "agg_overdue_returned": 58745,
+        "fact_overdue_returned": 58745
+      },
+      "reader_span_vs_facts": {
+        "mismatched": 0,
+        "orphan_span_rows": 0
+      },
+      "returned_on_time_column_vs_business_date": {
+        "column_vs_business_mismatch": 0,
+        "early_morning_returns": 0,
+        "utc_vs_business_date_diff": 0
+      },
+      "overdue_candidates_formal": {
+        "cand_A_loans": 809,
+        "cand_A_readers": 785,
+        "cand_B_loans": 877,
+        "cand_B_readers": 849,
+        "cand_C_loans_probe_today": 809,
+        "due_on_snapshot_active": 68,
+        "due_prev_day_active": 42
+      },
+      "overdue_returned_candidates_formal": {
+        "cand_A_business_date": 1835,
+        "cand_C_generated_column": 1835,
+        "cand_D_ts_after_due_midnight": 2338,
+        "cand_E_ts_after_due_end": 1835
+      },
+      "distinct_trap_active_readers": {
+        "overall_readers": 6969,
+        "sum_by_category": 9330,
+        "sum_by_zone": 8922
+      },
+      "ratio_crosscheck": {
+        "numerator": 3726,
+        "denominator": 50000,
+        "float_round4": 0.0745,
+        "int_half_up4": 0.0745
+      },
+      "page_partition_probe": [
+        {
+          "page_no": 1,
+          "rows_in_page": 50,
+          "distinct_loans_in_page": 50
+        },
+        {
+          "page_no": 2,
+          "rows_in_page": 50,
+          "distinct_loans_in_page": 50
+        },
+        {
+          "page_no": 3,
+          "rows_in_page": 50,
+          "distinct_loans_in_page": 50
+        },
+        {
+          "page_no": 4,
+          "rows_in_page": 50,
+          "distinct_loans_in_page": 50
+        },
+        {
+          "page_no": 5,
+          "rows_in_page": 50,
+          "distinct_loans_in_page": 50
+        },
+        {
+          "page_no": 6,
+          "rows_in_page": 15,
+          "distinct_loans_in_page": 15
+        }
+      ],
+      "_bucketDayLoanCount": 265
+    },
+    "bucketDayLoanCountRunB": 265,
+    "notes": [
+      "状态流水回放覆盖：replay_final_mismatch（末事件回放终态与 status_updated_at）、replay_chain_breaks_and_illegal（链与合法迁移）、replay_time_anomalies、cascade_semantics、loan_terminal_consistency。",
+      "守恒覆盖：conservation_global（全馆五态和、三态和）、conservation_by_zone(_mismatch_count)、conservation_by_category_mismatch_count、conservation_by_book_mismatch_count（逐书目 on_loan=active）、onloan_active_bijection、single_active_per_copy。",
+      "书目/馆藏册分表与借阅关联：loan_book_mismatch、orphan_relations（loan.book_id 必须等于其 copy.book_id）。",
+      "派生一致：daily_agg_vs_facts、daily_agg_totals_vs_facts、reader_span_vs_facts。"
+    ]
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+  "nodeId": "lending-reliability",
+  "revision": "ee134e72-742c-4bf4-be46-cb991674b9ea",
+  "sourcePublishedCommit": "9dfeb64b3e748f1f285b0c6e20d374a10185c9b0",
+  "originalFileCount": 4,
+  "publicFileCount": 4,
+  "files": [
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "lending-reliability",
+      "revision": "ee134e72-742c-4bf4-be46-cb991674b9ea",
+      "originalPath": "v2/service/lending.sql",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/lending-reliability/v2/service/lending.sql",
+      "sourceSha256": "3acee3b8cedadcf2991bf75877cadd22a5bb4a9e652e0236434add7e9d3f3718",
+      "originalBytes": 16872,
+      "sha256": "3acee3b8cedadcf2991bf75877cadd22a5bb4a9e652e0236434add7e9d3f3718",
+      "bytes": 16872,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "lending-reliability",
+      "revision": "ee134e72-742c-4bf4-be46-cb991674b9ea",
+      "originalPath": "v2/service/contract-cases.json",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/lending-reliability/v2/service/contract-cases.json",
+      "sourceSha256": "9e746bad5ea9ee7e494fb3fdf846ce5be6ddb5124e0407b516b4a6ab2daf6b0e",
+      "originalBytes": 14971,
+      "sha256": "9e746bad5ea9ee7e494fb3fdf846ce5be6ddb5124e0407b516b4a6ab2daf6b0e",
+      "bytes": 14971,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "lending-reliability",
+      "revision": "ee134e72-742c-4bf4-be46-cb991674b9ea",
+      "originalPath": "v2/evidence/service/baseline-contract.json",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/lending-reliability/v2/evidence/service/baseline-contract.json",
+      "sourceSha256": "12d1b5058178698a7125ec2429169ec478044f6db6b8ae612efad2adaa1f1417",
+      "originalBytes": 32433,
+      "sha256": "6ff3b49a825fbafaa25c6580cf9242bbd02689a0f5d56806ee7bb0b57878d8c9",
+      "bytes": 32419,
+      "publicRedacted": true
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "lending-reliability",
+      "revision": "ee134e72-742c-4bf4-be46-cb991674b9ea",
+      "originalPath": "v2/evidence/service/transaction-replay.json",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/lending-reliability/v2/evidence/service/transaction-replay.json",
+      "sourceSha256": "16fb86a3ec0ba416cb7213abcd9b7e7ea064ef4bf6435860c12992bc366e3a41",
+      "originalBytes": 22224,
+      "sha256": "1e07487f04ab5d6881c8d1c4a6f1b415067cac2a0c725ef898872c3d68a8a8d3",
+      "bytes": 22210,
+      "publicRedacted": true
+    }
+  ]
+}

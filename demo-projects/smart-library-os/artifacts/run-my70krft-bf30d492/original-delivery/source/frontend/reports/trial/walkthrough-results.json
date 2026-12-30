@@ -1,0 +1,471 @@
+{
+  "scope": "development-machine-precheck (非正式干净机验收结论，A-16)",
+  "startedAtNote": "执行时刻不写入业务字段；所有业务时间由测试显式指定 +08:00",
+  "environment": {
+    "node": "v24.18.0",
+    "devServerLog": "\n  VITE v6.4.3  ready in 775 ms\n\n  ➜  Local:   http://127.0.0.1:5199/\n",
+    "browserName": "Microsoft Edge (Playwright headless)",
+    "browserVersion": "159.0.4402.78",
+    "edgeExecutable": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+  },
+  "devSuite": {
+    "checks": [
+      {
+        "name": "默认首页加载：模拟数据、数据截至日、契约版本与 Mock 标识来自服务端",
+        "pass": true,
+        "evidence": {
+          "headerBadges": "模拟数据\n数据截至 2026-11-30T23:59:59+08:00\n契约 0.1.0-trial (DRAFT)\nMock API · /api/v1",
+          "asOfBadge": "数据截至 2026-11-30T23:59:59+08:00"
+        }
+      },
+      {
+        "name": "全局筛选 Z01 + student 同步触发库存、趋势、热力图请求（不适用参数按契约省略且不静默丢弃）",
+        "pass": true,
+        "evidence": {
+          "inventory": [
+            "/api/v1/inventory/summary?groupBy=none&zoneId=Z01"
+          ],
+          "trend": [
+            "/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01&readerType=student"
+          ],
+          "heatmap": [
+            "/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01&readerType=student"
+          ],
+          "inventoryStockNote": "时点库存按 asOf 口径汇总：时间窗口 startDate/endDate与readerType对库存汇总不适用（契约 FILTER_NOT_APPLICABLE），因此未向库存端点发送这些参数；卡片中的逐条目适用性由服务端返回。库存请求仍随每次全局筛选变更同步重查。"
+        }
+      },
+      {
+        "name": "全局筛选 Z02 + public 同步触发库存、趋势、热力图请求（不适用参数按契约省略且不静默丢弃）",
+        "pass": true,
+        "evidence": {
+          "inventory": [
+            "/api/v1/inventory/summary?groupBy=none&zoneId=Z02"
+          ],
+          "trend": [
+            "/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&readerType=public"
+          ],
+          "heatmap": [
+            "/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&readerType=public"
+          ],
+          "inventoryStockNote": "时点库存按 asOf 口径汇总：时间窗口 startDate/endDate与readerType对库存汇总不适用（契约 FILTER_NOT_APPLICABLE），因此未向库存端点发送这些参数；卡片中的逐条目适用性由服务端返回。库存请求仍随每次全局筛选变更同步重查。"
+        }
+      },
+      {
+        "name": "Enter 提交筛选：startDate=2026-11-02 生效且借出卡片变为 5",
+        "pass": true,
+        "evidence": {
+          "requestCount": 1,
+          "kpiLoanText": "5 册次",
+          "url": "http://127.0.0.1:5199/?startDate=2026-11-02"
+        }
+      },
+      {
+        "name": "趋势下钻（Enter 或点击）进入借出明细且 URL 记录 metric/source/bucket",
+        "pass": true,
+        "evidence": {
+          "url": "http://127.0.0.1:5199/?expectTotal=1&detailMetric=loan_out_count&drillSource=trend&drillLabel=%E5%80%9F%E5%87%BA%E8%B6%8B%E5%8A%BF%E6%A1%B6+2026-11-01%EF%BC%88%E6%97%A5%EF%BC%89&bucket=2026-11-01",
+          "total": "total = 6"
+        }
+      },
+      {
+        "name": "下钻状态刷新与新标签复制 URL 均完全复现（total 与参数一致）",
+        "pass": true,
+        "evidence": {
+          "totalBeforeReload": "total = 6",
+          "totalAfterReload": "total = 6",
+          "totalTab2": "total = 6"
+        }
+      },
+      {
+        "name": "Esc 返回上级并清除 URL 下钻参数",
+        "pass": true,
+        "evidence": {
+          "urlAfterEsc": "http://127.0.0.1:5199/",
+          "activeElement": "section-trend"
+        }
+      },
+      {
+        "name": "鼠标直接点击 ECharts 排行柱条进入对应分类明细",
+        "pass": true,
+        "evidence": {
+          "rankClickPos": {
+            "clientX": 1164,
+            "clientY": 959.8125,
+            "clusters": 14
+          },
+          "mouseRankUrl": "http://127.0.0.1:5199/?expectTotal=4&detailMetric=loan_out_count&drillSource=ranking&drillLabel=%E7%83%AD%E9%97%A8%E5%88%86%E7%B1%BB%EF%BC%9A%E6%96%87%E5%AD%A6&drillCategory=C01"
+        }
+      },
+      {
+        "name": "热门分类排行点击 C01 → 明细沿用分类条件且 total=4（不篡改全局 categoryId）",
+        "pass": true,
+        "evidence": {
+          "detailTotal": "total = 4",
+          "url": "http://127.0.0.1:5199/?expectTotal=4&detailMetric=loan_out_count&drillSource=ranking&drillLabel=%E7%83%AD%E9%97%A8%E5%88%86%E7%B1%BB%EF%BC%9A%E6%96%87%E5%AD%A6&drillCategory=C01"
+        }
+      },
+      {
+        "name": "排行明细点击“返回上级”可回到排行",
+        "pass": true,
+        "evidence": {}
+      },
+      {
+        "name": "鼠标直接点击 ECharts 热力图单元格进入对应阅览区与星期明细",
+        "pass": true,
+        "evidence": {
+          "hmClickPos": {
+            "clientX": 703.2408759124088,
+            "clientY": 199.4329379562044,
+            "clusters": 9
+          },
+          "url": "http://127.0.0.1:5199/?hlZone=Z02&hlDay=5"
+        }
+      },
+      {
+        "name": "Mock 合规后端下：热力图单元格下钻 total == 单元格值且 drill 回显一致、无一致性告警",
+        "pass": true,
+        "evidence": {
+          "hmDetailTotal": 1,
+          "hmExpected": 1,
+          "hmConsistencyCount": 0,
+          "hmServerDrillText": "服务端下钻回显（响应 drill）：\nbucket=null\nbucketEnd=null\nweekday=2\nstatus=null",
+          "url": "http://127.0.0.1:5199/?hlZone=Z01&hlDay=2&drillWeekday=2&expectTotal=1&detailMetric=loan_out_count&drillSource=heatmap&drillLabel=%E7%83%AD%E5%8A%9B%E5%9B%BE%E5%8D%95%E5%85%83%E6%A0%BC%EF%BC%9A%E4%B8%80%E5%B1%82%E7%BB%BC%E5%90%88%E9%98%85%E8%A7%88+%C2%B7+%E5%91%A8%E4%BA%8C&drillZone=Z01"
+        }
+      },
+      {
+        "name": "热力图下钻明细并在返回后保持单元格高亮（I-4）",
+        "pass": true,
+        "evidence": {
+          "hlLabel": "一层综合阅览 · 星期2",
+          "url": "http://127.0.0.1:5199/?hlZone=Z01&hlDay=2"
+        }
+      },
+      {
+        "name": "明细分页下钻：第 2 页 URL page=2 可复现且 total 保持 6、本页 1 行",
+        "pass": true,
+        "evidence": {
+          "totalP1": "total = 6",
+          "totalP2": "total = 6",
+          "p2Rows": 1,
+          "url": "http://127.0.0.1:5199/?detailMetric=loan_out_count&drillSource=card&page=2&pageSize=5"
+        }
+      },
+      {
+        "name": "无结果筛选（Z02+C01+staff）显示空态，明细 HTTP 200 total=0 且非错误",
+        "pass": true,
+        "evidence": {
+          "chartEmptyCount": 3,
+          "detailTotal": "total = 0"
+        }
+      },
+      {
+        "name": "本地延迟注入显示加载态且响应到达后替换完成",
+        "pass": true,
+        "evidence": {
+          "loadingCount": 5
+        }
+      },
+      {
+        "name": "HTTP 500 注入：错误态有错误码/请求号且不显示旧图；恢复正常响应后错误清除",
+        "pass": true,
+        "evidence": {
+          "err500Count": 5,
+          "visibleCanvasDuringError": 0,
+          "errAfterClear": 0
+        }
+      },
+      {
+        "name": "后端故障恢复后点击“重试请求”清除错误并恢复图表（保留当前筛选）",
+        "pass": true,
+        "evidence": {}
+      },
+      {
+        "name": "空集故障注入显示空态提示",
+        "pass": true,
+        "evidence": {
+          "injectedEmptyCount": 5
+        }
+      },
+      {
+        "name": "超时注入明确区分客户端超时预算与后端 5xx/连接失败，恢复后清除",
+        "pass": true,
+        "evidence": {
+          "timeoutErrorCount": 5,
+          "timeoutSampleText": "请求超过超时预算未返回（非后端 5xx）\n客户端超时超预算（未收到 HTTP 响应，疑似性能不足或挂起）\n\n客户端超时（未收到服务端任何 HTTP 状态码，绝非 HTTP 5xx 响应）：已等待超过超时预算 2500 ms 后由浏览器中止连接。这通常说明后端聚合/查询耗时超过预算（性能不足）、请求阻塞，或正在注入超时延迟；仅凭客户端超时无法判定是后端性能问题还是挂起故障，请对照后端请求日志/耗时记录确认。要验证“后端主动失败”，请使用 HTTP 500 注入或停止后端。\n\ncode: REQUEST_TIMEOUT\nHTTP 0\n超时预算 2500 ms / 已等待 2515 ms\nrequestId: client-timeout\n重试请求\n清除故障注入并重试",
+          "normalRequestBudgetMs": 3000
+        }
+      },
+      {
+        "name": "Tab 焦点顺序推进且焦点轮廓可见",
+        "pass": true,
+        "evidence": {
+          "tag": "BUTTON",
+          "text": "on_loan_copy_count在借册数4 册时点口径（asOf） · 下钻",
+          "outlineStyle": "solid",
+          "outlineWidth": "3px"
+        }
+      },
+      {
+        "name": "Mock 借出表单提交成功并立即反映在库存查询（available 1→0，on_loan 4→5）",
+        "pass": true,
+        "evidence": {
+          "before": {
+            "available": 1,
+            "on_loan": 4,
+            "lost": 0,
+            "damaged": 0,
+            "withdrawn": 0
+          },
+          "after": {
+            "available": 0,
+            "on_loan": 5,
+            "lost": 0,
+            "damaged": 0,
+            "withdrawn": 0
+          }
+        }
+      },
+      {
+        "name": "同幂等键重放返回首次结果（Idempotent-Replayed: true）且不新增记录",
+        "pass": true,
+        "evidence": {
+          "loanTotal": 7
+        }
+      },
+      {
+        "name": "同幂等键异请求返回 409 IDEMPOTENCY_KEY_CONFLICT 并展示稳定错误码与请求号",
+        "pass": true,
+        "evidence": {}
+      },
+      {
+        "name": "归还表单成功，重复归还返回 409 LOAN_ALREADY_RETURNED 且数据不变",
+        "pass": true,
+        "evidence": {}
+      },
+      {
+        "name": "越过快照截止时刻的借出业务时间返回 422 BUSINESS_TIME_OUT_OF_RANGE",
+        "pass": true,
+        "evidence": {}
+      },
+      {
+        "name": "UI 并发抢借同一册测试结果为 1 成功 + 1 个 409",
+        "pass": true,
+        "evidence": {
+          "text": "并发抢借册 K02 结果：1 个成功（预期恰好 1 个）\nBUSINESS_TIME_OUT_OF_RANGE\nHTTP 409 · 数据未变更\n×\n请求 1：HTTP fulfilled 成功，loanId=L0008\n请求 2：HTTP 409，错误码 COPY_NOT_AVAILABLE"
+        }
+      },
+      {
+        "name": "读者档案编辑设置受限后，借出被 409 READER_RESTRICTED 拦截并展示原因",
+        "pass": true,
+        "evidence": {}
+      },
+      {
+        "name": "读者重复证号注册返回 409 READER_CARD_DUPLICATE",
+        "pass": true,
+        "evidence": {}
+      },
+      {
+        "name": "馆藏册唯一条码 409、合法登记 201、在借册损坏非法迁移 409 ILLEGAL_TRANSITION",
+        "pass": true,
+        "evidence": {}
+      },
+      {
+        "name": "书目重复 ISBN 编目返回 409 BOOK_ISBN_DUPLICATE",
+        "pass": true,
+        "evidence": {}
+      },
+      {
+        "name": "库存分析页展示五态表与守恒校验 balanced=true",
+        "pass": true,
+        "evidence": {}
+      },
+      {
+        "name": "热力图下钻只发送契约内参数且带 weekday 时 Mock 明细 total 与格值一致",
+        "pass": true,
+        "evidence": {
+          "exactHmUrl": "http://127.0.0.1:5199/?hlZone=Z01&hlDay=5&drillWeekday=5&expectTotal=1&detailMetric=loan_out_count&drillSource=heatmap&drillLabel=%E7%83%AD%E5%8A%9B%E5%9B%BE%E5%8D%95%E5%85%83%E6%A0%BC%EF%BC%9A%E4%B8%80%E5%B1%82%E7%BB%BC%E5%90%88%E9%98%85%E8%A7%88+%C2%B7+%E5%91%A8%E4%BA%94&drillZone=Z01",
+          "exactTotal": "total = 1",
+          "lastDetailRequests": [
+            "/api/v1/analytics/details/loan_out_count?page=2&pageSize=5&startDate=2026-11-01&endDate=2026-12-01",
+            "/api/v1/analytics/details/loan_out_count?page=1&pageSize=5&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&categoryId=C01&readerType=staff",
+            "/api/v1/analytics/details/loan_out_count?page=1&pageSize=10&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01&weekday=5"
+          ]
+        }
+      },
+      {
+        "name": "服务端忽略维度/返回不一致 total 时给出明确告警，且服务端筛选回显零本地 state 混入",
+        "pass": true,
+        "evidence": {
+          "serverEchoText": "服务端筛选回显（仅响应 filters）：\nstartDate=2026-11-01\nendDate=2026-12-01\nzoneId=null\ncategoryId=null\nreaderType=null",
+          "warnText": "服务端未确认按请求的下钻维度过滤（drill 回显缺失或不一致）\n\n当前后端可能没有实现修订契约的下钻参数，因此下列明细 total 不能视为已按该维度过滤：weekday：请求 5，服务端回显 null。修订后预期：服务端 drill 回显与请求一致且 total 等于所点图表值。\n\n服务端 filters 回显未体现已发送的筛选参数\n\n后端可能忽略了这些筛选条件，明细口径与驾驶舱筛选不一致：zoneId：请求 Z01，响应 filters 为 null\n\n明细 total（8）与所点图表/卡片参考值（1）不一致\n\n修订契约 RC-6 / I-2~I-4 预期相同筛选与下钻参数下二者严格相等。当前差异通常由服务端尚未支持下钻参数（如 weekday/bucket/status）或跨端点筛选口径分叉导致；前端不修改服务端数字，也不将本结果标记为对账通过。"
+        }
+      },
+      {
+        "name": "服务端 422 FILTER_NOT_APPLICABLE 显示专用“服务端不支持该维度”提示而非普通报错或不一致 total",
+        "pass": true,
+        "evidence": {
+          "naText": "服务端不支持该筛选/下钻维度（FILTER_NOT_APPLICABLE）\n\n服务端判定参数「weekday」对当前端点或指标（指标 loan_out_count）不适用（FILTER_NOT_APPLICABLE）。按契约“不适用不等于忽略”，服务端整体返回 422 而不静默丢弃参数，因此未产生可对比的明细 total。请调整不适用维度或确认前后端指标目录版本一致。\n\ncode: FILTER_NOT_APPLICABLE · HTTP 422 · requestId: review-sim-422\n\n返回上级重新选择下钻\n重试",
+          "totalTagText": "total = …"
+        }
+      },
+      {
+        "name": "解除模拟异常恢复 Mock 后一致性告警消失、total 恢复与格值一致",
+        "pass": true,
+        "evidence": {}
+      },
+      {
+        "name": "浏览器发出的全部 GET 请求 query 参数均在 OpenAPI 声明范围内（下钻无契约外参数）",
+        "pass": true,
+        "evidence": {
+          "undeclaredRequests": [],
+          "apiContractWarnings": []
+        }
+      },
+      {
+        "name": "导航菜单与全部按钮无排除项入口（预约/续借/费用/身份认证/跨馆/无源指标）",
+        "pass": true,
+        "evidence": {
+          "navLabels": [
+            "运营驾驶舱",
+            "借阅归还",
+            "图书书目",
+            "馆藏册",
+            "读者档案",
+            "库存分析"
+          ],
+          "forbiddenHits": []
+        }
+      },
+      {
+        "name": "开发机预检 axe 颜色对比度违规为 0（驾驶舱、各管理页及档案弹窗）",
+        "pass": true,
+        "evidence": {
+          "totalAxeViolations": 0,
+          "byPage": {
+            "dashboard": 0,
+            "readers": 0,
+            "reader-edit-dialog": 0,
+            "circulation": 0,
+            "books": 0,
+            "copies": 0,
+            "inventory": 0
+          },
+          "sample": []
+        }
+      },
+      {
+        "name": "四种约定视口（1920/1280/1366/2560）页面无横向滚动溢出",
+        "pass": true,
+        "evidence": [
+          {
+            "viewport": "1920x1080",
+            "innerWidth": 1920,
+            "scrollWidth": 1920,
+            "bodyScrollWidth": 1920,
+            "pass": true
+          },
+          {
+            "viewport": "1280x720",
+            "innerWidth": 1280,
+            "scrollWidth": 1280,
+            "bodyScrollWidth": 1280,
+            "pass": true
+          },
+          {
+            "viewport": "1366x768",
+            "innerWidth": 1366,
+            "scrollWidth": 1366,
+            "bodyScrollWidth": 1366,
+            "pass": true
+          },
+          {
+            "viewport": "2560x1440",
+            "innerWidth": 2560,
+            "scrollWidth": 2560,
+            "bodyScrollWidth": 2560,
+            "pass": true
+          }
+        ]
+      },
+      {
+        "name": "浏览器运行无外部网络请求（除 Mock API 外仅回环与 data/blob 资源）",
+        "pass": true,
+        "evidence": {
+          "externalRequests": []
+        }
+      },
+      {
+        "name": "页面运行期间无未捕获 JS 异常",
+        "pass": true,
+        "evidence": {
+          "consoleErrors": []
+        }
+      }
+    ],
+    "failures": []
+  },
+  "previewSuite": {
+    "checks": [
+      {
+        "name": "生产构建产物（vite preview）在浏览器渲染 ECharts、卡片与筛选且资源全部来自本地回环",
+        "pass": true,
+        "evidence": {
+          "localAssetSample": [
+            "/",
+            "/assets/index-49eM-0iN.js",
+            "/assets/vue-BRbI950F.js",
+            "/assets/element-CHBToW_e.js",
+            "/assets/echarts-BKzmD5N_.js",
+            "/assets/index-CfBHrjm4.css",
+            "/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count",
+            "/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01",
+            "/api/v1/analytics/cards?metricIds=reader_type_count",
+            "/api/v1/inventory/summary?groupBy=none",
+            "/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01",
+            "/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01",
+            "/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01",
+            "/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate",
+            "/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01",
+            "/api/v1/meta/dataset",
+            "/api/v1/meta/dimensions",
+            "/api/v1/health"
+          ],
+          "external": []
+        }
+      },
+      {
+        "name": "dist 静态扫描无外部 CDN/字体/脚本/地图请求地址（命名空间与许可证除外）",
+        "pass": true,
+        "evidence": {
+          "totalMatches": 59,
+          "nonNamespaceOrLicense": []
+        }
+      },
+      {
+        "name": "仅通过 VITE_API_MODE / VITE_API_BASE 环境配置切换到独立 HTTP /api/v1 地址，页面代码零改动",
+        "pass": true,
+        "evidence": {
+          "apiTagText": "真实 API · http://127.0.0.1:18080/api/v1",
+          "remoteCallCount": 12,
+          "sample": [
+            "http://127.0.0.1:18080/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count",
+            "http://127.0.0.1:18080/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01",
+            "http://127.0.0.1:18080/api/v1/analytics/cards?metricIds=reader_type_count"
+          ]
+        }
+      },
+      {
+        "name": "V-15 前端源码无机器当前时间推断（无 Date.now / new Date / NOW()）",
+        "pass": true,
+        "evidence": {
+          "timeHits": []
+        }
+      }
+    ],
+    "failures": [],
+    "environment": {
+      "browserVersion": "159.0.4402.78",
+      "previewBase": "http://127.0.0.1:5299"
+    }
+  }
+}

@@ -1,0 +1,802 @@
+{
+  "node": "trial-integrate",
+  "generatedAt": "2026-12-29T07:14:52+00:00",
+  "appEntry": "app/main.py",
+  "appEntryUsage": "python -m uvicorn app.main:app --host 127.0.0.1 --port 8000（先按 app/README.md 以真实模式构建 frontend/dist）",
+  "apiModeSwitch": {
+    "buildCommand": "$env:VITE_API_MODE='real'; $env:VITE_API_BASE='/api/v1'; npm --prefix frontend run build",
+    "pageSourceChanges": "无（切换仅通过 Vite 环境变量注入 API 基址）",
+    "builtModeTag": "页面页头显示“真实 API · /api/v1”（走查 D1/M1 记录）"
+  },
+  "databases": {
+    "formal": {
+      "path": "@home\\AppData\\Local\\Temp\\opencode\\trial-integrate\\app-formal-copy.db",
+      "seed": 20261228,
+      "scale": {
+        "book": 10000,
+        "copy": 50000,
+        "reader": 20000,
+        "loan": 300000
+      },
+      "note": "固定种子正式规模库的独立副本（experiments.data.generate_trial）"
+    },
+    "fixture": {
+      "path": "@home\\AppData\\Local\\Temp\\opencode\\trial-integrate\\app-fixture.db",
+      "datasetId": "trial-fixture-control-v1",
+      "counts": {
+        "book": 2,
+        "copy": 5,
+        "reader": 3,
+        "loan": 6
+      },
+      "note": "控制夹具独立副本（backend.seed_trial）"
+    }
+  },
+  "startup": {
+    "formalDb": {
+      "firstHealthyMs": 4267.3,
+      "pageLoadedMs": 7996.2,
+      "command": "python -m uvicorn app.main:app --host 127.0.0.1 --port 8000",
+      "env": {
+        "LIBRARY_DB_PATH": "@home\\AppData\\Local\\Temp\\opencode\\trial-integrate\\app-formal-copy.db"
+      },
+      "datasetCopies": 50000
+    },
+    "fixtureDb": {
+      "firstHealthyMs": 4316.0,
+      "pageLoadedMs": 8088.0,
+      "command": "python -m uvicorn app.main:app --host 127.0.0.1 --port 8000",
+      "env": {
+        "LIBRARY_DB_PATH": "@home\\AppData\\Local\\Temp\\opencode\\trial-integrate\\app-fixture.db"
+      },
+      "datasetCopies": 5
+    },
+    "restartAfterStop": {
+      "firstHealthyMs": 4345.1,
+      "pageLoadedMs": 8241.5,
+      "command": "python -m uvicorn app.main:app --host 127.0.0.1 --port 8000",
+      "env": {
+        "LIBRARY_DB_PATH": "@home\\AppData\\Local\\Temp\\opencode\\trial-integrate\\app-fixture.db"
+      },
+      "datasetCopies": 5,
+      "restartOverheadMs": 12666.5
+    },
+    "freshDirectory": {
+      "firstHealthyMs": 4256.6,
+      "pageLoadedMs": 8097.9,
+      "command": "python -m uvicorn app.main:app --host 127.0.0.1 --port 8000",
+      "env": {
+        "LIBRARY_DB_PATH": "@home\\AppData\\Local\\Temp\\opencode\\trial-integrate\\fresh-startup-probe\\missing\\library.db"
+      },
+      "datasetCopies": 5,
+      "metaStatus": 200,
+      "metaCounts": {
+        "book": 2,
+        "copy": 5,
+        "reader": 3,
+        "loan": 6
+      },
+      "dbExistedBeforeStart": false,
+      "dbExistsAfterStart": true,
+      "expected": "health=200, meta=200, copy=5"
+    },
+    "preexistingEmptyDb": {
+      "firstHealthyMs": 4211.3,
+      "pageLoadedMs": 8036.3,
+      "command": "python -m uvicorn app.main:app --host 127.0.0.1 --port 8000",
+      "env": {
+        "LIBRARY_DB_PATH": "@home\\AppData\\Local\\Temp\\opencode\\trial-integrate\\fresh-startup-probe\\preexisting-empty\\library.db"
+      },
+      "datasetCopies": null,
+      "metaStatus": 500,
+      "metaError": {
+        "code": "INTERNAL_ERROR",
+        "message": "服务内部错误，事务已回滚",
+        "requestId": "23fbba48d3704f1c",
+        "details": null
+      },
+      "healthStatus": 200,
+      "dbExistedBeforeStart": true,
+      "dbBytesBeforeStart": 0,
+      "expected": "existing DB is not overwritten; health may answer but data endpoint fails"
+    }
+  },
+  "pageCoverage": [
+    {
+      "pageModule": "运营驾驶舱",
+      "method": "GET",
+      "path": "/api/v1/analytics/cards",
+      "params": {
+        "startDate": "2026-09-01",
+        "endDate": "2026-12-01"
+      },
+      "status": 200,
+      "ms": 150.3,
+      "summary": {
+        "asOf": "2026-11-30T23:59:59+08:00",
+        "metricVersion": "1.0.0-trial",
+        "items": 14,
+        "metrics": [
+          "active_reader_count",
+          "copy_total",
+          "damaged_event_count",
+          "loan_out_count",
+          "loans_per_active_reader",
+          "lost_event_count",
+          "on_loan_copy_count",
+          "open_loan_count",
+          "overdue_open_loan_count",
+          "overdue_open_reader_count",
+          "overdue_returned_count",
+          "reader_type_count",
+          "return_count",
+          "returned_on_time_count"
+        ]
+      }
+    },
+    {
+      "pageModule": "运营驾驶舱",
+      "method": "GET",
+      "path": "/api/v1/analytics/trend",
+      "params": {
+        "granularity": "month",
+        "startDate": "2026-09-01",
+        "endDate": "2026-12-01"
+      },
+      "status": 200,
+      "ms": 12.3,
+      "summary": {
+        "asOf": "2026-11-30T23:59:59+08:00",
+        "metricVersion": "1.0.0-trial",
+        "items": 3
+      }
+    },
+    {
+      "pageModule": "运营驾驶舱",
+      "method": "GET",
+      "path": "/api/v1/analytics/heatmap",
+      "params": {
+        "startDate": "2026-09-01",
+        "endDate": "2026-12-01"
+      },
+      "status": 200,
+      "ms": 504.5,
+      "summary": {
+        "total": 27945,
+        "asOf": "2026-11-30T23:59:59+08:00",
+        "metricVersion": "1.0.0-trial",
+        "items": 28
+      }
+    },
+    {
+      "pageModule": "运营驾驶舱",
+      "method": "GET",
+      "path": "/api/v1/analytics/rankings/categories",
+      "params": {
+        "topN": 5,
+        "startDate": "2026-09-01",
+        "endDate": "2026-12-01"
+      },
+      "status": 200,
+      "ms": 12.8,
+      "summary": {
+        "total": 27945,
+        "asOf": "2026-11-30T23:59:59+08:00",
+        "metricVersion": "1.0.0-trial",
+        "items": 5
+      }
+    },
+    {
+      "pageModule": "运营驾驶舱",
+      "method": "GET",
+      "path": "/api/v1/analytics/health",
+      "params": {
+        "startDate": "2026-09-01",
+        "endDate": "2026-12-01"
+      },
+      "status": 200,
+      "ms": 11.3,
+      "summary": {
+        "asOf": "2026-11-30T23:59:59+08:00",
+        "metricVersion": "1.0.0-trial",
+        "items": 3,
+        "metrics": [
+          "on_loan_rate",
+          "overdue_open_rate",
+          "return_on_time_rate"
+        ]
+      }
+    },
+    {
+      "pageModule": "运营驾驶舱",
+      "method": "GET",
+      "path": "/api/v1/analytics/details/loan_out_count",
+      "params": {
+        "page": 1,
+        "pageSize": 5,
+        "startDate": "2026-09-01",
+        "endDate": "2026-12-01"
+      },
+      "status": 200,
+      "ms": 18.1,
+      "summary": {
+        "total": 27945,
+        "asOf": "2026-11-30T23:59:59+08:00",
+        "metricVersion": "1.0.0-trial",
+        "items": 5
+      }
+    },
+    {
+      "pageModule": "图书书目",
+      "method": "GET",
+      "path": "/api/v1/books",
+      "params": {
+        "q": "模拟",
+        "page": 1,
+        "pageSize": 5
+      },
+      "status": 200,
+      "ms": 16.7,
+      "summary": {
+        "total": 10000,
+        "items": 5
+      }
+    },
+    {
+      "pageModule": "馆藏册",
+      "method": "GET",
+      "path": "/api/v1/copies",
+      "params": {
+        "zoneId": "Z01",
+        "status": "available",
+        "pageSize": 5
+      },
+      "status": 200,
+      "ms": 36.2,
+      "summary": {
+        "total": 14570,
+        "items": 5
+      }
+    },
+    {
+      "pageModule": "读者档案",
+      "method": "GET",
+      "path": "/api/v1/readers",
+      "params": {
+        "readerType": "student",
+        "pageSize": 5
+      },
+      "status": 200,
+      "ms": 21.8,
+      "summary": {
+        "total": 12651,
+        "items": 5
+      }
+    },
+    {
+      "pageModule": "借阅归还",
+      "method": "GET",
+      "path": "/api/v1/loans",
+      "params": {
+        "loanStatus": "active",
+        "pageSize": 5,
+        "startDate": "2026-11-01",
+        "endDate": "2026-12-01"
+      },
+      "status": 200,
+      "ms": 17.0,
+      "summary": {
+        "total": 3486,
+        "items": 5
+      }
+    },
+    {
+      "pageModule": "库存分析",
+      "method": "GET",
+      "path": "/api/v1/inventory/summary",
+      "params": {
+        "groupBy": "zone"
+      },
+      "status": 200,
+      "ms": 1412.5,
+      "summary": {
+        "asOf": "2026-11-30T23:59:59+08:00",
+        "metricVersion": "1.0.0-trial",
+        "groupBy": "zone",
+        "items": 5,
+        "conservationBalanced": true
+      }
+    },
+    {
+      "pageModule": "库存分析",
+      "method": "GET",
+      "path": "/api/v1/inventory/summary",
+      "params": {
+        "groupBy": "status"
+      },
+      "status": 200,
+      "ms": 186.6,
+      "summary": {
+        "asOf": "2026-11-30T23:59:59+08:00",
+        "metricVersion": "1.0.0-trial",
+        "groupBy": "status",
+        "items": 5,
+        "conservationBalanced": true
+      }
+    },
+    {
+      "pageModule": "元数据",
+      "method": "GET",
+      "path": "/api/v1/meta/dataset",
+      "params": {},
+      "status": 200,
+      "ms": 35.5,
+      "summary": {
+        "datasetId": "trial-formal-20261228",
+        "counts": {
+          "book": 10000,
+          "copy": 50000,
+          "reader": 20000,
+          "loan": 300000
+        }
+      }
+    },
+    {
+      "pageModule": "元数据",
+      "method": "GET",
+      "path": "/api/v1/meta/dimensions",
+      "params": {},
+      "status": 200,
+      "ms": 8.6,
+      "summary": {}
+    },
+    {
+      "pageModule": "元数据",
+      "method": "GET",
+      "path": "/api/v1/health",
+      "params": {},
+      "status": 200,
+      "ms": 2.2,
+      "summary": {}
+    }
+  ],
+  "browserWalkthrough": {
+    "tool": "playwright-core + 本机 Edge（headless 1920×1080）",
+    "screenshots": "@home\\AppData\\Local\\Temp\\opencode\\trial-integrate\\shots",
+    "scope": "驾驶舱渲染/筛选/下钻/URL 复现/空态/错误态与登记→借出→库存→下钻→归还闭环均在控制夹具库执行；正式规模库（30 万借阅）仅执行启动与接口覆盖探针（试运行统计模块未含按日聚合，36 个月全窗聚合单次约 60 秒，属 T8 性能复验范围，见 knownLimits）",
+    "fixtureDashboard": {
+      "steps": [
+        {
+          "id": "D1-页面加载",
+          "action": "打开 / 等待工作台渲染",
+          "expect": "真实 API 模式标签可见",
+          "actual": "modeTag=\"真实 API · /api/v1\"，1936ms",
+          "pass": true
+        },
+        {
+          "id": "D2-模拟数据标识",
+          "action": "检查页头标识",
+          "expect": "显示“模拟数据”",
+          "actual": "模拟数据",
+          "pass": true
+        },
+        {
+          "id": "D3-数据截至日",
+          "action": "检查驾驶舱 asOf 徽标",
+          "expect": "2026-11-30T23:59:59+08:00",
+          "actual": "数据截至 2026-11-30T23:59:59+08:00",
+          "pass": true
+        },
+        {
+          "id": "D4-图表渲染",
+          "action": "统计驾驶舱 canvas 数量",
+          "expect": "> 0",
+          "actual": "5",
+          "pass": true
+        },
+        {
+          "id": "D5-卡片接口快照",
+          "action": "GET /analytics/cards（全窗）",
+          "expect": "200 且 items=14（卡片族；其余指标走专属端点）",
+          "actual": "200 items=14",
+          "pass": true
+        },
+        {
+          "id": "D6-库存汇总快照",
+          "action": "GET /inventory/summary",
+          "expect": "200 且守恒 balanced",
+          "actual": "200 balanced=true copyTotal=5",
+          "pass": true
+        },
+        {
+          "id": "D7-筛选联动",
+          "action": "应用 2026 年窗口筛选",
+          "expect": "页面 KPI 刷新且与接口一致（HTTP 200）",
+          "actual": "KPI 借出量 筛选前=\"loan_out_count借出册次6 册次时点口径（asOf） · 下钻 →\" 筛选后=\"loan_out_count借出册次6 册次时点口径（asOf） · 下钻 →\"，接口 HTTP 200 value=6",
+          "pass": true
+        },
+        {
+          "id": "D8-图表下钻",
+          "action": "点击 C01 分类排行下钻",
+          "expect": "明细面板显示且 URL 携带状态",
+          "actual": "detailTotal=\"total = 4\" url=\"http://127.0.0.1:8000/?startDate=2026-01-01&expectTotal=4&detailMetric=loan_out_count&drillSource=ranking&drillLabel=%E7%83%AD%E9%97%A8%E5%88%86%E7%B1%BB%EF%BC%9A%E6%96%87%E5%AD%A6&drillCategory=C01\"",
+          "pass": true
+        },
+        {
+          "id": "D9-URL 状态复现",
+          "action": "刷新页面后明细状态恢复",
+          "expect": "明细 total 与刷新前一致",
+          "actual": "刷新前=\"total = 4\" 刷新后=\"total = 4\"",
+          "pass": true
+        },
+        {
+          "id": "D10-空态",
+          "action": "应用 EF-01 无结果筛选预设",
+          "expect": "出现图表/明细空态提示且无负数",
+          "actual": "空态元素=3",
+          "pass": true
+        },
+        {
+          "id": "D11-错误态",
+          "action": "注入 /analytics/cards 500",
+          "expect": "卡片错误横幅/图表错误态出现且可重试",
+          "actual": "error 元素=true",
+          "pass": true
+        },
+        {
+          "id": "D12-控制台与网络",
+          "action": "收集 console.error（剔除已验证的注入 4xx/5xx 资源日志）与网络层失败请求",
+          "expect": "无 JS 异常与网络层失败",
+          "actual": "consoleErrors=0 failedRequests=0",
+          "pass": true
+        }
+      ],
+      "consoleErrors": [
+        "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+        "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+        "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+      ],
+      "failedRequests": []
+    },
+    "fixtureLoop": {
+      "steps": [
+        {
+          "id": "M1-真实模式确认",
+          "action": "打开工作台",
+          "expect": "真实 API 标签",
+          "actual": "真实 API · /api/v1",
+          "pass": true
+        },
+        {
+          "id": "M2-登记读者",
+          "action": "登记读者 660011084702",
+          "expect": "201 成功提示",
+          "actual": "读者注册成功：R0004 · 集成走查读者 × Idempotency-Key: reader-create-5e5ea104-083f-421e-acdb-639edb16d9f0",
+          "pass": true
+        },
+        {
+          "id": "M3-读者可追溯",
+          "action": "GET /readers 查询新读者",
+          "expect": "列表包含新读者",
+          "actual": "readerId=R0004",
+          "pass": true
+        },
+        {
+          "id": "M4-办理借出",
+          "action": "借出 K02 给新读者（businessAt=2026-11-28T12:00）",
+          "expect": "201 借出成功提示",
+          "actual": "借出成功：L0007（册件 K02 已变为借出中） × 读者 R0004 在借数量由 0 变为 1，驾驶舱下一次查询立即包含本次变化。 Idempotency-Key: checkout-a4cb2083-2240-4e0f-a0fa-d16722cf8e40 loanAt: 2026-11-30T12:00:00+08:00 dueDate: 2026-12-14 回执 HTTP 201",
+          "pass": true
+        },
+        {
+          "id": "M5-借阅单可追溯",
+          "action": "GET /loans?readerId=…",
+          "expect": "存在 active 借阅单",
+          "actual": "loanId=L0007 status=active",
+          "pass": true
+        },
+        {
+          "id": "M6-库存查询",
+          "action": "借出后立即查询库存汇总",
+          "expect": "可借=0，在借=5（夹具初始 可借1/在借4）",
+          "actual": "available=0 on_loan=5",
+          "pass": true
+        },
+        {
+          "id": "M7-驾驶舱下钻",
+          "action": "C02 排行下钻",
+          "expect": "明细面板打开且 URL 更新",
+          "actual": "http://127.0.0.1:8000/?expectTotal=2&detailMetric=loan_out_count&drillSource=ranking&drillLabel=%E7%83%AD%E9%97%A8%E5%88%86%E7%B1%BB%EF%BC%9A%E7%A7%91%E6%8A%80&drillCategory=C02",
+          "pass": true
+        },
+        {
+          "id": "M8-Esc 返回",
+          "action": "按 Esc 返回下钻上级",
+          "expect": "明细面板关闭",
+          "actual": "detail-total 剩余=0",
+          "pass": true
+        },
+        {
+          "id": "M9-办理归还",
+          "action": "归还 L0007",
+          "expect": "200 归还成功提示",
+          "actual": "归还成功：L0007（册件 K02 已回到在馆可借） × 归还时间 2026-11-30T17:00:00+08:00；借阅状态 returned。下一次驾驶舱查询与明细已同步更新。 Idempotency-Key: return-3d110016-497c-4548-9b7d-617ed9417a6c",
+          "pass": true
+        },
+        {
+          "id": "M10-归还后库存",
+          "action": "归还后立即查询库存",
+          "expect": "可借恢复=1",
+          "actual": "available=1",
+          "pass": true
+        },
+        {
+          "id": "M11-重复归还 409",
+          "action": "对已归还借阅再次归还",
+          "expect": "409 LOAN_ALREADY_RETURNED 且页面解释",
+          "actual": "重复归还被拒绝（409 LOAN_ALREADY_RETURNED），数据不变 LOAN_ALREADY_RETURNED HTTP 409 · 数据未变更 × 该借阅单已经归还，重复归还被拒绝且业务数据未发生变化。 HTTP 409 requestId: b880124af6d14b9d Idempotency-Key: return-6ec72fc8-88e0-4952-bbf2-cc073a2da1b2",
+          "pass": true
+        },
+        {
+          "id": "M12-设置受限",
+          "action": "读者档案设为受限",
+          "expect": "restricted=true 落库",
+          "actual": "restricted=true",
+          "pass": true
+        },
+        {
+          "id": "M13-受限读者 409",
+          "action": "受限读者办理借出",
+          "expect": "409 READER_RESTRICTED 且页面解释",
+          "actual": "业务请求被拒绝 READER_RESTRICTED HTTP 409 · 数据未变更 × 该读者处于馆员设置的受限状态。逾期不会自动限制读者；可在“读者档案”中解除受限后重试。 HTTP 409 requestId: 89a593c7ed694b14 Idempotency-Key: checkout-4a8de925-375a-44f0-9ead-175115b6a535",
+          "pass": true
+        },
+        {
+          "id": "M14-同册冲突 409",
+          "action": "借出在借册件（冲突示例）",
+          "expect": "409 COPY_NOT_AVAILABLE 且页面解释",
+          "actual": "业务请求被拒绝 COPY_NOT_AVAILABLE HTTP 409 · 数据未变更 × 该馆藏册当前不在可借状态（可能已被借出、遗失、损坏或注销）。请刷新馆藏册列表后重试。 HTTP 409 requestId: 2e243df5dc744e4d Idempotency-Key: checkout-a0dd910f-be97-4cc0-ad42-72366c2b601c",
+          "pass": true
+        },
+        {
+          "id": "M15-空态",
+          "action": "应用无结果筛选组合",
+          "expect": "图表/明细空态提示出现",
+          "actual": "空态元素=3",
+          "pass": true
+        },
+        {
+          "id": "M16-错误态",
+          "action": "注入 /analytics/cards 500",
+          "expect": "卡片错误横幅/图表错误态出现",
+          "actual": "error 元素=true",
+          "pass": true
+        },
+        {
+          "id": "M17-控制台与网络",
+          "action": "收集 console.error（剔除已验证的注入 4xx/5xx 资源日志）与网络层失败请求",
+          "expect": "无 JS 异常与网络层失败",
+          "actual": "consoleErrors=0 failedRequests=0",
+          "pass": true
+        }
+      ],
+      "state": {
+        "readerId": "R0004",
+        "cardNo": "660011084702",
+        "loanId": "L0007",
+        "copyId": "K02",
+        "drillUrl": "http://127.0.0.1:8000/?expectTotal=2&detailMetric=loan_out_count&drillSource=ranking&drillLabel=%E7%83%AD%E9%97%A8%E5%88%86%E7%B1%BB%EF%BC%9A%E7%A7%91%E6%8A%80&drillCategory=C02"
+      },
+      "consoleErrors": [
+        "Failed to load resource: the server responded with a status of 409 (Conflict)",
+        "Failed to load resource: the server responded with a status of 409 (Conflict)",
+        "Failed to load resource: the server responded with a status of 409 (Conflict)",
+        "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+        "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+        "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+      ],
+      "failedRequests": []
+    },
+    "restartVerify": {
+      "steps": [
+        {
+          "id": "V1-读者保留",
+          "action": "重启后 GET /readers/{id}",
+          "expect": "200 且读者存在",
+          "actual": "200 660011084702",
+          "pass": true
+        },
+        {
+          "id": "V2-借还记录保留",
+          "action": "重启后 GET /loans?readerId=",
+          "expect": "借阅单保留且状态 returned",
+          "actual": "loanId=L0007 status=returned",
+          "pass": true
+        },
+        {
+          "id": "V3-册件状态保留",
+          "action": "重启后 GET /copies/{id}",
+          "expect": "K02 状态 available",
+          "actual": "status=available",
+          "pass": true
+        },
+        {
+          "id": "V4-页面可见",
+          "action": "读者档案页表格包含该读者",
+          "expect": "> 0",
+          "actual": "1",
+          "pass": true
+        }
+      ],
+      "consoleErrors": [],
+      "failedRequests": []
+    }
+  },
+  "statusCases": [
+    {
+      "case": "借出成功",
+      "stepId": "M4-办理借出",
+      "action": "借出 K02 给新读者（businessAt=2026-11-28T12:00）",
+      "expect": "201 借出成功提示",
+      "actual": "借出成功：L0007（册件 K02 已变为借出中） × 读者 R0004 在借数量由 0 变为 1，驾驶舱下一次查询立即包含本次变化。 Idempotency-Key: checkout-a4cb2083-2240-4e0f-a0fa-d16722cf8e40 loanAt: 2026-11-30T12:00:00+08:00 dueDate: 2026-12-14 回执 HTTP 201",
+      "pass": true
+    },
+    {
+      "case": "借出后首查库存",
+      "stepId": "M6-库存查询",
+      "action": "借出后立即查询库存汇总",
+      "expect": "可借=0，在借=5（夹具初始 可借1/在借4）",
+      "actual": "available=0 on_loan=5",
+      "pass": true
+    },
+    {
+      "case": "归还成功",
+      "stepId": "M9-办理归还",
+      "action": "归还 L0007",
+      "expect": "200 归还成功提示",
+      "actual": "归还成功：L0007（册件 K02 已回到在馆可借） × 归还时间 2026-11-30T17:00:00+08:00；借阅状态 returned。下一次驾驶舱查询与明细已同步更新。 Idempotency-Key: return-3d110016-497c-4548-9b7d-617ed9417a6c",
+      "pass": true
+    },
+    {
+      "case": "归还后首查库存",
+      "stepId": "M10-归还后库存",
+      "action": "归还后立即查询库存",
+      "expect": "可借恢复=1",
+      "actual": "available=1",
+      "pass": true
+    },
+    {
+      "case": "重复归还 409",
+      "stepId": "M11-重复归还 409",
+      "action": "对已归还借阅再次归还",
+      "expect": "409 LOAN_ALREADY_RETURNED 且页面解释",
+      "actual": "重复归还被拒绝（409 LOAN_ALREADY_RETURNED），数据不变 LOAN_ALREADY_RETURNED HTTP 409 · 数据未变更 × 该借阅单已经归还，重复归还被拒绝且业务数据未发生变化。 HTTP 409 requestId: b880124af6d14b9d Idempotency-Key: return-6ec72fc8-88e0-4952-bbf2-cc073a2da1b2",
+      "pass": true
+    },
+    {
+      "case": "受限读者 409",
+      "stepId": "M13-受限读者 409",
+      "action": "受限读者办理借出",
+      "expect": "409 READER_RESTRICTED 且页面解释",
+      "actual": "业务请求被拒绝 READER_RESTRICTED HTTP 409 · 数据未变更 × 该读者处于馆员设置的受限状态。逾期不会自动限制读者；可在“读者档案”中解除受限后重试。 HTTP 409 requestId: 89a593c7ed694b14 Idempotency-Key: checkout-4a8de925-375a-44f0-9ead-175115b6a535",
+      "pass": true
+    },
+    {
+      "case": "同册冲突 409",
+      "stepId": "M14-同册冲突 409",
+      "action": "借出在借册件（冲突示例）",
+      "expect": "409 COPY_NOT_AVAILABLE 且页面解释",
+      "actual": "业务请求被拒绝 COPY_NOT_AVAILABLE HTTP 409 · 数据未变更 × 该馆藏册当前不在可借状态（可能已被借出、遗失、损坏或注销）。请刷新馆藏册列表后重试。 HTTP 409 requestId: 2e243df5dc744e4d Idempotency-Key: checkout-a0dd910f-be97-4cc0-ad42-72366c2b601c",
+      "pass": true
+    },
+    {
+      "case": "空筛选",
+      "stepId": "M15-空态",
+      "action": "应用无结果筛选组合",
+      "expect": "图表/明细空态提示出现",
+      "actual": "空态元素=3",
+      "pass": true
+    },
+    {
+      "case": "接口失败错误态",
+      "stepId": "M16-错误态",
+      "action": "注入 /analytics/cards 500",
+      "expect": "卡片错误横幅/图表错误态出现",
+      "actual": "error 元素=true",
+      "pass": true
+    }
+  ],
+  "immediateConsistency": {
+    "verification": "tests/trial_integration/test_reconciliation.py::test_first_query_after_checkout_and_return_reflects_the_transaction 与 test_desync_detection_identifies_lagging_summary_fixture",
+    "design": "写入（借出/归还）成功后的第一个查询在同进程内立即读取库存汇总与同筛选明细；后端无任何后台补偿任务，统计直查 SQLite",
+    "staleFixtureControl": "以写入前快照作滞后汇总夹具，detect_summary_desync 必须识别差异（对照实验）"
+  },
+  "contractTests": {
+    "command": "python -m pytest tests/trial_integration -q",
+    "resultTail": [
+      "22 passed, 40 warnings in 83.66s (0:01:23)"
+    ],
+    "exitCode": 0,
+    "stderrTail": [],
+    "coverage": "OpenAPI 全部 20 路径 × 24 操作逐项覆盖；Mock 与真实 API 同序旅程比对；注入演练 3 项"
+  },
+  "contractFindings": [
+    {
+      "id": "MO-04",
+      "target": "Mock",
+      "ops": [
+        "*"
+      ],
+      "issue": "ISBN/书名/作者/条码/证号/显示名/出版年/statusUpdatedAt 为模拟描述性字段或演示初始态（Mock 未回放真实事件时间），契约未锁定取值，仅校验存在与类型",
+      "action": "无需处理；如需严格一致需契约锁定种子合成字段"
+    },
+    {
+      "id": "MO-10",
+      "target": "Mock",
+      "ops": [
+        "GET /analytics/cards",
+        "GET /analytics/health"
+      ],
+      "issue": "Mock 响应保留已从修订契约移除的 windowApplied；真实 API 无此字段",
+      "action": "生产会签前从 Mock 移除字段"
+    },
+    {
+      "id": "MO-11",
+      "target": "契约+Mock",
+      "ops": [
+        "GET /inventory/summary"
+      ],
+      "issue": "库存时点 filters.endDate 真实回 null、Mock 回默认日期；共享 Filters schema 又把 endDate 声明为必填非空字符串，真实响应不符合 schema",
+      "action": "会签时为库存响应声明独立可空 Filters，并统一 Mock 回显"
+    },
+    {
+      "id": "MO-12",
+      "target": "Mock",
+      "ops": [
+        "GET /inventory/summary"
+      ],
+      "issue": "带 zoneId 时真实 conservation 保持全馆计数，Mock 把守恒值缩至筛选分区",
+      "action": "会签时统一为全馆级 conservation 口径"
+    }
+  ],
+  "metricReconciliation": {
+    "path": "reports/trial/metric-reconciliation.csv",
+    "rows": 232,
+    "consistent": 232,
+    "sampleSeed": 20261228,
+    "datasets": [
+      "trial-fixture-control-v1",
+      "trial-formal-seed-20261228"
+    ]
+  },
+  "excludedEntries": "读者自助/预约/续借/罚金/支付/多角色登录/多分馆无页面入口与接口路径（走查页面导航仅 6 个在范围内标签）",
+  "knownIssues": [
+    {
+      "id": "KI-01",
+      "severity": "严重",
+      "title": "首次启动数据库路径语义",
+      "status": "本轮已复验：路径不存在时正常初始化；预存空 SQLite 文件不会自动补种，需按 README 处理",
+      "evidence": "startup.freshDirectory 与 startup.preexistingEmptyDb"
+    },
+    {
+      "id": "KI-02",
+      "severity": "严重",
+      "title": "册件状态与借阅守恒",
+      "status": "上一轮发现乱序 businessAt 会破坏台账；当前契约/对账复验已验证乱序请求拒绝且守恒 balanced=true",
+      "evidence": "tests/trial_integration/test_contract.py 的业务时间边界用例；tests/trial_integration/test_reconciliation.py::test_rc4_inventory_conservation_and_bidirectional_mapping"
+    },
+    {
+      "id": "KI-03",
+      "severity": "严重",
+      "title": "下钻 total 与图表分桶差异",
+      "status": "上一轮发现 categoryId/weekday/bucket 下钻差异；当前跨图三方复验若有差异会失败，状态以本轮 CSV 为准",
+      "evidence": "tests/trial_integration/test_reconciliation.py::test_chart_aggregate_matches_cards_and_detail_total；metric-reconciliation.csv 中 AGG-* 行"
+    }
+  ],
+  "knownLimits": [
+    "本报告为试运行证据：参考机为开发机（Windows 11，Python 3.13），非计划书四核/8GB/SSD 正式参考机，性能结论不作正式验收宣称",
+    "试运行统计模块未实现按日聚合（daily_aggregate 属 T5/T8 正式任务）：正式规模库 36 个月全窗聚合单次约 60 秒，规模读探针统一限定在 2026-09-01..2026-12-01 窗口；p95≤500ms 的正式性能结论须在参考机复验",
+    "浏览器走查为 headless Edge 自动化，正式干净机视觉走查由 T10 执行",
+    "I-R2-1 干净机断网解压启动、跨机哈希复验仍待客户确认参考机后执行（PCM-01..03 pending）"
+  ]
+}

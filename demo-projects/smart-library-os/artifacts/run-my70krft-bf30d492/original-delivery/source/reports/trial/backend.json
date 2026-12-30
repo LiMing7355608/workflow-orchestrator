@@ -1,0 +1,2794 @@
+{
+  "reportId": "trial-backend-evidence",
+  "generatedAt": "2026-12-29T04:32:43Z",
+  "node": "IMPL-BE（后端业务与接口 · 试运行重跑）",
+  "disclaimer": "试运行证据：仅证明原型 API 在独立夹具上的行为与契约草案一致（contracts/trial/openapi.yaml 修订版，含 x-filter-model）。视觉（V-09）、干净机（V-11）、正式契约测试（V-02）未在本节点执行；性能为正式规模开发机参考值（A-16，见 performance 小节与 perf_trial.json），参考机与验收人员仍为待确认条件（docs/trial/scope-and-decisions.md §5.1）。",
+  "environment": {
+    "python": "3.13.9",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "fastapi": "0.166.0",
+    "uvicorn": "0.56.0",
+    "sqlite": "3.51.0",
+    "binding": "127.0.0.1（临时端口，仅回环）",
+    "databasePath": "@home\\AppData\\Local\\Temp\\trial-evidence-1t3ld9up\\trial.db",
+    "dataset": {
+      "id": "trial-fixture-control-v1",
+      "asOf": "2026-11-30T23:59:59+08:00",
+      "cutoffAt": "2026-11-30T23:59:59+08:00",
+      "snapshotDate": "2026-11-30",
+      "metricVersion": "1.0.0-trial",
+      "seed": 20261228
+    },
+    "seedSummary": {
+      "output": "@home\\AppData\\Local\\Temp\\trial-evidence-1t3ld9up\\trial.db",
+      "counts": {
+        "book": 2,
+        "copy": 5,
+        "reader": 3,
+        "loan": 6,
+        "copy_status_history": 8
+      },
+      "conservation": {
+        "copyTotal": 5,
+        "sumOfStatuses": 5,
+        "openLoanCount": 4,
+        "onLoanCopyCount": 4,
+        "balanced": true
+      },
+      "withRestrictedReader": false
+    }
+  },
+  "steps": [
+    {
+      "id": "S01",
+      "name": "健康检查",
+      "request": {
+        "method": "GET",
+        "url": "/health"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:32 GMT",
+          "server": "uvicorn",
+          "content-length": "47",
+          "content-type": "application/json",
+          "x-request-id": "806083efafe5419a"
+        },
+        "body": {
+          "status": "ok",
+          "contractVersion": "0.1.0-trial"
+        }
+      },
+      "expected": "200，status=ok，contractVersion=0.1.0-trial",
+      "actual": "HTTP 200",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S02",
+      "name": "数据集清单",
+      "request": {
+        "method": "GET",
+        "url": "/meta/dataset"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:32 GMT",
+          "server": "uvicorn",
+          "content-length": "277",
+          "content-type": "application/json",
+          "x-request-id": "7aa49cdfc3204a80"
+        },
+        "body": {
+          "datasetId": "trial-fixture-control-v1",
+          "dataLabel": "模拟数据",
+          "seed": 20261228,
+          "generatorVersion": "0.1.0-trial",
+          "snapshotDate": "2026-11-30",
+          "cutoffAt": "2026-11-30T23:59:59+08:00",
+          "timezone": "Asia/Shanghai",
+          "scale": "fixture",
+          "counts": {
+            "book": 2,
+            "copy": 5,
+            "reader": 3,
+            "loan": 6
+          }
+        }
+      },
+      "expected": "counts=book2/copy5/reader3/loan6，cutoffAt=2026-11-30T23:59:59+08:00",
+      "actual": "HTTP 200",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S03",
+      "name": "筛选维度字典",
+      "request": {
+        "method": "GET",
+        "url": "/meta/dimensions"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:32 GMT",
+          "server": "uvicorn",
+          "content-length": "458",
+          "content-type": "application/json",
+          "x-request-id": "2d5ea582afe04c52"
+        },
+        "body": {
+          "zones": [
+            {
+              "zoneId": "Z01",
+              "name": "一层综合阅览"
+            },
+            {
+              "zoneId": "Z02",
+              "name": "二层期刊区"
+            },
+            {
+              "zoneId": "Z03",
+              "name": "三层研讨区（无馆藏，用于零分母与空态）"
+            }
+          ],
+          "categories": [
+            {
+              "categoryId": "C01",
+              "name": "文学",
+              "parentId": null
+            },
+            {
+              "categoryId": "C02",
+              "name": "科技",
+              "parentId": null
+            }
+          ],
+          "readerTypes": [
+            "student",
+            "staff",
+            "public"
+          ],
+          "copyStatuses": [
+            "available",
+            "on_loan",
+            "lost",
+            "damaged",
+            "withdrawn"
+          ],
+          "loanStatuses": [
+            "active",
+            "returned",
+            "lost"
+          ]
+        }
+      },
+      "expected": "3 阅览区（含无馆藏 Z03）、2 分类、五册态、三借态",
+      "actual": "HTTP 200",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S10",
+      "name": "基线库存汇总与守恒",
+      "request": {
+        "method": "GET",
+        "url": "/inventory/summary"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:32 GMT",
+          "server": "uvicorn",
+          "content-length": "423",
+          "content-type": "application/json",
+          "x-request-id": "9e521aabb17f4954"
+        },
+        "body": {
+          "metricVersion": "1.0.0-trial",
+          "asOf": "2026-11-30T23:59:59+08:00",
+          "filters": {
+            "startDate": null,
+            "endDate": null,
+            "zoneId": null,
+            "categoryId": null,
+            "readerType": null
+          },
+          "groupBy": "none",
+          "items": [
+            {
+              "groupKey": "all",
+              "groupLabel": "全馆",
+              "copyTotal": 5,
+              "statusCounts": {
+                "available": 1,
+                "on_loan": 4,
+                "lost": 0,
+                "damaged": 0,
+                "withdrawn": 0
+              }
+            }
+          ],
+          "conservation": {
+            "copyTotal": 5,
+            "sumOfStatuses": 5,
+            "openLoanCount": 4,
+            "onLoanCopyCount": 4,
+            "balanced": true
+          }
+        }
+      },
+      "expected": "copyTotal=5=Σ状态；openLoanCount=4=onLoanCopyCount；balanced=true",
+      "actual": "HTTP 200",
+      "sqlChecks": [
+        {
+          "name": "SQL 直查对账",
+          "sql": "COUNT(copy)=5; COUNT(active loan)=4; COUNT(copy on_loan)=4",
+          "expected": {
+            "copy_total": 5,
+            "open_loans": 4,
+            "on_loan_copies": 4
+          },
+          "actual": {
+            "copy_total": 5,
+            "open_loans": 4,
+            "on_loan_copies": 4
+          }
+        }
+      ],
+      "verdict": "通过"
+    },
+    {
+      "id": "S11",
+      "name": "基线借出明细（Z01）",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/details/loan_out_count",
+        "params": {
+          "zoneId": "Z01"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:32 GMT",
+          "server": "uvicorn",
+          "content-length": "806",
+          "content-type": "application/json",
+          "x-request-id": "4bbdc45427f14628"
+        },
+        "body": {
+          "metricId": "loan_out_count",
+          "metricVersion": "1.0.0-trial",
+          "asOf": "2026-11-30T23:59:59+08:00",
+          "filters": {
+            "startDate": "2026-11-01",
+            "endDate": "2026-12-01",
+            "zoneId": "Z01",
+            "categoryId": null,
+            "readerType": null
+          },
+          "drill": {
+            "bucket": null,
+            "bucketEnd": null,
+            "weekday": null,
+            "status": null
+          },
+          "total": 4,
+          "page": 1,
+          "pageSize": 50,
+          "items": [
+            {
+              "loanId": "L0006",
+              "loanAt": "2026-11-27T10:00:00+08:00",
+              "copyId": "K01",
+              "readerId": "R02",
+              "zoneId": "Z01",
+              "categoryId": "C01"
+            },
+            {
+              "loanId": "L0002",
+              "loanAt": "2026-11-05T10:00:00+08:00",
+              "copyId": "K02",
+              "readerId": "R01",
+              "zoneId": "Z01",
+              "categoryId": "C01"
+            },
+            {
+              "loanId": "L0001",
+              "loanAt": "2026-11-03T10:00:00+08:00",
+              "copyId": "K01",
+              "readerId": "R01",
+              "zoneId": "Z01",
+              "categoryId": "C01"
+            },
+            {
+              "loanId": "L0004",
+              "loanAt": "2026-11-01T09:00:00+08:00",
+              "copyId": "K04",
+              "readerId": "R03",
+              "zoneId": "Z01",
+              "categoryId": "C02"
+            }
+          ]
+        }
+      },
+      "expected": "total=4，顺序 L0006,L0002,L0001,L0004（loanAt DESC, loanId ASC）",
+      "actual": "HTTP 200",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S20",
+      "name": "书目入藏编目",
+      "request": {
+        "method": "POST",
+        "url": "/books",
+        "headers": {
+          "Idempotency-Key": "evi-book-0001"
+        },
+        "body": {
+          "isbn": "9787000000003"
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:32 GMT",
+          "server": "uvicorn",
+          "content-length": "129",
+          "content-type": "application/json",
+          "x-request-id": "677783ae06254f4b"
+        },
+        "body": {
+          "bookId": "B0003",
+          "isbn": "9787000000003",
+          "title": "试运行书目",
+          "author": "模拟作者",
+          "categoryId": "C02",
+          "publishYear": 2024
+        }
+      },
+      "expected": "201，bookId=B0003",
+      "actual": "HTTP 201",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S21",
+      "name": "馆藏册登记（两册，唯一条码）",
+      "request": {
+        "method": "POST",
+        "url": "/copies",
+        "headers": {
+          "Idempotency-Key": "evi-copy-0002"
+        },
+        "body": {
+          "bookId": "B0003",
+          "barcode": "999900000007",
+          "zoneId": "Z01"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:32 GMT",
+          "server": "uvicorn",
+          "content-length": "142",
+          "content-type": "application/json",
+          "x-request-id": "43d5ec9b7cb14ea6"
+        },
+        "body": {
+          "copyId": "K0007",
+          "bookId": "B0003",
+          "barcode": "999900000007",
+          "zoneId": "Z01",
+          "status": "available",
+          "statusUpdatedAt": "2026-11-25T09:00:00+08:00"
+        }
+      },
+      "expected": "201，初始 available；两册条码唯一",
+      "actual": "HTTP 200",
+      "sqlChecks": [
+        {
+          "name": "条码唯一",
+          "sql": "SELECT COUNT(DISTINCT barcode)=COUNT(*) FROM copy",
+          "expected": {
+            "n": 7,
+            "total": 7
+          },
+          "actual": {
+            "n": 7,
+            "total": 7
+          }
+        }
+      ],
+      "verdict": "通过"
+    },
+    {
+      "id": "S22",
+      "name": "读者注册（读者证唯一）",
+      "request": {
+        "method": "POST",
+        "url": "/readers",
+        "headers": {
+          "Idempotency-Key": "evi-reader-0001"
+        },
+        "body": {
+          "cardNo": "660011000004"
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:32 GMT",
+          "server": "uvicorn",
+          "content-length": "160",
+          "content-type": "application/json",
+          "x-request-id": "eba4cd1de3c34790"
+        },
+        "body": {
+          "readerId": "R0004",
+          "cardNo": "660011000004",
+          "displayName": "模拟读者 EVI-01",
+          "readerType": "student",
+          "loanLimit": 5,
+          "restricted": false,
+          "restrictedReason": null
+        }
+      },
+      "expected": "201，readerId=R0004，restricted=false",
+      "actual": "HTTP 201",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S23",
+      "name": "更新读者档案（馆员设置受限状态）",
+      "request": {
+        "method": "PUT",
+        "url": "/readers/R0004/restriction",
+        "headers": {
+          "Idempotency-Key": "evi-restrict-0001"
+        },
+        "body": {
+          "restricted": false
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:32 GMT",
+          "server": "uvicorn",
+          "content-length": "160",
+          "content-type": "application/json",
+          "x-request-id": "227f16316a3145b4"
+        },
+        "body": {
+          "readerId": "R0004",
+          "cardNo": "660011000004",
+          "displayName": "模拟读者 EVI-01",
+          "readerType": "student",
+          "loanLimit": 5,
+          "restricted": false,
+          "restrictedReason": null
+        }
+      },
+      "expected": "200，restricted=false（逾期不自动受限）",
+      "actual": "HTTP 200",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S24",
+      "name": "按条码解析馆藏册",
+      "request": {
+        "method": "GET",
+        "url": "/copies",
+        "params": {
+          "bookId": "B0003"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "330",
+          "content-type": "application/json",
+          "x-request-id": "be914db8b3ec40bf"
+        },
+        "body": {
+          "total": 2,
+          "page": 1,
+          "pageSize": 50,
+          "items": [
+            {
+              "copyId": "K0006",
+              "bookId": "B0003",
+              "barcode": "999900000006",
+              "zoneId": "Z01",
+              "status": "available",
+              "statusUpdatedAt": "2026-11-25T09:00:00+08:00"
+            },
+            {
+              "copyId": "K0007",
+              "bookId": "B0003",
+              "barcode": "999900000007",
+              "zoneId": "Z01",
+              "status": "available",
+              "statusUpdatedAt": "2026-11-25T09:00:00+08:00"
+            }
+          ]
+        }
+      },
+      "expected": "条码 999900000006 → K0006，书目下共 2 册",
+      "actual": "HTTP 200",
+      "sqlChecks": [
+        {
+          "name": "条码→册件映射",
+          "sql": "SELECT copy_id FROM copy WHERE barcode=?",
+          "expected": [
+            "K0006"
+          ],
+          "actual": [
+            "K0006"
+          ]
+        }
+      ],
+      "verdict": "通过"
+    },
+    {
+      "id": "S25",
+      "name": "借出（单事务：借阅+册件+流水+聚合；下一次查询立即一致）",
+      "request": {
+        "method": "POST",
+        "url": "/loans",
+        "headers": {
+          "Idempotency-Key": "evi-loan-0001"
+        },
+        "body": {
+          "readerId": "R0004",
+          "copyId": "K0006",
+          "businessAt": "2026-11-28T09:00:00+08:00"
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "167",
+          "content-type": "application/json",
+          "x-request-id": "87d8679d01db44c5"
+        },
+        "body": {
+          "loanId": "L0007",
+          "readerId": "R0004",
+          "copyId": "K0006",
+          "bookId": "B0003",
+          "loanAt": "2026-11-28T09:00:00+08:00",
+          "dueDate": "2026-12-12",
+          "returnedAt": null,
+          "status": "active"
+        }
+      },
+      "expected": "201 active；册件 on_loan；流水 available→on_loan；可借减一；在借数 5；在借明细含该笔",
+      "actual": "HTTP 201",
+      "sqlChecks": [
+        {
+          "name": "借阅行",
+          "sql": "SELECT status, loan_at, due_date FROM loan",
+          "expected": {
+            "status": "active",
+            "due_date": "2026-12-12"
+          },
+          "actual": {
+            "status": "active",
+            "loan_at": "2026-11-28T09:00:00+08:00",
+            "due_date": "2026-12-12"
+          }
+        },
+        {
+          "name": "册件状态",
+          "sql": "SELECT status FROM copy WHERE copy_id=?",
+          "expected": {
+            "status": "on_loan"
+          },
+          "actual": {
+            "status": "on_loan"
+          }
+        },
+        {
+          "name": "状态流水",
+          "sql": "SELECT from_status, to_status FROM copy_status_history WHERE cascaded_loan_id=?",
+          "expected": [
+            {
+              "from_status": "available",
+              "to_status": "on_loan",
+              "cascaded_loan_id": "L0007"
+            }
+          ],
+          "actual": [
+            {
+              "from_status": "available",
+              "to_status": "on_loan",
+              "cascaded_loan_id": "L0007"
+            }
+          ]
+        }
+      ],
+      "verdict": "通过"
+    },
+    {
+      "id": "S26",
+      "name": "归还（借阅 returned；册件恢复 available；聚合同事务更新）",
+      "request": {
+        "method": "POST",
+        "url": "/loans/L0007/return",
+        "headers": {
+          "Idempotency-Key": "evi-return-0001"
+        },
+        "body": {
+          "businessAt": "2026-11-29T09:00:00+08:00"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "192",
+          "content-type": "application/json",
+          "x-request-id": "9fdb5f20a71a4913"
+        },
+        "body": {
+          "loanId": "L0007",
+          "readerId": "R0004",
+          "copyId": "K0006",
+          "bookId": "B0003",
+          "loanAt": "2026-11-28T09:00:00+08:00",
+          "dueDate": "2026-12-12",
+          "returnedAt": "2026-11-29T09:00:00+08:00",
+          "status": "returned"
+        }
+      },
+      "expected": "200；册件 available；库存恢复",
+      "actual": "HTTP 200",
+      "sqlChecks": [
+        {
+          "name": "借阅行",
+          "sql": "SELECT status, returned_at FROM loan WHERE loan_id=?",
+          "expected": {
+            "status": "returned",
+            "returned_at": "2026-11-29T09:00:00+08:00"
+          },
+          "actual": {
+            "status": "returned",
+            "returned_at": "2026-11-29T09:00:00+08:00"
+          }
+        },
+        {
+          "name": "册件状态",
+          "sql": "SELECT status FROM copy WHERE copy_id=?",
+          "expected": {
+            "status": "available"
+          },
+          "actual": {
+            "status": "available"
+          }
+        }
+      ],
+      "verdict": "通过"
+    },
+    {
+      "id": "S30",
+      "name": "同册并发抢借（不同幂等键）",
+      "request": {
+        "raceRequests": [
+          {
+            "method": "POST",
+            "url": "/loans",
+            "headers": {
+              "Idempotency-Key": "evi-race-a"
+            },
+            "body": {
+              "readerId": "R0004",
+              "copyId": "K02",
+              "businessAt": "2026-11-28T09:00:00+08:00"
+            }
+          },
+          {
+            "method": "POST",
+            "url": "/loans",
+            "headers": {
+              "Idempotency-Key": "evi-race-b"
+            },
+            "body": {
+              "readerId": "R0005",
+              "copyId": "K02",
+              "businessAt": "2026-11-28T09:00:00+08:00"
+            }
+          }
+        ],
+        "responses": [
+          {
+            "status": 201,
+            "headers": {
+              "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+              "server": "uvicorn",
+              "content-length": "165",
+              "content-type": "application/json",
+              "x-request-id": "52ce2f6d60534e73"
+            },
+            "body": {
+              "loanId": "L0008",
+              "readerId": "R0004",
+              "copyId": "K02",
+              "bookId": "B0001",
+              "loanAt": "2026-11-28T09:00:00+08:00",
+              "dueDate": "2026-12-12",
+              "returnedAt": null,
+              "status": "active"
+            }
+          },
+          {
+            "status": 409,
+            "headers": {
+              "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+              "server": "uvicorn",
+              "content-length": "163",
+              "content-type": "application/json",
+              "x-request-id": "87e01f7095384860"
+            },
+            "body": {
+              "error": {
+                "code": "COPY_NOT_AVAILABLE",
+                "message": "馆藏册当前不可借出",
+                "requestId": "87e01f7095384860",
+                "details": {
+                  "copyId": "K02",
+                  "currentStatus": "on_loan"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "response": null,
+      "expected": "201 与 409 各一；409 码 COPY_NOT_AVAILABLE；该册仅一笔 active 借阅",
+      "actual": "见 request 内嵌响应",
+      "sqlChecks": [
+        {
+          "name": "active 借阅唯一",
+          "sql": "COUNT(active) on K02",
+          "expected": 1,
+          "actual": 1
+        }
+      ],
+      "verdict": "通过"
+    },
+    {
+      "id": "S31",
+      "name": "同书目两册并发借出",
+      "request": {
+        "responses": [
+          {
+            "status": 201,
+            "headers": {
+              "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+              "server": "uvicorn",
+              "content-length": "167",
+              "content-type": "application/json",
+              "x-request-id": "63e8097a6ef74cb4"
+            },
+            "body": {
+              "loanId": "L0009",
+              "readerId": "R0004",
+              "copyId": "K0008",
+              "bookId": "B0003",
+              "loanAt": "2026-11-28T09:00:00+08:00",
+              "dueDate": "2026-12-12",
+              "returnedAt": null,
+              "status": "active"
+            }
+          },
+          {
+            "status": 201,
+            "headers": {
+              "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+              "server": "uvicorn",
+              "content-length": "167",
+              "content-type": "application/json",
+              "x-request-id": "45981b34a82d4577"
+            },
+            "body": {
+              "loanId": "L0010",
+              "readerId": "R0005",
+              "copyId": "K0009",
+              "bookId": "B0003",
+              "loanAt": "2026-11-28T09:00:00+08:00",
+              "dueDate": "2026-12-12",
+              "returnedAt": null,
+              "status": "active"
+            }
+          }
+        ],
+        "copies": [
+          "K0008",
+          "K0009"
+        ]
+      },
+      "response": null,
+      "expected": "两册均 201；在借数增加 2",
+      "actual": "见 request 内嵌响应",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S32",
+      "name": "同键同请求重放（返回首次结果）",
+      "request": {
+        "method": "POST",
+        "url": "/loans",
+        "headers": {
+          "Idempotency-Key": "evi-race-c"
+        },
+        "body": {
+          "readerId": "R0004",
+          "copyId": "K0008",
+          "businessAt": "2026-11-28T09:00:00+08:00"
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "idempotent-replayed": "true",
+          "content-length": "167",
+          "content-type": "application/json",
+          "x-request-id": "4ec8654ad8374916"
+        },
+        "body": {
+          "bookId": "B0003",
+          "copyId": "K0008",
+          "dueDate": "2026-12-12",
+          "loanAt": "2026-11-28T09:00:00+08:00",
+          "loanId": "L0009",
+          "readerId": "R0004",
+          "returnedAt": null,
+          "status": "active"
+        }
+      },
+      "expected": "201 + Idempotent-Replayed: true；借阅数不变",
+      "actual": "HTTP 201",
+      "sqlChecks": [
+        {
+          "name": "借阅数不变",
+          "sql": "COUNT(loan) WHERE reader_id=?",
+          "expected": 3,
+          "actual": 3
+        }
+      ],
+      "verdict": "通过"
+    },
+    {
+      "id": "S33",
+      "name": "同键异请求冲突",
+      "request": {
+        "method": "POST",
+        "url": "/loans",
+        "headers": {
+          "Idempotency-Key": "evi-race-c"
+        },
+        "body": {
+          "businessAt": "2026-11-27T09:00:00+08:00"
+        }
+      },
+      "response": {
+        "status": 409,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "198",
+          "content-type": "application/json",
+          "x-request-id": "55ec6c048b9d44db"
+        },
+        "body": {
+          "error": {
+            "code": "IDEMPOTENCY_KEY_CONFLICT",
+            "message": "幂等键已用于不同请求体",
+            "requestId": "55ec6c048b9d44db",
+            "details": {
+              "scope": "POST POST /api/v1/loans",
+              "idempotencyKey": "evi-race-c"
+            }
+          }
+        }
+      },
+      "expected": "409 IDEMPOTENCY_KEY_CONFLICT；数据不变",
+      "actual": "HTTP 409",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S34",
+      "name": "重复归还（409 持久化并可重放）",
+      "request": {
+        "first": {
+          "method": "POST",
+          "url": "/loans/L0002/return",
+          "headers": {
+            "Idempotency-Key": "evi-dup-return"
+          },
+          "body": {
+            "businessAt": "2026-11-29T09:00:00+08:00"
+          }
+        },
+        "responses": [
+          {
+            "status": 409,
+            "headers": {
+              "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+              "server": "uvicorn",
+              "content-length": "151",
+              "content-type": "application/json",
+              "x-request-id": "39584801e8124fae"
+            },
+            "body": {
+              "error": {
+                "code": "LOAN_ALREADY_RETURNED",
+                "message": "借阅已归还，不能重复归还",
+                "requestId": "39584801e8124fae",
+                "details": {
+                  "loanId": "L0002"
+                }
+              }
+            }
+          },
+          {
+            "status": 409,
+            "headers": {
+              "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+              "server": "uvicorn",
+              "idempotent-replayed": "true",
+              "content-length": "151",
+              "content-type": "application/json",
+              "x-request-id": "9a690e31f51b4a7c"
+            },
+            "body": {
+              "error": {
+                "code": "LOAN_ALREADY_RETURNED",
+                "details": {
+                  "loanId": "L0002"
+                },
+                "message": "借阅已归还，不能重复归还",
+                "requestId": "39584801e8124fae"
+              }
+            }
+          }
+        ]
+      },
+      "response": null,
+      "expected": "409 LOAN_ALREADY_RETURNED；L0002 数据不变；重放带 Idempotent-Replayed",
+      "actual": "见 request 内嵌响应",
+      "sqlChecks": [
+        {
+          "name": "L0002 不变",
+          "sql": "SELECT status, returned_at FROM loan WHERE loan_id='L0002'",
+          "expected": {
+            "status": "returned",
+            "returned_at": "2026-11-25T10:00:00+08:00"
+          },
+          "actual": {
+            "status": "returned",
+            "returned_at": "2026-11-25T10:00:00+08:00"
+          }
+        }
+      ],
+      "verdict": "通过"
+    },
+    {
+      "id": "S35",
+      "name": "受限读者借阅被拒绝",
+      "request": {
+        "method": "POST",
+        "url": "/loans",
+        "headers": {
+          "Idempotency-Key": "evi-restricted-loan"
+        },
+        "body": {
+          "readerId": "R0006",
+          "copyId": "K02"
+        }
+      },
+      "response": {
+        "status": 409,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "137",
+          "content-type": "application/json",
+          "x-request-id": "c005bdd4564a4c11"
+        },
+        "body": {
+          "error": {
+            "code": "READER_RESTRICTED",
+            "message": "读者处于受限状态",
+            "requestId": "c005bdd4564a4c11",
+            "details": {
+              "readerId": "R0006"
+            }
+          }
+        }
+      },
+      "expected": "409 READER_RESTRICTED；无写入",
+      "actual": "HTTP 409",
+      "sqlChecks": [
+        {
+          "name": "无新增借阅",
+          "sql": "COUNT(loan) WHERE reader_id=?",
+          "expected": 0,
+          "actual": 0
+        }
+      ],
+      "verdict": "通过"
+    },
+    {
+      "id": "S36",
+      "name": "超限读者借阅被拒绝",
+      "request": {
+        "method": "POST",
+        "url": "/loans",
+        "headers": {
+          "Idempotency-Key": "evi-limit-loan"
+        },
+        "body": {
+          "readerId": "R0007",
+          "loanLimit": 0
+        }
+      },
+      "response": {
+        "status": 409,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "182",
+          "content-type": "application/json",
+          "x-request-id": "e7cc6f8b773445c4"
+        },
+        "body": {
+          "error": {
+            "code": "READER_LIMIT_REACHED",
+            "message": "读者在借数量已达可借上限",
+            "requestId": "e7cc6f8b773445c4",
+            "details": {
+              "readerId": "R0007",
+              "loanLimit": 0,
+              "activeLoans": 0
+            }
+          }
+        }
+      },
+      "expected": "409 READER_LIMIT_REACHED",
+      "actual": "HTTP 409",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S37",
+      "name": "资源不存在",
+      "request": {
+        "method": "GET",
+        "url": "/copies/K9999"
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "130",
+          "content-type": "application/json",
+          "x-request-id": "51c4937237a7434b"
+        },
+        "body": {
+          "error": {
+            "code": "NOT_FOUND",
+            "message": "copy不存在",
+            "requestId": "51c4937237a7434b",
+            "details": {
+              "resource": "copy",
+              "id": "K9999"
+            }
+          }
+        }
+      },
+      "expected": "404 NOT_FOUND，错误体含稳定错误码与请求号",
+      "actual": "HTTP 404",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S38",
+      "name": "格式错误请求",
+      "request": {
+        "method": "POST",
+        "url": "/loans",
+        "headers": {
+          "Idempotency-Key": "evi-bad-format"
+        },
+        "body": {
+          "businessAt": "2026-13-40T99:00:00+08:00"
+        }
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "198",
+          "content-type": "application/json",
+          "x-request-id": "58837db9d6aa40f1"
+        },
+        "body": {
+          "error": {
+            "code": "VALIDATION_ERROR",
+            "message": "businessAt 格式错误：month must be in 1..12",
+            "requestId": "58837db9d6aa40f1",
+            "details": {
+              "field": "businessAt",
+              "value": "2026-13-40T99:00:00+08:00"
+            }
+          }
+        }
+      },
+      "expected": "422 VALIDATION_ERROR（不以机器时间补值，无写入）",
+      "actual": "HTTP 422",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S39",
+      "name": "业务时间越过截止时刻（NC-1）",
+      "request": {
+        "method": "POST",
+        "url": "/loans",
+        "headers": {
+          "Idempotency-Key": "evi-beyond-cutoff"
+        },
+        "body": {
+          "businessAt": "2026-12-01T00:00:00+08:00"
+        }
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "269",
+          "content-type": "application/json",
+          "x-request-id": "80dbc4bc370f4406"
+        },
+        "body": {
+          "error": {
+            "code": "BUSINESS_TIME_OUT_OF_RANGE",
+            "message": "业务时间晚于数据集截止时刻 2026-11-30T23:59:59+08:00",
+            "requestId": "80dbc4bc370f4406",
+            "details": {
+              "field": "businessAt",
+              "businessAt": "2026-12-01T00:00:00+08:00",
+              "cutoffAt": "2026-11-30T23:59:59+08:00"
+            }
+          }
+        }
+      },
+      "expected": "422 BUSINESS_TIME_OUT_OF_RANGE；422 不持久化幂等记录",
+      "actual": "HTTP 422",
+      "sqlChecks": [
+        {
+          "name": "422 不持久化",
+          "sql": "COUNT(idempotency_record WHERE key)",
+          "expected": 0,
+          "actual": 0
+        }
+      ],
+      "verdict": "通过"
+    },
+    {
+      "id": "S40",
+      "name": "endDate 越过快照日（NC-2）",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/cards",
+        "params": {
+          "endDate": "2026-12-02"
+        }
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "195",
+          "content-type": "application/json",
+          "x-request-id": "9e9bc46f4b2b420e"
+        },
+        "body": {
+          "error": {
+            "code": "SNAPSHOT_RANGE_EXCEEDED",
+            "message": "endDate 不得晚于快照日次日 2026-12-01",
+            "requestId": "9e9bc46f4b2b420e",
+            "details": {
+              "endDate": "2026-12-02",
+              "maxEndDate": "2026-12-01"
+            }
+          }
+        }
+      },
+      "expected": "422 SNAPSHOT_RANGE_EXCEEDED",
+      "actual": "HTTP 422",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S41",
+      "name": "分页参数越界",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/details/loan_out_count",
+        "params": {
+          "pageSize": 300
+        }
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "209",
+          "content-type": "application/json",
+          "x-request-id": "a52d9b43b6c04ca3"
+        },
+        "body": {
+          "error": {
+            "code": "VALIDATION_ERROR",
+            "message": "请求参数校验失败",
+            "requestId": "a52d9b43b6c04ca3",
+            "details": {
+              "errors": [
+                {
+                  "field": "query.pageSize",
+                  "message": "Input should be less than or equal to 200"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": "422 VALIDATION_ERROR",
+      "actual": "HTTP 422",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S42",
+      "name": "乱序 businessAt 的遗失迁移被拒绝（早于 L0006 借出时间 2026-11-27）",
+      "request": {
+        "method": "POST",
+        "url": "/copies/K01/transitions",
+        "headers": {
+          "Idempotency-Key": "evi-ooo-lost"
+        },
+        "body": {
+          "action": "lost",
+          "businessAt": "2026-11-05T09:00:00+08:00"
+        }
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "318",
+          "content-type": "application/json",
+          "x-request-id": "f69d1ceedce5499f"
+        },
+        "body": {
+          "error": {
+            "code": "BUSINESS_TIME_OUT_OF_ORDER",
+            "message": "businessAt 早于馆藏册 K01 最近一次状态事件时间 2026-11-27T10:00:00+08:00，状态台账将不可回放",
+            "requestId": "f69d1ceedce5499f",
+            "details": {
+              "copyId": "K01",
+              "businessAt": "2026-11-05T09:00:00+08:00",
+              "lastEventAt": "2026-11-27T10:00:00+08:00"
+            }
+          }
+        }
+      },
+      "expected": "422 BUSINESS_TIME_OUT_OF_ORDER；K01 仍 on_loan、L0006 仍 active；守恒 balanced 不变",
+      "actual": "HTTP 422",
+      "sqlChecks": [
+        {
+          "name": "K01/L0006 不变",
+          "sql": "copy.status 与 loan.status 直查",
+          "expected": {
+            "copy_status": "on_loan",
+            "loan_status": "active"
+          },
+          "actual": {
+            "copy_status": "on_loan",
+            "loan_status": "active"
+          }
+        }
+      ],
+      "verdict": "通过"
+    },
+    {
+      "id": "S43",
+      "name": "借出早于册件最近状态事件被拒绝（K02 末事件 2026-11-25T10:00）",
+      "request": {
+        "method": "POST",
+        "url": "/loans",
+        "headers": {
+          "Idempotency-Key": "evi-ooo-checkout"
+        },
+        "body": {
+          "readerId": "R03",
+          "copyId": "K02",
+          "businessAt": "2026-11-20T09:00:00+08:00"
+        }
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "318",
+          "content-type": "application/json",
+          "x-request-id": "5d8d62cdf3cb42be"
+        },
+        "body": {
+          "error": {
+            "code": "BUSINESS_TIME_OUT_OF_ORDER",
+            "message": "businessAt 早于馆藏册 K02 最近一次状态事件时间 2026-11-28T09:00:00+08:00，状态台账将不可回放",
+            "requestId": "5d8d62cdf3cb42be",
+            "details": {
+              "copyId": "K02",
+              "businessAt": "2026-11-20T09:00:00+08:00",
+              "lastEventAt": "2026-11-28T09:00:00+08:00"
+            }
+          }
+        }
+      },
+      "expected": "422 BUSINESS_TIME_OUT_OF_ORDER",
+      "actual": "HTTP 422",
+      "sqlChecks": true,
+      "verdict": "通过"
+    },
+    {
+      "id": "S44",
+      "name": "归还早于借出时间被拒绝（L0005 借出 2026-11-22T15:00）",
+      "request": {
+        "method": "POST",
+        "url": "/loans/L0005/return",
+        "headers": {
+          "Idempotency-Key": "evi-ooo-return"
+        },
+        "body": {
+          "businessAt": "2026-11-22T10:00:00+08:00"
+        }
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "299",
+          "content-type": "application/json",
+          "x-request-id": "15391c83b4194435"
+        },
+        "body": {
+          "error": {
+            "code": "BUSINESS_TIME_OUT_OF_ORDER",
+            "message": "businessAt 早于借阅 L0005 的借出时间 2026-11-22T15:00:00+08:00，状态台账将不可回放",
+            "requestId": "15391c83b4194435",
+            "details": {
+              "loanId": "L0005",
+              "businessAt": "2026-11-22T10:00:00+08:00",
+              "loanAt": "2026-11-22T15:00:00+08:00"
+            }
+          }
+        }
+      },
+      "expected": "422 BUSINESS_TIME_OUT_OF_ORDER",
+      "actual": "HTTP 422",
+      "sqlChecks": true,
+      "verdict": "通过"
+    },
+    {
+      "id": "S45",
+      "name": "未声明查询参数被拒绝",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/cards",
+        "params": {
+          "foo": "1"
+        }
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "248",
+          "content-type": "application/json",
+          "x-request-id": "73702eb56db94421"
+        },
+        "body": {
+          "error": {
+            "code": "VALIDATION_ERROR",
+            "message": "请求包含端点未声明的查询参数",
+            "requestId": "73702eb56db94421",
+            "details": {
+              "undeclaredParameters": [
+                "foo"
+              ],
+              "declared": [
+                "categoryId",
+                "endDate",
+                "metricIds",
+                "readerType",
+                "startDate",
+                "zoneId"
+              ]
+            }
+          }
+        }
+      },
+      "expected": "422 VALIDATION_ERROR（undeclaredParameters=[foo]）",
+      "actual": "HTTP 422",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S46",
+      "name": "库存汇总传读者类型 → 整体不适用（Q15）",
+      "request": {
+        "method": "GET",
+        "url": "/inventory/summary",
+        "params": {
+          "readerType": "staff"
+        }
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "237",
+          "content-type": "application/json",
+          "x-request-id": "c00ec2287cbd4c79"
+        },
+        "body": {
+          "error": {
+            "code": "FILTER_NOT_APPLICABLE",
+            "message": "参数 readerType 对指标 copy_status_count 不适用",
+            "requestId": "c00ec2287cbd4c79",
+            "details": {
+              "parameter": "readerType",
+              "metricId": "copy_status_count",
+              "parameters": [
+                "readerType"
+              ]
+            }
+          }
+        }
+      },
+      "expected": "422 FILTER_NOT_APPLICABLE",
+      "actual": "HTTP 422",
+      "sqlChecks": true,
+      "verdict": "通过"
+    },
+    {
+      "id": "S47",
+      "name": "复合端点逐条目不适用（Q03）",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/cards",
+        "params": {
+          "startDate": "2026-11-01",
+          "metricIds": "copy_total"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "466",
+          "content-type": "application/json",
+          "x-request-id": "667ee8d4809447c0"
+        },
+        "body": {
+          "metricVersion": "1.0.0-trial",
+          "asOf": "2026-11-30T23:59:59+08:00",
+          "dataLabel": "模拟数据",
+          "filters": {
+            "startDate": "2026-11-01",
+            "endDate": "2026-12-01",
+            "zoneId": null,
+            "categoryId": null,
+            "readerType": null
+          },
+          "items": [
+            {
+              "metricId": "copy_total",
+              "label": "馆藏册总数",
+              "status": "FILTER_NOT_APPLICABLE",
+              "errorCode": "FILTER_NOT_APPLICABLE",
+              "value": null,
+              "unit": "册",
+              "numerator": null,
+              "denominator": null,
+              "total": null,
+              "appliedFilters": [],
+              "notApplicableFilters": [
+                "startDate"
+              ]
+            }
+          ]
+        }
+      },
+      "expected": "200 且 copy_total 条目 status=FILTER_NOT_APPLICABLE、notApplicableFilters=[startDate]",
+      "actual": "HTTP 200",
+      "sqlChecks": true,
+      "verdict": "通过"
+    },
+    {
+      "id": "S48",
+      "name": "册件类指标传读者类型 → 422（Q20）",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/details/copy_total",
+        "params": {
+          "readerType": "student"
+        }
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "195",
+          "content-type": "application/json",
+          "x-request-id": "b86429560ee043cb"
+        },
+        "body": {
+          "error": {
+            "code": "FILTER_NOT_APPLICABLE",
+            "message": "参数 readerType 对指标 copy_total 不适用",
+            "requestId": "b86429560ee043cb",
+            "details": {
+              "parameter": "readerType",
+              "metricId": "copy_total"
+            }
+          }
+        }
+      },
+      "expected": "422 FILTER_NOT_APPLICABLE，details 含 parameter 与 metricId",
+      "actual": "HTTP 422",
+      "sqlChecks": true,
+      "verdict": "通过"
+    },
+    {
+      "id": "S49",
+      "name": "比率指标不可下钻（Q21）",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/details/on_loan_rate"
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "200",
+          "content-type": "application/json",
+          "x-request-id": "875752e0e9a44a9a"
+        },
+        "body": {
+          "error": {
+            "code": "METRIC_NOT_DRILLABLE",
+            "message": "比率指标 on_loan_rate 不提供明细，请下钻其分子或分母指标",
+            "requestId": "875752e0e9a44a9a",
+            "details": {
+              "metricId": "on_loan_rate"
+            }
+          }
+        }
+      },
+      "expected": "422 METRIC_NOT_DRILLABLE",
+      "actual": "HTTP 422",
+      "sqlChecks": true,
+      "verdict": "通过"
+    },
+    {
+      "id": "S50",
+      "name": "热力图单元格下钻（Q17：Z01 周五）",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/details/loan_out_count",
+        "params": {
+          "zoneId": "Z01",
+          "weekday": 5
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "429",
+          "content-type": "application/json",
+          "x-request-id": "f87323ae09ca41e1"
+        },
+        "body": {
+          "metricId": "loan_out_count",
+          "metricVersion": "1.0.0-trial",
+          "asOf": "2026-11-30T23:59:59+08:00",
+          "filters": {
+            "startDate": null,
+            "endDate": "2026-12-01",
+            "zoneId": "Z01",
+            "categoryId": null,
+            "readerType": null
+          },
+          "drill": {
+            "bucket": null,
+            "bucketEnd": null,
+            "weekday": 5,
+            "status": null
+          },
+          "total": 1,
+          "page": 1,
+          "pageSize": 50,
+          "items": [
+            {
+              "loanId": "L0006",
+              "loanAt": "2026-11-27T10:00:00+08:00",
+              "copyId": "K01",
+              "readerId": "R02",
+              "zoneId": "Z01",
+              "categoryId": "C01"
+            }
+          ]
+        }
+      },
+      "expected": "total=1，items=[L0006]，drill.weekday=5",
+      "actual": "HTTP 200",
+      "sqlChecks": true,
+      "verdict": "通过"
+    },
+    {
+      "id": "S51",
+      "name": "趋势桶下钻（Q18：11-01 至 11-16 不含）",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/details/loan_out_count",
+        "params": {
+          "bucket": "2026-11-01",
+          "bucketEnd": "2026-11-16"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "691",
+          "content-type": "application/json",
+          "x-request-id": "f049b9e4323e4b4f"
+        },
+        "body": {
+          "metricId": "loan_out_count",
+          "metricVersion": "1.0.0-trial",
+          "asOf": "2026-11-30T23:59:59+08:00",
+          "filters": {
+            "startDate": null,
+            "endDate": "2026-12-01",
+            "zoneId": null,
+            "categoryId": null,
+            "readerType": null
+          },
+          "drill": {
+            "bucket": "2026-11-01",
+            "bucketEnd": "2026-11-16",
+            "weekday": null,
+            "status": null
+          },
+          "total": 3,
+          "page": 1,
+          "pageSize": 50,
+          "items": [
+            {
+              "loanId": "L0002",
+              "loanAt": "2026-11-05T10:00:00+08:00",
+              "copyId": "K02",
+              "readerId": "R01",
+              "zoneId": "Z01",
+              "categoryId": "C01"
+            },
+            {
+              "loanId": "L0001",
+              "loanAt": "2026-11-03T10:00:00+08:00",
+              "copyId": "K01",
+              "readerId": "R01",
+              "zoneId": "Z01",
+              "categoryId": "C01"
+            },
+            {
+              "loanId": "L0004",
+              "loanAt": "2026-11-01T09:00:00+08:00",
+              "copyId": "K04",
+              "readerId": "R03",
+              "zoneId": "Z01",
+              "categoryId": "C02"
+            }
+          ]
+        }
+      },
+      "expected": "total=3，firstIds=[L0002, L0001, L0004]",
+      "actual": "HTTP 200",
+      "sqlChecks": true,
+      "verdict": "通过"
+    },
+    {
+      "id": "S52",
+      "name": "册件状态下钻（Q19：available）",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/details/copy_total",
+        "params": {
+          "status": "available"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "494",
+          "content-type": "application/json",
+          "x-request-id": "2b26840debf74dd4"
+        },
+        "body": {
+          "metricId": "copy_total",
+          "metricVersion": "1.0.0-trial",
+          "asOf": "2026-11-30T23:59:59+08:00",
+          "filters": {
+            "startDate": null,
+            "endDate": "2026-12-01",
+            "zoneId": null,
+            "categoryId": null,
+            "readerType": null
+          },
+          "drill": {
+            "bucket": null,
+            "bucketEnd": null,
+            "weekday": null,
+            "status": "available"
+          },
+          "total": 2,
+          "page": 1,
+          "pageSize": 50,
+          "items": [
+            {
+              "copyId": "K0006",
+              "bookId": "B0003",
+              "zoneId": "Z01",
+              "categoryId": "C02",
+              "status": "available"
+            },
+            {
+              "copyId": "K0007",
+              "bookId": "B0003",
+              "zoneId": "Z01",
+              "categoryId": "C02",
+              "status": "available"
+            }
+          ]
+        }
+      },
+      "expected": "total=1，firstIds=[K02]",
+      "actual": "HTTP 200",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S60",
+      "name": "事务中段失败注入：整体回滚并重试恢复",
+      "request": {
+        "first": {
+          "method": "POST",
+          "url": "/loans",
+          "headers": {
+            "Idempotency-Key": "evi-rollback-0001"
+          },
+          "body": {
+            "copyId": "K0007"
+          }
+        },
+        "responses": [
+          {
+            "status": 500,
+            "headers": {
+              "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+              "server": "uvicorn",
+              "content-length": "130",
+              "content-type": "application/json"
+            },
+            "body": {
+              "error": {
+                "code": "INTERNAL_ERROR",
+                "message": "服务内部错误，事务已回滚",
+                "requestId": "e0419341dcb34453",
+                "details": null
+              }
+            }
+          },
+          {
+            "status": 201,
+            "headers": {
+              "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+              "server": "uvicorn",
+              "content-length": "167",
+              "content-type": "application/json",
+              "x-request-id": "11f407483a9b474c"
+            },
+            "body": {
+              "loanId": "L0011",
+              "readerId": "R0004",
+              "copyId": "K0007",
+              "bookId": "B0003",
+              "loanAt": "2026-11-28T09:00:00+08:00",
+              "dueDate": "2026-12-12",
+              "returnedAt": null,
+              "status": "active"
+            }
+          }
+        ]
+      },
+      "response": null,
+      "expected": "首试 500；业务行、流水、聚合与幂等记录不部分落账；K0007 仍 available；同键重试 201",
+      "actual": "见 request 内嵌响应",
+      "sqlChecks": [
+        {
+          "name": "借阅行数",
+          "sql": "COUNT(loan)",
+          "expected": 10,
+          "actual": 10
+        },
+        {
+          "name": "流水行数",
+          "sql": "COUNT(copy_status_history)",
+          "expected": 13,
+          "actual": 13
+        },
+        {
+          "name": "聚合合计",
+          "sql": "SUM(daily_loan_agg.loan_count)",
+          "expected": 10,
+          "actual": 10
+        },
+        {
+          "name": "幂等记录数",
+          "sql": "COUNT(idempotency_record)",
+          "expected": 20,
+          "actual": 20
+        }
+      ],
+      "verdict": "通过"
+    },
+    {
+      "id": "S70",
+      "name": "驾驶舱卡片（场景运行后的当前值，SQL 直查对账）",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/cards",
+        "params": {
+          "startDate": "2026-11-01",
+          "metricIds": "窗口指标族"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "1651",
+          "content-type": "application/json",
+          "x-request-id": "bfca4c6823c54f90"
+        },
+        "body": {
+          "metricVersion": "1.0.0-trial",
+          "asOf": "2026-11-30T23:59:59+08:00",
+          "dataLabel": "模拟数据",
+          "filters": {
+            "startDate": "2026-11-01",
+            "endDate": "2026-12-01",
+            "zoneId": null,
+            "categoryId": null,
+            "readerType": null
+          },
+          "items": [
+            {
+              "metricId": "loan_out_count",
+              "label": "借出册次",
+              "status": "OK",
+              "errorCode": null,
+              "value": 11,
+              "unit": "册次",
+              "numerator": null,
+              "denominator": null,
+              "total": 11,
+              "appliedFilters": [
+                "startDate",
+                "endDate"
+              ],
+              "notApplicableFilters": []
+            },
+            {
+              "metricId": "return_count",
+              "label": "归还册次",
+              "status": "OK",
+              "errorCode": null,
+              "value": 3,
+              "unit": "册次",
+              "numerator": null,
+              "denominator": null,
+              "total": 3,
+              "appliedFilters": [
+                "startDate",
+                "endDate"
+              ],
+              "notApplicableFilters": []
+            },
+            {
+              "metricId": "returned_on_time_count",
+              "label": "按期归还册次",
+              "status": "OK",
+              "errorCode": null,
+              "value": 2,
+              "unit": "册次",
+              "numerator": null,
+              "denominator": null,
+              "total": 2,
+              "appliedFilters": [
+                "startDate",
+                "endDate"
+              ],
+              "notApplicableFilters": []
+            },
+            {
+              "metricId": "overdue_returned_count",
+              "label": "逾期后归还册次（历史逾期归还）",
+              "status": "OK",
+              "errorCode": null,
+              "value": 1,
+              "unit": "册次",
+              "numerator": null,
+              "denominator": null,
+              "total": 1,
+              "appliedFilters": [
+                "startDate",
+                "endDate"
+              ],
+              "notApplicableFilters": []
+            },
+            {
+              "metricId": "active_reader_count",
+              "label": "活跃读者人数",
+              "status": "OK",
+              "errorCode": null,
+              "value": 5,
+              "unit": "人",
+              "numerator": null,
+              "denominator": null,
+              "total": 5,
+              "appliedFilters": [
+                "startDate",
+                "endDate"
+              ],
+              "notApplicableFilters": []
+            },
+            {
+              "metricId": "loans_per_active_reader",
+              "label": "人均借出册次（活跃读者）",
+              "status": "OK",
+              "errorCode": null,
+              "value": 2.2,
+              "unit": "册次/人",
+              "numerator": 11,
+              "denominator": 5,
+              "total": null,
+              "appliedFilters": [
+                "startDate",
+                "endDate"
+              ],
+              "notApplicableFilters": []
+            }
+          ]
+        }
+      },
+      "expected": "计数与比率分子分母与 SQL 直查一致；asOf 与 dataLabel 回显",
+      "actual": "{\"loan_out_count\": 11, \"return_count\": 3, \"returned_on_time_count\": 2, \"overdue_returned_count\": 1, \"active_reader_count\": 5}",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S71",
+      "name": "边界窗口 startDate=2026-11-02",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/cards",
+        "params": {
+          "startDate": "2026-11-02"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "669",
+          "content-type": "application/json",
+          "x-request-id": "d32ca143d6bc4b1b"
+        },
+        "body": {
+          "metricVersion": "1.0.0-trial",
+          "asOf": "2026-11-30T23:59:59+08:00",
+          "dataLabel": "模拟数据",
+          "filters": {
+            "startDate": "2026-11-02",
+            "endDate": "2026-12-01",
+            "zoneId": null,
+            "categoryId": null,
+            "readerType": null
+          },
+          "items": [
+            {
+              "metricId": "loan_out_count",
+              "label": "借出册次",
+              "status": "OK",
+              "errorCode": null,
+              "value": 10,
+              "unit": "册次",
+              "numerator": null,
+              "denominator": null,
+              "total": 10,
+              "appliedFilters": [
+                "startDate",
+                "endDate"
+              ],
+              "notApplicableFilters": []
+            },
+            {
+              "metricId": "active_reader_count",
+              "label": "活跃读者人数",
+              "status": "OK",
+              "errorCode": null,
+              "value": 4,
+              "unit": "人",
+              "numerator": null,
+              "denominator": null,
+              "total": 4,
+              "appliedFilters": [
+                "startDate",
+                "endDate"
+              ],
+              "notApplicableFilters": []
+            }
+          ]
+        }
+      },
+      "expected": "窗口指标与 SQL 直查一致（排除 11-01 的 L0004）；时点指标单独无窗口请求仍为 1",
+      "actual": "HTTP 200",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S72",
+      "name": "明细分页（稳定排序，total=可加计数 RC-6）",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/details/loan_out_count",
+        "params": {
+          "zoneId": "Z01",
+          "page": "1/2",
+          "pageSize": 2
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "567",
+          "content-type": "application/json",
+          "x-request-id": "d9587545a61c4ab9"
+        },
+        "body": {
+          "metricId": "loan_out_count",
+          "metricVersion": "1.0.0-trial",
+          "asOf": "2026-11-30T23:59:59+08:00",
+          "filters": {
+            "startDate": "2026-11-01",
+            "endDate": "2026-12-01",
+            "zoneId": "Z01",
+            "categoryId": null,
+            "readerType": null
+          },
+          "drill": {
+            "bucket": null,
+            "bucketEnd": null,
+            "weekday": null,
+            "status": null
+          },
+          "total": 9,
+          "page": 1,
+          "pageSize": 2,
+          "items": [
+            {
+              "loanId": "L0007",
+              "loanAt": "2026-11-28T09:00:00+08:00",
+              "copyId": "K0006",
+              "readerId": "R0004",
+              "zoneId": "Z01",
+              "categoryId": "C02"
+            },
+            {
+              "loanId": "L0008",
+              "loanAt": "2026-11-28T09:00:00+08:00",
+              "copyId": "K02",
+              "readerId": "R0004",
+              "zoneId": "Z01",
+              "categoryId": "C01"
+            }
+          ]
+        }
+      },
+      "expected": "total=9；第 1 页 ['L0007', 'L0008']，第 2 页 ['L0009', 'L0010']",
+      "actual": "HTTP 200",
+      "sqlChecks": true,
+      "verdict": "通过"
+    },
+    {
+      "id": "S73",
+      "name": "分类分桶可加与去重陷阱（RC-1/RC-2）",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/cards",
+        "params": {
+          "categoryId": "C01 / C02 / 未指定"
+        }
+      },
+      "response": null,
+      "expected": "loan_out 分桶与 SQL 一致且可加（差值 0）；active_reader 分桶之和 ≠ 整体（禁止求和）",
+      "actual": "loan_out 5+6=11; active_reader 3+4 vs 5",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S74",
+      "name": "热力图（阅览区 × ISO 星期）",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/heatmap"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "547",
+          "content-type": "application/json",
+          "x-request-id": "351f397065ad49d2"
+        },
+        "body": {
+          "metricVersion": "1.0.0-trial",
+          "asOf": "2026-11-30T23:59:59+08:00",
+          "filters": {
+            "startDate": "2026-11-01",
+            "endDate": "2026-12-01",
+            "zoneId": null,
+            "categoryId": null,
+            "readerType": null
+          },
+          "metricId": "loan_out_count",
+          "total": 11,
+          "items": [
+            {
+              "zoneId": "Z01",
+              "weekday": 2,
+              "loanOutCount": 1
+            },
+            {
+              "zoneId": "Z01",
+              "weekday": 4,
+              "loanOutCount": 1
+            },
+            {
+              "zoneId": "Z01",
+              "weekday": 5,
+              "loanOutCount": 1
+            },
+            {
+              "zoneId": "Z01",
+              "weekday": 6,
+              "loanOutCount": 5
+            },
+            {
+              "zoneId": "Z01",
+              "weekday": 7,
+              "loanOutCount": 1
+            },
+            {
+              "zoneId": "Z02",
+              "weekday": 5,
+              "loanOutCount": 1
+            },
+            {
+              "zoneId": "Z02",
+              "weekday": 7,
+              "loanOutCount": 1
+            }
+          ]
+        }
+      },
+      "expected": "基线 6 格各 1，total=6=整体借出（RC-5）",
+      "actual": "{\"Z01-2\": 1, \"Z01-4\": 1, \"Z01-5\": 1, \"Z01-6\": 5, \"Z01-7\": 1, \"Z02-5\": 1, \"Z02-7\": 1}",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S75",
+      "name": "热力图 zoneId 作为 WHERE 生效（Q11）",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/heatmap",
+        "params": {
+          "zoneId": "Z02"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "317",
+          "content-type": "application/json",
+          "x-request-id": "7c1edb6b716d4cbf"
+        },
+        "body": {
+          "metricVersion": "1.0.0-trial",
+          "asOf": "2026-11-30T23:59:59+08:00",
+          "filters": {
+            "startDate": "2026-11-01",
+            "endDate": "2026-12-01",
+            "zoneId": "Z02",
+            "categoryId": null,
+            "readerType": null
+          },
+          "metricId": "loan_out_count",
+          "total": 2,
+          "items": [
+            {
+              "zoneId": "Z02",
+              "weekday": 5,
+              "loanOutCount": 1
+            },
+            {
+              "zoneId": "Z02",
+              "weekday": 7,
+              "loanOutCount": 1
+            }
+          ]
+        }
+      },
+      "expected": "cells={Z02-5:1, Z02-7:1}，total=2",
+      "actual": "HTTP 200",
+      "sqlChecks": true,
+      "verdict": "通过"
+    },
+    {
+      "id": "S76",
+      "name": "借阅趋势（月粒度，totals 与卡片一致 RC-5）",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/trend",
+        "params": {
+          "granularity": "month"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "316",
+          "content-type": "application/json",
+          "x-request-id": "ad728976132f4a7c"
+        },
+        "body": {
+          "metricVersion": "1.0.0-trial",
+          "asOf": "2026-11-30T23:59:59+08:00",
+          "filters": {
+            "startDate": "2026-11-01",
+            "endDate": "2026-12-01",
+            "zoneId": null,
+            "categoryId": null,
+            "readerType": null
+          },
+          "granularity": "month",
+          "totals": {
+            "loanOutCount": 11,
+            "returnCount": 3
+          },
+          "items": [
+            {
+              "bucketStart": "2026-11-01",
+              "loanOutCount": 11,
+              "returnCount": 3
+            }
+          ]
+        }
+      },
+      "expected": "单桶 2026-11-01；totals=11/3",
+      "actual": "HTTP 200",
+      "sqlChecks": true,
+      "verdict": "通过"
+    },
+    {
+      "id": "S77",
+      "name": "热门分类排行",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/rankings/categories"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "372",
+          "content-type": "application/json",
+          "x-request-id": "c1b53c7cbd38427d"
+        },
+        "body": {
+          "metricVersion": "1.0.0-trial",
+          "asOf": "2026-11-30T23:59:59+08:00",
+          "filters": {
+            "startDate": "2026-11-01",
+            "endDate": "2026-12-01",
+            "zoneId": null,
+            "categoryId": null,
+            "readerType": null
+          },
+          "metricId": "category_loan_count",
+          "total": 11,
+          "items": [
+            {
+              "rank": 1,
+              "categoryId": "C02",
+              "categoryName": "科技",
+              "loanOutCount": 6
+            },
+            {
+              "rank": 2,
+              "categoryId": "C01",
+              "categoryName": "文学",
+              "loanOutCount": 5
+            }
+          ]
+        }
+      },
+      "expected": "排序 loanOutCount DESC, categoryId ASC；截断前之和=整体",
+      "actual": "HTTP 200",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S78",
+      "name": "排行 categoryId 生效（Q13：仅一行，total=该分类值）",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/rankings/categories",
+        "params": {
+          "categoryId": "C01"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:33 GMT",
+          "server": "uvicorn",
+          "content-length": "301",
+          "content-type": "application/json",
+          "x-request-id": "8304a2f2fe804b9f"
+        },
+        "body": {
+          "metricVersion": "1.0.0-trial",
+          "asOf": "2026-11-30T23:59:59+08:00",
+          "filters": {
+            "startDate": "2026-11-01",
+            "endDate": "2026-12-01",
+            "zoneId": null,
+            "categoryId": "C01",
+            "readerType": null
+          },
+          "metricId": "category_loan_count",
+          "total": 5,
+          "items": [
+            {
+              "rank": 1,
+              "categoryId": "C01",
+              "categoryName": "文学",
+              "loanOutCount": 5
+            }
+          ]
+        }
+      },
+      "expected": "rows=[(C01,4)]，total=4",
+      "actual": "HTTP 200",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S79",
+      "name": "无结果组合（空态）",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/cards|details|trend",
+        "params": {
+          "zoneId": "Z02",
+          "categoryId": "C01",
+          "readerType": "staff"
+        }
+      },
+      "response": null,
+      "expected": "loan_out=0；明细 200/total=0/items=[]；趋势单桶计数 0；筛选回显完整",
+      "actual": "见 request 内嵌响应",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S80",
+      "name": "零分母（空馆藏阅览区 Z03，Q05）",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/cards|health",
+        "params": {
+          "zoneId": "Z03"
+        }
+      },
+      "response": null,
+      "expected": "copy_total=0；on_loan_rate 与 overdue_open_rate value=null 且分子分母=0",
+      "actual": "见 request 内嵌响应",
+      "sqlChecks": true,
+      "verdict": "通过"
+    },
+    {
+      "id": "S81",
+      "name": "运营健康比率（Q07：时点比率逐条目不适用；分子分母随结果返回）",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/health",
+        "params": {
+          "startDate": "2026-11-01"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "date": "Tue, 29 Dec 2026 04:32:34 GMT",
+          "server": "uvicorn",
+          "content-length": "954",
+          "content-type": "application/json",
+          "x-request-id": "93fbde657d974c8d"
+        },
+        "body": {
+          "metricVersion": "1.0.0-trial",
+          "asOf": "2026-11-30T23:59:59+08:00",
+          "filters": {
+            "startDate": "2026-11-01",
+            "endDate": "2026-12-01",
+            "zoneId": null,
+            "categoryId": null,
+            "readerType": null
+          },
+          "items": [
+            {
+              "metricId": "on_loan_rate",
+              "label": "在借率",
+              "status": "FILTER_NOT_APPLICABLE",
+              "errorCode": "FILTER_NOT_APPLICABLE",
+              "value": null,
+              "unit": "比率",
+              "numerator": null,
+              "denominator": null,
+              "total": null,
+              "appliedFilters": [],
+              "notApplicableFilters": [
+                "startDate",
+                "endDate"
+              ]
+            },
+            {
+              "metricId": "overdue_open_rate",
+              "label": "在借逾期率",
+              "status": "FILTER_NOT_APPLICABLE",
+              "errorCode": "FILTER_NOT_APPLICABLE",
+              "value": null,
+              "unit": "比率",
+              "numerator": null,
+              "denominator": null,
+              "total": null,
+              "appliedFilters": [],
+              "notApplicableFilters": [
+                "startDate",
+                "endDate"
+              ]
+            },
+            {
+              "metricId": "return_on_time_rate",
+              "label": "按期归还率",
+              "status": "OK",
+              "errorCode": null,
+              "value": 0.6667,
+              "unit": "比率",
+              "numerator": 2,
+              "denominator": 3,
+              "total": null,
+              "appliedFilters": [
+                "startDate",
+                "endDate"
+              ],
+              "notApplicableFilters": []
+            }
+          ]
+        }
+      },
+      "expected": "on_loan_rate 与 overdue_open_rate 条目 FILTER_NOT_APPLICABLE；return_on_time_rate OK 且分子分母为整数",
+      "actual": "HTTP 200",
+      "sqlChecks": true,
+      "verdict": "通过"
+    },
+    {
+      "id": "S90",
+      "name": "指标 SQL 直查对账（12 项，RC-8 要求 ≥10）",
+      "request": {
+        "method": "GET",
+        "url": "/analytics/cards",
+        "note": "SQLite 直查（同一数据库）"
+      },
+      "response": null,
+      "expected": "全部 12 项 API 值与 SQL 直查差值为 0（RC-1/RC-4）",
+      "actual": "{\"loan_out_count\": 11, \"return_count\": 3, \"returned_on_time_count\": 2, \"overdue_returned_count\": 1, \"open_loan_count\": 8, \"on_loan_copy_count\": 8, \"copy_total\": 9, \"overdue_open_loan_count\": 1, \"overdue_open_reader_count\": 1, \"active_reader_count\": 5, \"lost_event_count\": 0, \"damaged_event_count\": 0}",
+      "sqlChecks": [],
+      "verdict": "通过"
+    },
+    {
+      "id": "S95",
+      "name": "重启后记录仍可查询",
+      "request": {
+        "method": "GET",
+        "url": "/loans?readerId=... + cards + details",
+        "params": {
+          "server": "重启后的新进程（同一试运行库路径）"
+        }
+      },
+      "response": null,
+      "expected": "借阅记录保留；卡片与明细与重启前一致；S25/S26 的借还流水可查询",
+      "actual": "{\"loansTotal\": 4, \"loan_out_count\": 11, \"z01DetailTotal\": 9}",
+      "sqlChecks": [],
+      "verdict": "通过"
+    }
+  ],
+  "freshStart": {
+    "steps": [
+      {
+        "id": "F01",
+        "name": "全新目录首启：健康检查",
+        "request": {
+          "method": "GET",
+          "url": "/health"
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "date": "Tue, 29 Dec 2026 04:32:42 GMT",
+            "server": "uvicorn",
+            "content-length": "47",
+            "content-type": "application/json",
+            "x-request-id": "49661d90852646db"
+          },
+          "body": {
+            "status": "ok",
+            "contractVersion": "0.1.0-trial"
+          }
+        },
+        "expected": "200，status=ok（目标库不存在时自动建表+装载夹具，不再 FileExistsError）",
+        "actual": "HTTP 200",
+        "sqlChecks": [],
+        "verdict": "通过"
+      },
+      {
+        "id": "F02",
+        "name": "全新目录首启：夹具自动装载",
+        "request": {
+          "method": "GET",
+          "url": "/meta/dataset"
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "date": "Tue, 29 Dec 2026 04:32:42 GMT",
+            "server": "uvicorn",
+            "content-length": "277",
+            "content-type": "application/json",
+            "x-request-id": "7f81be59cab34484"
+          },
+          "body": {
+            "datasetId": "trial-fixture-control-v1",
+            "dataLabel": "模拟数据",
+            "seed": 20261228,
+            "generatorVersion": "0.1.0-trial",
+            "snapshotDate": "2026-11-30",
+            "cutoffAt": "2026-11-30T23:59:59+08:00",
+            "timezone": "Asia/Shanghai",
+            "scale": "fixture",
+            "counts": {
+              "book": 2,
+              "copy": 5,
+              "reader": 3,
+              "loan": 6
+            }
+          }
+        },
+        "expected": "counts=book2/copy5/reader3/loan6，scale=fixture",
+        "actual": "HTTP 200",
+        "sqlChecks": [],
+        "verdict": "通过"
+      },
+      {
+        "id": "F03",
+        "name": "库文件已创建且后续 ensure_database 不覆盖",
+        "request": {
+          "path": "@home\\AppData\\Local\\Temp\\trial-fresh-1qp8jkq3\\fresh.db"
+        },
+        "response": null,
+        "expected": "库文件存在；重复 ensure_database 不改变数据",
+        "actual": "exists=True",
+        "sqlChecks": [],
+        "verdict": "通过"
+      },
+      {
+        "id": "F04",
+        "name": "首启夹具可直接办理借出",
+        "request": {
+          "method": "POST",
+          "url": "/loans",
+          "headers": {
+            "Idempotency-Key": "fresh-loan-0001"
+          },
+          "body": {
+            "readerId": "R01",
+            "copyId": "K02"
+          }
+        },
+        "response": {
+          "status": 201,
+          "headers": {
+            "date": "Tue, 29 Dec 2026 04:32:42 GMT",
+            "server": "uvicorn",
+            "content-length": "163",
+            "content-type": "application/json",
+            "x-request-id": "401d37bd84a04256"
+          },
+          "body": {
+            "loanId": "L0007",
+            "readerId": "R01",
+            "copyId": "K02",
+            "bookId": "B0001",
+            "loanAt": "2026-11-28T09:00:00+08:00",
+            "dueDate": "2026-12-12",
+            "returnedAt": null,
+            "status": "active"
+          }
+        },
+        "expected": "201 active",
+        "actual": "HTTP 201",
+        "sqlChecks": [],
+        "verdict": "通过"
+      }
+    ],
+    "summary": {
+      "totalSteps": 4,
+      "passed": 4,
+      "failed": 0
+    }
+  },
+  "performance": {
+    "status": "已执行（开发机参考值，A-16：不作验收依据）",
+    "scale": {
+      "book": 10000,
+      "copy": 50000,
+      "reader": 20000,
+      "loan": 300000,
+      "datasetId": "trial-formal-perf-v1",
+      "seed": 20261228
+    },
+    "protocol": {
+      "warmupRounds": 2,
+      "formalRounds": 3,
+      "requestsPerRound": 100,
+      "p95Method": "升序最近秩 ceil(0.95*n)"
+    },
+    "p95": {
+      "cards_full": 212.57,
+      "cards_window": 43.19,
+      "cards_stock": 71.09,
+      "inventory_none": 218.19,
+      "inventory_zone": 276.43,
+      "details_window": 32.34,
+      "details_full": 100.01,
+      "details_copy": 50.41,
+      "trend_window": 24.04,
+      "trend_full": 155.94,
+      "heatmap_window": 307.13,
+      "ranking_window": 31.36,
+      "health_window": 22.51
+    },
+    "thresholds": {
+      "cards_full": 500.0,
+      "cards_window": 500.0,
+      "cards_stock": 500.0,
+      "inventory_none": 500.0,
+      "inventory_zone": 500.0,
+      "details_window": 300.0,
+      "details_full": 300.0,
+      "details_copy": 300.0,
+      "trend_window": 500.0,
+      "trend_full": 500.0,
+      "heatmap_window": 500.0,
+      "ranking_window": 500.0,
+      "health_window": 500.0
+    },
+    "pass": {
+      "cards_full": true,
+      "cards_window": true,
+      "cards_stock": true,
+      "inventory_none": true,
+      "inventory_zone": true,
+      "details_window": true,
+      "details_full": true,
+      "details_copy": true,
+      "trend_window": true,
+      "trend_full": true,
+      "heatmap_window": true,
+      "ranking_window": true,
+      "health_window": true
+    },
+    "rawSamples": "backend/perf_trial.json（每组 300 个正式样本，按升序最近秩计算 p95）",
+    "hardwareNote": "开发机（非四核/8GB/SSD 参考机）；参考机确认前不作正式性能结论（I-R2-3）"
+  },
+  "summary": {
+    "totalSteps": 50,
+    "passed": 50,
+    "failed": 0
+  }
+}

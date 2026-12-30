@@ -31,7 +31,8 @@ function PreviewRecords() {
   const parent = run && previousRun(run);
   const pinned = ['nodeId', 'expectedCommit', 'expectedRevision'].some(key => params.has(key));
   const visual = params.get('visual') === '1';
-  const showcase=params.get('showcase')==='1';
+  const portable=typeof document!=='undefined'&&!!document.querySelector('meta[name="workflow-portable-showcase"]');
+  const showcase=portable||params.get('showcase')==='1';
   const files = !visual && (pinned || params.get('files') === '1');
   if (source === 'checking') return <Notice tone="loading">正在读取运行记录…</Notice>;
   if (source !== 'live') return <Notice tone="warning">
@@ -71,7 +72,7 @@ function PreviewRecords() {
         <span className="app-preview-version-detail" title={run.id}>独立运行记录 <code>{run.id}</code></span>
         {parent && <Link className="max-w-full" title={parent.version + ' · ' + (parent.title || parent.id)} to={'/runs/' + encodeURIComponent(parent.id)}><GitBranch aria-hidden="true" className="size-3.5" /><span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">承接 {parent.version} · {parent.title || parent.id}</span></Link>}
       </div>}
-      {['run-my70krft-bf30d492','run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420'].includes(run.id)&&<div className="flex gap-2 items-center px-2 py-2"><span className="text-xs text-muted">查看版本</span><Button size="sm" variant={!showcase?'secondary':'ghost'} onClick={()=>{const next=new URLSearchParams(params);next.delete('showcase');setParams(next);}}>原交付</Button><Button size="sm" variant={showcase?'secondary':'ghost'} onClick={()=>{const next=new URLSearchParams(params);next.set('showcase','1');setParams(next);}}>展示优化版</Button></div>}
+      {['run-my70krft-bf30d492','run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420'].includes(run.id)&&<div className="flex gap-2 items-center px-2 py-2"><span className="text-xs text-muted">查看版本</span><Button disabled={portable} title={portable?'原交付仅可在展示入口下载':''} size="sm" variant={!showcase?'secondary':'ghost'} onClick={()=>{const next=new URLSearchParams(params);next.delete('showcase');setParams(next);}}>原交付</Button><Button size="sm" variant={showcase?'secondary':'ghost'} onClick={()=>{const next=new URLSearchParams(params);next.set('showcase','1');setParams(next);}}>展示优化版</Button></div>}
       <nav className="app-preview-modes" aria-label="预览内容">
         <Link aria-current={!files && !visual ? 'page' : undefined} to={'/preview?' + new URLSearchParams({ runId: run.id,...(showcase?{showcase:'1'}:{}) })}>
           <AppWindow aria-hidden="true" className="size-4" />启动与实时预览

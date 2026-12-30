@@ -1,0 +1,549 @@
+[
+  {
+    "id": "archive:run-my70krft-bf30d492:1",
+    "journalOrder": 0,
+    "at": "2026-12-28T08:27:21.449Z",
+    "type": "stage",
+    "message": "创建运行：Smart Library OS — 离线智慧图书馆可视化分析平台立项 · 试运行"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:2",
+    "journalOrder": 1,
+    "at": "2026-12-28T08:27:21.463Z",
+    "type": "stage",
+    "message": "编排器开始拆解任务图（codex）"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:11",
+    "journalOrder": 9,
+    "at": "2026-12-28T08:30:32.693Z",
+    "type": "stage",
+    "message": "初稿通过结构校验，开始交叉核对需求和任务覆盖。"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:20",
+    "journalOrder": 17,
+    "at": "2026-12-28T08:34:24.978Z",
+    "type": "stage",
+    "message": "任务草案与核对结果已就绪，等待人工确认。"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:22",
+    "journalOrder": 19,
+    "at": "2026-12-28T09:13:04.444Z",
+    "type": "stage",
+    "message": "DAG 已冻结，进入执行阶段"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:1715",
+    "journalOrder": 1705,
+    "at": "2026-12-28T14:50:14.213Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:1717",
+    "journalOrder": 1707,
+    "at": "2026-12-28T14:50:23.789Z",
+    "type": "stage",
+    "message": "运行已恢复"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:1723",
+    "journalOrder": 1713,
+    "at": "2026-12-28T15:10:56.611Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:1725",
+    "journalOrder": 1715,
+    "at": "2026-12-28T15:11:07.439Z",
+    "type": "stage",
+    "message": "运行已恢复"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:1734",
+    "journalOrder": 1724,
+    "at": "2026-12-28T15:21:36.235Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:1736",
+    "journalOrder": 1726,
+    "at": "2026-12-28T15:21:39.954Z",
+    "type": "stage",
+    "message": "运行已恢复"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:1757",
+    "journalOrder": 1745,
+    "at": "2026-12-28T15:22:47.148Z",
+    "type": "system",
+    "message": "对集成原型采集视觉、交互与性能证据 已记录待发布提交 c07a5477",
+    "nodeId": "trial-visual-performance",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:1758",
+    "journalOrder": 1746,
+    "at": "2026-12-28T15:22:47.214Z",
+    "type": "system",
+    "message": "对集成原型采集视觉、交互与性能证据 已保存交付检查点 c07a5477",
+    "nodeId": "trial-visual-performance",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:1841",
+    "journalOrder": 1828,
+    "at": "2026-12-29T01:13:01.137Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:1843",
+    "journalOrder": 1830,
+    "at": "2026-12-29T01:13:08.242Z",
+    "type": "stage",
+    "message": "运行已恢复"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:1942",
+    "journalOrder": 1927,
+    "at": "2026-12-29T01:31:34.918Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:1944",
+    "journalOrder": 1929,
+    "at": "2026-12-29T01:31:41.703Z",
+    "type": "stage",
+    "message": "运行已恢复"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:2390",
+    "journalOrder": 2370,
+    "at": "2026-12-29T02:07:24.063Z",
+    "type": "system",
+    "message": "实现馆员界面与驾驶舱交互原型 已记录待发布提交 42c06824",
+    "nodeId": "trial-frontend",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:2391",
+    "journalOrder": 2371,
+    "at": "2026-12-29T02:07:24.141Z",
+    "type": "system",
+    "message": "实现馆员界面与驾驶舱交互原型 已保存交付检查点 42c06824",
+    "nodeId": "trial-frontend",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:2764",
+    "journalOrder": 2743,
+    "at": "2026-12-29T04:30:05.762Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:2766",
+    "journalOrder": 2745,
+    "at": "2026-12-29T04:30:21.899Z",
+    "type": "stage",
+    "message": "运行已恢复"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:2748",
+    "journalOrder": 2747,
+    "supervisorReceipt": {
+      "kind": "rescue",
+      "actor": "pm",
+      "graphVersion": 3,
+      "nodeIds": [
+        "trial-backend"
+      ],
+      "reason": "产物超出文件范围，保留证据并按原分工修正一次"
+    },
+    "at": "2026-12-29T04:30:22.537Z",
+    "type": "stage",
+    "message": "监督命令：rescue（图 v3）。产物超出文件范围，保留证据并按原分工修正一次",
+    "nodeId": "trial-backend",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:2821",
+    "journalOrder": 2798,
+    "at": "2026-12-29T04:36:23.838Z",
+    "type": "system",
+    "message": "实现册件级借还、馆员管理与统计试运行 API 已记录待发布提交 e06edcc9",
+    "nodeId": "trial-backend",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:2822",
+    "journalOrder": 2799,
+    "at": "2026-12-29T04:36:23.922Z",
+    "type": "system",
+    "message": "实现册件级借还、馆员管理与统计试运行 API 已保存交付检查点 e06edcc9",
+    "nodeId": "trial-backend",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:2843",
+    "journalOrder": 2820,
+    "at": "2026-12-29T04:40:03.762Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:2845",
+    "journalOrder": 2822,
+    "at": "2026-12-29T04:40:05.788Z",
+    "type": "stage",
+    "message": "运行已恢复"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:2857",
+    "journalOrder": 2834,
+    "at": "2026-12-29T04:40:53.503Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:2859",
+    "journalOrder": 2836,
+    "at": "2026-12-29T04:40:58.704Z",
+    "type": "stage",
+    "message": "运行已恢复"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:3062",
+    "journalOrder": 3037,
+    "at": "2026-12-29T05:01:33.367Z",
+    "type": "system",
+    "message": "验证固定种子、时间边界和库存状态候选规则 已记录待发布提交 76b15243",
+    "nodeId": "trial-data-experiments",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:3063",
+    "journalOrder": 3038,
+    "at": "2026-12-29T05:01:33.438Z",
+    "type": "system",
+    "message": "验证固定种子、时间边界和库存状态候选规则 已保存交付检查点 76b15243",
+    "nodeId": "trial-data-experiments",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:3279",
+    "journalOrder": 3252,
+    "at": "2026-12-29T06:32:50.997Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:3281",
+    "journalOrder": 3254,
+    "at": "2026-12-29T06:32:57.021Z",
+    "type": "stage",
+    "message": "运行已恢复"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:3291",
+    "journalOrder": 3264,
+    "at": "2026-12-29T06:34:19.678Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:3293",
+    "journalOrder": 3266,
+    "at": "2026-12-29T06:34:25.942Z",
+    "type": "stage",
+    "message": "运行已恢复"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:3636",
+    "journalOrder": 3608,
+    "at": "2026-12-29T07:19:49.006Z",
+    "type": "system",
+    "message": "集成单进程本地应用并复算真实接口 已记录待发布提交 034dc6a6",
+    "nodeId": "trial-integrate",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:3637",
+    "journalOrder": 3609,
+    "at": "2026-12-29T07:19:49.085Z",
+    "type": "system",
+    "message": "集成单进程本地应用并复算真实接口 已保存交付检查点 034dc6a6",
+    "nodeId": "trial-integrate",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:3913",
+    "journalOrder": 3883,
+    "at": "2026-12-29T07:25:33.390Z",
+    "type": "system",
+    "message": "对集成原型采集视觉、交互与性能证据 已记录待发布提交 60f8b999",
+    "nodeId": "trial-visual-performance",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:3914",
+    "journalOrder": 3884,
+    "at": "2026-12-29T07:25:33.498Z",
+    "type": "system",
+    "message": "对集成原型采集视觉、交互与性能证据 已保存交付检查点 60f8b999",
+    "nodeId": "trial-visual-performance",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4115",
+    "journalOrder": 4084,
+    "at": "2026-12-29T07:31:46.251Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4117",
+    "journalOrder": 4086,
+    "at": "2026-12-29T07:31:50.968Z",
+    "type": "stage",
+    "message": "运行已恢复"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4121",
+    "journalOrder": 4090,
+    "at": "2026-12-29T07:33:06.602Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4123",
+    "journalOrder": 4092,
+    "at": "2026-12-29T07:33:12.220Z",
+    "type": "stage",
+    "message": "运行已恢复"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4132",
+    "journalOrder": 4101,
+    "at": "2026-12-29T07:34:05.282Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4134",
+    "journalOrder": 4103,
+    "at": "2026-12-29T07:34:10.872Z",
+    "type": "stage",
+    "message": "运行已恢复"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4170",
+    "journalOrder": 4137,
+    "at": "2026-12-29T07:34:46.481Z",
+    "type": "system",
+    "message": "验证 Windows 本地启动、离线依赖与备份回退 已记录待发布提交 3082f12e",
+    "nodeId": "trial-offline",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4171",
+    "journalOrder": 4138,
+    "at": "2026-12-29T07:34:46.576Z",
+    "type": "system",
+    "message": "验证 Windows 本地启动、离线依赖与备份回退 已保存交付检查点 3082f12e",
+    "nodeId": "trial-offline",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4200",
+    "journalOrder": 4165,
+    "at": "2026-12-29T07:38:23.245Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4202",
+    "journalOrder": 4167,
+    "at": "2026-12-29T07:38:28.816Z",
+    "type": "stage",
+    "message": "运行已恢复"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4341",
+    "journalOrder": 4304,
+    "at": "2026-12-29T07:40:16.436Z",
+    "type": "review",
+    "message": "审查驳回：独立复验原型主路径、失败场景与证据范围",
+    "nodeId": "trial-review",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4449",
+    "journalOrder": 4411,
+    "at": "2026-12-29T07:42:09.254Z",
+    "type": "system",
+    "message": "建立试运行范围、接口草案与争议台账 已记录待发布提交 defb7d18",
+    "nodeId": "trial-contract",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4450",
+    "journalOrder": 4412,
+    "at": "2026-12-29T07:42:09.338Z",
+    "type": "system",
+    "message": "建立试运行范围、接口草案与争议台账 已保存交付检查点 defb7d18",
+    "nodeId": "trial-contract",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4472",
+    "journalOrder": 4432,
+    "at": "2026-12-29T08:47:48.131Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4474",
+    "journalOrder": 4434,
+    "at": "2026-12-29T08:48:42.893Z",
+    "type": "stage",
+    "message": "运行已恢复"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4437",
+    "journalOrder": 4436,
+    "at": "2026-12-29T08:48:45.799Z",
+    "type": "review",
+    "message": "Dot 子代理 / 独立复验 外部复验未通过：独立复验原型主路径、失败场景与证据范围",
+    "nodeId": "trial-review",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4477",
+    "journalOrder": 4437,
+    "at": "2026-12-29T08:48:45.822Z",
+    "type": "system",
+    "message": "已从集群监控收起所选失败调用，原始审计及用量保留"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4478",
+    "journalOrder": 4438,
+    "at": "2026-12-29T08:49:03.557Z",
+    "type": "system",
+    "message": "外部执行者按原指派接续返工：建立试运行范围、接口草案与争议台账、实现册件级借还、馆员管理与统计试运行 API、实现馆员界面与驾驶舱交互原型"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4481",
+    "journalOrder": 4441,
+    "at": "2026-12-29T08:49:07.336Z",
+    "type": "system",
+    "message": "建立试运行范围、接口草案与争议台账 已记录待发布提交 f5ee13d3",
+    "nodeId": "trial-contract",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4482",
+    "journalOrder": 4442,
+    "at": "2026-12-29T08:49:07.408Z",
+    "type": "system",
+    "message": "建立试运行范围、接口草案与争议台账 已保存交付检查点 f5ee13d3",
+    "nodeId": "trial-contract",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4488",
+    "journalOrder": 4448,
+    "at": "2026-12-29T08:49:10.902Z",
+    "type": "system",
+    "message": "实现册件级借还、馆员管理与统计试运行 API 已记录待发布提交 b83f7af9",
+    "nodeId": "trial-backend",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4489",
+    "journalOrder": 4449,
+    "at": "2026-12-29T08:49:10.977Z",
+    "type": "system",
+    "message": "实现册件级借还、馆员管理与统计试运行 API 已保存交付检查点 b83f7af9",
+    "nodeId": "trial-backend",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4495",
+    "journalOrder": 4455,
+    "at": "2026-12-29T08:49:14.544Z",
+    "type": "system",
+    "message": "实现馆员界面与驾驶舱交互原型 已记录待发布提交 7fb5c7e5",
+    "nodeId": "trial-frontend",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4496",
+    "journalOrder": 4456,
+    "at": "2026-12-29T08:49:14.615Z",
+    "type": "system",
+    "message": "实现馆员界面与驾驶舱交互原型 已保存交付检查点 7fb5c7e5",
+    "nodeId": "trial-frontend",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4462",
+    "journalOrder": 4461,
+    "at": "2026-12-29T08:50:30.489Z",
+    "type": "review",
+    "message": "Dot 子代理 / 独立复验 外部复验通过：独立复验原型主路径、失败场景与证据范围",
+    "nodeId": "trial-review",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4502",
+    "journalOrder": 4462,
+    "at": "2026-12-29T08:50:30.491Z",
+    "type": "approval",
+    "message": "等待人工审批：人工核准可运行原型及试运行证据",
+    "nodeId": "trial-approve",
+    "agent": "本次试运行人工审批人"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4504",
+    "journalOrder": 4464,
+    "at": "2026-12-29T08:50:54.391Z",
+    "type": "approval",
+    "message": "审批批准：Dot（代递 [owner-redacted] 已确认的本机试运行决定）（用户 [owner-redacted] 于 2026-12-29 16:27:38（UTC+8）在对话中明确核准：实际本机试运行与实测证据匹配后，继续合并、落盘和预览。代理仅转达该决定，不是生产验收、客户签核或参考机性能认证。）",
+    "nodeId": "trial-approve",
+    "agent": "本次试运行人工审批人"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4510",
+    "journalOrder": 4470,
+    "at": "2026-12-29T08:50:59.310Z",
+    "type": "stage",
+    "message": "交付版本 v1 就绪，等待用户最终确认。"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4513",
+    "journalOrder": 4473,
+    "at": "2026-12-29T08:54:47.677Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  },
+  {
+    "id": "archive:run-my70krft-bf30d492:4476",
+    "journalOrder": 4475,
+    "supervisorReceipt": {
+      "kind": "confirm",
+      "actor": "user",
+      "graphVersion": 7,
+      "nodeIds": []
+    },
+    "at": "2026-12-29T12:04:32.144Z",
+    "type": "stage",
+    "message": "监督命令：confirm（图 v7）。"
+  }
+]

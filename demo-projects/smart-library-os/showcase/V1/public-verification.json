@@ -1,0 +1,299 @@
+{
+  "scope": "showcase-only",
+  "base": "http://127.0.0.1:61661",
+  "sourceCommit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+  "pages": [
+    {
+      "key": "dashboard",
+      "title": "运营驾驶舱",
+      "hero": "展示优化版 · 模拟数据",
+      "scroll": 1905,
+      "client": 1905,
+      "rows": 0,
+      "kpis": 12,
+      "charts": 5,
+      "text": "SMART LIBRARY / V1\n\n运营驾驶舱\n\n智慧图书馆本地工作台 · 基础管理与数据分析\n\n展示优化版 · 模拟数据\n查看原试运行边界与指标假设\n组合筛选\n模拟数据（非真实个人/业务数据）\n数据截至 2026-11-30T23:59:59+08:00\nmetricVersion: 1.0.0-trial\n开始日期\n结束日期（不含）\n阅览区\n全部阅览区\n图书分类\n全部一级分类\n读者类型\n全部读者类型\n应用筛选\n恢复默认\n快速筛选：\n无结果组合（Z02 + 文学 + staff）\n零分母阅览区：五层研讨区（待启用，无馆藏）（Z05 无馆藏）\n阅览区 Z01 对照\n区间 [2026-11-01, 2026-12-01）\n阅览区：全部\n分类：全部\n读者类型：全部\n核心指标卡片\n\n按业务时点与统计窗口计算，点击指标查看明细；不适用项单列。\n\ncopy_total\n馆藏册总数\n50000 册\n时点口径（asOf） · 下钻 →\non_loan_copy_count\n在借册数\n3726 册\n时点口径（asOf） · 下钻 →\nopen_loan_count\n未结借阅数\n3726 笔\n时点口",
+      "active": "运营驾驶舱",
+      "responses": [
+        {
+          "path": "/api/v1/analytics/trend",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/analytics/cards",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/analytics/cards",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/analytics/rankings/categories",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/analytics/health",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/meta/dimensions",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/health",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/analytics/cards",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/meta/dataset",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/analytics/health",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/analytics/heatmap",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/inventory/summary",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/inventory/summary",
+          "status": 200
+        }
+      ]
+    },
+    {
+      "key": "circulation",
+      "title": "借阅归还",
+      "hero": "展示优化版 · 模拟数据",
+      "scroll": 1905,
+      "client": 1905,
+      "rows": 408,
+      "kpis": 0,
+      "charts": 0,
+      "text": "SMART LIBRARY / V1\n\n借阅归还\n\n智慧图书馆本地工作台 · 基础管理与数据分析\n\n展示优化版 · 模拟数据\n查看原试运行边界与指标假设\n借阅归还办理（馆员工作台）\n\n仅馆员单操作员办理；写接口携带幂等键与显式 businessAt。借还成功后立即重新查询在借、可借册与借阅明细。\n\n刷新借还数据\n办理借出\n选择读者\nR03\n选择馆藏册\nK000001 · 条码 3100000000001 · 在馆可借 · Z02\n业务时间（北京时间）\n截止时刻边界\n越界时间（测 422）\n在借册冲突示例\n业务请求编号（幂等键）\n新键\n确认借出\n同幂等键重放\n同键异请求（409）\n异常与并发对照实验\n\n使用两个不同幂等键同时借同一册，预期一个 201、一个 409（COPY_NOT_AVAILABLE）。\n\n并发抢借同一册测试\n归还办理与重复归还冲突\n归还业务时间 businessAt\n快照日 18:00\n越界归还时间（测 422）\n借阅单\n\t\n读者\n\t\n册件\n\t\n到期日\n\t\n操作\nL300000\n\t\nR16626\n\t\nK024230\n\t\n2026-12-14\n\t\n归还\n\n\nL29999",
+      "active": "借阅归还",
+      "responses": [
+        {
+          "path": "/api/v1/readers",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/meta/dimensions",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/health",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/copies",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/loans",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/meta/dataset",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/loans",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/loans",
+          "status": 200
+        }
+      ]
+    },
+    {
+      "key": "books",
+      "title": "图书书目",
+      "hero": "展示优化版 · 模拟数据",
+      "scroll": 1920,
+      "client": 1920,
+      "rows": 10,
+      "kpis": 0,
+      "charts": 0,
+      "text": "SMART LIBRARY / V1\n\n图书书目\n\n智慧图书馆本地工作台 · 基础管理与数据分析\n\n展示优化版 · 模拟数据\n查看原试运行边界与指标假设\n图书书目与入藏编目\n\n书目与实体馆藏册分表管理；馆员可新增书目、检索书目并跳转到馆藏册登记。\n\n刷新书目\n新增书目\nISBN（唯一）\n填入已有 ISBN（测 409）\n书名\n作者\n一级分类\nC01 · 文学\n出版年份（1900..2026）\n提交编目\n馆藏书目列表\n全部分类\n查询\n书目 ID\n\t\nISBN\n\t\n书名\n\t\n作者\n\t\n分类\n\t\n年份\n\t\n册件\nB000001\n\t\n9787000000001\n\t\n模拟哲学宗教·明月哲学导论（00001）\n\t\n模拟作者0404\n\t\nC05\n\t\n2009\n\t\n查看馆藏册\n\n\nB000002\n\t\n9787000000002\n\t\n模拟文学·远山诗稿（00002）\n\t\n模拟作者0446\n\t\nC01\n\t\n2025\n\t\n查看馆藏册\n\n\nB000003\n\t\n9787000000003\n\t\n模拟文学·若木散文选（00003）\n\t\n模拟作者0119\n\t\nC01\n\t\n1999\n\t\n查看馆藏册\n\n\nB000004\n",
+      "active": "图书书目",
+      "responses": [
+        {
+          "path": "/api/v1/health",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/books",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/meta/dimensions",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/meta/dataset",
+          "status": 200
+        }
+      ]
+    },
+    {
+      "key": "copies",
+      "title": "馆藏册",
+      "hero": "展示优化版 · 模拟数据",
+      "scroll": 1920,
+      "client": 1920,
+      "rows": 8,
+      "kpis": 0,
+      "charts": 0,
+      "text": "SMART LIBRARY / V1\n\n馆藏册\n\n智慧图书馆本地工作台 · 基础管理与数据分析\n\n展示优化版 · 模拟数据\n查看原试运行边界与指标假设\n馆藏册登记与状态处置\n\n唯一条码对应具体实体册；状态迁移、遗失联动与非法迁移均由接口按事务规则处理（A-03 待确认状态模型）。\n\n刷新馆藏册\n馆藏册入藏登记（POST /copies）\n所属书目 bookId\nB0001\n全局唯一条码 barcode\n填入已有条码（测 409）\n馆内阅览区 zoneId（单馆多阅览区）\nZ01 · 一层综合阅览区\n登记业务时间 businessAt\n登记馆藏册\n库存状态处理参数（用于下方各行操作）\n处置业务时间 businessAt\n备注原因（可选）\n\n规则待验证（BR-3~BR-6）：损坏仅限在馆册；在借册须先归还；遗失同事务终结未结借阅；在借册不可注销。\n\n对在借册登记损坏（预期 409）\n馆藏册列表（GET /copies）\n全部书目\n全部阅览区\n全部状态\n清空\n册 ID\n\t\n条码\n\t\n书目\n\t\n阅览区\n\t\n状态\n\t\n库存状态处理\nK000001\n\t\n3100000000001\n\t\nB00000",
+      "active": "馆藏册",
+      "responses": [
+        {
+          "path": "/api/v1/health",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/meta/dimensions",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/copies",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/books",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/meta/dataset",
+          "status": 200
+        }
+      ]
+    },
+    {
+      "key": "readers",
+      "title": "读者档案",
+      "hero": "展示优化版 · 模拟数据",
+      "scroll": 1920,
+      "client": 1920,
+      "rows": 8,
+      "kpis": 0,
+      "charts": 0,
+      "text": "SMART LIBRARY / V1\n\n读者档案\n\n智慧图书馆本地工作台 · 基础管理与数据分析\n\n展示优化版 · 模拟数据\n查看原试运行边界与指标假设\n读者档案管理（模拟读者）\n\n读者仅为档案与分析对象；所有姓名均为模拟标识。档案编辑通过契约的受限状态接口完成，逾期不会自动触发受限（BR-1）。\n\n刷新读者\n读者注册（POST /readers）\n读者证号 cardNo（6..32 位，唯一）\n填入已有证号（测 409）\n模拟读者显示名（禁止真实个人信息）\n读者类型（A-12 假设枚举）\nstudent · 学生\n可借上限 loanLimit（0..50）\n注册业务时间 businessAt\n注册读者\n读者档案列表与编辑\n全部读者类型\n全部受限状态\nID\n\t\n读者证\n\t\n模拟读者\n\t\n类型\n\t\n可借上限\n\t\n受限状态\n\t\n操作\nR00001\n\t\n620000000001\n\t\n模拟读者00001\n\t\n学生\n\t\n10\n\t\n正常\n\t\n编辑档案\n试借出（受限拦截）\n\n\nR00002\n\t\n620000000002\n\t\n模拟读者00002\n\t\n学生\n\t\n10\n\t\n正常\n\t\n编辑档案\n试借出（受限",
+      "active": "读者档案",
+      "responses": [
+        {
+          "path": "/api/v1/health",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/readers",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/meta/dimensions",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/meta/dataset",
+          "status": 200
+        }
+      ]
+    },
+    {
+      "key": "inventory",
+      "title": "库存分析",
+      "hero": "展示优化版 · 模拟数据",
+      "scroll": 1920,
+      "client": 1920,
+      "rows": 5,
+      "kpis": 0,
+      "charts": 1,
+      "text": "SMART LIBRARY / V1\n\n库存分析\n\n智慧图书馆本地工作台 · 基础管理与数据分析\n\n展示优化版 · 模拟数据\n查看原试运行边界与指标假设\n库存分析与守恒核对\n\n库存唯一核算口径为馆藏册状态（逾期只是在借子集，不单列库存槽位）。库存处置请到“馆藏册”页执行。\n\n前往馆藏册处置\n刷新库存\n全部阅览区\n全部一级分类\n不分组\n按阅览区\n按分类\n按状态\n库存分组分布\n\n/inventory/summary\n\n请求：/api/v1/inventory/summary?groupBy=zone\nbalanced = true\n册件总数 50000 / 五态之和 50000 · 未结借阅 3726 / 在借册 3726\n分组库存明细表（与图表同一次响应）\n分组\n\t\n册件合计\n\t\n在馆可借\n\t\n借出中\n\t\n遗失\n\t\n损坏\n\t\n注销\n一层综合阅览区\n\t\n16864\n\t\n14570\n\t\n1378\n\t\n230\n\t\n128\n\t\n558\n\n\n二层社科阅览区\n\t\n11552\n\t\n10143\n\t\n873\n\t\n100\n\t\n115\n\t\n321\n\n\n三层科技阅览区\n\t\n14774\n\t\n12917\n\t\n108",
+      "active": "库存分析",
+      "responses": [
+        {
+          "path": "/api/v1/health",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/meta/dimensions",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/meta/dataset",
+          "status": 200
+        },
+        {
+          "path": "/api/v1/inventory/summary",
+          "status": 200
+        }
+      ]
+    }
+  ],
+  "tests": [
+    {
+      "name": "dashboard KPI down-drill",
+      "passed": true
+    },
+    {
+      "name": "book search input and real result",
+      "passed": true,
+      "query": "模拟哲学宗教·明月哲学导论（00001）"
+    },
+    {
+      "name": "circulation populated reader selector",
+      "passed": true,
+      "choices": 200
+    }
+  ],
+  "outsideRequests": [],
+  "consoleErrors": [],
+  "health": {
+    "status": "ok",
+    "contractVersion": "0.1.0-trial"
+  },
+  "dataset": {
+    "status": 200,
+    "body": {
+      "datasetId": "trial-formal-20261228",
+      "dataLabel": "模拟数据",
+      "seed": 20261228,
+      "generatorVersion": "1.1.0-trial-data-exp",
+      "snapshotDate": "2026-11-30",
+      "cutoffAt": "2026-11-30T23:59:59+08:00",
+      "timezone": "Asia/Shanghai",
+      "scale": "formal",
+      "counts": {
+        "book": 10000,
+        "copy": 50000,
+        "reader": 20000,
+        "loan": 300000
+      }
+    }
+  },
+  "kpi": [
+    "copy_total\n馆藏册总数\n50000 册\n时点口径（asOf） · 下钻 →",
+    "on_loan_copy_count\n在借册数\n3726 册\n时点口径（asOf） · 下钻 →",
+    "open_loan_count\n未结借阅数\n3726 笔\n时点口径（asOf） · 下钻 →",
+    "overdue_open_loan_count\n当前在借逾期笔数\n809 笔\n时点口径（asOf） · 下钻 →",
+    "overdue_open_reader_count\n当前逾期读者人数\n785 人\n时点口径（asOf） · 下钻 →",
+    "loan_out_count\n借出册次\n10038 册次\n窗口口径 · [2026-11-01, 2026-12-01) · 下钻 →",
+    "return_count\n归还册次\n9825 册次\n窗口口径 · [2026-11-01, 2026-12-01) · 下钻 →",
+    "overdue_returned_count\n逾期后归还册次（历史逾期归还）\n1835 册次\n窗口口径 · [2026-11-01, 2026-12-01) · 下钻 →",
+    "returned_on_time_count\n按期归还册次\n7990 册次\n窗口口径 · [2026-11-01, 2026-12-01) · 下钻 →",
+    "active_reader_count\n活跃读者人数\n6969 人\n窗口口径 · [2026-11-01, 2026-12-01) · 下钻 →",
+    "loans_per_active_reader\n人均借出册次（活跃读者）\n1.4404 册次/人\n窗口口径 · [2026-11-01, 2026-12-01)\n分子 10038 / 分母 6969 · 比率不可直接下钻",
+    "reader_type_count\n读者类型人数（档案）\n20000 人\n读者档案（asOf） · 下钻 →"
+  ],
+  "result": "passed"
+}

@@ -1,0 +1,949 @@
+{
+  "schemaVersion": 1,
+  "kind": "trial-offline-browser-probe",
+  "startedAt": "2026-12-29T07:25:27.447Z",
+  "baseUrl": "http://127.0.0.1:8000",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "browser": {
+    "executablePath": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "engine": "msedge/chromium via playwright-core",
+    "headless": true
+  },
+  "isolation": {
+    "hostResolverRules": "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost",
+    "routeGuard": "non-loopback http(s) requests are aborted and recorded as blockedExternal"
+  },
+  "pages": [
+    {
+      "title": "Smart Library OS · 馆员试运行工作台",
+      "url": "http://127.0.0.1:8000/",
+      "search": "",
+      "online": true,
+      "activeNav": "运营驾驶舱",
+      "apiModeTag": "真实 API · /api/v1",
+      "simulationLabel": "模拟数据",
+      "asofBadge": "数据截至 2026-11-30T23:59:59+08:00",
+      "kpiCount": 13,
+      "canvasCount": 5,
+      "chartContainers": 5,
+      "tableRowCount": 0,
+      "bodyTextHasSimulation": true,
+      "bodyTextHasCutoff": true,
+      "horizontalOverflow": false,
+      "domResources": [
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f5eff'/%3E%3Cpath d='M8 8h6v16H8zm10 0h6v16h-6z' fill='white'/%3E%3C/svg%3E",
+        "/assets/index-B0brZc6l.js",
+        "/assets/vue-BRbI950F.js",
+        "/assets/element-CHBToW_e.js",
+        "/assets/echarts-BKzmD5N_.js",
+        "/assets/index-CfBHrjm4.css"
+      ],
+      "performanceResources": [
+        "http://127.0.0.1:8000/assets/index-B0brZc6l.js",
+        "http://127.0.0.1:8000/assets/vue-BRbI950F.js",
+        "http://127.0.0.1:8000/assets/element-CHBToW_e.js",
+        "http://127.0.0.1:8000/assets/echarts-BKzmD5N_.js",
+        "http://127.0.0.1:8000/assets/index-CfBHrjm4.css",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=reader_type_count",
+        "http://127.0.0.1:8000/api/v1/inventory/summary?groupBy=none",
+        "http://127.0.0.1:8000/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate",
+        "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/meta/dataset",
+        "http://127.0.0.1:8000/api/v1/meta/dimensions",
+        "http://127.0.0.1:8000/api/v1/health"
+      ],
+      "bodyTextLength": 3006,
+      "viewKey": "dashboard",
+      "capturedAt": "2026-12-29T07:25:31.587Z"
+    },
+    {
+      "title": "Smart Library OS · 馆员试运行工作台",
+      "url": "http://127.0.0.1:8000/?view=circulation",
+      "search": "?view=circulation",
+      "online": true,
+      "activeNav": "借阅归还",
+      "apiModeTag": "真实 API · /api/v1",
+      "simulationLabel": "模拟数据",
+      "asofBadge": null,
+      "kpiCount": 0,
+      "canvasCount": 0,
+      "chartContainers": 0,
+      "tableRowCount": 14,
+      "bodyTextHasSimulation": true,
+      "bodyTextHasCutoff": true,
+      "horizontalOverflow": false,
+      "domResources": [
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f5eff'/%3E%3Cpath d='M8 8h6v16H8zm10 0h6v16h-6z' fill='white'/%3E%3C/svg%3E",
+        "/assets/index-B0brZc6l.js",
+        "/assets/vue-BRbI950F.js",
+        "/assets/element-CHBToW_e.js",
+        "/assets/echarts-BKzmD5N_.js",
+        "/assets/index-CfBHrjm4.css"
+      ],
+      "performanceResources": [
+        "http://127.0.0.1:8000/assets/index-B0brZc6l.js",
+        "http://127.0.0.1:8000/assets/vue-BRbI950F.js",
+        "http://127.0.0.1:8000/assets/element-CHBToW_e.js",
+        "http://127.0.0.1:8000/assets/echarts-BKzmD5N_.js",
+        "http://127.0.0.1:8000/assets/index-CfBHrjm4.css",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=reader_type_count",
+        "http://127.0.0.1:8000/api/v1/inventory/summary?groupBy=none",
+        "http://127.0.0.1:8000/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate",
+        "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/meta/dataset",
+        "http://127.0.0.1:8000/api/v1/meta/dimensions",
+        "http://127.0.0.1:8000/api/v1/health",
+        "http://127.0.0.1:8000/api/v1/readers?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/copies?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/loans?loanStatus=active&pageSize=200",
+        "http://127.0.0.1:8000/api/v1/loans?loanStatus=returned&pageSize=200",
+        "http://127.0.0.1:8000/api/v1/loans?pageSize=200"
+      ],
+      "bodyTextLength": 1720,
+      "viewKey": "circulation",
+      "capturedAt": "2026-12-29T07:25:33.200Z"
+    },
+    {
+      "title": "Smart Library OS · 馆员试运行工作台",
+      "url": "http://127.0.0.1:8000/?view=books",
+      "search": "?view=books",
+      "online": true,
+      "activeNav": "图书书目",
+      "apiModeTag": "真实 API · /api/v1",
+      "simulationLabel": "模拟数据",
+      "asofBadge": null,
+      "kpiCount": 0,
+      "canvasCount": 0,
+      "chartContainers": 0,
+      "tableRowCount": 2,
+      "bodyTextHasSimulation": true,
+      "bodyTextHasCutoff": true,
+      "horizontalOverflow": false,
+      "domResources": [
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f5eff'/%3E%3Cpath d='M8 8h6v16H8zm10 0h6v16h-6z' fill='white'/%3E%3C/svg%3E",
+        "/assets/index-B0brZc6l.js",
+        "/assets/vue-BRbI950F.js",
+        "/assets/element-CHBToW_e.js",
+        "/assets/echarts-BKzmD5N_.js",
+        "/assets/index-CfBHrjm4.css"
+      ],
+      "performanceResources": [
+        "http://127.0.0.1:8000/assets/index-B0brZc6l.js",
+        "http://127.0.0.1:8000/assets/vue-BRbI950F.js",
+        "http://127.0.0.1:8000/assets/element-CHBToW_e.js",
+        "http://127.0.0.1:8000/assets/echarts-BKzmD5N_.js",
+        "http://127.0.0.1:8000/assets/index-CfBHrjm4.css",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=reader_type_count",
+        "http://127.0.0.1:8000/api/v1/inventory/summary?groupBy=none",
+        "http://127.0.0.1:8000/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate",
+        "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/meta/dataset",
+        "http://127.0.0.1:8000/api/v1/meta/dimensions",
+        "http://127.0.0.1:8000/api/v1/health",
+        "http://127.0.0.1:8000/api/v1/readers?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/copies?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/loans?loanStatus=active&pageSize=200",
+        "http://127.0.0.1:8000/api/v1/loans?loanStatus=returned&pageSize=200",
+        "http://127.0.0.1:8000/api/v1/loans?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/books?page=1&pageSize=10"
+      ],
+      "bodyTextLength": 669,
+      "viewKey": "books",
+      "capturedAt": "2026-12-29T07:25:34.697Z"
+    },
+    {
+      "title": "Smart Library OS · 馆员试运行工作台",
+      "url": "http://127.0.0.1:8000/?view=copies",
+      "search": "?view=copies",
+      "online": true,
+      "activeNav": "馆藏册",
+      "apiModeTag": "真实 API · /api/v1",
+      "simulationLabel": "模拟数据",
+      "asofBadge": null,
+      "kpiCount": 0,
+      "canvasCount": 0,
+      "chartContainers": 0,
+      "tableRowCount": 5,
+      "bodyTextHasSimulation": true,
+      "bodyTextHasCutoff": true,
+      "horizontalOverflow": false,
+      "domResources": [
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f5eff'/%3E%3Cpath d='M8 8h6v16H8zm10 0h6v16h-6z' fill='white'/%3E%3C/svg%3E",
+        "/assets/index-B0brZc6l.js",
+        "/assets/vue-BRbI950F.js",
+        "/assets/element-CHBToW_e.js",
+        "/assets/echarts-BKzmD5N_.js",
+        "/assets/index-CfBHrjm4.css"
+      ],
+      "performanceResources": [
+        "http://127.0.0.1:8000/assets/index-B0brZc6l.js",
+        "http://127.0.0.1:8000/assets/vue-BRbI950F.js",
+        "http://127.0.0.1:8000/assets/element-CHBToW_e.js",
+        "http://127.0.0.1:8000/assets/echarts-BKzmD5N_.js",
+        "http://127.0.0.1:8000/assets/index-CfBHrjm4.css",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=reader_type_count",
+        "http://127.0.0.1:8000/api/v1/inventory/summary?groupBy=none",
+        "http://127.0.0.1:8000/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate",
+        "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/meta/dataset",
+        "http://127.0.0.1:8000/api/v1/meta/dimensions",
+        "http://127.0.0.1:8000/api/v1/health",
+        "http://127.0.0.1:8000/api/v1/readers?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/copies?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/loans?loanStatus=active&pageSize=200",
+        "http://127.0.0.1:8000/api/v1/loans?loanStatus=returned&pageSize=200",
+        "http://127.0.0.1:8000/api/v1/loans?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/books?page=1&pageSize=10",
+        "http://127.0.0.1:8000/api/v1/books?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/copies?page=1&pageSize=8"
+      ],
+      "bodyTextLength": 1012,
+      "viewKey": "copies",
+      "capturedAt": "2026-12-29T07:25:36.193Z"
+    },
+    {
+      "title": "Smart Library OS · 馆员试运行工作台",
+      "url": "http://127.0.0.1:8000/?view=readers",
+      "search": "?view=readers",
+      "online": true,
+      "activeNav": "读者档案",
+      "apiModeTag": "真实 API · /api/v1",
+      "simulationLabel": "模拟数据",
+      "asofBadge": null,
+      "kpiCount": 0,
+      "canvasCount": 0,
+      "chartContainers": 0,
+      "tableRowCount": 3,
+      "bodyTextHasSimulation": true,
+      "bodyTextHasCutoff": true,
+      "horizontalOverflow": false,
+      "domResources": [
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f5eff'/%3E%3Cpath d='M8 8h6v16H8zm10 0h6v16h-6z' fill='white'/%3E%3C/svg%3E",
+        "/assets/index-B0brZc6l.js",
+        "/assets/vue-BRbI950F.js",
+        "/assets/element-CHBToW_e.js",
+        "/assets/echarts-BKzmD5N_.js",
+        "/assets/index-CfBHrjm4.css"
+      ],
+      "performanceResources": [
+        "http://127.0.0.1:8000/assets/index-B0brZc6l.js",
+        "http://127.0.0.1:8000/assets/vue-BRbI950F.js",
+        "http://127.0.0.1:8000/assets/element-CHBToW_e.js",
+        "http://127.0.0.1:8000/assets/echarts-BKzmD5N_.js",
+        "http://127.0.0.1:8000/assets/index-CfBHrjm4.css",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=reader_type_count",
+        "http://127.0.0.1:8000/api/v1/inventory/summary?groupBy=none",
+        "http://127.0.0.1:8000/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate",
+        "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/meta/dataset",
+        "http://127.0.0.1:8000/api/v1/meta/dimensions",
+        "http://127.0.0.1:8000/api/v1/health",
+        "http://127.0.0.1:8000/api/v1/readers?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/copies?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/loans?loanStatus=active&pageSize=200",
+        "http://127.0.0.1:8000/api/v1/loans?loanStatus=returned&pageSize=200",
+        "http://127.0.0.1:8000/api/v1/loans?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/books?page=1&pageSize=10",
+        "http://127.0.0.1:8000/api/v1/books?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/copies?page=1&pageSize=8",
+        "http://127.0.0.1:8000/api/v1/readers?page=1&pageSize=8"
+      ],
+      "bodyTextLength": 801,
+      "viewKey": "readers",
+      "capturedAt": "2026-12-29T07:25:37.672Z"
+    },
+    {
+      "title": "Smart Library OS · 馆员试运行工作台",
+      "url": "http://127.0.0.1:8000/?view=inventory",
+      "search": "?view=inventory",
+      "online": true,
+      "activeNav": "库存分析",
+      "apiModeTag": "真实 API · /api/v1",
+      "simulationLabel": "模拟数据",
+      "asofBadge": null,
+      "kpiCount": 0,
+      "canvasCount": 1,
+      "chartContainers": 1,
+      "tableRowCount": 3,
+      "bodyTextHasSimulation": true,
+      "bodyTextHasCutoff": true,
+      "horizontalOverflow": false,
+      "domResources": [
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f5eff'/%3E%3Cpath d='M8 8h6v16H8zm10 0h6v16h-6z' fill='white'/%3E%3C/svg%3E",
+        "/assets/index-B0brZc6l.js",
+        "/assets/vue-BRbI950F.js",
+        "/assets/element-CHBToW_e.js",
+        "/assets/echarts-BKzmD5N_.js",
+        "/assets/index-CfBHrjm4.css"
+      ],
+      "performanceResources": [
+        "http://127.0.0.1:8000/assets/index-B0brZc6l.js",
+        "http://127.0.0.1:8000/assets/vue-BRbI950F.js",
+        "http://127.0.0.1:8000/assets/element-CHBToW_e.js",
+        "http://127.0.0.1:8000/assets/echarts-BKzmD5N_.js",
+        "http://127.0.0.1:8000/assets/index-CfBHrjm4.css",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=reader_type_count",
+        "http://127.0.0.1:8000/api/v1/inventory/summary?groupBy=none",
+        "http://127.0.0.1:8000/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate",
+        "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/meta/dataset",
+        "http://127.0.0.1:8000/api/v1/meta/dimensions",
+        "http://127.0.0.1:8000/api/v1/health",
+        "http://127.0.0.1:8000/api/v1/readers?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/copies?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/loans?loanStatus=active&pageSize=200",
+        "http://127.0.0.1:8000/api/v1/loans?loanStatus=returned&pageSize=200",
+        "http://127.0.0.1:8000/api/v1/loans?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/books?page=1&pageSize=10",
+        "http://127.0.0.1:8000/api/v1/books?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/copies?page=1&pageSize=8",
+        "http://127.0.0.1:8000/api/v1/readers?page=1&pageSize=8",
+        "http://127.0.0.1:8000/api/v1/inventory/summary?groupBy=zone"
+      ],
+      "bodyTextLength": 757,
+      "viewKey": "inventory",
+      "capturedAt": "2026-12-29T07:25:39.130Z"
+    },
+    {
+      "title": "Smart Library OS · 馆员试运行工作台",
+      "url": "http://127.0.0.1:8000/",
+      "search": "",
+      "online": true,
+      "activeNav": "运营驾驶舱",
+      "apiModeTag": "真实 API · /api/v1",
+      "simulationLabel": "模拟数据",
+      "asofBadge": "数据截至 2026-11-30T23:59:59+08:00",
+      "kpiCount": 13,
+      "canvasCount": 5,
+      "chartContainers": 5,
+      "tableRowCount": 0,
+      "bodyTextHasSimulation": true,
+      "bodyTextHasCutoff": true,
+      "horizontalOverflow": false,
+      "domResources": [
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f5eff'/%3E%3Cpath d='M8 8h6v16H8zm10 0h6v16h-6z' fill='white'/%3E%3C/svg%3E",
+        "/assets/index-B0brZc6l.js",
+        "/assets/vue-BRbI950F.js",
+        "/assets/element-CHBToW_e.js",
+        "/assets/echarts-BKzmD5N_.js",
+        "/assets/index-CfBHrjm4.css"
+      ],
+      "performanceResources": [
+        "http://127.0.0.1:8000/assets/index-B0brZc6l.js",
+        "http://127.0.0.1:8000/assets/vue-BRbI950F.js",
+        "http://127.0.0.1:8000/assets/element-CHBToW_e.js",
+        "http://127.0.0.1:8000/assets/echarts-BKzmD5N_.js",
+        "http://127.0.0.1:8000/assets/index-CfBHrjm4.css",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=reader_type_count",
+        "http://127.0.0.1:8000/api/v1/inventory/summary?groupBy=none",
+        "http://127.0.0.1:8000/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate",
+        "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/meta/dataset",
+        "http://127.0.0.1:8000/api/v1/meta/dimensions",
+        "http://127.0.0.1:8000/api/v1/health",
+        "http://127.0.0.1:8000/api/v1/readers?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/copies?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/loans?loanStatus=active&pageSize=200",
+        "http://127.0.0.1:8000/api/v1/loans?loanStatus=returned&pageSize=200",
+        "http://127.0.0.1:8000/api/v1/loans?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/books?page=1&pageSize=10",
+        "http://127.0.0.1:8000/api/v1/books?pageSize=200",
+        "http://127.0.0.1:8000/api/v1/copies?page=1&pageSize=8",
+        "http://127.0.0.1:8000/api/v1/readers?page=1&pageSize=8",
+        "http://127.0.0.1:8000/api/v1/inventory/summary?groupBy=zone",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=reader_type_count",
+        "http://127.0.0.1:8000/api/v1/inventory/summary?groupBy=none",
+        "http://127.0.0.1:8000/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01",
+        "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate",
+        "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+      ],
+      "bodyTextLength": 3006,
+      "viewKey": "dashboard-return",
+      "capturedAt": "2026-12-29T07:25:40.592Z"
+    }
+  ],
+  "requests": [
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/",
+      "resourceType": "document",
+      "loopback": true,
+      "at": "2026-12-29T07:25:28.184Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/assets/index-B0brZc6l.js",
+      "resourceType": "script",
+      "loopback": true,
+      "at": "2026-12-29T07:25:28.240Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/assets/vue-BRbI950F.js",
+      "resourceType": "script",
+      "loopback": true,
+      "at": "2026-12-29T07:25:28.242Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/assets/element-CHBToW_e.js",
+      "resourceType": "script",
+      "loopback": true,
+      "at": "2026-12-29T07:25:28.244Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/assets/echarts-BKzmD5N_.js",
+      "resourceType": "script",
+      "loopback": true,
+      "at": "2026-12-29T07:25:28.245Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/assets/index-CfBHrjm4.css",
+      "resourceType": "stylesheet",
+      "loopback": true,
+      "at": "2026-12-29T07:25:28.245Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:28.669Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:28.671Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=reader_type_count",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:28.672Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/inventory/summary?groupBy=none",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:28.672Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:28.673Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:28.673Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:28.673Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:28.678Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:28.679Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/meta/dataset",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:28.680Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/meta/dimensions",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:28.680Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/health",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:28.681Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/readers?pageSize=200",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:31.779Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/copies?pageSize=200",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:31.780Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/loans?loanStatus=active&pageSize=200",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:31.781Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/loans?loanStatus=returned&pageSize=200",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:31.781Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/loans?pageSize=200",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:31.781Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/books?page=1&pageSize=10",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:33.273Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/books?pageSize=200",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:34.770Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/copies?page=1&pageSize=8",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:34.772Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/readers?page=1&pageSize=8",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:36.259Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/inventory/summary?groupBy=zone",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:37.722Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:39.177Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:39.178Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=reader_type_count",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:39.179Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/inventory/summary?groupBy=none",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:39.179Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:39.181Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:39.181Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:39.182Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:39.182Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01",
+      "resourceType": "fetch",
+      "loopback": true,
+      "at": "2026-12-29T07:25:39.183Z"
+    }
+  ],
+  "responses": [
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/",
+      "loopback": true,
+      "contentType": "text/html; charset=utf-8"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/assets/index-B0brZc6l.js",
+      "loopback": true,
+      "contentType": "text/javascript; charset=utf-8"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/assets/index-CfBHrjm4.css",
+      "loopback": true,
+      "contentType": "text/css; charset=utf-8"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/assets/vue-BRbI950F.js",
+      "loopback": true,
+      "contentType": "text/javascript; charset=utf-8"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/assets/echarts-BKzmD5N_.js",
+      "loopback": true,
+      "contentType": "text/javascript; charset=utf-8"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/assets/element-CHBToW_e.js",
+      "loopback": true,
+      "contentType": "text/javascript; charset=utf-8"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=reader_type_count",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/inventory/summary?groupBy=none",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/health",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/meta/dimensions",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/meta/dataset",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/readers?pageSize=200",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/loans?loanStatus=active&pageSize=200",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/loans?pageSize=200",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/loans?loanStatus=returned&pageSize=200",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/copies?pageSize=200",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/books?page=1&pageSize=10",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/copies?page=1&pageSize=8",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/books?pageSize=200",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/readers?page=1&pageSize=8",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/inventory/summary?groupBy=zone",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=reader_type_count",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/inventory/summary?groupBy=none",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/analytics/rankings/categories?topN=10&startDate=2026-11-01&endDate=2026-12-01",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate",
+      "loopback": true,
+      "contentType": "application/json"
+    },
+    {
+      "status": 200,
+      "url": "http://127.0.0.1:8000/api/v1/analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01",
+      "loopback": true,
+      "contentType": "application/json"
+    }
+  ],
+  "requestFailures": [],
+  "blockedExternalRequests": [],
+  "consoleMessages": [],
+  "pageErrors": [],
+  "checks": {
+    "initialNavigation200": true,
+    "realApiModeTag": true,
+    "simulationLabelShown": true,
+    "cutoffShown": true,
+    "kpiCardsRendered": true,
+    "chartsRendered": true,
+    "allViewsVisited": true,
+    "noNonLoopbackRequests": true,
+    "noBlockedExternalAttempts": true,
+    "noLoopbackRequestFailures": true,
+    "noConsoleErrors": true,
+    "noPageErrors": true,
+    "noHorizontalOverflowAt1920": true
+  },
+  "status": "pass",
+  "initialNavigation": {
+    "status": 200,
+    "ms": 527,
+    "url": "http://127.0.0.1:8000/"
+  },
+  "summary": {
+    "totalRequests": 37,
+    "loopbackRequests": 37,
+    "nonLoopbackRequests": 0,
+    "apiRequests": 31,
+    "blockedExternalRequests": 0,
+    "requestFailures": 0,
+    "loopbackRequestFailures": 0,
+    "consoleErrors": 0,
+    "consoleWarnings": 0,
+    "pageErrors": 0,
+    "pagesVisited": 7,
+    "requestHosts": [
+      "127.0.0.1:8000"
+    ],
+    "apiPaths": [
+      "GET /api/v1/analytics/cards",
+      "GET /api/v1/analytics/health",
+      "GET /api/v1/analytics/heatmap",
+      "GET /api/v1/analytics/rankings/categories",
+      "GET /api/v1/analytics/trend",
+      "GET /api/v1/books",
+      "GET /api/v1/copies",
+      "GET /api/v1/health",
+      "GET /api/v1/inventory/summary",
+      "GET /api/v1/loans",
+      "GET /api/v1/meta/dataset",
+      "GET /api/v1/meta/dimensions",
+      "GET /api/v1/readers"
+    ]
+  },
+  "finishedAt": "2026-12-29T07:25:40.902Z"
+}

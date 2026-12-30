@@ -1,0 +1,3945 @@
+{
+  "schema": "smart-library-os-v2/evidence-data-metric-reconciliation/v1",
+  "generatedAt": "2026-12-29T18:04:48Z",
+  "generatedByNode": "data-statistics",
+  "boundCommit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+  "binding": {
+    "asOf": "2026-11-30T23:59:59+08:00",
+    "snapshotDate": "2026-11-30",
+    "metricVersion": "1.0.0-trial",
+    "endDateDefault": "2026-12-01",
+    "note": "每行均在同一 asOf/metricVersion/筛选下比较：API（TestClient 经 backend.main:create_app 读取 runA 副本，入口同 app.main:app）vs metrics.sql 直接执行。分页行另以直查全量有序集复核。"
+  },
+  "database": {
+    "run": "A",
+    "pathUsedForApi": "@home\\AppData\\Local\\Temp\\opencode\\v2-data-statistics\\api_copy.db",
+    "note": "API 读取使用 runA 的副本以免 WAL 切换改动原生成库；副本的表内容与 runA 相同、未写入业务数据（连接仅切换 WAL 日志模式，逻辑内容不变）。SQL 对账在同一副本上执行。"
+  },
+  "scenarios": [
+    {
+      "name": "S0-default-noparams",
+      "params": {}
+    },
+    {
+      "name": "S1-nov-window",
+      "params": {
+        "startDate": "2026-11-01",
+        "endDate": "2026-12-01"
+      }
+    },
+    {
+      "name": "S2-full36m-window",
+      "params": {
+        "startDate": "2023-12-01",
+        "endDate": "2026-12-01"
+      }
+    },
+    {
+      "name": "S3-nov-zoneZ01",
+      "params": {
+        "startDate": "2026-11-01",
+        "endDate": "2026-12-01",
+        "zoneId": "Z01"
+      }
+    },
+    {
+      "name": "S4-nov-categoryC02",
+      "params": {
+        "startDate": "2026-11-01",
+        "endDate": "2026-12-01",
+        "categoryId": "C02"
+      }
+    },
+    {
+      "name": "S5-nov-reader-student",
+      "params": {
+        "startDate": "2026-11-01",
+        "endDate": "2026-12-01",
+        "readerType": "student"
+      }
+    },
+    {
+      "name": "S6-empty-EF01",
+      "params": {
+        "startDate": "2023-12-01",
+        "endDate": "2026-12-01",
+        "zoneId": "Z04",
+        "categoryId": "C01",
+        "readerType": "student"
+      }
+    },
+    {
+      "name": "S7-zero-zoneZ05",
+      "params": {
+        "zoneId": "Z05"
+      }
+    },
+    {
+      "name": "S8-stock-zoneZ02",
+      "params": {
+        "zoneId": "Z02"
+      }
+    },
+    {
+      "name": "S9-dec2023-slice",
+      "params": {
+        "startDate": "2023-12-01",
+        "endDate": "2024-01-01"
+      }
+    }
+  ],
+  "metaEchoSamples": [
+    {
+      "scenario": "S0-default-noparams",
+      "endpoint": "cards",
+      "asOf": "2026-11-30T23:59:59+08:00",
+      "metricVersion": "1.0.0-trial"
+    },
+    {
+      "scenario": "S1-nov-window",
+      "endpoint": "cards",
+      "asOf": "2026-11-30T23:59:59+08:00",
+      "metricVersion": "1.0.0-trial"
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "endpoint": "cards",
+      "asOf": "2026-11-30T23:59:59+08:00",
+      "metricVersion": "1.0.0-trial"
+    }
+  ],
+  "rows": [
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "copy_total",
+      "kind": "point_in_time_stock",
+      "apiStatus": "OK",
+      "apiValue": 50000,
+      "sqlValue": 50000,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "on_loan_copy_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "OK",
+      "apiValue": 3726,
+      "sqlValue": 3726,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "OK",
+      "apiValue": 3726,
+      "sqlValue": 3726,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "loan_out_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 300000,
+      "sqlValue": 300000,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "return_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 295763,
+      "sqlValue": 295763,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "returned_on_time_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 237018,
+      "sqlValue": 237018,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "overdue_returned_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 58745,
+      "sqlValue": 58745,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "overdue_open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "OK",
+      "apiValue": 809,
+      "sqlValue": 809,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "overdue_open_reader_count",
+      "kind": "distinct_count(distinct)",
+      "apiStatus": "OK",
+      "apiValue": 785,
+      "sqlValue": 785,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "active_reader_count",
+      "kind": "distinct_count(distinct)",
+      "apiStatus": "OK",
+      "apiValue": 18880,
+      "sqlValue": 18880,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "reader_type_count",
+      "kind": "additive_count(sum-of-types)",
+      "apiStatus": "OK",
+      "apiValue": 20000,
+      "sqlValue": 20000,
+      "diff": 0,
+      "passed": true,
+      "sqlBreakdown": {
+        "public": 3702,
+        "staff": 3647,
+        "student": 12651
+      }
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "damaged_event_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 1200,
+      "sqlValue": 1200,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "lost_event_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 631,
+      "sqlValue": 631,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "loans_per_active_reader",
+      "kind": "ratio",
+      "apiStatus": "OK",
+      "apiValue": 15.8898,
+      "sqlValue": 15.8898,
+      "numerator": 300000,
+      "sqlNumerator": 300000,
+      "denominator": 18880,
+      "sqlDenominator": 18880,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "on_loan_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "OK",
+      "apiValue": 0.0745,
+      "sqlValue": 0.0745,
+      "numerator": 3726,
+      "sqlNumerator": 3726,
+      "denominator": 50000,
+      "sqlDenominator": 50000,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "overdue_open_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "OK",
+      "apiValue": 0.2171,
+      "sqlValue": 0.2171,
+      "numerator": 809,
+      "sqlNumerator": 809,
+      "denominator": 3726,
+      "sqlDenominator": 3726,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "return_on_time_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "OK",
+      "apiValue": 0.8014,
+      "sqlValue": 0.8014,
+      "numerator": 237018,
+      "sqlNumerator": 237018,
+      "denominator": 295763,
+      "sqlDenominator": 295763,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "copy_total",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "on_loan_copy_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "loan_out_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 10038,
+      "sqlValue": 10038,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "return_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 9825,
+      "sqlValue": 9825,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "returned_on_time_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 7990,
+      "sqlValue": 7990,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "overdue_returned_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 1835,
+      "sqlValue": 1835,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "overdue_open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "overdue_open_reader_count",
+      "kind": "distinct_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "active_reader_count",
+      "kind": "distinct_count(distinct)",
+      "apiStatus": "OK",
+      "apiValue": 6969,
+      "sqlValue": 6969,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "reader_type_count",
+      "kind": "additive_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "damaged_event_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 33,
+      "sqlValue": 33,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "lost_event_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 13,
+      "sqlValue": 13,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "loans_per_active_reader",
+      "kind": "ratio",
+      "apiStatus": "OK",
+      "apiValue": 1.4404,
+      "sqlValue": 1.4404,
+      "numerator": 10038,
+      "sqlNumerator": 10038,
+      "denominator": 6969,
+      "sqlDenominator": 6969,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "on_loan_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "passed": true,
+      "note": "不适用 ['startDate', 'endDate']"
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "overdue_open_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "passed": true,
+      "note": "不适用 ['startDate', 'endDate']"
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "return_on_time_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "OK",
+      "apiValue": 0.8132,
+      "sqlValue": 0.8132,
+      "numerator": 7990,
+      "sqlNumerator": 7990,
+      "denominator": 9825,
+      "sqlDenominator": 9825,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "copy_total",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "on_loan_copy_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "loan_out_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 300000,
+      "sqlValue": 300000,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "return_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 295763,
+      "sqlValue": 295763,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "returned_on_time_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 237018,
+      "sqlValue": 237018,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "overdue_returned_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 58745,
+      "sqlValue": 58745,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "overdue_open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "overdue_open_reader_count",
+      "kind": "distinct_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "active_reader_count",
+      "kind": "distinct_count(distinct)",
+      "apiStatus": "OK",
+      "apiValue": 18880,
+      "sqlValue": 18880,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "reader_type_count",
+      "kind": "additive_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "damaged_event_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 1200,
+      "sqlValue": 1200,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "lost_event_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 631,
+      "sqlValue": 631,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "loans_per_active_reader",
+      "kind": "ratio",
+      "apiStatus": "OK",
+      "apiValue": 15.8898,
+      "sqlValue": 15.8898,
+      "numerator": 300000,
+      "sqlNumerator": 300000,
+      "denominator": 18880,
+      "sqlDenominator": 18880,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "on_loan_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "passed": true,
+      "note": "不适用 ['startDate', 'endDate']"
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "overdue_open_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "passed": true,
+      "note": "不适用 ['startDate', 'endDate']"
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "return_on_time_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "OK",
+      "apiValue": 0.8014,
+      "sqlValue": 0.8014,
+      "numerator": 237018,
+      "sqlNumerator": 237018,
+      "denominator": 295763,
+      "sqlDenominator": 295763,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "copy_total",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "on_loan_copy_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "loan_out_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 3736,
+      "sqlValue": 3736,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "return_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 3634,
+      "sqlValue": 3634,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "returned_on_time_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 2938,
+      "sqlValue": 2938,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "overdue_returned_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 696,
+      "sqlValue": 696,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "overdue_open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "overdue_open_reader_count",
+      "kind": "distinct_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "active_reader_count",
+      "kind": "distinct_count(distinct)",
+      "apiStatus": "OK",
+      "apiValue": 3200,
+      "sqlValue": 3200,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "reader_type_count",
+      "kind": "additive_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate', 'zoneId'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "damaged_event_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 12,
+      "sqlValue": 12,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "lost_event_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 2,
+      "sqlValue": 2,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "loans_per_active_reader",
+      "kind": "ratio",
+      "apiStatus": "OK",
+      "apiValue": 1.1675,
+      "sqlValue": 1.1675,
+      "numerator": 3736,
+      "sqlNumerator": 3736,
+      "denominator": 3200,
+      "sqlDenominator": 3200,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "on_loan_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "passed": true,
+      "note": "不适用 ['startDate', 'endDate']"
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "overdue_open_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "passed": true,
+      "note": "不适用 ['startDate', 'endDate']"
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "return_on_time_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "OK",
+      "apiValue": 0.8085,
+      "sqlValue": 0.8085,
+      "numerator": 2938,
+      "sqlNumerator": 2938,
+      "denominator": 3634,
+      "sqlDenominator": 3634,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "copy_total",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "on_loan_copy_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "loan_out_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 2173,
+      "sqlValue": 2173,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "return_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 2123,
+      "sqlValue": 2123,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "returned_on_time_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 1737,
+      "sqlValue": 1737,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "overdue_returned_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 386,
+      "sqlValue": 386,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "overdue_open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "overdue_open_reader_count",
+      "kind": "distinct_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "active_reader_count",
+      "kind": "distinct_count(distinct)",
+      "apiStatus": "OK",
+      "apiValue": 1998,
+      "sqlValue": 1998,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "reader_type_count",
+      "kind": "additive_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate', 'categoryId'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "damaged_event_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 4,
+      "sqlValue": 4,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "lost_event_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 4,
+      "sqlValue": 4,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "loans_per_active_reader",
+      "kind": "ratio",
+      "apiStatus": "OK",
+      "apiValue": 1.0876,
+      "sqlValue": 1.0876,
+      "numerator": 2173,
+      "sqlNumerator": 2173,
+      "denominator": 1998,
+      "sqlDenominator": 1998,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "on_loan_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "passed": true,
+      "note": "不适用 ['startDate', 'endDate']"
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "overdue_open_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "passed": true,
+      "note": "不适用 ['startDate', 'endDate']"
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "return_on_time_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "OK",
+      "apiValue": 0.8182,
+      "sqlValue": 0.8182,
+      "numerator": 1737,
+      "sqlNumerator": 1737,
+      "denominator": 2123,
+      "sqlDenominator": 2123,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "copy_total",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate', 'readerType'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "on_loan_copy_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "loan_out_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 7752,
+      "sqlValue": 7752,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "return_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 7583,
+      "sqlValue": 7583,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "returned_on_time_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 6190,
+      "sqlValue": 6190,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "overdue_returned_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 1393,
+      "sqlValue": 1393,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "overdue_open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "overdue_open_reader_count",
+      "kind": "distinct_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "active_reader_count",
+      "kind": "distinct_count(distinct)",
+      "apiStatus": "OK",
+      "apiValue": 5150,
+      "sqlValue": 5150,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "reader_type_count",
+      "kind": "additive_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "damaged_event_count",
+      "kind": "additive_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['readerType'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "lost_event_count",
+      "kind": "additive_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['readerType'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "loans_per_active_reader",
+      "kind": "ratio",
+      "apiStatus": "OK",
+      "apiValue": 1.5052,
+      "sqlValue": 1.5052,
+      "numerator": 7752,
+      "sqlNumerator": 7752,
+      "denominator": 5150,
+      "sqlDenominator": 5150,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "on_loan_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "passed": true,
+      "note": "不适用 ['startDate', 'endDate', 'readerType']"
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "overdue_open_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "passed": true,
+      "note": "不适用 ['startDate', 'endDate']"
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "return_on_time_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "OK",
+      "apiValue": 0.8163,
+      "sqlValue": 0.8163,
+      "numerator": 6190,
+      "sqlNumerator": 6190,
+      "denominator": 7583,
+      "sqlDenominator": 7583,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "copy_total",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate', 'readerType'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "on_loan_copy_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "loan_out_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 0,
+      "sqlValue": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "return_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 0,
+      "sqlValue": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "returned_on_time_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 0,
+      "sqlValue": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "overdue_returned_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 0,
+      "sqlValue": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "overdue_open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "overdue_open_reader_count",
+      "kind": "distinct_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "active_reader_count",
+      "kind": "distinct_count(distinct)",
+      "apiStatus": "OK",
+      "apiValue": 0,
+      "sqlValue": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "reader_type_count",
+      "kind": "additive_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate', 'zoneId', 'categoryId'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "damaged_event_count",
+      "kind": "additive_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['readerType'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "lost_event_count",
+      "kind": "additive_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['readerType'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "loans_per_active_reader",
+      "kind": "ratio",
+      "apiStatus": "OK",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": 0,
+      "sqlNumerator": 0,
+      "denominator": 0,
+      "sqlDenominator": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "on_loan_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "passed": true,
+      "note": "不适用 ['startDate', 'endDate', 'readerType']"
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "overdue_open_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "passed": true,
+      "note": "不适用 ['startDate', 'endDate']"
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "return_on_time_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "OK",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": 0,
+      "sqlNumerator": 0,
+      "denominator": 0,
+      "sqlDenominator": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "copy_total",
+      "kind": "point_in_time_stock",
+      "apiStatus": "OK",
+      "apiValue": 0,
+      "sqlValue": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "on_loan_copy_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "OK",
+      "apiValue": 0,
+      "sqlValue": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "OK",
+      "apiValue": 0,
+      "sqlValue": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "loan_out_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 0,
+      "sqlValue": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "return_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 0,
+      "sqlValue": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "returned_on_time_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 0,
+      "sqlValue": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "overdue_returned_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 0,
+      "sqlValue": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "overdue_open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "OK",
+      "apiValue": 0,
+      "sqlValue": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "overdue_open_reader_count",
+      "kind": "distinct_count(distinct)",
+      "apiStatus": "OK",
+      "apiValue": 0,
+      "sqlValue": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "active_reader_count",
+      "kind": "distinct_count(distinct)",
+      "apiStatus": "OK",
+      "apiValue": 0,
+      "sqlValue": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "reader_type_count",
+      "kind": "additive_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['zoneId'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "damaged_event_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 0,
+      "sqlValue": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "lost_event_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 0,
+      "sqlValue": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "loans_per_active_reader",
+      "kind": "ratio",
+      "apiStatus": "OK",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": 0,
+      "sqlNumerator": 0,
+      "denominator": 0,
+      "sqlDenominator": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "on_loan_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "OK",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": 0,
+      "sqlNumerator": 0,
+      "denominator": 0,
+      "sqlDenominator": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "overdue_open_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "OK",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": 0,
+      "sqlNumerator": 0,
+      "denominator": 0,
+      "sqlDenominator": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "return_on_time_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "OK",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": 0,
+      "sqlNumerator": 0,
+      "denominator": 0,
+      "sqlDenominator": 0,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "copy_total",
+      "kind": "point_in_time_stock",
+      "apiStatus": "OK",
+      "apiValue": 11552,
+      "sqlValue": 11552,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "on_loan_copy_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "OK",
+      "apiValue": 873,
+      "sqlValue": 873,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "OK",
+      "apiValue": 873,
+      "sqlValue": 873,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "loan_out_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 62090,
+      "sqlValue": 62090,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "return_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 61126,
+      "sqlValue": 61126,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "returned_on_time_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 48874,
+      "sqlValue": 48874,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "overdue_returned_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 12252,
+      "sqlValue": 12252,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "overdue_open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "OK",
+      "apiValue": 191,
+      "sqlValue": 191,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "overdue_open_reader_count",
+      "kind": "distinct_count(distinct)",
+      "apiStatus": "OK",
+      "apiValue": 189,
+      "sqlValue": 189,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "active_reader_count",
+      "kind": "distinct_count(distinct)",
+      "apiStatus": "OK",
+      "apiValue": 15412,
+      "sqlValue": 15412,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "reader_type_count",
+      "kind": "additive_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['zoneId'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "damaged_event_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 281,
+      "sqlValue": 281,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "lost_event_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 120,
+      "sqlValue": 120,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "loans_per_active_reader",
+      "kind": "ratio",
+      "apiStatus": "OK",
+      "apiValue": 4.0287,
+      "sqlValue": 4.0287,
+      "numerator": 62090,
+      "sqlNumerator": 62090,
+      "denominator": 15412,
+      "sqlDenominator": 15412,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "on_loan_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "OK",
+      "apiValue": 0.0756,
+      "sqlValue": 0.0756,
+      "numerator": 873,
+      "sqlNumerator": 873,
+      "denominator": 11552,
+      "sqlDenominator": 11552,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "overdue_open_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "OK",
+      "apiValue": 0.2188,
+      "sqlValue": 0.2188,
+      "numerator": 191,
+      "sqlNumerator": 191,
+      "denominator": 873,
+      "sqlDenominator": 873,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "return_on_time_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "OK",
+      "apiValue": 0.7996,
+      "sqlValue": 0.7996,
+      "numerator": 48874,
+      "sqlNumerator": 48874,
+      "denominator": 61126,
+      "sqlDenominator": 61126,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "copy_total",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "on_loan_copy_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "loan_out_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 10748,
+      "sqlValue": 10748,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "return_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 7178,
+      "sqlValue": 7178,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "returned_on_time_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 6693,
+      "sqlValue": 6693,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "overdue_returned_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 485,
+      "sqlValue": 485,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "overdue_open_loan_count",
+      "kind": "point_in_time_stock",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "overdue_open_reader_count",
+      "kind": "distinct_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "active_reader_count",
+      "kind": "distinct_count(distinct)",
+      "apiStatus": "OK",
+      "apiValue": 5950,
+      "sqlValue": 5950,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "reader_type_count",
+      "kind": "additive_count",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "numerator": null,
+      "denominator": null,
+      "diff": null,
+      "passed": true,
+      "note": "不适用参数 ['startDate', 'endDate'] 期望 FILTER_NOT_APPLICABLE"
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "damaged_event_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 37,
+      "sqlValue": 37,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "lost_event_count",
+      "kind": "additive_count",
+      "apiStatus": "OK",
+      "apiValue": 7,
+      "sqlValue": 7,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "loans_per_active_reader",
+      "kind": "ratio",
+      "apiStatus": "OK",
+      "apiValue": 1.8064,
+      "sqlValue": 1.8064,
+      "numerator": 10748,
+      "sqlNumerator": 10748,
+      "denominator": 5950,
+      "sqlDenominator": 5950,
+      "diff": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "on_loan_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "passed": true,
+      "note": "不适用 ['startDate', 'endDate']"
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "overdue_open_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "FILTER_NOT_APPLICABLE",
+      "apiValue": null,
+      "sqlValue": null,
+      "passed": true,
+      "note": "不适用 ['startDate', 'endDate']"
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "return_on_time_rate",
+      "kind": "ratio(health)",
+      "apiStatus": "OK",
+      "apiValue": 0.9324,
+      "sqlValue": 0.9324,
+      "numerator": 6693,
+      "sqlNumerator": 6693,
+      "denominator": 7178,
+      "sqlDenominator": 7178,
+      "diff": 0,
+      "passed": true
+    }
+  ],
+  "chartChecks": [
+    {
+      "scenario": "S0-default-noparams",
+      "check": "trend.month.totals",
+      "apiTotals": {
+        "loanOutCount": 300000,
+        "returnCount": 295763
+      },
+      "sqlBucketSums": {
+        "loanOutCount": 300000,
+        "returnCount": 295763
+      },
+      "cardValues": {
+        "loan_out_count": 300000,
+        "return_count": 295763
+      },
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "check": "heatmap.totalAndCells",
+      "apiTotal": 300000,
+      "sqlTotal": 300000,
+      "cardLoanOut": 300000,
+      "cellsEqual": true,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "check": "ranking.totalAndTop10",
+      "apiTotal": 300000,
+      "sqlTotalPreTruncation": 300000,
+      "cardLoanOut": 300000,
+      "apiTop10": [
+        [
+          "C01",
+          96066
+        ],
+        [
+          "C02",
+          60252
+        ],
+        [
+          "C12",
+          38176
+        ],
+        [
+          "C09",
+          29033
+        ],
+        [
+          "C03",
+          20934
+        ],
+        [
+          "C04",
+          14429
+        ],
+        [
+          "C11",
+          9596
+        ],
+        [
+          "C06",
+          9324
+        ],
+        [
+          "C07",
+          9276
+        ],
+        [
+          "C10",
+          5329
+        ]
+      ],
+      "sqlTop10": [
+        [
+          "C01",
+          96066
+        ],
+        [
+          "C02",
+          60252
+        ],
+        [
+          "C12",
+          38176
+        ],
+        [
+          "C09",
+          29033
+        ],
+        [
+          "C03",
+          20934
+        ],
+        [
+          "C04",
+          14429
+        ],
+        [
+          "C11",
+          9596
+        ],
+        [
+          "C06",
+          9324
+        ],
+        [
+          "C07",
+          9276
+        ],
+        [
+          "C10",
+          5329
+        ]
+      ],
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "check": "inventory.total",
+      "api": 50000,
+      "sqlCopyTotal": 50000,
+      "apiStatusSum": 50000,
+      "sqlStatusSum": 50000,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "check": "inventory.groupBy.zone",
+      "apiGroupTotals": {
+        "Z01": 16864,
+        "Z02": 11552,
+        "Z03": 14774,
+        "Z04": 6810,
+        "Z05": 0
+      },
+      "sqlGroupTotals": {
+        "Z01": 16864,
+        "Z02": 11552,
+        "Z03": 14774,
+        "Z04": 6810,
+        "Z05": 0
+      },
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "check": "inventory.groupBy.category",
+      "apiGroupTotals": {
+        "C01": 10996,
+        "C02": 7939,
+        "C03": 4245,
+        "C04": 3325,
+        "C05": 1287,
+        "C06": 2636,
+        "C07": 2482,
+        "C08": 1716,
+        "C09": 5094,
+        "C10": 1717,
+        "C11": 2543,
+        "C12": 6020
+      },
+      "sqlGroupTotals": {
+        "C01": 10996,
+        "C02": 7939,
+        "C03": 4245,
+        "C04": 3325,
+        "C05": 1287,
+        "C06": 2636,
+        "C07": 2482,
+        "C08": 1716,
+        "C09": 5094,
+        "C10": 1717,
+        "C11": 2543,
+        "C12": 6020
+      },
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "check": "inventory.groupBy.status",
+      "apiGroupTotals": {
+        "available": 43713,
+        "on_loan": 3726,
+        "lost": 528,
+        "damaged": 433,
+        "withdrawn": 1600
+      },
+      "sqlGroupTotals": {
+        "available": 43713,
+        "damaged": 433,
+        "lost": 528,
+        "on_loan": 3726,
+        "withdrawn": 1600
+      },
+      "passed": true
+    },
+    {
+      "scenario": "S1-nov-window",
+      "check": "trend.month.totals",
+      "apiTotals": {
+        "loanOutCount": 10038,
+        "returnCount": 9825
+      },
+      "sqlBucketSums": {
+        "loanOutCount": 10038,
+        "returnCount": 9825
+      },
+      "cardValues": {
+        "loan_out_count": 10038,
+        "return_count": 9825
+      },
+      "passed": true
+    },
+    {
+      "scenario": "S1-nov-window",
+      "check": "heatmap.totalAndCells",
+      "apiTotal": 10038,
+      "sqlTotal": 10038,
+      "cardLoanOut": 10038,
+      "cellsEqual": true,
+      "passed": true
+    },
+    {
+      "scenario": "S1-nov-window",
+      "check": "ranking.totalAndTop10",
+      "apiTotal": 10038,
+      "sqlTotalPreTruncation": 10038,
+      "cardLoanOut": 10038,
+      "apiTop10": [
+        [
+          "C01",
+          2950
+        ],
+        [
+          "C02",
+          2173
+        ],
+        [
+          "C12",
+          1478
+        ],
+        [
+          "C09",
+          866
+        ],
+        [
+          "C03",
+          731
+        ],
+        [
+          "C04",
+          485
+        ],
+        [
+          "C06",
+          305
+        ],
+        [
+          "C11",
+          301
+        ],
+        [
+          "C07",
+          283
+        ],
+        [
+          "C10",
+          196
+        ]
+      ],
+      "sqlTop10": [
+        [
+          "C01",
+          2950
+        ],
+        [
+          "C02",
+          2173
+        ],
+        [
+          "C12",
+          1478
+        ],
+        [
+          "C09",
+          866
+        ],
+        [
+          "C03",
+          731
+        ],
+        [
+          "C04",
+          485
+        ],
+        [
+          "C06",
+          305
+        ],
+        [
+          "C11",
+          301
+        ],
+        [
+          "C07",
+          283
+        ],
+        [
+          "C10",
+          196
+        ]
+      ],
+      "passed": true
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "check": "trend.month.totals",
+      "apiTotals": {
+        "loanOutCount": 300000,
+        "returnCount": 295763
+      },
+      "sqlBucketSums": {
+        "loanOutCount": 300000,
+        "returnCount": 295763
+      },
+      "cardValues": {
+        "loan_out_count": 300000,
+        "return_count": 295763
+      },
+      "passed": true
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "check": "heatmap.totalAndCells",
+      "apiTotal": 300000,
+      "sqlTotal": 300000,
+      "cardLoanOut": 300000,
+      "cellsEqual": true,
+      "passed": true
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "check": "ranking.totalAndTop10",
+      "apiTotal": 300000,
+      "sqlTotalPreTruncation": 300000,
+      "cardLoanOut": 300000,
+      "apiTop10": [
+        [
+          "C01",
+          96066
+        ],
+        [
+          "C02",
+          60252
+        ],
+        [
+          "C12",
+          38176
+        ],
+        [
+          "C09",
+          29033
+        ],
+        [
+          "C03",
+          20934
+        ],
+        [
+          "C04",
+          14429
+        ],
+        [
+          "C11",
+          9596
+        ],
+        [
+          "C06",
+          9324
+        ],
+        [
+          "C07",
+          9276
+        ],
+        [
+          "C10",
+          5329
+        ]
+      ],
+      "sqlTop10": [
+        [
+          "C01",
+          96066
+        ],
+        [
+          "C02",
+          60252
+        ],
+        [
+          "C12",
+          38176
+        ],
+        [
+          "C09",
+          29033
+        ],
+        [
+          "C03",
+          20934
+        ],
+        [
+          "C04",
+          14429
+        ],
+        [
+          "C11",
+          9596
+        ],
+        [
+          "C06",
+          9324
+        ],
+        [
+          "C07",
+          9276
+        ],
+        [
+          "C10",
+          5329
+        ]
+      ],
+      "passed": true
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "check": "trend.month.totals",
+      "apiTotals": {
+        "loanOutCount": 3736,
+        "returnCount": 3634
+      },
+      "sqlBucketSums": {
+        "loanOutCount": 3736,
+        "returnCount": 3634
+      },
+      "cardValues": {
+        "loan_out_count": 3736,
+        "return_count": 3634
+      },
+      "passed": true
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "check": "heatmap.totalAndCells",
+      "apiTotal": 3736,
+      "sqlTotal": 3736,
+      "cardLoanOut": 3736,
+      "cellsEqual": true,
+      "passed": true
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "check": "ranking.totalAndTop10",
+      "apiTotal": 3736,
+      "sqlTotalPreTruncation": 3736,
+      "cardLoanOut": 3736,
+      "apiTop10": [
+        [
+          "C01",
+          2950
+        ],
+        [
+          "C04",
+          485
+        ],
+        [
+          "C11",
+          301
+        ]
+      ],
+      "sqlTop10": [
+        [
+          "C01",
+          2950
+        ],
+        [
+          "C04",
+          485
+        ],
+        [
+          "C11",
+          301
+        ]
+      ],
+      "passed": true
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "check": "trend.month.totals",
+      "apiTotals": {
+        "loanOutCount": 2173,
+        "returnCount": 2123
+      },
+      "sqlBucketSums": {
+        "loanOutCount": 2173,
+        "returnCount": 2123
+      },
+      "cardValues": {
+        "loan_out_count": 2173,
+        "return_count": 2123
+      },
+      "passed": true
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "check": "heatmap.totalAndCells",
+      "apiTotal": 2173,
+      "sqlTotal": 2173,
+      "cardLoanOut": 2173,
+      "cellsEqual": true,
+      "passed": true
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "check": "ranking.totalAndTop10",
+      "apiTotal": 2173,
+      "sqlTotalPreTruncation": 2173,
+      "cardLoanOut": 2173,
+      "apiTop10": [
+        [
+          "C02",
+          2173
+        ]
+      ],
+      "sqlTop10": [
+        [
+          "C02",
+          2173
+        ]
+      ],
+      "passed": true
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "check": "trend.month.totals",
+      "apiTotals": {
+        "loanOutCount": 7752,
+        "returnCount": 7583
+      },
+      "sqlBucketSums": {
+        "loanOutCount": 7752,
+        "returnCount": 7583
+      },
+      "cardValues": {
+        "loan_out_count": 7752,
+        "return_count": 7583
+      },
+      "passed": true
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "check": "heatmap.totalAndCells",
+      "apiTotal": 7752,
+      "sqlTotal": 7752,
+      "cardLoanOut": 7752,
+      "cellsEqual": true,
+      "passed": true
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "check": "ranking.totalAndTop10",
+      "apiTotal": 7752,
+      "sqlTotalPreTruncation": 7752,
+      "cardLoanOut": 7752,
+      "apiTop10": [
+        [
+          "C01",
+          2265
+        ],
+        [
+          "C02",
+          1661
+        ],
+        [
+          "C12",
+          1136
+        ],
+        [
+          "C09",
+          691
+        ],
+        [
+          "C03",
+          579
+        ],
+        [
+          "C04",
+          367
+        ],
+        [
+          "C06",
+          235
+        ],
+        [
+          "C11",
+          233
+        ],
+        [
+          "C07",
+          223
+        ],
+        [
+          "C10",
+          157
+        ]
+      ],
+      "sqlTop10": [
+        [
+          "C01",
+          2265
+        ],
+        [
+          "C02",
+          1661
+        ],
+        [
+          "C12",
+          1136
+        ],
+        [
+          "C09",
+          691
+        ],
+        [
+          "C03",
+          579
+        ],
+        [
+          "C04",
+          367
+        ],
+        [
+          "C06",
+          235
+        ],
+        [
+          "C11",
+          233
+        ],
+        [
+          "C07",
+          223
+        ],
+        [
+          "C10",
+          157
+        ]
+      ],
+      "passed": true
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "check": "trend.month.totals",
+      "apiTotals": {
+        "loanOutCount": 0,
+        "returnCount": 0
+      },
+      "sqlBucketSums": {
+        "loanOutCount": 0,
+        "returnCount": 0
+      },
+      "cardValues": {
+        "loan_out_count": 0,
+        "return_count": 0
+      },
+      "passed": true
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "check": "heatmap.totalAndCells",
+      "apiTotal": 0,
+      "sqlTotal": 0,
+      "cardLoanOut": 0,
+      "cellsEqual": true,
+      "passed": true
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "check": "ranking.totalAndTop10",
+      "apiTotal": 0,
+      "sqlTotalPreTruncation": 0,
+      "cardLoanOut": 0,
+      "apiTop10": [],
+      "sqlTop10": [],
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "check": "trend.month.totals",
+      "apiTotals": {
+        "loanOutCount": 0,
+        "returnCount": 0
+      },
+      "sqlBucketSums": {
+        "loanOutCount": 0,
+        "returnCount": 0
+      },
+      "cardValues": {
+        "loan_out_count": 0,
+        "return_count": 0
+      },
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "check": "heatmap.totalAndCells",
+      "apiTotal": 0,
+      "sqlTotal": 0,
+      "cardLoanOut": 0,
+      "cellsEqual": true,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "check": "ranking.totalAndTop10",
+      "apiTotal": 0,
+      "sqlTotalPreTruncation": 0,
+      "cardLoanOut": 0,
+      "apiTop10": [],
+      "sqlTop10": [],
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "check": "inventory.total",
+      "api": 0,
+      "sqlCopyTotal": 0,
+      "apiStatusSum": 0,
+      "sqlStatusSum": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "check": "inventory.groupBy.zone",
+      "apiGroupTotals": {
+        "Z01": 0,
+        "Z02": 0,
+        "Z03": 0,
+        "Z04": 0,
+        "Z05": 0
+      },
+      "sqlGroupTotals": {
+        "Z01": 0,
+        "Z02": 0,
+        "Z03": 0,
+        "Z04": 0,
+        "Z05": 0
+      },
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "check": "inventory.groupBy.category",
+      "apiGroupTotals": {
+        "C01": 0,
+        "C02": 0,
+        "C03": 0,
+        "C04": 0,
+        "C05": 0,
+        "C06": 0,
+        "C07": 0,
+        "C08": 0,
+        "C09": 0,
+        "C10": 0,
+        "C11": 0,
+        "C12": 0
+      },
+      "sqlGroupTotals": {
+        "C01": 0,
+        "C02": 0,
+        "C03": 0,
+        "C04": 0,
+        "C05": 0,
+        "C06": 0,
+        "C07": 0,
+        "C08": 0,
+        "C09": 0,
+        "C10": 0,
+        "C11": 0,
+        "C12": 0
+      },
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "check": "inventory.groupBy.status",
+      "apiGroupTotals": {
+        "available": 0,
+        "on_loan": 0,
+        "lost": 0,
+        "damaged": 0,
+        "withdrawn": 0
+      },
+      "sqlGroupTotals": {
+        "available": 0,
+        "damaged": 0,
+        "lost": 0,
+        "on_loan": 0,
+        "withdrawn": 0
+      },
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "check": "trend.month.totals",
+      "apiTotals": {
+        "loanOutCount": 62090,
+        "returnCount": 61126
+      },
+      "sqlBucketSums": {
+        "loanOutCount": 62090,
+        "returnCount": 61126
+      },
+      "cardValues": {
+        "loan_out_count": 62090,
+        "return_count": 61126
+      },
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "check": "heatmap.totalAndCells",
+      "apiTotal": 62090,
+      "sqlTotal": 62090,
+      "cardLoanOut": 62090,
+      "cellsEqual": true,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "check": "ranking.totalAndTop10",
+      "apiTotal": 62090,
+      "sqlTotalPreTruncation": 62090,
+      "cardLoanOut": 62090,
+      "apiTop10": [
+        [
+          "C12",
+          38176
+        ],
+        [
+          "C03",
+          20934
+        ],
+        [
+          "C05",
+          2980
+        ]
+      ],
+      "sqlTop10": [
+        [
+          "C12",
+          38176
+        ],
+        [
+          "C03",
+          20934
+        ],
+        [
+          "C05",
+          2980
+        ]
+      ],
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "check": "inventory.total",
+      "api": 11552,
+      "sqlCopyTotal": 11552,
+      "apiStatusSum": 11552,
+      "sqlStatusSum": 11552,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "check": "inventory.groupBy.zone",
+      "apiGroupTotals": {
+        "Z01": 0,
+        "Z02": 11552,
+        "Z03": 0,
+        "Z04": 0,
+        "Z05": 0
+      },
+      "sqlGroupTotals": {
+        "Z01": 0,
+        "Z02": 11552,
+        "Z03": 0,
+        "Z04": 0,
+        "Z05": 0
+      },
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "check": "inventory.groupBy.category",
+      "apiGroupTotals": {
+        "C01": 0,
+        "C02": 0,
+        "C03": 4245,
+        "C04": 0,
+        "C05": 1287,
+        "C06": 0,
+        "C07": 0,
+        "C08": 0,
+        "C09": 0,
+        "C10": 0,
+        "C11": 0,
+        "C12": 6020
+      },
+      "sqlGroupTotals": {
+        "C01": 0,
+        "C02": 0,
+        "C03": 4245,
+        "C04": 0,
+        "C05": 1287,
+        "C06": 0,
+        "C07": 0,
+        "C08": 0,
+        "C09": 0,
+        "C10": 0,
+        "C11": 0,
+        "C12": 6020
+      },
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "check": "inventory.groupBy.status",
+      "apiGroupTotals": {
+        "available": 10143,
+        "on_loan": 873,
+        "lost": 100,
+        "damaged": 115,
+        "withdrawn": 321
+      },
+      "sqlGroupTotals": {
+        "available": 10143,
+        "damaged": 115,
+        "lost": 100,
+        "on_loan": 873,
+        "withdrawn": 321
+      },
+      "passed": true
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "check": "trend.month.totals",
+      "apiTotals": {
+        "loanOutCount": 10748,
+        "returnCount": 7178
+      },
+      "sqlBucketSums": {
+        "loanOutCount": 10748,
+        "returnCount": 7178
+      },
+      "cardValues": {
+        "loan_out_count": 10748,
+        "return_count": 7178
+      },
+      "passed": true
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "check": "heatmap.totalAndCells",
+      "apiTotal": 10748,
+      "sqlTotal": 10748,
+      "cardLoanOut": 10748,
+      "cellsEqual": true,
+      "passed": true
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "check": "ranking.totalAndTop10",
+      "apiTotal": 10748,
+      "sqlTotalPreTruncation": 10748,
+      "cardLoanOut": 10748,
+      "apiTop10": [
+        [
+          "C01",
+          3159
+        ],
+        [
+          "C02",
+          2369
+        ],
+        [
+          "C12",
+          1616
+        ],
+        [
+          "C09",
+          1096
+        ],
+        [
+          "C03",
+          707
+        ],
+        [
+          "C04",
+          454
+        ],
+        [
+          "C11",
+          332
+        ],
+        [
+          "C06",
+          290
+        ],
+        [
+          "C07",
+          287
+        ],
+        [
+          "C10",
+          182
+        ]
+      ],
+      "sqlTop10": [
+        [
+          "C01",
+          3159
+        ],
+        [
+          "C02",
+          2369
+        ],
+        [
+          "C12",
+          1616
+        ],
+        [
+          "C09",
+          1096
+        ],
+        [
+          "C03",
+          707
+        ],
+        [
+          "C04",
+          454
+        ],
+        [
+          "C11",
+          332
+        ],
+        [
+          "C06",
+          290
+        ],
+        [
+          "C07",
+          287
+        ],
+        [
+          "C10",
+          182
+        ]
+      ],
+      "passed": true
+    }
+  ],
+  "detailTotalChecks": [
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "copy_total",
+      "sqlTotal": 50000,
+      "apiTotal": 50000,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "copy_status_count",
+      "sqlTotal": 50000,
+      "apiTotal": 50000,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "on_loan_copy_count",
+      "sqlTotal": 3726,
+      "apiTotal": 3726,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "open_loan_count",
+      "sqlTotal": 3726,
+      "apiTotal": 3726,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "loan_out_count",
+      "sqlTotal": 300000,
+      "apiTotal": 300000,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "return_count",
+      "sqlTotal": 295763,
+      "apiTotal": 295763,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "returned_on_time_count",
+      "sqlTotal": 237018,
+      "apiTotal": 237018,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "overdue_returned_count",
+      "sqlTotal": 58745,
+      "apiTotal": 58745,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "overdue_open_loan_count",
+      "sqlTotal": 809,
+      "apiTotal": 809,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "overdue_open_reader_count",
+      "sqlTotal": 785,
+      "apiTotal": 785,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "active_reader_count",
+      "sqlTotal": 18880,
+      "apiTotal": 18880,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "reader_type_count",
+      "sqlTotal": 20000,
+      "apiTotal": 20000,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "damaged_event_count",
+      "sqlTotal": 1200,
+      "apiTotal": 1200,
+      "passed": true
+    },
+    {
+      "scenario": "S0-default-noparams",
+      "metricId": "lost_event_count",
+      "sqlTotal": 631,
+      "apiTotal": 631,
+      "passed": true
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "loan_out_count",
+      "sqlTotal": 10038,
+      "apiTotal": 10038,
+      "passed": true
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "return_count",
+      "sqlTotal": 9825,
+      "apiTotal": 9825,
+      "passed": true
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "returned_on_time_count",
+      "sqlTotal": 7990,
+      "apiTotal": 7990,
+      "passed": true
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "overdue_returned_count",
+      "sqlTotal": 1835,
+      "apiTotal": 1835,
+      "passed": true
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "active_reader_count",
+      "sqlTotal": 6969,
+      "apiTotal": 6969,
+      "passed": true
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "damaged_event_count",
+      "sqlTotal": 33,
+      "apiTotal": 33,
+      "passed": true
+    },
+    {
+      "scenario": "S1-nov-window",
+      "metricId": "lost_event_count",
+      "sqlTotal": 13,
+      "apiTotal": 13,
+      "passed": true
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "loan_out_count",
+      "sqlTotal": 300000,
+      "apiTotal": 300000,
+      "passed": true
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "return_count",
+      "sqlTotal": 295763,
+      "apiTotal": 295763,
+      "passed": true
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "returned_on_time_count",
+      "sqlTotal": 237018,
+      "apiTotal": 237018,
+      "passed": true
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "overdue_returned_count",
+      "sqlTotal": 58745,
+      "apiTotal": 58745,
+      "passed": true
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "active_reader_count",
+      "sqlTotal": 18880,
+      "apiTotal": 18880,
+      "passed": true
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "damaged_event_count",
+      "sqlTotal": 1200,
+      "apiTotal": 1200,
+      "passed": true
+    },
+    {
+      "scenario": "S2-full36m-window",
+      "metricId": "lost_event_count",
+      "sqlTotal": 631,
+      "apiTotal": 631,
+      "passed": true
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "loan_out_count",
+      "sqlTotal": 3736,
+      "apiTotal": 3736,
+      "passed": true
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "return_count",
+      "sqlTotal": 3634,
+      "apiTotal": 3634,
+      "passed": true
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "returned_on_time_count",
+      "sqlTotal": 2938,
+      "apiTotal": 2938,
+      "passed": true
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "overdue_returned_count",
+      "sqlTotal": 696,
+      "apiTotal": 696,
+      "passed": true
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "active_reader_count",
+      "sqlTotal": 3200,
+      "apiTotal": 3200,
+      "passed": true
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "damaged_event_count",
+      "sqlTotal": 12,
+      "apiTotal": 12,
+      "passed": true
+    },
+    {
+      "scenario": "S3-nov-zoneZ01",
+      "metricId": "lost_event_count",
+      "sqlTotal": 2,
+      "apiTotal": 2,
+      "passed": true
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "loan_out_count",
+      "sqlTotal": 2173,
+      "apiTotal": 2173,
+      "passed": true
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "return_count",
+      "sqlTotal": 2123,
+      "apiTotal": 2123,
+      "passed": true
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "returned_on_time_count",
+      "sqlTotal": 1737,
+      "apiTotal": 1737,
+      "passed": true
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "overdue_returned_count",
+      "sqlTotal": 386,
+      "apiTotal": 386,
+      "passed": true
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "active_reader_count",
+      "sqlTotal": 1998,
+      "apiTotal": 1998,
+      "passed": true
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "damaged_event_count",
+      "sqlTotal": 4,
+      "apiTotal": 4,
+      "passed": true
+    },
+    {
+      "scenario": "S4-nov-categoryC02",
+      "metricId": "lost_event_count",
+      "sqlTotal": 4,
+      "apiTotal": 4,
+      "passed": true
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "loan_out_count",
+      "sqlTotal": 7752,
+      "apiTotal": 7752,
+      "passed": true
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "return_count",
+      "sqlTotal": 7583,
+      "apiTotal": 7583,
+      "passed": true
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "returned_on_time_count",
+      "sqlTotal": 6190,
+      "apiTotal": 6190,
+      "passed": true
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "overdue_returned_count",
+      "sqlTotal": 1393,
+      "apiTotal": 1393,
+      "passed": true
+    },
+    {
+      "scenario": "S5-nov-reader-student",
+      "metricId": "active_reader_count",
+      "sqlTotal": 5150,
+      "apiTotal": 5150,
+      "passed": true
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "loan_out_count",
+      "sqlTotal": 0,
+      "apiTotal": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "return_count",
+      "sqlTotal": 0,
+      "apiTotal": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "returned_on_time_count",
+      "sqlTotal": 0,
+      "apiTotal": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "overdue_returned_count",
+      "sqlTotal": 0,
+      "apiTotal": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S6-empty-EF01",
+      "metricId": "active_reader_count",
+      "sqlTotal": 0,
+      "apiTotal": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "copy_total",
+      "sqlTotal": 0,
+      "apiTotal": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "copy_status_count",
+      "sqlTotal": 0,
+      "apiTotal": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "on_loan_copy_count",
+      "sqlTotal": 0,
+      "apiTotal": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "open_loan_count",
+      "sqlTotal": 0,
+      "apiTotal": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "loan_out_count",
+      "sqlTotal": 0,
+      "apiTotal": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "return_count",
+      "sqlTotal": 0,
+      "apiTotal": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "returned_on_time_count",
+      "sqlTotal": 0,
+      "apiTotal": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "overdue_returned_count",
+      "sqlTotal": 0,
+      "apiTotal": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "overdue_open_loan_count",
+      "sqlTotal": 0,
+      "apiTotal": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "overdue_open_reader_count",
+      "sqlTotal": 0,
+      "apiTotal": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "active_reader_count",
+      "sqlTotal": 0,
+      "apiTotal": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "damaged_event_count",
+      "sqlTotal": 0,
+      "apiTotal": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S7-zero-zoneZ05",
+      "metricId": "lost_event_count",
+      "sqlTotal": 0,
+      "apiTotal": 0,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "copy_total",
+      "sqlTotal": 11552,
+      "apiTotal": 11552,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "copy_status_count",
+      "sqlTotal": 11552,
+      "apiTotal": 11552,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "on_loan_copy_count",
+      "sqlTotal": 873,
+      "apiTotal": 873,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "open_loan_count",
+      "sqlTotal": 873,
+      "apiTotal": 873,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "loan_out_count",
+      "sqlTotal": 62090,
+      "apiTotal": 62090,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "return_count",
+      "sqlTotal": 61126,
+      "apiTotal": 61126,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "returned_on_time_count",
+      "sqlTotal": 48874,
+      "apiTotal": 48874,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "overdue_returned_count",
+      "sqlTotal": 12252,
+      "apiTotal": 12252,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "overdue_open_loan_count",
+      "sqlTotal": 191,
+      "apiTotal": 191,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "overdue_open_reader_count",
+      "sqlTotal": 189,
+      "apiTotal": 189,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "active_reader_count",
+      "sqlTotal": 15412,
+      "apiTotal": 15412,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "damaged_event_count",
+      "sqlTotal": 281,
+      "apiTotal": 281,
+      "passed": true
+    },
+    {
+      "scenario": "S8-stock-zoneZ02",
+      "metricId": "lost_event_count",
+      "sqlTotal": 120,
+      "apiTotal": 120,
+      "passed": true
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "loan_out_count",
+      "sqlTotal": 10748,
+      "apiTotal": 10748,
+      "passed": true
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "return_count",
+      "sqlTotal": 7178,
+      "apiTotal": 7178,
+      "passed": true
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "returned_on_time_count",
+      "sqlTotal": 6693,
+      "apiTotal": 6693,
+      "passed": true
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "overdue_returned_count",
+      "sqlTotal": 485,
+      "apiTotal": 485,
+      "passed": true
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "active_reader_count",
+      "sqlTotal": 5950,
+      "apiTotal": 5950,
+      "passed": true
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "damaged_event_count",
+      "sqlTotal": 37,
+      "apiTotal": 37,
+      "passed": true
+    },
+    {
+      "scenario": "S9-dec2023-slice",
+      "metricId": "lost_event_count",
+      "sqlTotal": 7,
+      "apiTotal": 7,
+      "passed": true
+    }
+  ],
+  "paginationChecks": [
+    {
+      "check": "P1-loan_out-single-day-bucket-sql-vs-api-vs-full-ordered-set",
+      "params": {
+        "startDate": "2026-11-01",
+        "endDate": "2026-12-01",
+        "bucket": "2026-11-15",
+        "bucketEnd": "2026-11-16"
+      },
+      "pageSize": 50,
+      "sqlPagedCount": 265,
+      "apiPagedCount": 265,
+      "apiTotal": 265,
+      "fullOrderedCount": 265,
+      "sqlPages": 6,
+      "apiPages": 6,
+      "noDuplicatesSql": true,
+      "noDuplicatesApi": true,
+      "sqlEqualsFullOrdered": true,
+      "apiEqualsFullOrdered": true,
+      "passed": true
+    },
+    {
+      "check": "P1b-last-and-beyond-pages",
+      "lastPage": 6,
+      "lastPageRows": 15,
+      "beyondPage": 7,
+      "beyondTotal": 265,
+      "beyondItems": 0,
+      "passed": true
+    },
+    {
+      "check": "P2-overdue_open-sql-paging",
+      "pageSize": 200,
+      "sqlPagedCount": 809,
+      "fullCount": 809,
+      "pages": 5,
+      "noDuplicates": true,
+      "equalsFullOrdered": true,
+      "passed": true
+    },
+    {
+      "check": "P3-active_reader-sql-paging",
+      "pageSize": 500,
+      "sqlPagedCount": 6969,
+      "fullCount": 6969,
+      "pages": 14,
+      "noDuplicates": true,
+      "equalsFullOrdered": true,
+      "passed": true
+    }
+  ],
+  "emptyAndZeroDenominator": {
+    "EF01_formal_full_window": {
+      "query": {
+        "startDate": "2023-12-01",
+        "endDate": "2026-12-01",
+        "zoneId": "Z04",
+        "categoryId": "C01",
+        "readerType": "student"
+      },
+      "loan_out_count": {
+        "metricId": "loan_out_count",
+        "label": "借出册次",
+        "status": "OK",
+        "errorCode": null,
+        "value": 0,
+        "unit": "册次",
+        "numerator": null,
+        "denominator": null,
+        "total": 0,
+        "appliedFilters": [
+          "startDate",
+          "endDate",
+          "zoneId",
+          "categoryId",
+          "readerType"
+        ],
+        "notApplicableFilters": []
+      },
+      "loans_per_active_reader": {
+        "metricId": "loans_per_active_reader",
+        "label": "人均借出册次（活跃读者）",
+        "status": "OK",
+        "errorCode": null,
+        "value": null,
+        "unit": "册次/人",
+        "numerator": 0,
+        "denominator": 0,
+        "total": null,
+        "appliedFilters": [
+          "startDate",
+          "endDate",
+          "zoneId",
+          "categoryId",
+          "readerType"
+        ],
+        "notApplicableFilters": []
+      },
+      "detail_loan_out_total": 0
+    },
+    "ZD01_zoneZ05": {
+      "query": {
+        "zoneId": "Z05"
+      },
+      "copy_total": {
+        "metricId": "copy_total",
+        "label": "馆藏册总数",
+        "status": "OK",
+        "errorCode": null,
+        "value": 0,
+        "unit": "册",
+        "numerator": null,
+        "denominator": null,
+        "total": 0,
+        "appliedFilters": [
+          "zoneId"
+        ],
+        "notApplicableFilters": []
+      },
+      "on_loan_rate_health": {
+        "metricId": "on_loan_rate",
+        "label": "在借率",
+        "status": "OK",
+        "errorCode": null,
+        "value": null,
+        "unit": "比率",
+        "numerator": 0,
+        "denominator": 0,
+        "total": null,
+        "appliedFilters": [
+          "zoneId"
+        ],
+        "notApplicableFilters": []
+      },
+      "overdue_open_rate_health": {
+        "metricId": "overdue_open_rate",
+        "label": "在借逾期率",
+        "status": "OK",
+        "errorCode": null,
+        "value": null,
+        "unit": "比率",
+        "numerator": 0,
+        "denominator": 0,
+        "total": null,
+        "appliedFilters": [
+          "zoneId"
+        ],
+        "notApplicableFilters": []
+      },
+      "loans_per_active_reader_card": {
+        "metricId": "loans_per_active_reader",
+        "label": "人均借出册次（活跃读者）",
+        "status": "OK",
+        "errorCode": null,
+        "value": null,
+        "unit": "册次/人",
+        "numerator": 0,
+        "denominator": 0,
+        "total": null,
+        "appliedFilters": [
+          "zoneId"
+        ],
+        "notApplicableFilters": []
+      }
+    },
+    "sqlCrossCheck": {
+      "EF01_loan_out_sql": 0,
+      "Z05_onloan_rate_sql": {
+        "numerator": 0,
+        "denominator": 0,
+        "value": null
+      },
+      "Z05_copy_hit_total_sql": 0
+    }
+  },
+  "distinctAndRatioNotes": [
+    "计数行（additive/point_in_time）：diff = apiValue - sqlValue，期望 0。",
+    "去重行（active_reader_count、overdue_open_reader_count，kind 含 distinct）：整体值必须整表 COUNT(DISTINCT)；分桶和不作整体（见 distinct_trap 探针与 Q27/Q28 对照）。",
+    "比率行：同时比对 numerator/denominator 整数与 value（整数 HALF_UP 4 位 vs API Decimal HALF_UP）；分母 0 时 value=null 且分子分母为实际 0。"
+  ],
+  "distinctTrapProbeNov2026Window": {
+    "window": {
+      "startDate": "2026-11-01",
+      "endDate": "2026-12-01"
+    },
+    "source": "reconcile.sql @query distinct_trap_active_readers 在 runA 上以 2026-11 窗口绑定执行（run_reconcile 探针参数）；非全 36 个月窗口。",
+    "overall_readers": 6969,
+    "sum_by_category": 9330,
+    "sum_by_zone": 8922
+  },
+  "summary": {
+    "metricRowsTotal": 170,
+    "metricRowsPassed": 170,
+    "metricRowsFailed": 0,
+    "chartChecksTotal": 42,
+    "chartChecksPassed": 42,
+    "detailTotalChecksTotal": 85,
+    "detailTotalChecksPassed": 85,
+    "paginationChecksPassed": 4,
+    "paginationChecksTotal": 4,
+    "failedMetricRows": []
+  },
+  "differences": [],
+  "limitations": [
+    "在开发机以 TestClient 进程内调用验证，未做真实 HTTP 起停与参考机性能复验（I-R2-3/I-R4-2 正式解除条件仍待）。",
+    "metrics.sql 尚未被 backend 运行时代码引用（接入是后续集成节点动作）；本文件证明 SQL 与现行 API 同口径，不证明新 SQL 已上线。"
+  ]
+}

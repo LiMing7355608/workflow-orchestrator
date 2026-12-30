@@ -1,0 +1,264 @@
+{
+  "scope": "showcase-only",
+  "verifiedAt": "2026-12-30T16:47:24.777132+00:00",
+  "data": {
+    "seed": 20261228,
+    "counts": {
+      "book": 10000,
+      "copy": 50000,
+      "reader": 20000,
+      "loan": 300000,
+      "copy_status_history": 599844
+    },
+    "contentHash": "125105c56d8585d16d518c5f8275e89c1eca594417082db824d7ddff4a9cb604",
+    "generatorSeconds": 35.196,
+    "dataLabel": "模拟数据"
+  },
+  "checks": {
+    "health": {
+      "status": "ok",
+      "contractVersion": "0.1.0-trial"
+    },
+    "dataset": {
+      "datasetId": "trial-formal-20261228",
+      "dataLabel": "模拟数据",
+      "seed": 20261228,
+      "generatorVersion": "1.1.0-trial-data-exp",
+      "snapshotDate": "2026-11-30",
+      "cutoffAt": "2026-11-30T23:59:59+08:00",
+      "timezone": "Asia/Shanghai",
+      "scale": "formal",
+      "counts": {
+        "book": 10000,
+        "copy": 50000,
+        "reader": 20000,
+        "loan": 300000
+      }
+    },
+    "accessions": {
+      "count": 5802,
+      "months": [
+        {
+          "month": "2025-12",
+          "registeredCount": 595
+        },
+        {
+          "month": "2026-01",
+          "registeredCount": 419
+        },
+        {
+          "month": "2026-02",
+          "registeredCount": 312
+        },
+        {
+          "month": "2026-03",
+          "registeredCount": 650
+        },
+        {
+          "month": "2026-04",
+          "registeredCount": 670
+        },
+        {
+          "month": "2026-05",
+          "registeredCount": 683
+        },
+        {
+          "month": "2026-06",
+          "registeredCount": 556
+        },
+        {
+          "month": "2026-07",
+          "registeredCount": 363
+        },
+        {
+          "month": "2026-08",
+          "registeredCount": 346
+        },
+        {
+          "month": "2026-09",
+          "registeredCount": 601
+        },
+        {
+          "month": "2026-10",
+          "registeredCount": 607
+        },
+        {
+          "month": "2026-11",
+          "registeredCount": 0
+        }
+      ]
+    },
+    "default_values": [
+      [
+        "",
+        ""
+      ],
+      [
+        "",
+        ""
+      ],
+      [
+        "",
+        ""
+      ]
+    ],
+    "dashboard_metrics": [
+      [
+        "馆藏册数",
+        "50,000 册"
+      ],
+      [
+        "借出册次",
+        "10,038 册次"
+      ],
+      [
+        "活跃读者",
+        "6,969 人"
+      ],
+      [
+        "当前逾期",
+        "809 笔"
+      ],
+      [
+        "归还册次",
+        "9,825 册次"
+      ]
+    ],
+    "default_filter_requests": [
+      [
+        200,
+        "analytics/rankings/categories?startDate=2026-11-01&endDate=2026-12-01"
+      ],
+      [
+        200,
+        "analytics/trend?granularity=day&startDate=2026-11-01&endDate=2026-12-01"
+      ],
+      [
+        200,
+        "analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01"
+      ],
+      [
+        200,
+        "analytics/health?metricIds=return_on_time_rate&startDate=2026-11-01&endDate=2026-12-01"
+      ],
+      [
+        200,
+        "analytics/cards?metricIds=loan_out_count%2Creturn_count%2Coverdue_returned_count%2Creturned_on_time_count%2Cactive_reader_count%2Cloans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01"
+      ],
+      [
+        200,
+        "analytics/cards?metricIds=copy_total%2Con_loan_copy_count%2Copen_loan_count%2Coverdue_open_loan_count%2Coverdue_open_reader_count%2Creader_type_count"
+      ],
+      [
+        200,
+        "analytics/health?metricIds=on_loan_rate%2Coverdue_open_rate"
+      ],
+      [
+        200,
+        "inventory/summary?groupBy=none"
+      ]
+    ],
+    "injected_error_test": "筛选提交失败：DEMO_TEST_FAILURE；controlled QA response · 请求号 qa-only-01",
+    "circulation_accessibility_labels": true,
+    "checkout": {
+      "loanId": "L300001",
+      "persisted": true
+    },
+    "return": {
+      "loanId": "L300001",
+      "persisted": true
+    },
+    "browser_runtime_exceptions": []
+  },
+  "pages": {
+    "circulation": {
+      "heading": "借阅与归还",
+      "rows": 256,
+      "overflow": -15,
+      "error": 0
+    },
+    "catalog": {
+      "heading": "图书书目与入藏编目",
+      "rows": 10,
+      "overflow": -15,
+      "error": 0
+    },
+    "copies": {
+      "heading": "馆藏册登记与状态处置",
+      "rows": 10,
+      "overflow": -15,
+      "error": 0
+    },
+    "readers": {
+      "heading": "读者档案管理（模拟读者）",
+      "rows": 10,
+      "overflow": -15,
+      "error": 0
+    },
+    "inventory": {
+      "heading": "库存分析与守恒核对",
+      "rows": 5,
+      "overflow": -15,
+      "error": 0
+    }
+  },
+  "existingRegression": {
+    "passed": 55,
+    "devMockBlocked": 8,
+    "reason": "独立离线包不含开发 Mock YAML npm 依赖；本机真实运行无需 Node 依赖。正在独立补验。"
+  },
+  "screenshots": [
+    {
+      "path": "screenshots/01-dashboard.png",
+      "bytes": 282606,
+      "sha256": "d1f0fd046aea123e6b7e2d3e35246cea00d2e64402dce9b977dfbc34f97f493b"
+    },
+    {
+      "path": "screenshots/10-intake-and-health.png",
+      "bytes": 142605,
+      "sha256": "3206570d4e2e8ca443aefbb2fa00b2351d551789ea02b663e7b87855023e6f1e"
+    },
+    {
+      "path": "screenshots/02-dashboard-detail.png",
+      "bytes": 197691,
+      "sha256": "313b9ec789de3bba7baeac7879702235f88436b1479b163a3c5c892d86742f96"
+    },
+    {
+      "path": "screenshots/03-inventory-category.png",
+      "bytes": 260021,
+      "sha256": "a25e08ace703b84688b881c4ece1f55209dc3cdfe2b7847715f88abb58bebeab"
+    },
+    {
+      "path": "screenshots/04-dashboard-1280.png",
+      "bytes": 221522,
+      "sha256": "97876023eca4bc1a53935b0e95e9bedd5b2632472f937bebb69f2657ae5e7ca5"
+    },
+    {
+      "path": "screenshots/05-circulation.png",
+      "bytes": 237823,
+      "sha256": "2425699ab3a37b718d49bd6e41f6662c538ced6d664524299505d6939af645d0"
+    },
+    {
+      "path": "screenshots/06-catalog.png",
+      "bytes": 279797,
+      "sha256": "f6c94aa4d9b94938a58e188aa8b96fae7d40e4787bef32c179436b52305d7e6c"
+    },
+    {
+      "path": "screenshots/07-copies.png",
+      "bytes": 277572,
+      "sha256": "0bd753d10c82ffb3661ee70554b5f390882706974c72c163af3ddab3d3ecdf82"
+    },
+    {
+      "path": "screenshots/08-readers.png",
+      "bytes": 275447,
+      "sha256": "702cfd90ee4d6b13348f1d69e3f210d892c0c81f0c93b9b99bd122242fbf35c6"
+    },
+    {
+      "path": "screenshots/09-inventory.png",
+      "bytes": 204905,
+      "sha256": "d60ea3b5fba37e500343c5daed236aacfc386e7a3d83f5f0305ac2cbcc6a275a"
+    }
+  ],
+  "sourceZipSha256": "0629b1260d8884840cd2b8300bf53f70e462c53edf0b463eb08fbf9863dc002e",
+  "note": "仅新展示优化版。并非原流水线记录、原 Agent 产物、正式冻结门槛重新验收。"
+}

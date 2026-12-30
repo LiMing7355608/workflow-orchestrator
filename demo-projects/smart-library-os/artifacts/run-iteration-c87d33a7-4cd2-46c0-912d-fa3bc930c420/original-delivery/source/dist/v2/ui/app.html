@@ -1,0 +1,71 @@
+<!doctype html>
+<!--
+  Smart Library OS V2 · 生产前端入口外壳（integrate-app）
+  ============================================================================
+  装配：本页静态外壳 + /v2/ui/app.mjs（六页工厂装配）+ /v2/ui/workbench.css。
+  托管方式（与 pilot 样稿同链，见 v2/runtime/start.ps1 与 entrypoints.json）：
+    同源应用 app.main:app 把暂存目录同时作为根索引与 /v2/ui/** 静态资源，
+    故本页在 http://127.0.0.1:<port>/ 与 /v2/ui/app.html 均可打开，
+    两种位置下相对模块路径都解析到 /v2/ui/**（绝对路径引用，不依赖 URL 深度）。
+  路由：?page=dashboard|circulation|catalog|copies|readers|inventory；
+        旧前端 ?view=books 等深链继续有效（app.mjs 映射 books→catalog）。
+        api=auto|real|mock；fault= 仅样稿模式三态注入。
+  可观察行为：正式导航六页可达；页头常驻模拟标识、数据集截止、契约版本与
+        数据来源模式；无续借/预约/读者自助/罚金赔偿/支付/跨馆/登录入口。
+  ============================================================================
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smart Library OS V2 · 馆员工作台（六页生产装配）</title>
+  <link rel="stylesheet" href="/v2/ui/workbench.css">
+</head>
+<body>
+  <div class="sl-shell">
+    <a class="skip-link" href="#main-content">跳转到主内容</a>
+
+    <header class="sl-topbar">
+      <div class="sl-topbar-inner">
+        <div class="sl-brand">
+          <div class="sl-brand-mark" aria-hidden="true">SL</div>
+          <div>
+            <div class="sl-brand-title">Smart Library OS <span class="sl-brand-sub">V2 馆员工作台</span></div>
+            <div class="sl-brand-desc">离线智慧图书馆可视化分析平台 · 单馆多阅览区 · 单馆员操作 · 运营驾驶舱 / 借阅归还 / 书目 / 馆藏册 / 读者 / 库存六页</div>
+          </div>
+        </div>
+        <div class="sl-badges" data-testid="header-badges">
+          <span class="sl-badge sl-badge--sim" data-testid="simulation-label">模拟数据</span>
+          <span class="sl-badge sl-badge--cutoff" data-testid="cutoff-badge" title="数据集截止时刻（cutoffAt）：业务时间与指标的硬上界">数据集截止 加载中…</span>
+          <span class="sl-badge" data-testid="contract-badge" title="契约版本（GET /api/v1/health 的 contractVersion）">契约 0.1.0-trial (DRAFT)</span>
+          <span class="sl-badge sl-badge--mode" data-testid="api-mode-tag" title="同源真实模式为 /api/v1；样稿预览为内置基线模拟库">探测中…</span>
+        </div>
+      </div>
+      <nav class="sl-nav" aria-label="馆员功能导航" data-testid="main-nav">
+        <button type="button" class="sl-nav-btn" data-page="dashboard" data-testid="nav-dashboard" aria-current="page">运营驾驶舱</button>
+        <button type="button" class="sl-nav-btn" data-page="circulation" data-testid="nav-circulation">借阅归还</button>
+        <button type="button" class="sl-nav-btn" data-page="catalog" data-testid="nav-catalog">图书书目</button>
+        <button type="button" class="sl-nav-btn" data-page="copies" data-testid="nav-copies">馆藏册</button>
+        <button type="button" class="sl-nav-btn" data-page="readers" data-testid="nav-readers">读者档案</button>
+        <button type="button" class="sl-nav-btn" data-page="inventory" data-testid="nav-inventory">库存分析</button>
+      </nav>
+    </header>
+
+    <main id="main-content" class="sl-main" tabindex="-1" aria-label="馆员工作台主内容">
+      <div class="state-block" data-testid="boot-state">
+        <span class="state-title">正在启动工作台…</span>
+        <div class="skeleton"><div class="skeleton-line w-60"></div><div class="skeleton-line w-80"></div></div>
+      </div>
+    </main>
+
+    <footer class="sl-footer">
+      <span>Smart Library OS V2 · 所有数据均为模拟数据 · 仅本机回环服务，无外部网络请求</span>
+      <span>续借、预约、读者自助、罚金赔偿、支付、跨馆与登录不在本版范围；子类下钻等待决处置能力按原登记推进，未提前开放。</span>
+    </footer>
+  </div>
+
+  <div id="dialog-root"></div>
+
+  <script type="module" src="/v2/ui/app.mjs"></script>
+</body>
+</html>

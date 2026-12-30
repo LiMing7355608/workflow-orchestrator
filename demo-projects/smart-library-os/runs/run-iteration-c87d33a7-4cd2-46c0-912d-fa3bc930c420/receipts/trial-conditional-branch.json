@@ -1,0 +1,30 @@
+{
+  "format": "conditional-snapshot-branch-v1",
+  "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+  "branchId": "conditional-trial-c45c06cf263a",
+  "originalDossierSha256": "c45c06cf263acf51abf2e0f6ad5769b597a5432fd6cd2b9dd550a76e90e2db79",
+  "sourceGraph": 4,
+  "activeGraph": 5,
+  "sourceCandidateCommit": "1115cc482ae0747d1ab3d5f1b98b27df84a2852b",
+  "packageSha256": "f1fbd296054f8579d2020d5be01886e915a99427d5e923c255793a8161c7a910",
+  "latestReview": {
+    "attempt": 4,
+    "callId": "fa8ce3fc-0af6-42c2-9e3d-76f12a39b363",
+    "verdict": "changes_requested",
+    "at": "2026-12-30T15:32:26.249Z",
+    "eventSha256": "2bfb77539b6b8193bec4e3f04648ae216580578a7a406c97638e17e288bd942f"
+  },
+  "disposition": "waived-for-local-trial-only",
+  "scopeAuthorization": {
+    "source": "explicit-owner-scope-without-final-approval",
+    "reference": "Sentinel_b372c8abed888191b8e0a737c1db6ce8",
+    "at": "2026-12-30T15:08:40.000Z"
+  },
+  "assessment": "Both native findings affect the same four nodes; same 7 inputs and 15 remediation items, 14 exact and one equivalent clarification of required rebuilt-package evidence. Latest original PM confirms trial handoff only. No formal pass.",
+  "knownLimits": [
+    "默认筛选422和误报成功；4个控件无可访问名；6/12 KPI标题截断。",
+    "全窗多维聚合与重绘超过冻结性能门槛。",
+    "Edge范围授权已存在，但交付历史缺项留痕；共享模块变更后需复验。",
+    "干净参考机、无预装运行时、对比度、正式性能、安全来源与回退仍未完成；不正式验收或生产使用。"
+  ]
+}

@@ -1,0 +1,246 @@
+[
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:1",
+    "journalOrder": 0,
+    "at": "2026-12-29T17:12:24.000Z",
+    "type": "stage",
+    "message": "创建运行：按已采纳的迭代方案规划下一版"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:2",
+    "journalOrder": 1,
+    "at": "2026-12-29T17:12:24.014Z",
+    "type": "stage",
+    "message": "编排器开始拆解任务图（codex）"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:12",
+    "journalOrder": 10,
+    "at": "2026-12-29T17:17:11.163Z",
+    "type": "stage",
+    "message": "初稿通过结构校验，开始交叉核对需求和任务覆盖。"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:17",
+    "journalOrder": 15,
+    "at": "2026-12-29T17:17:14.124Z",
+    "type": "stage",
+    "message": "任务草案与核对结果已就绪，等待人工确认。"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:19",
+    "journalOrder": 17,
+    "at": "2026-12-29T17:17:29.481Z",
+    "type": "stage",
+    "message": "DAG 已冻结，进入执行阶段"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:281",
+    "journalOrder": 278,
+    "at": "2026-12-29T17:52:25.014Z",
+    "type": "system",
+    "message": "绑定签收基线并采集改版前证据 已记录待发布提交 814c8e96",
+    "nodeId": "bind-baseline",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:282",
+    "journalOrder": 279,
+    "at": "2026-12-29T17:52:25.103Z",
+    "type": "system",
+    "message": "绑定签收基线并采集改版前证据 已保存交付检查点 814c8e96",
+    "nodeId": "bind-baseline",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:286",
+    "journalOrder": 283,
+    "at": "2026-12-29T17:52:26.114Z",
+    "type": "approval",
+    "message": "等待人工审批：确认视觉方向、参考机、独立验收人及未决口径的处理范围",
+    "nodeId": "confirm-setup",
+    "agent": "项目负责人（用户）"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:455",
+    "journalOrder": 450,
+    "at": "2026-12-29T18:01:32.228Z",
+    "type": "system",
+    "message": "完善借还事务与幂等运行源码 已记录待发布提交 9dfeb64b",
+    "nodeId": "lending-reliability",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:456",
+    "journalOrder": 451,
+    "at": "2026-12-29T18:01:32.319Z",
+    "type": "system",
+    "message": "完善借还事务与幂等运行源码 已保存交付检查点 9dfeb64b",
+    "nodeId": "lending-reliability",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:523",
+    "journalOrder": 518,
+    "at": "2026-12-29T18:22:50.244Z",
+    "type": "system",
+    "message": "统一指标查询并复算模拟数据与逾期边界 已记录待发布提交 c25750e7",
+    "nodeId": "data-statistics",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:524",
+    "journalOrder": 519,
+    "at": "2026-12-29T18:22:50.340Z",
+    "type": "system",
+    "message": "统一指标查询并复算模拟数据与逾期边界 已保存交付检查点 c25750e7",
+    "nodeId": "data-statistics",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:529",
+    "journalOrder": 524,
+    "at": "2026-12-30T01:30:05.525Z",
+    "type": "approval",
+    "message": "审批批准：第二组",
+    "nodeId": "confirm-setup",
+    "agent": "项目负责人（用户）"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:954",
+    "journalOrder": 948,
+    "at": "2026-12-30T02:37:10.852Z",
+    "type": "system",
+    "message": "制作驾驶舱和借还对照样稿及可运行组件 已记录待发布提交 2e3a10ac",
+    "nodeId": "ui-pilot",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:955",
+    "journalOrder": 949,
+    "at": "2026-12-30T02:37:10.946Z",
+    "type": "system",
+    "message": "制作驾驶舱和借还对照样稿及可运行组件 已保存交付检查点 2e3a10ac",
+    "nodeId": "ui-pilot",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:959",
+    "journalOrder": 953,
+    "at": "2026-12-30T02:37:12.155Z",
+    "type": "approval",
+    "message": "等待人工审批：批准双页对照样稿、业务措辞和管理页推广准则",
+    "nodeId": "approve-visual",
+    "agent": "项目负责人（用户）"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:961",
+    "journalOrder": 955,
+    "at": "2026-12-30T04:29:22.502Z",
+    "type": "approval",
+    "message": "审批批准：第二组",
+    "nodeId": "approve-visual",
+    "agent": "项目负责人（用户）"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:1673",
+    "journalOrder": 1666,
+    "at": "2026-12-30T06:43:14.990Z",
+    "type": "system",
+    "message": "将已批准的工作台交互推广至四个管理页 已记录待发布提交 c772a653",
+    "nodeId": "ui-management",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:1674",
+    "journalOrder": 1667,
+    "at": "2026-12-30T06:43:15.105Z",
+    "type": "system",
+    "message": "将已批准的工作台交互推广至四个管理页 已保存交付检查点 c772a653",
+    "nodeId": "ui-management",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:2440",
+    "journalOrder": 2431,
+    "at": "2026-12-30T10:37:42.904Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:2434",
+    "journalOrder": 2433,
+    "supervisorReceipt": {
+      "kind": "amend",
+      "actor": "user",
+      "graphVersion": 2,
+      "nodeIds": [
+        "offline-candidate"
+      ],
+      "reason": "用户明确确认缺少 Chrome 时仅适配 Microsoft Edge；原截图矩阵要求、失败记录和其他门禁保留，不自动重跑。"
+    },
+    "at": "2026-12-30T10:56:29.937Z",
+    "type": "stage",
+    "message": "监督命令：amend（图 v2）。用户明确确认缺少 Chrome 时仅适配 Microsoft Edge；原截图矩阵要求、失败记录和其他门禁保留，不自动重跑。"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:2443",
+    "journalOrder": 2434,
+    "at": "2026-12-30T10:58:50.511Z",
+    "type": "stage",
+    "message": "运行已恢复"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:2587",
+    "journalOrder": 2586,
+    "supervisorReceipt": {
+      "kind": "rescue",
+      "actor": "pm",
+      "graphVersion": 3,
+      "nodeIds": [
+        "review-candidate"
+      ],
+      "reason": "保留 R1 原审查指派、已保存文件和锁定的候选包、源码及数据版本。先核对已批准的运行环境与 Edge 矩阵，再复用可验证的复核证据并补齐缺项。若所需环境不可用，记录阻碍并等待用户明确修订验收范围。"
+    },
+    "at": "2026-12-30T11:10:46.626Z",
+    "type": "stage",
+    "message": "监督命令：rescue（图 v3）。保留 R1 原审查指派、已保存文件和锁定的候选包、源码及数据版本。先核对已批准的运行环境与 Edge 矩阵，再复用可验证的复核证据并补齐缺项。若所需环境不可用，记录阻碍并等待用户明确修订验收范围。"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:2646",
+    "journalOrder": 2632,
+    "at": "2026-12-30T12:58:46.343Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:3137",
+    "journalOrder": 3117,
+    "at": "2026-12-30T15:26:16.715Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:3138",
+    "journalOrder": 3118,
+    "at": "2026-12-30T15:26:28.079Z",
+    "type": "stage",
+    "message": "运行已恢复"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:3179",
+    "journalOrder": 3157,
+    "at": "2026-12-30T15:32:26.249Z",
+    "type": "review",
+    "message": "审查驳回：独立复核集成源码与同包端到端证据",
+    "nodeId": "review-candidate",
+    "agent": "opencode"
+  },
+  {
+    "id": "archive:run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420:3192",
+    "journalOrder": 3170,
+    "at": "2026-12-30T15:35:21.436Z",
+    "type": "stage",
+    "message": "运行已暂停"
+  }
+]

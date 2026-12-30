@@ -1,0 +1,876 @@
+{
+  "schema": "smart-library-os-v2/baseline-frozen-gates/v1",
+  "generatedAt": "2026-12-29T17:49:22+00:00",
+  "generatedByNode": "bind-baseline",
+  "boundCommit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+  "boundDelivery": "d830be47-71d5-4745-a61a-5ee64ce9dab6",
+  "boundRun": "run-my70krft-bf30d492",
+  "purpose": "恢复并冻结原业务、接口、统计、性能、视觉与离线门槛及其测试条件，逐项标注原文位置、实测方法、命令与基线证据状态。冻结门槛不因 V2 优化计划而下调或改写；未实测/缺证项不标通过。",
+  "authorityOrder": [
+    "人工第二组裁决（meeting-handoff.json meetings[0].review.evidence[id=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258]；对应 scope-and-decisions.md §2 G-1..G-8）",
+    "绑定计划 review.plan 的 tasks T1..T10 及验收程序（meeting-handoff.json meetings[0].review.plan）",
+    "docs/trial/scope-and-decisions.md §2 G-1..G-16、§3 A-01..A-16、§4 争议台账、§6 BR-1..BR-7",
+    "docs/trial/run-protocol.md §3–§8 与 docs/trial/traceability.csv",
+    "contracts/trial/openapi.yaml（DRAFT 0.1.0-trial）与 contracts/trial/metrics.yaml",
+    "V2 计划书（iteration-plan.md，SHA-256 e4afdea8…）§2/§10/§11/§12：保留原冻结验收、原证据边界与 R6-5 裁决"
+  ],
+  "sourceFiles": {
+    "meetingHandoff": ".workflow-orchestrator/runs/run-my70krft-bf30d492/meeting-handoff.json (sha256 650e763449c1f097181c00a84826537ea24503a6b4808a2ab316e9a1b12834ef)",
+    "scopeAndDecisions": "docs/trial/scope-and-decisions.md (sha256 0a08bac4f589700c7084c719627d3d030814a853cfab1e0d81157ed3016bd801)",
+    "runProtocol": "docs/trial/run-protocol.md (sha256 9eaf3fc74d21eb27d4b9a4e45a1b7a6815babe5babca034741554826a136f433)",
+    "traceability": "docs/trial/traceability.csv",
+    "openapi": "contracts/trial/openapi.yaml (x-status: DRAFT；sha256 c83ed81c46ae4aab77102aaba5adbfb2b7618ee4b7b0d12a51c6d9a3a589a37c)",
+    "metrics": "contracts/trial/metrics.yaml (sha256 32b83e38f9bc389f8642ad2b9b366cf545dd488218a9f8bb6d2dee075b8287ca)",
+    "experienceReport": "reports/trial/experience.md（历史开发机证据，含 2026-12-29 重跑核对注记）",
+    "offlineReport": "reports/trial/offline.md（历史开发机离线演练）",
+    "integrationReport": "reports/trial/integration.json",
+    "dataExperimentsReport": "reports/trial/data-experiments.json"
+  },
+  "businessGates": [
+    {
+      "id": "BIZ-01",
+      "title": "离线目标环境为断网 Windows 10/11 x64 干净机",
+      "frozenGate": "离线目标以断网 Windows 10/11 x64 干净机为正式基线；交付包内置运行时与全部依赖，不要求预装 Python 或 Docker；图表、字体、图标全部本地化；同时验收解压启动、断网加载、核心借还与外部请求扫描。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §2 G-1（第 30 行）",
+        "docs/trial/scope-and-decisions.md §4.1 I-R2-1（第 76 行起）",
+        "meeting-handoff.json → review.plan.tasks[id=T9/T10] 与 review.evidence[id=8caa3aa5…] 人工裁决",
+        "reports/trial/offline.md §1/§3"
+      ],
+      "verificationMethod": "在无预装 Python/Docker 的断网干净 Windows 参考机仅解压离线包并运行 start.bat；60 秒内 GET http://127.0.0.1:8000/ 返回 200；断网打开全部页面无资源失败；核心借还/重启/成功回退；静态扫描 https?:// 仅许可证或注释命中。",
+      "commands": [
+        "deployment/trial/start.bat（可设 LIBRARY_PYTHON / LIBRARY_DB_PATH / LIBRARY_PORT）",
+        "python deployment/trial/offline_drill.py（完整离线演练驱动，历史执行记录见 reports/trial/offline.md）",
+        "$env:HTTP_PROXY=$env:HTTPS_PROXY=$env:ALL_PROXY='http://127.0.0.1:9'；$env:NO_PROXY='127.0.0.1,localhost'；.\\start.bat"
+      ],
+      "evidencePaths": [
+        "reports/trial/offline.md",
+        "reports/trial/offline-inventory.json",
+        "deployment/trial/evidence/browser/browser-probe.json",
+        "deployment/trial/evidence/browser/static-scan-package.json",
+        "deployment/trial/evidence/rollback-drill/rollback-verification.json"
+      ],
+      "baselineState": "门槛冻结；签收版本仅有开发机演练（offline.md 记为 pass 24/24，属开发机且未断网干净机），I-R2-1 仍阻断待验；干净参考机提供方/Windows 具体版本未确认（P-01）。",
+      "notes": "V2 计划 §10 要求不得把开发机历史报告当作候选交付或干净机结论。"
+    },
+    {
+      "id": "BIZ-02",
+      "title": "馆员单操作员、单馆多阅览区、只绑定本机回环",
+      "frozenGate": "首版仅馆员单操作员，读者只是档案与分析对象、无读者登录；服务只绑定 127.0.0.1；单馆、馆内以阅览区（zone）为维度，不做多分馆。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §2 G-2（31 行）、G-5（34 行）、§4.9 I-R3-4（198 行）",
+        "meeting-handoff.json → review.issues[id=I-R1-1] 及 sources R1-1/R4-4",
+        "iteration-plan.md §3/§12（保留单馆单操作员）"
+      ],
+      "verificationMethod": "静态扫描页面路由/菜单/OpenAPI 路径无登录、自助、分馆入口；服务监听确认 127.0.0.1；meta/dimensions 仅 zone 维度；V-14 排除项入口扫描。",
+      "commands": [
+        "python contracts/trial/check_contracts.py",
+        "检查 frontend/reports/trial/exclusion-scan.json",
+        "netstat -ano | findstr :8000（历史证据）；本节点健康检查 http://127.0.0.1:18900/api/v1/health"
+      ],
+      "evidencePaths": [
+        "frontend/reports/trial/exclusion-scan.json",
+        "reports/trial/integration.json#excludedEntries",
+        "docs/trial/scope-and-decisions.md §4.9"
+      ],
+      "baselineState": "试运行实现并已有排除项扫描；I-R1-1（P-06）与 I-R3-4 仍为开放争议，人工确认/签字未完成。"
+    },
+    {
+      "id": "BIZ-03",
+      "title": "首版必做与排除范围（续借属排除）",
+      "frozenGate": "必做：书目与馆藏册、读者档案、借出与归还、库存调整（遗失/损坏/维修恢复/注销）、运营分析与驾驶舱。排除：读者自助检索、预约、续借、逾期罚金、遗失赔偿、在线支付、多角色登录、多分馆/调拨/在途/跨馆汇总；不展示阅读时长、满意度、到馆人次。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §2 G-3/G-4（32–33 行）、§3 A-14（68 行）",
+        "meeting-handoff.json → review.plan.exclusions 与 scope",
+        "iteration-plan.md §3（排除项与待决子类下钻）"
+      ],
+      "verificationMethod": "逐项核对 scope/exclusions、页面导航与接口路径；状态迁移合法/非法探针；V-14 排除项扫描；mock/real 契约测试。",
+      "commands": [
+        "python -m pytest tests/trial_core/test_library.py -q",
+        "python -m pytest tests/trial_integration/test_reconciliation.py -q",
+        "检查 frontend/reports/trial/exclusion-scan.json 与 contracts/trial/openapi.yaml 路径"
+      ],
+      "evidencePaths": [
+        "docs/trial/traceability.csv 行 X-01..X-07、B-01..B-12",
+        "frontend/reports/trial/exclusion-scan.json",
+        "tests/trial_core/test_library.py",
+        "reports/trial/integration.json#excludedEntries"
+      ],
+      "baselineState": "契约/试运行实现；I-R1-1（P-06 遗失/损坏/维修恢复/注销与 BR-1~BR-7 待人工签字）未解除；V2 不新增排除功能。"
+    },
+    {
+      "id": "BIZ-04",
+      "title": "册件状态、借阅状态与库存守恒规则（含 BR-1..BR-7）",
+      "frozenGate": "库存以副本状态为唯一核算口径，逾期只是在借子集；同一册任一时刻至多一笔未结借阅；书目与馆藏册分表；借阅关联具体册；copy_status_history 为唯一状态台账。试运行采用五态（available/on_loan/lost/damaged/withdrawn）与借阅三态（active/returned/lost）。BR-1 逾期仅派生不改变读者状态；BR-2 受限读者新增借阅 409 READER_RESTRICTED；BR-3 遗失同事务 lost 级联；BR-4 损坏仅 available；BR-5 维修恢复仅 damaged→available；BR-6 注销仅非在借且不可恢复；BR-7 归还仅 active→returned、重复归还 409 LOAN_ALREADY_RETURNED 数据不变。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §2 G-12（41 行）、§4.8 I-R3-2（183 行）、§6 BR 表（280–286 行）",
+        "meeting-handoff.json → review.plan.tasks[id=T3/T5] 与 review.issues[id=I-R3-2]",
+        "contracts/trial/metrics.yaml、openapi.yaml"
+      ],
+      "verificationMethod": "空库执行 DDL 约束探针；合法/非法状态迁移；三级守恒式与 on_loan⇔active 双向核对；并发抢借同册仅 1 成功；同书目不同册可同时借出。",
+      "commands": [
+        "python -m pytest tests/trial_core/test_library.py -q",
+        "python -m experiments.data.check_invariants --db <formal.db> --expect-formal",
+        "python -m experiments.data.compare_candidates --formal-db <formal.db> --work-dir <dir>"
+      ],
+      "evidencePaths": [
+        "backend/trial_schema.sql",
+        "reports/trial/data-experiments.json#conservation/#inventoryCandidates",
+        "reports/trial/data-experiments.json#summary.reconciliation",
+        "tests/trial_core/test_library.py"
+      ],
+      "baselineState": "试运行按 A-03/A-04 草案实现；本地数据实验 37/37 不变量通过、conservation balanced（reports/trial/data-experiments.json: twoRunsIdentical=true, reconciliation 60/60 mismatch 0）。状态模型合并（五态/三态）BR 规则仍待人工签字（P-06/P-12）。"
+    },
+    {
+      "id": "BIZ-05",
+      "title": "借还写后下一次查询与明细即时一致",
+      "frozenGate": "借还写接口成功后，下一次驾驶舱查询与明细必须立即一致，不依赖分钟级补偿任务；停用补偿任务后结果不滞后。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §2 G-13（42 行）、§4.10 I-R4-2（207 行）",
+        "meeting-handoff.json → review.plan.tasks[id=T5] 验收"
+      ],
+      "verificationMethod": "借出/归还成功后立即查库存汇总与同筛选明细；desync 检测对照夹具；后端无后台补偿任务（统计直查 SQLite/派生表同事务维护）。",
+      "commands": [
+        "python -m pytest tests/trial_integration/test_reconciliation.py -q",
+        "python -m pytest tests/trial_integration/test_reconciliation.py::test_first_query_after_checkout_and_return_reflects_the_transaction"
+      ],
+      "evidencePaths": [
+        "reports/trial/integration.json#immediateConsistency",
+        "reports/trial/integration.json#browserWalkthrough.fixtureLoop",
+        "tests/trial_integration/test_reconciliation.py"
+      ],
+      "baselineState": "试运行集成证据记为通过（fixture 闭环与首查一致）；本节点真实模式借出 R00001/K000001 后立即 API 查询 /loans、/copies/K000001、/inventory/summary 与页面在借数量均反映 L300001（见 observations.json）。I-R4-2 的正式参考机与性能达标解除条件仍待。"
+    },
+    {
+      "id": "BIZ-06",
+      "title": "交互规格先冻结：下钻、返回、联动、URL 与三态",
+      "frozenGate": "交互规格先冻结：每图的下钻路径、返回层级、联动范围和 URL 参数；空数据和失败必须有提示；试运行最小清单 I-1..I-7（筛选联动、趋势桶/排行/热力格下钻、URL 复现、无结果空态、失败错误态并可重试），键盘 Tab 焦点可见、Enter 提交、Esc 返回；子类下钻暂缓（A-14）。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §2 G-16（45 行）、§3 A-14（68 行）、§4.13 I-R5-5（237 行）",
+        "docs/trial/run-protocol.md §5 最小交互清单（117–135 行）",
+        "meeting-handoff.json → review.plan.tasks[id=T6]"
+      ],
+      "verificationMethod": "按 run-protocol §5 七条逐条演示并截图；检查 URL 刷新/复制新标签页状态复现；Esc 返回焦点；无结果组合与 500/停服/延迟三态。",
+      "commands": [
+        "python tests/trial_experience/run_walkthrough.py（历史采集驱动，内部调用 node tests/trial_experience/walkthrough_browser.mjs；需已安装前端依赖与 Edge/浏览器）"
+      ],
+      "evidencePaths": [
+        "frontend/reports/trial/walkthrough-results.json",
+        "reports/trial/experience.md §6 与 §7（VP-03/VP-04 历史缺陷）",
+        "reports/trial/integration.json#pageCoverage/browserWalkthrough",
+        "tests/trial_experience/walkthrough.md"
+      ],
+      "baselineState": "试运行有部分通过记录；I-R5-5 解除条件（交互规格会签+清单逐条演示）未满足。V2 计划 §5 要求统一筛选提交、焦点返回、三态文案并增加图表等价键盘入口；§3/§10 保留子类下钻待决。",
+      "notes": "历史 experience.md 记录 VP-03/VP-04（下钻扩展参数/全局筛选维度被忽略）与签收树当前实测部分行为不一致，说明历史结果显示的可能是返工前版本；V2 必须以同版本证据重新判定。"
+    },
+    {
+      "id": "BIZ-07",
+      "title": "保留 R6-5 排除续借的人工裁决（不可变）",
+      "frozenGate": "原议题 R6-5 把续借列为端到端用例，与人工裁决 G-4 冲突；已按人工裁决移除续借用例，保留核心状态迁移、并发借出、重复归还及受限读者拦截等异常测试。不设续借接口、菜单、页面或验收用例。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §2 G-4（33 行）、§4.2（99 行 L“与 R6-5 的冲突”）、§4.14（246–249 行）",
+        "meeting-handoff.json → review.issues[id=I-R1-1] sources[id=R6-5] 与 recommendation",
+        "iteration-plan.md §12（保留 R6-5 不纳入续借的裁决）"
+      ],
+      "verificationMethod": "检索路由、菜单、OpenAPI 路径、指标排除清单与测试用例是否含续借；契约测试 T8 用例不含续借。",
+      "commands": [
+        "检查 contracts/trial/openapi.yaml、contracts/trial/metrics.yaml excluded、frontend/reports/trial/exclusion-scan.json",
+        "python contracts/trial/check_contracts.py"
+      ],
+      "evidencePaths": [
+        "docs/trial/scope-and-decisions.md §4.14",
+        "contracts/trial/metrics.yaml#excluded",
+        "frontend/reports/trial/exclusion-scan.json"
+      ],
+      "baselineState": "冻结裁决：续借为排除项。V2 不新增续借；R6-5 的续借用例不恢复。"
+    }
+  ],
+  "interfaceGates": [
+    {
+      "id": "API-01",
+      "title": "契约先行与前后端配置切换（G-9）",
+      "frozenGate": "开发前冻结指标字典与 OpenAPI 契约；前端只通过配置切换 API 基址；禁止内嵌示例数据或写死图表数值；Mock 与真实 API 共用契约测试。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §2 G-9（38 行）、§4.4 I-R2-4（121 行）",
+        "meeting-handoff.json → review.issues[id=I-R2-4] 与 review.plan.tasks[id=T2/T7]",
+        "app/README.md §2"
+      ],
+      "verificationMethod": "OpenAPI 结构校验与筛选模型检查；源码扫描无硬编码业务数据；构建时仅通过 VITE_API_MODE/VITE_API_BASE 切换；Mock 与真实 API 同序契约测试。",
+      "commands": [
+        "python contracts/trial/check_contracts.py",
+        "npm --prefix frontend ci --offline；$env:VITE_API_MODE='real'; $env:VITE_API_BASE='/api/v1'; npm --prefix frontend run build",
+        "python -m pytest tests/trial_integration/test_contract.py -q"
+      ],
+      "evidencePaths": [
+        "contracts/trial/openapi.yaml",
+        "contracts/trial/metrics.yaml",
+        "reports/trial/integration.json#apiModeSwitch/#contractTests/#contractFindings",
+        "frontend/reports/trial/exclusion-scan.json"
+      ],
+      "baselineState": "契约仍为 DRAFT 0.1.0-trial（x-status: DRAFT；health contractVersion=0.1.0-trial），五方会签未完成（P-08）；check_contracts.py 本轮实测 errors=[]、structure 185、filterModel 73、controlQueries 29、sweep 144/1188、openapiSpecValidator passed。",
+      "notes": "本轮 pytest test_contract.py 因签收工作树缺 node_modules（yaml）在 mock_server fixture 启动阶段报错，未形成断言结论；需安装前端依赖后重跑。"
+    },
+    {
+      "id": "API-02",
+      "title": "契约路径覆盖与 Mock/真实 API 一致",
+      "frozenGate": "OpenAPI 契约（20 路径/24 操作）每个路径均有对应契约测试且全部通过；Mock 与真实 API 在同一契约断言下对齐；破坏性契约变更有升版/会签流程。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §4.4 解除条件（121 行起）",
+        "docs/trial/run-protocol.md V-01..V-02（145–146 行）与 §3",
+        "meeting-handoff.json → review.plan.tasks[id=T2/T7] 验收"
+      ],
+      "verificationMethod": "check_contracts.py 结构/示例/筛选模型/控制查询/扫描校验；pytest test_contract.py 逐操作比对 Mock 与真实 API、注入演练。",
+      "commands": [
+        "python contracts/trial/check_contracts.py",
+        "python -m pytest tests/trial_integration/test_contract.py -q"
+      ],
+      "evidencePaths": [
+        "reports/trial/integration.json#contractTests/#contractFindings",
+        "tests/trial_integration/test_contract.py",
+        "contracts/trial/openapi.yaml"
+      ],
+      "baselineState": "部分：check_contracts 本轮通过；integration.json 记 contractTests exitCode=0 覆盖 20 路径×24 操作，但保留 contractFindings MO-04/MO-10/MO-11/MO-12（Mock 文本字段、windowApplied 残留、库存 filters.endDate 可空性 schema 冲突、conservation 筛选口径）；五方会签 P-08 未完成。"
+    },
+    {
+      "id": "API-03",
+      "title": "错误语义与稳定错误体",
+      "frozenGate": "资源不存在返回 404、状态冲突 409、参数错误 422；错误体包含稳定错误码与请求号；异常时业务数据不产生未授权变化；错误码稳定（含 FILTER_NOT_APPLICABLE、METRIC_NOT_DRILLABLE、SNAPSHOT_RANGE_EXCEEDED、BUSINESS_TIME_OUT_OF_RANGE、IDEMPOTENCY_KEY_CONFLICT、IDEMPOTENCY_IN_PROGRESS、LOAN_ALREADY_RETURNED、READER_RESTRICTED、COPY_NOT_AVAILABLE、ILLEGAL_TRANSITION 等）。",
+      "sourceLocations": [
+        "meeting-handoff.json → review.plan.architecture 第 4 条与 tasks[id=T5]",
+        "contracts/trial/openapi.yaml 错误响应/错误码定义",
+        "docs/trial/run-protocol.md §3 第 1 组"
+      ],
+      "verificationMethod": "契约测试对 404/409/422 场景核对状态码、error.code、requestId 与借阅/册件/流水/幂等记录不变；前四个异常场景在 fixture 上执行。",
+      "commands": [
+        "python -m pytest tests/trial_core/test_library.py -q",
+        "python -m pytest tests/trial_integration/test_contract.py -q",
+        "python -m pytest tests/trial_integration/test_reconciliation.py -q"
+      ],
+      "evidencePaths": [
+        "contracts/trial/openapi.yaml",
+        "tests/trial_core/test_library.py",
+        "tests/trial_integration/test_contract.py",
+        "reports/trial/backend.json"
+      ],
+      "baselineState": "试运行实现与测试存在；正式契约会签与全路径/证据核对未完成；V2 计划 §6 要求逐异常同时核对状态码、稳定错误码、请求号及借阅/册件/流水/幂等记录。"
+    },
+    {
+      "id": "API-04",
+      "title": "幂等语义（A-10）",
+      "frozenGate": "所有写接口要求 Idempotency-Key（必填）；同键同请求重放首次结果并附 Idempotent-Replayed: true；同键异请求 409 IDEMPOTENCY_KEY_CONFLICT；同键并发 409 IDEMPOTENCY_IN_PROGRESS；2xx 与 409 结果持久化；422 与 404 不持久化。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §3 A-10（64 行）、§4.4",
+        "docs/trial/run-protocol.md §3 检查组 1/控制查询",
+        "meeting-handoff.json → review.plan.tasks[id=T5] steps/acceptance"
+      ],
+      "verificationMethod": "契约结构检查每个写操作要求 Idempotency-Key；对真实 API 重放/同键异请求/并发键执行接口测试并核对 idempotency_record 与业务表。",
+      "commands": [
+        "python contracts/trial/check_contracts.py",
+        "python -m pytest tests/trial_core/test_library.py -q",
+        "python -m pytest tests/trial_integration/test_reconciliation.py -q"
+      ],
+      "evidencePaths": [
+        "contracts/trial/openapi.yaml（x-idempotency-test-protocol）",
+        "tests/trial_integration/test_reconciliation.py",
+        "reports/trial/backend.json"
+      ],
+      "baselineState": "A-10 仍标为试运行假设（待契约会签）；试运行测试覆盖同键重放/冲突/并发（backend.json S32/S33 等）；V2 计划 §6 要求独立复验同键同请求、同键异请求、事务失败回滚与重启后重试。"
+    },
+    {
+      "id": "API-05",
+      "title": "筛选模型：不适用参数显式返回，不静默丢弃",
+      "frozenGate": "每个指标逐项声明全局筛选与下钻参数适用性；不适用参数不得静默丢弃：单指标端点返回 422 FILTER_NOT_APPLICABLE；复合端点逐条目 status=FILTER_NOT_APPLICABLE（卡片/健康）；未声明参数返回 422 VALIDATION_ERROR；比率适用性为分子分母交集；请求回显 filters；下钻 drill 回显。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §4.5 I-R2-5（138 行起）、§2 G-10（39 行）",
+        "contracts/trial/openapi.yaml#x-filter-model 与 contracts/trial/metrics.yaml#dashboardSections/filters",
+        "docs/trial/run-protocol.md §3 第 2/3/4 组"
+      ],
+      "verificationMethod": "check_contracts.py 参考模型控制查询 29 条与 144 组筛选×1188 断言；真实 API 对空/不适用/未声明参数与卡片/趋势/热力图/排行/库存/明细做同筛选对照。",
+      "commands": [
+        "python contracts/trial/check_contracts.py",
+        "python -m pytest tests/trial_integration/test_reconciliation.py -q",
+        "curl/requests 对照（本节点实测 /analytics/cards?zoneId=Z05&... 返回 FILTER_NOT_APPLICABLE；/analytics/heatmap?zoneId=Z05 返回 total=0）"
+      ],
+      "evidencePaths": [
+        "contracts/trial/metrics.yaml#controlExpectedByQuery",
+        "contracts/trial/openapi.yaml",
+        "reports/trial/metric-reconciliation.csv",
+        "reports/trial/integration.json#contractFindings"
+      ],
+      "baselineState": "契约参考模型检查通过（本轮 errors=[]）；真实 API 重建报告 metric-reconciliation 232/232 consistent；但历史 experience.md 记录 VP-03/VP-04 参数未生效（与当前实测不同），本节点不据此宣布关闭 I-R2-5/I-R5-5；V2 计划 §5/§10 保留统一联动与下钻一致原门槛。"
+    },
+    {
+      "id": "API-06",
+      "title": "分页与排序（A-11）",
+      "frozenGate": "分页从第 1 页开始，默认 50 条，最多 200 条；排序固定，末尾追加主键升序；明细 total 与明细接口行数一致；分页参数非法返回 422。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §3 A-11（65 行）",
+        "meeting-handoff.json → review.plan.tasks[id=T2/T5]",
+        "contracts/trial/openapi.yaml 分页参数"
+      ],
+      "verificationMethod": "契约结构检查 page/pageSize 边界；对真实 API 请求 page=1/pageSize=20、边界 200 与非法值，核对 total/items 稳定排序与 422；明细 total 对比同筛选卡片/图表。",
+      "commands": [
+        "python contracts/trial/check_contracts.py",
+        "python -m pytest tests/trial_integration/test_reconciliation.py -q"
+      ],
+      "evidencePaths": [
+        "contracts/trial/openapi.yaml",
+        "reports/trial/backend.json",
+        "reports/trial/metric-reconciliation.csv"
+      ],
+      "baselineState": "A-11 为试运行假设待会签；试运行实现默认 50/最大 200。V2 不改变契约，破坏性变更需升版会签。"
+    },
+    {
+      "id": "API-07",
+      "title": "写接口业务时间 businessAt（A-05/A-06）",
+      "frozenGate": "写接口必须携带带 +08:00 的 businessAt 且不得晚于截止时刻；越界返回 422 BUSINESS_TIME_OUT_OF_RANGE；不得早于对应册件登记时间或读者注册时间，违反返回 422 VALIDATION_ERROR；服务端不以机器时间补值；统计不接受客户端当前时间。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §3 A-05/A-06/A-07（59–61 行）、§4.7 I-R3-1（169 行起）",
+        "docs/trial/run-protocol.md §4.3 边界用例（110–113 行）"
+      ],
+      "verificationMethod": "契约测试提交截止时刻 23:59:59 可借、次日 00:00:00 返回 422；提交早于登记/注册返回 422；异常不写新行；伪设时钟四时点重跑控制查询结果一致（历史报告已做候选规则对比，V2 复测）。",
+      "commands": [
+        "python -m pytest tests/trial_core/test_library.py -q",
+        "python -m pytest tests/trial_integration/test_contract.py -q",
+        "python -m experiments.data.compare_candidates --formal-db <formal.db> --work-dir <dir>"
+      ],
+      "evidencePaths": [
+        "reports/trial/data-experiments.json#clockBoundaries",
+        "reports/trial/backend.json",
+        "tests/trial_core/test_library.py"
+      ],
+      "baselineState": "试运行按 A-05/A-06 草案执行；快照日/截止时刻人工确认（P-05）未完成；本节点真实模式借出以 2026-11-30T23:59:59+08:00 成功（L300001），未重跑完整异常用例。"
+    }
+  ],
+  "statisticsGates": [
+    {
+      "id": "STAT-01",
+      "title": "唯一指标字典与服务端统计模块（G-10）",
+      "frozenGate": "指标口径只在统计模块实现一次；卡片、图表与明细共用同一组 WHERE；比率返回分子分母；去重指标不得分桶求和；无源指标不展示（metrics.yaml 19 指标、10 项 excluded）；每指标含公式/源字段/去重键/时间字段/粒度/可加性/单位/舍入/空值。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §2 G-10（39 行）、§4.5 I-R2-5（138 行起）",
+        "meeting-handoff.json → review.plan.tasks[id=T1/T5/T7]",
+        "contracts/trial/metrics.yaml"
+      ],
+      "verificationMethod": "check_contracts.py 对 29 条控制查询做参考模型复算、144 组筛选下 1188 项跨端点整体值一致断言；真实 API 对抽样≥10 指标用独立 SQL 直查（计数差 0、比率严格相等）并关联卡片/图表/明细同一筛选、asOf、metricVersion。",
+      "commands": [
+        "python contracts/trial/check_contracts.py",
+        "python -m pytest tests/trial_integration/test_reconciliation.py -q",
+        "python -m app.evidence（生成 metric-reconciliation.csv；历史命令，会改报告，按需在副本执行）"
+      ],
+      "evidencePaths": [
+        "contracts/trial/metrics.yaml",
+        "reports/trial/metric-reconciliation.csv（232 行、232 consistent，sampleSeed 20261228）",
+        "reports/trial/integration.json#metricReconciliation",
+        "tests/trial_integration/test_reconciliation.py"
+      ],
+      "baselineState": "试运行：契约检查通过、重建报告 232/232 一致（开发机 fixture+formal 样本）；生产指标字典 v1.0.0 会签（P-07）未完成；V2 计划 §7 要求按相同筛选、数据时间、指标版本与分页排序关联卡片/图表/明细并对计数/去重/比率分别对账。"
+    },
+    {
+      "id": "STAT-02",
+      "title": "固定快照日、截止时刻与时区，不读机器时钟（G-11）",
+      "frozenGate": "快照日 2026-11-30；截止时刻与绑定 asOf 为 2026-11-30T23:59:59+08:00；业务时区 Asia/Shanghai；统计不读取机器时钟；数据时间窗 2023-12-01 至 2026-11-30（36 个完整月）；统计区间左闭右开 [startDate,endDate)，endDate 省略默认 2026-12-01、最大 2026-12-01。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §2 G-11（40 行）、§4.7 I-R3-1（169 行起）",
+        "docs/trial/run-protocol.md §4.1（75–85 行）、§4.3（97–114 行）",
+        "meeting-handoff.json → review.plan.tasks[id=T1/T4/T5]"
+      ],
+      "verificationMethod": "四个伪设系统时间点（2026-11-29T12:00、2026-11-30T12:00、2026-12-01T00:00:05、2027-01-02T09:00 +08:00）各跑全部控制查询，四次逐字段相等；边界 due_date=2026-11-30 不计逾期、11-29 计 1 天；businessAt 23:59:59 可借、次日 00:00 422；静态扫描 CURRENT_DATE/NOW()/datetime.now/Date.now/new Date()。",
+      "commands": [
+        "python contracts/trial/check_contracts.py",
+        "python -m experiments.data.compare_candidates --formal-db <formal.db> --work-dir <dir>",
+        "python -m experiments.data.check_invariants --db <formal.db> --expect-formal"
+      ],
+      "evidencePaths": [
+        "reports/trial/data-experiments.json#clockBoundaries（boundaryCasesPassed 6/6, candidateAClockInvariantFormal true）",
+        "reports/trial/integration.json（asOf=2026-11-30T23:59:59+08:00）",
+        "tests/trial_integration/test_reconciliation.py::test_no_machine_clock_in_business_sql（V-15 机器时钟静态扫描；另见 frontend/reports/trial/walkthrough-results.json V-15 前端扫描）"
+      ],
+      "baselineState": "试运行：固定 asOf 生效（本节点 /meta/dataset 与页面均回显 2026-11-30T23:59:59+08:00）；快照日/截止时刻与跨日归属的人工确认 P-05 未完成；独立时钟伪设证据为历史开发机记录，V2 计划 §7 要求先用候选规则复算、未裁决前不写成正式语义。"
+    },
+    {
+      "id": "STAT-03",
+      "title": "固定种子模拟数据规模、36 个月窗口与四类规模（G-6）",
+      "frozenGate": "固定种子 20261228；时间窗 2023-12-01 至 2026-11-30（36 个月，截止/窗口右开 2026-12-01）；四类规模：10000 书目、50000 馆藏册、20000 读者、300000 借阅；数据全部标注模拟数据且不含真实个人信息；携带合法无结果筛选与零分母组合供空态验收。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §2 G-6（35 行）、§3 A-02（56 行）",
+        "docs/trial/run-protocol.md §4.2（86–95 行）",
+        "meeting-handoff.json → review.plan.tasks[id=T4] 与人工裁决",
+        "iteration-plan.md §7"
+      ],
+      "verificationMethod": "运行生成器生成正式库，核对 dataset_meta、核心表行数、规范化内容哈希、数据质量不变量与守恒；使用数据集清单的无结果组合查询统计与明细期望 total=0/空值结构。",
+      "commands": [
+        "python -m experiments.data.generate_trial --seed 20261228 --as-of 2026-11-30T23:59:59+08:00 --output <formal.db> --json-out <manifest.json>",
+        "python -m experiments.data.check_invariants --db <formal.db> --expect-formal --json-out <out.json>"
+      ],
+      "evidencePaths": [
+        "experiments/data/generate_trial.py",
+        "reports/trial/data-experiments.json#generation/#summary",
+        "contracts/trial/metrics.yaml#controlDataset"
+      ],
+      "baselineState": "本节点实测生成器 exit 0，69.519s，内容哈希 125105c56d8585d16d518c5f8275e89c1eca594417082db824d7ddff4a9cb604，核心行数 10000/50000/20000/300000（copy_status_history=599844, daily_loan_agg=35614, reader_loan_span=18880），与 reports/trial/data-experiments.json twoRunsIdentical=true 及 contentHash 一致。Frozen gate 未变；跨机复现与正式参考机性能仍待（PCM-01）。"
+    },
+    {
+      "id": "STAT-04",
+      "title": "同种子重复生成与规范化哈希/对账一致（G-14）",
+      "frozenGate": "同一种子与截止时刻在两个干净目录重复生成，核心表行数、规范化内容哈希一致；借还流水与副本状态对账差异为 0；生成脚本随包交付；借还流水与副本状态对账一致；换机比较仍待参考机。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §2 G-14（43 行）、§4.11 I-R6-2（217 行起）",
+        "docs/trial/run-protocol.md V-12（156 行）",
+        "meeting-handoff.json → review.plan.tasks[id=T4]"
+      ],
+      "verificationMethod": "在两个独立干净目录分别执行生成命令；比较核心行数、tableHashes、contentHash、emptyFilters；运行不变量检查（37 条规则）与候选规则复算；借还/库存流水与副本状态对账差值为 0；在干净参考机重跑同命令并比对。",
+      "commands": [
+        "python -m experiments.data.generate_trial --seed 20261228 --as-of 2026-11-30T23:59:59+08:00 --output <dirA>/library.db --json-out <dirA>/manifest.json（对 dirB 重复）",
+        "python -m experiments.data.check_invariants --db <dirA>/library.db --expect-formal",
+        "python -m experiments.data.compare_candidates --formal-db <dirA>/library.db --work-dir <workdir>"
+      ],
+      "evidencePaths": [
+        "reports/trial/data-experiments.json#seedRuns/#reproducibility/#pendingCrossMachine",
+        "experiments/data/README.md"
+      ],
+      "baselineState": "历史报告 twoRunsIdentical=true、invariants 37/37、reconciliation comparisons 60 mismatch 0、derivedAggregates diff 0；本节点独立生成一次得同 contentHash/行数。跨机复现 PCM-01 仍 pending（参考机未提供）；不能把单机复算当作正式跨环境结论。"
+    },
+    {
+      "id": "STAT-05",
+      "title": "两类逾期分开定义与边界（I-R3-1；试运行候选 A-08）",
+      "frozenGate": "在借逾期与历史逾期归还分开为不同 metricId/名称，不得同名异义。试运行候选口径：在借逾期 status=active 且 due_date < 2026-11-30，天数=快照日−到期日下限 0；到期日等于快照日不计逾期、前一日计 1 天；历史逾期归还=归还业务日期晚于到期日且归还时间不晚于截止时刻。候选口径未裁决前不得写成正式语义。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §3 A-08（62 行）、§4.7 I-R3-1（169 行起）、§6 BR-1（280 行）",
+        "docs/trial/run-protocol.md §4.3 边界用例（110–113 行）",
+        "iteration-plan.md §7"
+      ],
+      "verificationMethod": "用契约控制查询（Q01–Q29 中逾期相关）与边界夹具复算两类逾期；核对 overdue_open_loan_count 与 overdue_returned_count 不同名不同口径；跨日/跨月边界与归还时间归属；候选规则与人工裁决前只记录差异。",
+      "commands": [
+        "python contracts/trial/check_contracts.py",
+        "python -m experiments.data.compare_candidates --formal-db <formal.db> --work-dir <dir>"
+      ],
+      "evidencePaths": [
+        "reports/trial/data-experiments.json#clockBoundaries/#experiments",
+        "contracts/trial/metrics.yaml",
+        "docs/trial/scope-and-decisions.md §4.7"
+      ],
+      "baselineState": "试运行候选口径已实现并在夹具/正式库报告记录；本节点真实模式 /analytics/cards 返回 overdue_open_loan_count=809、overdue_open_reader_count=785、overdue_returned_count=1835（截至 2026-11-30T23:59:59+08:00；正式库在借 3726，因仅统计截至 asOf 状态）；人工确认快照日/回补策略/逾期天数为 P-05 待决。V2 计划 §10 保留 I-R3-1 原登记与解除条件。"
+    },
+    {
+      "id": "STAT-06",
+      "title": "比率精度与零分母（A-09 试运行假设）",
+      "frozenGate": "比率保留 4 位小数 HALF_UP；分母为 0 时 value=null，同时返回 numerator 与 denominator；展示层只格式化不改底层值；比率不可直接下钻（契约 METRIC_NOT_DRILLABLE 422）。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §3 A-09（63 行）、§4.5",
+        "contracts/trial/metrics.yaml（ratio 类复算规则与 zeroDenominatorFilter）",
+        "reports/trial/experience.md 附录 RATE-ZERO-DENOM"
+      ],
+      "verificationMethod": "控制查询含零分母期望（Z05：on_loan_rate value=null numerator 0 denominator 0）；比率下钻返回 422 METRIC_NOT_DRILLABLE；检查展示值与分子分母一致。",
+      "commands": [
+        "python contracts/trial/check_contracts.py",
+        "python -m pytest tests/trial_integration/test_reconciliation.py -q"
+      ],
+      "evidencePaths": [
+        "contracts/trial/metrics.yaml#controlExpectedByQuery",
+        "reports/trial/data-experiments.json（zeroDenominator passed）"
+      ],
+      "baselineState": "A-09 为试运行假设，生产指标字典精度待会签（P-07）；历史实测零分母比率 value=null、直接下钻 422；V2 不改口径。"
+    },
+    {
+      "id": "STAT-07",
+      "title": "指标抽样 SQL 直查与页面/明细一致（I-R2-5）",
+      "frozenGate": "随机抽取不少于 10 个指标，按指标字典 SQL 直查 SQLite，与卡片、图表、相同筛选明细 total 比对：计数差值为 0、比率按声明精度严格相等、去重指标不跨桶求和；同一 asOf、筛选与口径版本。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §4.5 解除条件（138 行起）",
+        "docs/trial/run-protocol.md V-03（147 行）",
+        "meeting-handoff.json → review.plan.tasks[id=T7] steps/acceptance"
+      ],
+      "verificationMethod": "对 fixture 与 formal 库分别抽样≥10 指标执行独立 SQL；核对 232 行 metric-reconciliation.csv 的 AGG-* / 去重 / 比率行；跨图与下钻 total 一致性。",
+      "commands": [
+        "python -m pytest tests/trial_integration/test_reconciliation.py -q",
+        "python contracts/trial/check_contracts.py"
+      ],
+      "evidencePaths": [
+        "reports/trial/metric-reconciliation.csv（232/232 consistent）",
+        "reports/trial/integration.json#metricReconciliation",
+        "tests/trial_integration/test_reconciliation.py#test_chart_aggregate_matches_cards_and_detail_total"
+      ],
+      "baselineState": "签收报告 metricReconciliation 232/232 consistent；本节点本轮 pytest 55 passed 含 test_reconciliation；但历史 experience.md 的 VP-03/VP-04 与报告存在版本差异，且正式生产字典会签与参考机证据仍缺，故不宣称 I-R2-5 正式关闭。"
+    },
+    {
+      "id": "STAT-08",
+      "title": "数据集清单、空结果与零分母组合",
+      "frozenGate": "数据清单记录 snapshotDate、cutoffAt、业务时区、generatorVersion、种子与精确表行数，并记录至少一个合法无结果筛选组合供空态验收；使用清单组合查询统计与明细返回零或约定空值结构、明细 total=0、无负数或错误。",
+      "sourceLocations": [
+        "meeting-handoff.json → review.plan.tasks[id=T4] steps 5–7 与 acceptance 第 3 条",
+        "docs/trial/run-protocol.md §4.2",
+        "iteration-plan.md §5/§7"
+      ],
+      "verificationMethod": "读取 dataset_meta 的 emptyFilters / zeroDenominatorFilter 并直接请求卡片/趋势/热力图/排行/明细接口；检查 total=0 与空态前端表现。",
+      "commands": [
+        "python -m experiments.data.generate_trial ... --json-out <manifest.json>（清单含 emptyFilters 与 zeroDenominatorFilter）",
+        "curl/requests GET /api/v1/analytics/...（参数取清单）"
+      ],
+      "evidencePaths": [
+        "reports/trial/data-experiments.json（emptyFilters EF-01/EF-02 passed，zeroDenominator ZD-01 passed）",
+        "reports/trial/experience.md §5.2（历史空态问题 VP-05/VP-06）"
+      ],
+      "baselineState": "本节点生成清单：EF-01 {startDate 2023-12-01,endDate 2026-12-01,zoneId Z04,categoryId C01,readerType student}、EF-02（Z05+C01+staff）、ZD-01 {zoneId Z05} passed；历史 experience.md 指出 EF-01 在 36 个月 UI 超时/空态组合映射有缺陷，V2 需在同一候选包上复测。"
+    }
+  ],
+  "performanceGates": [
+    {
+      "id": "PERF-01",
+      "title": "五项唯一性能门槛（G-7）",
+      "frozenGate": "汇总筛选 p95≤500 ms；明细分页 p95≤300 ms；驾驶舱首屏数据 p95≤2 s；首屏可交互≤3 s；筛选后受影响图表重绘端到端 p95≤1 s。图表交互 100 ms 只作体验目标，不作为通过条件（旧口径 50 万条/800 ms/100 ms/12 个月作废）。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §2 G-7（36 行）、§4.3 I-R2-3（102 行起）",
+        "meeting-handoff.json → review.plan.tasks[id=T1] steps 6–7 与 tasks[id=T8] acceptance 第 2 条",
+        "docs/trial/run-protocol.md V-10（154 行）",
+        "reports/trial/experience.md §4.4"
+      ],
+      "verificationMethod": "按冻结协议在确认的参考机对正式规模库测量原始样本并计算 p95，逐项对照门槛；未实测或未达标不标通过；开发机结果只作参考（A-16）。",
+      "commands": [
+        "python tests/trial_experience/measure.py --samples-per-round 100 --browser-samples-per-round 100 --work-dir <new-dir> --output-csv <csv>",
+        "历史参考：python -B tests/trial_experience/measure.py --browser-samples-per-round 5 --output-csv reports/trial/performance-samples.csv --work-dir <...>"
+      ],
+      "evidencePaths": [
+        "reports/trial/performance-samples.csv（历史2617行数据）",
+        "reports/trial/experience.md §4（历史开发机结果：明细 p95 488.08ms>300；首屏数据 8295.60ms>2s；可交互 8387.50ms>3s；筛选重绘 8100.80ms>1s；热力聚合热缓存 369.09ms；多超时）",
+        "backend/performance-report.md"
+      ],
+      "baselineState": "门槛冻结且未在正式参考机复验（P-01/P-10）。历史 experience.md（开发机 8 核/23.26GB，2026-12-28 采集）多项超阈；该报告 §重跑核对(2026-12-29) 又说明当次未能启动复测。本节点在签收提交只做开发机冒烟（热缓存 /inventory/summary≈185ms、/analytics/cards≈119ms；冷首屏出现偶发 500/超时），不构成性能通过证据。",
+      "notes": "V2 计划 §6/§10/§11 要求同构建追踪请求/SQL/绘制成本、保留原性能门槛，不放宽超时掩盖失败，正式性能在参考机取得。"
+    },
+    {
+      "id": "PERF-02",
+      "title": "正式性能数据、环境与并发条件（G-6/G-7/A-16）",
+      "frozenGate": "使用固定种子正式规模库（10000/50000/20000/300000，36 个月窗口，asOf=2026-11-30T23:59:59+08:00）；参考环境为四核 CPU、8 GB 内存、SSD；正式性能测试为单本机用户，四并发仅测稳定性；记录运行时、数据库版本、缓存状态与环境。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §2 G-6/G-7（35–36 行）、§3 A-16（70 行）、§4.3 待确认条件（102 行起）",
+        "meeting-handoff.json → review.plan.tasks[id=T1/T8]",
+        "docs/trial/run-protocol.md V-10"
+      ],
+      "verificationMethod": "确认参考机配置与提供方；在参考机生成固定种子库并运行 measure.py；单用户正式组 + 4 线程稳定性组；记录精确环境。",
+      "commands": [
+        "python -m experiments.data.generate_trial --seed 20261228 --as-of 2026-11-30T23:59:59+08:00 --output <formal.db>",
+        "python tests/trial_experience/measure.py（参数同上）"
+      ],
+      "evidencePaths": [
+        "reports/trial/experience.md §2（开发机 8核/23.26GB 非四核/8GB）",
+        "reports/trial/performance-samples.csv（concurrency 列）",
+        "reports/trial/data-experiments.json"
+      ],
+      "baselineState": "参考机、硬件、首屏可交互 3s 是否独立保留与并发口径均待确认（P-01/P-10）；开发机数据按 A-16 只作参考，不得作为官方通过。本节点环境为 AMD Ryzen 7 8845H 8核/16线程 23.26GB SSD，非参考机。"
+    },
+    {
+      "id": "PERF-03",
+      "title": "性能测量协议：预热/正式轮次、每轮 100 次、冷热缓存、最近秩 p95",
+      "frozenGate": "固定接口与查询组合；预热 2 轮 + 正式 3 轮，每组每轮 100 次；分别记录冷/热缓存；运行记录运行时、数据库版本、缓存状态与全部原始样本；p95 按正式样本升序最近秩计算（sorted[ceil(0.95*N)-1]）；单独测首屏冷缓存数据与可交互时间；筛选重绘从筛选变更到受影响图表完成重绘的端到端时间；不再把 100ms 图表交互作为通过条件。",
+      "sourceLocations": [
+        "meeting-handoff.json → review.plan.tasks[id=T1] steps 6–7、tasks[id=T8] steps 6–8",
+        "docs/trial/run-protocol.md §6 V-10、§7.1–7.3",
+        "reports/trial/experience.md §4.1–4.2"
+      ],
+      "verificationMethod": "使用 tests/trial_experience/measure.py 按固定查询组合（summary_filter 热力图聚合；detail_pagination 明细第1页20条；first_screen_cold_data 首屏默认筛选；first_screen_interactive 加载到无加载指示稳定 80ms；filter_repaint_e2e 表单提交到 loading 消失+60ms；concurrency4_stability 4线程明细分页）记录原始 CSV；API 正式组 100/轮；浏览器慢指标每轮样本数必须 100（历史实测只 5/轮，protocolComplete=false）。",
+      "commands": [
+        "python tests/trial_experience/measure.py --samples-per-round 100 --browser-samples-per-round 100 --work-dir <new-dir> --output-csv <csv>（参考机复验命令）"
+      ],
+      "evidencePaths": [
+        "tests/trial_experience/measure.py",
+        "tests/trial_experience/browser_perf.mjs",
+        "reports/trial/performance-samples.csv",
+        "reports/trial/experience.md §4.1/§4.2"
+      ],
+      "baselineState": "协议冻结；历史执行存在偏离：浏览器组正式轮每轮仅 5 个样本（协议 100）、/cards 仅 15 诊断样本、TTI 代理口径未定；历史样本 protocolComplete=false（浏览器组）。正式复验须满协议样本并记录缓存/环境。"
+    },
+    {
+      "id": "PERF-04",
+      "title": "性能未达标/缺证时的判定与已知慢查询",
+      "frozenGate": "未实测不得标通过；性能超标但未阻断使用列严重问题并由客户书面接受；开发机结果只作参考；需用同构建追踪请求、SQL 与绘制成本，确认瓶颈前不扩架构、不用放宽超时掩盖失败。",
+      "sourceLocations": [
+        "docs/trial/run-protocol.md §7.3 判定规则（184–190 行）、§8.2 生产放行（201–205 行）",
+        "iteration-plan.md §6/§10/§12",
+        "reports/trial/experience.md §4.5/§7/§8"
+      ],
+      "verificationMethod": "报告原始样本 + p95 + 环境；对任何超阈/超时/错误登记严重级与根因；正式候选包在参考机重测。",
+      "commands": [
+        "python tests/trial_experience/measure.py ...（参考机）",
+        "读取 reports/trial/experience.md §8 正式复验缺口"
+      ],
+      "evidencePaths": [
+        "reports/trial/experience.md §7.1 VP-01/VP-02/§8",
+        "reports/trial/performance-samples.csv",
+        "backend/performance-report.md"
+      ],
+      "baselineState": "历史登记：VP-01（库存守恒台账回放约 10.6–11s，默认首屏与筛选馆藏总览 8s 超时；KPI 并发超时）、VP-02（明细 p95、首屏/可交互/筛选重绘超阈）、VP-03/VP-04（交互/口径）。本轮签收提交热缓存 API 明显更快但冷启动暴露 database is locked 与 3000ms 客户端预算超时，需 V2 以同构建性能追踪确认。所有原登记保留，未关闭。"
+    }
+  ],
+  "visualGates": [
+    {
+      "id": "VIS-01",
+      "title": "浏览器与分辨率矩阵、缩放/窗口/主题（G-8）",
+      "frozenGate": "Chrome 与 Edge 当前稳定版，测试当日记录精确版本；1920×1080 为主视口双浏览器全量；1280×720、1366×768、2560×1440 在 Chrome 全量并在 Edge 复测缺陷；100% 缩放、最大化窗口、默认主题；无溢出破版、无文字截断/图表裁切；记录精确浏览器版本。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §2 G-8（37 行）、§3 A-15（69 行）、§4.6 I-R2-6（151 行起）、§4.14 R6-1（248 行）",
+        "meeting-handoff.json → review.plan.tasks[id=T6/T8/T10]",
+        "iteration-plan.md §11"
+      ],
+      "verificationMethod": "在装有验收当日 Chrome/Edge 的参考环境按矩阵逐屏截图并记录精确版本；1920×1080 双浏览器全量、其余三档 Chrome 全量 + Edge 缺陷复测；检查横向滚动/截断/裁切/排除入口；100%缩放、最大化窗口、默认主题。",
+      "commands": [
+        "python tests/trial_experience/run_walkthrough.py（历史 Edge 采集；需 browser/node_modules）",
+        "查看 reports/trial/experience.md §5.1/§5.4 与 frontend/reports/trial/visual/"
+      ],
+      "evidencePaths": [
+        "visuals/captures/trial-dashboard-default-1920.png 等 5 张历史 Edge 截图",
+        "frontend/reports/trial/visual/dashboard-1920x1080.png（及 1280/1366/2560）",
+        "reports/trial/experience.md §5.1/§5.4"
+      ],
+      "baselineState": "门槛冻结；本机 Chrome 未安装（PATH 与三处标准路径均无，历史/本轮一致），Chrome 4 个视口组合全部缺证；Edge 159.0.4402.78 仅覆盖 headless 精确视口而非真实有头最大化窗口；布局检查在 Edge 四分辨率×6 页通过但历史 experience.md 重跑核对声明当时未重新采图。V2 正式视觉仍按原矩阵执行（V2 §11 规定 1920 Chrome+Edge，其余 Chrome 并在 Edge 复测）。",
+      "notes": "V2 计划 §11 要求每条记录候选包、数据版本、输入、操作、预期、实测和证据位置；无截图/未运行明确标缺项。"
+    },
+    {
+      "id": "VIS-02",
+      "title": "文字对比度门槛（4.5:1 / 3:1）",
+      "frozenGate": "正文对比度 4.5:1、大字号 3:1；采用 axe DevTools 或 Lighthouse 全量扫描并人工抽样；坐标轴、图例、提示框纳入检查；不允许已有未达标项。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §2 G-8（37 行）、§4.6 待确认条件",
+        "meeting-handoff.json → review.plan.tasks[id=T6] steps 2/3、tasks[id=T8]"
+      ],
+      "verificationMethod": "axe-core/axe DevTools/Lighthouse 的 color-contrast 规则全量扫描 + 计算样式抽样（WCAG 相对亮度）+ ECharts canvas 文字像素抽样；对 hover/active 态、表头、图例、tooltip 复核。",
+      "commands": [
+        "历史：注入本地 frontend/node_modules/axe-core/axe.min.js 运行 color-contrast 扫描（见 reports/trial/experience.md §5.3）"
+      ],
+      "evidencePaths": [
+        "reports/trial/experience.md §5.3（9 次扫描，1 处违规 4.44:1：reset-filter-btn hover 4.44<4.5，VP-07）",
+        "frontend/reports/trial/visual/axe-contrast-dev.json"
+      ],
+      "baselineState": "门槛冻结；历史存在 VP-07 违规 4.44:1 未修复，使用开源 axe-core 代替 axe DevTools/Lighthouse，表格页 incomplete 未全部人工测色；正式结论待干净机重扫。"
+    },
+    {
+      "id": "VIS-03",
+      "title": "加载/空/错误三态与状态触发方法",
+      "frozenGate": "全部图表与页面须具备加载、空数据、错误三种状态；加载态用本地代理延迟触发；空态使用无结果筛选组合（规程 I-6：Z02+C01+staff 或数据清单合法空组合）；错误态停止后端或注入 500/超时；不得用旧数据冒充新数据；空态/失败须明确提示并可重试。",
+      "sourceLocations": [
+        "docs/trial/run-protocol.md §5（117–135 行）、§6 V-09（153 行）",
+        "meeting-handoff.json → review.plan.tasks[id=T6] steps 5–7",
+        "docs/trial/scope-and-decisions.md §4.6 三态触发"
+      ],
+      "verificationMethod": "本地 HTTP 代理注入延迟/500，或停止 uvicorn；逐屏截图加载、空、错误状态；检查错误码/requestId/重试按钮/旧数据隐藏；空态 total=0 无负数。",
+      "commands": [
+        "历史脚本 tests/trial_experience/run_walkthrough.py + LocalFaultProxy；本轮未重跑三态全矩阵"
+      ],
+      "evidencePaths": [
+        "visuals/captures/trial-dashboard-loading-1920.png",
+        "visuals/captures/trial-dashboard-empty-1920.png",
+        "visuals/captures/trial-dashboard-error-1920.png",
+        "reports/trial/experience.md §5.2"
+      ],
+      "baselineState": "试运行有历史三态实机截图与通过/缺陷记录（VP-05 EF-01 空态失败、VP-01 库存超时、VP-09 超时文案混淆注入）；V2 计划 §5 要求统一三态文案、区分数据集截止时间与统计时点，正式复验仍待同版本候选包。"
+    },
+    {
+      "id": "VIS-04",
+      "title": "排除功能入口与离线资源静态扫描（视觉/交互侧）",
+      "frozenGate": "页面导航/按钮不含读者自助、预约、续借、罚金、赔偿、支付、登录、分馆、调拨、在途、阅读时长、满意度、到馆人次等入口；前端资源全部本地（无网络字体/图标/CDN/遥测）；构建产物及源码 https?:// 扫描仅许可证或注释（或明确分类豁免）。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §2 G-4（33 行）、§4.9（198 行）",
+        "meeting-handoff.json → review.plan.tasks[id=T6] acceptance 第 2 条",
+        "reports/trial/offline.md §4.1"
+      ],
+      "verificationMethod": "页面交互文本/路由/菜单扫描排除词；构建产物与源码 https?:// 静态扫描并分类；浏览器断网/网络日志检查非回环请求为 0。",
+      "commands": [
+        "检查 frontend/reports/trial/exclusion-scan.json",
+        "python deployment/trial/scan_offline.py（由 offline_drill.py 调用）"
+      ],
+      "evidencePaths": [
+        "frontend/reports/trial/exclusion-scan.json",
+        "deployment/trial/evidence/browser/static-scan-package.json",
+        "deployment/trial/evidence/browser/static-scan-repo.json",
+        "reports/trial/experience.md §5.5"
+      ],
+      "baselineState": "历史：排除入口 0 命中；repo 扫描 71 命中均为 license/comment/xmlns/loopback（violations 0）；package 扫描 66 命中（violations 0）；浏览器探针非回环请求 0。V2 计划 §8 要求候选包资源/图标/字体/许可证随包、不联网、不遥测；正式候选包复验仍待。"
+    },
+    {
+      "id": "VIS-05",
+      "title": "视觉交付物：视觉规范、走查清单与对照样稿",
+      "frozenGate": "交付并会签视觉规范、逐屏走查清单、交互规格；V2 增加交付对照样稿、设计令牌、组件态清单、可访问性任务脚本与版本绑定的逐屏记录；样稿与预览记录分别标识；默认主题需明确。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §4.6 待确认条件（151 行起）",
+        "meeting-handoff.json → review.plan.tasks[id=T6] steps 1/2、artifacts 与 tasks[id=T8]",
+        "iteration-plan.md §5/§11"
+      ],
+      "verificationMethod": "检查 docs/visual-spec.md、docs/visual-walkthrough-checklist.md、docs/interaction-spec.md 等是否存在并会签；逐屏记录绑定候选包/数据版本/证据路径；axe/键盘脚本可执行。",
+      "commands": [
+        "核对仓库 docs/（签收提交无 visual-spec.md / visual-walkthrough-checklist.md / interaction-spec.md；仅有 frontend/visual-trial.md、frontend/interaction-trial.md 试运行文档）"
+      ],
+      "evidencePaths": [
+        "frontend/visual-trial.md",
+        "frontend/interaction-trial.md",
+        "reports/trial/experience.md §8"
+      ],
+      "baselineState": "签收提交缺失正式视觉规范/走查清单/交互规格会签件（P-09）；默认主题为试运行暂定浅色；V2 的 ui-pilot/offline-candidate 节点需补齐样稿、令牌与逐屏记录。"
+    },
+    {
+      "id": "VIS-06",
+      "title": "R6-1 浏览器口径冲突（与 G-8/A-15 并存）",
+      "frozenGate": "R6-1 原验收写“Windows 10/11 加 Chromium 内核浏览器最新两个大版本”，与人工裁决/G-8/计划书 T10/A-15 的“Chrome、Edge 当前稳定版”不一致。试运行采用后者（A-15），R6-1 未裁决，正式冻结前须统一。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §4.14（248 行）、§3 A-15（69 行）",
+        "meeting-handoff.json → review.issues[id=I-R2-1] sources[id=R6-1]",
+        "docs/trial/traceability.csv 行 P-04"
+      ],
+      "verificationMethod": "由客户/验收人会签统一浏览器口径；在此之前按 A-15/G-8 执行并保留冲突记录，不得用旧 Chromium 版本冒充 Chrome/Edge 稳定版。",
+      "commands": [
+        "核对 docs/trial/scope-and-decisions.md §4.14；记录验收当日浏览器精确版本"
+      ],
+      "evidencePaths": [
+        "docs/trial/scope-and-decisions.md §4.14",
+        "reports/trial/experience.md §5.1/§8"
+      ],
+      "baselineState": "未解除；P-04 blocked。V2 计划 §10/§11 保留 R6-1 原登记与解除条件，并明确 Chrome/Edge 测试矩阵；本节点实测 Chrome 缺装，仅 Edge 159.0.4402.78。"
+    }
+  ],
+  "offlineGates": [
+    {
+      "id": "OFF-01",
+      "title": "离线包解压即启、60 秒健康、无联网安装（G-1/I-R2-1）",
+      "frozenGate": "在无网络、无预装 Python/Docker 的干净 Windows 10/11 x64 机器，仅用包内文件（内置运行时、锁定依赖、迁移、种子库、前端构建产物、全部资源/许可证）解压并运行 start.bat；60 秒内 http://127.0.0.1:8000/ 返回 HTTP 200；安装/初始化/启动全程无联网；断网加载所有页面无失败；仅回环通信。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §2 G-1（30 行）、§4.1 I-R2-1（76 行起）",
+        "docs/trial/run-protocol.md V-07/V-08（151–152 行）",
+        "deployment/trial/runbook.md"
+      ],
+      "verificationMethod": "干净机断网解压离线包并执行 start.bat，测首次健康耗时与首页状态；浏览器断网加载全部页面记录请求；静态扫描 https?://；netstat 校验仅 127.0.0.1 监听；重启后数据保留。",
+      "commands": [
+        "deployment/trial/start.bat（or deployment/trial/launch.py）",
+        "python deployment/trial/offline_drill.py（历史驱动记录）",
+        "python deployment/trial/scan_offline.py"
+      ],
+      "evidencePaths": [
+        "reports/trial/offline.md §3/§4/§7",
+        "deployment/trial/evidence/browser/browser-probe.json",
+        "deployment/trial/evidence/browser/static-scan-repo.json",
+        "reports/trial/offline-inventory.json"
+      ],
+      "baselineState": "历史离线演练在开发机（已装 Python 3.13.9/Node/Docker CLI 的环境）通过 24/24，首次健康 2238.2ms（start.bat 链路）；非断网干净机，I-R2-1 仍阻断待验（P-01）。本节点真实模式启动健康 200 但不替代离线包结论。"
+    },
+    {
+      "id": "OFF-02",
+      "title": "持久化、重启、备份与失败回退",
+      "frozenGate": "新库初始化与已有/空/异常旧库语义明确；启动不覆盖已有库；借还写入落盘且重启后仍可查；升级/回退使用独立目录与一致性备份（WAL 在线备份）；保留失败库、日志与核查记录；回退后健康且数据恢复并可再次借还。",
+      "sourceLocations": [
+        "meeting-handoff.json → review.plan.rollout 第 3/4 条、tasks[id=T9]",
+        "docs/trial/run-protocol.md V-08（152 行）",
+        "reports/trial/offline.md §5",
+        "iteration-plan.md §8"
+      ],
+      "verificationMethod": "重复：新目录覆盖 start.bat 启动 → 借出 → stop.bat → 重启查同一借阅 → 归还；WAL 备份一致性；候选 v2 启动失败保留现场；从备份恢复上一版并验证健康与行数/摘要一致；再次借还。",
+      "commands": [
+        "deployment/trial/start.bat / stop.bat",
+        "python deployment/trial/backup_restore.py（备份/恢复命令见 deployment/trial/runbook.md）",
+        "python deployment/trial/offline_drill.py"
+      ],
+      "evidencePaths": [
+        "deployment/trial/evidence/rollback-drill/rollback-restore-report.json",
+        "deployment/trial/evidence/rollback-drill/rollback-verification.json",
+        "deployment/trial/evidence/rollback-drill/failed-db-summary.json",
+        "reports/trial/offline.md §5"
+      ],
+      "baselineState": "历史开发机演练通过（WAL 备份、L0007 借出→停→重启→归还、候选失败保留、回退后 L0008 active、再次借还）；正式干净机/候选离线包回退复演仍待 T10/V-11。本节点仅验证种子库→运行库副本→真实写入后可查，未重做断网回退。"
+    },
+    {
+      "id": "OFF-03",
+      "title": "权限边界、来源限制与数据保护",
+      "frozenGate": "馆员单操作员与仅绑定本机回环地址约束保留；不把回环地址等同于身份认证；核验候选包非本机监听、写请求来源限制、本地数据库和日志文件权限与脱敏；不扩建多账号；正式运行资源/图标/字体/许可证随包，不使用网络字体、遥测或外部资源。",
+      "sourceLocations": [
+        "iteration-plan.md §8",
+        "docs/trial/scope-and-decisions.md §2 G-2（31 行）、§4.1",
+        "reports/trial/offline.md §4"
+      ],
+      "verificationMethod": "候选包 netstat/绑定检查、HTTP 写请求来源限制测试、数据库/日志 ACL 与脱敏检查、静态资源许可清单与静态扫描；保留回环不等同认证的说明。",
+      "commands": [
+        "netstat -ano | findstr LISTENING（已验证仅 127.0.0.1）",
+        "python deployment/trial/scan_offline.py"
+      ],
+      "evidencePaths": [
+        "reports/trial/offline.md §2/§4",
+        "deployment/trial/evidence/browser/static-scan-package.json"
+      ],
+      "baselineState": "V2 计划新增/重申的核验项在签收基线仅有部分历史证据（回环监听、静态扫描）；写请求来源限制、DB/日志文件权限与脱敏、许可证逐项清单无正式同包证据 → 未核验。"
+    },
+    {
+      "id": "OFF-04",
+      "title": "测试记录六要素与交付物齐套（G-15/I-R6-6）",
+      "frozenGate": "每条测试记录含环境、步骤、预期、实际、证据、严重级；交付物齐套（源码、数据库与生成器、锁定依赖与离线安装物、部署文档、测试报告、已知问题清单等），缺一即不通过；部署文档按原样执行即可启动，任何未写明的手工修正记为文档缺陷。",
+      "sourceLocations": [
+        "docs/trial/scope-and-decisions.md §2 G-15（44 行）、§4.12 I-R6-6（227 行起）",
+        "docs/trial/run-protocol.md §7.2（173–182 行）与 V-16（160 行）",
+        "meeting-handoff.json → review.plan.tasks[id=T10]"
+      ],
+      "verificationMethod": "按交付清单逐项核对存在性与哈希；检查测试报告每条六要素；按部署文档/runbook 在干净目录原样执行；追踪矩阵证据路径检查。",
+      "commands": [
+        "python contracts/trial/check_contracts.py（traceRows=70 本轮通过）",
+        "查看 reports/trial/offline.md §6 交付物齐套核对（历史：正式交付清单 45 项中 0 正式存在、1 试运行等价、44 缺失）"
+      ],
+      "evidencePaths": [
+        "reports/trial/offline.md §6",
+        "reports/trial/offline-inventory.json#deliverableChecklist",
+        "docs/trial/traceability.csv"
+      ],
+      "baselineState": "签收版本仍缺正式交付清单与 44 项正式交付物，I-R6-6 未通过；V2 计划 §11 的 V2 交付物（对照样稿、令牌、可访问性脚本、逐屏记录、SQL 对账、性能样本、离线包清单、回退记录）尚未产生。"
+    },
+    {
+      "id": "OFF-05",
+      "title": "证据边界与禁止混用/补造",
+      "frozenGate": "优先消除版本混用：历史截图/测量、返工后预检、开发机 API 报告都不可直接代表候选交付；正式视觉沿用 100% 缩放、最大化、默认主题与指定浏览器矩阵；每条记录候选包、数据版本、输入、操作、预期、实测、证据位置；无截图或未运行须明确标缺项，不补造证据；拆分类别：视觉完成度、Chrome 覆盖、正式性能、离线齐套、权限、待决规则按实际证据分开标注，未复验不标通过。",
+      "sourceLocations": [
+        "iteration-plan.md §2/§10/§11/§12",
+        "docs/trial/run-protocol.md §7.1/§7.3（166–190 行）",
+        "reports/trial/experience.md §重跑核对(2026-12-29)"
+      ],
+      "verificationMethod": "本节点与 V2 后续节点均须为每条证据记录候选包/提交、数据版本/seed/asOf、输入、操作、预期、实测、证据路径与缺失项；禁止用历史报告或概念图代替实机结论。",
+      "commands": [
+        "核对 v2/evidence/baseline/observations.json 与 source-lock.json 的证据状态/缺项标注"
+      ],
+      "evidencePaths": [
+        "v2/evidence/baseline/observations.json",
+        "v2/evidence/baseline/source-lock.json"
+      ],
+      "baselineState": "本节点已按此边界记录：Chrome 缺装、headless 替代、参考机未确认、正式性能/离线/权限未复验均标缺项；仅开发机当前实测写入 observations.json。"
+    },
+    {
+      "id": "OFF-06",
+      "title": "正式离线候选包与独立验收流程（T9/T10/V-11）",
+      "frozenGate": "发布前：在全新目录用种子库启动候选版本并只向约定验收人员本机开放；独立测试/验收人员按追踪矩阵执行断网干净机、浏览器矩阵与回退复演；阻断缺陷为零且争议解除条件全部满足后由用户/客户判定放行；未确认工期、预算和责任人前不承诺日历。",
+      "sourceLocations": [
+        "meeting-handoff.json → review.plan.rollout 第 1/2/5–8 条、tasks[id=T10]",
+        "docs/trial/run-protocol.md §8.2（201–205 行）",
+        "iteration-plan.md §9/§12"
+      ],
+      "verificationMethod": "独立验收人员出具断网干净机、浏览器矩阵、回退与性能证据；对照 release-criteria 与 open issues 会签；用户最终判定。",
+      "commands": [
+        "deployment/trial/runbook.md",
+        "python deployment/trial/offline_drill.py（候选包阶段）"
+      ],
+      "evidencePaths": [
+        "docs/trial/run-protocol.md §8.2",
+        "docs/trial/scope-and-decisions.md §5 未决资源"
+      ],
+      "baselineState": "未执行：参考机提供方、硬件、验收人、工期、预算、实名负责人、客户会签人均未确认（P-01..P-03/P-08/P-09）；V2 的 accept-clean-machine / approve-release 节点尚未开始。本节点不作放行结论。"
+    }
+  ],
+  "frozenInvariants": {
+    "immutable": [
+      "R6-5 续借排除裁决（不恢复续借用例；无续借接口/菜单/页面）",
+      "单馆多阅览区、馆员单操作员、仅绑定 127.0.0.1、无登录",
+      "全离线交付（断网 Windows 10/11 x64 干净机基线，内置运行时/依赖/本地资源）",
+      "库存以副本状态为唯一核算口径、同册至多一笔未结借阅、库存守恒",
+      "统一统计口径（唯一指标字典、同一 WHERE、比率返回分子分母、去重不分桶求和）",
+      "原视觉门槛（G-8 浏览器/分辨率/缩放/最大化/默认主题/对比度）与原性能门槛（G-7 五项 p95/时间阈值与测试协议）",
+      "不新增读者自助、预约、续借、罚金赔偿、支付、跨馆、登录入口；子类下钻与待决处置按原争议解除条件推进",
+      "破坏性契约变更另行升版和会签；V2 计划不替代正式审批/验收/用户执行授权"
+    ],
+    "v2PlanBoundaries": [
+      "V2 计划书页眉标“待确认/未批准、未执行”，用户消息声明已采纳并导入作为下一轮方向；不提升为已实施/已通过结论",
+      "V2 §2：签收任务状态只说明工作流记录，不替代同一版本端到端证据",
+      "V2 §11：每条记录含候选包、数据版本、输入、操作、预期、实测、证据位置；无截图/未运行标缺项，不补造",
+      "V2 §12：保留原争议登记与解除条件，不用新建议覆盖已冻结验收；冲突保留不同意见"
+    ]
+  }
+}

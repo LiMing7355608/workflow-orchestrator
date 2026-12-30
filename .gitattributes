@@ -6,3 +6,6 @@
 *.jpeg binary
 *.sqlite binary
 *.sqlite3 binary
+
+# 已核验的公开展示档案按哈希读取，不转换换行
+demo-projects/smart-library-os/** -text !eol

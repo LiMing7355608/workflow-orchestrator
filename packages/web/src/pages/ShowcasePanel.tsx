@@ -18,12 +18,16 @@ function useRefresh<T>(url:string,period?:number){
 }
 function DesktopPackage({id,original,value,onRefresh}:{id:string;original?:boolean;value?:Desktop;onRefresh:()=>void}){
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
- const [result,setResult]=useState<Artifact>();const artifact=result?.pin===value?.pin?result:value?.artifact;
+ const portable=typeof document!=='undefined'&&!!document.querySelector('meta[name="workflow-portable-showcase"]');
+ const artifact=value?.artifact?.pin===value?.pin?value?.artifact:undefined;
  const endpoint=base(id)+(original?'/conditional-desktop':'/showcase/desktop');
  async function pack(){if(!value?.pin||!value.plan?.supported||busy)return;setBusy(true);setError('');try{
-  const d=await operation<Desktop>(endpoint,'POST',{pin:value.pin,approved:true});if(!d.artifact||d.pin!==value.pin)throw Error('没有匹配的桌面包回执');setResult(d.artifact);onRefresh();
+  const d=await operation<Desktop>(endpoint,'POST',{pin:value.pin,approved:true});if(!d.artifact||d.pin!==value.pin)throw Error('没有匹配的桌面包回执');onRefresh();
  }catch(e){setError(e instanceof Error?e.message:'打包未确认。')}finally{setBusy(false)}}
- return <Card className="p-4 space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><div className="flex gap-2 items-center"><AppWindow className="size-5 text-accent"/><strong>Windows 桌面应用</strong></div><Button size="sm" disabled={busy||value?.busy||!value?.plan?.supported} onClick={()=>void pack()}><Download className="size-4"/>{busy?'打包中…':'打包桌面版'}</Button></div>
+ async function openDesktop(){if(!portable||!artifact||!value?.pin||busy)return;setBusy(true);setError('');try{
+   const r=await operation<{launched:boolean}>(endpoint+'/open','POST',{pin:value.pin,approved:true});if(!r.launched)throw Error('未确认打开桌面程序。');
+ }catch(e){setError(e instanceof Error?e.message:'桌面程序未启动。');onRefresh();}finally{setBusy(false)}}
+ return <Card className="p-4 space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><div className="flex gap-2 items-center"><AppWindow className="size-5 text-accent"/><strong>Windows 桌面应用</strong></div><Button size="sm" disabled={busy||value?.busy||!value?.plan?.supported} onClick={()=>void(portable&&artifact?openDesktop():pack())}>{portable&&artifact?<Play className="size-4"/>:<Download className="size-4"/>}{busy?(portable&&artifact?'启动中…':'打包中…'):portable&&artifact?'运行桌面端':'一键打包'}</Button></div>
  {value?.plan?.supported?<p className="text-xs text-muted">离线 EXE 与配套资源目录；需要本机 Python 及已锁定依赖，不联网安装。</p>:<p className="text-xs text-muted">{value?.plan?.reason??value?.message??'正在核对本机打包环境。'}</p>}
  {artifact&&<div className="rounded-lg border border-line bg-subtle/40 p-2"><p className="text-sm font-medium text-success">Windows EXE 已生成</p><p className="break-all text-xs">{artifact.artifactPath}</p><div className="flex gap-2"><Button variant="ghost" size="sm" onClick={()=>void navigator.clipboard.writeText(artifact.artifactPath)}><Copy className="size-3"/>复制启动路径</Button></div><p className="text-xs text-muted">双击该 EXE；复制时请保留整个资源目录。</p></div>}
  {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}</Card>;

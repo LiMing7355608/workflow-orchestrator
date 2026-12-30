@@ -1,0 +1,142 @@
+{
+  "runId": "run-my70krft-bf30d492",
+  "nodeId": "trial-frontend",
+  "revision": "21be9107-3625-4361-b25d-049ad75725b7",
+  "sourcePublishedCommit": "7fb5c7e50276c0bf14f816d565024ebed7d65682",
+  "originalFileCount": 11,
+  "publicFileCount": 11,
+  "files": [
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-frontend",
+      "revision": "21be9107-3625-4361-b25d-049ad75725b7",
+      "originalPath": "frontend/index.html",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-frontend/frontend/index.html",
+      "sourceSha256": "0532c43d067ba26a2c8c6bb61daf72f790b9b6a5cce0751305f1180c1311561d",
+      "originalBytes": 635,
+      "sha256": "0532c43d067ba26a2c8c6bb61daf72f790b9b6a5cce0751305f1180c1311561d",
+      "bytes": 635,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-frontend",
+      "revision": "21be9107-3625-4361-b25d-049ad75725b7",
+      "originalPath": "frontend/package.json",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-frontend/frontend/package.json",
+      "sourceSha256": "131c4cb587ce349218de6f018c23e0ad44b08b3ce914d785eb6753665a57ba54",
+      "originalBytes": 1006,
+      "sha256": "131c4cb587ce349218de6f018c23e0ad44b08b3ce914d785eb6753665a57ba54",
+      "bytes": 1006,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-frontend",
+      "revision": "21be9107-3625-4361-b25d-049ad75725b7",
+      "originalPath": "frontend/package-lock.json",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-frontend/frontend/package-lock.json",
+      "sourceSha256": "9a11d69ce7e3b03aee84225e509b4d0a3bb59e33e24eaba7893bee297259bd58",
+      "originalBytes": 74127,
+      "sha256": "9a11d69ce7e3b03aee84225e509b4d0a3bb59e33e24eaba7893bee297259bd58",
+      "bytes": 74127,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-frontend",
+      "revision": "21be9107-3625-4361-b25d-049ad75725b7",
+      "originalPath": "frontend/vite.config.ts",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-frontend/frontend/vite.config.ts",
+      "sourceSha256": "c384ef733b201f5b5b28c1a2df98ec903355ee32532a5035409d5bc45c75ac4d",
+      "originalBytes": 3318,
+      "sha256": "c384ef733b201f5b5b28c1a2df98ec903355ee32532a5035409d5bc45c75ac4d",
+      "bytes": 3318,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-frontend",
+      "revision": "21be9107-3625-4361-b25d-049ad75725b7",
+      "originalPath": "frontend/src/main.ts",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-frontend/frontend/src/main.ts",
+      "sourceSha256": "5105af455a9765d0d87de01e8173d307d3b5f6d5df413294993f658ecaa89cbd",
+      "originalBytes": 296,
+      "sha256": "5105af455a9765d0d87de01e8173d307d3b5f6d5df413294993f658ecaa89cbd",
+      "bytes": 296,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-frontend",
+      "revision": "21be9107-3625-4361-b25d-049ad75725b7",
+      "originalPath": "frontend/src/App.vue",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-frontend/frontend/src/App.vue",
+      "sourceSha256": "707f84cea06db93891852ca8e626bd9b1c58f6a35735e1d9a9bae4d8669acbc6",
+      "originalBytes": 9073,
+      "sha256": "707f84cea06db93891852ca8e626bd9b1c58f6a35735e1d9a9bae4d8669acbc6",
+      "bytes": 9073,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-frontend",
+      "revision": "21be9107-3625-4361-b25d-049ad75725b7",
+      "originalPath": "frontend/src/api.ts",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-frontend/frontend/src/api.ts",
+      "sourceSha256": "e0106e04e7571a8e3527754b36244756388869b9fab0bbd7308f0af6134d3bea",
+      "originalBytes": 22216,
+      "sha256": "e0106e04e7571a8e3527754b36244756388869b9fab0bbd7308f0af6134d3bea",
+      "bytes": 22216,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-frontend",
+      "revision": "21be9107-3625-4361-b25d-049ad75725b7",
+      "originalPath": "frontend/src/dashboard.ts",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-frontend/frontend/src/dashboard.ts",
+      "sourceSha256": "b5a74e5668c73952137b49d5fafd2899109b5ebcfbd62c1f0f3e285774eac736",
+      "originalBytes": 33576,
+      "sha256": "b5a74e5668c73952137b49d5fafd2899109b5ebcfbd62c1f0f3e285774eac736",
+      "bytes": 33576,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-frontend",
+      "revision": "21be9107-3625-4361-b25d-049ad75725b7",
+      "originalPath": "frontend/mock/generate.mjs",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-frontend/frontend/mock/generate.mjs",
+      "sourceSha256": "80e99186216717b6cd91d1948ff2be5167cbf9457cada3d113dda141942d39a7",
+      "originalBytes": 62139,
+      "sha256": "80e99186216717b6cd91d1948ff2be5167cbf9457cada3d113dda141942d39a7",
+      "bytes": 62139,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-frontend",
+      "revision": "21be9107-3625-4361-b25d-049ad75725b7",
+      "originalPath": "frontend/interaction-trial.md",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-frontend/frontend/interaction-trial.md",
+      "sourceSha256": "b6a93b031c8ff553528d23fc6393880cce55675facde1ab94dd5f077487dbdb3",
+      "originalBytes": 46899,
+      "sha256": "b6a93b031c8ff553528d23fc6393880cce55675facde1ab94dd5f077487dbdb3",
+      "bytes": 46899,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-frontend",
+      "revision": "21be9107-3625-4361-b25d-049ad75725b7",
+      "originalPath": "frontend/visual-trial.md",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-frontend/frontend/visual-trial.md",
+      "sourceSha256": "6f86966d4b6cc4e11b526878367ad81f1948338db58e9488711f01e6b0a03643",
+      "originalBytes": 24570,
+      "sha256": "6f86966d4b6cc4e11b526878367ad81f1948338db58e9488711f01e6b0a03643",
+      "bytes": 24570,
+      "publicRedacted": false
+    }
+  ]
+}

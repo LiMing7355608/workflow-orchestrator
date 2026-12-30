@@ -1,0 +1,82 @@
+{
+  "runId": "run-my70krft-bf30d492",
+  "nodeId": "trial-integrate",
+  "revision": "3e999be9-33d7-4eca-b2e8-3f950ba96f76",
+  "sourcePublishedCommit": "034dc6a64a2893a85bd91c8e8b85f4b7b67bb04f",
+  "originalFileCount": 6,
+  "publicFileCount": 6,
+  "files": [
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-integrate",
+      "revision": "3e999be9-33d7-4eca-b2e8-3f950ba96f76",
+      "originalPath": "app/main.py",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-integrate/app/main.py",
+      "sourceSha256": "22bdfebcbc6addc8eba806d12374238f8fa80dc16908a4e006385dc58704499a",
+      "originalBytes": 5130,
+      "sha256": "22bdfebcbc6addc8eba806d12374238f8fa80dc16908a4e006385dc58704499a",
+      "bytes": 5130,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-integrate",
+      "revision": "3e999be9-33d7-4eca-b2e8-3f950ba96f76",
+      "originalPath": "app/README.md",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-integrate/app/README.md",
+      "sourceSha256": "b465f36bb39f87cbd26a6e35ee88c8be845e135b9d27ad0bc774349c2cefe749",
+      "originalBytes": 5647,
+      "sha256": "b465f36bb39f87cbd26a6e35ee88c8be845e135b9d27ad0bc774349c2cefe749",
+      "bytes": 5647,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-integrate",
+      "revision": "3e999be9-33d7-4eca-b2e8-3f950ba96f76",
+      "originalPath": "tests/trial_integration/test_contract.py",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-integrate/tests/trial_integration/test_contract.py",
+      "sourceSha256": "fe489d3fa901fac799eb4bcc64e9b11f36d36eafac693ae42c39954b2f02f7bb",
+      "originalBytes": 47349,
+      "sha256": "fe489d3fa901fac799eb4bcc64e9b11f36d36eafac693ae42c39954b2f02f7bb",
+      "bytes": 47349,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-integrate",
+      "revision": "3e999be9-33d7-4eca-b2e8-3f950ba96f76",
+      "originalPath": "tests/trial_integration/test_reconciliation.py",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-integrate/tests/trial_integration/test_reconciliation.py",
+      "sourceSha256": "2591fc9e6b7b9cca3fda9e955bd869a73d2ea6a684db30e765faaebbc868b0ad",
+      "originalBytes": 39380,
+      "sha256": "2591fc9e6b7b9cca3fda9e955bd869a73d2ea6a684db30e765faaebbc868b0ad",
+      "bytes": 39380,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-integrate",
+      "revision": "3e999be9-33d7-4eca-b2e8-3f950ba96f76",
+      "originalPath": "reports/trial/integration.json",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-integrate/reports/trial/integration.json",
+      "sourceSha256": "4d9b9f823762282a55c1efe2a6eb62368d85d104385be2b0af56b79a5f3c91cc",
+      "originalBytes": 29703,
+      "sha256": "1a411d0a593fe8ecf6bad52825fb1643d34cde1dc1fadf4e5ef860e78bb476d2",
+      "bytes": 29591,
+      "publicRedacted": true
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-integrate",
+      "revision": "3e999be9-33d7-4eca-b2e8-3f950ba96f76",
+      "originalPath": "reports/trial/metric-reconciliation.csv",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-integrate/reports/trial/metric-reconciliation.csv",
+      "sourceSha256": "41298de623d6a56fa2d3f1eebe5f7731a171581b840ab2631a2e527c580c288f",
+      "originalBytes": 76175,
+      "sha256": "97688ee56c1b1190bef3cb650fa874080c1f1edf948c195fba99913b00f0aed8",
+      "bytes": 76172,
+      "publicRedacted": true
+    }
+  ]
+}

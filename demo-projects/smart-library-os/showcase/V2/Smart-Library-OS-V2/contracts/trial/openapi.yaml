@@ -1,0 +1,1659 @@
+openapi: 3.0.3
+info:
+  title: Smart Library OS 试运行原型 API（草案）
+  version: 0.1.0-trial
+  x-status: DRAFT
+  description: |
+    本文件是试运行原型的接口草案，x-status 为 DRAFT，不是生产 v1.0.0 契约。
+    未经产品、后端、前端、数据、测试五方会签前，不得作为冻结依据；生产冻结条件见
+    docs/trial/scope-and-decisions.md 中 I-R2-4 的解除条件。
+
+    通用约定（试运行假设 A-05、A-06、A-07、A-08）：
+    - 业务日期为 YYYY-MM-DD，业务时区为 Asia/Shanghai；业务时间为带 +08:00 的 ISO 8601 字符串。
+    - 统计区间为左闭右开 [startDate, endDate)；endDate 省略时取快照日次日 2026-12-01。
+    - 统计与明细只使用数据集绑定的 asOf（2026-11-30T23:59:59+08:00）。接口不接受客户端传入的
+      当前时间，服务端业务逻辑不读取机器时钟，业务 SQL 不使用 CURRENT_DATE、NOW()。
+    - 所有写接口必须携带 Idempotency-Key 请求头，重放与冲突语义见 components.parameters.IdempotencyKey。
+    - 错误体统一为 Error，包含稳定错误码 error.code 与请求号 error.requestId。
+    - 全部数据为模拟数据，界面须持续展示 dataLabel 与 asOf。
+    - 试运行只绑定 127.0.0.1，无登录、无多角色，操作者为单一馆员。
+  x-metric-catalog: contracts/trial/metrics.yaml
+  x-trial-assumptions: [A-03, A-04, A-05, A-08, A-09, A-10, A-11, A-12]
+  x-idempotency-test-protocol:
+    replay: "同一端点、同一 Idempotency-Key、请求体规范化后相同 → 返回首次响应的状态码与响应体，附加响应头 Idempotent-Replayed: true，不产生新记录。"
+    conflictSameKeyDifferentBody: "同一端点与同一 Idempotency-Key，请求体不同 → 409 IDEMPOTENCY_KEY_CONFLICT，数据不变。"
+    inFlight: "同键请求仍在处理时到达的第二个请求 → 409 IDEMPOTENCY_IN_PROGRESS，数据不变。"
+    persistence: "业务成功（2xx）与业务冲突（409）的结果均持久化并可重放；参数错误（422）与 404 不持久化，允许以修正后的请求重新提交。"
+    scope: "幂等键作用域为 (HTTP 方法, 路径模板, Idempotency-Key)。"
+  x-coverage-note: 本草案覆盖试运行必需路径；生产冻结需要 OpenAPI 每个操作均有对应契约测试的全路径覆盖证据（见 I-R2-4）。
+x-filter-model:
+  source: contracts/trial/metrics.yaml#filterModel
+  global: [startDate, endDate, zoneId, categoryId, readerType]
+  drill: [bucket, bucketEnd, weekday, status]
+  declaredOn:
+    global: "所有分析端点与 /inventory/summary 均声明全部全局参数"
+    drill: "仅 /analytics/details/{metricId}"
+  combination: "全部参数取 AND；全局参数与下钻参数的交集为空时返回 total 0、items 为空，不报错"
+  notApplicable:
+    singleMetricEndpoints: "trend、heatmap、rankings/categories、inventory/summary、details：整体 422 FILTER_NOT_APPLICABLE"
+    compositeEndpoints: "cards、health：逐条目 status=FILTER_NOT_APPLICABLE、errorCode=FILTER_NOT_APPLICABLE，value/numerator/denominator/total 为 null，notApplicableFilters 列出参数名；其余条目照常返回"
+    rule: "不适用不等于忽略：不得静默丢弃参数，也不得把结果写成 0 或静默 null"
+  undeclaredParameter: "端点未声明的查询参数返回 422 VALIDATION_ERROR"
+  echo: "filters 回显全部全局键（未传为 null）；details 另回显 drill 全部下钻键"
+  sameWhere: "同一筛选下卡片、趋势、热力图、排行、库存汇总与明细共用同一组谓词（metrics.yaml#predicates），RC-9 要求整体值一致"
+servers:
+  - url: http://127.0.0.1:8000/api/v1
+    description: 本机回环地址，试运行仅绑定此地址
+tags:
+  - name: system
+  - name: meta
+  - name: catalog
+  - name: circulation
+  - name: inventory
+  - name: analytics
+paths:
+  /health:
+    get:
+      tags: [system]
+      operationId: getHealth
+      summary: 健康检查（最小真实接口）
+      responses:
+        '200':
+          description: 服务可用
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, contractVersion]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  contractVersion:
+                    type: string
+              example:
+                status: ok
+                contractVersion: 0.1.0-trial
+
+  /meta/dataset:
+    get:
+      tags: [meta]
+      operationId: getDataset
+      summary: 数据集清单（快照日、种子、生成器版本与行数）
+      responses:
+        '200':
+          description: 数据集清单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatasetManifest'
+              example:
+                datasetId: trial-fixture-control-v1
+                dataLabel: 模拟数据
+                seed: 20261228
+                generatorVersion: 0.1.0-trial
+                snapshotDate: '2026-11-30'
+                cutoffAt: '2026-11-30T23:59:59+08:00'
+                timezone: Asia/Shanghai
+                scale: fixture
+                counts:
+                  book: 2
+                  copy: 5
+                  reader: 3
+                  loan: 6
+
+  /meta/dimensions:
+    get:
+      tags: [meta]
+      operationId: getDimensions
+      summary: 筛选维度字典（阅览区、分类、读者类型、状态枚举）
+      responses:
+        '200':
+          description: 维度字典
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dimensions'
+              example:
+                zones:
+                  - {zoneId: Z01, name: 一层综合阅览}
+                  - {zoneId: Z02, name: 二层期刊区}
+                categories:
+                  - {categoryId: C01, name: 文学, parentId: null}
+                  - {categoryId: C02, name: 科技, parentId: null}
+                readerTypes: [student, staff, public]
+                copyStatuses: [available, on_loan, lost, damaged, withdrawn]
+                loanStatuses: [active, returned, lost]
+
+  /books:
+    get:
+      tags: [catalog]
+      operationId: listBooks
+      summary: 书目分页列表
+      parameters:
+        - $ref: '#/components/parameters/Q'
+        - $ref: '#/components/parameters/CategoryId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 书目分页（空集时 total 为 0，items 为空数组）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookPage'
+              example:
+                total: 1
+                page: 1
+                pageSize: 50
+                items:
+                  - bookId: B0001
+                    isbn: 9787000000001
+                    title: 模拟书目 A
+                    author: 模拟作者
+                    categoryId: C01
+                    publishYear: 2019
+    post:
+      tags: [catalog]
+      operationId: createBook
+      summary: 书目入藏编目
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBook'
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Book'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /books/{bookId}:
+    get:
+      tags: [catalog]
+      operationId: getBook
+      summary: 书目详情
+      parameters:
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 书目
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Book'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /copies:
+    get:
+      tags: [catalog]
+      operationId: listCopies
+      summary: 馆藏册分页列表
+      parameters:
+        - name: bookId
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ZoneId'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/CopyStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 馆藏册分页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CopyPage'
+              example:
+                total: 0
+                page: 1
+                pageSize: 50
+                items: []
+    post:
+      tags: [catalog]
+      operationId: registerCopy
+      summary: 馆藏册登记（唯一条码）
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterCopy'
+      responses:
+        '201':
+          description: 登记成功，初始状态为 available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Copy'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /copies/{copyId}:
+    get:
+      tags: [catalog]
+      operationId: getCopy
+      summary: 馆藏册详情（含当前状态）
+      parameters:
+        - name: copyId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 馆藏册
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Copy'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /copies/{copyId}/transitions:
+    post:
+      tags: [inventory]
+      operationId: transitionCopy
+      summary: 馆藏册状态处理（损坏、遗失、维修恢复、注销）
+      description: |
+        仅允许以下迁移（试运行待验证规则，见 scope-and-decisions.md 中 I-R3-2 与 A-03）：
+        - damage：available → damaged；on_loan 不允许直接损坏登记，须先归还。
+        - lost：available → lost；on_loan → lost，并在同一事务内将唯一 active 借阅改为 lost。
+        - repair：damaged → available。
+        - withdraw：available | lost | damaged → withdrawn；on_loan 不允许注销。
+        非法迁移返回 409 ILLEGAL_TRANSITION，数据不变。
+      parameters:
+        - name: copyId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CopyTransition'
+      responses:
+        '200':
+          description: 状态迁移成功，返回册件与新增状态流水
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CopyTransitionResult'
+              example:
+                copy:
+                  copyId: K04
+                  bookId: B0002
+                  barcode: 3100000000004
+                  zoneId: Z01
+                  status: lost
+                  statusUpdatedAt: '2026-11-28T10:00:00+08:00'
+                historyEntry:
+                  eventId: H0009
+                  copyId: K04
+                  fromStatus: on_loan
+                  toStatus: lost
+                  businessAt: '2026-11-28T10:00:00+08:00'
+                  cascadedLoanId: L0004
+                  cascadedLoanStatus: lost
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /readers:
+    get:
+      tags: [catalog]
+      operationId: listReaders
+      summary: 读者分页列表（模拟读者）
+      parameters:
+        - name: readerType
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ReaderType'
+        - name: restricted
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 读者分页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReaderPage'
+    post:
+      tags: [catalog]
+      operationId: createReader
+      summary: 读者注册（读者证唯一）
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReader'
+      responses:
+        '201':
+          description: 注册成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reader'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /readers/{readerId}:
+    get:
+      tags: [catalog]
+      operationId: getReader
+      summary: 读者档案
+      parameters:
+        - name: readerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 读者
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reader'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /readers/{readerId}/restriction:
+    put:
+      tags: [catalog]
+      operationId: setReaderRestriction
+      summary: 馆员设置或解除读者受限（逾期不自动触发）
+      parameters:
+        - name: readerId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReaderRestriction'
+      responses:
+        '200':
+          description: 设置成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reader'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /loans:
+    get:
+      tags: [circulation]
+      operationId: listLoans
+      summary: 借阅分页列表（明细下钻与核对使用）
+      parameters:
+        - name: readerId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: copyId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: loanStatus
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/LoanStatus'
+        - $ref: '#/components/parameters/StartDate'
+        - $ref: '#/components/parameters/EndDate'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 借阅分页，按 loanAt 降序、loanId 升序
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoanPage'
+    post:
+      tags: [circulation]
+      operationId: checkoutLoan
+      summary: 借出（校验读者、册件状态、受限与可借上限）
+      description: |
+        单事务内完成：校验读者未受限且未超上限、校验册件为 available、写入 active 借阅、
+        将册件改为 on_loan、写入 copy_status_history 流水。businessAt 必须存在且不晚于
+        cutoffAt，超出返回 422 BUSINESS_TIME_OUT_OF_RANGE，服务端不以机器时间补值。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Checkout'
+            example:
+              readerId: R02
+              copyId: K01
+              businessAt: '2026-11-27T10:00:00+08:00'
+      responses:
+        '201':
+          description: 借出成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Loan'
+              example:
+                loanId: L0006
+                readerId: R02
+                copyId: K01
+                bookId: B0001
+                loanAt: '2026-11-27T10:00:00+08:00'
+                dueDate: '2026-12-11'
+                returnedAt: null
+                status: active
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /loans/{loanId}/return:
+    post:
+      tags: [circulation]
+      operationId: returnLoan
+      summary: 归还（同一事务内借阅 active→returned，册件 on_loan→available）
+      parameters:
+        - name: loanId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Return'
+            example:
+              businessAt: '2026-11-10T09:00:00+08:00'
+      responses:
+        '200':
+          description: 归还成功，后续统计查询立即包含本次变化
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Loan'
+              example:
+                loanId: L0001
+                readerId: R01
+                copyId: K01
+                bookId: B0001
+                loanAt: '2026-11-03T10:00:00+08:00'
+                dueDate: '2026-11-17'
+                returnedAt: '2026-11-10T09:00:00+08:00'
+                status: returned
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /inventory/summary:
+    get:
+      tags: [inventory]
+      operationId: getInventorySummary
+      summary: 库存状态汇总与守恒校验（时点口径，使用 asOf）
+      description: |
+        时点指标。startDate、endDate、readerType 对馆藏册状态不适用，传入即整体返回 422 FILTER_NOT_APPLICABLE。
+        groupBy 的分桶为该维度全部成员（含零计数）；筛选只改变计数，不删除分桶。
+      parameters:
+        - $ref: '#/components/parameters/StartDate'
+        - $ref: '#/components/parameters/EndDate'
+        - $ref: '#/components/parameters/ReaderType'
+        - $ref: '#/components/parameters/ZoneId'
+        - $ref: '#/components/parameters/CategoryId'
+        - $ref: '#/components/parameters/GroupBy'
+      responses:
+        '200':
+          description: 库存汇总，含全馆守恒校验结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventorySummary'
+              example:
+                metricVersion: 1.0.0-trial
+                asOf: '2026-11-30T23:59:59+08:00'
+                filters: {startDate: null, endDate: null, zoneId: null, categoryId: null, readerType: null}
+                groupBy: none
+                items:
+                  - groupKey: all
+                    groupLabel: 全馆
+                    copyTotal: 5
+                    statusCounts: {available: 1, on_loan: 4, lost: 0, damaged: 0, withdrawn: 0}
+                conservation: {copyTotal: 5, sumOfStatuses: 5, openLoanCount: 4, onLoanCopyCount: 4, balanced: true}
+        '422':
+          $ref: '#/components/responses/FilterNotApplicable'
+
+  /analytics/cards:
+    get:
+      tags: [analytics]
+      operationId: getAnalyticsCards
+      summary: 驾驶舱指标卡片（同一组筛选、同一统计模块）
+      description: |
+        复合端点，逐条目计算（见 x-filter-model.notApplicable.compositeEndpoints）。
+        时点分区（馆藏总览、在借逾期）不传 startDate、endDate；窗口分区传入同一区间。
+        metricIds 省略时返回卡片指标族全部指标；ID 不属于卡片指标族时返回 422 VALIDATION_ERROR。
+        item.total 为该指标明细行数，与 /analytics/details/{metricId} 在同一筛选下的 total 相等；比率条目 total 为 null。
+        endDate 大于 2026-12-01 时整体返回 422 SNAPSHOT_RANGE_EXCEEDED。
+      parameters:
+        - $ref: '#/components/parameters/StartDate'
+        - $ref: '#/components/parameters/EndDate'
+        - $ref: '#/components/parameters/ZoneId'
+        - $ref: '#/components/parameters/CategoryId'
+        - $ref: '#/components/parameters/ReaderType'
+        - $ref: '#/components/parameters/MetricIds'
+      responses:
+        '200':
+          description: 指标卡片；不适用的条目 status 为 FILTER_NOT_APPLICABLE，其余条目照常返回
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CardsResponse'
+              example:
+                metricVersion: 1.0.0-trial
+                asOf: '2026-11-30T23:59:59+08:00'
+                dataLabel: 模拟数据
+                filters: {startDate: '2026-11-01', endDate: '2026-12-01', zoneId: null, categoryId: null, readerType: null}
+                items:
+                  - metricId: loan_out_count
+                    label: 借出册次
+                    status: OK
+                    errorCode: null
+                    value: 6
+                    unit: 册次
+                    numerator: null
+                    denominator: null
+                    total: 6
+                    appliedFilters: [startDate, endDate]
+                    notApplicableFilters: []
+                  - metricId: copy_total
+                    label: 馆藏册总数
+                    status: FILTER_NOT_APPLICABLE
+                    errorCode: FILTER_NOT_APPLICABLE
+                    value: null
+                    unit: 册
+                    numerator: null
+                    denominator: null
+                    total: null
+                    appliedFilters: []
+                    notApplicableFilters: [startDate, endDate]
+        '422':
+          $ref: '#/components/responses/FilterNotApplicable'
+
+  /analytics/trend:
+    get:
+      tags: [analytics]
+      operationId: getAnalyticsTrend
+      summary: 借阅趋势（左闭右开分桶；totals 与同筛选卡片值一致）
+      description: |
+        指标族 loan_out_count 与 return_count，五个全局参数均适用，zoneId 与 categoryId 作为 WHERE 生效。
+        桶序列完整返回，无数据的桶计数为 0；totals 为全部桶之和，等于同筛选卡片值（RC-5、RC-9）。
+      parameters:
+        - $ref: '#/components/parameters/StartDate'
+        - $ref: '#/components/parameters/EndDate'
+        - $ref: '#/components/parameters/ZoneId'
+        - $ref: '#/components/parameters/CategoryId'
+        - $ref: '#/components/parameters/ReaderType'
+        - name: granularity
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [day, month]
+            default: month
+      responses:
+        '200':
+          description: 趋势序列与整体 totals
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrendResponse'
+              example:
+                metricVersion: 1.0.0-trial
+                asOf: '2026-11-30T23:59:59+08:00'
+                filters: {startDate: '2026-11-01', endDate: '2026-12-01', zoneId: null, categoryId: null, readerType: null}
+                granularity: month
+                totals: {loanOutCount: 6, returnCount: 2}
+                items:
+                  - bucketStart: '2026-11-01'
+                    loanOutCount: 6
+                    returnCount: 2
+        '422':
+          $ref: '#/components/responses/FilterNotApplicable'
+
+  /analytics/heatmap:
+    get:
+      tags: [analytics]
+      operationId: getAnalyticsHeatmap
+      summary: 阅览区 × 星期热力图（借出册次，可加计数）
+      description: |
+        指标 loan_out_count，五个全局参数均适用；zoneId 与 categoryId 作为 WHERE 生效，不只是回显。
+        无借出的单元格可省略；total 为全部单元格之和，等于同筛选卡片值（RC-5、RC-9）。
+      parameters:
+        - $ref: '#/components/parameters/StartDate'
+        - $ref: '#/components/parameters/EndDate'
+        - $ref: '#/components/parameters/ZoneId'
+        - $ref: '#/components/parameters/CategoryId'
+        - $ref: '#/components/parameters/ReaderType'
+      responses:
+        '200':
+          description: 热力图单元格；total 为全部单元格之和
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HeatmapResponse'
+              example:
+                metricVersion: 1.0.0-trial
+                asOf: '2026-11-30T23:59:59+08:00'
+                filters: {startDate: '2026-11-01', endDate: '2026-12-01', zoneId: null, categoryId: null, readerType: null}
+                metricId: loan_out_count
+                total: 6
+                items:
+                  - {zoneId: Z01, weekday: 2, loanOutCount: 1}
+                  - {zoneId: Z01, weekday: 4, loanOutCount: 1}
+                  - {zoneId: Z01, weekday: 5, loanOutCount: 1}
+                  - {zoneId: Z01, weekday: 7, loanOutCount: 1}
+                  - {zoneId: Z02, weekday: 5, loanOutCount: 1}
+                  - {zoneId: Z02, weekday: 7, loanOutCount: 1}
+        '422':
+          $ref: '#/components/responses/FilterNotApplicable'
+
+  /analytics/rankings/categories:
+    get:
+      tags: [analytics]
+      operationId: getCategoryRanking
+      summary: 热门分类排行（按借出册次降序，categoryId 升序作并列裁决）
+      description: |
+        指标 category_loan_count，五个全局参数均适用；categoryId 生效后仅返回该分类一行。
+        total 为截断前全部分类之和，等于同筛选 loan_out_count 卡片值（RC-5、RC-9）。
+      parameters:
+        - $ref: '#/components/parameters/StartDate'
+        - $ref: '#/components/parameters/EndDate'
+        - $ref: '#/components/parameters/ZoneId'
+        - $ref: '#/components/parameters/CategoryId'
+        - $ref: '#/components/parameters/ReaderType'
+        - name: topN
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+      responses:
+        '200':
+          description: 排行
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RankingResponse'
+              example:
+                metricVersion: 1.0.0-trial
+                asOf: '2026-11-30T23:59:59+08:00'
+                filters: {startDate: '2026-11-01', endDate: '2026-12-01', zoneId: null, categoryId: null, readerType: null}
+                metricId: category_loan_count
+                total: 6
+                items:
+                  - {rank: 1, categoryId: C01, categoryName: 文学, loanOutCount: 4}
+                  - {rank: 2, categoryId: C02, categoryName: 科技, loanOutCount: 2}
+        '422':
+          $ref: '#/components/responses/FilterNotApplicable'
+
+  /analytics/health:
+    get:
+      tags: [analytics]
+      operationId: getOperationalHealth
+      summary: 运营健康比率（分子、分母随结果返回；逐条目不适用）
+      description: |
+        复合端点，指标族为运营比率（on_loan_rate、overdue_open_rate、return_on_time_rate）。
+        时点比率传入窗口参数时，该条目 status 为 FILTER_NOT_APPLICABLE；分母为 0 时 value 为 null，分子分母仍返回。
+        metricIds 省略时返回全部比率条目。
+      parameters:
+        - $ref: '#/components/parameters/StartDate'
+        - $ref: '#/components/parameters/EndDate'
+        - $ref: '#/components/parameters/ZoneId'
+        - $ref: '#/components/parameters/CategoryId'
+        - $ref: '#/components/parameters/ReaderType'
+        - $ref: '#/components/parameters/MetricIds'
+      responses:
+        '200':
+          description: 比率条目
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                metricVersion: 1.0.0-trial
+                asOf: '2026-11-30T23:59:59+08:00'
+                filters: {startDate: '2026-11-01', endDate: '2026-12-01', zoneId: null, categoryId: null, readerType: null}
+                items:
+                  - metricId: on_loan_rate
+                    label: 在借率
+                    status: FILTER_NOT_APPLICABLE
+                    errorCode: FILTER_NOT_APPLICABLE
+                    value: null
+                    unit: 比率
+                    numerator: null
+                    denominator: null
+                    total: null
+                    appliedFilters: []
+                    notApplicableFilters: [startDate, endDate]
+                  - metricId: return_on_time_rate
+                    label: 按期归还率
+                    status: OK
+                    errorCode: null
+                    value: 0.5
+                    unit: 比率
+                    numerator: 1
+                    denominator: 2
+                    total: null
+                    appliedFilters: [startDate, endDate]
+                    notApplicableFilters: []
+        '422':
+          $ref: '#/components/responses/FilterNotApplicable'
+
+  /analytics/details/{metricId}:
+    get:
+      tags: [analytics]
+      operationId: getMetricDetail
+      summary: 指标明细分页下钻（与卡片、图表共用同一 WHERE）
+      description: |
+        单指标端点。全局参数 F（startDate、endDate、zoneId、categoryId、readerType）与下钻参数 D（bucket、bucketEnd、weekday、status）取交集。
+        传入对该指标不适用的参数 → 422 FILTER_NOT_APPLICABLE（details 写明参数名）。
+        比率指标 → 422 METRIC_NOT_DRILLABLE，请下钻其分子或分母指标。
+        无结果返回 200、total 为 0、items 为空数组，不返回 404。
+        filters 回显全部 F 键，drill 回显全部 D 键（未传为 null）。
+        drillable 指标的 total 必须等于同一 F 与 D 下对应卡片的 value（RC-6、RC-9）。
+      parameters:
+        - name: metricId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/MetricId'
+        - $ref: '#/components/parameters/StartDate'
+        - $ref: '#/components/parameters/EndDate'
+        - $ref: '#/components/parameters/ZoneId'
+        - $ref: '#/components/parameters/CategoryId'
+        - $ref: '#/components/parameters/ReaderType'
+        - $ref: '#/components/parameters/Bucket'
+        - $ref: '#/components/parameters/BucketEnd'
+        - $ref: '#/components/parameters/Weekday'
+        - $ref: '#/components/parameters/DrillStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 明细分页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailPage'
+              examples:
+                normal:
+                  summary: 正常结果（阅览区 Z01 的借出明细）
+                  value:
+                    metricId: loan_out_count
+                    metricVersion: 1.0.0-trial
+                    asOf: '2026-11-30T23:59:59+08:00'
+                    filters: {startDate: '2026-11-01', endDate: '2026-12-01', zoneId: Z01, categoryId: null, readerType: null}
+                    drill: {bucket: null, bucketEnd: null, weekday: null, status: null}
+                    total: 4
+                    page: 1
+                    pageSize: 50
+                    items:
+                      - {loanId: L0006, loanAt: '2026-11-27T10:00:00+08:00', copyId: K01, readerId: R02, zoneId: Z01, categoryId: C01}
+                      - {loanId: L0002, loanAt: '2026-11-05T10:00:00+08:00', copyId: K02, readerId: R01, zoneId: Z01, categoryId: C01}
+                      - {loanId: L0001, loanAt: '2026-11-03T10:00:00+08:00', copyId: K01, readerId: R01, zoneId: Z01, categoryId: C01}
+                      - {loanId: L0004, loanAt: '2026-11-01T09:00:00+08:00', copyId: K04, readerId: R03, zoneId: Z01, categoryId: C02}
+                drillWeekday:
+                  summary: 热力图单元格下钻（Z01 的周五，与格值 1 一致）
+                  value:
+                    metricId: loan_out_count
+                    metricVersion: 1.0.0-trial
+                    asOf: '2026-11-30T23:59:59+08:00'
+                    filters: {startDate: '2026-11-01', endDate: '2026-12-01', zoneId: Z01, categoryId: null, readerType: null}
+                    drill: {bucket: null, bucketEnd: null, weekday: 5, status: null}
+                    total: 1
+                    page: 1
+                    pageSize: 50
+                    items:
+                      - {loanId: L0006, loanAt: '2026-11-27T10:00:00+08:00', copyId: K01, readerId: R02, zoneId: Z01, categoryId: C01}
+                empty:
+                  summary: 无结果筛选（Z02 + 文学 + staff 的借出明细为空）
+                  value:
+                    metricId: loan_out_count
+                    metricVersion: 1.0.0-trial
+                    asOf: '2026-11-30T23:59:59+08:00'
+                    filters: {startDate: '2026-11-01', endDate: '2026-12-01', zoneId: Z02, categoryId: C01, readerType: staff}
+                    drill: {bucket: null, bucketEnd: null, weekday: null, status: null}
+                    total: 0
+                    page: 1
+                    pageSize: 50
+                    items: []
+        '422':
+          $ref: '#/components/responses/FilterNotApplicable'
+
+components:
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        写接口必填。重放：同键同请求 → 首次结果 + Idempotent-Replayed: true。
+        冲突：同键异请求 → 409 IDEMPOTENCY_KEY_CONFLICT。并发：同键仍在处理 → 409 IDEMPOTENCY_IN_PROGRESS。
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+    Q:
+      name: q
+      in: query
+      required: false
+      schema:
+        type: string
+        maxLength: 100
+    Page:
+      name: page
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSize:
+      name: pageSize
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    StartDate:
+      name: startDate
+      in: query
+      required: false
+      description: 区间起点（含），省略表示不设下限
+      schema:
+        type: string
+        format: date
+    EndDate:
+      name: endDate
+      in: query
+      required: false
+      description: 区间终点（不含），省略时为 2026-12-01；大于 2026-12-01 返回 422 SNAPSHOT_RANGE_EXCEEDED
+      schema:
+        type: string
+        format: date
+    ZoneId:
+      name: zoneId
+      in: query
+      required: false
+      schema:
+        type: string
+        example: Z01
+    CategoryId:
+      name: categoryId
+      in: query
+      required: false
+      schema:
+        type: string
+        example: C01
+    ReaderType:
+      name: readerType
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/ReaderType'
+    GroupBy:
+      name: groupBy
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: [none, status, zone, category]
+        default: none
+
+    MetricIds:
+      name: metricIds
+      in: query
+      required: false
+      description: 逗号分隔的指标 ID。省略时返回本端点指标族全部指标；ID 不在指标族内返回 422 VALIDATION_ERROR
+      schema:
+        type: string
+        example: copy_total,on_loan_copy_count
+    Bucket:
+      name: bucket
+      in: query
+      required: false
+      description: 明细下钻的窗口子区间起点（含），与 startDate 取较大值。仅窗口类指标适用，否则 422 FILTER_NOT_APPLICABLE
+      schema:
+        type: string
+        format: date
+    BucketEnd:
+      name: bucketEnd
+      in: query
+      required: false
+      description: 明细下钻的窗口子区间终点（不含），与 endDate 取较小值。仅窗口类指标适用
+      schema:
+        type: string
+        format: date
+    Weekday:
+      name: weekday
+      in: query
+      required: false
+      description: 明细下钻的 ISO 星期（1 为周一，7 为周日），按指标时间字段的业务日期判定。仅窗口类指标适用
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 7
+    DrillStatus:
+      name: status
+      in: query
+      required: false
+      description: 明细下钻的册件状态（asOf 时点）。仅 copy_total 与 copy_status_count 适用，其他指标传入返回 422 FILTER_NOT_APPLICABLE
+      schema:
+        type: string
+        enum: [available, on_loan, lost, damaged, withdrawn]
+
+  responses:
+    FilterNotApplicable:
+      description: |
+        422，请求参数对该端点或指标不适用、参数越界或参数格式错误，整体拒绝且不返回部分结果。
+        错误码见 examples；FILTER_NOT_APPLICABLE 仅用于单指标端点与 inventory，复合端点（cards、health）改用逐条目 status。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            filterNotApplicable:
+              summary: 册件类指标传入读者类型（details）
+              value:
+                error:
+                  code: FILTER_NOT_APPLICABLE
+                  message: 参数 readerType 对指标 copy_total 不适用
+                  requestId: req-0008
+                  details: {parameter: readerType, metricId: copy_total}
+            metricNotDrillable:
+              summary: 比率指标不可下钻
+              value:
+                error:
+                  code: METRIC_NOT_DRILLABLE
+                  message: 比率指标 on_loan_rate 不提供明细，请下钻其分子 on_loan_copy_count 或分母 copy_total
+                  requestId: req-0009
+                  details: {metricId: on_loan_rate}
+            snapshotRange:
+              summary: 截止日之后的区间
+              value:
+                error:
+                  code: SNAPSHOT_RANGE_EXCEEDED
+                  message: endDate 不得晚于 2026-12-01（快照日 2026-11-30 的次日）
+                  requestId: req-0010
+                  details: {endDate: '2026-12-02', maxEndDate: '2026-12-01'}
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: NOT_FOUND
+              message: 馆藏册不存在
+              requestId: req-0001
+              details: {resource: copy, id: K9999}
+    Conflict:
+      description: 状态冲突，数据不变
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            copyNotAvailable:
+              summary: 同册并发抢借或册件非 available
+              value:
+                error:
+                  code: COPY_NOT_AVAILABLE
+                  message: 馆藏册当前不可借出
+                  requestId: req-0002
+                  details: {copyId: K0001, currentStatus: on_loan}
+            readerRestricted:
+              summary: 受限读者借阅
+              value:
+                error:
+                  code: READER_RESTRICTED
+                  message: 读者处于受限状态
+                  requestId: req-0003
+                  details: {readerId: R0003}
+            loanAlreadyReturned:
+              summary: 重复归还
+              value:
+                error:
+                  code: LOAN_ALREADY_RETURNED
+                  message: 借阅已归还，不能重复归还
+                  requestId: req-0004
+                  details: {loanId: L0001}
+            idempotencyConflict:
+              summary: 同键异请求
+              value:
+                error:
+                  code: IDEMPOTENCY_KEY_CONFLICT
+                  message: 幂等键已用于不同请求体
+                  requestId: req-0005
+                  details: null
+    ValidationError:
+      description: 参数错误或业务时间越界，未写入数据
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            businessTimeOut:
+              summary: 业务时间晚于截止时刻
+              value:
+                error:
+                  code: BUSINESS_TIME_OUT_OF_RANGE
+                  message: 业务时间晚于数据集截止时刻 2026-11-30T23:59:59+08:00
+                  requestId: req-0006
+                  details: {businessAt: '2026-12-01T00:00:01+08:00', cutoffAt: '2026-11-30T23:59:59+08:00'}
+            validation:
+              summary: 字段格式错误
+              value:
+                error:
+                  code: VALIDATION_ERROR
+                  message: pageSize 超出范围
+                  requestId: req-0007
+                  details: {field: pageSize, max: 200}
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId]
+          properties:
+            code:
+              type: string
+              description: 稳定错误码，见下方清单
+            message:
+              type: string
+            requestId:
+              type: string
+            details:
+              type: object
+              nullable: true
+              additionalProperties: true
+      x-error-codes:
+        404: [NOT_FOUND]
+        409: [COPY_NOT_AVAILABLE, READER_RESTRICTED, READER_LIMIT_REACHED, LOAN_ALREADY_RETURNED, ILLEGAL_TRANSITION, BOOK_ISBN_DUPLICATE, COPY_BARCODE_DUPLICATE, READER_CARD_DUPLICATE, IDEMPOTENCY_KEY_CONFLICT, IDEMPOTENCY_IN_PROGRESS]
+        422: [VALIDATION_ERROR, BUSINESS_TIME_OUT_OF_RANGE, BUSINESS_TIME_OUT_OF_ORDER, SNAPSHOT_RANGE_EXCEEDED, FILTER_NOT_APPLICABLE, METRIC_NOT_DRILLABLE]
+        item-level-200: [FILTER_NOT_APPLICABLE]
+
+    DatasetManifest:
+      type: object
+      required: [datasetId, dataLabel, seed, generatorVersion, snapshotDate, cutoffAt, timezone, scale, counts]
+      properties:
+        datasetId: {type: string}
+        dataLabel: {type: string, example: 模拟数据}
+        seed: {type: integer, example: 20261228}
+        generatorVersion: {type: string}
+        snapshotDate: {type: string, format: date, example: '2026-11-30'}
+        cutoffAt: {type: string, example: '2026-11-30T23:59:59+08:00'}
+        timezone: {type: string, example: Asia/Shanghai}
+        scale:
+          type: string
+          enum: [fixture, formal]
+          description: fixture 为原型控制夹具；formal 为计划书正式规模（见 run-protocol.md）
+        counts:
+          type: object
+          properties:
+            book: {type: integer}
+            copy: {type: integer}
+            reader: {type: integer}
+            loan: {type: integer}
+
+    Dimensions:
+      type: object
+      required: [zones, categories, readerTypes, copyStatuses, loanStatuses]
+      properties:
+        zones:
+          type: array
+          items:
+            type: object
+            required: [zoneId, name]
+            properties:
+              zoneId: {type: string}
+              name: {type: string}
+        categories:
+          type: array
+          items:
+            type: object
+            required: [categoryId, name, parentId]
+            properties:
+              categoryId: {type: string}
+              name: {type: string}
+              parentId: {type: string, nullable: true}
+        readerTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReaderType'
+        copyStatuses:
+          type: array
+          items:
+            $ref: '#/components/schemas/CopyStatus'
+        loanStatuses:
+          type: array
+          items:
+            $ref: '#/components/schemas/LoanStatus'
+
+    Filters:
+      type: object
+      required: [startDate, endDate, zoneId, categoryId, readerType]
+      description: 回显本次请求实际生效的筛选；未指定的字段为 null（endDate 为实际生效的区间终点）
+      properties:
+        startDate: {type: string, format: date, nullable: true}
+        endDate: {type: string, format: date}
+        zoneId: {type: string, nullable: true}
+        categoryId: {type: string, nullable: true}
+        readerType:
+          type: string
+          nullable: true
+          description: 取值范围同 ReaderType
+
+    ReaderType:
+      type: string
+      enum: [student, staff, public]
+      description: 试运行读者类型（A-12 假设，正式取值待确认）
+
+    CopyStatus:
+      type: string
+      enum: [available, on_loan, lost, damaged, withdrawn]
+      description: 试运行 5 态（A-03）；on_hold 与 reservation 不实现
+
+    LoanStatus:
+      type: string
+      enum: [active, returned, lost]
+
+    Book:
+      type: object
+      required: [bookId, isbn, title, author, categoryId, publishYear]
+      properties:
+        bookId: {type: string}
+        isbn: {type: string}
+        title: {type: string}
+        author: {type: string}
+        categoryId: {type: string}
+        publishYear: {type: integer}
+
+    CreateBook:
+      type: object
+      required: [isbn, title, author, categoryId, publishYear]
+      properties:
+        isbn: {type: string, minLength: 10, maxLength: 13}
+        title: {type: string, minLength: 1, maxLength: 200}
+        author: {type: string, maxLength: 100}
+        categoryId: {type: string}
+        publishYear: {type: integer, minimum: 1900, maximum: 2026}
+
+    BookPage:
+      type: object
+      required: [total, page, pageSize, items]
+      properties:
+        total: {type: integer, minimum: 0}
+        page: {type: integer}
+        pageSize: {type: integer}
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Book'
+
+    Copy:
+      type: object
+      required: [copyId, bookId, barcode, zoneId, status, statusUpdatedAt]
+      properties:
+        copyId: {type: string}
+        bookId: {type: string}
+        barcode: {type: string, description: 全局唯一条码}
+        zoneId: {type: string}
+        status:
+          $ref: '#/components/schemas/CopyStatus'
+        statusUpdatedAt: {type: string, example: '2026-11-28T10:00:00+08:00'}
+
+    RegisterCopy:
+      type: object
+      required: [bookId, barcode, zoneId, businessAt]
+      properties:
+        bookId: {type: string}
+        barcode: {type: string, minLength: 6, maxLength: 32}
+        zoneId: {type: string}
+        businessAt: {type: string, description: 带 +08:00 的业务时间，不晚于 cutoffAt}
+
+    CopyPage:
+      type: object
+      required: [total, page, pageSize, items]
+      properties:
+        total: {type: integer, minimum: 0}
+        page: {type: integer}
+        pageSize: {type: integer}
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Copy'
+
+    CopyTransition:
+      type: object
+      required: [action, businessAt]
+      properties:
+        action:
+          type: string
+          enum: [damage, lost, repair, withdraw]
+        businessAt: {type: string}
+        reason: {type: string, maxLength: 200, nullable: true}
+
+    CopyTransitionResult:
+      type: object
+      required: [copy, historyEntry]
+      properties:
+        copy:
+          $ref: '#/components/schemas/Copy'
+        historyEntry:
+          type: object
+          required: [eventId, copyId, fromStatus, toStatus, businessAt]
+          properties:
+            eventId: {type: string}
+            copyId: {type: string}
+            fromStatus: {$ref: '#/components/schemas/CopyStatus'}
+            toStatus: {$ref: '#/components/schemas/CopyStatus'}
+            businessAt: {type: string}
+            cascadedLoanId: {type: string, nullable: true}
+            cascadedLoanStatus:
+              nullable: true
+              description: 无级联借阅时为 null（MO-08）
+              allOf:
+                - $ref: '#/components/schemas/LoanStatus'
+
+    Reader:
+      type: object
+      required: [readerId, cardNo, displayName, readerType, loanLimit, restricted]
+      properties:
+        readerId: {type: string}
+        cardNo: {type: string, description: 读者证号，唯一}
+        displayName: {type: string, description: 模拟读者标识，不含真实个人信息}
+        readerType:
+          $ref: '#/components/schemas/ReaderType'
+        loanLimit: {type: integer, minimum: 0}
+        restricted: {type: boolean}
+        restrictedReason: {type: string, nullable: true}
+
+    CreateReader:
+      type: object
+      required: [cardNo, displayName, readerType, loanLimit, businessAt]
+      properties:
+        cardNo: {type: string, minLength: 6, maxLength: 32}
+        displayName: {type: string, maxLength: 50}
+        readerType:
+          $ref: '#/components/schemas/ReaderType'
+        loanLimit: {type: integer, minimum: 0, maximum: 50}
+        businessAt: {type: string}
+
+    ReaderRestriction:
+      type: object
+      required: [restricted, businessAt]
+      properties:
+        restricted: {type: boolean}
+        reason: {type: string, maxLength: 200, nullable: true}
+        businessAt: {type: string}
+
+    ReaderPage:
+      type: object
+      required: [total, page, pageSize, items]
+      properties:
+        total: {type: integer, minimum: 0}
+        page: {type: integer}
+        pageSize: {type: integer}
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Reader'
+
+    Checkout:
+      type: object
+      required: [readerId, copyId, businessAt]
+      properties:
+        readerId: {type: string}
+        copyId: {type: string}
+        businessAt: {type: string, description: 必填，不以机器时间补值}
+
+    Return:
+      type: object
+      required: [businessAt]
+      properties:
+        businessAt: {type: string}
+
+    Loan:
+      type: object
+      required: [loanId, readerId, copyId, bookId, loanAt, dueDate, returnedAt, status]
+      properties:
+        loanId: {type: string}
+        readerId: {type: string}
+        copyId: {type: string}
+        bookId: {type: string}
+        loanAt: {type: string}
+        dueDate: {type: string, format: date}
+        returnedAt: {type: string, nullable: true}
+        status:
+          $ref: '#/components/schemas/LoanStatus'
+
+    LoanPage:
+      type: object
+      required: [total, page, pageSize, items]
+      properties:
+        total: {type: integer, minimum: 0}
+        page: {type: integer}
+        pageSize: {type: integer}
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Loan'
+
+    InventorySummary:
+      type: object
+      required: [metricVersion, asOf, filters, groupBy, items, conservation]
+      properties:
+        metricVersion: {type: string}
+        asOf: {type: string}
+        filters:
+          $ref: '#/components/schemas/Filters'
+        groupBy:
+          type: string
+          enum: [none, status, zone, category]
+        items:
+          type: array
+          description: groupBy 的分桶为维度全部成员（含 copyTotal 为 0 的分桶）
+          items:
+            type: object
+            required: [groupKey, groupLabel, copyTotal, statusCounts]
+            properties:
+              groupKey: {type: string}
+              groupLabel: {type: string}
+              copyTotal: {type: integer}
+              statusCounts:
+                type: object
+                required: [available, on_loan, lost, damaged, withdrawn]
+                properties:
+                  available: {type: integer}
+                  on_loan: {type: integer}
+                  lost: {type: integer}
+                  damaged: {type: integer}
+                  withdrawn: {type: integer}
+        conservation:
+          type: object
+          description: 全馆级守恒校验；balanced 为 true 当且仅当 copyTotal 等于 sumOfStatuses 且 onLoanCopyCount 等于 openLoanCount
+          required: [copyTotal, sumOfStatuses, openLoanCount, onLoanCopyCount, balanced]
+          properties:
+            copyTotal: {type: integer}
+            sumOfStatuses: {type: integer}
+            openLoanCount: {type: integer}
+            onLoanCopyCount: {type: integer}
+            balanced: {type: boolean}
+
+    MetricCard:
+      type: object
+      description: 指标条目。status 为 FILTER_NOT_APPLICABLE 时 value、numerator、denominator、total 均为 null，且 notApplicableFilters 非空（不静默丢弃，也不伪造 0）
+      required: [metricId, label, status, errorCode, value, unit, numerator, denominator, total, appliedFilters, notApplicableFilters]
+      properties:
+        metricId:
+          $ref: '#/components/schemas/MetricId'
+        label: {type: string}
+        status:
+          type: string
+          enum: [OK, FILTER_NOT_APPLICABLE]
+        errorCode:
+          type: string
+          nullable: true
+          description: 仅 status 为 FILTER_NOT_APPLICABLE 时非空，取值 FILTER_NOT_APPLICABLE
+        value: {type: number, nullable: true}
+        unit: {type: string}
+        numerator: {type: integer, nullable: true}
+        denominator: {type: integer, nullable: true}
+        total:
+          type: integer
+          nullable: true
+          description: 同筛选下该指标明细行数（与 /analytics/details 的 total 相等）；比率为 null
+        appliedFilters:
+          type: array
+          description: 本条目实际生效的请求参数名
+          items: {type: string}
+        notApplicableFilters:
+          type: array
+          description: 本条目不适用的请求参数名（仅 FILTER_NOT_APPLICABLE 时非空）
+          items: {type: string}
+
+    CardsResponse:
+      type: object
+      required: [metricVersion, asOf, dataLabel, filters, items]
+      properties:
+        metricVersion: {type: string}
+        asOf: {type: string}
+        dataLabel: {type: string}
+        filters:
+          $ref: '#/components/schemas/Filters'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetricCard'
+
+    TrendResponse:
+      type: object
+      required: [metricVersion, asOf, filters, granularity, totals, items]
+      properties:
+        metricVersion: {type: string}
+        asOf: {type: string}
+        filters:
+          $ref: '#/components/schemas/Filters'
+        granularity:
+          type: string
+          enum: [day, month]
+        totals:
+          type: object
+          description: 全部桶之和，等于同筛选卡片值（RC-5）
+          required: [loanOutCount, returnCount]
+          properties:
+            loanOutCount: {type: integer}
+            returnCount: {type: integer}
+        items:
+          type: array
+          items:
+            type: object
+            required: [bucketStart, loanOutCount, returnCount]
+            properties:
+              bucketStart: {type: string, format: date, description: 桶起点（含）；桶终点为下一桶起点或 endDate（不含）}
+              loanOutCount: {type: integer}
+              returnCount: {type: integer}
+
+    HeatmapResponse:
+      type: object
+      required: [metricVersion, asOf, filters, metricId, total, items]
+      properties:
+        metricVersion: {type: string}
+        asOf: {type: string}
+        filters:
+          $ref: '#/components/schemas/Filters'
+        metricId:
+          type: string
+          enum: [loan_out_count]
+        total:
+          type: integer
+          description: 全部单元格之和，等于同筛选卡片值（RC-5）
+        items:
+          type: array
+          items:
+            type: object
+            required: [zoneId, weekday, loanOutCount]
+            properties:
+              zoneId: {type: string}
+              weekday:
+                type: integer
+                minimum: 1
+                maximum: 7
+                description: ISO 星期，1 为周一，7 为周日
+              loanOutCount: {type: integer}
+
+    RankingResponse:
+      type: object
+      required: [metricVersion, asOf, filters, metricId, total, items]
+      properties:
+        metricVersion: {type: string}
+        asOf: {type: string}
+        filters:
+          $ref: '#/components/schemas/Filters'
+        metricId:
+          type: string
+          enum: [category_loan_count]
+        total:
+          type: integer
+          description: 截断前全部分类之和，等于同筛选 loan_out_count 卡片值（RC-5）
+        items:
+          type: array
+          items:
+            type: object
+            required: [rank, categoryId, categoryName, loanOutCount]
+            properties:
+              rank: {type: integer}
+              categoryId: {type: string}
+              categoryName: {type: string}
+              loanOutCount: {type: integer}
+
+    HealthResponse:
+      type: object
+      required: [metricVersion, asOf, filters, items]
+      properties:
+        metricVersion: {type: string}
+        asOf: {type: string}
+        filters:
+          $ref: '#/components/schemas/Filters'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetricCard'
+
+    DrillFilters:
+      type: object
+      description: 明细下钻参数的回显；未传为 null。与 Filters 取交集（AND）
+      required: [bucket, bucketEnd, weekday, status]
+      properties:
+        bucket: {type: string, format: date, nullable: true}
+        bucketEnd: {type: string, format: date, nullable: true, description: 不含}
+        weekday: {type: integer, minimum: 1, maximum: 7, nullable: true}
+        status:
+          type: string
+          nullable: true
+          description: 册件状态，取值同 CopyStatus；仅 copy_total 与 copy_status_count 适用
+
+    DetailPage:
+      type: object
+      required: [metricId, metricVersion, asOf, filters, drill, total, page, pageSize, items]
+      properties:
+        metricId:
+          $ref: '#/components/schemas/MetricId'
+        metricVersion: {type: string}
+        asOf: {type: string}
+        filters:
+          $ref: '#/components/schemas/Filters'
+        drill:
+          $ref: '#/components/schemas/DrillFilters'
+        total: {type: integer, minimum: 0}
+        page: {type: integer}
+        pageSize: {type: integer}
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+
+    MetricId:
+      type: string
+      enum:
+        - copy_total
+        - copy_status_count
+        - on_loan_copy_count
+        - open_loan_count
+        - loan_out_count
+        - return_count
+        - overdue_open_loan_count
+        - overdue_open_reader_count
+        - overdue_returned_count
+        - returned_on_time_count
+        - active_reader_count
+        - reader_type_count
+        - category_loan_count
+        - on_loan_rate
+        - overdue_open_rate
+        - return_on_time_rate
+        - loans_per_active_reader
+        - damaged_event_count
+        - lost_event_count

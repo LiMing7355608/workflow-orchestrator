@@ -1,0 +1,15 @@
+[
+  {
+    "id": "meeting-ec4b1702-2f5d-451c-b19b-916e8efc50ce",
+    "title": "Smart Library OS — 离线智慧图书馆可视化分析平台立项",
+    "status": "complete",
+    "updatedAt": "2026-12-28T06:49:55.680Z",
+    "round": 2,
+    "reportOutcome": "unresolved",
+    "reportStale": false,
+    "hasProposal": true,
+    "needsAdjudication": false,
+    "runHandoff": "trial",
+    "canHandoff": false
+  }
+]
