@@ -106,7 +106,7 @@ export function MonitorDeliveries({ run, board, boardLoading, onNode, onEvents, 
     {board?.resultDirectory && integrated?.delivery && <div className="mt-2">
       <OpenLocalDelivery runId={run.id} revision={integrated.delivery.revision} path={board.resultDirectory}/>
     </div>}
-    {board?.hasOutput && <a className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-accent hover:underline" href={'/api/runs/' + encodeURIComponent(run.id) + '/output'}>
+    {board?.hasOutput && <a className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-accent hover:underline" href={'/api/runs/' + encodeURIComponent(run.id) + '/output' + (board.outputRevision ? '?revision=' + encodeURIComponent(board.outputRevision) : '')}>
       <Download className="size-3.5" aria-hidden="true" />导出 ZIP
     </a>}
   </section>;

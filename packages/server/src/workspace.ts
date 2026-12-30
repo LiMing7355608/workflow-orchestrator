@@ -163,6 +163,20 @@ export class GitWorktreeWorkspace implements WorkspacePort {
   // A retry checks out its pinned base, not the mutable project directory.
   // Apply only the exact edits of a committed rescue, once, before execution.
   private readonly repairs=new Map<string,{edits:ProjectEdit[]; current:()=>boolean}>();
+  /** Reuse publication's Git path semantics, including directory and glob scopes.
+   * Never copy other project edits into an isolated attempt. */
+  async scopedRepairs(edits: ProjectEdit[], paths: readonly string[]): Promise<ProjectEdit[]> {
+    const specs = scopePathspecs(paths);
+    if (!specs.length || !edits.length) return [];
+    const files = await this.gitRun(
+      ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', ...specs],
+      this.repoRoot,
+    );
+    if (!files.ok) throw new Error('无法核对重跑节点的修复范围。');
+    const allowed = new Set(files.stdout.split('\0').filter(Boolean));
+    return edits.filter(edit => allowed.has(edit.path.replaceAll('\\', '/').replace(/^(?:\.\/)+/, '')));
+  }
+
   queueRepair(runId:string,nodeId:string,edits:ProjectEdit[],current:()=>boolean) {
     const key=JSON.stringify([runId,nodeId]);
     const repair={edits,current};
@@ -460,6 +474,18 @@ export class GitWorktreeWorkspace implements WorkspacePort {
 
   async prepare(runId: string, nodeId: string, upstreamIds?: string[], expected?: Readonly<Record<string, string>>): Promise<string> {
     return serializeRepoWrite(() => this.prepareUnlocked(runId, nodeId, upstreamIds, expected));
+  }
+
+  /** A review is evidence about the immutable upstream tree, never a reviewer patch. */
+  async assertReviewInput(runId: string, nodeId: string): Promise<void> {
+    const dir = await ownedPath(this.worktreeRoot, runId, nodeId);
+    const expected = await this.commitAt(this.baseRef(runId, nodeId));
+    const branch = 'refs/heads/' + this.branchOf(runId, nodeId);
+    if (!expected || await this.gitValue(['symbolic-ref', 'HEAD'], dir) !== branch ||
+        await this.gitValue(['rev-parse', 'HEAD^{tree}'], dir) !== await this.gitValue(['rev-parse', expected + '^{tree}']) ||
+        await this.gitValue(['--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain', '--untracked-files=normal'], dir)) {
+      throw new Error('审查工作区已偏离上游版本');
+    }
   }
 
   private async prepareUnlocked(runId: string, nodeId: string, upstreamIds?: string[], expected?: Readonly<Record<string, string>>): Promise<string> {

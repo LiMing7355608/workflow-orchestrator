@@ -142,7 +142,7 @@ export async function releaseCleanTransient(root:string,dir:string,branch:string
 }
 
 /** The visible manifest is only a sample for large integrated releases; the separate full ZIP is verified by digest. */
-async function readableEvidence(directory:string, delivery:SavedTaskFiles) {
+export async function readableEvidence(directory:string, delivery:SavedTaskFiles) {
   if (!same(await realpath(directory),directory) || !(await lstat(directory)).isDirectory() || !Array.isArray(delivery.files))return false;
   for(const f of delivery.files){
     if(!isWorkspaceFilePath(f.path) || !Number.isSafeInteger(f.bytes) || f.bytes<0)return false;

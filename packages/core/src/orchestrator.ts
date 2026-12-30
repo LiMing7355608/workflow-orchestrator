@@ -429,7 +429,7 @@ async function buildPrompt(
     lines.push(
       '',
       '## 审查要求',
-      '只读审查，可以运行不改动交付文件的检查。发现问题时在回复中给出证据，交由实现节点修改。',
+      '只读审查，不得编辑项目文件、创建测试脚本或提交改动。可运行不改变工作区的检查。发现问题时在回复中给出证据，交由实现节点修改。',
       '若需返工，在最终裁决的上一行写 ISSUES: {"issues":[{"nodeId":"实际实现节点 ID","reason":"具体证据","files":["相关路径"],"requiredChanges":["必须修订的内容"]}]}。只列需重做的实现节点；无法确认时不要猜。',
       '最后一行必须给出裁决标记，二选一：',
       'VERDICT: APPROVED',
@@ -1231,6 +1231,7 @@ async function executeNode(
     cwd = inputs.length
       ? await workspace.prepare(runId, node.id, upstreamIds, commitMap(inputs))
       : await workspace.prepare(runId, node.id, upstreamIds);
+    if (node.type === 'review') await workspace.assertReviewInput?.(runId, node.id);
   } catch (error) {
     if (stoppedBeforeStart()) return 'interrupted';
     await deps.emit({
@@ -1471,6 +1472,14 @@ async function executeNode(
   if (node.type === 'review') {
     const output=reviewOutput.trim()?reviewOutput:result.output;
     const verdict = parseVerdict(output);
+    try {
+      await workspace.assertReviewInput?.(runId, node.id);
+    } catch {
+      if (!stillRunning(startedAt) || deps.signal?.aborted) return;
+      await deps.emit({ type: 'node.failed', at: deps.now(), runId, nodeId: node.id,
+        reason: '审查工作区与上游交付版本不一致或无法核验，已保留现场并拒绝裁决。请在原始版本上重新审查。' });
+      return;
+    }
     await workspace.release(runId, node.id).catch(() => {});
     if (!stillRunning(startedAt)) return;
     if (!verdict) {

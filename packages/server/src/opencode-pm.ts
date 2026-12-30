@@ -11,7 +11,7 @@ const modelId = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*\/[a-zA-Z0-9][a-zA-Z0-9_.-]*(?:#[a-z
 // shell/git actions belong to the host broker, not a provider subprocess.
 const readOnlyPermission = { '*': 'deny', read: 'allow', list: 'allow', glob: 'allow', grep: 'allow' };
 const readOnlyTools = new Set(['read', 'read_file', 'read_many_files', 'list', 'list_directory', 'ls', 'glob', 'grep', 'search', 'search_file_content']);
-function isReadOnlyTool(value: unknown): boolean {
+export function isReadOnlyOpenCodeTool(value: unknown): boolean {
   return typeof value === 'string' && readOnlyTools.has(value.toLowerCase());
 }
 
@@ -83,7 +83,7 @@ export function createOpenCodePmRunner(registry?: ProcessRegistry): AgentRunner 
             // the planner is otherwise allowed to recover a DAG even from a failed turn.
             if (row.type === 'tool_use') {
               const tool = row.part?.tool ?? row.tool;
-              if (!isReadOnlyTool(tool)) unsafeTool = true;
+              if (!isReadOnlyOpenCodeTool(tool)) unsafeTool = true;
               release(false);
               onChunk(chunk);
             } else if (row.type === 'text') {

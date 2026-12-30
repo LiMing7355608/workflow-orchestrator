@@ -61,7 +61,7 @@ export function PlanningSteps({ phase }: { phase: 'drafting' | 'checking' | 'app
   </ol>;
 }
 
-function PlanFiles({ runId, draft, directory, archive }: { runId: string; draft?: boolean; directory?: string | null; archive?: boolean }) {
+function PlanFiles({ runId, draft, directory, archive, outputRevision }: { runId: string; draft?: boolean; directory?: string | null; archive?: boolean; outputRevision?: string }) {
   const base = '/api/runs/' + encodeURIComponent(runId);
   const specUrl = base + '/plan-files/spec.md';
   const [spec, setSpec] = useState<string | null>(null);
@@ -96,7 +96,7 @@ function PlanFiles({ runId, draft, directory, archive }: { runId: string; draft?
         className={buttonStyles({ size: 'sm', variant: 'secondary', className: 'font-mono text-[11px]' })}>
         <Download className="size-3" />{draft ? 'plan-draft.json' : 'plan.json'}
       </a>
-      {archive && <a href={base + '/output'} className={buttonStyles({ size: 'sm', variant: 'secondary' })}><Download className="size-3.5" />导出 ZIP</a>}
+      {archive && <a href={base + '/output' + (outputRevision ? '?revision=' + encodeURIComponent(outputRevision) : '')} className={buttonStyles({ size: 'sm', variant: 'secondary' })}><Download className="size-3.5" />导出 ZIP</a>}
     </div>
   </div>
     {readError && <p role="alert" className="text-xs text-danger">{readError}</p>}
@@ -362,7 +362,7 @@ export function RunPlanPanel({ run, live, onSelectNode }: { run: WorkflowRunDeta
         {board?.resultDirectory && integration?.delivery && typeof window !== 'undefined' && window.orchestratorDesktop?.openLocalDelivery &&
           <OpenLocalDelivery runId={run.id} revision={integration.delivery.revision} path={outputDirectory}/>}
       </DeliveryLocation>}
-      {(board?.directory || board?.hasOutput) && <PlanFiles runId={run.id} directory={board?.directory} archive={board?.hasOutput} />}
+      {(board?.directory || board?.hasOutput) && <PlanFiles runId={run.id} directory={board?.directory} archive={board?.hasOutput} outputRevision={board?.outputRevision} />}
       {run.applicationGate && <p className="break-all rounded-lg border border-line bg-surface px-3.5 py-2.5 text-xs leading-5 text-muted">
         <strong className="text-ink">应用源码 · </strong>
         {integration?.delivery?.application?.revision === integration?.delivery?.revision && integration?.delivery?.application

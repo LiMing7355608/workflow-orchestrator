@@ -50,6 +50,7 @@ export interface BlackboardView {
   deliveryDirectory?: string | null;
   resultDirectory?: string | null;
   hasOutput: boolean;
+  outputRevision?: string;
   archiveStatus?: 'ready' | 'held' | 'unavailable' | 'not-integrated';
   releaseGate?: {
     status: 'disabled' | 'pending' | 'blocked' | 'failed' | 'stale' | 'passed';

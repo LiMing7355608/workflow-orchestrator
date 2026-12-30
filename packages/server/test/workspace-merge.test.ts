@@ -75,6 +75,38 @@ afterEach(async () => {
 });
 
 describe('GitWorktreeWorkspace.merge（真实 git）', () => {
+  it('forwards only matching repairs to the pinned retry checkout, including directory globs', async () => {
+    const { root, workspace } = await createRepo();
+    const id = 'run-scope-repair';
+    const other = await workspace.prepare(id, 'observer', []);
+    await workspace.prepare(id, 'work', []);
+    for (const name of ['src', 'src-old']) {
+      await mkdir(join(root, name));
+      await writeFile(join(root, name, 'config.txt'), 'port=8080');
+    }
+    const edits = ['src/config.txt','src-old/config.txt'].map(path => ({path, before:null, after:'port=8080'}));
+    const scoped = await workspace.scopedRepairs(edits, ['src/**']);
+    expect(scoped).toEqual([edits[0]]);
+    expect(await workspace.scopedRepairs(edits, ['src/'])).toEqual(scoped);
+    expect(await workspace.scopedRepairs(edits, [])).toEqual([]);
+    workspace.queueRepair(id, 'work', scoped, () => true);
+    const dir = await workspace.prepare(id, 'work', []);
+    expect(await readFile(join(dir, 'src/config.txt'),'utf8')).toBe('port=8080');
+    await expect(readFile(join(dir, 'src-old/config.txt'))).rejects.toMatchObject({ code:'ENOENT' });
+    await expect(readFile(join(other, 'src/config.txt'))).rejects.toMatchObject({ code:'ENOENT' });
+  });
+
+  it('checks the review branch and rejects both committed and uncommitted reviewer changes', async () => {
+    const { workspace } = await createRepo();
+    const run = 'run-review-input';
+    const dir = await workspace.prepare(run, 'review', []);
+    await workspace.assertReviewInput(run, 'review');
+    await writeFile(join(dir, 'README.md'), 'unapproved content');
+    await expect(workspace.assertReviewInput(run, 'review')).rejects.toThrow('偏离上游');
+    await git(dir, ['commit', '-am', 'not reviewed']);
+    await expect(workspace.assertReviewInput(run, 'review')).rejects.toThrow('偏离上游');
+  });
+
   it('拒绝发布已提交的越界锁文件，修正后发布声明路径', async () => {
     const { root, workspace } = await createRepo();
     const runId = 'run-publish-scope';
