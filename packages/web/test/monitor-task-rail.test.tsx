@@ -2,7 +2,8 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { MonitorAgents } from '../src/components/monitor/MonitorAgents';
-import { buildAgents } from '../src/components/monitor/monitor-data';
+import { buildAgents, monitorWaitKind } from '../src/components/monitor/monitor-data';
+import { MonitorStatus } from '../src/components/monitor/MonitorStatus';
 import { TaskChainSync, locateTask } from '../src/components/monitor/TaskChainSync';
 import { MonitorCoordinator, latestRunningIndex } from '../src/components/monitor/MonitorCoordinator';
 import type { MonitorTask } from '../src/components/monitor/monitor-data';
@@ -16,6 +17,15 @@ const task = (index: number, state: MonitorTask['state'], dependencies: string[]
   dependencies, statusLabel: state === 'running' ? '运行中' : '待执行',
 });
 
+it('distinguishes queue waiting from dependency waiting without changing runtime state',()=>{
+  expect(monitorWaitKind('waiting')).toBe('queue');
+  expect(monitorWaitKind('waiting','等待模型名额')).toBe('queue');
+  expect(monitorWaitKind('waiting','等待依赖')).toBe('dependency');
+  expect(monitorWaitKind('running','等待依赖')).toBeUndefined();
+  const html=renderToStaticMarkup(<><MonitorStatus state="waiting"/><MonitorStatus state="waiting" label="等待依赖"/></>);
+  expect(html).toMatch(/data-state="waiting" data-wait-kind="queue".*?data-status-icon="waiting".*?等待中/);
+  expect(html).toMatch(/data-state="waiting" data-wait-kind="dependency".*?data-status-icon="waiting-dependency".*?等待依赖/);
+});
 it('groups visible jobs on the rail with the timeline marker as the only incoming connector anchor', () => {
   const tasks = [task(1, 'completed'), task(2, 'pending'), task(3, 'running', ['t1']), task(4, 'pending'), task(5, 'pending'), task(6, 'pending'), task(7, 'pending')];
   const view = renderToStaticMarkup(<MonitorCoordinator run={run} tasks={tasks} calls={[]} coordinationCalls={[]}

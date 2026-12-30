@@ -1,0 +1,23 @@
+/* One actual public DOM seat per member/task. A long reel wraps the
+   measured intrinsic circumference in its clipped viewport rather than
+   adding duplicate buttons or half-viewport blank padding. */
+@property --wheel-cycle-y { syntax: '<length>'; inherits:false; initial-value:0px; }
+.monitor-atlas .monitor-floating-fleet .monitor-agent-list[data-wheel-list][data-wheel-cyclic=true],
+.monitor-atlas .monitor-center .monitor-task-list[data-wheel-list][data-wheel-cyclic=true] {
+  /* Preserve the finite reel gutter: changing the available width can change text wrapping and reverse the choice every frame. Hidden overflow has no thumb. */
+  overflow-y:hidden;scrollbar-width:thin;scrollbar-gutter:stable both-edges;touch-action:pan-x;overscroll-behavior-y:contain;
+}
+.monitor-atlas [data-wheel-list][data-wheel-cyclic=true] [data-wheel-seat] {
+  transform:translateY(var(--wheel-cycle-y)) scale(var(--wheel-scale,1));
+}
+.monitor-atlas [data-wheel-list][data-wheel-cyclic=true]:not([data-wheel-moving=true]) [data-wheel-seat][data-wheel-centered=true] {
+  transform:translateY(var(--wheel-cycle-y));opacity:1;
+}
+.monitor-atlas [data-wheel-list][data-wheel-cyclic=true] [data-wheel-seat][data-wheel-offstage=true] {
+  opacity:0;pointer-events:none;
+}
+@media(prefers-reduced-motion:reduce){
+  .monitor-atlas [data-wheel-list][data-wheel-cyclic=true] [data-wheel-seat] {
+    transform:translateY(var(--wheel-cycle-y)) scale(var(--wheel-scale,1));
+  }
+}

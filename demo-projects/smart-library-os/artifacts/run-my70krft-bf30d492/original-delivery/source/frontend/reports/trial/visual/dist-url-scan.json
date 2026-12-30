@@ -1,0 +1,300 @@
+{
+  "totalMatches": 59,
+  "matches": [
+    {
+      "file": "dist\\assets\\echarts-BKzmD5N_.js",
+      "match": "https://github.com/ecomfe/zrender/blob/master/LICENSE.txt",
+      "context": "ibrary.\n*\n* Copyright (c) 2013, Baidu Inc.\n* All rights reserved.\n*\n* LICENSE\n* https://github.com/ecomfe/zrender/blob/master/LICENSE.txt\n*/var eo={},Cd={};function g_(r){delete Cd[r]}function y_(r){if(!r)return!1;if("
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "name:\"ArrowDown\",__name:\"arrow-down\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M831.872 340.864 51"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "name:\"ArrowLeft\",__name:\"arrow-left\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M609.408 149.376 27"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "me:\"ArrowRight\",__name:\"arrow-right\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M340.864 149.312a30"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "le({name:\"ArrowUp\",__name:\"arrow-up\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"m488.832 344.32-339"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "=tO,nO=le({name:\"Back\",__name:\"back\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M224 480h640a32 32 "
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "aO=nO,oO=le({name:\"Box\",__name:\"box\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M317.056 128 128 34"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "e({name:\"Calendar\",__name:\"calendar\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M128 384v512h768V19"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "me:\"CaretRight\",__name:\"caret-right\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M384 192v640l384-32"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "({name:\"CaretTop\",__name:\"caret-top\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 320 192 704h63"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "O,cO=le({name:\"Check\",__name:\"check\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M406.656 706.944 19"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "Filled\",__name:\"circle-check-filled\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 64a448 448 0 1"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": ":\"CircleCheck\",__name:\"circle-check\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 896a384 384 0 "
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "Filled\",__name:\"circle-close-filled\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 64a448 448 0 1"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": ":\"CircleClose\",__name:\"circle-close\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"m466.752 512-90.496"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "O,mO=le({name:\"Clock\",__name:\"clock\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 896a384 384 0 "
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "O,gO=le({name:\"Close\",__name:\"close\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M764.288 214.592 51"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "ame:\"Collection\",__name:\"collection\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M192 736h640V128H25"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "e:\"DArrowLeft\",__name:\"d-arrow-left\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M529.408 149.376a29"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "\"DArrowRight\",__name:\"d-arrow-right\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M452.864 149.312a29"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "DataAnalysis\",__name:\"data-analysis\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"m665.216 768 110.84"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "SO=le({name:\"Delete\",__name:\"delete\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M160 256H96a32 32 0"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "e({name:\"Document\",__name:\"document\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M832 384H576V128H19"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "me:\"FullScreen\",__name:\"full-screen\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"m160 96.064 192 .19"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "=TO,OO=le({name:\"Hide\",__name:\"hide\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M876.8 156.8c0-9.6-"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "me:\"InfoFilled\",__name:\"info-filled\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 64a448 448 0 1"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "=le({name:\"Loading\",__name:\"loading\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 64a32 32 0 0 1"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "O,PO=le({name:\"Minus\",__name:\"minus\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M128 544h768a32 32 "
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "me:\"MoreFilled\",__name:\"more-filled\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M176 416a112 112 0 "
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "=AO,LO=le({name:\"More\",__name:\"more\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M176 416a112 112 0 "
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "ctureFilled\",__name:\"picture-filled\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M96 896a32 32 0 0 1"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "=BO,_O=le({name:\"Plus\",__name:\"plus\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M480 480V128a32 32 "
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "tionFilled\",__name:\"question-filled\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 64a448 448 0 1"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "=le({name:\"Reading\",__name:\"reading\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"m512 863.36 384-54."
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": ":\"RefreshLeft\",__name:\"refresh-left\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M289.088 296.704h92"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "RefreshRight\",__name:\"refresh-right\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M784.512 230.272v-5"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "Original\",__name:\"scale-to-original\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M813.176 180.706a60"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "GO=le({name:\"Search\",__name:\"search\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"m795.904 750.72 124"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "({name:\"SortDown\",__name:\"sort-down\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M576 96v709.568L333"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "O=le({name:\"SortUp\",__name:\"sort-up\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M384 141.248V928a32"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "me:\"StarFilled\",__name:\"star-filled\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M313.6 924.48a70.4 "
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "=tN,nN=le({name:\"Star\",__name:\"star\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"m512 747.84 228.16 "
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "ccessFilled\",__name:\"success-filled\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 64a448 448 0 1"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "=le({name:\"Tickets\",__name:\"tickets\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M192 128v768h640V12"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "=lN,sN=le({name:\"User\",__name:\"user\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 512a192 192 0 "
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "=sN,rN=le({name:\"View\",__name:\"view\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 160c320 0 512 "
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "rningFilled\",__name:\"warning-filled\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 64a448 448 0 1"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "N=le({name:\"ZoomIn\",__name:\"zoom-in\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"m795.904 750.72 124"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "le({name:\"ZoomOut\",__name:\"zoom-out\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"m795.904 750.72 124"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "l\"],OP=[\"onMouseenter\",\"onClick\"],NP=[\"aria-label\"],IP={key:0},MP={key:2,xmlns:\"http://www.w3.org/2000/svg\",version:\"1.1\",style:{display:\"none\"}},Mh=\"ElCarousel\";var PP=le({name:Mh,__nam"
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "ription:{type:String,default:\"\"}}),sB={viewBox:\"0 0 79 86\",version:\"1.1\",xmlns:\"http://www.w3.org/2000/svg\",\"xmlns:xlink\":\"http://www.w3.org/1999/xlink\"},rB=[\"id\"],iB=[\"stop-color\"],uB=["
+    },
+    {
+      "file": "dist\\assets\\element-CHBToW_e.js",
+      "match": "http://www.w3.org/1999/xlink",
+      "context": "Box:\"0 0 79 86\",version:\"1.1\",xmlns:\"http://www.w3.org/2000/svg\",\"xmlns:xlink\":\"http://www.w3.org/1999/xlink\"},rB=[\"id\"],iB=[\"stop-color\"],uB=[\"stop-color\"],cB=[\"id\"],dB=[\"stop-color\"],fB="
+    },
+    {
+      "file": "dist\\assets\\index-CfBHrjm4.css",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "tf8,%3Csvg class='icon' width='200' height='200' viewBox='0 0 1024 1024' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath fill='currentColor' d='M406.656 706.944L195.84 496.256a32 32 0 10-45"
+    },
+    {
+      "file": "dist\\assets\\index-CfBHrjm4.css",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "tf8,%3Csvg class='icon' width='200' height='200' viewBox='0 0 1024 1024' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath fill='currentColor' d='M406.656 706.944L195.84 496.256a32 32 0 10-45"
+    },
+    {
+      "file": "dist\\assets\\index-CfBHrjm4.css",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "tf8,%3Csvg class='icon' width='200' height='200' viewBox='0 0 1024 1024' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath fill='currentColor' d='M406.656 706.944L195.84 496.256a32 32 0 10-45"
+    },
+    {
+      "file": "dist\\assets\\vue-BRbI950F.js",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "Policy(\"vue\",{createHTML:e=>e})}catch{}const Ui=cs?e=>cs.createHTML(e):e=>e,rf=\"http://www.w3.org/2000/svg\",of=\"http://www.w3.org/1998/Math/MathML\",Be=typeof document<\"u\"?document:null,r"
+    },
+    {
+      "file": "dist\\assets\\vue-BRbI950F.js",
+      "match": "http://www.w3.org/1998/Math/MathML",
+      "context": "catch{}const Ui=cs?e=>cs.createHTML(e):e=>e,rf=\"http://www.w3.org/2000/svg\",of=\"http://www.w3.org/1998/Math/MathML\",Be=typeof document<\"u\"?document:null,rr=Be&&Be.createElement(\"template\"),lf={i"
+    },
+    {
+      "file": "dist\\assets\\vue-BRbI950F.js",
+      "match": "http://www.w3.org/1999/xlink",
+      "context": "=0;r<ar.length;r++){const i=ar[r]+s;if(i in e)return Jn[t]=i}return t}const dr=\"http://www.w3.org/1999/xlink\";function hr(e,t,n,s,r,i=po(t)){s&&t.startsWith(\"xlink:\")?n==null?e.removeAttri"
+    },
+    {
+      "file": "dist\\index.html",
+      "match": "http://www.w3.org/2000/svg",
+      "context": "\" />\r\n    <link\r\n      rel=\"icon\"\r\n      href=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f5eff'/%"
+    }
+  ]
+}

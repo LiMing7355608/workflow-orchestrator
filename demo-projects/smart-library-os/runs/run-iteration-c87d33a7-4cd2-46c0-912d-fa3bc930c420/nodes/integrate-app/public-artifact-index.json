@@ -1,0 +1,70 @@
+{
+  "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+  "nodeId": "integrate-app",
+  "revision": "c9848511-b478-4dfe-808a-0ddfd3298b8c",
+  "sourcePublishedCommit": "9f4304583f9b5c0b57cf69133398b69e95c14ba2",
+  "originalFileCount": 5,
+  "publicFileCount": 5,
+  "files": [
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "integrate-app",
+      "revision": "c9848511-b478-4dfe-808a-0ddfd3298b8c",
+      "originalPath": "v2/ui/app.mjs",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/integrate-app/v2/ui/app.mjs",
+      "sourceSha256": "5b73bcd8529514a396955b80d831c464ada08a55cce32bf6d5ccae6e06a09e6c",
+      "originalBytes": 12279,
+      "sha256": "5b73bcd8529514a396955b80d831c464ada08a55cce32bf6d5ccae6e06a09e6c",
+      "bytes": 12279,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "integrate-app",
+      "revision": "c9848511-b478-4dfe-808a-0ddfd3298b8c",
+      "originalPath": "v2/runtime/start.ps1",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/integrate-app/v2/runtime/start.ps1",
+      "sourceSha256": "25065eb6f6948e761d6d07247f179e031c93665c0e330d4fbfd8f9378d9f076b",
+      "originalBytes": 6634,
+      "sha256": "25065eb6f6948e761d6d07247f179e031c93665c0e330d4fbfd8f9378d9f076b",
+      "bytes": 6634,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "integrate-app",
+      "revision": "c9848511-b478-4dfe-808a-0ddfd3298b8c",
+      "originalPath": "v2/runtime/entrypoints.json",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/integrate-app/v2/runtime/entrypoints.json",
+      "sourceSha256": "69e92941312c3b9ce060cfe1d24b37924d4da0db14e07f4883fc62181f05f16b",
+      "originalBytes": 15333,
+      "sha256": "69e92941312c3b9ce060cfe1d24b37924d4da0db14e07f4883fc62181f05f16b",
+      "bytes": 15333,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "integrate-app",
+      "revision": "c9848511-b478-4dfe-808a-0ddfd3298b8c",
+      "originalPath": "v2/evidence/integration/real-mode.json",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/integrate-app/v2/evidence/integration/real-mode.json",
+      "sourceSha256": "6dd6c176ce187a8a2795622d0f5aaeca47b2b5f845f30e83f7b30eaa8f78aeaf",
+      "originalBytes": 53472,
+      "sha256": "51fb5bb5b5e56931014daaf46ad4fa9a42cbfea04381fb7a987682a62787eda8",
+      "bytes": 53454,
+      "publicRedacted": true
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "integrate-app",
+      "revision": "c9848511-b478-4dfe-808a-0ddfd3298b8c",
+      "originalPath": "v2/evidence/integration/performance-trace.json",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/integrate-app/v2/evidence/integration/performance-trace.json",
+      "sourceSha256": "313df49e92b3b750621af74bd7e95043738c1396521b86b88ea6b4dc80fa341c",
+      "originalBytes": 36132,
+      "sha256": "313df49e92b3b750621af74bd7e95043738c1396521b86b88ea6b4dc80fa341c",
+      "bytes": 36132,
+      "publicRedacted": false
+    }
+  ]
+}

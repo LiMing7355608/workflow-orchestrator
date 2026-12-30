@@ -4,7 +4,7 @@ import { extname } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { RunFacts } from '@orchestrator/core';
 import { checkedText, checkPublishedRef, fileKind, imageType, publishedBlobs, readPublishedBlob, SnapshotChanged, SnapshotError as PreviewError } from './published-snapshot.js';
-import { localWorkbench, publishedSelection } from './published-files.js';
+import { localWorkbench, readablePublishedSelection } from './published-files.js';
 import type { RunStore } from './store.js';
 
 type Scope = { path: string; bytes: number }[];
@@ -144,21 +144,21 @@ export function registerWorkspacePreviews(
         return node?.type === 'implement' && node.finishedAt && !node.failureReason ? node.publishedCommit : undefined;
       };
       const root = workspace(id);
-      if (typeof commit !== 'string' || !oid.test(commit) || current() !== commit || !root) {
+      if (typeof commit !== 'string' || !oid.test(commit) || (!store&&current()!==commit) || !root) {
         return reply.code(409).send({ message: '该节点没有对应的本地发布版本，请刷新节点后重试。' });
       }
       // Existing node previews may predate receipts. An explicit revision must
       // never fall back to the legacy whole-commit asset list.
       const receipt = store && snapshot(id)?.nodes[nodeId]?.delivery;
       const expected = revision === undefined ? receipt?.revision : revision;
-      const selected = () => store && typeof expected === 'string' ? publishedSelection(store, id, nodeId, commit, expected) : undefined;
-      const selection = selected();
-      if ((receipt || revision !== undefined) && (!selection || selection.root !== root)) {
+      const selected = () => store && typeof expected === 'string' ? readablePublishedSelection(store, id, nodeId, commit, expected) : undefined;
+      const selection = await selected();
+      if ((receipt || revision !== undefined || current()!==commit) && (!selection || selection.root !== root)) {
         return reply.code(409).send({ message: '交付版本已变化，请返回交付档案重新选择。' });
       }
       try {
         const result = await previews.open(root, id, nodeId, commit, selection?.files);
-        if (current() !== commit || workspace(id) !== root || selection?.fingerprint !== selected()?.fingerprint ||
+        if ((!selection&&current() !== commit) || workspace(id) !== root || selection?.fingerprint !== (await selected())?.fingerprint ||
             (store && !selection && snapshot(id)?.nodes[nodeId]?.delivery)) {
           previews.dispose(result.id);
           return reply.code(409).send({ message: '已发布版本发生变化，请刷新后重新预览。' });

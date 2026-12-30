@@ -1,0 +1,790 @@
+{
+  "schema": "smart-library-os-v2/ui-management-tasks/v1",
+  "generatedAt": "2026-12-30T14:25:00+08:00",
+  "generatedByNode": "ui-management",
+  "iterationRunId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+  "worktree": "@project\\.workflow-orchestrator\\worktrees\\run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420\\ui-management",
+  "evidenceBoundary": "本文件是 V2 四个管理页（图书书目/馆藏册/读者档案/库存分析）按已批准工作台组件态推广的实现与同源预览核验记录：模块源码、启动方式、逐页启动与操作脚本、65 项浏览器核验结果、截图哈希与遗留缺项。它是开发机预览证据（Edge 159.0.4402.78 headless，Chrome 缺装为已登记偏离），不是干净机验收，不是正式视觉/性能/离线结论，不替代冻结验收条件与审批；所有“未实测/待集成”项明确标注，不补造证据。",
+  "baselineBinding": {
+    "signedRun": "run-my70krft-bf30d492",
+    "signedCommit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+    "signedDelivery": "d830be47-71d5-4745-a61a-5ee64ce9dab6",
+    "reviewSession": "266e5fa4-d45a-42ee-b218-94f15258c236",
+    "planSourceSha256": "650e763449c1f097181c00a84826537ea24503a6b4808a2ab316e9a1b12834ef",
+    "planRevisionSha256": "e4afdea87729f3fa0bf2c83694d25d8dce2d3f8fa3499b975c7ab898d336ff47",
+    "upstreamPilot": {
+      "commit": "2e3a10acf1414e56c0835441ce947a6667602cf2",
+      "evidence": "v2/evidence/ui/pilot-review.json",
+      "promotionBasis": "批准的双页对照样稿组件态与统一文案（pilot-review.json componentStates/unifiedStateCopy），管理页（书目/馆藏册/读者/库存）按同一令牌与组件态推广（IR-09）。"
+    },
+    "baselineDataVersion": {
+      "datasetId": "trial-formal-20261228",
+      "dataLabel": "模拟数据",
+      "cutoffAt": "2026-11-30T23:59:59+08:00",
+      "seed": 20261228,
+      "scale": {
+        "book": 10000,
+        "copy": 50000,
+        "reader": 20000,
+        "loan": 300000
+      }
+    }
+  },
+  "deliverables": {
+    "applicationEntry": {
+      "entry": "v2/ui/pilot.html（经本节点运行时接线器挂载四管理页；正式接线由 integrate-app 的 v2/ui/app.mjs 完成）",
+      "managementModules": [
+        {
+          "path": "v2/ui/management/catalog.mjs",
+          "sha256": "f220baf18b36615e53f93d86f42021a7c065cdbe54d71513fb310b4fc2cda715",
+          "bytes": 57111,
+          "role": "书目页模块 + 四管理页共享套件（统一筛选表单/页头/分页/样稿适配器/预览接线器，位于本节点文件白名单内，头部注释已声明）",
+          "exports": [
+            "createCatalogPage（工厂，契约同 dashboard/circulation）",
+            "createListFilterForm",
+            "createPageHead",
+            "pagerNodes",
+            "idempotencyField",
+            "validateBusinessTime",
+            "optionEl",
+            "createManagementPreviewAdapter",
+            "withManagementAdapter",
+            "mountPilotManagementPages",
+            "MANAGEMENT_PAGES",
+            "registerManagementSwitcher",
+            "goManagementPage"
+          ]
+        },
+        {
+          "path": "v2/ui/management/copies.mjs",
+          "sha256": "68c94b3f98f0bbc064367cb1960b10111865173280e1b9a007eb58119694ba4c",
+          "bytes": 32004,
+          "role": "馆藏册检索、册件状态、所属书目与阅览区呈现、入藏登记与库存状态处理模块",
+          "exports": [
+            "createCopiesPage"
+          ]
+        },
+        {
+          "path": "v2/ui/management/readers.mjs",
+          "sha256": "9a50b3ac521456629e4a29708579c8a347d7ce62bc7f760889d5b02ac02536e8",
+          "bytes": 25791,
+          "role": "模拟读者档案检索、表单标签、既有详情操作（受限状态编辑对话框）与状态反馈模块",
+          "exports": [
+            "createReadersPage"
+          ]
+        },
+        {
+          "path": "v2/ui/management/inventory.mjs",
+          "sha256": "e711d226c995b3592db49954ad502fe607610a50f5e454f321dd19ca4b356e4d",
+          "bytes": 28143,
+          "role": "库存筛选、状态明细（图表+等价数据表+守恒台账）与已有范围内的可追溯下钻模块",
+          "exports": [
+            "createInventoryPage"
+          ]
+        }
+      ],
+      "noBuildRequired": "纯 ES Module（import ../workbench.mjs 及同目录共享套件），无构建步骤、无外部依赖、无网络资源（系统字体）。",
+      "factoryContract": "create{Catalog|Copies|Readers|Inventory}Page({ root, transport, meta, dims, dialogs, preset? }) —— 与已批准的 dashboard.mjs / circulation.mjs 完全一致；返回 { mount, refresh, notice, state }。preset 为跨页预置筛选（如书目页“查看馆藏册”→ copies: { bookId }）。",
+      "integrationWiringForIntegrateApp": [
+        "在 pilot.html（或 v2/ui/app.mjs）静态 import 四个工厂并注册 factories: { dashboard, circulation, catalog, copies, readers, inventory }；",
+        "导航按钮补 data-page=catalog|copies|readers|inventory 并移除 disabled 占位（mountPilotManagementPages 已实现同款启用逻辑可参照）；",
+        "调用 registerManagementSwitcher(宿主切换函数) 以支持“查看馆藏册/前往馆藏册处置”的 SPA 跳转与 preset；",
+        "完成后从正式导航按本文件 scripts 复验检索、三态、分页、弹窗与焦点（IR-09 的“补齐导航占位”即指此接线）。"
+      ]
+    },
+    "startupModes": {
+      "A_sameOriginRealMode_perSourceLock": {
+        "description": "按 v2/evidence/baseline/source-lock.json 的 startCommand 启动同源应用（app.main:app，仅回环），产物目录包含签收版 dist（VITE_API_MODE=real 构建）+ v2/ui/**（含本节点 v2/ui/management/**）。",
+        "command": "$env:LIBRARY_DB_PATH='<运行库副本>'; $env:APP_DIST_DIR='<含 index.html、assets/**、v2/ui/** 的产物目录>'; python -m uvicorn app.main:app --host 127.0.0.1 --port 8000",
+        "open": "http://127.0.0.1:<port>/v2/ui/pilot.html?page=dashboard —— 打开页面后在控制台执行 await import('/v2/ui/management/catalog.mjs').then(m => m.mountPilotManagementPages('catalog')) 即挂载（页头显示“真实 API · /api/v1”）；本节点核验由驱动脚本自动执行同一步骤。",
+        "verifiedIn": "本轮实测 http://127.0.0.1:18912（formal 库副本）与 http://127.0.0.1:18913（夹具库副本）；结束后已 Stop-Process 并核对端口关闭。"
+      },
+      "B_standaloneMockPreview": {
+        "description": "零后端样稿预览：任意静态服务器打开 pilot.html；/api/v1 探测失败自动进入样稿模式（内置基线模拟库 + 本节点管理适配器）。",
+        "command": "python -m http.server 8080 --bind 127.0.0.1（仓库根目录）",
+        "open": "http://127.0.0.1:8080/v2/ui/pilot.html?page=dashboard&api=mock → 同上调用 mountPilotManagementPages；页头“样稿预览 · 内置基线快照”，书目页另有“样稿模式适配说明”常驻。",
+        "verifiedIn": "本轮实测 ?api=mock 全流程（M1..M11）。"
+      },
+      "urlParameters": "page=（pilot 既有）；api=auto|real|mock；fault=delay|empty|500|timeout（仅样稿模式三态注入，管理适配器在带 fault 参数时整体透传基础引擎）"
+    },
+    "observableAcceptanceBehaviors": [
+      "四页页头常驻：当前位置（页名）、数据集截止 cutoffAt、样稿/模拟标识与刷新/跨页入口；页内数值只来自 API 响应，不读机器时钟推断业务状态。",
+      "统一筛选语义（同驾驶舱 createFilterForm）：Enter/按钮提交、清除恢复默认、提交期间双按钮禁用、aria-live 状态行回显已提交筛选 chips、失败显示稳定错误码+中文解释；命中与无命中（空态）均可恢复。",
+      "列表三态可区分且可恢复：加载骨架（state-block）/ 空态（STATE_COPY.empty 文案，含“清除筛选”指引）/ 失败（稳定错误码+HTTP+requestId+重试按钮）；?fault= 注入逐页验证（含 REQUEST_TIMEOUT 的“HTTP 0 非 5xx”文案）。",
+      "既有操作保留：书目（POST /books 201 / 409 BOOK_ISBN_DUPLICATE、GET /books/{id} 详情对话框、查看馆藏册跨页跳转）、馆藏册（POST /copies 201 / 409 COPY_BARCODE_DUPLICATE、POST /copies/{id}/transitions 200/409 ILLEGAL_TRANSITION/422 BUSINESS_TIME_OUT_OF_RANGE、GET /copies/{id} 详情+所属书目 GET /books/{id}）、读者（POST /readers 201 / 409 READER_CARD_DUPLICATE、PUT /readers/{id}/restriction 对话框、试借出受限拦截 409 READER_RESTRICTED 对照）、库存（/inventory/summary 图表+等价数据表+守恒台账+分组切换 none|zone|category|status）。",
+      "可追溯下钻：库存页行内“明细”经 /analytics/details/{metricId} 打开对话框，仅发送契约声明且适用的参数（zoneId/categoryId/status+分页），显示 metricId/metricVersion/asOf/total/HTTP/requestId、服务端 filters 与 drill 回显、参考值与 total 一致性标注（RC-6，本轮全部一致）。",
+      "对话框焦点圈闭：焦点入对话框（书目录/切换开关/标题）、Tab 圈闭、Esc 关闭后焦点返回触发处（程序化核验 backToTrigger=true）。",
+      "表单可访问名称：四页全部 input/select 均有显式 label 包裹或 aria-label，按钮均有文本或 aria-label（程序化核验 0 缺失）。",
+      "排除范围不变：无读者自助、预约、续借、罚金赔偿、支付、跨馆、登录入口；子类下钻（A-14）与 on_hold 等待决处置能力未提前开放（书目页脚注与库存页脚注常驻说明）。"
+    ]
+  },
+  "previewWiring": {
+    "mechanism": "v2/ui/management/catalog.mjs 导出 mountPilotManagementPages(pageKey, { host })：探测同源 /api/v1（或 ?api= 指定）→ 构造 transport（样稿模式叠加管理适配器）→ 加载 /meta/dataset + /meta/dimensions（冷启动按预算重试 3 次）→ 创建 dialogs（#dialog-root）→ 启用已登记导航中的四个管理页占位按钮（移除 disabled、补 data-page/data-testid/aria-current）→ 挂载指定页到 .sl-main；管理页间切换经 registerManagementSwitcher 接线（URL 用 replaceState，不与 pilot 自身 popstate 冲突）。不修改 pilot.html 源文件。",
+    "pilot.htmlIntegrity": "本节点未改动 v2/ui/pilot.html 与 v2/ui/workbench.*（git status 对已跟踪文件零修改；仓库对象哈希与提交 2e3a10a 及 pilot-review.json 登记值一致：pilot.html 118da350…/11667B、workbench.mjs 0240603d…/93789B）。注：本机 git core.autocrlf=true 使工作树字节为 CRLF（本地文件哈希 2eebf6f9…），与仓库对象（LF）差异仅为换行表示，非内容改动；本文件记录的四个管理模块哈希为工作树字节（即实际构建 stage 并被浏览器执行的同一字节，stage 与仓库工作树逐字节一致）。导航占位在预览运行时启用，集成阶段由 integrate-app 按上文接线说明固化。",
+    "whyRuntimeAttach": "本节点文件授权范围仅含四个 .mjs 与本 JSON；pilot.html 属 ui-pilot 交付物。运行时接线使四页可在本轮即经 pilot.html 同源预览核验，集成接线（IR-01/IR-09）由 integrate-app 以同一工厂契约完成。"
+  },
+  "verificationRuns": {
+    "environment": {
+      "servers": [
+        {
+          "port": 18912,
+          "db": "formal 库全新副本（trial-formal-20261228，book=10000/copy=50000/reader=20000/loan=300000）",
+          "purpose": "formal 读写、mock 预览、narrow 视口、neterr 断连（断连阶段自管 18914 副本）"
+        },
+        {
+          "port": 18913,
+          "db": "夹具库（trial-fixture-control-v1：book=2/copy=5/reader=3/loan=6）+ 演示受限读者 R90（public·restricted，按 seed_trial.py --with-restricted-reader 的原 INSERT 手工补齐；该参数在装载自检前插入导致脚本报错为登记在案的既有后端行为，未修改任何后端文件）",
+          "purpose": "读者无命中/受限命中/受限拦截/库存下钻与守恒（小数据集可穷举）"
+        }
+      ],
+      "browser": "Microsoft Edge 159.0.4402.78（Chromium 内核，headless，1920×1080 viewport/screen、deviceScaleFactor=1、colorScheme=light、locale=zh-CN）；Chrome 未安装（GAP-01 延续，不冒充）。",
+      "driver": {
+        "path": "@home\\AppData\\Local\\Temp\\opencode\\v2-ui-management\\management-check.mjs（仓库外临时目录，可能被系统清理，关键结果已内联）",
+        "sha256": "9335db5fdeda34807b403538489ef59d277c370607fdac35e4cfa098a57810ad",
+        "runtime": "Node v24.18.0 + playwright-core 1.49.1（复用 bind-baseline 临时副本 frontend/node_modules）",
+        "phases": [
+          "formal",
+          "fixture",
+          "mock",
+          "narrow",
+          "neterr"
+        ],
+        "rawResults": "@home\\AppData\\Local\\Temp\\opencode\\v2-ui-management\\management-browser-results.json"
+      },
+      "stage": "@home\\AppData\\Local\\Temp\\opencode\\v2-ui-management\\stage（签收版 dist index.html+assets/** + v2/ui/** 全量；四个管理模块与仓库文件 SHA-256 逐字节一致，见 deliverables.managementModules）"
+    },
+    "summary": {
+      "totalChecks": 65,
+      "pass": 65,
+      "fail": 0,
+      "byPhase": [
+        {
+          "phase": "formal（正式库 trial-formal-20261228 · 真实模式）",
+          "pass": 26,
+          "fail": 0
+        },
+        {
+          "phase": "fixture（夹具库 trial-fixture-control-v1 + 演示受限读者 R90 · 真实模式）",
+          "pass": 14,
+          "fail": 0
+        },
+        {
+          "phase": "mock（内置基线模拟库 + 管理适配器 · ?api=mock）",
+          "pass": 14,
+          "fail": 0
+        },
+        {
+          "phase": "narrow（1280×720 小视口与 853×480 高缩放等效）",
+          "pass": 9,
+          "fail": 0
+        },
+        {
+          "phase": "neterr（真实模式断连失败态与恢复）",
+          "pass": 2,
+          "fail": 0
+        }
+      ]
+    },
+    "phases": [
+      {
+        "phase": "formal（正式库 trial-formal-20261228 · 真实模式）",
+        "pass": 26,
+        "fail": 0,
+        "results": [
+          {
+            "id": "F0-pilot-real",
+            "requirement": "pilot.html 同源真实模式（页头真实 API 标识）",
+            "result": "pass",
+            "detail": "真实 API · /api/v1"
+          },
+          {
+            "id": "F1-attach-catalog",
+            "requirement": "运行时接线启用导航“图书书目”并挂载（aria-current）",
+            "result": "pass",
+            "detail": "label=图书书目 heading=图书书目与入藏编目"
+          },
+          {
+            "id": "F2-catalog-ready",
+            "requirement": "书目列表就绪（服务端 total=10000，pageSize=10）",
+            "result": "pass",
+            "detail": "rows=10 · 服务端回显：q=null · categoryId=null · page=1 · pageSize=10 第 1 / 1000 页 · 每页 10 · 服务端 total 10,000 行上一页下一页"
+          },
+          {
+            "id": "F3-catalog-hit",
+            "requirement": "书目命中条件（q=模拟哲学 → 服务端筛选生效）",
+            "result": "pass",
+            "detail": "rows=10 · 服务端回显：q=模拟哲学 · categoryId=null · page=1 · pageSize=10"
+          },
+          {
+            "id": "F4-catalog-miss-recover",
+            "requirement": "书目无命中条件（total=0 空态）→ 清除筛选恢复",
+            "result": "pass",
+            "detail": "empty=✓ recover=✓ meta=服务端回显：q=null · categoryId=null · page=1 · pageSize=10"
+          },
+          {
+            "id": "F5-catalog-category-hit",
+            "requirement": "书目分类命中（C01）",
+            "result": "pass",
+            "detail": "rows=10 all C01 · 服务端回显：q=null · categoryId=C01 · page=1 · pageSize=10"
+          },
+          {
+            "id": "F6-catalog-pager",
+            "requirement": "书目分页（下一页 → page=2，行集变化；上一页返回）",
+            "result": "pass",
+            "detail": "page2 first=B000011 · pager=第 2 / 1000 页 · 每页 10 · 服务端 total 10,000 行上一页下一页"
+          },
+          {
+            "id": "F7-catalog-clear-default",
+            "requirement": "清除筛选恢复默认（q=null、categoryId=null）",
+            "result": "pass",
+            "detail": "服务端回显：q=null · categoryId=null · page=1 · pageSize=10"
+          },
+          {
+            "id": "F8-catalog-longtitle-hit",
+            "requirement": "长中文书名命中与渲染（截取最长书名前 6 字）",
+            "result": "pass",
+            "detail": "needle=\"模拟计算机与…\" · 服务端回显：q=模拟计算机与 · categoryId=null · page=1 · pageSize=10"
+          },
+          {
+            "id": "F9-catalog-detail-dialog",
+            "requirement": "行级详情对话框（焦点入对话框，Esc 返回触发行）",
+            "result": "pass",
+            "detail": "focusInDialog=✓ focusReturn=✓ (book-detail-B000001)"
+          },
+          {
+            "id": "F10-catalog-form-labels",
+            "requirement": "表单可访问名称（注册/筛选表单全部控件具名）",
+            "result": "pass",
+            "detail": "全部控件具名（label/aria-label）"
+          },
+          {
+            "id": "F11-catalog-keyboard",
+            "requirement": "键盘路径：Enter 提交筛选；Tab 可达行内操作按钮",
+            "result": "pass",
+            "detail": "Enter 提交 ✓ · 行内按钮可聚焦 ✓"
+          },
+          {
+            "id": "F12-catalog-create-201",
+            "requirement": "新增书目编目 HTTP 201（显式幂等键）",
+            "result": "pass",
+            "detail": "编目成功：B10001 · V2 管理页推广验证书目（真实模式）×新书目已进入书目列表；可前往馆藏册页为其登记实体册件（书目与馆藏册分表）。Idempotenc · keyRotated=mgmt-3d84fd2…"
+          },
+          {
+            "id": "F13-catalog-create-dup-409",
+            "requirement": "重复 ISBN 编目 409 BOOK_ISBN_DUPLICATE（数据未变更）",
+            "result": "pass",
+            "detail": "编目被拒绝（HTTP 409 · 数据未变更）BOOK_ISBN_DUPLICATEHTTP 409 · 数据未变更×ISBN 已存在HTTP 409requestId: d64017605af3472fIdempotency-Key: m"
+          },
+          {
+            "id": "F14-catalog-to-copies-preset",
+            "requirement": "书目 → 馆藏册跨页跳转（bookId 预置筛选）",
+            "result": "pass",
+            "detail": "preset=✓ rows=3 · 服务端回显：bookId=B000001 · zoneId=null · status=null · page=1 · pageSize=10"
+          },
+          {
+            "id": "F15-copies-clear-and-hit",
+            "requirement": "馆藏册清除预置 → 全量；阅览区命中（Z01）",
+            "result": "pass",
+            "detail": "rows=10 · 第 1 / 1687 页 · 每页 10 · 服务端 total 16,864 行上一页下一页"
+          },
+          {
+            "id": "F16-copies-miss-recover",
+            "requirement": "馆藏册无命中（B000001+Z05）→ 空态 → 清除恢复",
+            "result": "pass",
+            "detail": "empty=✓ recover=✓"
+          },
+          {
+            "id": "F17-copies-status-filter",
+            "requirement": "册件状态筛选（on_loan 行均带“借出中”徽标）",
+            "result": "pass",
+            "detail": "rows=10 · 服务端回显：bookId=null · zoneId=null · status=on_loan · page=1 · pageSize=10"
+          },
+          {
+            "id": "F18-copies-register-201",
+            "requirement": "馆藏册入藏登记 HTTP 201（初始在馆可借）",
+            "result": "pass",
+            "detail": "馆藏册登记成功：K50001（条码 310099916646，初始状态在馆可借）×阅览区 一层综合阅览区 · 登记业务时间 2026-11-30T12:30:00+08:00；可在库存分析页核对守恒台账。Idempote"
+          },
+          {
+            "id": "F19-copies-register-dup-409",
+            "requirement": "重复条码登记 409 COPY_BARCODE_DUPLICATE",
+            "result": "pass",
+            "detail": "登记被拒绝（HTTP 409 · 数据未变更）COPY_BARCODE_DUPLICATEHTTP 409 · 数据未变更×条码已存在HTTP 409requestId: 618f069e9e354adcIdempotency-Key: m"
+          },
+          {
+            "id": "F20-copies-transition-withdraw",
+            "requirement": "库存状态处理：注销（200 · 事件台账 + 状态反馈）",
+            "result": "pass",
+            "detail": "copy-withdraw-K50001 · 状态迁移成功：K50001（在馆可借 → 已注销）×状态流水已记录，库存汇总即时更新。Idempotency-Key: transition-8da1c964-903c-48b1-bbcf-95f10647f518eve"
+          },
+          {
+            "id": "F21-copies-illegal-damage-409",
+            "requirement": "对在借册登记损坏 → 409 ILLEGAL_TRANSITION（草案规则由服务端裁决）",
+            "result": "pass",
+            "detail": "状态处理被拒绝（HTTP 409 · 数据未变更）ILLEGAL_TRANSITIONHTTP 409 · 数据未变更×当前册件状态不允许执行此操作，数据未改变。HTTP 409requestId: 2242c70cbb18413fIdempotency-Ke"
+          },
+          {
+            "id": "F22-copies-beyond-time-422",
+            "requirement": "处置业务时间越界 → 422 BUSINESS_TIME_OUT_OF_RANGE（服务端裁决）",
+            "result": "pass",
+            "detail": "状态处理请求失败BUSINESS_TIME_OUT_OF_RANGE×业务时间晚于数据集截止时刻 2026-11-30T23:59:59+08:00，已被拒绝且未写入。HTTP 422requestId: b12131c944684b26I"
+          },
+          {
+            "id": "F23-copies-detail-dialog",
+            "requirement": "馆藏册行级详情（所属书目呈现 + Esc 焦点返回）",
+            "result": "pass",
+            "detail": "所属书目（含 ISBN/分类/年份）✓ focusReturn=✓"
+          },
+          {
+            "id": "F24-copies-book-dialog",
+            "requirement": "所属书目列按钮 → 书目详情对话框",
+            "result": "pass",
+            "detail": "书目详情 ✓ focusReturn=✓"
+          },
+          {
+            "id": "F25-console-errors",
+            "requirement": "控制台无未捕获错误；无外部网络请求（离线本地化）",
+            "result": "pass",
+            "detail": "无 pageerror · 全部请求均为 127.0.0.1 本地"
+          }
+        ]
+      },
+      {
+        "phase": "fixture（夹具库 trial-fixture-control-v1 + 演示受限读者 R90 · 真实模式）",
+        "pass": 14,
+        "fail": 0,
+        "results": [
+          {
+            "id": "X0-fixture-real",
+            "requirement": "夹具库真实模式（trial-fixture-control-v1 + 演示受限读者 R90）",
+            "result": "pass",
+            "detail": "真实 API · /api/v1"
+          },
+          {
+            "id": "X1-readers-ready",
+            "requirement": "读者档案列表就绪（4 名读者，含受限 R90）",
+            "result": "pass",
+            "detail": "rows=4 · restrictedTag=✓"
+          },
+          {
+            "id": "X2-readers-miss",
+            "requirement": "读者无命中条件（public + 未受限 → total=0 空态）→ 清除恢复",
+            "result": "pass",
+            "detail": "empty=✓ recover=✓（4 行）"
+          },
+          {
+            "id": "X3-readers-restricted-hit",
+            "requirement": "读者受限命中（restricted=true → R90）",
+            "result": "pass",
+            "detail": "rows=R90 · 服务端回显：readerType=null · restricted=true · page=1 · pageSize=10"
+          },
+          {
+            "id": "X4-readers-create-409",
+            "requirement": "读者注册：重复证号 409 READER_CARD_DUPLICATE",
+            "result": "pass",
+            "detail": "注册被拒绝（HTTP 409 · 数据未变更）READER_CARD_DUPLICATEHTTP 409 · 数据未变更×读者证号已存在HTTP 409requestId: e58d85306290435fIdempotency-Key: "
+          },
+          {
+            "id": "X5-readers-edit-dialog-focus",
+            "requirement": "档案编辑对话框（焦点入控件；保存后焦点返回触发处）",
+            "result": "pass",
+            "detail": "focusIn=restriction-switch ✓ focusReturn=✓"
+          },
+          {
+            "id": "X6-readers-restriction-toggle",
+            "requirement": "受限状态切换（PUT restriction：受限 → 正常 → 受限，状态反馈）",
+            "result": "pass",
+            "detail": "restore=✓ 档案已更新：R90 当前状态为「正常」×已解除受限，可正常办理借出。Idempotency-Key: reader-restr-729ecfff-da4f-4e"
+          },
+          {
+            "id": "X7-readers-restricted-blocked",
+            "requirement": "试借出对照：受限读者 → 409 READER_RESTRICTED（数据未变更）",
+            "result": "pass",
+            "detail": "R90 借出被拦截（409 READER_RESTRICTED，符合受限预期），数据未变更READER_RESTRICTEDHTTP 409 · 数据未变更×该读者处于馆员设置的受限状态。逾期不会自动限制读者；可在“读者档案”中解除受限后重"
+          },
+          {
+            "id": "X8-inventory-ready",
+            "requirement": "库存分析就绪（图表 + 明细同响应；守恒台账常驻）",
+            "result": "pass",
+            "detail": "rows=3 · 全馆守恒校验 通过（全馆口径，不随阅览区/分类筛选缩放）：全馆册件 5 = 五态之和 5；在借册 4 = 未结借阅 4"
+          },
+          {
+            "id": "X9-inventory-drill-rc6",
+            "requirement": "可追溯下钻：阅览区分组明细 total 与参考值一致（RC-6）",
+            "result": "pass",
+            "detail": "库存分组/状态参考值 3 与明细 total 一致（RC-6）。 · focusReturn=✓"
+          },
+          {
+            "id": "X10-inventory-status-drill",
+            "requirement": "状态分组下钻：借出中 → on_loan_copy_count（RC-6）",
+            "result": "pass",
+            "detail": "库存分组/状态参考值 4 与明细 total 一致（RC-6）。"
+          },
+          {
+            "id": "X11-inventory-miss",
+            "requirement": "库存无命中（零馆藏阅览区 Z03 → copyTotal=0 且守恒显示 0）→ 清除恢复",
+            "result": "pass",
+            "detail": "zeroRow=✓ globalConservationKept=✓ · 筛选已应用。阅览区：Z03 · 三层研讨区（无馆藏，用于零分母与空态）一级分类：全部分组维度：按状态"
+          },
+          {
+            "id": "X12-inventory-chart-kb",
+            "requirement": "图表键盘漫游：ArrowRight 更新播报，Enter 下钻对话框",
+            "result": "pass",
+            "detail": "announce=\"借出中：册件数 4册\" · EnterDrill=✓"
+          },
+          {
+            "id": "X13-inventory-groupby-category",
+            "requirement": "分组维度切换（按分类）→ 分桶与下钻保持一致",
+            "result": "pass",
+            "detail": "rows=2"
+          }
+        ]
+      },
+      {
+        "phase": "mock（内置基线模拟库 + 管理适配器 · ?api=mock）",
+        "pass": 14,
+        "fail": 0,
+        "results": [
+          {
+            "id": "M1-mock-attach",
+            "requirement": "零后端样稿模式（?api=mock）：页头样稿标识 + 适配说明常驻",
+            "result": "pass",
+            "detail": "样稿模式适配说明：内置基线模拟库未登记 /books 端点，本页书目数据由 v2/ui/management/catalog.mjs 内置合成样表提供（12 条确定性样例，含超长中文书名）；POST "
+          },
+          {
+            "id": "M2-mock-catalog",
+            "requirement": "样稿书目列表（合成 12 条，含超长书名）与分页",
+            "result": "pass",
+            "detail": "rows=10 · 第 1 / 2 页 · 每页 10 · 服务端 total 12 行上一页下一页"
+          },
+          {
+            "id": "M3-mock-create-and-dup",
+            "requirement": "样稿编目：201（样稿回执标识）+ 重复 ISBN 409",
+            "result": "pass",
+            "detail": "201+样稿回执 ✓ · 409 ✓"
+          },
+          {
+            "id": "M4-mock-copies-and-transitions",
+            "requirement": "样稿馆藏册：登记 201、注销 200、在借试损坏 409",
+            "result": "pass",
+            "detail": "201 ✓ · 200+eventId ✓ · 409 ✓（样稿适配器规则）"
+          },
+          {
+            "id": "M5-mock-readers-hit-and-miss",
+            "requirement": "样稿读者：staff 命中、staff+受限 无命中（空态）",
+            "result": "pass",
+            "detail": "staffHit=2 行 · staff+restricted 空态=✓"
+          },
+          {
+            "id": "M6-mock-inventory-drill",
+            "requirement": "样稿库存：守恒台账 + 状态下钻对话框（合成明细标注）",
+            "result": "pass",
+            "detail": "全馆守恒校验 通过（全馆口径，不随阅览区/分类筛选缩放）：全馆册件 50,000 = 五态之和 50,000；在借册 3,726 = 未结借 · drill=✓"
+          },
+          {
+            "id": "M7-fault500-catalog",
+            "requirement": "故障注入 500 →「catalog」失败态（稳定错误码+requestId+重试）",
+            "result": "pass",
+            "detail": "「书目列表」加载失败，本次不显示旧数据。请核对下方稳定错误码与 requestId 后重试。已收到后端返回的 HTTP 500 错误响应（服务端明确报告失败，非客户端超时）：请凭 requestId（mock-0019）"
+          },
+          {
+            "id": "M7-fault500-copies",
+            "requirement": "故障注入 500 →「copies」失败态（稳定错误码+requestId+重试）",
+            "result": "pass",
+            "detail": "「馆藏册列表」加载失败，本次不显示旧数据。请核对下方稳定错误码与 requestId 后重试。已收到后端返回的 HTTP 500 错误响应（服务端明确报告失败，非客户端超时）：请凭 requestId（mock-0021"
+          },
+          {
+            "id": "M7-fault500-readers",
+            "requirement": "故障注入 500 →「readers」失败态（稳定错误码+requestId+重试）",
+            "result": "pass",
+            "detail": "「读者档案列表」加载失败，本次不显示旧数据。请核对下方稳定错误码与 requestId 后重试。已收到后端返回的 HTTP 500 错误响应（服务端明确报告失败，非客户端超时）：请凭 requestId（mock-001"
+          },
+          {
+            "id": "M7-fault500-inventory",
+            "requirement": "故障注入 500 →「inventory」失败态（稳定错误码+requestId+重试）",
+            "result": "pass",
+            "detail": "「库存分组分布」加载失败，本次不显示旧数据。请核对下方稳定错误码与 requestId 后重试。已收到后端返回的 HTTP 500 错误响应（服务端明确报告失败，非客户端超时）：请凭 requestId（mock-001"
+          },
+          {
+            "id": "M8-fault-timeout",
+            "requirement": "故障注入 timeout → REQUEST_TIMEOUT（HTTP 0，非 5xx 文案）",
+            "result": "pass",
+            "detail": "「书目列表」加载失败，本次不显示旧数据。请核对下方稳定错误码与 requestId 后重试。客户端超时（未收到服务端任何 HTTP 状态码，绝非 HTTP 5xx 响应）：已等待超过超时预算 3000 ms 后由浏览器中止连接。仅凭客户端超时无法判定是后端性能"
+          },
+          {
+            "id": "M9-fault-empty",
+            "requirement": "故障注入 empty → 空态（服务端空集语义，readers 引擎路径存在）",
+            "result": "pass",
+            "detail": "readers 空态=✓（/readers 引擎路径 __empty → total=0）"
+          },
+          {
+            "id": "M10-fault-delay-loading",
+            "requirement": "故障注入 delay → 加载骨架可见，随后恢复就绪（readers 引擎路径）",
+            "result": "pass",
+            "detail": "loading 骨架 ✓ → 就绪 ✓"
+          },
+          {
+            "id": "M11-fault-recover",
+            "requirement": "失败态可恢复：去除故障注入后重试 → 就绪",
+            "result": "pass",
+            "detail": "500 错误态（catalog/copies）→ 无故障重载 → 就绪 ✓"
+          }
+        ]
+      },
+      {
+        "phase": "narrow（1280×720 小视口与 853×480 高缩放等效）",
+        "pass": 9,
+        "fail": 0,
+        "results": [
+          {
+            "id": "N1-1280-catalog",
+            "requirement": "1280×720 小视口：catalog 页无页面级横向滚动，宽表格进入横向滚动包裹",
+            "result": "pass",
+            "detail": "doc=1280/1280 wrap=679/679"
+          },
+          {
+            "id": "N2-zoom-catalog",
+            "requirement": "高缩放等效（1280@150% ≈ 853×480 CSS px）：控件仍可操作",
+            "result": "pass",
+            "detail": "853×480 无横向滚动 · 清除筛选可见可点"
+          },
+          {
+            "id": "N1-1280-copies",
+            "requirement": "1280×720 小视口：copies 页无页面级横向滚动，宽表格进入横向滚动包裹",
+            "result": "pass",
+            "detail": "doc=1280/1280 wrap=679/679"
+          },
+          {
+            "id": "N2-zoom-copies",
+            "requirement": "高缩放等效（1280@150% ≈ 853×480 CSS px）：控件仍可操作",
+            "result": "pass",
+            "detail": "853×480 无横向滚动 · 清除筛选可见可点"
+          },
+          {
+            "id": "N1-1280-readers",
+            "requirement": "1280×720 小视口：readers 页无页面级横向滚动，宽表格进入横向滚动包裹",
+            "result": "pass",
+            "detail": "doc=1280/1280 wrap=679/679"
+          },
+          {
+            "id": "N2-zoom-readers",
+            "requirement": "高缩放等效（1280@150% ≈ 853×480 CSS px）：控件仍可操作",
+            "result": "pass",
+            "detail": "853×480 无横向滚动 · 清除筛选可见可点"
+          },
+          {
+            "id": "N1-1280-inventory",
+            "requirement": "1280×720 小视口：inventory 页无页面级横向滚动，宽表格进入横向滚动包裹",
+            "result": "pass",
+            "detail": "doc=1280/1280 wrap=1204/1204"
+          },
+          {
+            "id": "N2-zoom-inventory",
+            "requirement": "高缩放等效（1280@150% ≈ 853×480 CSS px）：控件仍可操作",
+            "result": "pass",
+            "detail": "853×480 无横向滚动 · 清除筛选可见可点"
+          },
+          {
+            "id": "N3-narrow-no-clip",
+            "requirement": "窄视口行内操作不破版（馆藏册页按钮行完整可见）",
+            "result": "pass",
+            "detail": "按钮 48x28 完整可见"
+          }
+        ]
+      },
+      {
+        "phase": "neterr（真实模式断连失败态与恢复）",
+        "pass": 2,
+        "fail": 0,
+        "results": [
+          {
+            "id": "NE1-network-error",
+            "requirement": "服务停止后刷新 → NETWORK_UNREACHABLE 失败态（区分非 5xx / 非超时）",
+            "result": "pass",
+            "detail": "「书目列表」加载失败，本次不显示旧数据。请核对下方稳定错误码与 requestId 后重试。连接层失败（未收到 HTTP 响应，区别于后端 5xx 响应和客户端超时）：本机 API 服务未启动、已停止或连接被重置。code: NETWORK_UNREACHAB"
+          },
+          {
+            "id": "NE2-network-recover",
+            "requirement": "重启服务后点“重试” → 失败态恢复为就绪（可恢复）",
+            "result": "pass",
+            "detail": "重试后 catalog 就绪 ✓"
+          }
+        ]
+      }
+    ],
+    "screenshots": [
+      {
+        "file": "formal-catalog-1920x1080.png",
+        "sha256": "58766f87b6cd01003b2474c2dc94681ea7edb3a5e6b000dff86da5a24b85054f",
+        "bytes": 208302,
+        "dimensions": "1920x1080",
+        "state": "真实模式书目页稳态（筛选已清除，列表 total 10,000）"
+      },
+      {
+        "file": "formal-copies-1920x1080.png",
+        "sha256": "0a7a4be108e6b7e91f4fa67ad2a4f2e0b1ca98a526df36d804a744c050428bac",
+        "bytes": 258895,
+        "dimensions": "1920x1080",
+        "state": "真实模式馆藏册页稳态（含状态标签与行内库存状态处理按钮）"
+      },
+      {
+        "file": "fixture-readers-1920x1080.png",
+        "sha256": "d402eb67c4fa51747ba6eba4fff155a75b0a1ef2eb67d9b23759c61acdac09be",
+        "bytes": 112158,
+        "dimensions": "1920x1080",
+        "state": "夹具库读者档案页（含受限读者 R90 行）"
+      },
+      {
+        "file": "fixture-inventory-1920x1080.png",
+        "sha256": "c01af78d07d1194e21147ecf68a542e4b9e416ed9fe1a793bb47ae004c184a50",
+        "bytes": 112459,
+        "dimensions": "1920x1080",
+        "state": "夹具库库存分析页（分组图表+明细表+守恒台账）"
+      },
+      {
+        "file": "narrow-copies-1280x720.png",
+        "sha256": "b292ba7a5c3b799a4bc8d19ff215d3d41b40a3e5f7bbba0047737d400adfda01",
+        "bytes": 247402,
+        "dimensions": "1280x720",
+        "state": "馆藏册页 1280×720 小视口（表格经 .table-wrap 横向滚动，无页面级横向滚动）"
+      },
+      {
+        "pathNote": "全部截图位于仓库外临时目录 @home\\AppData\\Local\\Temp\\opencode\\v2-ui-management\\shots，非交付路径；真实浏览器截图（非合成图）；哈希为最终 clean run（2026-12-30 06:33–06:34，与交付模块字节一致的那一轮）实测值。"
+      }
+    ]
+  },
+  "scripts": {
+    "note": "四页启动与操作脚本（与 driver 阶段一一对应；每条已在本轮实测通过，详细实测值见 verificationRuns.phases）。",
+    "catalog": [
+      "启动：按 startupModes.A 启动后打开 pilot.html，动态 import catalog.mjs 并调用 mountPilotManagementPages('catalog')（或集成后直接点击导航“图书书目”）；预期导航按钮启用且 aria-current=page、页标题获得焦点。",
+      "命中筛选：检索词填“模拟哲学”→ 应用筛选(Enter) → 状态行“筛选已应用”+chips，表格仅命中行（服务端 total 445 量级），meta 行回显 q=模拟哲学。",
+      "无命中：检索词填“绝不存在zzz”→ 应用 → 空态（“无数据…可点击清除筛选”）→ 清除筛选恢复默认（q=null、categoryId=null）。",
+      "分类命中：一级分类选 C01 → 全部行为 C01；分页下一页/上一页（第 2/1000 页，行集变化，服务端 total 为准）。",
+      "长中文：以最长书名前 6 字为检索词（“模拟计算机与…”）→ 命中且无页面级横向滚动。",
+      "详情弹窗：行内“详情”→ GET /books/{bookId} 对话框（焦点入对话框）→ Esc → 焦点返回触发行按钮。",
+      "键盘：Tab 至检索词输入框 → Enter 提交；行内按钮 Tab 可达可聚焦。",
+      "既有操作：新增书目编目（POST /books，HTTP 201 + 幂等键回执，键在提交后轮换）；“填入已有 ISBN（测 409）”→ BOOK_ISBN_DUPLICATE（数据未变更）；“查看馆藏册”→ 跳转馆藏册页并预置 bookId 筛选。"
+    ],
+    "copies": [
+      "启动：同上 mountPilotManagementPages('copies')（或从书目页“查看馆藏册”经 preset 到达，状态行显示预置筛选）。",
+      "命中：阅览区选 Z01 → 应用 → 行阅览区列均为“一层综合阅览区”，分页显示服务端 total 16,864；状态选 on_loan → 行均带“借出中”徽标。",
+      "无命中：所属书目 B000001 + 阅览区 Z05 → 空态 → 清除恢复（total 50,000）。",
+      "入藏登记：选所属书目、填全局唯一条码、阅览区、业务时间（快照日 12:30 快捷键）→ POST /copies 201（初始在馆可借）+ 幂等键；“填入已有条码（测 409）”→ COPY_BARCODE_DUPLICATE。",
+      "库存状态处理：处置业务时间（快照日 16:00）+ 备注 → 行内“注销”→ 200 + 事件台账（eventId、from→to，成功后状态反馈并重载，焦点返回触发按钮）；“试损坏(409)”对在借册 → ILLEGAL_TRANSITION（BR-3 草案规则由服务端裁决）；处置时间越界（2026-12-01T00:00:01+08:00）→ 422 BUSINESS_TIME_OUT_OF_RANGE。",
+      "详情弹窗：行内“详情”→ GET /copies/{copyId} + 所属书目 GET /books/{bookId}（条码/所属书目含 ISBN/分类/年份/阅览区/状态/状态更新时间）→ Esc 焦点返回；“所属书目”列按钮 → 书目详情对话框。",
+      "守恒联动：登记/迁移后库存分析页守恒台账即时一致（在借册=未结借阅，全馆册件=五态之和）。"
+    ],
+    "readers": [
+      "启动：同上 mountPilotManagementPages('readers')；夹具库读者页显示 4 名读者（R01/R02/R03 + 演示受限读者 R90，受限徽标常驻）。",
+      "命中：受限状态选“受限”→ 仅 R90；读者类型选 student → 仅学生。",
+      "无命中：readerType=public + restricted=false → total=0 空态（夹具库可穷举；正式库上 3 类型×受限组合均非空，为如实记录的数据事实）→ 清除恢复 4 行。",
+      "注册：填读者证号（6..32 位）、模拟显示名（禁止真实个人信息）、读者类型、可借上限（0..50）、业务时间 → POST /readers 201 + 幂等键；“填入已有证号（测 409）”→ READER_CARD_DUPLICATE。",
+      "档案编辑：行内“编辑档案”→ PUT /readers/{id}/restriction 对话框（焦点入“设为受限状态”开关）→ 切换受限→保存 → 成功提示含新状态与原因，列表徽标即时反映，焦点返回“编辑档案”按钮；本脚本演示 受限→正常→受限 可逆往返。",
+      "试借出对照：行内“试借出（受限拦截对照）”→ 对受限读者 R90 → 409 READER_RESTRICTED（数据未变更，拦截符合预期提示）；未受限读者将真实借出（属既有验证工具，aria-label 已注明）。"
+    ],
+    "inventory": [
+      "启动：同上 mountPilotManagementPages('inventory')；页头提供“前往馆藏册处置”跨页入口（保留签收版行为）。",
+      "筛选与分组：阅览区/一级分类 + 分组维度（合计/按阅览区/按分类/按状态，seg 按钮组 aria-pressed）；时点库存不传时间窗与读者类型（页头注明传参将 422 FILTER_NOT_APPLICABLE）。",
+      "命中与无命中：zoneId=Z03（夹具无馆藏阅览区）→ 各分桶 copyTotal=0、图表零值、状态行 chips 回显；清除恢复（守恒校验 通过，全馆口径常驻，不随筛选缩放）。",
+      "图表与等价数据表：SVG 柱状图（聚焦后左右方向键移动分组、aria-live 播报、Enter 下钻）+ “数据表（键盘等价）”展开（每行带下钻按钮）+ 常驻分组明细表（与图表同一次响应，含 copyTotal=0 分桶，不静默丢弃）。",
+      "可追溯下钻：行内“明细”→ /analytics/details/{metricId}（分组→copy_total+zoneId/categoryId；状态→copy_status_count+status，借出中→on_loan_copy_count）→ 对话框显示 metricId/metricVersion/asOf/total/HTTP/requestId、服务端 filters 与 drill 回显、参考值与 total 一致性（RC-6）→ Esc 焦点返回。",
+      "守恒台账：全馆册件=五态之和、在借册=未结借阅（balanced=true 常驻，样式同驾驶舱库存总览）。"
+    ],
+    "threeStatesAndRecovery": [
+      "加载态：?fault=delay → 各页加载骨架可见（驱动在挂载期间并行观察），延迟结束后恢复就绪。",
+      "空态：?fault=empty（readers）与真实无命中筛选均可触发，文案统一（STATE_COPY.empty，含“清除筛选”指引）。",
+      "失败态：?fault=500 → INTERNAL_ERROR + HTTP 500 + requestId + 重试按钮（四页逐一验证）；?fault=timeout → REQUEST_TIMEOUT（HTTP 0，文案明确“未收到 HTTP 响应、非 5xx”）。",
+      "可恢复：失败态下去除故障重载 → 就绪；真实断连（停服务）→ 刷新 → NETWORK_UNREACHABLE 失败态（区分非 5xx/非超时）→ 重启服务点“重试” → 就绪（NE1/NE2）。"
+    ]
+  },
+  "promotedInteractionInventory": {
+    "tokensAndStates": "沿用 v2/ui/workbench.css 设计令牌与 pilot-review.json 已批准组件态：页头 page-head/页面用途/CTA、筛选卡（应用/清除双按钮+aria-live 状态行+chips）、.sl-panel 面板、.sl-table 表格（.table-wrap 横向滚动包裹）、.tag 状态徽标（tag--ok/--onloan/--lost/--damaged/--withdrawn/--restricted）、.btn 全变体（primary/sm/ghost/link/warn-plain/danger-plain/chip-btn）、.seg-btn 分组切换、.state-block 三态、.notice 提示（success/error/info+稳定错误码 tag+HTTP/requestId/幂等键）、.sl-dialog 对话框（焦点圈闭/Esc/焦点返回）、.pager 分页、skip-link 与 :focus-visible 焦点环。",
+    "unifiedCopy": "三态文案复用 workbench.mjs STATE_COPY；错误解释复用 explainErrorCode（含 ILLEGAL_TRANSITION、BUSINESS_TIME_OUT_OF_RANGE、BOOK_ISBN_DUPLICATE 等新增于管理页场景的稳定码）。",
+    "differencesFromSignedOffViews": [
+      "列表页筛选改为统一“应用筛选(Enter)/清除筛选”双按钮+aria-live 状态行（签收版为 onChange 直发/查询按钮混合）。",
+      "行级详情改用对话框（createDialogManager：焦点圈闭+Esc+焦点返回），替代签收版的页内面板/仅跳转。",
+      "幂等键显式展示+“新键”轮换（同借还页模式），提交后无论成败轮换，回执含 HTTP/耗时/幂等键 meta。",
+      "写操作反馈统一页首通知区（成功/错误/信息 + 稳定错误码 + 数据未变更标注），表单内联错误双通道。",
+      "库存页新增分组维度“按状态”并补全四种分组的图表/等价数据表/下钻（签收版仅图表+表）。"
+    ]
+  },
+  "mockAdapterBoundary": {
+    "what": "样稿模式下内置基线模拟库未登记 /books、POST /copies、transitions、POST /readers、PUT restriction，且 /copies 不支持 bookId、/readers 不支持 readerType/restricted 过滤；v2/ui/management/catalog.mjs 的 createManagementPreviewAdapter 以覆盖层补齐同契约行为（书目为 12 条确定性合成样例，含超长中文书名；读者/馆藏册经基础引擎播种 8 条样例）。",
+    "honesty": "书目页常驻“样稿模式适配说明”strip（[data-testid=adapter-strip]）；写操作回执带“样稿回执 · 未写入真实服务”标签；适配器不回写引擎的借阅台账与馆藏快照；真实语义以同源 /api/v1 为准。",
+    "faultInjection": "适配器在 URL 带 ?fault= 时整体透传基础引擎（引擎在路由前短路注入故障），保证三态走查覆盖含 /books 在内的全部端点。"
+  },
+  "frozenConstraintsRespected": {
+    "scopeExclusions": "无读者自助、预约、续借、罚金赔偿、支付、跨馆、登录、分馆/调拨入口（页脚与页头说明常驻；R6-5 不纳入续借的裁决保留）。",
+    "singleOperator": "仅馆员单操作员语义，无登录/身份入口；服务仅绑定本机回环地址。",
+    "conservation": "库存守恒台账展示（全馆口径 balanced 校验）保留；库存唯一核算口径为馆藏册状态，逾期只是在借子集（I-R3-2）。",
+    "serverSideStats": "页面数值只来自 API 响应；无前端指标推导；下钻仅发送契约声明且适用的参数；服务端 filters/drill 逐条回显。",
+    "oldDataMasking": "三态不保留旧数据冒充；加载/失败由状态块替换内容。",
+    "pendingCapabilities": "子类下钻（A-14/I-R2-5）与 on_hold 等待决处置能力未提前开放；状态处置按 A-03/A-04 + BR-3~BR-6 草案演示并常驻“待签认”说明（I-R3-2/P-06/P-12 未解除）。",
+    "openIssuesCarried": "I-R2-1、I-R1-1、I-R2-3、I-R2-4、I-R2-5、I-R2-6、I-R3-1、I-R3-2、I-R3-4、I-R4-2、I-R6-2、I-R6-6、I-R5-5、R6-1、R6-5 原登记与解除条件不变。"
+  },
+  "deviationsAndGaps": [
+    {
+      "id": "GAP-1",
+      "item": "Chrome 当前稳定版复演缺失（本机仅 Edge 159.0.4402.78，延续 pilot-review GAP-01/IR-02）",
+      "owner": "integrate-app/独立验收"
+    },
+    {
+      "id": "GAP-2",
+      "item": "headless 精确视口等效替代真实有头最大化窗口（延续 GAP-02/IR-03）",
+      "owner": "独立验收"
+    },
+    {
+      "id": "GAP-3",
+      "item": "1366×768 / 2560×1440 视口与全量 axe 对比度复扫未执行（IR-04）",
+      "owner": "ui-management/集成"
+    },
+    {
+      "id": "GAP-4",
+      "item": "高缩放走查采用 853×480 CSS px 等效视口（≈1280 物理宽 @150%），非真实浏览器缩放档位",
+      "owner": "独立验收"
+    },
+    {
+      "id": "GAP-5",
+      "item": "正式性能样本（参考机 p95、冷热缓存、SQL/绘制追踪）缺证；管理页列表查询与读者在借计数的性能影响按 PERF-01..04 待参考机复验",
+      "owner": "integrate-app/性能"
+    },
+    {
+      "id": "GAP-6",
+      "item": "候选包（V2）尚不存在；本轮真实模式证据基于签收版后端 + formal/夹具库副本，非候选包（延续 pilot-review GAP-P5）",
+      "owner": "integrate-app"
+    },
+    {
+      "id": "OBS-1",
+      "item": "backend/seed_trial.py --with-restricted-reader 在装载自检前插入 R90 导致脚本报错（reader 4≠3，既有后端行为；本节点未修改后端，仅在临时运行副本手工复刻该 INSERT）",
+      "owner": "lending-reliability/后端（登记待处置）"
+    },
+    {
+      "id": "OBS-2",
+      "item": "本轮曾在服务端日志观察到一次冷启动 sqlite3.OperationalError: database is locked（签收基线已登记现象）；管理页分区级错误态与重试已覆盖，页头按预算重试后恢复，未在本轮新增后端修复",
+      "owner": "integrate-app（后端可靠性任务归属 lending-reliability）"
+    },
+    {
+      "id": "OBS-3",
+      "item": "正式库上读者页契约筛选组合（3 类型 × 受限/正常）均非空（20000 读者全类型分布），无命中条件在夹具库演示并如实记录该数据事实",
+      "owner": "—（记录性说明）"
+    },
+    {
+      "id": "OBS-4",
+      "item": "pilot.html 的四管理页导航占位在本节点为运行时启用（不改 pilot.html 源文件）；集成后需按 integrationWiringForIntegrateApp 固化并从正式导航复验（IR-09）",
+      "owner": "integrate-app"
+    }
+  ],
+  "cleanupAndBoundary": {
+    "repoChangesIntended": [
+      "v2/ui/management/catalog.mjs",
+      "v2/ui/management/copies.mjs",
+      "v2/ui/management/readers.mjs",
+      "v2/ui/management/inventory.mjs",
+      "v2/evidence/ui/management-tasks.json"
+    ],
+    "noOtherRepoChanges": "未修改 pilot.html / workbench.mjs / workbench.css / dashboard.mjs / circulation.mjs / 后端与契约任何文件；未安装 node_modules、未产出 dist 到仓库内。",
+    "tempArtifacts": "仓库外 @home\\AppData\\Local\\Temp\\opencode\\v2-ui-management\\（stage 产物目录、runtime-management.db/runtime-fixture.db/runtime-neterr.db、shots 原始截图、management-check.mjs 驱动、management-browser-results.json、api-probe.py/inspect-*.py/probe-copies.mjs 调试脚本）；不属于交付路径，可能被系统清理。",
+    "serverProcess": "本轮启动的 uvicorn（18912 formal / 18913 fixture / 18914 neterr 自管）均已 Stop-Process 并逐一核对端口关闭；未把“后台运行中”当作交付。",
+    "browserInstances": "每阶段独立 browser context，结束后关闭；最终 clean run 全部阶段顺序执行，无并发驱动。"
+  }
+}

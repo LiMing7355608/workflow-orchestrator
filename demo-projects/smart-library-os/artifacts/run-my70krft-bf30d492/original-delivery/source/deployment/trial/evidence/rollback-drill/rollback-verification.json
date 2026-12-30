@@ -1,0 +1,439 @@
+{
+  "restore": {
+    "command": {
+      "cmd": [
+        "python",
+        "deployment/trial/backup_restore.py",
+        "restore",
+        "--backup",
+        "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\backups\\library-pre-release.db",
+        "--target",
+        "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\rollback-v1\\data\\library.db",
+        "--confirm-drill-target",
+        "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\rollback-v1\\data\\library.db",
+        "--report",
+        "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\rollback-restore-report.json"
+      ],
+      "display": "python deployment/trial/backup_restore.py restore --backup @workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\backups\\library-pre-release.db --target @workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\rollback-v1\\data\\library.db --confirm-drill-target @workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\rollback-v1\\data\\library.db --report @workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\rollback-restore-report.json",
+      "cwd": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\rollback-v1",
+      "returncode": 0,
+      "durationMs": 194.0,
+      "stdout": "{\"status\": \"ok\", \"action\": \"restore\", \"target\": \"D:\\\\\\u8f6f\\u4ef6\\u5f00\\u53d1agent\\u8bbe\\u8ba1\\\\ai\\u5de5\\u4f5c\\u6d41\\\\workflow-orchestrator-dev\\\\.tmp\\\\test3-audit\\\\host-trial-034dc6-temp\\\\opencode\\\\trial-offline-evidence\\\\drill\\\\rollback-v1\\\\data\\\\library.db\", \"restoredCounts\": {\"book\": 2, \"copy\": 5, \"reader\": 3, \"loan\": 8, \"copy_status_history\": 11, \"idempotency_record\": 3, \"dataset_meta\": 9}, \"restoredSha256\": \"ed321951ca2dfcec05e3cf77128d8befe3f0330fe66967e3920c2f3c82bcfd78\", \"journalMode\": \"wal\", \"checks\": {\"integrityCheck\": \"ok\", \"countsMatch\": true, \"digestsMatch\": true, \"metaMatch\": true, \"openLoansMatch\": true, \"businessDigestMatch\": true, \"rawSha256EqualsBackup\": false}, \"report\": \"D:\\\\\\u8f6f\\u4ef6\\u5f00\\u53d1agent\\u8bbe\\u8ba1\\\\ai\\u5de5\\u4f5c\\u6d41\\\\workflow-orchestrator-dev\\\\.tmp\\\\test3-audit\\\\host-trial-034dc6-temp\\\\opencode\\\\trial-offline-evidence\\\\drill\\\\rollback-restore-report.json\"}\n",
+      "stderr": ""
+    },
+    "parsed": {
+      "status": "ok",
+      "action": "restore",
+      "target": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\rollback-v1\\data\\library.db",
+      "restoredCounts": {
+        "book": 2,
+        "copy": 5,
+        "reader": 3,
+        "loan": 8,
+        "copy_status_history": 11,
+        "idempotency_record": 3,
+        "dataset_meta": 9
+      },
+      "restoredSha256": "ed321951ca2dfcec05e3cf77128d8befe3f0330fe66967e3920c2f3c82bcfd78",
+      "journalMode": "wal",
+      "checks": {
+        "integrityCheck": "ok",
+        "countsMatch": true,
+        "digestsMatch": true,
+        "metaMatch": true,
+        "openLoansMatch": true,
+        "businessDigestMatch": true,
+        "rawSha256EqualsBackup": false
+      },
+      "report": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\rollback-restore-report.json"
+    },
+    "report": {
+      "schemaVersion": 1,
+      "kind": "trial-restore-drill-result",
+      "restoredAt": "2026-12-29T15:25:50.526+08:00",
+      "tool": "deployment/trial/backup_restore.py",
+      "status": "ok",
+      "target": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\rollback-v1\\data\\library.db",
+      "backup": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\backups\\library-pre-release.db",
+      "manifest": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\backups\\library-pre-release.db.manifest.json",
+      "backupSha256": "f8fb833090dc385094b1120d944beac800752e6dffdb5d844ce7fe04e893a993",
+      "backupSizeBytes": 208896,
+      "guardrails": {
+        "confirmDrillTargetMatched": true,
+        "targetIsSeparateTrialCopy": true,
+        "backupSource": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\release-v1\\data\\library.db",
+        "existingTargetBeforeRestore": false,
+        "targetBeforeCounts": null
+      },
+      "restored": {
+        "path": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\rollback-v1\\data\\library.db",
+        "sizeBytes": 208896,
+        "sha256": "ed321951ca2dfcec05e3cf77128d8befe3f0330fe66967e3920c2f3c82bcfd78",
+        "journalMode": "wal",
+        "quickCheck": "ok",
+        "counts": {
+          "book": 2,
+          "copy": 5,
+          "reader": 3,
+          "loan": 8,
+          "copy_status_history": 11,
+          "idempotency_record": 3,
+          "dataset_meta": 9
+        },
+        "openLoans": 5,
+        "dataset": {
+          "datasetId": "trial-fixture-control-v1",
+          "dataLabel": "模拟数据",
+          "cutoffAt": "2026-11-30T23:59:59+08:00",
+          "snapshotDate": "2026-11-30",
+          "seed": "20261228",
+          "generatorVersion": "0.1.0-trial"
+        },
+        "tableDigests": {
+          "book": "e02a5dec798dbf33571b78118fcd5433c4106ed23914fa4d1bf30c2ede051b76",
+          "copy": "3a023bec51deaa5148c1bab4b1057ea373250b441b7d28104b27c3e7c7ba2f67",
+          "reader": "1262f93f574d9724748327202bfd2b801325e5520446dd4242c174de4f2c4c8c",
+          "loan": "1aa87c51578447dd6c35ef83b628921fe1dfb60ec29fbbd81d5b1e34ad216b8d",
+          "copy_status_history": "23252b0b035974ca90acfc77989642d323541944dc1302af2aa8fd932e38b310",
+          "idempotency_record": "96fdce4ccdc375eb32bac389662bb3a87021a3a9b7ca2399ad90bce77284cc0c",
+          "dataset_meta": "4d3733ac7d0c57c54e99964a5fc0f306bc7f86a91a3b8377d7437aedfaad9466"
+        },
+        "businessDigest": "ee8f4f094f993087a7629d01cf87e85dd7186618aa3550079d1e78f305c61a29"
+      },
+      "checks": {
+        "integrityCheck": "ok",
+        "countsMatch": true,
+        "digestsMatch": true,
+        "metaMatch": true,
+        "openLoansMatch": true,
+        "businessDigestMatch": true,
+        "rawSha256EqualsBackup": false
+      },
+      "comparison": {
+        "countsMatch": true,
+        "digestsMatch": true,
+        "metaMatch": true,
+        "openLoansMatch": true,
+        "businessDigestMatch": true,
+        "mismatchedTables": [],
+        "expectedCounts": {
+          "book": 2,
+          "copy": 5,
+          "reader": 3,
+          "loan": 8,
+          "copy_status_history": 11,
+          "idempotency_record": 3,
+          "dataset_meta": 9
+        },
+        "actualCounts": {
+          "book": 2,
+          "copy": 5,
+          "reader": 3,
+          "loan": 8,
+          "copy_status_history": 11,
+          "idempotency_record": 3,
+          "dataset_meta": 9
+        }
+      }
+    }
+  },
+  "restoredSnapshot": {
+    "counts": {
+      "book": 2,
+      "copy": 5,
+      "reader": 3,
+      "loan": 8,
+      "copy_status_history": 11,
+      "idempotency_record": 3,
+      "dataset_meta": 9
+    },
+    "openLoans": 5,
+    "businessDigest": "ee8f4f094f993087a7629d01cf87e85dd7186618aa3550079d1e78f305c61a29",
+    "journalMode": "wal",
+    "sha256": "ed321951ca2dfcec05e3cf77128d8befe3f0330fe66967e3920c2f3c82bcfd78"
+  },
+  "verify": {
+    "command": {
+      "cmd": [
+        "python",
+        "deployment/trial/backup_restore.py",
+        "verify",
+        "--db",
+        "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\rollback-v1\\data\\library.db",
+        "--manifest",
+        "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\backups\\library-pre-release.db.manifest.json"
+      ],
+      "display": "python deployment/trial/backup_restore.py verify --db @workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\rollback-v1\\data\\library.db --manifest @workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\backups\\library-pre-release.db.manifest.json",
+      "cwd": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\rollback-v1",
+      "returncode": 0,
+      "durationMs": 151.6,
+      "stdout": "{\"status\": \"ok\", \"action\": \"verify\", \"db\": \"D:\\\\\\u8f6f\\u4ef6\\u5f00\\u53d1agent\\u8bbe\\u8ba1\\\\ai\\u5de5\\u4f5c\\u6d41\\\\workflow-orchestrator-dev\\\\.tmp\\\\test3-audit\\\\host-trial-034dc6-temp\\\\opencode\\\\trial-offline-evidence\\\\drill\\\\rollback-v1\\\\data\\\\library.db\", \"manifest\": \"D:\\\\\\u8f6f\\u4ef6\\u5f00\\u53d1agent\\u8bbe\\u8ba1\\\\ai\\u5de5\\u4f5c\\u6d41\\\\workflow-orchestrator-dev\\\\.tmp\\\\test3-audit\\\\host-trial-034dc6-temp\\\\opencode\\\\trial-offline-evidence\\\\drill\\\\backups\\\\library-pre-release.db.manifest.json\", \"quickCheck\": \"ok\", \"journalMode\": \"wal\", \"sizeBytes\": 208896, \"sha256\": \"ed321951ca2dfcec05e3cf77128d8befe3f0330fe66967e3920c2f3c82bcfd78\", \"expectedSha256\": \"f8fb833090dc385094b1120d944beac800752e6dffdb5d844ce7fe04e893a993\", \"counts\": {\"book\": 2, \"copy\": 5, \"reader\": 3, \"loan\": 8, \"copy_status_history\": 11, \"idempotency_record\": 3, \"dataset_meta\": 9}, \"openLoans\": 5, \"comparison\": {\"countsMatch\": true, \"digestsMatch\": true, \"metaMatch\": true, \"openLoansMatch\": true, \"businessDigestMatch\": true, \"mismatchedTables\": [], \"expectedCounts\": {\"book\": 2, \"copy\": 5, \"reader\": 3, \"loan\": 8, \"copy_status_history\": 11, \"idempotency_record\": 3, \"dataset_meta\": 9}, \"actualCounts\": {\"book\": 2, \"copy\": 5, \"reader\": 3, \"loan\": 8, \"copy_status_history\": 11, \"idempotency_record\": 3, \"dataset_meta\": 9}}}\n",
+      "stderr": ""
+    },
+    "parsed": {
+      "status": "ok",
+      "action": "verify",
+      "db": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\rollback-v1\\data\\library.db",
+      "manifest": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\backups\\library-pre-release.db.manifest.json",
+      "quickCheck": "ok",
+      "journalMode": "wal",
+      "sizeBytes": 208896,
+      "sha256": "ed321951ca2dfcec05e3cf77128d8befe3f0330fe66967e3920c2f3c82bcfd78",
+      "expectedSha256": "f8fb833090dc385094b1120d944beac800752e6dffdb5d844ce7fe04e893a993",
+      "counts": {
+        "book": 2,
+        "copy": 5,
+        "reader": 3,
+        "loan": 8,
+        "copy_status_history": 11,
+        "idempotency_record": 3,
+        "dataset_meta": 9
+      },
+      "openLoans": 5,
+      "comparison": {
+        "countsMatch": true,
+        "digestsMatch": true,
+        "metaMatch": true,
+        "openLoansMatch": true,
+        "businessDigestMatch": true,
+        "mismatchedTables": [],
+        "expectedCounts": {
+          "book": 2,
+          "copy": 5,
+          "reader": 3,
+          "loan": 8,
+          "copy_status_history": 11,
+          "idempotency_record": 3,
+          "dataset_meta": 9
+        },
+        "actualCounts": {
+          "book": 2,
+          "copy": 5,
+          "reader": 3,
+          "loan": 8,
+          "copy_status_history": 11,
+          "idempotency_record": 3,
+          "dataset_meta": 9
+        }
+      }
+    }
+  },
+  "restoredBusinessRecords": {
+    "L0007": {
+      "loanId": "L0007",
+      "readerId": "R01",
+      "copyId": "K02",
+      "bookId": "B0001",
+      "loanAt": "2026-11-30T11:00:00+08:00",
+      "dueDate": "2026-12-14",
+      "returnedAt": "2026-11-30T12:00:00+08:00",
+      "status": "returned"
+    },
+    "L0008": {
+      "loanId": "L0008",
+      "readerId": "R02",
+      "copyId": "K02",
+      "bookId": "B0001",
+      "loanAt": "2026-11-30T13:00:00+08:00",
+      "dueDate": "2026-12-14",
+      "returnedAt": null,
+      "status": "active"
+    },
+    "copyK02Status": "on_loan"
+  },
+  "postRestoreBusiness": {
+    "returnL0008": {
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/loans/L0008/return",
+        "body": {
+          "businessAt": "2026-11-30T14:00:00+08:00"
+        },
+        "headers": {
+          "Idempotency-Key": "rollback-return-0001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "ms": 15.1,
+        "body": {
+          "loanId": "L0008",
+          "readerId": "R02",
+          "copyId": "K02",
+          "bookId": "B0001",
+          "loanAt": "2026-11-30T13:00:00+08:00",
+          "dueDate": "2026-12-14",
+          "returnedAt": "2026-11-30T14:00:00+08:00",
+          "status": "returned"
+        }
+      }
+    },
+    "borrowR03K02": {
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/loans",
+        "body": {
+          "readerId": "R03",
+          "copyId": "K02",
+          "businessAt": "2026-11-30T15:00:00+08:00"
+        },
+        "headers": {
+          "Idempotency-Key": "rollback-borrow-0001"
+        }
+      },
+      "response": {
+        "status": 201,
+        "ms": 25.1,
+        "body": {
+          "loanId": "L0009",
+          "readerId": "R03",
+          "copyId": "K02",
+          "bookId": "B0001",
+          "loanAt": "2026-11-30T15:00:00+08:00",
+          "dueDate": "2026-12-14",
+          "returnedAt": null,
+          "status": "active"
+        }
+      }
+    },
+    "returnL0009": {
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/loans/L0009/return",
+        "body": {
+          "businessAt": "2026-11-30T16:00:00+08:00"
+        },
+        "headers": {
+          "Idempotency-Key": "rollback-return-0002"
+        }
+      },
+      "response": {
+        "status": 200,
+        "ms": 27.9,
+        "body": {
+          "loanId": "L0009",
+          "readerId": "R03",
+          "copyId": "K02",
+          "bookId": "B0001",
+          "loanAt": "2026-11-30T15:00:00+08:00",
+          "dueDate": "2026-12-14",
+          "returnedAt": "2026-11-30T16:00:00+08:00",
+          "status": "returned"
+        }
+      }
+    },
+    "finalCopyK02": {
+      "copyId": "K02",
+      "bookId": "B0001",
+      "barcode": "3100000000002",
+      "zoneId": "Z01",
+      "status": "available",
+      "statusUpdatedAt": "2026-11-30T16:00:00+08:00"
+    },
+    "finalInventory": {
+      "copyTotal": 5,
+      "statusCounts": {
+        "available": 1,
+        "on_loan": 4,
+        "lost": 0,
+        "damaged": 0,
+        "withdrawn": 0
+      },
+      "conservation": {
+        "copyTotal": 5,
+        "sumOfStatuses": 5,
+        "openLoanCount": 4,
+        "onLoanCopyCount": 4,
+        "balanced": true
+      },
+      "asOf": "2026-11-30T23:59:59+08:00"
+    }
+  },
+  "finalSnapshot": {
+    "counts": {
+      "book": 2,
+      "copy": 5,
+      "reader": 3,
+      "loan": 9,
+      "copy_status_history": 14,
+      "idempotency_record": 6,
+      "dataset_meta": 9
+    },
+    "openLoans": 4,
+    "businessDigest": "b20d3c190815003f3371e817ac2cc3c3c3aaabb788c3e0e2e81647c8e4a860fd",
+    "journalMode": "wal"
+  },
+  "comparison": {
+    "backupCounts": {
+      "book": 2,
+      "copy": 5,
+      "reader": 3,
+      "loan": 8,
+      "copy_status_history": 11,
+      "idempotency_record": 3,
+      "dataset_meta": 9
+    },
+    "restoredCounts": {
+      "book": 2,
+      "copy": 5,
+      "reader": 3,
+      "loan": 8,
+      "copy_status_history": 11,
+      "idempotency_record": 3,
+      "dataset_meta": 9
+    },
+    "finalCountsAfterVerificationBusiness": {
+      "book": 2,
+      "copy": 5,
+      "reader": 3,
+      "loan": 9,
+      "copy_status_history": 14,
+      "idempotency_record": 6,
+      "dataset_meta": 9
+    },
+    "backupBusinessDigest": "ee8f4f094f993087a7629d01cf87e85dd7186618aa3550079d1e78f305c61a29",
+    "restoredBusinessDigest": "ee8f4f094f993087a7629d01cf87e85dd7186618aa3550079d1e78f305c61a29",
+    "restoredDigestEqualsBackup": true
+  },
+  "guardrailTests": {
+    "wrongConfirm": {
+      "cmd": [
+        "python",
+        "deployment/trial/backup_restore.py",
+        "restore",
+        "--backup",
+        "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\backups\\library-pre-release.db",
+        "--target",
+        "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\rollback-v1\\data\\library.db",
+        "--confirm-drill-target",
+        "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\some-other.db"
+      ],
+      "display": "python deployment/trial/backup_restore.py restore --backup @workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\backups\\library-pre-release.db --target @workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\rollback-v1\\data\\library.db --confirm-drill-target @workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\some-other.db",
+      "cwd": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6",
+      "returncode": 2,
+      "durationMs": 130.4,
+      "stdout": "",
+      "stderr": "{\"status\": \"error\", \"action\": \"restore\", \"message\": \"refused: --confirm-drill-target (D:\\\\\\u8f6f\\u4ef6\\u5f00\\u53d1agent\\u8bbe\\u8ba1\\\\ai\\u5de5\\u4f5c\\u6d41\\\\workflow-orchestrator-dev\\\\.tmp\\\\test3-audit\\\\host-trial-034dc6-temp\\\\opencode\\\\trial-offline-evidence\\\\drill\\\\some-other.db) does not match --target (D:\\\\\\u8f6f\\u4ef6\\u5f00\\u53d1agent\\u8bbe\\u8ba1\\\\ai\\u5de5\\u4f5c\\u6d41\\\\workflow-orchestrator-dev\\\\.tmp\\\\test3-audit\\\\host-trial-034dc6-temp\\\\opencode\\\\trial-offline-evidence\\\\drill\\\\rollback-v1\\\\data\\\\library.db)\", \"exitCode\": 2}\n"
+    },
+    "sourceAsTarget": {
+      "cmd": [
+        "python",
+        "deployment/trial/backup_restore.py",
+        "restore",
+        "--backup",
+        "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\backups\\library-pre-release.db",
+        "--target",
+        "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\release-v1\\data\\library.db",
+        "--confirm-drill-target",
+        "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\release-v1\\data\\library.db"
+      ],
+      "display": "python deployment/trial/backup_restore.py restore --backup @workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\backups\\library-pre-release.db --target @workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\release-v1\\data\\library.db --confirm-drill-target @workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\release-v1\\data\\library.db",
+      "cwd": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6",
+      "returncode": 2,
+      "durationMs": 134.5,
+      "stdout": "",
+      "stderr": "{\"status\": \"error\", \"action\": \"restore\", \"message\": \"refused: restore target is the backup source database; restore only into a separate drill/rollback copy\", \"exitCode\": 2}\n"
+    },
+    "refusedCorrectly": true
+  }
+}

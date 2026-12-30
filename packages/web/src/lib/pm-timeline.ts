@@ -1,6 +1,5 @@
 import type { ConversationEntry, WorkflowEvent } from '../types/workflow';
 import {customerReply,readableCopy} from './customer-reply';
-import { publicOutput } from './live-run-output';
 
 export type PmRow = {kind:'chat'; entry:ConversationEntry} | {kind:'activity'; event:WorkflowEvent; publicText?:string};
 const record = (row:PmRow) => row.kind === 'chat' ? row.entry : row.event;
@@ -88,29 +87,3 @@ function protectFragments(block:ActivityRow[]){
   }
 }
 
-export interface PmGroup {kind:'tools'|'repeat'|'single';rows:PmRow[]}
-export interface PmTurn {key:string;groups:PmGroup[];count:number}
-const isTool=(r:PmRow)=>r.kind==='activity' && r.event.kind==='tool';
-function equivalent(a:PmRow,b:PmRow){
-  if(a.kind==='chat'&&b.kind==='chat')return a.entry.role===b.entry.role && ['orchestrator','agent'].includes(a.entry.role) && a.entry.text===b.entry.text;
-  if(a.kind==='activity'&&b.kind==='activity')return publicOutput(a.event)&&a.event.kind===b.event.kind&&a.event.agent===b.event.agent&&
-    a.event.message===b.event.message && a.publicText===b.publicText;
-  return false;
-}
-/** Group only contiguous records. Do not gather similar records across an
- * intervening receipt or user message: expanding must restore exact journal order. */
-export function pmTurns(rows:readonly PmRow[]):PmTurn[]{
-  const turns:PmTurn[]=[];
-  for(const row of rows){
-    let turn=turns.at(-1);
-    if(!turn || row.kind==='chat'&&row.entry.role==='user'){
-      turn={key:rowKey(row),count:0,groups:[]};turns.push(turn);
-    }
-    turn.count++;
-    const last=turn.groups.at(-1);
-    if(last && isTool(row) && last.kind==='tools') last.rows.push(row);
-    else if(last && equivalent(last.rows[0]!,row)){last.kind='repeat';last.rows.push(row);}
-    else turn.groups.push({kind:isTool(row)?'tools':'single',rows:[row]});
-  }
-  return turns;
-}

@@ -101,6 +101,21 @@ describe('supervisor proposal boundary', () => {
     expect(facts.failedRetryTarget).toEqual(expect.objectContaining({nodeId:'failed-task'}));
   });
 
+  it('keeps the failed target and operator request despite hundreds of tool events', () => {
+    const rows: OrchestratorEvent[] = Array.from({length: 400}, (_, i) => ({
+      ...event, type: 'agent.output', agentId: 'opencode', nodeId: 'trial-visual-performance-' + 'x'.repeat(80),
+      callId: '993b18f6-f5db-4647-ae6c-2fe87d928032', kind: 'tool', chunk: 'shell',
+      toolPhase: 'tool_completed', toolName: 'shell', toolEvidence: {source:'host',operation:'read',resultSummary:'x'.repeat(240)+i},
+    }));
+    const ctx = buildSupervisorContext(run([node('trial-visual-performance')]),rows,[],'retry this','trial-visual-performance');
+    const facts = JSON.parse(ctx.document);
+    expect(ctx.document.length).toBeLessThanOrEqual(24000);
+    expect(facts.nodes[0].id).toBe('trial-visual-performance');
+    expect(facts.activeMessage).toBe('retry this');
+    expect(facts.blackboard.length).toBeGreaterThan(0);
+    expect(facts.blackboard.length).toBeLessThan(96);
+  });
+
   it('projects bounded same-run decisions, not raw executor results, tool evidence or paths', () => {
     const startedAt = '2026-12-21T00:01:00Z', finishedAt = '2026-12-21T00:03:00Z';
     const subject = run([{...node('task'),startedAt,finishedAt},...Array.from({length:100},(_,n) => ({

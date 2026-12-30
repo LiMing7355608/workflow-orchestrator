@@ -1,15 +1,16 @@
-import { ArrowUpRight, Check, ChevronRight, CircleAlert, CircleDashed, Clock3, FileCheck2, ListChecks, LoaderCircle, Minus, UsersRound } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronRight, CircleAlert, CircleDashed, Clock3, FileCheck2, LoaderCircle, Minus, UsersRound } from 'lucide-react';
 import type { AgentProfile } from '../../types/agent';
 import type { AgentInterval, MeetingRole, MeetingView } from '../../types/operations';
-import { AgentAvatar, agentTone } from '../agents/AgentIdentity';
-import { modelLabel } from '../agents/AgentModelField';
+import { agentTone } from '../agents/AgentIdentity';
+import { ClientSource, ModelMark, ModelDisplay } from '../agents/ModelIdentity';
+import { modelConnection } from '../../lib/model-presentation';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { MeetingRoleMark, meetingRoleKind } from '../agents/MeetingRoleMark';
 import './meeting-members.css';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
-import { MarkdownText } from '../ui/MarkdownDocument';
+import { MeetingAgenda } from './MeetingAgenda';
 import { PanelHeading } from '../ui/Workspace';
 import { ReadableReply } from '../ui/ReadableReply';
 import { phaseTitles } from './FocusedReviewPanel';
@@ -81,7 +82,7 @@ export function MeetingMembers({ room, agents, intervals, selected, onSelect, st
         const rawTask = call?.title.trim();
         const tail = ' · ' + role.name;
         const task = rawTask?.endsWith(tail) && rawTask.length > tail.length ? rawTask.slice(0, -tail.length) : rawTask;
-        return <div key={voice} className="meeting-member agent-brand-surface" data-queued={queued} data-active={!stale && !queued && Boolean(call && pending.includes(call))} data-agent-tone={agentTone(clientId)} data-selected={selected === voice}>
+        return <div key={voice} className="meeting-member agent-brand-surface" data-queued={queued} data-active={!stale && !queued && Boolean(call && pending.includes(call))} data-agent-tone={agentTone(clientId)} data-meeting-profession={profession ?? 'general'} data-selected={selected === voice}>
           <button type="button" className="meeting-seat-select" aria-pressed={selected === voice} onClick={() => onSelect(selected === voice ? null : voice)}>
             <MeetingRoleMark role={profession} />
             <span className="meeting-seat-identity">
@@ -90,11 +91,12 @@ export function MeetingMembers({ room, agents, intervals, selected, onSelect, st
             </span>
           </button>
           <div className="meeting-seat-connection">
-            <span className="meeting-seat-client" title={clientLabel}>
-              <AgentAvatar agentId={clientId} src={call?.agentLogo || profile?.logo} label={clientLabel} /><span>{clientLabel}</span>
+            <span className="meeting-seat-model">
+              <ModelMark raw={model} className="model-mark-small" />
+              <span className="sr-only">模型：</span><ModelDisplay raw={model} missing={call ? '模型未回报' : '客户端默认'} />
             </span>
-            <span className="meeting-seat-model" title={model ? modelLabel(model) : undefined}>
-              <span className="sr-only">模型：</span>{model ? modelLabel(model) : call ? '模型未回报' : '客户端默认'}
+            <span className="meeting-seat-client" title={modelConnection(model,clientLabel)}>
+              <ClientSource agentId={clientId} label={modelConnection(model,clientLabel)} />
             </span>
           </div>
           <details className="meeting-seat-task">
@@ -102,6 +104,7 @@ export function MeetingMembers({ room, agents, intervals, selected, onSelect, st
               <ReasoningBadge value={call?.reasoning} />
             </summary>
             <div className="meeting-seat-notes">
+              {model && <p className="model-raw-id">模型 ID：<code>{model}</code></p>}
               {rawTask && task !== rawTask && <p>{rawTask}</p>}
               {role.positioning && <p>{role.positioning}</p>}
               {role.responsibility && <p>{role.responsibility}</p>}
@@ -126,12 +129,7 @@ export function MeetingBriefPanel({ room, onReview, onDelivery, onAdjudicate, ch
     [round?.proposal?.question, ...(decision?.objections.map(({ text }) => text) ?? []), ...(decision?.gaps ?? [])].filter(Boolean))];
   return <Card className="meeting-side workspace-scroll divide-y divide-line" aria-label="议题、证据与决策">
     <section className="p-3">
-      <PanelHeading title={<span className="flex items-center gap-2"><ListChecks className="size-4 text-accent" />当前议题</span>} />
-      <details className="studio-disclosure mt-2">
-        <summary className="cursor-pointer [overflow-wrap:anywhere]">{room.agenda.split('\n')[0]?.slice(0, 96)}{room.agenda.length > 96 && '…'}</summary>
-        <div className="mt-2"><MarkdownText text={room.agenda} /></div>
-        <p className="mt-2 break-all text-[11px] text-muted" title={room.workspaceRoot}>{room.workspaceRoot}</p>
-      </details>
+      <MeetingAgenda agenda={room.agenda} label="当前议题" workspaceRoot={room.workspaceRoot} />
     </section>
     <section className="space-y-2 p-3">
       <PanelHeading title="证据与分歧" />

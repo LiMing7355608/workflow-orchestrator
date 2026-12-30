@@ -1,0 +1,58 @@
+{
+  "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+  "nodeId": "bind-baseline",
+  "revision": "cf4296ba-fc4f-477b-be68-5c5895a6d7ca",
+  "sourcePublishedCommit": "814c8e960446ee00fee4eed8ca31f4cdbc5f7590",
+  "originalFileCount": 6,
+  "publicFileCount": 4,
+  "files": [
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "bind-baseline",
+      "revision": "cf4296ba-fc4f-477b-be68-5c5895a6d7ca",
+      "originalPath": "v2/evidence/baseline/source-lock.json",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/bind-baseline/v2/evidence/baseline/source-lock.json",
+      "sourceSha256": "229d705c553704dd6bc69bd65c1e00072e87786a813408b3f6fa09f450ca8540",
+      "originalBytes": 41343,
+      "sha256": "a0cbd19c63b3d08e6680ddf65b08ed84ca4cc954b42d0b954870dbe38d5944d1",
+      "bytes": 41157,
+      "publicRedacted": true
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "bind-baseline",
+      "revision": "cf4296ba-fc4f-477b-be68-5c5895a6d7ca",
+      "originalPath": "v2/evidence/baseline/frozen-gates.json",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/bind-baseline/v2/evidence/baseline/frozen-gates.json",
+      "sourceSha256": "345152bb68ca0c5b28f95e72668236b32bbcf38aa98e4f609a4ee4fcfe2754d6",
+      "originalBytes": 68753,
+      "sha256": "345152bb68ca0c5b28f95e72668236b32bbcf38aa98e4f609a4ee4fcfe2754d6",
+      "bytes": 68753,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "bind-baseline",
+      "revision": "cf4296ba-fc4f-477b-be68-5c5895a6d7ca",
+      "originalPath": "v2/evidence/baseline/open-issues.json",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/bind-baseline/v2/evidence/baseline/open-issues.json",
+      "sourceSha256": "e6966c857fc8bfffa94f20bd468ef0e82117ce1b56d526b94fe346fdb8df5e83",
+      "originalBytes": 76127,
+      "sha256": "e6966c857fc8bfffa94f20bd468ef0e82117ce1b56d526b94fe346fdb8df5e83",
+      "bytes": 76127,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "bind-baseline",
+      "revision": "cf4296ba-fc4f-477b-be68-5c5895a6d7ca",
+      "originalPath": "v2/evidence/baseline/observations.json",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/bind-baseline/v2/evidence/baseline/observations.json",
+      "sourceSha256": "1d332bbad131e3b9b7f8f3726e5652644980064d96882d8599c7f16086474665",
+      "originalBytes": 46753,
+      "sha256": "edc1e3b1971be84cd448e6267fc222b9f89df96ffeb6e29bc3896280dff948cd",
+      "bytes": 46706,
+      "publicRedacted": true
+    }
+  ]
+}

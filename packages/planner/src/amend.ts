@@ -346,18 +346,19 @@ export async function amendDag(
 
   // 同 generateDag：改图也用一次性目录。固定目录会让上一轮写下的交付文件
   // 在本轮 Agent 没写文件时被读回来，把上一次的图当成这一次的结果。
-  const workspaceRunId = `amend-${Date.now().toString(36)}-${Math.random()
+  const workspaceRunId = options.continuation ? 'native-amend' : `amend-${Date.now().toString(36)}-${Math.random()
     .toString(36)
     .slice(2, 8)}`;
   const cwd = await preparePlannerWorkspace('amend', execution, options, workspaceRunId);
-  let limit = maxAttempts;
-  let extendedForSession = false;
-  let lastSessionId: string | undefined;
+  const limit = maxAttempts;
+  let lastSessionId = options.continuation?.id;
 
   try {
     for (let attempt = 1; attempt <= limit; attempt += 1) {
+      if (options.continuation && (attempt > 1 || options.continuation.required || lastSessionId) && (!lastSessionId || !agent.capabilities.resume))
+        throw new DagGenerationError('未能确认原改图 CLI 会话，未新建会话。',attempt-1,issues);
       const resumeSessionId = agent.capabilities.resume && lastSessionId ? lastSessionId : undefined;
-      const prompt = (resumeSessionId
+      const prompt = (resumeSessionId && attempt > 1
         ? buildAmendmentRetryPrompt(feedback.current, {
             lockedNodeIds: options.lockedNodeIds,
             textOnly,
@@ -378,23 +379,6 @@ export async function amendDag(
         throw new DagGenerationError('规划执行已取消', attempt, issues);
       }
 
-      if (resumeSessionId && sessionId && sessionId !== resumeSessionId) {
-        const mismatch = `续跑未回到原会话（期望 ${resumeSessionId}，实际 ${sessionId}）`;
-        lastSessionId = undefined;
-        feedback.reject([{
-          kind: 'session-mismatch',
-          nodeIds: [],
-          message: mismatch + '；本轮结果作废，改用完整提示词重新改图。',
-        }]);
-        if (attempt >= limit) {
-          if (extendedForSession) {
-            throw new DagGenerationError(mismatch + '，且没有剩余重试次数。', attempt, issues);
-          }
-          limit += 1;
-          extendedForSession = true;
-        }
-        continue;
-      }
       if (sessionId) {
         lastSessionId = sessionId;
       }

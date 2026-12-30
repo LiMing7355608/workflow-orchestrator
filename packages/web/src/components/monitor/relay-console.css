@@ -1,0 +1,201 @@
+/* The three columns are instruments, not three enclosing panels. Only the
+   orchestrator and the individual contact cards carry a surface. */
+.run-monitor:has(.relay-board) { --relay-ink:#223149;--relay-sub:#52637b;--relay-line:#d5dfec; }
+.run-monitor:has(.relay-board).monitor-atlas,.run-monitor.meeting-monitor:has(.relay-board) {
+  border:0;box-shadow:none;padding:0;background:transparent;overflow:visible;
+}
+.run-monitor .relay-board { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.44fr) minmax(0,1.03fr);
+  gap:clamp(20px,3.3cqw,62px); position:relative; isolation:isolate; padding:clamp(12px,1.7cqw,28px);
+  background:radial-gradient(ellipse at 53% 43%,#e5eafb90,transparent 58%),radial-gradient(ellipse at 90% 85%,#dbefe959,transparent 35%),#f7f9fc;
+  color:var(--relay-ink); border-radius:14px; align-items:start; }
+.relay-board section {position:relative;min-width:0;}
+.relay-heading,.relay-heading>span:first-child { display:flex; align-items:center; }
+.relay-heading { justify-content:space-between;gap:6px; margin:0 3px 12px; min-height:23px; color:#3b4d65; }
+.relay-heading>span:first-child { gap:7px; font-weight:650; font-size:13px; }
+.relay-heading>span:first-child svg {width:16px;height:16px;color:#677b98;}
+.relay-heading small,.relay-wheel-nav span,.relay-contact-controls>span {font-size:11px; color:var(--relay-sub);font-variant-numeric:tabular-nums;}
+.relay-wheel-wrap { position:relative; }
+.relay-wheel-wrap::before,.relay-wheel-wrap::after { content:'';position:absolute;z-index:1;pointer-events:none;inset-inline:0;height:28px; }
+.relay-wheel-wrap::before {top:0;background:linear-gradient(#f7f9fc,transparent);}
+.relay-wheel-wrap::after {bottom:0;background:linear-gradient(transparent,#f7f9fc);}
+.relay-wheel.route-wheel {height:clamp(275px,36dvh,400px); width:100%;overflow:auto; scrollbar-width:none;
+  position:relative;scroll-snap-type:y mandatory;overscroll-behavior:contain; margin:0;padding:0 6px; }
+.relay-wheel::-webkit-scrollbar { display:none; }
+.relay-pad {position:relative;overflow:hidden;pointer-events:none;}
+.relay-wheel-rim {position:absolute;inset-inline:0;display:grid;}
+.relay-wheel-rim.first {bottom:0;}.relay-wheel-rim.last {top:0;}
+.relay-rim-person {display:block;padding:5px 0;--depth:.7;--tilt:.6;opacity:.72;pointer-events:auto;cursor:pointer;}
+.relay-wheel-rim.last .relay-rim-person {--tilt:-.6;}
+.relay-pad.first {height:var(--lead-space,80px);}
+.relay-pad.last {height:var(--tail-space,80px);}
+.relay-board .relay-worker {display:block;position:relative;width:100%;padding:5px 0;border:0;scroll-snap-align:center;text-align:start;background:none;}
+.relay-worker-face {display:grid;grid-template-columns:auto 28px minmax(0,1fr);align-items:center;gap:8px;padding:10px 9px;
+  min-height:67px; border:1px solid transparent; border-radius:13px; background:transparent!important;
+  transform:perspective(480px) rotateX(calc(var(--tilt,0) * 20deg)) scale(calc(1 - var(--depth,0) * .095));opacity:calc(1 - var(--depth,0)*.28);
+  transform-origin:center center; }
+.relay-worker[data-centered=true] .relay-worker-face {background:linear-gradient(108deg,#fff,hsl(var(--agent-h) var(--agent-s) 97%))!important;
+  border-color:hsl(var(--agent-h) var(--agent-s) 85%);box-shadow:0 4px 12px #42587a12,0 1px 2px #4355720c;}
+.relay-worker:hover .relay-worker-face {background:#ffffffa8!important;}
+.relay-worker .agent-brand-avatar {--agent-emblem-size:27px;}
+.relay-rank {font:10px/1.2 ui-monospace,Consolas,monospace;color:#697e96;}
+.relay-person {display:grid;min-width:0;gap:1px;}
+.relay-person strong,.relay-contact-open strong {overflow-wrap:anywhere;color:var(--relay-ink);font-size:13px;line-height:1.35;font-weight:660;}
+.relay-person small,.relay-person .route-model {color:#54657e;line-height:1.38;overflow-wrap:anywhere;min-width:0;}
+.relay-person small {font-size:11px;}
+.relay-person .route-model {display:block;font:11px/1.4 ui-monospace,Consolas,monospace;}
+.relay-wheel-nav,.relay-contact-controls {display:flex;align-items:center;gap:9px;margin-top:10px;}
+.relay-wheel-nav {justify-content:center;}
+.relay-wheel-nav button,.relay-open,.relay-contact-controls button {display:inline-flex;align-items:center;justify-content:center;min-width:29px;
+  min-height:28px;border:1px solid var(--relay-line);border-radius:8px;background:#fff;color:#466084;}
+.relay-wheel-nav button:disabled {opacity:.4;}
+.relay-wheel-nav svg,.relay-open svg,.relay-contact-controls svg {width:14px;height:14px;}
+.relay-hub {position:relative;border:1px solid #c4cfe7;border-radius:19px;overflow:visible;
+  background:radial-gradient(ellipse at 105% -8%,#d9d9fa 0%,transparent 52%),linear-gradient(147deg,#e4ecff 0%,#f3f6ff 46%,#fcfcff 85%);
+  box-shadow:0 12px 30px -13px #526b9f50,inset 0 1px #fff; padding:clamp(13px,1.65cqw,26px); }
+.relay-hub-top {display:flex;align-items:center;gap:10px;}
+.relay-hub-sigil {width:43px;height:43px;display:grid;place-items:center;border-radius:13px;
+  background:linear-gradient(145deg,#677dba,#455786);box-shadow:0 3px 7px #3954872b;color:white;flex-shrink:0;}
+.relay-hub-sigil svg {width:24px;height:24px;}
+.relay-hub-top .route-coordinator-caption {display:grid;gap:1px;min-width:0;flex:1;}
+.relay-kicker,.relay-objective>small,.relay-focus>span {font-size:11px;line-height:1.5;color:#546889;}
+.relay-hub-top .route-coordinator-caption strong {font-size:clamp(16px,1.35cqw,22px);line-height:1.2;overflow-wrap:anywhere;letter-spacing:-.02em;font-weight:700;}
+.relay-hub-top .route-coordinator-caption small {font:11.5px/1.4 ui-monospace,Consolas,monospace;color:#536487;overflow-wrap:anywhere;}
+.relay-hub-top>.agent-brand-avatar {--agent-emblem-size:28px;}
+.relay-objective {margin:20px 0 11px;}
+.relay-objective h3 {font-size:clamp(16px,1.45cqw,23px);font-weight:665;letter-spacing:-.015em;line-height:1.4;
+  overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;}
+.relay-counts {display:flex;align-items:baseline;gap:clamp(8px,1.5cqw,23px);padding-top:3px;}
+.relay-counts>span {display:inline-flex;align-items:baseline;gap:4px;color:#536782;font-size:11px;}
+.relay-counts strong {font-size:clamp(17px,1.55cqw,24px);font-weight:630;color:#354b72;font-variant-numeric:tabular-nums;}
+.relay-progress {height:5px;margin:8px 0 14px;background:#dbe3f1;border-radius:20px;overflow:hidden;}
+.relay-progress i {display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#677eb2,#75aaac);transition:width 240ms ease-out;}
+.relay-focus {display:grid;width:100%;text-align:start;gap:4px;padding:10px 12px;border-radius:11px;
+  border:1px solid #cfdaec;background:#ffffffcf;box-shadow:inset 3px 0 #819bc8;}
+.relay-focus>span {display:flex;gap:4px;align-items:center;font-weight:620;color:#4a6290;}
+.relay-focus>span svg {width:13px;height:13px;}
+.relay-focus>span svg:last-child {margin-left:auto;}
+.relay-focus strong {font-size:14px;line-height:1.4;font-weight:640;overflow-wrap:anywhere;}
+.relay-focus small {font-size:11px;color:var(--relay-sub);overflow-wrap:anywhere;}
+.relay-live,.relay-flow-key,.relay-flow-key>span,.relay-receipts,.relay-receipts span {display:inline-flex;align-items:center;gap:4px;}
+.relay-live,.relay-flow-key {font-size:11px;line-height:1.5;}
+.relay-live i {display:block;width:6px;height:6px;background:#8496a8;border-radius:50%;}
+.relay-live[data-live=true] i {background:#4d9786;}
+.relay-flow-key {display:flex;justify-content:center;gap:13px;margin-top:11px;color:#4e688e;}
+.relay-flow-key svg,.relay-receipts svg {width:13px;height:13px;}
+.relay-flow-key>span:last-child {color:#397c70;}
+.relay-context {display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;color:#596a80;font-size:11px;margin-top:10px;}
+.relay-context:empty {display:none;}
+.relay-footer {margin-top:11px;padding-top:8px;border-top:1px solid #d8e0ed;}
+.relay-footer .monitor-outlets {position:static;display:flex;gap:8px;border:0;background:none;padding:0;min-height:0;}
+.relay-footer .monitor-outlets button {position:relative;display:inline-flex;align-items:center;justify-content:flex-start;width:auto;min-height:28px;
+  padding:3px 7px;border:1px solid #d5deec;border-radius:7px;background:#fff;color:#496188;gap:4px;font-size:11px;}
+.relay-footer .monitor-outlet-port {display:none;}
+.relay-footer svg {width:13px;height:13px;}
+.relay-hub .monitor-phase-gate {margin:8px 0 0;padding:.35rem .5rem;font-size:11px;max-width:100%;border-radius:7px;background:#fff9eb;}
+.relay-contacts {min-width:0;}
+.relay-seats {display:grid;gap:8px;}
+.relay-contact {min-width:0;position:relative;padding:9px 11px;display:grid;gap:5px;border:1px solid #d9e2ed;border-radius:12px;
+  background:#ffffffed;box-shadow:0 2px 5px #2e45630b;animation:relay-arrive 190ms ease-out;}
+.relay-contact[data-active=true] {border-color:#a6bbd8;box-shadow:0 3px 11px #49638819;}
+.relay-contact-open {display:flex;align-items:center;gap:7px;text-align:start;min-width:0;}
+.relay-contact-open>.agent-brand-avatar {--agent-emblem-size:23px;}
+.relay-contact-open>svg {width:12px;height:12px;flex:none;margin-inline-start:auto;color:#798aa0;}
+.relay-contact-job {display:flex;align-items:baseline;justify-content:space-between;gap:4px;color:#4c5f78;text-align:start;font-size:12px;line-height:1.4;}
+.relay-contact-job>span:first-child {min-width:0;overflow-wrap:anywhere;}
+.relay-contact-job .monitor-status {flex:none;font-size:10.5px;padding:0;border:0;background:none;}
+.relay-receipts {flex-wrap:wrap;gap:4px 7px;font-size:10.5px;}
+.relay-receipts .relay-issued {color:#466da1;}
+.relay-receipts .relay-return {color:#347465;}
+.relay-receipts .relay-neutral {color:#6b788a;}
+.relay-contact-controls {justify-content:space-between;}
+.relay-contact-controls button {gap:4px;font-size:11px;padding:3px 7px;}
+.relay-contact-controls button[aria-pressed=false] {color:#255289;background:#eaf1fb;}
+.relay-board .relay-links {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible;}
+.relay-links g {color:#5478b6;}
+.relay-links g:not([data-relay-wire=dispatch]) {color:#338273;}
+.relay-wire,.relay-trace {fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;}
+.relay-links [data-relay-wire=return] .relay-wire,.relay-links [data-relay-wire=receipt] .relay-wire {stroke-dasharray:3 3;}
+.relay-trace {stroke-dasharray:4 96;stroke-width:2.3;animation:relay-signal 2.8s linear infinite;}
+.relay-port {position:absolute;display:block;width:6px;height:6px;top:50%;transform:translateY(-50%);
+  border:1.3px solid #728ab0;background:white;border-radius:50%;pointer-events:none;}
+.relay-port:not([data-relay-chan=dispatch]) {border-color:#5b978a;}
+.relay-hub .relay-port,.relay-worker .relay-port {right:-3px;}
+.relay-hub .relay-port[data-relay-chan=receipt],.relay-contact .relay-port {right:auto;left:-3px;}
+.relay-worker .relay-port {right:1px;}
+.relay-queue {margin:7px 0 0;border:1px solid #dae2ed;background:#fff;border-radius:9px;color:var(--relay-ink);}
+.relay-queue summary {cursor:pointer;display:flex;align-items:center;gap:7px;padding:9px 12px;font-size:12px;font-weight:610;list-style:none;}
+.relay-queue summary>svg {width:15px;height:15px;color:#647a97;}
+.relay-queue summary small {font-size:11px;color:var(--relay-sub);font-weight:500;}
+.relay-queue summary svg:last-child {margin-inline-start:auto;}
+.relay-queue[open] summary svg:last-child {transform:rotate(180deg);}
+.relay-queue>div {max-height:340px;overflow:auto;}
+.relay-queue .route-step {display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;text-align:start;gap:7px;
+ width:100%;padding:8px 12px;border-top:1px solid #e8edf4;font-size:12px;line-height:1.4;}
+.relay-queue .route-step small {color:#69809e;font:11px ui-monospace,Consolas,monospace;}
+.relay-queue .route-step strong {font-weight:560;color:var(--relay-ink);overflow-wrap:anywhere;}
+.relay-board[data-density=compact] :is(.relay-hub,.relay-contact) {padding:9px 11px;}
+.relay-board[data-density=compact] .relay-objective {margin-block:8px;}
+.relay-board[data-density=compact] .relay-worker-face {padding-block:5px;}
+.relay-board[data-density=compact] .relay-wheel {height:238px;}
+.run-monitor .relay-toolbar {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 9px;margin-bottom:7px;}
+.relay-toolbar-start,.relay-toolbar-end {display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;}
+.relay-toolbar small {color:#596a80;font-size:11px;}
+.relay-stage-wrap {display:block!important;background:transparent!important;padding:0!important;border:0!important;}
+.relay-stage-wrap>.monitor-glass-delivery,.meeting-monitor .relay-docs {margin-top:8px;}
+.run-monitor .relay-stage-wrap>.monitor-glass-delivery {padding:9px 12px;border-radius:10px;background:white;}
+.relay-stage-wrap .monitor-glass-delivery:before {content:none;}
+.relay-stage-wrap .monitor-glass-delivery>.monitor-section-heading {margin:0 0 5px;}
+.relay-stage-wrap .monitor-glass-delivery>.monitor-section-heading h3 {font-size:12px;}
+.relay-stage-wrap .monitor-glass-delivery .monitor-delivery-grid,.meeting-monitor .relay-docs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+.relay-stage-wrap .monitor-glass-delivery .monitor-delivery-summary {min-height:32px;}
+.relay-stage-wrap .monitor-glass-delivery .monitor-port,.relay-docs .monitor-port {display:none;}
+.meeting-monitor .relay-docs>.monitor-section-heading {grid-column:1/-1;margin:0;}
+.meeting-monitor .relay-docs>.monitor-delivery-grid {grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));}
+.meeting-monitor .relay-docs+.monitor-timeline {margin-top:8px;}
+.run-monitor .relay-empty {font-size:12px;color:#536680;padding:11px;}
+@keyframes relay-arrive { from {opacity:.5;transform:translateY(5px);}to{opacity:1;transform:none;} }
+@keyframes relay-signal {to {stroke-dashoffset:-100;}}
+@container (min-width:710px) and (max-width:920px) {
+  .run-monitor .relay-board {grid-template-columns:minmax(0,.88fr) minmax(0,1.22fr) minmax(0,.95fr);gap:16px;padding:12px 8px;}
+  .relay-worker-face {grid-template-columns:22px minmax(0,1fr);gap:5px;padding:7px 4px;}
+  .relay-rank {display:none;}
+  .relay-worker .agent-brand-avatar {--agent-emblem-size:21px;}
+  .relay-hub{padding:11px;}.relay-hub-sigil{width:34px;height:34px;}
+  .relay-contact-job {display:grid;justify-content:start;}
+  .relay-counts {gap:7px;flex-wrap:wrap;}
+}
+@container (max-width:709px) {
+  .run-monitor .relay-board {grid-template-columns:minmax(0,1fr);gap:14px;padding:10px;}
+  .relay-core {grid-row:1;}.relay-roster {grid-row:2;}.relay-contacts {grid-row:3;}
+  .relay-board :is(.relay-links,.relay-port) {display:none;}
+  .relay-heading {margin-bottom:6px;}
+  .relay-wheel.route-wheel {height:208px;}
+  .relay-hub {padding:13px;}
+  .relay-objective {margin:10px 0 5px;}.relay-progress {margin:5px 0 8px;}
+  .relay-seats {gap:6px;}
+}
+@media (prefers-reduced-motion:reduce) {
+  .relay-board *, .relay-board *::before,.relay-board *::after {animation:none!important;transition:none!important;}
+  .relay-worker-face {transform:none;}
+  .relay-trace {display:none;}
+}
+@media(pointer:coarse){.relay-wheel-nav button,.relay-contact-controls button{min-height:40px;min-width:40px;}}
+@media (forced-colors:active) {
+  .relay-board .relay-hub,.relay-board .relay-contact,.relay-worker[data-centered=true] .relay-worker-face {background:Canvas!important;border:1px solid CanvasText;}
+  .relay-wire {stroke:CanvasText;}.relay-trace {display:none;}.relay-port {border-color:CanvasText;}
+}
+
+/* Identical hierarchy in the meeting relay: the route never competes with
+   the active job or model-family identifier. */
+.relay-worker[data-centered=true] .relay-worker-face {background:#fff!important;border-color:#d3ddea;box-shadow:0 2px 7px #324b7112;}
+.relay-worker-face .relay-person strong {font-size:12.5px;line-height:1.3;color:#34485f;}
+.relay-worker-face .relay-person .route-model.model-name-label {font-size:13px;color:#172b43;font-weight:700;}
+.relay-person .relay-model-source,.relay-contact-source {
+  font:500 10.5px/1.35 system-ui,sans-serif;color:#5b6e85;white-space:normal;overflow-wrap:anywhere;
+}
+.relay-contact-source {border-top:1px solid #edf1f6;padding-top:4px;margin-top:1px;}
+.relay-contact .relay-contact-job {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:7px;font-size:12px;}
+.relay-contact-job>span:first-child {font-weight:600;color:#2d425d;white-space:normal;overflow-wrap:anywhere;}
+.relay-contact-open .relay-contact-identity .model-display {font-size:12px;font-weight:700;color:#172b43;}
+.relay-contact {background:#fff;border-color:#d9e1eb;box-shadow:0 1px 4px #24374c0e;}
+.relay-contact[data-active=true] {border-color:#9ab3d6;box-shadow:0 3px 8px #294b7915;}

@@ -1,0 +1,864 @@
+{
+  "schema": "smart-library-os-v2/baseline-observations/v1",
+  "generatedAt": "2026-12-29T17:49:22+00:00",
+  "generatedByNode": "bind-baseline",
+  "iterationRunId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+  "boundCommit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+  "boundDelivery": "d830be47-71d5-4745-a61a-5ee64ce9dab6",
+  "boundRun": "run-my70krft-bf30d492",
+  "capturedAt": "2026-12-29T17:31:39.014Z",
+  "evidenceBoundary": "本文件只记录本节点在开发机对签收提交源码的真实模式构建、启动、六页抽查与两张实机截图；不是干净机验收、不是正式性能/视觉结论、不替代审批。历史 reports/trial/* 仅作历史开发机记录并列明差异。",
+  "executionEnvironment": {
+    "os": "Windows 11 家庭版中文版 10.0.26300 x64（开发机，非参考机）",
+    "cpu": "AMD Ryzen 7 8845H w/ Radeon 780M Graphics（8 核 / 16 逻辑处理器）",
+    "memory": "23.26 GB",
+    "python": "CPython 3.13.9（python）；已装 fastapi 0.166.0、uvicorn 0.56.0、pydantic 2.12.4、PyYAML 6.0.3、httpx 0.28.1、pytest 8.4.2",
+    "sqlite": "3.51.0",
+    "node": "v24.18.0",
+    "npm": "11.16.0",
+    "playwrightCore": "1.49.1（仓库外临时副本 frontend/node_modules）",
+    "browserUsed": {
+      "name": "Microsoft Edge (Chromium)",
+      "executablePath": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+      "version": "159.0.4402.78",
+      "playwrightVersion": "Microsoft Edge 159.0.4402.78（Playwright browser.version() 同值）",
+      "headless": true,
+      "launchArgs": [
+        "--force-device-scale-factor=1",
+        "--high-dpi-support=1",
+        "--start-maximized",
+        "--disable-background-timer-throttling",
+        "--disable-renderer-backgrounding"
+      ],
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0"
+    },
+    "chrome": {
+      "installed": false,
+      "searchedPaths": [
+        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+        "@home\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe"
+      ],
+      "pathLookup": "PATH 中无 chrome/google-chrome/chromium 可执行文件",
+      "note": "本机仅 Edge 159.0.4402.78 可用；不使用 Chromium 内核 Edge 冒充 Chrome。Chrome 1920×1080 证据列为缺项。"
+    },
+    "serverBinding": "uvicorn 绑定 127.0.0.1:18900（仅回环）；未对外监听",
+    "referenceMachineConfirmed": false
+  },
+  "dataVersion": {
+    "datasetId": "trial-formal-20261228",
+    "dataLabel": "模拟数据",
+    "seed": 20261228,
+    "asOf": "2026-11-30T23:59:59+08:00",
+    "cutoffAt": "2026-11-30T23:59:59+08:00",
+    "snapshotDate": "2026-11-30",
+    "timezone": "Asia/Shanghai",
+    "window": [
+      "2023-12-01T00:00:00+08:00",
+      "2026-12-01T00:00:00+08:00"
+    ],
+    "windowMonths": 36,
+    "scale": {
+      "book": 10000,
+      "copy": 50000,
+      "reader": 20000,
+      "loan": 300000
+    },
+    "coreCounts": {
+      "book": 10000,
+      "copy": 50000,
+      "reader": 20000,
+      "loan": 300000,
+      "copy_status_history": 599844
+    },
+    "derivedCounts": {
+      "daily_loan_agg": 35614,
+      "reader_loan_span": 18880
+    },
+    "generatorVersion": "1.1.0-trial-data-exp",
+    "contentHash": "125105c56d8585d16d518c5f8275e89c1eca594417082db824d7ddff4a9cb604",
+    "contentHashMatchesSignedReport": "reports/trial/data-experiments.json summary.seedRunA/B.contentHash 同值",
+    "seedDbFile": {
+      "bytes": 338841600,
+      "sha256": "2ee14683cb993d14278beef0ff2f08196e392bba4dd80e5ff0ffcb4bd2fc3141ab",
+      "journalMode": "delete"
+    },
+    "runtimeCopy": "@home\\AppData\\Local\\Temp\\opencode\\v2-bind-baseline\\runtime-formal.db（种子库的独立副本，app.main 启动后切 WAL；六页抽查与两张截图使用同一运行实例/数据版本）",
+    "mutationDuringCapture": "驾驶舱截图先于借出采集（当时未结借阅 3726、在借册 3726、借出册次 10038）；随后在借还工作台执行馆员任务 R00001/K000001 借出（HTTP 201 L300001）使未结借阅/在借册变为 3727、借出册次/热力合计变为 10039。其余四页抽查在借出之后同一库上进行。",
+    "copySeedCommand": "Copy-Item formal-seed-20261228.db runtime-formal.db（seed journal_mode=delete，无 -wal/-shm）"
+  },
+  "reproduciblePath": {
+    "steps": [
+      {
+        "order": 1,
+        "name": "确认基线提交",
+        "command": "git rev-parse HEAD → 9e4436c7449a070970e912cc75a1566fa5f29751（git status 初始干净）",
+        "result": "verified"
+      },
+      {
+        "order": 2,
+        "name": "隔离构建副本",
+        "command": "将签收工作树 frontend/ 复制到仓库外临时目录 <TEMP>/opencode/v2-bind-baseline/frontend（保持工作树只含允许交付路径）",
+        "result": "ok"
+      },
+      {
+        "order": 3,
+        "name": "离线安装前端依赖",
+        "command": "cd <TEMP>/.../frontend; npm ci --offline --no-audit --no-fund",
+        "result": "exit 0; added 107 packages in 19s（使用本机 npm 缓存）"
+      },
+      {
+        "order": 4,
+        "name": "真实 API 模式构建",
+        "command": "$env:VITE_API_MODE='real'; $env:VITE_API_BASE='/api/v1'; npm run build",
+        "result": "exit 0; 11.12s; dist/index.html（981 B）+ index-Dd1Qiw6L.js（130032 B，含 /api/v1 与 real 标记）+ 4 个依赖 chunk"
+      },
+      {
+        "order": 5,
+        "name": "生成固定种子正式规模库",
+        "command": "python -m experiments.data.generate_trial --seed 20261228 --as-of 2026-11-30T23:59:59+08:00 --output <TEMP>/.../formal-seed-20261228.db --json-out <TEMP>/.../formal-seed-manifest.json",
+        "result": "exit 0; 69.519s; contentHash 125105c5…; counts 10000/50000/20000/300000; copy_status_history 599844; DB 338,841,600 B"
+      },
+      {
+        "order": 6,
+        "name": "复制运行库并启动同源应用（真实模式）",
+        "command": "Copy-Item formal-seed-20261228.db runtime-formal.db; $env:LIBRARY_DB_PATH='<TEMP>/.../runtime-formal.db'; $env:APP_DIST_DIR='<TEMP>/.../frontend/dist'; python -m uvicorn app.main:app --host 127.0.0.1 --port 18900",
+        "result": "健康 GET /api/v1/health → 200 {\"status\":\"ok\",\"contractVersion\":\"0.1.0-trial\"}；首页 200；仅回环"
+      },
+      {
+        "order": 7,
+        "name": "自动六页抽查与截图",
+        "command": "用 playwright-core(chromium) 连接 Edge 159.0.4402.78（headless，args 见 executionEnvironment.browserUsed），viewport/screen 1920×1080，deviceScaleFactor=1，colorScheme=light；依次 ?view=dashboard → ?view=circulation（选择 R00001/K000001，填 businessAt 与 Idempotency-Key，提交并等待提示）→ ?view=books → ?view=copies → ?view=readers → ?view=inventory；dashboard 首次加载如有错误则点击重试后采集稳态；输出 PNG 与 JSON",
+        "result": "6 页均完成；截图见 screenshotConditions；本轮辅助脚本与日志保存在仓库外临时目录 <TEMP>/opencode/v2-bind-baseline（非交付物；复演步骤与输入已内联记录，脚本未纳入仓库授权范围）"
+      },
+      {
+        "order": 8,
+        "name": "补充静态/测试核验",
+        "command": "python contracts/trial/check_contracts.py; python -m pytest tests/trial_core/test_library.py tests/trial_integration -q",
+        "result": "check_contracts exit 0（errors=[]，20 paths/19 metrics，structure 185/filterModel 73/controlQueries 29/sweep 144·1188，traceRows 70，openapiSpecValidator passed）；pytest 55 passed, 108 warnings, 8 errors（8 ERROR 均在 test_contract.py 的 mock_server fixture 启动阶段：node frontend/mock/server.mjs 导入 yaml 失败，因工作树未装 node_modules；test_library 与 test_reconciliation 通过）"
+      },
+      {
+        "order": 9,
+        "name": "结束后台进程",
+        "command": "Stop-Process 本节点启动的 uvicorn 并以 Get-Process/端口检查确认已退出",
+        "result": "已结束并核对退出；未把后台运行状态当作交付"
+      }
+    ],
+    "runtimeRequirements": "Python 3.11+（依赖 backend/requirements.txt），构建前端另需 Node ≥20.19/npm（可用 npm 缓存离线安装）；浏览器验证要求 Chrome/Edge 稳定版，本机缺 Chrome。",
+    "reproducibilityCaveat": "每次用新复制种子库（journal_mode=delete）冷启动时，前端首屏并发请求会导致多连接同时尝试切换 WAL 并出现数据库锁/超时；页面点‘重试’或第二次请求即可成功；复演时应记录初态与重试后状态，不能只报稳态。"
+  },
+  "screenshotConditions": {
+    "requiredByAcceptance": "Chrome、1920×1080、100% 缩放、最大化窗口、默认主题，真实模式，同一数据版本，采集驾驶舱与借还截图",
+    "actual": {
+      "browser": "Microsoft Edge 159.0.4402.78（Chromium 内核；Chrome 未安装，属偏离）",
+      "engineMode": "headless（非有头最大化窗口；按历史同款方法以精确视口等效）",
+      "viewport": {
+        "innerWidth": 1920,
+        "innerHeight": 1080
+      },
+      "screen": {
+        "width": 1920,
+        "height": 1080
+      },
+      "devicePixelRatio": 1,
+      "visualViewportScale": 1,
+      "cssZoom": "1",
+      "windowOuterReportedByHeadless": {
+        "outerWidth": 780,
+        "outerHeight": 580
+      },
+      "maximizeFlag": "--start-maximized（headless 下 outer 尺寸仍为默认外框值，未实测真实有头最大化窗口）",
+      "theme": "默认浅色（colorScheme=light；color-scheme: light；页面默认主题）",
+      "screenshotMode": "fullPage:false（1920×1080 视口截图）",
+      "language": "zh-CN",
+      "server": "http://127.0.0.1:18900（真实模式 真实 API · /api/v1；由签收提交 app/main.py 提供）"
+    },
+    "deviationFromAcceptance": [
+      "Chrome → Edge 159.0.4402.78（Chrome 未安装）",
+      "真实最大化窗口 → headless 精确视口 1920×1080 + --start-maximized 参数（outer 780×580）"
+    ],
+    "imageVerification": "Pillow 复核为 PNG RGB 1920×1080；文件大小 < 4 MiB；SHA-256 见 screenshots 字段；为真实浏览器页面截图，非合成图/替换图。"
+  },
+  "screenshots": {
+    "dashboard": {
+      "path": "visuals/captures/v2/baseline/dashboard.png",
+      "bytes": 176296,
+      "sha256": "33e206399ac86e768dd67e35bbde7747248747884f74a6fc7c517fbe49da7771",
+      "dimensions": "1920x1080",
+      "format": "PNG RGB",
+      "view": "dashboard",
+      "url": "http://127.0.0.1:18900/?view=dashboard",
+      "state": "稳态（重试后）：KPI 卡片与 5 个图表分区全部 ready；详见 sixPageSpotCheck.dashboard",
+      "note": "冷启动首屏首次加载曾出现 cards/trend/heatmap HTTP 500（database is locked），点击重试后全部就绪并截图；另一次冷启动曾出现 inventory REQUEST_TIMEOUT(3000ms 预算)。截图不代表首查无错误；完整状态见 sixPageSpotCheck.dashboard.coldStartEvidence。"
+    },
+    "circulation": {
+      "path": "visuals/captures/v2/baseline/circulation.png",
+      "bytes": 148789,
+      "sha256": "9e53040adbe57afcb51862cbf2b11075360e20b4c06e79dd2a9a2fa430164e20",
+      "dimensions": "1920x1080",
+      "format": "PNG RGB",
+      "view": "circulation",
+      "url": "http://127.0.0.1:18900/?view=circulation",
+      "state": "馆员任务提交成功态：成功提示含 loanId L300001、借出册件 K000001、读者 R00001 在借 0→1、businessAt 2026-11-30T23:59:59+08:00、Idempotency-Key、回执 HTTP 201；在借表首行新增 L300001；表单馆藏册自动切到下一可借 K000003",
+      "note": "截图中 Idempotency-Key 输入框已被页面成功后重置为新的随机 checkout-... 键；成功提示内保留本次使用的固定幂等键 v2-baseline-checkout-R00001-K000001-20261130T235959。"
+    }
+  },
+  "sixPageSpotCheck": {
+    "protocol": "?view=<view> 直接路由；真实 API 模式；Edge headless 1920×1080 / deviceFactor 1 / light；同一 runtime formal 库；每页记录导航高亮、模式标签、模拟标识、数据截至、加载/错误状态、行数、横向溢出与条件。",
+    "commonChecks": {
+      "apiModeTag": "真实 API · /api/v1",
+      "simulationLabel": "模拟数据",
+      "headerBadges": "模拟数据 数据截至 2026-11-30T23:59:59+08:00 契约 0.1.0-trial (DRAFT) 真实 API · /api/v1",
+      "allPagesDocumentWidthEqualsViewport": true,
+      "allPagesMaxScrollX": 0,
+      "consoleErrorsFinalRun": [
+        "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+        "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+        "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+        "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+      ],
+      "consoleErrorsExplanation": "4 条均为最终运行首次进入驾驶舱时浏览器记录的 HTTP 500 资源加载错误（cards/trend/heatmap 首查 sqlite3.OperationalError: database is locked），重试后无新增错误；其余五页无控制台错误。",
+      "failedRequestsFinalRun": [],
+      "navItemsObserved": [
+        "运营驾驶舱",
+        "借阅归还",
+        "图书书目",
+        "馆藏册",
+        "读者档案",
+        "库存分析"
+      ],
+      "excludedEntriesInNav": 0
+    },
+    "dashboard": {
+      "url": "http://127.0.0.1:18900/?view=dashboard",
+      "operation": "打开 ?view=dashboard（默认筛选 [2026-11-01, 2026-12-01) 全部维度，默认浅色主题）；等待 KPI/图表加载结束；若首查错误点击分区/卡片重试按钮一次；截图稳态",
+      "waitMsFirstSettled": 2557,
+      "retryAfterColdStart": {
+        "performed": true,
+        "waitMs": 1049
+      },
+      "initialBlocks": {
+        "inventory": "ready",
+        "trend": "error:后端 5xx 错误响应（已收到 HTTP 响应）",
+        "heatmap": "error:后端 5xx 错误响应（已收到 HTTP 响应）",
+        "ranking": "ready",
+        "health": "ready",
+        "cards": "error",
+        "detail": "closed",
+        "kpiCount": 0,
+        "loanOutKpi": "",
+        "cardsErrorText": "指标卡片加载失败（INTERNAL_ERROR） 已收到后端返回的 HTTP 500 错误响应（服务端明确报告失败，非客户端超时）：属于后端内部错误或主动注入的 5xx 故障，请凭 requestId（c8221d7ae4794587）核查服务端日志；恢复后端后点击“重试请求”即可清除本错误态。 重试",
+        "inventoryErrorText": ""
+      },
+      "finalBlocks": {
+        "inventory": "ready",
+        "trend": "ready",
+        "heatmap": "ready",
+        "ranking": "ready",
+        "health": "ready",
+        "cards": "ready",
+        "detail": "closed",
+        "kpiCount": 12,
+        "loanOutKpi": "loan_out_count 借出册次 10038 册次 窗口口径 · [2026-11-01, 2026-12-01) · 下钻 →",
+        "cardsErrorText": "",
+        "inventoryErrorText": ""
+      },
+      "observedState": "final：inventory/trend/heatmap/ranking/health 五分区 ready + cards ready；KPI 可见卡片 12 张；默认筛选 loan_out_count=10038 册次；页面标题区含“模拟数据”“数据截至 2026-11-30T23:59:59+08:00”“真实 API · /api/v1”",
+      "kpiKindsVisible": "DOM 中 kpi-grid 内 [data-testid^=kpi-] 数值卡实测 12 张（脚本 kpiCount=12）：copy_total/on_loan_copy_count/open_loan_count/overdue_open_loan_count/overdue_open_reader_count/loan_out_count/return_count/overdue_returned_count/returned_on_time_count/active_reader_count/loans_per_active_reader/reader_type_count；另服务端无筛选 /analytics/cards 返回 itemsCount=14（额外含 damaged_event_count、lost_event_count），默认筛选请求的完整条目未逐项保存，V2 需复核卡片集差异。",
+      "sampleObservedKpisBeforeCheckout": {
+        "copy_total": "50000 册",
+        "on_loan_copy_count": "3726 册",
+        "open_loan_count": "3726 笔",
+        "overdue_open_loan_count": "809 笔",
+        "overdue_open_reader_count": "785 人",
+        "loan_out_count": "10038 册次",
+        "return_count": "9825 册次",
+        "overdue_returned_count": "1835 册次",
+        "returned_on_time_count": "7990 册次",
+        "active_reader_count": "6969 人",
+        "loans_per_active_reader": "1.4404 册次/人",
+        "reader_type_count": "20000 人"
+      },
+      "conditions": {
+        "url": "http://127.0.0.1:18900/?view=dashboard",
+        "title": "Smart Library OS · 馆员试运行工作台",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "innerWidth": 1920,
+        "innerHeight": 1080,
+        "outerWidth": 780,
+        "outerHeight": 580,
+        "screenWidth": 1920,
+        "screenHeight": 1080,
+        "devicePixelRatio": 1,
+        "visualViewportScale": 1,
+        "cssZoom": "1",
+        "colorScheme": "light",
+        "docScrollWidth": 1920,
+        "docClientWidth": 1920,
+        "maxScrollX": 0
+      },
+      "coldStartEvidence": [
+        {
+          "attempt": "A（首次全新复制库启动）",
+          "initial": "首屏所有分区 ready（未超时）",
+          "note": "脚本首跑 dashboard 约 0.5s 收敛；但脚本随后在另一选择器问题上中止，未用于最终截图"
+        },
+        {
+          "attempt": "B（第二次全新复制库启动）",
+          "initial": "inventory=error: 客户端超时超预算 REQUEST_TIMEOUT（预算 3000ms，已等待 3003ms）；cards/trend/heatmap/ranking/health=ready；failedRequests 含 GET /api/v1/inventory/summary?groupBy=none net::ERR_ABORTED",
+          "note": "同次随后访问库存页（热缓存）等待约 0.9s 后 conservation balanced=true 显示正常；直接 API 热缓存 /inventory/summary≈185ms"
+        },
+        {
+          "attempt": "C（最终截图所用启动，全新复制库）",
+          "initial": "cards=error、trend=error、heatmap=error（HTTP 500；uvicorn 日志 sqlite3.OperationalError: database is locked）；inventory/ranking/health=ready；consoleErrors 4 条 Failed to load resource: 500",
+          "note": "点击卡片/分区重试后全部 ready；截图即重试后稳态；uvicorn 日志保留在 <TEMP>/opencode/v2-bind-baseline/uvicorn-18900.err.log（非交付物）"
+        }
+      ],
+      "explanation": "种子库由生成器输出 journal_mode=delete；app 每次连接执行 WAL 切换。首次并发 6 个统计请求同时到达时存在切 WAL/建 -wal 文件争用，导致 database is locked 500 或超过客户端 3000ms 预算；重试或热缓存后正常（直接 API 热缓存 8–186ms）。这是签收版本真实基线现象，V2 可靠性任务应修复并复验。",
+      "expectedOriginalGate": "G-7 首屏数据 p95≤2s、筛选重绘 p95≤1s；三态与错误不显示旧数据。本轮只做冒烟观测，不构成正式性能判定。",
+      "evidence": [
+        "visuals/captures/v2/baseline/dashboard.png",
+        "v2/evidence/baseline/observations.json#sixPageSpotCheck.dashboard"
+      ]
+    },
+    "circulation": {
+      "url": "http://127.0.0.1:18900/?view=circulation",
+      "operation": "打开 ?view=circulation；等待在借/全部借阅表加载；选择读者 R00001、馆藏册 K000001；填业务时间 2026-11-30T23:59:59+08:00 与固定幂等键；点击“确认借出”；等待成功提示；截图",
+      "taskInput": {
+        "readerId": "R00001",
+        "copyId": "K000001",
+        "businessAt": "2026-11-30T23:59:59+08:00",
+        "idempotencyKey": "v2-baseline-checkout-R00001-K000001-20261130T235959"
+      },
+      "taskInputObservedInUi": {
+        "reader": "R00001 · 模拟读者00001（学生）",
+        "copy": "K000001 · 条码 3100000000001 · 在馆可借 · Z02",
+        "businessAt": "2026-11-30T23:59:59+08:00",
+        "idempotencyKey": "v2-baseline-checkout-R00001-K000001-20261130T235959"
+      },
+      "initialState": {
+        "navActive": "借阅归还",
+        "activeLoansRows": 200,
+        "tablesRows": 408,
+        "errors": []
+      },
+      "checkoutHttpResponse": {
+        "status": 201,
+        "body": {
+          "loanId": "L300001",
+          "readerId": "R00001",
+          "copyId": "K000001",
+          "bookId": "B000001",
+          "loanAt": "2026-11-30T23:59:59+08:00",
+          "dueDate": "2026-12-14",
+          "returnedAt": null,
+          "status": "active"
+        }
+      },
+      "successNotice": "借出成功：L300001（册件 K000001 已变为借出中） × 读者 R00001 在借数量由 0 变为 1，驾驶舱下一次查询立即包含本次变化。 Idempotency-Key: v2-baseline-checkout-R00001-K000001-20261130T235959 loanAt: 2026-11-30T23:59:59+08:00 dueDate: 2026-12-14 回执 HTTP 201",
+      "postSubmitUiState": {
+        "errors": [],
+        "activeLoansRows": 200,
+        "tablesRows": 408,
+        "note": "借出后表单“选择馆藏册”自动切到 K000003（K000001 已 on_loan）；在借表首行 L300001 R00001 K000001；页面提示“读者 R00001 在借数量由 0 变为 1”"
+      },
+      "afterSubmitApiVerification": {
+        "activeLoansR00001": {
+          "status": 200,
+          "body": {
+            "total": 1,
+            "page": 1,
+            "pageSize": 10,
+            "items": [
+              {
+                "loanId": "L300001",
+                "readerId": "R00001",
+                "copyId": "K000001",
+                "bookId": "B000001",
+                "loanAt": "2026-11-30T23:59:59+08:00",
+                "dueDate": "2026-12-14",
+                "returnedAt": null,
+                "status": "active"
+              }
+            ]
+          }
+        },
+        "copyK000001": {
+          "status": 200,
+          "body": {
+            "copyId": "K000001",
+            "bookId": "B000001",
+            "barcode": "3100000000001",
+            "zoneId": "Z02",
+            "status": "on_loan",
+            "statusUpdatedAt": "2026-11-30T23:59:59+08:00"
+          }
+        },
+        "inventorySummary": {
+          "status": 200,
+          "body": {
+            "metricVersion": "1.0.0-trial",
+            "asOf": "2026-11-30T23:59:59+08:00",
+            "filters": {
+              "startDate": null,
+              "endDate": null,
+              "zoneId": null,
+              "categoryId": null,
+              "readerType": null
+            },
+            "groupBy": "none",
+            "items": [
+              {
+                "groupKey": "all",
+                "groupLabel": "全馆",
+                "copyTotal": 50000,
+                "statusCounts": {
+                  "available": 43712,
+                  "on_loan": 3727,
+                  "lost": 528,
+                  "damaged": 433,
+                  "withdrawn": 1600
+                }
+              }
+            ],
+            "conservation": {
+              "copyTotal": 50000,
+              "sumOfStatuses": 50000,
+              "openLoanCount": 3727,
+              "onLoanCopyCount": 3727,
+              "balanced": true
+            }
+          }
+        }
+      },
+      "expected": "POST /loans 201 成功；册件 on_loan；active 借阅 1 条；下一次查询立即一致（I-R4-2/G-13）；同幂等键后续重放由契约保证。",
+      "result": "符合：POST /api/v1/loans HTTP 201，loanId=L300001，readerId=R00001，copyId=K000001，bookId=B000001，loanAt=2026-11-30T23:59:59+08:00，dueDate=2026-12-14，status=active；/loans?readerId=R00001&loanStatus=active total=1 首条 L300001；/copies/K000001 status=on_loan；/inventory/summary conservation balanced=true, copyTotal=50000, sumOfStatuses=50000, openLoanCount=3727, onLoanCopyCount=3727。",
+      "uiObservationEarlierAttempt": "同一版本前一次以 businessAt=2026-11-30T12:00:00+08:00 借出 L300001 时，成功提示显示“在借数量由 0 变为 0”（API 实际已生成 active L300001）。原因：CirculationView 仅按 pageSize=200 拉全量 loans 并在前端过滤/计数；新借阅 loanAt=12:00 排不进最新 200 条（formal 库最新 200 条 loanAt≈21:xx），所以页面在借计数未包含它；以截止时刻 23:59:59 借出时排到首行，提示正确 0→1。该项为真实模式正式库上的展示/分页口径缺陷，记录供 V2 修复，不影响 HTTP 事务结果。",
+      "conditions": {
+        "url": "http://127.0.0.1:18900/?view=circulation",
+        "title": "Smart Library OS · 馆员试运行工作台",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "innerWidth": 1920,
+        "innerHeight": 1080,
+        "outerWidth": 780,
+        "outerHeight": 580,
+        "screenWidth": 1920,
+        "screenHeight": 1080,
+        "devicePixelRatio": 1,
+        "visualViewportScale": 1,
+        "cssZoom": "1",
+        "colorScheme": "light",
+        "docScrollWidth": 1920,
+        "docClientWidth": 1920,
+        "maxScrollX": 0
+      },
+      "evidence": [
+        "visuals/captures/v2/baseline/circulation.png",
+        "v2/evidence/baseline/observations.json#sixPageSpotCheck.circulation"
+      ]
+    },
+    "books": {
+      "url": "http://127.0.0.1:18900/?view=books",
+      "operation": "打开 ?view=books；等待列表加载",
+      "observedState": {
+        "navActive": "图书书目",
+        "tableRows": 10,
+        "total": "10000（页面分页 total）",
+        "errors": [],
+        "sampleRows": "B000001..B000010（首屏10行，含 ISBN/书名/作者/分类/年份/查看馆藏册）",
+        "horizontalOverflow": false
+      },
+      "conditions": {
+        "url": "http://127.0.0.1:18900/?view=books",
+        "title": "Smart Library OS · 馆员试运行工作台",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "innerWidth": 1920,
+        "innerHeight": 1080,
+        "outerWidth": 780,
+        "outerHeight": 580,
+        "screenWidth": 1920,
+        "screenHeight": 1080,
+        "devicePixelRatio": 1,
+        "visualViewportScale": 1,
+        "cssZoom": "1",
+        "colorScheme": "light",
+        "docScrollWidth": 1920,
+        "docClientWidth": 1920,
+        "maxScrollX": 0
+      },
+      "evidence": [
+        "v2/evidence/baseline/observations.json#sixPageSpotCheck.books（本节点未要求此页 PNG）"
+      ]
+    },
+    "copies": {
+      "url": "http://127.0.0.1:18900/?view=copies",
+      "operation": "打开 ?view=copies；等待列表加载（在借出 L300001 之后同一运行库）",
+      "observedState": {
+        "navActive": "馆藏册",
+        "tableRows": 8,
+        "total": "50000",
+        "errors": [],
+        "sampleRows": "K000001..K000008；K000001 显示为借出中（状态已被本次借出更新为 on_loan）",
+        "horizontalOverflow": false
+      },
+      "conditions": {
+        "url": "http://127.0.0.1:18900/?view=copies",
+        "title": "Smart Library OS · 馆员试运行工作台",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "innerWidth": 1920,
+        "innerHeight": 1080,
+        "outerWidth": 780,
+        "outerHeight": 580,
+        "screenWidth": 1920,
+        "screenHeight": 1080,
+        "devicePixelRatio": 1,
+        "visualViewportScale": 1,
+        "cssZoom": "1",
+        "colorScheme": "light",
+        "docScrollWidth": 1920,
+        "docClientWidth": 1920,
+        "maxScrollX": 0
+      },
+      "evidence": [
+        "v2/evidence/baseline/observations.json#sixPageSpotCheck.copies（本节点未要求此页 PNG）"
+      ]
+    },
+    "readers": {
+      "url": "http://127.0.0.1:18900/?view=readers",
+      "operation": "打开 ?view=readers；等待列表加载",
+      "observedState": {
+        "navActive": "读者档案",
+        "tableRows": 8,
+        "total": "20000",
+        "errors": [],
+        "sampleRows": "R00001..R00008（模拟读者00001..；R00001 学生 上限10 正常）",
+        "horizontalOverflow": false
+      },
+      "conditions": {
+        "url": "http://127.0.0.1:18900/?view=readers",
+        "title": "Smart Library OS · 馆员试运行工作台",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "innerWidth": 1920,
+        "innerHeight": 1080,
+        "outerWidth": 780,
+        "outerHeight": 580,
+        "screenWidth": 1920,
+        "screenHeight": 1080,
+        "devicePixelRatio": 1,
+        "visualViewportScale": 1,
+        "cssZoom": "1",
+        "colorScheme": "light",
+        "docScrollWidth": 1920,
+        "docClientWidth": 1920,
+        "maxScrollX": 0
+      },
+      "evidence": [
+        "v2/evidence/baseline/observations.json#sixPageSpotCheck.readers（本节点未要求此页 PNG）"
+      ]
+    },
+    "inventory": {
+      "url": "http://127.0.0.1:18900/?view=inventory",
+      "operation": "打开 ?view=inventory（在借出 L300001 之后同一运行库）；等待加载结束",
+      "waitMs": 920,
+      "observedState": {
+        "navActive": "库存分析",
+        "conservation": "balanced = true 册件总数 50000 / 五态之和 50000 · 未结借阅 3727 / 在借册 3727",
+        "chartError": "",
+        "errors": [],
+        "tableRows": 5,
+        "groupByDefault": "按阅览区",
+        "groups": "5 个阅览区（含 Z05 零馆藏行 0/0/0/0/0/0）",
+        "horizontalOverflow": false
+      },
+      "conditions": {
+        "url": "http://127.0.0.1:18900/?view=inventory",
+        "title": "Smart Library OS · 馆员试运行工作台",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "innerWidth": 1920,
+        "innerHeight": 1080,
+        "outerWidth": 780,
+        "outerHeight": 580,
+        "screenWidth": 1920,
+        "screenHeight": 1080,
+        "devicePixelRatio": 1,
+        "visualViewportScale": 1,
+        "cssZoom": "1",
+        "colorScheme": "light",
+        "docScrollWidth": 1920,
+        "docClientWidth": 1920,
+        "maxScrollX": 0
+      },
+      "expectedOriginalGate": "G-12 库存守恒与 G-13 即时一致；trials 仅作基线观测。",
+      "evidence": [
+        "v2/evidence/baseline/observations.json#sixPageSpotCheck.inventory（本节点未要求此页 PNG）"
+      ]
+    }
+  },
+  "apiSmokeChecks": {
+    "health": {
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "contractVersion": "0.1.0-trial"
+      }
+    },
+    "datasetMeta": {
+      "datasetId": "trial-formal-20261228",
+      "dataLabel": "模拟数据",
+      "seed": 20261228,
+      "generatorVersion": "1.1.0-trial-data-exp",
+      "snapshotDate": "2026-11-30",
+      "cutoffAt": "2026-11-30T23:59:59+08:00",
+      "timezone": "Asia/Shanghai",
+      "scale": "formal",
+      "counts": {
+        "book": 10000,
+        "copy": 50000,
+        "reader": 20000,
+        "loan": 300000
+      }
+    },
+    "dimensions": {
+      "zones": 5,
+      "categories": 12,
+      "readerTypes": [
+        "student",
+        "staff",
+        "public"
+      ],
+      "copyStatuses": [
+        "available",
+        "on_loan",
+        "lost",
+        "damaged",
+        "withdrawn"
+      ],
+      "loanStatuses": [
+        "active",
+        "returned",
+        "lost"
+      ]
+    },
+    "warmEndpointTimingsMsObserved": {
+      "/api/v1/loans?readerId=R00001&loanStatus=active": 11.1,
+      "/api/v1/copies/K000001": 27.2,
+      "/api/v1/inventory/summary": 185.3,
+      "/api/v1/analytics/cards": 118.8,
+      "/api/v1/analytics/trend": 8.2,
+      "/api/v1/analytics/heatmap": 185.9,
+      "/api/v1/analytics/rankings/categories": 9.7,
+      "/api/v1/analytics/health": 8.0
+    },
+    "warmTimingsNote": "单次热缓存开发机冒烟，不是 p95 协议样本；但相较 history experience.md 记载的 10.6s conservation/4.6s cards 差异巨大，说明历史报告对应更早源码或更冷状态，不能直接当作签收提交结论。诊因包括签收树已用 daily_loan_agg 派生表与优化后的守恒校验（backend/library.py 注释与实现）。",
+    "historicalBehaviorConflictChecks": [
+      {
+        "check": "GET /analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01&zoneId=Z05",
+        "observed": "HTTP 200 total=0 items=[] filters.zoneId=Z05（尊重 zoneId）",
+        "history": "experience.md VP-04 称 heatmap 忽略 zoneId 返回 total=429（历史版本）"
+      },
+      {
+        "check": "GET /analytics/rankings/categories?startDate=2026-11-01&endDate=2026-12-01&zoneId=Z02&categoryId=C01&readerType=staff",
+        "observed": "HTTP 200 total=0 items=[] filters 回显 zoneId=Z02/categoryId=C01/readerType=staff（尊重筛选）",
+        "history": "experience.md VP-04 称 ranking 忽略 categoryId 返回 total=334（历史版本）"
+      },
+      {
+        "check": "GET /analytics/cards?startDate=2026-11-01&endDate=2026-12-01&zoneId=Z05",
+        "observed": "HTTP 200；时点/档案类卡片逐条 status=FILTER_NOT_APPLICABLE（如 copy_total notApplicableFilters=[startDate,endDate]）；不静默丢参数",
+        "history": "scope §4.5 x-filter-model 预期行为"
+      },
+      {
+        "check": "GET /analytics/details/copy_status_count?status=available&page=1&pageSize=2",
+        "observed": "HTTP 200 total=43712（借出后可用册数；与 /copies?status=available 43712 一致）filters 回显 status 不在 filters 而在 drill 字段（drill 字段存在）",
+        "history": "experience.md VP-03 称 status 未参与明细过滤 total=5（历史版本）；当前已按 status 过滤"
+      },
+      {
+        "check": "GET /analytics/details/loan_out_count?startDate=2026-11-01&endDate=2026-12-01&bucket=2026-11-03&page=1&pageSize=2",
+        "observed": "HTTP 200 total=9417（只传 bucket 未见单日收窄；契约/前端通常同时传 bucket+bucketEnd；本轮未完成该交互下钻完整性复验，列为待 V2 同包复验项）",
+        "history": "experience.md VP-03 记桶值 1 vs 明细 total 2；当前行为需按 openapi.yaml 的 drill 参数语义重新判定"
+      }
+    ],
+    "contractChecker": {
+      "exitCode": 0,
+      "errors": [],
+      "openapiPaths": 20,
+      "metrics": 19,
+      "structure": 185,
+      "filterModel": 73,
+      "controlQueries": 29,
+      "sweepCombinations": 144,
+      "sweepAssertions": 1188,
+      "traceRows": 70,
+      "openapiSpecValidator": "passed"
+    },
+    "pytest": {
+      "command": "python -m pytest tests/trial_core/test_library.py tests/trial_integration -q",
+      "exitCode": 1,
+      "result": "55 passed, 108 warnings, 8 errors in 176.98s",
+      "errorDetail": "8 ERROR 均为 tests/trial_integration/test_contract.py 的 mock_server fixture 启动失败：node frontend/mock/server.mjs 导入 'yaml' 报 ERR_MODULE_NOT_FOUND（签收工作树未装 gitignored 的 frontend/node_modules；本轮在仓库外临时副本安装）。非断言失败；安装前端依赖后可重跑。"
+    }
+  },
+  "historicalEvidenceBoundary": {
+    "signedReportsInCommit": [
+      "reports/trial/offline.md",
+      "reports/trial/experience.md",
+      "reports/trial/integration.json",
+      "reports/trial/backend.json",
+      "reports/trial/data-experiments.json"
+    ],
+    "historicalDefectsRegisteredInExperienceReport": [
+      {
+        "id": "VP-01",
+        "severity": "严重",
+        "summary": "库存守恒台账回放约 10.6–11s；默认首屏与筛选馆藏总览 8s 超时；KPI 并发超时",
+        "disputeRefs": "I-R2-3/I-R5-5/I-R4-2",
+        "currentBaselineNote": "历史报告（dev 机）记录；本轮签收树热缓存 inventory 185ms，冷启动出现短暂 500/超时，版本/缓存条件不同，不能直接等同"
+      },
+      {
+        "id": "VP-02",
+        "severity": "严重",
+        "summary": "明细分页 p95=488.08ms>300；冷首屏 8295.60ms>2s；可交互 8387.50ms>3s；筛选重绘 8100.80ms>1s；浏览器正式样本每轮 5 次未达协议",
+        "disputeRefs": "I-R2-3/G-7/A-16",
+        "currentBaselineNote": "历史开发机数据，非参考机；本轮未复测性能协议"
+      },
+      {
+        "id": "VP-03",
+        "severity": "严重",
+        "summary": "下钻扩展参数 bucket/bucketEnd/weekday/status 未支持，明细 total 与图表不一致；服务端筛选回显混入本地 state",
+        "disputeRefs": "I-R2-5/G-10/I-R5-5/I-R2-4",
+        "currentBaselineNote": "本轮直接 API 部分行为已变化（weekday/status 参与过滤、drill 回显存在），存在版本差异，需同版本复测全部下钻数值"
+      },
+      {
+        "id": "VP-04",
+        "severity": "严重",
+        "summary": "同一全局筛选在卡片/趋势/明细与排行/热力图口径不一致（ranking 忽略 categoryId，heatmap 忽略 zoneId）",
+        "disputeRefs": "I-R5-5/I-R2-5/I-R2-4",
+        "currentBaselineNote": "本轮实测 heatmap 尊重 zoneId、rankings 尊重 categoryId/readerType 且回显 filters；历史结论不适用于签收提交现状，需重测"
+      },
+      {
+        "id": "VP-05",
+        "severity": "严重",
+        "summary": "清单 EF-01 原样 36 个月窗口在正式库 UI 全超时，空态未触发",
+        "disputeRefs": "I-R2-6/I-R5-5/I-R2-3",
+        "currentBaselineNote": "历史记录；本轮未执行空态"
+      },
+      {
+        "id": "VP-06",
+        "severity": "一般",
+        "summary": "“零分母阅览区（Z03 无馆藏）”快捷按钮硬编码夹具说明，正式库 Z03 有 14774 册、Z05 为 0",
+        "disputeRefs": "I-R5-5/I-R3-4",
+        "currentBaselineNote": "本轮截图中按钮已显示“五层研讨区（待启用，无馆藏）(Z05 无馆藏)”——与历史不同，说明前端 rework 已动态读取 meta"
+      },
+      {
+        "id": "VP-07",
+        "severity": "一般",
+        "summary": "按钮 hover/激活“恢复默认”文字 4.44:1 < 4.5:1",
+        "disputeRefs": "I-R2-6/G-8",
+        "currentBaselineNote": "历史 axe-core 扫描未在本轮重跑；仍需 V2 修复并复验"
+      },
+      {
+        "id": "VP-08",
+        "severity": "轻微",
+        "summary": "KPI 卡片脚注统一显示“去重指标 · 禁止分桶求和”，把可加计数也标成去重；布局高低不齐",
+        "disputeRefs": "I-R2-5",
+        "currentBaselineNote": "历史记录；本轮 dashboard 截图可见 KPI 卡片脚注分别显示“时点口径（asOf）”“窗口口径 [..]”“分子/分母 · 比率不可直接下钻”“读者档案（asOf）”，未见历史统一“去重指标·禁止分桶求和”脚注；历史结论不直接适用于签收版本现状，V2 需核对措辞"
+      },
+      {
+        "id": "VP-09",
+        "severity": "轻微",
+        "summary": "超时文案把真实慢查询描述成“已注入超时或网络缓慢”",
+        "disputeRefs": "I-R2-6",
+        "currentBaselineNote": "本轮超时测试块文案已变为“请求超过超时预算未返回（非后端 5xx）…仅凭客户端超时无法判定后端性能问题还是挂起故障”；文案已改，历史结论保留追溯"
+      }
+    ],
+    "historicalOtherIssues": [
+      "contractFindings MO-04/MO-10/MO-11/MO-12（reports/trial/integration.json）",
+      "knownIssues KI-01..KI-03（reports/trial/integration.json）",
+      "offline.md：开发机 24/24 pass，但 I-R2-1 干净机未验，I-R6-6 正式交付清单 45 项仅 1 项试运行等价、44 项缺失",
+      "experience.md 重跑核对(2026-12-29)：当时环境缺 uvicorn/fastapi 且 Vite EPERM 未能重跑，历史 CSV/PNG 不代表当次复测；本轮在 Python 3.13.9 已有依赖环境于仓库外副本重跑成功"
+    ],
+    "warning": "同一签收提交内不同报告对同一行为的结论存在不一致（例：experience.md 的 VP-03/VP-04、VP-06/VP-09 与当前实测/代码行为；offline.md 的哈希与最终提交文件哈希；experience.md 重跑注记与历史数据）。V2 必须按 iteration-plan §2/§10 优先消除版本混用，在任何结论中使用同候选包、同数据版本、同浏览器条件的证据。"
+  },
+  "evidenceGaps": [
+    {
+      "id": "GAP-01",
+      "missing": "Chrome 1920×1080 真实模式截图（dashboard/circulation）与 Chrome 其余三视口/Edge 缺陷复测",
+      "reason": "本机未安装 Chrome（PATH 与标准路径均无），仅有 Edge 159.0.4402.78",
+      "impact": "无法满足“Chrome”要求；本次 PNG 为 Edge（Chromium）实拍并明确标注，Chrome 证据缺项待验收机补齐"
+    },
+    {
+      "id": "GAP-02",
+      "missing": "真实有头最大化窗口与系统显示缩放实测（VS headless 精确视口）",
+      "reason": "自动化使用 headless 精确视口 1920×1080，--start-maximized 下 outerWidth/outerHeight 仍为 780×580；未在有头桌面会话中验证最大化窗口",
+      "impact": "几何等效但非同一窗口条件；正式视觉走查需在有头/干净机复验"
+    },
+    {
+      "id": "GAP-03",
+      "missing": "四核/8GB/SSD 参考机上的正式性能样本（含每轮100次、冷热缓存）、首屏/可交互/筛选重绘全协议与服务端 SQL 追踪",
+      "reason": "参考机提供方/硬件/验收人未确认（P-01/P-02/P-10）；本机为开发机 8核/16线程 23.26GB",
+      "impact": "PERF-01..04 不能标通过；仅记录历史开发机与本次冒烟"
+    },
+    {
+      "id": "GAP-04",
+      "missing": "断网干净 Windows 10/11 x64 机器上的离线包解压启动、断网加载、回退演练（同候选包）",
+      "reason": "参考机未提供；本轮仅在开发机用仓库外构建副本 + Python 环境运行真实模式",
+      "impact": "I-R2-1、I-R6-6、OFF-01..04、06 未解除；历史 offline.md 不替代"
+    },
+    {
+      "id": "GAP-05",
+      "missing": "Chrome/Edge 全视觉矩阵、三态逐屏截图、对比度全量复扫（含 VP-07 复验）、有头最大化与默认主题正式定案",
+      "reason": "本轮只采集 dashboard/circulation 两图（Edge headless）；未重跑 axe 扫描/三态/其余三视口",
+      "impact": "I-R2-6/R6-1 未解除；正式视觉完成度不得标通过"
+    },
+    {
+      "id": "GAP-06",
+      "missing": "六页之外的完整馆员任务复演与异常用例（同册并发、同键同请求/异请求、重复归还、受限/超限、事务失败回滚、重启后重试、完整下钻 I-1..I-7、三态）在本轮未全部执行",
+      "reason": "本节点职责为绑定基线 + 六页抽查 + 两图；仅额外执行 1 次真实借出与只读冒烟",
+      "impact": "留待 lending-reliability/data-statistics/integrate-app/review-candidate 及独立验收节点复验"
+    },
+    {
+      "id": "GAP-07",
+      "missing": "计划节选哈希 c90c1df3… 与回执哈希 51cbf17e… 的原件重算",
+      "reason": "工作区未找到对应哈希的独立文件/回执；仅在运行元数据与计划头中一致声明（来源哈希 650e… 与修订1 e4afde… 已实际复算）",
+      "impact": "source-lock 中标记为 declared-only；复核时需工作流平台提供原件或导出"
+    },
+    {
+      "id": "GAP-08",
+      "missing": "本轮未复跑生成器两次完整对比与全部不变量检查（仅独立生成一次并比对历史报告哈希/行数）",
+      "reason": "时间与单节点范围；已有 reports/trial/data-experiments.json 历史双次记录 + 本次单次匹配",
+      "impact": "STAT-03/04 的正式跨机复现仍待；V2 data-statistics 节点需双次生成复验"
+    },
+    {
+      "id": "GAP-09",
+      "missing": "tests/trial_integration/test_contract.py 8 个用例本轮未形成断言结果（fixture 报错）",
+      "reason": "签收工作树无 node_modules，mock server 无法加载 yaml；本节点在仓库外临时副本做 npm ci 而未写入工作树",
+      "impact": "需安装前端依赖后重跑该测试文件；不影响本轮真实模式六页/截图结论"
+    },
+    {
+      "id": "GAP-10",
+      "missing": "候选包（V2）尚未存在；本节点无同包离线候选、无正式交付清单、无 references 于 V2 UI 的集成验证",
+      "reason": "当前处于迭代第一步 bind-baseline；后续节点待确认与构建",
+      "impact": "所有 V2 证据待后续节点生成；本节点只提供签收基线对照"
+    }
+  ],
+  "deliverableChecklist": {
+    "source-lock.json": "已写入（签收运行/提交/交付/审查/回执/计划哈希索引、入口、构建/启动命令、实测结果）",
+    "frozen-gates.json": "已写入（业务/接口/统计/性能/视觉/离线门槛、原文位置、方法、命令、基线状态）",
+    "open-issues.json": "已写入（13 个原争议 + R6-1 冲突、登记内容、解除证据、裁决人、影响页面/接口、未解除时可用范围、R6-5 裁决）",
+    "observations.json": "本文件（六页抽查、截图条件、数据/浏览器版本、操作、结果、证据缺项）",
+    "visuals/captures/v2/baseline/dashboard.png": "已落盘（Edge 159.0.4402.78 headless，1920×1080，真实模式驾驶舱稳态截图；Chrome 缺项见 GAP-01）",
+    "visuals/captures/v2/baseline/circulation.png": "已落盘（Edge 159.0.4402.78 headless，1920×1080，真实模式借还任务 R00001/K000001 借出成功截图）"
+  },
+  "cleanupAndBoundary": {
+    "repoChangesIntended": [
+      "v2/evidence/baseline/source-lock.json",
+      "v2/evidence/baseline/frozen-gates.json",
+      "v2/evidence/baseline/open-issues.json",
+      "v2/evidence/baseline/observations.json",
+      "visuals/captures/v2/baseline/dashboard.png",
+      "visuals/captures/v2/baseline/circulation.png"
+    ],
+    "tempArtifacts": "仓库外 <TEMP>/opencode/v2-bind-baseline/ 保存本次构建副本、formal 种子/运行库、uvicorn 日志、六页 JSON 结果、辅助脚本与 2 张原始截图；不属于交付路径、可能被清理。",
+    "serverProcess": "本节点启动的 uvicorn 已停止并核对退出，端口已关闭；未留下后台进程。",
+    "pythonCache": "运行生成的 __pycache__ 在结束前清理，不保留在工作树。"
+  }
+}

@@ -12,6 +12,7 @@ export function NodeDispatchCard({ node }: { node: WorkflowNode }) {
   if (node.type !== 'implement' && node.type !== 'review') return null;
   const dispatch = node.dispatch;
   const past = Boolean(node.startedAt || node.finishedAt || node.interruptedAt || node.attempts);
+  const takeover = node.externalReview;
   const verdict = node.reviewVerdict;
   const review = verdict && Object.hasOwn(reviewLabels, verdict) ? reviewLabels[verdict as keyof typeof reviewLabels] : undefined;
   return <section aria-label="分派依据" className="overflow-hidden rounded-xl border border-line bg-surface text-xs leading-5"
@@ -37,7 +38,18 @@ export function NodeDispatchCard({ node }: { node: WorkflowNode }) {
         </details>
       </> : <p className="text-muted">{past ? '没有这一次的分派记录，不能由当前配置反推当时的执行者。' :
         node.agentId ? '当前任务图绑定：' + node.agent + '。节点启动后会记录本轮调度和模型配置。' : '当前任务图未绑定执行者。'}</p>}
-      {node.type === 'review' && <p className="flex items-start gap-1.5 border-t border-line pt-1.5 text-muted">
+      {takeover && <div aria-label="外部接管回执" className="space-y-1.5 border-t border-line pt-2">
+        <p className="font-semibold text-ink">外部接管 · {takeover.verdict === 'approved' ? '复核通过' : '要求修改'}</p>
+        <p className="text-muted [overflow-wrap:anywhere]">实际复核：{takeover.executor}
+          {takeover.assignedModel && <> · 原指派模型：{modelLabel(takeover.assignedModel)}</>}</p>
+        <details><summary className="cursor-pointer font-medium text-accent">查看复核凭据</summary>
+          <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 text-muted [overflow-wrap:anywhere]">
+            <dt>回执</dt><dd>{takeover.receiptId}</dd><dt>复核版本</dt><dd>{takeover.reviewHead}</dd>
+            <dt>报告 SHA-256</dt><dd>{takeover.reportSha256}</dd><dt>登记时间</dt><dd>{formatDateTime(takeover.at)}</dd>
+          </dl>
+        </details>
+      </div>}
+      {node.type === 'review' && !takeover && <p className="flex items-start gap-1.5 border-t border-line pt-1.5 text-muted">
         <ShieldCheck aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
         <span>{review ?? '未记录可展示的审查结论'}。审查意见和独立规则检查分别记录。</span>
       </p>}

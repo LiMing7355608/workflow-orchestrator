@@ -434,7 +434,7 @@ try {
   const verifyPmEntry = async (runId) => {
     await cdp('Page.navigate',{url:base+'/runs/'+runId+'?view=monitor'});
     await evaluate('(()=>{const original=window.fetch;window.__memberHistoryWrites=0;window.fetch=async(...args)=>{if(new URL(String(args[0]),location.href).pathname.startsWith('+JSON.stringify('/api/runs/'+runId)+')&&(args[1]?.method??"GET")!=="GET")window.__memberHistoryWrites++;return original(...args);};})()');
-    const agentButton = '.route-worker, .monitor-agent-top';
+    const agentButton = '.relay-contact-open, .monitor-agent-top';
     await until(()=>has(agentButton),'Agent monitoring entry missing');
     assert(await click(agentButton));
     const channel = 'dialog[data-member-chat][open]';
@@ -861,14 +861,13 @@ try {
       };
     })()`});
     await cdp('Page.navigate', {url:base+'/runs/'+fleetRun+'?view=monitor'});
-    const spotlight = '.route-step[data-spotlight=true]';
+    const spotlight = '.monitor-task[data-flow-row="task:'+fleetFocus+'"][aria-current=step]';
     await until(()=>has(spotlight),'active task did not receive focus');
     await until(()=>evaluate(`(() => {
-      const row=document.querySelector('.route-step[data-spotlight=true]');
-      const wheel=row?.parentElement;
-      if(!wheel || wheel.scrollTop===0) return false;
-      const a=row.getBoundingClientRect(),b=wheel.getBoundingClientRect();
-      return a.top>=b.top && a.bottom<=b.bottom+1 && !!document.querySelector('.monitor-connections path');
+      const row=document.querySelector('[data-agent-fleet] [data-current-task="task:'+fleetFocus+'"]'),wheel=row?.closest('[data-agent-fleet]');
+      if(!row||!wheel)return false;
+      const a=row.getBoundingClientRect(),b=wheel.getBoundingClientRect(),board=wheel.closest('.monitor-topology');
+      return a.top>=b.top-1&&a.bottom<=b.bottom+1&&!!board.querySelector('.monitor-center')&&!!board.querySelector('.monitor-glass-delivery');
     })()`),'active task did not scroll into view');
     await sleep(500);
     if (process.argv.includes('wheel-only')) {
@@ -876,13 +875,12 @@ try {
       await sleep(700);
       await screenshot();
     }
-    await evaluate("document.querySelector('.route-schedule .route-wheel').dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:100}))");
-    await until(()=>has('.route-follow[aria-pressed=false]'),'manual scroll did not pause');
-    assert(await click('.route-follow'));
+    await evaluate("document.querySelector('[data-agent-fleet]').dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:100}))");
+    await until(()=>has('.monitor-follow-task[aria-pressed=false]'),'manual scroll did not pause');
+    assert(await click('.monitor-follow-task'));
     await until(()=>has(spotlight),'follow did not resume');
-    assert(await click('.route-modes button:nth-child(2)'));
-    await until(()=>has('[data-density=compact]'),'compact mode unavailable');
-    assert(await click('.route-modes button:last-child'));
+    assert(!await has('.route-modes'),'superseded density switch returned');
+    assert(await click('.monitor-agent-fold-all'),'detailed task disclosures still available');
     if (process.argv.includes('wheel-only')) {
       await until(()=>has('[data-agent-fleet]'),'member details unavailable');
       console.log('DESKTOP_WHEEL_OK');
@@ -1604,31 +1602,27 @@ for(const [name,path,selector] of cases) {
     if (name === 'graph-layered') {
       assert(await evaluate("(()=>{const cards=[...document.querySelectorAll('.react-flow__node')]; const get=id=>cards.find(el=>el.dataset.id===id).getBoundingClientRect(); const rects=['step5','step6','step8'].map(get).sort((a,b)=>a.left-b.left); return rects[0].top===rects[1].top && rects[1].top===rects[2].top && rects[0].right<=rects[1].left && rects[1].right<=rects[2].left;})()"),'parallel tasks are not three separate same-rank cards');
       assert(await evaluate('document.querySelector(".run-header-metadata")?.textContent.includes("需求版本 v1")'),'requirements revision is not identifiable');
-      assert(await evaluate(`(() => {
-        const pieces = suffix => [...document.querySelectorAll('.workflow-dependency[data-rail=true][data-state=failed] .workflow-rail-' + suffix)];
-        const stems = pieces('from'), arrows = pieces('to'), spines = pieces('spine');
-        if (stems.length !== 1 || arrows.length !== 3 || spines.length !== 1) return false;
-        const line = spines[0], start = line.getPointAtLength(0), end = line.getPointAtLength(line.getTotalLength());
-        const meets = p => Math.abs(p.y-start.y) < .25 && p.x >= start.x-.25 && p.x <= end.x+.25;
-        return meets(stems[0].getPointAtLength(stems[0].getTotalLength())) && arrows.every(p=>meets(p.getPointAtLength(0)));
-      })()`),'default failed fork must connect all three branches before selection');
+      const curveFork = async (focused=false) => evaluate(`(() => {
+        const q=id=>document.querySelector('.react-flow__node[data-id="'+id+'"]');
+        const anchor=(id,side)=>q(id).querySelector('.react-flow__handle-'+side).getBoundingClientRect();
+        const source=anchor('step4','bottom'), targets=['step5','step6','step8'].map(id=>anchor(id,'top')), seen=new Set();
+        for (const p of document.querySelectorAll('.workflow-dependency${focused?'[data-related=true]':''}[data-state=failed] .workflow-dependency-base')){
+          const d=p.getAttribute('d'),m=p.getScreenCTM();
+          if(!m||!p.getAttribute('marker-end')||!d || /[HVQL]/i.test(d)||!d.includes('C'))continue;
+          const a=p.getPointAtLength(0).matrixTransform(m), b=p.getPointAtLength(p.getTotalLength()).matrixTransform(m);
+          if(Math.abs(a.x-(source.left+source.right)/2)>1 || Math.abs(a.y-source.bottom)>1)continue;
+          targets.forEach((r,i)=>{if(Math.abs(b.x-(r.left+r.right)/2)<1 && Math.abs(b.y-r.top)<1)seen.add(i);});
+        }
+        return seen.size===3;
+      })()`);
+      assert(await curveFork(),'initial failed fork must reach all three distinct live ports with smooth curves');
       const step4='.react-flow__node[data-id="step4"] .workflow-step-toggle';
       assert(await click(step4),'cannot select the source of the parallel split');
-      const focusedRail='.workflow-dependency[data-related=true][data-rail=true]';
-      await until(()=>has(focusedRail+' .workflow-rail-spine'),'selected fork did not share a single outgoing route');
-      const anchors=await evaluate(`(() => {
-        const select=(suffix)=>[...document.querySelectorAll(${JSON.stringify(focusedRail)}+suffix)];
-        const ds=(suffix)=>select(suffix).map(p=>p.getAttribute('d'));
-        return {spines:ds(' .workflow-rail-spine'),starts:ds(' .workflow-rail-from'),ends:ds(' .workflow-rail-to')};
-      })()`);
-      assert.equal(anchors.spines.length,1,'focused fan-out has repeated horizontal rails');
-      assert.equal(anchors.starts.length,1,'focused fan-out has competing strokes at the source anchor');
-      assert.equal(anchors.ends.length,3,'parallel tasks must keep their own inbound arrows');
-      assert.equal(new Set(anchors.ends).size,3,'two parallel arrows use the same geometry');
+      await until(()=>curveFork(true),'selected fork changed path family or lost a receiving port');
       const selectedGraph=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
       await writeFile(join(output,'graph-selected-fork.png'),Buffer.from(selectedGraph.data,'base64'));
       if (await has('[aria-label="清除节点选择"]')) assert(await click('[aria-label="清除节点选择"]'));
-      console.log('UI_PAGE_OK canvas-selected-fork-single-departure');
+      console.log('UI_PAGE_OK canvas-selected-fork-smooth-dependencies');
       await click('[aria-label="返回流程顺序"]');
       await until(()=>has('.workflow-canvas[data-links=sequence] [data-sequence-task]'),'optional task order did not open');
       assert.equal(await evaluate('document.querySelectorAll("[data-sequence-task]").length'),15);
@@ -1651,7 +1645,7 @@ for(const [name,path,selector] of cases) {
     assert(!(await has('.workflow-rank-board')));
     if (name === 'graph-dense') {
       assert.equal(count,14);
-      assert.equal(await evaluate('document.querySelectorAll(".workflow-rail-spine").length'),2,'parallel fan-out and fan-in should each share one rail');
+      assert(await evaluate("document.querySelectorAll('.workflow-dependency-base').length===24 && [...document.querySelectorAll('.workflow-dependency-base')].every(p=>p.getAttribute('d').includes('C')&&!/[HVLQ]/i.test(p.getAttribute('d')))") ,'each fork/join dependency should own one smooth curve');
       assert(await evaluate('parseInt(document.querySelector(".workflow-scale").textContent,10)>=65'));
       await click('[aria-label="适应画布"]');
       await until(()=>evaluate('parseInt(document.querySelector(".workflow-scale").textContent,10)<55'),'full overview did not fit');
@@ -1659,6 +1653,11 @@ for(const [name,path,selector] of cases) {
       await click('[aria-label="显示全部依赖"]');
       await until(()=>evaluate('document.querySelectorAll(".react-flow__edge").length === 25'),'full mode did not show every real dependency');
       assert(await has('.workflow-dependency[data-route=bypass]'));
+      assert(await evaluate(`[...document.querySelectorAll('.workflow-dependency-base')].every(p => {
+        const shortcut=p.closest('.workflow-dependency').dataset.shortcut==='true';
+        return (getComputedStyle(p).strokeDasharray!=='none')===shortcut;
+      })`),'physical detours or running state changed the semantic line pattern');
+      assert(await evaluate("document.querySelectorAll('.workflow-dependency[data-shortcut=true]').length===1"),'the declared start→finish shortcut should remain visibly supplementary');
       assert(await evaluate('(() => { const nodes=[...document.querySelectorAll(".react-flow__node")]; const y=id=>nodes.find(el=>el.dataset.id===id).getBoundingClientRect().top; return y("start")<y("branch0") && y("branch0")===y("branch11") && y("branch11")<y("finish"); })()'));
     }
     if (name === 'graph-layered') {
@@ -1691,7 +1690,7 @@ for(const [name,path,selector] of cases) {
     }
     if (name === 'graph-parallel') {
       assert.equal(count,6);
-      assert(await has('.workflow-rail-spine'));
+      assert(await has('.workflow-dependency-base[d*="C"]'));
       await click('.react-flow__node[data-id="assemble"] .workflow-step-toggle');
       assert(await has('.workflow-selected-overlay'));
       await until(()=>evaluate('document.querySelectorAll(".workflow-dependency[data-related=true]").length === 3'),'selected node connections did not update after layout');
@@ -1709,6 +1708,10 @@ for(const [name,path,selector] of cases) {
     }
     await click('[aria-label="缩小编排图"]');
     assert(await has('.react-flow__node'));
+    assert(await evaluate(`[...document.querySelectorAll('.workflow-dependency-base')].every(p => {
+      const shortcut=p.closest('.workflow-dependency').dataset.shortcut==='true';
+      return (getComputedStyle(p).strokeDasharray!=='none')===shortcut;
+    })`),'selection or zoom changed the semantic line pattern');
   }
   if(name==='new'){
     await evaluate('document.dispatchEvent(new KeyboardEvent("keydown",{key:"k",ctrlKey:true,bubbles:true,cancelable:true}))');
@@ -2357,8 +2360,8 @@ if (process.argv.includes('after') && !captureOnly) {
      await viewport(390, 375);
      try {
        await until(()=>has('[data-lop-trigger] [data-failure]'),'compact Lop lost the error badge');
-       assert(await evaluate('(()=>{const pet=document.querySelector("[data-lop-trigger]");const face=pet.querySelector(".agent-mood");const eyes=face.querySelector(".agent-mood-eyes");const badge=pet.querySelector("[data-failure]").getBoundingClientRect();return face.querySelectorAll(".lop-paws ellipse").length===2&&eyes.getBoundingClientRect().top>=badge.bottom&&getComputedStyle(face).animationName==="none";})()'),
-         'compact/reduced Lop obscures its eyes or lost its static action pose');
+       assert(await evaluate('(()=>{const pet=document.querySelector("[data-lop-trigger]");const face=pet.querySelector(".agent-mood");const eyes=face.querySelector(".agent-mood-eyes");const badge=pet.querySelector("[data-failure]").getBoundingClientRect();return face.dataset.lopFace==="dock"&&!face.querySelector(".lop-paws,.lop-cheeks")&&face.querySelectorAll(".lop-mouth").length===1&&eyes.getBoundingClientRect().top>=badge.bottom&&getComputedStyle(face).animationName==="none";})()'),
+         'compact/reduced Lop obscures its eyes or lost its single static face');
        console.log('UI_PAGE_OK lop-action-pose-compact-reduced-motion');
      } finally {
        await cdp('Emulation.clearDeviceMetricsOverride');

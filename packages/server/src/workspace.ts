@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, rmdirSync } from 'node:fs';
 import { lstat, mkdir, open, realpath, readdir, rm, stat, unlink } from 'node:fs/promises';
 import { dirname, resolve, relative, isAbsolute } from 'node:path';
@@ -13,6 +13,8 @@ import type {
 } from '@orchestrator/core';
 import { checkoutBirthKey, recordCheckoutBirth, releaseCleanTransient } from './worktree-retention.js';
 import {editProjectFile,type ProjectEdit} from './supervisor-edit.js';
+import { isWorkspaceFilePath } from '@orchestrator/core';
+import { openSingleFile } from './single-file.js';
 import { assertRunId, isMissing, ownedPath } from './project-files.js';
 
 
@@ -404,6 +406,25 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     return result.stdout.trim();
   }
 
+  /** Read-only identity and ancestry proof for acknowledging a frozen delivery.
+   * Deliberately uses refs, not HEAD or mutable worktree files, and never creates,
+   * updates, cleans or reopens any checkout. */
+  async assertFrozenDelivery(runId:string, commit:string, published:readonly {nodeId:string;commit:string}[],
+    reviews:readonly {nodeId:string;head:string;inputs:readonly {nodeId:string;commit:string}[]}[]):Promise<void>{
+    const slot=/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/,oid=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+    if(!slot.test(runId)||!oid.test(commit)||await this.commitAt('refs/orchestrator/integration/'+runId+'/commit')!==commit)
+      throw Error('集成交付提交已变化');
+    const ancestor=async(a:string,b:string)=>(await this.gitRun(['merge-base','--is-ancestor',a,b],this.repoRoot)).ok;
+    const valid=async(i:{nodeId:string;commit:string})=>slot.test(i.nodeId)&&oid.test(i.commit)&&
+      await this.commitAt(this.publishedRef(runId,i.nodeId))===i.commit;
+    for(const i of published)if(!await valid(i)||!await ancestor(i.commit,commit))throw Error('上游已发布版本变化');
+    for(const r of reviews){
+      if(!slot.test(r.nodeId)||!oid.test(r.head)||await this.commitAt(this.baseRef(runId,r.nodeId))!==r.head||
+        !await ancestor(r.head,commit)||!r.inputs.length)throw Error('有效审查提交与集成交付不一致');
+      for(const i of r.inputs)if(!await valid(i)||!await ancestor(i.commit,r.head))throw Error('审查输入已变化');
+    }
+  }
+
   /** Pin only the new run's baseline. Never checkout or mutate the user's HEAD or parent branch. */
   async pinIterationBase(runId: string, parentId: string, expectedCommit?: string): Promise<string> {
     for (const id of [runId, parentId]) if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(id)) throw new Error('无效运行编号');
@@ -444,6 +465,24 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     return pinned;
   }
 
+  async cleanPublishedBranch(runId:string,nodes:{id:string;commit:string|undefined}[]):Promise<boolean>{
+    try{
+      for(const {id,commit} of nodes){
+        const dir=this.dirOf(runId,id);
+        const published=await this.commitAt(this.publishedRef(runId,id));
+        if(commit && published!==commit)return false;
+        if(!existsSync(dir)){
+          if(published || await this.commitAt('refs/heads/'+this.branchOf(runId,id)))return false;
+          continue;
+        }
+        const expected=published ?? await this.commitAt(this.baseRef(runId,id));
+        if(!expected || await this.gitValue(['symbolic-ref','--short','HEAD'],dir)!==this.branchOf(runId,id) ||
+           await this.gitValue(['rev-parse','HEAD'],dir)!==expected || await this.gitValue(['status','--porcelain'],dir))return false;
+      }
+      return true;
+    }catch{return false;}
+  }
+
   private async dependencyBase(runId: string, upstreamIds: string[], expected?: Readonly<Record<string, string>>): Promise<string> {
     let base = await this.runBase(runId);
     const included: string[] = [];
@@ -477,6 +516,86 @@ export class GitWorktreeWorkspace implements WorkspacePort {
   }
 
   /** A review is evidence about the immutable upstream tree, never a reviewer patch. */
+  /** Read-only pin: every approved version must be an ancestor of the clean review checkout,
+   * not merely a string supplied by a report. No checkout/import/cleanup is performed. */
+  async externalRepairCheckout(runId:string,nodeId:string,commit:string):Promise<string>{
+    const dir=await ownedPath(this.worktreeRoot,runId,nodeId); const ref=await this.commitAt(this.publishedRef(runId,nodeId));
+    if(ref!==commit || await this.gitValue(['symbolic-ref','HEAD'],dir)!=='refs/heads/'+this.branchOf(runId,nodeId) ||
+      await this.gitValue(['rev-parse','HEAD'],dir)!==commit || await this.gitValue(['--no-optional-locks','-c','core.fsmonitor=false','status','--porcelain','--untracked-files=normal'],dir))throw new Error('原节点或其已发布版本不一致');
+    return dir;
+  }
+  /** Preserve previously published ancestry when repairing several producers. Native rebase would
+   * make unchanged downstream implementations appear to introduce the same files a second time. */
+  async prepareExternalImplementation(runId:string,nodeId:string,prior:string,inputs:readonly {nodeId:string;commit:string}[]):Promise<string>{
+    return serializeRepoWrite(async()=>{
+      const dir=await this.externalRepairCheckout(runId,nodeId,prior), ref=this.baseRef(runId,nodeId), previous=await this.commitAt(ref);
+      if(!previous)throw Error('原生产者基线缺失；不重写历史');
+      const base=await this.dependencyBase(runId,inputs.map(i=>i.nodeId),Object.fromEntries(inputs.map(i=>[i.nodeId,i.commit])));
+      if(!(await this.gitRun(['merge-base','--is-ancestor',previous,prior],dir)).ok)throw Error('原发布与其基线已分叉');
+      const contains=async(a:string,b:string)=>(await this.gitRun(['merge-base','--is-ancestor',a,b],dir)).ok;
+      if(!(await contains(base,prior))){
+        let next:string;
+        if(await contains(prior,base))next=base;
+        else {const tree=await this.mergedTree(prior,base);
+          next=await this.gitValue(['commit-tree',tree,'-p',prior,'-p',base,'-m','汇合集合修订依赖，保留原发布历史：'+nodeId]);}
+        // Only exact old publication, clean branch, and a true fast-forward are eligible.
+        await this.externalRepairCheckout(runId,nodeId,prior);await this.gitValue(['merge','--ff-only',next],dir);
+        if(!await contains(prior,next)||!await contains(base,next))throw Error('新输入不含原发布或依赖');
+      }
+      if(previous!==base)await this.gitValue(['update-ref',ref,base,previous]);
+      return dir;
+    });
+  }
+  /** Build a pinned multi-parent review snapshot from the previously reviewed tree + actual
+   * published blobs. An old Git merge-base can classify identical prior copies as unrelated
+   * additions; never "choose theirs". Reject unless old producer, old aggregate, manifest
+   * digests, currently published refs and the exact resulting path set all agree. */
+  async assembleExternalReview(runId:string,nodeId:string,old:string,oldInputs:readonly {nodeId:string;commit:string}[],inputs:readonly {nodeId:string;commit:string}[],targets:readonly {id:string;priorCommit:string;files:readonly {path:string;beforeSha256:string|null;sha256:string}[]}[]):Promise<string>{
+    return serializeRepoWrite(async()=>{
+      await this.assertReviewInput(runId,nodeId); const dir=await ownedPath(this.worktreeRoot,runId,nodeId);
+      const baseRef=this.baseRef(runId,nodeId),head=await this.gitValue(['rev-parse','HEAD'],dir);
+      const ancestor=async(a:string,b:string)=>(await this.gitRun(['merge-base','--is-ancestor',a,b],dir)).ok;
+      const active=new Map(inputs.map(s=>[s.nodeId,s.commit])),prior=new Map(oldInputs.map(s=>[s.nodeId,s.commit]));
+      if(active.size!==prior.size||!oldInputs.length)throw Error('外部修订输入集合不一致');
+      for(const s of inputs){const before=prior.get(s.nodeId),t=targets.find(t=>t.id===s.nodeId);
+        if(!before||await this.commitAt(this.publishedRef(runId,s.nodeId))!==s.commit||!await ancestor(before,old)||
+          (t?(before!==t.priorCommit||before===s.commit||!await ancestor(before,s.commit)):before!==s.commit))throw Error('旧收据或新发布祖先不一致');}
+      const blob=async(c:string,p:string)=>{const o=await this.gitRun(['ls-tree','-z',c,'--',p],dir);if(!o.ok)throw Error('文件项无法核对');
+        if(!o.stdout)return null;const hit=/^(100644|100755) blob ([a-f0-9]{40,64})\t([^\0]+)\0$/.exec(o.stdout);
+        if(!hit || hit[3]!==p)throw Error('需要唯一的普通文件：'+p);return {mode:hit[1]!,id:hit[2]!};};
+      const sha=async(id:string)=>{const size=Number(await this.gitValue(['cat-file','-s',id],dir));if(!Number.isSafeInteger(size)||size<0||size>1024*1024)throw Error('文件体积不符');
+        const c=await this.gitRun(['cat-file','blob',id],dir);if(!c.ok||Buffer.byteLength(c.stdout)!==size||c.stdout.includes('\0'))throw Error('源文件不可核实');
+        return createHash('sha256').update(c.stdout.replace(/\r\n/g,'\n')).digest('hex');};
+      const parents=[old,...targets.map(t=>active.get(t.id)!)],entries:{path:string;mode:string;id:string}[]=[];
+      for(const t of targets)for(const f of t.files){const a=await blob(t.priorCommit,f.path),o=await blob(old,f.path),after=await blob(active.get(t.id)!,f.path);
+        if(!after || a?.id!==o?.id || a?.mode!==o?.mode || (a && a.mode!==after.mode) ||
+          (o?await sha(o.id):null)!==f.beforeSha256 || await sha(after.id)!==f.sha256)throw Error('真实来源或旧聚合有内容冲突：'+f.path);
+        entries.push({path:f.path,...after});}
+      const verify=async(c:string)=>{const changed=await this.gitRun(['diff','--name-only','-z',old,c],dir);const changedNames=changed.stdout.split('\0').filter(Boolean).sort();
+        if(!changed.ok||JSON.stringify(changedNames)!==JSON.stringify(entries.map(e=>e.path).sort()))throw Error('汇合改动超出或遗漏声明文件');
+        for(const e of entries){const n=await blob(c,e.path);if(n?.id!==e.id||n?.mode!==e.mode)throw Error('汇合文件与发布不符');}
+        if((await this.gitValue(['show','-s','--format=%P',c],dir))!==parents.join(' '))throw Error('外部修订汇合父提交不符');};
+      if(head!==old){await verify(head);return head;} // idempotent only for an identical native graph, never trust a foreign HEAD
+      const ix=resolve(this.worktreeRoot,'.external-review-index-'+randomUUID());
+      const git=async(args:string[])=>{const res=await this.gitRun(args,dir,120000,{GIT_INDEX_FILE:ix});if(!res.ok)throw Error('隔离汇合索引失败');return res.stdout.trim();};
+      try{await git(['read-tree',old]);for(const e of entries)await git(['update-index','--add','--cacheinfo',e.mode+','+e.id+','+e.path]);
+        const tree=await git(['write-tree']),c=await this.gitValue(['commit-tree',tree,...parents.flatMap(p=>['-p',p]),'-m','汇合已核实的外部返工产物：'+nodeId],dir);
+        await verify(c);await this.assertReviewInput(runId,nodeId);if(await this.gitValue(['rev-parse','HEAD'],dir)!==old)throw Error('审查工作区已变更');
+        await this.gitValue(['merge','--ff-only',c],dir);await this.gitValue(['update-ref',baseRef,c,old],dir);return c;
+      }finally{await unlink(ix).catch(()=>{});}
+    });
+  }
+  async externalReviewHead(runId:string,nodeId:string,inputs:readonly {nodeId:string;commit:string}[]):Promise<string> {
+    await this.assertReviewInput(runId,nodeId);
+    const dir=await ownedPath(this.worktreeRoot,runId,nodeId);
+    const head=await this.gitValue(['rev-parse','HEAD'],dir);
+    if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head) || !inputs.length)throw new Error('无法核对审查提交');
+    for(const i of inputs) {
+      if(await this.commitAt(this.publishedRef(runId,i.nodeId))!==i.commit ||
+         !(await this.gitRun(['merge-base','--is-ancestor',i.commit,head],dir)).ok)throw new Error('上游已发布版本或审查输入发生变化');
+    }
+    return head;
+  }
   async assertReviewInput(runId: string, nodeId: string): Promise<void> {
     const dir = await ownedPath(this.worktreeRoot, runId, nodeId);
     const expected = await this.commitAt(this.baseRef(runId, nodeId));
@@ -551,7 +670,7 @@ export class GitWorktreeWorkspace implements WorkspacePort {
    * 所以这里不用 archiveSafePath 的黑名单，只拒绝逃出工作区、绝对路径、
    * 通配符，以及目录 / 符号链接 / 硬链接 / worktree 归属冲突。
    */
-  async retryEvidence(runId:string,nodeId:string,paths:string[],writeScope:readonly string[] = []) {
+  async retryEvidence(runId:string,nodeId:string,paths:string[],writeScope:readonly string[] = [], recoveryFiles?:ReadonlySet<string>) {
     const conflict = (reason:string) => ({status:'conflict' as const, reason});
     const unavailable = (reason:string) => ({status:'unavailable' as const, reason});
     if (!paths.length) return unavailable('节点没有声明产物可核验。');
@@ -655,7 +774,15 @@ export class GitWorktreeWorkspace implements WorkspacePort {
       const index=await git(dir,'ls-files','--stage','-z','--',...paths);
       // A staged deletion and an untracked replacement can name the same output.
       const count=new Set(changes.map(line=>line.slice(3))).size;
-      return {status:count?'changes' as const:'clean' as const,count,
+      // Distinguish the worker’s own saved, untracked additions from manual edits,
+      // staged files, moves, helper changes, or a newer local commit. Only a verified
+      // recovery snapshot will subsequently authorize a one-node PM continuation.
+      let ownPartialAdditions=false;
+      if(count && recoveryFiles && changes.every(line=>line.startsWith('?? ') && recoveryFiles.has(line.slice(3)))){
+        const base=await this.commitAt(this.baseRef(runId,nodeId));
+        ownPartialAdditions=!!base && record.includes('HEAD '+base);
+      }
+      return {status:count?'changes' as const:'clean' as const,count,...(ownPartialAdditions && {ownPartialAdditions:true as const}),
         fingerprint:hash.update(status).update(index).digest('hex')};
     } catch (error) {
       return unavailable('读取声明产物或节点工作区状态失败：'+errorText(error));
@@ -761,6 +888,35 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     } catch (error) {
       return { status: 'unavailable', reason: `清理失败尝试产物时无法确认工作区：${errorText(error)}` };
     }
+  }
+
+  /** Compare the exact saved bytes without changing or cleaning a worker's checkout. */
+  async matchesRecovery(runId:string,nodeId:string,savedRoot:string,files:readonly {path:string;bytes:number}[],missing:readonly string[] = []) {
+    if(!files.length || files.reduce((sum,f)=>sum+f.bytes,0)>32*1024*1024)return false;
+    try {
+      const dir=await ownedPath(this.worktreeRoot,runId,nodeId);
+      const read=async(root:string,f:{path:string;bytes:number})=>{
+        if(!isWorkspaceFilePath(f.path))throw new Error('无效的恢复路径');
+        const handle=await openSingleFile(resolve(root,f.path),f.bytes,32*1024*1024);
+        try{return await handle.readFile();}finally{await handle.close();}
+      };
+      for(const f of files)if(!(await read(dir,f)).equals(await read(savedRoot,f)))return false;
+      // Only ENOENT under ordinary owned path components proves absence. A link,
+      // non-directory parent, unreadable or newly created entry blocks automatic retry.
+      const absent=async(root:string,path:string)=>{
+        if(!isWorkspaceFilePath(path))return false;
+        const parts=path.split('/');let current=root;
+        for(let i=0;i<parts.length;i++){
+          current=resolve(current,parts[i]!);
+          const info=await lstat(current).catch(error=>{if(isMissing(error))return undefined;throw error;});
+          if(!info)return true;
+          if(info.isSymbolicLink() || i===parts.length-1 || !info.isDirectory())return false;
+        }
+        return false;
+      };
+      for(const path of missing)if(!await absent(dir,path) || !await absent(savedRoot,path))return false;
+      return true;
+    } catch{return false;}
   }
 
   async resumePublished(runId: string, nodeId: string, commit: string): Promise<string> {
@@ -1196,6 +1352,16 @@ export class GitWorktreeWorkspace implements WorkspacePort {
       return { ok: false, branch: targetBranch, conflicts: [], merged, reason: (error as Error).message };
     }
 
+    const publishedSources=sources.slice();
+    const scoped=request.approvedExternalReview;
+    if(scoped){
+      try{
+        if(!request.expectedCommits||nodeIds.length!==Object.keys(request.expectedCommits).length||sources.some(s=>request.expectedCommits![s.nodeId]!==s.commit))throw Error('未完整绑定生产发布');
+        const verified=await this.externalReviewHead(runId,scoped.nodeId,sources);if(verified!==scoped.head)throw Error('独立核准树已变化');
+        sources.splice(0,sources.length,{nodeId:scoped.nodeId,commit:verified});
+      }catch{return {ok:false,branch:targetBranch,conflicts:[],merged:[],reason:'外部复验或人工核准的精确输入已变化，未合并'};}
+    }
+    const approvedTree=async(c:string)=>!scoped||await this.commitAt(c+'^{tree}')===await this.commitAt(scoped.head+'^{tree}');
     const runBase = await this.commitAt(this.baseRef(runId));
     const prepared = await this.ensureIntegration(runId, targetBranch, dir, runBase ?? 'HEAD');
     if (!prepared.ok) {
@@ -1218,12 +1384,12 @@ export class GitWorktreeWorkspace implements WorkspacePort {
       return { ok: false, branch: targetBranch, conflicts: [], merged, reason: '集成工作区的 Git 状态需核对；已保留现场。' };
     }
     // Keep the v1 receipt key to reuse receipts written by older releases.
-    const digest = createHash('sha256').update(JSON.stringify(['merge-v1', targetBranch, runBase, sources])).digest('hex');
+    const digest = createHash('sha256').update(JSON.stringify(scoped?['merge-v1-external-reviewed-tree',targetBranch,runBase,publishedSources,scoped]:['merge-v1', targetBranch, runBase, sources])).digest('hex');
     const receiptRef = 'refs/orchestrator/integration/' + runId + '/receipts/' + digest;
     const messageFor = (nodeId: string, index: number) =>
       'merge ' + this.branchOf(runId, nodeId) + '\n\nWorkflow-Integration: ' + digest + '/' + (index + 1);
-    if (runBase && current === previous && (await this.commitAt(receiptRef)) === current) {
-      return { ok: true, branch: targetBranch, merged: sources.map(({ nodeId }) => nodeId), commit: current };
+    if (runBase && current === previous && (await this.commitAt(receiptRef)) === current && await approvedTree(current)) {
+      return { ok: true, branch: targetBranch, merged: publishedSources.map(({ nodeId }) => nodeId), commit: current };
     }
     // A Git commit can land before either the checkpoint or the receipt write.
     // Reuse only exact commits made for this ordered input set; never infer success
@@ -1280,11 +1446,12 @@ export class GitWorktreeWorkspace implements WorkspacePort {
     const head = await this.gitRun(['rev-parse', 'HEAD'], dir);
     if (!head.ok) return { ok: false, branch: targetBranch, conflicts: [], merged, reason: head.stderr.trim() };
     const commit = head.stdout.trim();
+    if(!await approvedTree(commit))return {ok:false,branch:targetBranch,conflicts:[],merged:[],reason:'真实集成内容与人工核准树不一致，未确认交付'};
     if (runBase) {
       const recorded = await this.gitRun(['update-ref', receiptRef, commit], dir);
       if (!recorded.ok) return { ok: false, branch: targetBranch, conflicts: [], merged, reason: recorded.stderr.trim() };
     }
-    return { ok: true, branch: targetBranch, merged, commit };
+    return { ok: true, branch: targetBranch, merged:scoped?publishedSources.map(s=>s.nodeId):merged, commit };
   }
 }
 

@@ -52,15 +52,10 @@ svg.agent-mood[data-lop-companion] { animation:none; transform:none; translate:n
 
 /* The help companion uses the same silhouette at every display size. */
 .agent-mood .lop-coat { fill:var(--lop-paper,var(--color-surface)); stroke:currentColor; stroke-width:1.22; }
-.agent-mood .lop-ear-fold { fill:none; stroke:currentColor; stroke-width:.8; opacity:.54; }
-.agent-mood .lop-undercoat { fill:currentColor; stroke:none; opacity:.09; }
-.agent-mood:not([data-lop-companion]) .lop-undercoat { display:none; }
 @media (forced-colors:active) {
   .agent-mood .lop-coat { fill:Canvas; stroke:CanvasText; }
-  .agent-mood .lop-undercoat { display:none; }
 }
 
-.agent-mood .lop-undercoat{display:none}
 .agent-mood[data-mood=running]{--lop-paper:#e5efff}
 .agent-mood[data-mood=reviewing]{--lop-paper:#eeebfc}
 .agent-mood[data-mood=waiting]{--lop-paper:#fff1ce}

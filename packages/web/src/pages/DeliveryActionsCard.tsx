@@ -11,10 +11,12 @@ import {
   Terminal,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { RunVersionBadge } from '../components/run/RunVersionBadge';
 import { Badge, type BadgeTone } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Notice } from '../components/ui/Workspace';
+import { mayLaunch,previewUrl,type AppRuntime } from '../lib/app-runtime';
 import {
   launchPackagedApp,
   launcherModeLabels,
@@ -91,9 +93,17 @@ function MiniLogView({ title, logs }: { title: string; logs: DeliveryLogLine[] }
 export function DeliveryActionsCard({
   runId,
   initialSnapshot,
+  generation,
+  runtimePlan,
+  runtimeBusy,
+  onManagedPreview,
 }: {
   runId: string;
   initialSnapshot?: DeliveryActionsSnapshot;
+  generation?: number;
+  runtimePlan?: AppRuntime;
+  runtimeBusy?: boolean;
+  onManagedPreview?: () => void;
 }) {
   const [snapshot, setSnapshot] = useState<DeliveryActionsSnapshot | null>(initialSnapshot ?? null);
   const [busy, setBusy] = useState<'terminal' | 'package' | 'folder' | 'launch' | 'refresh' | null>(null);
@@ -106,7 +116,7 @@ export function DeliveryActionsCard({
     async (silent = false) => {
       if (!silent) setBusy('refresh');
       try {
-        const next = await readDeliveryActions(runId);
+        const next = await readDeliveryActions(runId, undefined, generation);
         if (mounted.current) {
           setSnapshot(next);
           if (!silent) setError('');
@@ -119,7 +129,7 @@ export function DeliveryActionsCard({
         if (mounted.current && !silent) setBusy(null);
       }
     },
-    [runId],
+    [runId, generation],
   );
 
   useEffect(() => {
@@ -146,11 +156,29 @@ export function DeliveryActionsCard({
   }, [activePolling, load]);
 
   if (!snapshot) return null;
+  // Delivery actions and runtime can never refer to two different editions.
+  if (snapshot.runId !== runId || (generation !== undefined && snapshot.generation !== generation) ||
+      (generation !== undefined && runtimePlan && (runtimePlan.runId !== runId || runtimePlan.revision !== snapshot.revision || runtimePlan.commit !== snapshot.commit))) {
+    return <div data-delivery-scope-mismatch=""><Notice tone="warning">交付版本与当前运行记录不一致，已暂停交付操作。</Notice></div>;
+  }
 
   const { scripts, terminal, packager } = snapshot;
   const termActive = terminal.state === 'starting' || terminal.state === 'running';
   const packing = packager.state === 'packaging';
-  const [termLabel, termTone] = terminalBadge(terminal.state);
+  // The legacy terminal scan describes the immutable source directory, not
+  // a manifest-bound native runtime. Reuse the authoritative fresh runtime
+  // snapshot, only for exactly this delivery and never expose a second iframe.
+  const native = !termActive && !scripts.canPreview && runtimePlan?.runId === runId &&
+    snapshot.runId === runId && runtimePlan.revision === snapshot.revision && runtimePlan.commit === snapshot.commit &&
+    runtimePlan.kind === 'fullstack' && /^[a-f0-9]{64}$/.test(runtimePlan.preparedFingerprint ?? '') ? runtimePlan : undefined;
+  const nativeUrl = native && previewUrl(native,typeof window === 'undefined' ? '' : window.location.port);
+  const nativeState: Record<AppRuntime['state'], [string,BadgeTone]> = {
+    idle: native && !mayLaunch(native) ? ['环境未就绪','amber'] : ['本机预览待启动','neutral'], starting: ['启动中','blue'], running: nativeUrl ? ['运行中','green'] : ['地址待核对','amber'],
+    failed: ['启动异常','red'], stopping: ['停止中','amber'], stopped: native && !mayLaunch(native) ? ['环境未就绪','amber'] : ['预览已停止','neutral'],
+  };
+  const [termLabel,termTone] = native ? nativeState[native.state] : terminalBadge(terminal.state);
+  const nativeAction = native && (native.state === 'running' || native.state === 'starting' || native.state === 'stopping' ||
+    !mayLaunch(native) ? '查看运行状态' : '运行预览');
   const [packLabel, packTone] = packagerBadge(packager.state);
   const liveUrl = terminalPreviewUrl(terminal, typeof window === 'undefined' ? '' : window.location.port);
   const desktop = typeof window !== 'undefined' ? window.orchestratorDesktop : undefined;
@@ -191,7 +219,7 @@ export function DeliveryActionsCard({
     setBusy('package');
     setError('');
     try {
-      const next = await startDesktopPackage(snapshot.runId, snapshot.revision);
+      const next = await startDesktopPackage(snapshot.runId, snapshot.revision, snapshot.packager.packageFingerprint);
       if (mounted.current) setSnapshot(next);
     } catch (e) {
       if (mounted.current) setError(e instanceof Error ? e.message : '启动 npm 桌面端打包失败。');
@@ -230,6 +258,7 @@ export function DeliveryActionsCard({
     <Card className="app-runtime-card delivery-actions-card" data-delivery-actions-card="">
       <header className="app-runtime-head">
         <div>
+          <RunVersionBadge run={snapshot} />
           <h2>
             <Terminal className="mr-1.5 inline size-4 text-accent" aria-hidden="true" />
             运行与打包
@@ -242,7 +271,8 @@ export function DeliveryActionsCard({
               {packLabel}
             </Badge>
           )}
-          <Badge tone="neutral">{launcherModeLabels[scripts.launcherMode]}</Badge>
+          <Badge tone="neutral">{native ? "本机试运行包" : launcherModeLabels[scripts.launcherMode]}</Badge>
+          {snapshot.generation && <code title={snapshot.commit + ' · ' + snapshot.revision}>#{snapshot.commit.slice(0, 8)}</code>}
         </div>
         <div className="studio-actions">
           <Button
@@ -264,7 +294,15 @@ export function DeliveryActionsCard({
             <FolderOpen className="size-3.5" aria-hidden="true" />
             打开交付目录
           </Button>
-          {termActive ? (
+          {native ? (
+            <Button size="sm" variant={native.state === 'running' ? 'secondary' : 'primary'}
+              disabled={!!busy || !!runtimeBusy || !onManagedPreview}
+              data-delivery-action="managed-preview"
+              onClick={onManagedPreview}>
+              {native.state === 'running' ? <AppWindow className="size-3.5" aria-hidden="true" /> : <Play className="size-3.5" aria-hidden="true" />}
+              {nativeUrl ? '查看实时预览' : nativeAction}
+            </Button>
+          ) : termActive ? (
             <Button
               size="sm"
               variant="secondary"
@@ -293,7 +331,7 @@ export function DeliveryActionsCard({
             variant="secondary"
             disabled={!!busy || packing || !packager.supported}
             title={packager.supported ? packager.strategyLabel : packager.reason}
-            aria-label={packing ? "正在打包" : "npm 一键打包桌面端"}
+            aria-label={packing ? "正在打包" : packager.strategy === "verified-windows" ? "打包 Windows 桌面应用" : "npm 一键打包桌面端"}
             data-delivery-action="package"
             onClick={() => void handlePackage()}
           >
@@ -324,10 +362,14 @@ export function DeliveryActionsCard({
           <span className="text-muted">{packager.strategyLabel}</span>
         </div>
       </div>
+      {native && <p className="app-runtime-note">源交付目录与已核验本机运行包分开保存；本机入口：<code>start.bat</code> · <code>deployment/trial/launch.py</code>。</p>}
 
       </details>
-      {scripts.reason && !scripts.canPreview && <Notice tone="warning">{scripts.reason}</Notice>}
-      {!packager.supported && packager.reason && scripts.canPreview && (
+      {native ? <p className="app-runtime-note">
+        已核验本机运行包及当前交付版本。{nativeUrl ? '实际应用已在下方运行，统一通过实时预览控制。' : '请在应用运行区查看当前状态或授权启动。'}
+        {packager.strategy === 'verified-windows' ? '可独立打包为 Windows 应用，不影响当前预览。目标电脑需要 Python 及锁定依赖。' : !packager.supported && (packager.reason || '该交付未提供可核验的桌面打包方式。')}
+      </p> : scripts.reason && !scripts.canPreview && <Notice tone="warning">{scripts.reason}</Notice>}
+      {!packager.supported && packager.reason && (scripts.canPreview || (!native && packager.mode === 'fullstack')) && (
         <Notice tone="warning">{packager.reason}</Notice>
       )}
       {error && <Notice tone="error">{error}</Notice>}
@@ -405,7 +447,7 @@ export function DeliveryActionsCard({
       {packager.state === 'packaging' && (
         <Notice tone="loading">
           <progress className="mr-2 h-1.5 max-w-full accent-accent" aria-label="正在打包桌面应用" />
-          正在执行 <strong>{packager.strategyLabel}</strong>，首次打包需要通过 npm 准备 Electron 工具，请稍候查看实时输出…
+          正在执行 <strong>{packager.strategyLabel}</strong>。{packager.strategy === 'verified-windows' ? '正在核验并生成独立桌面应用，原预览可继续使用。' : '首次打包可能需要准备 Electron 工具。'}
           {packager.logs.length>0 && <p className="mt-1 truncate text-xs" role="status">{packager.logs.at(-1)?.text}</p>}
         </Notice>
       )}
@@ -452,7 +494,7 @@ export function DeliveryActionsCard({
       {(terminal.logs.length > 0 || packager.logs.length > 0) && (
         <div className="delivery-logs-stack">
           <MiniLogView title="终端运行日志" logs={terminal.logs} />
-          <MiniLogView title="npm 桌面打包日志" logs={packager.logs} />
+          <MiniLogView title={packager.strategy === "verified-windows" ? "桌面打包日志" : "npm 桌面打包日志"} logs={packager.logs} />
         </div>
       )}
     </Card>

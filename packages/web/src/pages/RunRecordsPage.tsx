@@ -13,6 +13,7 @@ import { ConfirmDialog, Notice, PageHeading, SearchControl } from '../components
 import { RunSourceNotice } from '../components/runs/RunSourceNotice';
 import { checkUnavailableRun, fetchUnavailableRuns, deleteRun, previewRunDeletion, type RunDeletePreview } from '../lib/api';
 import { useRunListSource } from '../lib/run-list-source';
+import { runDisplayTitle } from '../lib/run-version';
 import { usePageTitle } from '../lib/use-page-title';
 import type { RunStatus, WorkflowRunSummary } from '../types/workflow';
 
@@ -183,7 +184,7 @@ export function RunRecordsPage() {
       const matchesStatus = status === 'all' || run.status === status;
       const matchesQuery =
         !keyword ||
-        `${run.title} ${run.summary}`.toLowerCase().includes(keyword);
+        `${runDisplayTitle(run)} ${run.summary}`.toLowerCase().includes(keyword);
       return matchesStatus && matchesQuery;
     });
 
@@ -325,7 +326,7 @@ export function RunRecordsPage() {
       </Card></>}
       <ConfirmDialog open={source === 'live' && Boolean(confirmDelete)} title="删除运行" action="删除运行" busy={Boolean(deleting)}
         onCancel={() => setConfirmDelete(null)} onConfirm={() => { if (confirmDelete) void remove(confirmDelete); }}>
-        <span className="block">将删除「{confirmDelete?.title}」在应用内的记录、独立工作区和交付文件。原项目源文件、归档原件和已合入的代码不受影响。</span>
+        <span className="block">将删除「{confirmDelete && runDisplayTitle(confirmDelete)}」在应用内的记录、独立工作区和交付文件。原项目源文件、归档原件和已合入的代码不受影响。</span>
         {sessionPreview == null ? <span className="mt-3 block text-xs" role="status">正在核对关联会话…</span> :
           sessionPreview === 'unavailable' ? <span className="mt-3 block text-xs">无法核对会话归属，本次只删除运行及其应用内文件。</span> :
           sessionPreview.token ? <>

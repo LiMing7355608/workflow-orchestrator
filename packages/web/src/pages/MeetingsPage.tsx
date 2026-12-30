@@ -14,6 +14,8 @@ import { MeetingEditor } from '../components/meetings/MeetingEditor';
 import { isMeetingHost, MeetingFlow, type MeetingSpeaker } from '../components/meetings/MeetingFlow';
 import { MeetingReview } from '../components/meetings/MeetingReview';
 import { MeetingBriefPanel, MeetingMembers } from '../components/meetings/MeetingWorkspacePanels';
+import { MeetingAgenda } from '../components/meetings/MeetingAgenda';
+import { MeetingUsage } from '../components/meetings/MeetingUsage';
 import { inMeetingQueue, meetingQueueLink, meetingTab, meetingTabs as rooms, type RoomTab, type MeetingQueue } from '../components/meetings/meeting-records';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
@@ -315,9 +317,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
   const pinAction = !stale && !rolesNeeded && !inProgress && !room.needsAdjudication &&
     (room.status === 'paused' || Boolean(room.round && room.reportStale));
   return <>
-    <PageHeading title={room.title} eyebrow={<Link className="inline-flex items-center gap-1.5 font-medium text-muted hover:text-accent" to="/meetings">
-      <ArrowLeft className="size-3.5" />会议协作
-    </Link>} detail={<span className="flex flex-wrap items-center gap-2">
+    <PageHeading title={room.title} detail={<span className="flex flex-wrap items-center gap-2">
       <Badge tone={stale ? 'amber' : inProgress ? 'blue' : room.status === 'complete' ? 'green' : room.status === 'failed' ? 'red' : 'neutral'}>
         {stale ? '上次记录' : rosterReview ? '待确认成员' : statuses[room.status]}
       </Badge>
@@ -325,6 +325,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
       {room.needsAdjudication && <Badge tone="amber">待人工裁决</Badge>}
     </span>} actions={<>
       <MeetingConnection stale={stale} lastSuccessAt={lastSuccessAt} reload={reload} />
+      <MeetingUsage key={id} id={id} updated={room.updatedAt} readAt={lastSuccessAt} active={inProgress} />
       {!pinAction && runningAction}
     </>} />
     {stale && <div data-meeting-stale>
@@ -384,9 +385,7 @@ function MeetingRoom({ id, agents }: { id: string; agents: AgentProfile[] }) {
               </header>
               {editingRevision !== undefined ? <MeetingEditor key={`${editingRevision}-${rosterReview}`} agents={agents} initial={room} directory={room.workspaceRoot} canBrowse={false}
                 rosterOnly={rosterReview} busy={stale || busy || inProgress} onSave={save} onCancel={rosterReview ? undefined : () => { setError(''); setEditing(null); }} /> :
-                <><details className="studio-disclosure"><summary className="cursor-pointer">会议议题 · {room.agenda.split('\n')[0]?.slice(0, 80)}</summary>
-                  <MarkdownText text={room.agenda} />
-                </details><MeetingMembers stale={stale} room={room} agents={agents} intervals={intervals} selected={speaker}
+                <><MeetingAgenda agenda={room.agenda} /><MeetingMembers stale={stale} room={room} agents={agents} intervals={intervals} selected={speaker}
                   onSelect={(voice) => { setPicked(null); selectSpeaker(voice); }} /></>}
             </Card>}
           </div>

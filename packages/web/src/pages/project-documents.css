@@ -44,3 +44,58 @@
 .plan-supporting-dialog h2{font-size:15px;font-weight:650}
 .plan-supporting-body{display:grid;gap:12px;overflow:auto;padding:14px 16px;overscroll-behavior:contain}
 .plan-supporting-body>a{justify-self:start}
+
+/* Versions are reading windows within one meeting plan record, not duplicate
+   documents. Preserve the existing PlanReader viewport and original edition. */
+.project-version-reader .project-edition-bar {display:flex;align-items:center;gap:9px;min-width:0;flex:none;padding:5px 7px;margin-bottom:8px;border:1px solid var(--color-line);border-radius:10px;background:var(--color-surface);}
+.project-edition-label {display:flex;align-items:center;gap:5px;padding:0 5px;color:var(--color-muted);font-size:12px;white-space:nowrap;}
+.project-edition-tabs {display:flex;align-items:center;gap:4px;overflow-x:auto;min-width:0;flex:1;scrollbar-width:thin;padding:1px;}
+.project-edition-tabs button {display:inline-flex;align-items:center;gap:5px;flex:none;padding:7px 10px;border-radius:7px;color:var(--color-muted);border:1px solid transparent;font-size:12px;white-space:nowrap;}
+.project-edition-tabs button[data-project-plan-version] b {font-weight:690;font-size:12px;color:inherit;}
+.project-edition-tabs button[aria-selected=true] {background:var(--color-accent-soft);border-color:var(--color-line);color:var(--color-accent);font-weight:600;}
+.project-edition-tabs button:hover:not([aria-selected=true]) {background:var(--color-subtle);color:var(--color-ink);}
+.project-edition-tabs button i {width:6px;height:6px;border-radius:50%;background:#438874;margin-left:2px;}
+.project-edition-static {display:flex;align-items:center;gap:4px;white-space:nowrap;color:#507c68;font-size:11px;margin-left:auto;}
+.project-version-reader>.project-edition-panel,.project-version-reader>.project-edition-panel>.plan-reader {display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;}
+.project-version-reader>.project-edition-panel>.plan-reader>header,.project-version-reader>.project-edition-panel>.plan-reader>.reader-editions {flex:none;}
+.project-edition-meta {display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;font-size:11px;color:var(--color-muted);}
+.project-edition-meta code {font-size:11px;color:var(--color-muted);}
+.project-plan-state {display:inline-flex;align-items:center;gap:4px;padding:3px 6px;border-radius:6px;background:#eaf2fc;color:#365d8a;white-space:nowrap;font-weight:600;}
+.project-plan-state.project-imported {background:#e5f1eb;color:#326650;}
+.project-edition-meta details {max-width:100%;font-size:11px;overflow-wrap:anywhere;}
+.project-edition-meta details summary {cursor:pointer;color:var(--color-accent);white-space:nowrap;}
+.project-edition-meta details p {margin-top:4px;line-height:1.55;color:var(--color-muted);}
+.project-edition-select {display:flex;align-items:center;gap:6px;font-size:11px;}
+.project-edition-select select,.project-source-chooser select {padding:5px 8px;max-width:min(320px,50vw);min-width:0;border:1px solid var(--color-line);border-radius:6px;background:var(--color-surface);color:var(--color-ink);}
+.project-edition-empty {display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;text-align:center;min-height:240px;flex:1;padding:28px 16px;border:1px dashed var(--color-line);border-radius:12px;background:var(--color-surface);}
+.project-empty-icon {display:grid;place-items:center;width:52px;height:52px;border-radius:14px;background:var(--color-accent-soft);color:var(--color-accent);}
+.project-edition-empty h2 {font-size:16px;color:var(--color-ink);font-weight:670;}
+.project-edition-empty p {max-width:440px;font-size:13px;line-height:1.7;color:var(--color-muted);}
+.project-edition-empty small,.project-source-chooser {font-size:12px;color:var(--color-muted);}
+.project-source-chooser label {display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:center;}
+@media(max-width:640px){.project-edition-bar{gap:4px;}.project-edition-label{font-size:0;gap:0;padding:0 3px}.project-edition-tabs button{gap:4px;padding:5px 6px;font-size:11px}.project-edition-tabs button svg{display:none;}.project-edition-static{font-size:0;}.project-edition-meta{gap:6px;}.project-edition-select,.project-edition-select select{width:100%;max-width:100%;}.project-edition-meta details[open]{flex-basis:100%;}}
+
+/* Preserve the original reader. Only the selected V2+ review gets a separate,
+   bounded chat plane; both panes can scroll without moving the other. */
+.project-plan-workspace {display:grid;grid-template-columns:minmax(0,1fr);min-height:0;min-width:0;flex:1;gap:10px;}
+.project-plan-workspace[data-chat-open] {grid-template-columns:minmax(0,1fr) minmax(300px,clamp(300px,30%,390px));}
+.project-plan-workspace>.plan-reader{display:flex;flex-direction:column;min-height:0;}
+.project-plan-workspace>.plan-reader>.reader-heading,.project-plan-workspace>.plan-reader>.reader-editions{flex:none}
+.project-plan-dialogue {display:flex;flex-direction:column;min-height:0;min-width:0;gap:8px}
+.project-plan-dialogue.iteration-composer>.ip-chat {flex:1;min-height:0;background:var(--color-surface);border-color:var(--color-line)}
+.project-plan-dialogue.iteration-composer .ip-chat-log {min-height:0;max-height:none;flex:1}
+.project-plan-dialogue.iteration-composer .ip-feedback{flex:none}
+.project-plan-dialogue.iteration-composer .ip-feedback textarea{width:100%;background:#fbfcfe;border:1px solid var(--color-line);border-radius:8px;padding:8px 9px;resize:vertical}
+.project-plan-dialogue.iteration-composer .ip-feedback textarea:focus-visible{outline:2px solid var(--color-accent);outline-offset:1px}
+.project-plan-dialogue.iteration-composer .ip-chat>.ir-warn{margin:0 8px;padding:6px 8px;border-radius:6px}
+.project-dialogue-note,.project-dialogue-footer{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;background:var(--color-surface);border:1px solid var(--color-line);border-radius:9px;padding:9px 10px;font-size:11px;color:var(--color-muted);flex:none}
+.project-dialogue-footer>span{flex:1;min-width:0;line-height:1.5}
+.project-dialogue-footer>button{flex:none;white-space:nowrap}
+@media(max-width:920px){
+ .docs-page:has(.project-plan-workspace[data-chat-open]){height:auto;min-height:calc(100dvh - var(--studio-topbar) - var(--studio-bottom-nav))}
+ .project-plan-workspace[data-chat-open]{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;}
+ .docs-page .project-plan-workspace[data-chat-open]>.plan-reader>.plan-layout{height:clamp(260px,46dvh,500px);flex:none}
+ .project-plan-workspace[data-chat-open] .project-plan-dialogue{min-height:380px}
+ .project-plan-dialogue.iteration-composer .ip-chat-log{min-height:190px;max-height:42dvh}
+}
+@media(max-width:640px){.project-edition-bar{flex-wrap:wrap}.project-edition-tabs{min-width:42%;}.project-edition-bar>button{font-size:11px;}.project-dialogue-footer{justify-content:flex-end}.project-dialogue-footer>span{flex:1 1 100%}}

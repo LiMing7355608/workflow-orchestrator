@@ -1,0 +1,33 @@
+{
+  "verifiedAtLocalNote": "本节点返工轮次在开发机实测",
+  "command": "npm --prefix frontend run dev (cwd = repository root)",
+  "url": "http://127.0.0.1:5173/",
+  "httpStatus": 200,
+  "hasAppMountNode": true,
+  "health": {
+    "status": "ok",
+    "contractVersion": "0.1.0-trial"
+  },
+  "datasetSnapshot": {
+    "snapshotDate": "2026-11-30",
+    "cutoffAt": "2026-11-30T23:59:59+08:00",
+    "dataLabel": "模拟数据",
+    "scale": "fixture"
+  },
+  "packageLockSha256": "c6ba00c205d1a58768747a7f743f2bab27a13dddf4cf18e40cad3ff903c8bfab",
+  "offlineCacheInstall": {
+    "method": "npm ci --offline --cache <default-cache> 在干净临时目录执行，registry 指向不可达回环 http://127.0.0.1:9/，随后同环境 npm run build",
+    "installExitCode": 0,
+    "offlineInstallElapsedMs": 18857,
+    "subsequentBuildCommand": "npm run build (registry 仍指向不可达回环)",
+    "subsequentBuildExitCode": 0,
+    "subsequentBuildElapsedMs": 19045,
+    "note": "Windows x64 esbuild 二进制由可选包 @esbuild/win32-x64 直接安装；离线构建包含最新契约类型与参数白名单代码。"
+  },
+  "logExcerpt": [
+    "> vite",
+    "  VITE v6.4.3  ready in 757 ms",
+    "  ➜  Local:   http://127.0.0.1:5173/"
+  ],
+  "packageLockGitBlobHash": "42f07f5123514f1848ca7343330747d508457caf"
+}

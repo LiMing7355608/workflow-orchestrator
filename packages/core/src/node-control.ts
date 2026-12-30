@@ -138,7 +138,7 @@ export function validateNodeControl(run:RunFacts,cmd:NodeControlCommand,actor:Su
   if(p.active.length)return '请先停止正在执行的节点：'+p.active.join('、');
 }
 function clearOutcome(n:NodeFacts,at:string,reason:string,roots:string[],retry:boolean):NodeFacts {
-  return {...n,startedAt:undefined,finishedAt:undefined,completion:undefined,verdict:undefined,failureReason:undefined,
+  return {...n,ownerReviewGate:undefined,externalImplementation:undefined,externalReview:undefined,startedAt:undefined,finishedAt:undefined,completion:undefined,verdict:undefined,failureReason:undefined,
     interruptedAt:undefined,escalated:undefined,handoff:undefined,dispatch:undefined,verification:undefined,artifactBytes:undefined,
     artifactFiles:undefined,delivery:undefined,publishedCommit:undefined,publication:undefined,verifiedInputs:undefined,
     pmReworkRequestedAt:undefined,recovery:undefined,mergeReceipt:undefined,mergedBranch:undefined,controlEpoch:(n.controlEpoch??0)+1,
@@ -179,7 +179,7 @@ export function applyNodeControl(state:ProjectState,e:NodeControlEvent):ProjectS
     case 'release_node':delete n.controlHold;break;
     case 'reassign_node':
       n.agentId=cmd.agentId;n.modelSlot=cmd.modelSlot??n.modelSlot;
-      n.nativeSessionId=undefined;n.nativeSessionAgentId=undefined;n.lastResumeSessionId=undefined;n.sessionStartAttempt=n.attempts;
+      n.nativeSessionId=undefined;n.nativeSessionAgentId=undefined;delete n.nativeDispatch;n.lastResumeSessionId=undefined;n.sessionStartAttempt=n.attempts;
       n.controlEpoch=(n.controlEpoch??0)+1;break;
   }
   // Track current governance decisions independently of the outcome. Failed

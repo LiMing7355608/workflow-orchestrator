@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { isWorkspaceFilePath, nodeControlVersion } from '@orchestrator/core';
 import { z } from 'zod';
-import { localWorkbench, publishedSelection } from './published-files.js';
+import { localWorkbench, readablePublishedSelection } from './published-files.js';
 import { checkPublishedRef, fileKind, imageType, publishedBlobs, readPublishedBlob, SnapshotChanged } from './published-snapshot.js';
 import type { RunStore } from './store.js';
 
@@ -87,8 +87,8 @@ export function visualDimensions(bytes: Buffer, mime: string): [number, number] 
 }
 
 async function visuals(store: RunStore, id: string, nodeId: string, q: z.infer<typeof pin>, path?: string) {
-  const current = () => publishedSelection(store,id,nodeId,q.expectedCommit,q.expectedRevision);
-  const selection=current();
+  const current = () => readablePublishedSelection(store,id,nodeId,q.expectedCommit,q.expectedRevision);
+  const selection=await current();
   if (!selection) throw new SnapshotChanged(messageStale);
   const { root,files }=selection;
   const eligible=files.filter(f=>allowed(f.path,f.bytes) && (path===undefined || f.path===path));
@@ -101,9 +101,9 @@ async function visuals(store: RunStore, id: string, nodeId: string, q: z.infer<t
   });
   const verify = async () => {
     await checkPublishedRef(root,id,nodeId,q.expectedCommit);
-    if (current()?.fingerprint !== selection.fingerprint) throw new SnapshotChanged(messageStale);
+    if ((await current())?.fingerprint !== selection.fingerprint) throw new SnapshotChanged(messageStale);
   };
-  return { images,root,verify,excluded:files.filter(f=>/\.(png|jpe?g|webp|gif|avif|svg)$/i.test(f.path)).length-images.length };
+  return { images,root,verify,conditionalGraphVersion:'conditionalGraphVersion' in selection?selection.conditionalGraphVersion:undefined,excluded:files.filter(f=>/\.(png|jpe?g|webp|gif|avif|svg)$/i.test(f.path)).length-images.length };
 }
 
 export async function readVisualEvidence(store: RunStore,id: string,nodeId: string,q: Input) {
@@ -137,9 +137,9 @@ export function registerVisualEvidence(app: FastifyInstance,store: RunStore) {
           return reply.type(mime).send(data);
         }
         const q=pin.strict().safeParse(req.query); if(!q.success) return reply.code(400).send({message:'请选择明确的交付版本。'});
-        const {images,verify,excluded}=await visuals(store,id,nodeId,q.data);
+        const {images,verify,excluded,conditionalGraphVersion}=await visuals(store,id,nodeId,q.data);
         await verify();
-        return {runId:id,nodeId,graphVersion:nodeControlVersion(store.snapshot.runs[id]!),commit:q.data.expectedCommit,revision:q.data.expectedRevision,images,excluded};
+        return {runId:id,nodeId,graphVersion:conditionalGraphVersion??nodeControlVersion(store.snapshot.runs[id]!),...(conditionalGraphVersion!==undefined&&{closed:true,paused:true}),commit:q.data.expectedCommit,revision:q.data.expectedRevision,images,excluded};
       } catch(error) { const e=visualError(error);return reply.code(e.status).send({message:e.message}); }
     });
 }

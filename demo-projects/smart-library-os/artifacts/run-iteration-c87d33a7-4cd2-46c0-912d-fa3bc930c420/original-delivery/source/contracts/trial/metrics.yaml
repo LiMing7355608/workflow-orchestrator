@@ -1,0 +1,591 @@
+# 试运行原型指标目录（DRAFT_TRIAL，版本 1.0.0-trial）
+# 本文件不是生产指标字典 v1.0.0。生产冻结须满足 docs/trial/scope-and-decisions.md 中 I-R2-5 的解除条件。
+# 同一筛选下，卡片、趋势、热力图、排行、库存汇总与明细共用同一 WHERE 规则（见 predicates 与 RC-9）。
+# 校验：python contracts/trial/check_contracts.py（逐指标筛选适用性、端点参数、控制查询与同筛选一致性）。
+
+catalog:
+  name: smart-library-trial-metrics
+  status: DRAFT_TRIAL
+  metricVersion: 1.0.0-trial
+  openapi: contracts/trial/openapi.yaml
+  seed: 20261228
+  snapshotDate: "2026-11-30"
+  cutoffAt: "2026-11-30T23:59:59+08:00"
+  asOf: "2026-11-30T23:59:59+08:00"
+  timezone: Asia/Shanghai
+  dataLabel: 模拟数据
+  asOfRule: 统计 SQL 只使用绑定的 asOf 参数；业务 SQL 与服务层禁止 CURRENT_DATE、NOW() 与前端当前时间推断（I-R3-1）。
+  assumptionRefs: [A-03, A-05, A-07, A-08, A-09, A-12]
+
+filterModel:
+  global:
+    names: [startDate, endDate, zoneId, categoryId, readerType]
+    declaredOn: 所有分析端点（cards、trend、heatmap、rankings/categories、health、details、inventory/summary）均声明全部五个参数
+    dimensionKeys: {startDate: window, endDate: window, zoneId: zoneId, categoryId: categoryId, readerType: readerType}
+  drill:
+    names: [bucket, bucketEnd, weekday, status]
+    declaredOn: 仅 /analytics/details/{metricId}
+    dimensionKeys: {bucket: bucket, bucketEnd: bucket, weekday: weekday, status: status}
+    meaning:
+      bucket: 窗口子区间起点（含），与 startDate 取较大值
+      bucketEnd: 窗口子区间终点（不含），与 endDate 取较小值
+      weekday: ISO 星期 1 至 7，按指标时间字段的业务日期判定
+      status: 册件在 asOf 时的状态，仅用于册件类指标的明细
+  combination: "全部参数取 AND；F 与 D 的交集为空时返回 total 0 与空 items，不报错"
+  echo: "响应 filters 回显全部 F 键（未传为 null）；明细另回显 drill 全部 D 键（未传为 null）。不得丢弃已传入的参数"
+  undeclaredParameter: "端点未声明的查询参数返回 422 VALIDATION_ERROR，不静默忽略"
+  notApplicable:
+    singleMetricEndpoints: "trend、heatmap、rankings/categories、inventory/summary、details：传入对该指标不适用的参数 → 整个请求 422 FILTER_NOT_APPLICABLE，details 写明参数名与 metricId"
+    compositeEndpoints: "cards、health：逐条目判定。不适用的条目返回 status FILTER_NOT_APPLICABLE、errorCode FILTER_NOT_APPLICABLE，value、numerator、denominator、total 为 null，notApplicableFilters 列出参数名；其余条目照常计算"
+    rule: "不适用不等于忽略。不得静默丢弃参数，也不得把不适用条目的值写成 0 或静默置 null"
+  timeBasis:
+    flow: "窗口指标：事件时间落在 [startDate, endDate)；未传 startDate 时不设下限；未传 endDate 时为 2026-12-01（含 asOf 当日）"
+    stock: "时点指标：只使用 asOf，不接受窗口参数（传入即 FILTER_NOT_APPLICABLE）"
+  dashboardComposition:
+    stockSection: "时点分区（馆藏总览、在借与逾期）：调用 cards/health 时不传 startDate/endDate"
+    flowSection: "窗口分区（借还、活跃读者、运营比率）：传入同一 startDate/endDate"
+    readerTypeSection: "读者类型不适用于馆藏册时点指标；仪表盘应对这些条目展示 FILTER_NOT_APPLICABLE，而不是隐藏或伪造数值"
+
+predicates:
+  window: "date(事件时间, '+08:00') >= :startDate AND < :endDate；事件时间为指标时间字段（loan.loan_at / loan.returned_at / copy_status_history.business_at）"
+  zoneId: "copy.zone_id = :zoneId（借阅类与册件类经 loan.copy_id 或 copy 本身关联）"
+  categoryId: "book.category_id = :categoryId（经 copy.book_id 关联）"
+  readerType: "reader.reader_type = :readerType（借阅类经 loan.reader_id；读者档案类直接作用于 reader）"
+  bucket: "window 的子区间：起点 = max(:startDate, :bucket)，终点 = min(:endDate, :bucketEnd)"
+  weekday: "ISO 星期（事件时间的业务日期）= :weekday"
+  status: "copy 在 asOf 回放得到的状态 = :status"
+  asOf: "所有事件时间 <= :asOf（隐式，全部指标）"
+
+additivity:
+  additive_count:
+    meaning: "按 dedupeKey 去重后的计数，可在互斥分桶之间求和"
+    rule: "分桶合计必须等于整体值（差值为 0）"
+  point_in_time_stock:
+    meaning: "某时点（asOf）的状态快照计数"
+    rule: "可在互斥的阅览区或分类之间求和；跨时间点不得求和"
+  distinct_count:
+    meaning: "按实体去重的人数或册数"
+    rule: "整体值须对源明细执行 COUNT(DISTINCT)；分桶之和通常大于整体，禁止作为整体值"
+  ratio:
+    meaning: "由两个指标构造的比率；分子与分母必须处于同一筛选集合"
+    rule: "只返回整体比率与分子分母，不得对分桶比率求和或平均"
+
+conventions:
+  timeWindow: "左闭右开 [startDate, endDate)，按业务时区 Asia/Shanghai 的业务日期切分"
+  endDateMax: "2026-12-01（大于该值返回 422 SNAPSHOT_RANGE_EXCEEDED，端点级）"
+  asOfBound: "任何时间字段晚于 cutoffAt 的记录不进入任何指标"
+  ratioRounding:
+    scale: 4
+    mode: HALF_UP
+    formula: "value = ROUND(numerator / denominator, 4)"
+    nullWhenDenominatorZero: true
+    alwaysReturnNumeratorDenominator: true
+    tolerance: "0（按声明精度后严格相等）"
+  nullHandling:
+    counts: "无匹配记录返回 0，不返回 null"
+    distinctCounts: "无匹配记录返回 0"
+    ratios: "分母为 0 返回 value null，同时返回 numerator 与 denominator 为实际计数（可为 0）"
+    series: "无数据返回完整桶序列（计数为 0）或空 items，不返回负数"
+  sortRules:
+    rankings: "loanOutCount 降序，categoryId 升序作并列裁决；无借出的分类不列出"
+    details: "各指标 detailSort 固定，末尾追加主键升序，保证分页稳定"
+  metricVersionEcho: "同一响应内 metricVersion 与 asOf 必须一致"
+  forbiddenCombinations:
+    - "distinct_count 的分桶值求和得到整体值"
+    - "point_in_time_stock 跨时间点求和"
+    - "ratio 跨桶求和或取平均"
+    - "不适用参数被静默丢弃或静默置 null"
+
+families:
+  cards: "/analytics/cards（复合，逐条目 N/A）"
+  health: "/analytics/health（复合，仅比率指标，逐条目 N/A）"
+  trend: "/analytics/trend（单指标族：loan_out_count 与 return_count）"
+  heatmap: "/analytics/heatmap（单指标：loan_out_count，阅览区 × ISO 星期）"
+  ranking: "/analytics/rankings/categories（单指标：category_loan_count）"
+  inventory: "/inventory/summary（时点，单指标：copy_status_count，分组）"
+  details: "/analytics/details/{metricId}（单指标明细，仅 drillable 为 true 的指标）"
+
+dashboardSections:
+  # 五个驾驶舱分区。filters 为每个全局维度的显式适用情况（适用 / 不适用），不适用时由端点返回 FILTER_NOT_APPLICABLE。
+  - id: inventory_overview
+    label: 馆藏总览
+    timeBasis: stock（asOf）
+    endpoints: [/inventory/summary, /analytics/cards]
+    metricIds: [copy_total, copy_status_count, on_loan_copy_count, open_loan_count]
+    filters: {startDate: false, endDate: false, zoneId: true, categoryId: true, readerType: false}
+    note: "读者类型不适用于馆藏册；时间窗口不适用于时点指标"
+  - id: loan_trend
+    label: 借阅趋势
+    timeBasis: flow（窗口）
+    endpoints: [/analytics/trend, /analytics/heatmap]
+    metricIds: [loan_out_count, return_count]
+    filters: {startDate: true, endDate: true, zoneId: true, categoryId: true, readerType: true}
+    note: "热力图为阅览区 × 星期；趋势为月或日桶"
+  - id: reader_profile
+    label: 读者画像
+    timeBasis: flow（活跃读者）与 archive（档案人数）
+    endpoints: [/analytics/cards]
+    metricIds: [active_reader_count, loans_per_active_reader, reader_type_count]
+    filters: {startDate: true, endDate: true, zoneId: true, categoryId: true, readerType: true}
+    note: "reader_type_count 不适用于阅览区、分类与时间窗口；其余条目适用全部维度"
+  - id: category_ranking
+    label: 热门排行
+    timeBasis: flow（窗口）
+    endpoints: [/analytics/rankings/categories]
+    metricIds: [category_loan_count]
+    filters: {startDate: true, endDate: true, zoneId: true, categoryId: true, readerType: true}
+    note: "categoryId 生效后仅返回一行；下钻到 loan_out_count 的明细（一级分类，A-14）"
+  - id: operational_health
+    label: 运营健康
+    timeBasis: 时点比率与窗口比率并存
+    endpoints: [/analytics/health, /analytics/cards]
+    metricIds: [on_loan_rate, overdue_open_rate, return_on_time_rate, overdue_returned_count]
+    filters: {startDate: true, endDate: true, zoneId: true, categoryId: true, readerType: true}
+    note: "on_loan_rate 与 overdue_open_rate 为时点比率，窗口参数对其不适用（逐条目 FILTER_NOT_APPLICABLE）；readerType 对 on_loan_rate 不适用"
+
+metrics:
+  - id: copy_total
+    label: 馆藏册总数
+    status: in_trial
+    class: point_in_time_stock
+    definition: "COUNT(DISTINCT copy.copy_id) WHERE copy.registered_at <= :asOf AND zoneId AND categoryId AND status（回放）"
+    sources: [copy.copy_id, copy.registered_at, copy.zone_id, copy.book_id, book.category_id]
+    dedupeKey: copy_id
+    timeField: copy.registered_at（截至 asOf）
+    unit: 册
+    rounding: none
+    filters: {window: false, zoneId: true, categoryId: true, readerType: false, bucket: false, weekday: false, status: true}
+    families: [cards, details]
+    drillable: true
+    detailSort: "copyId ASC"
+    detailColumns: [copyId, bookId, zoneId, categoryId, status]
+    notApplicableNote: "册件没有读者维度，readerType 不适用；时点指标不接受窗口"
+
+  - id: copy_status_count
+    label: 册件状态分布
+    status: in_trial
+    class: point_in_time_stock
+    definition: "按 asOf 回放 copy_status_history 得到每册状态，GROUP BY status；五组之和等于 copy_total"
+    sources: [copy_status_history.copy_id, copy_status_history.to_status, copy_status_history.business_at, copy.copy_id]
+    dedupeKey: copy_id
+    timeField: copy_status_history.business_at（<= asOf）
+    unit: 册
+    rounding: none
+    filters: {window: false, zoneId: true, categoryId: true, readerType: false, bucket: false, weekday: false, status: true}
+    families: [inventory, details]
+    drillable: true
+    detailSort: "copyId ASC"
+    detailColumns: [copyId, bookId, zoneId, categoryId, status]
+    statusDomain: [available, on_loan, lost, damaged, withdrawn]
+    notApplicableNote: "分组维度为 status、zone、category；status 作为明细下钻参数"
+
+  - id: on_loan_copy_count
+    label: 在借册数
+    status: in_trial
+    class: point_in_time_stock
+    definition: "COUNT(DISTINCT copy_id) WHERE 回放状态 = on_loan AND zoneId AND categoryId；readerType 时仅计其 active 借阅读者类型匹配者"
+    sources: [copy.status（回放）, loan.copy_id, loan.status, reader.reader_type]
+    dedupeKey: copy_id
+    timeField: asOf
+    unit: 册
+    rounding: none
+    filters: {window: false, zoneId: true, categoryId: true, readerType: true, bucket: false, weekday: false, status: false}
+    families: [cards, details]
+    drillable: true
+    detailSort: "copyId ASC"
+    detailColumns: [copyId, loanId, readerId, zoneId, categoryId]
+    reconcileWith: open_loan_count（双向一一对应，RC-4）
+
+  - id: open_loan_count
+    label: 未结借阅数
+    status: in_trial
+    class: point_in_time_stock
+    definition: "COUNT(DISTINCT loan_id) WHERE loan.status = active AND loan.loan_at <= :asOf AND zoneId AND categoryId AND readerType"
+    sources: [loan.loan_id, loan.status, loan.loan_at, loan.copy_id, loan.reader_id]
+    dedupeKey: loan_id
+    timeField: asOf
+    unit: 笔
+    rounding: none
+    filters: {window: false, zoneId: true, categoryId: true, readerType: true, bucket: false, weekday: false, status: false}
+    families: [cards, details]
+    drillable: true
+    detailSort: "loanAt DESC, loanId ASC"
+    detailColumns: [loanId, loanAt, copyId, readerId, zoneId, categoryId]
+
+  - id: loan_out_count
+    label: 借出册次
+    status: in_trial
+    class: additive_count
+    definition: "COUNT(DISTINCT loan_id) FROM loan JOIN copy JOIN book JOIN reader WHERE window(loan.loan_at) AND zoneId AND categoryId AND readerType AND（bucket/weekday）"
+    sources: [loan.loan_id, loan.loan_at, loan.copy_id, loan.reader_id, copy.zone_id, book.category_id, reader.reader_type]
+    dedupeKey: loan_id
+    timeField: loan.loan_at
+    unit: 册次
+    rounding: none
+    filters: {window: true, zoneId: true, categoryId: true, readerType: true, bucket: true, weekday: true, status: false}
+    families: [cards, trend, heatmap, ranking, details]
+    drillable: true
+    detailSort: "loanAt DESC, loanId ASC"
+    detailColumns: [loanId, loanAt, copyId, readerId, zoneId, categoryId]
+    note: "readerType 使用读者当前类型（A-12）；分类排行与热力图的合计必须等于本指标整体值（RC-5）"
+
+  - id: return_count
+    label: 归还册次
+    status: in_trial
+    class: additive_count
+    definition: "COUNT(DISTINCT loan_id) WHERE window(loan.returned_at) AND returned_at <= :asOf AND 筛选与 bucket/weekday"
+    sources: [loan.loan_id, loan.returned_at, loan.copy_id, loan.reader_id]
+    dedupeKey: loan_id
+    timeField: loan.returned_at
+    unit: 册次
+    rounding: none
+    filters: {window: true, zoneId: true, categoryId: true, readerType: true, bucket: true, weekday: true, status: false}
+    families: [cards, trend, details]
+    drillable: true
+    detailSort: "returnedAt DESC, loanId ASC"
+    detailColumns: [loanId, returnedAt, dueDate, copyId, readerId]
+    note: "等于 returned_on_time_count + overdue_returned_count（RC-5）"
+
+  - id: returned_on_time_count
+    label: 按期归还册次
+    status: in_trial
+    class: additive_count
+    definition: "COUNT(DISTINCT loan_id) WHERE return_count 的条件 AND date(returned_at,'+08:00') <= due_date"
+    sources: [loan.loan_id, loan.returned_at, loan.due_date]
+    dedupeKey: loan_id
+    timeField: loan.returned_at
+    unit: 册次
+    rounding: none
+    filters: {window: true, zoneId: true, categoryId: true, readerType: true, bucket: true, weekday: true, status: false}
+    families: [cards, details]
+    drillable: true
+    detailSort: "returnedAt DESC, loanId ASC"
+    detailColumns: [loanId, returnedAt, dueDate, copyId, readerId]
+
+  - id: overdue_returned_count
+    label: 逾期后归还册次（历史逾期归还）
+    status: in_trial
+    class: additive_count
+    definition: "COUNT(DISTINCT loan_id) WHERE return_count 的条件 AND date(returned_at,'+08:00') > due_date"
+    sources: [loan.loan_id, loan.returned_at, loan.due_date]
+    dedupeKey: loan_id
+    timeField: loan.returned_at
+    unit: 册次
+    rounding: none
+    filters: {window: true, zoneId: true, categoryId: true, readerType: true, bucket: true, weekday: true, status: false}
+    families: [cards, details]
+    drillable: true
+    detailSort: "returnedAt DESC, loanId ASC"
+    detailColumns: [loanId, returnedAt, dueDate, copyId, readerId]
+    note: "与 overdue_open_loan_count 为不同指标，严禁同名异义（I-R3-1）"
+
+  - id: overdue_open_loan_count
+    label: 当前在借逾期笔数
+    status: in_trial
+    class: point_in_time_stock
+    definition: "COUNT(DISTINCT loan_id) WHERE loan.status = active AND loan.due_date < :snapshotDate（2026-11-30）AND loan.loan_at <= :asOf AND 筛选"
+    sources: [loan.loan_id, loan.status, loan.due_date, loan.reader_id, loan.copy_id]
+    dedupeKey: loan_id
+    timeField: loan.due_date 与 asOf
+    unit: 笔
+    rounding: none
+    overdueDays: "snapshotDate - due_date，下限为 0；仅 due_date < snapshotDate 时计入"
+    filters: {window: false, zoneId: true, categoryId: true, readerType: true, bucket: false, weekday: false, status: false}
+    families: [cards, details]
+    drillable: true
+    detailSort: "overdueDays DESC, loanId ASC"
+    detailColumns: [loanId, dueDate, overdueDays, copyId, readerId, zoneId, categoryId]
+    boundaryChecks:
+      - "due_date 等于 2026-11-30 不计逾期"
+      - "due_date 为 2026-11-29 计 1 天"
+
+  - id: overdue_open_reader_count
+    label: 当前逾期读者人数
+    status: in_trial
+    class: distinct_count
+    definition: "COUNT(DISTINCT loan.reader_id) 基于 overdue_open_loan_count 的同一 WHERE"
+    sources: [loan.reader_id]
+    dedupeKey: reader_id
+    timeField: asOf
+    unit: 人
+    rounding: none
+    filters: {window: false, zoneId: true, categoryId: true, readerType: true, bucket: false, weekday: false, status: false}
+    families: [cards, details]
+    drillable: true
+    detailSort: "readerId ASC"
+    detailColumns: [readerId, readerType]
+    trapNote: "分阅览区求和通常大于整体"
+
+  - id: active_reader_count
+    label: 活跃读者人数
+    status: in_trial
+    class: distinct_count
+    definition: "COUNT(DISTINCT loan.reader_id) WHERE window(loan.loan_at) AND loan_at <= :asOf AND 筛选与 bucket/weekday"
+    sources: [loan.reader_id, loan.loan_at, reader.reader_type, copy.zone_id, book.category_id]
+    dedupeKey: reader_id
+    timeField: loan.loan_at
+    unit: 人
+    rounding: none
+    filters: {window: true, zoneId: true, categoryId: true, readerType: true, bucket: true, weekday: true, status: false}
+    families: [cards, details]
+    drillable: true
+    detailSort: "readerId ASC"
+    detailColumns: [readerId, readerType]
+    trapNote: "C01 内 2 人、C02 内 2 人，分桶之和为 4，整体为 3（R01、R02、R03 唯一计数）"
+
+  - id: reader_type_count
+    label: 读者类型人数（档案）
+    status: in_trial
+    class: additive_count
+    definition: "COUNT(DISTINCT reader.reader_id) WHERE reader.registered_at <= :asOf AND reader.reader_type = :readerType（未传则全部类型）"
+    sources: [reader.reader_id, reader.reader_type, reader.registered_at]
+    dedupeKey: reader_id
+    timeField: reader.registered_at
+    unit: 人
+    rounding: none
+    filters: {window: false, zoneId: false, categoryId: false, readerType: true, bucket: false, weekday: false, status: false}
+    families: [cards, details]
+    drillable: true
+    detailSort: "readerId ASC"
+    detailColumns: [readerId, readerType, registeredAt]
+    notApplicableNote: "读者档案没有阅览区或分类属性，zoneId 与 categoryId 不适用"
+
+  - id: category_loan_count
+    label: 分类借出册次（热门排行）
+    status: in_trial
+    class: additive_count
+    definition: "loan_out_count 的同一 WHERE，按 book.category_id 分组，排序 loanOutCount DESC、categoryId ASC，取 topN；total 为截断前之和"
+    sources: [loan.loan_id, loan.loan_at, book.category_id]
+    dedupeKey: loan_id
+    timeField: loan.loan_at
+    unit: 册次
+    rounding: none
+    filters: {window: true, zoneId: true, categoryId: true, readerType: true, bucket: false, weekday: false, status: false}
+    families: [ranking]
+    drillable: false
+    drillTarget: "loan_out_count，并把 categoryId 作为筛选传入（一级分类；子类下钻延后，A-14）"
+    note: "categoryId 生效后仅返回该分类一行，total 等于该分类的借出册次"
+
+  - id: damaged_event_count
+    label: 损坏登记次数
+    status: in_trial
+    class: additive_count
+    definition: "COUNT(DISTINCT event_id) FROM copy_status_history WHERE to_status = 'damaged' AND window(business_at) AND 筛选"
+    sources: [copy_status_history.event_id, copy_status_history.to_status, copy_status_history.business_at, copy.zone_id, book.category_id]
+    dedupeKey: event_id
+    timeField: copy_status_history.business_at
+    unit: 次
+    rounding: none
+    filters: {window: true, zoneId: true, categoryId: true, readerType: false, bucket: true, weekday: true, status: false}
+    families: [cards, details]
+    drillable: true
+    detailSort: "businessAt DESC, eventId ASC"
+    detailColumns: [eventId, copyId, businessAt, zoneId, categoryId]
+    note: "试运行规则待验证：仅 available 可登记损坏（BR-4）"
+
+  - id: lost_event_count
+    label: 遗失登记次数
+    status: in_trial
+    class: additive_count
+    definition: "COUNT(DISTINCT event_id) FROM copy_status_history WHERE to_status = 'lost' AND window(business_at) AND 筛选"
+    sources: [copy_status_history.event_id, copy_status_history.to_status, copy_status_history.business_at, copy.zone_id, book.category_id]
+    dedupeKey: event_id
+    timeField: copy_status_history.business_at
+    unit: 次
+    rounding: none
+    filters: {window: true, zoneId: true, categoryId: true, readerType: false, bucket: true, weekday: true, status: false}
+    families: [cards, details]
+    drillable: true
+    detailSort: "businessAt DESC, eventId ASC"
+    detailColumns: [eventId, copyId, businessAt, zoneId, categoryId]
+    note: "遗失同事务终结 active 借阅（BR-3）；不产生赔偿记录"
+
+  - id: on_loan_rate
+    label: 在借率
+    status: in_trial
+    class: ratio
+    definition: "on_loan_copy_count / copy_total，二者须处于同一 asOf 与同一筛选"
+    derivedFrom: {numerator: on_loan_copy_count, denominator: copy_total}
+    unit: 比率
+    rounding: "4 位小数 HALF_UP"
+    filters: {window: false, zoneId: true, categoryId: true, readerType: false, bucket: false, weekday: false, status: false}
+    families: [health]
+    drillable: false
+    notApplicableNote: "分母 copy_total 不适用 readerType，故本比率不适用 readerType（AND 规则）"
+
+  - id: overdue_open_rate
+    label: 在借逾期率
+    status: in_trial
+    class: ratio
+    definition: "overdue_open_loan_count / on_loan_copy_count，同一 asOf 与同一筛选"
+    derivedFrom: {numerator: overdue_open_loan_count, denominator: on_loan_copy_count}
+    unit: 比率
+    rounding: "4 位小数 HALF_UP"
+    filters: {window: false, zoneId: true, categoryId: true, readerType: true, bucket: false, weekday: false, status: false}
+    families: [health]
+    drillable: false
+
+  - id: return_on_time_rate
+    label: 按期归还率
+    status: in_trial
+    class: ratio
+    definition: "returned_on_time_count / return_count，同一窗口与同一筛选"
+    derivedFrom: {numerator: returned_on_time_count, denominator: return_count}
+    unit: 比率
+    rounding: "4 位小数 HALF_UP"
+    filters: {window: true, zoneId: true, categoryId: true, readerType: true, bucket: true, weekday: true, status: false}
+    families: [health]
+    drillable: false
+
+  - id: loans_per_active_reader
+    label: 人均借出册次（活跃读者）
+    status: in_trial
+    class: ratio
+    definition: "loan_out_count / active_reader_count，同一窗口与同一筛选"
+    derivedFrom: {numerator: loan_out_count, denominator: active_reader_count}
+    unit: 册次/人
+    rounding: "4 位小数 HALF_UP"
+    filters: {window: true, zoneId: true, categoryId: true, readerType: true, bucket: true, weekday: true, status: false}
+    families: [cards]
+    drillable: false
+    note: "分子可加、分母为去重计数，故该比率不可跨桶合并；整体值须直接复算"
+
+excluded:
+  - {id: reading_duration, reason: "无原始记录；人工裁决 I-R2-5 与计划书 §2 边界", status: excluded}
+  - {id: satisfaction_score, reason: "无原始记录", status: excluded}
+  - {id: footfall_count, reason: "到馆人次无原始记录（计划书 §2 边界）", status: excluded}
+  - {id: reservation_count, reason: "预约排除（I-R1-1）", status: excluded}
+  - {id: renewal_count, reason: "续借排除（I-R1-1）", status: excluded}
+  - {id: fine_amount, reason: "罚金排除（I-R1-1）", status: excluded}
+  - {id: payment_amount, reason: "在线支付排除（I-R1-1）", status: excluded}
+  - {id: branch_count, reason: "多分馆排除（I-R3-4）", status: excluded}
+  - {id: transfer_in_transit_count, reason: "馆藏调拨与在途库存排除（I-R3-4）", status: excluded}
+  - {id: cross_branch_total, reason: "跨馆汇总排除（I-R3-4）", status: excluded}
+
+reconciliationRules:
+  - id: RC-1
+    applies: [additive_count]
+    rule: "分桶合计 - 整体值 = 0；页面值与 SQL 直查差值 = 0"
+  - id: RC-2
+    applies: [distinct_count]
+    rule: "整体值等于对源明细 COUNT(DISTINCT key) 的直查；分桶之和不作为整体值；允许分桶之和大于整体"
+  - id: RC-3
+    applies: [ratio]
+    rule: "分子、分母分别直查为整数；value 等于 ROUND(num/den, 4) HALF_UP；分母为 0 时 value 为 null；页面值与直查值严格相等"
+  - id: RC-4
+    applies: [point_in_time_stock]
+    rule: "copy_total = Σ copy_status_count；open_loan_count = on_loan_copy_count；每个 on_loan 册恰有一笔 active 借阅，每笔 active 借阅恰对应一册 on_loan"
+  - id: RC-5
+    applies: [additive_count]
+    rule: "return_count = returned_on_time_count + overdue_returned_count；loan_out_count = Σ trend 桶 = Σ heatmap 格 = Σ category_loan_count（截断前）= details.total（同一窗口与同一筛选）"
+  - id: RC-6
+    applies: [details]
+    rule: "明细 total = 对应卡片值（drillable 指标）；明细行按 detailSort 稳定排序且无重复 dedupeKey"
+  - id: RC-7
+    applies: [all]
+    rule: "同一组请求的所有响应使用相同 asOf 与 metricVersion；结果不随机器系统时钟变化（伪设日期前、后、跨年结果一致）"
+  - id: RC-8
+    applies: [all]
+    rule: "试运行抽样：固定随机种子抽取不少于 10 个指标；本目录 19 个指标均有对照样例"
+  - id: RC-9
+    applies: [all]
+    rule: "同一筛选（F 与 D）下，卡片、趋势、热力图、排行、库存汇总与明细的整体值相互一致，且都由 predicates 中同一组谓词生成；不适用的参数只能以 FILTER_NOT_APPLICABLE 表达，不得在某一端点被忽略（check_contracts.py 对 144 组筛选执行检查）"
+
+controlDataset:
+  id: trial-fixture-control-v1
+  scale: fixture
+  note: "原型控制夹具：仅用于契约语义、守恒与复算的对照，不是计划书正式规模（正式规模见 run-protocol.md）。openapi.yaml 中的示例与本夹具数值一致，但示例之间不是连续执行的结果。"
+  zones:
+    - {zoneId: Z01, name: 一层综合阅览}
+    - {zoneId: Z02, name: 二层期刊区}
+    - {zoneId: Z03, name: 三层研讨区（无馆藏，用于零分母与空态）}
+  categories:
+    - {categoryId: C01, name: 文学}
+    - {categoryId: C02, name: 科技}
+  books:
+    - {bookId: B0001, categoryId: C01}
+    - {bookId: B0002, categoryId: C02}
+  readers:
+    - {readerId: R01, readerType: student, restricted: false, loanLimit: 5, registeredAt: "2026-01-10T09:00:00+08:00"}
+    - {readerId: R02, readerType: staff, restricted: false, loanLimit: 5, registeredAt: "2026-02-01T09:00:00+08:00"}
+    - {readerId: R03, readerType: student, restricted: false, loanLimit: 5, registeredAt: "2026-03-01T09:00:00+08:00"}
+  copies:
+    - {copyId: K01, bookId: B0001, zoneId: Z01, status: on_loan, registeredAt: "2026-01-15T09:00:00+08:00"}
+    - {copyId: K02, bookId: B0001, zoneId: Z01, status: available, registeredAt: "2026-01-15T09:00:00+08:00"}
+    - {copyId: K03, bookId: B0002, zoneId: Z02, status: on_loan, registeredAt: "2026-01-20T09:00:00+08:00"}
+    - {copyId: K04, bookId: B0002, zoneId: Z01, status: on_loan, registeredAt: "2026-01-20T09:00:00+08:00"}
+    - {copyId: K05, bookId: B0001, zoneId: Z02, status: on_loan, registeredAt: "2026-02-10T09:00:00+08:00"}
+  loans:
+    - {loanId: L0001, readerId: R01, copyId: K01, loanAt: "2026-11-03T10:00:00+08:00", dueDate: "2026-11-17", returnedAt: "2026-11-10T09:00:00+08:00", status: returned}
+    - {loanId: L0002, readerId: R01, copyId: K02, loanAt: "2026-11-05T10:00:00+08:00", dueDate: "2026-11-19", returnedAt: "2026-11-25T10:00:00+08:00", status: returned}
+    - {loanId: L0003, readerId: R02, copyId: K03, loanAt: "2026-11-20T10:00:00+08:00", dueDate: "2026-12-04", returnedAt: null, status: active}
+    - {loanId: L0004, readerId: R03, copyId: K04, loanAt: "2026-11-01T09:00:00+08:00", dueDate: "2026-11-15", returnedAt: null, status: active}
+    - {loanId: L0005, readerId: R01, copyId: K05, loanAt: "2026-11-22T15:00:00+08:00", dueDate: "2026-12-06", returnedAt: null, status: active}
+    - {loanId: L0006, readerId: R02, copyId: K01, loanAt: "2026-11-27T10:00:00+08:00", dueDate: "2026-12-11", returnedAt: null, status: active}
+  negativeControls:
+    - {id: NC-1, description: "businessAt 为 2026-12-01T00:00:00+08:00 的借出请求", expected: "422 BUSINESS_TIME_OUT_OF_RANGE，无写入"}
+    - {id: NC-2, description: "endDate=2026-12-02", expected: "422 SNAPSHOT_RANGE_EXCEEDED"}
+    - {id: NC-3, description: "对 L0002 的第二次归还", expected: "409 LOAN_ALREADY_RETURNED，数据不变"}
+    - {id: NC-4, description: "对当前 on_loan 的 K01（由 L0006 占用）再次借给 R03", expected: "409 COPY_NOT_AVAILABLE，数据不变"}
+    - {id: NC-5, description: "对 available 的 K02 借给 R03（正向对照）", expected: "201；随后 on_loan_copy_count 由 4 变为 5，open_loan_count 同步为 5，copy_status_count.available 由 1 变为 0"}
+
+controlExpectedByQuery:
+  # 每条查询的期望值是唯一的期望来源；check_contracts.py 逐条执行并比对。字段缺省则不比对。
+  - {name: "Q01 时点卡片（不传窗口）", endpoint: cards, params: {metricIds: "copy_total,on_loan_copy_count,open_loan_count,overdue_open_loan_count,overdue_open_reader_count"},
+     expect: {items: {copy_total: {status: OK, value: 5, total: 5}, on_loan_copy_count: {status: OK, value: 4}, open_loan_count: {status: OK, value: 4}, overdue_open_loan_count: {status: OK, value: 1}, overdue_open_reader_count: {status: OK, value: 1}}}}
+  - {name: "Q02 窗口卡片（2026-11）", endpoint: cards, params: {startDate: "2026-11-01", endDate: "2026-12-01", metricIds: "loan_out_count,return_count,returned_on_time_count,overdue_returned_count,active_reader_count,loans_per_active_reader"},
+     expect: {items: {loan_out_count: {status: OK, value: 6, total: 6}, return_count: {status: OK, value: 2}, returned_on_time_count: {status: OK, value: 1}, overdue_returned_count: {status: OK, value: 1}, active_reader_count: {status: OK, value: 3, total: 3}, loans_per_active_reader: {status: OK, value: 2.0, numerator: 6, denominator: 3}}}}
+  - {name: "Q03 时点指标传窗口 → 逐条目不适用", endpoint: cards, params: {startDate: "2026-11-01", metricIds: "copy_total"},
+     expect: {items: {copy_total: {status: FILTER_NOT_APPLICABLE, errorCode: FILTER_NOT_APPLICABLE, value: null, notApplicableFilters: [startDate]}}}}
+  - {name: "Q04 读者类型不适用于馆藏册，流量指标照常", endpoint: cards, params: {readerType: student, metricIds: "copy_total,loan_out_count"},
+     expect: {items: {copy_total: {status: FILTER_NOT_APPLICABLE, value: null, notApplicableFilters: [readerType]}, loan_out_count: {status: OK, value: 4}}}}
+  - {name: "Q05 健康比率：零分母（Z03 无馆藏）", endpoint: health, params: {zoneId: Z03, metricIds: "on_loan_rate,overdue_open_rate"},
+     expect: {items: {on_loan_rate: {status: OK, value: null, numerator: 0, denominator: 0}, overdue_open_rate: {status: OK, value: null, numerator: 0, denominator: 0}}}}
+  - {name: "Q06 健康比率：Z01 分区", endpoint: health, params: {zoneId: Z01, metricIds: "on_loan_rate,overdue_open_rate"},
+     expect: {items: {on_loan_rate: {status: OK, value: 0.6667, numerator: 2, denominator: 3}, overdue_open_rate: {status: OK, value: 0.5, numerator: 1, denominator: 2}}}}
+  - {name: "Q07 健康比率：窗口分区中时点比率不适用", endpoint: health, params: {startDate: "2026-11-01", endDate: "2026-12-01", metricIds: "on_loan_rate,return_on_time_rate"},
+     expect: {items: {on_loan_rate: {status: FILTER_NOT_APPLICABLE, value: null, notApplicableFilters: [startDate, endDate]}, return_on_time_rate: {status: OK, value: 0.5, numerator: 1, denominator: 2}}}}
+  - {name: "Q08 趋势（2026-11，月粒度）", endpoint: trend, params: {startDate: "2026-11-01", endDate: "2026-12-01", granularity: month},
+     expect: {totals: {loanOutCount: 6, returnCount: 2}, buckets: [{bucketStart: "2026-11-01", loanOutCount: 6, returnCount: 2}]}}
+  - {name: "Q09 趋势（读者类型 staff）", endpoint: trend, params: {startDate: "2026-11-01", endDate: "2026-12-01", readerType: staff, granularity: month},
+     expect: {totals: {loanOutCount: 2, returnCount: 0}, buckets: [{bucketStart: "2026-11-01", loanOutCount: 2, returnCount: 0}]}}
+  - {name: "Q10 热力图（全部阅览区）", endpoint: heatmap, params: {startDate: "2026-11-01", endDate: "2026-12-01"},
+     expect: {cells: {"Z01-2": 1, "Z01-4": 1, "Z01-5": 1, "Z01-7": 1, "Z02-5": 1, "Z02-7": 1}, total: 6}}
+  - {name: "Q11 热力图（zoneId=Z02 必须生效）", endpoint: heatmap, params: {startDate: "2026-11-01", endDate: "2026-12-01", zoneId: Z02},
+     expect: {cells: {"Z02-5": 1, "Z02-7": 1}, total: 2}}
+  - {name: "Q12 分类排行（全部）", endpoint: ranking, params: {startDate: "2026-11-01", endDate: "2026-12-01"},
+     expect: {rows: [[C01, 4], [C02, 2]], total: 6}}
+  - {name: "Q13 分类排行（categoryId=C01 必须生效）", endpoint: ranking, params: {startDate: "2026-11-01", endDate: "2026-12-01", categoryId: C01},
+     expect: {rows: [[C01, 4]], total: 4}}
+  - {name: "Q14 库存汇总按阅览区分组（零计数分桶保留）", endpoint: inventory, params: {groupBy: zone},
+     expect: {groups: {Z01: {copyTotal: 3, statusCounts: {available: 1, on_loan: 2, lost: 0, damaged: 0, withdrawn: 0}}, Z02: {copyTotal: 2, statusCounts: {on_loan: 2}}, Z03: {copyTotal: 0}}}}
+  - {name: "Q15 库存汇总传读者类型 → 整体 422", endpoint: inventory, params: {readerType: staff}, expect: {httpStatus: 422, errorCode: FILTER_NOT_APPLICABLE}}
+  - {name: "Q16 明细（Z01，分页 pageSize=2）", endpoint: details, metricId: loan_out_count, params: {startDate: "2026-11-01", endDate: "2026-12-01", zoneId: Z01, pageSize: 2},
+     expect: {total: 4, firstIds: [L0006, L0002]}}
+  - {name: "Q17 明细：热力图单元格下钻（Z01 周五）", endpoint: details, metricId: loan_out_count, params: {zoneId: Z01, weekday: 5},
+     expect: {total: 1, firstIds: [L0006], drill: {weekday: 5}}}
+  - {name: "Q18 明细：趋势桶下钻（11-01 至 11-16 不含）", endpoint: details, metricId: loan_out_count, params: {bucket: "2026-11-01", bucketEnd: "2026-11-16"},
+     expect: {total: 3, firstIds: [L0002, L0001, L0004]}}
+  - {name: "Q19 明细：册件状态下钻（available）", endpoint: details, metricId: copy_total, params: {status: available},
+     expect: {total: 1, firstIds: [K02]}}
+  - {name: "Q20 明细：册件类指标传读者类型 → 422", endpoint: details, metricId: copy_total, params: {readerType: student}, expect: {httpStatus: 422, errorCode: FILTER_NOT_APPLICABLE}}
+  - {name: "Q21 明细：比率指标不可下钻 → 422", endpoint: details, metricId: on_loan_rate, params: {}, expect: {httpStatus: 422, errorCode: METRIC_NOT_DRILLABLE}}
+  - {name: "Q22 明细：时点指标传窗口 → 422", endpoint: details, metricId: overdue_open_loan_count, params: {startDate: "2026-11-01"}, expect: {httpStatus: 422, errorCode: FILTER_NOT_APPLICABLE}}
+  - {name: "Q23 明细：逾期在借（时点，无窗口）", endpoint: details, metricId: overdue_open_loan_count, params: {}, expect: {total: 1, firstIds: [L0004]}}
+  - {name: "Q24 明细：无结果组合（空态）", endpoint: details, metricId: loan_out_count, params: {zoneId: Z02, categoryId: C01, readerType: staff},
+     expect: {total: 0, firstIds: []}}
+  - {name: "Q25 边界窗口 startDate=2026-11-02（排除 11-01 的 L0004）", endpoint: cards, params: {startDate: "2026-11-02", endDate: "2026-12-01", metricIds: "loan_out_count,active_reader_count"},
+     expect: {items: {loan_out_count: {status: OK, value: 5}, active_reader_count: {status: OK, value: 2}}}}
+  - {name: "Q26 截止日之后的 endDate → 422", endpoint: cards, params: {endDate: "2026-12-02"}, expect: {httpStatus: 422, errorCode: SNAPSHOT_RANGE_EXCEEDED}}
+  - {name: "Q27 去重陷阱：C01 活跃读者", endpoint: cards, params: {startDate: "2026-11-01", endDate: "2026-12-01", categoryId: C01, metricIds: "active_reader_count"},
+     expect: {items: {active_reader_count: {status: OK, value: 2}}}}
+  - {name: "Q28 去重陷阱：C02 活跃读者（整体为 3，分桶之和为 4）", endpoint: cards, params: {startDate: "2026-11-01", endDate: "2026-12-01", categoryId: C02, metricIds: "active_reader_count"},
+     expect: {items: {active_reader_count: {status: OK, value: 2}}}}
+  - {name: "Q29 明细：活跃读者（整体 3 人）", endpoint: details, metricId: active_reader_count, params: {startDate: "2026-11-01", endDate: "2026-12-01"},
+     expect: {total: 3, firstIds: [R01, R02, R03]}}
+
+detailPageRules:
+  defaultPageSize: 50
+  maxPageSize: 200
+  total: "与对应卡片值一致（RC-6）"
+  notFoundPolicy: "无结果返回 200、total 0；参数越界返回 422"

@@ -6,7 +6,7 @@ import { seedRuns } from '../src/data/seed';
 import { Topbar } from '../src/components/layout/Topbar';
 import { WorkspaceShortcuts, useWorkspaceShortcuts } from '../src/components/layout/WorkspaceShortcuts';
 import { Button } from '../src/components/ui/Button';
-import { navigation, routeLabel, routeSection } from '../src/components/layout/navigation';
+import { navigation, routeLabel, routeSection, routeSectionParent } from '../src/components/layout/navigation';
 
 // Rendering the sidebar to HTML does not measure its animated marker.
 vi.mock('react', async (importOriginal) => {
@@ -32,6 +32,19 @@ describe('application chrome', () => {
     expect(routeSection('/agents')).toBe('管理');
     expect(routeSection('/missing')).toBeUndefined();
     expect(routeLabel('/runs/123')).toBe('运行详情');
+  });
+
+  it('uses the top breadcrumb as the meeting detail parent without redirecting unrelated routes', () => {
+    expect(routeSectionParent('/meetings/abc')).toBe('/meetings');
+    expect(routeSectionParent('/meetings/abc/')).toBe('/meetings');
+    for (const pathname of ['/meetings','/runs/abc','/runs/abc/compare','/documents','/settings','/']) expect(routeSectionParent(pathname)).toBeUndefined();
+    const render = (location:string) => renderToStaticMarkup(<StaticRouter location={location}><Topbar openShortcuts={()=>{}} /></StaticRouter>);
+    const detail=render('/meetings/abc?tab=flow');
+    expect(detail).toContain('aria-label="工作流程：返回会议协作列表"');
+    expect(detail).toContain('href="/meetings"');
+    expect(detail).toContain('aria-label="面包屑导航"');
+    expect(detail).toContain('aria-current="page"');
+    for(const pathname of ['/meetings','/runs/abc','/settings'])expect(render(pathname)).not.toContain('studio-breadcrumb-back');
   });
 
   it('moves service state and the real approval name out of the topbar into the sidebar', () => {

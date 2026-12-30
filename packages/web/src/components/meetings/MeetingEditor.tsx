@@ -4,8 +4,10 @@ import { useState, type FormEvent } from 'react';
 import { pickDirectory } from '../../lib/api';
 import type { AgentProfile } from '../../types/agent';
 import type { MeetingActor, MeetingRole, MeetingSettings } from '../../types/operations';
-import { AgentAvatar } from '../agents/AgentIdentity';
-import { AgentModelField, modelLabel } from '../agents/AgentModelField';
+import { MeetingRoleMark, meetingRoleKind } from '../agents/MeetingRoleMark';
+import { ClientSource, ModelMark, ModelDisplay } from '../agents/ModelIdentity';
+import { modelConnection } from '../../lib/model-presentation';
+import { AgentModelField } from '../agents/AgentModelField';
 import { Button } from '../ui/Button';
 import './meeting-compose.css';
 
@@ -121,9 +123,9 @@ export function MeetingEditor({ agents, initial, prefill, directory, fixedDirect
         </label>
         <details className="meeting-compose-host" data-meeting-host-options>
           <summary>
-            <AgentAvatar agentId={host.agentId} src={hostProfile?.logo} label={hostProfile?.label ?? host.agentId} />
-            <span><strong>主持 Agent</strong>
-              <small>{hostProfile?.label || host.agentId || '暂无可用客户端'}{hostModel ? ' · ' + modelLabel(hostModel) : ''}</small>
+            <ModelMark raw={hostModel} />
+            <span><strong>主持 Agent · <ModelDisplay raw={hostModel} missing="客户端默认" /></strong>
+              <small><ClientSource agentId={host.agentId} label={modelConnection(hostModel,hostProfile?.label || host.agentId || '暂无可用客户端')} /></small>
             </span>
             <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
           </summary>
@@ -153,26 +155,29 @@ export function MeetingEditor({ agents, initial, prefill, directory, fixedDirect
       </div>
     </details>}
     {settings.roles.length > 0 && <div className="grid items-start gap-3 xl:grid-cols-2">
-    {settings.roles.map((role, index) => <fieldset key={keys[index]} aria-label={role.name || '新增角色'} className="meeting-compose-role space-y-3">
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_auto]">
-        <label className={labelStyle}><span>角色名称</span><input className={inputStyle} value={role.name} required maxLength={60}
-          onChange={(event) => updateRole(index, { name: event.target.value })} placeholder="例如 产品经理" /></label>
-        <label className={labelStyle}><span>负责事项</span><input className={inputStyle} value={role.responsibility} required maxLength={240}
-          onChange={(event) => updateRole(index, { responsibility: event.target.value })} placeholder="例如 核对用户场景与验收" /></label>
-        <Button variant="ghost" size="sm" type="button" className="self-end text-danger" onClick={() => {
-          setKeys(keys.filter((_, at) => at !== index));
-          change({ roles: settings.roles.filter((_, at) => at !== index) });
-        }}><Trash2 className="size-3.5" />移除角色</Button>
-      </div>
-      <details><summary className="cursor-pointer text-xs font-medium text-muted">角色定位和提示词（可选）</summary><div className="mt-2 space-y-2"><label className={labelStyle}><span>角色定位</span><input className={inputStyle} value={role.positioning ?? ''} maxLength={180}
-        onChange={(event) => updateRole(index, { positioning: event.target.value })} placeholder="例如 代表首期用户核对产品价值" /></label>
-      <label className={labelStyle}><span>人格提示词（可选）</span>
-        <textarea className={inputStyle} value={role.prompt} rows={2} maxLength={4000} onChange={(event) => updateRole(index, { prompt: event.target.value })}
-          placeholder="说明如何分析、发现风险和向其他成员提问。" />
-      </label>
-      </div></details>
-      <ActorFields agents={agents} value={role} workspaceRoot={folder} onChange={(actor) => updateRole(index, { ...actor, model: actor.model, reasoning: actor.reasoning })} />
-    </fieldset>)}
+    {settings.roles.map((role, index) => {
+      const profession = meetingRoleKind(role.name, false);
+      return <fieldset key={keys[index]} data-meeting-profession={profession ?? 'general'} aria-label={role.name || '新增角色'} className="meeting-compose-role space-y-3">
+        <div className="grid gap-2 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_auto]">
+          <label className={labelStyle}><span className="meeting-compose-role-title"><MeetingRoleMark role={profession} />角色名称</span><input className={inputStyle} value={role.name} required maxLength={60}
+            onChange={(event) => updateRole(index, { name: event.target.value })} placeholder="例如 产品经理" /></label>
+          <label className={labelStyle}><span>负责事项</span><input className={inputStyle} value={role.responsibility} required maxLength={240}
+            onChange={(event) => updateRole(index, { responsibility: event.target.value })} placeholder="例如 核对用户场景与验收" /></label>
+          <Button variant="ghost" size="sm" type="button" className="self-end text-danger" onClick={() => {
+            setKeys(keys.filter((_, at) => at !== index));
+            change({ roles: settings.roles.filter((_, at) => at !== index) });
+          }}><Trash2 className="size-3.5" />移除角色</Button>
+        </div>
+        <details><summary className="cursor-pointer text-xs font-medium text-muted">角色定位和提示词（可选）</summary><div className="mt-2 space-y-2"><label className={labelStyle}><span>角色定位</span><input className={inputStyle} value={role.positioning ?? ''} maxLength={180}
+          onChange={(event) => updateRole(index, { positioning: event.target.value })} placeholder="例如 代表首期用户核对产品价值" /></label>
+        <label className={labelStyle}><span>人格提示词（可选）</span>
+          <textarea className={inputStyle} value={role.prompt} rows={2} maxLength={4000} onChange={(event) => updateRole(index, { prompt: event.target.value })}
+            placeholder="说明如何分析、发现风险和向其他成员提问。" />
+        </label>
+        </div></details>
+        <ActorFields agents={agents} value={role} workspaceRoot={folder} onChange={(actor) => updateRole(index, { ...actor, model: actor.model, reasoning: actor.reasoning })} />
+      </fieldset>;
+    })}
     </div>}
     </section>
     {error && <p className="text-xs text-danger" role="alert">{error}</p>}

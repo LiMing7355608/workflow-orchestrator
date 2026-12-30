@@ -104,7 +104,7 @@ describe('会议工作区', () => {
     for (const output of [render(calls), render(calls, false, true)]) {
       expect(output.match(/data-member-state="completed"/g)).toHaveLength(3);
       expect(output.match(/>已返回</g)).toHaveLength(3);
-      for (const job of ['host', 'engineering', 'verification']) expect(output).toContain('data-member-role="' + job + '"');
+      for (const job of ['host', 'architecture', 'verification']) expect(output).toContain('data-member-role="' + job + '"');
       if (!output.includes('上次读取的成员信息')) expect(output).toContain('3 位成员（含主持人）');
       expect(output).not.toMatch(/class="agent-mood"|data-lop-|meeting-lop-avatar/);
       expect(output.match(/class="meeting-seat-status"/g)).toHaveLength(3);

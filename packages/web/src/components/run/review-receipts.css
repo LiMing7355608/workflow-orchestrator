@@ -1,0 +1,13 @@
+.iteration-composer .ip-model>.ir-model-receipts{border:0;cursor:pointer;font:inherit;font-size:11px;max-width:58%;min-width:0;}
+.iteration-composer .ir-model-receipts>.ir-monitor-hint{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:20ch;font-size:10.5px;border-inline-start:1px solid #cadbd8;padding-inline-start:5px;}
+.iteration-composer .ir-model-receipts:focus-visible,.iteration-composer .ir-receipt-panel summary:focus-visible{outline:2px solid #416eaa;outline-offset:2px;}
+.iteration-composer .ir-receipt-panel{padding:8px 12px;max-height:220px;overflow:auto;background:#fafbfd;border-bottom:1px solid #e2e7ee;font-size:11px;color:#3b526b;overscroll-behavior:contain;}
+.iteration-composer .ir-receipt-panel ol{list-style:none;margin:3px 0;padding:0;display:grid;gap:4px;}
+.iteration-composer .ir-receipt-panel li{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:10px;line-height:1.45;}
+.iteration-composer .ir-receipt-panel time{color:#63758a;font-variant-numeric:tabular-nums;}
+.iteration-composer .ir-receipt-panel q{display:block;color:#203958;overflow-wrap:anywhere;}
+.iteration-composer .ir-receipt-panel b,.iteration-composer .ir-receipt-title{font-weight:650;}
+.iteration-composer .ir-receipt-panel details{margin-block-start:5px;}
+.iteration-composer .ir-receipt-panel small{color:#63758a;}
+@media(max-width:540px){.iteration-composer .ip-model>.ir-model-receipts{max-width:47%;}.iteration-composer .ir-model-receipts>.ir-monitor-hint{max-width:9ch;}}
+.iteration-composer .ir-meta:has(>.ir-receipt-panel){display:grid;grid-template-columns:minmax(0,1fr);align-items:start;}

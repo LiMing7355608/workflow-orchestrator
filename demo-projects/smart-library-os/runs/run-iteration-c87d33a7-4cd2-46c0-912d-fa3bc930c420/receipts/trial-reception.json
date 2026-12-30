@@ -1,0 +1,13 @@
+{
+  "format": "trial-reception-v1",
+  "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+  "packageSha256": "f1fbd296054f8579d2020d5be01886e915a99427d5e923c255793a8161c7a910",
+  "reviewSha256": "680e32e96ac62d76000d128dbee56f826833acb1f47544be9db8191278ed71a7",
+  "assessmentSha256": "59dc3c822d02164f875cd5335a6581a14d3cbc406e6a104c30268feb1e47fa21",
+  "actor": "user",
+  "scope": "local-trial-only",
+  "mergeHandoff": "conditional-trial-only-pending",
+  "branchSha256": "a557a4b9ac8da695d887e4aa5584d2f5f7920861951e790c0ae942e555920def",
+  "latestReviewEventSha256": "2bfb77539b6b8193bec4e3f04648ae216580578a7a406c97638e17e288bd942f",
+  "acceptedAt": "2026-12-30T15:46:42.405Z"
+}

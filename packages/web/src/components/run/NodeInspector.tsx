@@ -1,4 +1,4 @@
-import { ChevronRight, Maximize2 } from 'lucide-react';
+import { ChevronRight, Maximize2, UserCheck, Workflow } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { displayNodeStatus, nodeStatusMeta, nodeTypeMeta } from '../../lib/workflow-meta';
 import type {
@@ -7,6 +7,9 @@ import type {
   WorkflowRunDetail,
 } from '../../types/workflow';
 import { AgentChip } from '../agents/AgentChip';
+import { ClientSource, ModelDisplay, ModelMark } from '../agents/ModelIdentity';
+import { modelPresentation } from '../../lib/model-presentation';
+import { runParticipants, evidenceCaption } from '../../lib/run-participants';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { WorkDocumentPreview } from './WorkDocumentPreview';
@@ -52,7 +55,7 @@ function RunOverview({
   onSelectNode: (nodeId: string) => void;
 }) {
   const counts: Partial<Record<NodeStatus, number>> = {};
-  const agents = new Map<string, { total: number; running: number }>();
+  const participants=runParticipants(run);
 
   for (const node of run.nodes) {
     // 按展示态统计：被停止的节点在后端仍是 ready，直接计数会让概览里
@@ -60,12 +63,6 @@ function RunOverview({
     counts[displayNodeStatus(node)] =
       (counts[displayNodeStatus(node)] ?? 0) + 1;
 
-    const current = agents.get(node.agent) ?? { total: 0, running: 0 };
-    current.total += 1;
-    if (node.status === 'running') {
-      current.running += 1;
-    }
-    agents.set(node.agent, current);
   }
 
   const waitingNodes = run.nodes.filter(
@@ -184,23 +181,24 @@ function RunOverview({
         <section>
           <h3 className="text-[10px] font-medium text-muted">参与 Agent</h3>
           <div className="mt-2 space-y-2">
-            {Array.from(agents.entries()).map(([agentName, info]) => (
+            {run.coordinator?.agentId&&<div className="run-participant-pm"><span>编排器 · 当前配置</span><ClientSource agentId={run.coordinator.agentId} label={run.coordinator.agentLabel}/><ModelDisplay raw={run.coordinator.model}/></div>}
+            {participants.map(info=> (
               <div
-                key={agentName}
-                className="flex items-center gap-2 text-[11px]"
+                key={info.key} data-participant={info.kind} data-model={info.model}
+                className="run-participant-row flex items-start gap-2 text-[11px]"
               >
-                <AgentChip
-                  label={agentName}
-                  iconOnly
-                  className="shrink-0"
-                  iconClassName="h-3.5 w-3.5"
-                />
-                <span className="truncate text-muted">{agentName}</span>
-                <span className="ml-auto shrink-0 text-[10px] text-passive">
-                  {info.running > 0
-                    ? `${info.running} 运行中`
-                    : `${info.total} 个节点`}
+                <span className="run-participant-icon">
+                  {info.kind==='model'?<ModelMark raw={info.model}/>:info.kind==='human'?<UserCheck aria-hidden="true"/>:<Workflow aria-hidden="true"/>}
                 </span>
+                <span className="run-participant-info">
+                  {info.kind==='model'?<>
+                    <strong><ModelDisplay raw={info.model}/></strong>
+                    <span className="run-participant-client"><ClientSource agentId={info.agentId} label={info.client}/>
+                    {modelPresentation(info.model).qualifier && <small title={modelPresentation(info.model).qualifier}>{modelPresentation(info.model).qualifier}</small>}</span>
+                    <small className="run-participant-evidence">{evidenceCaption(info)}</small>
+                  </>:<strong>{info.client}</strong>}
+                </span>
+                <span className="run-participant-count"><b>{info.count}</b> 个节点{info.running>0&&<small>{info.running} 运行中</small>}</span>
               </div>
             ))}
           </div>
@@ -242,7 +240,7 @@ function SelectedNodeSummary({
           {node.title}
         </span>
         <Badge tone={statusMeta.tone} dot>
-          {statusMeta.label}
+          {node.ownerReviewLabel??statusMeta.label}
         </Badge>
       </div>
 

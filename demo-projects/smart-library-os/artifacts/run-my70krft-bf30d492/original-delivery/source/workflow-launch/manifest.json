@@ -1,0 +1,10 @@
+{
+  "title": "Smart Library OS — 离线智慧图书馆可视化分析平台立项 · 试运行",
+  "version": "r1-7f11906b604b",
+  "mode": "unsupported",
+  "entry": "",
+  "app": "",
+  "launch": "START-WINDOWS.cmd",
+  "macLaunch": "START-MAC.command",
+  "docs": "workflow-launch/README.md"
+}

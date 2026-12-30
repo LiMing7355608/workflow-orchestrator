@@ -1,0 +1,847 @@
+{
+  "status": "pass",
+  "scannedAt": "2026-12-29T15:25:55.554+08:00",
+  "root": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6",
+  "rule": "https?:// matches allowed only in license/comment, XML namespace identifiers, or (contracts/startup only) loopback addresses; external resource sink patterns must be zero",
+  "filesScanned": 24,
+  "bytesScanned": 2630230,
+  "files": [
+    {
+      "path": "frontend/dist/assets/echarts-BKzmD5N_.js",
+      "bytes": 548685,
+      "sha256": "0fdf272d8d74ac4a1c9303179c2f56836d075d22a1733da80462f840302213eb",
+      "urlMatches": 1
+    },
+    {
+      "path": "frontend/dist/assets/element-CHBToW_e.js",
+      "bytes": 929197,
+      "sha256": "3731d974377b314fec9c44d0a1698b02a063e96b24fa5be1fb1f763ef49875be",
+      "urlMatches": 51
+    },
+    {
+      "path": "frontend/dist/assets/index-B0brZc6l.js",
+      "bytes": 128515,
+      "sha256": "08776a804ac67e6105d372d0ac1ee3ff541182c7b8853f72fc6399a68a7bc5ed",
+      "urlMatches": 0
+    },
+    {
+      "path": "frontend/dist/assets/index-CfBHrjm4.css",
+      "bytes": 379189,
+      "sha256": "bc6e5463150a583a0d044fc49ff3ab62e2a460be606bb0a3300579e51a478ecb",
+      "urlMatches": 3
+    },
+    {
+      "path": "frontend/dist/assets/vue-BRbI950F.js",
+      "bytes": 79558,
+      "sha256": "64680ed0e5546c6fe93530dddaa3582955fdae2a5f8929f664a8d7f9718c499b",
+      "urlMatches": 3
+    },
+    {
+      "path": "frontend/dist/index.html",
+      "bytes": 981,
+      "sha256": "34519e0a6a95c7c26b1f2d24fa1fa8843ffd659aedd8f0ba2f6be583a65ed902",
+      "urlMatches": 1
+    },
+    {
+      "path": "app/evidence.py",
+      "bytes": 42977,
+      "sha256": "93acaf518f6a6e806c3f03570931a94b17be990253f6bf765c763b262de93668",
+      "urlMatches": 1
+    },
+    {
+      "path": "app/main.py",
+      "bytes": 5247,
+      "sha256": "b3d9fc229453d5f50720dd1b55cb49791114a09dcfc152d604cae3a23aea78d3",
+      "urlMatches": 2
+    },
+    {
+      "path": "backend/__init__.py",
+      "bytes": 65,
+      "sha256": "6105cf85ef70b30bef567ec7cf158d9b8daef46b5e1dfc5ec527637388a210bc",
+      "urlMatches": 0
+    },
+    {
+      "path": "backend/devserver.py",
+      "bytes": 2241,
+      "sha256": "49b8273e599cff81c4bd73cea43c1bcb26c2a48d2f6b77c0a883ee25ffb8e19e",
+      "urlMatches": 1
+    },
+    {
+      "path": "backend/library.py",
+      "bytes": 103064,
+      "sha256": "7324a655f7ec69a164e71b8cbbc67584b94ad21a9d47432350f50bec7e6b268c",
+      "urlMatches": 0
+    },
+    {
+      "path": "backend/main.py",
+      "bytes": 27754,
+      "sha256": "512c9c77805601922f99f28ac1b4290ba6c4b969b95573bff47dada06d242ecc",
+      "urlMatches": 0
+    },
+    {
+      "path": "backend/perf_trial.py",
+      "bytes": 22706,
+      "sha256": "c855977edb1852a9d85cc3e3935efdaea475479f9d3ef6140e79ead277b1f569",
+      "urlMatches": 0
+    },
+    {
+      "path": "backend/seed_trial.py",
+      "bytes": 14674,
+      "sha256": "ee88ca939e5102547168d5a38587e4d58976aa94a55682e6b35d91ee62fdd683",
+      "urlMatches": 0
+    },
+    {
+      "path": "backend/trial_evidence.py",
+      "bytes": 65805,
+      "sha256": "1bee2a2fade2a3ed095cdd9805d485ac0fd2ba2d7fb93d272920e9aa8da740df",
+      "urlMatches": 0
+    },
+    {
+      "path": "backend/trial_schema.sql",
+      "bytes": 9959,
+      "sha256": "3be524d7346240fc87902e097e6641a75ac237344cbb76707c1a8f4a326b1f06",
+      "urlMatches": 0
+    },
+    {
+      "path": "deployment/trial/backup_restore.py",
+      "bytes": 25957,
+      "sha256": "1a1b0aa94b15bfeae35154486a3325a924a7fda95713618aa1be7cd9d1c352b5",
+      "urlMatches": 0
+    },
+    {
+      "path": "deployment/trial/launch.py",
+      "bytes": 26498,
+      "sha256": "f2d9f4b931b59ef9d6464b9841cdcfdce6999b8cbe04f5546b0a2049de4d2fc8",
+      "urlMatches": 1
+    },
+    {
+      "path": "deployment/trial/offline_drill.py",
+      "bytes": 131971,
+      "sha256": "f1efbc907e82770e0705ec63b1f1735f16161bebf517cdd6e725f92b037ed572",
+      "urlMatches": 4
+    },
+    {
+      "path": "deployment/trial/scan_offline.py",
+      "bytes": 11417,
+      "sha256": "0c588985fc08344afaabfaaeac9d435f7cc0b6da456a445449be6a50c1d2bba1",
+      "urlMatches": 1
+    },
+    {
+      "path": "deployment/trial/stage_package.py",
+      "bytes": 6965,
+      "sha256": "d0cc7d0f0ccca93bae6666e446b130270a0ca938163790d69aebe3dd3108d4e9",
+      "urlMatches": 0
+    },
+    {
+      "path": "deployment/trial/start.bat",
+      "bytes": 2403,
+      "sha256": "3f7d4386bd5d7341cbcefef2c395f0d2230aceb28239aedf4fdeb76e05161300",
+      "urlMatches": 1
+    },
+    {
+      "path": "deployment/trial/stop.bat",
+      "bytes": 1960,
+      "sha256": "040468bc3b672b2c0d684acff6f8b3b8934c1fd58f0f00f6e534c5d32081eca6",
+      "urlMatches": 0
+    },
+    {
+      "path": "contracts/trial/openapi.yaml",
+      "bytes": 62442,
+      "sha256": "c83ed81c46ae4aab77102aaba5adbfb2b7618ee4b7b0d12a51c6d9a3a589a37c",
+      "urlMatches": 1
+    }
+  ],
+  "urlMatches": {
+    "total": 71,
+    "byClassification": {
+      "license-or-comment": 1,
+      "xml-namespace": 59,
+      "loopback": 8,
+      "loopback-template": 1,
+      "comment": 2
+    },
+    "matches": [
+      {
+        "path": "frontend/dist/assets/echarts-BKzmD5N_.js",
+        "line": 22,
+        "column": 3,
+        "url": "https://github.com/ecomfe/zrender/blob/master/LICENSE.txt",
+        "classification": "license-or-comment",
+        "reason": "位于许可证/版权注释中，不参与运行加载",
+        "context": "ibrary.\\n*\\n* Copyright (c) 2013, Baidu Inc.\\n* All rights reserved.\\n*\\n* LICENSE\\n* https://github.com/ecomfe/zrender/blob/master/LICENSE.txt\\n*/var eo={},Cd={};function g_(r){delete Cd[r]}function y_(r){if(!r)return!1;if("
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 23437,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "name:\"ArrowDown\",__name:\"arrow-down\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M831.872 340.864 51"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 23830,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "name:\"ArrowLeft\",__name:\"arrow-left\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M609.408 149.376 27"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 24228,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "me:\"ArrowRight\",__name:\"arrow-right\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M340.864 149.312a30"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 24619,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "le({name:\"ArrowUp\",__name:\"arrow-up\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"m488.832 344.32-339"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 25005,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "=tO,nO=le({name:\"Back\",__name:\"back\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M224 480h640a32 32 "
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 25388,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "aO=nO,oO=le({name:\"Box\",__name:\"box\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M317.056 128 128 34"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 26029,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "e({name:\"Calendar\",__name:\"calendar\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M128 384v512h768V19"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 26748,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "me:\"CaretRight\",__name:\"caret-right\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M384 192v640l384-32"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 26961,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "({name:\"CaretTop\",__name:\"caret-top\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 320 192 704h63"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 27167,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "O,cO=le({name:\"Check\",__name:\"check\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M406.656 706.944 19"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 27490,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "Filled\",__name:\"circle-check-filled\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 64a448 448 0 1"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 27876,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": ":\"CircleCheck\",__name:\"circle-check\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 896a384 384 0 "
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 28333,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "Filled\",__name:\"circle-close-filled\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 64a448 448 0 1"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 28797,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": ":\"CircleClose\",__name:\"circle-close\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"m466.752 512-90.496"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 29318,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "O,mO=le({name:\"Clock\",__name:\"clock\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 896a384 384 0 "
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 29787,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "O,gO=le({name:\"Close\",__name:\"close\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M764.288 214.592 51"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 30239,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "ame:\"Collection\",__name:\"collection\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M192 736h640V128H25"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 30813,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "e:\"DArrowLeft\",__name:\"d-arrow-left\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M529.408 149.376a29"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 31396,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "\"DArrowRight\",__name:\"d-arrow-right\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M452.864 149.312a29"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 31987,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "DataAnalysis\",__name:\"data-analysis\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"m665.216 768 110.84"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 32571,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "SO=le({name:\"Delete\",__name:\"delete\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M160 256H96a32 32 0"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 33087,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "e({name:\"Document\",__name:\"document\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M832 384H576V128H19"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 33476,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "me:\"FullScreen\",__name:\"full-screen\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"m160 96.064 192 .19"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 33952,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "=TO,OO=le({name:\"Hide\",__name:\"hide\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M876.8 156.8c0-9.6-"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 35330,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "me:\"InfoFilled\",__name:\"info-filled\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 64a448 448 0 1"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 36139,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "=le({name:\"Loading\",__name:\"loading\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 64a32 32 0 0 1"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 37040,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "O,PO=le({name:\"Minus\",__name:\"minus\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M128 544h768a32 32 "
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 37282,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "me:\"MoreFilled\",__name:\"more-filled\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M176 416a112 112 0 "
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 37601,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "=AO,LO=le({name:\"More\",__name:\"more\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M176 416a112 112 0 "
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 38058,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "ctureFilled\",__name:\"picture-filled\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M96 896a32 32 0 0 1"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 38529,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "=BO,_O=le({name:\"Plus\",__name:\"plus\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M480 480V128a32 32 "
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 38834,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "tionFilled\",__name:\"question-filled\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 64a448 448 0 1"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 39946,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "=le({name:\"Reading\",__name:\"reading\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"m512 863.36 384-54."
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 40511,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": ":\"RefreshLeft\",__name:\"refresh-left\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M289.088 296.704h92"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 40933,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "RefreshRight\",__name:\"refresh-right\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M784.512 230.272v-5"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 41359,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "Original\",__name:\"scale-to-original\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M813.176 180.706a60"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 42376,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "GO=le({name:\"Search\",__name:\"search\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"m795.904 750.72 124"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 42714,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "({name:\"SortDown\",__name:\"sort-down\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M576 96v709.568L333"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 43009,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "O=le({name:\"SortUp\",__name:\"sort-up\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M384 141.248V928a32"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 43317,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "me:\"StarFilled\",__name:\"star-filled\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M313.6 924.48a70.4 "
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 43885,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "=tN,nN=le({name:\"Star\",__name:\"star\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"m512 747.84 228.16 "
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 44646,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "ccessFilled\",__name:\"success-filled\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 64a448 448 0 1"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 45023,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "=le({name:\"Tickets\",__name:\"tickets\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M192 128v768h640V12"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 45373,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "=lN,sN=le({name:\"User\",__name:\"user\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 512a192 192 0 "
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 45789,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "=sN,rN=le({name:\"View\",__name:\"view\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 160c320 0 512 "
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 46353,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "rningFilled\",__name:\"warning-filled\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"M512 64a448 448 0 1"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 46758,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "N=le({name:\"ZoomIn\",__name:\"zoom-in\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"m795.904 750.72 124"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 8,
+        "column": 47196,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "le({name:\"ZoomOut\",__name:\"zoom-out\",setup(e){return(t,n)=>(E(),B(\"svg\",{xmlns:\"http://www.w3.org/2000/svg\",viewBox:\"0 0 1024 1024\"},[F(\"path\",{fill:\"currentColor\",d:\"m795.904 750.72 124"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 32,
+        "column": 63327,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "l\"],OP=[\"onMouseenter\",\"onClick\"],NP=[\"aria-label\"],IP={key:0},MP={key:2,xmlns:\"http://www.w3.org/2000/svg\",version:\"1.1\",style:{display:\"none\"}},Mh=\"ElCarousel\";var PP=le({name:Mh,__nam"
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 57,
+        "column": 162149,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "ription:{type:String,default:\"\"}}),sB={viewBox:\"0 0 79 86\",version:\"1.1\",xmlns:\"http://www.w3.org/2000/svg\",\"xmlns:xlink\":\"http://www.w3.org/1999/xlink\"},rB=[\"id\"],iB=[\"stop-color\"],uB=["
+      },
+      {
+        "path": "frontend/dist/assets/element-CHBToW_e.js",
+        "line": 57,
+        "column": 162192,
+        "url": "http://www.w3.org/1999/xlink",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "Box:\"0 0 79 86\",version:\"1.1\",xmlns:\"http://www.w3.org/2000/svg\",\"xmlns:xlink\":\"http://www.w3.org/1999/xlink\"},rB=[\"id\"],iB=[\"stop-color\"],uB=[\"stop-color\"],cB=[\"id\"],dB=[\"stop-color\"],fB="
+      },
+      {
+        "path": "frontend/dist/assets/index-CfBHrjm4.css",
+        "line": 1,
+        "column": 252415,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "tf8,%3Csvg class='icon' width='200' height='200' viewBox='0 0 1024 1024' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath fill='currentColor' d='M406.656 706.944L195.84 496.256a32 32 0 10-45"
+      },
+      {
+        "path": "frontend/dist/assets/index-CfBHrjm4.css",
+        "line": 1,
+        "column": 252752,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "tf8,%3Csvg class='icon' width='200' height='200' viewBox='0 0 1024 1024' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath fill='currentColor' d='M406.656 706.944L195.84 496.256a32 32 0 10-45"
+      },
+      {
+        "path": "frontend/dist/assets/index-CfBHrjm4.css",
+        "line": 1,
+        "column": 253218,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "tf8,%3Csvg class='icon' width='200' height='200' viewBox='0 0 1024 1024' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath fill='currentColor' d='M406.656 706.944L195.84 496.256a32 32 0 10-45"
+      },
+      {
+        "path": "frontend/dist/assets/vue-BRbI950F.js",
+        "line": 17,
+        "column": 161,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "Policy(\"vue\",{createHTML:e=>e})}catch{}const Ui=cs?e=>cs.createHTML(e):e=>e,rf=\"http://www.w3.org/2000/svg\",of=\"http://www.w3.org/1998/Math/MathML\",Be=typeof document<\"u\"?document:null,r"
+      },
+      {
+        "path": "frontend/dist/assets/vue-BRbI950F.js",
+        "line": 17,
+        "column": 193,
+        "url": "http://www.w3.org/1998/Math/MathML",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "catch{}const Ui=cs?e=>cs.createHTML(e):e=>e,rf=\"http://www.w3.org/2000/svg\",of=\"http://www.w3.org/1998/Math/MathML\",Be=typeof document<\"u\"?document:null,rr=Be&&Be.createElement(\"template\"),lf={i"
+      },
+      {
+        "path": "frontend/dist/assets/vue-BRbI950F.js",
+        "line": 17,
+        "column": 6214,
+        "url": "http://www.w3.org/1999/xlink",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "=0;r<ar.length;r++){const i=ar[r]+s;if(i in e)return Jn[t]=i}return t}const dr=\"http://www.w3.org/1999/xlink\";function hr(e,t,n,s,r,i=po(t)){s&&t.startsWith(\"xlink:\")?n==null?e.removeAttri"
+      },
+      {
+        "path": "frontend/dist/index.html",
+        "line": 9,
+        "column": 46,
+        "url": "http://www.w3.org/2000/svg",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "\" /> \\n    <link \\n      rel=\"icon\" \\n      href=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f5eff'/%"
+      },
+      {
+        "path": "app/evidence.py",
+        "line": 47,
+        "column": 13,
+        "url": "http://127.0.0.1:8000",
+        "classification": "loopback",
+        "reason": "仅本机回环地址，不产生外网请求",
+        "context": "= WORK_DIR / \"shots\" \\nREPORT_DIR = REPO_ROOT / \"reports\" / \"trial\" \\nBASE_URL = \"http://127.0.0.1:8000\" \\nAPI = f\"{BASE_URL}/api/v1\" \\nSTART_COMMAND = \"python -m uvicorn app.main:app -"
+      },
+      {
+        "path": "app/main.py",
+        "line": 17,
+        "column": 5,
+        "url": "http://127.0.0.1:8000/",
+        "classification": "loopback",
+        "reason": "仅本机回环地址，不产生外网请求",
+        "context": "  python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 \\n \\n可观察的验收行为： \\n- ``http://127.0.0.1:8000/`` 返回馆员工作台页面（静态构建产物）； \\n- ``http://127.0.0.1:8000/api/v1/health`` 返回 200； \\n- 页面内完"
+      },
+      {
+        "path": "app/main.py",
+        "line": 18,
+        "column": 5,
+        "url": "http://127.0.0.1:8000/api/v1/health",
+        "classification": "loopback",
+        "reason": "仅本机回环地址，不产生外网请求",
+        "context": " --port 8000 \\n \\n可观察的验收行为： \\n- ``http://127.0.0.1:8000/`` 返回馆员工作台页面（静态构建产物）； \\n- ``http://127.0.0.1:8000/api/v1/health`` 返回 200； \\n- 页面内完成登记读者、借出、库存查询、下钻与归还，数据写入 \\n  ``LIBRARY_DB_PATH`` 指向的 SQLite 库，重"
+      },
+      {
+        "path": "backend/devserver.py",
+        "line": 45,
+        "column": 18,
+        "url": "http://127.0.0.1:{self.port}/api/v1",
+        "classification": "loopback",
+        "reason": "仅本机回环地址，不产生外网请求",
+        "context": " return self \\n \\n    @property \\n    def base_url(self) -> str: \\n        return f\"http://127.0.0.1:{self.port}/api/v1\" \\n \\n    def bound_address(self) -> tuple[str, int]: \\n        \"\"\"返回实际绑定的 (host, "
+      },
+      {
+        "path": "deployment/trial/launch.py",
+        "line": 428,
+        "column": 18,
+        "url": "http://{self.host}:{self.port}",
+        "classification": "loopback-template",
+        "reason": "启动器/演练驱动用强制为回环地址的 host 拼接本机 URL，不产生外网请求",
+        "context": "} \\n \\n    def _watch_health(self, open_browser: bool) -> None: \\n        base = f\"http://{self.host}:{self.port}\" \\n        # 只探测回环地址：显式忽略系统/环境代理，避免离线隔离测试中被代理环境变量影响。 \\n        opener = urllib.re"
+      },
+      {
+        "path": "deployment/trial/offline_drill.py",
+        "line": 56,
+        "column": 15,
+        "url": "http://127.0.0.1:9",
+        "classification": "loopback",
+        "reason": "仅本机回环地址，不产生外网请求",
+        "context": "_DIR / \"offline-inventory.json\" \\nHOST = \"127.0.0.1\" \\nPORT = 8000 \\nDEAD_PROXY = \"http://127.0.0.1:9\" \\n \\nsys.path.insert(0, str(DEPLOY_DIR)) \\nimport backup_restore as br  # noqa: E"
+      },
+      {
+        "path": "deployment/trial/offline_drill.py",
+        "line": 867,
+        "column": 65,
+        "url": "http://127.0.0.1:9",
+        "classification": "loopback",
+        "reason": "仅本机回环地址，不产生外网请求",
+        "context": "ROWSER = '1'\") \\n    add(\"$env:HTTP_PROXY = $env:HTTPS_PROXY = $env:ALL_PROXY = 'http://127.0.0.1:9'  # 不可达代理：外网调用会失败\") \\n    add(\"$env:NO_PROXY = '127.0.0.1,localhost'\") \\n    add("
+      },
+      {
+        "path": "deployment/trial/offline_drill.py",
+        "line": 972,
+        "column": 110,
+        "url": "http://127.0.0.1:8000",
+        "classification": "comment",
+        "reason": "位于注释中，不参与运行加载",
+        "context": "<repo>\\\\frontend\\\\node_modules'; node deployment/trial/probe_browser.mjs --base http://127.0.0.1:8000 --out <browser.json> --shots <shots>`。\" \\n        \"隔离参数：`--disable-background-ne"
+      },
+      {
+        "path": "deployment/trial/offline_drill.py",
+        "line": 1505,
+        "column": 80,
+        "url": "http://{HOST}:{PORT}",
+        "classification": "comment",
+        "reason": "位于注释中，不参与运行加载",
+        "context": "\\n        node = run([\"node\", str(DEPLOY_DIR / \"probe_browser.mjs\"), \"--base\", f\"http://{HOST}:{PORT}\", \\n                    \"--out\", str(browser_out), \"--shots\", str(shots)], cwd=R"
+      },
+      {
+        "path": "deployment/trial/scan_offline.py",
+        "line": 83,
+        "column": 28,
+        "url": "http://www.w3.org/",
+        "classification": "xml-namespace",
+        "reason": "W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求",
+        "context": "around(text, start, end) \\n    lowered = url.lower() \\n    if lowered.startswith(\"http://www.w3.org/\"): \\n        return \"xml-namespace\", \"W3C XML 命名空间标识符（SVG/XLink/MathML），不是网络请求\" "
+      },
+      {
+        "path": "deployment/trial/start.bat",
+        "line": 53,
+        "column": 22,
+        "url": "http://127.0.0.1:%LIBRARY_PORT%/",
+        "classification": "loopback",
+        "reason": "仅本机回环地址，不产生外网请求",
+        "context": "db=%LIBRARY_DB_PATH% \\necho [start] runtime=\"%PYTHON_EXE%\" \\necho [start] binding http://127.0.0.1:%LIBRARY_PORT%/ \\n \\n\"%PYTHON_EXE%\" \"%APP_ROOT%\\deployment\\trial\\launch.py\" --app-root \"%APP_ROOT"
+      },
+      {
+        "path": "contracts/trial/openapi.yaml",
+        "line": 45,
+        "column": 10,
+        "url": "http://127.0.0.1:8000/api/v1",
+        "classification": "loopback",
+        "reason": "仅本机回环地址，不产生外网请求",
+        "context": "力图、排行、库存汇总与明细共用同一组谓词（metrics.yaml#predicates），RC-9 要求整体值一致\" \\nservers: \\n  - url: http://127.0.0.1:8000/api/v1 \\n    description: 本机回环地址，试运行仅绑定此地址 \\ntags: \\n  - name: system \\n  - name: meta \\n  "
+      }
+    ]
+  },
+  "sinkMatches": {
+    "total": 0,
+    "matches": []
+  },
+  "indexReferences": [
+    {
+      "reference": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6'",
+      "kind": "data"
+    },
+    {
+      "reference": "/assets/index-B0brZc6l.js",
+      "kind": "local-asset"
+    },
+    {
+      "reference": "/assets/vue-BRbI950F.js",
+      "kind": "local-asset"
+    },
+    {
+      "reference": "/assets/element-CHBToW_e.js",
+      "kind": "local-asset"
+    },
+    {
+      "reference": "/assets/echarts-BKzmD5N_.js",
+      "kind": "local-asset"
+    },
+    {
+      "reference": "/assets/index-CfBHrjm4.css",
+      "kind": "local-asset"
+    }
+  ],
+  "cssUrlCounts": {
+    "local": 2,
+    "data": 4,
+    "external": 0,
+    "other": 0
+  },
+  "violations": [],
+  "checks": {
+    "unclassifiedExternalUrls": 0,
+    "externalSinkPatterns": 0,
+    "violations": 0
+  }
+}

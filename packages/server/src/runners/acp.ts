@@ -1,3 +1,4 @@
+import { cliChildEnv } from './child-env.js';
 import { nativeDeadline } from './native-stream.js';
 /**
  * AcpRunner：用 Agent Client Protocol 驱动**任何**实现了 ACP 的 agent。
@@ -750,7 +751,10 @@ export class AcpRunner implements AgentRunner {
       };
     }
 
-    const child = spawn(resolved.command, [...resolved.prefixArgs, ...argv], {
+    if (request.reviewTextOnly && (request.agentId!=='dsh-acp'||!request.reviewDshHome||!request.reviewDshAgents||!argv.includes('--patch')||request.sessionId))
+      return {ok:false,output:'',exitCode:null,error:'DSH 审查缺少已核实的隔离配置。'};
+    const child = spawn(resolved.command, [...resolved.prefixArgs, ...argv], { env: cliChildEnv(request.reviewTextOnly
+      ? {...process.env,DSH_HOME:request.reviewDshHome,DSH_AGENTS_HOME:request.reviewDshAgents,DSH_PERMISSION_MODE:'read-only'}:undefined),
       cwd: request.cwd,
       detached: process.platform !== 'win32',
       // 三条都是管道：stdin 是协议出口，stdout 是协议入口。
@@ -1098,6 +1102,7 @@ export class AcpRunner implements AgentRunner {
     }
 
     const output = state.output;
+    if(request.reviewTextOnly && state.permission.count)return {ok:false,exitCode:null,output:'',error:'DSH 工具访问已拒绝，未采用回复。'};
     const detail = this.permissionDetail(state.permission);
     // agent 的 stderr 往往是一大片进度行，整段塞进失败原因只会让人读不到重点。
     // 这里只带最后 ERROR_TAIL_CHARS 个字符——够看出崩在哪，又不至于淹掉主句。
@@ -1173,7 +1178,7 @@ export class AcpRunner implements AgentRunner {
   ): Promise<OpenedSession> {
     const { request, slot } = input;
     const plan = planSessionOpening(request.sessionId, initialized.agentCapabilities);
-    const requireSameSession = request.exactModel || request.agentId === 'mcode';
+    const requireSameSession = request.requireSameSession || request.exactModel || request.agentId === 'mcode';
     if (plan.opening === 'new') {
       if (plan.lostResume && requireSameSession) throw new Error('客户端未提供恢复原会话的能力，未另开会话或发送任务。');
       if (plan.lostResume) {
@@ -1415,7 +1420,7 @@ function matchAcpModel<T extends { value: string; name: string }>(choices: T[], 
 export async function listAcpModels(profile: AgentProfile, cwd: string, selectedModel?: string): Promise<ModelDirectory> {
   const executable = await resolveExecutable(profile.launch.bin);
   if (!executable) throw new Error('找不到 ACP 客户端。');
-  const child = spawn(executable.command, [...executable.prefixArgs, ...profile.launch.args], {
+  const child = spawn(executable.command, [...executable.prefixArgs, ...profile.launch.args], { env: cliChildEnv(),
     cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'],
   });
   const closed = new AbortController();

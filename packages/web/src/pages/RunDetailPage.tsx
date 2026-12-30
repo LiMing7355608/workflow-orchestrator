@@ -31,6 +31,7 @@ import { fetchRunDetailState } from '../lib/api';
 import { useLiveRefresh } from '../lib/use-api';
 import { useLiveSnapshot } from '../lib/use-live-snapshot';
 import { useRunOutput } from '../lib/use-run-output';
+import { runDisplayTitle } from '../lib/run-version';
 import { usePageTitle } from '../lib/use-page-title';
 import type { AgentInterval } from '../types/operations';
 import type { PlanFailure } from '../types/workflow';
@@ -86,7 +87,10 @@ function LocalRunDetail() {
   const unavailable = runState && 'error' in runState && runState.error === 'run_workspace_unavailable' ? runState : null;
   const readFailed = !loading && runState === null;
   const snapshot = runState && !('error' in runState) ? runState : null;
-  const run = useRunOutput(runId, snapshot, reload);
+  const baseRun=useRunOutput(runId,snapshot,reload);
+  const [showFormalHistory,setShowFormalHistory]=useState(false);
+  const run=baseRun&&showFormalHistory&&baseRun.formalHistory?{...baseRun,...baseRun.formalHistory,conditionalDelivery:undefined}:baseRun;
+  const conditional=baseRun?.conditionalDelivery;
 
   /**
    * 图还没生出来。
@@ -125,17 +129,22 @@ function LocalRunDetail() {
   const [topicNodeId, setTopicNodeId] = useState<string>();
   const [draftTopic, setDraftTopic] = useState<DraftFeedbackTopic>();
   const [orchestratorOpen, setOrchestratorOpen] = useState(false);
-  const receiptCount = run?.supervisorEnabled ? run.conversation.filter(e=>e.role==='orchestrator').length +
-    run.events.filter(e=>e.lifecycle==='node.failed'||e.lifecycle==='node.completed').length : 0;
-  const [read, setRead] = useState({id:'', count:0});
+  const receiptCount=run?.supervisorEnabled ? run.conversation.filter(e=>
+    e.role==='orchestrator'||(e.role==='system'&&(e.id.startsWith('notice-flow-')||e.tone==='warning'))).length : 0;
+  const seenKey='pm-dialogue-seen:v2:'+runId;
+  const [read,setRead]=useState({key:'',count:0});
+  let priorRead=0;
+  try{priorRead=Number(sessionStorage.getItem(seenKey))||0;}catch{/* storage is optional */}
   useEffect(()=>{
-    if (run && orchestratorOpen) setRead({id:run.id, count:receiptCount});
-  },[run?.id,orchestratorOpen,receiptCount]);
+    if(!run||!orchestratorOpen)return;
+    setRead({key:seenKey,count:receiptCount});
+    try{sessionStorage.setItem(seenKey,String(receiptCount));}catch{/* private mode */}
+  },[run?.id,orchestratorOpen,receiptCount,seenKey]);
   const [draftLogOpen, setDraftLogOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const contextDialog = useRef<HTMLDialogElement>(null);
 
-  usePageTitle(run?.title ?? '运行详情');
+  usePageTitle(run ? runDisplayTitle(run) : '运行详情');
 
   useEffect(() => {
     setMemberChat(null);
@@ -161,8 +170,18 @@ function LocalRunDetail() {
    * 窗口里的概率很低——但真落进去，用户就会永远停在「正在拆解」。所以这一段
    * 自己再拉一次：图一到手（或失败）planning 变 false，定时器立刻停。
    */
-  useLiveRefresh(connected, refresh, { runId, replayBacked: !readFailed,
+  useLiveRefresh(connected, refresh, { runId, replayBacked: !readFailed && activeView !== 'monitor',
     accepts: ({ raw }) => raw?.type !== 'agent.output' && raw?.type !== 'agent.activity' });
+  // A continuously watched active monitor must recover even if the server
+  // misses one lifecycle notification or an event-stream reconnect has no
+  // replayed lifecycle. Keep the safety read low-frequency and scoped to
+  // this visible running view; passive historical pages do not poll.
+  const watchedRun=activeView==='monitor' && (run?.status==='running'||run?.status==='waiting_for_boss');
+  useEffect(()=>{
+    if(!watchedRun)return;
+    const timer=window.setInterval(()=>{if(!document.hidden)refresh();},4000);
+    return()=>window.clearInterval(timer);
+  },[watchedRun,refresh]);
   useEffect(() => {
     setDraftLogOpen(false);
   }, [run?.planDraft?.revision]);
@@ -278,14 +297,16 @@ function LocalRunDetail() {
         run={run}
         allowPreview={snapshot !== null}
         allowCompare={snapshot !== null}
-        allowRecovery={snapshot !== null}
+        allowRecovery={snapshot !== null && !conditional}
+        readOnly={Boolean(conditional)}
         // 停止 / 继续成功后回读一次：状态由后端派生，前端不自己猜结果
         onRunChanged={reload}
         onInspectFailure={id => id ? selectNode(id) : changeView('events')}
         className="shrink-0 border-b border-line"
       />
 
-      <RunFocus inMonitor={visibleView==='monitor'} onDelivery={()=>supervisorEntry.current?.click()} run={run} showActions={snapshot !== null} onNode={selectNode} onFailure={id => {
+      {conditional&&<div className="flex flex-wrap gap-2 items-center justify-between px-4 py-2 border-b border-line text-xs"><span className="text-muted">{showFormalHistory?'正式图 v'+conditional.activeGraph+' · 原始历史（只读）':'冻结图 v'+conditional.sourceGraph+' · 条件交付 · 正式未签收'}</span><div className="flex items-center gap-2"><Button size="sm" variant="link" onClick={()=>{if(showFormalHistory){setShowFormalHistory(false);}openPlanner();}}>审查回执</Button><Button size="sm" variant="secondary" onClick={()=>setShowFormalHistory(v=>!v)}>{showFormalHistory?'返回条件交付':'正式图历史'}</Button></div></div>}
+      <RunFocus inMonitor={visibleView==='monitor'} onDelivery={()=>conditional&&!showFormalHistory?openPlanner():supervisorEntry.current?.click()} run={run} showActions={snapshot !== null&&!conditional} onNode={selectNode} onFailure={id => {
         setParams(previous => clearDeliveryPin(failureFocusParams(previous, id)), { replace: true, state });
       }} onView={view => {
         const next = clearDeliveryPin(new URLSearchParams(params));
@@ -293,8 +314,8 @@ function LocalRunDetail() {
         setParams(next, { replace: true, state });
         if (planning && view !== 'monitor') setDraftLogOpen(view === 'events');
       }} />
-      <ViewBar unread={orchestratorOpen ? 0 : receiptCount - (read.id===run.id ? read.count : 0)}
-        supervisorControl={snapshot && run.supervisorEnabled ? <SupervisorDesk entryRef={supervisorEntry} key={run.id} run={run} onChanged={reload} onDiscuss={()=>openPlanner()}/> : undefined}
+      <ViewBar unread={orchestratorOpen ? 0 : Math.max(0,receiptCount-(read.key===seenKey?read.count:priorRead))}
+        supervisorControl={snapshot && run.supervisorEnabled ? conditional&&!showFormalHistory?<button type="button" className="run-view-context" data-supervisor-entry="" onClick={()=>openPlanner()}>条件交付回执</button>:<SupervisorDesk entryRef={supervisorEntry} key={run.id} run={run} onNode={selectNode} onChanged={reload} onDiscuss={()=>openPlanner()}/> : undefined}
         value={visibleView}
         planning={planning}
         draft={Boolean(run.planDraft)}

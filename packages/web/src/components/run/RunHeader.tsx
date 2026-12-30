@@ -21,6 +21,8 @@ import type { WorkflowRunDetail } from '../../types/workflow';
 import { Badge, type BadgeTone } from '../ui/Badge';
 import { Button, buttonStyles } from '../ui/Button';
 import { Progress } from '../ui/Progress';
+import { previousRun } from '../../lib/run-version';
+import { RunVersionBadge } from './RunVersionBadge';
 import { RunStatusBadge } from './RunStatusBadge';
 import { StageProgress } from './StageProgress';
 import './run-header.css';
@@ -52,6 +54,7 @@ export function RunHeader({
   allowPreview = false,
   allowCompare = false,
   allowRecovery = false,
+  readOnly = false,
   className,
 }: {
   run: WorkflowRunDetail;
@@ -66,18 +69,20 @@ export function RunHeader({
   allowPreview?: boolean;
   allowCompare?: boolean;
   allowRecovery?: boolean;
+  readOnly?:boolean;
   className?: string;
 }) {
   const recordsBack = useRunRecordsBack();
+  const previous = previousRun(run);
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
 
   // 待人工处理的运行同样允许停止：审批节点在等人，但别的节点可能还在跑。
   // 已完成的运行不给操作按钮——那已经没有「正在跑的东西」可停了。
-  const canStop = !run.recoveryIssue && ['draft', 'running', 'waiting_for_boss'].includes(run.status);
-  const needsInspection = !run.recoveryIssue && run.status === 'failed' && run.nodes.length > 0;
+  const canStop = !readOnly&&!run.recoveryIssue && ['draft', 'running', 'waiting_for_boss'].includes(run.status);
+  const needsInspection = !readOnly&&!run.recoveryIssue && run.status === 'failed' && run.nodes.length > 0;
   // Failed implementations open a read-only inspection rather than a bulk rerun.
-  const canResume = !run.recoveryIssue && (run.status === 'paused' || (run.status === 'failed' && !needsInspection));
+  const canResume = !readOnly&&!run.recoveryIssue && (run.status === 'paused' || (run.status === 'failed' && !needsInspection));
   const resumeLabel = run.status === 'failed' ? '重新拆解' : '继续';
   const showRecovery = allowRecovery && !run.recoveryIssue && run.nodes.length > 0 &&
     (['failed', 'paused', 'waiting_for_boss'].includes(run.status) ||
@@ -148,9 +153,11 @@ export function RunHeader({
         </Link>
 
         <div className="run-header-name">
+          <RunVersionBadge run={run} />
           <h1 className="run-header-title" title={run.title}>{run.title}</h1>
           <RunStatusBadge
             status={run.status}
+            conditional={run.conditionalDelivery}
             awaitingFinal={run.supervisorAwaitingConfirmation}
             recoveryHold={Boolean(run.recoveryIssue)}
             hasGraph={run.nodes.length > 0}
@@ -224,8 +231,11 @@ export function RunHeader({
           />
           <span className="min-w-[3ch] text-right tabular-nums">{run.progress}%</span>
         </div>
+        {previous && <Link className="inline-flex max-w-full shrink-0 items-center gap-1 rounded-md border border-line px-1.5 text-accent hover:bg-subtle" title={previous.version + ' · ' + (previous.title || previous.id)} to={'/runs/' + encodeURIComponent(previous.id)}>
+          <CalendarClock className="size-3" aria-hidden="true" /><span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">承接 {previous.version} · {previous.title || previous.id}</span>
+        </Link>}
         <div className="run-header-metadata">
-          <RunUsage key={run.id} id={run.id} updated={run.updatedAt}/>
+          <RunUsage key={run.id} id={run.id} updated={run.updatedAt} nodes={run.nodes} onNode={onInspectFailure}/>
           <span className="inline-flex items-center gap-1" title="本次运行采用的需求文档版本">
             <FileText className="size-3" strokeWidth={1.8} aria-hidden="true" />
             需求版本 {run.specVersion || '未记录'}

@@ -182,9 +182,9 @@ it('keeps only the latest worker model in this attempt when old calls settle lat
   const usage = (id: string, start: number, activityRole = 'implement') => ({
     type: 'agent.usage' as const, runId: run.id, at: at(7),
     record: { id, agentId: code.id, nodeId: task.id, activityRole, title: task.title, startedAt: at(start),
-      status: 'completed' as const, requestedModel: id, reasoning: { mode: 'fixed', level: 'high', label: '高' } },
+      status: 'completed' as const, requestedModel: id, reportedModel:'provider-'+id, reasoning: { mode: 'fixed', level: 'high', label: '高' } },
   });
   const events = [usage('new', 4), usage('old', 3), usage('chat', 5, 'dialogue'), usage('later', 7)];
-  expect(executionModels(current, events).get(task.id)).toMatchObject({ model: 'new', reasoning: { level: 'high' } });
+  expect(executionModels(current, events).get(task.id)).toMatchObject({ model: 'new', requestedModel:'new',reportedModel:'provider-new',reasoning: { level: 'high' } });
   expect(executionModels(current, [usage('prior', 1)]).size).toBe(0);
 });

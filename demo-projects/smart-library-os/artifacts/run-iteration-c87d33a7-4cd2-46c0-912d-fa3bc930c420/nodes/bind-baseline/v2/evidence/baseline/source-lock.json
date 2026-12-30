@@ -1,0 +1,845 @@
+{
+  "schema": "smart-library-os-v2/baseline-source-lock/v1",
+  "generatedAt": "2026-12-29T17:49:34+00:00",
+  "generatedByNode": "bind-baseline",
+  "iterationRunId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+  "workspaceRoot": "@project",
+  "worktree": "@project\\.workflow-orchestrator\\worktrees\\run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420\\bind-baseline",
+  "scopeNote": "本文件只绑定签收基线并登记可核对来源、入口、构建与真实模式启动方式；不代表 V2 改版已实施、已核验通过或已获正式放行。所有密钥/哈希均为本机实际计算或明确标注为仅声明。",
+  "baselineIndex": {
+    "signedRun": {
+      "runId": "run-my70krft-bf30d492",
+      "runDirectory": ".workflow-orchestrator/runs/run-my70krft-bf30d492",
+      "evidenceFiles": {
+        "outputCurrent": {
+          "path": ".workflow-orchestrator\\runs\\run-my70krft-bf30d492\\output\\current.json",
+          "sha256": "9477f19ea215abe3e6bec0a60666c433788f7248cda0cd2af31a0b452305330c",
+          "bytes": 10344
+        },
+        "meetingHandoff": {
+          "path": ".workflow-orchestrator\\runs\\run-my70krft-bf30d492\\meeting-handoff.json",
+          "sha256": "650e763449c1f097181c00a84826537ea24503a6b4808a2ab316e9a1b12834ef",
+          "bytes": 135041
+        },
+        "planJson": {
+          "path": ".workflow-orchestrator\\runs\\run-my70krft-bf30d492\\plan.json",
+          "sha256": "719112c157dd0fc957765f285211623b2ade6ba243038d34a52fb39e0e3e0246",
+          "bytes": 25378
+        },
+        "reviewPlanMarkdown": {
+          "path": ".workflow-orchestrator\\runs\\run-my70krft-bf30d492\\iteration-review-plans\\266e5fa4-d45a-42ee-b218-94f15258c236.md",
+          "sha256": "e4afdea87729f3fa0bf2c83694d25d8dce2d3f8fa3499b975c7ab898d336ff47",
+          "bytes": 7426
+        },
+        "retryReceipts": {
+          "path": ".workflow-orchestrator\\runs\\run-my70krft-bf30d492\\retry-receipts.json",
+          "sha256": "5896a2958336aeaba91ce922f378e6ae18b0e9d71b661d880e12a90ced0e895e",
+          "bytes": 894
+        },
+        "nativePreviewBinding": {
+          "path": ".workflow-orchestrator\\runs\\run-my70krft-bf30d492\\native-preview-binding.json",
+          "sha256": "5809c5a6463b3ea8fa3c45a93c911c6a92c54a612a1bb7380547132a2a73ea37",
+          "bytes": 400
+        }
+      },
+      "meetingId": "meeting-ec4b1702-2f5d-451c-b19b-916e8efc50ce",
+      "meetingTitle": "Smart Library OS — 离线智慧图书馆可视化分析平台立项",
+      "reviewNumber": 2,
+      "reviewRevision": 2,
+      "reviewOutcome": "unresolved",
+      "humanNoteId": "8caa3aa5-6d91-4d32-9f45-d2bbedbe4258",
+      "openIssueIds": [
+        "I-R2-1",
+        "I-R1-1",
+        "I-R2-3",
+        "I-R2-4",
+        "I-R2-5",
+        "I-R2-6",
+        "I-R3-1",
+        "I-R3-2",
+        "I-R3-4",
+        "I-R4-2",
+        "I-R6-2",
+        "I-R6-6",
+        "I-R5-5"
+      ]
+    },
+    "signedCommit": {
+      "commit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+      "subject": "merge node/run-my70krft-bf30d492/trial-review",
+      "committedAt": "2026-12-29 16:50:57 +0800",
+      "worktreeHeadVerified": true,
+      "note": "工作树 HEAD 即签收提交；本节点开始时不带未提交改动（git status --porcelain 仅有本轮之后产生的 v2 交付文件与临时 __pycache__）。"
+    },
+    "signedDelivery": {
+      "revision": "d830be47-71d5-4745-a61a-5ee64ce9dab6",
+      "deliveryRecord": ".workflow-orchestrator/runs/run-my70krft-bf30d492/output/current.json",
+      "deliveryArchive": {
+        "path": ".workflow-orchestrator\\runs\\run-my70krft-bf30d492\\output\\d830be47-71d5-4745-a61a-5ee64ce9dab6.zip",
+        "sha256": "3b3361b53e3684d8e814ef01ebd806aa973e19da2ce8dabb975897de6844cb0b",
+        "bytes": 6913539
+      },
+      "archiveFilenameInRecord": "smart-library-os-r1-7f11906b604b.zip",
+      "artifact": {
+        "id": "r1-7f11906b604b",
+        "filename": "smart-library-os-r1-7f11906b604b.zip"
+      },
+      "resultNameFile": ".workflow-orchestrator/runs/run-my70krft-bf30d492/result-names/d830be47-71d5-4745-a61a-5ee64ce9dab6.txt",
+      "resultName": "r1-7f11906b604b",
+      "nativePreviewBinding": {
+        "schema": "workflow-native-preview-binding/v1",
+        "runId": "run-my70krft-bf30d492",
+        "revision": "d830be47-71d5-4745-a61a-5ee64ce9dab6",
+        "commit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+        "archiveSha256": "3b3361b53e3684d8e814ef01ebd806aa973e19da2ce8dabb975897de6844cb0b",
+        "packageFingerprint": "b043232a816748811a9a3b5339ee0568445a05bc004bc38dc1c7462ce9e4ca4a",
+        "enabled": true,
+        "at": "2026-12-29T09:41:43.640Z"
+      },
+      "sourceFilesComparison": {
+        "method": "逐条比较 ZIP 成员与签收提交工作树的 SHA-256（工作树排除 .git / node_modules / dist / 本轮新增交付）",
+        "zipEntriesNonDirectory": 137,
+        "matchedSourceAndEvidenceFiles": 131,
+        "mismatchedFiles": 0,
+        "launcherWrapperFilesAddedByDelivery": [
+          "START-WINDOWS.cmd",
+          "START-MAC.command",
+          "workflow-launch/launch.mjs",
+          "workflow-launch/launch.py",
+          "workflow-launch/manifest.json",
+          "workflow-launch/README.md"
+        ],
+        "worktreeExtraFilesAtComparison": "无（仅见 Python 运行产生的 __pycache__，不属于交付源码）",
+        "conclusion": "ZIP 内 131 个源码/契约/报告/截图/测试文件与签收提交工作树逐字节一致；6 个启动包装文件为交付时附加。"
+      },
+      "deliveryLauncher": {
+        "title": "Smart Library OS — 离线智慧图书馆可视化分析平台立项 · 试运行",
+        "version": "r1-7f11906b604b",
+        "mode": "unsupported",
+        "entry": "",
+        "app": "",
+        "launch": "START-WINDOWS.cmd",
+        "macLaunch": "START-MAC.command",
+        "docs": "workflow-launch/README.md"
+      },
+      "currentApplication": {
+        "rule": "source-entry-v1",
+        "commit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+        "revision": "d830be47-71d5-4745-a61a-5ee64ce9dab6",
+        "entry": "frontend/index.html",
+        "entrySha256": "470643b8a83f409ebf90bfbd46980cb504a601598044d067d212ea64ec7ecf46",
+        "behavior": "not-executed"
+      }
+    },
+    "reviewSession": {
+      "id": "266e5fa4-d45a-42ee-b218-94f15258c236",
+      "recordFile": ".workflow-orchestrator/runs/run-my70krft-bf30d492/iteration-review-plans/266e5fa4-d45a-42ee-b218-94f15258c236.md",
+      "recordSha256": "e4afdea87729f3fa0bf2c83694d25d8dce2d3f8fa3499b975c7ab898d336ff47",
+      "sameContentAsIterationPlan": true,
+      "note": "文件名即审查会话 ID；内容为 V2 优化计划审查稿 V1（来源提交 9e4436c、已签收交付 d830be47），与当前迭代导入的 iteration-plan.md 字节一致。"
+    },
+    "receipt": {
+      "sha256": "51cbf17e388bece98c030e36f92670e44a8d9eabce20725720c99ab10b6d5389",
+      "declaredIn": [
+        ".workflow-orchestrator/runs/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/events.jsonl (第 1 行 run.created.iteration.review.receiptSha256)",
+        ".workflow-orchestrator/runs/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/spec.md (用户已采纳的独立优化建议段落)",
+        ".workflow-orchestrator/runs/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/iteration-plan.md (来源计划信息)"
+      ],
+      "preimageAvailable": false,
+      "verificationScope": "仅核对为工作流导入元数据中反复一致的声明值；在 test2 工作区的运行、会议与会话记录中未找到 SHA-256 等于该值的独立回执文件，无法在本节点重算其原文，故不标明为已复算。"
+    },
+    "plan": {
+      "adoptedPlanFile": {
+        "path": ".workflow-orchestrator/runs/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/iteration-plan.md",
+        "sha256": "e4afdea87729f3fa0bf2c83694d25d8dce2d3f8fa3499b975c7ab898d336ff47",
+        "bytes": 7426
+      },
+      "planRevision": 1,
+      "planFileSha256": "e4afdea87729f3fa0bf2c83694d25d8dce2d3f8fa3499b975c7ab898d336ff47",
+      "planSourceSha256": "650e763449c1f097181c00a84826537ea24503a6b4808a2ab316e9a1b12834ef",
+      "planSourcePreimage": {
+        "path": ".workflow-orchestrator/runs/run-my70krft-bf30d492/meeting-handoff.json",
+        "bytes": 135041,
+        "sha256Matches": true
+      },
+      "planExcerptSha256": "c90c1df3c4b304ace500418f5e73cd1c4497b6d91317ae7596103ea886decd3c",
+      "planExcerptPreimageAvailable": false,
+      "planExcerptVerificationScope": "节选哈希只在 review-plan/iteration-plan/spec.md 的元数据中声明；未在工作区找到独立节选文件，尝试对 meeting-handoff.json 的 review.plan 做多种 JSON 序列化（sort_keys/indent/separators/ensure_ascii/换行）均未复现该哈希；记录为仅声明，无法核对原文。",
+      "reviewPlanLastRevisedAt": "2026-12-29T17:08:09.019Z",
+      "adoptionNote": "用户消息声明已采纳并导入该 V2 计划；计划文件自身页眉仍写“待确认/未批准、未执行”。两者均保留：方向已导入，但冻结验收条件、原授权与正式审批不被替代。",
+      "iterationMetaEvidence": {
+        "eventsCreated": ".workflow-orchestrator/runs/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/events.jsonl#L1",
+        "spec": ".workflow-orchestrator/runs/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/spec.md",
+        "planJson": {
+          "path": ".workflow-orchestrator\\runs\\run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420\\plan.json",
+          "sha256": "30225a6f59319a1c5ce8095656c21edcf4a44eea72a79e84ea9ed6f59656dd04",
+          "bytes": 31110
+        },
+        "planCheckpoint": {
+          "path": ".workflow-orchestrator\\runs\\run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420\\plan-checkpoint.json",
+          "sha256": "1f8b51675a372549f3e6709a826b8cda44f3ba6766786bd4a31f359b9492f8c4",
+          "bytes": 25769
+        }
+      }
+    },
+    "identityVerification": [
+      {
+        "item": "签收提交 9e4436c7449a070970e912cc75a1566fa5f29751",
+        "expected": "9e4436c7449a070970e912cc75a1566fa5f29751",
+        "observed": "git rev-parse HEAD = 9e4436c7449a070970e912cc75a1566fa5f29751；delivery current.json.commit 同值",
+        "method": "git rev-parse HEAD + current.json",
+        "status": "verified"
+      },
+      {
+        "item": "签收运行 run-my70krft-bf30d492",
+        "expected": "run-my70krft-bf30d492",
+        "observed": "运行目录及 events.jsonl 第 1 行 run.id、meeting-handoff 所属运行一致",
+        "method": "目录/索引核对",
+        "status": "verified"
+      },
+      {
+        "item": "签收交付 d830be47-71d5-4745-a61a-5ee64ce9dab6",
+        "expected": "d830be47-71d5-4745-a61a-5ee64ce9dab6",
+        "observed": "output/current.json.revision 与 ZIP 文件名/结果名文件一致；archive sha256=3b3361b53e3684d8e814ef01ebd806aa973e19da2ce8dabb975897de6844cb0b（6,913,539 B）",
+        "method": "current.json + SHA-256",
+        "status": "verified"
+      },
+      {
+        "item": "ZIP 与签收树一致",
+        "expected": "ZIP 源码=签收提交",
+        "observed": "137 个非目录成员中 131 个与工作树 SHA-256 完全一致、0 不一致；另 6 个启动包装为交付附加",
+        "method": "zipfile+SHA-256 全量比较",
+        "status": "verified"
+      },
+      {
+        "item": "审查会话 266e5fa4-d45a-42ee-b218-94f15258c236",
+        "expected": "266e5fa4-d45a-42ee-b218-94f15258c236",
+        "observed": "iteration-review-plans/266e5fa4-....md 存在且 SHA-256=e4afdea8...，与导入迭代的 iteration-plan.md 字节一致",
+        "method": "文件名 + SHA-256",
+        "status": "verified"
+      },
+      {
+        "item": "导入计划来源哈希 650e7634...",
+        "expected": "650e763449c1f097181c00a84826537ea24503a6b4808a2ab316e9a1b12834ef",
+        "observed": "SHA-256(meeting-handoff.json)=650e7634... 一致（135,041 B）",
+        "method": "SHA-256",
+        "status": "verified"
+      },
+      {
+        "item": "节选哈希 c90c1df3...",
+        "expected": "c90c1df3c4b304ace500418f5e73cd1c4497b6d91317ae7596103ea886decd3c",
+        "observed": "仅在工作流元数据/计划文件头声明；无可重算原件",
+        "method": "全盘哈希匹配 + JSON 序列化变体尝试",
+        "status": "declared-only"
+      },
+      {
+        "item": "修订 1 文件哈希 e4afdea8...",
+        "expected": "e4afdea87729f3fa0bf2c83694d25d8dce2d3f8fa3499b975c7ab898d336ff47",
+        "observed": "iteration-plan.md 与 review-plan md 的 SHA-256 均为 e4afdea8...（各 7,426 B）",
+        "method": "SHA-256",
+        "status": "verified"
+      },
+      {
+        "item": "回执哈希 51cbf17e...",
+        "expected": "51cbf17e388bece98c030e36f92670e44a8d9eabce20725720c99ab10b6d5389",
+        "observed": "run.created.iteration.review.receiptSha256 与 spec/iteration-plan 一致；无独立原件可重算",
+        "method": "元数据核对",
+        "status": "declared-only"
+      }
+    ]
+  },
+  "applicationSource": {
+    "applicationEntry": {
+      "path": "app/main.py",
+      "moduleFactory": "app.main:create_app",
+      "uvicornTarget": "app.main:app",
+      "sha256": "b3d9fc229453d5f50720dd1b55cb49791114a09dcfc152d604cae3a23aea78d3",
+      "bytes": 5247,
+      "description": "单进程同源应用：复用 backend.main.create_app 的 /api/v1 路由，托管真实 API 模式构建的 frontend/dist（index.html + /assets/** + SPA 回退）；只绑定本机回环地址由启动参数保证。"
+    },
+    "frontend": {
+      "entryHtml": "frontend/index.html",
+      "entryHtmlSha256": "470643b8a83f409ebf90bfbd46980cb504a601598044d067d212ea64ec7ecf46",
+      "sourceEntry": "frontend/src/main.ts",
+      "rootComponent": "frontend/src/App.vue",
+      "buildTool": "Vite 6.4.3 + vue-tsc 2.2.12（package.json scripts.build = vue-tsc --noEmit && vite build）",
+      "apiConfig": {
+        "file": "frontend/src/api.ts",
+        "sha256": "1cc6e91e06b61a56d6eaf93a4962b9dd128af85dc8ae73c47e18569685037c0c",
+        "modeSwitch": "仅通过 Vite 环境变量 VITE_API_MODE=real 与 VITE_API_BASE=/api/v1 注入，不修改页面源码"
+      },
+      "views": {
+        "dashboard": "frontend/src/components/DashboardView.vue",
+        "circulation": "frontend/src/components/CirculationView.vue",
+        "books": "frontend/src/components/BooksView.vue",
+        "copies": "frontend/src/components/CopiesView.vue",
+        "readers": "frontend/src/components/ReadersView.vue",
+        "inventory": "frontend/src/components/InventoryView.vue"
+      },
+      "viewUrlParameter": "?view=dashboard|circulation|books|copies|readers|inventory（另有 dashboard 筛选/下钻参数由 dashboard.ts 解析）",
+      "contractSourceOfTruth": [
+        "contracts/trial/openapi.yaml",
+        "contracts/trial/metrics.yaml"
+      ],
+      "mock": [
+        "frontend/mock/server.mjs",
+        "frontend/mock/generate.mjs"
+      ]
+    },
+    "backend": {
+      "apiEntry": "backend/main.py",
+      "moduleFactory": "backend.main:create_app",
+      "uvicornTarget": "backend.main:app",
+      "coreModule": "backend/library.py",
+      "database": "SQLite 单文件，WAL（连接时 busy_timeout=10000, foreign_keys=ON, synchronous=NORMAL）；runtime 库路径由 LIBRARY_DB_PATH 指定（默认 data/library.db）；目标不存在时自动建表并装载 controlDataset（仅当文件不存在；已有空库不会补种）",
+      "schema": "backend/trial_schema.sql",
+      "fixtureSeeder": "backend/seed_trial.py",
+      "formalGenerator": "experiments/data/generate_trial.py",
+      "invariants": "experiments/data/check_invariants.py",
+      "candidateCompare": "experiments/data/compare_candidates.py",
+      "experimentsRunner": "experiments/data/run_experiments.py"
+    },
+    "contractsAndDocs": {
+      "openapi": "contracts/trial/openapi.yaml",
+      "metrics": "contracts/trial/metrics.yaml",
+      "contractChecker": "contracts/trial/check_contracts.py",
+      "scopeAndDecisions": "docs/trial/scope-and-decisions.md",
+      "runProtocol": "docs/trial/run-protocol.md",
+      "traceability": "docs/trial/traceability.csv",
+      "trialReports": [
+        "reports/trial/backend.json",
+        "reports/trial/data-experiments.json",
+        "reports/trial/integration.json",
+        "reports/trial/experience.md",
+        "reports/trial/offline.md",
+        "reports/trial/offline-inventory.json",
+        "reports/trial/metric-reconciliation.csv",
+        "reports/trial/performance-samples.csv"
+      ]
+    },
+    "deployment": {
+      "startEntry": "deployment/trial/start.bat（内部调用 deployment/trial/launch.py → app.main:app，默认 127.0.0.1:8000）",
+      "stopEntry": "deployment/trial/stop.bat",
+      "launch": "deployment/trial/launch.py",
+      "backupRestore": "deployment/trial/backup_restore.py",
+      "stagePackage": "deployment/trial/stage_package.py",
+      "offlineDrill": "deployment/trial/offline_drill.py",
+      "staticScan": "deployment/trial/scan_offline.py",
+      "browserProbe": "deployment/trial/probe_browser.mjs",
+      "runbook": "deployment/trial/runbook.md",
+      "trialEvidence": [
+        "deployment/trial/evidence/browser/browser-probe.json",
+        "deployment/trial/evidence/browser/offline-dashboard-1920x1080.png",
+        "deployment/trial/evidence/browser/static-scan-package.json",
+        "deployment/trial/evidence/browser/static-scan-repo.json",
+        "deployment/trial/evidence/rollback-drill/rollback-verification.json"
+      ]
+    },
+    "sourceFileHashes": {
+      "app/main.py": {
+        "sha256": "b3d9fc229453d5f50720dd1b55cb49791114a09dcfc152d604cae3a23aea78d3",
+        "bytes": 5247
+      },
+      "app/README.md": {
+        "sha256": "dce6c7ea36c135b8144651dfb220acfd770c8b6860632aca9b3ad2ea7dbf3eda",
+        "bytes": 5754
+      },
+      "backend/main.py": {
+        "sha256": "512c9c77805601922f99f28ac1b4290ba6c4b969b95573bff47dada06d242ecc",
+        "bytes": 27754
+      },
+      "backend/library.py": {
+        "sha256": "7eeb67f9f096ffb404759bb46e8e03ccac335e8a26e56a05ad020899d4db9fe9",
+        "bytes": 102512
+      },
+      "backend/seed_trial.py": {
+        "sha256": "ee88ca939e5102547168d5a38587e4d58976aa94a55682e6b35d91ee62fdd683",
+        "bytes": 14674
+      },
+      "backend/trial_schema.sql": {
+        "sha256": "186ef271d8411ef0e6928c57299dfa070131b1a4b4363863c166d2283761f3d2",
+        "bytes": 9929
+      },
+      "backend/requirements.txt": {
+        "sha256": "73dcc96904b10a483083e115295c096bb92d3044907565b4edf12292c2664d49",
+        "bytes": 80
+      },
+      "contracts/trial/openapi.yaml": {
+        "sha256": "c83ed81c46ae4aab77102aaba5adbfb2b7618ee4b7b0d12a51c6d9a3a589a37c",
+        "bytes": 62442
+      },
+      "contracts/trial/metrics.yaml": {
+        "sha256": "32b83e38f9bc389f8642ad2b9b366cf545dd488218a9f8bb6d2dee075b8287ca",
+        "bytes": 37878
+      },
+      "contracts/trial/check_contracts.py": {
+        "sha256": "37162823162636fe3f1563a7a1cbab6a12cade57729ee4017dd22af62a7f5d53",
+        "bytes": 37449
+      },
+      "experiments/data/generate_trial.py": {
+        "sha256": "ce97f664088ba43c9dc1dec5a051477725bd9d160b79d105d77e265bdaf9c275",
+        "bytes": 55105
+      },
+      "experiments/data/check_invariants.py": {
+        "sha256": "4a1f8ced0f23baea508556ec963d0744ac7d3457c600fd6591d5341c11dfc724",
+        "bytes": 76938
+      },
+      "experiments/data/compare_candidates.py": {
+        "sha256": "7a487afb5b6f172ea8940f566cee457cc6e6a2b85b03e4a5bce53fba66a80145",
+        "bytes": 83917
+      },
+      "experiments/data/common.py": {
+        "sha256": "8a94f4776d3641f030947cba7ffd7647662d6e9aa04e770af88912ac73e11a0a",
+        "bytes": 14575
+      },
+      "experiments/data/run_experiments.py": {
+        "sha256": "1a8742bf06834b914d76b2b5f4f3f1036bfe6beb1a110c0f157658b49e4fcae6",
+        "bytes": 86402
+      },
+      "frontend/index.html": {
+        "sha256": "470643b8a83f409ebf90bfbd46980cb504a601598044d067d212ea64ec7ecf46",
+        "bytes": 652
+      },
+      "frontend/package.json": {
+        "sha256": "6824beb13da63cd8840a454b70affb9065d56b7d833e78e1bafdbee0af9779c8",
+        "bytes": 1042
+      },
+      "frontend/package-lock.json": {
+        "sha256": "c6ba00c205d1a58768747a7f743f2bab27a13dddf4cf18e40cad3ff903c8bfab",
+        "bytes": 76301
+      },
+      "frontend/vite.config.ts": {
+        "sha256": "d5eaf5ca0f2008d05ea8604a1d0f07f3902a729543ee044737d5b7ae4372ad52",
+        "bytes": 3408
+      },
+      "frontend/src/main.ts": {
+        "sha256": "8050710e0476d6a5ee6a366fed938a9da46284311931f384cb8753c5699f6389",
+        "bytes": 306
+      },
+      "frontend/src/App.vue": {
+        "sha256": "5752e36f03a157ea89005dd83128c8b09752a025ccf622a22e0f69ba6fde9487",
+        "bytes": 9280
+      },
+      "frontend/src/api.ts": {
+        "sha256": "1cc6e91e06b61a56d6eaf93a4962b9dd128af85dc8ae73c47e18569685037c0c",
+        "bytes": 22730
+      },
+      "frontend/src/dashboard.ts": {
+        "sha256": "3178f8f1e3fcd0aef9de5bbabac033c59b6da71510694fbfbb5e0a8701671257",
+        "bytes": 34423
+      },
+      "frontend/src/labels.ts": {
+        "sha256": "84ca300e47a8c559311a711940becb9e934798970749a15c02a6a0f6ee94135d",
+        "bytes": 2748
+      },
+      "frontend/src/styles.css": {
+        "sha256": "e664b4dfd25ec3a8bd115ea8e14d34c65a924ccf9652daf6e042a6a51c2a51a5",
+        "bytes": 17612
+      },
+      "frontend/src/components/DashboardView.vue": {
+        "sha256": "c43ef7d9c9fb030f444a0d1923ee3e80e788615903269f52beeabc9728e49a25",
+        "bytes": 38157
+      },
+      "frontend/src/components/CirculationView.vue": {
+        "sha256": "f16eab8342f4264a360a4832c38adbd3628ad369809869976ae80f4d22b1bc5d",
+        "bytes": 16675
+      },
+      "frontend/src/components/BooksView.vue": {
+        "sha256": "232939ed4a93cb3654cffe795fee9c85f00be09b02745c4e1db31f7dbfe7792a",
+        "bytes": 6769
+      },
+      "frontend/src/components/CopiesView.vue": {
+        "sha256": "e0cb73092838cf7a360455e80ac95bc2fc5b2ab605aebdcc77c5d2ec24c05e86",
+        "bytes": 12066
+      },
+      "frontend/src/components/ReadersView.vue": {
+        "sha256": "c111f49c887e7a1e15c9f66046f3bb6fbdd647cfbf8feed749f18f66d3d681da",
+        "bytes": 11470
+      },
+      "frontend/src/components/InventoryView.vue": {
+        "sha256": "efa24343b0568595da9252ac3d2c9ddae52d2f4cd9ede3b53cef9153fd4a67c3",
+        "bytes": 5841
+      },
+      "frontend/src/components/ChartBlock.vue": {
+        "sha256": "888810dcf2e1da1ebefcee094bc9b516060a475e3ac2d4e60de8f57160f32868",
+        "bytes": 5823
+      },
+      "frontend/src/components/DetailPanel.vue": {
+        "sha256": "0137f3b586b198496491abaa31050f84ee283ed07a12b37e473cef565dc14d8c",
+        "bytes": 15174
+      },
+      "frontend/src/components/ResultNotice.vue": {
+        "sha256": "cefe625cd2473f813addac55fc528a1c65901e209874bd8875cb3a3d7f70b0f2",
+        "bytes": 1895
+      },
+      "frontend/mock/server.mjs": {
+        "sha256": "f5c9b185ddfb8c91063c794ca7fe1253cfd535d8a105a12c766fd19e5ca7c8a6",
+        "bytes": 3642
+      },
+      "frontend/mock/generate.mjs": {
+        "sha256": "a89de30d5414525dc71332181054b1bb9409ffe436d2e6513601593f8de91b5e",
+        "bytes": 63697
+      },
+      "frontend/scripts/walkthrough.mjs": {
+        "sha256": "884d96e55b660bff5c795cbfe2c351145e423693490f60de8c3dd4bc279a0cdb",
+        "bytes": 49960
+      },
+      "deployment/trial/launch.py": {
+        "sha256": "f2d9f4b931b59ef9d6464b9841cdcfdce6999b8cbe04f5546b0a2049de4d2fc8",
+        "bytes": 26498
+      },
+      "deployment/trial/start.bat": {
+        "sha256": "3f7d4386bd5d7341cbcefef2c395f0d2230aceb28239aedf4fdeb76e05161300",
+        "bytes": 2403
+      },
+      "deployment/trial/stop.bat": {
+        "sha256": "040468bc3b672b2c0d684acff6f8b3b8934c1fd58f0f00f6e534c5d32081eca6",
+        "bytes": 1960
+      },
+      "deployment/trial/backup_restore.py": {
+        "sha256": "1a1b0aa94b15bfeae35154486a3325a924a7fda95713618aa1be7cd9d1c352b5",
+        "bytes": 25957
+      },
+      "deployment/trial/stage_package.py": {
+        "sha256": "d0cc7d0f0ccca93bae6666e446b130270a0ca938163790d69aebe3dd3108d4e9",
+        "bytes": 6965
+      },
+      "deployment/trial/offline_drill.py": {
+        "sha256": "f1efbc907e82770e0705ec63b1f1735f16161bebf517cdd6e725f92b037ed572",
+        "bytes": 131971
+      },
+      "deployment/trial/scan_offline.py": {
+        "sha256": "0c588985fc08344afaabfaaeac9d435f7cc0b6da456a445449be6a50c1d2bba1",
+        "bytes": 11417
+      },
+      "deployment/trial/probe_browser.mjs": {
+        "sha256": "5bd665b395b6dda9863839cf922a590eeca6bf327889a900f4da142a142ca6dc",
+        "bytes": 11650
+      },
+      "deployment/trial/runbook.md": {
+        "sha256": "cafb9c3e0c574f4674df703daf98907e3301f3f738674cb056ffd541db294422",
+        "bytes": 22995
+      },
+      "docs/trial/scope-and-decisions.md": {
+        "sha256": "0a08bac4f589700c7084c719627d3d030814a853cfab1e0d81157ed3016bd801",
+        "bytes": 32605
+      },
+      "docs/trial/run-protocol.md": {
+        "sha256": "9eaf3fc74d21eb27d4b9a4e45a1b7a6815babe5babca034741554826a136f433",
+        "bytes": 19647
+      },
+      "docs/trial/traceability.csv": {
+        "sha256": "ed5677bfce2b19b03b8cd3eb4d0265f3b4b57940f5bd9c44b3bbda880cab9e49",
+        "bytes": 35711
+      },
+      "reports/trial/backend.json": {
+        "sha256": "aae7e164ab5da81d99e3ad3ffcfd15117787c7dc7405cf02a6ca1f6a391f06de",
+        "bytes": 83243
+      },
+      "reports/trial/data-experiments.json": {
+        "sha256": "04b343852a952916fb769d5a17a043f84b6cd3c3de5838f437586accf00bde7d",
+        "bytes": 423977
+      },
+      "reports/trial/integration.json": {
+        "sha256": "a2b5472c48a2a69db1a7b65e97740f3673f701dcca63e83778f0ff93d6a3adb7",
+        "bytes": 30504
+      },
+      "reports/trial/experience.md": {
+        "sha256": "cbf5533917ef2bdddf8d4ecb787d6e2d61efa53d3f8e2c204ec1b8ff111594c1",
+        "bytes": 111822
+      },
+      "reports/trial/offline.md": {
+        "sha256": "42cd9b61d0d9913d2113ae19f2088b9771af3949ec9dd6f12b38966b9fdb88b4",
+        "bytes": 58210
+      },
+      "reports/trial/offline-inventory.json": {
+        "sha256": "3dd2215f16aa9592580c7ee458b4e7330e410d530d7f99819a11f36aa05bc319",
+        "bytes": 319984
+      },
+      "reports/trial/metric-reconciliation.csv": {
+        "sha256": "0febd83a260c01028d22b91f9f342e0508792acfb2ddbc83661de00f019ab69d",
+        "bytes": 76408
+      },
+      "reports/trial/performance-samples.csv": {
+        "sha256": "fd943620b5e7ba6dddccf0616df422948a58360d92dce2371c6250aca7cc839f",
+        "bytes": 1555059
+      },
+      "tests/trial_core/test_library.py": {
+        "sha256": "4206a64bfad6b2cb95b7ef9553bd0674486da75f7800854a852b0bc97b17d725",
+        "bytes": 58358
+      },
+      "tests/trial_integration/test_contract.py": {
+        "sha256": "96c474d08d2269032a40b57dbd9c9223276e92d20e5daad7c0320a65c79f7193",
+        "bytes": 48254
+      },
+      "tests/trial_integration/test_reconciliation.py": {
+        "sha256": "e60016d0b0b7190afd2ef4c001a731790393c4dd2bddd3257a67f576f10d416f",
+        "bytes": 40134
+      },
+      "tests/trial_experience/measure.py": {
+        "sha256": "cd2e1c14f5a07a2bc9db9dd9b1f50abcd82a080f160833d48b810d0dee0bec2f",
+        "bytes": 47854
+      },
+      "tests/trial_experience/walkthrough_browser.mjs": {
+        "sha256": "26d856044d77f3fa04484942de092324225dc7912510f17e32fd906e937355bf",
+        "bytes": 74415
+      },
+      "tests/trial_experience/run_walkthrough.py": {
+        "sha256": "664e7c221fb2c274e39bc7a86a48caceb683ac658f4209746d6fa371df8c350e",
+        "bytes": 28375
+      },
+      "tests/trial_experience/walkthrough.md": {
+        "sha256": "e9e73a02bb9068f1f60374e7174575ce313ae73fb95840f7834ad9f31d076d14",
+        "bytes": 22548
+      }
+    }
+  },
+  "pendingIntegrationPaths": {
+    "note": "来自已绑定 V2 迭代计划（plan.json 节点 files/deliverables）的待新增/待接入路径；这些路径在签收提交 9e4436c 中均不存在，本节点未创建，仅登记后续节点接入目标及应复用的基线入口。",
+    "existingBaselineConsumePoints": [
+      "app/main.py",
+      "backend/main.py",
+      "backend/library.py",
+      "backend/trial_schema.sql",
+      "frontend/src/**（经 Vite 真实模式构建到 frontend/dist）",
+      "frontend/index.html",
+      "contracts/trial/openapi.yaml",
+      "contracts/trial/metrics.yaml",
+      "contracts/trial/check_contracts.py",
+      "experiments/data/generate_trial.py",
+      "deployment/trial/**",
+      "docs/trial/scope-and-decisions.md",
+      "docs/trial/run-protocol.md"
+    ],
+    "plannedV2Paths": {
+      "uiPilot": [
+        "v2/ui/pilot.html",
+        "v2/ui/workbench.css",
+        "v2/ui/workbench.mjs",
+        "v2/ui/dashboard.mjs",
+        "v2/ui/circulation.mjs"
+      ],
+      "lendingReliability": [
+        "v2/service/lending.sql",
+        "v2/service/contract-cases.json"
+      ],
+      "dataStatistics": [
+        "v2/stats/metrics.sql",
+        "v2/stats/reconcile.sql"
+      ],
+      "uiManagement": [
+        "v2/ui/management/catalog.mjs",
+        "v2/ui/management/copies.mjs",
+        "v2/ui/management/readers.mjs",
+        "v2/ui/management/inventory.mjs"
+      ],
+      "integrateApp": [
+        "v2/ui/app.mjs",
+        "v2/runtime/start.ps1",
+        "v2/runtime/entrypoints.json"
+      ],
+      "offlineCandidate": [
+        "v2/release/Smart-Library-OS-V2-offline.zip",
+        "v2/release/manifest.json",
+        "v2/release/README.md",
+        "v2/release/recover.ps1"
+      ],
+      "evidenceTargets": [
+        "v2/evidence/ui/pilot-review.json",
+        "v2/evidence/service/baseline-contract.json",
+        "v2/evidence/service/transaction-replay.json",
+        "v2/evidence/data/seed-replay.json",
+        "v2/evidence/data/metric-reconciliation.json",
+        "v2/evidence/data/overdue-candidates.json",
+        "v2/evidence/ui/management-tasks.json",
+        "v2/evidence/integration/real-mode.json",
+        "v2/evidence/integration/performance-trace.json",
+        "v2/evidence/candidate/visual-matrix.json",
+        "v2/evidence/candidate/performance-samples.csv",
+        "v2/evidence/candidate/offline-rehearsal.json"
+      ],
+      "existingAtBaseline": false
+    }
+  },
+  "nativeBuild": {
+    "requiredRuntime": {
+      "os": "Windows 10/11 x64（本次执行环境 Windows 11 10.0.26300 x64；非客户确认的干净参考机）",
+      "python": "Python 3.11+（本次实测 CPython 3.13.9；可执行文件 python）；依赖见 backend/requirements.txt：fastapi==0.166.0, httpx==0.28.1, pyyaml==6.0.3, pytest==8.4.2, uvicorn==0.56.0",
+      "node": "Node.js >= 20.19 与 npm（本次 Node v24.18.0 / npm 11.16.0）；仅构建前端需要，运行应用不需要 Node",
+      "browser": "验收门槛要求 Chrome/Edge 当前稳定版；本机未安装 Chrome，仅 Edge 159.0.4402.78（C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe）",
+      "sqlite": "SQLite 3.51.0（Python 内置）"
+    },
+    "dependencyInstall": {
+      "command": "npm --prefix frontend ci --offline --no-audit --no-fund",
+      "offlineCache": "@home\\AppData\\Local\\npm-cache",
+      "verifiedResult": "在仓库外临时副本执行成功，退出码 0，added 107 packages in 19s；未在签收工作树内安装 node_modules（保持工作树与提交一致）。"
+    },
+    "buildCommand": "$env:VITE_API_MODE='real'; $env:VITE_API_BASE='/api/v1'; npm --prefix frontend run build",
+    "verifiedResult": {
+      "exitCode": 0,
+      "durationSeconds": 11.12,
+      "executedIn": "仓库外临时副本 @home\\AppData\\Local\\Temp\\opencode\\v2-bind-baseline\\frontend（源文件复制自签收工作树 frontend/）",
+      "distFiles": {
+        "dist/index.html": {
+          "sha256": "da1194d9f2df5366149a575ec5290c6784ace8fdef8a3ad382d89e6e6d8b34f9",
+          "bytes": 981
+        },
+        "dist/assets/index-Dd1Qiw6L.js": {
+          "sha256": "98b1a4033cd562c79a8c5f4c6e04d1ea1097ef3625b68b7a9e7c703508ca642b",
+          "bytes": 130032
+        },
+        "dist/assets/index-CfBHrjm4.css": {
+          "sha256": "bc6e5463150a583a0d044fc49ff3ab62e2a460be606bb0a3300579e51a478ecb",
+          "bytes": 379189
+        },
+        "dist/assets/echarts-BKzmD5N_.js": {
+          "sha256": "0fdf272d8d74ac4a1c9303179c2f56836d075d22a1733da80462f840302213eb",
+          "bytes": 548685
+        },
+        "dist/assets/element-CHBToW_e.js": {
+          "sha256": "3731d974377b314fec9c44d0a1698b02a063e96b24fa5be1fb1f763ef49875be",
+          "bytes": 929197
+        },
+        "dist/assets/vue-BRbI950F.js": {
+          "sha256": "64680ed0e5546c6fe93530dddaa3582955fdae2a5f8929f664a8d7f9718c499b",
+          "bytes": 79558
+        }
+      },
+      "realApiMarkers": "dist/assets/index-Dd1Qiw6L.js 含 '/api/v1' 与 real 模式标记；构建后页面页头显示“真实 API · /api/v1”",
+      "note": "frontend/dist 与 frontend/node_modules 在签收提交中不存在（被 .gitignore 排除），必须按上述命令现场构建；交付 ZIP 内亦无 dist。"
+    }
+  },
+  "realModeStart": {
+    "formalDataPreparation": {
+      "command": "python -m experiments.data.generate_trial --seed 20261228 --as-of 2026-11-30T23:59:59+08:00 --output <formal-seed.db> --json-out <manifest.json>",
+      "verifiedResult": {
+        "exitCode": 0,
+        "durationSeconds": 69.519,
+        "outputBytes": 338841600,
+        "outputSha256": "2ee14683cb993d14278beef0ff2f08196e392bba4dd80e5ff0ffcb4bd2fc3141ab",
+        "seed": 20261228,
+        "asOf": "2026-11-30T23:59:59+08:00",
+        "snapshotDate": "2026-11-30",
+        "windowStart": "2023-12-01T00:00:00+08:00",
+        "windowEndExclusive": "2026-12-01T00:00:00+08:00",
+        "generatorVersion": "1.1.0-trial-data-exp",
+        "coreCounts": {
+          "book": 10000,
+          "copy": 50000,
+          "reader": 20000,
+          "loan": 300000,
+          "copy_status_history": 599844
+        },
+        "derivedCounts": {
+          "daily_loan_agg": 35614,
+          "reader_loan_span": 18880
+        },
+        "contentHash": "125105c56d8585d16d518c5f8275e89c1eca594417082db824d7ddff4a9cb604",
+        "contentHashMatchesReport": "reports/trial/data-experiments.json summary.seedRunA/seedRunB.contentHash 同值",
+        "seedDbJournalMode": "delete（生成器输出）"
+      }
+    },
+    "fixtureDataPreparation": {
+      "command": "python -m backend.seed_trial --output <fixture.db>",
+      "autoInit": "若 LIBRARY_DB_PATH 指向不存在的文件，app.main 启动时自动建表并装载 contracts/trial/metrics.yaml 的 controlDataset（book=2, copy=5, reader=3, loan=6, datasetId=trial-fixture-control-v1）。已有空 SQLite 文件不会被覆盖或补种。",
+      "scriptHelpVerified": "python -m backend.seed_trial --help（usage: seed_trial.py [-h] --output OUTPUT [--force] [--with-restricted-reader]）"
+    },
+    "startCommand": "$env:LIBRARY_DB_PATH='<runtime-copy.db>'; $env:APP_DIST_DIR='<frontend>\\dist'; python -m uvicorn app.main:app --host 127.0.0.1 --port 8000",
+    "verifiedLaunch": {
+      "executedCommand": "$env:LIBRARY_DB_PATH='@home\\AppData\\Local\\Temp\\opencode\\v2-bind-baseline\\runtime-formal.db'; $env:APP_DIST_DIR='@home\\AppData\\Local\\Temp\\opencode\\v2-bind-baseline\\frontend\\dist'; python -m uvicorn app.main:app --host 127.0.0.1 --port 18900",
+      "workingDirectory": "@project\\.workflow-orchestrator\\worktrees\\run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420\\bind-baseline",
+      "bindAddress": "127.0.0.1:18900（仅回环）",
+      "health": {
+        "url": "http://127.0.0.1:18900/api/v1/health",
+        "status": 200,
+        "body": {
+          "status": "ok",
+          "contractVersion": "0.1.0-trial"
+        }
+      },
+      "page": {
+        "url": "http://127.0.0.1:18900/",
+        "status": 200,
+        "title": "Smart Library OS · 馆员试运行工作台",
+        "apiModeTag": "真实 API · /api/v1",
+        "simulationLabel": "模拟数据"
+      },
+      "stopCheck": "结束时以 Stop-Process 终止由本节点启动的 uvicorn 进程并核对端口关闭；未把“后台运行中”当作交付。"
+    },
+    "alternativeOfficialEntry": "deployment/trial/start.bat（可设 LIBRARY_PYTHON、LIBRARY_DB_PATH、LIBRARY_PORT；默认 127.0.0.1:8000；详见 deployment/trial/runbook.md）",
+    "reproducibilityNotes": [
+      "签收提交无 frontend/dist 与 node_modules，必须先离线 npm ci 后按真实模式构建。",
+      "生成器输出是 journal_mode=delete 的单文件库；app 首次并发请求会各自尝试切 WAL。本轮多次用新复制的 formal 库冷启动时观察到：一次全分区首查就绪、一次 /inventory/summary 超过 3000ms 前端预算转 REQUEST_TIMEOUT、一次 /analytics/cards、/trend、/heatmap 返回 HTTP 500（uvicorn 日志 sqlite3.OperationalError: database is locked）；页面点“重试”后恢复全部就绪，热缓存后直接 API 计时 /inventory/summary ~185ms、/analytics/cards ~119ms。该冷启动并发争用是签收版本的真实基线现象，V2 后端可靠性任务需定位。",
+      "api.ts 默认请求超时预算在签收提交为 3000ms（VITE_REQUEST_TIMEOUT_MS 可覆写），与历史 experience.md 中引用的 8000ms 不同；历史性能数值只作历史开发机记录，不是签收提交正式结论。",
+      "流转写操作需显式 businessAt（<=2026-11-30T23:59:59+08:00）与 Idempotency-Key；本节点借还示例见 observations.json。"
+    ]
+  },
+  "smokeVerification": {
+    "contractChecker": {
+      "command": "python contracts/trial/check_contracts.py",
+      "exitCode": 0,
+      "result": {
+        "errors": [],
+        "warnings": [
+          "evidence paths checked against working tree only"
+        ],
+        "openapiPaths": 20,
+        "metrics": 19,
+        "structure": 185,
+        "filterModel": 73,
+        "controlQueries": 29,
+        "sweepCombinations": 144,
+        "sweepAssertions": 1188,
+        "traceRows": 70,
+        "openapiSpecValidator": "passed"
+      }
+    },
+    "pytest": {
+      "command": "python -m pytest tests/trial_core/test_library.py tests/trial_integration -q",
+      "exitCode": 1,
+      "summary": "55 passed, 108 warnings, 8 errors in 176.98s",
+      "errorsCause": "8 个 ERROR 全部位于 tests/trial_integration/test_contract.py 的 mock_server fixture 启动阶段：node frontend/mock/server.mjs 导入 'yaml' 失败（ERR_MODULE_NOT_FOUND），原因是签收工作树未安装 gitignored 的 frontend/node_modules（本节点为保持工作树与提交一致仅在仓库外临时目录做了 npm ci）。属于本节点环境缺口，不是断言失败；需安装前端依赖后重跑该文件。",
+      "passedScope": "tests/trial_core/test_library.py 与 tests/trial_integration/test_reconciliation.py 通过（55 passed）。"
+    },
+    "sixPageBrowserSpotCheck": "已完成真实模式六页抽查与截图，详见 v2/evidence/baseline/observations.json 与 visuals/captures/v2/baseline/{dashboard,circulation}.png"
+  },
+  "environmentObserved": {
+    "os": "Microsoft Windows 11 10.0.26300 x64（dev machine，非正式参考机）",
+    "cpu": "AMD Ryzen 7 8845H w/ Radeon 780M Graphics（8 核 / 16 逻辑处理器）",
+    "memory": "23.26 GB",
+    "python": "3.13.9 (python)",
+    "sqlite": "3.51.0",
+    "node": "v24.18.0",
+    "npm": "11.16.0",
+    "pythonPackages": {
+      "fastapi": "0.166.0",
+      "uvicorn": "0.56.0",
+      "pydantic": "2.12.4",
+      "PyYAML": "6.0.3",
+      "httpx": "0.28.1",
+      "pytest": "8.4.2"
+    },
+    "browser": {
+      "edge": {
+        "path": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+        "version": "159.0.4402.78"
+      },
+      "chrome": {
+        "installed": false,
+        "searchedPaths": [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+          "@home\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe"
+        ],
+        "note": "PATH 中亦无 chrome/google-chrome；不将 Chromium 内核 Edge 冒充 Chrome"
+      }
+    },
+    "playwrightCore": "1.49.1（在仓库外临时副本 frontend/node_modules 中）"
+  },
+  "knownCaveats": [
+    "本次运行发生在开发机，不是四核/8GB/SSD 参考机，也不是断网干净机；性能与视觉的正式结论仍需在参考机/干净机复验。",
+    "Chrome 未安装：baseline 截图由 Edge 159.0.4402.78（Chromium 内核，headless，1920×1080，deviceScaleFactor=1，默认浅色主题）采集；Chrome 证据缺项已标记在 observations.json。",
+    "node_modules/dist 不入提交；构建与运行采用仓库外临时副本/输出目录以保持签收工作树只含允许的 6 个交付路径。",
+    "来源摘要（review.plan 任务/验收步骤）与通过人工裁决内容来自 meeting-handoff.json；原始会议报告位于同会议目录，但本节点只绑定已交付/已登记内容，不把会议讨论当已验证结论。"
+  ]
+}

@@ -6,6 +6,7 @@ import { ChevronDown, Inbox, Pin, Plus, Search, UserRound } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { buttonStyles } from '../ui/Button';
 import { cn } from '../../lib/cn';
+import { runDisplayTitle } from '../../lib/run-version';
 import type { WorkflowRunSummary } from '../../types/workflow';
 import { matchesNavigation, navigation, recentStatus } from './navigation';
 
@@ -121,13 +122,13 @@ export function Sidebar({ openShortcuts, openInbox, inboxCount, runs, companion,
     const fixed = pinnedIds.has(run.id);
     const action = fixed ? '取消固定' : '在此窗口固定';
     return <div key={run.id} className="studio-recent-entry">
-      <Link to={to} data-recent-state={run.status} title={run.title + ' · ' + label}
-        aria-label={run.title + ' · ' + label}
+      <Link to={to} data-recent-state={run.status} title={runDisplayTitle(run) + ' · ' + label}
+        aria-label={runDisplayTitle(run) + ' · ' + label}
         aria-current={pathname === to ? 'page' : undefined}>
         <Icon size={14} strokeWidth={1.7} aria-hidden="true" />
-        <span>{run.title}</span>
+        <span>{runDisplayTitle(run)}</span>
       </Link>
-      <button type="button" title={action + '：' + run.title} aria-label={action + '：' + run.title}
+      <button type="button" title={action + '：' + runDisplayTitle(run)} aria-label={action + '：' + runDisplayTitle(run)}
         data-run-pin={run.id} data-pinned={fixed} onClick={() => togglePin(run.id)}>
         <Pin size={14} aria-hidden="true" fill={fixed ? 'currentColor' : 'none'} />
       </button>

@@ -1,3 +1,4 @@
+import { inspectVerifiedDesktop, type VerifiedDesktopInputs } from './verified-desktop-packager.js';
 import { publishDesktop, updateLauncher } from './delivery-launcher.js';
 import { execFile, spawn } from 'node:child_process';
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -64,6 +65,8 @@ export interface DeliveryPackagerStatus extends PackagePlan {
 
 export interface DeliveryActionsSnapshot {
   runId: string;
+  generation: number;
+  parentRunId?: string;
   revision: string;
   commit: string;
   title: string;
@@ -85,6 +88,7 @@ export interface DeliveryActionsDeps {
 }
 
 const revisionBody = z.object({ revision: z.string().uuid() }).strict();
+const packageBody = revisionBody.extend({packageFingerprint:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict();
 const sessionBody = z.object({ sessionId: z.string().uuid() }).strict();
 const folderBody = z.object({
   revision: z.string().uuid(),
@@ -130,7 +134,7 @@ function currentDelivery(store: RunStore, id: string) {
     delivery: node.delivery,
     revision: node.delivery.revision,
     commit,
-    key: JSON.stringify([id, node.id, root, node.delivery.revision, commit]),
+    key: JSON.stringify([id, node.id, root, node.delivery.revision, commit, node.delivery.archive?.digest]),
   };
 }
 
@@ -162,7 +166,7 @@ async function defaultOpenTerminal(input: { wrapperPath: string; deliveryDir: st
     return;
   }
   if (isWin) {
-    const child = spawn(process.env.ComSpec || 'cmd.exe', ['/d','/k','run-preview.cmd'], {
+    const child = spawn(process.env.ComSpec || 'cmd.exe', ['/d','/c','run-preview.cmd'], {
       cwd: dirname(input.wrapperPath), detached:true, stdio:'ignore', windowsHide:false, env:applicationEnv(),
     });
     await new Promise<void>((ok,fail)=>{child.once('spawn',ok);child.once('error',fail);});
@@ -532,8 +536,10 @@ class TerminalPreviewSession {
         "[IO.File]::WriteAllText('" + psEsc(exitCodeFile) + "',[string]$LASTEXITCODE)",
         "exit $LASTEXITCODE",
       ].join('\r\n');
+      // Detached Windows shells may have no usable stderr. Give PowerShell a real handle
+      // and signal early startup exits even when the wrapper never reached its status writer.
       const cmdContent = '@echo off\r\nchcp 65001 >nul\r\npowershell.exe -NoProfile -NonInteractive -EncodedCommand ' +
-        Buffer.from(program,'utf16le').toString('base64') + '\r\nexit /b %ERRORLEVEL%\r\n';
+        Buffer.from(program,'utf16le').toString('base64') + ' 2>startup-error.log\r\nif not exist exit-code.txt >exit-code.txt echo %ERRORLEVEL%\r\nexit /b %ERRORLEVEL%\r\n';
       await writeFile(wrapperPath, cmdContent, 'utf8');
     } else {
       const shContent = [
@@ -638,7 +644,9 @@ class TerminalPreviewSession {
           const rc = Number(exitRaw.trim());
           if (rc !== 0) {
             this.status.state = 'failed';
-            this.status.error = `启动脚本退出（退出码 ${rc}），请查看终端输出。`;
+            this.status.error = (rc >>> 0) === 0xc000013a
+              ? '预览进程收到中断信号，请保持终端打开并重新启动预览。'
+              : `启动脚本退出（退出码 ${rc}），请查看终端输出。`;
             this.pushLog('工作台', this.status.error);
           } else {
             this.status.state = 'stopped';
@@ -753,6 +761,8 @@ class PackageJob {
     title: string;
     revision: string;
     runner: typeof packageDeliveryDesktopApp;
+    verified?: VerifiedDesktopInputs;
+    stillCurrent?: ()=>Promise<boolean>;
   }) {
     this.task = this.run(options);
   }
@@ -763,10 +773,13 @@ class PackageJob {
     title: string;
     revision: string;
     runner: typeof packageDeliveryDesktopApp;
+    verified?: VerifiedDesktopInputs;
+    stillCurrent?: ()=>Promise<boolean>;
   }) {
     try {
       const built = await options.runner({
         deliveryDir: options.deliveryDir,
+        verified: options.verified,
         outputBaseDir: options.outputBaseDir,
         title: options.title,
         revision: options.revision,
@@ -774,6 +787,7 @@ class PackageJob {
         onLog: (source, line) => this.pushLog(source, line),
       });
       this.controller.signal.throwIfAborted();
+      if (options.stillCurrent && !await options.stillCurrent()) throw new Error('打包期间交付版本或本机包已变化，未切换固定入口。');
       const result = options.runner === packageDeliveryDesktopApp
         ? await publishDesktop(options.outputBaseDir,built) : built;
       if (isWin && result.artifactKind === 'exe' && !this.controller.signal.aborted) {
@@ -837,12 +851,29 @@ export function registerDeliveryActions(
     return { ...sel, directory };
   }
 
+  type Ctx=NonNullable<Awaited<ReturnType<typeof resolveContext>>>;
+  async function resolvePlan(ctx:Ctx):Promise<{plan:PackagePlan;native?:VerifiedDesktopInputs}> {
+    const original=await inspectPackageStrategy(ctx.directory);
+    // Preserve the legacy contract for directly runnable source (including large archives).
+    if(original.supported)return {plan:original};
+    const stamp=ctx.delivery.archive;
+    if (stamp && ctx.commit===stamp.commit) {
+      try {
+        const exact=await inspectVerifiedDesktop({root:ctx.root,id:ctx.run.id,revision:ctx.revision,commit:ctx.commit,stamp});
+        if(exact)return exact;
+      } catch {
+        return {plan:{supported:false,strategy:'unsupported',strategyLabel:'交付校验未通过',mode:'unsupported',reason:'归档、复算证据或交付版本未通过校验；不会打包未核验的文件。'}};
+      }
+    }
+    return {plan:original};
+  }
   async function buildSnapshot(id: string): Promise<DeliveryActionsSnapshot | undefined> {
     const ctx = await resolveContext(id);
     if (!ctx) return undefined;
-    const [scripts, packagePlan] = await Promise.all([
+    const previous=packJobs.get(id);
+    const [scripts, {plan:packagePlan}] = await Promise.all([
       inspectDeliveryScripts(ctx.directory),
-      inspectPackageStrategy(ctx.directory),
+      previous?.key===ctx.key && previous.active ? {plan:previous.status} : resolvePlan(ctx),
     ]);
 
     const existingTerminal = terminals.get(id);
@@ -853,12 +884,14 @@ export function registerDeliveryActions(
 
     const existingJob = packJobs.get(id);
     const packager: DeliveryPackagerStatus =
-      existingJob && existingJob.key === ctx.key
+      existingJob && existingJob.key === ctx.key && existingJob.status.packageFingerprint === packagePlan.packageFingerprint
         ? { ...existingJob.status, logs: [...existingJob.status.logs] }
         : { ...packagePlan, state: 'idle', logs: [] };
 
     return {
       runId: id,
+      generation:ctx.run.iteration?.generation??1,
+      ...(ctx.run.iteration?{parentRunId:ctx.run.iteration.parentRunId}:{}),
       revision: ctx.revision,
       commit: ctx.commit,
       title: ctx.run.title || id,
@@ -928,7 +961,7 @@ export function registerDeliveryActions(
 
   app.post<Route>(BASE_PATH + '/package', async (request, reply) => {
     if (!requireLocal(request, reply)) return;
-    const body = revisionBody.safeParse(request.body);
+    const body = packageBody.safeParse(request.body);
     if (!body.success) return reply.code(400).send({ message: '缺少有效的交付版本参数。' });
     const ctx = await resolveContext(request.params.id);
     if (!ctx) return reply.code(404).send({ message: '未找到本地集成交付目录。' });
@@ -939,7 +972,10 @@ export function registerDeliveryActions(
     if (existing?.active) {
       return reply.code(409).send({ message: '当前运行正在打包桌面端程序，请等待本次完成。' });
     }
-    const plan = await inspectPackageStrategy(ctx.directory);
+    const {plan,native} = await resolvePlan(ctx);
+    if (body.data.packageFingerprint!==plan.packageFingerprint || currentDelivery(store,request.params.id)?.key!==ctx.key) {
+      return reply.code(409).send({message:'本机试运行包或发布版本已变化，请刷新核对再打包。'});
+    }
     if (!plan.supported) {
       return reply.code(422).send({ message: plan.reason ?? '当前交付不支持一键打包桌面端程序。' });
     }
@@ -948,6 +984,8 @@ export function registerDeliveryActions(
     const outputBaseDir = resolve(ctx.directory, '..', '..', ctx.delivery.artifact ? 'desktop-packages' : '桌面安装包');
     await mkdir(outputBaseDir, { recursive: true });
 
+    // Validation involves disk I/O; re-check the per-run slot after the last await.
+    if(packJobs.get(request.params.id)?.active)return reply.code(409).send({message:'已在打包，请等待本次完成。'});
     const job = new PackageJob(ctx.key, plan);
     packJobs.set(request.params.id, job);
     job.start({
@@ -955,7 +993,11 @@ export function registerDeliveryActions(
       outputBaseDir,
       title: ctx.run.title || request.params.id,
       revision: ctx.revision,
-      runner: runPackager,
+      runner: runPackager, verified:native,
+      ...(native?{stillCurrent:async()=>{
+        const latest=await resolveContext(request.params.id);if(!latest||latest.key!==ctx.key)return false;
+        return (await resolvePlan(latest)).plan.packageFingerprint===native.fingerprint;
+      }}:{}),
     });
     const snapshot = await buildSnapshot(request.params.id);
     return reply.code(202).send(snapshot);
@@ -1002,6 +1044,9 @@ export function registerDeliveryActions(
       !job.status.artifactPath
     ) {
       return reply.code(409).send({ message: '未找到已完成的桌面端安装包，请先执行打包。' });
+    }
+    if(job.status.packageFingerprint && (await resolvePlan(ctx)).plan.packageFingerprint!==job.status.packageFingerprint) {
+      return reply.code(409).send({message:'源交付已变化，请刷新核验后重新打包。'});
     }
     const info = await lstat(job.status.artifactPath).catch(() => undefined);
     if (!info || info.isSymbolicLink()) {

@@ -13,9 +13,9 @@ export { canCompleteCoordinationTask } from './scheduler.js';
  */
 
 export type {
-  AcceptanceCase, ArtifactExpectation, ArtifactVerification, FieldScalar,
+  ExternalImplementation, ExternalRework, ExternalReviewSummary, ExternalReviewBody, AcceptanceCase, ArtifactExpectation, ArtifactVerification, FieldScalar,
   ApprovalDecision,
-  ApprovalRecord,
+  ApprovalRecord, OwnerReviewChoice, OwnerTrialUpdate,
   ApprovalStatus,
   ApprovalView,
   BaseEvent,
@@ -40,6 +40,8 @@ export type {
   ProjectState,
   PublishedInput,
   ReviewVerdict,
+  ReviewDecisionReceipt,
+  ColdReviewPause,
   RunDetailView,
   RunFacts,
   RunRole,
@@ -137,7 +139,7 @@ export {
   nodeInFlightKey,
   nodePublishedInputs,
   nodeRequestedModel,
-  parseVerdict,
+  parseVerdict, parseReviewIssues, latestReviewRequest,
   reworkTarget,
   runNode,
   runSingleNode,
@@ -167,12 +169,14 @@ export type {
 
 export { cliProcessStatusText } from './execution.js';
 
-export { downstreamIds } from './journal.js';
+export { downstreamIds, scopeRepairAllowed } from './journal.js';
 export type { DispatchPreview, DispatchWait } from './write-scope.js';
 export { writeScopeConflict, planAdmission } from './write-scope.js';
 
 export { freezeNodeHandoff } from './handoff.js';
 
-export { newSupervisorFacts, supervisorReceipt, supervisorNodeLocked, retryableFailedNode, archivedSupervisorNode, supervisorPhaseBlock, isHeld } from './supervision.js';
+export { newSupervisorFacts, supervisorReceipt, supervisorNodeLocked, staleMergeSource, scopeRepairCandidate, partialDeliveryFailure, rateLimitedFailure, transientProviderFailure, supervisorAccountBlock, retryableFailedNode, archivedSupervisorNode, supervisorPhaseBlock, isHeld } from './supervision.js';
 export type { SupervisorFacts, SupervisorActor, SupervisorReceipt, SupervisorDelivery, SupervisorEvent, SupervisorCommandEvent, SupervisorCommandKind } from './supervision.js';
-export { runSettlementEvent } from './scheduler.js';
+export { runSettlementEvent, pausedFinalDeliveryReady, coldReviewPauseTarget, coldReviewPauseMatches } from './scheduler.js';
+
+export { browserScopePlan,browserScopeMatches,replacementCapture,type BrowserScopePlan,type BrowserScopeProof } from './browser-scope.js';

@@ -21,10 +21,13 @@ export interface RuntimeEnvironment {
 }
 export interface AppRuntime {
   runId: string;
+  generation?: number;
+  parentRunId?: string;
   revision: string;
   commit: string;
   kind: keyof typeof runtimeKinds;
   commands: string[];
+  preparedFingerprint?: string;
   requirements: string[];
   environment?: RuntimeEnvironment;
   blockers: string[];
@@ -56,11 +59,12 @@ function isEnvironment(value: RuntimeEnvironment) {
     && new Set(value.tools.map(tool => tool.id)).size === value.tools.length;
 }
 
-export function isRuntime(value: unknown, runId: string): value is AppRuntime {
+export function isRuntime(value: unknown, runId: string, generation?: number): value is AppRuntime {
   const data = value as AppRuntime;
-  return !!data && data.runId === runId && validId(runId) && validId(data.revision) && validCommit(data.commit)
+  return !!data && data.runId === runId && (generation === undefined || data.generation === generation) && validId(runId) && validId(data.revision) && validCommit(data.commit)
     && typeof data.kind === 'string' && Object.hasOwn(runtimeKinds, data.kind)
     && (data.environment === undefined || isEnvironment(data.environment))
+    && (data.preparedFingerprint === undefined || data.kind === 'fullstack' && typeof data.preparedFingerprint === 'string' && /^[a-f0-9]{64}$/.test(data.preparedFingerprint))
     && strings(data.commands) && strings(data.requirements) && strings(data.blockers)
     && ['idle', 'starting', 'running', 'failed', 'stopping', 'stopped'].includes(data.state)
     && (data.sessionId === undefined || validId(data.sessionId))
@@ -91,22 +95,22 @@ function endpoint(id: string) {
 
 export type RuntimeSnapshot = { data: AppRuntime } | { message: string };
 
-async function parseResponse(response: Response, runId: string): Promise<RuntimeSnapshot> {
+async function parseResponse(response: Response, runId: string, generation?: number): Promise<RuntimeSnapshot> {
   const result = await response.json().catch(() => null);
   if (!response.ok) {
     const unavailable = response.status === 404 ? '还没有可运行的集成版本。完成应用集成后请刷新。' : '未能核对应用状态，请刷新后重试。';
     return { message: typeof result?.message === 'string' && result.message || unavailable };
   }
-  if (!isRuntime(result, runId)) return { message: '本机返回的版本或会话信息不完整，已暂停操作。' };
+  if (!isRuntime(result, runId, generation)) return { message: '本机返回的版本或会话信息不完整，已暂停操作。' };
   return { data: result };
 }
 
-export async function readRuntime(runId: string) {
+export async function readRuntime(runId: string, generation?: number) {
   const response = await fetch(endpoint(runId), { cache: 'no-store', signal: AbortSignal.timeout(12_000) });
   // Only transient reads use the bounded snapshot retry path. A 403, 404,
   // version conflict or malformed response must immediately invalidate the old plan.
   if (response.status === 408 || response.status === 429 || response.status >= 500) return null;
-  return parseResponse(response, runId);
+  return parseResponse(response, runId, generation);
 }
 
 export async function controlRuntime(plan: AppRuntime, action: RuntimeAction) {
@@ -122,7 +126,7 @@ export async function controlRuntime(plan: AppRuntime, action: RuntimeAction) {
     headers: { 'Content-Type': 'application/json', 'X-Actor': encodeURIComponent(getActor()) },
     signal: AbortSignal.timeout(30_000),
   });
-  const result = await parseResponse(response, plan.runId);
+  const result = await parseResponse(response, plan.runId, plan.generation);
   if ('message' in result) throw new Error(result.message);
   if (result.data.commit !== plan.commit || result.data.revision !== plan.revision) {
     throw new Error('集成版本已变化，请重新核对启动计划。');

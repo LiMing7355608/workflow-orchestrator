@@ -1,0 +1,73 @@
+<!doctype html>
+<!--
+  Smart Library OS V2 · 生产前端入口外壳（integrate-app）
+  ============================================================================
+  装配：本页静态外壳 + /v2/ui/app.mjs（六页工厂装配）+ /v2/ui/workbench.css。
+  托管方式（与 pilot 样稿同链，见 v2/runtime/start.ps1 与 entrypoints.json）：
+    同源应用 app.main:app 把暂存目录同时作为根索引与 /v2/ui/** 静态资源，
+    故本页在 http://127.0.0.1:<port>/ 与 /v2/ui/app.html 均可打开，
+    两种位置下相对模块路径都解析到 /v2/ui/**（绝对路径引用，不依赖 URL 深度）。
+  路由：?page=dashboard|circulation|catalog|copies|readers|inventory；
+        旧前端 ?view=books 等深链继续有效（app.mjs 映射 books→catalog）。
+        api=auto|real|mock；fault= 仅样稿模式三态注入。
+  可观察行为：正式导航六页可达；页头常驻模拟标识、数据集截止、契约版本与
+        数据来源模式；无续借/预约/读者自助/罚金赔偿/支付/跨馆/登录入口。
+  ============================================================================
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smart Library OS V2 · 展示优化版</title>
+  <link rel="stylesheet" href="/v2/ui/workbench.css">
+  <link rel="stylesheet" href="/v2/ui/showcase.css">
+</head>
+<body>
+  <div class="sl-shell showcase-shell">
+    <a class="skip-link" href="#main-content">跳转到主内容</a>
+
+    <header class="sl-topbar">
+      <div class="sl-topbar-inner">
+        <div class="sl-brand">
+          <div class="sl-brand-mark" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C8.7 4.3 5.4 4 2.8 4.9v14c3.1-.9 6-.6 9.2 1.3 3.2-1.9 6.1-2.2 9.2-1.3v-14c-2.6-.9-5.9-.6-9.2 1.6Z"/><path d="M12 6.5v13.7"/><path d="M6 9h2.5M15.5 9H18"/></svg></div>
+          <div>
+            <div class="sl-brand-title">Smart Library <strong>OS</strong></div>
+            <div class="sl-brand-desc">V2 · 展示优化版</div>
+          </div>
+        </div>
+
+      </div>
+      <div class="nav-section-label">工作空间</div>
+      <nav class="sl-nav" aria-label="馆员功能导航" data-testid="main-nav">
+        <button type="button" class="sl-nav-btn" data-page="dashboard" data-testid="nav-dashboard" aria-current="page"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg><span>运营驾驶舱</span></button>
+        <button type="button" class="sl-nav-btn" data-page="circulation" data-testid="nav-circulation"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15l-4-4M20 16H5l4 4"/><path d="M19 8l-4 4M5 16l4-4"/></svg><span>借阅归还</span></button>
+        <button type="button" class="sl-nav-btn" data-page="catalog" data-testid="nav-catalog"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h5v14H4zM10 4h4v15h-4zM15 6l4-1 3 13-4 1z"/></svg><span>图书书目</span></button>
+        <button type="button" class="sl-nav-btn" data-page="copies" data-testid="nav-copies"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span>馆藏册</span></button>
+        <button type="button" class="sl-nav-btn" data-page="readers" data-testid="nav-readers"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg><span>读者档案</span></button>
+        <button type="button" class="sl-nav-btn" data-page="inventory" data-testid="nav-inventory"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8l9-4 9 4v10l-9 3-9-3zM3 8l9 4 9-4M12 12v9"/></svg><span>库存分析</span></button>
+      </nav>
+      <div class="showcase-side-note"><span class="local-dot"></span><div><strong>离线工作台</strong><small>模拟数据 · 后续展示优化</small></div></div>
+    </header>
+
+    <div class="showcase-topline"><span class="crumb">智慧图书馆 · 馆员空间</span>        <div class="sl-badges" data-testid="header-badges">
+          <span class="sl-badge sl-badge--sim" data-testid="simulation-label">模拟数据</span>
+          <span class="sl-badge sl-badge--cutoff" data-testid="cutoff-badge" title="数据集截止时刻（cutoffAt）：业务时间与指标的硬上界">数据集截止 加载中…</span>
+          <span class="sl-badge" data-testid="contract-badge" title="契约版本（GET /api/v1/health 的 contractVersion）">契约 0.1.0-trial (DRAFT)</span>
+          <span class="sl-badge sl-badge--mode" data-testid="api-mode-tag" title="同源真实模式为 /api/v1；样稿预览为内置基线模拟库">探测中…</span>
+        </div></div>
+
+    <main id="main-content" class="sl-main" tabindex="-1" aria-label="馆员工作台主内容">
+      <div class="state-block" data-testid="boot-state">
+        <span class="state-title">正在启动工作台…</span>
+        <div class="skeleton"><div class="skeleton-line w-60"></div><div class="skeleton-line w-80"></div></div>
+      </div>
+    </main>
+
+    <footer class="sl-footer"><span>Smart Library OS · V2 展示优化版</span><span>全部业务数据为可复现模拟数据；本版本不替换原交付。</span></footer>
+  </div>
+
+  <div id="dialog-root"></div>
+
+  <script type="module" src="/v2/ui/app.mjs"></script>
+</body>
+</html>

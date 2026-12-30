@@ -1,0 +1,70 @@
+{
+  "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+  "nodeId": "ui-management",
+  "revision": "7a78731e-0c50-4228-a27c-3f6a6b7c3e48",
+  "sourcePublishedCommit": "c772a653654a4a3f514cf1a9e00b5e0a6a814db6",
+  "originalFileCount": 5,
+  "publicFileCount": 5,
+  "files": [
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "ui-management",
+      "revision": "7a78731e-0c50-4228-a27c-3f6a6b7c3e48",
+      "originalPath": "v2/ui/management/catalog.mjs",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/ui-management/v2/ui/management/catalog.mjs",
+      "sourceSha256": "f220baf18b36615e53f93d86f42021a7c065cdbe54d71513fb310b4fc2cda715",
+      "originalBytes": 57111,
+      "sha256": "f220baf18b36615e53f93d86f42021a7c065cdbe54d71513fb310b4fc2cda715",
+      "bytes": 57111,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "ui-management",
+      "revision": "7a78731e-0c50-4228-a27c-3f6a6b7c3e48",
+      "originalPath": "v2/ui/management/copies.mjs",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/ui-management/v2/ui/management/copies.mjs",
+      "sourceSha256": "68c94b3f98f0bbc064367cb1960b10111865173280e1b9a007eb58119694ba4c",
+      "originalBytes": 32004,
+      "sha256": "68c94b3f98f0bbc064367cb1960b10111865173280e1b9a007eb58119694ba4c",
+      "bytes": 32004,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "ui-management",
+      "revision": "7a78731e-0c50-4228-a27c-3f6a6b7c3e48",
+      "originalPath": "v2/ui/management/readers.mjs",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/ui-management/v2/ui/management/readers.mjs",
+      "sourceSha256": "9a50b3ac521456629e4a29708579c8a347d7ce62bc7f760889d5b02ac02536e8",
+      "originalBytes": 25791,
+      "sha256": "9a50b3ac521456629e4a29708579c8a347d7ce62bc7f760889d5b02ac02536e8",
+      "bytes": 25791,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "ui-management",
+      "revision": "7a78731e-0c50-4228-a27c-3f6a6b7c3e48",
+      "originalPath": "v2/ui/management/inventory.mjs",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/ui-management/v2/ui/management/inventory.mjs",
+      "sourceSha256": "e711d226c995b3592db49954ad502fe607610a50f5e454f321dd19ca4b356e4d",
+      "originalBytes": 28143,
+      "sha256": "e711d226c995b3592db49954ad502fe607610a50f5e454f321dd19ca4b356e4d",
+      "bytes": 28143,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "ui-management",
+      "revision": "7a78731e-0c50-4228-a27c-3f6a6b7c3e48",
+      "originalPath": "v2/evidence/ui/management-tasks.json",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/ui-management/v2/evidence/ui/management-tasks.json",
+      "sourceSha256": "4ebd22de07e2e20e995d29440aa0b546c2dfc6e80d06036a6ccb084c26d0a0a4",
+      "originalBytes": 52631,
+      "sha256": "dd298b006548f3bb2fb47f822a8ab1442c6ae2c39c439cfe5ab40b146dce0ecb",
+      "bytes": 52535,
+      "publicRedacted": true
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 // Offline New Run smoke-test and screenshots. All endpoints below are synthetic; no user records or model calls.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -10,11 +11,18 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const root = fileURLToPath(new URL('../../../',import.meta.url)), dist = resolve(root, process.env.NEW_RUN_DIST || 'packages/web/dist');
 const output = resolve(root, process.env.NEW_RUN_EVIDENCE || '.tmp/new-run-intake-evidence'), baseline = process.argv.includes('--baseline');
-const tag = baseline ? 'before' : 'after';
+const tag = baseline ? 'before' : 'after', meetingOnly=process.argv.includes('--meeting-only');
 await access(join(dist,'index.html'));
 await mkdir(output,{recursive:true});
 const clients = [['codex','Codex CLI','codex-app-server','gpt-6.3-astra'],['dsh-acp','DeepSeek Harness (ACP)','acp','["deepseek-official","deepseek-v4-flash"]'],['opencode','OpenCode','cli','opencode-go/deepseek-v4.1-flash']];
 const agents = clients.map(([id,label,transport,defaultModel])=>({id,label,transport,defaultModel,...(id==='opencode'?{cliModelCatalog:'opencode'}:{}),vendor:'fixture',logo:'/logos/'+id.replace('-acp','')+'.svg',launch:{bin:id,args:[],stdin:true,parser:'plain',modelArgs:['-m','{model}']},capabilities:{streaming:true,structured:true,resume:false,tools:true},availability:'ready',enabled:true,permissionArgs:{default:[],'accept-edits':[],auto:[],'bypass-permissions':[]},session:{derive:'none',resumeArgs:[]},timeoutMs:300000}));
+const meetingId='fixture-meeting', report='# 借阅系统项目计划书\n\n## 范围\n实现离线图书登记；续借暂不开放。\n\n| 工作包 | 原计划负责人 |\n|--|--|\n| 录入 | 数据设计顾问 |\n| 验收 | 用户流程顾问 |';
+const at='2026-12-27T00:00:00.000Z', sha=createHash('sha256').update(report+'\n').digest('hex');
+const meeting={id:meetingId,title:'离线图书登记项目',agenda:'明确借阅范围',workspaceRoot:'D:/projects/workbench',mode:'manual',status:'complete',reportOutcome:'unresolved',reportStale:false,revision:4,updatedAt:at,round:2,report,runHandoff:'trial',needsAdjudication:true,
+ host:{agentId:'opencode',model:'meeting-chair-model'},roles:['数据设计顾问','用户流程顾问','部署顾问'].map((name,i)=>({name,agentId:'opencode',model:'meeting-agent-model',positioning:'会议评审',responsibility:name+'讨论职责',prompt:'不应进入执行的角色提示'+i})),turns:[],messages:[],
+ focused:{number:2,phase:'delivered',outcome:'unresolved',plan:{summary:'保留待决事项',scope:['离线登记'],tasks:[]}}};
+const meetingLink='/new?meeting='+meetingId;
+const pinnedLink='/new?'+new URLSearchParams({meeting:meetingId,docRevision:'4',docRound:'2',docAt:at,docMode:'trial',docHash:sha});
 const posts = [], modelQueries = []; let blocked=false, refuseCreate=false;
 let preferences={plan:{agentId:'codex',models:{}}};
 const server=createServer(async(req,res)=>{
@@ -42,6 +50,7 @@ const server=createServer(async(req,res)=>{
   if(p==='/api/workflow-templates')return json([{id:'fixture-template',name:'隔离模板',nodeCount:1}]);
   if(p==='/api/workflow-templates/fixture-template')return json({id:'fixture-template',name:'隔离模板',revision:'a'.repeat(64),nodeCount:1,nodes:[{id:'verify',type:'implement',rank:1,title:'隔离任务',dependsOn:[],acceptance:['可验证'],deliverables:[]}]});
   if(['/api/runs','/api/specs','/api/meetings'].includes(p))return json([]);
+  if(p==='/api/meetings/'+meetingId)return json(meeting);
   if(p==='/api/identity')return json({actor:'测试用户'});
   if(p==='/events'){res.writeHead(200,{'content-type':'text/event-stream'});res.write(': fixture\n\n');return;}
   if(p.startsWith('/api/'))return json({},404);
@@ -73,7 +82,60 @@ try{
  const textButton=async (str,scope)=>{const n=named(str,scope);await wait('Boolean('+n+')');await ev('('+n+').click()');};
  const field=async (sel,val)=>{const n=el(sel);await wait(visible(n));await ev('(()=>{const n='+n+';Object.getOwnPropertyDescriptor(Object.getPrototypeOf(n),"value").set.call(n,'+JSON.stringify(val)+');n.dispatchEvent(new Event(n.tagName==="SELECT"?"change":"input",{bubbles:true}));})()');};
  const key=async k=>{for(const type of ['keyDown','keyUp'])await cdp('Input.dispatchKeyEvent',{type,key:k,text:type==='keyDown'?(k==='Enter'?'\r':' '):undefined,code:k===' '?'Space':k,windowsVirtualKeyCode:k===' '?32:13,nativeVirtualKeyCode:k===' '?32:13});};
- await cdp('Page.enable');await cdp('Runtime.enable');await cdp('Page.navigate',{url:origin+'/new'});
+ await cdp('Page.enable');await cdp('Runtime.enable');
+
+ if(meetingOnly){
+   await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:960,deviceScaleFactor:1,mobile:false});
+   await cdp('Page.navigate',{url:origin+meetingLink});
+   const directReady=el('[data-new-run-goal]')+'.innerText.includes("借阅系统项目计划书")';
+   await wait(directReady);await wait(el('[data-model-grant-editor]')+'!==null');await ev('document.fonts.ready.then(()=>true)');await sleep(150);
+   const snapshot=()=>ev('(()=>({rolePreview:document.querySelectorAll("[data-meeting-team]").length,grants:document.querySelectorAll("[data-grant-slot]").length,goal:document.querySelector("[data-new-run-goal]")?.innerText,width:document.documentElement.scrollWidth,pm:document.querySelector("[data-pm-selection] select")?.value}))()');
+   const direct=await snapshot();results.meeting=direct;
+   await writeFile(join(output,tag+'-meeting-1440.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
+   if(baseline){assert.equal(direct.rolePreview,1);}
+   else {
+     assert.equal(direct.rolePreview,0);assert.equal(direct.grants,0);assert.equal(posts.length,0);assert.equal(direct.pm,'codex');
+     assert(direct.goal.includes('数据设计顾问'),'original plan owner still readable');assert(!direct.goal.includes('不应进入执行的角色提示'));
+     assert(await ev('Boolean('+el('[data-new-run-intake]')+'.querySelector("button:disabled"))'));
+     assert(!(await ev('Boolean('+named('开始试运行任务拆解')+')')),'meeting cannot authorize a blank execution');
+     await ev(el('[data-new-run-grants]')+'.open=true');
+     const grant=async(role,label,agentId,model)=>{
+       const s='[data-grant-role="'+role+'"]';if(!await ev(visible(el(s+' select'))))await click(s+' [data-grant-add]');
+       await field(s+' select',agentId);const trigger=el(s+' button[aria-labelledby]');
+       await wait(visible(trigger));if(await ev(trigger+'.getAttribute("aria-expanded")!=="true"'))await ev(trigger+'.click()');
+       const option='[...'+el(s)+'.querySelectorAll("button[data-model-option]")].find(n=>n.title==='+JSON.stringify(model)+')';
+       await wait('(()=>{const n=('+option+');if(!n||!n.checkVisibility()||n.disabled)return false;n.click();return true;})()');
+       await field(s+' select[aria-label$="思考深度"]','max');await textButton('加入'+label+'库',s);
+     };
+     await grant('implement','实现','dsh-acp',clients[1][3]);await grant('review','审查','opencode',clients[2][3]);
+     assert.equal(posts.length,0);
+     // Real same-page navigation changes the plan pin. An existing manual authorization
+     // stays in that run form, never resets to the meeting's chair/model/roster.
+     await ev('history.pushState(history.state,"",'+JSON.stringify(pinnedLink)+');window.dispatchEvent(new PopStateEvent("popstate",{state:history.state}));true');
+     await wait('location.search.includes("docHash")&&'+directReady);
+     await wait('document.querySelectorAll("[data-grant-slot]").length===2');
+     assert.equal((await snapshot()).pm,'codex');
+     await wait('Boolean('+named('开始试运行任务拆解')+')');assert.equal(posts.length,0);
+     refuseCreate=true;await textButton('开始试运行任务拆解');await until(()=>posts.length===1,'explicit submission only');
+     const checkPost=(payload)=>{
+       assert.equal(payload.sourceMeetingId,meetingId);assert.equal(payload.sourceMeetingRevision,4);assert.equal(payload.sourceMeetingRound,2);
+       assert.equal(payload.sourceMeetingUpdatedAt,at);assert.equal(payload.sourceMeetingReportSha256,sha);assert.equal(payload.sourceMeetingTrial,true);
+       assert.equal(payload.requireApplication,true);assert.equal(payload.artifactGate,'nonempty-files-v1');assert.equal(payload.goal,report);assert.equal(payload.plannerAgentId,'codex');
+       assert.deepEqual(payload.modelGrants,{implement:[{agentId:'dsh-acp',model:clients[1][3],reasoning:'max'}],review:[{agentId:'opencode',model:clients[2][3],reasoning:'max'}]});
+       assert(!JSON.stringify(payload).includes('meeting-agent-model'));assert(!JSON.stringify(payload).includes('meeting-chair-model'));
+       assert(!('meetingTeam' in payload));assert(!('meetingRoleId' in payload));
+     };
+     checkPost(posts[0]);
+     await cdp('Page.navigate',{url:origin+pinnedLink.replace(sha,'f'.repeat(64))});
+     await wait('document.body.innerText.includes("计划书版本或交付条件已变化")');
+     assert.equal(posts.length,1);assert.equal(await ev('document.querySelectorAll("[data-model-grant-editor]").length'),0);
+     await cdp('Page.navigate',{url:origin+meetingLink+'&spec=other'});
+     await wait('document.body.innerText.includes("计划书版本或交付条件已变化")');assert.equal(posts.length,1);
+     results.explicitSubmission=true;results.manualGrantsPreserved=true;results.staleBlocked=true;
+   }
+ }else {
+
+ await cdp('Page.navigate',{url:origin+'/new'});
  const ready='[data-new-run-intake]';await wait(el('[data-new-run-destination]')+'?.value==="D:/projects/workbench"');await wait(el('[data-model-grant-editor]')+' !== null');await ev('document.fonts.ready.then(()=>true)');
  for(const [w,h] of [[1440,960],[920,900],[390,844]]){
   await cdp('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:false});await sleep(130);
@@ -147,6 +209,7 @@ try{
     assert.deepEqual(payload.modelGrants,{implement:[{agentId:'dsh-acp',model:clients[1][3],reasoning:'max'}],review:[{agentId:'opencode',model:clients[2][3],reasoning:'max'}]});
     assert.equal(payload.artifactGate,'nonempty-files-v1');assert.deepEqual(payload.acceptanceCases,[{scenario:'基本检查',path:'checks/result.json',field:'result',equals:true,blocking:true}]);
   }
+ }
  }
  assert.deepEqual(errors,[]);await writeFile(join(output,tag+'.json'),JSON.stringify(results,null,2));console.log(tag,JSON.stringify(results));
 }finally{

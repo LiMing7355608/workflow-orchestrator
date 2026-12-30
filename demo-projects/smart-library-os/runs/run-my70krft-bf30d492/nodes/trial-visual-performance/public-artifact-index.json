@@ -1,0 +1,118 @@
+{
+  "runId": "run-my70krft-bf30d492",
+  "nodeId": "trial-visual-performance",
+  "revision": "9de793ee-72a2-44f9-8512-b940b66e2b06",
+  "sourcePublishedCommit": "60f8b999632bb8f7b7b5b0229c7b3f4d945e3f4c",
+  "originalFileCount": 9,
+  "publicFileCount": 9,
+  "files": [
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-visual-performance",
+      "revision": "9de793ee-72a2-44f9-8512-b940b66e2b06",
+      "originalPath": "tests/trial_experience/measure.py",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-visual-performance/tests/trial_experience/measure.py",
+      "sourceSha256": "173d986c9358ba4768e01d8c5b1a11e8de893f0a3c9d0170b18505eec6e1cf25",
+      "originalBytes": 46919,
+      "sha256": "173d986c9358ba4768e01d8c5b1a11e8de893f0a3c9d0170b18505eec6e1cf25",
+      "bytes": 46919,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-visual-performance",
+      "revision": "9de793ee-72a2-44f9-8512-b940b66e2b06",
+      "originalPath": "tests/trial_experience/walkthrough.md",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-visual-performance/tests/trial_experience/walkthrough.md",
+      "sourceSha256": "1a696d38ed19b18b6b1e9a3e1e8efc64a5bf8954ca11bcbcc1bc0b8d8c16f416",
+      "originalBytes": 22324,
+      "sha256": "1a696d38ed19b18b6b1e9a3e1e8efc64a5bf8954ca11bcbcc1bc0b8d8c16f416",
+      "bytes": 22324,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-visual-performance",
+      "revision": "9de793ee-72a2-44f9-8512-b940b66e2b06",
+      "originalPath": "reports/trial/experience.md",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-visual-performance/reports/trial/experience.md",
+      "sourceSha256": "b67f1181a96dcadc1b16ee8cd7e5e11bdb70c28b7c5975aed1264da69dc191f1",
+      "originalBytes": 111294,
+      "sha256": "adfdfb56129d0f4b9f4d8d936484717658d10f171f601d57e42c3a86925e8695",
+      "bytes": 111234,
+      "publicRedacted": true
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-visual-performance",
+      "revision": "9de793ee-72a2-44f9-8512-b940b66e2b06",
+      "originalPath": "reports/trial/performance-samples.csv",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-visual-performance/reports/trial/performance-samples.csv",
+      "sourceSha256": "84ba5809f0cf676b99c9d8ba26e448e321db87c8ad974ecfa7423ec6c1f32f72",
+      "originalBytes": 1552441,
+      "sha256": "f6c777ef4c9d4e24e27e52b35fd34a58532bd8029a4dda7697d7790e65292878",
+      "bytes": 1552438,
+      "publicRedacted": true
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-visual-performance",
+      "revision": "9de793ee-72a2-44f9-8512-b940b66e2b06",
+      "originalPath": "visuals/captures/trial-dashboard-default-1920.png",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-visual-performance/visuals/captures/trial-dashboard-default-1920.png",
+      "sourceSha256": "309689169e9816eb897605819c0fb1438ad607c6b68b69e9d3605784d62d76d8",
+      "originalBytes": 196819,
+      "sha256": "309689169e9816eb897605819c0fb1438ad607c6b68b69e9d3605784d62d76d8",
+      "bytes": 196819,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-visual-performance",
+      "revision": "9de793ee-72a2-44f9-8512-b940b66e2b06",
+      "originalPath": "visuals/captures/trial-dashboard-filtered-1920.png",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-visual-performance/visuals/captures/trial-dashboard-filtered-1920.png",
+      "sourceSha256": "582a2c817730b54dc41ad4b0e021acb0cfb7f7aa03c34b579a7c58f9bc176a41",
+      "originalBytes": 131000,
+      "sha256": "582a2c817730b54dc41ad4b0e021acb0cfb7f7aa03c34b579a7c58f9bc176a41",
+      "bytes": 131000,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-visual-performance",
+      "revision": "9de793ee-72a2-44f9-8512-b940b66e2b06",
+      "originalPath": "visuals/captures/trial-dashboard-loading-1920.png",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-visual-performance/visuals/captures/trial-dashboard-loading-1920.png",
+      "sourceSha256": "596c3b17dffe0b600012dfd259f2a959c9db2f2969de1f9308b01df6a32ee6dc",
+      "originalBytes": 122121,
+      "sha256": "596c3b17dffe0b600012dfd259f2a959c9db2f2969de1f9308b01df6a32ee6dc",
+      "bytes": 122121,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-visual-performance",
+      "revision": "9de793ee-72a2-44f9-8512-b940b66e2b06",
+      "originalPath": "visuals/captures/trial-dashboard-empty-1920.png",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-visual-performance/visuals/captures/trial-dashboard-empty-1920.png",
+      "sourceSha256": "4c298dcc2009e828a1cd5b49ab86cc155663bc7b4824a2b34cdb49b8f0d00515",
+      "originalBytes": 147520,
+      "sha256": "4c298dcc2009e828a1cd5b49ab86cc155663bc7b4824a2b34cdb49b8f0d00515",
+      "bytes": 147520,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-visual-performance",
+      "revision": "9de793ee-72a2-44f9-8512-b940b66e2b06",
+      "originalPath": "visuals/captures/trial-dashboard-error-1920.png",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-visual-performance/visuals/captures/trial-dashboard-error-1920.png",
+      "sourceSha256": "2a1f4539d664c6e4d27fcf58b3e4718579dd9836508bea052419ba89c17481c1",
+      "originalBytes": 141680,
+      "sha256": "2a1f4539d664c6e4d27fcf58b3e4718579dd9836508bea052419ba89c17481c1",
+      "bytes": 141680,
+      "publicRedacted": false
+    }
+  ]
+}

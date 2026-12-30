@@ -1,0 +1,30 @@
+[
+  {
+    "viewport": "1920x1080",
+    "innerWidth": 1920,
+    "scrollWidth": 1920,
+    "bodyScrollWidth": 1920,
+    "pass": true
+  },
+  {
+    "viewport": "1280x720",
+    "innerWidth": 1280,
+    "scrollWidth": 1280,
+    "bodyScrollWidth": 1280,
+    "pass": true
+  },
+  {
+    "viewport": "1366x768",
+    "innerWidth": 1366,
+    "scrollWidth": 1366,
+    "bodyScrollWidth": 1366,
+    "pass": true
+  },
+  {
+    "viewport": "2560x1440",
+    "innerWidth": 2560,
+    "scrollWidth": 2560,
+    "bodyScrollWidth": 2560,
+    "pass": true
+  }
+]

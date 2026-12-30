@@ -568,6 +568,9 @@ const endMeta: Record<
   NodeStatus,
   { label: string; tone: string; text: string; icon: LucideIcon }
 > = {
+  conditional_waived:{label:'有条件放行',tone:'bg-success',text:'text-success',icon:CheckCircle2},
+  deferred_approved:{label:'延期审批通过 · 复演未执行',tone:'bg-success',text:'text-success',icon:CheckCircle2},
+  deferred:{label:'延期 · 未验证',tone:'bg-warning',text:'text-warning',icon:AlertTriangle},
   completed: {
     label: '完成',
     tone: 'bg-success',

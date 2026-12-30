@@ -1,9 +1,10 @@
+import { cliChildEnv } from './child-env.js';
 import { leadingCommand, safeToolCallId, safeToolName, toolEvidence,
   type AgentRunRequest, type ToolEvidence } from '@orchestrator/core';
 import { codeBuddyTokens } from '../token-usage.js';
 import { execFile } from 'node:child_process';
 import { cliFailureReason, publicCliFailure, type CliFailure } from './cli-failure.js';
-interface CodeBuddyCliFeatures { partials: boolean; tools: boolean; maxTurns: boolean }
+interface CodeBuddyCliFeatures { partials: boolean; tools: boolean; maxTurns: boolean; resume?: true }
 // In-place CLI upgrades can keep the same npm shim. Re-probe without a model call or app restart.
 const FEATURE_TTL_MS = 5 * 60_000;
 const cliFeatures = new Map<string, { promise: Promise<CodeBuddyCliFeatures>; until: number }>();
@@ -14,11 +15,11 @@ export function codeBuddyCliFeatures(command: string, prefixArgs: string[], cwd:
   if (cached && cached.until > now) return cached.promise;
   cliFeatures.delete(key);
   const promise = new Promise<CodeBuddyCliFeatures>(resolve => execFile(command, [...prefixArgs, '--help'],
-    { cwd, windowsHide: true, timeout: 4000, maxBuffer: 512 * 1024 }, (error, stdout) => {
+    { cwd, env: cliChildEnv(), windowsHide: true, timeout: 4000, maxBuffer: 512 * 1024 }, (error, stdout) => {
       // A timeout, missing executable or removed cwd must not freeze an empty capability set.
       if (error && cliFeatures.get(key)?.promise === promise) cliFeatures.delete(key);
       const flags = new Set(error ? [] : stdout.split(/\r?\n/).map(line => /^\s*(?:-\w,\s*)?(--[\w-]+)(?:[\s=]|$)/.exec(line)?.[1]));
-      resolve({ partials: flags.has('--include-partial-messages'), tools: flags.has('--tools'), maxTurns: flags.has('--max-turns') });
+      resolve({ partials: flags.has('--include-partial-messages'), tools: flags.has('--tools'), maxTurns: flags.has('--max-turns'), ...(flags.has('--resume') && {resume: true as const}) });
     }));
   if (cliFeatures.size >= 64) cliFeatures.delete(cliFeatures.keys().next().value!);
   cliFeatures.set(key, { promise, until: now + FEATURE_TTL_MS });
@@ -39,7 +40,7 @@ export class CodeBuddyPublicStream {
   private tools = new Map<string, {
     tool: string; evidence?: ToolEvidence; session?: string; parent?: string;
   } | null>();
-  constructor(private readonly emit: (line: string, progress: boolean) => void, private readonly label = 'CodeBuddy', private readonly onUsage?: AgentRunRequest['onUsage']) {}
+  constructor(private readonly emit: (line: string, progress: boolean) => void, private readonly label = 'CodeBuddy', private readonly onUsage?: AgentRunRequest['onUsage'],private readonly verifyReviewModel=false) {}
   push(chunk: string): void {
     const parts = chunk.split('\n');
     for (const [i, part] of parts.entries()) {
@@ -60,6 +61,9 @@ export class CodeBuddyPublicStream {
     const send = (value: object, progress = true) => this.emit(JSON.stringify(value) + '\n', progress);
     const name = (v: unknown) => typeof v === 'string' && /^[\w.:/-]{1,120}$/.test(v) ? v : undefined;
     const session_id = name(r.session_id);
+    if(this.verifyReviewModel){const model=r.type==='system'&&r.subtype==='init'?name(r.model):r.type==='assistant'?name(r.message?.model):undefined;
+      if(model)this.onUsage?.({key:'review-model',source:'codebuddy',model,tokens:{}});
+    }
     // The provider's raw SSE contains user echoes, thought/signature and tool-JSON deltas.
     // Only a started, positively identified public text block may produce live characters.
     const messageId = name(r._messageId) ?? name(r.message?.id);

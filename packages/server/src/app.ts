@@ -1,3 +1,14 @@
+import { verifiedConditionalPreview } from './conditional-preview.js';
+import { registerShowcaseDelivery } from './showcase-delivery.js';
+import { publishedBlobs,readConditionalBlob,checkPublishedRef } from './published-snapshot.js';
+import { conditionalTrialLocked, registerTrialReception,trialReception,type TrialReceptionDeps } from './trial-reception.js';
+import { conditionalSummary,conditionalDetail } from './conditional-run-view.js';
+import {conditionalArchivePath,ownerTrialBasis,mergeConditionalSnapshot} from './owner-trial-package.js';
+import {hasOwnerReview,reviewChoiceView} from './owner-review-choice.js';
+import { reviewArbitration,reviewArbitrationMaterial,recheckKey,arbitrationImpact } from './review-arbitration.js';
+import { registerBrowserScope } from './browser-scope.js';
+import { revisedScope, verifyRevisedScope } from './revised-scope.js';
+import { editionName, projectLineage } from './run-lineage.js';
 import { withNodeCancellation } from './node-cancellation.js';
 import { createOpenCodePmRunner, restrictedOpenCode } from './opencode-pm.js';
 import { createSupervisorCliRunner, supportsSupervisorCli } from './supervisor-cli.js';
@@ -7,7 +18,11 @@ import { explicitAddTitle, prepareRequestedAmendment } from './supervisor-reques
 import { nodeTokens, impactToken, previewControlImpact, resetPreviewSchema, previewSupervisorAmendment, supervisorCommands, supervisorEnvelope, supervisorView, SupervisorConflict } from './supervisor-commands.js';
 import { buildSupervisorContext, createSupervisorHttpInvoker, createSupervisorOpenCodeInvoker, createSupervisorCliInvoker, runSupervisorTurn, supervisorTrigger, SupervisorTriggerQueue, type SupervisorTrigger } from './supervisor-turn.js';
 import type {ProjectEdit} from './supervisor-edit.js';
+import { implementationBundle, bundlePlan, preflightRepairFiles, applyRepairFiles } from './external-rework.js';
+import { nodePublishedInputs, grantedModel, pausedFinalDeliveryReady } from '@orchestrator/core';
+import { digest, HandoffError, hideCallsBody, selectHiddenCalls, reviewPreview, externalSubmit, proveSubmission, publicDigest } from './external-review.js';
 import {writeScopeConflict} from '@orchestrator/core';
+import {appendReceiptAnnotation} from './supervisor-annotations.js';
 import { SupervisorToolHostBroker } from './supervisor-tools.js';
 import { AttemptChannels, registerAttemptRoutes } from './attempt-channel.js';
 import { deliveryLibrary, publishedForRun } from './delivery-library.js';
@@ -15,10 +30,13 @@ import { deliveryHandoff } from './delivery-handoff.js';
 import { openSingleFile } from './single-file.js';
 import { compactSignedCheckouts, readableEvidence, signedCheckoutPlan } from './worktree-retention.js';
 import { validArchiveStamp, verifyArchiveIntegrity, verifyOpenArchive } from './archive-integrity.js';
-import { releaseRuleDigest, verifyReleaseContract } from './release-contract.js';
+import { releaseRuleDigest, verifyReleaseContract, runtimeArchive, iterationReviewArchive } from './release-contract.js';
+import {registerIterationReviews,iterationSelectionSchema,IterationReviewError,type IterationBaseline} from './iteration-review.js';
+import {meetingIterationSource,frozenIterationSource,importedIterationSource} from './iteration-plan.js';
+import {iterationReviewers,availableIterationReviewAgents,resolveIterationReviewer,invokeIterationReviewer} from './iteration-review-agent.js';
 import { compareReleaseContracts, frozenReleaseCases } from './release-regression.js';
 import { SnakeArchiveReleaseGate, SNAKE_ARCHIVE_RUN } from './snake-archive-release.js';
-import { localWorkbench, publishedSelection, registerPublishedFiles } from './published-files.js';
+import { localWorkbench, publishedSelection, readablePublishedSelection, registerPublishedFiles } from './published-files.js';
 import { readVisualEvidence, registerVisualEvidence, visualChoiceInput, visualError, visualFeedbackText } from './visual-evidence.js';
 import { registerAppRuntime } from './app-runtime.js';
 import { registerDeliveryActions } from './delivery-actions.js';
@@ -26,18 +44,22 @@ import { registerWorkspacePreviews } from './workspace-preview.js';
 import { readExpectedField, expectationApplies, acceptanceCaseOwners } from './field-check.js';
 import { registerDiffComments, executionReviewEvents } from './diff-comments.js';
 import { retryPreview } from './retry-preview.js';
+import {localCaptureBlock,missingDelivery} from './partial-evidence.js';
 import {RetryReceipts,registerRetryReceipts} from './retry-receipts.js';
 import { journalAttempts, registerAttemptHistory } from './attempt-history.js';
 import { registerRunComparison } from './run-comparison.js';
 import { reportDigest } from './meeting-human-brief.js';
 import { decisionRunFor, registerMeetingTrace } from './meeting-trace.js';
 import { registerNodeDialogueRoutes } from './node-dialogue.js';
-import { meetingTeam, snapshotRoles } from './meeting-team.js';
+import { snapshotRoles } from './meeting-team.js';
 import { pmOnly, pmOnlyError, sessionControls } from './session-controls.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { RunEventReplay } from './run-event-replay.js';
 import { createPublicRunProjection } from './public-run-projection.js';
-import { retryableFailedNode } from '@orchestrator/core';
+import { pmFlowProjection } from './pm-flow-monitor.js';
+import { publicReviewReceipts } from './rework-receipt.js';
+import { setTimeout as waitForCooldown } from 'node:timers/promises';
+import { latestReviewRequest, parseReviewIssues, staleMergeSource, isHeld, scopeRepairAllowed, scopeRepairCandidate, partialDeliveryFailure, rateLimitedFailure, transientProviderFailure, supervisorAccountBlock, retryableFailedNode } from '@orchestrator/core';
 type SupervisorAction =
   | { kind: 'answer'; phase: 'validated'; requestId: string }
   | { kind: 'retry_failed'; phase: 'validated'; requestId: string; nodeId: string; scope: 'self' }
@@ -76,12 +98,13 @@ import {
   findAgent,
   modelSlotKey,
   publicMeetingTeam,
-  newSupervisorFacts, archivedSupervisorNode, runSettlementEvent,
+  newSupervisorFacts, archivedSupervisorNode, runSettlementEvent, coldReviewPauseTarget, coldReviewPauseMatches,
+  type ColdReviewPause,
   nodeInFlightKey,
   runNode,
-  planMinimalRework, nodeControlVersion, lastResetOf,
+  planMinimalRework, previewNodeControl, nodeControlVersion, lastResetOf,
   reduce,
-  type AdvanceDeps,
+  type AdvanceDeps, type ApprovalRecord,
   type AgentProfile,
   type AgentRunner,
   type NodeFacts,
@@ -102,7 +125,7 @@ import {
   type Dag,
 } from '@orchestrator/planner';
 import { ArtifactStore } from './artifacts.js';
-import { attachment, deliveryDownloadName, deliveryDirectory, deliveryFile, saveIntegratedDelivery, saveTaskDelivery } from './deliveries.js';
+import { attachment, deliveryDownloadName, deliveryDirectory, deliveryFile, missingWorktreeDeliverables, saveIntegratedDelivery, saveTaskDelivery } from './deliveries.js';
 import { HttpModelRunner, ModelProviders, ProviderError } from './model-providers.js';
 import type { ProviderKeyProtector } from './provider-key-protector.js';
 import { registerModelRoutes } from './model-routes.js';
@@ -122,6 +145,7 @@ import { verifyPlan, type PlanDraft } from './plan-review.js';
 import { applicationInstruction, missingApplicationMerges, missingEntryMessage } from './application-integrity.js';
 import { preflightPlan, serviceConcurrency } from './plan-preflight.js';
 import { inspectWorkspaceReadiness } from './workspace-readiness.js';
+import {nativePlannerLane,recoverPublicPlan} from './planning-continuation.js';
 import { initializeOutputName, isMissing, PROJECT_DATA, ownedPath, projectOutputPath, projectRunPath, readOptional, writeAtomic } from './project-files.js';
 import { probeCatalog } from './probe.js';
 import type { ProcessRegistry } from './registry.js';
@@ -162,6 +186,9 @@ export interface AppOptions {
    * 有没有进提示词」这类端到端行为。
    */
   runner?: AgentRunner;
+  /** Test-only model capability fixture paired with an injected mock transport.
+   * The real workbench never accepts a catalogue override from requests. */
+  mockReasoning?: ResolveReasoning;
   /**
    * 前端构建产物目录（含 index.html）。
    *
@@ -187,7 +214,7 @@ export interface AppContext {
 
 const approvalBodySchema = z.object({
   expectedApprovalId: z.string().min(1).max(1024),
-  decision: z.enum(['approve', 'reject', 'handoff']),
+  decision: z.enum(['approve', 'reject', 'handoff', 'review_rework']),
   targetNodeIds: resetPreviewSchema.shape.nodeIds.optional(),
   scope: resetPreviewSchema.shape.scope.optional(),
   expectedGraphVersion:resetPreviewSchema.shape.expectedGraphVersion.optional(),
@@ -216,6 +243,10 @@ const createRunBodySchema = z.object({
   sourceMeetingId: runIdSchema.optional(),
   iterateFrom: runIdSchema.optional(),
   expectedIterationCommit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).optional(),
+  iterationReview: iterationSelectionSchema.optional(),
+  iterationRequestId: z.string().uuid().optional(),
+  iterationReconfigure: z.literal(true).optional(),
+  iterationDeliveryRevision: z.string().uuid().optional(),
   sourceMeetingRound: z.number().int().positive().optional(),
   sourceMeetingRevision: z.number().int().nonnegative().optional(),
   sourceMeetingUpdatedAt: z.string().datetime().optional(),
@@ -588,6 +619,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const resetRequests = new Map<string, number>();
   const resetting = new Set<string>();
   const retrying = new Set<string>();
+  const scopeResumeBusy = new Set<string>();
   // Lock the handler, not the HTTP connection. A disconnected browser must neither
   // release an active writer nor leave its lock behind after the writer finishes.
   app.addHook('onRoute', (route) => {
@@ -598,11 +630,20 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (store.isUnavailable(id)) return reply.code(409).send({ message: '项目记录尚未载入，暂不能修改。' });
       if (store.recoveryIssue(id)) return reply.code(409).send(recoveryConflict);
       if (deletingRuns.has(id)) return reply.code(409).send({ message: '正在删除这个运行。' });
+      if(!route.url.includes('/trial-reception')&&!route.url.endsWith('/stop')&&!route.url.endsWith('/reset-preview')&&!['/api/runs/:id/app-runtime/start','/api/runs/:id/app-runtime/restart','/api/runs/:id/nodes/:nodeId/preview','/api/runs/:id/showcase/runtime/start','/api/runs/:id/showcase/desktop','/api/runs/:id/conditional-desktop'].includes(route.url)&&await conditionalTrialLocked(store.projectWorkspace(id),id))
+        return reply.code(409).send({error:'conditional_trial_reserved',message:'本轮已选择条件交付快照。请在试用审批中处理；不会继续或重跑正式图。'});
       if ((route.url.endsWith('/supervisor/commands') || route.url.endsWith('/instructions')) && !localWorkbench(request))
         return reply.code(403).send({error:'local_workbench_required',message:'仅本机工作台可以提交此命令。'});
       // Only public human routes are gated. Trusted PM dispatch uses the domain service directly.
       // Injected aliases, claimed actors and the local desktop cannot grant node-edit authority.
       const localRun=Object.hasOwn(store.snapshot.runs,id)?store.snapshot.runs[id]:undefined;
+      if(hasOwnerReview(localRun)&&!route.url.endsWith('/review-choice')&&!route.url.endsWith('/approve-conditional')&&!route.url.endsWith('/stop')&&
+         !route.url.endsWith('/monitor/hidden-calls')&&!route.url.includes('/trial-reception')&&
+         !(['/api/runs/:id/app-runtime/start','/api/runs/:id/app-runtime/restart','/api/runs/:id/nodes/:nodeId/preview','/api/runs/:id/showcase/runtime/start','/api/runs/:id/showcase/desktop','/api/runs/:id/conditional-desktop'].includes(route.url)&&await verifiedConditionalPreview(store,id)))
+        return reply.code(409).send({error:'review_owner_choice_required',message:'请先在审查决策卡选择；现有节点不会自动重跑。'});
+      // A durable targeted handoff owns its pending nodes, including across restart. Status/reads remain live.
+      if(localRun?.externalRework && !route.url.includes('/external-review') && !route.url.endsWith('/monitor/hidden-calls') && !route.url.endsWith('/stop'))
+        return reply.code(409).send({error:'external_rework_reserved',message:'这次运行正等待具名外部修订或复验，不会调用原模型。'});
       if(localRun && pmOnly(localRun) && (
         route.url==='/api/runs/:id/plan-review/edit' || route.url==='/api/runs/:id/blackboard' ||
         /^\/api\/runs\/:id\/nodes\/:nodeId\/(?:run|stop|reset|instructions|diff-comments(?:\/.*)?)$/.test(route.url)
@@ -636,6 +677,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
 
   const runnerMode = process.env.AGENT_RUNNER ?? 'real';
   const openCodePm = runnerMode === 'mock' ? undefined : createOpenCodePmRunner(options.registry);
+  const iterationOpenCode = runnerMode === 'mock' ? undefined : createOpenCodePmRunner(options.registry,{textOnly:true});
   const workspaceMode = process.env.AGENT_WORKSPACE ?? 'git';
   const modelProviders = new ModelProviders(dirname(resolve(options.logPath)), options.providerKeyProtector);
   await modelProviders.load();
@@ -668,7 +710,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   }
   refreshCatalog();
   const modelDirectory = registerModelRoutes(app, modelProviders, dirname(resolve(options.logPath)), () => catalog, refreshCatalog);
+  const mockReasoning=runnerMode==='mock'&&options.runner?options.mockReasoning:undefined;
   const resolveReasoning: ResolveReasoning = async (agent, model, workspace, refresh = false) => {
+    if(mockReasoning)return mockReasoning(agent,model,workspace,refresh);
     if (runnerMode !== 'real' || options.runner ||
         !(agent.cliModelCatalog || agent.transport === 'codex-app-server' || agent.transport === 'acp' || agent.transport === 'pi-rpc' ||
           agent.transport === 'claude-sdk' || agent.transport === 'http-model')) return undefined;
@@ -748,20 +792,51 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const deriveRunDetailWithIds = (...args: Parameters<typeof deriveRunDetail>) => {
     const models = executionModels(args[0], args[1]);
     const detail = deriveRunDetail(args[0], args[1], args[2], identifyEvent);
+    const pending = pendingApprovals(args[0].id);
+    const reviewReceipts = publicReviewReceipts(args[0], args[1], pending);
+    const ownerSignals:Record<string,string>={};
+    // While the actual PM is reading this review, project its real journal receipt, not a timer or an invented success.
+    for(const ev of args[1]){
+      if(ev.runId!==args[0].id||ev.type!=='orchestrator.message'||ev.role!=='orchestrator'||!ev.decisionReceipt)continue;
+      const receipt=ev.decisionReceipt,n=args[0].nodes[receipt.reviewNodeId];
+      if(!n?.startedAt||n.finishedAt||n.interruptedAt||n.failureReason||ev.at<n.startedAt||n.type!=='review')continue;
+      if(receipt.phase==='requested')ownerSignals[n.id]='编排器研判中';
+      else if(receipt.phase==='unavailable')ownerSignals[n.id]='等待编排器回执';
+      else delete ownerSignals[n.id];
+    }
+    for(const record of store.snapshot.approvals.filter(a=>a.ownerReview&&a.runId===args[0].id&&args[0].nodes[a.nodeId]?.ownerReviewGate===a.id)){
+      ownerSignals[record.nodeId]=record.ownerChoice?.kind==='waive'?'已条件跳过':'待你决定';
+      if(record.ownerChoice?.kind==='waive'){
+        const b=ownerTrialBasis(args[0],record);
+        if(b){ownerSignals[b.gateId]=record.ownerTrial?'条件审批完成':'待条件验收';
+          ownerSignals[b.mergeId]=record.ownerTrial?.stage==='merged'?'已条件交付':record.ownerTrial?'待合并试用包':'等待条件审批';}
+      }
+    }
     return {
+      ...(Object.keys(reviewReceipts).length && {reviewReceipts}),
       ...detail,
+      ...pmFlowProjection(args[0],args[1],detail.conversation),
+      ...projectLineage(args[0], store.snapshot.runs),
+      ...(hasOwnerReview(args[0])&&{ownerReviewChoices:Object.fromEntries(store.snapshot.approvals.filter(a=>a.runId===args[0].id&&a.ownerReview&&args[0].nodes[a.nodeId]?.ownerReviewGate===a.id)
+         .flatMap(a=>{const grant=ownerDecision(args[0],a);return grant?[[a.nodeId,grant.view]]:[];}))}),
       supervisorEnabled: Boolean(args[0].supervisor),
       graphVersion:nodeControlVersion(args[0]),nodeTokens:nodeTokens(args[0]),
       ...(args[0].supervisor && { supervisorAwaitingConfirmation: args[0].supervisor.awaitingConfirmation }),
       // Resume uses private NodeFacts on the server. The reader needs the status, not the provider handle.
-      nodes: detail.nodes.map(({ nativeSessionId: _session, ...node }) => models.has(node.id)
-        ? { ...node, executionModel: models.get(node.id) } : node),
+      nodes: detail.nodes.map(({nativeSessionId:_session,...node})=>({...node,...(models.has(node.id)&&{executionModel:models.get(node.id)}),
+        ...(ownerSignals[node.id]&&{ownerReviewLabel:ownerSignals[node.id]})})),
       ...dispatchView(args[0]),
       // Bind what is shown and what may be decided to this exact durable request.
-      pendingApprovals: pendingApprovals(args[0].id)
+      pendingApprovals: pending
         .map(({id,nodeId,requestedAt,verifiedInputs,handedOffTo,reworkOnly}) => ({id,nodeId,requestedAt,verifiedInputs,handedOffTo,...(reworkOnly&&{reworkOnly})})),
     };
   };
+  function trialReceptionDeps():TrialReceptionDeps{return {run:id=>store.snapshot.runs[id],root:id=>store.projectWorkspace(id),events:id=>store.eventsForRun(id),now,
+    busy:id=>Boolean(store.recoveryIssue(id)||store.isUnavailable(id)||deletingRuns.has(id)||resetting.has(id)||retrying.has(id)||advancing.has(id)||supervisorTurns.has(id))};}
+  async function readConditional(run:RunFacts){
+    if(!await conditionalTrialLocked(store.projectWorkspace(run.id),run.id))return null;
+    return trialReception(trialReceptionDeps(),run.id).catch(()=>null);
+  }
   const deriveEventsWithIds = (...args: Parameters<typeof deriveEvents>) =>
     deriveEvents(args[0], args[1], args[2], identifyEvent);
 
@@ -865,6 +940,66 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         .run({...req,exactModel:Boolean(req.model),supervisorControl:true},chunk);
     }) });
   }
+
+  function affectsConfirmedApproval(run:RunFacts,reviewId:string,affected:string[]) {
+    const ids=new Set(affected);
+    return store.snapshot.approvals.some(x=>x.runId===run.id&&x.nodeId!==reviewId&&!x.supersededAt&&x.status!=='superseded'&&
+      (ids.has(x.nodeId)||x.verifiedInputs?.some(v=>ids.has(v.nodeId)&&v.commit===run.nodes[v.nodeId]?.publishedCommit)));
+  }
+  const reviewPm=reviewArbitration({
+    events:runEvents,now,emit:e=>store.emit(e),
+    profile:r=>{
+      const p=supervisorProfile(r), agent=findAgent(r.plannerAgentId,catalog);
+      const selected=r.roleModels?.plan??agent?.defaultModel;
+      return p?.id && p.agentId===r.plannerAgentId && p.id===selected ? {agentId:p.agentId,model:p.id,effort:p.reasoningEffort} : undefined;
+    },
+    active:({run,review,inputs,coldPause})=>{
+      const current=store.snapshot.runs[run.id],n=current?.nodes[review.id];
+      return !!current?.supervisor && !!n && !!current.frozenAt && !current.completedAt && (coldPause?coldReviewPauseMatches(current,store.snapshot.approvals,coldPause):!current.pausedAt) &&
+        !supervisorClosing && !supervisorPausing.has(run.id) && !deletingRuns.has(run.id) && !store.recoveryIssue(run.id) &&
+        !current.externalRework && !n.externalReview && !current.supervisor.awaitingConfirmation &&
+        current.supervisor.graphVersion===run.supervisor?.graphVersion && n.controlEpoch===review.controlEpoch &&
+        n.startedAt===review.startedAt && !isHeld(current,review.id) && !n.controlHold &&
+        JSON.stringify(nodePublishedInputs(current,n))===JSON.stringify(inputs);
+    },
+    guard:(run,review,targets)=>{
+      const plan=planMinimalRework(run,review.id,targets);if(!plan)return '返工目标不属于已核验的审查范围。';
+      const affected=[...plan.reset,...plan.revalidate];const other=affected.filter(id=>id!==review.id);
+      if(plan.active.some(id=>id!==review.id)||other.some(id=>resetHasWorker(run,id)||isHeld(run,id)||run.nodes[id]?.controlHold))
+         return '受影响节点仍在运行或已人工暂缓，未重置。';
+      if(other.some(id=>{const n=run.nodes[id];return n?.interruptedAt||n?.failureReason||n?.publication||n?.recovery||n?.externalImplementation||n?.externalReview||n?.mergeReceipt;}))
+         return '目标含未处置、已发布集成或外部接管的工作；需要明确授权。';
+      if(affectsConfirmedApproval(run,review.id,affected))
+         return '此次整改会影响已有人工审批，请先确认影响范围；不会代签或撤回原审批。';
+    },
+    inspect:async(run,inputs,issues)=>{
+      const root=store.projectWorkspace(run.id);if(!root||workspaceMode!=='git')return [];
+      const evidence:{nodeId:string;path:string;commit:string;excerpt:string}[]=[];
+      for(const issue of issues){const n=run.nodes[issue.nodeId],commit=inputs.find(v=>v.nodeId===issue.nodeId)?.commit;
+        if(!n||!commit||!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(commit))continue;
+        const delivered=new Set(n.delivery?.files.map(f=>f.path)??[]);for(const path of issue.files){
+          if(evidence.length>=12||!delivered.has(path)||!isWorkspaceFilePath(path)||path.startsWith('-')||
+             /(?:^|\/)[.][^/]+|(?:credential|password|api[_-]?key|tokens?\.json|secret)/i.test(path)||
+             !/\.(?:md|txt|json|csv|py|tsx?|jsx?|css|html)$/i.test(path)||evidence.some(x=>x.commit===commit&&x.path===path))continue;
+          try{const spec=commit+':'+path;
+            const size=Number((await execFileAsync('git',['cat-file','-s',spec],{cwd:root,windowsHide:true,timeout:3000})).stdout);
+            if(!Number.isSafeInteger(size)||size<1||size>131072)continue;
+            const txt=(await execFileAsync('git',['cat-file','blob',spec],{cwd:root,windowsHide:true,timeout:3000,maxBuffer:150000})).stdout;
+            if(!txt.includes('\0'))evidence.push({nodeId:n.id,path,commit,excerpt:txt.slice(0,1400)});
+          }catch{/* No verified blob, not a passing check. */}
+        }
+      }return evidence;
+    },
+    invoke:async(run,model,prompt,cwd,signal,onAdmission)=>{
+      const p=supervisorProfile(run);if(!p||p.agentId!==model.agentId||p.id!==model.model)return;
+      const scoped=controlledPmRunner(run,p.agent,p.reasoningEffort);if(!scoped)return;
+      const bound=bindPlanningRelay(scoped,{beginCall:onAdmission});
+      const invoker=p.openCode?createSupervisorOpenCodeInvoker(bound,undefined,p.agent.timeoutMs):
+        p.transport==='http-model'?createSupervisorHttpInvoker(pinnedSupervisorProviders(run,modelProviders),()=>bound):
+        createSupervisorCliInvoker(bound,p.agent,undefined,{scopedRunner:true});
+      return invoker.invoke({runId:run.id,agentId:model.agentId,model:model.model,reasoningEffort:p.reasoningEffort,prompt,cwd,signal});
+    }
+  });
   const meetings = new Meetings(dirname(resolve(options.logPath)), baseRunner, () => catalog,
     (runId) => store.bus.publish({ type: 'meeting.updated', runId, at: now() }), resolveReasoning, runnerMode === 'mock');
   await meetings.load();
@@ -1297,11 +1432,16 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
    * 可能混着不同运行的节点，任何「整轮共用一个工作区」的写法都会把 A 的产物
    * 写进 B 的仓库。
    */
+  // Explicit, process-local delegation. Never alter stored grants or original role preferences.
+  const delegated=(run:RunFacts)=>!!run.supervisor && process.env.ORCHESTRATOR_DELEGATE_RUN===run.id &&
+    process.env.ORCHESTRATOR_DELEGATE_MODEL==='gpt-6-luna';
   function buildAdvanceDeps(signal?: AbortSignal): AdvanceDeps {
     return {
       getRun: (id) => store.recoveryIssue(id) ? undefined : store.snapshot.runs[id],
       emit: (event) => store.emit(event),
       readExpectedField,
+      missingWorktreeDeliverables: async (run, node, cwd) => store.projectWorkspace(run.id) && node.deliverables?.length
+        ? missingWorktreeDeliverables(cwd, node.deliverables) : undefined,
       saveTaskFiles: async (run, node, cwd, commit) => {
         const root = store.projectWorkspace(run.id);
         if (!root || !node.deliverables?.length) return undefined;
@@ -1328,6 +1468,14 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       runner,
       // 按运行取：同一个运行里所有节点共用一个目标仓库，不同运行之间不共用
       workspaceFor,
+      temporaryExecutor:(run,node)=>{
+        if(!delegated(run)||node.agentId!=='opencode')return;
+        const agent=findAgent('codex',catalog);
+        return agent?.enabled && agent.availability!=='missing' ? {agent,model:'gpt-6-luna'} : undefined;
+      },
+      reviewOwnerConsent:runnerMode==='real',
+      ...(runnerMode==='real' && {assessReview:async(run,review,verdict,callId,inputs,_issues,_evidence,cwd)=>
+        reviewPm.assess({run,review:run.nodes[review.id]??review,verdict,callId,inputs,cwd,signal})}),
       resolveAgent: (agentId) => findAgent(agentId, catalog),
       now,
       concurrency: serviceConcurrency(),
@@ -1338,6 +1486,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       // 续跑派生：同一对 (runId, nodeId) 永远算出同一个会话 id，
       // 于是重启、重放、重跑都能接上同一轮 Agent 上下文
       deriveSessionId,
+      strictNativeSessions:runnerMode === 'real',
       // 续跑降级（首次执行 / 回放无 hook）不写事件，但在日志里必须留痕
       log: (message, detail) => log.debug(message, detail),
       // 产物落盘与读取都走同一个 store，审查节点才能读到实现节点刚写的 diff
@@ -1419,7 +1568,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   async function advance(runId: string): Promise<void> {
     // 已有链路在推进：直接返回，不排队等它——与改造前一致。
     // 复用它等于把「这一轮」交给已经在跑的那一轮，重复派发才是真问题。
-    if (store.recoveryIssue(runId) || advancing.has(runId)) {
+    if (scopeResumeBusy.has(runId) || store.snapshot.runs[runId]?.externalRework || store.recoveryIssue(runId) || advancing.has(runId)) {
       return;
     }
     await startAdvance(runId).done;
@@ -1523,13 +1672,18 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if(supervised && planningRun.plannerAgentId !== agentId)throw new Error('本轮选定的 PM 当前不可用，不能改由其他接入代办。');
       const planningRunner=supervised?controlledPmRunner(planningRun,pm,planningRun.roleReasoning?.plan):runner;
       if(!planningRunner)throw new Error('所选 PM 接入不可用、未配置受控适配，或服务地址已变化。未替换模型，也未发送本轮信息。');
+      const model=planningRun.roleModels?.plan ?? pm?.defaultModel;
+      const native = runnerMode === 'real' && pm?.transport !== 'http-model';
+      const records=store.eventsForRun(runId);
+      const continuation=native ? nativePlannerLane(records,runId,'generate',agentId,model) : undefined;
+      const savedAnswer = request.resumeReview && native ? recoverPublicPlan(planningRun,request.goal,agentId,model,records,catalog) : undefined;
       const existing = request.resumeReview
-        ? await readPlanCheckpoint(store.snapshot.runs[runId]!, request.goal)
+        ? await readPlanCheckpoint(store.snapshot.runs[runId]!, request.goal) ?? savedAnswer
         : undefined;
       signal.throwIfAborted();
       const generated = existing ?? await (async () => {
         await store.emit({ type: 'plan.started', at: now(), runId, agentId });
-        const relay = createAgentEventRelay({ emit: (event) => store.emit(event), now }, { runId, agentId });
+        const relay = createAgentEventRelay({ emit: (event) => store.emit(event), now }, { runId, agentId, ...(native && {plannerLane:'generate',sessionModel:model}) });
         const generated = await generateDag(
           request.goal,
           catalog,
@@ -1564,7 +1718,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
                 chunk: '第 ' + attempt + ' 次拆解未通过 · ' + reason.slice(0, 430) + '。正在重试。' });
             },
           },
-          { agentId: requestedAgentId, runId, signal, model: store.snapshot.runs[runId]?.roleModels?.plan,
+          { agentId: requestedAgentId, runId, signal, model, continuation,
             meetingTeam: store.snapshot.runs[runId]?.meetingTeam,
             modelGrants: store.snapshot.runs[runId]?.modelGrants, replayAssignments: runnerMode === 'mock' && !options.runner,
             requireDeliverables: store.snapshot.runs[runId]?.requireDeliverables },
@@ -1605,12 +1759,14 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         }
         signal.throwIfAborted();
         await store.emit({ type: 'plan.checking', at: now(), runId, agentId: checker?.id ?? 'orchestrator', checkpointHash });
+        const checkModel=checker && ((checker.id===run.reviewAgentId?run.roleModels?.review:checker.id===run.plannerAgentId?run.roleModels?.plan:undefined)??checker.defaultModel);
+        const checkSession=checker&&runnerMode==='real'&&checker.transport!=='http-model'?nativePlannerLane(store.eventsForRun(runId),runId,'check',checker.id,checkModel):undefined;
         const checkerRelay = createAgentEventRelay({ emit: (event) => store.emit(event), now },
-          { runId, agentId: checker?.id ?? 'orchestrator' });
+          { runId, agentId: checker?.id ?? 'orchestrator',...(checkSession&&{plannerLane:'check',sessionModel:checkModel}) });
         const verification = checker && checkerRunner
           ? await verifyPlan({ runId, meetingTeam: run.meetingTeam, goal: request.goal, dag, agent: checker, runner: bindPlanningRelay(checkerRunner, checkerRelay), signal,
               workspace: workspaceFor(run), onEvents: checkerRelay.forward,
-              model: (checker.id === run.reviewAgentId ? run.roleModels?.review : checker.id===run.plannerAgentId?run.roleModels?.plan:undefined) ?? checker.defaultModel,
+              model: checkModel, continuation:checkSession,
             }).finally(checkerRelay.flush)
           : { status: 'unavailable' as const, agentId: 'orchestrator', summary: '没有可用的核对 Agent。', findings: [] };
         signal.throwIfAborted();
@@ -1815,8 +1971,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const model = retryGrant?.model ?? input.data.model ?? (checker.id===run.reviewAgentId?run.roleModels?.review:checker.id===run.plannerAgentId?run.roleModels?.plan:undefined) ?? checker.defaultModel;
       const reviewModelSlot = retryGrant && run.modelGrants ? 'R' + (run.modelGrants.review.indexOf(retryGrant) + 1) : undefined;
       await store.emit({ type: 'plan.checking', at: now(), runId, agentId: checker.id });
-      const relay = createAgentEventRelay({ emit: (event) => store.emit(event), now }, { runId, agentId: checker.id });
-      const verification = await verifyPlan({ runId, meetingTeam: run.meetingTeam, goal: currentPlanningGoal(run), dag: parsed.data, agent: checker, reviewModelSlot,
+      const checkSession=runnerMode==='real'&&checker.transport!=='http-model'?nativePlannerLane(store.eventsForRun(runId),runId,'check',checker.id,model):undefined;
+      const relay = createAgentEventRelay({ emit: (event) => store.emit(event), now }, { runId, agentId: checker.id,...(checkSession&&{plannerLane:'check',sessionModel:model}) });
+      const verification = await verifyPlan({ runId, meetingTeam: run.meetingTeam, goal: currentPlanningGoal(run), dag: parsed.data, agent: checker, reviewModelSlot, continuation:checkSession,
         runner: bindPlanningRelay(checkRunner, relay), signal: controller.signal, workspace: workspaceFor(run), onEvents: relay.forward, model,
       }).finally(relay.flush);
       controller.signal.throwIfAborted();
@@ -2623,13 +2780,16 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
 
   app.get('/api/deliveries', async (_request, reply) => {
     reply.header('Cache-Control', 'no-store');
-    return deliveryLibrary(store, runnerMode === 'real' ? 'real' : 'mock');
+    const historical=new Map<string,RunFacts>();
+    for(const run of Object.values(store.snapshot.runs)){if(!await conditionalTrialLocked(store.projectWorkspace(run.id),run.id))continue;const verified=await verifiedConditionalPreview(store,run.id);if(verified?.sourceRun)historical.set(run.id,verified.sourceRun);}
+    return deliveryLibrary(store,runnerMode==='real'?'real':'mock',historical);
   });
 
   app.get('/api/runs', async () => {
-    return Object.values(store.snapshot.runs)
-      .map(run => recoveryView(run.id, deriveRunView(run)))
-      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+    const views=await Promise.all(Object.values(store.snapshot.runs).map(async run=>{
+      const actual=recoveryView(run.id,{...deriveRunView(run),...projectLineage(run,store.snapshot.runs)});
+      const condition=await readConditional(run);return condition?.view.branch?conditionalSummary(actual,condition):actual;
+    }));return views.sort((left,right)=>right.updatedAt.localeCompare(left.updatedAt));
   });
 
   const cleanupTokenSalt = randomUUID();
@@ -2686,7 +2846,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       baseRunner.snapshot(runId).waiting.length > 0 ||
       activity.entries.some((entry) => entry.runId === runId && entry.status === 'running');
     if (deletingRuns.has(runId)) return reply.code(409).send({ error: 'run_busy', message: '正在删除这个运行。' });
-    deletingRuns.add(runId);
+    deletingRuns.add(runId);reviewPm.cancel(runId);
     try {
       if (deriveRunStatus(run) === 'paused') {
         const deadline = Date.now() + STOP_SETTLE_TIMEOUT_MS;
@@ -2905,6 +3065,172 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return path && existsSync(path) ? path : undefined;
   }
 
+  /** Optimization review is a separate text-only desk review of a signed
+   * delivery, not a new run/PM turn, worker, source edit or approval. */
+  function iterationReviewContext(id:string) {
+    const run=Object.hasOwn(store.snapshot.runs,id)?store.snapshot.runs[id]:undefined;
+    if(!run)return undefined;
+    if(store.recoveryIssue(id)||deletingRuns.has(id)||resetting.has(id)||retrying.has(id)||store.isUnavailable(id))
+      return {reason:'来源运行尚在核验或修改中，暂不能审查。'};
+    const root=store.projectWorkspace(id),merge=integratedNode(id),delivery=merge?.delivery,commit=merge?.mergeReceipt?.commit;
+    if(workspaceMode!=='git'||!root||!merge||!delivery||!commit||delivery.storage!=='project'||!delivery.archive||
+      !validArchiveStamp(delivery.archive,commit)||!z.string().uuid().safeParse(delivery.revision).success||!run.completedAt||deriveRunStatus(run)!=='completed')
+      return {reason:'须先完成上轮交付签收，且有可核对的集成提交和归档。'};
+    const supervisor=run.supervisor;
+    const signed=supervisor?.receipts.at(-1),frozen=supervisor?.deliveries.at(-1);
+    if(!supervisor||supervisor.awaitingConfirmation||signed?.actor!=='user'||signed.kind!=='confirm'||
+      signed.graphVersion!==supervisor.graphVersion||signed.deliveryVersion!==supervisor.deliveryVersion||
+      frozen?.version!==supervisor.deliveryVersion||!frozen.outputs.some(x=>x.nodeId===merge.id&&x.revision===delivery.revision&&x.commit===commit)||
+      frozen.nodeIds.length!==run.nodeOrder.length||!frozen.nodeIds.every(x=>Object.hasOwn(run.nodes,x)))
+      return {reason:'此版本缺少与当前 Git 交付绑定的最终人工确认，不能作为独立审查基线。'};
+    const baseline:IterationBaseline={runId:id,commit,deliveryRevision:delivery.revision,generation:run.iteration?.generation??1,
+      archiveSha256:delivery.archive.digest};
+    const nodes=Object.values(run.nodes);
+    // Only public task/acceptance metadata; never project blackboards, sessions,
+    // credentials, tool logs or historical private provider material.
+    const facts={title:run.title.slice(0,220),goal:run.goal.slice(0,1600),
+      settlement:{version:supervisor.deliveryVersion,confirmedAt:signed.at},
+      tasks:nodes.slice(0,64).map(n=>({title:n.title.slice(0,180),type:n.type,status:deriveNodeStatus(run,n),
+        acceptance:n.handoff?.declared.acceptance.slice(0,3).map(a=>String(a).slice(0,180)),
+        review:n.externalReview?.verdict})),applicationGate:run.applicationGate,artifactGate:run.artifactGate};
+    function assertStable(){if(store.snapshot.runs[id]!==run||deletingRuns.has(id)||store.recoveryIssue(id))
+      throw new IterationReviewError('签收来源已变化，未发送审查或创建迭代。');}
+    async function verifiedPath(){
+      assertStable();const workspace=workspaceFor(run!);
+      if(!(workspace instanceof GitWorktreeWorkspace))throw new IterationReviewError('无法核实原 Git 集成记录。');
+      const published=nodes.flatMap(n=>n.publishedCommit?[{nodeId:n.id,commit:n.publishedCommit}]:[]);
+      const reviews=nodes.flatMap(n=>n.externalReview?[{nodeId:n.id,head:n.externalReview.reviewHead,inputs:n.verifiedInputs??[]}]:[]);
+      await workspace.assertFrozenDelivery(id,baseline.commit,published,reviews);
+      const path=await runArchive(id);if(!path)throw Error('archive missing');assertStable();return path;
+    }
+    const archive=delivery.archive;
+    return {baseline,...iterationReviewers(run,catalog,modelProviders),reviewAgents:availableIterationReviewAgents(catalog,modelProviders),
+      workspaceRoot:root,previousTeam:{plannerAgentId:run.plannerAgentId,planModel:run.roleModels?.plan,
+        planReasoning:run.roleReasoning?.plan,modelGrants:run.modelGrants,concurrency:run.concurrency},
+      resolveReviewer:(choice:import('./iteration-review.js').IterationReviewChoice)=>resolveIterationReviewer(run,catalog,modelProviders,choice),facts,
+      async readPlanSource(){
+        assertStable();
+        try{
+          // The originally adopted plan is linked by the run-created hash.
+          // Read only that bounded owned handoff and select its public plan
+          // fields; never expose member responses, issue investigations or raw logs.
+          const imported=run.iteration?.review;
+          if(imported?.planSha256){
+            if(imported.planFile!=='iteration-plan.md'||!imported.planRevision)throw Error('incomplete imported plan');
+            const path=await projectRunPath(root,id,'iteration-plan.md');
+            const file=await openSingleFile(path,undefined,128*1024);
+            try{
+              const bytes=await file.readFile();
+              if(createHash('sha256').update(bytes).digest('hex')!==imported.planSha256)throw Error('imported plan changed');
+              const source=importedIterationSource(bytes.toString('utf8'),imported.planSha256,run.title,imported.planRevision);
+              assertStable();return source;
+            }finally{await file.close();}
+          }
+          if(run.meetingHandoff){
+            const path=await projectRunPath(root,id,'meeting-handoff.json');
+            const file=await openSingleFile(path,undefined,2*1024*1024);
+            try{
+              const bytes=await file.readFile();
+              if(createHash('sha256').update(bytes).digest('hex')!==run.meetingHandoff.hash)throw Error('linked plan changed');
+              const ids=[...new Set([run.sourceMeetingId,...(run.sourceMeetingIds??[])].filter((x):x is string=>!!x))];
+              const source=meetingIterationSource(bytes.toString('utf8'),run.meetingHandoff.hash,ids,run.meetingHandoff.mode);
+              assertStable();return source;
+            }finally{await file.close();}
+          }
+          // Older signed runs may have no separately bound plan at all. The
+          // signed run's public requirement/acceptance record is its own source.
+          const source=frozenIterationSource(run.title,run.goal,nodes.map(n=>({title:n.title,acceptance:n.acceptance,
+            declared:n.handoff?.declared.acceptance})));assertStable();return source;
+        }catch{throw new IterationReviewError('原版绑定计划或签收规格无法完整核验；不会编造来源或发送审查。',409,'iteration_review_plan_source');}
+      },
+      async readSnapshot(){try{
+        const bytes=await iterationReviewArchive(await verifiedPath(),archive,baseline.commit);assertStable();return bytes;
+      }catch{throw new IterationReviewError('签收归档或发布提交无法核验，未发送或采纳审查。');}},
+      async verifyBaseline(){try{
+        // Manual iteration need not unpack or send the archive. Verify the same
+        // frozen payload through the existing bounded streaming hash path.
+        if(await verifyArchiveIntegrity(await verifiedPath(),archive)!=='matched')throw Error('archive changed');assertStable();
+      }catch{throw new IterationReviewError('签收归档或发布提交无法核验，未创建下一轮。');}}};
+  }
+  const iterationReviews=registerIterationReviews(app,{get:iterationReviewContext,
+    isReferenced:(id,reviewId)=>Object.values(store.snapshot.runs).some(r=>r.iteration?.parentRunId===id&&r.iteration.review?.receiptId===reviewId),
+    historyPath:id=>ownedPath(dirname(resolve(options.logPath)),'iteration-reviews',id+'.json'),
+    planArtifactPath:async(id,reviewId)=>{
+      const root=store.projectWorkspace(id);if(!root||!z.string().uuid().safeParse(reviewId).success)throw new IterationReviewError('计划书所属项目位置无法核验。');
+      return projectRunPath(root,id,'iteration-review-plans',reviewId+'.md');
+    },
+    mode:runnerMode==='mock'?'mock':'real',now,
+    invoke:(ctx,reviewer,prompt,receiptId,signal,reviewSnapshotRead,observe)=>invokeIterationReviewer(reviewer,prompt,receiptId,signal,{reviewSnapshotRead,observe,
+      mode:runnerMode==='mock'?'mock':'real',pool:baseRunner,openCode:iterationOpenCode,providers:modelProviders,
+      current:()=>{
+        const current=iterationReviewContext(ctx.baseline.runId),run=store.snapshot.runs[ctx.baseline.runId];
+        return current&&'baseline' in current&&current.baseline.commit===ctx.baseline.commit&&
+          current.baseline.deliveryRevision===ctx.baseline.deliveryRevision&&current.baseline.archiveSha256===ctx.baseline.archiveSha256&&run
+          ?{run,catalog}:undefined;
+      }}),
+  });
+
+  /** Editions remain on the original meeting's project record. A linked
+   * descendant must follow the actual iteration parent/submission chain in
+   * the exact same workspace; titles and provider labels never link records. */
+  app.get<{Params:{id:string}}>('/api/meetings/:id/iteration-plans',async(request,reply)=>{
+    reply.header('Cache-Control','no-store');
+    if(!localWorkbench(request))return reply.code(403).send({message:'仅本机工作台可读取计划书迭代版本。'});
+    const meetingId=request.params.id;
+    if(!runIdSchema.safeParse(meetingId).success)return reply.code(404).send({message:'未找到项目计划记录。'});
+    try{
+      const all=Object.values(store.snapshot.runs),byId=new Map(all.map(r=>[r.id,r]));
+      const roots=all.filter(r=>!r.iteration&&r.meetingHandoff&&
+        (r.sourceMeetingId===meetingId||r.sourceMeetingIds?.includes(meetingId)));
+      const linked=new Set<string>();
+      // Verify the original signed meeting attachment, not merely its title or
+      // a caller-supplied run id, before traversing descendant metadata.
+      for(const root of roots){
+        const context=iterationReviewContext(root.id);
+        if(!context||!('baseline' in context))continue;
+        try{
+          const source=await context.readPlanSource();
+          if(source.source.kind==='meeting-plan')linked.add(root.id);
+        }catch{/* An unreadable origin is never projected as a verified edition. */}
+      }
+      function belongs(id:string,seen=new Set<string>()):boolean{
+        if(linked.has(id))return true;
+        if(seen.size>=32||seen.has(id))return false;seen.add(id);
+        const run=byId.get(id),iteration=run?.iteration;
+        const parent=iteration&&byId.get(iteration.parentRunId);
+        if(!run||!iteration||!parent||!belongs(parent.id,seen))return false;
+        const root=store.projectWorkspace(id),parentRoot=store.projectWorkspace(parent.id);
+        const merge=integratedNode(parent.id);
+        if(!root||!parentRoot||root!==parentRoot||merge?.mergeReceipt?.commit!==iteration.baseCommit||
+          iteration.generation!==(parent.iteration?.generation??1)+1)return false;
+        linked.add(id);return true;
+      }
+      const candidates=all.filter(r=>belongs(r.id)).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+      const editions=[],sources=[];
+      for(const source of candidates.slice(0,32)){
+        const context=iterationReviewContext(source.id);
+        if(!context||!('baseline' in context))continue;
+        try{await context.readPlanSource();}catch{continue;}
+        sources.push({sourceRunId:source.id,baseline:context.baseline,title:source.title});
+        let entries:Awaited<ReturnType<typeof iterationReviews.editions>>;
+        try{entries=await iterationReviews.editions(source.id);}catch{continue;}
+        for(const edition of entries){
+          const adoptions=candidates.filter(r=>{
+            const review=r.iteration?.review;
+            return r.iteration?.parentRunId===source.id&&review?.receiptId===edition.reviewId&&
+              review.deliveryRevision===edition.baseline.deliveryRevision&&
+              edition.versions.some(v=>v.revision===review.planRevision&&v.sha256===review.planSha256);
+          }).map(r=>({runId:r.id,generation:r.iteration!.generation,planRevision:r.iteration!.review!.planRevision!,
+            planSha256:r.iteration!.review!.planSha256!,runStatus:deriveRunStatus(r)}));
+          editions.push({...edition,adoptions});
+        }
+        
+      }
+      editions.sort((a,b)=>b.baseline.generation-a.baseline.generation||b.plan.updatedAt.localeCompare(a.plan.updatedAt));
+      return {meetingId,sources,editions:editions.slice(0,24),truncated:candidates.length>32||editions.length>24};
+    }catch{return reply.code(409).send({message:'无法核验此项目的迭代计划版本。'});}
+  });
+
   let contractCheckRunning = false;
   app.get<{ Params: { id: string }; Querystring: { revision?: string } }>('/api/runs/:id/release-contract', async (request, reply) => {
     const { id } = request.params;
@@ -3086,6 +3412,18 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const node = run && Object.hasOwn(run.nodes, nodeId) ? run.nodes[nodeId] : undefined;
       const current = node?.delivery;
       const { path, revision } = request.query;
+      if(root&&typeof path==='string'&&typeof revision==='string'&&isWorkspaceFilePath(path)&&localWorkbench(request)){
+        const history=await verifiedConditionalPreview(store,id),old=history?.sourceRun?.nodes[nodeId];
+        if(old?.publishedCommit&&old.delivery?.revision===revision&&history?.view.branch?.reusedNodes.some(n=>n.id===nodeId&&n.commit===old.publishedCommit)){
+          const selected=await readablePublishedSelection(store,id,nodeId,old.publishedCommit,revision),file=selected?.files.find(f=>f.path===path);
+          if(!selected||!file)return reply.code(404).send({message:'该文件不在冻结交付清单中。'});
+          try{const blobs=await publishedBlobs(root,id,nodeId,old.publishedCommit,[path]),blob=blobs.get(path);if(!blob||blob.size!==file.bytes)throw Error();
+            const data=await readConditionalBlob(root,blob,32*1024*1024);await checkPublishedRef(root,id,nodeId,old.publishedCommit);
+            if((await readablePublishedSelection(store,id,nodeId,old.publishedCommit,revision))?.fingerprint!==selected.fingerprint)throw Error();
+            return reply.type('application/octet-stream').header('X-Content-Type-Options','nosniff').header('Cache-Control','private, no-store').header('Content-Security-Policy',"default-src 'none'; sandbox").header('Content-Disposition',attachment(path)).send(data);
+          }catch{return reply.code(409).send({message:'冻结交付文件无法核验，请重新选择。'});}
+        }
+      }
       if (!root || !node || !current || typeof path !== 'string' || revision !== current.revision) {
         return reply.code(404).send({ message: '没有找到本次落盘的文件。' });
       }
@@ -3112,7 +3450,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const planner = run.plannerAgentId ? findAgent(run.plannerAgentId, catalog) : undefined;
     const detail = deriveRunDetailWithIds(run, runEvents(run.id), resolveAgent);
     const evidence = new Map(Array.from(publishedForRun(store, run), item => [item.nodeId, item.evidence] as const));
-    return {
+    const actual={
       ...recoveryView(run.id, detail),
       nodes: detail.nodes.map(node => evidence.has(node.id) ? { ...node, deliveryEvidence: evidence.get(node.id) } : node),
       ...(run.plannerAgentId && { coordinator: {
@@ -3122,6 +3460,16 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         model: run.roleModels?.plan ?? planner?.defaultModel,
       } }),
     };
+    const condition=await readConditional(run);
+    if(condition?.sourceRun){const historical=deriveRunDetailWithIds(condition.sourceRun,runEvents(run.id),resolveAgent);
+      return conditionalDetail(actual,{...actual,nodes:historical.nodes},condition);}
+    return actual;
+  });
+
+  app.get<{Params:{id:string}}>('/api/runs/:id/trial-reception/package',async(request,reply)=>{
+    const run=store.snapshot.runs[request.params.id],condition=run&&await readConditional(run);
+    if(!condition?.view.branch||condition.view.mergeStatus!=='conditional-trial-merged'||!localWorkbench(request))return reply.code(409).send({message:'本机条件交付尚未核验。'});
+    return reply.type('application/zip').header('Content-Disposition',attachment(condition.view.packageFile)).header('Cache-Control','no-store').header('X-Content-Type-Options','nosniff').send(condition.trialZip);
   });
 
   app.get<{ Params: { id: string } }>(
@@ -3259,22 +3607,22 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if (!body.success) {
       return reply.code(400).send({ error: 'invalid_body', issues: body.error.issues });
     }
+    if((body.data.iterationReview||body.data.iterationRequestId||body.data.iterationReconfigure||body.data.iterationDeliveryRevision)&&!localWorkbench(request))return reply.code(403).send({message:'仅本机工作台可以采纳独立审查建议。'});
     return createRun(body.data, request.headers, reply);
   });
 
   async function previewMeetingDraft(room: ReturnType<Meetings['get']>) {
     const preferences = await readPreferences();
     const available = catalog.filter((agent) => agent.enabled && agent.availability !== 'missing');
-    const planner = preferences.plan ? findAgent(preferences.plan.agentId, available) :
-      room.host.agentId ? findAgent(room.host.agentId, available) : pickPlannerAgent(available);
+    const planner = preferences.plan ? findAgent(preferences.plan.agentId, available) : pickPlannerAgent(available);
     const engineering = available.filter((agent) => agent.capabilities.tools && agent.transport !== 'http-model');
-    const implementer = pickPlannerAgent(engineering, preferences.implement?.agentId) ?? pickPlannerAgent(engineering);
+    const implementer = preferences.implement ? pickPlannerAgent(engineering, preferences.implement.agentId) : pickPlannerAgent(engineering);
     if (!planner || !implementer) throw new MeetingError('请先启用可用的规划 Agent 和支持工程工具的实现 Agent。', 422);
     const reviewer = preferences.review && findAgent(preferences.review.agentId, available);
     const checked = await checkWorkspaceRoot(room.workspaceRoot, 'meeting-preview');
     if (!checked.ok) throw new MeetingError(checked.message, 400);
-    const plannerModel = supportsModel(planner) ? preferences.plan?.models[planner.id] ??
-      (planner.id === room.host.agentId ? room.host.model : undefined) : undefined;
+    // The confirmed legacy preview uses only independent run preferences, never the meeting chair's model.
+    const plannerModel = supportsModel(planner) ? preferences.plan?.models[planner.id] : undefined;
     const roleModels = {
       plan: plannerModel,
       implement: supportsModel(implementer) ? preferences.implement?.models[implementer.id] : undefined,
@@ -3343,6 +3691,41 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     early?: { room: ReturnType<Meetings['get']>; workspaceRoot: string }) {
     // Modern PM requests always supervise. Historical runs and old direct
     // graph imports without the modern PM markers keep their lifecycle.
+    if(input.sourceMeetingId && input.specId) return reply.code(400).send({message:'不能同时使用访谈规格和会议计划书，请选择一份明确来源。'});
+    if(input.iterationReview&&!input.iterationRequestId || input.iterationRequestId&&(!input.iterateFrom||!input.expectedIterationCommit))
+      return reply.code(400).send({message:'本次优化迭代必须绑定明确的请求编号和精确签收来源。'});
+    // One UI intent owns the next run ID. Retransmitting an identical request
+    // after a lost response/restart returns the prior run, never replans. A
+    // different intent may not adopt the same ID or a partially reserved ref.
+    const iterationCreation=input.iterationRequestId?{requestId:input.iterationRequestId,
+      requestSha256:createHash('sha256').update(JSON.stringify(input)).digest('hex'),
+      ...(input.iterationReconfigure?{reconfigured:true as const,deliveryRevision:input.iterationDeliveryRevision}:{})}:undefined;
+    const iterationRunId=iterationCreation?'run-iteration-'+iterationCreation.requestId.toLowerCase():undefined;
+    const matchesIteration=(run:RunFacts)=>!!iterationCreation&&!!run.iteration&&run.iteration.parentRunId===input.iterateFrom&&
+      run.iteration.baseCommit===input.expectedIterationCommit&&run.iteration.creation?.requestId===iterationCreation.requestId&&
+      run.iteration.creation.requestSha256===iterationCreation.requestSha256;
+    if(iterationRunId){
+      if(store.recoveryIssue(iterationRunId)||store.isUnavailable(iterationRunId)||store.wasDeleted(iterationRunId)||deletingRuns.has(iterationRunId))
+        return reply.code(409).send({message:'此迭代请求已有保留或待核验的记录，未重复建立草案。'});
+      const prior=store.snapshot.runs[iterationRunId];
+      if(prior)return matchesIteration(prior)?deriveRunDetailWithIds(prior,runEvents(prior.id),resolveAgent):
+        reply.code(409).send({error:'iteration_request_conflict',message:'此请求编号已绑定其他迭代意图，未重复建立草案。'});
+    }
+    const reconfigure=input.iterationReconfigure===true;
+    // Replay an already-created old intent above, but never start a new
+    // interactive iteration by silently inheriting an earlier execution team.
+    if((input.iterationRequestId||input.iterationReview||input.iterationDeliveryRevision)&&!reconfigure)
+      return reply.code(400).send({error:'iteration_team_required',message:'此迭代尚未建立；请重新选择下一轮编排器、实现和审查模型。'});
+    if(reconfigure&&(!input.iterateFrom||!input.expectedIterationCommit||!input.iterationRequestId||!input.iterationDeliveryRevision||
+      !input.plannerAgentId||!input.modelGrants||input.concurrency===undefined||input.supervisorEnabled===false||input.reviewPlan===false))
+      return reply.code(400).send({error:'iteration_team_required',message:'下一轮须明确选择签收版本、编排器、完整实现/审查权限和并行设置。'});
+    if(reconfigure&&input.modelGrants){
+      const i=input.modelGrants.implement[0]!,r=input.modelGrants.review[0]!;
+      if(input.implementAgentId&&input.implementAgentId!==i.agentId||input.reviewAgentId&&input.reviewAgentId!==r.agentId||
+        input.roleModels?.implement&&input.roleModels.implement!==i.model||input.roleModels?.review&&input.roleModels.review!==r.model||
+        input.roleReasoning?.implement&&input.roleReasoning.implement!==i.reasoning||input.roleReasoning?.review&&input.roleReasoning.review!==r.reasoning)
+        return reply.code(422).send({error:'iteration_grant_conflict',message:'角色模型与明确选择的执行权限表不一致。'});
+    }
     const requestedSupervision = input.supervisorEnabled !== undefined ||
       Boolean(input.modelGrants || early || input.iterateFrom || input.plannerAgentId && input.dag === undefined);
     if(input.artifactExpectation && (!input.artifactGate || (!input.dag && !input.templateId)))
@@ -3361,6 +3744,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       input.artifactGate='nonempty-files-v1';
     }
     if(input.artifactGate)input.requireDeliverables=true;
+    if(input.iterationReview&&(!input.iterateFrom||!input.expectedIterationCommit))
+      return reply.code(400).send({message:'采纳独立建议必须指定已签收来源与精确集成提交。'});
+    let adoptedIterationReview:Awaited<ReturnType<typeof iterationReviews.selection>>|undefined;
     if (input.expectedIterationCommit && !input.iterateFrom) {
       return reply.code(400).send({ message: '必须选择该提交对应的来源运行。' });
     }
@@ -3379,16 +3765,30 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           deriveRunDetailWithIds(parent, runEvents(parent.id), resolveAgent).status !== 'completed') {
         return reply.code(409).send({ message: '只能从已完成且有 Git 集成交付的项目版本发起迭代。' });
       }
-      if(parent.supervisor && (parent.supervisor.pmService || parent.supervisor.reviewService)){
+      if(reconfigure){
+        const origin=iterationReviewContext(parent.id);
+        if(!origin||!('baseline' in origin)||origin.baseline.commit!==input.expectedIterationCommit||origin.baseline.deliveryRevision!==input.iterationDeliveryRevision)
+          return reply.code(409).send({error:'iteration_source_changed',message:'上一版签收来源、集成提交或交付版本无法核对，请重新载入。'});
+      }else if(input.plannerAgentId||input.implementAgentId||input.reviewAgentId||input.modelGrants||input.roleModels||input.roleReasoning||input.concurrency!==undefined)
+        return reply.code(400).send({error:'iteration_team_required',message:'如需改变执行团队，请使用明确的下一轮团队配置。'});
+      if(!reconfigure&&parent.supervisor && (parent.supervisor.pmService || parent.supervisor.reviewService)){
         const pinned=pinnedSupervisorProviders(parent,modelProviders);
         if(parent.supervisor.pmService && (!parent.plannerAgentId||!pinned.get(parent.plannerAgentId)) ||
            parent.supervisor.reviewService && (!parent.reviewAgentId||!pinned.get(parent.reviewAgentId)))
           return reply.code(409).send({error:'iteration_provider_changed',message:'上一版使用的模型服务已变化，不能自动继承。'});
       }
-      Object.assign(input, { workspaceRoot: parent.workspaceRoot, supervisorEnabled:input.supervisorEnabled??Boolean(parent.supervisor), reviewPlan: true, requireDeliverables: true,
-        plannerAgentId: parent.plannerAgentId, implementAgentId: parent.implementAgentId, reviewAgentId: parent.reviewAgentId,
-        roleModels: parent.roleModels, roleReasoning: parent.roleReasoning, modelGrants: parent.modelGrants, concurrency: parent.concurrency,
-        artifactGate: parent.artifactGate, artifactExpectation: parent.artifactExpectation, acceptanceCases: parent.acceptanceCases });
+      if(input.iterationReview){
+        try{
+          adoptedIterationReview=await iterationReviews.selection(parent.id,input.expectedIterationCommit!,input.iterationReview);
+          input.goal=input.goal.trim()+'\n\n'+adoptedIterationReview.text;
+        }catch(e){return reply.code(409).send({error:'iteration_review_selection',message:e instanceof IterationReviewError?e.message:'独立审查回执无法核验，未创建迭代。'});}
+      }
+      Object.assign(input, { workspaceRoot: parent.workspaceRoot, supervisorEnabled:reconfigure?true:input.supervisorEnabled??Boolean(parent.supervisor), reviewPlan: true, requireDeliverables: true,
+        // Only version identity and regression gates inherit in the explicit
+        // new-team flow. The old legacy API keeps its historical contract.
+        ...(!reconfigure?{plannerAgentId: parent.plannerAgentId, implementAgentId: parent.implementAgentId, reviewAgentId: parent.reviewAgentId,
+          roleModels: parent.roleModels, roleReasoning: parent.roleReasoning, modelGrants: parent.modelGrants, concurrency: parent.concurrency}:{}),
+        artifactGate: parent.artifactGate ?? (reconfigure ? input.artifactGate : undefined), artifactExpectation: parent.artifactExpectation, acceptanceCases: parent.acceptanceCases });
     }
     // Explicit UI/API choice takes precedence over the new-run suggestion. Never
     // infer a new requirement on replay, or drop a gate inherited from a parent.
@@ -3519,7 +3919,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         message: '请选择已启用、可用且支持受控编排的 PM 接入；不会替换你的选定模型或绕过运行监督。',
       });
     }
-    if (input.supervisorEnabled && restrictedOpenCode(planner) && planner && !models?.plan && !planner.defaultModel && liveDirectory) {
+    if (!reconfigure && input.supervisorEnabled && restrictedOpenCode(planner) && planner && !models?.plan && !planner.defaultModel && liveDirectory) {
       // Isolated OpenCode deliberately ignores project config. Resolve the native
       // directory's actual default once, before creating a run, and freeze that ID.
       const resolved = await resolveReasoning(planner, undefined, workspaceRoot, true).catch(() => undefined);
@@ -3528,10 +3928,43 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       models = { ...models, plan: resolved.id };
     }
     const reviewer = findAgent(input.reviewAgentId, catalog);
+    let reconfiguredPmPin:string|undefined,reconfiguredPmService:string|undefined;
+    const selectedPmPin=()=>{
+      const active=findAgent(input.plannerAgentId,catalog);
+      if(!active?.enabled||active.availability==='missing')return;
+      const service=active.transport==='http-model'?modelProviders.get(active.id):undefined;
+      const servicePin=service?supervisorService(active.id,service):undefined;
+      if(active.transport==='http-model'&&!servicePin)return;
+      return createHash('sha256').update(JSON.stringify([active.id,active.version,active.transport,active.launch.bin,active.launch.parser,servicePin,service?.reasoning])).digest('hex');
+    };
+    if(reconfigure){
+      if(!planner||planner.id!==input.plannerAgentId||!(reconfiguredPmPin=selectedPmPin()))
+        return reply.code(422).send({error:'iteration_pm_unavailable',message:'所选编排器当前不可用，不会自动换用上一版或其他模型。'});
+      reconfiguredPmService=planner.transport==='http-model'?supervisorService(planner.id,modelProviders.get(planner.id)):undefined;
+      const canSelect=supportsModel(planner);
+      if(canSelect&&!input.roleModels?.plan||!canSelect&&(input.roleModels?.plan||input.roleReasoning?.plan))
+        return reply.code(422).send({error:'iteration_pm_exact_model_required',message:'请选择此编排器的精确模型；固定模型的客户端必须保持客户端默认。'});
+      if(canSelect&&models?.plan){
+        if(!validGrantId(planner,models.plan))return reply.code(422).send({error:'iteration_pm_invalid_model',message:'所选编排模型标识不可用。'});
+        const hasDirectory=Boolean(planner.cliModelCatalog||['acp','pi-rpc','codex-app-server','claude-sdk','http-model'].includes(planner.transport??'cli'));
+        if((liveDirectory||mockReasoning)&&hasDirectory){
+          let capability:Awaited<ReturnType<ResolveReasoning>>;
+          try{capability=await resolveReasoning(planner,models.plan,workspaceRoot,true);}catch{return reply.code(422).send({error:'iteration_pm_catalog_unavailable',message:'无法确认所选编排器模型目录，请核对原客户端。'});}
+          // A configured HTTP default ID is also a fixed explicit route when
+          // the service does not publish model listings. Never choose a fallback.
+          const fixedHttp=planner.transport==='http-model'?modelProviders.get(planner.id):undefined;
+          const explicitHttp=fixedHttp?.model===models.plan&&(!input.roleReasoning?.plan||fixedHttp.reasoning?.levels.includes(input.roleReasoning.plan));
+          if((capability?.id!==models.plan||input.roleReasoning?.plan&&!capability.reasoning?.levels.some(level=>level.id===input.roleReasoning?.plan))&&!explicitHttp)
+            return reply.code(422).send({error:'iteration_pm_catalog_mismatch',message:'当前编排器未确认所选精确模型或档位，不会自动换模或换档。'});
+        }else if(input.roleReasoning?.plan&&(!hasDirectory||!liveDirectory&&!mockReasoning))
+          return reply.code(422).send({error:'iteration_pm_effort_unverified',message:'无法核对所选编排器思考档位。'});
+      }
+      if(selectedPmPin()!==reconfiguredPmPin)return reply.code(409).send({error:'iteration_pm_changed',message:'编排器配置已改变，请重新选择。'});
+    }
     if (grants) {
       if (!planner?.enabled || planner.availability === 'missing' || models?.plan && !validGrantId(planner, models.plan))
         return reply.code(422).send({ message: '请检查指定编排器是否可用及其模型标识。' });
-      const issue = await validateGrants(grants, catalog, workspaceRoot, resolveReasoning, liveDirectory);
+      const issue = await validateGrants(grants, catalog, workspaceRoot, resolveReasoning, liveDirectory||Boolean(mockReasoning));
       if (issue) return reply.code(422).send({ message: issue });
     }
     if ((models?.plan && (!planner || !supportsModel(planner))) ||
@@ -3542,7 +3975,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if (input.specId && submittedDag) {
       return reply.code(400).send({ message: '规格访谈需要交给 PM 拆解，不能同时指定任务图。' });
     }
-    const runId = early ? earlyExecutionId(early.room.id) : input.specId ?? 'run-' + Date.now().toString(36) + '-' + randomUUID().slice(0, 8);
+    const runId = iterationRunId??(early ? earlyExecutionId(early.room.id) : input.specId ?? 'run-' + Date.now().toString(36) + '-' + randomUUID().slice(0, 8));
     if (handingOff.has(runId) || deletingRuns.has(runId)) {
       return reply.code(409).send({ message: '正在处理同一条运行，请稍后重试。' });
     }
@@ -3550,6 +3983,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     try {
       const existing = store.snapshot.runs[runId];
       if (existing) {
+        if(iterationCreation&&!matchesIteration(existing))return reply.code(409).send({error:'iteration_request_conflict',message:'同一请求编号已被其他迭代占用。'});
         if (existing.workspaceRoot !== workspaceRoot) {
           return reply.code(409).send({ message: '规格访谈与目标目录不匹配。' });
         }
@@ -3560,7 +3994,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return reply.code(409).send({ message: '请先完成访谈并确认规格。' });
       }
       // Catalog probes may outlive an edit to this meeting. Never combine an old
-      // displayed handoff with a different team or a superseded specification.
+      // displayed handoff with a superseded specification or decision snapshot.
       if (meetingSource) {
         const latest = meetings.get(meetingSource.id);
         if (latest.updatedAt !== meetingSource.updatedAt || latest.revision !== meetingSource.revision || latest.report !== meetingSource.report ||
@@ -3576,11 +4010,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       ].join('\n\n') : userGoal);
       const adoptedPlans = new Map(spec?.meetings?.map((entry) => [entry.id, entry]));
       if (meetingSource && meetingReport) adoptedPlans.set(meetingSource.id, { id: meetingSource.id, title: meetingSource.title,
-        report: meetingReport, at: meetingSource.updatedAt, review: meetingSource.focused,
-        roles: snapshotRoles(meetingSource.roles) });
-      const team = parent?.meetingTeam ?? meetingTeam(early
-        ? [{ id: early.room.id, roles: early.room.rosterNeedsReview ? [] : snapshotRoles(early.room.roles) }]
-        : [...adoptedPlans.values()]);
+        report: meetingReport, at: meetingSource.updatedAt, review: meetingSource.focused });
+      // A plan transfers requirements and decisions, not execution personas. Explicit
+      // iteration alone may inherit the already-existing execution's historical team.
+      const team = reconfigure ? [] : parent?.meetingTeam ?? [];
       const supportingPlans = [...adoptedPlans.values()].filter((entry) => !originalSpec.includes(entry.report.trim()));
       const trialInstructions = [
         '## 本次试运行范围',
@@ -3598,10 +4031,24 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         const workspace = workspaceAt(workspaceRoot, true);
         if (!(workspace instanceof GitWorktreeWorkspace)) return reply.code(409).send({ message: '版本迭代需要 Git 工作区。' });
         try {
+          if(reconfigure){
+            // Re-check the signed archive immediately before creating a new
+            // branch pin, even for a manual-only iteration without advice.
+            const origin=iterationReviewContext(parent.id);
+            if(!origin||!('baseline' in origin)||origin.baseline.commit!==input.expectedIterationCommit||origin.baseline.deliveryRevision!==input.iterationDeliveryRevision)
+              throw new IterationReviewError('来源交付已变化，未创建迭代。');
+            await origin.verifyBaseline();
+            if(selectedPmPin()!==reconfiguredPmPin)throw new IterationReviewError('所选编排服务发生变化，未创建迭代。');
+          }
+          if(input.iterationReview){
+            const confirmed=await iterationReviews.selection(parent.id,input.expectedIterationCommit!,input.iterationReview);
+            if(confirmed.provenance.receiptSha256!==adoptedIterationReview?.provenance.receiptSha256)throw new IterationReviewError('审查收据已变化，请重新选择。');
+          }
           const baseCommit = await workspace.pinIterationBase(runId, parent.id, input.expectedIterationCommit??integratedNode(parent.id)?.mergeReceipt?.commit);
-          iteration = { parentRunId: parent.id, baseCommit, generation: (parent.iteration?.generation ?? 1) + 1 };
+          iteration = { parentRunId: parent.id, baseCommit, generation: (parent.iteration?.generation ?? 1) + 1,
+            ...(adoptedIterationReview?{review:{...adoptedIterationReview.provenance,...(adoptedIterationReview.planImport?{planFile:'iteration-plan.md' as const}:{})}}:{}),...(iterationCreation?{creation:iterationCreation}:{}) };
         } catch (error) {
-          return reply.code(409).send({ message: error instanceof Error ? error.message : '无法固定上一版交付' });
+          return reply.code(409).send({...(error instanceof IterationReviewError?{error:'iteration_review_selection'}:{}),message:error instanceof Error ? error.message : '无法固定上一版交付'});
         }
       }
       const inheritedCheck = parent?.artifactExpectation;
@@ -3619,13 +4066,18 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         originalSpec, ...(requireApplication ? [applicationInstruction] : []), ...(frozenCheckInstruction ? [frozenCheckInstruction] : []), ...(caseInstruction ? [caseInstruction] : []), ...supportingPlans.map((entry) =>
         '## 已采纳会议的开发计划 · ' + entry.title + '\n\n当前已确认规格优先，使用附录中的任务依赖与验收细则。\n\n' + entry.report,
       )].join('\n\n');
+      const meetingScope = !team.length&&(early||adoptedPlans.size>0)
+        ? '\n\n本次运行的人员与模型依据新建运行的执行配置。会议资料中的署名、专业职责和负责人仅为原计划的工作分工与追溯信息，不是执行 Agent、模型或权限授权。请依本次许可与实际任务重新分工，不沿用会议角色标识或角色提示。'
+        : '';
       const settings = input.specSettings;
       const granularity = settings ? { coarse: '粗', medium: '中', fine: '细' }[settings.granularity] : undefined;
       const goal = settings
-        ? specification + '\n\n编排设置：分解粒度 ' + granularity + '，并行上限 ' +
+        ? specification + meetingScope + '\n\n编排设置：分解粒度 ' + granularity + '，并行上限 ' +
           (input.concurrency ?? serviceConcurrency()) + '，审查轮次建议 ' + settings.reviewRounds + '。'
-        : specification;
-      const title = input.title.trim() || submittedDag?.title || summarizeGoal(goal, '未命名运行');
+        : specification + meetingScope;
+      const submittedTitle = input.title.trim() || submittedDag?.title || summarizeGoal(goal, '未命名运行');
+      const title = parent ? editionName(projectLineage(parent, store.snapshot.runs).title,
+        adoptedIterationReview?.planImport?.title || submittedTitle) : submittedTitle;
       const at = now();
       const nodes = submittedDag && !input.supervisorEnabled ? toNodeFacts(submittedDag) : [];
       const run: RunFacts = {
@@ -3647,7 +4099,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         ...(reviewPlan ? { reviewPlan: true } : {}),
         ...((templateDag ? strictTemplate : input.requireDeliverables || reviewPlan) ? { requireDeliverables: true } : {}),
         ...(input.supervisorEnabled && {supervisor:{...newSupervisorFacts(),
-          pmService:supervisorService(planner?.id,planner && modelProviders.get(planner.id)),
+          pmService:reconfigure?reconfiguredPmService:supervisorService(planner?.id,planner && modelProviders.get(planner.id)),
           reviewService:supervisorService(reviewer?.id,reviewer && modelProviders.get(reviewer.id)),
         }}),
         plannerAgentId: input.plannerAgentId ?? (input.supervisorEnabled ? planner?.id : undefined),
@@ -3669,6 +4121,18 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       await store.registerProjectRun(runId, workspaceRoot, true);
       await initializeOutputName(workspaceRoot, runId, title);
       await writeAtomic(await projectRunPath(workspaceRoot, runId, 'spec.md'), specification.trim() + '\n');
+      if(adoptedIterationReview?.planImport){
+        // Copy the user's explicitly selected exact latest plan into the new
+        // run's own managed metadata. Never replace an untracked source file or
+        // an existing differing import; PM receives the content in goal as well.
+        const plan=adoptedIterationReview.planImport,bytes=Buffer.from(plan.markdown,'utf8');
+        if(createHash('sha256').update(bytes).digest('hex')!==plan.sha256)throw new IterationReviewError('所选计划书字节无法核验。');
+        const filePath=await projectRunPath(workspaceRoot,runId,'iteration-plan.md');
+        try{await writeFile(filePath,bytes,{flag:'wx',mode:0o600});}catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e;}
+        const file=await openSingleFile(filePath,bytes.length,128*1024);
+        try{if(createHash('sha256').update(await file.readFile()).digest('hex')!==plan.sha256)throw new IterationReviewError('下一轮已有不同的计划文件，未覆盖。');}
+        finally{await file.close();}
+      }
       const handoffs = [...adoptedPlans.values()].flatMap(({ id, title, at, review }) =>
         review?.plan ? [{ meetingId: id, title, checkedAt: at, review }] : []);
       if (early || handoffs.length) {
@@ -3694,6 +4158,11 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       } else if (submittedDag) {
         await store.emit({ type: 'run.frozen', at: now(), runId });
         void advance(runId);
+      } else if(reconfigure&&selectedPmPin()!==reconfiguredPmPin){
+        // At this point the user's own new draft request is durable, so keep
+        // that exact ID/receipt rather than orphaning or duplicating it. Do not
+        // send a prompt to a changed client or newly configured endpoint.
+        await store.emit({type:'plan.failed',at:now(),runId,message:'编排器配置在建草案过程中已变化，未启动模型；请核对新团队。'});
       } else {
         const actor = resolveActor(headers);
         app.log.debug({ runId, actor }, '运行已创建，转为后台拆解');
@@ -3742,7 +4211,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     // 没有在推进的链路也照样往下走：进程可能只是上一轮遗留的，
     // 对用户来说停止是幂等的，不是「必须先有活跃链路」。
     const pausingSupervised=Boolean(store.snapshot.runs[runId]?.supervisor);
-    if(pausingSupervised){supervisorPausing.add(runId);supervisorQueue.cancel(runId);supervisorTurns.get(runId)?.abort();}
+    if(pausingSupervised){supervisorPausing.add(runId);reviewPm.cancel(runId);supervisorQueue.cancel(runId);supervisorTurns.get(runId)?.abort();}
     const task = advancing.get(runId) ?? planning.get(runId);
     task?.controller.abort();
     planRechecks.get(runId)?.abort();
@@ -3851,6 +4320,45 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const previewSelected=(run:RunFacts,id:string,incident=false)=>retryPreview(store.snapshot,run,id,
     (!incident && advancing.has(run.id))||retrying.has(run.id)||[id,...downstreamIds(run,id)].some(n=>resetHasWorker(run,n)),
     'retry',findAgent(run.nodes[id]?.agentId,catalog));
+  async function verifyPartialPublication(run:RunFacts,id:string,status:string) {
+    if(!partialDeliveryFailure(run,id) || workspaceMode!=='git' || !run.workspaceRoot)return false;
+    const workspace=workspaceFor(run);
+    if(!(workspace instanceof GitWorktreeWorkspace))return false;
+    const node=run.nodes[id]!;
+    if(scopeRepairCandidate(run,id) && status!=='clean')return false;
+    if(revisedScope(run,id,store.eventsForRun(run.id))){
+      if(status!=='changes'||!store.projectWorkspace(run.id))return false;
+      return verifyRevisedScope(run,id,store.eventsForRun(run.id),workspace,
+        await ownedPath(worktreeRootFor(run.workspaceRoot,true),run.id,id));
+    }
+    if(rateLimitedFailure(node.failureReason) || transientProviderFailure(node.failureReason) || (!node.publication && !node.publishedCommit && Array.isArray(node.recovery?.recoveryMissing))){
+      if(!node.recovery || !['clean','changes'].includes(status))return false;
+      const recovery=node.recovery, missing=recovery.recoveryMissing;
+      // Older or partially inspected snapshots cannot prove that an unrecorded path
+      // was absent. Do not schedule an automatic rescue over later user additions.
+      if(!Array.isArray(missing) || node.deliverables?.some(d=>d.kind==='remove') || recovery.fileCount!==recovery.files.length)return false;
+      const declared=node.deliverables?.map(d=>d.path)??[];
+      const observed=[...recovery.files.map(f=>f.path),...missing];
+      if(observed.length!==declared.length || new Set(observed).size!==declared.length ||
+         !observed.every(path=>typeof path==='string'&&declared.includes(path)))return false;
+      const savedRoot=await projectRunPath(run.workspaceRoot,run.id,'evidence','recovery',id,recovery.revision);
+      return workspace.matchesRecovery(run.id,id,savedRoot,recovery.files,missing);
+    }
+    if(status!=='clean')return false;
+    const history=store.eventsForRun(run.id);
+    let saved=false;
+    for(let i=history.length-1;i>=0;i--){
+      const e=history[i]!;
+      if(!('nodeId' in e) || e.nodeId!==id)continue;
+      if(e.type==='node.started'||e.type==='node.reset')break;
+      if(e.type==='node.recovery.saved')saved=e.delivery.revision===run.nodes[id]!.recovery?.revision;
+      if(e.type==='node.published' && saved){
+        try{await workspace.resumePublished(run.id,id,e.commit);return true;}
+        catch{return false;}
+      }
+    }
+    return false;
+  }
   async function evidencePreview(run:RunFacts,id:string,incident=false) {
     const preview=previewSelected(run,id,incident);
     const node=run.nodes[id]!;
@@ -3863,7 +4371,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     const paths=[...new Set(node.deliverables?.map(d=>d.path)??[])];
     // Historical nodes may have no declared deliverables at all. This is not an I/O failure.
     if(!paths.length)return blocked;
-    const evidence=await workspace.retryEvidence(run.id,id,paths,node.files ?? []);
+    const scope=revisedScope(run,id,store.eventsForRun(run.id));
+    const evidence=await workspace.retryEvidence(run.id,id,paths,node.files ?? [],
+      incident && missingDelivery(node) ? new Set(node.recovery!.files.map(f=>f.path)) : undefined);
     const interruptedArtifacts={status:evidence.status,...('count' in evidence && {count:evidence.count}),
       ...('reason' in evidence && {reason:evidence.reason})};
     const token=createHash('sha256').update(JSON.stringify([preview.token,evidence])).digest('hex');
@@ -3875,7 +4385,18 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     // It can still be retried after an explicit human override.
     if(evidence.status==='unavailable')return {...blocked,token,interruptedArtifacts,allowed:false,overrideAllowed:true,
       blockReason:`无法完整核验声明产物，已暂停重跑：${evidence.reason} 请检查工作区、文件权限和核验范围（最多 128 个文件、合计 32 MiB）后刷新，或人工确认未核验重跑。`};
-    return {...blocked,token,interruptedArtifacts};
+    if (pmOnly(run) && node.recovery && partialDeliveryFailure(run,id) &&
+        !await verifyPartialPublication(run,id,evidence.status)) return {...blocked,token,interruptedArtifacts,allowed:false,overrideAllowed:false,
+      blockReason:'原恢复快照与当前工作区不一致，或不能核实未交付文件；已保留现场，请先核对原会话和本地改动。'};
+    if(scope){
+      if(handoffBusy(run)||isHeld(run,id)||preview.execution?.modelChange!=='same'||
+         preview.nodes.some(n=>n.effect==='invalidate')||
+         store.snapshot.approvals.some(a=>a.runId===run.id&&[id,...downstreamIds(run,id)].includes(a.nodeId))||
+         !await verifyPartialPublication(run,id,evidence.status))
+        return {...blocked,token,interruptedArtifacts,allowed:false,blockReason:'浏览器范围已调整，但原模型、审批或留存产物无法核验。'};
+      return {...blocked,token,interruptedArtifacts,browserScopeRecovery:true as const};
+    }
+    return {...blocked,token,interruptedArtifacts,...(incident && 'ownPartialAdditions' in evidence && evidence.ownPartialAdditions && {ownPartialAdditions:true as const})};
   }
   app.get<{Params:{id:string;nodeId:string}}>('/api/runs/:id/nodes/:nodeId/retry-preview',async (request,reply)=>{
     if (store.recoveryIssue(request.params.id)) return reply.code(409).send(recoveryConflict);
@@ -3901,7 +4422,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       }).strict().safeParse(request.body ?? {});
       if (!options.success) return reply.code(400).send({ error: 'invalid_retry_scope' });
       const selected = options.data.nodeId;
-      const selectedRetryable = Boolean(selected && options.data.previewToken && run.nodes[selected]?.failureReason && retryableFailedNode(run, selected));
+      const selectedRetryable = Boolean(selected && options.data.previewToken && run.nodes[selected]?.failureReason && retryableFailedNode(run, selected, {allowRecovery:partialDeliveryFailure(run,selected)}));
       if(pmOnly(run) && !selectedRetryable){
         // Only the host's export of an ALREADY MERGED result may be retried here; never reset a worker.
         const failed=Object.values(run.nodes).filter(n=>n.failureReason);
@@ -3937,8 +4458,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return {receipt:result.receipt,reused:result.kind==='existing',ok:result.receipt.state==='succeeded'};
       }
       let overrideAccepted=false;
+      let resumeBrowserScope=false;
       if(selected){
         let preview=await evidencePreview(run,selected);
+        if(pmOnly(run) && run.nodes[selected]?.recovery &&
+            (!('interruptedArtifacts' in preview) || !preview.allowed ||
+             preview.nodes.some(n=>n.effect==='invalidate') || !(await verifyPartialPublication(run,selected,preview.interruptedArtifacts.status))))
+          return reply.code(409).send({error:'retry_blocked',message:'恢复文件或发布工作区已变化，保留原现场。'});
         if(store.snapshot.runs[runId]!==run)
           return reply.code(409).send({error:'retry_preview_stale',message:'运行已变化，请重新预览。'});
         if(options.data.previewToken && options.data.previewToken!==preview.token)
@@ -3963,6 +4489,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           if(preview.overrideAllowed===true)overrideAccepted=true;
           else return reply.code(409).send({error:'retry_blocked',message:preview.blockReason});
         }
+        resumeBrowserScope=Boolean(run.pausedAt && options.data.previewToken && !allowUnverified &&
+          'browserScopeRecovery' in preview && preview.browserScopeRecovery===true && preview.allowed);
         if(!preview.allowed && !overrideAccepted)
           return reply.code(409).send({error:'retry_blocked',message:preview.blockReason});
       }
@@ -3976,7 +4504,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         });
       }
 
-      if(run.supervisor && (run.pausedAt || run.completedAt || run.supervisor.awaitingConfirmation || failed.some(node=>archivedSupervisorNode(run,node.id))))
+      if(run.supervisor && ((run.pausedAt&&!resumeBrowserScope) || run.completedAt || run.supervisor.awaitingConfirmation || failed.some(node=>archivedSupervisorNode(run,node.id))))
         return reply.code(409).send({error:'protected_version',message:'已暂停或已交付的节点不能原地重跑。'});
       if(!selected && failed.some(node=>previewSelected(run,node.id).protectDelivered))
         return reply.code(409).send({error:'delivered_version_protected',message:'已交付的版本不能原地重跑，请新建迭代。'});
@@ -3995,6 +4523,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return reply.code(409).send({ error: 'dependencies_pending', message: '请先修复上游任务。' });
       }
       retrying.add(runId);
+      if(resumeBrowserScope)scopeResumeBusy.add(runId);
       try {
       const finishedCount = (): number =>
         Object.values(store.snapshot.runs[runId]!.nodes).filter(
@@ -4004,6 +4533,14 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       // 重置会连带作废失败节点已经跑完的下游，这个数量要如实报出去：
       // 用户以为「只重跑这一两个」，实际会往回退好几个节点
       const before = finishedCount();
+
+      // Explicit scoped retry is also the user's resume action. Do not enter
+      // ordinary /resume's scheduler before the selected target has finished.
+      if(resumeBrowserScope){
+        if(!selected||!run.pausedAt||store.snapshot.runs[runId]!==run)return reply.code(409).send({error:'retry_preview_stale'});
+        await store.emit({type:'run.resumed',at:now(),runId});
+        if(store.snapshot.runs[runId]?.pausedAt)return reply.code(409).send({error:'retry_blocked',message:'用户已重新暂停，本次续跑未启动。'});
+      }
 
       for (const node of failed) {
         await store.emit({
@@ -4024,6 +4561,13 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       if (selected) {
         const outcome = await runNode(runId, selected, buildAdvanceDeps());
         if (!outcome.ok) return reply.code(409).send({ error: 'retry_blocked', message: outcome.reason });
+        // A supervised automatic wave must continue after a successful one-node
+        // repair. Direct/manual retries stay local. Never override a pause.
+        const latest=store.snapshot.runs[runId];
+        scopeResumeBusy.delete(runId);
+        if(run.supervisor && (delegated(run) || run.nodes[selected]?.dispatch?.trigger==='automatic') &&
+           latest?.supervisor && !latest.pausedAt && !latest.completedAt && latest.nodes[selected] &&
+           deriveNodeStatus(latest,latest.nodes[selected]!)==='completed')void advance(runId);
       } else {
         void advance(runId);
       }
@@ -4034,7 +4578,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         invalidatedNodes,
         run: deriveRunDetailWithIds(store.snapshot.runs[runId]!, runEvents(runId), resolveAgent),
       };
-      } finally { retrying.delete(runId); }
+      } finally { scopeResumeBusy.delete(runId); retrying.delete(runId); }
     },
   );
 
@@ -4066,7 +4610,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     },
   );
 
-  const { isRuntimeActive } = registerAppRuntime(app, store);
+  const originalRuntime = registerAppRuntime(app, store);
+  const showcaseRuntime=registerShowcaseDelivery(app,store);
+  const isRuntimeActive=(id:string)=>originalRuntime.isRuntimeActive(id)||showcaseRuntime.isRuntimeActive(id);
   const { isDeliveryActionActive } = registerDeliveryActions(app, store);
   registerPublishedFiles(app, store, runnerMode === 'real' ? 'real' : 'mock');
   registerVisualEvidence(app,store);
@@ -4081,6 +4627,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return reply.code(404).send({ error: 'run_not_found' });
       }
 
+      if(scopeResumeBusy.has(runId))return {ok:true};
+      const pausedScope=store.snapshot.runs[runId]!;
+      if(pausedScope.pausedAt && pausedScope.nodeOrder.some(id=>revisedScope(pausedScope,id,store.eventsForRun(runId))))
+        return reply.code(409).send({error:'retry_scope_required',message:'浏览器范围已确认。请先在对应失败节点中核验原产物并重试；不会先启动其他节点。'});
       // 停止之后紧接着继续：上一条链路可能还在收尾，它的 signal 已经 abort。
       // 必须先等它让位，否则 startAdvance 会把那条已中止的链路复用回来，
       // 表现为「点了继续，什么都没发生」。正常在跑的链路不动它。
@@ -4109,6 +4659,21 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       }
       const run = store.snapshot.runs[runId]!;
       if (run.planDraft) return { ok: true };
+      if(run.frozenAt && run.supervisor && !run.pausedAt && !run.completedAt){
+        const resumedAt=transition && store.eventsForRun(runId).filter(e=>e.type==='run.resumed').at(-1)?.at;
+        // A pause correctly cancels pending work. Only an actual explicit resume can re-arm the
+        // interrupted incidents; a restart, refresh or second click is not new authorization.
+        const interrupted=resumedAt ? Object.values(run.nodes).filter(n=>n.finishedAt && n.failureReason &&
+          !run.supervisor!.rescueUsed[n.id] && (rateLimitedFailure(n.failureReason)||transientProviderFailure(n.failureReason))) : [];
+        for(const n of interrupted)supervisorQueue.enqueue({kind:'blocked',runId,nodeId:n.id,failureAt:n.finishedAt,
+          key:'explicit-resume:'+resumedAt+':'+n.id+':'+n.finishedAt},dispatchSupervisor);
+        const failed=Object.values(run.nodes).find(n=>staleMergeSource(run,n.id) || (!run.supervisor!.rescueUsed[n.id] && scopeRepairAllowed(run,n.id)));
+        if(failed){
+          supervisorQueue.enqueue({kind:'blocked',runId,nodeId:failed.id,key:'node.failed:'+failed.id+':'+failed.finishedAt},dispatchSupervisor);
+          return {ok:true};
+        }
+        // Continue the normal scheduler as well: unrelated ready nodes need not wait for cooldown.
+      }
       if (!run.frozenAt) {
         // 还没拆完的运行要继续拆，必须知道在哪儿建 planner 的 worktree。
         // 旧数据没记目录、服务也没配默认值时就只能拒绝——猜一个目录继续跑，
@@ -4450,6 +5015,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   const submitSupervisor = supervisorCommands({
     store,now,catalog:()=>catalog,acquire:acquireAmendSlot,checkWorkspace:checkControlWorkspace,
     async checkDelivery(run) {
+      // A supervisor signoff acknowledges durable output; it must never start
+      // a worker, nor race a producer, review, mutation or pending PM turn.
+      if(run.pausedAt && handoffBusy(run))return '仍有执行或状态变化，未签收。';
       const node = integratedNode(run.id);
       const root = store.projectWorkspace(run.id);
       const delivery = node?.delivery;
@@ -4459,11 +5027,35 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         if (!readable) return '本地成品目录缺失或清单文件与记录不符。未签收，工作区已保留。';
       }
       const stamp = delivery?.archive;
-      if (!stamp) return; // A folder-only release or legacy run never promised an archive.
+      if (!stamp) return run.pausedAt ? '暂停记录缺少可核验的归档交付，未签收。' : undefined; // legacy normal confirmation behavior
       const path = await runArchive(run.id);
       if (!path || !validArchiveStamp(stamp, node?.mergeReceipt?.commit) ||
           await verifyArchiveIntegrity(path, stamp) !== 'matched') {
         return '签收前核验未通过，交付包缺失或与集成记录不符。未签收，工作区已保留。';
+      }
+      if(run.pausedAt){
+        // Revalidate exact on-disk output and the actual published/review
+        // refs before granting the narrowly scoped paused-final acknowledgement.
+        try{
+          if(!root||!node||!delivery||!node.mergeReceipt?.commit||!pausedFinalDeliveryReady(run,store.snapshot.approvals))
+            return '当前冻结交付或人工审批已变化，未签收。';
+          const ws=workspaceFor(run);
+          if(!(ws instanceof GitWorktreeWorkspace))return '无法核实已集成的 Git 交付，未签收。';
+          const nodes=Object.values(run.nodes);
+          const published=nodes.flatMap(n=>n.publishedCommit?[{nodeId:n.id,commit:n.publishedCommit}]:[]);
+          const reviews=nodes.flatMap(n=>n.externalReview?[{nodeId:n.id,head:n.externalReview.reviewHead,inputs:n.verifiedInputs??[]}]:[]);
+          await ws.assertFrozenDelivery(run.id,node.mergeReceipt.commit,published,reviews);
+          const folder=await deliveryDirectory(root,run.id,node.id,delivery,'integrated');
+          const bytes=await runtimeArchive(path,stamp,node.mergeReceipt.commit);
+          if(!bytes.size)return '交付内容为空，未签收。';
+          for(const [name,content] of bytes){
+            const file=await openSingleFile(join(folder,...name.split('/')),content.length);
+            try{if(!(await file.readFile()).equals(content))return '本地成品内容与归档不符，未签收。';}finally{await file.close();}
+          }
+          const active=await options.registry?.list();
+          if(active?.some(r=>r.runId===run.id&&(()=>{try{process.kill(r.pid,0);return true;}catch(e){return (e as NodeJS.ErrnoException).code!=='ESRCH';}})())||handoffBusy(run)||store.snapshot.runs[run.id]!==run)
+            return '签收核验期间出现运行进程或状态变化，未签收。';
+        }catch{return '暂停交付的归档、发布版本或本地成品无法完整核验，未签收，工作区已保留。';}
       }
     },
     busy:(id,n)=>nodeInFlight.has(nodeInFlightKey(id,n)),
@@ -4478,9 +5070,18 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
          (!run.workspaceRoot||target.dispatch.at!==target.startedAt||!target.deliverables?.length))
         return {allowed:false,blockReason:'无法可靠核对该尝试的工作区及声明产物，需由用户处置。'};
       const p=await evidencePreview(run,id,true);
-      if(('interruptedArtifacts' in p && p.interruptedArtifacts.status!=='clean') ||
-         p.nodes.some(n=>n.effect==='invalidate') || store.snapshot.approvals.some(a=>a.runId===run.id && [id,...downstreamIds(run,id)].includes(a.nodeId)))
+      if(target.recovery && (!('interruptedArtifacts' in p) || !(await verifyPartialPublication(run,id,p.interruptedArtifacts.status))))
+        return {allowed:false,blockReason:'恢复文件或发布工作区未经核验，已保留现场。'};
+      const ownPartial='ownPartialAdditions' in p && p.ownPartialAdditions===true;
+      if('interruptedArtifacts' in p && p.interruptedArtifacts.status!=='clean' && !ownPartial &&
+         !(target.recovery && (rateLimitedFailure(target.failureReason) || transientProviderFailure(target.failureReason))))
+        return {allowed:false,blockReason:'工作区存在未被原恢复快照覆盖的改动，已保留文件，请先核对。'};
+      if((scopeRepairCandidate(run,id) ? !scopeRepairAllowed(run,id) : p.nodes.some(n=>n.effect==='invalidate')) ||
+         store.snapshot.approvals.some(a=>a.runId===run.id && (!a.supersededAt || !scopeRepairCandidate(run,id)) &&
+           [id,...downstreamIds(run,id)].includes(a.nodeId)))
         return {allowed:false,blockReason:'补救将作废现有审批或执行事实，需要用户决定。'};
+      const captureBlock=await localCaptureBlock(target);
+      if(captureBlock)return {allowed:false,blockReason:captureBlock};
       return p;
     },
     schedule:id=>{
@@ -4502,6 +5103,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     if(retentionClosing || workspaceMode!=='git' || worktreeRootOverride || retiringRuns.has(id) ||
        !store.wasCreatedHere(id) || store.recoveryIssue(id)) return;
     const run=store.snapshot.runs[id], root=store.projectWorkspace(id);
+    // Externally re-reviewed records remain available for later evidence audit and
+    // iteration. Do not infer permission to retire those source checkouts from
+    // the final signature (even when the workbench itself was restarted).
+    if(run&&Object.values(run.nodes).some(n=>n.externalImplementation||n.externalReview))return;
     const plan=run && signedCheckoutPlan(run);
     if(!root || !plan)return;
     const free=()=>!retentionClosing && !deletingRuns.has(id) && !resetting.has(id) && !retrying.has(id) &&
@@ -4514,6 +5119,10 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     // Reserve synchronously, before checking the asynchronous process registry.
     const task=(async()=>{
       try {
+        // A durable native preview binding may still represent an application
+        // launched outside the workbench, even before a new bridge is mounted.
+        try{await lstat(await projectRunPath(root,id,'native-preview-binding.json'));return;}
+        catch(e){if(!isMissing(e))return;}
         const records=await options.registry?.list();
         if(records?.some(r=>r.runId===id && (()=>{try{process.kill(r.pid,0);return true;}catch(e){return (e as NodeJS.ErrnoException).code!=='ESRCH';}})()))return;
         const result=await compactSignedCheckouts(root,run,free);
@@ -4527,9 +5136,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   function supervisorProfile(run:RunFacts) {
     const agent=findAgent(run.plannerAgentId,catalog);
     if(!agent || !controlledPmRunner(run,agent))return undefined;
-    const model=run.roleModels?.plan??agent.defaultModel;
+    const model=delegated(run)&&agent.id==='codex'?'gpt-6-luna':run.roleModels?.plan??agent.defaultModel;
     if((agent.transport==='http-model' || restrictedOpenCode(agent)) && !model)return undefined;
-    return {agent,agentId:agent.id,id:model,transport:agent.transport,reasoningEffort:run.roleReasoning?.plan,
+    return {agent,agentId:agent.id,id:model,transport:agent.transport,reasoningEffort:delegated(run)&&agent.id==='codex'?'low':run.roleReasoning?.plan,
       openCode:restrictedOpenCode(agent)};
   }
   app.get<{Params:{id:string}}>('/api/runs/:id/supervisor',async(req,reply)=>{
@@ -4540,7 +5149,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     reply.header('Cache-Control','no-store');
     const oversight = {
       stage: run.stage,
-      paused: Boolean(run.pausedAt), completed: Boolean(run.completedAt),
+      paused: Boolean(run.pausedAt)&&!pausedFinalDeliveryReady(run,store.snapshot.approvals), completed: Boolean(run.completedAt),
       activeNodeIds: run.nodeOrder.filter(id => nodeInFlight.has(nodeInFlightKey(run.id, id))),
       failedNodeIds: run.nodeOrder.filter(id => run.nodes[id]?.failureReason),
       pendingApprovalIds: store.snapshot.approvals.filter(a => a.runId === run.id && a.status === 'pending').map(a => a.id),
@@ -4554,6 +5163,39 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     return {...supervisorView(run),oversight,pendingAmendment:pendingAmendments.current(run),adapterStatus:!run.supervisor?'disabled':profile?'ready':'degraded',
       ...(run.supervisor&&!profile&&{degradedReason:'所选 PM 接入不可用、适配不受支持或服务地址已变化。监督与权限门禁仍保留；已确认的图可继续执行。'})};
   });
+
+  registerTrialReception(app,{...trialReceptionDeps(),finalPm:{
+    profile:run=>{
+      const p=supervisorProfile(run);
+      // Do not allow delegated-model override, fallback provider, or a new
+      // writable worker. This lane only supports the verified native PM CLI.
+      if(runnerMode!=='real'||!p||p.transport==='http-model'||p.openCode||!p.id||p.id!==run.roleModels?.plan||p.agentId!==run.plannerAgentId||p.reasoningEffort!==run.roleReasoning?.plan)return;
+      return {agentId:p.agentId,model:p.id,reasoning:p.reasoningEffort};
+    },
+    invoke:async(run,profile,prompt)=>{
+      const p=supervisorProfile(run);
+      if(!p||p.id!==profile.model||p.agentId!==profile.agentId||p.reasoningEffort!==profile.reasoning||p.transport==='http-model'||p.openCode)return {};
+      const scoped=controlledPmRunner(run,p.agent,p.reasoningEffort);if(!scoped)return {};
+      let callId:string|undefined;
+      const result=await scoped.run({runId:run.id,nodeId:'supervisor:final-delivery',agentId:profile.agentId,model:profile.model,reasoningEffort:profile.reasoning,prompt,
+        bin:p.agent.launch.bin,argv:[],cwd:run.workspaceRoot??'',timeoutMs:Math.max(30000,Math.min(900000,p.agent.timeoutMs)),
+        signal:AbortSignal.timeout(Math.max(30000,Math.min(900000,p.agent.timeoutMs))),policy:'default',observeTurnActivity:true,
+        onCallStart:id=>{callId=id;}},()=>{});
+      return {callId,output:result.ok?result.output:undefined};
+    },
+    publish:async(runId,profile,result)=>{
+      if(result.status==='returned'&&result.answer&&result.callId){
+        await store.emit({type:'agent.output',at:now(),runId,agentId:profile.agentId,callId:result.callId,model:profile.model,kind:'result',chunk:JSON.stringify(result.answer)});
+        await replyToConversation(runId,'条件交付最终核对 · '+result.answer.summary+'\n'+result.answer.knownLimits.join('；')+'\n本机试用范围 · '+profile.model+' · 实际调用 '+result.callId+'；原宿主合并凭证与正式未验收状态保留。');
+      }else await replyToConversation(runId,'条件交付最终核对未收到有效回执，不会重试。原人工审批与宿主合并凭证保留。');
+    }
+  }});
+  registerBrowserScope(app,{store,now,acquire:acquireAmendSlot,
+    canInspect:run=>runnerMode==='real'&&workspaceMode==='git'&&Boolean(store.projectWorkspace(run.id))&&
+      !store.recoveryIssue(run.id)&&!pendingAmendments.current(run)&&
+      !store.snapshot.approvals.some(a=>a.runId===run.id&&a.status==='pending'),
+    root:run=>worktreeRootFor(run.workspaceRoot,true),
+    busy:run=>handoffBusy(run)});
   app.post<{Params:{id:string}}>('/api/runs/:id/supervisor/reset-preview',async(req,reply)=>{
     const input=resetPreviewSchema.safeParse(req.body);
     if(!input.success)return reply.code(400).send({error:'invalid_preview',message:'请选择节点和预览范围。'});
@@ -4605,7 +5247,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   function hostReceiptEvidence(receipt: { tool: string; operation: string; summary: string; exitCode?: number; durationMs?: number }, phase: 'tool_completed' | 'tool_failed') {
     const toolName = safeToolName(receipt.operation) ?? safeToolName(receipt.tool) ?? 'tool';
     const operation = receipt.tool === 'shell'
-      ? receipt.operation === 'read_file' || receipt.operation === 'list_files' ? 'read'
+      ? receipt.operation === 'read_file' || receipt.operation === 'list_files' || receipt.operation === 'file_info' ? 'read'
         : receipt.operation === 'search_text' ? 'search' : 'other'
       : receipt.tool === 'git' ? 'shell' : receipt.tool === 'cleanup' || receipt.tool === 'project' ? 'write' : 'other';
     return sanitizeToolEvidence(toolName, phase, { source: 'host', operation,
@@ -4613,15 +5255,22 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
   }
   // Run-level availability only. Each file still requires a fresh version, path and ownership check.
   function projectTurnWritable(run: RunFacts) {
-    return Boolean(run.supervisor && run.frozenAt && !run.pausedAt && !run.completedAt &&
+    return Boolean(!hasOwnerReview(run) && run.supervisor && run.frozenAt && !run.pausedAt && !run.completedAt &&
       !run.supervisor.awaitingConfirmation && store.projectWorkspace(run.id) && !supervisorClosing &&
       !deletingRuns.has(run.id) && !supervisorPausing.has(run.id) && !resetting.has(run.id) &&
       !retrying.has(run.id) && !store.recoveryIssue(run.id));
   }
   async function dispatchSupervisor(trigger:SupervisorTrigger) {
     const {runId}=trigger,run=store.snapshot.runs[runId];
-    if(supervisorClosing||!run?.supervisor||run.pausedAt||!run.frozenAt||run.completedAt||store.recoveryIssue(runId)||supervisorPausing.has(runId))return;
+    if(hasOwnerReview(run)||supervisorClosing||!run?.supervisor||run.pausedAt||!run.frozenAt||run.completedAt||store.recoveryIssue(runId)||supervisorPausing.has(runId))return;
+    // An externally taken-over run must not silently spend the exhausted provider's quota for an automatic
+    // failure rescue or a final PM summary. Explicit later user dialogue is a different request.
+    if(trigger.kind!=='user_message' && (run.externalRework||Object.values(run.nodes).some(n=>n.externalImplementation||n.externalReview))){
+      const note=trigger.kind==='awaiting_confirmation'?'本机试运行交付已生成，等待签收。':'本机试运行遇到阻断，已保留原证据，请核对后再继续。';
+      await replyToConversation(runId,note).catch(e=>log.warn('外部接管状态回执未写入',{e}));return;
+    }
     const failed = trigger.kind === 'blocked' && trigger.nodeId ? run.nodes[trigger.nodeId] : undefined;
+    if (trigger.failureAt && (!failed?.failureReason || failed.finishedAt!==trigger.failureAt))return;
     if (trigger.key.startsWith('node.failed:') && (!failed?.failureReason || (failed.finishedAt && trigger.key !== 'node.failed:'+failed.id+':'+failed.finishedAt))) return;
     const controller=new AbortController();
     supervisorTurns.set(runId,controller);
@@ -4632,18 +5281,72 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return active?.ready ? [{nodeId,attemptId:active.attemptId}]:[];
       });
       // Reuse the same evidence checks and durable one-shot allowance as model decisions.
+      const stale=failed && staleMergeSource(run,failed.id);
+      if(stale && failed && workspaceMode==='git' && run.workspaceRoot && !run.supervisor.awaitingConfirmation){
+        const affected=[stale,...downstreamIds(run,stale)];
+        const reason='上游版本已变更，重新验证依赖分支 '+stale+'@'+run.nodes[stale]!.publishedCommit;
+        const blocked=()=>affected.some(id=>{
+          const n=run.nodes[id]!;
+          return resetHasWorker(run,id)||archivedSupervisorNode(run,id)||isHeld(run,id)||n.controlHold||
+            n.interruptedAt||n.escalated||n.mergeReceipt||n.recovery|| (id!==failed.id && n.failureReason) ||
+            (n.type!=='implement' && (n.startedAt||n.finishedAt||n.verdict)) ||
+            (id!==failed.id && n.finishedAt && (!n.publishedCommit || n.handoff?.observed.publishedCommit!==n.publishedCommit));
+        }) || store.snapshot.approvals.some(a=>a.runId===runId && !a.supersededAt && affected.includes(a.nodeId));
+        const workspace=workspaceFor(run);
+        if(!blocked() && workspace instanceof GitWorktreeWorkspace &&
+           !store.eventsForRun(runId).some(e=>e.type==='node.reset' && e.reason===reason) &&
+           await workspace.cleanPublishedBranch(runId,affected.map(id=>({id,commit:run.nodes[id]!.publishedCommit}))) &&
+           store.snapshot.runs[runId]===run && !blocked() && !controller.signal.aborted && !supervisorClosing && !supervisorPausing.has(runId)){
+          await store.emit({type:'node.reset',runId,nodeId:stale,at:now(),reason});
+          await replyToConversation(runId,'已定位旧版输入 · '+run.nodes[stale]!.title+'。原提交与证据保留，按最新上游重新验证该节点及其下游，再进行集成与审查。');
+          const wave=advancing.get(runId);
+          if(wave)void wave.done.then(()=>{if(!wave.controller.signal.aborted)void advance(runId);});
+          else void advance(runId);
+          return;
+        }
+      }
+      // A confirmed, frozen browser requirement cannot be fulfilled by retrying
+      // the same environment. Report immediately without spending a PM/worker turn.
+      const browserBlock=failed && workspaceMode==='git' && await localCaptureBlock(failed);
+      if(browserBlock){
+        if(!controller.signal.aborted && store.snapshot.runs[runId]?.nodes[failed!.id]?.failureReason===failed!.failureReason)
+          await replyToConversation(runId,'需要处理 · '+failed!.title+'：'+browserBlock);
+        return;
+      }
+      const account=supervisorAccountBlock(failed?.failureReason);
+      if(failed && account){
+        // Retrying credentials/quota is not a recovery strategy and may spend another model's quota.
+        await replyToConversation(runId,'需要处理 · '+failed.title+'：'+
+          (account==='quota'?'当前模型额度已用尽，请恢复额度后续跑。':'当前客户端未通过账号或模型权限校验，请修复登录和授权后续跑。')+
+          '原会话、已完成任务和失败证据已保留；未另开对话或改派模型。');return;
+      }
+      const scopeRepair=failed && scopeRepairAllowed(run,failed.id);
       if (failed?.failureReason && !run.supervisor.rescueUsed[failed.id] &&
-          /ECONNRESET|ETIMEDOUT|EAI_AGAIN|UND_ERR_(SOCKET|CONNECT_TIMEOUT)|socket hang up|HTTP (408|502|503|504)\b|连接被重置|连接超时/i.test(failed.failureReason)) {
+          (scopeRepair || rateLimitedFailure(failed.failureReason) || transientProviderFailure(failed.failureReason))) {
+        const limited=rateLimitedFailure(failed.failureReason);
+        if(limited){
+          await replyToConversation(runId,'服务限流 · '+failed.title+'。等待 60 秒后核验工作区，最多自动续跑一次。');
+          await waitForCooldown(60_000,undefined,{signal:controller.signal}).catch(()=>{});
+          const current=store.snapshot.runs[runId];
+          if(controller.signal.aborted || supervisorClosing || !current || current.pausedAt || current.completedAt ||
+             current.nodes[failed.id]?.finishedAt!==failed.finishedAt || !current.nodes[failed.id]?.failureReason)return;
+        }
         try {
           const receipt = await submitSupervisor(runId, 'pm', {
             requestId:'pm:'+createHash('sha256').update(trigger.key).digest('hex'), expectedGraphVersion,
-            command:{kind:'rescue',nodeId:failed.id,reason:'连接暂时中断，按原分工重新调度一次'},
+            command:{kind:'rescue',nodeId:failed.id,
+              ...(scopeRepair && {instructions:'仅修正本次产物越界。'+failed.failureReason.slice(0,480)+
+                ' 对照 Git 差异，将本轮自己新增的越界报告和原始数据迁入已授权的目录，更新脚本和所有引用，保留实测证据。禁止删除用户文件、扩大授权或重新采集耗时样本。完成必要校验后立即交付。'}),
+              reason:scopeRepair?'产物超出文件范围，保留证据并按原分工修正一次':limited?'服务限流，冷却后按原分工续跑一次':'连接暂时中断，按原分工重新调度一次'},
           }, run);
-          await replyToConversation(runId,'网络中断 · '+failed.title+'\n已通过工作区检查并重新调度一次 · 图 v'+receipt.graphVersion+'。');
+          await replyToConversation(runId,(scopeRepair?'产物范围修正 · ':limited?'服务限流 · ':'网络中断 · ')+failed.title+'\n已通过工作区检查并重新调度一次 · 图 v'+receipt.graphVersion+'。');
           return;
         } catch (error) {
-          if (!(error instanceof SupervisorConflict) || controller.signal.aborted) return;
-          // Conflict details are handled through the normal PM analysis below.
+          if (controller.signal.aborted) return;
+          if (!(error instanceof SupervisorConflict)) throw error;
+          // A concrete host receipt matters even if the PM itself is unavailable.
+          await replyToConversation(runId,'自动补救未执行 · '+failed.title+'：'+error.message+' 原失败证据已保留。');
+          // The normal PM analysis may still propose a bounded correction.
         }
       }
       const model = supervisorProfile(run);
@@ -4663,6 +5366,11 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       const toolRequestId = 'pm:' + createHash('sha256').update(trigger.key).digest('hex');
       const hostTools = new SupervisorToolHostBroker({runId,turnId:toolTurnId,requestId:toolRequestId,
         workspaceRoot:controlRoot,maxOutputChars:8_000,
+        appendCorrection:(targetId,note)=>appendReceiptAnnotation({runId,requestId:toolRequestId,targetId,note,
+          events:store.eventsForRun(runId),now,emit:e=>store.emit(e),active:()=>{
+            const active=store.snapshot.runs[runId];return !!active && projectTurnWritable(active) && !controller.signal.aborted &&
+              store.projectWorkspace(runId)===controlRoot && active.supervisor?.graphVersion===expectedGraphVersion;
+          }}),
         canWrite:path=>{
           const active=store.snapshot.runs[runId];
           if(!active?.supervisor || !projectTurnWritable(active) ||
@@ -4704,7 +5412,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         },
       }).finally(() => trace?.flush());
       if(edited.size && !deletingRuns.has(runId))await replyToConversation(runId,
-        '项目修复 · 已写入 '+[...edited].join('、')+'。文件已落盘，验收以重跑结果为准。');
+        '项目修复 · 已变更 '+[...edited].join('、')+'。文件已落盘，验收以重跑结果为准。');
       const current=store.snapshot.runs[runId];
       if(controller.signal.aborted||supervisorClosing||!current||current.pausedAt||current.completedAt||supervisorPausing.has(runId)||store.recoveryIssue(runId))return;
       const title=trigger.kind==='user_message'?explicitAddTitle(trigger.text):undefined;
@@ -4864,62 +5572,35 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       }
     }finally{if(supervisorTurns.get(runId)===controller)supervisorTurns.delete(runId);}
   }
-  const reports = new Map<string,{timer:ReturnType<typeof setTimeout>; lines:Map<string,string>}>();
-  function reportProgress(run:RunFacts,event:OrchestratorEvent) {
-    const id=run.id;
-    const nodeId=event.type==='approval.requested'?event.record.nodeId:'nodeId' in event?event.nodeId:undefined;
-    const node=nodeId?run.nodes[nodeId]:undefined;
-    const status=event.type==='plan.started'?'正在拆解任务':
-      event.type==='plan.checking'?'正在交叉核对方案':
-      event.type==='plan.drafted'?'草案已生成，等待确认':
-      event.type==='run.paused'?'运行已暂停':
-      event.type==='run.resumed'?'运行已恢复':
-      event.type==='plan.failed'?'规划失败，等待调整':
-      event.type==='run.frozen'?'任务图已确认':
-      event.type==='node.started'?'开始执行':
-      event.type==='node.published'?'已发布 '+event.commit.slice(0,8):
-      event.type==='node.merged'?'已集成 '+event.merged.length+' 个节点'+(event.commit?' · '+event.commit.slice(0,8):''):
-      event.type==='node.merge_conflict'?'集成冲突，未合并':
-      event.type==='node.completed'?(node?.action==='merge' && event.delivery ?
-        (event.delivery.archive ? '已保存成品和归档' : '已保存成品，未记录归档') : '已完成'):
-      event.type==='node.failed'?'失败，已转入诊断':
-      event.type==='node.interrupted'?'执行中断':
-      event.type==='node.reset'?'已重置':
-      event.type==='approval.requested'?'等待人工审批':
-      event.type==='approval.decided'?(event.decision==='approve'?'审批通过':event.decision==='reject'?'审批驳回':'审批已转交'):
-      event.type==='supervisor.command' && event.receipt.kind==='confirm' && run.completedAt?'已签收交付，本轮完成':
-      event.type==='review.verdict'?(event.verdict==='approved'?'审查通过':'审查要求修改'):
-      event.type==='review.escalated'?'审查升级，等待裁决':
-      event.type==='supervisor.delivery.ready'?'交付就绪，等待确认':
-      event.type==='run.completed'?'本轮已完成':undefined;
-    if(!status)return;
-    let batch=reports.get(id);
-    if(!batch){
-      const timer=setTimeout(()=>{
-        const pending=reports.get(id);
-        reports.delete(id);
-        if(!pending || supervisorClosing || deletingRuns.has(id) || !store.snapshot.runs[id])return;
-        const rows=[...pending.lines.values()];
-        const summary=rows.slice(-8).join('\n')+(rows.length>8?'\n共 '+rows.length+' 项变动，完整记录见事件流。':'');
-        void replyToConversation(id,'流程监控 · '+summary).catch(error=>log.warn('监控回执写入失败',{error}));
-      },400);
-      timer.unref();
-      batch={timer,lines:new Map()};
-      reports.set(id,batch);
-    }
-    const label=node ? node.title.slice(0,72)+(node.agentId?' · '+node.agentId:'')+' · ' : '';
-    batch.lines.set((nodeId??'run')+':'+event.type,label+status);
-  }
   const unsubscribeSupervisor=store.bus.subscribe(event=>{
-    if(event.type==='run.deleted'){
-      clearTimeout(reports.get(event.runId)?.timer);
-      reports.delete(event.runId);
-      return;
-    }
+    // Progress is a read projection of committed events, not a turn by PM.
+    if(event.type==='run.deleted')return;
     const run=store.snapshot.runs[event.runId];
-    if(!run?.supervisor||supervisorClosing)return;
-    reportProgress(run,event);
+    if(!run?.supervisor||supervisorClosing||hasOwnerReview(run))return;
     if(run.pausedAt||!run.frozenAt||run.completedAt)return;
+    // This review already went to the selected PM in the execution path. Do not start a
+    // second generic "blocked" conversation for its verdict AND again for its escalation.
+    if(event.type==='review.verdict'&&event.decisionReceipt)return;
+    if(event.type==='node.failed'&&event.reason.startsWith('审查意见尚未获编排器采纳：'))return;
+    if(event.type==='review.escalated'&&event.record){
+      const n=run.nodes[event.nodeId],dec=n&&latestReviewRequest(runEvents(run.id),run.id,n)?.verdict.decisionReceipt;
+      if(dec){
+        if(dec.phase==='decided'&&dec.action==='recheck'&&!dec.hostReason&&runnerMode==='real'){
+          const wave=advancing.get(run.id),approval=event.record;
+          // Keep the just-finishing review's dispatch lease until publication completes.
+          const later=async()=>{if(wave?.controller.signal.aborted||supervisorClosing)return;
+            const release=await acquireAmendSlot(run.id);try{
+              const r=store.snapshot.runs[run.id],review=r?.nodes[event.nodeId];
+              if(!r||!review||r.pausedAt||r.completedAt||!store.snapshot.approvals.some(x=>x.id===approval.id&&x.status==='pending'))return;
+              const result=await settlePmReview(r,review,approval,'model');
+              if(!('applied'in result.body)||!result.body.applied)await replyToConversation(r.id,'复验未启动：'+('message'in result.body?result.body.message:'状态已变化。'));
+            }finally{release();}};
+          // Manual single-node execution may still hold the lease for the current turn.
+          void (wave?.done??new Promise<void>(done=>setTimeout(done,0))).then(later).catch(err=>log.warn('定点复验未能启动',{err}));
+        }
+        return;
+      }
+    }
     const trigger=supervisorTrigger(event);
     if(trigger?.kind==='user_message') pendingAmendments.clear(event.runId);
     if (trigger?.kind === 'blocked' && advancing.has(event.runId)) {
@@ -4937,22 +5618,20 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     } else if(trigger) supervisorQueue.enqueue(trigger,dispatchSupervisor);
   });
   app.addHook('preClose',async()=>{
-    supervisorClosing=true;unsubscribeSupervisor();
-    for(const batch of reports.values())clearTimeout(batch.timer);
-    reports.clear();
+    supervisorClosing=true;reviewPm.cancel();unsubscribeSupervisor();
     for(const [id,c] of supervisorTurns){supervisorQueue.cancel(id);c.abort();}
   });
 
   // A coordinator stop must not stop implementation, review or a separate role chat.
   app.get<{ Params: { id: string } }>('/api/runs/:id/messages/status', async ({ params }, reply) => {
     if (!store.snapshot.runs[params.id]) return reply.code(404).send({ error: 'run_not_found' });
-    return { pending: planning.has(params.id) || coordinatorTurns.has(params.id) || supervisorTurns.has(params.id) };
+    return { pending: planning.has(params.id) || coordinatorTurns.has(params.id) || supervisorTurns.has(params.id) || reviewPm.has(params.id) };
   });
   app.post<{ Params: { id: string } }>('/api/runs/:id/messages/stop', async ({ params }, reply) => {
     const runId = params.id;
     if (!store.snapshot.runs[runId]) return reply.code(404).send({ error: 'run_not_found' });
     const pm=supervisorTurns.get(runId);
-    supervisorQueue.cancel(runId);pm?.abort();
+    supervisorQueue.cancel(runId);pm?.abort();const decisions=reviewPm.cancel(runId);
     const plan = planning.get(runId);
     const turns = coordinatorTurns.get(runId);
     for (const turn of turns ?? []) turn.controller.abort();
@@ -4960,7 +5639,7 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
       plan.controller.abort();
       await store.emit({ type: 'plan.failed', at: now(), runId, message: '用户停止了本次任务拆解。' });
     }
-    return { ok: true, requested: Boolean(plan || turns?.size || pm) };
+    return { ok: true, requested: Boolean(plan || turns?.size || pm || decisions) };
   });
   /**
    * 与编排器对话。
@@ -5193,8 +5872,12 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
 
         let amended: AmendedPlan;
         const amendAgent = pickPlannerAgent(catalog, current.plannerAgentId || process.env.PLANNER_AGENT_ID || undefined);
+        const amendId=amendAgent?.id??'orchestrator';
+        const amendModel=current.roleModels?.plan??amendAgent?.defaultModel;
+        const nativeAmend=runnerMode==='real' && amendAgent?.transport!=='http-model';
+        const amendSession=nativeAmend ? nativePlannerLane(store.eventsForRun(runId),runId,'amend',amendId,amendModel) : undefined;
         const amendRelay = createAgentEventRelay({ emit: (event) => store.emit(event), now },
-          { runId, agentId: amendAgent?.id ?? 'orchestrator' });
+          { runId, agentId:amendId,...(nativeAmend && {plannerLane:'amend',sessionModel:amendModel}) });
         try {
           amended = await amendDag(
             current.goal || current.title,
@@ -5221,7 +5904,8 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
           },
           {
             agentId: current.plannerAgentId || process.env.PLANNER_AGENT_ID || undefined,
-            model: current.roleModels?.plan ?? amendAgent?.defaultModel,
+            model: amendModel,
+            continuation: amendSession,
             modelGrants: current.modelGrants,
             meetingTeam: current.meetingTeam,
             runId,
@@ -5364,6 +6048,318 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     }));
   });
 
+  // Immutable external review ≠ provider retry. It neither starts a CLI nor signs an approval.
+  const externalWorkers=new Set<string>();
+  app.post<{Params:ExternalParams}>('/api/runs/:id/nodes/:nodeId/external-review/rework', {bodyLimit:2300000}, async(request,reply)=>{
+    if(!localWorkbench(request))return reply.code(403).send({error:'local_workbench_required'});
+    const parsed=implementationBundle.safeParse(request.body);if(!parsed.success)return reply.code(422).send({error:'invalid_rework_bundle'});
+    const b=parsed.data,{id,nodeId}=request.params;if(b.runId!==id||b.reviewId!==nodeId)return reply.code(409).send({error:'foreign_bundle'});
+    const r=getHandoffRun(id);if(!r||!Object.hasOwn(r.nodes,nodeId))return reply.code(404).send({error:'node_not_found'});
+    if(externalWorkers.has(id))return reply.code(409).send({error:'run_busy'});
+    const release=await acquireAmendSlot(id);let released=false,owned=false;
+    const again=()=>store.snapshot.runs[id]!, requireQuiescent=()=>{
+      if(handoffBusy(again())||(mutationCounts.get(id)??0)>1 || again().pausedAt || again().completedAt)throw new HandoffError('原运行并非空闲可用状态');
+    };
+    try{
+      requireQuiescent();if(externalWorkers.has(id))throw new HandoffError('外部返工执行中');
+      const plan=bundlePlan(again(),b,now()),ws=workspaceFor(r);
+      if(!(ws instanceof GitWorktreeWorkspace)||!store.projectWorkspace(id))throw new HandoffError('需要本机版本工作区');
+      if(!again().externalRework){
+        const original=store.eventsForRun(id).find((e):e is Extract<OrchestratorEvent,{type:'review.external'}>=>
+          e.type==='review.external'&&e.nodeId===nodeId&&e.summary.receiptId===b.priorReceipt&&e.summary.verdict==='changes_requested');
+        if(!original||!original.body||original.body.decision!=='changes_requested'||JSON.stringify(nodePublishedInputs(r,r.nodes[nodeId]!))!==JSON.stringify(original.verifiedInputs)||
+          !planMinimalRework(r,nodeId,b.targets.map(t=>t.id),'self'))throw new HandoffError('原复验的输入、当前发布和返工范围不一致');
+        if(await ws.externalReviewHead(id,nodeId,original.verifiedInputs)!==b.previousHead)throw new HandoffError('复验基线已变化');
+        for(const t of b.targets){const dir=await ws.externalRepairCheckout(id,t.id,t.priorCommit);await preflightRepairFiles(dir,r.nodes[t.id]!,t.files);}
+        requireQuiescent();if(again()!==r)throw new HandoffError('运行已变化，仅核对未写入');
+        await store.emit({type:'external.rework_opened',runId:id,at:plan.at,plan});
+      }
+      if(again().externalRework?.bundleId!==plan.bundleId)throw new HandoffError('返工未获受理');
+      externalWorkers.add(id);owned=true;release();released=true;
+      const acknowledged:Record<string,string>={};
+      for(const targetId of r.nodeOrder.filter(i=>b.targets.some(t=>t.id===i))){
+        const current=again(),n=current.nodes[targetId]!,t=b.targets.find(x=>x.id===targetId)!;
+        if(current.externalRework?.bundleId!==plan.bundleId||current.pausedAt||current.completedAt)throw new HandoffError('返工已暂停或被替代');
+        if(n.externalImplementation?.bundleId===plan.bundleId && n.publishedCommit && !n.failureReason){acknowledged[targetId]=n.publishedCommit;continue;}
+        if(n.startedAt||n.dependsOn.some(dep=>!current.nodes[dep]?.finishedAt||current.nodes[dep]?.failureReason))throw new HandoffError('节点有未结算尝试或依赖，已保留现场；不会覆盖');
+        const external={nodeId:targetId,prepare:(inputs:{nodeId:string;commit:string}[])=>ws.prepareExternalImplementation(id,targetId,t.priorCommit,inputs),summary:{executor:b.executor,bundleId:plan.bundleId,priorCommit:t.priorCommit,
+          assignedModel:grantedModel(current.modelGrants,n)?.model,evidenceSha256:b.evidence.sha256,paths:t.files.map(f=>f.path),at:now()},
+          apply:async(cwd:string,active:()=>boolean)=>applyRepairFiles(cwd,n,t.files,()=>active()&&!again().pausedAt&&again().externalRework?.bundleId===plan.bundleId)};
+        const result=await runNode(id,targetId,{...buildAdvanceDeps(),externalWork:external});
+        const done=again().nodes[targetId]!;
+        if(!result.ok||done.failureReason||done.externalImplementation?.bundleId!==plan.bundleId||!done.publishedCommit||!done.finishedAt)
+          throw new HandoffError(done.failureReason||'原交付流程尚未确认修订；不会继续其余节点');
+        acknowledged[targetId]=done.publishedCommit;
+      }
+      const current=again(),review=current.nodes[nodeId]!;
+      if(current.externalRework?.bundleId!==plan.bundleId||current.pausedAt||current.completedAt)throw new HandoffError('运行变化');
+      const inputs=nodePublishedInputs(current,review);
+      const prior=store.eventsForRun(id).find((e):e is Extract<OrchestratorEvent,{type:'review.external'}>=>e.type==='review.external'&&e.nodeId===nodeId&&e.summary.receiptId===plan.priorReceipt);
+      if(!prior||prior.summary.verdict!=='changes_requested')throw new HandoffError('原独立复验回执缺失');
+      await ws.assembleExternalReview(id,nodeId,plan.previousHead,prior.verifiedInputs,inputs,b.targets);
+      const freshHead=await ws.externalReviewHead(id,nodeId,inputs);
+      if(again()!==current)throw new HandoffError('复验汇集期间运行已变化');
+      return {ok:true,bundleId:plan.bundleId,acknowledged,reviewHead:freshHead,verifiedInputs:inputs,awaiting:'independent_review',modelCallsStarted:0};
+    }catch(e){return reply.code(e instanceof HandoffError?e.status:409).send({error:'rework_stopped',message:e instanceof HandoffError?e.message:'Git 工作区、范围或证据无法核实；现有版本保留'});}
+    finally{if(!released)release();if(owned)externalWorkers.delete(id);}
+  });
+  const handoffBusy=(r:RunFacts)=>deletingRuns.has(r.id)||retiringRuns.has(r.id)||resetting.has(r.id)||retrying.has(r.id)||
+    advancing.has(r.id)||planning.has(r.id)||supervisorPausing.has(r.id)||coordinatorTurns.has(r.id)||supervisorTurns.has(r.id)||
+    nodeDialogues.pendingForRun(r.id)||baseRunner.snapshot(r.id).waiting.length>0||activity.entries.some(e=>e.runId===r.id&&e.status==='running')||
+    r.nodeOrder.some(id=>resetHasWorker(r,id))||Boolean(store.recoveryIssue(r.id));
+  const handoffHead=async(r:RunFacts,id:string,inputs:{nodeId:string;commit:string}[])=>{
+    const w=workspaceFor(r); if(!(w instanceof GitWorktreeWorkspace)||!store.projectWorkspace(r.id))throw new HandoffError('需要本机已登记的版本工作区');
+    return w.externalReviewHead(r.id,id,inputs);
+  };
+  type ExternalParams={id:string; nodeId:string};
+  const getHandoffRun=(id:string)=>Object.hasOwn(store.snapshot.runs,id)?store.snapshot.runs[id]:undefined;
+  const pausedHandoff=async(r:RunFacts,nodeId:string)=>{
+    const n=Object.hasOwn(r.nodes,nodeId)?r.nodes[nodeId]:undefined;
+    if(!r.pausedAt||!n||n.externalReview?.verdict==='approved'||externalWorkers.has(r.id)||handoffBusy(r)||
+       store.snapshot.approvals.some(a=>a.runId===r.id&&a.status==='pending'))throw new HandoffError('没有空闲、待外部终审的暂停运行');
+    if(r.externalRework?.reviewId===nodeId){
+      const plan=r.externalRework, ws=workspaceFor(r), previous=store.eventsForRun(r.id).find((e):e is Extract<OrchestratorEvent,{type:'review.external'}>=>e.type==='review.external'&&e.nodeId===nodeId&&e.summary.receiptId===plan.priorReceipt&&e.summary.verdict==='changes_requested');
+      if(!previous || !r.frozenAt || !r.supervisor || r.supervisor.awaitingConfirmation || r.completedAt || !(ws instanceof GitWorktreeWorkspace)||!store.projectWorkspace(r.id)||
+        n.startedAt || Object.values(r.supervisor.holds).some(Boolean))throw new HandoffError('外部返工暂停现场需核实');
+      await ws.assertReviewInput(r.id,nodeId);
+      const state=plan.targets.map(t=>{const v=r.nodes[t.id]!;if(!v||v.controlHold||v.failureReason||(v.startedAt&&!v.finishedAt)||
+        (v.publishedCommit && (v.externalImplementation?.bundleId!==plan.bundleId||v.externalImplementation.priorCommit!==t.priorCommit)))throw new HandoffError('有未结算或不一致的外部执行');return [t.id,v.publishedCommit??null];});
+      if(store.snapshot.runs[r.id]!==r||handoffBusy(r))throw new HandoffError('核对期间运行发生变化');
+      const details={mode:'external_review_only' as const,runId:r.id,nodeId,pausedAt:r.pausedAt,head:plan.previousHead,priorReceipt:plan.priorReceipt,graphToken:digest(JSON.stringify([plan.bundleId,state]))};
+      return {...details,token:digest(JSON.stringify(details))};
+    }
+    // This virtual shape is for read-only eligibility verification; never modify a projected node or erase a receipt.
+    const candidate={...r,pausedAt:undefined,nodes:{...r.nodes,[nodeId]:{...n,externalReview:undefined}}};
+    const p=await reviewPreview(candidate,nodeId,handoffHead);
+    if(store.snapshot.runs[r.id]!==r || handoffBusy(r))throw new HandoffError('核对期间运行发生变化');
+    const details={mode:'external_review_only' as const,runId:r.id,nodeId,pausedAt:r.pausedAt,head:p.reviewHead,priorReceipt:n.externalReview?.receiptId??null,graphToken:p.token};
+    return {...details,token:digest(JSON.stringify(details))};
+  };
+  app.get<{Params:ExternalParams}>('/api/runs/:id/nodes/:nodeId/external-review/resume-preview',async(request,reply)=>{
+    if(!localWorkbench(request))return reply.code(403).send({error:'local_workbench_required'});
+    reply.header('Cache-Control','no-store');const r=getHandoffRun(request.params.id);
+    if(!r)return reply.code(404).send({error:'run_not_found'});
+    try{return await pausedHandoff(r,request.params.nodeId);}catch(e){return reply.code(409).send({error:'resume_unavailable',message:e instanceof HandoffError?e.message:'原复验基线无法核实'});}
+  });
+  app.post<{Params:ExternalParams}>('/api/runs/:id/nodes/:nodeId/external-review/resume',async(request,reply)=>{
+    if(!localWorkbench(request))return reply.code(403).send({error:'local_workbench_required'});
+    const b=z.object({mode:z.literal('external_review_only'),expectedToken:z.string().regex(/^[a-f0-9]{64}$/)}).strict().safeParse(request.body);
+    if(!b.success)return reply.code(422).send({error:'invalid_handoff_resume'});
+    const {id,nodeId}=request.params,release=await acquireAmendSlot(id);
+    try{const r=getHandoffRun(id);if(!r)return reply.code(404).send({error:'run_not_found'});
+      const p=await pausedHandoff(r,nodeId);if(p.token!==b.data.expectedToken || (mutationCounts.get(id)??0)>1)throw new HandoffError('暂停时间或目标终审已变化');
+      // Unlike normal /resume do not enqueue a supervisor, amend, generic advance, or a model.
+      await store.emit({type:'run.resumed',at:now(),runId:id,externalOnly:{nodeId,reviewHead:p.head,pausedAt:p.pausedAt}});
+      return {ok:true,mode:'external_review_only',reviewHead:p.head,modelCallsStarted:0};
+    }catch(e){return reply.code(409).send({error:'handoff_resume_blocked',message:e instanceof HandoffError?e.message:'原复验基线无法核实'});}finally{release();}
+  });
+  app.get<{Params:ExternalParams}>('/api/runs/:id/nodes/:nodeId/external-review/preview',async(request,reply)=>{
+    if(!localWorkbench(request))return reply.code(403).send({error:'local_workbench_required'});
+    reply.header('Cache-Control','no-store');const {id,nodeId}=request.params,r=getHandoffRun(id);
+    if(!r)return reply.code(404).send({error:'run_not_found'});
+    if(externalWorkers.has(id)||handoffBusy(r))return reply.code(409).send({error:'run_busy'});
+    try{const p=await reviewPreview(r,nodeId,handoffHead);if(store.snapshot.runs[id]!==r||handoffBusy(r))throw new HandoffError('运行状态已变化');
+      return p;
+    }catch(e){return reply.code(e instanceof HandoffError?e.status:409).send({error:'unavailable',message:e instanceof HandoffError?e.message:'审查工作树或已发布版本不一致'});}
+  });
+  app.get<{Params:ExternalParams & {receiptId:string}}>('/api/runs/:id/nodes/:nodeId/external-review/receipts/:receiptId',async(request,reply)=>{
+    if(!localWorkbench(request))return reply.code(403).send({error:'local_workbench_required'});
+    const {id,nodeId,receiptId}=request.params;reply.header('Cache-Control','no-store');
+    if(!getHandoffRun(id)||!/^[a-f0-9]{64}$/.test(receiptId))return reply.code(404).send({error:'receipt_not_found'});
+    const e=store.eventsForRun(id).find((x):x is Extract<OrchestratorEvent,{type:'review.external'}>=>
+      x.type==='review.external'&&x.nodeId===nodeId&&x.summary.receiptId===receiptId);
+    return e?.body??reply.code(404).send({error:'receipt_not_found'});
+  });
+  app.post<{Params:ExternalParams}>('/api/runs/:id/nodes/:nodeId/external-review',async(request,reply)=>{
+    if(!localWorkbench(request))return reply.code(403).send({error:'local_workbench_required'});
+    const body=externalSubmit.safeParse(request.body); if(!body.success)return reply.code(422).send({error:'invalid_external_receipt'});
+    const {receipt,expectedToken}=body.data,{id,nodeId}=request.params,receiptId=publicDigest(receipt);
+    if(receipt.runId!==id||receipt.nodeId!==nodeId)return reply.code(409).send({error:'foreign_receipt'});
+    const release=await acquireAmendSlot(id);let released=false;try{
+      const r=getHandoffRun(id);if(!r||!Object.hasOwn(r.nodes,nodeId))return reply.code(404).send({error:'node_not_found'});
+      const existing=r.nodes[nodeId]?.externalReview; let gate:string;
+      if(existing?.receiptId===receiptId){
+        const found=store.eventsForRun(id).find((x):x is Extract<OrchestratorEvent,{type:'review.external'}>=>
+          x.type==='review.external'&&x.nodeId===nodeId&&x.summary.receiptId===receiptId&&x.binding===expectedToken);
+        if(!found)return reply.code(409).send({error:'stale_token'});
+        gate=found.gate;
+      }else{
+        if(externalWorkers.has(id)||handoffBusy(r)|| (mutationCounts.get(id)??0)>1)throw new HandoffError('运行正在变化');
+        const p=await reviewPreview(r,nodeId,handoffHead);
+        proveSubmission(p,expectedToken,receipt);
+        if(store.snapshot.runs[id]!==r||handoffBusy(r)||(mutationCounts.get(id)??0)>1)throw new HandoffError('核验期间运行状态已变化');
+        const at=now();gate=p.gate;
+        await store.emit({type:'review.external',runId:id,nodeId,at,controlEpoch:p.controlEpoch,failedAt:p.failedAt,binding:p.token,gate,
+          verifiedInputs:p.verifiedInputs,body:receipt,summary:{executor:receipt.executor,verdict:receipt.decision,reviewHead:p.reviewHead,
+          at,receiptId,assignedModel:p.assignedModel,reportSha256:receipt.report.sha256}});
+        if(store.snapshot.runs[id]?.nodes[nodeId]?.externalReview?.receiptId!==receiptId)throw new HandoffError('收据不再适用于当前轮次');
+      }
+      release();released=true;
+      // Only the pre-bound human gate is opened; never run the general advance loop on receipt.
+      let current=store.snapshot.runs[id]!;
+      const approval=current.nodes[gate];
+      if(receipt.decision==='approved'&&approval?.type==='approval'&&!approval.startedAt&&
+         current.nodes[nodeId]?.externalReview?.receiptId===receiptId&&!current.pausedAt&&!current.completedAt&&!handoffBusy(current)&&
+         approval.dependsOn.length===1&&approval.dependsOn[0]===nodeId&&deriveNodeStatus(current,current.nodes[nodeId]!)==='completed'&&
+         !upstreamGateBlock(current,approval)){
+        const opened=await runNode(id,gate,buildAdvanceDeps());if(!opened.ok)return reply.code(409).send({error:'gate_pending',accepted:true,receiptId,message:opened.reason});
+      }
+      current=store.snapshot.runs[id]!;
+      return {accepted:true,receiptId,verdict:receipt.decision,approval:store.snapshot.approvals.find(x=>x.runId===id&&x.nodeId===gate&&x.status==='pending')?.id,
+        nodeStatus:deriveNodeStatus(current,current.nodes[nodeId]!),modelCallsStarted:0};
+    }catch(e){return reply.code(e instanceof HandoffError?e.status:409).send({error:'external_receipt_rejected',message:e instanceof HandoffError?e.message:'版本或收据无法核实'});}
+    finally{if(!released)release();}
+  });
+  app.post<{Params:{id:string}}>('/api/runs/:id/monitor/hidden-calls',async(request,reply)=>{
+    if(!localWorkbench(request))return reply.code(403).send({error:'local_workbench_required'});
+    const q=hideCallsBody.safeParse(request.body); if(!q.success)return reply.code(422).send({error:'invalid_visibility_selection'});
+    const {id}=request.params,release=await acquireAmendSlot(id);
+    try{const r=getHandoffRun(id);if(!r)return reply.code(404).send({error:'run_not_found'});
+      const ids=selectHiddenCalls(store.eventsForRun(id),id,q.data.expectedModel,q.data.callIds).filter(x=>!r.monitorHiddenCallIds?.includes(x));
+      if(ids.length)await store.emit({type:'monitor.calls_hidden',runId:id,at:now(),callIds:ids});
+      return {hidden:store.snapshot.runs[id]!.monitorHiddenCallIds??[],audit:'retained'};
+    }catch(e){return reply.code(e instanceof HandoffError?e.status:409).send({error:'invalid_selection'});}finally{release();}
+  });
+
+
+  /** A restart may mark one fully-quiescent, bound review as paused. Only the exact operator
+   * review handoff can assess it; workers must remain stopped until an atomic valid decision. */
+  function exactColdReviewPause(run:RunFacts,node:NodeFacts|undefined,record:ApprovalRecord|undefined) {
+    const cold=run.coldReviewPause;
+    if(!cold||!node||!record||cold.reviewNodeId!==node.id||cold.approvalId!==record.id||!coldReviewPauseMatches(run,store.snapshot.approvals,cold)||
+      supervisorClosing||supervisorPausing.has(run.id)||store.recoveryIssue(run.id)||advancing.has(run.id)||retrying.has(run.id)||
+      resetting.has(run.id)||scopeResumeBusy.has(run.id)||supervisorTurns.has(run.id)||
+      Object.values(run.nodes).some(n=>resetHasWorker(run,n.id)))return;
+    const source=latestReviewRequest(runEvents(run.id),run.id,node);
+    if(!source||source.verdict.callId!==cold.reviewCallId||JSON.stringify(record.verifiedInputs)!==JSON.stringify(nodePublishedInputs(run,node)))return;
+    return cold;
+  }
+  /** The original review receipt is a reason to ask the PM, never permission from a human.
+   * Used by an explicit legacy handoff and by a live, genuine PM recheck; never on app startup. */
+  async function settlePmReview(run:RunFacts,node:NodeFacts,record:ApprovalRecord,sourceKind:'operator'|'model') {
+    const runId=run.id,nodeId=node.id,inputs=record.verifiedInputs??[],events=runEvents(runId);
+    const latest=latestReviewRequest(events,runId,node),callId=latest?.verdict.callId;
+    const blocked=(message:string)=>({status:409,body:{ok:false,disposition:'human',message}});
+    if(!run.supervisor||!record.reworkOnly||record.status!=='pending'||node.type!=='review'||!node.escalated||node.verdict!=='changes_requested'||
+       !callId||!inputs.length||JSON.stringify(inputs)!==JSON.stringify(nodePublishedInputs(run,node))||store.recoveryIssue(runId))return blocked('原审批、审查调用或冻结输入不一致，未调用编排器。');
+    const coldPause=run.pausedAt&&sourceKind==='operator'?exactColdReviewPause(run,node,record):undefined;
+    if(run.pausedAt&&!coldPause)return blocked('仅可研判服务重启暂停的原审查；其他暂停保持不变。');
+    const base={run,review:node,callId,inputs,verdict:'changes_requested' as const,cwd:store.projectWorkspace(runId)??run.workspaceRoot,...(coldPause&&{coldPause})};
+    const source=reviewArbitrationMaterial(base,events);
+    if(!source)return blocked('缺少同一审查调用的公开结算及完整原文，未安排返工。');
+    if(sourceKind==='operator'&&!events.some(e=>e.type==='orchestrator.message'&&e.reviewHandoff?.approvalId===record.id&&e.reviewHandoff.reviewCallId===callId)){
+      await store.emit({type:'orchestrator.message',runId,at:now(),role:'orchestrator',
+        reviewHandoff:{approvalId:record.id,reviewCallId:callId,reviewNodeId:nodeId,graphVersion:run.supervisor.graphVersion,kind:'request_pm_assessment',...(coldPause&&{coldPause})},
+        text:'已收到本机转交请求 · '+node.title+'。仅请求编排器独立研判，不代表人工批准返工或签收。'});
+    }
+    const decision=await reviewPm.assess(base);
+    const pending=store.snapshot.approvals.find(a=>a.runId===runId&&a.nodeId===nodeId&&a.id===record.id&&a.status==='pending');
+    const current=store.snapshot.runs[runId];
+    if(!pending||!current?.supervisor||current.completedAt||current.supervisor.graphVersion!==run.supervisor.graphVersion||
+       current.nodes[nodeId]?.controlEpoch!==node.controlEpoch||(current.pausedAt??null)!==(run.pausedAt??null)||
+       JSON.stringify(nodePublishedInputs(current,current.nodes[nodeId]!))!==JSON.stringify(inputs))
+      return blocked('研判期间审批或冻结输入已变化，未重置。');
+    if(!pending.ownerReview)await store.emit({type:'review.escalated',at:now(),runId,nodeId,...(node.controlEpoch&&{controlEpoch:node.controlEpoch}),
+      record:{...pending,ownerReview:{graphVersion:current.supervisor.graphVersion,callId,verdict:'changes_requested',receipt:decision,issues:source.issues}}});
+    return {status:200,body:{ok:true,disposition:'human',applied:false,decisionReceipt:decision,
+      message:'编排器分析已返回，请在 PM 对话决定是否重跑。原节点和发布未更改。'}};
+  }
+
+  function ownerDecision(r:RunFacts,record:ApprovalRecord){
+    const events=runEvents(r.id);
+    return reviewChoiceView(r,record,events,affected=>
+      affected.some(id=>resetHasWorker(r,id))?'有受影响的节点正在执行。':
+      affectsConfirmedApproval(r,record.nodeId,affected)?'范围内已有人工审批或已签收交付，不会作废。':undefined);
+  }
+  const ownerChoiceBody=z.object({approvalId:z.string().min(1).max(180),token:z.string().regex(/^[0-9a-f]{64}$/),
+    kind:z.enum(['rerun','waive']),scope:z.enum(['formal-rerun','conditional-only'])}).strict();
+  app.post<{Params:{id:string;nodeId:string}}>('/api/runs/:id/nodes/:nodeId/review-choice',async(request,reply)=>{
+    if(!localWorkbench(request))return reply.code(403).send({message:'仅本机工作台可决定本轮审查。'});
+    const parsed=ownerChoiceBody.safeParse(request.body);
+    if(!parsed.success)return reply.code(422).send({message:'审查决定或范围无效。'});
+    const {id,nodeId}=request.params,{kind,scope,token,approvalId}=parsed.data;
+    if((kind==='waive')!==(scope==='conditional-only'))return reply.code(422).send({message:'范围与决定不符。'});
+    const release=await acquireAmendSlot(id);
+    let kick=false;
+    try{
+      const r=store.snapshot.runs[id],record=store.snapshot.approvals.find(a=>a.id===approvalId&&a.runId===id&&a.nodeId===nodeId);
+      if(!r||!record?.ownerReview)return reply.code(404).send({message:'没有对应的审查决策单。'});
+      const old=record.ownerChoice;
+      if(old)return old.token===token&&old.kind===kind&&old.scope===scope?{ok:true,replayed:true,choice:kind,scope}:
+        reply.code(409).send({message:'此审查已按另一份决定处理，不会重复派工。'});
+      const read=()=>{const current=store.snapshot.runs[id],record=store.snapshot.approvals.find(a=>a.id===approvalId&&a.runId===id&&a.status==='pending');
+        return current&&record&&ownerDecision(current,record);};
+      const grant=read();
+      if(!grant||grant.view.token!==token)return reply.code(409).send({message:'审查回执、范围或运行状态已变化，请查看当前决策卡。'});
+      if(!(kind==='waive'?grant.view.canWaive:grant.view.canRerun))return reply.code(409).send({message:kind==='waive'?grant.view.hardBlock:grant.view.rerunBlock});
+      if(supervisorClosing||supervisorPausing.has(id)||resetting.has(id)||retrying.has(id)||store.recoveryIssue(id))return reply.code(409).send({message:'工作台正在切换状态，未提交。'});
+      if(kind==='rerun'){
+        const problem=await checkControlWorkspace(r,[...grant.view.reset,...grant.view.revalidate]);
+        if(problem||read()?.view.token!==token)return reply.code(409).send({message:problem??'核对期间版本变化，未重跑。'});
+      }
+      const choice=grant.choice(kind);
+      await store.emit({type:'approval.decided',runId:id,nodeId,at:now(),expectedGraphVersion:choice.graphVersion,approvalId,
+        ownerChoice:choice,decision:'reject',actor:'local-workbench-owner',
+        reason:kind==='waive'?'拒绝重跑，仅转入有条件验收；原审查结论和正式门槛不变。':'同意编排器推荐的定点范围：'+choice.roots.join('、')+'。'+grant.view.reason});
+      if(!store.snapshot.approvals.some(a=>a.id===approvalId&&a.runId===id&&a.ownerChoice?.token===token))
+        return reply.code(409).send({message:'版本已变化，主机未执行该决定。'});
+      kick=kind==='rerun';return {ok:true,choice:kind,scope,formalStatus:'not-accepted',next:kind==='waive'?'conditional-acceptance':'approved-rerun'};
+    }finally{release();if(kick)void advance(id);}
+  });
+  // Export the frozen *handoff*, not a new release or an attestation that blocked artifacts passed.
+  app.get<{Params:{id:string;nodeId:string}}>('/api/runs/:id/nodes/:nodeId/conditional-review',async(request,reply)=>{
+    if(!localWorkbench(request))return reply.code(403).send({message:'仅本机工作台可读取条件交接单。'});
+    const {id,nodeId}=request.params,r=store.snapshot.runs[id],a=store.snapshot.approvals.find(a=>a.runId===id&&a.nodeId===nodeId&&a.id===r?.nodes[nodeId]?.ownerReviewGate);
+    if(!r||!a?.ownerReview||a.ownerChoice?.kind!=='waive')return reply.code(404).send({message:'没有本轮的条件验收交接单。'});
+    return reply.header('Cache-Control','no-store').header('Content-Disposition','attachment; filename="conditional-review-handoff.json"').send({
+      schema:'owner-conditional-review/v1',runId:id,nodeId,graphVersion:a.ownerReview.graphVersion,scope:'conditional-only',formalStatus:'not-accepted',
+      next:'awaiting-separate-human-acceptance',reviewCallId:a.ownerReview.callId,originalVerdict:a.ownerReview.verdict??'changes_requested',
+      verifiedInputs:a.verifiedInputs,findings:a.ownerReview.issues,pmReceipt:a.ownerReview.receipt,ownerDecision:a.ownerChoice,decidedAt:a.decidedAt});
+  });
+  // A separate, genuine local-owner acceptance advances only the already approved scoped branch.
+  // Formal graph events, protected review, worker assignments and original publications are unchanged.
+  app.post<{Params:{id:string;nodeId:string}}>('/api/runs/:id/nodes/:nodeId/approve-conditional',async(request,reply)=>{
+    if(!localWorkbench(request))return reply.code(403).send({message:'仅本机工作台可核准条件合并。'});
+    const parsed=z.object({approvalId:z.string().min(1).max(180),token:z.string().regex(/^[a-f0-9]{64}$/),
+      projection:z.string().regex(/^[a-f0-9]{64}$/),scope:z.literal('merge-published-files-only')}).strict().safeParse(request.body);
+    if(!parsed.success)return reply.code(422).send({message:'请明确核准仅打包已发布文件，不作正式验收。'});
+    const {id,nodeId}=request.params,{approvalId,token,projection}=parsed.data,release=await acquireAmendSlot(id);
+    try{
+      const locate=()=>{const r=getHandoffRun(id),a=store.snapshot.approvals.find(a=>a.id===approvalId&&a.runId===id&&a.nodeId===nodeId);
+        const b=r&&a&&ownerTrialBasis(r,a);
+        if(!r||!a||!b||r.nodes[nodeId]?.ownerReviewGate!==approvalId||a.ownerChoice?.kind!=='waive'||a.ownerChoice.token!==token||
+           b.projection!==projection||r.completedAt||r.supervisor?.awaitingConfirmation||store.recoveryIssue(id)||supervisorClosing||supervisorPausing.has(id))return;
+        return {r,a,b};};
+      const input=locate(),root=store.projectWorkspace(id);
+      if(!input||!root)return reply.code(409).send({message:'不可核实当前候选和后续审批、合并节点，不会重跑或改正式记录。'});
+      const {r,a,b}=input;
+      if(a.ownerTrial?.stage==='merged')return {ok:true,stage:'merged',package:a.ownerTrial.package,replayed:true};
+      const facts={token,approvalId,reviewId:nodeId,gateId:b.gateId,mergeId:b.mergeId,graphVersion:r.supervisor!.graphVersion,projection};
+      if(!a.ownerTrial)await store.emit({type:'orchestrator.message',runId:id,at:now(),role:'user',
+        text:'同意仅合并当前已发布文件作为有条件交付；保留原审查和未达标项，不作正式验收。',ownerTrial:{...facts,stage:'accepted'}});
+      const current=locate();
+      if(current?.a.ownerTrial?.stage!=='accepted')return reply.code(409).send({message:'审批状态已变化。'});
+      const pack=await mergeConditionalSnapshot(root,current.r,current.a,current.b,()=>locate()?.a.ownerTrial?.stage==='accepted');
+      await store.emit({type:'orchestrator.message',runId:id,at:now(),role:'orchestrator',
+        text:'条件文件包已合并：'+pack.fileCount+' 个已发布文件。正式验收未签收。',
+        ownerTrial:{...facts,stage:'merged',package:pack}});
+      if(locate()?.a.ownerTrial?.stage!=='merged')return reply.code(409).send({message:'条件交付回执未确认，正式运行未改变。'});
+      return {ok:true,stage:'merged',package:pack};
+    }catch{return reply.code(409).send({message:'条件合并未完成，请核对冻结文件与交付清单；不会自动重跑。'});}
+    finally{release();}
+  });
+  app.get<{Params:{id:string;nodeId:string}}>('/api/runs/:id/nodes/:nodeId/conditional-archive',async(request,reply)=>{
+    if(!localWorkbench(request))return reply.code(403).send({message:'仅本机工作台可读取条件交付。'});
+    const {id,nodeId}=request.params,r=getHandoffRun(id),root=store.projectWorkspace(id),
+      a=store.snapshot.approvals.find(x=>x.runId===id&&x.nodeId===nodeId&&r?.nodes[nodeId]?.ownerReviewGate===x.id),t=a?.ownerTrial;
+    if(!r||!root||t?.stage!=='merged'||!t.package||!a?.ownerChoice)return reply.code(404).send({message:'尚未形成可核验的条件文件包。'});
+    try{const p=await conditionalArchivePath(root,r,t.token),m=await lstat(p);
+      if(!m.isFile()||m.isSymbolicLink()||m.nlink!==1||m.size!==t.package.bytes||m.size>272*1024*1024)throw Error();
+      const bytes=await readFile(p);
+      if(bytes.length!==t.package.bytes||createHash('sha256').update(bytes).digest('hex')!==t.package.digest)throw Error();
+      return reply.header('Content-Disposition','attachment; filename="conditional-delivery.zip"').header('Cache-Control','no-store').type('application/zip').send(bytes);
+    }catch{return reply.code(409).send({message:'交付包变化或不可读，未提供。'});}
+  });
   const deciding = new Set<string>();
 
   app.post<{ Params: { id: string; nodeId: string } }>(
@@ -5377,7 +6373,24 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return reply.code(404).send({ error: 'run_not_found' });
       }
       const node = run.nodes[nodeId];
-      if(run.supervisor && (run.pausedAt||supervisorPausing.has(runId)||run.completedAt||run.supervisor.awaitingConfirmation||archivedSupervisorNode(run,nodeId)))
+      const replay=approvalBodySchema.safeParse(request.body);
+      if(runnerMode==='real' && run.supervisor && localWorkbench(request) && replay.success &&
+        replay.data.decision==='review_rework' && !replay.data.targetNodeIds && !replay.data.scope &&
+        replay.data.requestReReview===undefined && !replay.data.previewToken &&
+        store.snapshot.approvals.some(x=>x.id===replay.data.expectedApprovalId&&x.runId===runId&&x.nodeId===nodeId&&x.reworkOnly&&x.status==='superseded')){
+        const es=runEvents(runId),ap=replay.data.expectedApprovalId;
+        const applied=es.find(e=>e.type==='review.verdict'&&e.nodeId===nodeId&&e.recoveredApprovalId===ap&&e.decisionReceipt?.phase==='decided'&&e.minimalRework?.nodeIds.length);
+        if(applied?.type==='review.verdict')return {ok:true,applied:true,replayed:true,disposition:'rework',targets:applied.minimalRework!.nodeIds,decisionReceipt:applied.decisionReceipt};
+        const reset=es.find(e=>e.type==='node.reset'&&e.nodeId===nodeId&&e.integrationRecovery?.sourceApprovalId===ap&&e.integrationRecovery?.reviewDecisionRequestId);
+        if(reset?.type==='node.reset'){
+          const pm=es.find(e=>e.type==='orchestrator.message'&&e.decisionReceipt?.phase==='decided'&&e.decisionReceipt.action==='recheck'&&e.decisionReceipt.requestId===reset.integrationRecovery?.reviewDecisionRequestId);
+          if(pm?.type==='orchestrator.message')return {ok:true,applied:true,replayed:true,disposition:'recheck',targets:[nodeId],decisionReceipt:pm.decisionReceipt};
+        }
+      }
+      const pausedReviewGrant=runnerMode==='real'&&localWorkbench(request)&&replay.success&&replay.data.decision==='review_rework'&&
+        !replay.data.targetNodeIds&&!replay.data.scope&&replay.data.requestReReview===undefined&&!replay.data.previewToken&&
+        exactColdReviewPause(run,node,store.snapshot.approvals.find(a=>a.id===replay.data.expectedApprovalId&&a.runId===runId&&a.nodeId===nodeId));
+      if(run.supervisor && (run.pausedAt&&!pausedReviewGrant||supervisorPausing.has(runId)||run.completedAt||run.supervisor.awaitingConfirmation||archivedSupervisorNode(run,nodeId)))
         return reply.code(409).send({error:'protected_version',message:'暂停或已交付时不能更改审批。'});
       if (!node || (node.type !== 'approval' && !node.escalated)) {
         return reply.code(404).send({ error: 'approval_node_not_found' });
@@ -5397,6 +6410,59 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         return reply.code(409).send({ error: 'approval_request_changed', message: '审批轮次已变化。本次操作未提交，请核对新审批单。' });
       }
       const { decision, reason } = body.data;
+      if(decision==='review_rework'){
+        // A repair supersedes this failed review. It never signs for the assignee.
+        if(!localWorkbench(request)||!run.supervisor||!record.reworkOnly||node.type!=='review'||
+           !node.escalated||node.verdict!=='changes_requested'||store.recoveryIssue(runId))
+          return reply.code(409).send({message:'只可在本机将未通过的监督审查交给编排器。'});
+        if(runnerMode==='real'){
+          if(body.data.targetNodeIds||body.data.scope||body.data.requestReReview!==undefined||body.data.previewToken)
+            return reply.code(422).send({message:'应由编排器独立选择返工范围，不能从客户端指定节点或直接批准。'});
+          const settled=await settlePmReview(run,node,record,'operator');return reply.code(settled.status).send(settled.body);
+        }
+        const latest=latestReviewRequest(runEvents(runId),runId,node);
+        const issues=latest?.verdict.issues ?? (latest?.body
+          ? parseReviewIssues(latest.body+'\nVERDICT: CHANGES_REQUESTED') : undefined);
+        if(!issues?.length && latest?.verdict.callId && !body.data.targetNodeIds && record.verifiedInputs?.length &&
+           record.verifiedInputs.every(i=>i.commit && run.nodes[i.nodeId]?.publishedCommit===i.commit)){
+          const fingerprint=createHash('sha256').update(JSON.stringify(['review-detail',nodeId,record.verifiedInputs])).digest('hex');
+          if(run.reworkBoundaries?.some(b=>b.id===fingerprint)||advancing.has(runId)||resetHasWorker(run,nodeId))
+            return reply.code(409).send({message:'相同输入仅补审一次，请核对已有审查回执。'});
+          await store.emit({type:'node.reset',runId,nodeId,at:now(),scope:'self',integrationRecovery:{gateId:nodeId,fingerprint},
+            reason:'上次只有驳回结论，缺少具体证据。请重新读取当前 HEAD 的最新文件，核对上一轮阻断项是否仍成立。已解决的问题不能重复驳回。仅在仍有实际阻断时列出 ISSUES 及证据；区分审查环境限制与交付缺陷。独立给出本次裁决。'});
+          if(!store.snapshot.approvals.some(a=>a.id===record.id&&a.status==='superseded'))
+            return reply.code(409).send({message:'未能安全安排补审。'});
+          void advance(runId);
+          return {ok:true,targets:[nodeId]};
+        }
+        const proposed=[...new Set(issues?.map(i=>i.nodeId))];
+        const targets=body.data.targetNodeIds ? [...new Set(body.data.targetNodeIds)] : proposed;
+        if(!targets.length || targets.some(id=>!proposed.includes(id)) ||
+           (targets.length!==proposed.length && !reason?.trim()))
+          return reply.code(422).send({message:'定点返工必须选择审查涉及的节点，并说明缩小范围的依据。'});
+        const plan=planMinimalRework(run,nodeId,targets,'self');
+        if(!latest?.verdict.callId||!issues?.length||!plan)
+          return reply.code(409).send({message:'未能从本轮审查中核实返工对象。请向编排器补充具体问题，不会猜测或重置节点。'});
+        const inputs=record.verifiedInputs;
+        if(!inputs?.length || inputs.some(i=>!i.commit||run.nodes[i.nodeId]?.publishedCommit!==i.commit||
+          !run.nodes[i.nodeId]?.finishedAt||run.nodes[i.nodeId]?.failureReason)||
+          targets.some(id=>!inputs.some(i=>i.nodeId===id)))
+          return reply.code(409).send({message:'上游版本与审查输入不一致，已停止返工。'});
+        const affected=[...plan.reset,...plan.revalidate];
+        const conflict=await checkControlWorkspace(run,affected);
+        if(conflict||plan.active.length||affected.some(id=>resetHasWorker(run,id))||
+           advancing.has(runId)||retrying.has(runId)||supervisorPausing.has(runId)||
+           store.snapshot.runs[runId]!==run||!store.snapshot.approvals.some(a=>a.id===record.id&&a.status==='pending'))
+          return reply.code(409).send({message:conflict||'运行状态已变化或仍有任务在执行，请刷新后重试。'});
+        await store.emit({type:'review.verdict',runId,nodeId,at:now(),verdict:'changes_requested',
+          ...(node.controlEpoch && {controlEpoch:node.controlEpoch}),callId:latest.verdict.callId,recoveredApprovalId:record.id,issues:issues.map(issue=>reason?.trim()&&targets.includes(issue.nodeId)
+            ? {...issue,reason:issue.reason+'；本轮复核依据：'+reason.trim().slice(0,1000)} : issue),
+          minimalRework:{nodeIds:targets,scope:'self'},rework:{}});
+        if(!store.snapshot.approvals.some(a=>a.id===record.id&&a.status==='superseded'))
+          return reply.code(409).send({message:'原审批尚未失效，请刷新核对。'});
+        void advance(runId);
+        return {ok:true,targets};
+      }
       if(record.reworkOnly&&decision==='approve')return reply.code(409).send({error:'review_rework_required',message:'请指定返工任务并重新审查，不能直接批准未通过的审查。'});
       const rework=decision==='reject' && body.data.targetNodeIds
         ? {nodeIds:body.data.targetNodeIds,scope:body.data.scope??'self' as const,requestReReview:body.data.requestReReview??true}:undefined;
@@ -5635,7 +6701,9 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
     for (const [runId, run] of Object.entries(store.snapshot.runs)) {
       if (store.recoveryIssue(runId)) continue;
       if (run.pausedAt !== undefined || run.completedAt !== undefined ||
-          ((!run.supervisor || !run.frozenAt) && ['waiting_for_boss', 'failed'].includes(deriveRunStatus(run)))) {
+          ((!run.supervisor || !run.frozenAt) && ['waiting_for_boss', 'failed'].includes(deriveRunStatus(run))) ||
+          (run.supervisor?.awaitingConfirmation && deriveRunStatus(run) === 'waiting_for_boss' &&
+            Object.values(run.nodes).length > 0 && Object.values(run.nodes).every(n => n.finishedAt && !n.failureReason))) {
         continue;
       }
       if (run.frozenAt === undefined) {
@@ -5665,7 +6733,19 @@ export async function buildApp(options: AppOptions): Promise<AppContext> {
         interruptedPlans += 1;
         continue;
       }
-      await store.emit({ type: 'run.paused', at: now(), runId });
+      const at=now();
+      let coldReviewPause:ColdReviewPause|undefined;
+      const pending=store.snapshot.approvals.filter(a=>a.runId===runId&&a.status==='pending');
+      const record=pending.length===1?pending[0]:undefined,review=record&&run.nodes[record.nodeId];
+      const original=review&&latestReviewRequest(runEvents(runId),runId,review),callId=original?.verdict.callId;
+      if(record?.reworkOnly&&review&&run.supervisor&&callId&&record.verifiedInputs?.length){
+        const candidate={pausedAt:at,approvalId:record.id,reviewNodeId:review.id,reviewCallId:callId,graphVersion:run.supervisor.graphVersion};
+        if(coldReviewPauseTarget(run,store.snapshot.approvals,candidate)&&
+            JSON.stringify(record.verifiedInputs)===JSON.stringify(nodePublishedInputs(run,review))&&
+            reviewArbitrationMaterial({run,review,verdict:'changes_requested',callId,inputs:record.verifiedInputs,cwd:''},runEvents(runId)))
+          coldReviewPause=candidate;
+      }
+      await store.emit({type:'run.paused',at,runId,...(coldReviewPause&&{coldReviewPause})});
       pausedRuns += 1;
     }
     if (pausedRuns > 0) {

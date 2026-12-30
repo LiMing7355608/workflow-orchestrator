@@ -1,0 +1,302 @@
+{
+  "python": {
+    "fastapi": {
+      "version": "0.166.0",
+      "licenseExpression": "MIT",
+      "classifiers": [],
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "starlette": {
+      "version": "1.10.0",
+      "licenseExpression": "BSD-3-Clause",
+      "classifiers": [],
+      "licenseFiles": [
+        "LICENSE.md"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "uvicorn": {
+      "version": "0.56.0",
+      "licenseExpression": "BSD-3-Clause",
+      "classifiers": [],
+      "licenseFiles": [
+        "LICENSE.md"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "annotated-types": {
+      "version": "0.6.0",
+      "licenseExpression": "",
+      "classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "anyio": {
+      "version": "4.10.0",
+      "licenseExpression": "MIT",
+      "classifiers": [],
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "certifi": {
+      "version": "2025.11.12",
+      "licenseExpression": "MPL-2.0",
+      "classifiers": [
+        "License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)"
+      ],
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "click": {
+      "version": "8.2.1",
+      "licenseExpression": "BSD-3-Clause",
+      "classifiers": [],
+      "licenseFiles": [
+        "LICENSE.txt"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "h11": {
+      "version": "0.16.0",
+      "licenseExpression": "MIT",
+      "classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "licenseFiles": [
+        "LICENSE.txt"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "httpcore": {
+      "version": "1.0.9",
+      "licenseExpression": "BSD-3-Clause",
+      "classifiers": [
+        "License :: OSI Approved :: BSD License"
+      ],
+      "licenseFiles": [
+        "LICENSE.md"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "httpx": {
+      "version": "0.28.1",
+      "licenseExpression": "BSD-3-Clause",
+      "classifiers": [
+        "License :: OSI Approved :: BSD License"
+      ],
+      "licenseFiles": [
+        "LICENSE.md"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "idna": {
+      "version": "3.11",
+      "licenseExpression": "BSD-3-Clause",
+      "classifiers": [],
+      "licenseFiles": [
+        "LICENSE.md"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "iniconfig": {
+      "version": "2.1.0",
+      "licenseExpression": "MIT",
+      "classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "packaging": {
+      "version": "25.0",
+      "licenseExpression": "",
+      "classifiers": [
+        "License :: OSI Approved :: Apache Software License",
+        "License :: OSI Approved :: BSD License"
+      ],
+      "licenseFiles": [
+        "LICENSE",
+        "LICENSE.APACHE",
+        "LICENSE.BSD"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "pluggy": {
+      "version": "1.5.0",
+      "licenseExpression": "MIT",
+      "classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "pydantic": {
+      "version": "2.12.4",
+      "licenseExpression": "MIT",
+      "classifiers": [],
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "pydantic-core": {
+      "version": "2.41.5",
+      "licenseExpression": "MIT",
+      "classifiers": [],
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "pytest": {
+      "version": "8.4.2",
+      "licenseExpression": "MIT",
+      "classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "licenseFiles": [
+        "AUTHORS",
+        "LICENSE"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "pyyaml": {
+      "version": "6.0.3",
+      "licenseExpression": "MIT",
+      "classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "sniffio": {
+      "version": "1.3.0",
+      "licenseExpression": "MIT OR Apache-2.0",
+      "classifiers": [
+        "License :: OSI Approved :: MIT License",
+        "License :: OSI Approved :: Apache Software License"
+      ],
+      "licenseFiles": [
+        "LICENSE",
+        "LICENSE.APACHE2",
+        "LICENSE.MIT"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "typing-extensions": {
+      "version": "4.15.0",
+      "licenseExpression": "PSF-2.0",
+      "classifiers": [],
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    },
+    "typing-inspection": {
+      "version": "0.4.2",
+      "licenseExpression": "MIT",
+      "classifiers": [],
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "bundled": false,
+      "note": "host runtime dependency (pinned in backend/requirements.txt); not bundled, license text shipped for notice"
+    }
+  },
+  "npm": {
+    "vue": {
+      "version": "3.5.30",
+      "license": "MIT",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "bundledInDist": true
+    },
+    "element-plus": {
+      "version": "2.14.10",
+      "license": "MIT",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "bundledInDist": true
+    },
+    "echarts": {
+      "version": "5.6.0",
+      "license": "Apache-2.0",
+      "licenseFiles": [
+        "LICENSE",
+        "NOTICE"
+      ],
+      "bundledInDist": true
+    },
+    "zrender": {
+      "version": "5.6.1",
+      "license": "BSD-3-Clause",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "bundledInDist": true
+    },
+    "dayjs": {
+      "version": "1.11.23",
+      "license": "MIT",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "bundledInDist": true
+    },
+    "lodash-es": {
+      "version": "4.18.1",
+      "license": "MIT",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "bundledInDist": true
+    },
+    "@element-plus/icons-vue": {
+      "version": "2.3.2",
+      "license": "MIT",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "bundledInDist": true
+    }
+  }
+}

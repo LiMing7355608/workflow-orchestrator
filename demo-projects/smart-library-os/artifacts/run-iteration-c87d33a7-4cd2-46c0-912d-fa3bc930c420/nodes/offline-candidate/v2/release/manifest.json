@@ -1,0 +1,1761 @@
+{
+  "schema": "smart-library-os-v2/candidate-release-manifest/v1",
+  "generatedAt": "2026-12-30T14:31:45.779+00:00",
+  "generatedByNode": "offline-candidate",
+  "iterationRunId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+  "candidate": {
+    "path": "v2/release/Smart-Library-OS-V2-offline.zip",
+    "sha256": "f1fbd296054f8579d2020d5be01886e915a99427d5e923c255793a8161c7a910",
+    "bytes": 2022846,
+    "packageManifest": {
+      "path": "PACKAGE-MANIFEST.json (inside zip root)",
+      "sha256": "0f58d2aa892f6aaf8d91061c9c9849f2d81d1514f1787b3c314757b23bd16a0d",
+      "fileCount": 146,
+      "totalBytes": 6898348
+    },
+    "zipEntryCount": 147,
+    "unpackVerification": {
+      "verified": true,
+      "missing": [],
+      "extra": [],
+      "hashMismatches": [],
+      "source": "unpack-verification.json (dev run)"
+    }
+  },
+  "sourceVersion": {
+    "iterationRunId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+    "node": "offline-candidate",
+    "boundSignedRun": "run-my70krft-bf30d492",
+    "boundSignedCommit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+    "boundSignedDelivery": "d830be47-71d5-4745-a61a-5ee64ce9dab6",
+    "reviewSession": "266e5fa4-d45a-42ee-b218-94f15258c236",
+    "planSourceSha256": "650e763449c1f097181c00a84826537ea24503a6b4808a2ab316e9a1b12834ef",
+    "planRevisionSha256": "e4afdea87729f3fa0bf2c83694d25d8dce2d3f8fa3499b975c7ab898d336ff47",
+    "integratedUpstreams": {
+      "bind-baseline": "814c8e960446ee00fee4eed8ca31f4cdbc5f7590",
+      "lending-reliability": "9dfeb64b3e748f1f285b0c6e20d374a10185c9b0",
+      "data-statistics": "c25750e7d90eb23ba165e0cc6b49c55788f96ea0",
+      "ui-pilot": "2e3a10acf1414e56c0835441ce947a6667602cf2",
+      "ui-management": "c772a653654a4a3f514cf1a9e00b5e0a6a814db6",
+      "integrate-app": "9f4304583f9b5c0b57cf69133398b69e95c14ba2",
+      "integrate-app-previous": "4c5ae8ee54b81fbb7b2c302233c7ce989cfb496e"
+    },
+    "integrateAppRework": {
+      "commit": "9f4304583f9b5c0b57cf69133398b69e95c14ba2",
+      "summary": "带维度无窗聚合慢路径返工：connect() cache_size=-32000；open_loan_count INDEXED BY idx_loan_active_due；active_reader_count 带 zone/category 维度统一 INDEXED BY idx_loan_copy；heatmap 改走 daily_loan_agg 聚合（语义/口径不变）",
+      "workspaceEvidence": [
+        "v2/evidence/integration/real-mode.json",
+        "v2/evidence/integration/performance-trace.json#rerunFixupSlowAggregation",
+        "v2/runtime/verify_integration.py#comboMatrix"
+      ]
+    },
+    "releasePackageSources": {
+      "v1UpgradeTestSource": {
+        "path": "<TEMP>/opencode/trial-offline-evidence/release-v1",
+        "packageManifestSha256": "7c283cd6afbb4e9576aee08d1e31f99fa32aaff3497faf8390770fde589d5d81",
+        "note": "V1 trial-offline package copy used only for upgrade drill; manifest sha recorded in offline-rehearsal.json v1SourceManifestSha256"
+      }
+    },
+    "workspaceGitHead": "2a8c466aae9e66a32e83e76e5e88360a1a89bdcf",
+    "workspaceMatchesPackageSources": true,
+    "workspaceSourceCrossCheck": {
+      "app/main.py": {
+        "workspaceSha256": "b3d9fc229453d5f50720dd1b55cb49791114a09dcfc152d604cae3a23aea78d3",
+        "packageSha256": "b3d9fc229453d5f50720dd1b55cb49791114a09dcfc152d604cae3a23aea78d3",
+        "match": true
+      },
+      "backend/main.py": {
+        "workspaceSha256": "512c9c77805601922f99f28ac1b4290ba6c4b969b95573bff47dada06d242ecc",
+        "packageSha256": "512c9c77805601922f99f28ac1b4290ba6c4b969b95573bff47dada06d242ecc",
+        "match": true
+      },
+      "backend/library.py": {
+        "workspaceSha256": "6a779a7ceba71e213ef7e272067d920c531ab2b2dc5f5cee813bc4042561a5bc",
+        "packageSha256": "6a779a7ceba71e213ef7e272067d920c531ab2b2dc5f5cee813bc4042561a5bc",
+        "match": true
+      },
+      "backend/seed_trial.py": {
+        "workspaceSha256": "ee88ca939e5102547168d5a38587e4d58976aa94a55682e6b35d91ee62fdd683",
+        "packageSha256": "ee88ca939e5102547168d5a38587e4d58976aa94a55682e6b35d91ee62fdd683",
+        "match": true
+      },
+      "backend/trial_schema.sql": {
+        "workspaceSha256": "186ef271d8411ef0e6928c57299dfa070131b1a4b4363863c166d2283761f3d2",
+        "packageSha256": "186ef271d8411ef0e6928c57299dfa070131b1a4b4363863c166d2283761f3d2",
+        "match": true
+      },
+      "backend/requirements.txt": {
+        "workspaceSha256": "73dcc96904b10a483083e115295c096bb92d3044907565b4edf12292c2664d49",
+        "packageSha256": "73dcc96904b10a483083e115295c096bb92d3044907565b4edf12292c2664d49",
+        "match": true
+      },
+      "contracts/trial/openapi.yaml": {
+        "workspaceSha256": "d091145becdc2a774ff654dce1a7c83642eaec32c83d113663efbd4cd06d71c4",
+        "packageSha256": "d091145becdc2a774ff654dce1a7c83642eaec32c83d113663efbd4cd06d71c4",
+        "match": true
+      },
+      "contracts/trial/metrics.yaml": {
+        "workspaceSha256": "32b83e38f9bc389f8642ad2b9b366cf545dd488218a9f8bb6d2dee075b8287ca",
+        "packageSha256": "32b83e38f9bc389f8642ad2b9b366cf545dd488218a9f8bb6d2dee075b8287ca",
+        "match": true
+      },
+      "v2/ui/app.html": {
+        "workspaceSha256": "7baaca0fd34f24d1ae87902bf428e35473edca16aeb3a803b038306502304d55",
+        "packageSha256": "7baaca0fd34f24d1ae87902bf428e35473edca16aeb3a803b038306502304d55",
+        "match": true
+      },
+      "v2/ui/app.mjs": {
+        "workspaceSha256": "a9e9e463e381d0b822a25afcbe511b79de69c4264402871acdb04e89b55fdf38",
+        "packageSha256": "a9e9e463e381d0b822a25afcbe511b79de69c4264402871acdb04e89b55fdf38",
+        "match": true
+      },
+      "v2/ui/workbench.mjs": {
+        "workspaceSha256": "8b06652bf7908eb6e705a6fc1837a089b9ba8a7d1a2144a08e034a49b7db8e7c",
+        "packageSha256": "8b06652bf7908eb6e705a6fc1837a089b9ba8a7d1a2144a08e034a49b7db8e7c",
+        "match": true
+      },
+      "v2/ui/workbench.css": {
+        "workspaceSha256": "9a47a36f40a7fe326eb1eee3075001b79190fd046de4b7d1d35cc8a87d8a7932",
+        "packageSha256": "9a47a36f40a7fe326eb1eee3075001b79190fd046de4b7d1d35cc8a87d8a7932",
+        "match": true
+      },
+      "v2/ui/dashboard.mjs": {
+        "workspaceSha256": "2f8bf9719d66b1703bad6aea2e6efd845d0dc34b4e7eb2c106c34239b92d37b0",
+        "packageSha256": "2f8bf9719d66b1703bad6aea2e6efd845d0dc34b4e7eb2c106c34239b92d37b0",
+        "match": true
+      },
+      "v2/ui/circulation.mjs": {
+        "workspaceSha256": "774517bb91876c89242647916801dcf0a8b2d3c81918ad671ca0e9454d995e7a",
+        "packageSha256": "774517bb91876c89242647916801dcf0a8b2d3c81918ad671ca0e9454d995e7a",
+        "match": true
+      },
+      "v2/ui/management/catalog.mjs": {
+        "workspaceSha256": "ee243f01bdd678105a47f1623834346a6b4042f08fd65e239e3438057acb87b7",
+        "packageSha256": "ee243f01bdd678105a47f1623834346a6b4042f08fd65e239e3438057acb87b7",
+        "match": true
+      },
+      "v2/ui/management/copies.mjs": {
+        "workspaceSha256": "2da852cd264e93b9aa2876e970bc45174953e50c9d1e0a61c45ac20234b78da4",
+        "packageSha256": "2da852cd264e93b9aa2876e970bc45174953e50c9d1e0a61c45ac20234b78da4",
+        "match": true
+      },
+      "v2/ui/management/readers.mjs": {
+        "workspaceSha256": "01b57a9bddc293f2f0b8445652f06d57719bb36ac3b1353479eaefdcb0f9c842",
+        "packageSha256": "01b57a9bddc293f2f0b8445652f06d57719bb36ac3b1353479eaefdcb0f9c842",
+        "match": true
+      },
+      "v2/ui/management/inventory.mjs": {
+        "workspaceSha256": "b3125f5669bfcceff17319053e9e021f1db22b1c961b60835a22de9e17b4aaf3",
+        "packageSha256": "b3125f5669bfcceff17319053e9e021f1db22b1c961b60835a22de9e17b4aaf3",
+        "match": true
+      },
+      "v2/service/lending.sql": {
+        "workspaceSha256": "3fa43b2d418de27dc4db75de57cc28bbe90a0c39ad196690fc402641ca839e4f",
+        "packageSha256": "3fa43b2d418de27dc4db75de57cc28bbe90a0c39ad196690fc402641ca839e4f",
+        "match": true
+      },
+      "v2/stats/metrics.sql": {
+        "workspaceSha256": "6a59c866f4fa46dd484ffdccf6db7731e0e715f320626688f8c65ded3f580055",
+        "packageSha256": "6a59c866f4fa46dd484ffdccf6db7731e0e715f320626688f8c65ded3f580055",
+        "match": true
+      },
+      "v2/stats/reconcile.sql": {
+        "workspaceSha256": "7afba04ed58fb48749eb52978d3cb7a1b34e71b56f2c516b8778f68209d130c3",
+        "packageSha256": "7afba04ed58fb48749eb52978d3cb7a1b34e71b56f2c516b8778f68209d130c3",
+        "match": true
+      },
+      "v2/runtime/verify_integration.py": {
+        "workspaceSha256": "baf60c5f98bef7a054d7bf5dc06c84d39824423bc1fffab1635b1200f54dd04c",
+        "packageSha256": "baf60c5f98bef7a054d7bf5dc06c84d39824423bc1fffab1635b1200f54dd04c",
+        "match": true
+      },
+      "v2/runtime/entrypoints.json": {
+        "workspaceSha256": "088462acbf7967aef1a816bcc8982ab39974d0edc6a72652c4a8dba9abee2055",
+        "packageSha256": "088462acbf7967aef1a816bcc8982ab39974d0edc6a72652c4a8dba9abee2055",
+        "match": true
+      },
+      "experiments/data/generate_trial.py": {
+        "workspaceSha256": "ce97f664088ba43c9dc1dec5a051477725bd9d160b79d105d77e265bdaf9c275",
+        "packageSha256": "ce97f664088ba43c9dc1dec5a051477725bd9d160b79d105d77e265bdaf9c275",
+        "match": true
+      },
+      "deployment/trial/backup_restore.py": {
+        "workspaceSha256": "1a1b0aa94b15bfeae35154486a3325a924a7fda95713618aa1be7cd9d1c352b5",
+        "packageSha256": "1a1b0aa94b15bfeae35154486a3325a924a7fda95713618aa1be7cd9d1c352b5",
+        "match": true
+      }
+    }
+  },
+  "buildInputs": {
+    "app/main.py": {
+      "bytes": 5247,
+      "sha256": "b3d9fc229453d5f50720dd1b55cb49791114a09dcfc152d604cae3a23aea78d3"
+    },
+    "backend/main.py": {
+      "bytes": 27754,
+      "sha256": "512c9c77805601922f99f28ac1b4290ba6c4b969b95573bff47dada06d242ecc"
+    },
+    "backend/library.py": {
+      "bytes": 108267,
+      "sha256": "6a779a7ceba71e213ef7e272067d920c531ab2b2dc5f5cee813bc4042561a5bc"
+    },
+    "backend/seed_trial.py": {
+      "bytes": 14674,
+      "sha256": "ee88ca939e5102547168d5a38587e4d58976aa94a55682e6b35d91ee62fdd683"
+    },
+    "backend/trial_schema.sql": {
+      "bytes": 9929,
+      "sha256": "186ef271d8411ef0e6928c57299dfa070131b1a4b4363863c166d2283761f3d2"
+    },
+    "backend/requirements.txt": {
+      "bytes": 80,
+      "sha256": "73dcc96904b10a483083e115295c096bb92d3044907565b4edf12292c2664d49"
+    },
+    "contracts/trial/openapi.yaml": {
+      "bytes": 62470,
+      "sha256": "d091145becdc2a774ff654dce1a7c83642eaec32c83d113663efbd4cd06d71c4"
+    },
+    "contracts/trial/metrics.yaml": {
+      "bytes": 37878,
+      "sha256": "32b83e38f9bc389f8642ad2b9b366cf545dd488218a9f8bb6d2dee075b8287ca"
+    },
+    "contracts/trial/check_contracts.py": {
+      "bytes": 37449,
+      "sha256": "37162823162636fe3f1563a7a1cbab6a12cade57729ee4017dd22af62a7f5d53"
+    },
+    "v2/ui/app.html": {
+      "bytes": 4524,
+      "sha256": "7baaca0fd34f24d1ae87902bf428e35473edca16aeb3a803b038306502304d55"
+    },
+    "v2/ui/app.mjs": {
+      "bytes": 12568,
+      "sha256": "a9e9e463e381d0b822a25afcbe511b79de69c4264402871acdb04e89b55fdf38"
+    },
+    "v2/ui/workbench.mjs": {
+      "bytes": 95440,
+      "sha256": "8b06652bf7908eb6e705a6fc1837a089b9ba8a7d1a2144a08e034a49b7db8e7c"
+    },
+    "v2/ui/workbench.css": {
+      "bytes": 36350,
+      "sha256": "9a47a36f40a7fe326eb1eee3075001b79190fd046de4b7d1d35cc8a87d8a7932"
+    },
+    "v2/ui/dashboard.mjs": {
+      "bytes": 61749,
+      "sha256": "2f8bf9719d66b1703bad6aea2e6efd845d0dc34b4e7eb2c106c34239b92d37b0"
+    },
+    "v2/ui/circulation.mjs": {
+      "bytes": 36140,
+      "sha256": "774517bb91876c89242647916801dcf0a8b2d3c81918ad671ca0e9454d995e7a"
+    },
+    "v2/ui/management/catalog.mjs": {
+      "bytes": 58168,
+      "sha256": "ee243f01bdd678105a47f1623834346a6b4042f08fd65e239e3438057acb87b7"
+    },
+    "v2/ui/management/copies.mjs": {
+      "bytes": 32614,
+      "sha256": "2da852cd264e93b9aa2876e970bc45174953e50c9d1e0a61c45ac20234b78da4"
+    },
+    "v2/ui/management/readers.mjs": {
+      "bytes": 26276,
+      "sha256": "01b57a9bddc293f2f0b8445652f06d57719bb36ac3b1353479eaefdcb0f9c842"
+    },
+    "v2/ui/management/inventory.mjs": {
+      "bytes": 28673,
+      "sha256": "b3125f5669bfcceff17319053e9e021f1db22b1c961b60835a22de9e17b4aaf3"
+    },
+    "v2/ui/pilot.html": {
+      "bytes": 11883,
+      "sha256": "2eebf6f92d304efd73694e912ad799c317f0fdf051c10adfcc69c218f2a18c43"
+    },
+    "v2/service/lending.sql": {
+      "bytes": 17180,
+      "sha256": "3fa43b2d418de27dc4db75de57cc28bbe90a0c39ad196690fc402641ca839e4f"
+    },
+    "v2/stats/metrics.sql": {
+      "bytes": 50350,
+      "sha256": "6a59c866f4fa46dd484ffdccf6db7731e0e715f320626688f8c65ded3f580055"
+    },
+    "v2/stats/reconcile.sql": {
+      "bytes": 21454,
+      "sha256": "7afba04ed58fb48749eb52978d3cb7a1b34e71b56f2c516b8778f68209d130c3"
+    },
+    "experiments/data/generate_trial.py": {
+      "bytes": 55105,
+      "sha256": "ce97f664088ba43c9dc1dec5a051477725bd9d160b79d105d77e265bdaf9c275"
+    },
+    "experiments/data/check_invariants.py": {
+      "bytes": 76938,
+      "sha256": "4a1f8ced0f23baea508556ec963d0744ac7d3457c600fd6591d5341c11dfc724"
+    },
+    "experiments/data/compare_candidates.py": {
+      "bytes": 83917,
+      "sha256": "7a487afb5b6f172ea8940f566cee457cc6e6a2b85b03e4a5bce53fba66a80145"
+    },
+    "frontend/dist/index.html": {
+      "bytes": 981,
+      "sha256": "da1194d9f2df5366149a575ec5290c6784ace8fdef8a3ad382d89e6e6d8b34f9"
+    },
+    "frontend/dist/assets/index-Dd1Qiw6L.js": {
+      "bytes": 130032,
+      "sha256": "98b1a4033cd562c79a8c5f4c6e04d1ea1097ef3625b68b7a9e7c703508ca642b"
+    },
+    "frontend/dist/assets/index-CfBHrjm4.css": {
+      "bytes": 379189,
+      "sha256": "bc6e5463150a583a0d044fc49ff3ab62e2a460be606bb0a3300579e51a478ecb"
+    },
+    "frontend/dist/assets/echarts-BKzmD5N_.js": {
+      "bytes": 548685,
+      "sha256": "0fdf272d8d74ac4a1c9303179c2f56836d075d22a1733da80462f840302213eb"
+    },
+    "frontend/dist/assets/element-CHBToW_e.js": {
+      "bytes": 929197,
+      "sha256": "3731d974377b314fec9c44d0a1698b02a063e96b24fa5be1fb1f763ef49875be"
+    },
+    "frontend/dist/assets/vue-BRbI950F.js": {
+      "bytes": 79558,
+      "sha256": "64680ed0e5546c6fe93530dddaa3582955fdae2a5f8929f664a8d7f9718c499b"
+    },
+    "dist/index.html": {
+      "bytes": 4524,
+      "sha256": "7baaca0fd34f24d1ae87902bf428e35473edca16aeb3a803b038306502304d55"
+    },
+    "dist/v2/ui/app.mjs": {
+      "bytes": 12568,
+      "sha256": "a9e9e463e381d0b822a25afcbe511b79de69c4264402871acdb04e89b55fdf38"
+    },
+    "dist/v2/ui/dashboard.mjs": {
+      "bytes": 61749,
+      "sha256": "2f8bf9719d66b1703bad6aea2e6efd845d0dc34b4e7eb2c106c34239b92d37b0"
+    },
+    "deployment/candidate/launch.py": {
+      "bytes": 26726,
+      "sha256": "c0e2dbf0e7b6fb89862633f812754e45790219933af47d3007afd6ba922e3107"
+    },
+    "deployment/candidate/restage.py": {
+      "bytes": 2700,
+      "sha256": "f3b4c13613f46e1f17700cfa59ed733f4552c01698809092c2a46ea48f3ca692"
+    },
+    "deployment/candidate/scan_resources.py": {
+      "bytes": 9867,
+      "sha256": "4b683915cd97ab54ba29c05eb31bf07a7339030c78c6bdac505e50bffce019d8"
+    },
+    "deployment/trial/backup_restore.py": {
+      "bytes": 25957,
+      "sha256": "1a1b0aa94b15bfeae35154486a3325a924a7fda95713618aa1be7cd9d1c352b5"
+    },
+    "start.bat": {
+      "bytes": 2496,
+      "sha256": "8f28d4c6eb1c8f3a1d41d38ffe67719b7b5ba2ea09acc86665988dbfe89b04fa"
+    },
+    "stop.bat": {
+      "bytes": 1986,
+      "sha256": "e32eb50615ec6066d89c9b6651d14e0525c6856b5d491964773fe6bd877b9b9d"
+    },
+    "recover.ps1": {
+      "bytes": 10720,
+      "sha256": "64db84a0669271561bd4b0c74c2e4af45a8db89c8d8c286b1e7bfddc70c79c36"
+    },
+    "README.md": {
+      "bytes": 21965,
+      "sha256": "ef836389116c61231109386b833bf874384063fe98df456b3fab648154a3a8fb"
+    },
+    "licenses/THIRD-PARTY-NOTICES.md": {
+      "bytes": 2471,
+      "sha256": "faf7800ae215c9daa49d2ff5433560c5783067365d9db07c299d21837fa37b6c"
+    },
+    "v2/runtime/verify_integration.py": {
+      "bytes": 29850,
+      "sha256": "baf60c5f98bef7a054d7bf5dc06c84d39824423bc1fffab1635b1200f54dd04c"
+    },
+    "v2/runtime/entrypoints.json": {
+      "bytes": 15553,
+      "sha256": "088462acbf7967aef1a816bcc8982ab39974d0edc6a72652c4a8dba9abee2055"
+    },
+    "v2/runtime/start.ps1": {
+      "bytes": 6789,
+      "sha256": "6bfb68e3db1595e42921a9db2d95e2cc56e9126d752b99ca08a8c020e2d9e16c"
+    },
+    "v2/runtime/browser_check.mjs": {
+      "bytes": 7785,
+      "sha256": "b7b7f64223eec4c1b1549f5e4e0ab6ba7b591295915ede2d37878702e112283f"
+    },
+    "frontend/package.json": {
+      "bytes": 1042,
+      "sha256": "6824beb13da63cd8840a454b70affb9065d56b7d833e78e1bafdbee0af9779c8"
+    },
+    "frontend/package-lock.json": {
+      "bytes": 76301,
+      "sha256": "c6ba00c205d1a58768747a7f743f2bab27a13dddf4cf18e40cad3ff903c8bfab"
+    }
+  },
+  "dataVersion": {
+    "formal": {
+      "dataset": "trial-formal-20261228",
+      "seed": 20261228,
+      "asOf": "2026-11-30T23:59:59+08:00",
+      "snapshotDate": "2026-11-30",
+      "windowStart": "2023-12-01T00:00:00+08:00",
+      "windowEndExclusive": "2026-12-01T00:00:00+08:00",
+      "windowMonths": 36,
+      "contentHash": "125105c56d8585d16d518c5f8275e89c1eca594417082db824d7ddff4a9cb604",
+      "scale": {
+        "book": 10000,
+        "copy": 50000,
+        "reader": 20000,
+        "loan": 300000
+      },
+      "formalSeedDbSha256": "2ee14683cb99d14278bef0ff2f08196e392bba4dd80e5ff0ffcb4bd2fc3141ab",
+      "formalSeedDbBytes": 338841600
+    },
+    "generatorCommand": "python -m experiments.data.generate_trial --seed 20261228 --as-of 2026-11-30T23:59:59+08:00 --output data/formal.db --json-out data/formal-manifest.json",
+    "controlFixture": {
+      "datasetId": "trial-fixture-control-v1",
+      "counts": {
+        "book": 2,
+        "copy": 5,
+        "reader": 3,
+        "loan": 6,
+        "copy_status_history": 8
+      }
+    },
+    "formalSeedSource": "<TEMP>/opencode/v2-bind-baseline/formal-seed-20261228.db (sha256 2ee14683…, 338,841,600 bytes; not bundled in zip — regenerate with generator)",
+    "contentHashMatchesHistorical": "125105c56d8585d16d518c5f8275e89c1eca594417082db824d7ddff4a9cb604"
+  },
+  "entrypoints": {
+    "start": "start.bat -> deployment/candidate/launch.py -> python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 (in-process via launcher; sets LIBRARY_DB_PATH=<root>/data/library.db, APP_DIST_DIR=<root>/dist)",
+    "stop": "stop.bat (reads logs/app.pid, verifies candidate launch.py command line, stops only that process)",
+    "recover": "recover.ps1 (offline restore into new independent directory via deployment/trial/backup_restore.py; preserves failed library & logs; writes recovery-report.json)",
+    "app": "app/main.py (app.main:app; /api/v1 from backend.main; / -> dist/index.html; /v2/ui/** static; SPA fallback)",
+    "frontend": "dist/index.html (= v2/ui/app.html) + dist/v2/ui/app.mjs + dist/v2/ui/workbench.css; no build step required (plain ES modules)",
+    "health": "GET http://127.0.0.1:8000/api/v1/health -> 200 {status:ok,contractVersion:0.1.0-trial}",
+    "pages": [
+      "/?page=dashboard",
+      "/?page=circulation",
+      "/?page=catalog",
+      "/?page=copies",
+      "/?page=readers",
+      "/?page=inventory",
+      "legacy: /legacy-vue-index.html and ?view=books|copies|readers|inventory|dashboard|circulation"
+    ],
+    "dataPrep": [
+      "python -m backend.seed_trial --output data/fixture.db",
+      "python -m experiments.data.generate_trial --seed 20261228 --as-of 2026-11-30T23:59:59+08:00 --output data/formal.db --json-out data/formal-manifest.json"
+    ]
+  },
+  "runtime": {
+    "python": {
+      "required": ">=3.11",
+      "verified": "3.13.9",
+      "bundled": false,
+      "gap": "GAP-PY-RUNTIME (BIZ-01/OFF-01/I-R2-1 open)",
+      "executableResolved": "LIBRARY_PYTHON -> <root>/runtime/python/python.exe -> python on PATH"
+    },
+    "sqlite": "3.51.0 (CPython bundled)",
+    "requirementsFile": "backend/requirements.txt",
+    "requirementsSha256": "73dcc96904b10a483083e115295c096bb92d3044907565b4edf12292c2664d49",
+    "pinnedPython": [
+      {
+        "name": "annotated-types",
+        "version": "0.6.0",
+        "license": "MIT License"
+      },
+      {
+        "name": "anyio",
+        "version": "4.10.0",
+        "license": "MIT"
+      },
+      {
+        "name": "certifi",
+        "version": "2025.11.12",
+        "license": "MPL-2.0"
+      },
+      {
+        "name": "click",
+        "version": "8.2.1",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "fastapi",
+        "version": "0.166.0",
+        "license": "MIT"
+      },
+      {
+        "name": "h11",
+        "version": "0.16.0",
+        "license": "MIT"
+      },
+      {
+        "name": "httpcore",
+        "version": "1.0.9",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "httpx",
+        "version": "0.28.1",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "idna",
+        "version": "3.11",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "iniconfig",
+        "version": "2.1.0",
+        "license": "MIT"
+      },
+      {
+        "name": "packaging",
+        "version": "25.0",
+        "license": "Apache Software License; BSD License"
+      },
+      {
+        "name": "pluggy",
+        "version": "1.5.0",
+        "license": "MIT"
+      },
+      {
+        "name": "pydantic",
+        "version": "2.12.4",
+        "license": "MIT"
+      },
+      {
+        "name": "pydantic-core",
+        "version": "2.41.5",
+        "license": "MIT"
+      },
+      {
+        "name": "pytest",
+        "version": "8.4.2",
+        "license": "MIT"
+      },
+      {
+        "name": "pyyaml",
+        "version": "6.0.3",
+        "license": "MIT"
+      },
+      {
+        "name": "sniffio",
+        "version": "1.3.0",
+        "license": "MIT OR Apache-2.0"
+      },
+      {
+        "name": "starlette",
+        "version": "1.10.0",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "typing-extensions",
+        "version": "4.15.0",
+        "license": "PSF-2.0"
+      },
+      {
+        "name": "typing-inspection",
+        "version": "0.4.2",
+        "license": "MIT"
+      },
+      {
+        "name": "uvicorn",
+        "version": "0.56.0",
+        "license": "BSD-3-Clause"
+      }
+    ],
+    "node": {
+      "requiredForRuntime": false,
+      "usedFor": "legacy Vue rebuild (>=20.19, verified v24.18.0) + Playwright Edge checks only"
+    },
+    "browsers": {
+      "edge": "Microsoft Edge 159.0.4402.78 (C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe), headless via CDP loopback dynamic port (own temp profile) + playwright-core 1.49.1 connectOverCDP",
+      "scope": "current acceptance scope: Edge 159.0.4402.78 only at 1920x1080/1280x720/1366x768/2560x1440 x six pages = 24 delivered Edge PNGs; range change supersedes old Chrome requirement (no Chrome record/gap)",
+      "launchMethod": "own temp profile (fs.mkdtempSync) + --remote-debugging-port=0 loopback + DevToolsActivePort + playwright-core connectOverCDP; only own pid/profile cleaned; Playwright default pipe launch failed consistently in this environment (recorded in evidence session logs)"
+    },
+    "localResources": {
+      "fonts": "system font stack only; @font-face count 0; CSS url() data/local only",
+      "icons": "inline text/SVG in V2; legacy element-plus icons in dist/assets",
+      "telemetry": "none",
+      "externalRequestsInBrowser": 0
+    }
+  },
+  "licenses": {
+    "noticeFile": "licenses/THIRD-PARTY-NOTICES.md",
+    "indexFile": "licenses/licenses-index.json",
+    "licenseFileCount": 36,
+    "python": {
+      "annotated-types": {
+        "version": "0.6.0",
+        "license": "MIT License",
+        "licenseFiles": [
+          "LICENSE"
+        ]
+      },
+      "anyio": {
+        "version": "4.10.0",
+        "license": "MIT",
+        "licenseFiles": [
+          "LICENSE"
+        ]
+      },
+      "certifi": {
+        "version": "2025.11.12",
+        "license": "MPL-2.0",
+        "licenseFiles": [
+          "LICENSE"
+        ]
+      },
+      "click": {
+        "version": "8.2.1",
+        "license": "BSD-3-Clause",
+        "licenseFiles": [
+          "LICENSE.txt"
+        ]
+      },
+      "fastapi": {
+        "version": "0.166.0",
+        "license": "MIT",
+        "licenseFiles": [
+          "LICENSE"
+        ]
+      },
+      "h11": {
+        "version": "0.16.0",
+        "license": "MIT",
+        "licenseFiles": [
+          "LICENSE.txt"
+        ]
+      },
+      "httpcore": {
+        "version": "1.0.9",
+        "license": "BSD-3-Clause",
+        "licenseFiles": [
+          "LICENSE.md"
+        ]
+      },
+      "httpx": {
+        "version": "0.28.1",
+        "license": "BSD-3-Clause",
+        "licenseFiles": [
+          "LICENSE.md"
+        ]
+      },
+      "idna": {
+        "version": "3.11",
+        "license": "BSD-3-Clause",
+        "licenseFiles": [
+          "LICENSE.md"
+        ]
+      },
+      "iniconfig": {
+        "version": "2.1.0",
+        "license": "MIT",
+        "licenseFiles": [
+          "LICENSE"
+        ]
+      },
+      "packaging": {
+        "version": "25.0",
+        "license": "Apache Software License; BSD License",
+        "licenseFiles": [
+          "LICENSE",
+          "LICENSE.APACHE",
+          "LICENSE.BSD"
+        ]
+      },
+      "pluggy": {
+        "version": "1.5.0",
+        "license": "MIT",
+        "licenseFiles": [
+          "LICENSE"
+        ]
+      },
+      "pydantic": {
+        "version": "2.12.4",
+        "license": "MIT",
+        "licenseFiles": [
+          "LICENSE"
+        ]
+      },
+      "pydantic-core": {
+        "version": "2.41.5",
+        "license": "MIT",
+        "licenseFiles": [
+          "LICENSE"
+        ]
+      },
+      "pytest": {
+        "version": "8.4.2",
+        "license": "MIT",
+        "licenseFiles": [
+          "AUTHORS",
+          "LICENSE"
+        ]
+      },
+      "pyyaml": {
+        "version": "6.0.3",
+        "license": "MIT",
+        "licenseFiles": [
+          "LICENSE"
+        ]
+      },
+      "sniffio": {
+        "version": "1.3.0",
+        "license": "MIT OR Apache-2.0",
+        "licenseFiles": [
+          "LICENSE",
+          "LICENSE.APACHE2",
+          "LICENSE.MIT"
+        ]
+      },
+      "starlette": {
+        "version": "1.10.0",
+        "license": "BSD-3-Clause",
+        "licenseFiles": [
+          "LICENSE.md"
+        ]
+      },
+      "typing-extensions": {
+        "version": "4.15.0",
+        "license": "PSF-2.0",
+        "licenseFiles": [
+          "LICENSE"
+        ]
+      },
+      "typing-inspection": {
+        "version": "0.4.2",
+        "license": "MIT",
+        "licenseFiles": [
+          "LICENSE"
+        ]
+      },
+      "uvicorn": {
+        "version": "0.56.0",
+        "license": "BSD-3-Clause",
+        "licenseFiles": [
+          "LICENSE.md"
+        ]
+      }
+    },
+    "npm": {
+      "@element-plus/icons-vue": {
+        "version": "2.3.2",
+        "license": "MIT",
+        "licenseFiles": [
+          "LICENSE"
+        ],
+        "bundledInDist": true
+      },
+      "dayjs": {
+        "version": "1.11.23",
+        "license": "MIT",
+        "licenseFiles": [
+          "LICENSE"
+        ],
+        "bundledInDist": true
+      },
+      "echarts": {
+        "version": "5.6.0",
+        "license": "Apache-2.0",
+        "licenseFiles": [
+          "LICENSE",
+          "NOTICE"
+        ],
+        "bundledInDist": true
+      },
+      "element-plus": {
+        "version": "2.14.10",
+        "license": "MIT",
+        "licenseFiles": [
+          "LICENSE"
+        ],
+        "bundledInDist": true
+      },
+      "lodash-es": {
+        "version": "4.18.1",
+        "license": "MIT",
+        "licenseFiles": [
+          "LICENSE"
+        ],
+        "bundledInDist": true
+      },
+      "vue": {
+        "version": "3.5.30",
+        "license": "MIT",
+        "licenseFiles": [
+          "LICENSE"
+        ],
+        "bundledInDist": true
+      },
+      "zrender": {
+        "version": "5.6.1",
+        "license": "BSD-3-Clause",
+        "licenseFiles": [
+          "LICENSE"
+        ],
+        "bundledInDist": true
+      }
+    },
+    "pythonInterpreter": {
+      "bundled": false,
+      "license": "PSF-2.0 (host-provided)"
+    }
+  },
+  "verification": {
+    "rehearsal": {
+      "status": "pass-with-gaps",
+      "evidence": "v2/evidence/candidate/offline-rehearsal.json",
+      "firstHealthMs": 2434.3,
+      "abnormalOldDbExit6Preserved": true,
+      "upgradePass": true,
+      "rollbackPass": true,
+      "staticScan": "pass (0 violations)",
+      "unpackAllVerified": true
+    },
+    "httpReplay": {
+      "status": "pass",
+      "evidence": "verification-evidence.zip#http/replay-and-four-record-assertions.json",
+      "fixtureSteps": 31,
+      "source": "final-verify-integration.json"
+    },
+    "reconciliation": {
+      "status": "see summary",
+      "evidence": "verification-evidence.zip#reconciliation/reconciliation-summary.json",
+      "metricRowsTotal": 170,
+      "metricRowsPassed": 170,
+      "metricRowsFailed": 0,
+      "reconExit": 0,
+      "reconSeconds": 798.6
+    },
+    "contractCheck": {
+      "status": "pass",
+      "openapiPaths": 20,
+      "metrics": 19,
+      "checks": {
+        "structure": 185,
+        "filterModel": 73,
+        "controlQueries": 29,
+        "sweepCombinations": 144,
+        "sweepAssertions": 1188
+      },
+      "traceRows": 70
+    },
+    "pytest": {
+      "status": "pass",
+      "summary": "63 passed, 120 warnings in 291.80s (0:04:51) (core + reconciliation + contract; contract mock server via temp offline node_modules junction)"
+    },
+    "performance": {
+      "status": "dev-precheck-only (reference machine pending); PERF-D1-resolved-on-dev-precheck: resolved on dev-machine precheck (rework re-measure); reference machine PERF-03 pending; PERF-D2: open residual (dev precheck; reference machine pending)",
+      "evidence": "v2/evidence/candidate/performance-samples.csv + verification-evidence.zip#performance/performance-summary.json + #performance/aggregation-combos.json",
+      "gatePrecheck": [
+        {
+          "gate": "汇总筛选 summary_filter p95<=500ms",
+          "observed": [
+            {
+              "metricGroup": "summary_filter",
+              "metricName": "汇总筛选：热力图聚合（2026-11 默认筛选）",
+              "endpoint": "heatmap_nov",
+              "query": "GET /api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01",
+              "n": 300,
+              "medianMs": 8.06,
+              "p95Ms": 9.7,
+              "maxMs": 20.83,
+              "minMs": 6.71,
+              "statuses": [
+                200
+              ],
+              "thresholdMs": 500.0,
+              "thresholdRule": "汇总筛选 p95<=500 ms",
+              "withinThreshold": true
+            },
+            {
+              "metricGroup": "summary_filter",
+              "metricName": "汇总筛选：馆藏库存按阅览区聚合",
+              "endpoint": "inventory_summary_zone",
+              "query": "GET /api/v1/inventory/summary?groupBy=zone",
+              "n": 300,
+              "medianMs": 199.43,
+              "p95Ms": 231.98,
+              "maxMs": 260.69,
+              "minMs": 177.99,
+              "statuses": [
+                200
+              ],
+              "thresholdMs": 500.0,
+              "thresholdRule": "汇总筛选 p95<=500 ms",
+              "withinThreshold": true
+            }
+          ],
+          "status": "indicative-within-on-dev-machine"
+        },
+        {
+          "gate": "明细分页 detail_pagination p95<=300ms",
+          "observed": [
+            {
+              "metricGroup": "detail_pagination",
+              "metricName": "明细分页：借出册次第 1 页 20 条",
+              "endpoint": "detail_loan_out_page1",
+              "query": "GET /api/v1/analytics/details/loan_out_count?startDate=2026-11-01&endDate=2026-12-01&page=1&pageSize=20",
+              "n": 300,
+              "medianMs": 11.32,
+              "p95Ms": 13.3,
+              "maxMs": 25.79,
+              "minMs": 9.17,
+              "statuses": [
+                200
+              ],
+              "thresholdMs": 300.0,
+              "thresholdRule": "明细分页 p95<=300 ms",
+              "withinThreshold": true
+            }
+          ],
+          "status": "indicative-within-on-dev-machine"
+        },
+        {
+          "gate": "聚合组合（有窗/无窗 × 有维度/无维度）p95<=500ms（换工复测矩阵）",
+          "observed": [
+            {
+              "metricGroup": "aggregation_combos",
+              "metricName": "聚合组合：stock 卡片 无窗 无维度",
+              "endpoint": "cards_stock_nowin_nodims",
+              "query": "GET /api/v1/analytics/cards?metricIds=copy_total,on_loan_copy_count,open_loan_count,overdue_open_loan_count,overdue_open_reader_count,reader_type_count",
+              "n": 90,
+              "medianMs": 57.46,
+              "p95Ms": 67.8,
+              "maxMs": 83.34,
+              "minMs": 46.5,
+              "statuses": [
+                200
+              ],
+              "thresholdMs": 500.0,
+              "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+              "withinThreshold": true
+            },
+            {
+              "metricGroup": "aggregation_combos",
+              "metricName": "聚合组合：stock 卡片 无窗 有维度（zone+category+readerType）",
+              "endpoint": "cards_stock_nowin_dims",
+              "query": "GET /api/v1/analytics/cards?metricIds=copy_total,on_loan_copy_count,open_loan_count,overdue_open_loan_count,overdue_open_reader_count,reader_type_count&zoneId=Z01&categoryId=C01&readerType=student",
+              "n": 90,
+              "medianMs": 108.39,
+              "p95Ms": 127.64,
+              "maxMs": 161.43,
+              "minMs": 95.29,
+              "statuses": [
+                200
+              ],
+              "thresholdMs": 500.0,
+              "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+              "withinThreshold": true
+            },
+            {
+              "metricGroup": "aggregation_combos",
+              "metricName": "聚合组合：stock 卡片 有窗(2026-11) 无维度",
+              "endpoint": "cards_stock_win_nodims",
+              "query": "GET /api/v1/analytics/cards?metricIds=copy_total,on_loan_copy_count,open_loan_count,overdue_open_loan_count,overdue_open_reader_count,reader_type_count&startDate=2026-11-01&endDate=2026-12-01",
+              "n": 90,
+              "medianMs": 7.84,
+              "p95Ms": 9.33,
+              "maxMs": 22.19,
+              "minMs": 6.39,
+              "statuses": [
+                200
+              ],
+              "thresholdMs": 500.0,
+              "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+              "withinThreshold": true
+            },
+            {
+              "metricGroup": "aggregation_combos",
+              "metricName": "聚合组合：stock 卡片 有窗(2026-11) 有维度",
+              "endpoint": "cards_stock_win_dims",
+              "query": "GET /api/v1/analytics/cards?metricIds=copy_total,on_loan_copy_count,open_loan_count,overdue_open_loan_count,overdue_open_reader_count,reader_type_count&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01&categoryId=C01&readerType=student",
+              "n": 90,
+              "medianMs": 7.5,
+              "p95Ms": 8.62,
+              "maxMs": 13.61,
+              "minMs": 5.66,
+              "statuses": [
+                200
+              ],
+              "thresholdMs": 500.0,
+              "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+              "withinThreshold": true
+            },
+            {
+              "metricGroup": "aggregation_combos",
+              "metricName": "聚合组合：flow 卡片 无窗 无维度",
+              "endpoint": "cards_flow_nowin_nodims",
+              "query": "GET /api/v1/analytics/cards?metricIds=loan_out_count,return_count,overdue_returned_count,returned_on_time_count,active_reader_count,loans_per_active_reader",
+              "n": 90,
+              "medianMs": 95.22,
+              "p95Ms": 110.46,
+              "maxMs": 114.84,
+              "minMs": 73.13,
+              "statuses": [
+                200
+              ],
+              "thresholdMs": 500.0,
+              "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+              "withinThreshold": true
+            },
+            {
+              "metricGroup": "aggregation_combos",
+              "metricName": "聚合组合：flow 卡片 无窗 有维度",
+              "endpoint": "cards_flow_nowin_dims",
+              "query": "GET /api/v1/analytics/cards?metricIds=loan_out_count,return_count,overdue_returned_count,returned_on_time_count,active_reader_count,loans_per_active_reader&zoneId=Z01&categoryId=C01&readerType=student",
+              "n": 90,
+              "medianMs": 739.91,
+              "p95Ms": 975.39,
+              "maxMs": 1057.42,
+              "minMs": 710.22,
+              "statuses": [
+                200
+              ],
+              "thresholdMs": 500.0,
+              "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+              "withinThreshold": false
+            },
+            {
+              "metricGroup": "aggregation_combos",
+              "metricName": "聚合组合：flow 卡片 有窗(2026-11) 无维度",
+              "endpoint": "cards_flow_win_nodims",
+              "query": "GET /api/v1/analytics/cards?metricIds=loan_out_count,return_count,overdue_returned_count,returned_on_time_count,active_reader_count,loans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01",
+              "n": 90,
+              "medianMs": 23.29,
+              "p95Ms": 29.23,
+              "maxMs": 38.6,
+              "minMs": 16.78,
+              "statuses": [
+                200
+              ],
+              "thresholdMs": 500.0,
+              "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+              "withinThreshold": true
+            },
+            {
+              "metricGroup": "aggregation_combos",
+              "metricName": "聚合组合：flow 卡片 有窗(2026-11) 有维度",
+              "endpoint": "cards_flow_win_dims",
+              "query": "GET /api/v1/analytics/cards?metricIds=loan_out_count,return_count,overdue_returned_count,returned_on_time_count,active_reader_count,loans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01&categoryId=C01&readerType=student",
+              "n": 90,
+              "medianMs": 119.03,
+              "p95Ms": 138.06,
+              "maxMs": 148.35,
+              "minMs": 101.1,
+              "statuses": [
+                200
+              ],
+              "thresholdMs": 500.0,
+              "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+              "withinThreshold": true
+            },
+            {
+              "metricGroup": "aggregation_combos",
+              "metricName": "聚合组合：flow 卡片 有窗(36 个月全窗) 有维度",
+              "endpoint": "cards_flow_full36_dims",
+              "query": "GET /api/v1/analytics/cards?metricIds=loan_out_count,return_count,overdue_returned_count,returned_on_time_count,active_reader_count,loans_per_active_reader&startDate=2023-12-01&endDate=2026-12-01&zoneId=Z01&categoryId=C01&readerType=student",
+              "n": 90,
+              "medianMs": 735.83,
+              "p95Ms": 862.39,
+              "maxMs": 938.13,
+              "minMs": 689.39,
+              "statuses": [
+                200
+              ],
+              "thresholdMs": 500.0,
+              "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+              "withinThreshold": false
+            },
+            {
+              "metricGroup": "aggregation_combos",
+              "metricName": "聚合组合：热力图 无窗 无维度",
+              "endpoint": "heatmap_nowin_nodims",
+              "query": "GET /api/v1/analytics/heatmap",
+              "n": 90,
+              "medianMs": 67.81,
+              "p95Ms": 89.33,
+              "maxMs": 106.41,
+              "minMs": 55.53,
+              "statuses": [
+                200
+              ],
+              "thresholdMs": 500.0,
+              "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+              "withinThreshold": true
+            },
+            {
+              "metricGroup": "aggregation_combos",
+              "metricName": "聚合组合：热力图 无窗 有维度",
+              "endpoint": "heatmap_nowin_dims",
+              "query": "GET /api/v1/analytics/heatmap?zoneId=Z01&categoryId=C01&readerType=student",
+              "n": 90,
+              "medianMs": 23.29,
+              "p95Ms": 35.13,
+              "maxMs": 41.03,
+              "minMs": 17.32,
+              "statuses": [
+                200
+              ],
+              "thresholdMs": 500.0,
+              "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+              "withinThreshold": true
+            },
+            {
+              "metricGroup": "aggregation_combos",
+              "metricName": "聚合组合：热力图 有窗(2026-11) 有维度",
+              "endpoint": "heatmap_win_dims",
+              "query": "GET /api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01&categoryId=C01&readerType=student",
+              "n": 90,
+              "medianMs": 8.44,
+              "p95Ms": 9.67,
+              "maxMs": 16.41,
+              "minMs": 7.07,
+              "statuses": [
+                200
+              ],
+              "thresholdMs": 500.0,
+              "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+              "withinThreshold": true
+            }
+          ],
+          "status": "exceeded-on-dev-machine (see combos with withinThreshold=false)"
+        },
+        {
+          "gate": "驾驶舱首屏数据 p95<=2s",
+          "observed": [
+            {
+              "metricGroup": "first_screen_cold_data",
+              "name": "驾驶舱首屏数据（冷浏览器缓存）",
+              "formalRounds": 3,
+              "formalSamplesPerRound": 5,
+              "n": 15,
+              "medianMs": 546,
+              "p95Ms": 666,
+              "maxMs": 666,
+              "thresholdMs": 2000,
+              "thresholdRule": "驾驶舱首屏数据 p95<=2 s",
+              "withinThreshold": true,
+              "failedSamples": 0
+            }
+          ],
+          "status": "indicative-within-on-dev-machine"
+        },
+        {
+          "gate": "首屏可交互 <=3s",
+          "observed": [
+            {
+              "metricGroup": "first_screen_interactive",
+              "name": "驾驶舱首屏可交互（加载到无加载指示稳定 80ms）",
+              "formalRounds": 3,
+              "formalSamplesPerRound": 5,
+              "n": 15,
+              "medianMs": 558,
+              "p95Ms": 632,
+              "maxMs": 632,
+              "thresholdMs": 3000,
+              "thresholdRule": "首屏可交互<=3 s",
+              "withinThreshold": true,
+              "failedSamples": 0
+            }
+          ],
+          "status": "indicative-within-on-dev-machine"
+        },
+        {
+          "gate": "筛选后受影响图表重绘端到端 p95<=1s",
+          "observed": [
+            {
+              "metricGroup": "filter_repaint_e2e",
+              "name": "筛选后受影响图表重绘端到端（显式 Z01+C01+student 提交）",
+              "formalRounds": 3,
+              "formalSamplesPerRound": 5,
+              "n": 15,
+              "medianMs": 265,
+              "p95Ms": 306,
+              "maxMs": 306,
+              "thresholdMs": 1000,
+              "thresholdRule": "筛选后受影响图表重绘端到端 p95<=1 s",
+              "withinThreshold": true,
+              "failedSamples": 0
+            }
+          ],
+          "status": "indicative-within-on-dev-machine (rework fix verified: p95 306ms <= 1000ms)"
+        }
+      ],
+      "defects": [
+        {
+          "id": "PERF-D1-resolved-on-dev-precheck",
+          "summary": "integrate-app 返工修复后同包复测：筛选重绘端到端 p95 306ms <= 1000ms 门槛（返工前约 2s）；参考机正式复验仍待",
+          "status": "resolved on dev-machine precheck (rework re-measure); reference machine PERF-03 pending"
+        },
+        {
+          "id": "PERF-D2",
+          "summary": "聚合组合复测残余超标：cards_flow_nowin_dims p95 975.39ms (med 739.91ms); cards_flow_full36_dims p95 862.39ms (med 735.83ms) > 500ms 门槛（flow 卡片含 active_reader_count 的全维度无窗/36 月全窗组合约 0.7-1.0s；stock/heatmap/有窗组合全部达标，共 10 个组合达标）；开发机预检，参考机 PERF-03 待复验；未放宽超时",
+          "status": "open residual (dev precheck; reference machine pending)"
+        }
+      ],
+      "aggregationComboStats": [
+        {
+          "metricGroup": "aggregation_combos",
+          "metricName": "聚合组合：stock 卡片 无窗 无维度",
+          "endpoint": "cards_stock_nowin_nodims",
+          "query": "GET /api/v1/analytics/cards?metricIds=copy_total,on_loan_copy_count,open_loan_count,overdue_open_loan_count,overdue_open_reader_count,reader_type_count",
+          "n": 90,
+          "medianMs": 57.46,
+          "p95Ms": 67.8,
+          "maxMs": 83.34,
+          "minMs": 46.5,
+          "statuses": [
+            200
+          ],
+          "thresholdMs": 500.0,
+          "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+          "withinThreshold": true
+        },
+        {
+          "metricGroup": "aggregation_combos",
+          "metricName": "聚合组合：stock 卡片 无窗 有维度（zone+category+readerType）",
+          "endpoint": "cards_stock_nowin_dims",
+          "query": "GET /api/v1/analytics/cards?metricIds=copy_total,on_loan_copy_count,open_loan_count,overdue_open_loan_count,overdue_open_reader_count,reader_type_count&zoneId=Z01&categoryId=C01&readerType=student",
+          "n": 90,
+          "medianMs": 108.39,
+          "p95Ms": 127.64,
+          "maxMs": 161.43,
+          "minMs": 95.29,
+          "statuses": [
+            200
+          ],
+          "thresholdMs": 500.0,
+          "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+          "withinThreshold": true
+        },
+        {
+          "metricGroup": "aggregation_combos",
+          "metricName": "聚合组合：stock 卡片 有窗(2026-11) 无维度",
+          "endpoint": "cards_stock_win_nodims",
+          "query": "GET /api/v1/analytics/cards?metricIds=copy_total,on_loan_copy_count,open_loan_count,overdue_open_loan_count,overdue_open_reader_count,reader_type_count&startDate=2026-11-01&endDate=2026-12-01",
+          "n": 90,
+          "medianMs": 7.84,
+          "p95Ms": 9.33,
+          "maxMs": 22.19,
+          "minMs": 6.39,
+          "statuses": [
+            200
+          ],
+          "thresholdMs": 500.0,
+          "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+          "withinThreshold": true
+        },
+        {
+          "metricGroup": "aggregation_combos",
+          "metricName": "聚合组合：stock 卡片 有窗(2026-11) 有维度",
+          "endpoint": "cards_stock_win_dims",
+          "query": "GET /api/v1/analytics/cards?metricIds=copy_total,on_loan_copy_count,open_loan_count,overdue_open_loan_count,overdue_open_reader_count,reader_type_count&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01&categoryId=C01&readerType=student",
+          "n": 90,
+          "medianMs": 7.5,
+          "p95Ms": 8.62,
+          "maxMs": 13.61,
+          "minMs": 5.66,
+          "statuses": [
+            200
+          ],
+          "thresholdMs": 500.0,
+          "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+          "withinThreshold": true
+        },
+        {
+          "metricGroup": "aggregation_combos",
+          "metricName": "聚合组合：flow 卡片 无窗 无维度",
+          "endpoint": "cards_flow_nowin_nodims",
+          "query": "GET /api/v1/analytics/cards?metricIds=loan_out_count,return_count,overdue_returned_count,returned_on_time_count,active_reader_count,loans_per_active_reader",
+          "n": 90,
+          "medianMs": 95.22,
+          "p95Ms": 110.46,
+          "maxMs": 114.84,
+          "minMs": 73.13,
+          "statuses": [
+            200
+          ],
+          "thresholdMs": 500.0,
+          "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+          "withinThreshold": true
+        },
+        {
+          "metricGroup": "aggregation_combos",
+          "metricName": "聚合组合：flow 卡片 无窗 有维度",
+          "endpoint": "cards_flow_nowin_dims",
+          "query": "GET /api/v1/analytics/cards?metricIds=loan_out_count,return_count,overdue_returned_count,returned_on_time_count,active_reader_count,loans_per_active_reader&zoneId=Z01&categoryId=C01&readerType=student",
+          "n": 90,
+          "medianMs": 739.91,
+          "p95Ms": 975.39,
+          "maxMs": 1057.42,
+          "minMs": 710.22,
+          "statuses": [
+            200
+          ],
+          "thresholdMs": 500.0,
+          "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+          "withinThreshold": false
+        },
+        {
+          "metricGroup": "aggregation_combos",
+          "metricName": "聚合组合：flow 卡片 有窗(2026-11) 无维度",
+          "endpoint": "cards_flow_win_nodims",
+          "query": "GET /api/v1/analytics/cards?metricIds=loan_out_count,return_count,overdue_returned_count,returned_on_time_count,active_reader_count,loans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01",
+          "n": 90,
+          "medianMs": 23.29,
+          "p95Ms": 29.23,
+          "maxMs": 38.6,
+          "minMs": 16.78,
+          "statuses": [
+            200
+          ],
+          "thresholdMs": 500.0,
+          "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+          "withinThreshold": true
+        },
+        {
+          "metricGroup": "aggregation_combos",
+          "metricName": "聚合组合：flow 卡片 有窗(2026-11) 有维度",
+          "endpoint": "cards_flow_win_dims",
+          "query": "GET /api/v1/analytics/cards?metricIds=loan_out_count,return_count,overdue_returned_count,returned_on_time_count,active_reader_count,loans_per_active_reader&startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01&categoryId=C01&readerType=student",
+          "n": 90,
+          "medianMs": 119.03,
+          "p95Ms": 138.06,
+          "maxMs": 148.35,
+          "minMs": 101.1,
+          "statuses": [
+            200
+          ],
+          "thresholdMs": 500.0,
+          "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+          "withinThreshold": true
+        },
+        {
+          "metricGroup": "aggregation_combos",
+          "metricName": "聚合组合：flow 卡片 有窗(36 个月全窗) 有维度",
+          "endpoint": "cards_flow_full36_dims",
+          "query": "GET /api/v1/analytics/cards?metricIds=loan_out_count,return_count,overdue_returned_count,returned_on_time_count,active_reader_count,loans_per_active_reader&startDate=2023-12-01&endDate=2026-12-01&zoneId=Z01&categoryId=C01&readerType=student",
+          "n": 90,
+          "medianMs": 735.83,
+          "p95Ms": 862.39,
+          "maxMs": 938.13,
+          "minMs": 689.39,
+          "statuses": [
+            200
+          ],
+          "thresholdMs": 500.0,
+          "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+          "withinThreshold": false
+        },
+        {
+          "metricGroup": "aggregation_combos",
+          "metricName": "聚合组合：热力图 无窗 无维度",
+          "endpoint": "heatmap_nowin_nodims",
+          "query": "GET /api/v1/analytics/heatmap",
+          "n": 90,
+          "medianMs": 67.81,
+          "p95Ms": 89.33,
+          "maxMs": 106.41,
+          "minMs": 55.53,
+          "statuses": [
+            200
+          ],
+          "thresholdMs": 500.0,
+          "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+          "withinThreshold": true
+        },
+        {
+          "metricGroup": "aggregation_combos",
+          "metricName": "聚合组合：热力图 无窗 有维度",
+          "endpoint": "heatmap_nowin_dims",
+          "query": "GET /api/v1/analytics/heatmap?zoneId=Z01&categoryId=C01&readerType=student",
+          "n": 90,
+          "medianMs": 23.29,
+          "p95Ms": 35.13,
+          "maxMs": 41.03,
+          "minMs": 17.32,
+          "statuses": [
+            200
+          ],
+          "thresholdMs": 500.0,
+          "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+          "withinThreshold": true
+        },
+        {
+          "metricGroup": "aggregation_combos",
+          "metricName": "聚合组合：热力图 有窗(2026-11) 有维度",
+          "endpoint": "heatmap_win_dims",
+          "query": "GET /api/v1/analytics/heatmap?startDate=2026-11-01&endDate=2026-12-01&zoneId=Z01&categoryId=C01&readerType=student",
+          "n": 90,
+          "medianMs": 8.44,
+          "p95Ms": 9.67,
+          "maxMs": 16.41,
+          "minMs": 7.07,
+          "statuses": [
+            200
+          ],
+          "thresholdMs": 500.0,
+          "thresholdRule": "汇总筛选 p95<=500 ms（有窗/无窗 × 有维度/无维度组合复测）",
+          "withinThreshold": true
+        }
+      ]
+    },
+    "visual": {
+      "status": "Edge 159.0.4402.78 at 1920x1080/1280x720/1366x768/2560x1440 x six pages = 24 delivered Edge PNGs (<4MiB each; 260/264 checks pass, 4 VIS-D1 failures); defects open (FUNC-D1/ACC-D1/ACC-D2[corrected: global notice announced, inline error not individually announced]/VIS-D1/ACC-D3/PERF-D2); resolved on dev precheck: PERF-D1 (filter repaint p95 306ms <= 1000ms)",
+      "evidence": "v2/evidence/candidate/visual-matrix.json + visuals/captures/v2/candidate/edge-*.png (24)",
+      "edgeRows": 24,
+      "edgeChecksPass": 260,
+      "edgeChecksFail": 4,
+      "deliverableEdgePngs": 24,
+      "deliverableEdgePngsPresent": 24,
+      "deliverableEdgePngsMissing": 0
+    },
+    "accessibility": {
+      "status": "see accessibility/acc-d2-notice-vs-inline.json",
+      "a11yFailedChecks": [
+        "kb-filter-enter",
+        "kb-circulation-form-labels",
+        "acc-d2-inline-error-announcement",
+        "small-1024-dashboard",
+        "zoom200-dashboard"
+      ],
+      "globalNoticeAnnouncement": "pass (role=alert/status + focus inside notice; flows notice roles verified)",
+      "inlineErrorAnnouncement": "fail (p.inline-err lacks role/aria-live; input lacks aria-invalid/aria-describedby/aria-errormessage) — ACC-D2 corrected"
+    },
+    "aggregationComboMatrix": {
+      "status": "consistencyAllTrue",
+      "consistency": {
+        "openEqOnLoan_alldims": true,
+        "openEqOnLoan_nodims": true,
+        "activeReader_nowinEqFull36_alldims": true,
+        "loanOut_nowinEqFull36_alldims": true,
+        "heatmapEqLoanOut_nowin_alldims": true,
+        "heatmapEqLoanOut_win_alldims": true,
+        "trendEqLoanOut_nowin_alldims": true
+      },
+      "evidence": "verification-evidence.zip#http/aggregation-combo-matrix.json; performance/aggregation-combos.json"
+    },
+    "samePackageRebuild": {
+      "status": "pass",
+      "evidence": "verification-evidence.zip#reproducibility/same-package-rebuild.json",
+      "unpackAllVerified": true,
+      "restageExitCode": 0,
+      "distFilesIdenticalAfterRebuild": true,
+      "distFileCount": 18,
+      "legacyVueRebuildExit": 0,
+      "legacyVueRebuildIdentical": true,
+      "resourceScanStatus": "pass",
+      "resourceScanViolations": 0
+    }
+  },
+  "defects": [
+    {
+      "id": "FUNC-D1",
+      "severity": "blocker",
+      "page": "dashboard",
+      "browser": "Edge 159.0.4402.78",
+      "foundAtViewports": [
+        "1920x1080",
+        "1280x720",
+        "1366x768"
+      ],
+      "title": "驾驶舱筛选默认占位项 value 丢失：默认提交发送中文选项文字，返回 422 VALIDATION_ERROR 且分区错误态仍显示“筛选已应用”",
+      "detail": "workbench.mjs el() 跳过 value='' 属性；dashboard.mjs 的 filter-zone/filter-category/filter-reader 的“全部…”选项无 value 属性，select.value 退化为选项文字。按 Enter 或点击应用筛选时请求 zoneId=全部阅览区&categoryId=全部分类&readerType=全部读者类型，5 个请求 422 VALIDATION_ERROR，4 个分区 .state-block--error；显式选择 Z01/C01/student 等真实值后成功；清除筛选可恢复。管理页四个筛选用另一样式辅助函数（hasValueAttr=true），默认应用无 422。",
+      "evidence": [
+        "verification-evidence.zip#edge/defect-retest.json",
+        "verification-evidence.zip#accessibility/keyboard-and-a11y-results.json(kb-filter-enter)",
+        "verification-evidence.zip#edge/shots/defect-dashboard-filter-default-1920x1080.png"
+      ]
+    },
+    {
+      "id": "ACC-D1",
+      "severity": "high",
+      "page": "circulation",
+      "browser": "Edge 159.0.4402.78",
+      "foundAtViewports": [
+        "1920x1080",
+        "1280x720",
+        "1366x768"
+      ],
+      "title": "借还页表单 2 个 select、2 个 input 无可访问名称（axe label/select-name critical）",
+      "detail": "checkout-reader / checkout-copy / checkout-key / return-time 无 aria-label、无 label[for]、无包裹 label、无 title；axe full rules 报 label(2)+select-name(2)。",
+      "evidence": [
+        "verification-evidence.zip#accessibility/contrast-axe.json",
+        "verification-evidence.zip#edge/defect-retest.json(circulationA11y)",
+        "verification-evidence.zip#accessibility/keyboard-and-a11y-results.json(kb-circulation-form-labels)"
+      ]
+    },
+    {
+      "id": "ACC-D2",
+      "severity": "low-medium",
+      "page": "circulation",
+      "browser": "Edge 159.0.4402.78",
+      "foundAtViewports": [
+        "1920x1080",
+        "1280x720",
+        "1366x768"
+      ],
+      "title": "（更正）全局通知已可朗读；行内字段错误 .inline-err 未单独播报/未与输入关联",
+      "detail": "全局通知：createNotice 为成功/信息通知动态创建 role=\"status\"、错误通知 role=\"alert\"（插入 circulation-notice 并把焦点移至 .notice-title）；同包实测（flows noticeA11y + Edge 缺陷探针 1920/1280/1366）：校验错误 form-error role=alert（焦点在通知内）、借出成功 checkout-success status、幂等重放 replay-notice status、业务冲突 conflict-notice status、越界 checkout-error alert、归还成功 return-success status、重复归还 dup-return-notice status，均使用可朗读 role 且焦点在通知内，全局通知可被朗读。行内错误：p.inline-err[data-err=\"time\"]（及 data-err=\"return-time\"）为普通 <p>，无 role/aria-live/aria-atomic 且不在任何 live 区域；输入仅加 class is-invalid，无 aria-invalid/aria-describedby/aria-errormessage；行内错误文本变化不被单独播报，仅靠全局通知兜底。",
+      "evidence": [
+        "verification-evidence.zip#accessibility/acc-d2-notice-vs-inline.json",
+        "verification-evidence.zip#accessibility/keyboard-and-a11y-results.json(acc-d2-global-notice-announced pass; acc-d2-inline-error-announcement fail)",
+        "verification-evidence.zip#accessibility/real-mode-ui-flows.json(noticeA11y roles)",
+        "verification-evidence.zip#edge/defect-retest.json(circulationA11y globalNotice/inlineError across 1920/1280/1366)"
+      ]
+    },
+    {
+      "id": "VIS-D1",
+      "severity": "medium",
+      "page": "dashboard",
+      "browser": "Edge 159.0.4402.78",
+      "foundAtViewports": [
+        "1920x1080",
+        "1280x720",
+        "1366x768",
+        "2560x1440"
+      ],
+      "title": "驾驶舱 KPI 英文指标键 .kpi-key 被省略号截断且无 title/完整替代文本",
+      "detail": "1920x1080 截断 6 项（如 overdue_open_reader_count 176px→124px、on_loan_copy_count 127→124）；1280x720 截断 4 项；1366x768 截断 5 项；2560x1440 截断 6 项；1024x640 与 960x540@DPR2 各截断 4 项；CSS .kpi-key 使用 overflow:hidden;text-overflow:ellipsis，无 title/aria-label。中文标签与数值完整。",
+      "evidence": [
+        "verification-evidence.zip#edge/defect-retest.json(kpiTruncation)",
+        "v2/evidence/candidate/visual-matrix.json rows edge-1920/1280/1366/2560 dashboard"
+      ]
+    },
+    {
+      "id": "ACC-D3",
+      "severity": "medium",
+      "page": "dashboard",
+      "browser": "Edge 159.0.4402.78",
+      "foundAtViewports": [
+        "1024x640 (small viewport)",
+        "960x540@DPR2 (emulated 200% zoom)"
+      ],
+      "title": "小视口与 200% 缩放模拟下驾驶舱 .kpi-key 截断 4 项",
+      "detail": "1024x640 与 960x540@DPR2 下 dashboard 无页面横向溢出，但 .kpi-key 截断 4 项（overdue_open_loan_count/overdue_open_reader_count/overdue_returned_count/returned_on_time_count）；其余五页通过。",
+      "evidence": [
+        "verification-evidence.zip#accessibility/keyboard-and-a11y-results.json(small-1024-dashboard, zoom200-dashboard)"
+      ]
+    },
+    {
+      "id": "PERF-D2",
+      "severity": "medium-precheck",
+      "page": "dashboard",
+      "component": "/api/v1/analytics/cards（flow 组）",
+      "title": "聚合组合复测残余：flow 卡片含 active_reader_count 的全维度无窗/36 月全窗组合 p95 约 0.86–0.98s > 500ms（开发机预检）",
+      "detail": "integrate-app 返工后同包复测（3 轮×30 样本/组合）：stock 全组合 p95 8.6–127.6ms、heatmap 全组合 p95 9.7–89.3ms、flow 有窗(2026-11) 组合 p95 29.2/138.1ms 均达标；cards_flow_nowin_dims p95 975.39ms(med 739.91)、cards_flow_full36_dims p95 862.39ms(med 735.83) 超 500ms 门槛，根因 active_reader_count 带 zone/category 维度全窗/无窗扫描约 0.7s（upstream 已登记为全窗残余待参考机 PERF-03）。未放宽客户端 3000ms 超时。",
+      "evidence": [
+        "v2/evidence/candidate/performance-samples.csv (metricGroup=aggregation_combos)",
+        "verification-evidence.zip#performance/performance-summary.json",
+        "verification-evidence.zip#http/aggregation-combo-matrix.json"
+      ]
+    }
+  ],
+  "resolvedOnDevPrecheck": [
+    {
+      "id": "PERF-D1",
+      "status": "resolved on dev-machine precheck after integrate-app rework (reference machine PERF-03 pending)",
+      "title": "筛选后图表重绘端到端 p95 由返工前约 2s 降至 306ms（≤1000ms 门槛）；首屏数据 666ms、可交互 632ms 均达标",
+      "detail": "同包同数据复测（Edge 159 headless，筛选 Z01+C01+student 显式提交）：filter_repaint_e2e 3 轮×5 样本 p95 306ms；首屏数据 p95 666ms、可交互 p95 632ms；汇总筛选 heatmap p95 9.7ms、inventory p95 232ms、明细分页 p95 13.3ms。重绘主因 stock cards 无窗带维度由约 2s 降至 127.6ms。",
+      "evidence": [
+        "v2/evidence/candidate/performance-samples.csv",
+        "verification-evidence.zip#performance/performance-summary.json"
+      ]
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-REPO-SCRIPTS",
+      "scope": "informational",
+      "summary": "start.bat、stop.bat、recover.ps1、deployment/candidate/{launch,restage,scan_resources}.py 仅随 ZIP 交付（本轮仓库独占写入范围不含这些路径，未新增仓库写入路径）；其哈希锁定于 manifest.json buildInputs 与包内 PACKAGE-MANIFEST.json；解包副本运行 restage.py 重建 dist 18 文件逐字节一致，legacy Vue 离线重建产物一致（verification-evidence.zip#reproducibility/）。如需将这些脚本纳入仓库源码树需人工决定",
+      "evidence": "manifest.json#scriptsTraceability / verification-evidence.zip#reproducibility/same-package-rebuild.json"
+    },
+    {
+      "id": "GAP-MAXIMIZED",
+      "summary": "开发机物理显示 1463x914，无法真实最大化到 1920x1080；四档视口为 Edge headless viewport 模拟（DPR1，100% 缩放，默认浅色主题）",
+      "evidence": "visual-matrix.json captureProtocol"
+    },
+    {
+      "id": "GAP-CLEAN-MACHINE",
+      "summary": "断网干净机（无预装 Python/Docker）与独立验收回执未执行；本证据均为开发机预检",
+      "evidence": "offline-rehearsal.json"
+    },
+    {
+      "id": "GAP-PY-RUNTIME",
+      "summary": "候选包未内置便携 Python 运行时（BIZ-01/OFF-01/I-R2-1 未关闭）；依赖宿主 Python 3.11+ 与锁定依赖",
+      "evidence": "offline-rehearsal.json#environment"
+    },
+    {
+      "id": "GAP-ORIGIN",
+      "summary": "后端未实现写请求 Origin/Host 来源限制；带外源 Origin 的写请求仍按业务请求处理（返回业务码）",
+      "evidence": "offline-rehearsal.json#permissions.writeOriginConstraint"
+    },
+    {
+      "id": "A11Y-CONTRAST-INCOMPLETE",
+      "summary": "axe color-contrast 违规 0，但 gradient 背景导致 incomplete（dashboard/inventory 等）；计算样式抽样通过（min 5.95:1），仍需干净机 axe DevTools/Lighthouse 全量+人工复核关闭 VIS-02",
+      "evidence": "verification-evidence.zip#accessibility/contrast-axe.json"
+    },
+    {
+      "id": "GAP-REF-PERF",
+      "summary": "参考机（四核/8GB/SSD）正式性能 3 轮×100 全协议未执行；聚合组合为开发机 3 轮×30 预检、浏览器慢指标约 5 样本/轮；PERF-D2 残余 active_reader 组合待参考机复验",
+      "evidence": "performance-samples.csv / performance-summary.json"
+    }
+  ],
+  "scriptsTraceability": {
+    "location": "shipped inside candidate ZIP only (repo exclusive write scope excludes these paths; no repo write path added; historical launch/restage/scan/start/stop/start authored in node temp and packed into zip)",
+    "inRepoSourceTree": false,
+    "inPackageManifest": true,
+    "scripts": {
+      "start.bat": {
+        "sha256": "8f28d4c6eb1c8f3a1d41d38ffe67719b7b5ba2ea09acc86665988dbfe89b04fa",
+        "bytes": 2496,
+        "inPackageManifest": true
+      },
+      "stop.bat": {
+        "sha256": "e32eb50615ec6066d89c9b6651d14e0525c6856b5d491964773fe6bd877b9b9d",
+        "bytes": 1986,
+        "inPackageManifest": true
+      },
+      "recover.ps1": {
+        "sha256": "64db84a0669271561bd4b0c74c2e4af45a8db89c8d8c286b1e7bfddc70c79c36",
+        "bytes": 10720,
+        "inPackageManifest": true
+      },
+      "deployment/candidate/launch.py": {
+        "sha256": "c0e2dbf0e7b6fb89862633f812754e45790219933af47d3007afd6ba922e3107",
+        "bytes": 26726,
+        "inPackageManifest": true
+      },
+      "deployment/candidate/restage.py": {
+        "sha256": "f3b4c13613f46e1f17700cfa59ed733f4552c01698809092c2a46ea48f3ca692",
+        "bytes": 2700,
+        "inPackageManifest": true
+      },
+      "deployment/candidate/scan_resources.py": {
+        "sha256": "4b683915cd97ab54ba29c05eb31bf07a7339030c78c6bdac505e50bffce019d8",
+        "bytes": 9867,
+        "inPackageManifest": true
+      }
+    }
+  },
+  "rerunNote": "本轮定点返工重跑：候选包由 b3bd19457cd53e2afea58dbb8dd86c3a7a837e8c02491708e6c8bf20f4caa356 更新为 f1fbd296054f8579d2020d5be01886e915a99427d5e923c255793a8161c7a910（含 integrate-app 返工提交 9f4304583f9b5c0b57cf69133398b69e95c14ba2：cache_size/-32000、idx_loan_active_due 部分索引、active_reader 统一计划、heatmap daily_loan_agg）；全部证据（离线演练、真实 HTTP 重放含 comboMatrix、独立 SQL 对账、性能预检含 12 组聚合组合与浏览器绘制、24 张 Edge 截图、可访问性/缺陷复测、同包复建核对）均在同一个新包/同一数据重新实测并绑定新哈希。ACC-D2 更正为“全局通知可朗读（role=alert/status + 标题聚焦），行内 .inline-err 错误未单独播报/未与输入关联”；Chrome 要求已由范围变更覆盖，相关记录/缺项已从全部证据移除；启动/重建/扫描脚本仅随 ZIP 交付（仓库独占写入范围不含，未新增仓库写入路径），其哈希锁定于 buildInputs/PACKAGE-MANIFEST 并由同包 restage 复建 dist 逐字节一致佐证（如需纳入仓库源码树需人工决定）。PERF-D1 开发机复测已达标（筛选重绘 p95 306ms），残余 PERF-D2（flow 卡片无窗+全维度与 36 月全窗+全维度 p95 975.4/862.4ms > 500ms，active_reader_count 约 0.7s）如实登记。",
+  "deliverables": {
+    "present": {
+      "v2/evidence/candidate/visual-matrix.json": {
+        "bytes": 226280,
+        "sha256": "bd734bde5433cc7c1a1d573cb0a236a61d12d3a3bbe921c70ed6f449eab44973"
+      },
+      "v2/evidence/candidate/performance-samples.csv": {
+        "bytes": 4100370,
+        "sha256": "ea892d31b67e720b924124932a0608c71221bd54221a5dd57d9730c85ecd5b04"
+      },
+      "v2/evidence/candidate/offline-rehearsal.json": {
+        "bytes": 46413,
+        "sha256": "ab5fdc826db94309e03c778d9d3514978c3ab1de67c69e607799a575eced1a46"
+      },
+      "v2/evidence/candidate/verification-evidence.zip": {
+        "bytes": 1426950,
+        "sha256": "841d0933c1e233afebc6b90479f1c08b9906dcfb96c01b7075a9c3bb4632598c"
+      },
+      "visuals/captures/v2/candidate/edge-1280-catalog.png": {
+        "bytes": 126008,
+        "sha256": "8664ddd388799cc14f30a10ec02802ee557fec143c9a19a9bc703a6c9cef21af"
+      },
+      "visuals/captures/v2/candidate/edge-1280-circulation.png": {
+        "bytes": 128826,
+        "sha256": "d7974e60cdc338008cd5051493476b17290ddaf7c0132e246e0b7501be960921"
+      },
+      "visuals/captures/v2/candidate/edge-1280-copies.png": {
+        "bytes": 121565,
+        "sha256": "53158c333f47ac655584e66ed849149d9362a700685f7f54639a02099378e9f0"
+      },
+      "visuals/captures/v2/candidate/edge-1280-dashboard.png": {
+        "bytes": 105708,
+        "sha256": "f15130ee25c7ded8acfacc5b14e88a30cdf15ca79fa31615f8c7afafe7715d3c"
+      },
+      "visuals/captures/v2/candidate/edge-1280-inventory.png": {
+        "bytes": 81754,
+        "sha256": "a03f3f1c1453be0bc635b00081af75ead79c7a79d49bc5de2acdf2401cc78d43"
+      },
+      "visuals/captures/v2/candidate/edge-1280-readers.png": {
+        "bytes": 123963,
+        "sha256": "99e2c37fb693e8741e49f87be66466115e5f180f525a0dd246b95f3264db13a4"
+      },
+      "visuals/captures/v2/candidate/edge-1366-catalog.png": {
+        "bytes": 147900,
+        "sha256": "d734f46c1b691ea13fa241e35544673ae208a339aec1387e89c6f6f7dbdef836"
+      },
+      "visuals/captures/v2/candidate/edge-1366-circulation.png": {
+        "bytes": 144597,
+        "sha256": "c258ff923915630e8ff091addcbe533b9f441cace6a8ed3c9ae9420941d109c9"
+      },
+      "visuals/captures/v2/candidate/edge-1366-copies.png": {
+        "bytes": 152221,
+        "sha256": "a554aba3aa9018cc17ab2537619abcfeff3d6fb0a083190bd98be60679b3e383"
+      },
+      "visuals/captures/v2/candidate/edge-1366-dashboard.png": {
+        "bytes": 125531,
+        "sha256": "34f7bd5a1e1ed6a4047b8fef0c27cef8c4359bbf69676d952b16fa4e5d6cec64"
+      },
+      "visuals/captures/v2/candidate/edge-1366-inventory.png": {
+        "bytes": 84096,
+        "sha256": "d11737756edc8ec14ae5d5e1965473fc3af616e909675e4393c1f7ad572d9518"
+      },
+      "visuals/captures/v2/candidate/edge-1366-readers.png": {
+        "bytes": 139127,
+        "sha256": "37766bcde52a13026013aa7f21c27d6a4b18b1e4a39f1d81425f08ba7f13d499"
+      },
+      "visuals/captures/v2/candidate/edge-1920-catalog.png": {
+        "bytes": 205086,
+        "sha256": "89d5bdf280c0ff99c95c521ddb8227d18417444224645a7e757e50e4b351545b"
+      },
+      "visuals/captures/v2/candidate/edge-1920-circulation.png": {
+        "bytes": 186562,
+        "sha256": "67dd7bf671a5ef83e7bc852a6f9906a4fa36d451b38e9807112ce82b7f3f9227"
+      },
+      "visuals/captures/v2/candidate/edge-1920-copies.png": {
+        "bytes": 249711,
+        "sha256": "9407247bf2533c279912891e8ed276c46c968f67677797dbc2bf24910ff6596e"
+      },
+      "visuals/captures/v2/candidate/edge-1920-dashboard.png": {
+        "bytes": 180544,
+        "sha256": "a36d44a2065806dba06e67abb44567a717ac0eba4088019bf463f7374314eec0"
+      },
+      "visuals/captures/v2/candidate/edge-1920-inventory.png": {
+        "bytes": 120994,
+        "sha256": "a2e5689d467b082e9b33532efaff44648615b80e6520ec39b147e77036436468"
+      },
+      "visuals/captures/v2/candidate/edge-1920-readers.png": {
+        "bytes": 214357,
+        "sha256": "f3453f7c3e5fc43627fd06ecdc31e2435431a487df2b198f73cc580a61fbef22"
+      },
+      "visuals/captures/v2/candidate/edge-2560-catalog.png": {
+        "bytes": 215125,
+        "sha256": "0b3c54d0c0b406014672a1e2b4e9508e611ef6f3ba1ae3784946dd1c46d25a0c"
+      },
+      "visuals/captures/v2/candidate/edge-2560-circulation.png": {
+        "bytes": 224244,
+        "sha256": "1fabf2a58fc5727336e64b26dcfa9ef4dfd6260bc109cdb1b27c1dd8d296823b"
+      },
+      "visuals/captures/v2/candidate/edge-2560-copies.png": {
+        "bytes": 274022,
+        "sha256": "dfdfdfcc7c344e145354044eb5e4aeff56f894fdc8053ed8037b9b1460446b9a"
+      },
+      "visuals/captures/v2/candidate/edge-2560-dashboard.png": {
+        "bytes": 238537,
+        "sha256": "91c88b80118ec1b89d60d9e8352370e01c3cdaf811f1d7e2cab298db09fa2745"
+      },
+      "visuals/captures/v2/candidate/edge-2560-inventory.png": {
+        "bytes": 167851,
+        "sha256": "487c347ac4c9440134c8d3f3e3ecfea079a83001fa4fd1c5fd469a64ec26806e"
+      },
+      "visuals/captures/v2/candidate/edge-2560-readers.png": {
+        "bytes": 224354,
+        "sha256": "26c7ca6c467f3b754386dc2eb345ed3566cd4a8fe92805186000d10ae6106274"
+      }
+    },
+    "presentCount": 28,
+    "missing": [],
+    "missingCount": 0,
+    "scopeNote": "current acceptance deliverables: 8 non-PNG + 24 Edge PNGs (1920x1080/1280x720/1366x768/2560x1440 x six pages); no Chrome deliverables required",
+    "scriptsLocationNote": "start.bat, stop.bat, recover.ps1, deployment/candidate/* are shipped inside the zip (outside repo exclusive write scope; hashes in buildInputs & PACKAGE-MANIFEST; same-package rebuild evidence in verification-evidence.zip#reproducibility/); adding them to repo source tree requires human decision"
+  }
+}

@@ -49,7 +49,9 @@
 }
 .monitor-task-rail-item[data-task-state=completed] { --task-dot: #448764; }
 .monitor-task-rail-item[data-task-state=failed] { --task-dot: #bc536a; }
-.monitor-task-rail-item:is([data-task-state=waiting],[data-task-state=interrupted]) { --task-dot: #a87937; }
+.monitor-task-rail-item[data-task-state=waiting] { --task-dot: #6698b8; }
+.monitor-task-rail-item[data-wait-kind=dependency] { --task-dot: #a87937; }
+.monitor-task-rail-item[data-task-state=interrupted] { --task-dot: #8796a9; }
 .monitor-task-rail-item[data-task-state=running] { --task-dot: #476ecc; }
 .monitor-task-rail-item[data-task-state=running] .monitor-task-rail-dot {
   box-shadow: 0 0 0 3px #dfe9ff;

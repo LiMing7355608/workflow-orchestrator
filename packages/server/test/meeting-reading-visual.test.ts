@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest';
 import { DEFAULT_AGENT_PROFILES, type AgentRunner } from '@orchestrator/core';
 import { decisionFor, deliveryMarkdown, deliveryPlan, type FocusedReview } from '../src/meeting-delivery.js';
 import { makeHumanBrief, validChairDraft } from '../src/meeting-human-brief.js';
-import { receiptNote, readingVisual, selectedSteps } from '../src/meeting-reading-visual.js';
+import { customerWorkMap, receiptNote, readingVisual, selectedSteps } from '../src/meeting-reading-visual.js';
 import { registerMeetingRoutes } from '../src/meeting-routes.js';
 import { Meetings } from '../src/meetings.js';
 
@@ -41,6 +41,17 @@ it('图表从完整流程、实际范围和验收条目取值；没有百分比�
   expect(readingVisual(review,malformed).examples).toEqual([]); // two source artifacts, no chair pairing or named check
 });
 
+it('module hints use their exact original positions, not duplicate text or omitted references',()=>{
+  const line='前端查书页面：显示可借状态';
+  const plan={...source,architecture:['<img src=x>',line,line]};
+  const module={kind:'frontend',title:'前端查书页面',refs:[{field:'architecture',index:3}],taskIds:[]};
+  const d=validChairDraft({...chair,outline:[module]},plan)!;
+  expect(readingVisual({...review,plan},d).enterprise?.outline?.[0]?.refs).toEqual([{field:'architecture',index:1}]);
+  const duplicate=validChairDraft({...chair,outline:[{...module,refs:[...module.refs,...module.refs]}]},plan)!;
+  expect(readingVisual({...review,plan},duplicate).enterprise?.outline).toBeUndefined();
+  const suppressed=validChairDraft({...chair,outline:[{...module,refs:[{field:'architecture',index:1}]}]},plan)!;
+  expect(readingVisual({...review,plan},suppressed).enterprise?.outline).toBeUndefined();
+});
 it('旧版本只连接同一个明确的顺序，不给独立场景、并行或条件分支强行画箭头',()=>{
   const set=(userFlows:string[])=>({...source,userFlows});
   expect(selectedSteps(set(['先输入书名，然后查看位置，最后去书架拿书。']))).toEqual(['先输入书名','然后查看位置','最后去书架拿书。']);
@@ -92,6 +103,20 @@ it('真实回执保留原话和条件，短句截掉“不”或自造结果不�
   expect(b.visual!.decisions[1]!.detail.length).toBeLessThanOrEqual(160);
 });
 
+it('客户工作图投影保留完整分叉、汇合和受阻位置，不配对其他任务的产物或证据',()=>{
+  const base=source.tasks[0]!;
+  const node=(id:string,dependsOn:string[],conditional=false)=>({...base,id,title:'工作 '+id,dependsOn,state:conditional?'conditional' as const:'ready' as const,
+      artifacts:['不在首期','查书页面','.env','C:/demo/input.csv'],acceptance:[{procedure:'执行 npm test',expected:'通过'},{procedure:'查询图书',expected:'显示位置'}]});
+  const p={...source,architecture:['离线设备工作','api_key=dummy'],rollout:['在柜台试用','下载 https://invalid.example'],exclusions:['不在首期'],
+    tasks:[node('D',['B','C']),node('B',['A'],true),node('C',['A']),node('A',[])]};
+  const work=customerWorkMap({...review,plan:p})!;
+  expect(work.tasks.map(t=>[t.id,t.dependsOn,t.gate])).toEqual([['D',['B','C'],'upstream'],['B',['A'],'direct'],['C',['A'],'none'],['A',[],'none']]);
+  expect(work).toMatchObject({approach:['离线设备工作'],rollout:['在柜台试用'],tasks:p.tasks.map(()=>({outputs:['查书页面'],checks:2,acceptance:{action:'查询图书',expected:'显示位置'}}))});
+  expect(JSON.stringify(work)).not.toMatch(/demo|\.env|api_key|不在首期|npm test/);
+  expect(customerWorkMap({...review,plan:{...p,tasks:[node('A',['lost'])]}})).toBeUndefined();
+  expect(customerWorkMap({...review,plan:{...p,tasks:[{...node('A',[]),title:'password=dummy'}]}})).toBeUndefined();
+});
+
 it('通过真实本机 HTTP 入口从成员回执到主持人交付；读档不重写、不额外调用模型、不改变运行和原规格',async()=>{
   // All data lives under this test-owned random directory; the desktop service and all vendor adapters are untouched.
   const root=await realpath(await mkdtemp(join(tmpdir(),'workflow-visual-http-')));
@@ -119,7 +144,8 @@ it('通过真实本机 HTTP 入口从成员回执到主持人交付；读档不�
   const app=fastify({logger:false});
   try{
     await svc.load();
-    registerMeetingRoutes(app,svc,()=> '测试用户',()=>undefined,()=>({}),()=>[]);
+    const opened:string[]=[];
+    registerMeetingRoutes(app,svc,()=> '测试用户',()=>undefined,()=>({}),()=>[],async path=>{opened.push(path);});
     const base=await app.listen({host:'127.0.0.1',port:0});
     const post=(url:string,data?:unknown)=>fetch(base+url,{method:'POST',...(data?{headers:{'content-type':'application/json'},body:JSON.stringify(data)}:{})});
     const created=await post('/api/meetings',{title:'离线图书馆（模拟）',agenda:'让读者能查到书架位置。',workspaceRoot:root,mode:'manual',
@@ -146,6 +172,20 @@ it('通过真实本机 HTTP 入口从成员回执到主持人交付；读档不�
     const wire=await (await fetch(base+url+'/handoff')).json();expect(wire).toEqual(JSON.parse(machine));
     expect(JSON.parse(machine).reviews[0]).not.toHaveProperty('note');
     expect(spec).not.toContain('使用流程：');expect(actual.humanBrief!.markdown).toContain('使用流程：');
+    await vi.waitFor(async()=>expect((await svc.archive(id)).status).toBe('conditional'),{timeout:8000});
+    const archive=(await (await fetch(base+url+'/archive')).json()) as Awaited<ReturnType<Meetings['archive']>>;
+    expect(archive).toMatchObject({status:'conditional',directory:join(folder,'publication'),publication:{outcome:'conditional',revision:0,round:1}});
+    expect(archive.files.map(f=>[f.kind,f.state])).toEqual([['plan','saved'],['spec','saved'],['review','saved'],['handoff','saved']]);
+    expect(await readFile(join(archive.directory!,'solution.md'),'utf8')).toBe(spec);
+    expect(await readFile(join(archive.directory!,'handoff.json'),'utf8')).toBe(machine);
+    const planHtml=await readFile(join(archive.directory!,'project-plan.html'),'utf8');
+    expect(planHtml).toContain(chair.goal);expect(planHtml).toContain('有条件交付');expect(planHtml).not.toContain('<script');
+    expect(await readFile(join(archive.directory!,'review-report.html'),'utf8')).toContain('支持网上预约吗');
+    const pin={reportSha256:archive.publication!.reportSha256,revision:0,round:1};
+    expect((await post(url+'/archive/open-folder',{...pin,round:2})).status).toBe(409);
+    expect((await post(url+'/archive/open-folder',{...pin,path:root})).status).toBe(400);
+    expect((await fetch(base+url+'/archive',{headers:{Origin:'https://outside.example'}})).status).toBe(403);
+    expect((await post(url+'/archive/open-folder',pin)).status).toBe(200);expect(opened).toEqual([archive.directory]);
     const sidecar=join(folder,'project-plan-v0-r1.md');const original=await readFile(sidecar,'utf8');
     expect(original).toBe(actual.humanBrief!.markdown);
     // Emulate a legitimate old, already sealed reading sidecar; GET may derive charts but must not migrate any original.
@@ -159,6 +199,27 @@ it('通过真实本机 HTTP 入口从成员回执到主持人交付；读档不�
       expect(await readFile(roomFile,'utf8')).toBe(oldBytes);expect(await readFile(sidecar,'utf8')).toBe(old.humanBrief.markdown);
       expect(await readFile(join(folder,'solution.md'),'utf8')).toBe(spec);expect(await readFile(join(folder,'handoff.json'),'utf8')).toBe(machine);
     }finally{await reload.close();}
+    // Already published v1 charts: preserve the chair edition, and derive only a missing work map on a strict same-source match.
+    const historicalVisual={...actual.humanBrief!.visual,overview:'已封存的原版摘要'};delete historicalVisual.work;delete historicalVisual.enterprise;
+    old.humanBrief.visual=historicalVisual;
+    for(const flavor of ['exact','reportStale','changedPlan'] as const){
+      const sealed=structuredClone(old);
+      if(flavor==='reportStale')sealed.reportStale=true;
+      if(flavor==='changedPlan')sealed.focused.plan.tasks[0].title='不是原始任务名称';
+      const bytes=JSON.stringify(sealed);await writeFile(roomFile,bytes);
+      const lookup=new Meetings(data,runner,()=>[profile],()=>{},undefined,true);await lookup.load();
+      try{
+        const brief=lookup.readableBrief(id)!;
+        expect(brief.markdown).toBe(old.humanBrief.markdown);
+        const {work,enterprise,...rest}=brief.visual!;expect(rest).toEqual(historicalVisual);
+        if(flavor==='exact'){expect(work?.tasks.map(t=>[t.id,t.gate])).toEqual([['book','direct']]);expect(enterprise?.taskDetails[0]?.id).toBe('book');}
+        else {expect(work).toBeUndefined();expect(enterprise).toBeUndefined();}
+        expect(await readFile(roomFile,'utf8')).toBe(bytes);
+        expect(await readFile(sidecar,'utf8')).toBe(old.humanBrief.markdown);
+        expect(await readFile(join(folder,'solution.md'),'utf8')).toBe(spec);
+        expect(await readFile(join(folder,'handoff.json'),'utf8')).toBe(machine);
+      }finally{await lookup.close();}
+    }
     expect(calls.sort()).toEqual(['WORKFLOW_MEETING_DELIVERY_JSON','WORKFLOW_MEETING_INDEPENDENT_JSON','WORKFLOW_MEETING_INDEPENDENT_JSON','WORKFLOW_MEETING_TRIAGE_JSON']);
   }finally{await app.close();await svc.close();await rm(root,{recursive:true,force:true});}
 },15000);

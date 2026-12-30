@@ -536,28 +536,18 @@ describe('校验失败重试复用工作区与会话', () => {
     expect(disk.released).toEqual(disk.prepared);
   });
 
-  it('续跑返回不同会话时作废本轮并用全量提示重试，最多只多一次', async () => {
+  it('续跑回执 ID 不符就停止，不发第三次或切换到新对话', async () => {
     const resumeAgent = cliAgent('resume-cli', true);
     const disk = diskWorkspace();
     const repaired = JSON.stringify({ ...JSON.parse(validPlan), title: '续跑修复后的图' });
     const fake = fileRunner([invalidPlan, validPlan, repaired],
       ['sess-1', 'sess-other', 'sess-new']);
-    const plan = await generateDag('做一个核心功能', [...catalog, resumeAgent], {
+    await expect(generateDag('做一个核心功能', [...catalog, resumeAgent], {
       runner: fake.runner,
       workspace: disk.workspace,
-    }, { agentId: resumeAgent.id, maxAttempts: 2 });
-
-    expect(plan.attempts).toBe(3);
-    expect(plan.dag.title).toBe('续跑修复后的图');
-    expect(fake.requests).toHaveLength(3);
-    expect(fake.requests[1]!.sessionId).toBe('sess-1');
-    expect(fake.requests[1]!.argv).toEqual(expect.arrayContaining(['--session', 'sess-1']));
-    expect(fake.requests[2]!.sessionId).toBeUndefined();
-    expect(fake.requests[2]!.argv).not.toContain('--session');
-    expect(fake.requests[2]!.prompt).toContain('## 分解方法');
-    expect(fake.requests[2]!.prompt).toContain('续跑未回到原会话');
-    expect(disk.prepared).toHaveLength(1);
+    }, { agentId: resumeAgent.id, maxAttempts: 2 })).rejects.toThrow('原 CLI 会话');
+    expect(fake.requests).toHaveLength(2);
+    expect(fake.requests[1]).toMatchObject({requireSameSession:true,sessionId:'sess-1'});
     expect(disk.released).toEqual(disk.prepared);
-    expect(plan.issues.map((issue) => issue.kind)).toContain('session-mismatch');
   });
 });

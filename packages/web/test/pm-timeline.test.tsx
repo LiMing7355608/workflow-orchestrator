@@ -29,7 +29,7 @@ it('interleaves all turns with their real millisecond timestamps, including olde
   const html=renderToStaticMarkup(<PmTimeline run={{conversation:messages,events:publicRows,supervisorEnabled:true}}/>);
   const wanted=['早期规划','新增选择排序','首轮模型提议','结构校验失败 1','没有看到图改变','次轮模型提议','结构校验失败 2','你倒是改啊','第三轮模型提议','结构校验失败 3','直接做','末轮模型提议','命令未应用，需要确认','查看当时的模型建议（非执行回执）','已把选择排序加入'];
   wanted.forEach((value,i)=>expect(html.indexOf(value)).toBeGreaterThan(i?html.indexOf(wanted[i-1]!):-1));
-  expect(html).toContain('尚无已记录的 PM 工具调用');
+  expect(html).not.toMatch(/尚无已记录的 PM 工具调用|data-pm-fold="turn"/);
 });
 
 it('preserves journal order for tied timestamps, scopes actual tool details, and deduplicates replay and planning outputs',()=>{

@@ -1,0 +1,120 @@
+/* Shared by the meeting and run histories. All density is local to the
+   disclosure: these selectors must not shrink cards or the rest of the monitor. */
+.monitor-timeline.monitor-ledger {
+  container-type: inline-size;
+  --ledger-rail: 144px;
+  --ledger-rule: #e6ebf0;
+  --ledger-muted: #526477;
+}
+.monitor-ledger .monitor-timeline-heading { padding: .4rem .7rem; gap: .35rem .65rem; }
+.monitor-ledger .monitor-timeline-heading h3 { font-size: .83rem; }
+.monitor-ledger .monitor-timeline-actions { gap: .38rem; }
+.monitor-ledger .monitor-timeline-summary {
+  gap: .22rem .85rem; padding: .31rem .7rem; font-size: .72rem; line-height: 1.4;
+  background: #f7f9fc; border-bottom: 1px solid var(--ledger-rule);
+}
+.monitor-ledger .monitor-timeline-summary span { gap: .31rem; }
+.monitor-ledger .monitor-timeline-summary [data-tone=active] { max-width: min(100%, 20rem); }
+.monitor-ledger .monitor-active-copy {
+  min-width: 0; font-weight: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.monitor-ledger .monitor-timeline-summary i { width: .43rem; height: .43rem; }
+
+.monitor-ledger .monitor-chart-row {
+  grid-template-columns: var(--ledger-rail) minmax(0, 1fr);
+  min-height: 0; border-bottom-color: var(--ledger-rule);
+}
+.monitor-ledger .monitor-time-scale { min-height: 24px; }
+.monitor-ledger :is(.monitor-lane-label,.monitor-lane-caption) { padding-inline: 9px; }
+.monitor-ledger .monitor-lane-caption {
+  text-align: left; font-size: .66rem; color: var(--ledger-muted); border-right-color: var(--ledger-rule);
+}
+.monitor-ledger .monitor-lane-label {
+  text-align: left; width: 100%; justify-items: stretch; gap: 0; min-height: 35px;
+  padding-block: 2px; border: 0; border-right: 1px solid var(--ledger-rule); border-radius: 0;
+  color: #26374a; background: var(--monitor-surface, #fff); cursor: pointer;
+}
+.monitor-ledger .monitor-lane-label:is(:hover,[aria-expanded=true]) { background: #edf3fa; }
+.monitor-ledger .monitor-lane-label:focus-visible { outline-offset: -2px; }
+.monitor-ledger .monitor-lane-label strong {
+  display: block; text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
+  font-size: .76rem; line-height: 1.23; font-weight: 625;
+}
+.monitor-ledger .monitor-lane-label strong i { width: 5px; height: 5px; margin: 0 5px 2px 0; }
+.monitor-ledger .monitor-lane-label small {
+  display: flex; align-items: baseline; min-width: 0; padding-left: 10px;
+  color: var(--ledger-muted); font-size: .66rem; line-height: 1.22;
+}
+.monitor-ledger .monitor-lane-label small:empty { display: none; }
+.monitor-ledger .monitor-lane-label small > span {
+  display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.monitor-ledger .monitor-lane-thinking { flex-shrink: 0; }
+.monitor-ledger .monitor-lane-thinking:not(:first-child)::before {
+  content: ''; display: inline-block; vertical-align: .15em; margin-inline: .32em;
+  width: 2px; height: 2px; background: currentColor; border-radius: 50%;
+}
+.monitor-ledger .monitor-track { margin-inline: 7px; }
+.monitor-ledger .monitor-track time { font-size: .66rem; line-height: 1.25; }
+.monitor-ledger .monitor-track-body { min-height: 32px; gap: 1px; padding-block: 3px; }
+.monitor-ledger .monitor-track-row { min-height: 24px; height: 1.45rem; }
+.monitor-ledger .monitor-tick-line { background: #edf0f3; }
+.monitor-ledger .monitor-now-line { background: #6790bf; }
+.monitor-ledger .monitor-no-span { margin: 0; font-size: .65rem; color: var(--ledger-muted); }
+.monitor-ledger .monitor-span {
+  border-radius: 4px; scroll-margin-inline: calc(var(--ledger-rail) + 7px) 7px; color: #47678a;
+}
+.monitor-ledger .monitor-span[data-state=completed] { color: #34765d; }
+.monitor-ledger .monitor-span[data-state=running] { color: #345daa; }
+.monitor-ledger .monitor-span[data-state=failed] { color: #a03f57; }
+.monitor-ledger .monitor-span[data-state=waiting] { color: #855d20; }
+.monitor-ledger .monitor-span[data-state=interrupted] { color: #566373; }
+.monitor-ledger .monitor-span:not([data-instant=true]) .monitor-span-mark {
+  inset-block: 4px; color: inherit; border: none; border-radius: 4px;
+  /* Inset decoration never makes a 1ms interval wider than its time range. */
+  background: color-mix(in srgb, currentColor 11%, white);
+  box-shadow: inset 2px 0 currentColor, inset 0 0 0 1px color-mix(in srgb, currentColor 40%, transparent);
+  font-size: .68rem; line-height: 1.15;
+}
+.monitor-ledger .monitor-span:is([data-state=waiting],[data-state=interrupted]):not([data-instant=true]) .monitor-span-mark {
+  outline: 1px dashed currentColor; outline-offset: -1px;
+  box-shadow: inset 2px 0 currentColor;
+}
+.monitor-ledger .monitor-span[data-instant=true] .monitor-span-mark { color: inherit; }
+.monitor-ledger .monitor-span[data-hairline=true] .monitor-span-mark { overflow: visible; }
+.monitor-ledger .monitor-span[data-hairline=true] .monitor-span-mark::after {
+  /* An instant-position tick, not a minimum painted duration. */
+  content: ''; position: absolute; inset-block: 1px; left: 0;
+  width: 1px; background: currentColor; pointer-events: none;
+}
+.monitor-ledger .monitor-span:is(:hover,[aria-pressed=true]) .monitor-span-mark { outline: 1px solid currentColor; outline-offset: -1px; }
+.monitor-ledger .monitor-span:focus-visible { outline-offset: 0; }
+.monitor-ledger .monitor-span-mark > span { min-width: 0; padding-inline: .27rem; }
+
+.monitor-ledger .monitor-lane-inspector {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .8rem;
+  border-top: 1px solid var(--ledger-rule); background: #f5f8fc;
+  padding: .41rem .7rem; color: var(--ledger-muted); font-size: .72rem; overflow-wrap: anywhere;
+}
+.monitor-ledger .monitor-lane-inspector strong { color: #283c54; }
+.monitor-ledger .monitor-event { padding: .27rem .7rem; }
+.monitor-ledger .monitor-event-info { gap: 0; }
+.monitor-ledger .monitor-event-info strong { line-height: 1.25; }
+.monitor-ledger .monitor-event-info small { font-size: .67rem; font-weight: 400; line-height: 1.3; }
+@container (max-width: 560px) {
+  .monitor-ledger .monitor-chart { --ledger-rail: 119px; }
+  .monitor-ledger .monitor-timeline-heading { align-items: flex-start; }
+  .monitor-ledger .monitor-timeline-actions { gap: .22rem .35rem; }
+  .monitor-ledger .monitor-chart-row :is(.monitor-lane-label,.monitor-lane-caption) { padding-inline: 6px; }
+}
+@container (max-width: 340px) {
+  .monitor-ledger .monitor-chart { --ledger-rail: 105px; }
+  .monitor-ledger .monitor-track { margin-inline: 4px; }
+}
+@media (forced-colors: active) {
+  .monitor-ledger .monitor-lane-label { color: ButtonText; background: Canvas; }
+  .monitor-ledger .monitor-lane-label:focus-visible { outline: 2px solid Highlight; }
+  .monitor-ledger .monitor-span:not([data-instant=true]) .monitor-span-mark { background: Canvas; outline: 1px solid ButtonText; outline-offset: -1px; }
+  .monitor-ledger .monitor-span[data-instant=true] .monitor-span-mark, .monitor-ledger .monitor-span[data-hairline=true] .monitor-span-mark::after { background: ButtonText; }
+  .monitor-ledger .monitor-span[aria-pressed=true] .monitor-span-mark { outline-color: Highlight; }
+}

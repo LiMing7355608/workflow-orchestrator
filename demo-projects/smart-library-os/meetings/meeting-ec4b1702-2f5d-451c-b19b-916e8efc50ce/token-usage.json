@@ -1,0 +1,453 @@
+{
+  "calls": {
+    "completed": 22,
+    "failed": 0,
+    "interrupted": 0,
+    "pending": 0
+  },
+  "tracked": 22,
+  "reported": 22,
+  "totalsReported": 22,
+  "total": 1161259,
+  "fields": {
+    "input": {
+      "reported": 22,
+      "subtotal": 1010974
+    },
+    "output": {
+      "reported": 22,
+      "subtotal": 150285
+    },
+    "cacheRead": {
+      "reported": 22,
+      "subtotal": 620788
+    },
+    "cacheWrite": {
+      "reported": 22,
+      "subtotal": 73034
+    },
+    "reasoning": {}
+  },
+  "rows": [
+    {
+      "id": "df68f6e8-f419-4d49-9be5-1710bc1e09ea",
+      "agentId": "opencode",
+      "nodeId": "turn-8694e54a-4de9-4389-9725-8743cb35f552",
+      "title": "差异复验 · 产品与业务分析师",
+      "attempt": 1,
+      "requestedModel": "opencode-go/gpt-6-luna",
+      "startedAt": "2026-12-28T06:49:29.835Z",
+      "finishedAt": "2026-12-28T06:49:55.659Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 23338,
+        "output": 3303,
+        "cacheRead": 10991,
+        "cacheWrite": 12344,
+        "total": 26641
+      }
+    },
+    {
+      "id": "18188f80-50f7-4893-81a5-6429a9fda31f",
+      "agentId": "opencode",
+      "nodeId": "turn-b5cd8034-898c-4fe9-a2b4-22d73c34f932",
+      "title": "差异复验 · 系统架构师",
+      "attempt": 1,
+      "requestedModel": "opencode-go/claude-haiku-5-5",
+      "startedAt": "2026-12-28T06:49:29.812Z",
+      "finishedAt": "2026-12-28T06:49:43.601Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 19174,
+        "output": 2845,
+        "cacheRead": 5447,
+        "cacheWrite": 13723,
+        "total": 22019
+      }
+    },
+    {
+      "id": "bed2a3ec-8f85-475a-906f-5dcc34adeccd",
+      "agentId": "opencode",
+      "nodeId": "turn-90725d10-c31d-4959-802c-92f7878ce5ff",
+      "title": "修订完整开发计划",
+      "attempt": 1,
+      "requestedModel": "opencode-go/kimi-k3.1-pro",
+      "startedAt": "2026-12-28T06:47:16.636Z",
+      "finishedAt": "2026-12-28T06:49:29.554Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 105924,
+        "output": 14990,
+        "cacheRead": 70400,
+        "cacheWrite": 0,
+        "total": 120914
+      }
+    },
+    {
+      "id": "753ba900-87f4-4c80-8764-f1206242f145",
+      "agentId": "opencode",
+      "nodeId": "turn-18aa1bfd-53af-47e6-a167-3beab1f72bb4",
+      "title": "关键争议核查 · 产品与业务分析师",
+      "attempt": 2,
+      "requestedModel": "opencode-go/gpt-6-luna",
+      "startedAt": "2026-12-28T06:43:20.701Z",
+      "finishedAt": "2026-12-28T06:43:26.981Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 10994,
+        "output": 939,
+        "cacheRead": 7194,
+        "cacheWrite": 3797,
+        "total": 11933
+      }
+    },
+    {
+      "id": "84d19504-9dac-44b8-92d6-901c3c9907ac",
+      "agentId": "opencode",
+      "nodeId": "turn-18aa1bfd-53af-47e6-a167-3beab1f72bb4",
+      "title": "关键争议核查 · 产品与业务分析师",
+      "attempt": 1,
+      "requestedModel": "opencode-go/gpt-6-luna",
+      "startedAt": "2026-12-28T06:43:08.489Z",
+      "finishedAt": "2026-12-28T06:43:20.693Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 7197,
+        "output": 1340,
+        "cacheRead": 0,
+        "cacheWrite": 7194,
+        "total": 8537
+      }
+    },
+    {
+      "id": "2ce8db21-3d6d-4244-8ec3-8f1f4eb3f414",
+      "agentId": "opencode",
+      "nodeId": "turn-1a8f63a4-a0cf-4cb3-b115-8cbdfa88eb99",
+      "title": "关键争议核查 · 数据模型与模拟数据工程师",
+      "attempt": 1,
+      "requestedModel": "opencode/deepseek-v4.1-flash-free",
+      "startedAt": "2026-12-28T06:43:08.470Z",
+      "finishedAt": "2026-12-28T06:43:33.675Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 8334,
+        "output": 3829,
+        "cacheRead": 768,
+        "cacheWrite": 0,
+        "total": 12163
+      }
+    },
+    {
+      "id": "261af297-cf56-4d64-b792-cd2dd5cc8ea7",
+      "agentId": "opencode",
+      "nodeId": "turn-045181e3-26e9-4467-b307-858b9d30582b",
+      "title": "关键争议核查 · 测试集成与交付工程师",
+      "attempt": 1,
+      "requestedModel": "opencode-go/glm-5.3-flash",
+      "startedAt": "2026-12-28T06:43:08.441Z",
+      "finishedAt": "2026-12-28T06:47:16.380Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 496140,
+        "output": 10447,
+        "cacheRead": 404320,
+        "cacheWrite": 0,
+        "total": 506587
+      }
+    },
+    {
+      "id": "b5a2a3b3-6793-4881-a12f-4ef63eb62fb2",
+      "agentId": "opencode",
+      "nodeId": "turn-68d63d9c-4672-4e49-add7-c155bbc4a082",
+      "title": "修订完整开发计划",
+      "attempt": 2,
+      "requestedModel": "opencode-go/kimi-k3.1-pro",
+      "startedAt": "2026-12-28T06:33:05.832Z",
+      "finishedAt": "2026-12-28T06:34:15.284Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 70770,
+        "output": 9174,
+        "cacheRead": 33280,
+        "cacheWrite": 0,
+        "total": 79944
+      }
+    },
+    {
+      "id": "ce6a1e64-2a57-468d-9644-458ab04de660",
+      "agentId": "opencode",
+      "nodeId": "turn-68d63d9c-4672-4e49-add7-c155bbc4a082",
+      "title": "修订完整开发计划",
+      "attempt": 1,
+      "requestedModel": "opencode-go/kimi-k3.1-pro",
+      "startedAt": "2026-12-28T06:29:24.136Z",
+      "finishedAt": "2026-12-28T06:33:05.822Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 33313,
+        "output": 20710,
+        "cacheRead": 10240,
+        "cacheWrite": 0,
+        "total": 54023
+      }
+    },
+    {
+      "id": "b0a710f1-3f95-4908-94a3-190d31a6e537",
+      "agentId": "opencode",
+      "nodeId": "turn-e1dd7a88-2465-44b0-9c00-4d13ae49d3b4",
+      "title": "关键争议核查 · 后端业务与接口工程师",
+      "attempt": 1,
+      "requestedModel": "opencode-go/deepseek-v4.1-flash",
+      "startedAt": "2026-12-28T06:26:17.869Z",
+      "finishedAt": "2026-12-28T06:27:13.065Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 15089,
+        "output": 6751,
+        "cacheRead": 7936,
+        "cacheWrite": 0,
+        "total": 21840
+      }
+    },
+    {
+      "id": "aff557cd-63f6-4336-ab04-f13373c87dc7",
+      "agentId": "opencode",
+      "nodeId": "turn-970d04d8-9c21-49d3-b5f8-1cf5ad4f1023",
+      "title": "关键争议核查 · 测试集成与交付工程师",
+      "attempt": 1,
+      "requestedModel": "opencode-go/glm-5.3-flash",
+      "startedAt": "2026-12-28T06:26:17.642Z",
+      "finishedAt": "2026-12-28T06:29:23.857Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 95065,
+        "output": 8180,
+        "cacheRead": 51520,
+        "cacheWrite": 0,
+        "total": 103245
+      }
+    },
+    {
+      "id": "2e37f33b-9b92-4eab-9576-e589785cc514",
+      "agentId": "opencode",
+      "nodeId": "turn-6ec9dd81-fde5-42ff-a7e4-825c13788801",
+      "title": "归并关键争议",
+      "attempt": 1,
+      "requestedModel": "opencode-go/kimi-k3.1-pro",
+      "startedAt": "2026-12-28T06:25:24.171Z",
+      "finishedAt": "2026-12-28T06:26:17.595Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 11476,
+        "output": 5140,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 16616
+      }
+    },
+    {
+      "id": "1d5f88b2-bee8-4d21-84e5-5a4b6c4748da",
+      "agentId": "opencode",
+      "nodeId": "turn-815184ae-5d01-434b-a75a-1c7198c7d3b8",
+      "title": "独立评审 · 测试集成与交付工程师",
+      "attempt": 3,
+      "requestedModel": "opencode-go/glm-5.3-flash",
+      "startedAt": "2026-12-28T06:25:02.156Z",
+      "finishedAt": "2026-12-28T06:25:23.839Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 19863,
+        "output": 1446,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 21309
+      }
+    },
+    {
+      "id": "2320283f-52a2-45d1-bc50-00801b55b980",
+      "agentId": "opencode",
+      "nodeId": "turn-815184ae-5d01-434b-a75a-1c7198c7d3b8",
+      "title": "独立评审 · 测试集成与交付工程师",
+      "attempt": 2,
+      "requestedModel": "opencode-go/glm-5.3-flash",
+      "startedAt": "2026-12-28T05:47:51.742Z",
+      "finishedAt": "2026-12-28T05:48:19.800Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 17212,
+        "output": 1583,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 18795
+      }
+    },
+    {
+      "id": "aa15bed9-e5fe-41d8-b5d2-5a52c6395de0",
+      "agentId": "opencode",
+      "nodeId": "turn-513b5d54-c280-41d0-a7e6-58183bb2adf8",
+      "title": "独立评审 · 系统架构师",
+      "attempt": 2,
+      "requestedModel": "opencode-go/claude-haiku-5-5",
+      "startedAt": "2026-12-28T05:45:00.875Z",
+      "finishedAt": "2026-12-28T05:45:12.170Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 20175,
+        "output": 2959,
+        "cacheRead": 9914,
+        "cacheWrite": 10257,
+        "total": 23134
+      }
+    },
+    {
+      "id": "5158ceda-bbdf-4b04-b03b-797b92bbdd9d",
+      "agentId": "opencode",
+      "nodeId": "turn-815184ae-5d01-434b-a75a-1c7198c7d3b8",
+      "title": "独立评审 · 测试集成与交付工程师",
+      "attempt": 1,
+      "requestedModel": "opencode-go/glm-5.3-flash",
+      "startedAt": "2026-12-28T05:44:16.509Z",
+      "finishedAt": "2026-12-28T05:47:51.735Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 6253,
+        "output": 9877,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 16130
+      }
+    },
+    {
+      "id": "0e594802-f0c9-4aba-970e-e2765e1c3b81",
+      "agentId": "opencode",
+      "nodeId": "turn-ed0f459a-6a6e-4db0-b29b-b17cd8949fd0",
+      "title": "独立评审 · 前端与数据可视化工程师",
+      "attempt": 1,
+      "requestedModel": "opencode-go/qwen3.8-flash",
+      "startedAt": "2026-12-28T05:44:16.505Z",
+      "finishedAt": "2026-12-28T05:45:17.577Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 16481,
+        "output": 4749,
+        "cacheRead": 6602,
+        "cacheWrite": 9867,
+        "total": 21230
+      }
+    },
+    {
+      "id": "4346b44b-b0de-4b25-8792-f0f92e97bd74",
+      "agentId": "opencode",
+      "nodeId": "turn-513b5d54-c280-41d0-a7e6-58183bb2adf8",
+      "title": "独立评审 · 系统架构师",
+      "attempt": 1,
+      "requestedModel": "opencode-go/claude-haiku-5-5",
+      "startedAt": "2026-12-28T05:44:16.501Z",
+      "finishedAt": "2026-12-28T05:45:00.870Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 9918,
+        "output": 8418,
+        "cacheRead": 0,
+        "cacheWrite": 9914,
+        "total": 18336
+      }
+    },
+    {
+      "id": "f67119a4-5138-41c1-8473-be38dafd650a",
+      "agentId": "opencode",
+      "nodeId": "turn-25f580fb-6b72-433e-b696-79f668167c66",
+      "title": "独立评审 · 数据模型与模拟数据工程师",
+      "attempt": 1,
+      "requestedModel": "opencode/deepseek-v4.1-flash-free",
+      "startedAt": "2026-12-28T05:44:16.380Z",
+      "finishedAt": "2026-12-28T05:46:12.521Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 6544,
+        "output": 19850,
+        "cacheRead": 1024,
+        "cacheWrite": 0,
+        "total": 26394
+      }
+    },
+    {
+      "id": "453efbe5-9a61-4e20-a60d-a43f2dc7d256",
+      "agentId": "opencode",
+      "nodeId": "turn-5075db4a-2fc3-4b53-bf07-70e776f0896a",
+      "title": "独立评审 · 后端业务与接口工程师",
+      "attempt": 1,
+      "requestedModel": "opencode-go/deepseek-v4.1-flash",
+      "startedAt": "2026-12-28T05:44:16.353Z",
+      "finishedAt": "2026-12-28T05:45:34.813Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 6484,
+        "output": 10310,
+        "cacheRead": 1152,
+        "cacheWrite": 0,
+        "total": 16794
+      }
+    },
+    {
+      "id": "8f64d600-ffc7-4335-9700-a17310f6dbb8",
+      "agentId": "opencode",
+      "nodeId": "turn-da8ba70f-de32-4958-9f3f-e041360907e0",
+      "title": "独立评审 · 产品与业务分析师",
+      "attempt": 1,
+      "requestedModel": "opencode-go/gpt-6-luna",
+      "startedAt": "2026-12-28T05:44:16.318Z",
+      "finishedAt": "2026-12-28T05:44:32.718Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 5941,
+        "output": 1711,
+        "cacheRead": 0,
+        "cacheWrite": 5938,
+        "total": 7652
+      }
+    },
+    {
+      "id": "0dbf593d-43c4-4b08-9926-4ae6be3dab23",
+      "agentId": "opencode",
+      "nodeId": "turn-75c977bd-630b-49b6-a462-0107c04529e7",
+      "title": "组织会议角色",
+      "attempt": 1,
+      "requestedModel": "opencode-go/kimi-k3.1-pro",
+      "startedAt": "2026-12-28T05:41:10.156Z",
+      "finishedAt": "2026-12-28T05:41:38.998Z",
+      "status": "completed",
+      "source": "opencode",
+      "tokens": {
+        "input": 5289,
+        "output": 1734,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 7023
+      }
+    }
+  ],
+  "historyIncomplete": false,
+  "measurementIncomplete": false
+}

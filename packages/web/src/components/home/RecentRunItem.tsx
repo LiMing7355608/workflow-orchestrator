@@ -4,6 +4,8 @@ import { runRecordHref } from '../../lib/failure-location';
 import { formatRelativeTime } from '../../lib/format';
 import type { WorkflowRunSummary } from '../../types/workflow';
 import { Progress } from '../ui/Progress';
+import { RunVersionBadge } from '../run/RunVersionBadge';
+import { runDisplayTitle } from '../../lib/run-version';
 import { RunStatusBadge } from '../run/RunStatusBadge';
 
 const progressTones = {
@@ -17,13 +19,14 @@ export function RecentRunItem({ run, demo = false }: { run: WorkflowRunSummary; 
       to={runRecordHref(run, demo)}
       data-recent-run={run.id}
     >
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-medium text-ink" title={run.title}>
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <RunVersionBadge run={run} />
+        <p className="truncate font-medium text-ink" title={runDisplayTitle(run)}>
           {run.title}
         </p>
       </div>
 
-      <RunStatusBadge status={run.status} hasGraph={run.nodeCount > 0} recoveryHold={Boolean(run.recoveryIssue)} />
+      <RunStatusBadge conditional={run.conditionalDelivery} status={run.status} hasGraph={run.nodeCount > 0} recoveryHold={Boolean(run.recoveryIssue)} />
 
       <div className="workbench-progress">
         <Progress

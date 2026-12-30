@@ -1,5 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { findPreparedProcess, guardPreparedProcess } from './app-runtime-prepared.js';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -12,7 +14,7 @@ import type { Recipe, RuntimePlan } from './app-runtime-plan.js';
 import { runtimeRepairGoal } from './app-runtime-repair.js';
 
 type Phase = Parameters<typeof runtimeRepairGoal>[0]['phase'];
-type PublicPlan = RuntimePlan & { runId: string; revision: string; commit: string };
+type PublicPlan = RuntimePlan & { runId: string; revision: string; commit: string; generation?:number; parentRunId?:string };
 export type RuntimeStatus = PublicPlan & {
   state: 'idle' | 'starting' | 'running' | 'failed' | 'stopping' | 'stopped';
   sessionId?: string;
@@ -144,11 +146,19 @@ export class RuntimeSession {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
   }
 
-  private async execute(phase: Phase, root: string, cwd: string, command: string, args: string[], label: string, onBound?: (port: number) => void) {
+  private async execute(phase: Phase, root: string, cwd: string, command: string, args: string[], label: string, onBound?: (port: number) => void, localPython=false) {
     this.signal.throwIfAborted();
     this.phase = phase;
     this.log('工作台', label);
     const env = environment(root, command);
+    if(localPython) {
+      // The package explicitly uses this machine's existing Python and pinned
+      // dependencies. Standard Windows user site has no project files or inherited
+      // PYTHONPATH. Keep the build root/other application state isolated.
+      const appData=process.env.APPDATA;
+      if(appData && /^[a-z]:[\\/]/i.test(appData))env.PYTHONUSERBASE=join(appData,'Python');
+      env.PYTHONUTF8='1';env.PYTHONIOENCODING='utf-8';env.PYTHONDONTWRITEBYTECODE='1';
+    }
     if (phase === 'frontend' && this.status.kind === 'fullstack') {
       env.VITE_API_BASE_URL = '/api';
       env.VITE_API_URL = '/api';
@@ -185,6 +195,7 @@ export class RuntimeSession {
   private async run(recipe: Recipe, files: Map<string, Buffer>, parentOrigin: string, isCurrent: () => boolean) {
     let scratch: string | undefined, backend: Promise<void> | undefined;
     let preview: Awaited<ReturnType<typeof openPreview>> | undefined;
+    let checkBackend: (()=>Promise<boolean>)|undefined, watch: NodeJS.Timeout|undefined;
     const stale = setInterval(() => {
       if (!isCurrent()) void this.stop('交付版本已变更，停止旧预览。');
     }, 2_000).unref();
@@ -195,11 +206,52 @@ export class RuntimeSession {
       this.closing = this.terminateChild();
     }, { once: true });
     try {
-      const { vite, python, staticDir } = recipe;
+      const { vite, python, staticDir, native } = recipe;
       let assets = staticDir === undefined ? undefined : staticAssets(files, staticDir);
       let port: number | undefined;
       this.log('工作台', '已核对交付版本与 ZIP 摘要，未读取工作区中的未提交文件。');
-      if (vite || python) {
+      if (native) {
+        assets = native.assets;
+        const entry=native.launcher??'deployment/trial/launch.py';
+        const running = native.isolateOnly?undefined:await findPreparedProcess(native.dir,entry);
+        if(native.attachOnly && (!running || running.pid!==native.attachOnly.pid || running.created!==native.attachOnly.created || running.port!==native.attachOnly.port))
+          throw new StartupError('原试运行服务已退出或改变，未自动启动任何新进程。');
+        if (running) {
+          checkBackend = guardPreparedProcess(native.dir,running);
+          if (!await checkBackend()) throw new StartupError('本机运行包进程已变化，请刷新核对。');
+          port=running.port;
+          this.log('工作台','已核对原项目启动进程与监听端口，接入现有本机服务；停止或重启预览不会关闭外部服务。');
+        } else {
+          if (process.platform !== 'win32') throw new StartupError('此带 Windows 启动清单的试运行包当前仅支持 Windows 启动。');
+          // Only approved, verified package bytes enter an isolated execution
+          // directory. Never launch scripts from the mutable output tree.
+          const root=scratch=await mkdtemp(join(tmpdir(),'workflow-native-preview-'));
+          const project=join(root,'project');
+          for(const [name,content] of native.files){
+            this.signal.throwIfAborted();
+            const dest=join(project,name);await mkdir(dirname(dest),{recursive:true});await writeFile(dest,content,{flag:'wx'});
+          }
+          // The trusted launcher's script protocol uses a port argument. Reserve
+          // one and verify it really belongs to the exact child before proxying.
+          const reserve=createServer();
+          await new Promise<void>((ok,no)=>{reserve.once('error',no);reserve.listen(0,'127.0.0.1',()=>ok());});
+          const address=reserve.address();if(!address||typeof address==='string'){reserve.close();throw Error();}
+          port=address.port;await new Promise<void>(ok=>reserve.close(()=>ok()));
+          const args=['-B','-P',join(project,entry),'--app-root',project,'--db',join(project,'data/library.db'),
+            ...(entry==='showcase_start.py'?[]:['--host','127.0.0.1']),'--port',String(port),'--no-browser'];
+          backend=this.execute('backend',root,project,native.python,args,'使用交付的一键启动实现 · 独立本机试运行数据 · 不覆盖用户数据。',undefined,true).catch(error=>this.fail(error));
+          for(let i=0;i<(native.showcase?600:100);i++){
+            this.signal.throwIfAborted();
+            const active=await findPreparedProcess(project,entry);
+            if(active?.pid===this.child?.pid&&active?.port===port){checkBackend=guardPreparedProcess(project,active!,undefined,entry);break;}
+            await delay(200,undefined,{signal:this.signal});
+          }
+          if(!checkBackend || !await checkBackend())throw new StartupError('未验证项目启动进程的本机监听地址。');
+        }
+        await healthCheck('http://127.0.0.1:'+port+'/api/v1/health',this.signal,true);
+        if(!await checkBackend())throw new StartupError('本机项目运行身份已变化。');
+        watch=setInterval(()=>{void checkBackend!().then(ok=>{if(!ok)this.fail(new StartupError('已连接的本机项目服务停止或身份变化，请重新启动预览。'));});},2500).unref();
+      } else if (vite || python) {
         const root = scratch = await mkdtemp(join(tmpdir(), 'workflow-preview-'));
         const project = join(root, 'project');
         for (const [name, content] of files) {
@@ -248,7 +300,7 @@ export class RuntimeSession {
       this.phase = 'preview';
       const issue = assets && preflightPage(assets);
       if (issue) throw new StartupError(issue);
-      preview = await openPreview(assets, port, parentOrigin, line => this.log('预览', line));
+      preview = await openPreview(assets, port, parentOrigin, line => this.log('预览', line),checkBackend,Boolean(native?.isolateOnly));
       await healthCheck(preview.url, this.signal);
       this.signal.throwIfAborted();
       if (!isCurrent()) throw new StartupError('交付版本已变化，请重新选择。');
@@ -259,6 +311,7 @@ export class RuntimeSession {
     } catch (error) { this.fail(error); }
     finally {
       clearInterval(stale);
+      clearInterval(watch);
       clearTimeout(expiry);
       await Promise.allSettled([this.closing, backend, preview?.close()]);
       if (scratch) {

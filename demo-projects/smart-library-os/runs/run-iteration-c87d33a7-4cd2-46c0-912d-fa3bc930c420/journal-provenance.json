@@ -1,0 +1,12 @@
+{
+  "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+  "originalJournalSha256": "0564bea09c275dcb6cd293639699a174483f0364c4ef6a8b113ffb5755db698a",
+  "originalEvents": 3197,
+  "publicRecordedEvents": 210,
+  "excludedTypes": {
+    "agent.output": 2966,
+    "agent.session": 15,
+    "node.resumed_session": 6
+  },
+  "note": "顺序与真实时间不变；原生会话与输出流（可含隐私、工具、思考）不公开；没有重建或改写原运行历史。"
+}

@@ -38,3 +38,6 @@ packages/*/data/
 .tmp/
 apps/desktop/resources/
 apps/desktop/out/
+
+# Portable showcase generated local desktop applications
+/demo-output/

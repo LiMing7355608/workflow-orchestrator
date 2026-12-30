@@ -3,8 +3,8 @@ import { useLiveRefresh } from '../../lib/use-api';
 import { useLiveSnapshot } from '../../lib/use-live-snapshot';
 import { commandLabel, readSupervisor, type SupervisorReceipt } from '../../lib/run-supervisor';
 
-export function ReceiptLog({items}:{items:SupervisorReceipt[]}) {
-  return <ol className="mt-2 space-y-2">{items.slice(-20).reverse().map((r,i)=><li key={r.requestId+':'+i}>
+export function ReceiptLog({items,limit=20}:{items:SupervisorReceipt[];limit?:number}) {
+  return <ol className="mt-2 space-y-2">{items.slice(-limit).reverse().map((r,i)=><li key={r.requestId+':'+i}>
     <strong>{commandLabel[r.kind]??r.kind}</strong>{' · '}{r.actor==='pm'?'PM':r.actor==='user'?'用户':'运行记录'}
     {r.nodeIds?.length?' · '+r.nodeIds.join('、'):''} · 图 v{r.graphVersion}
     {r.reason&&<p className="text-muted">{r.reason}</p>}

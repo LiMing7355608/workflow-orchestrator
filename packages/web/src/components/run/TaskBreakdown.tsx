@@ -8,6 +8,7 @@ export function nodeTimes(node: WorkflowNode) {
   return [
     { label: node.type === 'approval' ? '发起' : '开始', at: node.startedAt },
     { label: node.status === 'failed' ? '失败' : node.type === 'approval' ? '处理' : '结束', at: node.finishedAt },
+    { label: '延期批准（复演未执行）', at: node.conditionalDeferredApprovedAt },
     { label: '停止', at: node.interruptedAt },
   ].filter((item): item is { label: string; at: string } => Boolean(item.at));
 }

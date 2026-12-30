@@ -8,6 +8,7 @@ import {
   type DeliveryActionsSnapshot,
 } from '../src/lib/delivery-actions';
 import { DeliveryActionsCard } from '../src/pages/DeliveryActionsCard';
+import { isRuntime,type AppRuntime } from '../src/lib/app-runtime';
 
 const runId = 'run-notes-1';
 const revision = '545363e1-aab8-4735-84cc-d35a78f4d121';
@@ -157,5 +158,37 @@ describe('交付脚本运行预览与 npm 一键桌面打包界面', () => {
       `/api/runs/${runId}/delivery-actions/package`,
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ revision }) }),
     );
+  });
+});
+
+describe('已核验本机运行包统一预览状态', () => {
+  const sourceOnly: DeliveryActionsSnapshot={...baseSnapshot,
+    scripts:{...baseSnapshot.scripts,launcherMode:'unsupported',canPreview:false,reason:'仅包含文档或未识别的入口'},
+    packager:{...baseSnapshot.packager,supported:false,strategy:'unsupported',strategyLabel:'暂不支持桌面打包',reason:'未生成桌面包',mode:'unsupported'}};
+  const managed: AppRuntime={runId,revision,commit:sourceOnly.commit,kind:'fullstack',
+    preparedFingerprint:'c'.repeat(64),state:'running',sessionId,url:'http://127.0.0.1:54322/',blockers:[],commands:['start.bat'],requirements:[],logs:[]};
+  const render=(runtimePlan?:AppRuntime)=>renderToStaticMarkup(<DeliveryActionsCard runId={runId} initialSnapshot={sourceOnly}
+    runtimePlan={runtimePlan} onManagedPreview={()=>{}} />);
+  it('matches current immutable delivery and displays verified running state with only a navigation action',()=>{
+    const html=render(managed);
+    expect(html).toContain('本机试运行包');expect(html).toContain('运行中');expect(html).toContain('查看实时预览');
+    expect(html).toContain('data-delivery-action="managed-preview"');expect(html).not.toContain('data-delivery-action="terminal-start"');
+    expect(html).not.toContain('未识别应用入口');expect(html).not.toContain('仅包含文档');
+    expect(html).not.toContain('<iframe'); // one real application iframe remains owned by RuntimePanel
+    expect(html).toMatch(/disabled=""[^>]*data-delivery-action="package"|data-delivery-action="package"[^>]*disabled=""/);
+  });
+  it('never reports an invalid session URL as running and mirrors stops or failures',()=>{
+    expect(render({...managed,url:'http://example.com:54322/'})).toContain('地址待核对');
+    expect(render({...managed,url:'http://example.com:54322/'})).not.toContain('查看实时预览');
+    expect(render({...managed,state:'stopped'})).toContain('预览已停止');
+    expect(render({...managed,state:'failed'})).toContain('启动异常');
+    expect(render({...managed,state:'idle',blockers:['Python 不可用']})).toContain('环境未就绪');
+  });
+  it('leaves old classifier untouched when runtime or exact binding does not match',()=>{
+    for(const plan of [undefined,{...managed,revision:'different'},{...managed,commit:'d'.repeat(40)},{...managed,runId:'other'},
+      {...managed,preparedFingerprint:undefined},{...managed,preparedFingerprint:'invalid'}]){
+      const html=render(plan);expect(html).toContain('未识别应用入口');expect(html).not.toContain('data-delivery-action="managed-preview"');
+    }
+    expect(isRuntime({...managed,preparedFingerprint:'bad'},runId)).toBe(false);expect(isRuntime(managed,runId)).toBe(true);
   });
 });

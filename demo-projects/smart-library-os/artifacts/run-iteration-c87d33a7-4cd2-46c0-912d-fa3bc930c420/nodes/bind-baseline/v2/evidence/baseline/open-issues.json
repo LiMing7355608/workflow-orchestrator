@@ -1,0 +1,1274 @@
+{
+  "schema": "smart-library-os-v2/baseline-open-issues/v1",
+  "generatedAt": "2026-12-29T17:51:50+00:00",
+  "generatedByNode": "bind-baseline",
+  "boundCommit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+  "boundDelivery": "d830be47-71d5-4745-a61a-5ee64ce9dab6",
+  "boundRun": "run-my70krft-bf30d492",
+  "sourceOfTruth": [
+    "meeting-handoff.json → meetings[0].review.issues（原登记问题、来源、检查者与建议）",
+    "meeting-handoff.json → meetings[0].review.openIssueIds（13 项仍开放）与 outcome=unresolved",
+    "docs/trial/scope-and-decisions.md §2 G-1..G-16、§3 A-01..A-16、§4.1–§4.14、§5 未决资源、§6 BR-1..BR-7",
+    "docs/trial/run-protocol.md §6 V-01..V-16、§8 放行与解除条件",
+    "iteration-plan.md §10/§12（保留原登记和解除条件；保留 R6-5 不纳入续借的裁决）"
+  ],
+  "fieldGuide": {
+    "originalRegistration": "原争议登记内容：原问题、来源条目与判据（meeting-handoff review.issues 原文）；不含本节点新结论。",
+    "adjudication": "已裁决内容与裁决人（人工第二组/会签）；未裁决项标注待确认。",
+    "releaseConditions": "原登记的解除条件（满足后方可关闭；未满足前保持开放，不标通过）。",
+    "baselineEvidence": "截至签收基线可核对/可复跑的现有证据路径（历史报告与本次实测分开标注）。",
+    "baselineGaps": "解除条件的缺证项/未满足项（逐项列明）。",
+    "decisionMaker": "裁决人或待确认的裁决角色（客户/验收人/会签人，未定者不编造姓名）。",
+    "affectedPages": "受影响的应用页面（六页中文名 + ?view 键）。",
+    "affectedApis": "受影响的接口或静态入口（OpenAPI 20 路径内）。",
+    "availableScopeWhileOpen": "争议未解除时允许使用的范围与禁止宣称的事项。"
+  },
+  "baselineStatusSummary": {
+    "reviewOutcome": "unresolved",
+    "openIssueIdsInBoundReview": [
+      "I-R2-1",
+      "I-R1-1",
+      "I-R2-3",
+      "I-R2-4",
+      "I-R2-5",
+      "I-R2-6",
+      "I-R3-1",
+      "I-R3-2",
+      "I-R3-4",
+      "I-R4-2",
+      "I-R6-2",
+      "I-R6-6",
+      "I-R5-5"
+    ],
+    "additionalReferenceConflictsPreserved": [
+      "R6-1"
+    ],
+    "preservedFinalRuling": [
+      "R6-5（续借排除）"
+    ],
+    "statement": "截至签收基线，以上原争议均未解除；本节点仅追溯登记、解除条件、影响面与未解除时可用范围，不代替人工/客户裁决，不宣称任何正式放行。"
+  },
+  "preservedRulings": [
+    {
+      "id": "R6-5",
+      "title": "续借冲突裁决（原用例列续借，按人工裁决排除）",
+      "originalRegistration": "meeting-handoff.json → review.issues[id=I-R1-1].sources[id=R6-5]：端到端用例覆盖采购入库、编目、读者注册、借出、续借、归还、逾期处理、挂失与损坏的状态迁移，并含同册并发借出仅成功一次、归还后可再次借出、被限制读者拦截借阅三类异常用例。",
+      "ruling": "按人工裁决 G-4 与 review.issues[id=I-R1-1].recommendation：首版排除读者自助、预约、续借、逾期罚金、在线支付和多角色登录；移除续借用例，保留核心状态迁移、并发借出、重复归还及受限读者拦截等异常测试。",
+      "effect": "不设续借接口、菜单、页面、指标与验收用例；R6-5 原续借部分不再作为验收条件。挂失/损坏状态迁移保留为待验证规则（BR-3、BR-4）。",
+      "sourceRefs": [
+        "docs/trial/scope-and-decisions.md §2 G-4（33 行）、§4.2（99 行）、§4.14（246–253 行）",
+        "iteration-plan.md §12（保留 R6-5 不纳入续借的裁决）",
+        "frontend/reports/trial/exclusion-scan.json"
+      ],
+      "status": "frozen/immutable for V2（不恢复续借用例；V2 计划 §3 不新增续借入口）"
+    }
+  ],
+  "issues": [
+    {
+      "id": "I-R2-1",
+      "title": "离线交付目标环境与验收方式",
+      "originalImpact": "blocking",
+      "originalRegistration": {
+        "question": "正式交付是否以无预装 Python、Docker 的断网 Windows x64 干净机为基线，捆绑运行时、全部依赖及本地前端资源，并以解压启动、全页面加载、核心借还和外部请求扫描全部通过作为验收条件？",
+        "sources": [
+          {
+            "id": "R2-1",
+            "author": "系统架构师",
+            "impact": "blocking",
+            "kind": "fact",
+            "criterion": "无外网、未安装 Python 的干净 Windows x64 环境解压部署包并运行 start.bat，60 秒内 http://127.0.0.1:8000/ 返回 HTTP 200，安装过程无联网请求。"
+          },
+          {
+            "id": "R2-2",
+            "author": "系统架构师",
+            "impact": "material",
+            "kind": "design",
+            "criterion": "对构建产物搜索 'https?://'，结果只允许出现在许可证或注释中；断网打开驾驶舱图表正常渲染，控制台无网络请求失败。"
+          },
+          {
+            "id": "R4-3",
+            "author": "后端业务与接口工程师",
+            "impact": "material",
+            "kind": "human",
+            "criterion": "断网干净 Windows x64 参考机仅解压离线包并运行启动脚本，健康检查通过、所有页面和资源加载成功、浏览器无外部请求；重启后数据仍可读取且无需联网补装依赖。"
+          },
+          {
+            "id": "R5-1",
+            "author": "前端与数据可视化工程师",
+            "impact": "blocking",
+            "kind": "design",
+            "criterion": "断网解压启动脚本可运行；禁用网络加载驾驶舱无资源失败；构建产物静态扫描无 http(s):// 外部资源引用（CDN/字体/图标/地图瓦片）。"
+          },
+          {
+            "id": "R6-1",
+            "author": "测试集成与交付工程师",
+            "impact": "blocking",
+            "kind": "design",
+            "criterion": "无网络全新目录与全新数据库仅用包内文件按部署文档完成安装、初始化、启动；页面资源本地加载；完成一次借出和归还；任何外部网络请求或联网安装即不通过；兼容基线为 Windows 10/11 加 Chromium 内核浏览器最新两个大版本。"
+          }
+        ],
+        "registeredAt": ".workflow-orchestrator/runs/run-my70krft-bf30d492/meeting-handoff.json → meetings[0].review.issues[id=I-R2-1]"
+      },
+      "adjudication": {
+        "status": "已裁决（G-1）",
+        "content": "以断网 Windows 10/11 x64 干净机为正式基线；交付包内置运行时与全部依赖，不要求预装 Python 或 Docker；图表/字体/图标全部本地化；同时验收解压启动、浏览器断网加载、核心借还与外部请求扫描。",
+        "adjudicator": "人工第二组裁决（meeting-handoff.json → review.evidence[id=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258]，humanNoteId=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258）",
+        "conflict": "R6-1 的“Chromium 内核浏览器最新两个大版本”与 G-8/A-15 的 Chrome/Edge 当前稳定版不一致，见 R6-1 条目；R6-1 未裁决。"
+      },
+      "trialHandling": "试运行只在开发机/原型环境运行、不开放、不做登录（A-01）；OpenAPI servers 只指向 http://127.0.0.1:8000/api/v1；前端资源约束写入规程，试运行未执行正式断网干净机扫描。",
+      "pendingConditions": [
+        "干净 Windows 参考机由谁提供尚未确定（P-01）",
+        "硬件是否满足四核、8 GB、SSD 尚未确认",
+        "Windows 10 与 11 具体版本、Chromium 浏览器版本未确认（R6-1/P-04）",
+        "验收人员未确定（P-02）"
+      ],
+      "deferredFeatures": [
+        "离线包构建",
+        "干净机安装",
+        "断网全页面走查",
+        "备份与回退演练（T9、T10；历史开发机演练不是干净机结论）"
+      ],
+      "verificationNodes": [
+        "V-07（外部地址/断网加载）",
+        "V-08（启动/重启/重建）",
+        "V-11（干净机验收，暂缓）"
+      ],
+      "releaseConditions": [
+        "参考机提供方、硬件与系统版本经客户确认",
+        "V-07 与 V-08 在参考机上通过",
+        "外部地址扫描仅命中许可证或注释"
+      ],
+      "decisionMaker": "客户确认参考机提供方/硬件/系统版本；验收人由用户确认（未定）",
+      "affectedPages": [
+        "驾驶舱（运营驾驶舱 ?view=dashboard）",
+        "借还工作台（借阅归还 ?view=circulation）",
+        "书目（图书书目 ?view=books）",
+        "馆藏册（?view=copies）",
+        "读者（读者档案 ?view=readers）",
+        "库存（库存分析 ?view=inventory）"
+      ],
+      "affectedApis": [
+        "GET /api/v1/health",
+        "GET /api/v1/meta/dataset",
+        "GET /api/v1/meta/dimensions",
+        "GET/POST /api/v1/books; GET /api/v1/books/{bookId}",
+        "GET/POST /api/v1/copies; GET /api/v1/copies/{copyId}",
+        "POST /api/v1/copies/{copyId}/transitions",
+        "GET/POST /api/v1/readers; GET /api/v1/readers/{readerId}",
+        "PUT /api/v1/readers/{readerId}/restriction",
+        "GET/POST /api/v1/loans; POST /api/v1/loans/{loanId}/return",
+        "GET /api/v1/inventory/summary",
+        "GET /api/v1/analytics/cards",
+        "GET /api/v1/analytics/trend",
+        "GET /api/v1/analytics/heatmap",
+        "GET /api/v1/analytics/rankings/categories",
+        "GET /api/v1/analytics/health",
+        "GET /api/v1/analytics/details/{metricId}",
+        "/ 与 /assets/** 静态页面/PWA 资源",
+        "deployment/trial/start.bat / launch.py"
+      ],
+      "availableScopeWhileOpen": "仅可在开发机/原型环境按试运行方式验证；正式离线包、干净机安装、断网全页面、备份回退与性能/视觉正式结论均不得宣称通过；服务只绑定回环地址。",
+      "baselineStatus": "open / blocked（P-01；历史开发机 offline.md 记 24/24 pass 不解除本阻断）",
+      "baselineEvidence": [
+        "reports/trial/offline.md（开发机记录）",
+        "reports/trial/offline-inventory.json",
+        "deployment/trial/evidence/browser/browser-probe.json",
+        "deployment/trial/evidence/rollback-drill/rollback-verification.json",
+        "docs/trial/scope-and-decisions.md §4.1"
+      ],
+      "baselineGaps": [
+        "缺断网干净机证据",
+        "缺干净机 60s 健康/断网加载/回退正式复演",
+        "Chrome 未安装",
+        "正式离线包未产出（offline.md §6 交付物齐套 44/45 缺失）"
+      ],
+      "notes": "V2 计划 §2/§8/§10/§11：保留 I-R2-1 原登记和解除条件；候选包非本机监听、写来源限制、DB/日志权限脱敏均待核验。"
+    },
+    {
+      "id": "I-R1-1",
+      "title": "首版操作角色与业务流程边界",
+      "originalImpact": "material",
+      "originalRegistration": {
+        "question": "首版是否仅由馆员操作，交付图书与馆藏册、读者、借阅归还、库存调整和运营分析，并明确读者自助、预约、续借、罚金、支付、多角色登录以及逾期、挂失、损坏等流程的必做或排除范围，使导航、实现和测试范围一致？",
+        "sources": [
+          {
+            "id": "R1-1",
+            "author": "产品与业务分析师",
+            "impact": "material",
+            "kind": "human",
+            "criterion": "会议纪要明确选择馆员操作或读者自助范围；验收用例覆盖所选范围内的操作角色、页面与业务流程，不将未选择的读者自助功能列为交付条件。"
+          },
+          {
+            "id": "R4-4",
+            "author": "后端业务与接口工程师",
+            "impact": "material",
+            "kind": "human",
+            "criterion": "验收清单和界面导航不将排除项列为必做，不出现半成品入口；只做模型预留而不实现相应流程，核心流程测试全部通过。"
+          },
+          {
+            "id": "R6-5",
+            "author": "测试集成与交付工程师",
+            "impact": "material",
+            "kind": "design",
+            "criterion": "端到端用例覆盖采购入库、编目、读者注册、借出、续借、归还、逾期处理、挂失与损坏的状态迁移，并包含同册并发借出仅成功一次、归还后可再次借出、被限制读者拦截借阅三类异常用例，全部通过。"
+          }
+        ],
+        "registeredAt": ".workflow-orchestrator/runs/run-my70krft-bf30d492/meeting-handoff.json → meetings[0].review.issues[id=I-R1-1]"
+      },
+      "adjudication": {
+        "status": "已裁决（G-2、G-3、G-4）",
+        "content": "仅馆员单操作员；必做：图书与馆藏册、读者、借出归还、库存调整（遗失/损坏/维修恢复/注销）、运营分析与驾驶舱；排除：读者自助检索、预约、续借、逾期罚金、遗失赔偿、在线支付、多角色登录、多分馆/调拨/在途/跨馆汇总；不展示无源指标；按裁决删除续借用例（R6-5 冲突按 G-4 解决，见 preservedRulings）。",
+        "adjudicator": "人工第二组裁决（meeting-handoff.json → review.evidence[id=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258]，humanNoteId=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258）"
+      },
+      "trialHandling": "保留借出、归还、遗失、损坏、维修恢复、注销六类操作；不保留排除功能的路由、菜单或 API 路径（V-14 检查）；遗失/损坏/维修恢复/注销作为待验证规则实现（BR-1~BR-7），不实现赔偿/罚金。",
+      "pendingConditions": [
+        "遗失、损坏、维修恢复、注销的完整处理属必做但未逐项确认",
+        "逾期、受限是否仅为派生或馆员设置人工裁决未逐条写明；试运行按 BR-1/BR-2 处理",
+        "A-03/A-04 五态/三态合并假设待签字（P-12/P-06）"
+      ],
+      "deferredFeatures": [
+        "读者自助检索",
+        "预约",
+        "续借",
+        "逾期罚金",
+        "遗失赔偿",
+        "在线支付",
+        "多角色登录",
+        "多分馆/调拨/在途/跨馆汇总"
+      ],
+      "verificationNodes": [
+        "V-04（状态迁移与守恒）",
+        "V-05（并发与重复）",
+        "V-14（排除项入口扫描）"
+      ],
+      "releaseConditions": [
+        "人工确认遗失、损坏、维修恢复、注销为必做，并签字确认第 6 节规则矩阵（BR-1~BR-7）",
+        "V-14 通过"
+      ],
+      "decisionMaker": "人工第二组已定范围（G-2/G-3/G-4）；剩余规则矩阵由客户/业务负责人签字确认（P-06，未定）",
+      "affectedPages": [
+        "驾驶舱（运营驾驶舱 ?view=dashboard）",
+        "借还工作台（借阅归还 ?view=circulation）",
+        "书目（图书书目 ?view=books）",
+        "馆藏册（?view=copies）",
+        "读者（读者档案 ?view=readers）",
+        "库存（库存分析 ?view=inventory）"
+      ],
+      "affectedApis": [
+        "GET/POST /api/v1/loans; POST /api/v1/loans/{loanId}/return",
+        "PUT /api/v1/readers/{readerId}/restriction",
+        "POST /api/v1/copies/{copyId}/transitions",
+        "GET/POST /api/v1/books; GET /api/v1/books/{bookId}",
+        "GET/POST /api/v1/copies; GET /api/v1/copies/{copyId}",
+        "GET/POST /api/v1/readers; GET /api/v1/readers/{readerId}",
+        "GET /api/v1/meta/dimensions",
+        "排除项检查：OpenAPI paths / 前端导航"
+      ],
+      "availableScopeWhileOpen": "试运行按内置假设实现六类操作与馆员单操作员界面；排除项（含续借）不得新增入口；未决 BR 规则（特别 lost 恢复、退还边界、状态合并）只能作为草案演示，不能作为正式冻结语义。",
+      "baselineStatus": "open（G-2..4 已裁决，但 P-06/P-12 签字与 BR 矩阵未解除）",
+      "baselineEvidence": [
+        "frontend/reports/trial/exclusion-scan.json",
+        "reports/trial/integration.json#excludedEntries",
+        "tests/trial_core/test_library.py",
+        "contracts/trial/openapi.yaml",
+        "contracts/trial/metrics.yaml#excluded",
+        "docs/trial/scope-and-decisions.md §2 G-2..4、§4.2、§6"
+      ],
+      "baselineGaps": [
+        "缺 BR-1..BR-7 人工逐项签字",
+        "缺五态/三态与 on_hold 排除的正式会签（P-12）",
+        "正式验收未执行"
+      ]
+    },
+    {
+      "id": "I-R2-3",
+      "title": "模拟数据规模与性能验收基线",
+      "originalImpact": "material",
+      "originalRegistration": {
+        "question": "默认书目、馆藏册、读者、借阅流水规模和时间跨度分别是什么，并在何种参考硬件、并发条件下，以哪些接口 p95、首屏和图表交互阈值判定性能验收通过？",
+        "sources": [
+          {
+            "id": "R2-3",
+            "author": "系统架构师",
+            "impact": "material",
+            "kind": "design",
+            "criterion": "同一种子连续生成两次，各表行数和内容校验值完全一致；8 GB 内存 Windows 机器上驾驶舱主要接口本机请求第 95 百分位耗时小于 800 毫秒。（旧口径已作废，仅留存追溯）"
+          },
+          {
+            "id": "R5-4",
+            "author": "前端与数据可视化工程师",
+            "impact": "material",
+            "kind": "design",
+            "criterion": "数据生成脚本可重跑且规模达到约定量级；驾驶舱最大数据切片首屏≤3秒、图表交互≤100ms 性能脚本报告存在且通过；趋势/热力图聚合粒度与字典一致。（旧口径已作废，仅留存追溯）"
+          },
+          {
+            "id": "R4-5",
+            "author": "后端业务与接口工程师",
+            "impact": "material",
+            "kind": "human",
+            "criterion": "固定种子生成该规模数据，在同一参考机重复压测，汇总筛选 p95≤500 ms、明细分页 p95≤300 ms、驾驶舱首屏数据 p95≤2 s，并记录并发数与测试脚本。"
+          },
+          {
+            "id": "R6-3",
+            "author": "测试集成与交付工程师",
+            "impact": "material",
+            "kind": "human",
+            "criterion": "确认后的固定数据集执行性能测试，记录核心图表接口 95% 响应时间与首屏可交互时间，全部达阈值并附测试机器配置说明（旧 12 个月/5000 人表述已作废）。"
+          }
+        ],
+        "registeredAt": ".workflow-orchestrator/runs/run-my70krft-bf30d492/meeting-handoff.json → meetings[0].review.issues[id=I-R2-3]"
+      },
+      "adjudication": {
+        "status": "已裁决（G-6、G-7；A-16 开发机只作参考）",
+        "content": "采用 1 万书目、5 万馆藏册、2 万读者、30 万借阅与 36 个月窗口（2023-12-01 至 2026-11-30），固定种子 20261228；参考机四核/8 GB/SSD；单本机用户正式，四并发仅稳定性；汇总筛选 p95≤500ms、明细分页 p95≤300ms、首屏数据 p95≤2s、首屏可交互≤3s、筛选重绘端到端 p95≤1s；图表交互 100ms 不作为通过条件；预热2+正式3轮×100次、冷/热缓存、最近秩 p95。",
+        "adjudicator": "人工第二组裁决（meeting-handoff.json → review.evidence[id=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258]，humanNoteId=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258）",
+        "conflict": "旧冲突（50万借阅/800ms/前端 100ms/12个月/600书目等）仅追溯，不作用现行口径。"
+      },
+      "trialHandling": "试运行以 controlDataset 替代正式规模；实现侧做了开发机样本与根因诊断；未达正式参考机结论。",
+      "pendingConditions": [
+        "“近 3 年”起止 2023-12-01 至 2026-11-30 须人工确认",
+        "参考机 CPU/OS/运行时/DB 版本未提供",
+        "并发定义（单用户正式，四并发稳定性）须确认",
+        "首屏可交互≤3s 是否独立保留待 I-R2-3 确认（P-10）",
+        "验收人员/参考机提供方（P-01/P-02）"
+      ],
+      "deferredFeatures": [
+        "正式规模性能压测（计划 T4/T8；仅开发机参考）",
+        "按日聚合表性能优化待定（I-R4-2 关联）"
+      ],
+      "verificationNodes": [
+        "V-10（性能，暂缓/参考机）",
+        "V-12（两次生成规范化哈希，跨机暂缓）"
+      ],
+      "releaseConditions": [
+        "参考机配置经确认",
+        "正式数据生成且两次规范化哈希一致",
+        "五组查询按预热2轮+正式3轮×每轮100次测得原始样本与 p95，并附脚本与环境说明",
+        "五项阈值在参考机达标（未达/未测不标通过）"
+      ],
+      "decisionMaker": "客户确认参考机提供方、硬件、系统与并发口径（未定）；验收人员执行（未定）",
+      "affectedPages": [
+        "驾驶舱（运营驾驶舱 ?view=dashboard）",
+        "借还工作台（借阅归还 ?view=circulation）",
+        "库存（库存分析 ?view=inventory）",
+        "书目（图书书目 ?view=books）",
+        "馆藏册（?view=copies）",
+        "读者（读者档案 ?view=readers）"
+      ],
+      "affectedApis": [
+        "GET /api/v1/analytics/cards",
+        "GET /api/v1/analytics/trend",
+        "GET /api/v1/analytics/heatmap",
+        "GET /api/v1/analytics/rankings/categories",
+        "GET /api/v1/analytics/health",
+        "GET /api/v1/analytics/details/{metricId}",
+        "GET /api/v1/inventory/summary",
+        "GET/POST /api/v1/loans; POST /api/v1/loans/{loanId}/return",
+        "GET /api/v1/health",
+        "GET /api/v1/meta/dataset"
+      ],
+      "availableScopeWhileOpen": "开发机结果可作参考（A-16），不得作为正式性能验收结论；试运行数据规模实验仅验证可执行性；对外不宣称性能达标。",
+      "baselineStatus": "open / 未解除（参考机与正式压测证据缺失；历史开发机多项超阈）",
+      "baselineEvidence": [
+        "reports/trial/data-experiments.json（twoRunsIdentical；contentHash 125105c5…；37/37 invariants）",
+        "reports/trial/experience.md §4（开发机 t7 历史样本与超阈记录；2026-12-29 重跑核对注记）",
+        "reports/trial/performance-samples.csv",
+        "backend/performance-report.md",
+        "v2/evidence/baseline/observations.json（本节点开发机冒烟与冷启动现象）"
+      ],
+      "baselineGaps": [
+        "无四核/8GB/SSD 参考机样本",
+        "浏览器慢指标历史正式轮每轮 5 样本未达 100 协议",
+        "首屏可交互阈值去留/并发口径未确认",
+        "Chrome 未覆盖"
+      ],
+      "notes": "V2 计划 §6/§10/§12：保留原性能门槛；用同构建追踪请求/SQL/绘制成本，不放宽超时掩盖失败。"
+    },
+    {
+      "id": "I-R2-4",
+      "title": "并行开发的契约冻结与 Mock 机制",
+      "originalImpact": "material",
+      "originalRegistration": {
+        "question": "是否将指标字典、OpenAPI 契约和 Mock Server 设为前后端并行开发的前置交付物，并以同一契约校验 Mock、真实 API 和页面联调，禁止前端内嵌示例数据或写死图表数值？",
+        "sources": [
+          {
+            "id": "R2-4",
+            "author": "系统架构师",
+            "impact": "material",
+            "kind": "design",
+            "criterion": "接口契约文件通过结构校验；前端模拟返回数据由契约生成；后端实现后，契约中每个接口路径都有对应接口测试且全部通过。"
+          },
+          {
+            "id": "R5-2",
+            "author": "前端与数据可视化工程师",
+            "impact": "material",
+            "kind": "design",
+            "criterion": "每个驾驶舱指标与图表在指标字典可查口径/单位/时间粒度/接口字段映射；抽查指标值与直接 SQL 一致；grep 前端源码不存在内嵌示例数据或写死图表数值。"
+          },
+          {
+            "id": "R5-3",
+            "author": "前端与数据可视化工程师",
+            "impact": "material",
+            "kind": "design",
+            "criterion": "存在可运行 Mock Server 且响应结构与 OpenAPI 一致；集成报告每页面模块均有真实 API 联调通过记录；前端切换后端地址为配置项而非代码改动。"
+          }
+        ],
+        "registeredAt": ".workflow-orchestrator/runs/run-my70krft-bf30d492/meeting-handoff.json → meetings[0].review.issues[id=I-R2-4]"
+      },
+      "adjudication": {
+        "status": "已裁决（G-9）；其余为会签解除条件",
+        "content": "开发前必须有指标字典与 OpenAPI；Mock 与真实 API 共用契约测试；禁止内嵌示例数据或写死图表数值；前端只通过配置切换 API 基址。",
+        "adjudicator": "人工第二组裁决（meeting-handoff.json → review.evidence[id=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258]，humanNoteId=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258）；正式契约冻结需产品/数据/后端/前端/测试五方会签"
+      },
+      "trialHandling": "交付 contracts/trial/openapi.yaml（x-status DRAFT，0.1.0-trial，20 路径/24 操作）、metrics.yaml（19 指标、10 排除）；check_contracts.py 结构与筛选模型校验；集成节点交付同一契约测试；app 集成以 VITE_API_MODE=real/VITE_API_BASE=/api/v1 构建真实模式产物并同源托管；Mock 与真实 API 同序契约测试。",
+      "pendingConditions": [
+        "产品、数据、后端、前端、测试五方会签尚未进行（P-08）",
+        "每个 OpenAPI 操作的契约测试覆盖清单尚未生成",
+        "生产 v1.0.0 冻结时点与变更流程未确定"
+      ],
+      "deferredFeatures": [
+        "生产 v1.0.0 冻结",
+        "Mock Server 由最终 OpenAPI 重新生成",
+        "前端 Mock 切换仅用于试运行验证"
+      ],
+      "verificationNodes": [
+        "V-01（结构/示例）",
+        "V-02（同一契约测试跑 Mock 与真实 API 暂缓/部分）"
+      ],
+      "releaseConditions": [
+        "每个操作都有对应契约测试并全部通过（含当前 contractFindings 修复复验）",
+        "五方会签记录",
+        "Mock 与真实 API 响应契约测试一致",
+        "破坏性变更已按升版规则处理"
+      ],
+      "decisionMaker": "五方会签由客户/会签人组织（客户会签人未确定，P-08）",
+      "affectedPages": [
+        "驾驶舱（运营驾驶舱 ?view=dashboard）",
+        "借还工作台（借阅归还 ?view=circulation）",
+        "书目（图书书目 ?view=books）",
+        "馆藏册（?view=copies）",
+        "读者（读者档案 ?view=readers）",
+        "库存（库存分析 ?view=inventory）"
+      ],
+      "affectedApis": [
+        "GET /api/v1/health",
+        "GET /api/v1/meta/dataset",
+        "GET /api/v1/meta/dimensions",
+        "GET/POST /api/v1/books; GET /api/v1/books/{bookId}",
+        "GET/POST /api/v1/copies; GET /api/v1/copies/{copyId}",
+        "POST /api/v1/copies/{copyId}/transitions",
+        "GET/POST /api/v1/readers; GET /api/v1/readers/{readerId}",
+        "PUT /api/v1/readers/{readerId}/restriction",
+        "GET/POST /api/v1/loans; POST /api/v1/loans/{loanId}/return",
+        "GET /api/v1/inventory/summary",
+        "GET /api/v1/analytics/cards",
+        "GET /api/v1/analytics/trend",
+        "GET /api/v1/analytics/heatmap",
+        "GET /api/v1/analytics/rankings/categories",
+        "GET /api/v1/analytics/health",
+        "GET /api/v1/analytics/details/{metricId}"
+      ],
+      "availableScopeWhileOpen": "仅 DRAFT 0.1.0-trial 可用于试运行与 V2 原型联调；破坏性变更必须升版并会签；正式 v1.0.0 冻结前不得宣称契约冻结通过。",
+      "baselineStatus": "open（契约 DRAFT；五方会签与合同发现项未关闭）",
+      "baselineEvidence": [
+        "contracts/trial/openapi.yaml",
+        "contracts/trial/metrics.yaml",
+        "contracts/trial/check_contracts.py（本轮 errors=[]）",
+        "reports/trial/integration.json#contractTests/#contractFindings",
+        "tests/trial_integration/test_contract.py",
+        "frontend/reports/trial/exclusion-scan.json"
+      ],
+      "baselineGaps": [
+        "五方会签缺失",
+        "生产 v1.0.0 未冻结",
+        "contractFindings MO-04（Mock 描述字段未回放真实事件时间）、MO-10（Mock 保留 windowApplied）、MO-11（inventory filters.endDate 可空性与共享 schema 冲突）、MO-12（inventory 带 zoneId 时 conservation 口径 Mock/真实不一致）未关闭",
+        "本轮 test_contract.py 因工作树缺 node_modules 在 mock 启动阶段报错，需装依赖后重跑"
+      ],
+      "notes": "原计划中 MO-01/MO-02/MO-09 等条目来自早期 scope 文档 §4.4 记录；签收提交 reports/trial/integration.json 当前 contractFindings 为 MO-04/MO-10/MO-11/MO-12，保留旧文本仅作历史追溯。"
+    },
+    {
+      "id": "I-R2-5",
+      "title": "指标统一口径与明细可复算",
+      "originalImpact": "material",
+      "originalRegistration": {
+        "question": "是否通过唯一指标字典和统计模块保证所有展示指标均可由明细重算，使同一筛选下指标卡片、图表与下钻结果一致，并排除阅读时长、满意度等无源行为指标？",
+        "sources": [
+          {
+            "id": "R2-5",
+            "author": "系统架构师",
+            "impact": "material",
+            "kind": "design",
+            "criterion": "同一筛选条件下指标卡片数值与图表合计、下钻明细行数差值为 0；指标计算语句只在统计分析模块定义一次。"
+          },
+          {
+            "id": "R3-3",
+            "author": "数据模型与模拟数据工程师",
+            "impact": "material",
+            "kind": "design",
+            "criterion": "指标字典逐项给出公式与源字段；自动化脚本仅凭明细表重算所有展示指标；首期无源字段指标数量为零。"
+          },
+          {
+            "id": "R6-4",
+            "author": "测试集成与交付工程师",
+            "impact": "material",
+            "kind": "design",
+            "criterion": "每个图表指标提供取数口径（查询语句或接口说明）；随机抽取不少于 10 个指标直查数据库与页面展示值比对，逐项一致，不一致即记缺陷并修复复验。"
+          }
+        ],
+        "registeredAt": ".workflow-orchestrator/runs/run-my70krft-bf30d492/meeting-handoff.json → meetings[0].review.issues[id=I-R2-5]"
+      },
+      "adjudication": {
+        "status": "已裁决（G-10）",
+        "content": "唯一指标字典与服务端统计模块；卡片、图表、明细共用同一 WHERE；比率返回分子分母；去重指标不得分桶求和；无源指标不展示。",
+        "adjudicator": "人工第二组裁决（meeting-handoff.json → review.evidence[id=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258]，humanNoteId=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258）；生产指标字典需会签"
+      },
+      "trialHandling": "metrics.yaml 定义 19 指标（additive_count / point_in_time_stock / distinct_count / ratio 四类，复算规则 RC-1..RC-9），逐项声明 5 全局筛选与 3 下钻参数适用性，x-filter-model 不适用显式返回；controlDataset 与 29 条控制查询期望；10 项 excluded；服务端 StatsService 统一实现；reports/trial/metric-reconciliation.csv 232 行 232 consistent（sampleSeed 20261228）。",
+      "pendingConditions": [
+        "生产指标字典 v1.0.0 会签（每项含 metricId、公式、源字段、去重键、时间字段、粒度、可加性、单位、舍入、空值与权限）",
+        "A-09 比率精度 4 位 HALF_UP 待确认（P-07）",
+        "真实数据上抽样≥10 指标 SQL 直查正式复验/签认",
+        "比率为零分母（A-09）与历史逾期口径人工确认"
+      ],
+      "deferredFeatures": [
+        "正式指标字典",
+        "子类维度复算（A-14 暂缓）",
+        "子类下钻（A-14）"
+      ],
+      "verificationNodes": [
+        "V-03（夹具复算）",
+        "V-04（守恒）",
+        "V-02（契约测试）"
+      ],
+      "releaseConditions": [
+        "生产字典会签",
+        "正式数据上抽样不少于 10 个指标，SQL 直查与页面值一致，计数差值为 0，比率严格相等",
+        "统一 WHERE/口径检查与跨图明细一致复验（原登记解除条件）"
+      ],
+      "decisionMaker": "产品/数据/后端/前端/测试会签生产指标字典；客户确认精度与口径（未定，P-07）",
+      "affectedPages": [
+        "驾驶舱（运营驾驶舱 ?view=dashboard）",
+        "库存（库存分析 ?view=inventory）",
+        "借还工作台（借阅归还 ?view=circulation）"
+      ],
+      "affectedApis": [
+        "GET /api/v1/analytics/cards",
+        "GET /api/v1/analytics/trend",
+        "GET /api/v1/analytics/heatmap",
+        "GET /api/v1/analytics/rankings/categories",
+        "GET /api/v1/analytics/health",
+        "GET /api/v1/analytics/details/{metricId}",
+        "GET /api/v1/inventory/summary",
+        "GET /api/v1/inventory/summary"
+      ],
+      "availableScopeWhileOpen": "试运行描述性统计口径可用于原型验证，不构成生产指标字典冻结；无源指标（阅读时长/满意度/到馆人次）不展示；比率/去重不得跨桶求和。",
+      "baselineStatus": "open（契约参考模型通过、历史抽样 232/232 一致，但会签与精度/正式样本未完成）",
+      "baselineEvidence": [
+        "contracts/trial/metrics.yaml",
+        "contracts/trial/openapi.yaml#x-filter-model",
+        "reports/trial/metric-reconciliation.csv",
+        "reports/trial/integration.json#metricReconciliation",
+        "tests/trial_integration/test_reconciliation.py",
+        "reports/trial/experience.md §7.1 VP-03/VP-04（历史缺陷，需同版本复核）"
+      ],
+      "baselineGaps": [
+        "P-07 生产指标字典会签缺失",
+        "比率精度 A-09 未裁决",
+        "正式参考机与候选包同版证据缺",
+        "历史报告 experience.md 与 integration.json 对跨图/下钻一致性的记载存在版本差异；需同版本复测"
+      ]
+    },
+    {
+      "id": "I-R2-6",
+      "title": "界面精美的可复验基线",
+      "originalImpact": "material",
+      "originalRegistration": {
+        "question": "界面验收应支持哪些浏览器和分辨率，并如何通过视觉规范、逐屏截图、布局检查、加载/空数据/错误状态、对比度和筛选刷新时间将“界面精美”转化为通过或不通过的检查项？",
+        "sources": [
+          {
+            "id": "R2-6",
+            "author": "系统架构师",
+            "impact": "material",
+            "kind": "design",
+            "criterion": "按清单逐项截图验证：1280×720 与 1920×1080 下无横向滚动；所有图表具备加载/空数据/错误三态；文字对比度达到常用无障碍标准（4.5:1）；筛选后 1 秒内刷新。"
+          },
+          {
+            "id": "R5-6",
+            "author": "前端与数据可视化工程师",
+            "impact": "minor",
+            "kind": "human",
+            "criterion": "约定分辨率与浏览器下逐屏截图走查，无布局溢出、文字截断、图表裁切；关键视图键盘可操作；视觉走查结论以清单记录在测试报告。"
+          }
+        ],
+        "registeredAt": ".workflow-orchestrator/runs/run-my70krft-bf30d492/meeting-handoff.json → meetings[0].review.issues[id=I-R2-6]"
+      },
+      "adjudication": {
+        "status": "已裁决（G-8）+ 阈值唯一化（试运行）",
+        "content": "Chrome 与 Edge 当前稳定版并记录精确版本；1920×1080 主视口双浏览器全量；1280×720/1366×768/2560×1440 在 Chrome 全量并在 Edge 复测缺陷；100% 缩放、最大化窗口、默认主题；axe DevTools/Lighthouse 全量扫描+人工抽样，正文 4.5:1、大字号 3:1，坐标轴/图例/提示框纳入；汇总筛选 p95≤500ms、筛选重绘端到端 p95≤1s、图表交互 100ms 不作通过条件、首屏可交互≤3s 保留（待 I-R2-3 确认）；三态触发方法固定。",
+        "adjudicator": "人工第二组裁决（meeting-handoff.json → review.evidence[id=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258]，humanNoteId=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258）；验收人（未定）"
+      },
+      "trialHandling": "试运行规程给出三态触发（空态 Z02+C01+staff / 清单空组合；错误态停后端或注入 500/超时；加载态本地代理延迟）；历史走查用 Edge 四视口与 axe-core 替代扫描；正式视觉规范和逐屏走查清单未产出。",
+      "pendingConditions": [
+        "docs/visual-spec.md 与逐屏走查清单尚未产出/会签（P-09）",
+        "默认主题（浅色/深色）未指定（试运行暂定浅色）",
+        "精确浏览器版本未确定（验收当日记录）",
+        "axe DevTools/Lighthouse 未安装，改用本地 axe-core（工具差异）；表格页 axe incomplete 未全部人工测色",
+        "Chrome 未安装（本机只有 Edge 159.0.4402.78；Chrome 4 视口组合未覆盖）"
+      ],
+      "deferredFeatures": [
+        "正式视觉走查（T10）",
+        "完整分辨率矩阵（V-09 暂缓）",
+        "正式视觉预检脚本（T8）",
+        "子类下钻（A-14）"
+      ],
+      "verificationNodes": [
+        "V-09（视觉预检，部分/暂缓）",
+        "V-13（交互规格）"
+      ],
+      "releaseConditions": [
+        "视觉规范与走查清单会签",
+        "正式交付包断网走查记录精确版本、三态截图、对比度输出与筛选重绘记录",
+        "Chrome/Edge 矩阵无缺项、对比度 4.5:1/3:1 达标（含 hover 态）"
+      ],
+      "decisionMaker": "验收人/客户确认主题、浏览器精确版本口径与视觉规范（未定，P-02/P-04/P-09）",
+      "affectedPages": [
+        "驾驶舱（运营驾驶舱 ?view=dashboard）",
+        "借还工作台（借阅归还 ?view=circulation）",
+        "书目（图书书目 ?view=books）",
+        "馆藏册（?view=copies）",
+        "读者（读者档案 ?view=readers）",
+        "库存（库存分析 ?view=inventory）"
+      ],
+      "affectedApis": [
+        "GET /api/v1/analytics/cards",
+        "GET /api/v1/analytics/trend",
+        "GET /api/v1/analytics/heatmap",
+        "GET /api/v1/analytics/rankings/categories",
+        "GET /api/v1/analytics/health",
+        "GET /api/v1/analytics/details/{metricId}",
+        "GET /api/v1/inventory/summary",
+        "筛选表单 / 下钻明细面板 / 图表 canvas / 弹窗"
+      ],
+      "availableScopeWhileOpen": "试运行 Edge 四分辨率布局截图与 axe-core 抽样可作参考；不得把 Edge 当 Chrome，不得把 headless 视口等同于有头最大化窗口，不得在干净机走查前宣称正式通过。",
+      "baselineStatus": "open（缺 Chrome 覆盖、缺正式规范/清单会签、历史存在 VP-07 对比度 4.44:1 未修复）",
+      "baselineEvidence": [
+        "reports/trial/experience.md §5/§7（VP-07 对比度 4.44:1；Chrome 未安装；Edge 159.0.4402.78）",
+        "visuals/captures/trial-*.png",
+        "frontend/reports/trial/visual/*",
+        "frontend/reports/trial/screenshots/*",
+        "frontend/visual-trial.md",
+        "v2/evidence/baseline/observations.json（本节点 Edge 1920x1080 实拍与缺项）"
+      ],
+      "baselineGaps": [
+        "Chrome 全部 4 个视口组合缺证",
+        "无正式 docs/visual-spec.md、walkthrough checklist、interaction-spec.md 会签",
+        "有头最大化窗口未实测（headless viewport 替代）",
+        "对比度违规 VP-07 历史未修为通过",
+        "三态/全矩阵未在本轮同版本复跑"
+      ],
+      "notes": "V2 计划 §5/§10/§11/§12：保留原视觉门槛与 R6-1 原登记；V2 正式视觉沿用 100% 缩放、最大化、默认主题与 Chrome/Edge 矩阵。"
+    },
+    {
+      "id": "I-R3-1",
+      "title": "固定快照日与逾期统计口径",
+      "originalImpact": "material",
+      "originalRegistration": {
+        "question": "是否冻结 2026-11-30 为模拟数据快照日，使逾期、在借和趋势结果不受运行机器系统日期影响，并在界面展示数据截至日、在测试中覆盖跨日和跨月边界？",
+        "sources": [
+          {
+            "id": "R3-1",
+            "author": "数据模型与模拟数据工程师",
+            "impact": "material",
+            "kind": "design",
+            "criterion": "同一数据集在任意系统日期运行，逾期与在借结果一致；界面持续展示数据截至日；跨日边界与跨月筛选不出现负数或漏计。"
+          }
+        ],
+        "registeredAt": ".workflow-orchestrator/runs/run-my70krft-bf30d492/meeting-handoff.json → meetings[0].review.issues[id=I-R3-1]"
+      },
+      "adjudication": {
+        "status": "已裁决（G-11）；逾期细分采用试运行假设 A-07/A-08",
+        "content": "快照日 2026-11-30；截止时刻/asOf 2026-11-30T23:59:59+08:00；业务时区 Asia/Shanghai；统计不读取机器时钟。两类逾期分开定义（在借逾期与历史逾期归还不同 metricId/名称，候选边界：到期日=快照日不计、前一日计1天；归还日期>到期日且归还时间<=截止时刻）。",
+        "adjudicator": "人工第二组裁决（meeting-handoff.json → review.evidence[id=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258]，humanNoteId=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258）；候选边界待人工确认"
+      },
+      "trialHandling": "metrics.yaml 定义 overdue_open_loan_count 与 overdue_returned_count；所有统计接口回显 asOf；数据生成/统计绑定 asOf；V-06 伪时钟候选对比在开发机报告记录。",
+      "pendingConditions": [
+        "人工确认快照日与截止时刻",
+        "截止时刻之后录入是否拒绝（A-05 当前拒绝）",
+        "跨日归属/逾期天数/历史逾期边界的人工确认（P-05）",
+        "行情/时钟测试正式数据同版本复跑"
+      ],
+      "deferredFeatures": [
+        "正式数据集清单（历史计划文档名 docs/dataset-manifest.md；实际已落 dataset_meta + generate_trial --json-out）",
+        "正式数据上的时钟测试"
+      ],
+      "verificationNodes": [
+        "V-03（夹具边界）",
+        "V-06（时钟伪设）",
+        "V-15（静态扫描）"
+      ],
+      "releaseConditions": [
+        "人工确认快照日与截止时刻",
+        "V-06 三组/四组伪设时钟结果一致",
+        "V-15 对业务与服务代码扫描无 CURRENT_DATE、NOW()、机器时间调用"
+      ],
+      "decisionMaker": "客户确认快照日/截止时刻与回补录入策略（未定，P-05）",
+      "affectedPages": [
+        "驾驶舱（运营驾驶舱 ?view=dashboard）",
+        "借还工作台（借阅归还 ?view=circulation）",
+        "库存（库存分析 ?view=inventory）"
+      ],
+      "affectedApis": [
+        "GET /api/v1/meta/dataset",
+        "GET /api/v1/analytics/cards",
+        "GET /api/v1/analytics/trend",
+        "GET /api/v1/analytics/heatmap",
+        "GET /api/v1/analytics/rankings/categories",
+        "GET /api/v1/analytics/health",
+        "GET /api/v1/analytics/details/{metricId}",
+        "GET /api/v1/inventory/summary",
+        "GET/POST /api/v1/loans; POST /api/v1/loans/{loanId}/return",
+        "POST /api/v1/copies/{copyId}/transitions",
+        "GET/POST /api/v1/books; GET /api/v1/books/{bookId}",
+        "GET/POST /api/v1/readers; GET /api/v1/readers/{readerId}"
+      ],
+      "availableScopeWhileOpen": "按试运行 asOf 固定值演示与复算；两类逾期只能以候选规则呈现为试验口径，未裁决前不得写成正式语义（V2 §7）。",
+      "baselineStatus": "open（A-07/A-08 待人工确认；历史候选对比/边界检查通过不等于正式裁决或同包验证）",
+      "baselineEvidence": [
+        "contracts/trial/metrics.yaml",
+        "reports/trial/data-experiments.json#clockBoundaries",
+        "tests/trial_integration/test_reconciliation.py::test_no_machine_clock_in_business_sql",
+        "v2/evidence/baseline/observations.json（/meta/dataset 与页面回显 asOf；卡片数值样例）"
+      ],
+      "baselineGaps": [
+        "P-05 人工确认缺失",
+        "独立时钟伪设证据为历史数据节点报告；正式参考机/同包装复验缺",
+        "缺正式数据清单会签文档"
+      ]
+    },
+    {
+      "id": "I-R3-2",
+      "title": "馆藏册粒度与库存守恒口径",
+      "originalImpact": "material",
+      "originalRegistration": {
+        "question": "首版是否采用书目与馆藏册分表、借阅单关联馆藏册，并以副本状态和未归还借阅对账作为库存核算依据，确保同一册只能有一条未结借阅且逾期仅作为在借子集？",
+        "sources": [
+          {
+            "id": "R4-1",
+            "author": "后端业务与接口工程师",
+            "impact": "material",
+            "kind": "design",
+            "criterion": "书目与馆藏册分表且借阅单关联馆藏册；并发借同一册仅一单成功，借同一书目两册可同时成功；库存在借数等于未归还借阅单数并与册状态一致。"
+          },
+          {
+            "id": "R3-2",
+            "author": "数据模型与模拟数据工程师",
+            "impact": "material",
+            "kind": "design",
+            "criterion": "全馆、分类、书目三级汇总均满足副本守恒式；每笔逾期只计入在借一次；无未结借阅的副本不得标为在借。"
+          }
+        ],
+        "registeredAt": ".workflow-orchestrator/runs/run-my70krft-bf30d492/meeting-handoff.json → meetings[0].review.issues[id=I-R3-2]"
+      },
+      "adjudication": {
+        "status": "已裁决（G-12）；具体状态模型冲突未裁决（P-12）",
+        "content": "库存以副本状态为唯一核算口径，逾期只是在借子集；同一册任一时刻至多一笔未结借阅；书目与馆藏册分表、借阅关联册；copy_status_history 作为唯一台账。未裁决冲突：后端 4 态 vs 数据方 6 态（含 on_hold/damaged）vs 计划书 5 态；借阅 2 态 vs 3 态；守恒槽位与台账合并。试运行假设 A-03/A-04 采用五态/三态、damaged 经维修恢复回 available、lost 不可恢复只能注销（BR-6）。",
+        "adjudicator": "人工第二组裁决（meeting-handoff.json → review.evidence[id=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258]，humanNoteId=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258）；状态模型合并待人工/会签确认"
+      },
+      "trialHandling": "SQLite 部分唯一索引保证每册僅一条 active 借阅、CHECK 约束五态/三态、外键与日期检查；DDL 探针、合法/非法迁移、三级守恒、on_loan⇔active 双向；失联级联；库存只由 copy 状态核算，不设冗余库存字段。",
+      "pendingConditions": [
+        "人工或会签确认合并后的状态模型",
+        "确认 lost 副本能否恢复（试运行 BR-6 不能，只能注销）",
+        "是否保留 on_hold 与“维修中”独立状态（当前排除/待合并）"
+      ],
+      "deferredFeatures": [
+        "on_hold 与预约保留槽位",
+        "“维修中”独立状态",
+        "按日聚合与性能优化（I-R4-2 另行）"
+      ],
+      "verificationNodes": [
+        "V-04（DB 约束与三级守恒）",
+        "V-05（并发抢借/重复归还）"
+      ],
+      "releaseConditions": [
+        "状态模型签字（五态/三态与台账合并）",
+        "DDL 部分唯一索引与 CHECK 约束在空库执行后通过探针测试",
+        "守恒测试通过、差异为 0"
+      ],
+      "decisionMaker": "数据模型工程师/后端/测试会签，客户/人工确认状态模型（P-12 未定）",
+      "affectedPages": [
+        "馆藏册（?view=copies）",
+        "库存（库存分析 ?view=inventory）",
+        "借还工作台（借阅归还 ?view=circulation）",
+        "驾驶舱（运营驾驶舱 ?view=dashboard）"
+      ],
+      "affectedApis": [
+        "GET/POST /api/v1/copies; GET /api/v1/copies/{copyId}",
+        "POST /api/v1/copies/{copyId}/transitions",
+        "GET /api/v1/inventory/summary",
+        "GET /api/v1/analytics/details/{metricId}",
+        "GET/POST /api/v1/loans; POST /api/v1/loans/{loanId}/return",
+        "GET /api/v1/analytics/heatmap",
+        "GET /api/v1/analytics/cards"
+      ],
+      "availableScopeWhileOpen": "试运行按 A-03/A-04 五态/三态及 BR-1~BR-7 草案演示守恒与迁移；不得提前开放 on_hold/预约或其他待决处置能力；正式 DDL/流水合并未签认。",
+      "baselineStatus": "open（G-12 已裁决；A-03/A-04 与 BR 规则待签字）",
+      "baselineEvidence": [
+        "backend/trial_schema.sql",
+        "backend/library.py#conservation",
+        "tests/trial_core/test_library.py",
+        "reports/trial/data-experiments.json#conservation/#inventoryCandidates",
+        "v2/evidence/baseline/observations.json（真实模式 /inventory/summary balanced=true 50000/50000，未结借阅=在借册 3727/3727 且借出后 L300001 即时一致）"
+      ],
+      "baselineGaps": [
+        "P-12 状态模型合并签字缺失",
+        "P-06 BR 规则签字缺失",
+        "历史 experience.md 记 lost 乱序 businessAt 台账回放失配（phase 首轮），后来 integration.json KI-02 声称已拒绝乱序并守恒；跨报告版本差异，需同版本复验"
+      ]
+    },
+    {
+      "id": "I-R3-4",
+      "title": "单馆与多分馆交付范围",
+      "originalImpact": "material",
+      "originalRegistration": {
+        "question": "首期数据模型和验收范围是单馆多阅览区，还是必须支持多分馆、馆藏调拨、在途状态及跨馆库存汇总？",
+        "sources": [
+          {
+            "id": "R3-4",
+            "author": "数据模型与模拟数据工程师",
+            "impact": "material",
+            "kind": "human",
+            "criterion": "单馆方案以唯一馆区和馆内区域维度通过库存守恒验收；若确认多馆区，验收增加调拨单、在途状态及跨馆汇总守恒检查。"
+          }
+        ],
+        "registeredAt": ".workflow-orchestrator/runs/run-my70krft-bf30d492/meeting-handoff.json → meetings[0].review.issues[id=I-R3-4]"
+      },
+      "adjudication": {
+        "status": "已裁决（G-4、G-5）",
+        "content": "单馆多阅览区；不做多分馆、调拨、在途、跨馆汇总；阅览区是唯一馆内维度。",
+        "adjudicator": "人工第二组裁决（meeting-handoff.json → review.evidence[id=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258]，humanNoteId=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258）"
+      },
+      "trialHandling": "OpenAPI 不含分馆/调拨路径；metrics.yaml 把相关指标列为 excluded；zone 为唯一馆内维度（当前 5 个 zone，其中 Z05 待启用 0 馆藏）；V-14 检查。",
+      "pendingConditions": [
+        "人工确认仍为单馆（未书面确认前按试运行单馆方案演示）",
+        "若改多馆须重新立项并补充调拨单/在途/跨馆守恒"
+      ],
+      "deferredFeatures": [
+        "多分馆",
+        "馆藏调拨",
+        "在途库存",
+        "跨馆汇总"
+      ],
+      "verificationNodes": [
+        "V-14"
+      ],
+      "releaseConditions": [
+        "人工确认仍为单馆",
+        "若改多馆须重新立项补充调拨单、在途状态与跨馆汇总守恒"
+      ],
+      "decisionMaker": "客户确认（人工裁决来源已列为单馆；后续变更由客户决定）",
+      "affectedPages": [
+        "驾驶舱（运营驾驶舱 ?view=dashboard）",
+        "借还工作台（借阅归还 ?view=circulation）",
+        "书目（图书书目 ?view=books）",
+        "馆藏册（?view=copies）",
+        "读者（读者档案 ?view=readers）",
+        "库存（库存分析 ?view=inventory）"
+      ],
+      "affectedApis": [
+        "GET /api/v1/meta/dimensions",
+        "GET /api/v1/analytics/cards",
+        "GET /api/v1/analytics/trend",
+        "GET /api/v1/analytics/heatmap",
+        "GET /api/v1/analytics/rankings/categories",
+        "GET /api/v1/analytics/health",
+        "GET /api/v1/analytics/details/{metricId}",
+        "GET /api/v1/inventory/summary",
+        "GET/POST /api/v1/copies; GET /api/v1/copies/{copyId}",
+        "GET /api/v1/inventory/summary"
+      ],
+      "availableScopeWhileOpen": "仅单馆多阅览区模型可用；不提供分馆/调拨/在途/跨馆入口或字段；Z05 无馆藏可作为零分母/空态示例。",
+      "baselineStatus": "open（G-5 已裁决，但人工确认仍为单馆的正式回执未单独取得）",
+      "baselineEvidence": [
+        "docs/trial/scope-and-decisions.md §2 G-4/G-5、§4.9",
+        "reports/trial/integration.json#excludedEntries",
+        "v2/evidence/baseline/observations.json（/meta/dimensions 列 5 zones，无分馆路径）"
+      ],
+      "baselineGaps": [
+        "缺人工确认仍为单馆的单独回执",
+        "正式验收未执行"
+      ]
+    },
+    {
+      "id": "I-R4-2",
+      "title": "驾驶舱统计数据时效",
+      "originalImpact": "material",
+      "originalRegistration": {
+        "question": "借阅或归还成功后的下一次驾驶舱查询，是否必须立即包含该次库存与在借变化且与明细一致，并明确不依赖分钟级补偿任务？",
+        "sources": [
+          {
+            "id": "R4-2",
+            "author": "后端业务与接口工程师",
+            "impact": "material",
+            "kind": "design",
+            "criterion": "借阅或归还返回成功后立即查询驾驶舱与明细，汇总已包含该次变化且与明细合计一致；停用后台补偿任务后结果仍不滞后。"
+          }
+        ],
+        "registeredAt": ".workflow-orchestrator/runs/run-my70krft-bf30d492/meeting-handoff.json → meetings[0].review.issues[id=I-R4-2]"
+      },
+      "adjudication": {
+        "status": "已裁决（G-13）",
+        "content": "借还写接口成功后下一次驾驶舱查询与明细立即一致；不依赖分钟级补偿；停用补偿任务后结果不滞后。",
+        "adjudicator": "人工第二组裁决（meeting-handoff.json → review.evidence[id=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258]，humanNoteId=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258）"
+      },
+      "trialHandling": "统计直接查询事实表/同事务维护派生表，无异步补偿任务；借还后立即重查库存汇总与明细；历史 integration.json 记 immediateConsistency 通过；签收代码含 daily_loan_agg 派生表与写入同事务维护（_bump_daily_agg），与 scope 文档试运行“不引入聚合表”文字已有演进；本节点真实模式借出 L300001 后立即 API 查 /loans、/copies/K000001、/inventory/summary 一致（3726→3727）。",
+      "pendingConditions": [
+        "正式实现采用的聚合方案（计划书 T3 daily_aggregate）尚未人工确认",
+        "性能达标（V-10）作为解除条件之一仍待参考机"
+      ],
+      "deferredFeatures": [
+        "待定/优化中的按日聚合或缓存策略不得以异步补偿掩盖统计延迟"
+      ],
+      "verificationNodes": [
+        "V-04",
+        "V-05（借还后立即查询）",
+        "V-10（性能）"
+      ],
+      "releaseConditions": [
+        "停用补偿任务后，借还后立即查询的汇总与明细一致",
+        "性能达标（V-10）"
+      ],
+      "decisionMaker": "客户/测试集成确认正式聚合方案（未定）；验收人确认性能",
+      "affectedPages": [
+        "驾驶舱（运营驾驶舱 ?view=dashboard）",
+        "借还工作台（借阅归还 ?view=circulation）",
+        "库存（库存分析 ?view=inventory）"
+      ],
+      "affectedApis": [
+        "GET/POST /api/v1/loans; POST /api/v1/loans/{loanId}/return",
+        "GET /api/v1/analytics/cards",
+        "GET /api/v1/analytics/trend",
+        "GET /api/v1/analytics/heatmap",
+        "GET /api/v1/analytics/rankings/categories",
+        "GET /api/v1/analytics/health",
+        "GET /api/v1/analytics/details/{metricId}",
+        "GET /api/v1/inventory/summary",
+        "GET /api/v1/meta/dataset"
+      ],
+      "availableScopeWhileOpen": "试运行/当前签收实现可用于验证即时一致；性能优化（派生表、缓存）不得破坏同事务即时性；未确认的正式聚合方案不得写成已冻结设计。",
+      "baselineStatus": "open（机制性即时一致有历史与本轮小样本证据，但正式聚合方案与性能达标解除条件未完成）",
+      "baselineEvidence": [
+        "reports/trial/integration.json#immediateConsistency",
+        "reports/trial/integration.json#browserWalkthrough.fixtureLoop",
+        "tests/trial_integration/test_reconciliation.py",
+        "v2/evidence/baseline/observations.json（L300001 借出后 afterApi 一致）"
+      ],
+      "baselineGaps": [
+        "缺正式参考机性能达标证据",
+        "正式聚合方案未裁决",
+        "本轮只测一次借出，未复测归还/并发/停用补偿任务实验"
+      ],
+      "notes": "scope-and-decisions.md §4.10 为早期契约文本，签收实现已引入 daily_loan_agg；两者均记录，不混淆为同一时点结论。"
+    },
+    {
+      "id": "I-R6-2",
+      "title": "模拟数据跨环境可复现与对账",
+      "originalImpact": "material",
+      "originalRegistration": {
+        "question": "同一固定种子和生成命令在干净数据库及不同机器重跑时，核心表行数与记录是否一致，且借还流水对馆藏册状态的增减对账差异是否始终为零？",
+        "sources": [
+          {
+            "id": "R6-2",
+            "author": "测试集成与交付工程师",
+            "impact": "material",
+            "kind": "design",
+            "criterion": "同一生成命令在干净库重跑两次，核心表行数与抽样记录完全一致；借还流水对库存副本状态的增减对账差异为 0；生成器脚本连同固定随机种子随交付包提供，换机器执行结果一致。"
+          }
+        ],
+        "registeredAt": ".workflow-orchestrator/runs/run-my70krft-bf30d492/meeting-handoff.json → meetings[0].review.issues[id=I-R6-2]"
+      },
+      "adjudication": {
+        "status": "已裁决（G-14）",
+        "content": "同一种子与截止时刻重复生成，核心表行数与规范化内容哈希一致；借还流水与副本状态对账差异为 0；生成脚本随包交付。",
+        "adjudicator": "人工第二组裁决（meeting-handoff.json → review.evidence[id=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258]，humanNoteId=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258）"
+      },
+      "trialHandling": "生成器 experiments/data/generate_trial.py（v1.1.0-trial-data-exp，SplitMix64 PRNG，规范化内容哈希 v2 共 9 表）；reports/trial/data-experiments.json 记录两次干净目录生成 twoRunsIdentical=true、contentHash 125105c5…、invariants 37/37、reconciliation 60/60 mismatch 0；本节点独立生成一次得同 hash/行数；跨机 PCM-01 pending。",
+      "pendingConditions": [
+        "生成器实现（已有 v1.1.0）",
+        "干净目录两次生成规范化哈希比较（历史报告已记录，同机）",
+        "换机比较待参考机（PCM-01）",
+        "对账差异为 0（历史报告已记录；本轮未重跑不变量全套）"
+      ],
+      "deferredFeatures": [
+        "跨机复现报告/参考机签名",
+        "正式数据清单/哈希同步交付包（V2 release）"
+      ],
+      "verificationNodes": [
+        "V-12（数据跨环境复现）",
+        "V-04（对账）"
+      ],
+      "releaseConditions": [
+        "两次生成规范化哈希一致（同机）",
+        "构建机与参考机哈希一致（PCM-01）",
+        "借还流水对账差异为 0"
+      ],
+      "decisionMaker": "客户提供参考机与测试集成人员验证（P-01/P-02 未定）",
+      "affectedPages": [
+        "驾驶舱（运营驾驶舱 ?view=dashboard）",
+        "借还工作台（借阅归还 ?view=circulation）",
+        "书目（图书书目 ?view=books）",
+        "馆藏册（?view=copies）",
+        "读者（读者档案 ?view=readers）",
+        "库存（库存分析 ?view=inventory）"
+      ],
+      "affectedApis": [
+        "GET /api/v1/meta/dataset",
+        "GET /api/v1/health",
+        "GET /api/v1/inventory/summary",
+        "GET /api/v1/analytics/cards",
+        "GET /api/v1/analytics/trend",
+        "GET /api/v1/analytics/heatmap",
+        "GET /api/v1/analytics/rankings/categories",
+        "GET /api/v1/analytics/health",
+        "GET /api/v1/analytics/details/{metricId}",
+        "GET /api/v1/inventory/summary"
+      ],
+      "availableScopeWhileOpen": "开发机单机生成/两次对比结果可作参考；不得宣称跨机复现或正式数据交付通过；生成器与清单为试验资产，V2 需同包/双次复验。",
+      "baselineStatus": "open（单机重复生成/哈希一致有历史与本轮单次匹配；跨机 PCM-01 未完成）",
+      "baselineEvidence": [
+        "reports/trial/data-experiments.json#summary/#seedRuns/#pendingCrossMachine",
+        "experiments/data/README.md",
+        "v2/evidence/baseline/observations.json 与 source-lock.json（本轮生成 contentHash 125105c5…、行数 10000/50000/20000/300000；seed DB SHA-256 等）"
+      ],
+      "baselineGaps": [
+        "PCM-01 跨机复验 pending",
+        "本轮只生成一次正式库（未在同一节点双次生成全套不变量）",
+        "无 V2 候选包数据版本"
+      ]
+    },
+    {
+      "id": "I-R6-6",
+      "title": "测试报告与交付物齐套标准",
+      "originalImpact": "material",
+      "originalRegistration": {
+        "question": "是否要求每条测试记录包含环境、步骤、预期、实际、证据和严重级，部署文档无需额外手工修正即可启动，并将源码、数据库与生成器、锁定依赖、离线安装物、部署文档、测试报告及已知问题清单全部列为缺一不可的交付物？",
+        "sources": [
+          {
+            "id": "R6-6",
+            "author": "测试集成与交付工程师",
+            "impact": "material",
+            "kind": "design",
+            "criterion": "测试报告每条用例含环境、步骤、预期、实际、证据、严重级并附截图或日志；仅按部署文档原样执行即可完成启动，任何文档未写明的手工修正记为文档缺陷并修复复验；按交付清单核对源码、数据库与生成器、锁定依赖与离线安装物、部署文档、测试报告、已知问题清单，缺任一项验收不通过。"
+          }
+        ],
+        "registeredAt": ".workflow-orchestrator/runs/run-my70krft-bf30d492/meeting-handoff.json → meetings[0].review.issues[id=I-R6-6]"
+      },
+      "adjudication": {
+        "status": "已裁决（G-15）",
+        "content": "每条测试记录含环境、步骤、预期、实际、证据、严重级；交付物齐套缺一即不通过；部署文档须原样执行即可启动，任何未写明手工修正记为文档缺陷。",
+        "adjudicator": "人工第二组裁决（meeting-handoff.json → review.evidence[id=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258]，humanNoteId=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258）"
+      },
+      "trialHandling": "run-protocol.md §7.2 规定六要素模板；本轮交付 trial 文档/契约；历史 offline.md §6 按交付清单核对显示正式清单 45 项中 0 正式存在、1 试运行等价、44 缺失；V2 计划 §11 定义 V2 交付物清单。",
+      "pendingConditions": [
+        "部署文档、交付清单（历史计划名 dist/delivery-manifest.json）、已知问题清单在试运行未生成/未齐套",
+        "正式交付物 44/45 缺失（历史 offline.md §6）",
+        "V2 交付物（对照样稿、设计令牌、组件态清单、可访问性任务脚本、版本绑定逐屏记录、接口与 SQL 对账、性能原始样本、离线包清单、回退记录）待产生"
+      ],
+      "deferredFeatures": [
+        "离线包",
+        "部署与回退文档正式版",
+        "交接清单（T9、T10）"
+      ],
+      "verificationNodes": [
+        "V-16（追踪矩阵证据列完整性；check_contracts.py traceRows=70 本轮通过）"
+      ],
+      "releaseConditions": [
+        "齐套清单逐项存在（含正式 delivery manifest）",
+        "按部署文档原样执行即可启动，无手工修正",
+        "测试报告六要素齐全"
+      ],
+      "decisionMaker": "客户/验收人按交付清单签认（验收人未定，P-02）",
+      "affectedPages": [
+        "驾驶舱（运营驾驶舱 ?view=dashboard）",
+        "借还工作台（借阅归还 ?view=circulation）",
+        "书目（图书书目 ?view=books）",
+        "馆藏册（?view=copies）",
+        "读者（读者档案 ?view=readers）",
+        "库存（库存分析 ?view=inventory）"
+      ],
+      "affectedApis": [
+        "GET /api/v1/health",
+        "GET /api/v1/meta/dataset",
+        "GET /api/v1/meta/dimensions",
+        "GET/POST /api/v1/books; GET /api/v1/books/{bookId}",
+        "GET/POST /api/v1/copies; GET /api/v1/copies/{copyId}",
+        "POST /api/v1/copies/{copyId}/transitions",
+        "GET/POST /api/v1/readers; GET /api/v1/readers/{readerId}",
+        "PUT /api/v1/readers/{readerId}/restriction",
+        "GET/POST /api/v1/loans; POST /api/v1/loans/{loanId}/return",
+        "GET /api/v1/inventory/summary",
+        "GET /api/v1/analytics/cards",
+        "GET /api/v1/analytics/trend",
+        "GET /api/v1/analytics/heatmap",
+        "GET /api/v1/analytics/rankings/categories",
+        "GET /api/v1/analytics/health",
+        "GET /api/v1/analytics/details/{metricId}",
+        "交付清单/报告/部署文档"
+      ],
+      "availableScopeWhileOpen": "仅试运行文档/脚本/证据可作原型参考；不得宣称正式交付齐套通过；V2 各节点须在自身授权范围内交付并接受独立复核。",
+      "baselineStatus": "open（正式齐套清单未满足；历史 offline.md 记 44/45 缺失）",
+      "baselineEvidence": [
+        "reports/trial/offline.md §6",
+        "reports/trial/offline-inventory.json#deliverableChecklist",
+        "docs/trial/run-protocol.md §7.2",
+        "docs/trial/traceability.csv（70 行）",
+        "v2/evidence/baseline/*（本节点交付物）"
+      ],
+      "baselineGaps": [
+        "正式交付清单与 44 项正式交付物缺失",
+        "V2 交付物尚未产生",
+        "六要素全量正式记录待后续节点同包补齐"
+      ]
+    },
+    {
+      "id": "I-R5-5",
+      "title": "筛选联动与下钻交互规范",
+      "originalImpact": "minor",
+      "originalRegistration": {
+        "question": "是否在开发前冻结每张图的下钻路径、返回层级、筛选联动范围和 URL 状态参数，并验证关联图表同步刷新、下钻可返回、刷新或复制 URL 后状态可复现以及空态和失败提示完整？",
+        "sources": [
+          {
+            "id": "R5-5",
+            "author": "前端与数据可视化工程师",
+            "impact": "minor",
+            "kind": "design",
+            "criterion": "交互清单逐条演示通过：任一筛选变更所有关联图表同步刷新；任一图表下钻后可返回上一级；刷新或复制 URL 后筛选与下钻状态可复现；空数据与接口失败均有明确状态提示。"
+          }
+        ],
+        "registeredAt": ".workflow-orchestrator/runs/run-my70krft-bf30d492/meeting-handoff.json → meetings[0].review.issues[id=I-R5-5]"
+      },
+      "adjudication": {
+        "status": "已裁决（G-16）；规格冻结与演示通过待解除",
+        "content": "开发前冻结交互规格：每图下钻路径/返回层级/联动范围/URL 参数；空数据/失败有提示。试运行最小清单 I-1..I-7 与键盘 Tab/Enter/Esc 要求。",
+        "adjudicator": "人工第二组裁决（meeting-handoff.json → review.evidence[id=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258]，humanNoteId=8caa3aa5-6d91-4d32-9f45-d2bbedbe4258）；完整交互规格会签待完成"
+      },
+      "trialHandling": "run-protocol.md §5 给 7 条最小交互清单；dashboard.ts 解析/同步 URL 参数，DashboardView/DetailPanel 实现下钻、返回、Esc 焦点返回、三态；历史 walkthrough 记录部分通过；当前签收提交部分 API 行为实测：heatmap 带 zoneId=Z05 total=0（尊重 zoneId）、rankings 带 zoneId=Z02+categoryId=C01+readerType=staff total=0（回显保留全部筛选）、details/copy_status_count?status=available total=43712 与可用册数一致（截至借出后）；子类下钻暂缓。",
+      "pendingConditions": [
+        "完整 docs/interaction-spec.md 未产出/会签（不在试运行范围）",
+        "每图下钻路径、返回层级、联动范围需会签",
+        "A-14 子类下钻暂缓由分类层级数据与 T6 规格决定；不因界面优化提前开放",
+        "历史 experience.md 记录 VP-03（桶/星期/状态明细 total 不一致）与 VP-04（全局筛选被忽略），与签收树当前部分行为不同，需同版本复测后判定"
+      ],
+      "deferredFeatures": [
+        "子类下钻（A-14）",
+        "完整交互规格文档",
+        "小时级热力（A-13 仅阅览区×ISO 星期）"
+      ],
+      "verificationNodes": [
+        "V-13（交互规格；历史部分：键盘/Esc通过，下钻数值一致性失败）"
+      ],
+      "releaseConditions": [
+        "交互规格会签",
+        "清单逐条演示通过（I-1..I-7 + 键盘 + 三态 + URL）",
+        "跨图/明细 total 与所点图表值一致（同版本复验）"
+      ],
+      "decisionMaker": "产品/前端/后端/测试会签评审（未定）；验收人演示确认",
+      "affectedPages": [
+        "驾驶舱（运营驾驶舱 ?view=dashboard）",
+        "借还工作台（借阅归还 ?view=circulation）",
+        "库存（库存分析 ?view=inventory）"
+      ],
+      "affectedApis": [
+        "GET /api/v1/analytics/cards",
+        "GET /api/v1/analytics/trend",
+        "GET /api/v1/analytics/heatmap",
+        "GET /api/v1/analytics/rankings/categories",
+        "GET /api/v1/analytics/health",
+        "GET /api/v1/analytics/details/{metricId}",
+        "GET /api/v1/inventory/summary",
+        "GET /api/v1/meta/dimensions"
+      ],
+      "availableScopeWhileOpen": "仅试运行一级分类下钻、阅览区×ISO 星期热力、ISO 日期趋势、明细分页与三态可演示；子类下钻、预约续借等排除项不得开放；未会签前不把交互口径写成正式冻结语义。",
+      "baselineStatus": "open（G-16 已裁决；交互规格会签与逐条通过未完成；历史 VP-03/VP-04 需同版本复测）",
+      "baselineEvidence": [
+        "docs/trial/run-protocol.md §5",
+        "tests/trial_experience/walkthrough.md",
+        "frontend/reports/trial/walkthrough-results.json",
+        "reports/trial/experience.md §6/§7",
+        "v2/evidence/baseline/observations.json（本轮六页真实模式抽查、sign-in/默认筛选等）"
+      ],
+      "baselineGaps": [
+        "无 docs/interaction-spec.md 会签",
+        "本轮未逐条执行 I-1..I-7；历史下钻数值缺陷与当前行为有版本差异",
+        "子类下钻 A-14 暂缓"
+      ],
+      "notes": "V2 计划 §3/§5/§7/§10：子类下钻按原争议与解除条件推进，不因界面优化提前开放；统一筛选提交/焦点返回/三态文案与图表等价键盘入口。"
+    },
+    {
+      "id": "R6-1",
+      "title": "浏览器兼容口径冲突（Chromium 最新两个大版本 vs Chrome/Edge 当前稳定版）",
+      "originalImpact": "blocking(来源登记，作为开放引用冲突)",
+      "originalRegistration": {
+        "question": "来源 R6-1（登记在 I-R2-1 下）：在无网络全新目录与全新数据库仅用交付包内文件按部署文档完成安装、初始化、启动；页面资源本地加载；完成一次借出和归还；任何外部网络请求或联网安装即不通过；兼容基线为 Windows 10/11 加 Chromium 内核浏览器最新两个大版本。",
+        "sources": [
+          {
+            "id": "R6-1",
+            "author": "测试集成与交付工程师",
+            "impact": "blocking",
+            "kind": "design",
+            "criterion": "同 I-R2-1 来源 R6-1：干净环境安装启动阻断级验收；兼容基线 Windows 10/11 + Chromium 内核浏览器最新两个大版本。"
+          }
+        ],
+        "registeredAt": ".workflow-orchestrator/runs/run-my70krft-bf30d492/meeting-handoff.json → meetings[0].review.issues[id=R6-1]"
+      },
+      "adjudication": {
+        "status": "未裁决（冲突保留）",
+        "content": "R6-1 的“Chromium 内核浏览器最新两个大版本”与人工裁决/G-8/计划书 T10/A-15 的“Chrome、Edge 当前稳定版”不一致；试运行采用后者（A-15）；R6-1 未裁决，正式冻结前须统一。",
+        "adjudicator": "尚未裁决；待客户/验收人（P-04 blocked）"
+      },
+      "trialHandling": "试运行按 A-15 采用 Chrome/Edge 当前稳定版并记录精确版本；本机 Chrome 未安装、仅 Edge 159.0.4402.78；不把 Chromium 内核 Edge 冒充 Chrome；Chromium 快照 zip 为不完整/不可用文件，未用于替代 Chrome。",
+      "pendingConditions": [
+        "客户/验收人对浏览器兼容口径作最终裁决（P-04）",
+        "验收当日 Chrome/Edge 精确版本需记录",
+        "Chrome 安装环境缺失（本机无 Chrome；需验收机提供）"
+      ],
+      "deferredFeatures": [
+        "不能据此降低为单一 Chromium 版本或跳过 Chrome 覆盖"
+      ],
+      "verificationNodes": [
+        "V-09（视觉预检）",
+        "V-11（干净机验收）"
+      ],
+      "releaseConditions": [
+        "客户/验收人统一浏览器口径",
+        "验收当日记录精确版本",
+        "Chrome 与 Edge 矩阵按统一口径通过"
+      ],
+      "decisionMaker": "客户/验收人统一口径（未定，P-04）",
+      "affectedPages": [
+        "驾驶舱（运营驾驶舱 ?view=dashboard）",
+        "借还工作台（借阅归还 ?view=circulation）",
+        "书目（图书书目 ?view=books）",
+        "馆藏册（?view=copies）",
+        "读者（读者档案 ?view=readers）",
+        "库存（库存分析 ?view=inventory）"
+      ],
+      "affectedApis": [
+        "/ 与 /assets/** 静态前端资源（所有页面渲染）",
+        "deployment/trial/start.bat"
+      ],
+      "availableScopeWhileOpen": "试运行按 A-15（Chrome/Edge 当前稳定版）执行并明示 Chrome 缺证；不得宣称 Chrome 或双浏览器矩阵通过；Edge 结果仅作 Edge 证据。",
+      "baselineStatus": "open（P-04 blocked；Chrome 未安装，R6-1 与 G-8 口径未统一）",
+      "baselineEvidence": [
+        "docs/trial/scope-and-decisions.md §4.14（248 行）、§3 A-15（69 行）、§2 G-8（37 行）",
+        "docs/trial/traceability.csv 行 P-04",
+        "reports/trial/experience.md §5.1/§8",
+        "v2/evidence/baseline/observations.json（Chrome 缺装、Edge 159.0.4402.78 截图）"
+      ],
+      "baselineGaps": [
+        "Chrome 未安装",
+        "口径未统一（P-04）",
+        "验收人员未定（P-02）"
+      ],
+      "notes": "V2 计划 §10 保留 R6-1 原登记和解除条件；§11 明确正式视觉 1920×1080 用 Chrome 与 Edge，其余用 Chrome 并在 Edge 复测缺陷。"
+    }
+  ]
+}

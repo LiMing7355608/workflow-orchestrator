@@ -87,6 +87,13 @@ const imageTypes = new Map([
 const source = /\.(?:tsx?|jsx?|[cm][jt]s|html?|css|scss|less|vue|svelte|astro|json[c5]?|mdx?|txt|ya?ml|toml|xml|svg|csv|tsv|sql|graphql|py|rb|php|go|rs|cs|swift|kt|java|dart|lua|c|h|cc|cpp|hpp|sh|ps1|cmd|bat|ini|conf|properties)$/i;
 const privateName = /(?:^|\/)(?:\.|(?:id_rsa|id_ed25519|id_dsa|id_ecdsa|credentials?|secrets?|private[-_]?key|service[-_]?account|access[-_]?token|api[-_]?key|password)(?:[._/-]|$))|\.(?:pem|p12|key|pfx|jks|keystore)$/i;
 
+// Only the separate owner-approved merged snapshot may export large, receipt-listed immutable blobs.
+export async function readConditionalBlob(root:string,blob:PublishedBlob,maxBytes:number){
+ if(!Number.isSafeInteger(maxBytes)||maxBytes<0||maxBytes>96*1024*1024||!Number.isSafeInteger(blob.size)||blob.size<0||blob.size>maxBytes||!oid.test(blob.hash))throw new SnapshotError('试用交付文件过大或无效。');
+ const data=await boundedGit(root,blob.size,'cat-file','blob',blob.hash);
+ if(data.length!==blob.size||createHash(blob.hash.length===64?'sha256':'sha1').update('blob '+data.length+'\0').update(data).digest('hex')!==blob.hash)throw new SnapshotError('试用交付文件与冻结版本不符。');
+ return data;
+}
 export function fileKind(path: string, bytes: number) {
   if (privateName.test(path)) return 'restricted';
   if (imageTypes.has(extname(path).toLowerCase())) return bytes <= MiB ? 'image' : 'large';

@@ -1,14 +1,27 @@
+import { browserScopeMatches } from './browser-scope.js';
 import { addOptionalReReview,previewNodeControl,applyNodeControl, applyRework, nodeControlVersion, nodeControlReceipt, planMinimalRework } from './node-control.js';
-import { archivedSupervisorNode, isHeld, retryableFailedNode, snapshotDelivery, supervisorNodeLocked, supervisorReceipt, type SupervisorCommandEvent } from './supervision.js';
+import { archivedSupervisorNode, isHeld, scopeRepairCandidate, partialDeliveryFailure, retryableFailedNode, snapshotDelivery, supervisorNodeLocked, supervisorReceipt, type SupervisorCommandEvent } from './supervision.js';
+import { freezeNodeHandoff } from './handoff.js';
 import { grantedModel } from './model-grants.js';
-import { canCompleteCoordinationTask, isRunSettled } from './scheduler.js';
+import { canCompleteCoordinationTask, isRunSettled, pausedFinalDeliveryReady, coldReviewPauseTarget, coldReviewPauseMatches } from './scheduler.js';
 import type {
   ApprovalStatus,
+  ColdReviewPause, ReviewDecisionReceipt,
   DagAmendment,
   OrchestratorEvent,
   ProjectState,
   RunFacts,
 } from './types.js';
+
+function validColdDecision(state:ProjectState,run:RunFacts,event:{ at:string },binding:ColdReviewPause|undefined,
+    receipt:ReviewDecisionReceipt|undefined,action:'rework'|'recheck',nodeId:string,approvalId:string|undefined,targets:string[]):boolean {
+  return coldReviewPauseMatches(run,state.approvals,binding)&&binding!.reviewNodeId===nodeId&&binding!.approvalId===approvalId&&
+    receipt?.phase==='decided'&&receipt.action===action&&!!receipt.pmCallId&&!!receipt.requestId&&!receipt.hostReason&&
+    receipt.reviewNodeId===nodeId&&receipt.reviewCallId===binding!.reviewCallId&&
+    receipt.coldPause?.pausedAt===binding!.pausedAt&&receipt.coldPause.approvalId===binding!.approvalId&&
+    receipt.coldPause.graphVersion===binding!.graphVersion&&Date.parse(event.at)>=Date.parse(binding!.pausedAt)&&
+    JSON.stringify(receipt.targets)===JSON.stringify(targets);
+}
 
 export function emptyState(): ProjectState {
   return { runs: {}, approvals: [] };
@@ -95,7 +108,7 @@ function resetNode(run: RunFacts, nodeId: string, retryDelivery = false): string
     const node = run.nodes[id]!;
     run.nodes[id] = {
       ...node,
-      completion: undefined, evidenceStale: undefined, controlHold: undefined,
+      externalImplementation:undefined, externalReview: undefined, completion: undefined, evidenceStale: undefined, controlHold: undefined,
       startedAt: undefined,
       finishedAt: undefined,
       verdict: undefined,
@@ -118,11 +131,30 @@ function resetNode(run: RunFacts, nodeId: string, retryDelivery = false): string
       verifiedInputs: undefined,
       mergedBranch: retryDelivery && id === nodeId ? node.mergedBranch : undefined,
       mergeReceipt: retryDelivery && id === nodeId ? node.mergeReceipt : undefined,
+      // A never-started downstream review has no verdict or round to invalidate.
+      // Do not materialize a zero counter when simulating/resetting its dependency.
+      ...(node.type==='review' && (node.reviewRounds!==undefined || node.attempts>0) && {reviewRounds:node.reviewRounds ?? node.attempts}),
       attempts: node.attempts + Number(id === nodeId),
     };
   }
   run.completedAt = undefined;
   return affected;
+}
+
+// A scoped repair may retain previously accepted siblings only when a
+// pending review already covers this root in the current targeted rework.
+export function scopeRepairAllowed(run:RunFacts,id:string):boolean {
+  if(!scopeRepairCandidate(run,id)||isHeld(run,id))return false;
+  const downstream=downstreamIds(run,id);
+  const covered=downstream.some(d=>{
+    const gate=run.nodes[d]!;
+    return gate.type==='review' && gate.evidenceStale?.nodeIds.includes(id) && !supervisorNodeLocked(run,d);
+  });
+  return downstream.every(d=>{
+    const n=run.nodes[d]!;
+    return !supervisorNodeLocked(run,d) || (covered && n.type==='implement' && !!n.finishedAt &&
+      !n.failureReason && !n.escalated && !n.interruptedAt && !archivedSupervisorNode(run,d));
+  });
 }
 
 function resetNodeState(state: ProjectState, runId: string, nodeId: string, retryDelivery = false): ProjectState {
@@ -219,7 +251,13 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
   }
   const s = run?.supervisor;
   const r = e.receipt;
-  if (!run || !s || !r || !run.frozenAt || run.pausedAt || run.completedAt ||
+  const pausedReceipt = !!run && r?.kind==='confirm' && r.actor==='user' && pausedFinalDeliveryReady(run,state.approvals);
+  // A paused browser-scope change is a narrow user contract revision,
+  // never an implicit unpause or retry. The full proof, old failure,
+  // exact contract and unstarted downstream are checked again below.
+  const pausedBrowserScope = !!run?.pausedAt && r?.kind==='amend' && r.actor==='user' &&
+      e.browserScope?.pausedAt===run.pausedAt && Number.isFinite(Date.parse(e.at)) && Date.parse(e.at)>=Date.parse(run.pausedAt);
+  if (!run || !s || !r || !run.frozenAt || (run.pausedAt && !pausedReceipt && !pausedBrowserScope) || run.completedAt ||
       !['user','pm'].includes(r.actor) || !r.requestId || !r.fingerprint || r.at !== e.at ||
       !Array.isArray(r.nodeIds) || nodeControlReceipt(run,r.actor,r.requestId) ||
       e.expectedGraphVersion !== s.graphVersion ||
@@ -244,6 +282,10 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
   const positions=Object.entries(e.positions??{});
   const retryNodeIds=e.retryNodeIds??[];
   const retrySet=new Set(retryNodeIds);
+  const browserScope=e.browserScope;
+  if(browserScope && (r.kind!=='amend'||r.actor!=='user'||!e.preserveHolds||retryNodeIds.length||positions.length||
+      changes.length!==1||entries.length||state.approvals.some(a=>a.runId===run.id&&a.status==='pending')||
+      !browserScopeMatches(run,browserScope,changes[0]!)))return state;
   if(retryNodeIds.length!==retrySet.size || retryNodeIds.some(id=>!known(id)) ||
      (retryNodeIds.length && r.kind!=='amend'))return state;
   if(positions.length && (r.kind!=='amend'||positions.some(([id,p])=>!p || typeof p!=='object' ||
@@ -277,7 +319,7 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
                  c.node.controlEpoch || c.node.controlHold || c.node.completion || c.node.lastControl || c.node.evidenceStale);
             if (r.kind === 'extend' || !known(c.nodeId) ||
                 (supervisorNodeLocked(run,c.nodeId) &&
-                 !(r.kind === 'amend' && retrySet.has(c.nodeId) && retryableFailedNode(run,c.nodeId)))) return true;
+                 !(r.kind === 'amend' && (retrySet.has(c.nodeId) && retryableFailedNode(run,c.nodeId) || browserScope && c.nodeId===browserScope.nodeId)))) return true;
             if(c.kind==='remove-node')return run.nodeOrder.some(id=>run.nodes[id]!.dependsOn.includes(c.nodeId) &&
               !changes.some(d=>d.nodeId===id&&(d.kind==='remove-node'||(d.kind==='update-node'&&d.fields?.some(f=>f.field==='dependsOn')&&!d.node?.dependsOn.includes(c.nodeId)))));
             return c.kind !== 'update-node' || c.node?.id !== c.nodeId;
@@ -289,9 +331,10 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
       const n = id && known(id) ? run.nodes[id] : undefined;
       if (!id || !n || !onlyNodes([id]) || changes.length || entries.length ||
           !n.failureReason || s.rescueUsed[id] || archivedSupervisorNode(run,id) ||
-          n.delivery || n.recovery || n.publication || n.publishedCommit || n.mergeReceipt ||
+          n.delivery || (n.recovery && !partialDeliveryFailure(run,id)) || n.publication || n.publishedCommit || n.mergeReceipt ||
           (n.artifactBytes ?? 0) > 0 || n.artifactFiles?.length ||
-          downstreamIds(run,id).some(d => supervisorNodeLocked(run,d))) return state;
+          (scopeRepairCandidate(run,id) ? !scopeRepairAllowed(run,id) :
+            downstreamIds(run,id).some(d => supervisorNodeLocked(run,d)))) return state;
       if (u) {
         if (n.type !== 'implement' && n.type !== 'review') return state;
         if (u.agentId || u.modelSlot) {
@@ -299,7 +342,15 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
           if (run.modelGrants ? !grantedModel(run.modelGrants,effective) : u.modelSlot !== undefined) return state;
         }
       }
-      next = resetNodeState(state,run.id,id);
+      if(scopeRepairCandidate(run,id)){
+        const reason=r.reason || '修正写入范围';
+        const plan=previewNodeControl(run,{kind:'reset_node',scope:'self',nodeId:id,reason});
+        if(plan.active.length || state.approvals.some(a=>a.runId===run.id && !a.supersededAt &&
+            (a.nodeId===id || plan.approvals.includes(a.nodeId))))return state;
+        const changed={...run,nodes:{...run.nodes}};
+        const approvals=applyRework(changed,state.approvals,plan,[id],e.at,reason);
+        next={...state,runs:{...state.runs,[run.id]:changed},approvals};
+      }else next = resetNodeState(state,run.id,id);
       if (u) next = withNode(next,run.id,id,node=>{
         const assignmentChanged = (u.agentId !== undefined && u.agentId !== node.agentId) ||
           (u.modelSlot !== undefined && u.modelSlot !== node.modelSlot);
@@ -308,7 +359,7 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
         if (u.agentId) node.agentId = u.agentId;
         if (u.modelSlot) node.modelSlot = u.modelSlot;
         if (assignmentChanged) {
-          delete node.nativeSessionId; delete node.nativeSessionAgentId; delete node.lastResumeSessionId;
+          delete node.nativeSessionId; delete node.nativeSessionAgentId; delete node.lastResumeSessionId; delete node.nativeDispatch;
           node.sessionStartAttempt = node.attempts;
         }
       });
@@ -356,7 +407,7 @@ function applySupervisorCommand(state: ProjectState, e: SupervisorCommandEvent):
       updated.canvasPositions=layout;
     }
     if (r.kind === 'complete') delete holds[r.nodeIds[0]!];
-    if (r.kind === 'confirm') updated.completedAt = e.at;
+    if (r.kind === 'confirm') {updated.completedAt = e.at; delete updated.pausedAt;}
     updated.supervisor = {...s, holds, receipts:[...s.receipts,r],
       graphVersion:r.graphVersion, deliveryVersion:r.deliveryVersion,
       awaitingConfirmation:false,
@@ -379,6 +430,17 @@ export function reduce(
   state: ProjectState,
   event: OrchestratorEvent,
 ): ProjectState {
+  const locked=state.runs[event.runId];
+  if(locked&&Object.values(locked.nodes).some(n=>n.ownerReviewGate)){
+    // Freeze dispatch and edits, not settling sibling workers or their real usage/audit.
+    // This check applies on replay too: a PM already mid-turn cannot win a late write.
+    if(['node.reset','node.controlled','node.started','dag.amended','supervisor.command','run.completed',
+       'supervisor.delivery.ready','run.resumed','review.external','external.rework_opened'].includes(event.type))return state;
+    if(event.type==='approval.decided'&&!event.ownerChoice)return state;
+    if(event.type==='review.verdict'&&(event.minimalRework||event.rework?.nodeId))return state;
+    if('nodeId' in event&&event.nodeId&&locked.nodes[event.nodeId]?.ownerReviewGate&&
+       ['node.completed','node.failed','node.interrupted','review.escalated'].includes(event.type))return state;
+  }
   // New worker events carry the epoch captured before dispatch. Old logs
   // have no control epochs and replay unchanged. A delayed final after a
   // manual edit cannot certify that edit or a newer attempt.
@@ -390,6 +452,41 @@ export function reduce(
   }
   switch (event.type) {
     case 'node.controlled':return applyNodeControl(state,event);
+    case 'monitor.calls_hidden': return withRun(state,event.runId,r=>{r.monitorHiddenCallIds=[...new Set([...(r.monitorHiddenCallIds??[]),...event.callIds])];});
+    case 'external.rework_opened': {
+      const old=state.runs[event.runId], p=event.plan, a=old?.nodes[p.reviewId]?.externalReview;
+      if(!old?.supervisor || old.externalRework || old.pausedAt || old.completedAt || old.supervisor.awaitingConfirmation ||
+         !a || a.receiptId!==p.priorReceipt || a.reviewHead!==p.previousHead || a.verdict!=='changes_requested' ||
+         p.targets.some(t=>old.nodes[t.id]?.publishedCommit!==t.priorCommit || old.nodes[t.id]?.failureReason)) return state;
+      const roots=p.targets.map(t=>t.id), scope=planMinimalRework(old,p.reviewId,roots,'self');
+      if(!scope || scope.active.length)return state;
+      const run={...old,nodes:{...old.nodes},externalRework:p};
+      const approvals=applyRework(run,state.approvals,scope,roots,event.at,'外部具名复验发现阻断；按原范围修订并重新审查');
+      return {...state,runs:{...state.runs,[run.id]:run},approvals};
+    }
+    case 'review.external': {
+      const r=state.runs[event.runId], n=r?.nodes[event.nodeId];
+      const repaired=!!(r?.externalRework && r.externalRework.reviewId===event.nodeId && r.externalRework.at===event.failedAt && !n?.startedAt &&
+        r.externalRework.targets.every(t=>r.nodes[t.id]?.externalImplementation?.bundleId===r.externalRework!.bundleId&&!!r.nodes[t.id]?.publishedCommit&&!r.nodes[t.id]?.failureReason));
+      const required=r?Object.values(r.nodes).filter(x=>x.type==='implement'):[], children=r?Object.values(r.nodes).filter(x=>x.dependsOn.includes(event.nodeId)):[];
+      if (!r || !n || !r.frozenAt || !r.supervisor || !event.body || event.body.checks.length!==n.acceptance?.length || r.pausedAt || r.completedAt || r.supervisor.awaitingConfirmation || n.type!=='review' ||
+          children.length!==1 || event.gate!==children[0]?.id || children[0]?.type!=='approval' || children[0].startedAt || children[0].dependsOn.length!==1 || children[0].controlHold ||
+          !!r.supervisor.holds[event.gate] || !!r.supervisor.holds[event.nodeId] ||
+          required.length!==event.verifiedInputs.length || new Set(event.verifiedInputs.map(i=>i.nodeId)).size!==required.length ||
+          required.some(x=>!event.verifiedInputs.some(i=>i.nodeId===x.id)) ||
+          n.controlHold || n.escalated || (!repaired && (n.finishedAt!==event.failedAt || !n.failureReason)) ||
+          (n.controlEpoch??0)!==event.controlEpoch || n.externalReview?.receiptId===event.summary.receiptId ||
+          !event.verifiedInputs.length || event.verifiedInputs.some(i=>!i.commit || r.nodes[i.nodeId]?.publishedCommit!==i.commit ||
+              r.nodes[i.nodeId]?.failureReason || !r.nodes[i.nodeId]?.finishedAt)) return state;
+      const s=repaired?withRun(state,event.runId,run=>{run.externalRework=undefined;}):state;
+      return withNode(s,event.runId,event.nodeId,node=>{
+        const ok=event.summary.verdict==='approved'; node.externalReview={...event.summary};node.startedAt??=event.at; node.finishedAt=event.at;
+        node.verdict=event.summary.verdict; node.completion=undefined; node.interruptedAt=undefined;
+        node.verifiedInputs=ok?event.verifiedInputs:undefined; node.evidenceStale=undefined;
+        node.handoff=ok?freezeNodeHandoff(node,event.verifiedInputs):undefined;
+        node.failureReason=ok?undefined:'外部独立复验未通过；请查看具名收据中的阻断事实。';
+      });
+    }
     case 'run.deleted': {
       const runs = { ...state.runs };
       delete runs[event.runId];
@@ -490,12 +587,14 @@ export function reduce(
 
     case 'run.paused':
       return withRun(state, event.runId, (run) => {
+        run.coldReviewPause=!run.pausedAt&&event.coldReviewPause?.pausedAt===event.at&&coldReviewPauseTarget(run,state.approvals,event.coldReviewPause)?event.coldReviewPause:undefined;
         run.pausedAt = event.at;
       });
 
     case 'run.resumed':
       return withRun(state, event.runId, (run) => {
         run.pausedAt = undefined;
+        run.coldReviewPause=undefined;
       });
 
     case 'attempt.instruction': return state; // append-only transport evidence, not a node/worker acknowledgement
@@ -539,6 +638,8 @@ export function reduce(
         node.completion=undefined;node.evidenceStale=undefined;
         if (run?.supervisor) node.everStarted = true;
         if (!event.restoring) node.publication = undefined;
+        if (event.dispatch && !event.restoring) node.nativeDispatch = {agentId:event.dispatch.agentId,model:event.dispatch.requestedModel};
+        node.externalImplementation=event.externalImplementation;
         node.dispatch = event.dispatch;
         node.verdict = undefined;
         node.verification = undefined;
@@ -546,6 +647,7 @@ export function reduce(
         node.handoff = event.handoff;
         node.delivery = undefined;
         node.publishedCommit = undefined;
+        node.externalReview = undefined;
         node.verifiedInputs = undefined;
         node.failureReason = undefined;
         // 重新开始意味着「待恢复」这个展示不再成立：不清掉它，看板会一直
@@ -605,11 +707,14 @@ export function reduce(
 
     case 'node.reset': {
       if(event.scope==='self' && event.integrationRecovery){
-        const before=state.runs[event.runId];if(!before||before.pausedAt||before.completedAt||
-          before.supervisor?.awaitingConfirmation||archivedSupervisorNode(before,event.nodeId)||!Object.hasOwn(before.nodes,event.nodeId))return state;
+        const before=state.runs[event.runId],recovery=event.integrationRecovery;
+        if(!before||before.completedAt||before.supervisor?.awaitingConfirmation||archivedSupervisorNode(before,event.nodeId)||!Object.hasOwn(before.nodes,event.nodeId))return state;
+        const cold=!!recovery.coldPause;
+        if(cold ? !before.pausedAt||!validColdDecision(state,before,event,recovery.coldPause,recovery.decisionReceipt,'recheck',event.nodeId,recovery.sourceApprovalId,[])||
+          before.reworkBoundaries?.some(b=>b.id===recovery.fingerprint) : !!before.pausedAt)return state;
         const p=previewNodeControl(before,{kind:'reset_node',scope:'self',nodeId:event.nodeId,reason:event.reason});
         if(p.active.length)return state;
-        const changed={...before,nodes:{...before.nodes}};
+        const changed={...before,nodes:{...before.nodes},...(cold&&{pausedAt:undefined,coldReviewPause:undefined})};
         const approvals=applyRework(changed,state.approvals,p,[event.nodeId],event.at,event.reason);
         recordRework(changed,'integration',event.integrationRecovery.fingerprint,event.at,[...p.reset,...p.revalidate]);
         return {...state,runs:{...state.runs,[before.id]:changed},approvals};
@@ -633,6 +738,20 @@ export function reduce(
       });
 
     case 'orchestrator.message':
+      if(event.ownerTrial){
+        const t=event.ownerTrial,r=state.runs[event.runId],a=state.approvals.find(x=>x.runId===event.runId&&x.id===t.approvalId);
+        const n=r?.nodes[t.reviewId],g=r?.nodes[t.gateId],m=r?.nodes[t.mergeId];
+        if(!r?.supervisor||r.completedAt||!n||n.ownerReviewGate!==t.approvalId||a?.ownerChoice?.kind!=='waive'||a.ownerChoice.token!==t.token||
+          !a.ownerReview||r.supervisor.graphVersion!==t.graphVersion||!/^[a-f0-9]{64}$/.test(t.projection)||
+          !g||g.type!=='approval'||!g.dependsOn.includes(n.id)||g.startedAt||g.finishedAt||
+          !m||m.action!=='merge'||!m.dependsOn.includes(g.id)||m.startedAt||m.finishedAt||
+          a.verifiedInputs?.some(i=>r.nodes[i.nodeId]?.publishedCommit!==i.commit))return state;
+        if(t.stage==='accepted'?(event.role!=='user'||!!a.ownerTrial||!!t.package):
+          (t.stage!=='merged'||event.role!=='orchestrator'||a.ownerTrial?.stage!=='accepted'||a.ownerTrial.projection!==t.projection||
+           !t.package||!/^[a-f0-9]{64}$/.test(t.package.digest)||!Number.isSafeInteger(t.package.bytes)||t.package.bytes<=0||
+           !Number.isSafeInteger(t.package.fileCount)||t.package.fileCount<=0))return state;
+        return {...state,approvals:state.approvals.map(record=>record===a?{...a,ownerTrial:t}:record)};
+      }
       /**
        * 对话是历史，不是状态：没有任何运行事实由它派生。
        *
@@ -660,6 +779,32 @@ export function reduce(
       return state;
 
     case 'review.verdict': {
+      if(event.ownerGate){
+        const r=state.runs[event.runId],n=r?.nodes[event.nodeId],g=event.ownerGate,pm=event.decisionReceipt;
+        if(!r?.supervisor||r.pausedAt||r.completedAt||r.supervisor.graphVersion!==g.graphVersion||
+          !n||n.type!=='review'||!n.startedAt||n.finishedAt||n.ownerReviewGate||n.escalated||
+          !['approved','changes_requested'].includes(event.verdict)||!event.callId||!g.id||event.minimalRework||event.rework?.nodeId||
+          event.recoveredApprovalId||event.coldPause||!Array.isArray(event.verifiedInputs)||
+          (pm&&(pm.reviewCallId!==event.callId||pm.reviewNodeId!==n.id)) ||
+          state.approvals.some(a=>a.id===g.id||a.runId===r.id&&a.nodeId===n.id&&a.status==='pending'))return state;
+        const next=withNode(state,r.id,n.id,out=>{
+          out.ownerReviewGate=g.id;out.verdict=event.verdict;out.escalated=true;
+          out.verifiedInputs=event.verifiedInputs;out.reviewRounds=(out.reviewRounds??out.attempts)+1;
+        });
+        return {...next,approvals:[...next.approvals,{id:g.id,runId:r.id,nodeId:n.id,status:'pending',requestedAt:event.at,
+          reworkOnly:true,verifiedInputs:event.verifiedInputs,
+          ownerReview:{graphVersion:g.graphVersion,callId:event.callId,verdict:event.verdict,issues:event.issues??[],...(pm&&{receipt:pm})}}]};
+      }
+      if(state.runs[event.runId]?.nodes[event.nodeId]?.ownerReviewGate)return state;
+      if(event.recoveredApprovalId!==undefined){
+        const run=state.runs[event.runId], review=run?.nodes[event.nodeId];
+        if(!run?.supervisor || run.completedAt || !review?.escalated ||
+          (event.coldPause ? !run.pausedAt||!validColdDecision(state,run,event,event.coldPause,event.decisionReceipt,'rework',event.nodeId,event.recoveredApprovalId,event.minimalRework?.nodeIds??[]) : !!run.pausedAt) ||
+          !event.minimalRework || event.verdict!=='changes_requested' ||
+          !state.approvals.some(a=>a.id===event.recoveredApprovalId && a.runId===event.runId &&
+            a.nodeId===event.nodeId && a.reworkOnly && a.status==='pending'))return state;
+      }
+      if(event.coldPause&&!event.recoveredApprovalId)return state;
       const next = withNode(state, event.runId, event.nodeId, (node) => {
         node.verdict = event.verdict;
         node.verifiedInputs = event.verdict === 'approved' ? event.verifiedInputs : undefined;
@@ -667,7 +812,10 @@ export function reduce(
           node.finishedAt = node.finishedAt ?? event.at;
         }
         if (event.verdict === 'changes_requested') {
-          node.attempts += 1;
+          if(!event.recoveredApprovalId){
+            node.reviewRounds = (node.reviewRounds ?? node.attempts) + 1;
+            node.attempts += 1;
+          }
         }
       });
       if(event.minimalRework && event.verdict==='changes_requested'){
@@ -675,9 +823,11 @@ export function reduce(
         const roots=event.minimalRework.nodeIds;
         const plan=planMinimalRework(run,event.nodeId,roots,event.minimalRework.scope);
         if(!plan||plan.active.some(id=>id!==event.nodeId))return state;
-        const changed={...run,nodes:{...run.nodes}};
+        const changed={...run,nodes:{...run.nodes},...(event.coldPause&&{pausedAt:undefined,coldReviewPause:undefined})};
         const approvals=applyRework(changed,next.approvals,plan,roots,event.at,
-          event.issues?.map(i=>i.nodeId+'：'+i.reason).join('；')||'审查要求返工');
+          (event.decisionReceipt?.items?.filter(d=>d.disposition==='fix'&&roots.includes(event.issues?.[d.index]?.nodeId??'')).map(d=>
+            event.issues![d.index]!.nodeId+'：'+d.basis).join('；') ??
+            event.issues?.filter(i=>roots.includes(i.nodeId)).map(i=>i.nodeId+'：'+i.reason).join('；'))||'审查要求返工');
         recordRework(changed,'review',event.callId??event.nodeId,event.at,[...plan.reset,...plan.revalidate]);
         return {...next,runs:{...next.runs,[run.id]:changed},approvals};
       }
@@ -687,6 +837,19 @@ export function reduce(
     }
 
     case 'review.escalated': {
+      // A user asking a PM to assess an old blocked receipt has NOT approved a reset.
+      // Upgrade that same pending request in place; never infer an opinion from a fresh start or old prose.
+      const adopted=event.record,og=adopted?.ownerReview;
+      if(adopted&&og){
+        const r=state.runs[event.runId],n=r?.nodes[event.nodeId],prior=state.approvals.find(x=>x.id===adopted.id&&x.runId===event.runId&&x.nodeId===event.nodeId);
+        if(!r?.supervisor||r.completedAt||r.supervisor.graphVersion!==og.graphVersion||!n?.escalated||n.ownerReviewGate||
+          n.verdict!=='changes_requested'||og.verdict!=='changes_requested'||!prior?.reworkOnly||prior.status!=='pending'||prior.ownerReview||
+          adopted.status!=='pending'||adopted.runId!==r.id||adopted.nodeId!==n.id||adopted.requestedAt!==prior.requestedAt||
+          !og.callId||og.receipt?.reviewCallId!==og.callId||og.receipt.reviewNodeId!==n.id||
+          !Array.isArray(og.issues)||JSON.stringify(adopted.verifiedInputs)!==JSON.stringify(prior.verifiedInputs))return state;
+        const next=withNode(state,r.id,n.id,out=>{out.ownerReviewGate=prior.id;});
+        return {...next,approvals:next.approvals.map(a=>a===prior?{...prior,ownerReview:og}:a)};
+      }
       if (event.record && (event.record.runId !== event.runId || event.record.nodeId !== event.nodeId ||
         state.runs[event.runId]?.nodes[event.nodeId]?.type !== 'review' ||
         state.approvals.some(a => a.runId === event.runId && (a.id === event.record!.id ||
@@ -724,6 +887,32 @@ export function reduce(
         return state;
       }
       if (event.nodeId && event.nodeId !== record.nodeId) return state;
+      // No legacy approve/reject/handoff, PM command or model verdict can decide this owner's gate.
+      if(record.ownerReview || event.ownerChoice){
+        const q=event.ownerChoice,g=record.ownerReview,r=state.runs[event.runId],n=r?.nodes[record.nodeId],pm=g?.receipt;
+        if(!q||!g||!n||!r?.supervisor||r.completedAt||n.ownerReviewGate!==record.id||!n.escalated||
+          n.verdict!==(g.verdict??'changes_requested')||g.graphVersion!==r.supervisor.graphVersion||q.graphVersion!==g.graphVersion||
+          event.nodeId!==n.id||event.expectedGraphVersion!==g.graphVersion||q.reviewCallId!==g.callId||
+          q.requestId!==(pm?.requestId??record.id)||q.pmCallId!==pm?.pmCallId||!event.reason?.trim()||
+          event.decision!=='reject'||event.actor!=='local-workbench-owner'||event.rework||event.resetNodeId||
+          event.pmRework||event.nextRecord||!/^[a-f0-9]{64}$/.test(q.token)||
+          !Array.isArray(q.roots)||!Array.isArray(q.reset)||!Array.isArray(q.revalidate)||
+          !record.verifiedInputs?.length||record.verifiedInputs.some(i=>r.nodes[i.nodeId]?.publishedCommit!==i.commit))return state;
+        const decided=state.approvals.map(a=>a!==record?a:{...a,status:'rejected' as const,actor:event.actor,decidedAt:event.at,reason:event.reason,ownerChoice:q});
+        if(q.kind==='waive'&&q.scope==='conditional-only'&&!q.roots.length&&!q.reset.length&&!q.revalidate.length)
+          return {...state,approvals:decided}; // original gate stays CLOSED; branch is awaiting separate conditional acceptance
+        if(q.kind!=='rerun'||q.scope!=='formal-rerun'||pm?.phase!=='decided'||!pm.pmCallId||pm.hostReason||!['rework','recheck'].includes(pm.action??''))return state;
+        const roots=pm.action==='recheck'?[n.id]:pm.targets;
+        const plan=pm.action==='recheck'?previewNodeControl(r,{kind:'reset_node',nodeId:n.id,scope:'self',reason:event.reason!}):planMinimalRework(r,n.id,roots);
+        if(!plan||plan.active.length||JSON.stringify(roots)!==JSON.stringify(q.roots)||JSON.stringify(plan.reset)!==JSON.stringify(q.reset)||
+          JSON.stringify(plan.revalidate)!==JSON.stringify(q.revalidate)||
+          [...plan.reset,...plan.revalidate].some(id=>id!==n.id&&(r.nodes[id]?.ownerReviewGate||r.nodes[id]?.mergeReceipt||
+             (r.nodes[id]?.type==='approval'&&r.nodes[id]?.finishedAt))))return state;
+        const changed={...r,nodes:{...r.nodes},pausedAt:undefined,coldReviewPause:undefined};
+        const revised=applyRework(changed,decided,plan,roots,event.at,event.reason!);
+        recordRework(changed,pm.action==='recheck'?'integration':'approval',q.fingerprint??record.id,event.at,[...plan.reset,...plan.revalidate]);
+        return {...state,approvals:revised,runs:{...state.runs,[r.id]:changed}};
+      }
       if (event.nextRecord && (event.decision !== 'handoff' || event.nextRecord.runId !== event.runId ||
         event.nextRecord.nodeId !== record.nodeId || event.nextRecord.status !== 'pending' ||
         state.approvals.some(a => a.id === event.nextRecord!.id))) return state;

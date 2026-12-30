@@ -83,6 +83,14 @@ it('confirmed scoped process-tree cancellation, without pursuing unrelated nodes
   expect(await router.cancel({runId:'run-1',nodeId:'n1'})).toBe(1);
   expect(await work).toMatchObject({ok:false,cancelled:true});
 });
+it('runs an independent text-only review with native no-tools/no-session flags, rejects even read-tool receipts',async()=>{
+  await scenario('private-only');const pure=await route().run(req({supervisorControl:true,timeoutMs:5000}),()=>{});
+  expect(pure).toMatchObject({ok:true,output:'公开答复'});
+  const first=(await trace())[0]?.argv??[];expect(first).toEqual(expect.arrayContaining(['--no-tools','--no-session','--no-mcp','--no-extensions','--no-skills']));expect(first).not.toContain('--tools');
+  await scenario('ok');const wire:string[]=[];const denied=await route().run(req({supervisorControl:true}),line=>wire.push(line));
+  expect(denied.ok).toBe(false);expect(denied.output).toBe('');expect(denied.error).toContain('工具调用');
+  expect(wire.join('')).not.toContain('最终结果');expect(wire.join('')).not.toContain('tool_call');
+},10_000);
 it('refuses to impersonate a past session when Pi has no verified native resume',async()=>{
   expect(await route().run(req({sessionId:'old-run'}),()=>{})).toMatchObject({ok:false,error:expect.stringContaining('历史会话')});
 });

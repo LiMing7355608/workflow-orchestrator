@@ -62,7 +62,7 @@ describe('交付版本库', () => {
       expect(res.headers['cache-control']).toBe('no-store');
       expect(res.json()).toEqual({
         items: [{
-          runId: 'ready', runTitle: '运行 ready', nodeId: 'one', nodeTitle: '任务 one',
+          runId: 'ready', runTitle: '运行 ready', generation:1, nodeId: 'one', nodeTitle: '任务 one',
           at, commit, revision: 'v1', fileCount: 1, removedCount: 0, evidence: 'passed',
         }],
         total: 1, runner: 'mock', unavailableCount: 1, frozenCount: 1,
@@ -210,4 +210,16 @@ describe('交付版本库', () => {
       expect(runner.run).not.toHaveBeenCalled();
     } finally { await app.close(); }
   });
+});
+
+it('same project V1 and V2 projections retain distinct run, generation, parent and exact delivery revision',async()=>{
+ const store=await RunStore.open(logPath);
+ const a=run('origin',[task('same')],{title:'同一项目'});
+ const b=run('next',[task('same',{delivery:{...delivery,revision:'v2'}})],{title:'同一项目',
+   iteration:{parentRunId:a.id,baseCommit:commit,generation:2}});
+ await store.emit(created(a));await store.emit(created(b));
+ const {items}=deliveryLibrary(store,'mock');
+ expect(items.find(x=>x.runId===a.id)).toMatchObject({generation:1,revision:'v1'});
+ expect(items.find(x=>x.runId===a.id)?.parentRunId).toBeUndefined();
+ expect(items.find(x=>x.runId===b.id)).toMatchObject({generation:2,parentRunId:a.id,revision:'v2'});
 });

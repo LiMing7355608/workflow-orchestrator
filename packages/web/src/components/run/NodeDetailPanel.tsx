@@ -5,6 +5,9 @@ import { NodeControlFacts } from './GraphNodeControl';
 import { AgentReply, ReplyScope } from './AgentReply';
 import { NodeTimes, TaskBreakdown } from './TaskBreakdown';
 import {
+  Check,
+  ChevronRight,
+  Copy,
   GitBranch,
   ScrollText,
   ShieldAlert,
@@ -16,6 +19,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { deliveryDeskQuery, nodeWorkbenchLink } from '../../lib/delivery-library';
 import { AttemptHistory } from './AttemptHistory';
 import { NodeCallLog } from './NodeCallLog';
+import { ConditionalMergeNodeRecord } from './TrialReception';
 import { deliveryReviewNodes } from './DeliveryReviewDesk';
 import {
   decideApproval,
@@ -34,6 +38,7 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ReadableReply } from '../ui/ReadableReply';
 import { NodeDispatchCard } from './NodeDispatchCard';
+import { ReviewReworkReceipt } from './ReviewReworkReceipt';
 import { NodeHandoffCard } from './NodeHandoffCard';
 import { NodeArtifactEvidence } from './NodeArtifactEvidence';
 import { observedActivity, runtimeHint } from './observed-activity';
@@ -215,6 +220,11 @@ function PanelSurface({
     [run.events, node.id],
   );
   const runtime = useMemo(() => observedActivity(node, nodeEvents), [node, nodeEvents]);
+  const request=run.pendingApprovals?.find(a=>a.nodeId===node.id&&a.reworkOnly);
+  const candidate=run.reviewReceipts?.[node.id];
+  const receipt=(!request||candidate?.approvalId===request.id)?candidate:undefined;
+  const ownerChoice=run.ownerReviewChoices?.[node.id];
+  const showReceipt=!ownerChoice&&(!!request||!!receipt);
 
   return (
     <div className="run-modal-layer fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5">
@@ -243,45 +253,46 @@ function PanelSurface({
           boxShadow: '0 24px 64px -32px rgba(31, 35, 40, 0.45)',
         }}
         className={cn(
-          'relative flex flex-col overflow-hidden rounded-2xl border border-line bg-surface outline-none transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none motion-reduce:transform-none',
+          'relative flex flex-col overflow-hidden [@media(max-height:600px)]:overflow-y-auto rounded-2xl border border-line bg-surface outline-none transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none motion-reduce:transform-none',
           entered ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0',
         )}
       >
-        <header className="shrink-0 border-b border-line px-5 pb-3 pt-4">
-          <div className="flex items-center gap-2">
+        <header className="min-w-0 shrink-0 border-b border-line px-4 pb-3 pt-3 sm:px-5 sm:pt-4"
+          onKeyDown={event => {
+            // The graph's space-to-pan shortcut must not cancel native button/summary activation.
+            if (event.key === ' ' && !event.ctrlKey && !event.metaKey && !event.altKey) event.stopPropagation();
+          }}>
+          <div className="flex min-w-0 items-center gap-2">
             <span
               className={cn(
                 'grid h-7 w-7 shrink-0 place-items-center rounded-md',
                 typeMeta.tile,
               )}
             >
-              <TypeIcon className="h-3.5 w-3.5" strokeWidth={1.8} />
+              <TypeIcon aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.8} />
             </span>
-            <span className="text-[11px] text-muted">{typeMeta.label}节点</span>
-            <Badge tone={statusMeta.tone} dot>
-              {runtimeHint(runtime)?.badge ?? statusMeta.label}
+            <span className="shrink-0 whitespace-nowrap text-[11px] text-muted">{typeMeta.label}节点</span>
+            <Badge tone={statusMeta.tone} className="shrink-0 whitespace-nowrap" dot>
+              {node.ownerReviewLabel??runtimeHint(runtime)?.badge??statusMeta.label}
             </Badge>
-            {node.failureReason ? (
-              <span title={node.failureReason} className="min-w-0 truncate text-[11px] text-danger">
-                {node.failureReason}
-              </span>
-            ) : null}
             <button
               type="button"
               aria-label="关闭节点详情"
               title="关闭（Esc）"
               onClick={dismiss}
-              className="ml-auto grid h-7 w-7 shrink-0 place-items-center rounded-md text-passive transition-colors hover:bg-subtle hover:text-ink"
+              className="ml-auto grid h-8 w-8 shrink-0 place-items-center rounded-md text-passive transition-colors hover:bg-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
             >
               <X className="h-4 w-4" strokeWidth={1.8} />
             </button>
           </div>
           <h2
             id={titleId}
+            title={node.title}
             className="mt-1.5 line-clamp-2 text-[17px] font-medium leading-6 text-ink [overflow-wrap:anywhere]"
           >
             {node.title}
           </h2>
+          {node.failureReason && <NodeFailureDetail key={scope} reason={node.failureReason} />}
         </header>
 
         <nav aria-label="节点详情分区" className="flex shrink-0 flex-wrap gap-1 border-b border-line bg-subtle/40 px-5 py-1.5">
@@ -298,7 +309,9 @@ function PanelSurface({
           </button>)}
           <CopyTaskCode key={scope + activeSection} runId={run.id} nodeId={node.id} section={activeSection} />
         </nav>
-        <div ref={bodyRef} className="flex-1 overflow-y-auto workspace-scroll min-h-0">
+        {/* A short, zoomed window scrolls the whole panel rather than letting its pinned controls consume the reading area. */}
+        <div ref={bodyRef} className="flex-1 overflow-y-auto workspace-scroll min-h-0 [@media(max-height:600px)]:flex-none [@media(max-height:600px)]:overflow-visible">
+          {showReceipt&&activeSection!=='delivery'&&<div className="px-5 pt-3"><ReviewReworkReceipt key={scope+':'+(request?.id??receipt?.callId??'')} run={run} nodeId={node.id} receipt={receipt} onNode={onSelectNode}/></div>}
           <section aria-label="任务概览" hidden={activeSection !== 'overview'}>
             <div className="px-5 pt-3 space-y-2"><NodeControlFacts node={node}/></div>
           <div className="px-5 pt-3 pb-2 space-y-3">
@@ -399,8 +412,8 @@ function PanelSurface({
           </section>}
           {activeSection === 'execution' && <section aria-label="执行记录" className="space-y-3 px-5 py-3">
             <NodeRetryReceiptHistory key={scope} runId={run.id} nodeId={node.id} />
-            <NodeCallLog key={scope} runId={run.id} nodeId={node.id}
-              revision={JSON.stringify([node.attempts,node.status,node.startedAt,node.finishedAt])}/>
+            {node.conditionalDisposition==='merged'?<ConditionalMergeNodeRecord runId={run.id}/>:<NodeCallLog key={scope} runId={run.id} nodeId={node.id}
+              revision={JSON.stringify([node.attempts,node.status,node.startedAt,node.finishedAt])}/>}
             {nodeEvents.some((e) => e.type === 'review' || e.type === 'approval' || (!e.kind && e.message.includes('被退回重做'))) && <section className="rounded-lg border border-line p-3 text-xs">
               <h3 className="font-semibold">审查、审批与返工记录</h3>
               {nodeEvents.filter((e) => e.type === 'review' || e.type === 'approval' || (!e.kind && e.message.includes('被退回重做'))).slice(-6).map((e) =>
@@ -419,8 +432,8 @@ function PanelSurface({
         </div>
 
         {approvalNotice?.nodeId===node.id && <p role="alert" className="border-t border-line px-5 py-2 text-xs text-warning">{approvalNotice.message}</p>}
-          {node.status === 'waiting_approval' ? (
-          <footer className="shrink-0 border-t border-line bg-surface z-10">
+          {ownerChoice?<footer className="shrink-0 border-t border-line px-5 py-3 text-xs">{ownerChoice.outcome==='waive'?'已条件跳过，原审查记录保留。':'编排器已回执，等待你的决定。'} {onDiscuss&&<Button variant="link" size="sm" onClick={()=>onDiscuss(node.id)}>到 PM 对话查看</Button>}</footer>:node.status === 'waiting_approval' ? (
+          <footer className="max-h-[44dvh] shrink-0 overflow-y-auto border-t border-line bg-surface z-10">
             <ApprovalActions key={run.id+':'+node.id} run={run} node={node} approval={run.pendingApprovals?.find(a=>a.nodeId===node.id)}
                 notify={message=>setApprovalNotice(message?{nodeId:node.id,message}:undefined)} onDone={onRunChanged} />
           </footer>
@@ -483,17 +496,20 @@ function ApprovalActions({
   const runId=run.id;
   const [shown, setShown] = useState(approval);
   const [expired, setExpired] = useState(false);
+  const [advanced,setAdvanced]=useState(false);
+  const compact=!!shown?.reworkOnly&&!!run.supervisorEnabled;
+  const showFields=!compact||advanced;
   const locked = !shown || shown.id !== approval?.id || expired;
   const actor = useIdentity((state) => state.actor);
   const setActor = useIdentity((state) => state.setActor);
   const [reason, setReason] = useState('');
   const [handoffTo, setHandoffTo] = useState('');
-  const [busy, setBusy] = useState<'approve' | 'reject' | 'handoff' | null>(
+  const [busy, setBusy] = useState<'approve' | 'reject' | 'handoff' | 'review_rework' | null>(
     null,
   );
   const [error, setError] = useState<string | null>(null);
 
-  async function submit(decision: 'approve' | 'reject' | 'handoff') {
+  async function submit(decision: 'approve' | 'reject' | 'handoff' | 'review_rework') {
     if (locked || !shown || busy || decision==='approve'&&shown.reworkOnly) return;
     if (decision === 'reject' && !reason.trim()) return;
     setBusy(decision);
@@ -521,23 +537,23 @@ function ApprovalActions({
     <div className="px-5 py-3">
       <div data-approval-request={shown?.id ?? ''} className="rounded-lg border border-warning/20 bg-warning-soft/70 p-3">
         {locked && <p role="status" className="mb-2 text-xs text-warning">审批单已变化或暂不可用，不能提交旧决定。
-          {approval && approval.id!==shown?.id && <Button size="sm" variant="secondary" onClick={()=>{setShown(approval);setExpired(false);setReason('');setHandoffTo('');setError(null);notify('');}}>查看新审批单</Button>}
+          {approval && approval.id!==shown?.id && <Button size="sm" variant="secondary" onClick={()=>{setShown(approval);setExpired(false);setAdvanced(false);setReason('');setHandoffTo('');setError(null);notify('');}}>查看新审批单</Button>}
         </p>}
-        {shown && <p className="mb-2 break-words text-xs text-muted">本轮请求：{new Date(shown.requestedAt).toLocaleString()} · <code title={shown.id}>{shown.id.slice(-8)}</code>
+        {shown && <div className="mb-2 break-words text-xs text-muted">本轮请求：{new Date(shown.requestedAt).toLocaleString()} · <code title={shown.id}>{shown.id.slice(-8)}</code>
           {shown.handedOffTo && <> · 转交给 {shown.handedOffTo}</>}
-          {!!shown.verifiedInputs?.length && <> · 输入版本 {shown.verifiedInputs.map(input=>input.nodeId+'@'+input.commit.slice(0,8)).join('、')}</>}
-        </p>}
+          {!!shown.verifiedInputs?.length && <details className="mt-1"><summary className="cursor-pointer">已核对 {shown.verifiedInputs.length} 项输入版本</summary>
+            <ul className="mt-1 max-h-24 overflow-y-auto pl-3 text-[11px]">{shown.verifiedInputs.map(input=><li key={input.nodeId}>{run.nodes.find(n=>n.id===input.nodeId)?.title??input.nodeId} · <code title={input.commit}>{input.commit.slice(0,8)}</code></li>)}</ul>
+          </details>}
+        </div>}
         <div className="flex items-center gap-2 text-[11px] font-medium text-warning">
           <ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.8} />
           {shown?.reworkOnly?'需要重新审查；不能批准跳过':'等待人工审批'}
         </div>
-        <p className="mt-1.5 text-[10px] leading-4 text-muted">
-          批准后推进下游。驳回会阻止本次通过，并把原因交给编排器决定如何返工。转交不会改变任务。
-        </p>
+        {!shown?.reworkOnly&&<p className="mt-1.5 text-[10px] leading-4 text-muted">批准后推进下游。驳回后由编排器安排修正。转交仅用于更换人工审批人。</p>}
 
         {/* 面板够宽，审批人和理由并排放，省一行高度留给时间线 */}
-        <div className="mt-2.5 flex items-start gap-2">
-          <label className="block w-[200px] shrink-0 text-[10px] text-passive">
+        {showFields&&<><div className="mt-2.5 flex flex-wrap items-start gap-2">
+          <label className="block w-32 max-w-full shrink-0 text-[10px] text-passive">
             审批人
             <input
               value={actor}
@@ -559,23 +575,27 @@ function ApprovalActions({
         </div>
 
         <label className="mt-2.5 block w-[200px] text-[10px] text-passive">
-          转交给
+          转交给人工审批人
           <input
             value={handoffTo}
             onChange={(event) => setHandoffTo(event.target.value)}
             className="mt-1 h-7 w-full rounded-md border border-line bg-surface px-2 text-[11px] text-ink"
           />
-        </label>
+        </label></>}
 
-        <div className="mt-2 flex items-center gap-1.5">
-          <Button
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {shown?.reworkOnly && run.supervisorEnabled ?
+            <Button size="sm" disabled={locked || busy !== null} onClick={()=>void submit('review_rework')}>
+              {busy==='review_rework'?'正在核对…':'请编排器核对'}
+            </Button> : <Button
             size="sm"
             onClick={() => void submit('approve')}
             disabled={locked || busy !== null || !!shown?.reworkOnly}
           >
             {busy === 'approve' ? '提交中' : '批准'}
-          </Button>
-          <Button
+          </Button>}
+          {compact&&<Button size="sm" variant="ghost" aria-expanded={advanced} onClick={()=>setAdvanced(x=>!x)}>{advanced?'收起人工操作':'人工操作'}</Button>}
+          {showFields&&<><Button
             size="sm"
             variant="secondary"
             onClick={() => void submit('reject')}
@@ -590,7 +610,7 @@ function ApprovalActions({
             disabled={locked || busy !== null || !handoffTo.trim()}
           >
             转交
-          </Button>
+          </Button></>}
         </div>
 
         {error ? (
@@ -599,6 +619,49 @@ function ApprovalActions({
       </div>
     </div>
   );
+}
+
+/** Keep the recorded failure intact in the disclosure and on the clipboard. */
+function NodeFailureDetail({ reason }: { reason: string }) {
+  const full = useRef<HTMLParagraphElement>(null);
+  const [result, setResult] = useState<{ reason: string; mode: 'copied' | 'manual' }>();
+  const mode = result?.reason === reason ? result.mode : undefined;
+  const summary = reason.trim().match(/^[^。\r\n]+。?/u)?.[0] || reason;
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(reason);
+      setResult({ reason, mode: 'copied' });
+    } catch {
+      // If clipboard access is unavailable, keep the full original selectable.
+      if (full.current) {
+        full.current.focus({ preventScroll: true });
+        const range = document.createRange();
+        range.selectNodeContents(full.current);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      }
+      setResult({ reason, mode: 'manual' });
+    }
+  }
+  return <details className="group mt-1.5 min-w-0">
+    <summary className="flex min-h-6 min-w-0 cursor-pointer list-none items-center gap-1 rounded text-xs text-danger hover:underline focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
+      <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 group-open:rotate-90" />
+      <span className="min-w-0 truncate group-open:hidden"><span className="sr-only">失败原因：</span>{summary}</span>
+      <span className="hidden group-open:inline">失败原因</span>
+    </summary>
+    <div className="mt-1 flex min-w-0 items-start gap-1.5 rounded-lg bg-danger-soft px-2.5 py-1.5 text-xs">
+      <p ref={full} tabIndex={0} aria-label="完整失败原因"
+        className="max-h-[min(22dvh,9rem)] min-w-0 flex-1 select-text overflow-y-auto whitespace-pre-wrap rounded leading-5 text-ink [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-accent">{reason}</p>
+      <button type="button" aria-label="复制完整失败原因" title="复制完整失败原因" onClick={copy}
+        className="grid size-7 shrink-0 place-items-center rounded text-muted hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-accent">
+        {mode === 'copied' ? <Check aria-hidden="true" className="size-3.5 text-success" /> : <Copy aria-hidden="true" className="size-3.5" />}
+      </button>
+    </div>
+    <span role="status" className={mode === 'manual' ? 'text-[11px] text-muted' : 'sr-only'}>
+      {mode === 'copied' ? '已复制' : mode === 'manual' ? '请手动复制原文' : ''}
+    </span>
+  </details>;
 }
 
 function CopyTaskCode({ runId, nodeId, section }: { runId: string; nodeId: string; section: NodeSection }) {

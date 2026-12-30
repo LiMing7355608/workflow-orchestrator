@@ -1,0 +1,70 @@
+{
+  "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+  "nodeId": "data-statistics",
+  "revision": "a8972108-18d6-4dbb-a747-4ef39d4c6f6c",
+  "sourcePublishedCommit": "c25750e7d90eb23ba165e0cc6b49c55788f96ea0",
+  "originalFileCount": 5,
+  "publicFileCount": 5,
+  "files": [
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "data-statistics",
+      "revision": "a8972108-18d6-4dbb-a747-4ef39d4c6f6c",
+      "originalPath": "v2/stats/metrics.sql",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/data-statistics/v2/stats/metrics.sql",
+      "sourceSha256": "1465268103f495e07aeae640ef8de1fe5211d891e6a6d13d05e3f7bd85c5d869",
+      "originalBytes": 49385,
+      "sha256": "1465268103f495e07aeae640ef8de1fe5211d891e6a6d13d05e3f7bd85c5d869",
+      "bytes": 49385,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "data-statistics",
+      "revision": "a8972108-18d6-4dbb-a747-4ef39d4c6f6c",
+      "originalPath": "v2/stats/reconcile.sql",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/data-statistics/v2/stats/reconcile.sql",
+      "sourceSha256": "00dd9cb848368bb0e6395ba2984a1da87a70d59b189da684a0dd5306ef642af4",
+      "originalBytes": 21071,
+      "sha256": "00dd9cb848368bb0e6395ba2984a1da87a70d59b189da684a0dd5306ef642af4",
+      "bytes": 21071,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "data-statistics",
+      "revision": "a8972108-18d6-4dbb-a747-4ef39d4c6f6c",
+      "originalPath": "v2/evidence/data/seed-replay.json",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/data-statistics/v2/evidence/data/seed-replay.json",
+      "sourceSha256": "e8bc9811a1701fa71af11206127ba4a9581d859e7585df37bb431a05a0e007dd",
+      "originalBytes": 32163,
+      "sha256": "58c516252a789f54e3c03d4187d4b6eef852f10964057b20e66573ff4cc7714d",
+      "bytes": 32051,
+      "publicRedacted": true
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "data-statistics",
+      "revision": "a8972108-18d6-4dbb-a747-4ef39d4c6f6c",
+      "originalPath": "v2/evidence/data/metric-reconciliation.json",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/data-statistics/v2/evidence/data/metric-reconciliation.json",
+      "sourceSha256": "c28af8c152968a6c8b2ec8977963712e9e346973637cafa6ff75ebfb0481430f",
+      "originalBytes": 93355,
+      "sha256": "7b927b8d0213c002742f23879422410d28e8db2f544bec5ad9d9d6f0a3da2801",
+      "bytes": 93341,
+      "publicRedacted": true
+    },
+    {
+      "runId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+      "nodeId": "data-statistics",
+      "revision": "a8972108-18d6-4dbb-a747-4ef39d4c6f6c",
+      "originalPath": "v2/evidence/data/overdue-candidates.json",
+      "path": "artifacts/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/nodes/data-statistics/v2/evidence/data/overdue-candidates.json",
+      "sourceSha256": "6055056ab42c488b46d4c7dfe04a6babc3897664a68369d936e89a01e9add742",
+      "originalBytes": 17872,
+      "sha256": "6055056ab42c488b46d4c7dfe04a6babc3897664a68369d936e89a01e9add742",
+      "bytes": 17872,
+      "publicRedacted": false
+    }
+  ]
+}

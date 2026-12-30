@@ -1,0 +1,58 @@
+{
+  "runId": "run-my70krft-bf30d492",
+  "nodeId": "trial-data-experiments",
+  "revision": "1b186b55-3c84-44f7-ac5c-26810612fcb4",
+  "sourcePublishedCommit": "76b15243c866cceab43a213506b063273b0f3a12",
+  "originalFileCount": 4,
+  "publicFileCount": 4,
+  "files": [
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-data-experiments",
+      "revision": "1b186b55-3c84-44f7-ac5c-26810612fcb4",
+      "originalPath": "experiments/data/generate_trial.py",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-data-experiments/experiments/data/generate_trial.py",
+      "sourceSha256": "fe93f557a4927aba4b059024cf9cb80fe976eace0c46bd1c1dcd0f70a4d59906",
+      "originalBytes": 53688,
+      "sha256": "fe93f557a4927aba4b059024cf9cb80fe976eace0c46bd1c1dcd0f70a4d59906",
+      "bytes": 53688,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-data-experiments",
+      "revision": "1b186b55-3c84-44f7-ac5c-26810612fcb4",
+      "originalPath": "experiments/data/check_invariants.py",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-data-experiments/experiments/data/check_invariants.py",
+      "sourceSha256": "b1246769469426ca402d5fbce504a28f5f277f161e4b55e6de05adc54e08e93d",
+      "originalBytes": 75309,
+      "sha256": "b1246769469426ca402d5fbce504a28f5f277f161e4b55e6de05adc54e08e93d",
+      "bytes": 75309,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-data-experiments",
+      "revision": "1b186b55-3c84-44f7-ac5c-26810612fcb4",
+      "originalPath": "experiments/data/compare_candidates.py",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-data-experiments/experiments/data/compare_candidates.py",
+      "sourceSha256": "19290a4d9b8640fe851888f34ebf3e21306a857f1a8e004a47688a4ca5f09fe9",
+      "originalBytes": 82327,
+      "sha256": "19290a4d9b8640fe851888f34ebf3e21306a857f1a8e004a47688a4ca5f09fe9",
+      "bytes": 82327,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-data-experiments",
+      "revision": "1b186b55-3c84-44f7-ac5c-26810612fcb4",
+      "originalPath": "reports/trial/data-experiments.json",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-data-experiments/reports/trial/data-experiments.json",
+      "sourceSha256": "f0e9d91e979bbc6036dd1315d74402e66040816bd90de38f181625a394d5325e",
+      "originalBytes": 410784,
+      "sha256": "52d704bbd0053875cf307515007892ccd602911ed39d5b5f50d77be96e0ea210",
+      "bytes": 410083,
+      "publicRedacted": true
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "scope": "public-share",
+  "rules": "仅公开结构化事件、图、模型分配与统计、计划、真实最终回执及已核查实际产物；不公开原生会话、隐藏思考、工具参数、私有路径、密钥/个人信息、未核验二进制或原始日志",
+  "counts": {
+    "workspace-root": 9,
+    "omitted-agent-display-events": 9301,
+    "owner": 24,
+    "dropped-field:toolEvidence": 3730,
+    "path": 790,
+    "dropped-field:reasoning": 84,
+    "dropped-field:fingerprint": 61,
+    "dropped-field:body": 2,
+    "dropped-field:token": 2,
+    "dropped-field:sessionId": 1,
+    "dropped-field:nativeSessionId": 1,
+    "dropped-field:prompt": 6,
+    "dropped-field:analysis": 18,
+    "dropped-field:pid": 1,
+    "public-process-output-omitted:usage": 4808,
+    "public-process-output-omitted:tool": 6278,
+    "public-process-output-omitted:text": 1428,
+    "long-system-process-message-omitted": 4
+  },
+  "omittedArtifacts": [
+    {
+      "origin": "V1 signed archive!deployment/trial/evidence/rollback-drill/candidate-console.log",
+      "why": "原始机器诊断日志未公开"
+    },
+    {
+      "origin": "V1 signed archive!deployment/trial/evidence/rollback-drill/candidate-launch.log",
+      "why": "原始机器诊断日志未公开"
+    },
+    {
+      "origin": "V1 signed archive!deployment/trial/evidence/rollback-drill/candidate-startup-failure.log",
+      "why": "原始机器诊断日志未公开"
+    },
+    {
+      "origin": "trial-merge/deployment/trial/evidence/rollback-drill/candidate-console.log",
+      "why": "当前公开保留范围内无已校验源文件"
+    },
+    {
+      "origin": "trial-merge/deployment/trial/evidence/rollback-drill/candidate-launch.log",
+      "why": "当前公开保留范围内无已校验源文件"
+    },
+    {
+      "origin": "trial-merge/deployment/trial/evidence/rollback-drill/candidate-startup-failure.log",
+      "why": "当前公开保留范围内无已校验源文件"
+    },
+    {
+      "origin": "visuals/captures/v2/baseline/dashboard.png",
+      "why": "非已核查的原始截图"
+    },
+    {
+      "origin": "visuals/captures/v2/baseline/circulation.png",
+      "why": "非已核查的原始截图"
+    },
+    {
+      "origin": "visuals/concepts/v2/dashboard.png",
+      "why": "非已核查的原始截图"
+    },
+    {
+      "origin": "visuals/concepts/v2/circulation.png",
+      "why": "非已核查的原始截图"
+    },
+    {
+      "origin": "v2/evidence/candidate/verification-evidence.zip",
+      "why": "运行缓存／日志／可执行制品／嵌套档案或未审核类型"
+    }
+  ],
+  "originalRetention": "所有原始源记录和原签包原样保留在本机；公开副本独立而不冒充原字节",
+  "additionalRules": "结构级公开最小化：nodeConversations.outputs 中 tool/text/usage/analysis/thinking/session 全部省略；较长系统过程正文省略。"
+}

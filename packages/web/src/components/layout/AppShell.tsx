@@ -58,6 +58,10 @@ export function AppShell() {
         runs={runList.source === 'demo' ? [] : runList.runs} />
       <SidebarSplitter />
       <div className="studio-shell-body">
+        {typeof document!=='undefined'&&document.querySelector('meta[name="workflow-portable-showcase"]')&&
+          <div data-portable-readonly className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 border-b border-line bg-subtle text-xs text-muted">
+            <span>历史展示档案 · 只读 · 原运行与模型记录非本机执行</span><a href="/showcase" className="text-accent font-medium">展示入口</a>
+          </div>}
         {isRunDetail ? null : <Topbar openShortcuts={shortcuts.open} />}
         <main
           id="workspace-content"

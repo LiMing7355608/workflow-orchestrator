@@ -1,0 +1,82 @@
+{
+  "runId": "run-my70krft-bf30d492",
+  "nodeId": "trial-offline",
+  "revision": "c0591b1f-6772-40cf-af8b-454638844574",
+  "sourcePublishedCommit": "3082f12ef7ae55839be3aef4b1d23c22ac5e0b52",
+  "originalFileCount": 6,
+  "publicFileCount": 6,
+  "files": [
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-offline",
+      "revision": "c0591b1f-6772-40cf-af8b-454638844574",
+      "originalPath": "deployment/trial/start.bat",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-offline/deployment/trial/start.bat",
+      "sourceSha256": "32a9da8fbbde0ba3290118014778721e8bf1e55b6bfcbde902e11f5bc84cb77d",
+      "originalBytes": 2342,
+      "sha256": "32a9da8fbbde0ba3290118014778721e8bf1e55b6bfcbde902e11f5bc84cb77d",
+      "bytes": 2342,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-offline",
+      "revision": "c0591b1f-6772-40cf-af8b-454638844574",
+      "originalPath": "deployment/trial/launch.py",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-offline/deployment/trial/launch.py",
+      "sourceSha256": "13fc31e3c3df37e2c2442f52abbade4dfa611cb5e0ec87a32762da66432131a3",
+      "originalBytes": 25938,
+      "sha256": "13fc31e3c3df37e2c2442f52abbade4dfa611cb5e0ec87a32762da66432131a3",
+      "bytes": 25938,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-offline",
+      "revision": "c0591b1f-6772-40cf-af8b-454638844574",
+      "originalPath": "deployment/trial/backup_restore.py",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-offline/deployment/trial/backup_restore.py",
+      "sourceSha256": "51b24370b8c58438f64604dfee299aa0777e012c3519d097675bf841eda5db00",
+      "originalBytes": 25402,
+      "sha256": "51b24370b8c58438f64604dfee299aa0777e012c3519d097675bf841eda5db00",
+      "bytes": 25402,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-offline",
+      "revision": "c0591b1f-6772-40cf-af8b-454638844574",
+      "originalPath": "deployment/trial/runbook.md",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-offline/deployment/trial/runbook.md",
+      "sourceSha256": "58e2dfb14ae41752f953b0255575f6fd6cc5786a7b3f4336ce14ec42584f502d",
+      "originalBytes": 22640,
+      "sha256": "aca179157d3ac29476d31ecd0bd955fb7f67445d8cc10d58a49a03b46df1a1cf",
+      "bytes": 22589,
+      "publicRedacted": true
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-offline",
+      "revision": "c0591b1f-6772-40cf-af8b-454638844574",
+      "originalPath": "reports/trial/offline.md",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-offline/reports/trial/offline.md",
+      "sourceSha256": "3e88107697531b5f7ac1b9b7c5c7b6533a40a1f95d1c6ceb79907359f20d4025",
+      "originalBytes": 57786,
+      "sha256": "913846ac8ec363dc08b6349d7ff619491ad96e4e0480b350dd58ea4cca7d2d1d",
+      "bytes": 57549,
+      "publicRedacted": true
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-offline",
+      "revision": "c0591b1f-6772-40cf-af8b-454638844574",
+      "originalPath": "reports/trial/offline-inventory.json",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-offline/reports/trial/offline-inventory.json",
+      "sourceSha256": "2207256a366c422dfd00d938cbdf3b756899fce3f850e4e64632ad29fa20cb27",
+      "originalBytes": 312723,
+      "sha256": "4a59144ad7d8b1000ab78767825056a79dac687e18803096bea031eb83e0da88",
+      "bytes": 308916,
+      "publicRedacted": true
+    }
+  ]
+}

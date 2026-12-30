@@ -83,12 +83,13 @@ try{
  await cdp('Page.addScriptToEvaluateOnNewDocument',{source:"window.orchestratorDesktop={isDesktop:true,windowChrome:'windows-overlay'};"});
  await cdp('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
  const visibleMetrics=()=>ev('(()=>{const a=document.querySelector(".plan-layout article"),b=a.querySelector(".markdown-body"),s=getComputedStyle(b),c=a.getBoundingClientRect(),d=b.getBoundingClientRect();return {articleWidth:a.clientWidth,bodyWidth:Math.round(d.width),padLeft:Math.round(d.left-c.left),padRight:Math.round(c.right-d.right),font:s.fontSize,lineHeight:s.lineHeight,readerHeight:a.clientHeight,overflowX:document.documentElement.scrollWidth-document.documentElement.clientWidth};})()');
- const customerMode=process.argv.includes('--customer-plan');
+ const enterpriseMode=process.argv.includes('--enterprise-plan');const customerMode=enterpriseMode||process.argv.includes('--customer-plan');
  if(customerMode){
   const {startDocumentFixture}=await import('./project-documents-real-fixture.mjs');
   const {checkCustomerPlan,oldBuildFactory}=await import('./customer-plan-browser-case.mjs');
-  real=await startDocumentFixture(dist,{buildApp:await oldBuildFactory(before?process.env.DOCS_BASE_SERVER:undefined)});
-  await checkCustomerPlan({fixture:real,cdp,ev,button,wait,shot,until,output,profile,before,metrics});
+  real=await startDocumentFixture(dist,{enterprise:enterpriseMode,buildApp:await oldBuildFactory(before?process.env.DOCS_BASE_SERVER:undefined)});
+  const check=enterpriseMode?(await import('./enterprise-plan-browser-case.mjs')).checkEnterprisePlan:checkCustomerPlan;
+  await check({fixture:real,cdp,ev,button,wait,shot,until,output,profile,before,metrics});
  }else{
  const sizes=[[1920,1080],[1280,800],[900,760],[390,844]];
  for(const [width,height] of sizes){
@@ -153,14 +154,14 @@ await wait('!!document.querySelector(".plan-layout nav .outline-link") && !docum
    real=await startDocumentFixture(dist); const {origin:actual,id:meeting,sha,techMarker,chairGoal}=real;
    await cdp('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
    await cdp('Page.navigate',{url:actual+'/documents?meeting='+meeting});await wait('document.querySelector(".plan-layout article")?.textContent.includes('+JSON.stringify(chairGoal)+')');
-   assert(await ev('document.querySelector(".plan-roadmap details").textContent.includes('+JSON.stringify(techMarker)+')'));
+   assert(await ev('document.querySelectorAll(".brief-work-table tbody tr").length===4'));
    assert(!await ev('document.querySelector(".plan-layout article").innerText.includes('+JSON.stringify(techMarker)+')'));await shot('actual-server-reader');
    await ev(button('源文')+'.click()');await wait('document.querySelector(".plan-layout article")?.textContent.includes('+JSON.stringify(techMarker)+')');
    await ev(button('原文件')+'.click()'); const exported=await until(()=>readFile(join(downloads,'execution-spec.md')),'pinned original download');assert.equal(createHash('sha256').update(exported).digest('hex'),sha);
    const href=await ev(getRunLink+'.getAttribute("href")');assert.equal(new URL(href,actual).searchParams.get('docHash'),sha);assert.equal(new URL(href,actual).searchParams.get('meeting'),meeting);
    await ev(getRunLink+'.click()');await wait('document.querySelector("[aria-label=已带入的会议规格]")?.textContent.includes('+JSON.stringify(techMarker)+')');assert(!await ev('document.querySelector("[aria-label=已带入的会议规格]").textContent.includes('+JSON.stringify(chairGoal)+')'));
    assert(await ev('[...document.querySelectorAll("button")].some(b=>b.textContent.includes("确认规格并开始拆解")&&b.disabled)'));assert.deepEqual(real.runIds(),real.initialRuns);assert.equal(real.calls.length,real.initialCalls);assert.deepEqual(real.requests,[]);
-   metrics.realServer={renderedChair:true,technicalStepsInDetails:true,correctDigest:true,staleHash:409,modeMismatch:409,newRuns:real.runIds().length-real.initialRuns.length,browserWrites:real.requests.length,transport:real.calls};
+   metrics.realServer={renderedChair:true,technicalStepsOnlyInSpec:true,correctDigest:true,staleHash:409,modeMismatch:409,newRuns:real.runIds().length-real.initialRuns.length,browserWrites:real.requests.length,transport:real.calls};
    await cdp('Page.navigate',{url:'about:blank'});
   }
   assert(!calls.some(s=>s.includes('private.env')||s.includes('src%2Fapp.ts')));assert.deepEqual(writes,[]);

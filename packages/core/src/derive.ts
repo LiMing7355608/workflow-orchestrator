@@ -110,6 +110,18 @@ export function deriveRunStatus(run: RunFacts): RunStatus {
     return 'running';
   }
 
+  // Once every node is terminal and the current integrated delivery is frozen for
+  // the user's final receipt, a service shutdown is not an unfinished execution.
+  const supervisor = run.supervisor;
+  const frozenDelivery = supervisor?.deliveries.find(d => d.version === supervisor.deliveryVersion &&
+    d.graphVersion === supervisor.graphVersion &&
+    d.nodeIds.length === nodes.length && d.nodeIds.every(id => Object.hasOwn(run.nodes,id)));
+  if (!run.completedAt && supervisor?.awaitingConfirmation && frozenDelivery && nodes.length &&
+      statuses.every(s => s === 'completed') &&
+      nodes.some(n => n.action === 'merge' && n.delivery?.archive && n.mergeReceipt?.commit === n.delivery.archive.commit &&
+        frozenDelivery.outputs.some(out => out.nodeId === n.id && out.revision === n.delivery?.revision && out.commit === n.mergeReceipt?.commit))) {
+    return 'waiting_for_boss';
+  }
   const awaitingHuman = statuses.includes('waiting_approval') ||
     !statuses.includes('ready')&&nodes.some(n=>n.controlHold||missingManualDelivery(run,n));
   // 「在等人」与「已暂停」相遇时，暂停优先。
@@ -232,6 +244,8 @@ function nodeViewWithStatus(run: RunFacts, node: NodeFacts, resolve: AgentLabelR
     ...(node.lastControl && {lastControl:node.lastControl}),
     ...(node.completion && {completion:node.completion}),
     ...(node.controlHold || run.supervisor?.holds[node.id] ? {controlHold:node.controlHold??run.supervisor?.holds[node.id]}:{}),
+    ...(node.externalImplementation && {externalImplementation:node.externalImplementation}),
+    ...(node.externalReview && {externalReview:node.externalReview}),
     ...(node.evidenceStale && {evidenceStale:node.evidenceStale}),
     ...(run.canvasPositions?.[node.id] && {position:run.canvasPositions[node.id]}),
     ...(node.action==='merge' && node.mergeReceipt?.commit && {integrationCommit:node.mergeReceipt.commit}),
@@ -328,6 +342,8 @@ export function deriveRunView(run: RunFacts): RunView {
   });
   return {
     id: run.id,
+    generation: run.iteration?.generation ?? 1,
+    ...(run.iteration ? { parentRunId: run.iteration.parentRunId } : {}),
     title: run.title,
     summary: run.summary,
     goal: run.goal,
@@ -381,6 +397,7 @@ function eventKind(event: OrchestratorEvent): EventKind {
       return 'stage';
     case 'dag.amended':
       return 'stage';
+    case 'review.external':
     case 'review.verdict':
     case 'review.escalated':
       return 'review';
@@ -495,6 +512,10 @@ function eventMessage(run: RunFacts, event: OrchestratorEvent): string {
       // 措辞刻意不用「失败」：它不是这个节点的结论，只是人按了停止。
       // 节点名列在这里而不是句首，是因为这句话说的是「什么被停下了」。
       return `被停止：${nodeTitleOf(run, event.nodeId)}（${event.reason}）`;
+    case 'external.rework_opened':return '外部执行者按原指派接续返工：'+event.plan.targets.map(t=>nodeTitleOf(run,t.id)).join('、');
+    case 'review.external':
+      return `${event.summary.executor} 外部复验${event.summary.verdict==='approved'?'通过':'未通过'}：${nodeTitleOf(run,event.nodeId)}`;
+    case 'monitor.calls_hidden': return '已从集群监控收起所选失败调用，原始审计及用量保留';
     case 'review.verdict':
       return event.verdict === 'approved'
         ? `审查通过：${nodeTitleOf(run, event.nodeId)}`
@@ -1053,6 +1074,7 @@ export function deriveRunDetail(
   return {
     ...deriveRunView(run),
     graphVersion:nodeControlVersion(run),
+    ...(run.monitorHiddenCallIds?.length && {monitorHiddenCallIds:[...run.monitorHiddenCallIds]}),
     ...(run.iteration ? { iteration: run.iteration } : {}),
     ...(run.modelGrants ? { modelGrants: run.modelGrants } : {}),
     ...(run.meetingTeam?.length && { meetingTeam: publicMeetingTeam(run.meetingTeam) }),

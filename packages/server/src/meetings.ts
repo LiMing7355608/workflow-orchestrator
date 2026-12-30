@@ -1,19 +1,37 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readdir, realpath, rm, stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
-import { cliProcessStatusText, type AgentProfile, type AgentRunner, type AgentRunResult } from '@orchestrator/core';
+import { cliProcessStatusText, type AgentProfile, type AgentRunner, type AgentRunRequest, type AgentRunResult } from '@orchestrator/core';
+import { ModelPool } from './model-pool.js';
+import { MeetingCallReceipts, meetingUsageView, newMeetingUsage, type MeetingUsageLedger, type MeetingUsageRow } from './meeting-token-usage.js';
 import { publicTurnActivity } from './turn-activity.js';
 import { z } from 'zod';
 import { PROJECT_DATA, ownedPath, readOptional, writeAtomic } from './project-files.js';
 import type { DiscussionBudget, DiscussionRound, EvidenceReference } from './meeting-review.js';
 import { deliveryMarkdown, technicalReview, type FocusedReview } from './meeting-delivery.js';
 import { makeHumanBrief, reportDigest, type ChairDraft, type HumanBrief, type ReadingCheckpoint, type ReadingOrigin } from './meeting-human-brief.js';
+import { publishedMeetingReport } from '../../core/src/meeting-report-bytes.js';
+import type { MeetingArchivePublication,MeetingArchiveView } from '../../core/src/meeting-archive.js';
+import { makeArchiveCandidate,type ArchiveCandidate } from './meeting-archive-content.js';
+import { meetingArchiveView,publishMeetingArchive } from './meeting-archive-store.js';
 import { sealHumanBrief } from './meeting-brief-file.js';
 import { runFocusedMeeting } from './meeting-convergence.js';
 import { chooseReasoning, offerReasoning, raiseReasoning, reasoningIdSchema, reasoningRequest, type ReasoningReceipt, type ResolveReasoning } from './reasoning.js';
 import { InvalidTurnOutput, modelIdSchema, readTurnJson, runTextTurn, supportsModel, TextTurnFailure } from './text-turn.js';
 import { adjudicationSchema, prepareAdjudication, prepareIssueAdjudication, type Adjudication, type adjudicationReplySchema } from './meeting-adjudication.js';
-import { contributionSchema, readContribution } from './meeting-reply.js';
+import { publicMeetingChat, type ChairExchange, type PublicMessage, type PublicKind } from './meeting-public-chat.js';
+import { contributionSchema, readChairAnswer, readContribution } from './meeting-reply.js';
+
+// Bind retries to a provider-issued ID only. IDs are opaque, never parsed out of model prose.
+const validNativeId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(id);
+function meetingSessionProfile(profile: AgentProfile): AgentProfile {
+  return profile.id === 'workbuddy' && profile.cliModelCatalog === 'codebuddy'
+    ? { ...profile, session: { derive: 'hooked', resumeArgs: ['--resume','{session}'] } } : profile;
+}
+function canResumeTurn(profile: AgentProfile): boolean {
+  return profile.session.derive !== 'none' && (['acp','codex-app-server','claude-sdk','dsh-sdk'].includes(profile.transport ?? '')
+    || profile.session.resumeArgs.some(arg => arg.includes('{session}')));
+}
 
 const idSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
 const actorSchema = z.object({ agentId: idSchema, model: modelIdSchema.optional(), reasoning: reasoningIdSchema.optional() });
@@ -53,6 +71,8 @@ export interface MeetingTurn {
   agentId: string;
   model?: string;
   sessionId?: string;
+  /** For strict native continuations, anchor to the ORIGINAL session cwd, not this chat request. */
+  sessionRootTurn?: string;
   error?: string;
   diagnostic?: AgentRunResult['diagnostic'] | { kind: 'format' };
   attempts?: number;
@@ -92,7 +112,12 @@ interface Meeting extends Settings {
   status: Status;
   round: number;
   messages: Message[];
+  /** UI discussion only: never promotes a casual question or chair's conversational answer to a project requirement. */
+  chairExchanges?: ChairExchange[];
+  chairNotices?: PublicMessage[];
   turns: MeetingTurn[];
+  /** Host-only admitted-call ledger; deliberately omitted from the ordinary meeting projection. */
+  tokenUsage?: MeetingUsageLedger;
   updatedAt: string;
   rosterNeedsReview?: boolean;
   discussionBudget?: DiscussionBudget;
@@ -111,6 +136,10 @@ interface Meeting extends Settings {
   pendingReaderDraft?: { round: number; revision: number; copy: ChairDraft };
   reportStale?: boolean;
   error?: string;
+}
+
+function legacyUsageHistory(room: Meeting): boolean {
+  return Boolean(room.turns?.length || room.messages?.some(message => message.kind !== 'human') || room.round || room.report);
 }
 
 function readingOrigin(room: Meeting, review: FocusedReview | undefined): ReadingOrigin {
@@ -184,12 +213,16 @@ export class MeetingError extends Error {
 export class Meetings {
   private readonly meetings = new Map<string, Meeting>();
   private readonly renderedBriefs = new WeakMap<Meeting, HumanBrief | null>();
+  private readonly chairJobs = new Map<string, {controller:AbortController;done:Promise<unknown>;requestId:string;author:string;text:string;saved:Promise<Meeting>}>();
   private readonly tasks = new Map<string, { controller: AbortController; done: Promise<void> }>();
   private readonly writes = new Map<string, Promise<Meeting>>();
+  private readonly archiveWrites = new Map<string,Promise<void>>();
+  private readonly archiveErrors = new Map<string,string>();
   private readonly removing = new Set<string>();
   private readonly executionHandoffs = new Set<string>();
   private readonly progress = new Map<string, { progress: string; observedAt: string }>();
   private readonly turnDecisions = new Map<string, { meetingId: string; decide: (decision: TurnDecision) => void }>();
+  private readonly lostUsage = new Set<string>();
 
   constructor(
     private readonly dataRoot: string,
@@ -214,19 +247,35 @@ export class Meetings {
         const room = JSON.parse(raw) as Meeting;
         if (room.id !== id || room.workspaceRoot !== pointer.root) return;
         this.meetings.set(id, room);
-        if (room.status === 'running' || room.status === 'organizing') {
+        const interruptedMeeting=room.status==='running'||room.status==='organizing';
+        if (interruptedMeeting || room.tokenUsage?.rows.some(row => row.status === 'pending') ||
+            room.chairExchanges?.some(x => x.status === 'queued' || x.status === 'answering')) {
           await this.update(id, (draft) => {
-            draft.status = 'paused';
-            draft.error = '上一次讨论被应用重启中断。可以继续新一轮。';
-            finishBudget(draft);
-            for (const turn of draft.turns) {
-              if (turn.status === 'running') {
-                turn.status = 'interrupted';
-                turn.finishedAt = draft.updatedAt;
+            if (draft.status === 'running' || draft.status === 'organizing') {
+              draft.status = 'paused';
+              draft.error = '上一次讨论被应用重启中断。继续讨论可恢复未完成的评审，已返回的成员无需重跑。';
+              finishBudget(draft);
+              for (const turn of draft.turns) {
+                if (turn.status === 'running') {
+                  turn.status = 'interrupted';
+                  turn.finishedAt = draft.updatedAt;
+                }
               }
             }
-          });
+            for (const x of draft.chairExchanges ?? []) if (x.status==='queued' || x.status==='answering') {
+              x.status='interrupted'; const turn=draft.turns.find(t=>t.id===x.turnId);
+              if (turn?.status==='running') {turn.status='interrupted';turn.finishedAt=draft.updatedAt;}
+            }
+            for (const row of draft.tokenUsage?.rows ?? []) {
+              if (row.status === 'pending') {
+                row.status = 'interrupted';
+                row.finishedAt = draft.updatedAt;
+                row.incomplete = true;
+              }
+            }
+          }, !interruptedMeeting);
         }
+        await this.archiveCurrent(id);
       } catch (error) {
         console.warn('会议索引读取失败', error);
       }
@@ -251,9 +300,24 @@ export class Meetings {
     const runHandoff = runHandoffFor(room);
     // Machine consumers freeze and compare this projection (including early handoffs and trace).
     // Never mix optional editorial notes into their immutable acceptance snapshot.
-    return { ...room, focused:room.focused && technicalReview(room.focused), runHandoff, canHandoff: runHandoff === 'confirmed', needsAdjudication: Boolean(pendingAdjudication(room) || unresolvedQuestion(room)),
-      turns: room.turns.map((turn) => ({ ...turn, ...this.progress.get(turn.id),
+    const { tokenUsage: _ledger, chairExchanges: _chat, chairNotices: _notices, ...publicRoom } = room;
+    return { ...publicRoom, focused:room.focused && technicalReview(room.focused), runHandoff, canHandoff: runHandoff === 'confirmed', needsAdjudication: Boolean(pendingAdjudication(room) || unresolvedQuestion(room)),
+      turns: room.turns.filter(turn=>turn.title!=='答复群聊提问').map((turn) => ({ ...turn, ...this.progress.get(turn.id),
         canRetry: turn.status === 'failed' && this.turnDecisions.has(turn.id) })) };
+  }
+
+  /** Chat-only calls stay outside machine handoff snapshots but remain visible as real activity in the public room. */
+  publicTurns(id:string) {
+    const room=this.meetings.get(id); if(!room)throw new MeetingError('未找到该会议。',404);
+    return room.turns.map(({sessionId:_session,sessionRootTurn:_anchor,...turn})=>({...turn,...this.progress.get(turn.id),
+      canRetry:turn.status==='failed' && this.turnDecisions.has(turn.id)}));
+  }
+
+  /** Read-only, meeting-scoped projection. No run usage or native session information. */
+  usage(id: string) {
+    const room = this.meetings.get(id);
+    if (!room) throw new MeetingError('未找到该会议。', 404);
+    return meetingUsageView(room.tokenUsage ?? newMeetingUsage(legacyUsageHistory(room)), this.lostUsage.has(id));
   }
 
   /** The public meeting discussion and the chair alone can also see editorial receipts. */
@@ -272,13 +336,16 @@ export class Meetings {
       result = stored;
       // A sealed pre-chart brief stays byte-for-byte intact. Backfill a read-only view only when the
       // complete technical record, revision and round are a strict match; never "upgrade" its files.
-      if (!stored.visual && !room.reportStale && room.status === 'complete' && room.focused?.phase === 'delivered' &&
+      if ((!stored.visual || !stored.visual.work || !stored.visual.enterprise) && !room.reportStale && room.status === 'complete' && room.focused?.phase === 'delivered' &&
           room.focused.number === room.round && room.focused.revision === room.revision &&
           stored.revision === room.revision && stored.round === room.round && room.focused.outcome === room.reportOutcome) {
         try {
           if (deliveryMarkdown(room.title, room.agenda, room.focused).trimEnd() === room.report) {
             const derived = makeHumanBrief(id,room.title,room.focused,room.report,undefined,readingOrigin(room,room.focused));
-            if (derived?.visual) result = { ...stored, visual:derived.visual };
+            if (derived?.visual) {
+              if (!stored.visual) result = { ...stored, visual:derived.visual };
+              else if (derived.visual.work) result = { ...stored, visual:{...stored.visual,work:stored.visual.work??derived.visual.work,enterprise:stored.visual.enterprise??derived.visual.enterprise} };
+            }
           }
         } catch { /* Leave older partial records exactly as they were. */ }
       }
@@ -294,6 +361,48 @@ export class Meetings {
     return result;
   }
 
+  private archivePin(room:Meeting|undefined):MeetingArchivePublication|undefined {
+    if(!room?.report||!room.focused||!room.focused.plan||room.focused.revision!==room.revision||room.focused.number!==room.round||room.focused.outcome!==room.reportOutcome)return;
+    const mode=runHandoffFor(room);if(!mode)return;
+    try{if(deliveryMarkdown(room.title,room.agenda,room.focused).trimEnd()!==room.report)return;}catch{return;}
+    return {revision:room.revision,round:room.round,outcome:mode==='confirmed'?'formal':'conditional',reportSha256:reportDigest(room.report),publishedAt:room.updatedAt};
+  }
+
+  private async archiveCandidate(room:Meeting|undefined):Promise<ArchiveCandidate|undefined>{
+    const pin=this.archivePin(room);if(!room||!pin||!room.focused||!room.report)return;
+    const brief=this.readableBrief(room.id);if(!brief||brief.reportSha256!==pin.reportSha256||brief.revision!==pin.revision||brief.round!==pin.round)return;
+    // Old history needs actual published artifacts, not merely a reconstructed report.
+    const spec=await readOptional(await this.path(room.workspaceRoot,room.id,'solution.md'));
+    const handoff=await readOptional(await this.path(room.workspaceRoot,room.id,'handoff.json'));
+    if(spec!==publishedMeetingReport(room.report)||handoff!==JSON.stringify(technicalReview(room.focused),null,2)+'\n')return;
+    return makeArchiveCandidate({meetingId:room.id,title:room.title,revision:pin.revision,round:pin.round,outcome:pin.outcome,report:room.report,reading:brief.markdown,review:room.focused});
+  }
+
+  private archiveCurrent(id:string):Promise<void> {
+    const previous=this.archiveWrites.get(id)??Promise.resolve();
+    const work=previous.catch(()=>{}).then(async()=>{
+      const room=this.meetings.get(id);if(!room)return;
+      try{
+        const candidate=await this.archiveCandidate(room);
+        const stillCurrent=()=>{const actual=this.archivePin(this.meetings.get(id));return candidate?!!actual&&actual.reportSha256===candidate.publication.reportSha256&&actual.revision===candidate.publication.revision&&actual.round===candidate.publication.round&&actual.outcome===candidate.publication.outcome:!actual;};
+        await publishMeetingArchive(await this.path(room.workspaceRoot,id),id,candidate,stillCurrent);
+        this.archiveErrors.delete(id);
+      }catch(error){
+        this.archiveErrors.set(id,(error as Error)?.message?.slice(0,240)||'本地归档写入失败。');
+      }
+      this.notify(id);
+    });
+    this.archiveWrites.set(id,work);
+    void work.finally(()=>{if(this.archiveWrites.get(id)===work)this.archiveWrites.delete(id);}).catch(()=>{});
+    return work;
+  }
+
+  async archive(id:string):Promise<MeetingArchiveView>{
+    const room=this.meetings.get(id);if(!room)throw new MeetingError('未找到该会议。',404);
+    try{const view=await meetingArchiveView(await this.path(room.workspaceRoot,id),id,this.archivePin(room),this.archiveErrors.get(id));return this.archiveWrites.has(id)&&view.status==='error'&&!this.archiveErrors.has(id)?{...view,status:'pending',message:'正在自动保存本轮出版件。'}:view;}
+    catch{return {status:'error' as const,files:[],message:'项目归档目录不可安全访问。'};}
+  }
+
   nativeSessionIds(): string[] {
     return [...this.meetings.values()].flatMap((room) => room.turns.flatMap(({ sessionId }) => sessionId ? [sessionId] : []));
   }
@@ -302,7 +411,7 @@ export class Meetings {
     const turns = [...this.meetings.values()].flatMap((room) => room.turns);
     const recent = turns.filter((turn) => turn.status !== 'running').sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 200);
     return [...turns.filter((turn) => turn.status === 'running'), ...recent]
-      .map(({ sessionId: _session, ...turn }) => ({ ...turn, ...this.progress.get(turn.id) }));
+      .map(({ sessionId: _session, sessionRootTurn: _anchor, ...turn }) => ({ ...turn, ...this.progress.get(turn.id) }));
   }
 
   async create(input: z.infer<typeof createMeetingSchema>): Promise<Meeting> {
@@ -318,7 +427,7 @@ export class Meetings {
     const id = 'meeting-' + randomUUID();
     const room: Meeting = {
       ...settings, id, workspaceRoot: root, revision: 0, status: 'draft',
-      round: 0, messages: [], turns: [], updatedAt: new Date().toISOString(),
+      round: 0, messages: [], turns: [], tokenUsage: newMeetingUsage(), updatedAt: new Date().toISOString(),
     };
     await this.persist(room);
     await writeAtomic(await ownedPath(this.dataRoot, 'meetings', id + '.json'), JSON.stringify({ root }) + '\n');
@@ -327,12 +436,77 @@ export class Meetings {
     return room;
   }
 
+  private priorChair(room: Meeting) {
+    if (this.replay) return; // A demonstration room cannot promise a native host continuation.
+    // Never adopt a neighbouring member or an older session when the latest host call failed or changed model.
+    const latest = room.turns.slice().reverse().find(t=>t.speakerKind==='host' && t.lane==='主持人' && t.title!=='答复群聊提问');
+    if (!latest || latest.status!=='completed' || latest.skipped || latest.agentId!==room.host.agentId ||
+        (room.host.model && latest.model!==room.host.model) || !validNativeId(latest.sessionId)) return;
+    try { const profile=meetingSessionProfile(this.agent(room.host));if(profile.transport==='http-model'||!canResumeTurn(profile))return; }
+    catch { return; }
+    return latest;
+  }
+
+  publicChat(id:string) {
+    const room=this.meetings.get(id); if (!room) throw new MeetingError('未找到该会议。',404);
+    const source=new Map(room.messages.map(m=>[m.id,m]));
+    // Keep the original messages contract for machine/API consumers. Transmit just the chat-specific delta.
+    return {chairFeed:publicMeetingChat(room).filter(m=>source.get(m.id)!==m), chairChat:{ available:Boolean(this.priorChair(room)), pending:this.chairJobs.has(id) }};
+  }
+
+  /** Only an explicit, idempotent group-chat request schedules ONE same-session answer. Loading a meeting never does. */
+  async askChair(id:string,actor:string,text:string,requestId:string):Promise<Meeting> {
+    this.assertWritable(id);
+    const room=this.meetings.get(id); if(!room)throw new MeetingError('未找到该会议。',404);
+    const earlier=room.chairExchanges?.find(x=>x.id===requestId);
+    if(earlier) {
+      if(earlier.question!==text || earlier.author!==actor)throw new MeetingError('此消息标识已被另一条提问使用。');
+      return room;
+    }
+    const inflight=this.chairJobs.get(id); if(inflight){
+      if(inflight.requestId===requestId && inflight.author===actor && inflight.text===text)return inflight.saved;
+      throw new MeetingError('主持人已有一条待答提问，请等回执后再发送。');}
+    const pin=this.priorChair(room);
+    if(!pin)throw new MeetingError('尚无可核验的主持人原会话。可以先留言；不会另开会话。');
+    const running=this.tasks.get(id)?.done;
+    const controller=new AbortController(), turnId='turn-'+randomUUID();
+    const saved=this.update(id,(draft,now)=>{
+      (draft.chairExchanges??=[]).push({id:requestId,author:actor,question:text,at:now,round:draft.round||undefined,status:'queued',turnId});
+    },true);
+    const job={controller,done:Promise.resolve() as Promise<unknown>,requestId,author:actor,text,saved};
+    this.chairJobs.set(id,job);
+    job.done=saved.then(async()=>{
+      try{
+        if(running)await running;
+        controller.signal.throwIfAborted();
+        const current=this.meetings.get(id)!; const bind=this.priorChair(current);
+        if(!bind||bind.agentId!==pin.agentId||bind.model!==pin.model||bind.sessionId!==pin.sessionId)
+          throw new MeetingError('主持人原会话已变化，未调用其他会话。');
+        await this.update(id,d=>{d.chairExchanges!.find(x=>x.id===requestId)!.status='answering';},true);
+        const prompt=['WORKFLOW_MEETING_CHAT_REPLY','这是用户明确发给会议主持人的群聊提问。用简短、清晰的中文直接回复，可用 Markdown 或 {"text":"答复"}。只返回对全体成员可见的最终答复。不要展示推理过程、原始事件、凭据或重写计划。没有依据就明确说明。不要调用其他工具。',
+          JSON.stringify({topic:current.agenda,plan:current.focused?.plan?.summary,question:text})].join('\n');
+        const reply=await this.attemptTurn(current,current.host,{id:turnId,lane:'主持人',title:'答复群聊提问',description:'回应群聊提问',speakerKind:'host'},
+          prompt,contributionSchema,controller.signal,readChairAnswer,false,bind);
+        await this.update(id,(d,now)=>{controller.signal.throwIfAborted();const x=d.chairExchanges!.find(x=>x.id===requestId)!;x.reply=reply.text;x.finishedAt=now;x.status='answered';},true);
+      }catch{ await this.update(id,(d,now)=>{const x=d.chairExchanges!.find(x=>x.id===requestId)!;x.status=controller.signal.aborted?'interrupted':'failed';x.finishedAt=now;},true); }
+    }).finally(()=>{if(this.chairJobs.get(id)===job)this.chairJobs.delete(id);this.notify(id);});
+    void job.done.catch(()=>{});
+    return saved;
+  }
+
+  private addChairNotice(draft:Meeting,title:string,kind:PublicKind,text:string) {
+    const turn=draft.turns.slice().reverse().find(t=>t.speakerKind==='host' && t.lane==='主持人' && t.title===title && t.status==='completed' && t.finishedAt);
+    if(!turn?.finishedAt||draft.chairNotices?.some(m=>m.turnId===turn.id))return;
+    (draft.chairNotices??=[]).push({id:'chair:'+turn.id,at:turn.finishedAt,kind:'host',author:'主持人',text,publicKind:kind,turnId:turn.id,
+      agentId:turn.agentId,model:turn.model,round:turn.round});
+  }
+
   async configure(id: string, input: z.infer<typeof updateMeetingSchema>): Promise<Meeting> {
     this.assertWritable(id);
     const { revision, ...settings } = input;
     this.validate(settings);
     return this.update(id, (room) => {
-      if (this.tasks.has(id)) throw new MeetingError('当前轮进行中，暂停后可调整角色。');
+      if (this.tasks.has(id)||this.chairJobs.has(id)) throw new MeetingError('当前会议或主持人答复进行中，结束后可调整角色。');
       if (room.revision !== revision) throw new MeetingError('会议设置已更新，请刷新后再保存。');
       Object.assign(room, settings);
       room.revision += 1;
@@ -374,7 +548,7 @@ export class Meetings {
   async start(id: string, action: MeetingAction, invitation?: Invitation): Promise<Meeting> {
     this.assertWritable(id);
     const current = this.get(id);
-    if (this.tasks.has(id)) throw new MeetingError('当前会议已经在运行。');
+    if (this.tasks.has(id)||this.chairJobs.has(id)) throw new MeetingError('当前会议或主持人答复已经在运行。');
     if (action === 'discuss' && current.needsAdjudication) throw new MeetingError('请先提交待处理的人工裁决。');
     if (action === 'clarify' && !current.reviewRounds?.some((item) => item.proposal)) throw new MeetingError('有提案后可以请主持人整理裁决问题。');
     if (action === 'invite') {
@@ -423,6 +597,7 @@ export class Meetings {
   async handoffToExecution<T>(id: string, handoff: (room: ReturnType<Meetings['get']>) => Promise<T>): Promise<T> {
     this.assertWritable(id);
     this.get(id);
+    if(this.chairJobs.has(id))throw new MeetingError('请先等主持人答复结束后再交接。');
     this.executionHandoffs.add(id);
     try {
       await this.writes.get(id)?.catch(() => {});
@@ -449,12 +624,17 @@ export class Meetings {
     try {
       const directory = await this.path(room.workspaceRoot, id);
       const index = await ownedPath(this.dataRoot, 'meetings', id + '.json');
+      this.chairJobs.get(id)?.controller.abort();
       if (this.tasks.has(id)) await this.pause(id);
+      await this.chairJobs.get(id)?.done.catch(()=>{});
       await this.writes.get(id)?.catch(() => {});
+      await this.archiveWrites.get(id)?.catch(()=>{});
       await rm(directory, { recursive: true, force: true, maxRetries: 3 });
       // The index is a pointer. Loading skips it when meeting.json is gone.
       await rm(index, { force: true }).catch((error: unknown) => console.warn('会议索引未能移除', error));
       this.meetings.delete(id);
+      this.lostUsage.delete(id);
+      this.archiveErrors.delete(id);
       this.notify(id);
     } catch (error) {
       console.warn('删除会议未完成', error);
@@ -465,7 +645,10 @@ export class Meetings {
   }
 
   async close(): Promise<void> {
+    for (const job of this.chairJobs.values()) job.controller.abort();
     await Promise.allSettled([...this.tasks.keys()].map((id) => this.pause(id)));
+    await Promise.allSettled([...this.chairJobs.values()].map(job=>job.done));
+    await Promise.allSettled([...this.archiveWrites.values()]);
   }
 
   private validate(settings: Settings): void {
@@ -493,14 +676,14 @@ export class Meetings {
     await writeAtomic(await this.path(room.workspaceRoot, room.id, 'meeting.json'), JSON.stringify(room, null, 2) + '\n');
   }
 
-  private update(id: string, mutate: (room: Meeting) => void | Promise<void>): Promise<Meeting> {
+  private update(id: string, mutate: (room: Meeting, now:string) => void | Promise<void>, keepTechnicalStamp = false): Promise<Meeting> {
     const previous = this.writes.get(id);
     const next = (previous?.catch(() => {}) ?? Promise.resolve()).then(async () => {
       const stored = this.meetings.get(id);
       if (!stored) throw new MeetingError('未找到该会议。', 404);
       const room = structuredClone(stored);
-      room.updatedAt = new Date().toISOString();
-      await mutate(room);
+      const now=new Date().toISOString(); if (!keepTechnicalStamp) room.updatedAt = now;
+      await mutate(room,now);
       await this.persist(room);
       this.meetings.set(id, room);
       this.notify(id);
@@ -539,6 +722,7 @@ export class Meetings {
     validateRoleNames(roster.roles);
     await this.update(room.id, (draft) => {
       signal.throwIfAborted();
+      this.addChairNotice(draft,'组织会议角色','组织回执','本次分工：\n\n'+roster.roles.map(r=>'- '+r.name+'：'+r.responsibility).join('\n'));
       draft.roles = roster.roles.map((role) => ({ ...role, agentId: '' }));
       draft.revision += 1;
       draft.rosterNeedsReview = true;
@@ -674,6 +858,8 @@ export class Meetings {
           : '主持人已汇集本轮回执，计划书列出了尚未确认的条件。未决部分不作已批准处理。',
         agentId: draft.host.agentId, model: draft.host.model, round: review.number });
     });
+    // A successful persisted delivered state, not a draft, reaches the archive writer.
+    await this.archiveCurrent(room.id);
   }
 
   private evidence(room: Meeting): EvidenceReference[] {
@@ -711,6 +897,7 @@ export class Meetings {
         if (latest) batches.splice(batches.indexOf(latest), 1, batch);
         else batches.push(batch);
       }
+      if(drafted?.questions.length)this.addChairNotice(draft,'整理人工裁决','待裁决',drafted.questions.map((q,i)=>(i+1)+'. '+q.question).join('\n\n'));
       if (!drafted) draft.error = '主持人暂时无法整理新问题。可以查看原主持判断并直接提交裁决。';
       draft.status = 'paused';
     });
@@ -752,11 +939,11 @@ export class Meetings {
     schema: z.ZodType<T, z.ZodTypeDef, unknown>, signal: AbortSignal,
     read?: (responses: string[], diagnostic: string) => T, cold = false, resume = false): Promise<T> {
     const speakerKind = 'name' in actor ? 'member' : 'host';
-    const pending = resume ? this.get(room.id).turns.slice().reverse().find((entry) => (entry.retryPending || entry.skipped) &&
+    const pending = resume ? this.get(room.id).turns.slice().reverse().find((entry) => (entry.retryPending || entry.skipped || entry.status === 'interrupted') &&
       entry.round === room.round && entry.title === title && entry.lane === lane && entry.speakerKind === speakerKind) : undefined;
     if (pending?.skipped) throw new MeetingError(pending.error ?? '已跳过会议调用。');
     const id = pending?.id ?? 'turn-' + randomUUID();
-    let failure = pending ? new MeetingError(pending.error ?? '会议调用失败。') : undefined;
+    let failure = pending?.retryPending ? new MeetingError(pending.error ?? '会议调用失败。') : undefined;
     for (;;) {
       if (failure) {
         if (await this.waitForTurnDecision(room.id, id, signal) === 'skip') {
@@ -778,33 +965,124 @@ export class Meetings {
     }
   }
 
+  /** Collect only at the real model-pool admission boundary. Queue cancellation has no call.
+   * Every repair, reasoning escalation or manual retry is a separate admitted invocation. */
+  private usageRunner(meetingId: string, title: string, attempt: number): AgentRunner {
+    // Mock replay is not a real provider call; never invent billing/usage for it.
+    if (this.replay) return this.runner;
+    return { run: (input, chunk) => {
+      const admitted = async (transport: AgentRunner): Promise<AgentRunResult> => {
+        const cancelled: AgentRunResult = { ok: false, output: '', exitCode: null, cancelled: true };
+        if (input.signal?.aborted) return cancelled;
+        const id = randomUUID();
+        const row: MeetingUsageRow = {
+          id, agentId: input.agentId, nodeId: input.nodeId, title, attempt,
+          requestedModel: input.model, startedAt: new Date().toISOString(), status: 'pending',
+        };
+        const write = (entry: MeetingUsageRow | undefined) => this.update(meetingId, draft => {
+          const ledger = draft.tokenUsage ??= newMeetingUsage(legacyUsageHistory(draft));
+          const index = ledger.rows.findIndex(record => record.id === id);
+          if (entry) {
+            if (index === -1) ledger.rows.push(entry);
+            else ledger.rows[index] = entry;
+          } else if (index !== -1) ledger.rows.splice(index, 1);
+        }, true);
+        await write(row);
+        // A pause may occur while persisting admission. No provider invocation happened yet.
+        if (input.signal?.aborted) { await write(undefined); return cancelled; }
+        const receipts = new MeetingCallReceipts();
+        let accepting = true;
+        let dirty = false;
+        let pending: Promise<void> | undefined;
+        let status: MeetingUsageRow['status'] = 'failed';
+        const flush = () => {
+          if (pending || !accepting) return;
+          // Coalesce synchronous receipt bursts and serialize snapshots with ordinary meeting writes.
+          pending = Promise.resolve().then(async () => {
+            while (dirty && accepting) {
+              dirty = false;
+              await write({ ...row, ...receipts.view() }).catch(() => { /* Final settlement retries the full snapshot. */ });
+            }
+          }).finally(() => {
+            pending = undefined;
+            if (dirty && accepting) flush();
+          });
+        };
+        const monitored: AgentRunRequest = { ...input, onUsage: report => {
+          if (!accepting || !receipts.add(report)) return;
+          dirty = true;
+          flush();
+        } };
+        try {
+          const result = await transport.run(monitored, chunk);
+          status = result.cancelled || input.signal?.aborted ? 'interrupted' : result.ok ? 'completed' : 'failed';
+          return result;
+        } finally {
+          accepting = false;
+          if (input.signal?.aborted) status = 'interrupted';
+          await pending;
+          try {
+            await write({ ...row, ...receipts.view(), finishedAt: new Date().toISOString(), status });
+          } catch {
+            // Accounting must never cause a successful provider reply to be retried.
+            // An un-settled persisted row is interrupted on restart, not silently lost.
+            this.lostUsage.add(meetingId);
+            this.notify(meetingId);
+          }
+        }
+      };
+      return this.runner instanceof ModelPool ? this.runner.withSlot(input, admitted) : admitted(this.runner);
+    } };
+  }
+
   private async attemptTurn<T>(room: Meeting, actor: Actor, call: Pick<MeetingTurn, 'id' | 'lane' | 'title' | 'description' | 'speakerKind'>,
     prompt: string, schema: z.ZodType<T, z.ZodTypeDef, unknown>, signal: AbortSignal,
-    read: ((responses: string[], diagnostic: string) => T) | undefined, cold: boolean): Promise<T> {
+    read: ((responses: string[], diagnostic: string) => T) | undefined, cold: boolean, continuation?:MeetingTurn): Promise<T> {
     const { id, lane, title, speakerKind } = call;
-    let sessionId: string | undefined;
+    // Snapshot the exact logical turn BEFORE replacing its status. A cold independent
+    // review is a new session only on the FIRST attempt, never on recovery.
+    const prior = this.meetings.get(room.id)?.turns.find((entry) => entry.id === id);
+    let sessionId: string | undefined = validNativeId(prior?.sessionId) ? prior.sessionId : continuation?.sessionId;
+    let sessionWrite: Promise<void> | undefined;
+    let sessionWriteFailed = false;
     let error: string | undefined;
     let diagnostic: MeetingTurn['diagnostic'];
     let attempts = 1;
-    await this.update(room.id, (draft) => {
+    await this.update(room.id, (draft,now) => {
       signal.throwIfAborted();
+      // Initialize a legacy ledger before this new logical turn is added. Never estimate
+      // the number or tokens of historical calls from their logical turn records.
+      draft.tokenUsage ??= newMeetingUsage(legacyUsageHistory(draft));
       const existing = draft.turns.find((turn) => turn.id === id);
       if (existing) attempts += existing.attempts ?? 1;
       const started: MeetingTurn = {
-        ...call, runId: room.id, runTitle: room.title, agentId: actor.agentId, model: actor.model,
-        role: 'meeting', round: room.round || undefined, startedAt: draft.updatedAt, status: 'running',
-        attempts: attempts > 1 ? attempts : undefined,
+        ...call, runId: room.id, runTitle: room.title, agentId: prior?.agentId ?? actor.agentId,
+        role: 'meeting', round: room.round || undefined, startedAt: now, status: 'running',
+        sessionId, sessionRootTurn:continuation ? continuation.sessionRootTurn??continuation.id : prior?.sessionRootTurn, model: prior?.model ?? actor.model, attempts: attempts > 1 ? attempts : undefined,
       };
       if (existing) draft.turns[draft.turns.indexOf(existing)] = started;
       else draft.turns.push(started);
-    });
+    },Boolean(continuation));
     let status: MeetingTurn['status'] = 'failed';
     let lastUpdate = 0;
     try {
-      const profile = this.agent(actor);
+      const profile = meetingSessionProfile(this.agent(actor));
+      const native = profile.transport !== 'http-model' && !this.replay;
+      const resumable = canResumeTurn(profile);
       const sharedSession = profile.cliModelCatalog === 'opencode';
       const model = await this.resolveReasoning(profile, actor.model ?? profile.defaultModel, room.workspaceRoot);
       const selectedModel = actor.model ?? model?.id ?? profile.defaultModel;
+      if (prior && native && (prior.agentId !== actor.agentId || prior.model !== selectedModel || prior.speakerKind !== speakerKind || prior.lane !== lane)) {
+        throw new MeetingError('模型或成员与原会话不一致，未另开会话。可跳过本次调用。');
+      }
+      const requireBinding = () => {
+        if (native && (!resumable || !validNativeId(sessionId))) throw new MeetingError(
+          '无法确认此客户端的原会话 ID 或续聊能力，未新建会话、未再次发送。请在原客户端核对，或跳过本次调用。');
+      };
+      // Before (re)submitting anything, check the actual turn, not the nearest similar seat.
+      if (prior || continuation) requireBinding();
+      if (continuation && (!validNativeId(sessionId)||!resumable||continuation.agentId!==actor.agentId||continuation.model!==selectedModel))
+        throw new MeetingError('未能核验原主持人的模型与会话，未新建会话。');
       const depth = chooseReasoning(model, actor.reasoning, cold || title === '组织会议角色');
       let reasoning = depth.receipt;
       await this.update(room.id, (draft) => {
@@ -812,16 +1090,16 @@ export class Meetings {
         const entry = draft.turns.find((turn) => turn.id === id)!;
         entry.model = selectedModel;
         entry.reasoning = reasoning;
-      });
+      },Boolean(continuation));
       const sessionScope = [speakerKind, lane, actor.agentId, actor.model, ...(cold ? ['independent', room.round] : [])];
       const sessionLane = createHash('sha256').update(JSON.stringify(sessionScope)).digest('hex').slice(0, 24);
-      const previous = sharedSession && !cold ? this.get(room.id).turns.slice().reverse().find((entry) => entry.id !== id &&
+      const previous = !prior && sharedSession && !cold ? this.get(room.id).turns.slice().reverse().find((entry) => entry.id !== id &&
         entry.sessionId && !entry.title.startsWith('独立评审 · ') && entry.speakerKind === speakerKind &&
         entry.lane === lane && entry.agentId === actor.agentId && (entry.model === selectedModel || entry.model === actor.model)) : undefined;
-      sessionId = previous?.sessionId;
+      if (!prior && !continuation && validNativeId(previous?.sessionId)) sessionId = previous.sessionId;
       const cwd = sharedSession
         ? await this.path(room.workspaceRoot, room.id, 'agents', sessionLane)
-        : await this.path(room.workspaceRoot, room.id, 'turns', id, ...(attempts > 1 ? ['retry-' + attempts] : []));
+        : await this.path(room.workspaceRoot, room.id, 'turns', continuation?.sessionRootTurn ?? continuation?.id ?? prior?.sessionRootTurn ?? id);
       await mkdir(cwd, { recursive: true });
       const observed = (progress: string) => {
         if (signal.aborted) return;
@@ -830,15 +1108,45 @@ export class Meetings {
         this.progress.set(id, { progress, observedAt: new Date(now).toISOString() });
         if (changed || now - lastUpdate >= 750) { lastUpdate = now; this.notify(room.id); }
       };
-      const request = (text: string) => runTextTurn(this.runner, profile, {
-        runId: room.id, nodeId: id, prompt: text, model: selectedModel, reasoningEffort: reasoning.level, cwd, signal, sessionId, longTurn: true, capturePublicAnswer: true,
+      let publicReply = '';
+      const recordBadReply = async () => {
+        // Never write raw stdout, user/system echoes, tool payloads, stderr, or reasoning.
+        if (!publicReply || signal.aborted) return;
+        const file = await this.path(room.workspaceRoot, room.id, 'turns', id, 'public-reply-' + attempts + '.json');
+        const filtered = publicReply.replace(/(Bearer\s+|(?:api[_-]?key|access[_-]?token|password)["'\s:=]+)[^\s"'，,}]+/gi, '$1[redacted]')
+          .replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{18,})\b/g,'[redacted]');
+        await writeAtomic(file, JSON.stringify({version:1, kind:'invalid-public-reply', attempt:attempts, text:filtered}));
+      };
+      const request = async (text: string) => {
+        const transportAbort = new AbortController();
+        let disagreement = false, confirmedContinuation = false;
+        publicReply = '';
+        const answers = await runTextTurn(this.usageRunner(room.id, title, attempts), profile, {
+        runId: room.id, nodeId: id, prompt: text, model: selectedModel, reasoningEffort: reasoning.level, cwd, signal: AbortSignal.any([signal, transportAbort.signal]), sessionId, requireSameSession: Boolean(sessionId), longTurn: true, capturePublicAnswer: true, ...(continuation && {publicAnswersOnly:true,timeoutMs:300_000}),
         sessionTitle: room.title + ' · ' + lane,
         onProcessStatus: (phase) => observed(cliProcessStatusText[phase]),
         onEvents: (events) => {
           for (const event of events) {
-            if (sharedSession && event.kind === 'session' && event.sessionId) sessionId = event.sessionId;
+            if (resumable && event.kind === 'session' && validNativeId(event.sessionId)) {
+              if (sessionId && sessionId !== event.sessionId) {
+                disagreement = true; transportAbort.abort(new MeetingError('客户端回报了不同的会话，已停止且未接纳其结果。'));
+                return;
+              }
+              if (sessionId===event.sessionId) confirmedContinuation=true;
+              if (!sessionId) {
+                sessionId = event.sessionId;
+                const captured = sessionId;
+                sessionWrite = this.update(room.id, draft => {
+                  const turn = draft.turns.find(item => item.id === id)!;
+                  if (turn.agentId === actor.agentId && turn.status === 'running') turn.sessionId = captured;
+                }, true).then(() => {}, () => { sessionWriteFailed = true; });
+              }
+            }
+            if (event.kind === 'result' && event.text) publicReply = event.text.slice(0,48_000);
+            else if (event.kind === 'text' && event.publicText && event.text && publicReply.length < 48_000) publicReply += event.text.slice(0,48_000-publicReply.length);
             const http = profile.transport === 'http-model';
             if (event.kind === 'text' && (event.publicText || http) && event.text?.trim()) {
+              if(continuation){observed('主持人正在答复群聊提问');continue;}
               // Preserve streamed public replies; do not reuse a raw log or a thinking event.
               let preview = event.text.trim();
               try {
@@ -852,19 +1160,30 @@ export class Meetings {
             if (label) observed(label);
           }
         },
-      });
+        });
+        await sessionWrite;
+        if (disagreement || sessionWriteFailed) throw new MeetingError('原会话记录无法确认，已停止发送。');
+        if (continuation && !confirmedContinuation) throw new MeetingError('未能核验主持人原会话，未接纳答复、未自动重发。');
+        return answers;
+      };
       const parse = (responses: string[]) => {
         const message = responses.length ? '模型已回复，会议结果的格式无法读取。' : '客户端未返回可读的会议回复。';
         return read ? read(responses, message) : readTurnJson(responses, schema, message);
       };
-      const first = await request(depth.next ? offerReasoning(prompt, depth.next) : prompt);
+      const first = await request(depth.next && !continuation ? offerReasoning(prompt, depth.next) : prompt);
       let result: T;
       try {
         result = parse(first);
       } catch (failure) {
+        if(continuation)throw failure; // A group-chat question is one call, never a repair cascade.
         const upgrade = depth.next && reasoningRequest(first);
         const repair = failure instanceof InvalidTurnOutput && first.some((entry) => entry.trim());
+        if (repair) await recordBadReply().catch(() => {});
         if (!upgrade && !repair) throw failure;
+        if (native && (!resumable || !sessionId)) {
+          const reason = repair ? (failure as Error).message + ' ' : '';
+          throw new InvalidTurnOutput(reason + '缺少可续聊的原会话，未另开会话重发。');
+        }
         signal.throwIfAborted();
         attempts += 1;
         if (upgrade && depth.next) {
@@ -877,7 +1196,9 @@ export class Meetings {
           `上一条回复已收到。校验发现 ${(failure as Error).message}。按本轮字段要求整理同一份结果，仅返回一个完整 JSON 对象。${original}`;
         const split = prompt.indexOf('\n');
         const followUp = prompt.slice(0, split + 1) + instruction + '\n' + prompt.slice(split + 1);
-        result = parse(await request(followUp));
+        const second = await request(followUp);
+        try { result = parse(second); }
+        catch (failure) { if (failure instanceof InvalidTurnOutput) await recordBadReply().catch(() => {}); throw failure; }
       }
       status = 'completed';
       return result;
@@ -887,17 +1208,18 @@ export class Meetings {
         failure instanceof TextTurnFailure ? failure.diagnostic : undefined;
       throw failure;
     } finally {
+      await sessionWrite;
       this.progress.delete(id);
-      await this.update(room.id, (draft) => {
+      await this.update(room.id, (draft,now) => {
         const entry = draft.turns.find((item) => item.id === id)!;
         entry.status = signal.aborted ? 'interrupted' : status;
         entry.sessionId = sessionId;
         entry.error = signal.aborted ? undefined : error;
         entry.diagnostic = signal.aborted ? undefined : diagnostic;
-        entry.retryPending = entry.status === 'failed' ? true : undefined;
+        entry.retryPending = entry.status === 'failed' && !continuation ? true : undefined;
         entry.attempts = attempts > 1 ? attempts : undefined;
-        entry.finishedAt = draft.updatedAt;
-      });
+        entry.finishedAt = now;
+      },Boolean(continuation));
     }
   }
 }

@@ -14,7 +14,7 @@ export interface PublicationPlan {
   commit: string;
 }
 
-export const cliProcessStatusText = { cli_working: '客户端报告正在处理，尚无新的公开回复。', cli_started: 'CLI 子进程已启动。', cli_waiting_result: 'CLI 已有输出；此接口仅在结束时提供可展示的结果。', cli_quiet: 'CLI 进程仍在运行，暂未观察到新进展；不会自动停止。', cli_active: 'CLI 已恢复输出。' } as const;
+export const cliProcessStatusText = { cli_working: '客户端报告正在处理，尚无新的公开回复。', cli_started: 'CLI 子进程已启动。', cli_waiting_result: 'CLI 已有输出；此接口仅在结束时提供可展示的结果。', cli_quiet: 'CLI 进程仍在运行，暂未观察到新进展；若持续静默，可能在核对回执后超时。', cli_active: 'CLI 已恢复输出。' } as const;
 
 export interface TokenUsage {
   input?: number;
@@ -53,6 +53,12 @@ export interface AgentUsageRow {
 export interface AgentRunRequest {
   /** Host-only PM control turn, isolated from worker sessions and tools. */
   supervisorControl?: true;
+  /** Only constructed by the host's independent-review broker, never HTTP input. */
+  reviewTextOnly?: true;
+  /** In-memory, signed delivery only. Never expose a pathname or the OS filesystem. */
+  reviewSnapshotRead?: (query:unknown)=>{ok:boolean;text:string};
+  reviewDshHome?: string;
+  reviewDshAgents?: string;
   /** Host-only node admission ID; never derived from a session ID or model output. */
   instructionAttemptId?: string;
   /** Native transport registers ONLY a handle pinned to this active execution. Never serialize. */
@@ -64,6 +70,10 @@ export interface AgentRunRequest {
   reviewModelSlot?: string;
   /** For a granted model, the adapter must never match an alias for a different ID. */
   exactModel?: boolean;
+  /** Explicitly bound native conversation: never fall back to a new session. */
+  requireSameSession?: boolean;
+  /** Trusted PM adapter reports only the native conversation ID; never expose raw CLI frames. */
+  onNativeSession?: (id: string) => void;
   runId: string;
   nodeId: string;
   agentId: string;
@@ -80,6 +90,8 @@ export interface AgentRunRequest {
   /** 节点独占的工作目录 */
   cwd: string;
   timeoutMs: number;
+  /** Host-only, read-only snapshot of declared paths. It is never proof of publication. */
+  declaredOutputsReady?: () => Promise<boolean>;
   /** Throttled, content-free provider activity signals during deliberation only. */
   observeTurnActivity?: boolean;
   /** For long CLI tasks this is an observation interval, not a deadline. */
@@ -88,6 +100,8 @@ export interface AgentRunRequest {
    * timeoutMs remains the maximum idle interval; unsupported runners ignore this.
    */
   progressGraceMs?: number;
+  /** Host-only bounded public-stream deadlines. timeoutMs remains the absolute hard limit. */
+  progressDeadline?: { firstResponseMs: number; inactivityMs: number };
   /** Host admission only. Never derived from provider data or passed to a transport. */
   onCallStart?: (callId: string) => void;
   onUsage?: (report: AgentUsageReport) => void;
@@ -118,7 +132,7 @@ export interface AgentRunResult {
   /** 汇总后的输出，用于审查裁决解析与失败原因 */
   output: string;
   error?: string;
-  diagnostic?: { kind: 'connection' | 'http' | 'truncated' | 'timeout' | 'response'; requestId?: string; status?: number; timeoutSource?: 'overall' | 'inactivity' | 'provider'; limitMs?: number };
+  diagnostic?: { kind: 'connection' | 'http' | 'truncated' | 'timeout' | 'response'; requestId?: string; status?: number; timeoutSource?: 'overall' | 'first-response' | 'inactivity' | 'provider'; limitMs?: number };
   /** 是否因为超时被终止 */
   timedOut?: boolean;
   /**
@@ -192,6 +206,8 @@ export interface MergeRequest {
   nodeIds: string[];
   /** 实现实际发布的提交；在修改集成分支前固定并校验。 */
   expectedCommits?: Readonly<Record<string, string>>;
+  /** Only the adjudicated external review tree, after an independent real human gate. */
+  approvedExternalReview?:{nodeId:string;head:string};
   /** 合并目标分支名，由调用方决定 */
   targetBranch: string;
 }

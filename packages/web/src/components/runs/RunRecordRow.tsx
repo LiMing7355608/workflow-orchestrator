@@ -5,6 +5,8 @@ import { runRecordHref } from '../../lib/failure-location';
 import { formatRelativeTime } from '../../lib/format';
 import type { RunStage, WorkflowRunSummary } from '../../types/workflow';
 import { Progress } from '../ui/Progress';
+import { runVersion, runDisplayTitle } from '../../lib/run-version';
+import { RunVersionBadge } from '../run/RunVersionBadge';
 import { RunStatusBadge } from '../run/RunStatusBadge';
 
 const stageLabels: Record<RunStage, string> = {
@@ -43,16 +45,17 @@ export function RunRecordRow({ recordEntry, onOpen, run, onDelete, deleting, dem
         if (plainClick(event)) onOpen?.(event.currentTarget.getBoundingClientRect().top);
       }}
       to={runRecordHref(run, demo)}
-      aria-label={run.status === 'failed' && !demo ? run.title + ' · 查看失败原因与证据' : undefined}
+      aria-label={run.status === 'failed' && !demo ? runDisplayTitle(run) + ' · 查看失败原因与证据' : undefined}
       className="record-columns group focus:bg-subtle/70 focus:ring-1 focus:ring-inset focus:ring-accent/40 py-3.5 transition-colors duration-150 hover:bg-subtle/50"
     >
-      <div className="min-w-0">
-        <p className="truncate text-[13px] font-medium text-ink" title={run.title}>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <RunVersionBadge run={run} />
+        <p className="truncate text-[13px] font-medium text-ink" title={runDisplayTitle(run) + (runVersion(run) ? ' · ' + run.id : '')}>
           {run.title}
         </p>
       </div>
 
-      <RunStatusBadge status={run.status} className="justify-self-start whitespace-nowrap" hasGraph={run.nodeCount > 0} recoveryHold={Boolean(run.recoveryIssue)} />
+      <RunStatusBadge conditional={run.conditionalDelivery} status={run.status} className="justify-self-start whitespace-nowrap" hasGraph={run.nodeCount > 0} recoveryHold={Boolean(run.recoveryIssue)} />
 
       <div className="record-stage">
         <span className="inline-flex items-center rounded-md border border-line bg-subtle/60 px-2 py-0.5 text-[10px] text-muted">
@@ -93,7 +96,7 @@ export function RunRecordRow({ recordEntry, onOpen, run, onDelete, deleting, dem
       <button
         type="button"
         className="run-record-delete absolute inset-y-0 right-3 my-auto inline-grid size-8 place-items-center rounded-lg text-muted transition-colors disabled:opacity-50"
-        aria-label={'删除运行 ' + run.title}
+        aria-label={'删除运行 ' + runDisplayTitle(run)}
         title={run.status === 'running' ? '先停止运行再删除' : '删除记录和产物'}
         disabled={deleting || run.status === 'running'}
         onClick={onDelete}

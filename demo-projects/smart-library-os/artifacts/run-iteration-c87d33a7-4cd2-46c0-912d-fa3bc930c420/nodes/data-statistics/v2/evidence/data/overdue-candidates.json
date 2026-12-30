@@ -1,0 +1,494 @@
+{
+  "schema": "smart-library-os-v2/evidence-data-overdue-candidates/v1",
+  "generatedAt": "2026-12-29T18:04:48Z",
+  "generatedByNode": "data-statistics",
+  "boundCommit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+  "status": "候选复算证据：下列规则分歧已保留；未获人工裁决（I-R3-1/P-05）前，候选 A 仅是签收后端与 metrics.sql 当前采用的试运行口径，不写成正式生产语义。",
+  "frozenBinding": {
+    "snapshotDate": "2026-11-30",
+    "asOf": "2026-11-30T23:59:59+08:00",
+    "timezone": "Asia/Shanghai",
+    "metricVersion": "1.0.0-trial"
+  },
+  "candidates": {
+    "open_A_adopted_trial": "status='active' AND loan_at<=asOf AND due_date < snapshotDate；overdueDays=max(snapshotDate-due_date,0)。metrics.sql 与现行后端 StatsService 一致。",
+    "open_B_inclusive_due_day": "due_date <= snapshotDate（含到期日当天，overdueDays=0 也计入）。与 A-08 边界文本冲突，未进入任何运行查询。",
+    "open_C_machine_today": "due_date < today（真实机器当日）。随系统日期漂移，直接违反 G-11/I-R3-1，拒绝；以 :probeToday 参数逐伪设日复算展示漂移。",
+    "open_E_end_of_due_day_vs_asOf": "active AND loan_at<=asOf AND (due_date||'T23:59:59+08:00') < asOf。在冻结 asOf(=快照日23:59:59) 时与 A 等价（due==snapshot 的日终等于 asOf，不小于）；仅当 asOf 不是日终时才可能分歧。",
+    "ret_A_business_date": "status='returned' AND returned_at<=asOf AND substr(returned_at,1,10) > due_date。与契约 predicates 的 date(returned_at,'+08:00') 在规范 +08 时间戳上等价；metrics.sql 采用此写法。",
+    "ret_C_generated_column_utc": "returned_on_time=0，其中生成列用 date(returned_at)（SQLite 按 UTC 解释带偏移时间戳）。00:00-07:59+08:00 归还可能与业务日期口径分歧；正式生成器把归还限制在 >=08:00 以规避，但写接口本身不拒绝凌晨 businessAt，为未决风险。",
+    "ret_D_after_due_midnight": "returned_at > due_date||'T00:00:00+08:00'。把到期日当天任何时刻归还都判逾期，明显过严，拒绝。",
+    "ret_E_after_due_end": "returned_at > due_date||'T23:59:59+08:00' 且 <=asOf。与 ret_A 在 +08 规范时间戳（秒精度）下等价，夹具与正式库计数一致佐证。"
+  },
+  "fixtureCases": [
+    {
+      "loan_id": "L0001",
+      "reader_id": "RA1",
+      "copy_id": "KA1",
+      "loan_at": "2026-11-16T10:00:00+08:00",
+      "due_date": "2026-11-30",
+      "returned_at": null,
+      "status": "active",
+      "returned_on_time": null,
+      "open_A": 0,
+      "open_B": 1,
+      "open_E_endofday": 0,
+      "ret_A_business": 0,
+      "ret_C_generated_utc": 0,
+      "ret_D_after_due_midnight": 0,
+      "ret_E_after_due_end": 0,
+      "overdue_days_A": 0,
+      "case": "O1 due==snapshot",
+      "open_C_by_probe_today": {
+        "2026-11-29": 0,
+        "2026-11-30": 0,
+        "2026-12-01": 1,
+        "2027-01-02": 1
+      }
+    },
+    {
+      "loan_id": "L0002",
+      "reader_id": "RA1",
+      "copy_id": "KA2",
+      "loan_at": "2026-11-15T09:00:00+08:00",
+      "due_date": "2026-11-29",
+      "returned_at": null,
+      "status": "active",
+      "returned_on_time": null,
+      "open_A": 1,
+      "open_B": 1,
+      "open_E_endofday": 1,
+      "ret_A_business": 0,
+      "ret_C_generated_utc": 0,
+      "ret_D_after_due_midnight": 0,
+      "ret_E_after_due_end": 0,
+      "overdue_days_A": 1,
+      "case": "O2 due==snapshot-1",
+      "open_C_by_probe_today": {
+        "2026-11-29": 0,
+        "2026-11-30": 1,
+        "2026-12-01": 1,
+        "2027-01-02": 1
+      }
+    },
+    {
+      "loan_id": "L0003",
+      "reader_id": "RA2",
+      "copy_id": "KA3",
+      "loan_at": "2026-09-10T10:00:00+08:00",
+      "due_date": "2026-09-24",
+      "returned_at": null,
+      "status": "active",
+      "returned_on_time": null,
+      "open_A": 1,
+      "open_B": 1,
+      "open_E_endofday": 1,
+      "ret_A_business": 0,
+      "ret_C_generated_utc": 0,
+      "ret_D_after_due_midnight": 0,
+      "ret_E_after_due_end": 0,
+      "overdue_days_A": 67,
+      "case": "O3 long overdue due 09-24",
+      "open_C_by_probe_today": {
+        "2026-11-29": 1,
+        "2026-11-30": 1,
+        "2026-12-01": 1,
+        "2027-01-02": 1
+      }
+    },
+    {
+      "loan_id": "L0004",
+      "reader_id": "RA2",
+      "copy_id": "KA4",
+      "loan_at": "2026-11-30T23:59:59+08:00",
+      "due_date": "2026-12-14",
+      "returned_at": null,
+      "status": "active",
+      "returned_on_time": null,
+      "open_A": 0,
+      "open_B": 0,
+      "open_E_endofday": 0,
+      "ret_A_business": 0,
+      "ret_C_generated_utc": 0,
+      "ret_D_after_due_midnight": 0,
+      "ret_E_after_due_end": 0,
+      "overdue_days_A": 0,
+      "case": "O4 loan_at==asOf cutoff second",
+      "open_C_by_probe_today": {
+        "2026-11-29": 0,
+        "2026-11-30": 0,
+        "2026-12-01": 0,
+        "2027-01-02": 1
+      }
+    },
+    {
+      "loan_id": "L0005",
+      "reader_id": "RA3",
+      "copy_id": "KA5",
+      "loan_at": "2026-11-17T09:00:00+08:00",
+      "due_date": "2026-12-01",
+      "returned_at": null,
+      "status": "active",
+      "returned_on_time": null,
+      "open_A": 0,
+      "open_B": 0,
+      "open_E_endofday": 0,
+      "ret_A_business": 0,
+      "ret_C_generated_utc": 0,
+      "ret_D_after_due_midnight": 0,
+      "ret_E_after_due_end": 0,
+      "overdue_days_A": 0,
+      "case": "O5 due==snapshot+1",
+      "open_C_by_probe_today": {
+        "2026-11-29": 0,
+        "2026-11-30": 0,
+        "2026-12-01": 0,
+        "2027-01-02": 1
+      }
+    },
+    {
+      "loan_id": "L0006",
+      "reader_id": "RA1",
+      "copy_id": "KA6",
+      "loan_at": "2026-11-03T10:00:00+08:00",
+      "due_date": "2026-11-17",
+      "returned_at": "2026-11-17T23:59:59+08:00",
+      "status": "returned",
+      "returned_on_time": 1,
+      "open_A": 0,
+      "open_B": 0,
+      "open_E_endofday": 0,
+      "ret_A_business": 0,
+      "ret_C_generated_utc": 0,
+      "ret_D_after_due_midnight": 1,
+      "ret_E_after_due_end": 0,
+      "overdue_days_A": 0,
+      "case": "H1 returned on due date late",
+      "open_C_by_probe_today": {
+        "2026-11-29": 0,
+        "2026-11-30": 0,
+        "2026-12-01": 0,
+        "2027-01-02": 0
+      }
+    },
+    {
+      "loan_id": "L0007",
+      "reader_id": "RA1",
+      "copy_id": "KA7",
+      "loan_at": "2026-11-03T10:00:00+08:00",
+      "due_date": "2026-11-17",
+      "returned_at": "2026-11-18T00:00:00+08:00",
+      "status": "returned",
+      "returned_on_time": 1,
+      "open_A": 0,
+      "open_B": 0,
+      "open_E_endofday": 0,
+      "ret_A_business": 1,
+      "ret_C_generated_utc": 0,
+      "ret_D_after_due_midnight": 1,
+      "ret_E_after_due_end": 1,
+      "overdue_days_A": 0,
+      "case": "H2 returned due+1 00:00 cross-day",
+      "open_C_by_probe_today": {
+        "2026-11-29": 0,
+        "2026-11-30": 0,
+        "2026-12-01": 0,
+        "2027-01-02": 0
+      }
+    },
+    {
+      "loan_id": "L0008",
+      "reader_id": "RA2",
+      "copy_id": "KA8",
+      "loan_at": "2026-11-03T10:00:00+08:00",
+      "due_date": "2026-11-17",
+      "returned_at": "2026-11-18T02:00:00+08:00",
+      "status": "returned",
+      "returned_on_time": 1,
+      "open_A": 0,
+      "open_B": 0,
+      "open_E_endofday": 0,
+      "ret_A_business": 1,
+      "ret_C_generated_utc": 0,
+      "ret_D_after_due_midnight": 1,
+      "ret_E_after_due_end": 1,
+      "overdue_days_A": 0,
+      "case": "H3 returned due+1 02:00 early morning",
+      "open_C_by_probe_today": {
+        "2026-11-29": 0,
+        "2026-11-30": 0,
+        "2026-12-01": 0,
+        "2027-01-02": 0
+      }
+    },
+    {
+      "loan_id": "L0009",
+      "reader_id": "RA2",
+      "copy_id": "KA9",
+      "loan_at": "2026-11-03T10:00:00+08:00",
+      "due_date": "2026-11-17",
+      "returned_at": "2026-11-18T08:00:00+08:00",
+      "status": "returned",
+      "returned_on_time": 0,
+      "open_A": 0,
+      "open_B": 0,
+      "open_E_endofday": 0,
+      "ret_A_business": 1,
+      "ret_C_generated_utc": 1,
+      "ret_D_after_due_midnight": 1,
+      "ret_E_after_due_end": 1,
+      "overdue_days_A": 0,
+      "case": "H4 returned due+1 08:00",
+      "open_C_by_probe_today": {
+        "2026-11-29": 0,
+        "2026-11-30": 0,
+        "2026-12-01": 0,
+        "2027-01-02": 0
+      }
+    },
+    {
+      "loan_id": "L0010",
+      "reader_id": "RA3",
+      "copy_id": "KA10",
+      "loan_at": "2026-11-03T10:00:00+08:00",
+      "due_date": "2026-11-17",
+      "returned_at": "2026-11-17T10:00:00+08:00",
+      "status": "returned",
+      "returned_on_time": 1,
+      "open_A": 0,
+      "open_B": 0,
+      "open_E_endofday": 0,
+      "ret_A_business": 0,
+      "ret_C_generated_utc": 0,
+      "ret_D_after_due_midnight": 1,
+      "ret_E_after_due_end": 0,
+      "overdue_days_A": 0,
+      "case": "H5 returned on due date 10:00",
+      "open_C_by_probe_today": {
+        "2026-11-29": 0,
+        "2026-11-30": 0,
+        "2026-12-01": 0,
+        "2027-01-02": 0
+      }
+    },
+    {
+      "loan_id": "L0011",
+      "reader_id": "RA3",
+      "copy_id": "KA11",
+      "loan_at": "2026-11-15T09:00:00+08:00",
+      "due_date": "2026-11-29",
+      "returned_at": "2026-11-30T23:59:59+08:00",
+      "status": "returned",
+      "returned_on_time": 0,
+      "open_A": 0,
+      "open_B": 0,
+      "open_E_endofday": 0,
+      "ret_A_business": 1,
+      "ret_C_generated_utc": 1,
+      "ret_D_after_due_midnight": 1,
+      "ret_E_after_due_end": 1,
+      "overdue_days_A": 0,
+      "case": "H6 returned==asOf",
+      "open_C_by_probe_today": {
+        "2026-11-29": 0,
+        "2026-11-30": 0,
+        "2026-12-01": 0,
+        "2027-01-02": 0
+      }
+    },
+    {
+      "loan_id": "L0012",
+      "reader_id": "RA1",
+      "copy_id": "KA12",
+      "loan_at": "2026-11-01T09:00:00+08:00",
+      "due_date": "2026-11-15",
+      "returned_at": null,
+      "status": "lost",
+      "returned_on_time": null,
+      "open_A": 0,
+      "open_B": 0,
+      "open_E_endofday": 0,
+      "ret_A_business": 0,
+      "ret_C_generated_utc": 0,
+      "ret_D_after_due_midnight": 0,
+      "ret_E_after_due_end": 0,
+      "overdue_days_A": 0,
+      "case": "X1 lost loan due<snapshot (neither open nor returned)",
+      "open_C_by_probe_today": {
+        "2026-11-29": 0,
+        "2026-11-30": 0,
+        "2026-12-01": 0,
+        "2027-01-02": 0
+      }
+    },
+    {
+      "loan_id": "L0013",
+      "reader_id": "RA2",
+      "copy_id": "KA13",
+      "loan_at": "2026-11-03T10:00:00+08:00",
+      "due_date": "2026-11-17",
+      "returned_at": "2026-12-01T00:00:01+08:00",
+      "status": "returned",
+      "returned_on_time": 0,
+      "open_A": 0,
+      "open_B": 0,
+      "open_E_endofday": 0,
+      "ret_A_business": 0,
+      "ret_C_generated_utc": 0,
+      "ret_D_after_due_midnight": 0,
+      "ret_E_after_due_end": 0,
+      "overdue_days_A": 0,
+      "case": "H7 returned_at>asOf (excluded)",
+      "open_C_by_probe_today": {
+        "2026-11-29": 0,
+        "2026-11-30": 0,
+        "2026-12-01": 0,
+        "2027-01-02": 0
+      }
+    },
+    {
+      "loan_id": "L0014",
+      "reader_id": "RA3",
+      "copy_id": "KA14",
+      "loan_at": "2026-10-28T15:00:00+08:00",
+      "due_date": "2026-11-11",
+      "returned_at": "2026-11-02T09:00:00+08:00",
+      "status": "returned",
+      "returned_on_time": 1,
+      "open_A": 0,
+      "open_B": 0,
+      "open_E_endofday": 0,
+      "ret_A_business": 0,
+      "ret_C_generated_utc": 0,
+      "ret_D_after_due_midnight": 0,
+      "ret_E_after_due_end": 0,
+      "overdue_days_A": 0,
+      "case": "W1 cross-month loan Oct return Nov",
+      "open_C_by_probe_today": {
+        "2026-11-29": 0,
+        "2026-11-30": 0,
+        "2026-12-01": 0,
+        "2027-01-02": 0
+      }
+    }
+  ],
+  "fixtureReading": [
+    "O1(due==snapshot)：A/E=0、B=1、C 仅当 probeToday>snapshot 时为1——A 与 B 的唯一分歧行类。",
+    "O2(due==snapshot-1)：A/B/E=1 且 overdueDays=1，与 A-08 文本一致。",
+    "O4(loan_at==asOf)：active 且 due=2026-12-14，A/B/E=0；证明截止秒借出计入在借池但不计逾期（due 在快照之后）。",
+    "H1/H5(到期日当天归还)：A/C/E=0 按期；D=1——D 候选被排除的直接样本。",
+    "H2/H3(到期次日 00:00/02:00 归还)：A/E=1 逾期，C(UTC生成列)=0 按期——跨日边界核心分歧，须人工裁决业务日期 vs UTC 日期。",
+    "H4(到期次日 08:00)：A/C/E 一致逾期。",
+    "H6(returned_at==asOf)：A/C/E=1，截止秒归还计入历史逾期。",
+    "H7(returned_at>asOf)：四写法均=0（asOf 上界生效）。",
+    "X1(lost)：在借/归还两类均为 0，不重复计入逾期。",
+    "W1(跨月)：见 windowAttribution。"
+  ],
+  "windowAttribution": {
+    "case": "W1 loan_at=2026-10-28 due=2026-11-11 returned=2026-11-02",
+    "rule": "借出按 loan_at 业务日期入账、归还按 returned_at 业务日期入账（各自窗口独立），跨月不重归属。",
+    "fixtureSql": "SELECT 在夹具上按 substr(loan_at,1,7) 与 substr(returned_at,1,7) 分组核对（见 fixtureCases 中 W1 flags 与下行计数）",
+    "loanOutOct2026": 1,
+    "returnNov2026": 1,
+    "returnOct2026": 0,
+    "note": "2026-10 窗口 loan_out_count 含 W1、return_count 不含；2026-11 窗口 return 含 W1 且按期。正式库同类跨月行由 trend 对账覆盖。"
+  },
+  "formalRecompute": {
+    "database": "runA formal (seed 20261228)",
+    "openCandidatesByProbeToday": [
+      {
+        "probeToday": "2026-11-29",
+        "cand_A_loans": 809,
+        "cand_A_readers": 785,
+        "cand_B_loans": 877,
+        "cand_B_readers": 849,
+        "cand_C_loans_probe_today": 767,
+        "due_on_snapshot_active": 68,
+        "due_prev_day_active": 42
+      },
+      {
+        "probeToday": "2026-11-30",
+        "cand_A_loans": 809,
+        "cand_A_readers": 785,
+        "cand_B_loans": 877,
+        "cand_B_readers": 849,
+        "cand_C_loans_probe_today": 809,
+        "due_on_snapshot_active": 68,
+        "due_prev_day_active": 42
+      },
+      {
+        "probeToday": "2026-12-01",
+        "cand_A_loans": 809,
+        "cand_A_readers": 785,
+        "cand_B_loans": 877,
+        "cand_B_readers": 849,
+        "cand_C_loans_probe_today": 877,
+        "due_on_snapshot_active": 68,
+        "due_prev_day_active": 42
+      },
+      {
+        "probeToday": "2027-01-02",
+        "cand_A_loans": 809,
+        "cand_A_readers": 785,
+        "cand_B_loans": 877,
+        "cand_B_readers": 849,
+        "cand_C_loans_probe_today": 3726,
+        "due_on_snapshot_active": 68,
+        "due_prev_day_active": 42
+      }
+    ],
+    "delta_B_minus_A_loans": 68,
+    "delta_B_minus_A_equals_dueOnSnapshot": true,
+    "historicalReturnedFull36m": {
+      "cand_A_business_date": 58745,
+      "cand_C_generated_column": 58745,
+      "cand_D_ts_after_due_midnight": 73750,
+      "cand_E_ts_after_due_end": 58745
+    },
+    "historicalReturnedNov2026": {
+      "cand_A_business_date": 1835,
+      "cand_C_generated_column": 1835,
+      "cand_D_ts_after_due_midnight": 2338,
+      "cand_E_ts_after_due_end": 1835
+    },
+    "earlyMorningAndUtcDivergenceOnFormal": {
+      "column_vs_business_mismatch": 0,
+      "early_morning_returns": 0,
+      "utc_vs_business_date_diff": 0
+    },
+    "note": "正式库 returned_on_time 生成列与业务日期口径差异=early.column_vs_business_mismatch（生成器规避凌晨归还时应为 0）；early_morning_returns 同查。此非证明写接口已拒绝凌晨归还。"
+  },
+  "cutoffWritePath": {
+    "at_cutoff_accepted": {
+      "businessAt": "2026-11-30T23:59:59+08:00",
+      "status": 201,
+      "dueDate": "2026-12-14",
+      "loanId": "L0015"
+    },
+    "after_cutoff_rejected": {
+      "businessAt": "2026-12-01T00:00:00+08:00",
+      "status": 422,
+      "errorCode": "BUSINESS_TIME_OUT_OF_RANGE",
+      "message": "业务时间晚于数据集截止时刻 2026-11-30T23:59:59+08:00"
+    },
+    "note": "使用 backend.library.checkout 在夹具副本上直调：截止秒 2026-11-30T23:59:59+08:00 借出成功（due=+14天）；后一秒 422 BUSINESS_TIME_OUT_OF_RANGE。对应 A-05 当前拒绝回补的试运行处理，是否允许截止后回补仍待 P-05 确认。"
+  },
+  "entryHandling": {
+    "runtimeQueries": "metrics.sql 只实现候选 A（在借）与 ret_A（历史归还），且 ret_A 以 substr 业务日期避开生成列 UTC 日；该 SQL 尚未接线到 backend，集成节点接线时不得顺带改 overdue 语义，改语义须升 metricVersion 并会签。",
+    "existingBackendEntry": "现行 app.main:app / backend.main 已实现：overdue_open 用 due<snapshot（候选 A）；overdue_returned 卡片走 daily_loan_agg（生成时 substr 口径）但明细/weekday 事实路径读生成列 returned_on_time（UTC 日）——凌晨归还时两路径可能不一致，属本文件登记的未决差异，裁决前不得宣称完全统一。",
+    "noNewExposure": "候选 B/C/D/E 不新增任何端点、指标或参数；C 的 probeToday 只是本证据文件的复算参数，不进入 API。"
+  },
+  "releaseConditions": [
+    "人工确认快照日 2026-11-30 与截止时刻 23:59:59（I-R3-1/G-11，P-05）。",
+    "人工确认两类逾期边界：到期日==快照日不计逾期（候选 A vs B）、逾期天数计法、归还业务日期 vs UTC 日期（凌晨归还分歧）、截止后回补是否拒绝（A-05）。",
+    "裁决后若与当前 A 口径不同：升 metricVersion、同步 metrics.yaml 与 metrics.sql、重跑本对账；若维持 A：将 A-08 由试运行假设升为正式语义并关闭 P-05 对应项（客户/验收人签字）。",
+    "V-06 伪时钟与 V-15 静态扫描在正式候选包上复跑（本文件伪设日为 SQL 参数探针，非系统时钟伪设全量复跑）。"
+  ],
+  "openIssueRefs": [
+    "I-R3-1",
+    "P-05",
+    "A-05",
+    "A-07",
+    "A-08"
+  ]
+}

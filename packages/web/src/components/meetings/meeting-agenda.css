@@ -1,0 +1,43 @@
+/* Meeting-only disclosure: a single, stable line until the reader asks to expand it. */
+.meeting-agenda {
+  min-width:0; max-width:100%; border:1px solid var(--color-line);
+  border-radius:var(--radius-md); background:var(--color-subtle); color:var(--color-ink);
+}
+.meeting-agenda > summary {
+  display:flex; align-items:center; gap:.55rem; min-width:0; min-height:2.25rem;
+  padding:.38rem .65rem; font-size:.78rem; line-height:1.45; cursor:pointer;
+  list-style:none; border-radius:inherit; text-align:start;
+}
+.meeting-agenda > summary::-webkit-details-marker {display:none;}
+.meeting-agenda > summary:hover {background:var(--color-shell);}
+.meeting-agenda > summary:focus-visible {outline:2px solid var(--color-accent);outline-offset:-2px;}
+.meeting-agenda-label {flex:none; color:var(--color-muted); font-weight:600; white-space:nowrap;}
+.meeting-agenda-preview {
+  flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font-weight:600; color:var(--color-ink);
+}
+.meeting-agenda-chevron {
+  flex:none; margin-inline-start:auto; inline-size:.85rem; block-size:.85rem; color:var(--color-muted);
+}
+.meeting-agenda[open] > summary {border-radius:var(--radius-md) var(--radius-md) 0 0;}
+.meeting-agenda[open] .meeting-agenda-preview {display:none;}
+.meeting-agenda[open] .meeting-agenda-chevron {transform:rotate(180deg);}
+.meeting-agenda-body {
+  min-width:0; max-height:min(48dvh,24rem); overflow:auto; overscroll-behavior:contain;
+  padding:.7rem .8rem; border-top:1px solid var(--color-line);
+  overflow-wrap:anywhere; font-size:.8rem; line-height:1.6;
+}
+.meeting-agenda-body .markdown-body {min-width:0; overflow-wrap:anywhere;}
+.meeting-agenda-body .markdown-body > :first-child {margin-top:0;}
+.meeting-agenda-body .markdown-body > :last-child {margin-bottom:0;}
+.meeting-agenda-location {margin-top:.7rem; font-size:.7rem; color:var(--color-muted); overflow-wrap:anywhere;}
+/* The existing relay header/goal for non-meeting runs is not changed. */
+.relay-objective-brief {margin-block:12px 9px;}
+@media (max-width:40rem) {
+  .meeting-agenda > summary {gap:.35rem; padding-inline:.48rem;}
+  .meeting-agenda-body {padding:.6rem;}
+}
+@media (forced-colors:active) {
+  .meeting-agenda {background:Canvas;color:CanvasText;border-color:CanvasText;}
+  .meeting-agenda-label,.meeting-agenda-preview,.meeting-agenda-chevron {color:CanvasText;}
+}

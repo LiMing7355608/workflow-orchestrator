@@ -1,3 +1,4 @@
+import { packageVerifiedDesktop, type VerifiedDesktopInputs } from './verified-desktop-packager.js';
 import { asciiSlug, readDeliveryIdentity } from './delivery-identity.js';
 import { execFile, spawn } from 'node:child_process';
 import { constants } from 'node:fs';
@@ -16,7 +17,7 @@ const execFileAsync = promisify(execFile);
 const isWin = process.platform === 'win32';
 const isMac = process.platform === 'darwin';
 
-export type PackageStrategy = 'project-script' | 'electron-wrapper' | 'unsupported';
+export type PackageStrategy = 'project-script' | 'electron-wrapper' | 'verified-windows' | 'unsupported';
 
 export interface PackagePlan {
   supported: boolean;
@@ -24,6 +25,7 @@ export interface PackagePlan {
   strategyLabel: string;
   mode: LauncherMode;
   detectedScript?: string;
+  packageFingerprint?: string;
   reason?: string;
 }
 
@@ -36,6 +38,7 @@ export interface PackageResult {
 }
 
 export interface PackageDeliveryOptions {
+  verified?: VerifiedDesktopInputs;
   deliveryDir: string;
   outputBaseDir: string;
   title: string;
@@ -792,6 +795,7 @@ async function locateBuiltArtifact(root: string): Promise<{ path: string; kind: 
 }
 
 export async function packageDeliveryDesktopApp(options: PackageDeliveryOptions): Promise<PackageResult> {
+  if (options.verified) return packageVerifiedDesktop(options,options.verified);
   const { deliveryDir, outputBaseDir, title, revision, signal, onLog } = options;
   const plan = await inspectPackageStrategy(deliveryDir);
   if (!plan.supported || plan.strategy === 'unsupported') {

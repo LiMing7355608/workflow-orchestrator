@@ -3,6 +3,7 @@ import { open } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import type { AcceptanceCase, SavedTaskFiles } from '@orchestrator/core';
 import { archiveSafePath } from './project-zip.js';
+import {openSingleFile} from './single-file.js';
 import { compareExpectedJson, decodeEvidence } from './field-check.js';
 
 const archiveLimit = 16 * 1024 * 1024;
@@ -126,6 +127,26 @@ export async function runtimeArchive(path: string, stamp: Stamp, commit: string)
       stamp.bytes < 22 || stamp.bytes > 32 * MiB) throw invalid();
   const bytes = await snapshot(path, stamp.bytes);
   if (!bytes || createHash('sha256').update(bytes).digest('hex') !== stamp.digest) throw invalid();
+  return unpackRuntimeArchive(bytes);
+}
+
+/** Read bounded authenticated bytes through one no-link descriptor. The
+ * independent reviewer never extracts a file or opens a mutable worktree. */
+export async function iterationReviewArchive(path:string,stamp:Stamp,commit:string){
+  const MiB=1024*1024;
+  if(!sha.test(commit)||stamp.algorithm!=='sha256'||stamp.commit!==commit||! /^[a-f0-9]{64}$/.test(stamp.digest)||
+    !Number.isSafeInteger(stamp.bytes)||stamp.bytes<22||stamp.bytes>32*MiB)throw invalid();
+  const handle=await openSingleFile(path,stamp.bytes,32*MiB);
+  try{
+    const bytes=Buffer.alloc(stamp.bytes+1);let at=0;
+    while(at<bytes.length){const {bytesRead}=await handle.read(bytes,at,bytes.length-at,at);if(!bytesRead)break;at+=bytesRead;}
+    const actual=bytes.subarray(0,at);
+    if(at!==stamp.bytes||createHash('sha256').update(actual).digest('hex')!==stamp.digest)throw invalid();
+    return unpackRuntimeArchive(actual);
+  }finally{await handle.close();}
+}
+function unpackRuntimeArchive(bytes:Buffer){
+  const MiB=1024*1024;
   const { entries, central } = indexedEntries(bytes);
   const keys = new Set<string>();
   const files = new Map<string, Buffer>();

@@ -1,0 +1,597 @@
+{
+  "specVersion": "v1.0",
+  "title": "Smart Library OS V2 馆员工作台与离线复验",
+  "summary": "PLANNER_OUTPUT_JSON · 基于签收提交 9e4436c7449a070970e912cc75a1566fa5f29751 规划六页改版和真实模式复验，并行上限 4，安排一次独立审查，经干净机验收和用户批准后合并。",
+  "nodes": [
+    {
+      "id": "bind-baseline",
+      "type": "implement",
+      "title": "绑定签收基线并采集改版前证据",
+      "description": "",
+      "dependsOn": [],
+      "files": [
+        "v2/evidence/baseline/source-lock.json",
+        "v2/evidence/baseline/frozen-gates.json",
+        "v2/evidence/baseline/open-issues.json",
+        "v2/evidence/baseline/observations.json",
+        "visuals/captures/v2/baseline/dashboard.png",
+        "visuals/captures/v2/baseline/circulation.png"
+      ],
+      "deliverables": [
+        {
+          "path": "v2/evidence/baseline/source-lock.json",
+          "description": "签收运行、提交、交付、审查、回执和计划版本索引，登记实际前后端入口、待接入源码路径、原生构建及真实模式启动命令。"
+        },
+        {
+          "path": "v2/evidence/baseline/frozen-gates.json",
+          "description": "冻结业务、接口、统计、性能、视觉和离线门槛，逐项记录原文位置、实测方法及命令。"
+        },
+        {
+          "path": "v2/evidence/baseline/open-issues.json",
+          "description": "原争议编号、登记内容、解除证据、裁决人、受影响的页面和接口，以及未解除时的可用范围。"
+        },
+        {
+          "path": "v2/evidence/baseline/observations.json",
+          "description": "基线真实模式六页抽查、当前可复演路径、截图条件与证据缺项。"
+        },
+        {
+          "path": "visuals/captures/v2/baseline/dashboard.png",
+          "description": "签收版本驾驶舱实机截图，供样稿对照。"
+        },
+        {
+          "path": "visuals/captures/v2/baseline/circulation.png",
+          "description": "签收版本借还工作台实机截图，使用可复演的馆员任务输入。"
+        }
+      ],
+      "acceptance": [
+        "核对 run-my70krft-bf30d492、签收提交、交付 d830be47-71d5-4745-a61a-5ee64ce9dab6、审查 266e5fa4-d45a-42ee-b218-94f15258c236 和回执哈希 51cbf17e388bece98c030e36f92670e44a8d9eabce20725720c99ab10b6d5389，登记导入计划来源哈希、节选哈希及修订 1 文件哈希。缺少原件时记录可核对范围。",
+        "根据签收树定位并试用实际源码、构建和启动入口，将真实模式的可复现命令、所需运行时和模拟数据准备方式记入 source-lock.json。无法启动时留下命令、日志和阻碍。",
+        "从已绑定计划、验收和交付记录恢复固定种子、36 个月、四类规模、原视觉与性能门槛及其测试条件。门槛或方法缺失时逐项登记，取得原证据后方可判定通过。",
+        "逐项追溯 I-R2-1、I-R1-1、I-R2-3、I-R2-4、I-R2-5、I-R2-6、I-R3-1、I-R3-2、I-R3-4、I-R4-2、I-R6-2、I-R6-6、I-R5-5 及 R6-1 的原登记和解除条件，并保留 R6-5 排除续借的裁决。",
+        "以真实模式抽查六页，在 Chrome、1920×1080、100% 缩放、最大化和默认主题下持有同一数据版本，采集驾驶舱及借还截图。记录数据与浏览器版本、操作、结果和证据路径，截图缺失时标明原因。"
+      ],
+      "agentId": "opencode",
+      "modelSlot": "I2",
+      "maxAttempts": 2
+    },
+    {
+      "id": "confirm-setup",
+      "type": "approval",
+      "title": "确认视觉方向、参考机、独立验收人及未决口径的处理范围",
+      "description": "",
+      "dependsOn": [
+        "bind-baseline"
+      ],
+      "files": [],
+      "executor": "项目负责人（用户）",
+      "maxAttempts": 3
+    },
+    {
+      "id": "ui-pilot",
+      "type": "implement",
+      "title": "制作驾驶舱和借还对照样稿及可运行组件",
+      "description": "",
+      "dependsOn": [
+        "confirm-setup"
+      ],
+      "files": [
+        "v2/ui/pilot.html",
+        "v2/ui/workbench.css",
+        "v2/ui/workbench.mjs",
+        "v2/ui/dashboard.mjs",
+        "v2/ui/circulation.mjs",
+        "v2/evidence/ui/pilot-review.json",
+        "visuals/concepts/v2/dashboard.png",
+        "visuals/concepts/v2/circulation.png"
+      ],
+      "deliverables": [
+        {
+          "path": "v2/ui/pilot.html",
+          "description": "双页样稿入口。按 source-lock.json 启动本地同源服务，通过开发预览打开该入口，用基线模拟库检查首屏、筛选和键盘路径。"
+        },
+        {
+          "path": "v2/ui/workbench.css",
+          "description": "供六页复用的字阶、色彩、间距、焦点、响应式及组件状态样式。"
+        },
+        {
+          "path": "v2/ui/workbench.mjs",
+          "description": "复用筛选提交、状态提示、对话框焦点恢复和表格交互模块。"
+        },
+        {
+          "path": "v2/ui/dashboard.mjs",
+          "description": "驾驶舱首屏、指标来源与时间、图表键盘入口和可追溯明细的应用模块。"
+        },
+        {
+          "path": "v2/ui/circulation.mjs",
+          "description": "借还工作台首屏、当前任务、借还反馈和异常状态的应用模块，按冻结契约对接原服务。"
+        },
+        {
+          "path": "v2/evidence/ui/pilot-review.json",
+          "description": "引用签收版截图、左右对照样稿、设计令牌、组件态、键盘脚本及需在集成后实测的项。"
+        },
+        {
+          "path": "visuals/concepts/v2/dashboard.png",
+          "description": "驾驶舱对照样稿，与签收版对应截图使用一致的视口和口径示例。"
+        },
+        {
+          "path": "visuals/concepts/v2/circulation.png",
+          "description": "借还工作台对照样稿，与签收版对应截图使用一致的馆员任务。"
+        }
+      ],
+      "acceptance": [
+        "依据 confirm-setup 的人工回执，用签收版两张实机图和两张样稿逐屏比较。预期馆员能识别当前页面、下一步操作、数字口径与来源，分歧和决策位置写入 pilot-review.json。",
+        "在同源预览中按键盘提交或清除筛选，进入驾驶舱图表的等价明细并关闭弹窗。预期焦点回到触发处，筛选可预期，模拟标识常驻，数据集截止时间与指标统计时点有清晰标签。",
+        "用可借、受限和空结果输入检查借还首屏与加载、空、失败状态，并用窄视口与长中文检查布局。样稿和预览记录分别标识，预览未接通处列为集成复验项。",
+        "将已确认的复用样式和交互写成应用模块，登记推广至管理页所需的组件状态及界面文案。"
+      ],
+      "agentId": "opencode",
+      "modelSlot": "I3",
+      "maxAttempts": 2
+    },
+    {
+      "id": "approve-visual",
+      "type": "approval",
+      "title": "批准双页对照样稿、业务措辞和管理页推广准则",
+      "description": "",
+      "dependsOn": [
+        "ui-pilot"
+      ],
+      "files": [],
+      "executor": "项目负责人（用户）",
+      "maxAttempts": 3
+    },
+    {
+      "id": "lending-reliability",
+      "type": "implement",
+      "title": "完善借还事务与幂等运行源码",
+      "description": "",
+      "dependsOn": [
+        "bind-baseline"
+      ],
+      "files": [
+        "v2/service/lending.sql",
+        "v2/service/contract-cases.json",
+        "v2/evidence/service/baseline-contract.json",
+        "v2/evidence/service/transaction-replay.json"
+      ],
+      "deliverables": [
+        {
+          "path": "v2/service/lending.sql",
+          "description": "供已登记后端入口调用的 SQLite 借还读写语句，覆盖单册约束、状态流水与幂等记录。独立复演按 source-lock.json 启动真实基线后端，在隔离数据库加载语句，由集成节点接入原生事务和 HTTP 路径。"
+        },
+        {
+          "path": "v2/service/contract-cases.json",
+          "description": "冻结契约的主路径和异常输入、请求操作及 HTTP 与数据库联合预期。"
+        },
+        {
+          "path": "v2/evidence/service/baseline-contract.json",
+          "description": "基线全量契约回归记录和差异定位，含命令、输入、实测与日志位置。"
+        },
+        {
+          "path": "v2/evidence/service/transaction-replay.json",
+          "description": "隔离事务复演记录，包含并发顺序、故障注入点、重启前后快照和待接入断言。"
+        }
+      ],
+      "acceptance": [
+        "按冻结契约对来源服务做真实模式全量回归，记录接口、字段、状态码、稳定错误码和请求号。发现与冻结约定有差异时登记复现、影响与接入修复项。",
+        "对同册并发借阅、同书目不同册并发借阅分别进行同步触发，按锁定规则核对结果。单册最多一条未结借阅，同书目的独立册件按各自状态处理。",
+        "提交同键同请求、同键异请求、重复归还、受限和超限输入，检查每个场景的状态码、错误码、请求号及借阅、册件、流水、幂等记录的预期变化；沿用冻结的冲突与重放语义。",
+        "用隔离库在事务中注入失败并核对回滚，再以相同请求重启后重试。对比操作前后四类记录，证明失败和重试按契约保持一致性。",
+        "保留原生事务边界和兼容行为。将实际独立复演结果与仍待真实 HTTP 接入的断言逐项记录。"
+      ],
+      "agentId": "opencode",
+      "modelSlot": "I1",
+      "maxAttempts": 3
+    },
+    {
+      "id": "data-statistics",
+      "type": "implement",
+      "title": "统一指标查询并复算模拟数据与逾期边界",
+      "description": "",
+      "dependsOn": [
+        "bind-baseline"
+      ],
+      "files": [
+        "v2/stats/metrics.sql",
+        "v2/stats/reconcile.sql",
+        "v2/evidence/data/seed-replay.json",
+        "v2/evidence/data/metric-reconciliation.json",
+        "v2/evidence/data/overdue-candidates.json"
+      ],
+      "deliverables": [
+        {
+          "path": "v2/stats/metrics.sql",
+          "description": "供已登记后端入口接入的 SQLite 统计查询源码，统一卡片、图表、明细的过滤、时间、版本和分页排序。模块复演按 source-lock.json 启动真实模式并使用两份独立生成的隔离模拟库。"
+        },
+        {
+          "path": "v2/stats/reconcile.sql",
+          "description": "独立对账与事件守恒查询，避免复用生产统计实现形成循环验证。"
+        },
+        {
+          "path": "v2/evidence/data/seed-replay.json",
+          "description": "固定种子、36 个月、四类规模的双次生成命令、行数、规范化内容校验及事件回放记录。"
+        },
+        {
+          "path": "v2/evidence/data/metric-reconciliation.json",
+          "description": "相同口径下卡片、图表、详情的对账样本、分页边界和差异记录。"
+        },
+        {
+          "path": "v2/evidence/data/overdue-candidates.json",
+          "description": "当前在借逾期、历史逾期归还和跨日边界的候选规则、测试样本、差异及原争议解除条件。"
+        }
+      ],
+      "acceptance": [
+        "对四类冻结规模各在两个干净目录独立生成一次，使用固定种子和 36 个月窗口，逐组比较核心表行数和按稳定键规范化后的内容校验值。",
+        "回放册件状态流水并与册件终态、借阅记录对照，检查书目与册件分表、单册唯一未结借阅以及按阅览区和状态的库存守恒。",
+        "对同一时间、筛选、指标版本及稳定排序的卡片、图表、明细做独立 SQL 对账。分别验证计数、去重、比率的分子分母及空结果约定，并检查翻页漏项和重复。",
+        "对逾期的三类边界保留候选复算输入、分歧及结果。已冻结口径进入运行查询，未解除争议的候选结果留在证据中，对应入口按原裁决状态处理。"
+      ],
+      "agentId": "opencode",
+      "modelSlot": "I1",
+      "maxAttempts": 3
+    },
+    {
+      "id": "ui-management",
+      "type": "implement",
+      "title": "将已批准的工作台交互推广至四个管理页",
+      "description": "",
+      "dependsOn": [
+        "approve-visual"
+      ],
+      "files": [
+        "v2/ui/management/catalog.mjs",
+        "v2/ui/management/copies.mjs",
+        "v2/ui/management/readers.mjs",
+        "v2/ui/management/inventory.mjs",
+        "v2/evidence/ui/management-tasks.json"
+      ],
+      "deliverables": [
+        {
+          "path": "v2/ui/management/catalog.mjs",
+          "description": "书目页筛选、表格和既有详情操作模块，接入已登记七页以内的原导航中的书目入口。"
+        },
+        {
+          "path": "v2/ui/management/copies.mjs",
+          "description": "馆藏册检索、册件状态、所属书目和阅览区呈现模块。"
+        },
+        {
+          "path": "v2/ui/management/readers.mjs",
+          "description": "模拟读者档案检索、表单标签、既有详情操作和状态反馈模块。"
+        },
+        {
+          "path": "v2/ui/management/inventory.mjs",
+          "description": "库存筛选、状态明细和已有范围内的可追溯下钻模块。"
+        },
+        {
+          "path": "v2/evidence/ui/management-tasks.json",
+          "description": "四页启动与操作脚本。按 source-lock.json 启动真实后端，经 pilot.html 同源预览检查模块，集成后从正式导航复验检索、三态、分页、弹窗和焦点。"
+        }
+      ],
+      "acceptance": [
+        "用已批准的令牌和组件态，在书目、馆藏册、读者及库存页各提交命中条件和无命中条件。预期筛选提交和清除语义一致，保留既有分页、排序和操作反馈。",
+        "对宽表格、长中文、大规模档案和册件，在小视口、默认缩放和高缩放检查检索、导航和可操作控件。通过键盘及朗读验证名称、表单标签、错误提示和弹窗关闭后焦点。",
+        "验证加载、空与失败三态可区分且可恢复。明细入口保留当前筛选语境，子类下钻和待决处置能力按 open-issues.json 的原解除条件显示或保持现有状态。"
+      ],
+      "agentId": "opencode",
+      "modelSlot": "I3",
+      "maxAttempts": 2
+    },
+    {
+      "id": "integrate-app",
+      "type": "implement",
+      "title": "接入现有应用入口并完成真实模式集成",
+      "description": "",
+      "dependsOn": [
+        "lending-reliability",
+        "data-statistics",
+        "ui-management"
+      ],
+      "files": [
+        "**"
+      ],
+      "deliverables": [
+        {
+          "path": "v2/ui/app.mjs",
+          "description": "生产前端接入源码，从原前端启动入口装配六页及同源接口，保留既有路由与未变更行为。"
+        },
+        {
+          "path": "v2/runtime/start.ps1",
+          "description": "本工作区联调入口。运行 powershell -NoProfile -File v2/runtime/start.ps1，调用核实的既有原生运行链和隔离模拟库，启动真实模式并输出本机访问地址。"
+        },
+        {
+          "path": "v2/runtime/entrypoints.json",
+          "description": "登记实际前端、后端入口和本次修改的原生源码精确路径，列出实际命令、运行时、依赖、新增源码和既有入口的调用关系。"
+        },
+        {
+          "path": "v2/evidence/integration/real-mode.json",
+          "description": "原入口和联调入口的构建启动、六页操作、接口、事务、统计及待决入口复验记录。"
+        },
+        {
+          "path": "v2/evidence/integration/performance-trace.json",
+          "description": "同构建请求、SQL 和浏览器绘制分段追踪，保留输入、原始时序与瓶颈改动前后证据。"
+        }
+      ],
+      "acceptance": [
+        "依据 source-lock.json 在已核实的实际前后端入口接入应用源码。改动范围限于其中登记的接入文件、所需构建或资源文件和本节点交付项；在 entrypoints.json 记录实际代码变更及用途。",
+        "用原生入口和联调入口分别启动同一真实模式构建。馆员能从正式导航完成六页访问、检索、借还和异常处理，并从驾驶舱筛选进入同口径明细。",
+        "从真实 HTTP 接口重放冻结契约及借还并发、幂等、归还重试、受限、超限、回滚和重启场景，联合核对 HTTP 和四类持久化记录。以独立查询复验指标及库存守恒。",
+        "核查单馆多阅览区、单馆员和模拟读者档案。续借、预约、读者自助、罚金赔偿、支付、跨馆、登录和待决能力按冻结范围控制，无来源指标不进入页面。",
+        "检查仅绑定本机回环地址、写请求来源约束以及数据库和日志的权限与脱敏。使用隔离数据复演异常旧库处理，保留库和日志。",
+        "用冻结负载追踪请求、SQL 和绘制耗时。根据数据定位并复验必要修复，沿用原性能门槛、超时和同源 SQLite 架构。"
+      ],
+      "agentId": "opencode",
+      "modelSlot": "I1",
+      "maxAttempts": 3
+    },
+    {
+      "id": "offline-candidate",
+      "type": "implement",
+      "title": "构建版本绑定的离线候选包并实测正式矩阵",
+      "description": "",
+      "dependsOn": [
+        "integrate-app"
+      ],
+      "files": [
+        "v2/release/Smart-Library-OS-V2-offline.zip",
+        "v2/release/manifest.json",
+        "v2/release/README.md",
+        "v2/release/recover.ps1",
+        "v2/evidence/candidate/visual-matrix.json",
+        "v2/evidence/candidate/performance-samples.csv",
+        "v2/evidence/candidate/offline-rehearsal.json",
+        "v2/evidence/candidate/verification-evidence.zip",
+        "visuals/captures/v2/candidate/chrome-1920-dashboard.png",
+        "visuals/captures/v2/candidate/chrome-1920-circulation.png",
+        "visuals/captures/v2/candidate/chrome-1920-catalog.png",
+        "visuals/captures/v2/candidate/chrome-1920-copies.png",
+        "visuals/captures/v2/candidate/chrome-1920-readers.png",
+        "visuals/captures/v2/candidate/chrome-1920-inventory.png",
+        "visuals/captures/v2/candidate/edge-1920-dashboard.png",
+        "visuals/captures/v2/candidate/edge-1920-circulation.png",
+        "visuals/captures/v2/candidate/edge-1920-catalog.png",
+        "visuals/captures/v2/candidate/edge-1920-copies.png",
+        "visuals/captures/v2/candidate/edge-1920-readers.png",
+        "visuals/captures/v2/candidate/edge-1920-inventory.png",
+        "visuals/captures/v2/candidate/chrome-1280-dashboard.png",
+        "visuals/captures/v2/candidate/chrome-1280-circulation.png",
+        "visuals/captures/v2/candidate/chrome-1280-catalog.png",
+        "visuals/captures/v2/candidate/chrome-1280-copies.png",
+        "visuals/captures/v2/candidate/chrome-1280-readers.png",
+        "visuals/captures/v2/candidate/chrome-1280-inventory.png",
+        "visuals/captures/v2/candidate/chrome-1366-dashboard.png",
+        "visuals/captures/v2/candidate/chrome-1366-circulation.png",
+        "visuals/captures/v2/candidate/chrome-1366-catalog.png",
+        "visuals/captures/v2/candidate/chrome-1366-copies.png",
+        "visuals/captures/v2/candidate/chrome-1366-readers.png",
+        "visuals/captures/v2/candidate/chrome-1366-inventory.png",
+        "visuals/captures/v2/candidate/chrome-2560-dashboard.png",
+        "visuals/captures/v2/candidate/chrome-2560-circulation.png",
+        "visuals/captures/v2/candidate/chrome-2560-catalog.png",
+        "visuals/captures/v2/candidate/chrome-2560-copies.png",
+        "visuals/captures/v2/candidate/chrome-2560-readers.png",
+        "visuals/captures/v2/candidate/chrome-2560-inventory.png"
+      ],
+      "deliverables": [
+        {
+          "path": "v2/release/Smart-Library-OS-V2-offline.zip",
+          "description": "真实模式离线候选包，含启动入口、所需运行产物、完整应用源码、数据准备方式、本地资源和许可证。按包内 README 的实际命令断网启动，浏览器可完成六页主流程。"
+        },
+        {
+          "path": "v2/release/manifest.json",
+          "description": "候选包与内容哈希、构建输入、源版本、数据版本、实际启动入口、运行时和许可证清单。"
+        },
+        {
+          "path": "v2/release/README.md",
+          "description": "干净机解包、启动、访问、准备模拟数据、备份、升级和回退的实测命令，含源码重建方式。"
+        },
+        {
+          "path": "v2/release/recover.ps1",
+          "description": "离线恢复入口源码。按 README 在独立目录对一致性备份执行恢复，并报告数据校验、失败库和日志位置。"
+        },
+        {
+          "path": "v2/evidence/candidate/visual-matrix.json",
+          "description": "正式逐屏记录，关联候选包、数据、浏览器、视口、缩放、输入、操作、预期、实测、截图和缺项。"
+        },
+        {
+          "path": "v2/evidence/candidate/performance-samples.csv",
+          "description": "同候选包真实模式的端到端原始样本及可关联的请求、SQL、绘制样本编号。"
+        },
+        {
+          "path": "v2/evidence/candidate/offline-rehearsal.json",
+          "description": "断网预检、首次初始化、异常旧库、升级、回退、权限和本地资源核对结果。"
+        },
+        {
+          "path": "v2/evidence/candidate/verification-evidence.zip",
+          "description": "候选包的接口与独立 SQL 对账、可访问性任务证据、Edge 缺陷复测、资源请求记录和脱敏日志，带可定位索引。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-1920-dashboard.png",
+          "description": "Chrome 1920×1080 驾驶舱实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-1920-circulation.png",
+          "description": "Chrome 1920×1080 借还实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-1920-catalog.png",
+          "description": "Chrome 1920×1080 书目实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-1920-copies.png",
+          "description": "Chrome 1920×1080 馆藏册实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-1920-readers.png",
+          "description": "Chrome 1920×1080 读者实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-1920-inventory.png",
+          "description": "Chrome 1920×1080 库存实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/edge-1920-dashboard.png",
+          "description": "Edge 1920×1080 驾驶舱实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/edge-1920-circulation.png",
+          "description": "Edge 1920×1080 借还实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/edge-1920-catalog.png",
+          "description": "Edge 1920×1080 书目实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/edge-1920-copies.png",
+          "description": "Edge 1920×1080 馆藏册实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/edge-1920-readers.png",
+          "description": "Edge 1920×1080 读者实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/edge-1920-inventory.png",
+          "description": "Edge 1920×1080 库存实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-1280-dashboard.png",
+          "description": "Chrome 1280×720 驾驶舱实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-1280-circulation.png",
+          "description": "Chrome 1280×720 借还实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-1280-catalog.png",
+          "description": "Chrome 1280×720 书目实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-1280-copies.png",
+          "description": "Chrome 1280×720 馆藏册实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-1280-readers.png",
+          "description": "Chrome 1280×720 读者实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-1280-inventory.png",
+          "description": "Chrome 1280×720 库存实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-1366-dashboard.png",
+          "description": "Chrome 1366×768 驾驶舱实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-1366-circulation.png",
+          "description": "Chrome 1366×768 借还实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-1366-catalog.png",
+          "description": "Chrome 1366×768 书目实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-1366-copies.png",
+          "description": "Chrome 1366×768 馆藏册实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-1366-readers.png",
+          "description": "Chrome 1366×768 读者实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-1366-inventory.png",
+          "description": "Chrome 1366×768 库存实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-2560-dashboard.png",
+          "description": "Chrome 2560×1440 驾驶舱实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-2560-circulation.png",
+          "description": "Chrome 2560×1440 借还实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-2560-catalog.png",
+          "description": "Chrome 2560×1440 书目实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-2560-copies.png",
+          "description": "Chrome 2560×1440 馆藏册实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-2560-readers.png",
+          "description": "Chrome 2560×1440 读者实机截图。"
+        },
+        {
+          "path": "visuals/captures/v2/candidate/chrome-2560-inventory.png",
+          "description": "Chrome 2560×1440 库存实机截图。"
+        }
+      ],
+      "acceptance": [
+        "构建一次并锁定候选包哈希、源码与数据版本。对解包文件和许可证逐项核对，断网启动后检查运行资源、图标和字体均随包，请求记录中无网络字体、遥测或外部资源。",
+        "同包同数据在 100% 缩放、最大化、默认主题下验证六页。1920×1080 用 Chrome 和 Edge，1280×720、1366×768、2560×1440 用 Chrome，发现缺陷时在 Edge 对应视口复测。逐屏登记实测及截图，单图优先小于 4 MiB，缺项按实际留痕。",
+        "对同一候选包完成真实模式主路径、合同异常、独立 SQL 对账和端到端性能预检。沿用冻结参考环境、负载与判定方法，保存原始样本、测量窗口和统计结果。",
+        "用候选包验证无库初始化、异常旧库保护、独立目录升级与一致性备份回退。记录库和日志权限、脱敏、监听地址、写请求来源约束及回退后的核心数据一致性。",
+        "用同一候选包复验键盘、朗读、小视口、高缩放及大规模检索。每条证据绑定候选包和数据，开发预检与独立干净机回执分别注明。"
+      ],
+      "agentId": "opencode",
+      "modelSlot": "I2",
+      "maxAttempts": 3
+    },
+    {
+      "id": "review-candidate",
+      "type": "review",
+      "title": "独立复核集成源码与同包端到端证据",
+      "description": "",
+      "dependsOn": [
+        "offline-candidate"
+      ],
+      "files": [],
+      "acceptance": [
+        "从候选包清单校验包、源码与数据版本，按登记入口实跑真实模式。审查结论逐项链接实际操作、证据位置和失败或缺项，历史结果和概念图单独标识。",
+        "用馆员任务复演找任务、办理借还、看趋势和查明细，再检查四个管理页。对照正式浏览器矩阵与小视口、高缩放、长中文、宽表、键盘和朗读补充场景，核对焦点、三态、时间标签与数据来源。",
+        "对同册及不同册并发、同键同请求和异请求、重复归还、受限、超限、失败回滚及重启重试进行独立抽查。比对状态码、稳定错误码、请求号和借阅、册件、流水、幂等记录。",
+        "从双次生成记录中校验四类规模和库存守恒，用相同版本、时间及筛选复算计数、去重、比率和分页明细。对照原争议回执核查逾期语义、子类下钻和待决处置入口。",
+        "比对原始性能样本及冻结门槛，抽查回环监听、写请求来源限制、脱敏、离线资源齐套、旧库保护和回退证据。未运行项、环境差异及阻断缺陷列入审查回执。",
+        "向独立验收人员提供同包复演清单，要求其在确认的断网干净参考机上完成浏览器矩阵、馆员任务、正式性能和回退，回执登记候选哈希、数据版本、逐项实测及证据位置。冻结门槛缺证或失败时保持审批待定。"
+      ],
+      "agentId": "opencode",
+      "modelSlot": "R1",
+      "maxAttempts": 2
+    },
+    {
+      "id": "accept-clean-machine",
+      "type": "approval",
+      "title": "完成同包断网干净机、浏览器矩阵、正式性能与回退复演并签收证据",
+      "description": "",
+      "dependsOn": [
+        "review-candidate"
+      ],
+      "files": [],
+      "executor": "用户确认的独立验收人员",
+      "maxAttempts": 3
+    },
+    {
+      "id": "approve-release",
+      "type": "approval",
+      "title": "核对审查与同包干净机回执后批准源码及离线包交付",
+      "description": "",
+      "dependsOn": [
+        "accept-clean-machine"
+      ],
+      "files": [],
+      "executor": "项目负责人（用户）",
+      "maxAttempts": 3
+    },
+    {
+      "id": "merge-release",
+      "type": "route",
+      "title": "合并已批准的同版源码与交付证据",
+      "description": "",
+      "dependsOn": [
+        "approve-release"
+      ],
+      "files": [],
+      "maxAttempts": 3,
+      "action": "merge"
+    }
+  ]
+}

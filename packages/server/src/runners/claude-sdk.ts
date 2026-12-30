@@ -59,7 +59,7 @@ import { reasoningOptions } from '../reasoning.js';
 /** SDK 运行时面。用 type-only 的 `typeof import` 表达，不引入任何运行时代码。 */
 type SdkModule = typeof import('@anthropic-ai/claude-agent-sdk');
 
-export async function listClaudeModels(cwd: string, selected?: string): Promise<ModelDirectory> {
+export async function listClaudeModels(cwd: string, selected?: string,review=false): Promise<ModelDirectory> {
   const sdk = await import('@anthropic-ai/claude-agent-sdk');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12_000);
@@ -70,13 +70,14 @@ export async function listClaudeModels(cwd: string, selected?: string): Promise<
   })();
   let session: Query | undefined;
   try {
-    session = sdk.query({ prompt, options: { cwd, abortController: controller, permissionMode: 'plan', persistSession: false } });
+    session = sdk.query({ prompt, options: { cwd, abortController: controller, permissionMode: review?'dontAsk':'plan', persistSession: false,
+      ...(review?{tools:[],allowedTools:[],settingSources:[],strictMcpConfig:true,mcpServers:{},plugins:[],skills:[],settings:{disableAllHooks:true}}:{}) } });
     const descriptors = await session.supportedModels();
     const defaultModel = descriptors.find((model) => model.value === 'default')?.resolvedModel;
     const resolved = descriptors.find((model) => model.value === selected) ??
       (selected ? descriptors.find((model) => model.resolvedModel === selected) : undefined);
     const models = descriptors.flatMap((model) => {
-      const id = model.value === 'default' ? model.resolvedModel : model.value;
+      const id = review ? model.resolvedModel??model.value : model.value === 'default' ? model.resolvedModel : model.value;
       return id ? [{ id, name: model.displayName, reasoning: reasoningOptions(model.supportedEffortLevels ?? []) }] : [];
     });
     return { models, defaultModel, selectedModel: resolved?.value === 'default' ? defaultModel : resolved?.value,
@@ -257,7 +258,7 @@ function resolveResumeId(request: AgentRunRequest): string | undefined {
  */
 /** Partial messages contain private deltas and raw tool JSON alongside public text.
  * Project an allow-list before serializing, not after publishing to observers. */
-export function claudePublicStream(options: { resumed?: boolean; onUsage?: AgentRunRequest['onUsage'] } = {}) {
+export function claudePublicStream(options: { resumed?: boolean; verifyReviewModel?:boolean; onUsage?: AgentRunRequest['onUsage'] } = {}) {
   let id: string | undefined;
   const streamed = new Map<string, string>();
   const tools = new Set<string>();
@@ -284,6 +285,7 @@ export function claudePublicStream(options: { resumed?: boolean; onUsage?: Agent
       return;
     }
     if (message.type === 'assistant') {
+      if(options.verifyReviewModel&&typeof message.message.model==='string')options.onUsage?.({key:'review-model',source:'claude-sdk',tokens:{},model:message.message.model});
       const content: unknown[] = [];
       const messageId = message.message.id;
       let seen = streamed.get(messageId) ?? '';
@@ -500,7 +502,7 @@ export class ClaudeSdkRunner implements AgentRunner {
         const isLast = index === plan.length - 1;
         thrown = undefined;
         try {
-          const toWireLine = claudePublicStream({ resumed: plan[index]!.resume !== undefined, onUsage: request.onUsage });
+          const toWireLine = claudePublicStream({ resumed: plan[index]!.resume !== undefined, verifyReviewModel:request.reviewTextOnly===true, onUsage: request.onUsage });
           stream = sdk.query({ prompt, options: plan[index]! });
           for await (const message of stream) {
             receivedAny = true;
@@ -691,9 +693,12 @@ export class ClaudeSdkRunner implements AgentRunner {
           : ['AskUserQuestion'],
     };
 
-    if(request.supervisorControl){
+    if(request.reviewTextOnly) {
+      options.settingSources=[];options.tools=[];options.allowedTools=[];options.strictMcpConfig=true;options.mcpServers={};options.plugins=[];options.skills=[];
+      options.persistSession=false;options.maxTurns=1;options.permissionMode='dontAsk';options.canUseTool=async()=>({behavior:'deny',message:'本次独立审查只读取工作台提供的快照。'});options.settings={disableAllHooks:true};
+    }else if(request.supervisorControl){
       // Preserve the user's configured endpoint/auth, but no project settings, MCP, skills or built-in tools.
-      options.settingSources=['user']; options.tools=['Read','Glob','Grep','LS']; options.allowedTools=['Read','Glob','Grep','LS']; options.skills=[]; options.strictMcpConfig=true; options.mcpServers={}; options.persistSession=false;
+      options.settingSources=['user']; options.tools=['Read','Glob','Grep','LS']; options.allowedTools=['Read','Glob','Grep','LS']; options.skills=[]; options.strictMcpConfig=true; options.mcpServers={}; options.persistSession=Boolean(request.onNativeSession);
     }
 
     if (model !== undefined) {

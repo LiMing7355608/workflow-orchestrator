@@ -85,6 +85,9 @@ export const nodeStatusMeta: Record<NodeStatus, NodeStatusMeta> = {
     tone: 'green',
     color: '#15803d',
   },
+  conditional_waived:{label:'有条件放行',dot:'bg-success',text:'text-success',tone:'green',color:'#15803d'},
+  deferred_approved:{label:'延期审批通过',dot:'bg-success',text:'text-success',tone:'green',color:'#15803d'},
+  deferred:{label:'延期 · 未验证',dot:'bg-warning',text:'text-warning',tone:'amber',color:'#b45309'},
   failed: {
     label: '失败',
     dot: 'bg-danger',
@@ -128,7 +131,9 @@ export const nodeStatusMeta: Record<NodeStatus, NodeStatusMeta> = {
  * ready/pending）时显示为 interrupted。刻意不回写进 status，也不参与任何调度
  * 判断——一旦它成为真状态值，节点就会被踢出就绪集合，停止之后再也继续不上。
  */
-export function displayNodeStatus(node: Pick<WorkflowNode, 'status' | 'interruptedAt'>): NodeStatus {
+export function displayNodeStatus(node: Pick<WorkflowNode, 'status' | 'interruptedAt' | 'conditionalDisposition' | 'conditionalDeferredApprovedAt'>): NodeStatus {
+  if(node.conditionalDisposition==='waived')return 'conditional_waived';
+  if(node.conditionalDisposition==='deferred')return node.conditionalDeferredApprovedAt?'deferred_approved':'deferred';
   if (
     node.interruptedAt &&
     (node.status === 'ready' || node.status === 'pending')

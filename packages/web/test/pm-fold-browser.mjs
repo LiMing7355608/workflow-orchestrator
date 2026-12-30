@@ -30,11 +30,16 @@ for(let t=0;t<8;t++){
  ev('thinking','PRIVATE_REASONING');
 }
 ev('status','当前展示的是服务端公开回执和工具记录，不含内部推理。');
+const fixtureProfile={id:'fixture-cli',label:'审查演练 CLI',vendor:'fixture',logo:'',enabled:true,availability:'ready',transport:'cli',launch:{bin:'fixture',args:[],stdin:true,parser:'plain',modelArgs:['--model','{model}']},capabilities:{streaming:true,structured:true,resume:true,tools:true},permissionArgs:{},session:{derive:'none'},timeoutMs:2000};
+const fixtureTeam={plannerAgentId:fixtureProfile.id,planModel:'fixture-pm',modelGrants:{implement:[{agentId:fixtureProfile.id,model:'fixture-implement'}],review:[{agentId:fixtureProfile.id,model:'fixture-review'}]},concurrency:2};
 let child;
 const requests=[],streams=new Set();
 const server=http.createServer(async(req,res)=>{
  const u=new URL(req.url,'http://127.0.0.1').pathname;
  const send=(val,status=200)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8'});res.end(JSON.stringify(val));};
+ if(u==='/api/agents')return send([fixtureProfile]);
+ if(u==='/api/runtime')return send({runner:'mock',workspace:'git'});
+ if(u.endsWith('/iteration-review'))return send({eligible:false,reason:'演练：没有审查端口',reviewers:[],reviewAgents:[],baseline:{runId:run.id,commit:sha,deliveryRevision:node.delivery.revision,generation:1},workspaceRoot:'D:/fixture',previousTeam:fixtureTeam});
  if(u==='/api/runs/'+run.id)return send(run);
  if(child&&u==='/api/runs/'+child.id)return send(child);
  if(u.endsWith('/supervisor'))return send({enabled:true,graphVersion:1,holds:[],receipts:[],awaitingConfirmation:false,deliveries:[]});
@@ -64,39 +69,39 @@ try{
   const tag=await page.waitForFunction((t,s)=>[...document.querySelectorAll(s+' button')].find(n=>n.textContent.trim()===t&&!n.disabled&&n.getClientRects().length),{},text,scope);
   await tag.asElement().click();await tag.dispose();
  }
- const open=async()=>{await click('button[aria-label="PM 对话"]');await wait(ps+' [data-pm-count]');};
+ const open=async()=>{await click('button[aria-label="PM 对话"]');await wait(ps+' [data-pm-record]');};
  const ids=()=>page.$$eval('[data-pm-record]',rs=>rs.map(r=>r.dataset.pmRecord));
- const count=()=>page.$eval('[data-pm-count]',s=>Number(s.dataset.pmCount));
- const seen=()=>page.$$eval('[data-pm-fold=turn]',a=>a.map(d=>d.open));
+ const count=()=>page.$$eval('[data-pm-record]',rs=>rs.length);
+ const absentFolders=()=>page.$$eval('[data-pm-fold=turn],[data-pm-fold=repeat],[data-pm-fold=tools],[data-pm-fold=long],.pm-history-tools',a=>a.length);
  const broadcast=ev=>{for(const s of streams)s.write('data: '+JSON.stringify({runId:run.id,event:ev,raw:{type:'agent.output'}})+'\n\n');};
  const offset=()=>page.$eval(log,n=>Math.round(n.scrollHeight-n.clientHeight-n.scrollTop));
  await wait('.run-focus [data-next-round]');await shot(page,'01-completed-header');
  assert.match(await page.$eval('.run-focus',n=>n.innerText),/查看交付[\s\S]*开始下一轮/);
  await click('.run-focus [data-next-round]');await wait('dialog[open] textarea');
- assert((await page.$eval('dialog[open]',d=>d.innerText)).includes(sha));await page.keyboard.press('Escape');
+ assert((await page.$eval('dialog[open] .ir-baseline summary',d=>d.innerText)).includes(sha.slice(0,8)));await click('dialog[open] .ir-baseline summary');
+ assert((await page.$eval('dialog[open] .ir-baseline',d=>d.innerText)).includes(sha));await page.keyboard.press('Escape');
  // A live conversation receives SSE before final confirmation, never after it.
  run.status='running';run.progress=80;
  await page.reload({waitUntil:'domcontentloaded'});await open();assert(!await page.$(ps+' [data-next-round]'));const before=await ids();assert.equal(await count(),49);assert.equal(before.length,49);
- assert.deepEqual(await seen(),[false,false,false,false,false,false,false,true]);
- await shot(page,'02-pm-folded');await press('全部展开');assert((await seen()).every(Boolean));
- assert.deepEqual(await ids(),before);
- assert.equal(await page.$$eval('details[data-pm-fold], details[data-tool-event]',a=>a.filter(d=>!d.open).length),0);
+ assert.equal(await absentFolders(),0);assert.deepEqual(await ids(),before);
+ assert.equal(await page.$$eval('ol.pm-message-stream > [data-pm-record]',a=>a.filter(d=>d.getClientRects().length).length),49);
  const visible=await page.$eval(ps,n=>n.innerText);
- assert.match(visible,/工具记录 · 2 条（成功 1，失败 1）/);assert.match(visible,/工具已完成：read/);assert.match(visible,/工具失败：grep/);
+ assert(!/全部展开|全部折叠|回合 [0-9]+/.test(visible));
+ assert.match(visible,/工具已完成：read/);assert.match(visible,/工具失败：grep/);
  assert(!visible.includes('PRIVATE_'));assert(!((await page.content()).includes('PRIVATE_')));
- const clips=await page.$$('[data-pm-fold=repeat] [data-pm-record] button');assert(clips.length>=16);
+ await shot(page,'02-pm-continuous');const clips=await page.$$('[data-pm-row=orchestrator] button');assert(clips.length>=16);
  await clips[1].click();assert.equal(await page.evaluate(()=>window.__clipboard),'未修改任务图：需要确认范围变更');
  await page.$eval(log,el=>{el.scrollTop=0;el.dispatchEvent(new Event('scroll'));});
  await wait('.chat-follow');
  const anchored=await page.$eval(log,n=>n.scrollTop);
  broadcast(ev('text','用户正在回看历史时的新公开输出'));
- await page.waitForFunction(n=>Number(document.querySelector('[data-pm-count]').dataset.pmCount)===n,{},before.length+1);
+ await page.waitForFunction(n=>document.querySelectorAll('[data-pm-record]').length===n,{},before.length+1);
  assert(Math.abs(await page.$eval(log,n=>n.scrollTop)-anchored)<8,'reading position held on new SSE');
  await click('.chat-follow');broadcast(ev('text','底部继续跟随新的公开输出'));
- await page.waitForFunction(n=>Number(document.querySelector('[data-pm-count]').dataset.pmCount)===n,{},before.length+2);
+ await page.waitForFunction(n=>document.querySelectorAll('[data-pm-record]').length===n,{},before.length+2);
  await page.waitForFunction(s=>{const n=document.querySelector(s);return Math.abs(n.scrollHeight-n.scrollTop-n.clientHeight)<4;},{},log);assert((await offset())<4);
- await shot(page,'03-pm-expanded-tools');
- await press('全部折叠');assert((await seen()).every(v=>!v));const updated=await ids();assert.equal(updated.length,51);
+ await shot(page,'03-pm-latest');
+ assert.equal(await absentFolders(),0);const updated=await ids();assert.equal(updated.length,51);
  await page.reload({waitUntil:'domcontentloaded'});await open();assert.deepEqual(await ids(),updated);assert.equal(await count(),51);
  run.status='completed';run.progress=100;
  await page.reload({waitUntil:'domcontentloaded'});await open();assert.deepEqual(await ids(),updated);
@@ -106,8 +111,8 @@ try{
    const lum=c=>{ctx.fillStyle=c;ctx.fillRect(0,0,1,1);const rgb=Array.from(ctx.getImageData(0,0,1,1).data).slice(0,3).map(v=>v/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);return rgb[0]*0.2126+rgb[1]*0.7152+rgb[2]*0.0722;};
    const a=lum(getComputedStyle(b).color),bg=lum(getComputedStyle(b).backgroundColor);return (Math.max(a,bg)+0.05)/(Math.min(a,bg)+0.05);
  });
- assert(contrast>=4.5,'CTA text contrast '+contrast);await shot(page,'04-round-baseline');await press('创建下一轮草案','dialog[open]');
- await page.waitForFunction(()=>location.pathname.endsWith('/run-next'));assert.deepEqual(requests,[{iterateFrom:run.id,title:'保留上一版，增加排序稳定性检查。',goal:'保留上一版，增加排序稳定性检查。',expectedIterationCommit:sha,supervisorEnabled:true}]);
+ assert(contrast>=4.5,'CTA text contrast '+contrast);await shot(page,'04-round-baseline');await click('dialog[open] [data-next-iteration-step]');await press('创建下一轮草案','dialog[open]');
+ await page.waitForFunction(()=>location.pathname.endsWith('/run-next'));assert.deepEqual(requests,[{iterateFrom:run.id,title:'保留上一版，增加排序稳定性检查。',goal:'保留上一版，增加排序稳定性检查。',expectedIterationCommit:sha,supervisorEnabled:true,iterationRequestId:requests[0].iterationRequestId,iterationReconfigure:true,iterationDeliveryRevision:node.delivery.revision,concurrency:2,plannerAgentId:fixtureProfile.id,modelGrants:fixtureTeam.modelGrants,roleModels:{plan:fixtureTeam.planModel},roleReasoning:{},reviewPlan:true,specSettings:{granularity:'medium',reviewRounds:2}}]);assert.match(requests[0].iterationRequestId,/^[a-f0-9-]{36}$/i);
  assert.equal(run.status,'completed');assert.deepEqual(errors,[]);
- console.log('PASS Chromium built run detail: both next-round entrances, true baseline POST -> distinct draft route; 49 -> 51 real projected fixture entries, repeats and tool phases preserved, full expansion/copy, scroll retention + bottom follow under SSE, refresh replays 51; no private marker or page errors. Fixture transport, no model invocation.');
+ console.log('PASS Chromium built run detail: both next-round entrances, true baseline POST -> distinct draft route; 49 -> 51 real projected fixture entries, repeats and tool phases preserved, single stream/copy, scroll retention + bottom follow under SSE, refresh replays 51; no private marker or page errors. Fixture transport, no model invocation.');
 }finally{await browser.close();server.closeAllConnections();server.close();}

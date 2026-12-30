@@ -108,6 +108,11 @@ describe('explicit task control: ordinary progress is not a delivery',()=>{
     expect(planMinimalRework(run,'D',['A','B'])?.reset).toEqual(['A','B']);
     for(const invalid of [[],['F'],['unknown'],['A','A']])expect(planMinimalRework(run,'D',invalid)).toBeUndefined();
     expect(parseReviewIssues('ISSUES: {"issues":[{"nodeId":"A","reason":"wrong order","files":["sort.ts"],"requiredChanges":["stable sort"]}]}\nVERDICT: CHANGES_REQUESTED')?.[0]?.nodeId).toBe('A');
+    const issueLine='ISSUES: {"issues":[{"nodeId":"A","reason":"fix"}]}';
+    const footer='\n\nBLACKBOARD: summary\n\nVERDICT: CHANGES_REQUESTED';
+    expect(parseReviewIssues(issueLine+footer)?.[0]?.nodeId).toBe('A');
+    expect(parseReviewIssues(issueLine+'\n'+issueLine+footer)).toBeUndefined();
+    expect(parseReviewIssues(issueLine+'\nexample only'+footer)).toBeUndefined();
     expect(parseReviewIssues('ISSUES: not-json\nVERDICT: CHANGES_REQUESTED')).toBeUndefined();
   });
   it('accepts an exact structured verdict but never turns an unresolved failed review into an approval by human signature',()=>{

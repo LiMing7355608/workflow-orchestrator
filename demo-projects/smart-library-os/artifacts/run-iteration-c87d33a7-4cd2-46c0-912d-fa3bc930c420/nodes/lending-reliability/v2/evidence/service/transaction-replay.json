@@ -1,0 +1,707 @@
+{
+ "schema": "smart-library-os-v2/service/transaction-replay/v1",
+ "generatedAt": "2026-12-29T18:01:14Z",
+ "generatedByNode": "lending-reliability",
+ "boundCommit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+ "purpose": "隔离库事务复演: 并发顺序、故障注入点、重启前后快照与待接入断言。分三层互证: (1) v2/service/lending.sql 语句层; (2) 原生 run_idempotent/checkout/return_loan 进程层 (故障钩子); (3) 真实 HTTP uvicorn 子进程层 (含进程重启)。任一层失败均以同键同体重试收敛",
+ "executionEnvironment": {
+  "os": "Windows 11 x64 开发机 (非参考机/干净机, 与基线节点同机型环境)",
+  "python": "CPython 3.13.9",
+  "packages": {
+   "fastapi": "0.166.0",
+   "uvicorn": "0.56.0",
+   "httpx": "0.28.1",
+   "pytest": "8.4.2",
+   "PyYAML": "6.0.3"
+  },
+  "sqlite": "3.51.0",
+  "serverEntry": "backend.main:app (源码登记入口 backend/main.py), uvicorn 绑定 127.0.0.1 随机空闲端口, LIBRARY_DB_PATH 指向隔离夹具副本",
+  "database": "每组独立种子副本: backend.seed_trial.seed_database (controlDataset trial-fixture-control-v1: book=2, copy=5, reader=3, loan=6, copy_status_history=8); 组间不复用写状态",
+  "auxiliaryArtifacts": "复演脚本/日志/隔离库位于仓库外临时目录 @home\\AppData\\Local\\Temp\\opencode\\lending-reliability (run_replay.py, run_sql_replay.py, http-groups.json, sql-replay.json, uvicorn-*.log, *.db), 不属于授权交付路径; 全部关键结果已内联进入本证据文件",
+  "serverShutdown": "每组 uvicorn 子进程均经 terminate()+wait(timeout) 回收并记录退出码 (见 executionLog.serverExits); Windows 下 uvicorn 被 terminate 后退出码为 1 (信号处理路径), wait() 返回即进程已结束, 无后台运行中交付"
+ },
+ "sqlLevel": {
+  "statementFile": "v2/service/lending.sql",
+  "loadingConvention": "先 backend/trial_schema.sql 建表, 再按 -- @statement 标记拆分绑定执行 (禁整文件 executescript); 连接 FK=ON/busy_timeout=10000/WAL; BEGIN IMMEDIATE 串行化",
+  "statementsLoaded": [
+   "checkout.active_loan_for_copy",
+   "checkout.get_copy",
+   "checkout.get_loan_by_id",
+   "checkout.get_reader",
+   "checkout.guard_copy_registered",
+   "checkout.guard_reader_registered",
+   "checkout.insert_history",
+   "checkout.insert_loan",
+   "checkout.last_event_at",
+   "checkout.reader_active_count",
+   "checkout.update_copy_on_loan",
+   "daily_agg.bump",
+   "idem.insert",
+   "idem.lookup",
+   "idgen.next_history_event_id",
+   "idgen.next_loan_id",
+   "return.get_loan",
+   "return.guard_loan_at",
+   "return.update_copy_available",
+   "return.update_loan_returned",
+   "schema.ensure_active_unique_index",
+   "snapshot.active_per_copy_violations",
+   "snapshot.conservation",
+   "snapshot.copy_status",
+   "snapshot.counts",
+   "snapshot.daily_agg_row",
+   "snapshot.history_for_copy",
+   "snapshot.idempotency_get",
+   "verify.ledger_replay_copy"
+  ],
+  "S1_concurrentSameCopy": {
+   "method": "两连接经 Barrier 同步执行 sql_checkout (idem.lookup->守卫读->insert loan->守卫更新 copy->insert history->台账回放->daily_agg.bump->idem.insert->COMMIT; 失败者回滚后小事务只写 idem 409)",
+   "result": {
+    "threads": {
+     "T2-R02": {
+      "outcome": "created",
+      "status": 201,
+      "loan": {
+       "loan_id": "L0007",
+       "reader_id": "R02",
+       "copy_id": "K02",
+       "book_id": "B0001",
+       "loan_at": "2026-11-28T10:00:00+08:00",
+       "due_date": "2026-12-12",
+       "returned_at": null,
+       "status": "active"
+      },
+      "statements": [
+       "idem.lookup",
+       "checkout.get_reader",
+       "checkout.get_copy",
+       "checkout.guard_reader_registered",
+       "checkout.guard_copy_registered",
+       "checkout.last_event_at",
+       "checkout.reader_active_count",
+       "idgen.next_loan_id",
+       "checkout.insert_loan",
+       "checkout.update_copy_on_loan",
+       "idgen.next_history_event_id",
+       "checkout.insert_history",
+       "verify.ledger_replay_copy",
+       "daily_agg.bump",
+       "idem.insert"
+      ]
+     },
+     "T1-R01": {
+      "outcome": "conflict409",
+      "status": 409,
+      "code": "COPY_NOT_AVAILABLE",
+      "requestId": "577f6518ccc641fd",
+      "statements": [
+       "idem.lookup",
+       "checkout.get_reader",
+       "checkout.get_copy",
+       "checkout.guard_reader_registered",
+       "checkout.guard_copy_registered",
+       "checkout.last_event_at",
+       "checkout.reader_active_count",
+       "idem.insert(409-small-txn)"
+      ]
+     }
+    },
+    "after": {
+     "counts": {
+      "loan": 7,
+      "copy_status_history": 9,
+      "idempotency_record": 2,
+      "daily_loan_agg": 9
+     },
+     "copy": {
+      "copy_id": "K02",
+      "book_id": "B0001",
+      "status": "on_loan",
+      "status_updated_at": "2026-11-28T10:00:00+08:00"
+     },
+     "history": [
+      {
+       "event_id": "H0003",
+       "from_status": "available",
+       "to_status": "on_loan",
+       "business_at": "2026-11-05T10:00:00+08:00",
+       "cascaded_loan_id": "L0002",
+       "cascaded_loan_status": "active"
+      },
+      {
+       "event_id": "H0007",
+       "from_status": "on_loan",
+       "to_status": "available",
+       "business_at": "2026-11-25T10:00:00+08:00",
+       "cascaded_loan_id": "L0002",
+       "cascaded_loan_status": "returned"
+      },
+      {
+       "event_id": "H0009",
+       "from_status": "available",
+       "to_status": "on_loan",
+       "business_at": "2026-11-28T10:00:00+08:00",
+       "cascaded_loan_id": "L0007",
+       "cascaded_loan_status": "active"
+      }
+     ],
+     "violations": [],
+     "idem": [
+      {
+       "scope": "POST /api/v1/loans",
+       "key": "sql09-race-a-0001",
+       "present": true,
+       "status_code": 409
+      },
+      {
+       "scope": "POST /api/v1/loans",
+       "key": "sql09-race-b-0001",
+       "present": true,
+       "status_code": 201
+      }
+     ]
+    }
+   },
+   "conclusion": "恰一笔 201 (L0007, R02/K02), 另一笔 409 COPY_NOT_AVAILABLE 且请求号已生成; loan 6->7, history[K02] +1, idem +2; snapshot.active_per_copy_violations 为空"
+  },
+  "S2_faultRollbackRetryReturn": {
+   "injection": "TEMP 触发器 trg_fail_hist ON BEFORE INSERT copy_status_history SELECT RAISE(ABORT) — 注入点位于借阅已插入、册件已更新、流水未写入之时, 与原生 checkout.after_loan_insert 同一事务回滚边界 (原生钩子触发更早一拍, 均在 COMMIT 前)",
+   "resultSummary": {
+    "beforeCounts": {
+     "loan": 6,
+     "copy_status_history": 8,
+     "idempotency_record": 0,
+     "daily_loan_agg": 8
+    },
+    "injectedAttempt": {
+     "outcome": "error",
+     "error": "IntegrityError: injected fault after loan insert",
+     "statements": [
+      "idem.lookup",
+      "checkout.get_reader",
+      "checkout.get_copy",
+      "checkout.guard_reader_registered",
+      "checkout.guard_copy_registered",
+      "checkout.last_event_at",
+      "checkout.reader_active_count",
+      "idgen.next_loan_id",
+      "checkout.insert_loan",
+      "checkout.update_copy_on_loan"
+     ]
+    },
+    "afterFailureCounts": {
+     "loan": 6,
+     "copy_status_history": 8,
+     "idempotency_record": 0,
+     "daily_loan_agg": 8
+    },
+    "rollbackEqualToBefore": true,
+    "retry": {
+     "outcome": "created",
+     "status": 201,
+     "loan": {
+      "loan_id": "L0007",
+      "reader_id": "R01",
+      "copy_id": "K02",
+      "book_id": "B0001",
+      "loan_at": "2026-11-28T10:00:00+08:00",
+      "due_date": "2026-12-12",
+      "returned_at": null,
+      "status": "active"
+     },
+     "statements": [
+      "idem.lookup",
+      "checkout.get_reader",
+      "checkout.get_copy",
+      "checkout.guard_reader_registered",
+      "checkout.guard_copy_registered",
+      "checkout.last_event_at",
+      "checkout.reader_active_count",
+      "idgen.next_loan_id",
+      "checkout.insert_loan",
+      "checkout.update_copy_on_loan",
+      "idgen.next_history_event_id",
+      "checkout.insert_history",
+      "verify.ledger_replay_copy",
+      "daily_agg.bump",
+      "idem.insert"
+     ]
+    },
+    "return": {
+     "update_loan_rowcount": 1,
+     "update_copy_rowcount": 1,
+     "ledger": {
+      "copy_status": "available",
+      "replayed": "available"
+     },
+     "loan_after": {
+      "loan_id": "L0007",
+      "reader_id": "R01",
+      "copy_id": "K02",
+      "book_id": "B0001",
+      "loan_at": "2026-11-28T10:00:00+08:00",
+      "due_date": "2026-12-12",
+      "returned_at": "2026-11-29T10:00:00+08:00",
+      "status": "returned"
+     },
+     "duplicate_guarded_update_rowcount": 0,
+     "second_active_direct_insert_probe": {
+      "result": "IntegrityError: UNIQUE constraint failed: loan.copy_id"
+     }
+    },
+    "finalCounts": {
+     "loan": 7,
+     "copy_status_history": 10,
+     "idempotency_record": 2,
+     "daily_loan_agg": 10
+    }
+   },
+   "conclusion": "注入失败后四类计数与失败前逐项一致 (loan=6,history=8,idem=0,daily=8), 同键重试 201 成功 (L0007) 无重复行; 归还守卫更新 rowcount=1/1, 重复归还守卫 rowcount=0; 绕过守卫直插第二笔 active 被部分唯一索引以 IntegrityError: UNIQUE constraint failed: loan.copy_id 拒绝并回滚 (第二道防线成立)"
+  }
+ },
+ "nativeLevel": {
+  "inflight": {
+   "method": "进程内以 set_failure_hook('checkout.after_loan_insert', blocking) 阻塞第一笔同键请求于事务中段至钩子进入事件置位, 同线程组第二笔以相同 scope/键/体调用 run_idempotent (与生产调用形状一致: method='POST', path_template='POST /api/v1/loans')",
+   "secondCall": {
+    "status": 409,
+    "code": "IDEMPOTENCY_IN_PROGRESS",
+    "message": "同一幂等键的请求仍在处理中",
+    "details": {
+     "scope": "POST POST /api/v1/loans",
+     "idempotencyKey": "leninflight-0001"
+    }
+   },
+   "firstCall": {
+    "status": 201,
+    "body": {
+     "loanId": "L0007",
+     "readerId": "R01",
+     "copyId": "K02",
+     "bookId": "B0001",
+     "loanAt": "2026-11-28T10:00:00+08:00",
+     "dueDate": "2026-12-12",
+     "returnedAt": null,
+     "status": "active"
+    },
+    "replayed": false
+   },
+   "snapshotAfter": {
+    "counts": {
+     "loan": 7,
+     "copy": 5,
+     "copy_status_history": 9,
+     "idempotency_record": 1,
+     "daily_loan_agg": 9
+    },
+    "idemRows": [
+     {
+      "scope": "POST POST /api/v1/loans",
+      "idem_key": "leninflight-0001",
+      "status_code": 201,
+      "created_at": "2026-11-30T23:59:59+08:00"
+     }
+    ]
+   },
+   "conclusion": "第二笔同步得 409 IDEMPOTENCY_IN_PROGRESS (details.scope 显示双前缀, 见 D-02), 业务零增量; 放行后第一笔 201 正常落账 — 在途语义在原生层成立"
+  },
+  "failureRollback": {
+   "checkout": {
+    "injectedPoint": "checkout.after_loan_insert",
+    "error": "RuntimeError: injected failure at checkout.after_loan_insert",
+    "before": {
+     "counts": {
+      "loan": 6,
+      "copy": 5,
+      "copy_status_history": 8,
+      "idempotency_record": 0,
+      "daily_loan_agg": 8
+     },
+     "copies": {
+      "K02": {
+       "copy_id": "K02",
+       "book_id": "B0001",
+       "status": "available",
+       "status_updated_at": "2026-11-25T10:00:00+08:00"
+      }
+     },
+     "loans": {},
+     "history_counts": {
+      "K02": 2
+     },
+     "active_per_copy": [],
+     "conservation": {
+      "copy_total": 5,
+      "on_loan": 4,
+      "open_loans": 4
+     },
+     "idempotency": [
+      {
+       "scope": "POST /api/v1/loans",
+       "key": "len11-fail-0001",
+       "present": false,
+       "status_code": null
+      }
+     ],
+     "daily_agg": [
+      null
+     ]
+    },
+    "afterFailure": {
+     "counts": {
+      "loan": 6,
+      "copy": 5,
+      "copy_status_history": 8,
+      "idempotency_record": 0,
+      "daily_loan_agg": 8
+     },
+     "copies": {
+      "K02": {
+       "copy_id": "K02",
+       "book_id": "B0001",
+       "status": "available",
+       "status_updated_at": "2026-11-25T10:00:00+08:00"
+      }
+     },
+     "loans": {},
+     "history_counts": {
+      "K02": 2
+     },
+     "active_per_copy": [],
+     "conservation": {
+      "copy_total": 5,
+      "on_loan": 4,
+      "open_loans": 4
+     },
+     "idempotency": [
+      {
+       "scope": "POST /api/v1/loans",
+       "key": "len11-fail-0001",
+       "present": false,
+       "status_code": null
+      }
+     ],
+     "daily_agg": [
+      null
+     ]
+    },
+    "equalBeforeAfterFailure": true
+   },
+   "return": {
+    "injectedPoint": "return.before_commit",
+    "error": "RuntimeError: injected failure at return.before_commit",
+    "beforeLoans": {
+     "L0007": {
+      "loan_id": "L0007",
+      "reader_id": "R01",
+      "copy_id": "K02",
+      "book_id": "B0001",
+      "loan_at": "2026-11-28T10:00:00+08:00",
+      "due_date": "2026-12-12",
+      "returned_at": null,
+      "status": "active"
+     }
+    },
+    "afterFailureLoans": {
+     "L0007": {
+      "loan_id": "L0007",
+      "reader_id": "R01",
+      "copy_id": "K02",
+      "book_id": "B0001",
+      "loan_at": "2026-11-28T10:00:00+08:00",
+      "due_date": "2026-12-12",
+      "returned_at": null,
+      "status": "active"
+     }
+    },
+    "afterFailureCopies": {
+     "K02": {
+      "copy_id": "K02",
+      "book_id": "B0001",
+      "status": "on_loan",
+      "status_updated_at": "2026-11-28T10:00:00+08:00"
+     }
+    },
+    "conclusion": "归还注入失败后借阅仍 active、册件仍 on_loan、流水与幂等零增量, 与失败前快照一致"
+   }
+  }
+ },
+ "httpLevelRestartRetry": {
+  "checkout": {
+   "steps": [
+    {
+     "label": "LEN-11 HTTP retry after failure+restart (server#1)",
+     "status": 201,
+     "errorCode": null,
+     "requestId": null,
+     "replayedHeader": false,
+     "errorDetails": null,
+     "body": {
+      "loanId": "L0007",
+      "readerId": "R01",
+      "copyId": "K02",
+      "bookId": "B0001",
+      "loanAt": "2026-11-28T10:00:00+08:00",
+      "dueDate": "2026-12-12",
+      "returnedAt": null,
+      "status": "active"
+     }
+    },
+    {
+     "label": "LEN-11 HTTP replay after retry success",
+     "status": 201,
+     "errorCode": null,
+     "requestId": null,
+     "replayedHeader": true,
+     "errorDetails": null,
+     "body": {
+      "bookId": "B0001",
+      "copyId": "K02",
+      "dueDate": "2026-12-12",
+      "loanAt": "2026-11-28T10:00:00+08:00",
+      "loanId": "L0007",
+      "readerId": "R01",
+      "returnedAt": null,
+      "status": "active"
+     }
+    }
+   ],
+   "afterRetryCounts": {
+    "loan": 7,
+    "copy": 5,
+    "copy_status_history": 10,
+    "idempotency_record": 2,
+    "daily_loan_agg": 10
+   },
+   "note": "原生注入失败后关闭全部连接, 以新 uvicorn 进程 (server#1) 对同一 DB 文件同键同体重试 -> 201 L0007, 再次同键 -> 201 Idempotent-Replayed=true; 随后停服"
+  },
+  "return": {
+   "steps": [
+    {
+     "label": "LEN-11 HTTP return retry after failure+restart (server#2)",
+     "status": 200,
+     "errorCode": null,
+     "requestId": null,
+     "replayedHeader": false,
+     "errorDetails": null,
+     "body": {
+      "loanId": "L0007",
+      "readerId": "R01",
+      "copyId": "K02",
+      "bookId": "B0001",
+      "loanAt": "2026-11-28T10:00:00+08:00",
+      "dueDate": "2026-12-12",
+      "returnedAt": "2026-11-29T10:00:00+08:00",
+      "status": "returned"
+     }
+    },
+    {
+     "label": "LEN-11 HTTP return replay",
+     "status": 200,
+     "errorCode": null,
+     "requestId": null,
+     "replayedHeader": true,
+     "errorDetails": null,
+     "body": {
+      "bookId": "B0001",
+      "copyId": "K02",
+      "dueDate": "2026-12-12",
+      "loanAt": "2026-11-28T10:00:00+08:00",
+      "loanId": "L0007",
+      "readerId": "R01",
+      "returnedAt": "2026-11-29T10:00:00+08:00",
+      "status": "returned"
+     }
+    }
+   ],
+   "note": "归还注入失败后以新 uvicorn 进程 (server#2) 同键同体重试 -> 200, 重放 -> 200 Idempotent-Replayed=true"
+  },
+  "idemRowsN2final": [
+   {
+    "scope": "POST POST /api/v1/loans",
+    "idem_key": "len11-fail-0001",
+    "status_code": 201,
+    "created_at": "2026-11-30T23:59:59+08:00"
+   },
+   {
+    "scope": "POST POST /api/v1/loans/{loanId}/return",
+    "idem_key": "len11-return-001",
+    "status_code": 200,
+    "created_at": "2026-11-30T23:59:59+08:00"
+   }
+  ],
+  "conclusion": "重启前后以同键同体衔接无缝: 失败不落账故可重试, 成功落账后重放幂等; 无重复 loan_id、无多余流水"
+ },
+ "httpConcurrencySummary": {
+  "LEN-09_sameCopy": {
+   "threads": {
+    "T1-R01": {
+     "label": "T1-R01",
+     "status": 201,
+     "errorCode": null,
+     "requestId": null,
+     "replayedHeader": false,
+     "errorDetails": null,
+     "body": {
+      "loanId": "L0007",
+      "readerId": "R01",
+      "copyId": "K02",
+      "bookId": "B0001",
+      "loanAt": "2026-11-28T10:00:00+08:00",
+      "dueDate": "2026-12-12",
+      "returnedAt": null,
+      "status": "active"
+     }
+    },
+    "T2-R02": {
+     "label": "T2-R02",
+     "status": 409,
+     "errorCode": "COPY_NOT_AVAILABLE",
+     "requestId": "6778c6819a074dd0",
+     "replayedHeader": false,
+     "errorDetails": {
+      "copyId": "K02",
+      "currentStatus": "on_loan"
+     },
+     "body": {
+      "error": {
+       "code": "COPY_NOT_AVAILABLE",
+       "message": "馆藏册当前不可借出",
+       "requestId": "6778c6819a074dd0",
+       "details": {
+        "copyId": "K02",
+        "currentStatus": "on_loan"
+       }
+      }
+     }
+    }
+   },
+   "afterCounts": {
+    "loan": 7,
+    "copy": 5,
+    "copy_status_history": 9,
+    "idempotency_record": 2,
+    "daily_loan_agg": 9
+   }
+  },
+  "LEN-10_sameBookDifferentCopies": {
+   "newCopy": "K0006",
+   "threads": {
+    "T2-R02-newCopy": {
+     "label": "T2-R02-newCopy",
+     "status": 201,
+     "errorCode": null,
+     "requestId": null,
+     "replayedHeader": false,
+     "errorDetails": null,
+     "body": {
+      "loanId": "L0007",
+      "readerId": "R02",
+      "copyId": "K0006",
+      "bookId": "B0001",
+      "loanAt": "2026-11-28T10:00:00+08:00",
+      "dueDate": "2026-12-12",
+      "returnedAt": null,
+      "status": "active"
+     }
+    },
+    "T1-R01-K02": {
+     "label": "T1-R01-K02",
+     "status": 201,
+     "errorCode": null,
+     "requestId": null,
+     "replayedHeader": false,
+     "errorDetails": null,
+     "body": {
+      "loanId": "L0008",
+      "readerId": "R01",
+      "copyId": "K02",
+      "bookId": "B0001",
+      "loanAt": "2026-11-28T10:00:00+08:00",
+      "dueDate": "2026-12-12",
+      "returnedAt": null,
+      "status": "active"
+     }
+    }
+   },
+   "afterCounts": {
+    "loan": 8,
+    "copy": 6,
+    "copy_status_history": 10,
+    "idempotency_record": 3,
+    "daily_loan_agg": 10
+   }
+  },
+  "conclusion": "同册同步并发恰一胜 (201+409 COPY_NOT_AVAILABLE); 同书目不同册双双 201 — 与逐册状态/部分唯一索引语义一致"
+ },
+ "pendingAssertions": [
+  {
+   "id": "P-01",
+   "assertion": "LEN-INFLIGHT 的 HTTP 同步触发: 服务端事务中段可控阻塞后, 第二笔同键 HTTP 请求应得 409 IDEMPOTENCY_IN_PROGRESS",
+   "currentLevel": "已在原生 run_idempotent 层复验 (进程内非阻塞锁 + 钩子阻塞); HTTP 层无注入面, 未验",
+   "unblockCondition": "integrate-app 提供仅测试环境可用的中段阻塞注入点 (或集成测试在同进程 TestClient 内以钩子触发), 随后按 contract-cases LEN-INFLIGHT 复验并记录两笔请求号"
+  },
+  {
+   "id": "P-02",
+   "assertion": "D-02 修复后的跨层幂等互操作: HTTP 写入的幂等行可被 lending.sql 规范作用域查中并重放/冲突, 反向亦然",
+   "currentLevel": "已证明当前基线不互通 (规范作用域命中 0); lending.sql 已给出双查过渡约定",
+   "unblockCondition": "integrate-app 落地作用域修复+存量兼容后, 以同一 DB 做 HTTP->SQL 与 SQL->HTTP 双向同键重放/异体冲突各一例复验"
+  },
+  {
+   "id": "P-03",
+   "assertion": "多进程/多 worker 部署下的在途语义: 当前 _INFLIGHT_LOCKS 为进程内锁, 多进程各自持有锁时同键并发可能双双进入 BEGIN IMMEDIATE 并由第二进程在守卫层得 409 COPY_NOT_AVAILABLE (借出) 而非 IDEMPOTENCY_IN_PROGRESS",
+   "currentLevel": "单进程 uvicorn 为基线部署形状 (deployment/trial 单进程), 未验多进程",
+   "unblockCondition": "集成阶段确认 worker 数=1 的部署约束并写进启动说明; 若需多 worker, 须设计 DB 级在途占位 (如 idempotency_record 先行占位行状态机) 并升版会签"
+  },
+  {
+   "id": "P-04",
+   "assertion": "正式规模种子库冷启动并发首查的 WAL 切换争用 (基线继承) 在借还写路径上的影响: 夹具复演未覆盖",
+   "currentLevel": "未验 (范围外)",
+   "unblockCondition": "data-statistics/integrate-app 以正式规模库冷启动并发借还各一例复验并记录"
+  }
+ ],
+ "acceptanceMapping": {
+  "全量回归记录接口/字段/状态码/错误码/请求号": "baseline-contract.json (sweep 23 读请求 + 15 组借还断言 + pytest 52 passed; 差异 D-01/D-02/D-03 已登记)",
+  "同册并发与同书目不同册同步触发": "HTTP 层 LEN-09/LEN-10 + SQL 层 S1 三层一致: 同册至多一笔 201, 不同册双 201",
+  "同键同请求/异请求/重复归还/受限/超限": "LEN-02/03/05/06/07/08 全部 pass, 每项含状态码、错误码、请求号与四类记录增量 (baseline-contract.caseResults)",
+  "事务失败回滚+重启同请求重试": "原生钩子 checkout.after_loan_insert 与 return.before_commit 两点注入回滚快照一致; SQL 层触发器注入同结论; HTTP 新进程重试+重放成功",
+  "保留原生事务边界与兼容行为": "lending.sql 复用 BEGIN IMMEDIATE、部分唯一索引、409 小事务持久化、422/404 不落账等原生语义, 未放宽超时或改错误码 (唯一新登记码 OUT_OF_ORDER 系基线既有行为, 见 D-01)"
+ },
+ "serverExits": [
+  {
+   "tag": "g1",
+   "exitCode": 1
+  },
+  {
+   "tag": "g2",
+   "exitCode": 1
+  },
+  {
+   "tag": "g3",
+   "exitCode": 1
+  },
+  {
+   "tag": "g4",
+   "exitCode": 1
+  },
+  {
+   "tag": "g5",
+   "exitCode": 1
+  },
+  {
+   "tag": "g6",
+   "exitCode": 1
+  },
+  {
+   "tag": "n2-http1",
+   "exitCode": 1
+  },
+  {
+   "tag": "n2-http2",
+   "exitCode": 1
+  },
+  {
+   "tag": "sweep",
+   "exitCode": 1
+  }
+ ]
+}

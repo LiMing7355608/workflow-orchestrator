@@ -19,7 +19,7 @@ import { archiveSafePath, writeProjectZip } from './project-zip.js';
 const git = promisify(execFile);
 const FILES_SHOWN = 100;
 
-async function checkedEntry(root: string, path: string): Promise<{ path: string; regular: boolean } | undefined> {
+async function checkedEntry(root: string, path: string, distinguishInvalidParent = false): Promise<{ path: string; regular: boolean } | undefined> {
   if (!isWorkspaceFilePath(path)) throw new Error('无效的交付文件路径。');
   const parts = path.split('/');
   let current = root;
@@ -31,9 +31,20 @@ async function checkedEntry(root: string, path: string): Promise<{ path: string;
     });
     if (!info) return undefined;
     if (index === parts.length - 1) return { path: current, regular: info.isFile() };
-    if (!info.isDirectory() || info.isSymbolicLink()) return undefined;
+    if (!info.isDirectory() || info.isSymbolicLink()) return distinguishInvalidParent ? { path: current, regular: false } : undefined;
   }
   return undefined;
+}
+
+/* Presence is advisory for drain and an explicit gate before publication. The immutable
+ * commit and content checks in saveTaskDelivery still run; a symlink is never evidence. */
+export async function missingWorktreeDeliverables(cwd: string, items: readonly TaskDeliverable[]): Promise<string[]> {
+  const missing: string[] = [];
+  for (const item of items) {
+    const entry = await checkedEntry(cwd, item.path, true);
+    if (item.kind === 'remove' ? entry !== undefined : !entry?.regular) missing.push(item.path);
+  }
+  return missing;
 }
 
 async function saveBlob(root: string, commit: string, path: string, target: string): Promise<void> {
@@ -91,6 +102,10 @@ export async function saveTaskDelivery(input: {
     }
   }
 
+  if(commit && !recovery){
+    const missing=deliverables.filter(d=>d.kind!=='remove' && targets.get(d.path)!==true);
+    if(missing.length)throw new Error('未找到已写入的交付文件。'+missing.map(d=>d.path).join('、'));
+  }
   const revision = randomUUID();
   await rememberOutputNode(root, runId, nodeId, input.nodeTitle ?? nodeId);
   const bucket = recovery ? 'recovery' : 'tasks';
@@ -99,16 +114,25 @@ export async function saveTaskDelivery(input: {
   try {
     const files: SavedTaskFiles['files'] = [];
     const removed: string[] = [];
+    const recoveryMissing: string[] = [];
+    let completeRecoveryObservation = recovery === true && !commit;
     for (const item of deliverables) {
-      if (recovery && item.kind === 'remove') continue;
-      const source = await checkedEntry(cwd, item.path);
+      // Never infer the state of a removal declaration from a skipped recovery file.
+      if (recovery && item.kind === 'remove') { completeRecoveryObservation = false; continue; }
+      const source = await checkedEntry(cwd, item.path, recovery === true);
       if (item.kind === 'remove') {
         if (source || targets.has(item.path)) throw new Error('应删除的文件仍在工程内。' + item.path);
         removed.push(item.path);
         continue;
       }
       if (!source?.regular || commit && targets.get(item.path) !== true) {
-        if (recovery) continue;
+        if (recovery) {
+          // Missing is a positive filesystem observation, not an inaccessible path,
+          // link, directory, unsupported blob or absent legacy receipt.
+          if (source === undefined) recoveryMissing.push(item.path);
+          else completeRecoveryObservation = false;
+          continue;
+        }
         throw new Error('未找到已写入的交付文件。' + item.path);
       }
       const out = join(stage, ...item.path.split('/'));
@@ -124,7 +148,8 @@ export async function saveTaskDelivery(input: {
     if (!files.length && recovery) return undefined;
     await mkdir(stage, { recursive: true });
     await rename(stage, target);
-    return { revision, storage: 'evidence', files, fileCount: files.length, removed };
+    return { revision, storage: 'evidence', files, fileCount: files.length, removed,
+      ...(completeRecoveryObservation && { recoveryMissing }) };
   } finally {
     await rm(stage, { recursive: true, force: true }).catch(() => {});
   }

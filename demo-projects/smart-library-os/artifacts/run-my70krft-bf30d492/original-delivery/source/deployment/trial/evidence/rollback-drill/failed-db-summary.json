@@ -1,0 +1,33 @@
+{
+  "path": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\release-v2-candidate\\data\\library.db",
+  "mutated": "frontend/dist/index.html removed to simulate packaging defect",
+  "sha256Before": "3a6c2d82d0221d50763b8cc0f6f36f965227e60aad88221584de4c223421f4f2",
+  "sha256After": "3a6c2d82d0221d50763b8cc0f6f36f965227e60aad88221584de4c223421f4f2",
+  "countsBefore": {
+    "book": 2,
+    "copy": 5,
+    "reader": 3,
+    "loan": 8,
+    "copy_status_history": 11,
+    "idempotency_record": 3,
+    "dataset_meta": 9
+  },
+  "countsAfter": {
+    "book": 2,
+    "copy": 5,
+    "reader": 3,
+    "loan": 8,
+    "copy_status_history": 11,
+    "idempotency_record": 3,
+    "dataset_meta": 9
+  },
+  "businessDigestBefore": "ee8f4f094f993087a7629d01cf87e85dd7186618aa3550079d1e78f305c61a29",
+  "businessDigestAfter": "ee8f4f094f993087a7629d01cf87e85dd7186618aa3550079d1e78f305c61a29",
+  "dbUnchanged": true,
+  "preservedDir": "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\release-v2-candidate",
+  "preservedLogs": [
+    "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\release-v2-candidate\\logs\\startup-failure.log",
+    "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\release-v2-candidate\\logs\\last-start.json",
+    "@workspace\\ai工作流\\workflow-orchestrator-dev\\.tmp\\test3-audit\\host-trial-034dc6-temp\\opencode\\trial-offline-evidence\\drill\\release-v2-candidate\\logs\\launch.log"
+  ]
+}

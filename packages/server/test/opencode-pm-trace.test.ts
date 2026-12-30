@@ -1,3 +1,4 @@
+import { verifyPlan } from '../src/plan-review.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +18,8 @@ const agent = { ...DEFAULT_AGENT_PROFILES.find(a => a.id === 'opencode')!, avail
 const script = `
 let stdin = ''; for await (const part of process.stdin) stdin += part;
 const send = o => process.stdout.write(JSON.stringify(o)+'\\n');
-if (JSON.stringify(process.argv.slice(2)) !== JSON.stringify(['run','--standalone','--archived','--format','json','-m','fixture/flash']) ||
+const nested=stdin.includes('nested-fixture');
+if (JSON.stringify(process.argv.slice(2)) !== JSON.stringify(['run','--standalone','--archived','--format','json','-m',nested?'commandcode/minimax/minimax-m3.1-flash':'fixture/flash']) ||
     !process.env.OPENCODE_CONFIG_DIR || process.env.OPENCODE_CONFIG_DIR === process.cwd() ||
     process.env.OPENCODE_DISABLE_PROJECT_CONFIG !== '1' || JSON.parse(process.env.OPENCODE_PERMISSION).read !== 'allow' || process.env.OPENCODE_PURE !== '1' ||
     JSON.parse(process.env.OPENCODE_PERMISSION)['*'] !== 'deny' ||
@@ -31,7 +33,8 @@ send({type:'reasoning',part:{text:'PRIVATE_THOUGHT'}});
 send({type:'text',part:{type:'reasoning',text:'PRIVATE_THOUGHT'}});
 console.error('PRIVATE_STDERR');
 if (stdin.includes('read-fixture')) tool('read','native-read','completed');
-if (stdin.includes('planning-fixture')) text(JSON.stringify({title:'selection',summary:'summary',specVersion:'v1.0',nodes:[
+if (nested && stdin.includes('WORKFLOW_PLAN_CHECK_JSON')) text(JSON.stringify({summary:'已核对',findings:Array.from({length:17},(_,i)=>({severity:i===16?'required':'suggestion',text:'第'+i+'条',nodeIds:['impl']}))}));
+else if (stdin.includes('planning-fixture')) text(JSON.stringify({title:'selection',summary:'summary',specVersion:'v1.0',nodes:[
   {id:'sort',type:'implement',title:'排序',description:'更新算法',files:['src/sort.ts'],agentId:'opencode',dependsOn:[],maxAttempts:3}]}));
 else text(JSON.stringify({message:stdin.includes('denied-fixture')?'PRIVATE_UNACCEPTED':'已收到'}));
 if (stdin.includes('denied-fixture')) {
@@ -59,6 +62,19 @@ describe('restricted PM public trace', () => {
     vi.spyOn(probe,'resolveExecutable').mockResolvedValue({command:process.execPath,prefixArgs:[fixture],path:fixture});
   });
   afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); await rm(dir,{recursive:true,force:true}); });
+
+  it('executes the real multi-segment model contract once and preserves mandatory findings beyond row 12', async () => {
+    const model='commandcode/minimax/minimax-m3.1-flash';
+    const child=createOpenCodePmRunner();
+    const run=vi.fn(child.run.bind(child));
+    const result=await verifyPlan({runId:'v2-safe-fixture',goal:'nested-fixture',agent,model,runner:{run},
+      workspace:{prepare:async()=>dir,release:async()=>{}},signal:new AbortController().signal,
+      dag:{title:'fixture',summary:'isolated',specVersion:'v1',nodes:[{id:'impl',type:'implement',title:'功能',description:'实现',files:['src/app.ts'],dependsOn:[],maxAttempts:1}]}});
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({status:'checked',model,agentId:'opencode'});
+    expect(result.findings).toHaveLength(17);
+    expect(result.findings.at(-1)).toEqual({severity:'required',text:'第16条',nodeIds:['impl']});
+  });
 
   it('accepts a validated PM response after an allowed native inspection', async () => {
     const {journal,relay}=recorder();

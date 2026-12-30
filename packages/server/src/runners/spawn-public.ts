@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { leadingCommand, safeToolCallId, safeToolName, toolEvidence, type AgentRunRequest } from '@orchestrator/core';
 import { cliFailureReason, publicCliFailure } from './cli-failure.js';
 import { openCodeTokens } from '../token-usage.js';
@@ -25,30 +26,63 @@ class Lines {
 }
 export class OpenCodePublicStream {
   terminal?: Receipt;
+  /** Object identity changes on a new step. Never use another session's final to close this process. */
+  completedTurn?: {sessionId: string};
+  private owner?: string;
+  get sessionOwner() { return this.owner; }
   private lines: Lines;
-  constructor(emit: Emit, onUsage?: AgentRunRequest['onUsage']) {
+  // Replaying an unchanged public frame or tool phase is not new progress. Keep only
+  // bounded fingerprints, never private message bodies or tool arguments.
+  private readonly observed = new Set<string>();
+  private newProgress(key: string): boolean {
+    if (this.observed.has(key) || this.observed.size >= 10_000) return false;
+    this.observed.add(key);
+    return true;
+  }
+  constructor(emit: Emit, onUsage?: AgentRunRequest['onUsage'], strictProgress = false, expectedSession?: string, ownedImplementation = false) {
     const send = (r: Row, progress=true) => emit(JSON.stringify(r)+'\n',progress);
     this.lines = new Lines(line => {
       let r: Row; try { r=obj(JSON.parse(line)); } catch { return; }
       const p=obj(r.part);
-      if (r.type==='step_start') { const sessionID=token(r.sessionID ?? r.session_id); if(sessionID) send({type:'step_start',sessionID},false); }
+      const sessionID = token(r.sessionID ?? r.session_id ?? p.sessionID ?? p.session_id);
+      if (r.type === 'step_start' && sessionID && !this.owner && (!expectedSession || expectedSession === sessionID)) this.owner = sessionID;
+      if (ownedImplementation && sessionID && (this.owner ?? expectedSession) && sessionID !== (this.owner ?? expectedSession)) {
+        // An initial mismatch must still reach strict-resume validation, but foreign text/tools/results never count.
+        if (r.type === 'step_start' && !this.owner) send({type:'step_start',sessionID},false);
+        return;
+      }
+      if (r.type==='step_start') {
+        this.completedTurn = undefined;
+        if (ownedImplementation && this.terminal?.ok) this.terminal = undefined;
+        if (sessionID) send({type:'step_start',sessionID},false);
+      }
       if (r.type==='text' && (p.type === 'text' || !p.type) && r.subtype!=='reasoning') {
-        const text=p.text ?? r.text; if(typeof text==='string' && text.trim()) send({type:'text',part:{type:'text',text}});
+        const text=p.text ?? r.text;
+        if(typeof text==='string' && text.trim()) {
+          const part = token(p.id) ?? 'anonymous';
+          const progress = !strictProgress || this.newProgress('text:'+part+':'+createHash('sha256').update(text).digest('hex'));
+          send({type:'text',part:{type:'text',text}}, progress);
+        }
       }
       if (r.type==='tool_use') {
         // OpenCode ToolPart.state is a tagged union. Some CLI versions only deliver the completed state.
         const state = obj(p.state), status = state.status;
         const toolPhase = status === 'running' ? 'tool_started' : status === 'completed' ? 'tool_completed' :
           status === 'error' ? 'tool_failed' : undefined;
-        const tool = safeToolName(p.tool ?? r.tool) ?? 'tool';
-        const toolCallId = safeToolCallId(p.callID);
-        const { start, end } = obj(state.time);
+        // New OpenCode parts carry the call in id and the clock on the part.
+        // Older id values can be message-part IDs, never promote those to calls.
+        const tool = safeToolName(p.tool ?? p.name ?? r.tool) ?? 'tool';
+        const nativeId = typeof p.id==='string' && /^(call_|toolu_)/.test(p.id) ? p.id : undefined;
+        const toolCallId = safeToolCallId(p.callID ?? p.callId ?? p.call_id ?? nativeId);
+        const clock = obj(p.time);
+        const { start = clock.ran, end = clock.completed } = obj(state.time);
         const durationMs = typeof start === 'number' && Number.isSafeInteger(start) && start >= 0 &&
           typeof end === 'number' && Number.isSafeInteger(end) && end >= start ? end - start : undefined;
         const evidence = toolEvidence('opencode', tool, toolCallId, toolPhase, {
           command: leadingCommand(obj(state.input).command), exitCode: obj(state.metadata).exit, durationMs,
         });
-        send({ type: 'tool_use', part: { tool, toolPhase, toolCallId, toolEvidence: evidence } }, toolPhase !== undefined);
+        send({ type: 'tool_use', part: { tool, toolPhase, toolCallId, toolEvidence: evidence } },
+          strictProgress ? Boolean(toolPhase && toolCallId && this.newProgress('tool:'+toolCallId+':'+toolPhase)) : toolPhase !== undefined);
       }
       if (r.type==='step_finish') {
         const id = token(p.id);
@@ -56,8 +90,11 @@ export class OpenCodePublicStream {
         const tokens: Row = {};
         for (const k of ['input','output','total']) {const v = obj(p.tokens)[k]; if(typeof v==='number' && Number.isSafeInteger(v) && v>=0) tokens[k]=v;}
         if(Object.keys(tokens).length) send({type:'step_finish',part:{tokens}},false);
-        if ((p.reason==='stop' || p.reason==='end_turn' || p.reason==='length') && !this.terminal)
-          this.terminal=p.reason==='length'?{ok:false,message:'OpenCode：达到模型输出上限。'}:{ok:true};
+        if (p.reason === 'length' && this.terminal?.ok !== false) { this.terminal = {ok:false,message:'OpenCode：达到模型输出上限。'}; this.completedTurn = undefined; }
+        if ((p.reason === 'stop' || p.reason === 'end_turn') && this.terminal?.ok !== false) {
+          this.terminal = {ok:true};
+          if (this.owner && sessionID === this.owner) this.completedTurn ??= {sessionId: this.owner};
+        }
       }
       if(r.type==='error' || r.type==='step_finish' && p.reason==='error') {
         const reason = cliFailureReason(r.error, p.error, r.message);

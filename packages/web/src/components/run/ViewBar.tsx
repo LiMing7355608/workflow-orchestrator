@@ -70,9 +70,9 @@ export function ViewBar({ unread=0, supervisorControl, value, onChange, nodeCoun
     </div>
     <div className="run-view-actions" role="group" aria-label="运行操作">
       {supervisorControl}
-      <button type="button" className="run-view-dialogue" aria-label="PM 对话" title="PM 对话" aria-haspopup="dialog" onClick={onOpenDialogue}>
+      <button type="button" className="run-view-dialogue" aria-label="PM 对话" title={unread>0?'PM 对话 · '+unread+' 条新回执':'PM 对话'} aria-describedby={unread>0?'pm-unread-receipts':undefined} aria-haspopup="dialog" onClick={onOpenDialogue}>
         <MessageSquare aria-hidden="true" size={15} strokeWidth={1.7} /><span>PM 对话</span>
-        {unread>0 && <b className="rounded-full bg-accent px-1.5 text-xs text-white" role="status" title="新回执">{unread>99?'99+':unread}</b>}
+        {unread>0 && <b className="pm-unread" id="pm-unread-receipts" role="status" aria-label={unread+' 条新回执'} title={unread+' 条新回执'}>{unread>99?'99+':unread}</b>}
       </button>
       <button type="button" className="run-view-context" aria-label="运行概览" title="运行概览"
         aria-haspopup="dialog" aria-expanded={contextOpen} aria-controls="run-context-panel" onClick={onOpenContext}>

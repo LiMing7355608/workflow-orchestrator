@@ -10,6 +10,7 @@
   "scripts": {
     "local": "pnpm build && node scripts/launch.mjs real",
     "demo": "pnpm build && node scripts/launch.mjs mock",
+    "showcase": "pnpm --filter @orchestrator/core build && pnpm --filter @orchestrator/planner build && pnpm --filter @orchestrator/web build && pnpm --filter @orchestrator/server exec tsup src/portable-demo.ts --format esm --out-dir dist/portable && node packages/server/dist/portable/portable-demo.js",
     "dev": "pnpm --parallel --filter @orchestrator/server --filter @orchestrator/web dev",
     "dev:server": "pnpm --filter @orchestrator/server dev",
     "dev:web": "pnpm --filter @orchestrator/web dev",

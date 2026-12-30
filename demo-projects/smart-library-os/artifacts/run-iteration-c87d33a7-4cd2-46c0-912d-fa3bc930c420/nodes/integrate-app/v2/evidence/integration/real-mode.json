@@ -1,0 +1,1564 @@
+{
+  "schema": "smart-library-os-v2/evidence-integration/real-mode/v1",
+  "generatedAt": "2026-12-30T07:03:18.765991+00:00",
+  "generatedByNode": "integrate-app",
+  "iterationRunId": "run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420",
+  "evidenceBoundary": "真实模式集成复验记录：同一后端构建（integrate-app 修复后）经原生入口 app.main:app 与联调入口 start.ps1 分别启动，完成六页浏览器操作、真实 HTTP 借还/并发/幂等/重启重放、跨层 SQL 作用域互通、指标与守恒抽查及异常旧库探针。开发机（非参考机/干净机）证据，不替代冻结验收与正式审批；Chrome、参考机正式性能与断网干净机仍为缺项，逐项登记于 gapsAndPending。",
+  "binding": {
+    "signedRun": "run-my70krft-bf30d492",
+    "signedCommit": "9e4436c7449a070970e912cc75a1566fa5f29751",
+    "signedDelivery": "d830be47-71d5-4745-a61a-5ee64ce9dab6",
+    "sourceLock": "v2/evidence/baseline/source-lock.json",
+    "upstream": [
+      "v2/evidence/service/baseline-contract.json",
+      "v2/evidence/service/transaction-replay.json",
+      "v2/evidence/data/metric-reconciliation.json",
+      "v2/evidence/ui/pilot-review.json",
+      "v2/evidence/ui/management-tasks.json"
+    ]
+  },
+  "environment": {
+    "os": "Windows 11 x64 dev machine (not the confirmed reference/clean machine)",
+    "python": "3.13.9",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "sqlite": "3.51.0 (CPython bundled)",
+    "node": "v24.18.0 (Vue build + browser checks only; runtime needs no Node)",
+    "browser": "Microsoft Edge 159.0.4402.78 headless via playwright-core 1.49.1; Chrome not installed (gap GAP-1 carried)",
+    "formalDbSource": "trial-formal-20261228 seed copy (book=10000, copy=50000, reader=20000, loan=300000), copied before each server run; source never written"
+  },
+  "deliverableInventory": [
+    {
+      "path": "v2/ui/app.mjs",
+      "sha256": "5b73bcd8529514a396955b80d831c464ada08a55cce32bf6d5ccae6e06a09e6c",
+      "bytes": 12279
+    },
+    {
+      "path": "v2/ui/app.html",
+      "sha256": "2325e67bb4680cf7225beaa9bcbd3a017da798cbbbd94d54312f5c359b80ff1e",
+      "bytes": 4453
+    },
+    {
+      "path": "v2/runtime/start.ps1",
+      "sha256": "25065eb6f6948e761d6d07247f179e031c93665c0e330d4fbfd8f9378d9f076b",
+      "bytes": 6634
+    },
+    {
+      "path": "v2/runtime/entrypoints.json",
+      "sha256": "088462acbf7967aef1a816bcc8982ab39974d0edc6a72652c4a8dba9abee2055",
+      "bytes": 15553
+    },
+    {
+      "path": "v2/runtime/verify_integration.py",
+      "sha256": "3784cac30a24d380ae7c59d4b511d4bbca0d8bfd719b5956103f73f824c9a234",
+      "bytes": 29327
+    },
+    {
+      "path": "v2/runtime/browser_check.mjs",
+      "sha256": "1c57a4fc6e354c4d52a09af6cefda84ea63402b04b70573c167b96569c0b98ce",
+      "bytes": 7629
+    },
+    {
+      "path": "backend/library.py",
+      "sha256": "6a779a7ceba71e213ef7e272067d920c531ab2b2dc5f5cee813bc4042561a5bc",
+      "bytes": 108267
+    },
+    {
+      "path": "contracts/trial/openapi.yaml",
+      "sha256": "d091145becdc2a774ff654dce1a7c83642eaec32c83d113663efbd4cd06d71c4",
+      "bytes": 62470
+    }
+  ],
+  "entrypoints": "v2/runtime/entrypoints.json (native entries, production V2 entry, start.ps1 chain, source changes with purposes)",
+  "nativeEntryVerification": {
+    "vueBuild": {
+      "command": "$env:VITE_API_MODE='real'; $env:VITE_API_BASE='/api/v1'; npm --prefix <temp frontend copy> run build",
+      "exitCode": 0,
+      "note": "Rebuilt from current tree in a temp copy with offline node_modules; dist hashes identical to the source-lock baseline build (index.html da1194d9..., index-Dd1Qiw6L.js 98b1a403...). frontend/ sources unmodified by this node (git diff shows no frontend changes).",
+      "distFiles": {
+        "assets\\echarts-BKzmD5N_.js": {
+          "sha256": "0fdf272d8d74ac4a1c9303179c2f56836d075d22a1733da80462f840302213eb",
+          "bytes": 548685
+        },
+        "assets\\element-CHBToW_e.js": {
+          "sha256": "3731d974377b314fec9c44d0a1698b02a063e96b24fa5be1fb1f763ef49875be",
+          "bytes": 929197
+        },
+        "assets\\index-CfBHrjm4.css": {
+          "sha256": "bc6e5463150a583a0d044fc49ff3ab62e2a460be606bb0a3300579e51a478ecb",
+          "bytes": 379189
+        },
+        "assets\\index-Dd1Qiw6L.js": {
+          "sha256": "98b1a4033cd562c79a8c5f4c6e04d1ea1097ef3625b68b7a9e7c703508ca642b",
+          "bytes": 130032
+        },
+        "assets\\vue-BRbI950F.js": {
+          "sha256": "64680ed0e5546c6fe93530dddaa3582955fdae2a5f8929f664a8d7f9718c499b",
+          "bytes": 79558
+        },
+        "index.html": {
+          "sha256": "da1194d9f2df5366149a575ec5290c6784ace8fdef8a3ad382d89e6e6d8b34f9",
+          "bytes": 981
+        }
+      }
+    },
+    "nativeServe": {
+      "command": "LIBRARY_DB_PATH=<fixture copy> APP_DIST_DIR=<temp frontend/dist> python -m uvicorn app.main:app --host 127.0.0.1 --port 18936",
+      "root": {
+        "status": 200,
+        "titlePresent": true,
+        "bytes": 981
+      },
+      "bundle": {
+        "status": 200,
+        "sha256": "98b1a4033cd562c79a8c5f4c6e04d1ea1097ef3625b68b7a9e7c703508ca642b",
+        "hasApiBase": true,
+        "bytes": 130032
+      },
+      "serverExitAfterTerminate": 1,
+      "note": "Original Vue shell still served unchanged by the native same-origin entry (SPA fallback returns the same index for ?view=)."
+    },
+    "apiOnlyEntry": "backend/main.py unchanged; all /api/v1 routes exercised over real HTTP through app.main:app in the fixture/formal runs below (same backend code path)."
+  },
+  "integrationEntryVerification": {
+    "startScript": "v2/runtime/start.ps1",
+    "explicitLaunch": {
+      "command": "powershell -NoProfile -File v2/runtime/start.ps1 -Port 18934 -Fresh -SourceDb <formal-seed.db>",
+      "observed": {
+        "health": {
+          "status": "ok",
+          "contractVersion": "0.1.0-trial"
+        },
+        "root": {
+          "status": 200,
+          "hasNavCatalog": true,
+          "hasAppMjs": true
+        },
+        "appmjs": {
+          "status": 200,
+          "hasSixFactories": true
+        },
+        "pilotStillServed": {
+          "status": 200
+        },
+        "inventory": {
+          "status": 200,
+          "conservation": {
+            "copyTotal": 50000,
+            "sumOfStatuses": 50000,
+            "openLoanCount": 3726,
+            "onLoanCopyCount": 3726,
+            "balanced": true
+          }
+        }
+      },
+      "note": "Isolated DB copied to %TEMP%\\smart-library-os-v2\\runtime.db; stage rebuilt with index.html=v2/ui/app.html and v2/ui/**; health/root/app.mjs/pilot all 200; inventory conservation balanced. Process tree stopped with taskkill /T and waited (exit recorded).",
+      "foundDuringTesting": "First start.ps1 draft staged ui/** instead of v2/ui/** (PowerShell Copy-Item nesting) and the SPA fallback masked it with index.html at /v2/ui/app.mjs (200 but HTML body). Detected by factory-content check, fixed in start.ps1 (stage\\v2 created first), re-verified True. Recorded here so the staging layout in entrypoints.json is trusted only as re-verified."
+    },
+    "defaultLaunch": {
+      "command": "powershell -NoProfile -File v2/runtime/start.ps1 (no args, port 8000, reuse isolated DB)",
+      "observed": "Script printed 'Isolated database: reusing %TEMP%\\smart-library-os-v2\\runtime.db' and 'Smart Library OS V2 (real mode): http://127.0.0.1:8000/' (log captured). Port 8000 was already occupied by a pre-existing python server started 2026-12-29 (PID observed at final check, not started by this node and left untouched), so the 8000 health response during that attempt is NOT attributed to this launch; that server also explains an initial Invoke-WebRequest nav-check mismatch. The launch process tree was stopped with taskkill /T.",
+      "defaultParametersVerifiedOnFreePort": "Same no-Fresh reuse launch on port 18935 (python harness): GET /api/v1/health 200, GET /?page=dashboard 200 containing nav-inventory and /v2/ui/app.mjs, server stopped and waited (exit 1 = uvicorn terminate path)."
+    },
+    "bareRunNote": "Explicit -Fresh/-SourceDb launch (18934) and no-Fresh reuse launch (18935) both verified end-to-end; the only unverified-by-occupancy item is binding port 8000 itself in this dev environment, which is an environment condition, not a script defect (uvicorn would report address-in-use in its log)."
+  },
+  "sixPageBrowser": {
+    "script": "v2/runtime/browser_check.mjs",
+    "base": "http://127.0.0.1:18933",
+    "summary": {
+      "total": 17,
+      "pass": 17,
+      "fail": 0
+    },
+    "pageErrors": [],
+    "externalRequests": [],
+    "results": [
+      {
+        "id": "goto-dashboard",
+        "result": "pass",
+        "detail": "status=200 heading=运营驾驶舱 aria-current=page",
+        "gotoStatus": 200,
+        "heading": "运营驾驶舱",
+        "navCurrent": "page",
+        "wallMsUntilHeadingPlus400ms": 773,
+        "navDurationMs": 197,
+        "domContentLoadedMs": 197,
+        "paints": {
+          "first-paint": 460,
+          "first-contentful-paint": 460
+        }
+      },
+      {
+        "id": "goto-circulation",
+        "result": "pass",
+        "detail": "status=200 heading=借阅归还（馆员工作台） aria-current=page",
+        "gotoStatus": 200,
+        "heading": "借阅归还（馆员工作台）",
+        "navCurrent": "page",
+        "wallMsUntilHeadingPlus400ms": 631,
+        "navDurationMs": 60,
+        "domContentLoadedMs": 59,
+        "paints": {
+          "first-paint": 88,
+          "first-contentful-paint": 88
+        }
+      },
+      {
+        "id": "goto-catalog",
+        "result": "pass",
+        "detail": "status=200 heading=图书书目与入藏编目 aria-current=page",
+        "gotoStatus": 200,
+        "heading": "图书书目与入藏编目",
+        "navCurrent": "page",
+        "wallMsUntilHeadingPlus400ms": 539,
+        "navDurationMs": 41,
+        "domContentLoadedMs": 40,
+        "paints": {
+          "first-paint": 60,
+          "first-contentful-paint": 60
+        }
+      },
+      {
+        "id": "goto-copies",
+        "result": "pass",
+        "detail": "status=200 heading=馆藏册登记与状态处置 aria-current=page",
+        "gotoStatus": 200,
+        "heading": "馆藏册登记与状态处置",
+        "navCurrent": "page",
+        "wallMsUntilHeadingPlus400ms": 558,
+        "navDurationMs": 20,
+        "domContentLoadedMs": 20,
+        "paints": {
+          "first-paint": 40,
+          "first-contentful-paint": 40
+        }
+      },
+      {
+        "id": "goto-readers",
+        "result": "pass",
+        "detail": "status=200 heading=读者档案管理（模拟读者） aria-current=page",
+        "gotoStatus": 200,
+        "heading": "读者档案管理（模拟读者）",
+        "navCurrent": "page",
+        "wallMsUntilHeadingPlus400ms": 509,
+        "navDurationMs": 21,
+        "domContentLoadedMs": 21,
+        "paints": {
+          "first-paint": 44,
+          "first-contentful-paint": 44
+        }
+      },
+      {
+        "id": "goto-inventory",
+        "result": "pass",
+        "detail": "status=200 heading=库存分析与守恒核对 aria-current=page",
+        "gotoStatus": 200,
+        "heading": "库存分析与守恒核对",
+        "navCurrent": "page",
+        "wallMsUntilHeadingPlus400ms": 542,
+        "navDurationMs": 20,
+        "domContentLoadedMs": 19,
+        "paints": {
+          "first-paint": 44,
+          "first-contentful-paint": 44
+        }
+      },
+      {
+        "id": "header-real-mode",
+        "result": "pass",
+        "detail": "mode=真实 API · /api/v1 sim=模拟数据"
+      },
+      {
+        "id": "dashboard-kpi-and-conservation",
+        "result": "pass",
+        "detail": "contains 50,000/50000 and conservation text"
+      },
+      {
+        "id": "kpi-drill-focus",
+        "result": "pass",
+        "detail": "dialog=true focusBack=kpi-drill-loan_out_count"
+      },
+      {
+        "id": "screenshot-dashboard",
+        "result": "pass",
+        "detail": "sha256=a71857d4a718bbebe940d2210a71ccbf017ab9b0ac02cd8fb728d12de619ad85 bytes=181966"
+      },
+      {
+        "id": "circulation-checkout-ui",
+        "result": "pass",
+        "detail": "loan=L300001"
+      },
+      {
+        "id": "screenshot-circulation",
+        "result": "pass",
+        "detail": "sha256=8f64a86b7761ec9f9435756ec2c454d269ca9dd6caee949e6e41b9f0355d6aeb bytes=195218"
+      },
+      {
+        "id": "legacy-view-books",
+        "result": "pass",
+        "detail": "heading=图书书目与入藏编目 nav-catalog aria-current=page"
+      },
+      {
+        "id": "nav-six-enabled",
+        "result": "pass",
+        "detail": "disabled=0"
+      },
+      {
+        "id": "nav-no-forbidden-entries",
+        "result": "pass",
+        "detail": "navText=运营驾驶舱 借阅归还 图书书目 馆藏册 读者档案 库存分析 forbidden="
+      },
+      {
+        "id": "console-pageerrors",
+        "result": "pass",
+        "detail": "none"
+      },
+      {
+        "id": "no-external-requests",
+        "result": "pass",
+        "detail": "none"
+      }
+    ],
+    "note": "Checkout performed through the formal navigation on a fresh formal copy created L300001 (same librarian task as the signed baseline/pilot: R00001 x K000001 at cutoff). Legacy ?view=books deep link lands on catalog with nav aria-current. Screenshots were taken by the script (hashes in results); they are dev-machine Edge headless captures, not Chrome/clean-machine evidence."
+  },
+  "httpReplayFixture": {
+    "script": "v2/runtime/verify_integration.py (fixture section, persistent httpx client)",
+    "seed": {
+      "exit": 0,
+      "stdout": "{\"conservation\": {\"balanced\": true, \"copyTotal\": 5, \"onLoanCopyCount\": 4, \"openLoanCount\": 4, \"sumOfStatuses\": 5}, \"counts\": {\"book\": 2, \"copy\": 5, \"copy_status_history\": 8, \"loan\": 6, \"reader\": 3}, \"output\": \"@home\\\\AppData\\\\Local\\\\Temp\\\\opencode\\\\smart-library-os-v2-verify\\\\fixture-integrate.db\", \"withRestrictedReader\": false}\n",
+      "stderr": ""
+    },
+    "countsBefore": {
+      "loan": 6,
+      "copy": 5,
+      "copy_status_history": 8,
+      "idempotency_record": 0,
+      "daily_loan_agg": 8,
+      "idem_scopes": []
+    },
+    "steps": [
+      {
+        "name": "health",
+        "status": 200,
+        "code": null,
+        "requestId": null,
+        "replayed": null,
+        "ms": 17.3
+      },
+      {
+        "name": "meta-dataset",
+        "status": 200,
+        "code": null,
+        "requestId": null,
+        "replayed": null,
+        "ms": 6.8
+      },
+      {
+        "name": "inventory-summary",
+        "status": 200,
+        "code": null,
+        "requestId": null,
+        "replayed": null,
+        "ms": 8.7
+      },
+      {
+        "name": "checkout-main",
+        "status": 201,
+        "code": null,
+        "requestId": null,
+        "replayed": null,
+        "ms": 13.2,
+        "body": {
+          "loanId": "L0007",
+          "readerId": "R01",
+          "copyId": "K02",
+          "bookId": "B0001",
+          "loanAt": "2026-11-28T10:00:00+08:00",
+          "dueDate": "2026-12-12",
+          "returnedAt": null,
+          "status": "active"
+        }
+      },
+      {
+        "name": "checkout-replay-same",
+        "status": 201,
+        "code": null,
+        "requestId": null,
+        "replayed": "true",
+        "ms": 21.9
+      },
+      {
+        "name": "checkout-conflict-diff",
+        "status": 409,
+        "code": "IDEMPOTENCY_KEY_CONFLICT",
+        "requestId": "53dba7975bd843c5",
+        "replayed": null,
+        "ms": 9.3
+      },
+      {
+        "name": "sql-canonical-to-http-replay",
+        "status": 201,
+        "code": null,
+        "requestId": null,
+        "replayed": "true",
+        "ms": 7.5
+      },
+      {
+        "name": "sql-legacy-to-http-replay",
+        "status": 201,
+        "code": null,
+        "requestId": null,
+        "replayed": "true",
+        "ms": 6.9
+      },
+      {
+        "name": "create-copy-1",
+        "status": 201,
+        "code": null,
+        "requestId": null,
+        "replayed": null,
+        "ms": 10.0
+      },
+      {
+        "name": "create-copy-2",
+        "status": 201,
+        "code": null,
+        "requestId": null,
+        "replayed": null,
+        "ms": 24.9
+      },
+      {
+        "name": "create-copy-3",
+        "status": 201,
+        "code": null,
+        "requestId": null,
+        "replayed": null,
+        "ms": 18.2
+      },
+      {
+        "name": "list-available-copies",
+        "status": 200
+      },
+      {
+        "name": "concurrent-same-copy",
+        "copyId": "K0006",
+        "results": {
+          "B": {
+            "status": 201,
+            "code": null,
+            "requestId": null,
+            "loanId": "L0008"
+          },
+          "A": {
+            "status": 409,
+            "code": "COPY_NOT_AVAILABLE",
+            "requestId": "bc24981f63b246a4",
+            "loanId": null
+          }
+        }
+      },
+      {
+        "name": "concurrent-different-copies-same-book",
+        "results": {
+          "B": {
+            "status": 201,
+            "code": null,
+            "requestId": null,
+            "loanId": "L0009"
+          },
+          "A": {
+            "status": 201,
+            "code": null,
+            "requestId": null,
+            "loanId": "L0010"
+          }
+        }
+      },
+      {
+        "name": "create-copy-for-restricted",
+        "status": 201,
+        "code": null,
+        "requestId": null,
+        "replayed": null,
+        "ms": 20.0
+      },
+      {
+        "name": "restrict-R03",
+        "status": 200,
+        "code": null,
+        "requestId": null,
+        "replayed": null,
+        "ms": 13.6
+      },
+      {
+        "name": "checkout-restricted",
+        "status": 409,
+        "code": "READER_RESTRICTED",
+        "requestId": "96af2b0ddf624643",
+        "replayed": null,
+        "ms": 12.6
+      },
+      {
+        "name": "create-reader-limit1",
+        "status": 201,
+        "code": null,
+        "requestId": null,
+        "replayed": null,
+        "ms": 17.3
+      },
+      {
+        "name": "create-copy-limit-a",
+        "status": 201,
+        "code": null,
+        "requestId": null,
+        "replayed": null,
+        "ms": 21.5
+      },
+      {
+        "name": "create-copy-limit-b",
+        "status": 201,
+        "code": null,
+        "requestId": null,
+        "replayed": null,
+        "ms": 14.7
+      },
+      {
+        "name": "limit-first-checkout",
+        "status": 201,
+        "code": null,
+        "requestId": null,
+        "replayed": null,
+        "ms": 13.9,
+        "body": {
+          "loanId": "L0011",
+          "readerId": "R0004",
+          "copyId": "K0009",
+          "bookId": "B0001",
+          "loanAt": "2026-11-29T12:00:00+08:00",
+          "dueDate": "2026-12-13",
+          "returnedAt": null,
+          "status": "active"
+        }
+      },
+      {
+        "name": "limit-second-checkout",
+        "status": 409,
+        "code": "READER_LIMIT_REACHED",
+        "requestId": "d4582d7634e74894",
+        "replayed": null,
+        "ms": 16.5
+      },
+      {
+        "name": "business-time-out-of-range",
+        "status": 422,
+        "code": "BUSINESS_TIME_OUT_OF_RANGE",
+        "requestId": "4c7282e8f72b4f45",
+        "replayed": null,
+        "ms": 8.6
+      },
+      {
+        "name": "return-out-of-order",
+        "status": 422,
+        "code": "BUSINESS_TIME_OUT_OF_ORDER",
+        "requestId": "e7532853399d4898",
+        "replayed": null,
+        "ms": 9.3
+      },
+      {
+        "name": "not-found-reader",
+        "status": 404,
+        "code": "NOT_FOUND",
+        "requestId": "3005444060a64dff",
+        "replayed": null,
+        "ms": 8.9
+      },
+      {
+        "name": "foreign-origin-write-probe",
+        "status": 409,
+        "code": "COPY_NOT_AVAILABLE",
+        "requestId": "a7f9961df1c9463a",
+        "replayed": null,
+        "ms": 14.7
+      },
+      {
+        "name": "return-main",
+        "status": 200,
+        "code": null,
+        "requestId": null,
+        "replayed": null,
+        "ms": 11.3,
+        "body": {
+          "loanId": "L0007",
+          "readerId": "R01",
+          "copyId": "K02",
+          "bookId": "B0001",
+          "loanAt": "2026-11-28T10:00:00+08:00",
+          "dueDate": "2026-12-12",
+          "returnedAt": "2026-11-29T10:00:00+08:00",
+          "status": "returned"
+        }
+      },
+      {
+        "name": "return-duplicate-newkey",
+        "status": 409,
+        "code": "LOAN_ALREADY_RETURNED",
+        "requestId": "53b8e7a62e8a4d88",
+        "replayed": null,
+        "ms": 25.9
+      },
+      {
+        "name": "return-duplicate-replay",
+        "status": 409,
+        "code": "LOAN_ALREADY_RETURNED",
+        "requestId": "53b8e7a62e8a4d88",
+        "replayed": "true",
+        "ms": 7.9
+      },
+      {
+        "name": "after-restart-return-replay",
+        "status": 200,
+        "code": null,
+        "requestId": null,
+        "replayed": "true",
+        "ms": 8.9
+      },
+      {
+        "name": "after-restart-checkout-replay",
+        "status": 201,
+        "code": null,
+        "requestId": null,
+        "replayed": "true",
+        "ms": 8.6
+      }
+    ],
+    "crossLayer": {
+      "httpToSqlCanonical": [
+        {
+          "scope": "POST /api/v1/loans",
+          "idem_key": "integ-main-0000001",
+          "status_code": 201
+        }
+      ],
+      "conclusionHttpToSql": "After HTTP checkout, the canonical scope 'POST /api/v1/loans' hits the row written by the fixed HTTP path (baseline D-02: canonical hits=0, double-prefix hits=1). New HTTP writes are canonical; see countsAfterRestart.idem_scopes.",
+      "sqlToHttpCanonical": "Row inserted via SQL with canonical scope + library-consistent request hash -> HTTP same key/body replayed 201 with the stored body, counts unchanged (sqlReplayCountsUnchanged).",
+      "sqlToHttpLegacy": "Row inserted via SQL with legacy double-prefix scope -> HTTP same key/body replayed via the double-check fallback, counts unchanged. Termination of the legacy scope (migration) is not performed; compat is by dual lookup only."
+    },
+    "sqlReplayCountsUnchanged": true,
+    "countsBeforeRestart": {
+      "loan": 11,
+      "copy": 11,
+      "copy_status_history": 14,
+      "idempotency_record": 21,
+      "daily_loan_agg": 12,
+      "idem_scopes": [
+        {
+          "scope": "POST /api/v1/copies",
+          "n": 6
+        },
+        {
+          "scope": "POST /api/v1/loans",
+          "n": 10
+        },
+        {
+          "scope": "POST /api/v1/loans/{loanId}/return",
+          "n": 2
+        },
+        {
+          "scope": "POST /api/v1/readers",
+          "n": 1
+        },
+        {
+          "scope": "POST POST /api/v1/loans",
+          "n": 1
+        },
+        {
+          "scope": "PUT /api/v1/readers/{readerId}/restriction",
+          "n": 1
+        }
+      ]
+    },
+    "countsAfterRestart": {
+      "loan": 11,
+      "copy": 11,
+      "copy_status_history": 14,
+      "idempotency_record": 21,
+      "daily_loan_agg": 12,
+      "idem_scopes": [
+        {
+          "scope": "POST /api/v1/copies",
+          "n": 6
+        },
+        {
+          "scope": "POST /api/v1/loans",
+          "n": 10
+        },
+        {
+          "scope": "POST /api/v1/loans/{loanId}/return",
+          "n": 2
+        },
+        {
+          "scope": "POST /api/v1/readers",
+          "n": 1
+        },
+        {
+          "scope": "POST POST /api/v1/loans",
+          "n": 1
+        },
+        {
+          "scope": "PUT /api/v1/readers/{readerId}/restriction",
+          "n": 1
+        }
+      ]
+    },
+    "serverStarts": [
+      {
+        "tag": "fix1",
+        "startupMs": 1970.9
+      },
+      {
+        "tag": "fix2-restart",
+        "startupMs": 1937.2
+      }
+    ],
+    "serverExits": {
+      "first": 1,
+      "afterRestart": 1
+    },
+    "fourRecordAssertion": "Each write step above was checked against loan/copy/copy_status_history/idempotency_record (+daily_loan_agg) counts: 201s add loan+history+idem rows, 409 business errors persist only the idem row, 422/404 add none, replays add none, return flips loan/copy/history/idem atomically. Counts before/after and after restart are inlined (loan 6->10 across the scripted scenario set including setup copies/readers; no duplicate loan ids; replay-after-restart returns the original bodies)."
+  },
+  "transactionScenarioVerdicts": [
+    {
+      "scenario": "checkout main path (201, loan/copy/history/idem+1)",
+      "verdict": "pass",
+      "steps": [
+        "checkout-main"
+      ]
+    },
+    {
+      "scenario": "same-key same-body replay (201 Idempotent-Replayed, zero delta)",
+      "verdict": "pass",
+      "steps": [
+        "checkout-replay-same",
+        "after-restart-checkout-replay"
+      ]
+    },
+    {
+      "scenario": "same-key different body (409 IDEMPOTENCY_KEY_CONFLICT, zero delta)",
+      "verdict": "pass",
+      "steps": [
+        "checkout-conflict-diff"
+      ]
+    },
+    {
+      "scenario": "concurrent same copy, synchronous (exactly one 201 + one 409 COPY_NOT_AVAILABLE)",
+      "verdict": "pass",
+      "steps": [
+        "concurrent-same-copy"
+      ]
+    },
+    {
+      "scenario": "concurrent different copies of same book (both 201)",
+      "verdict": "pass",
+      "steps": [
+        "concurrent-different-copies-same-book"
+      ]
+    },
+    {
+      "scenario": "restricted reader (409 READER_RESTRICTED, copy still available)",
+      "verdict": "pass",
+      "steps": [
+        "restrict-R03",
+        "checkout-restricted"
+      ]
+    },
+    {
+      "scenario": "reader loan limit (first 201, second 409 READER_LIMIT_REACHED)",
+      "verdict": "pass",
+      "steps": [
+        "limit-first-checkout",
+        "limit-second-checkout"
+      ]
+    },
+    {
+      "scenario": "business time beyond cutoff (422 BUSINESS_TIME_OUT_OF_RANGE, zero delta)",
+      "verdict": "pass",
+      "steps": [
+        "business-time-out-of-range"
+      ]
+    },
+    {
+      "scenario": "return before loan_at (422 BUSINESS_TIME_OUT_OF_ORDER, zero delta)",
+      "verdict": "pass",
+      "steps": [
+        "return-out-of-order"
+      ]
+    },
+    {
+      "scenario": "unknown reader (404 NOT_FOUND)",
+      "verdict": "pass",
+      "steps": [
+        "not-found-reader"
+      ]
+    },
+    {
+      "scenario": "return (200) + duplicate return new key (409 LOAN_ALREADY_RETURNED) + its replay (409 replayed)",
+      "verdict": "pass",
+      "steps": [
+        "return-main",
+        "return-duplicate-newkey",
+        "return-duplicate-replay"
+      ]
+    },
+    {
+      "scenario": "restart same DB file then replay return/checkout keys (200/201 replayed, no duplicates)",
+      "verdict": "pass",
+      "steps": [
+        "after-restart-return-replay",
+        "after-restart-checkout-replay"
+      ]
+    },
+    {
+      "scenario": "cross-layer idempotency HTTP<->SQL canonical + legacy compat (P-02)",
+      "verdict": "pass",
+      "steps": [
+        "sql-canonical-to-http-replay",
+        "sql-legacy-to-http-replay"
+      ]
+    },
+    {
+      "scenario": "transaction failure rollback under fault injection",
+      "verdict": "carried-not-rerun",
+      "note": "Verified upstream at native-hook and SQL-trigger layers (v2/evidence/service/transaction-replay.json: checkout.after_loan_insert and return.before_commit roll back all four record classes; same-key retry after restart succeeds). This node did not re-inject faults into the production server (no test injection point exists there); rollback semantics are unchanged by the D-02/WAL/warmup edits and the core pytest suite passes."
+    },
+    {
+      "scenario": "in-flight same-key HTTP concurrent trigger (P-01)",
+      "verdict": "pending",
+      "note": "Still no production injection point to hold a transaction mid-flight over HTTP; native-layer proof carried from lending-reliability (409 IDEMPOTENCY_IN_PROGRESS). Not claimed as HTTP-verified."
+    }
+  ],
+  "metricsAndConservation": {
+    "formalSubsetFromDeliveredScript": {
+      "cardsNovSubset": {
+        "metricVersion": "1.0.0-trial",
+        "asOf": "2026-11-30T23:59:59+08:00",
+        "dataLabel": "模拟数据",
+        "filters": {
+          "startDate": "2026-11-01",
+          "endDate": "2026-12-01",
+          "zoneId": null,
+          "categoryId": null,
+          "readerType": null
+        },
+        "items": [
+          {
+            "metricId": "copy_total",
+            "label": "馆藏册总数",
+            "status": "FILTER_NOT_APPLICABLE",
+            "errorCode": "FILTER_NOT_APPLICABLE",
+            "value": null,
+            "unit": "册",
+            "numerator": null,
+            "denominator": null,
+            "total": null,
+            "appliedFilters": [],
+            "notApplicableFilters": [
+              "startDate",
+              "endDate"
+            ]
+          },
+          {
+            "metricId": "on_loan_copy_count",
+            "label": "在借册数",
+            "status": "FILTER_NOT_APPLICABLE",
+            "errorCode": "FILTER_NOT_APPLICABLE",
+            "value": null,
+            "unit": "册",
+            "numerator": null,
+            "denominator": null,
+            "total": null,
+            "appliedFilters": [],
+            "notApplicableFilters": [
+              "startDate",
+              "endDate"
+            ]
+          },
+          {
+            "metricId": "open_loan_count",
+            "label": "未结借阅数",
+            "status": "FILTER_NOT_APPLICABLE",
+            "errorCode": "FILTER_NOT_APPLICABLE",
+            "value": null,
+            "unit": "笔",
+            "numerator": null,
+            "denominator": null,
+            "total": null,
+            "appliedFilters": [],
+            "notApplicableFilters": [
+              "startDate",
+              "endDate"
+            ]
+          },
+          {
+            "metricId": "loan_out_count",
+            "label": "借出册次",
+            "status": "OK",
+            "errorCode": null,
+            "value": 10038,
+            "unit": "册次",
+            "numerator": null,
+            "denominator": null,
+            "total": 10038,
+            "appliedFilters": [
+              "startDate",
+              "endDate"
+            ],
+            "notApplicableFilters": []
+          }
+        ]
+      },
+      "trendNovTotals": {
+        "loanOutCount": 10038,
+        "returnCount": 9825
+      },
+      "trendBucketDrill": {
+        "status": 200,
+        "total": 265,
+        "expectedBucketLoanOut": 265,
+        "bucket": "2026-11-01",
+        "bucketEnd": "2026-11-02"
+      },
+      "sqlDirect": {
+        "copy_total": 50000,
+        "on_loan_copy_count": 3726,
+        "open_loan_count": 3726,
+        "loan_out_nov_from_loan": 10038,
+        "loan_out_nov_from_dailyAgg": 10038,
+        "activePerCopyViolations": 0
+      }
+    },
+    "interpretation": "November-window loan_out_count API=10038 equals direct loan-table count and daily_agg sum (10038); trend bucket 2026-11-01 drill total=265 equals the chart bucket value (bucket+bucketEnd semantics re-verified on the integrated build); copy conservation 50000 = statuses, on_loan=3726=open active loans, active-per-copy violations=0. Point-in-time metrics correctly return FILTER_NOT_APPLICABLE (not 0) when a date window is supplied. Full 170-row API-vs-SQL reconciliation stands from data-statistics (v2/evidence/data/metric-reconciliation.json) on the same seed; this node re-verified the subset above on the integrated build. Overdue semantics unchanged (A-08 candidates remain candidates; no rule was written into production code).",
+    "inventoryApiViaStartPs1": {
+      "copyTotal": 50000,
+      "sumOfStatuses": 50000,
+      "openLoanCount": 3726,
+      "onLoanCopyCount": 3726,
+      "balanced": true
+    }
+  },
+  "scopeAndExclusions": {
+    "openapiPathCount": 20,
+    "forbiddenPathSegmentsFound": [],
+    "paths": [
+      "/health",
+      "/meta/dataset",
+      "/meta/dimensions",
+      "/books",
+      "/books/{bookId}",
+      "/copies",
+      "/copies/{copyId}",
+      "/copies/{copyId}/transitions",
+      "/readers",
+      "/readers/{readerId}",
+      "/readers/{readerId}/restriction",
+      "/loans",
+      "/loans/{loanId}/return",
+      "/inventory/summary",
+      "/analytics/cards",
+      "/analytics/trend",
+      "/analytics/heatmap",
+      "/analytics/rankings/categories",
+      "/analytics/health",
+      "/analytics/details/{metricId}"
+    ],
+    "navScan": "browser_check nav-no-forbidden-entries pass (none of renewal/reservation/reader-self-service/fine/payment/cross-branch/login in formal navigation)",
+    "singleSiteSingleOperator": "Dimensions/meta expose zones only; no login/identity entry exists; the only operator identity is the implicit local librarian. Loopback bind is a deployment constraint, not authentication (recorded, not upgraded).",
+    "pendingCapabilitiesClosed": "Subclass drill-down and on_hold disposition remain unopened (upstream page footers/state registries unchanged); R6-5 renewal exclusion retained."
+  },
+  "securityAndLegacyDb": {
+    "bind": "uvicorn --host 127.0.0.1 in every launch; Get-NetTCPConnection during old-DB probes reported LocalAddress 127.0.0.1 only. No 0.0.0.0 listener was created by this node.",
+    "writeOriginConstraint": {
+      "verdict": "gap-recorded",
+      "probe": "foreign-origin-write-probe (Origin/Referer https://evil.example) was processed as a normal business request (409 COPY_NOT_AVAILABLE on the then-on-loan copy) — the backend has no Origin/Host write-source check. This is pre-existing behaviour; no new check was added in this node because the frozen baseline defines loopback-only binding (start.ps1/uvicorn host) as the boundary and adding an origin policy would be a contract change requiring sign-off. Do not present loopback as authentication."
+    },
+    "dbAndLogPermissions": "Runtime DB under %TEMP%\\smart-library-os-v2 inherits the temp directory ACL (observed: user FullControl, SYSTEM/Administrators FullControl, sandbox group Modify). No application-level ACL hardening exists; a deployment directory with owner-only ACL is required for production claims (offline-candidate scope). Uvicorn logs scanned for 12+ digit runs (card/barcode-shaped): none found in 8 log files.",
+    "legacyDbProbes": {
+      "corrupt": {
+        "sha256Before": "0860d08d47056d6ad1fa1b7853d1bc360fb1b75fd3733b94d832559e1037dbab",
+        "bytesBefore": 54,
+        "startupMs": 1908.8,
+        "metaDataset": {
+          "status": 500,
+          "body": {
+            "error": {
+              "code": "INTERNAL_ERROR",
+              "message": "服务内部错误，事务已回滚",
+              "requestId": "222530e2292f49c6",
+              "details": null
+            }
+          },
+          "ms": 21.5
+        },
+        "serverExit": 1,
+        "sha256After": "0860d08d47056d6ad1fa1b7853d1bc360fb1b75fd3733b94d832559e1037dbab",
+        "bytesAfter": 54,
+        "preservedByteIdentical": true
+      },
+      "empty": {
+        "sha256Before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytesBefore": 0,
+        "startupMs": 1791.6,
+        "metaDataset": {
+          "status": 500,
+          "body": {
+            "error": {
+              "code": "INTERNAL_ERROR",
+              "message": "服务内部错误，事务已回滚",
+              "requestId": "712ee03b21c048fd",
+              "details": null
+            }
+          },
+          "ms": 39.6
+        },
+        "serverExit": 1,
+        "sha256After": "a209ba85773882b79b8147779c406fbb67a12dcb723ba7c4ea7ca3168e651cc8",
+        "bytesAfter": 4096,
+        "preservedByteIdentical": false
+      }
+    },
+    "legacyDbConclusion": "Corrupt-text DB: server starts (health ok), meta returns 500 INTERNAL_ERROR with requestId, file byte-identical afterwards (preserved for inspection). Empty-file DB: same 500 surface; the file gains a 4096-byte SQLite header from the startup WAL probe but no tables/data are fabricated and no seeding occurs. Both DB files and logs are preserved under the verify work dir (paths in oldDb section of the delivered script output; hashes inlined above)."
+  },
+  "contractAndTests": {
+    "contractChecker": {
+      "command": "python contracts/trial/check_contracts.py",
+      "exitCode": 0,
+      "checks": {
+        "structure": 185,
+        "filterModel": 73,
+        "controlQueries": 29,
+        "sweepCombinations": 144,
+        "sweepAssertions": 1188
+      },
+      "openapiPaths": 20,
+      "metrics": 19,
+      "openapiSpecValidator": "passed",
+      "note": "Passes with BUSINESS_TIME_OUT_OF_ORDER added to x-error-codes[422] (D-01)."
+    },
+    "pytestCoreAndReconciliation": {
+      "command": "python -m pytest tests/trial_core/test_library.py tests/trial_integration/test_reconciliation.py -q",
+      "result": "52 passed, 108 warnings in 243.42s (rerun after slow-path fix; duration variance is dev-machine load, warnings pre-existing)"
+    },
+    "pytestContract": {
+      "command": "python -m pytest tests/trial_integration/test_contract.py -q (frontend/node_modules provided via junction to the temp offline install, removed afterwards)",
+      "result": "11 passed in 27.28s (rerun after slow-path fix)"
+    },
+    "nodeSyntaxCheck": "node --check v2/ui/app.mjs ok; start.ps1 parses under Windows PowerShell 5.1 (ASCII-only revision; an earlier UTF-8-no-BOM draft failed PS 5.1 parsing and was rewritten — recorded in integrationEntryVerification context via git history of the file)"
+  },
+  "gapsAndPending": [
+    "GAP-1 Chrome not installed: all browser evidence is Edge 159 headless; Chrome 1920x1080 matrix still owed (IR-02).",
+    "GAP-2 Headless exact-viewport instead of a real maximized window at 100% zoom (IR-03); 1366x768/2560x1440 and full axe contrast sweep not run here (upstream narrow checks stand).",
+    "GAP-3 Formal PERF-03 protocol (reference 4-core/8GB machine, 100 samples/round, cold/hot rounds) not executed; performance-trace.json is dev-machine indicative only.",
+    "P-01 HTTP in-flight same-key synchronous trigger still lacks a production injection point (native-layer proof only).",
+    "P-03 Multi-worker deployment: start.ps1 launches a single uvicorn process (in-process inflight locks are per-process); multi-worker would need a DB-level in-flight design + sign-off.",
+    "No Origin/Host write-source middleware (see securityAndLegacyDb); loopback bind only.",
+    "Overdue rule A-08 and business-day vs UTC-day edge remain undecided candidates; production semantics untouched.",
+    "Open issues carried unchanged: I-R2-1, I-R1-1, I-R2-3, I-R2-4, I-R2-5, I-R2-6, I-R3-1, I-R3-2, I-R3-4, I-R4-2, I-R6-2, I-R6-6, I-R5-5, R6-1, R6-5."
+  ],
+  "cleanup": "All uvicorn/powershell subprocesses started by verification were terminated and waited (exits inlined; Windows uvicorn terminate exit=1 is its signal path). Temp artefacts (DB copies, stages, logs, screenshots) live outside the repo under %TEMP%\\smart-library-os-v2-verify and %TEMP%\\opencode\\v2-integrate; the frontend/node_modules junction used for test_contract was removed; __pycache__ not part of deliverables.",
+  "rerunFixupSlowAggregation": {
+    "context": "审查定点返工: 带维度无窗聚合实测 1433-2871ms, 早先 p95 样本未覆盖该组合。本节为返工前后同机对照(开发机, 正式规模种子库副本, 持久连接; 方法细节见 performance-trace.json)。仅修复慢路径, 契约默认时间范围/统计语义/超时预算不变; 一致性仅对有效口径相同组合断言。",
+    "rootCausesFound": [
+      "stock 组 cards(驾驶舱按设计不传时间窗)中 open_loan_count 带 zone/category 维度时规划器选 book->copy->loan 逐册索引访问: 同机实测 1544/1583/1502ms, stock 组总计 category 1777/1646ms、全维度 1676/1726ms、zone 首测 4473ms。",
+      "SQLite 默认页缓存 2MB(cache_size=-2000)下, 正式规模维度聚合的随机索引访问反复逐页出缓存: active_reader_count 无窗全维度 2764/2667ms, zone-only 1884ms; 同查询 32MB 缓存降至约 600ms、64MB 约 310ms(量测于探针脚本, 见 performance-trace)。",
+      "heatmap 事实表实现逐行计算星期并连接维表: 无窗全维度 2487/2510ms、无维度 908/837ms。",
+      "active_reader_count 显式全窗(2023-12-01..2026-12-01)时规划器改选 loan_at 索引逐行回表(约1319ms, 新连接测), 与无窗口径计划不一致。"
+    ],
+    "fixesApplied": [
+      "backend/library.py connect(): PRAGMA cache_size=-32000(按需增长、连接关闭释放; 单馆员部署)。",
+      "backend/library.py open_loan_count(): INDEXED BY idx_loan_active_due(谓词蕴含部分索引条件, 结果不变)。",
+      "backend/library.py active_reader_count(): 带 zone/category 时 INDEXED BY idx_loan_copy 统一计划; 无维度保留覆盖索引路径。",
+      "backend/library.py heatmap(): 改走 daily_loan_agg(与 loan_out_count 同 agg 口径, 星期由 a.day 导出, 零格不回填)。"
+    ],
+    "beforeAfterInProcess": {
+      "note": "StatsService 同机同库(正式规模正式库副本)直测, 中位/代表值",
+      "stockCards": {
+        "before": {
+          "zone": "4473/1963ms",
+          "category": "1777/1646ms",
+          "all3": "1676/1726ms"
+        },
+        "after": {
+          "zone": "46/21ms",
+          "category": "40/31ms",
+          "all3": "32/31ms"
+        }
+      },
+      "openLoanAll3": {
+        "before": "1544ms",
+        "after": "12ms"
+      },
+      "activeReaderAll3NoWindow": {
+        "before": "2764ms",
+        "after": "约610-660ms(进程内) / HTTP flow组中位747ms"
+      },
+      "activeReaderAll3Full36": {
+        "before": "约1319ms(新连接)",
+        "after": "约610-660ms(进程内) / HTTP flow组中位745ms"
+      },
+      "heatmapNoWinAll3": {
+        "before": "2487-2510ms",
+        "after": "HTTP中位约18-24ms; 进程内agg实现约10ms"
+      },
+      "trendNoWinAllDims": {
+        "before": "约15-22ms(本走agg, 非瓶颈)",
+        "after": "HTTP中位约32-36ms"
+      }
+    },
+    "comboMatrixHttp": {
+      "nowin_nodims": {
+        "stock": {
+          "status": 200,
+          "values": {
+            "copy_total": 50000,
+            "on_loan_copy_count": 3726,
+            "open_loan_count": 3726,
+            "overdue_open_loan_count": 809,
+            "overdue_open_reader_count": 785,
+            "reader_type_count": 20000
+          },
+          "n": 5,
+          "medianMs": 54.0,
+          "p95Ms": 60.8,
+          "maxMs": 60.8,
+          "minMs": 45.3,
+          "rawMs": [
+            45.3,
+            49.8,
+            54.0,
+            56.4,
+            60.8
+          ]
+        },
+        "flow": {
+          "status": 200,
+          "values": {
+            "loan_out_count": 300000,
+            "return_count": 295763,
+            "overdue_returned_count": 58745,
+            "returned_on_time_count": 237018,
+            "active_reader_count": 18880,
+            "loans_per_active_reader": 15.8898
+          },
+          "n": 5,
+          "medianMs": 93.0,
+          "p95Ms": 111.3,
+          "maxMs": 111.3,
+          "minMs": 85.4,
+          "rawMs": [
+            85.4,
+            91.2,
+            93.0,
+            99.0,
+            111.3
+          ]
+        },
+        "heatmap": {
+          "status": 200,
+          "total": 300000,
+          "cells": 28,
+          "n": 5,
+          "medianMs": 58.1,
+          "p95Ms": 78.1,
+          "maxMs": 78.1,
+          "minMs": 57.0,
+          "rawMs": [
+            57.0,
+            57.6,
+            58.1,
+            71.6,
+            78.1
+          ]
+        },
+        "trendDay": {
+          "status": 200,
+          "totals": {
+            "loanOutCount": 300000,
+            "returnCount": 295763
+          },
+          "n": 5,
+          "medianMs": 34.4,
+          "p95Ms": 37.4,
+          "maxMs": 37.4,
+          "minMs": 33.9,
+          "rawMs": [
+            33.9,
+            34.3,
+            34.4,
+            34.6,
+            37.4
+          ]
+        }
+      },
+      "nowin_alldims": {
+        "stock": {
+          "status": 200,
+          "values": {
+            "copy_total": null,
+            "on_loan_copy_count": 823,
+            "open_loan_count": 823,
+            "overdue_open_loan_count": 186,
+            "overdue_open_reader_count": 185,
+            "reader_type_count": null
+          },
+          "n": 5,
+          "medianMs": 92.5,
+          "p95Ms": 311.1,
+          "maxMs": 311.1,
+          "minMs": 91.9,
+          "rawMs": [
+            91.9,
+            92.4,
+            92.5,
+            95.3,
+            311.1
+          ]
+        },
+        "flow": {
+          "status": 200,
+          "values": {
+            "loan_out_count": 71844,
+            "return_count": 70898,
+            "overdue_returned_count": 14129,
+            "returned_on_time_count": 56769,
+            "active_reader_count": 11021,
+            "loans_per_active_reader": 6.5188
+          },
+          "n": 5,
+          "medianMs": 746.9,
+          "p95Ms": 2041.2,
+          "maxMs": 2041.2,
+          "minMs": 727.4,
+          "rawMs": [
+            727.4,
+            736.1,
+            746.9,
+            766.0,
+            2041.2
+          ]
+        },
+        "heatmap": {
+          "status": 200,
+          "total": 71844,
+          "cells": 7,
+          "n": 5,
+          "medianMs": 17.9,
+          "p95Ms": 32.3,
+          "maxMs": 32.3,
+          "minMs": 17.1,
+          "rawMs": [
+            17.1,
+            17.6,
+            17.9,
+            19.3,
+            32.3
+          ]
+        },
+        "trendDay": {
+          "status": 200,
+          "totals": {
+            "loanOutCount": 71844,
+            "returnCount": 70898
+          },
+          "n": 5,
+          "medianMs": 32.9,
+          "p95Ms": 39.8,
+          "maxMs": 39.8,
+          "minMs": 30.6,
+          "rawMs": [
+            30.6,
+            31.1,
+            32.9,
+            34.0,
+            39.8
+          ]
+        }
+      },
+      "win_nodims": {
+        "stock": {
+          "status": 200,
+          "values": {
+            "copy_total": null,
+            "on_loan_copy_count": null,
+            "open_loan_count": null,
+            "overdue_open_loan_count": null,
+            "overdue_open_reader_count": null,
+            "reader_type_count": null
+          },
+          "n": 5,
+          "medianMs": 6.6,
+          "p95Ms": 7.4,
+          "maxMs": 7.4,
+          "minMs": 6.5,
+          "rawMs": [
+            6.5,
+            6.5,
+            6.6,
+            6.8,
+            7.4
+          ]
+        },
+        "flow": {
+          "status": 200,
+          "values": {
+            "loan_out_count": 10038,
+            "return_count": 9825,
+            "overdue_returned_count": 1835,
+            "returned_on_time_count": 7990,
+            "active_reader_count": 6969,
+            "loans_per_active_reader": 1.4404
+          },
+          "n": 5,
+          "medianMs": 23.0,
+          "p95Ms": 38.9,
+          "maxMs": 38.9,
+          "minMs": 19.5,
+          "rawMs": [
+            19.5,
+            22.8,
+            23.0,
+            23.1,
+            38.9
+          ]
+        },
+        "heatmap": {
+          "status": 200,
+          "total": 10038,
+          "cells": 28,
+          "n": 5,
+          "medianMs": 10.2,
+          "p95Ms": 11.0,
+          "maxMs": 11.0,
+          "minMs": 9.7,
+          "rawMs": [
+            9.7,
+            10.0,
+            10.2,
+            10.4,
+            11.0
+          ]
+        },
+        "trendDay": {
+          "status": 200,
+          "totals": {
+            "loanOutCount": 10038,
+            "returnCount": 9825
+          },
+          "n": 5,
+          "medianMs": 8.8,
+          "p95Ms": 9.6,
+          "maxMs": 9.6,
+          "minMs": 8.5,
+          "rawMs": [
+            8.5,
+            8.6,
+            8.8,
+            9.0,
+            9.6
+          ]
+        }
+      },
+      "win_alldims": {
+        "stock": {
+          "status": 200,
+          "values": {
+            "copy_total": null,
+            "on_loan_copy_count": null,
+            "open_loan_count": null,
+            "overdue_open_loan_count": null,
+            "overdue_open_reader_count": null,
+            "reader_type_count": null
+          },
+          "n": 5,
+          "medianMs": 7.4,
+          "p95Ms": 8.3,
+          "maxMs": 8.3,
+          "minMs": 6.8,
+          "rawMs": [
+            6.8,
+            7.4,
+            7.4,
+            7.7,
+            8.3
+          ]
+        },
+        "flow": {
+          "status": 200,
+          "values": {
+            "loan_out_count": 2265,
+            "return_count": 2203,
+            "overdue_returned_count": 422,
+            "returned_on_time_count": 1781,
+            "active_reader_count": 1961,
+            "loans_per_active_reader": 1.155
+          },
+          "n": 5,
+          "medianMs": 106.8,
+          "p95Ms": 109.4,
+          "maxMs": 109.4,
+          "minMs": 91.7,
+          "rawMs": [
+            91.7,
+            101.3,
+            106.8,
+            107.1,
+            109.4
+          ]
+        },
+        "heatmap": {
+          "status": 200,
+          "total": 2265,
+          "cells": 7,
+          "n": 5,
+          "medianMs": 7.5,
+          "p95Ms": 11.0,
+          "maxMs": 11.0,
+          "minMs": 6.5,
+          "rawMs": [
+            6.5,
+            7.0,
+            7.5,
+            7.8,
+            11.0
+          ]
+        },
+        "trendDay": {
+          "status": 200,
+          "totals": {
+            "loanOutCount": 2265,
+            "returnCount": 2203
+          },
+          "n": 5,
+          "medianMs": 8.6,
+          "p95Ms": 8.9,
+          "maxMs": 8.9,
+          "minMs": 8.0,
+          "rawMs": [
+            8.0,
+            8.1,
+            8.6,
+            8.7,
+            8.9
+          ]
+        }
+      },
+      "full36_alldims": {
+        "stock": {
+          "status": 200,
+          "values": {
+            "copy_total": null,
+            "on_loan_copy_count": null,
+            "open_loan_count": null,
+            "overdue_open_loan_count": null,
+            "overdue_open_reader_count": null,
+            "reader_type_count": null
+          },
+          "n": 5,
+          "medianMs": 7.3,
+          "p95Ms": 7.4,
+          "maxMs": 7.4,
+          "minMs": 6.2,
+          "rawMs": [
+            6.2,
+            7.0,
+            7.3,
+            7.3,
+            7.4
+          ]
+        },
+        "flow": {
+          "status": 200,
+          "values": {
+            "loan_out_count": 71844,
+            "return_count": 70898,
+            "overdue_returned_count": 14129,
+            "returned_on_time_count": 56769,
+            "active_reader_count": 11021,
+            "loans_per_active_reader": 6.5188
+          },
+          "n": 5,
+          "medianMs": 745.4,
+          "p95Ms": 780.3,
+          "maxMs": 780.3,
+          "minMs": 727.8,
+          "rawMs": [
+            727.8,
+            729.3,
+            745.4,
+            748.4,
+            780.3
+          ]
+        },
+        "heatmap": {
+          "status": 200,
+          "total": 71844,
+          "cells": 7,
+          "n": 5,
+          "medianMs": 24.3,
+          "p95Ms": 39.5,
+          "maxMs": 39.5,
+          "minMs": 20.8,
+          "rawMs": [
+            20.8,
+            22.7,
+            24.3,
+            32.1,
+            39.5
+          ]
+        },
+        "trendDay": {
+          "status": 200,
+          "totals": {
+            "loanOutCount": 71844,
+            "returnCount": 70898
+          },
+          "n": 5,
+          "medianMs": 35.6,
+          "p95Ms": 38.2,
+          "maxMs": 38.2,
+          "minMs": 31.3,
+          "rawMs": [
+            31.3,
+            34.3,
+            35.6,
+            36.1,
+            38.2
+          ]
+        }
+      },
+      "_consistencySameCaliber": {
+        "openEqOnLoan_alldims": true,
+        "openEqOnLoan_nodims": true,
+        "activeReader_nowinEqFull36_alldims": true,
+        "loanOut_nowinEqFull36_alldims": true,
+        "heatmapEqLoanOut_nowin_alldims": true,
+        "heatmapEqLoanOut_win_alldims": true,
+        "trendEqLoanOut_nowin_alldims": true
+      }
+    },
+    "heatmapEquivalence": "新 agg 实现与旧事实表实现参考查询在 formal+fixture 双库 11 组合(无窗/有窗 x 无维度/单维度/全维度/全窗/空组合)逐格相等(22/22), 含返工库写入后 fixture 的 agg 同步状态; 总计与 loan_out_count 同口径一致(matrix._consistencySameCaliber 全 True)。",
+    "consistencySameCaliber": {
+      "openEqOnLoan_alldims": true,
+      "openEqOnLoan_nodims": true,
+      "activeReader_nowinEqFull36_alldims": true,
+      "loanOut_nowinEqFull36_alldims": true,
+      "heatmapEqLoanOut_nowin_alldims": true,
+      "heatmapEqLoanOut_win_alldims": true,
+      "trendEqLoanOut_nowin_alldims": true
+    },
+    "residual": "全窗(36个月)带全维度的 active_reader_count 在开发机 HTTP 中位约 745ms(5样本, 个别最大值 2041ms 为机器噪声样本), 仍高于 500ms 汇总门槛的指示线; 驾驶舱产品路径(flow组恒传默认窗)中位约 107ms, stock 组(产品无窗路径)各组合中位 <=113ms。正式判定仍待参考机 PERF-03 协议; 本返工不宣称正式性能通过。",
+    "testsAfterFix": {
+      "pytestCoreReconciliation": "52 passed (243.42s)",
+      "pytestContract": "11 passed (27.28s)",
+      "contractChecker": "exit 0, checks 185/73/29/144/1188 不变",
+      "fixtureHttpReplay": "delivered verify_integration.py 全步骤仍通过(含重启重放与跨层幂等)"
+    }
+  }
+}

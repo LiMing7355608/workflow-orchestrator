@@ -326,7 +326,7 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
       parser: 'codex-json',
       modelArgs: ['-m', '{model}'],
     },
-    capabilities: { streaming: true, structured: false, resume: false, tools: true },
+    capabilities: { streaming: true, structured: false, resume: true, tools: true },
     /**
      * 走 Codex 的 app-server 协议。
      *

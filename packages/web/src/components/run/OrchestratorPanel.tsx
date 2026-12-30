@@ -1,3 +1,4 @@
+import { ConditionalTrialConversationCard } from './TrialReception';
 import {
   AlertTriangle,
   Loader2,
@@ -12,6 +13,8 @@ import { sendOrchestratorMessage, stopRun, resumeRun } from '../../lib/api';
 import { SupervisorAudit } from './SupervisorAudit';
 import { RunCompletionActions } from './VersionIteration';
 import type { DraftFeedbackTopic } from './PlanReviewPanel';
+import { PmFlowBar } from './PmFlowBar';
+import {OwnerReviewDecision} from './OwnerReviewDecision';
 import { PmTimeline } from './PmTimeline';
 import { OrchestratorActivityBar } from './OrchestratorActivity';
 import { ReplyScope } from './AgentReply';
@@ -68,6 +71,13 @@ export interface OrchestratorPanelProps {
   onRunChanged: () => void;
 }
 
+interface ReaderPosition {
+  draft:string;
+  top:number;
+  following:boolean;
+}
+const freshPosition=():ReaderPosition=>({draft:'',top:0,following:true});
+
 export function OrchestratorPanel({
   run,
   open,
@@ -76,13 +86,22 @@ export function OrchestratorPanel({
   onClose,
   onRunChanged,
 }: OrchestratorPanelProps) {
+  // Local to this window; never write a private draft to disk or send it.
+  const positions=useRef(new Map<string,ReaderPosition>());
   if (!open) {
     return null;
+  }
+  const key=JSON.stringify([run.id,focusCall?.id,topicNodeId,draftTopic?.id,draftTopic?.revision]);
+  const draftKey=JSON.stringify([key,topicNodeId?run.graphVersion:undefined]);
+  let position=positions.current.get(draftKey);
+  if(!position){
+    position=freshPosition();positions.current.set(draftKey,position);
+    if(positions.current.size>20)positions.current.delete(positions.current.keys().next().value!);
   }
   // createPortal 在渲染期调用：面板由页面深处的按钮触发，父级链上到处是
   // `overflow-hidden`（画布、右栏、页面根容器），留在原地一定会被裁掉。
   return createPortal(
-    <ReplyScope run={run}><PanelSurface key={focusCall?.id ?? JSON.stringify([topicNodeId, draftTopic?.id, draftTopic?.revision])} run={run} focusCall={focusCall} topicNodeId={topicNodeId} draftTopic={draftTopic}
+    <ReplyScope run={run}><PanelSurface key={key} position={position} run={run} focusCall={focusCall} topicNodeId={topicNodeId} draftTopic={draftTopic}
       onClose={onClose} onRunChanged={onRunChanged} /></ReplyScope>,
     document.body,
   );
@@ -152,13 +171,14 @@ function stageBanner(run: WorkflowRunDetail): { title: string; detail: string } 
 }
 
 export function PanelSurface({
-  run,
+  run, position,
   focusCall,
   topicNodeId, draftTopic,
   onClose,
   onRunChanged,
 }: {
   run: WorkflowRunDetail;
+  position?:ReaderPosition;
   focusCall?: AgentInterval | null;
   topicNodeId?: string;
   draftTopic?: DraftFeedbackTopic;
@@ -175,7 +195,10 @@ export function PanelSurface({
   const [view, setView] = useState<'control' | 'meeting' | 'call'>(focusCall ? 'call' : 'control');
   const coordinator=run.coordinator?{id:run.coordinator.agentId,label:run.coordinator.agentLabel,logo:run.coordinator.agentLogo,model:run.coordinator.model}:undefined;
   const meetingIds = run.sourceMeetingIds?.length ? run.sourceMeetingIds : run.sourceMeetingId ? [run.sourceMeetingId] : [];
-  const [draft, setDraft] = useState('');
+  // A topic opened on graph A must never inherit graph B while the sheet is open.
+  const [memory]=useState<ReaderPosition>(()=>position??freshPosition());
+  const [draft, setDraft] = useState(memory.draft);
+  useEffect(()=>{memory.draft=draft;},[draft,memory]);
   // Pin the revision visible when the composer was opened. A delayed request must never
   // target a replacement graph/draft that happens to reuse the same node ID.
   const [reference, setReference] = useState(()=>draftTopic ? {id:draftTopic.id, draft:draftTopic}
@@ -197,7 +220,8 @@ export function PanelSurface({
   const sendLock = useRef(false);
   const [pending, setPending] = useState(false);
   const [changing, setChanging] = useState(false);
-  const canControl = ['running', 'draft', 'waiting_for_boss', 'paused'].includes(run.status);
+  const ownerWaiting=Object.keys(run.ownerReviewChoices??{}).length>0;
+  const canControl = !ownerWaiting && ['running', 'draft', 'waiting_for_boss', 'paused'].includes(run.status);
   const closed = run.status === 'completed';
   const paused = run.status === 'paused';
   /**
@@ -237,10 +261,17 @@ export function PanelSurface({
    * 默认跟：这是一条对话，最新的一句必须在视野里。但人手动往上翻历史时必须
    * 让位——否则每来一条事件就把他拽回底部，读不了任何东西。
    */
-  const stick = useRef(!focusCall);
-  const [following, setFollowing] = useState(!focusCall);
+  const stick = useRef(!focusCall && memory.following);
+  const [following, setFollowing] = useState(stick.current);
+  useEffect(()=>{
+    if(view!=='control'||!scrollerRef.current)return;
+    stick.current=memory.following;
+    setFollowing(stick.current);
+    scrollerRef.current.scrollTop=stick.current?scrollerRef.current.scrollHeight:memory.top;
+  },[view,memory]);
   function resumeFollowing() {
     stick.current = true;
+    if(view==='control') memory.following=true;
     setFollowing(true);
   }
 
@@ -301,6 +332,15 @@ export function PanelSurface({
     }
   }, [run.conversation, echo]);
 
+  // Routine node progress never scrolls PM history. Only top-level public PM
+  // events can add activity rows to this thread; call transcripts have their own filter.
+  let lastThreadActivity=view==='call' ? run.events.at(-1)?.id : undefined;
+  if(view!=='call')for(let i=run.events.length-1;i>=0;i--){
+    const e=run.events[i]!;
+    if(e.supervisorReceipt||!e.nodeId&&e.type==='agent'&&e.kind&&['text','result','summary','tool','status','error','usage'].includes(e.kind)){
+      lastThreadActivity=e.id;break;
+    }
+  }
   useEffect(() => {
     if (!stick.current) {
       return;
@@ -309,7 +349,7 @@ export function PanelSurface({
     if (node) {
       node.scrollTop = node.scrollHeight;
     }
-  }, [run.conversation.length, run.events.length, pending, echo, view]);
+  }, [run.conversation.length, lastThreadActivity, pending, echo, view]);
 
   const handleScroll = (): void => {
     const node = scrollerRef.current;
@@ -319,6 +359,7 @@ export function PanelSurface({
     // Subpixel layout may leave a 1px remainder. A user above the bottom owns their position.
     stick.current =
       node.scrollHeight - node.scrollTop - node.clientHeight < 3;
+    if(view==='control'){memory.top=node.scrollTop;memory.following=stick.current;}
     setFollowing(stick.current);
   };
 
@@ -386,7 +427,6 @@ export function PanelSurface({
   function switchView(next: typeof view) {
     setView(next);
     if (next === 'control') {
-      resumeFollowing();
       requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
     }
   }
@@ -446,14 +486,15 @@ export function PanelSurface({
         </header>
         <div className="workflow-chat-body">
           <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="运行协作">
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-line px-3 py-2 text-xs text-muted sm:px-5">
-              {meetingIds.length || focusCall ? <nav aria-label="对话与只读资料" className="flex flex-wrap gap-1">
+            {(meetingIds.length>0 || focusCall || (view==="control" && canControl)) && <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 border-b border-line px-3 py-1 text-xs text-muted sm:px-5">
+              {meetingIds.length || focusCall ? <nav aria-label="对话与只读资料" className="me-auto flex flex-wrap gap-1">
                 <Button data-pm-view="control" size="sm" aria-pressed={view === "control"} variant={view === "control" ? "secondary" : "ghost"} onClick={() => switchView("control")}>PM 对话</Button>
                 {focusCall && <Button data-pm-view="call" size="sm" aria-pressed={view === "call"} variant={view === "call" ? "secondary" : "ghost"} onClick={() => switchView("call")}>调用记录 · 只读</Button>}
                 {meetingIds.length > 0 && <Button data-pm-view="meeting" size="sm" aria-pressed={view === "meeting"} variant={view === "meeting" ? "secondary" : "ghost"} onClick={() => switchView("meeting")}>会议记录 · 只读</Button>}
-              </nav> : <span>{closed ? "本轮记录已封存，可查看当时的对话与服务端回执。" : run.supervisorEnabled ? "告诉 PM 要调整的任务、依赖或执行要求。自动修复与改派会留下回执，越界变更和最终交付由你裁决。" : "由 PM 统一协调实现与审查"}</span>}
+              </nav> : null}
               {view === "control" && canControl && <Button size="sm" variant="secondary" disabled={changing} onClick={() => void changeRunState()}>{changing ? "处理中…" : run.status === "paused" ? "继续整个运行" : "停止整个运行"}</Button>}
-            </div>
+            </div>}
+            {view === "control" && <PmFlowBar key={run.id} run={run}/>}
             {view === "control" && run.supervisorEnabled && <SupervisorAudit runId={run.id} onRunChanged={onRunChanged}/>}
             {view !== "meeting" && <OrchestratorActivityBar run={run} pending={pending || planKickoff !== undefined} />}
             {view === "meeting" ? <MeetingTranscript key={run.id} ids={meetingIds} /> : <>
@@ -488,19 +529,22 @@ export function PanelSurface({
         >
           <div className="workflow-thread-inner">
           {inspectingCall ? <CallTranscript initial={inspectingCall} run={run} allLabel="与 PM 对话" onShowAll={() => switchView('control')} /> :
-          <ul className="space-y-4">
-            <PmTimeline readingHistory={!following} run={run} active={pending || (noGraph && run.status==='draft' && !run.planDraft)}/>
+          <ol aria-label="消息记录" className="pm-message-stream">
+            <PmTimeline run={run} active={pending || (noGraph && run.status==='draft' && !run.planDraft)}/>
+            {run.conditionalDelivery&&<ConditionalTrialConversationCard runId={run.id} onChanged={onRunChanged}/>}
+            {Object.entries(run.ownerReviewChoices??{}).map(([nodeId,choice])=><li key={choice.approvalId} data-pm-owner-review>
+              <OwnerReviewDecision run={run} nodeId={nodeId} view={choice} onDone={onRunChanged} onDefer={onClose}/></li>)}
             {echo ? (
               <li>
                 <QueuedHuman text={echo.text} />
               </li>
             ) : null}
-          </ul>}
+          </ol>}
           </div>
         </div>
 
         {!inspectingCall && <footer className="workflow-composer"><div className="workflow-composer-inner">
-          {paused && <p role="status" data-pm-paused className="mb-2 flex items-start gap-1.5 text-xs text-warning">
+          {paused && !ownerWaiting && <p role="status" data-pm-paused className="mb-2 flex items-start gap-1.5 text-xs text-warning">
             <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.8} />
             <span>运行已暂停，先继续运行再修改。</span>
           </p>}
@@ -524,6 +568,7 @@ export function PanelSurface({
               <textarea
                 ref={inputRef}
                 rows={2}
+                title="Enter 发送，Shift+Enter 换行"
                 value={draft}
                 disabled={pending || paused || closed}
                 placeholder={closed ? '本轮已确认结束，对话记录只读' : paused ? '运行已暂停，先继续运行再修改' : placeholder}
@@ -558,8 +603,8 @@ export function PanelSurface({
             </button>
           </div>
 
-          <div className="workflow-composer-meta">
-            <span className="text-passive">{noGraph ? "发送后 PM 将重新拆解" : "PM 核对后可能调整任务图"} · Enter 发送 · Shift+Enter 换行</span>
+          {(noGraph || pending || error) && <div className="workflow-composer-meta">
+            {noGraph && <span className="text-passive">发送后将重新拆解</span>}
             {pending ? (
               <span className="flex items-center gap-1.5 text-muted">
                 <Loader2
@@ -572,7 +617,7 @@ export function PanelSurface({
             ) : error ? (
               <span className="text-danger">{error}</span>
             ) : null}
-          </div>
+          </div>}
           </>}
         </div></footer>}
         </>}

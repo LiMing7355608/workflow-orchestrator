@@ -1,0 +1,33 @@
+/* Role colours communicate a person's craft, never the provider or run status.
+   The original cloud mascot and provider logos do not use these tokens. */
+[data-meeting-profession] { --role-ink:#48576a; --role-tint:#e7edf2; }
+[data-meeting-profession=host] { --role-ink:#65438f; --role-tint:#eee1f8; }
+[data-meeting-profession=architecture] { --role-ink:#305c91; --role-tint:#dfedfc; }
+[data-meeting-profession=product] { --role-ink:#78571c; --role-tint:#f7ebce; }
+[data-meeting-profession=operations] { --role-ink:#23675e; --role-tint:#d8eee6; }
+[data-meeting-profession=risk] { --role-ink:#914e36; --role-tint:#f8e2d8; }
+[data-meeting-profession=verification] { --role-ink:#813963; --role-tint:#f5dfed; }
+[data-meeting-profession=engineering] { --role-ink:#405b85; --role-tint:#e2e9f7; }
+[data-meeting-profession=design] { --role-ink:#7b476c; --role-tint:#f1e0ee; }
+[data-meeting-profession=community] { --role-ink:#375f75; --role-tint:#dfeef4; }
+[data-meeting-profession=growth] { --role-ink:#4e6330; --role-tint:#e7efda; }
+
+/* Scope the full-colour treatment to role allocation and editing. Fold-out chat
+   participants retain their compact existing geometry. */
+:is(.meeting-setup, .meeting-compose) [data-meeting-profession] .meeting-role-mark {
+  border-color:color-mix(in srgb, var(--role-ink) 23%, var(--role-tint));
+  background-color:var(--role-tint); color:var(--role-ink);
+}
+.meeting-compose-role[data-meeting-profession] {
+  background:linear-gradient(125deg,color-mix(in srgb,var(--role-tint) 55%,var(--color-surface)),var(--color-shell) 72%);
+  border:1px solid color-mix(in srgb,var(--role-ink) 17%,var(--color-surface));
+}
+.meeting-compose-role .meeting-compose-role-title {display:flex;align-items:center;gap:.4rem;min-height:1.375rem;}
+.meeting-compose-role-title .meeting-role-mark {
+  display:inline-grid;place-items:center;inline-size:1.375rem;block-size:1.375rem;flex:none;border:1px solid;border-radius:.42rem;
+}
+.meeting-compose-role-title .meeting-role-icon {inline-size:.9rem;block-size:.9rem;}
+@media (forced-colors:active) {
+  :is(.meeting-setup, .meeting-compose) [data-meeting-profession] .meeting-role-mark,
+  .meeting-compose-role[data-meeting-profession] {color:CanvasText;background:Canvas;border-color:CanvasText;box-shadow:none;}
+}

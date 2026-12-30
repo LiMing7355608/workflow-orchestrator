@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_AGENT_PROFILES,
+  DEFAULT_AGENT_PROFILES,newSupervisorFacts,
   advanceRun,
   reduce,
   type AdvanceDeps,
@@ -93,6 +93,45 @@ function harness(
   return { deps, events, state: () => state };
 }
 
+describe('strict native retry via the execution scheduler',()=>{
+ const original='ses_x';
+ it.each(['same','different','silent','lost','changed-model'] as const)('checks %s before treating a rerun as successful',async(mode)=>{
+   const run=buildRun([node({id:'impl',type:'implement',agentId:'opencode',nativeSessionId:mode==='lost'?undefined:original,nativeSessionAgentId:'opencode',
+     nativeDispatch:{agentId:'opencode',model:mode==='changed-model'?'other/model':undefined},attempts:1})]);
+   const requests:AgentRunRequest[]=[];
+   const h=harness(run,()=> (mode==='silent'?'':JSON.stringify({type:'step_start',sessionID:mode==='different'?'ses_other':original})+'\n')+JSON.stringify({type:'text',part:{type:'text',text:'ok'}})+'\n',{onRequest:r=>requests.push(r)});
+   h.deps.strictNativeSessions=true;
+   await advanceRun(run.id,h.deps);
+   const n=h.state().runs[run.id]!.nodes.impl!;
+   if(mode==='lost'||mode==='changed-model')expect(requests).toHaveLength(0);
+   else expect(requests[0]).toMatchObject({sessionId:original,requireSameSession:true});
+   if(mode==='same'){expect(n.finishedAt).toBeTruthy();expect(n.lastResumeSessionId).toBe(original);}
+   else {expect(n.failureReason).toBeTruthy();expect(n.nativeSessionId).not.toBe('ses_other');expect(n.lastResumeSessionId).toBeUndefined();}
+ });
+});
+describe('原图审查由用户决定是否返工',()=>{
+  it.each(['rework','recheck','human','unavailable'] as const)('PM %s does not dispatch or reset without an owner',async(action)=>{
+    const run=buildRun([node({id:'impl',type:'implement',agentId:'claude',finishedAt:AT,publishedCommit:'a'.repeat(40)}),
+      node({id:'review',type:'review',agentId:'opencode',dependsOn:['impl']}),
+      node({id:'gate',type:'approval',dependsOn:['review']})]);
+    run.supervisor=newSupervisorFacts();
+    const h=harness(run,()=> 'VERDICT: CHANGES_REQUESTED',{onRequest:r=>r.onCallStart?.('review-source')});
+    h.deps.reviewOwnerConsent=true;
+    h.deps.assessReview=async(_r,_n,_v,callId)=>({requestId:'pm-analysis',reviewCallId:callId!,reviewNodeId:'review',
+      phase:action==='unavailable'?'unavailable':'decided',pmCallId:'pm-source',...(action!=='unavailable'&&{action}),targets:action==='rework'?['impl']:[],reason:'fixture analysis'});
+    const result=await advanceRun(run.id,h.deps);
+    expect(result.stopped).toBe('awaiting_human');
+    const state=h.state(),r=state.runs[run.id]!;
+    expect(state.approvals[0]?.ownerReview?.callId).toBe('review-source');
+    expect(r.nodes.impl?.publishedCommit).toBe('a'.repeat(40));
+    expect(r.nodes.review?.verdict).toBe('changes_requested');
+    expect(r.nodes.gate?.startedAt).toBeUndefined();
+    expect(h.events.filter(e=>e.type==='node.started').map(e=>'nodeId' in e?e.nodeId:'' )).toEqual(['review']);
+    expect((await advanceRun(run.id,h.deps)).executed).toEqual([]);
+    const original=state.approvals[0]!;
+    expect(reduce(state,{type:'approval.decided',runId:run.id,at:AT,approvalId:original.id,nodeId:'review',decision:'approve',actor:'pm'})).toBe(state);
+  });
+});
 describe('编排循环', () => {
   it('审查驳回会重置上游，重跑后再次审查并通过', async () => {
     const run = buildRun([
@@ -146,6 +185,17 @@ describe('编排循环', () => {
     );
     // 审查跑了两次：驳回一次、重审一次
     expect(reviewStarts).toHaveLength(2);
+  });
+
+  it('审查运行环境无法启动时保留上游成果，不反复派发实现',async()=>{
+    const h=harness(buildRun([
+      node({id:'impl-a',type:'implement',agentId:'claude'}),
+      node({id:'review-a',type:'review',agentId:'opencode',dependsOn:['impl-a']}),
+    ]),id=>id==='review-a'?'app runtime provisioning service is unavailable\nVERDICT: CHANGES_REQUESTED':'done');
+    await advanceRun('run-t',h.deps);
+    expect(h.events.filter(e=>e.type==='node.started'&&e.nodeId==='impl-a')).toHaveLength(1);
+    expect(h.state().runs['run-t']?.nodes['review-a']?.failureReason).toContain('审查运行环境');
+    expect(h.state().runs['run-t']?.nodes['impl-a']?.finishedAt).toBeTruthy();
   });
 
   it('驳回次数超限后升级人工，不再自动回退', async () => {
@@ -376,5 +426,40 @@ describe('编排循环', () => {
     // 降级原因只进日志，不写成事件。claude 走 hooked，所以理由是「没有捕获到
     // 原生会话 id」而不是「首次执行」——那条判据只对 uuidv5 成立。
     expect(logged.some((line) => line.includes('没有捕获到原生会话 id'))).toBe(true);
+  });
+});
+
+// Regression: timeouts used to come straight from the five-minute CLI probe profile.
+describe('runtime independent-review dispatch budget', () => {
+  it('uses a total bound plus separate progress timeouts only on the actual review', async () => {
+    const sent:AgentRunRequest[]=[];
+    const h=harness(buildRun([
+      node({id:'implementation',type:'implement',agentId:'opencode'}),
+      node({id:'review',type:'review',dependsOn:['implementation'],agentId:'opencode'}),
+      node({id:'sign',type:'approval',dependsOn:['review']}),
+    ]), id=>id==='review'?'VERDICT: APPROVED':'ok',{onRequest:r=>sent.push(r)});
+    await advanceRun('run-t',h.deps);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toMatchObject({timeoutMs:300_000,timeoutMode:'idle'});
+    expect(sent[0]!.progressDeadline).toBeUndefined();
+    expect(sent[1]).toMatchObject({timeoutMs:1_200_000,progressDeadline:{firstResponseMs:480_000,inactivityMs:300_000}});
+    expect(sent[1]!.timeoutMode).toBeUndefined();
+  });
+  it.each(['overall','first-response','inactivity'] as const)('keeps %s timeout terminal without signing, relaunching or progressing',async source=>{
+    const rev=node({id:'review',type:'review',agentId:'opencode'});
+    const h=harness(buildRun([rev,node({id:'gate',type:'approval',dependsOn:['review']})]),()=> '');
+    let calls=0;
+    h.deps.runner={run:async (request,onChunk)=>{
+      ++calls;onChunk(JSON.stringify({type:'text',part:{text:'Partial progress'}})+'\n');
+      return {ok:false,exitCode:null,timedOut:true,output:'VERDICT: APPROVED',
+        diagnostic:{kind:'timeout',timeoutSource:source,limitMs:source==='overall'?1_200_000:source==='first-response'?480_000:300_000}};
+    }};
+    await advanceRun('run-t',h.deps);
+    expect(calls).toBe(1);
+    const failure=h.state().runs['run-t']!.nodes.review!;
+    expect(failure.failureReason).toContain('请先核对原会话');
+    expect(failure.failureReason).toContain(source==='overall'?'1200':source==='first-response'?'480':'300');
+    expect(failure.verdict).toBeUndefined();
+    expect(h.events.some(e=>e.type==='review.verdict'||e.type==='approval.requested'||e.type==='run.completed')).toBe(false);
   });
 });

@@ -248,7 +248,7 @@ it.each([
   }};
   await runNode(run.id,'n',h.deps);
   expect(called).toBe(true);
-  if (expected) expect(h.events).toContainEqual(expect.objectContaining({type:'agent.output',kind:'status',chunk:expect.stringContaining('不会自动停止')}));
+  if (expected) expect(h.events).toContainEqual(expect.objectContaining({type:'agent.output',kind:'status',chunk:expect.stringContaining('持续静默')}));
   expect(h.events).toContainEqual(expect.objectContaining({type:'node.failed',reason:expect.stringContaining('1200')}));
 });
 
@@ -503,4 +503,28 @@ it.each([true,false])('停止时先保留未确认文件，再按工作区种类
   h.deps.saveRecoveryFiles = async () => { order.push('recovery'); return undefined; };
   expect((await advanceRun(run.id, h.deps)).stopped).toBe('cancelled');
   expect(order).toEqual(persistent ? ['recovery'] : ['recovery','release']);
+});
+
+describe('所有 CLI 的独立浏览器验证约束', () => {
+  it.each([
+    ['claude', 'implement'], ['opencode', 'review'], ['codex', 'implement'],
+    ['opencode', 'implement'], ['claude', 'review'], ['codex', 'review'],
+  ] as const)('%s/%s 从真实节点派发入口收到相同的预检并不改变权限', async (agentId, type) => {
+    const run = buildRun([node({id:'case',type,agentId,title:'复核本机应用'})]);
+    const h = harness(run, {output:type==='review'?'VERDICT: APPROVED':'ok'});
+    let prompt = ''; let policy = '';
+    const old = h.deps.runner.run;
+    h.deps.runner.run = async (req, onChunk) => {
+      prompt = req.prompt ?? req.stdin ?? '';
+      policy = req.policy ?? '';
+      return old(req, onChunk);
+    };
+    await runNode(run.id, 'case', h.deps);
+    for(const literal of ['os.tmpdir()', 'fs.mkdtempSync', 'Join-Path','读回','--user-data-dir=','shell:false','DevToolsActivePort','不提权','不借用个人浏览器配置','启动失败不算验收通过']) {
+      expect(prompt).toContain(literal);
+    }
+    if(type==='review')expect(prompt).toContain('不得编辑项目文件、创建测试脚本');
+    expect(prompt).not.toMatch(/C:\\Users\\/i);
+    expect(policy).toBe(type==='review'?'default':'accept-edits');
+  });
 });

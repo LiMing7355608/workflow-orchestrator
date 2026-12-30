@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeMonitorLink, monitorPortPairs, monitorRoutePath, visiblePort } from '../src/components/monitor/MonitorConnections';
+import { activeMonitorLink, monitorPortPairs, monitorRoutePath, visiblePort, repaintMonitorGeometry } from '../src/components/monitor/MonitorConnections';
 
 describe('monitor route geometry', () => {
   it('clips each anchor against both the job viewport and its enclosing Agent list', () => {
@@ -54,4 +54,27 @@ it('animates one real running route; selection never borrows activity from elsew
   expect(activeMonitorLink(paths, undefined, 'a')).toBeUndefined();
   expect(activeMonitorLink(paths, 'second', 'b')).toBe('second');
   expect(activeMonitorLink([...paths, {id:'latest', agent:'b', state:'running', current:true}])).toBe('latest');
+});
+
+it('repaints every existing visible path immediately and hides stale geometry without inventing groups', () => {
+  const attrs = (initial: Record<string,string>) => {
+    const values = new Map(Object.entries(initial));
+    return { getAttribute: (key: string) => values.get(key) ?? null, hasAttribute: (key: string) => values.has(key),
+      setAttribute: (key: string, value: string) => { values.set(key, value); }, removeAttribute: (key: string) => { values.delete(key); } };
+  };
+  const group = (id: string) => {
+    const shapes = [attrs({d:'old'}), attrs({d:'old'}), attrs({d:'old'})];
+    return { ...attrs({'data-link':id}), dataset:{link:id}, querySelectorAll:() => shapes, shapes };
+  };
+  const a=group('task:a'), b=group('task:b');
+  const svg = { querySelectorAll: () => [a,b] } as unknown as SVGSVGElement;
+  const path = 'M10 20 C30 20 40 50 60 50';
+  repaintMonitorGeometry(svg,[{id:'task:b',path},{id:'task:c',path}]);
+  expect(a.getAttribute('visibility')).toBe('hidden');
+  expect(b.shapes.map(p=>p.getAttribute('d'))).toEqual([path,path,path]);
+  expect(b.hasAttribute('visibility')).toBe(false);
+  repaintMonitorGeometry(svg,[{id:'task:a',path}]);
+  expect(a.hasAttribute('visibility')).toBe(false);
+  expect(a.shapes.map(p=>p.getAttribute('d'))).toEqual([path,path,path]);
+  expect(b.getAttribute('visibility')).toBe('hidden');
 });

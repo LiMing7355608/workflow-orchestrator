@@ -67,3 +67,22 @@ it.each([[266,100],[234,65]])('uses the actual 36px branch gutter at width %i wi
   const blocked=localChannels([edge('start','end')],pos,width,height,'left',232).get('start>end')!;
   expect(blocked.x < 0 || blocked.x > width*2+36).toBe(true);
 });
+
+// At the join, a long-range input from the UI branch is not optional. Its
+// vertical distance can vary as cards are dragged, but no alternate graph
+// path exists. In contrast, start→merge is a real declared shortcut.
+it('keeps a rank-skipping prerequisite necessary and a declared shortcut supplementary even if routes swap', () => {
+  const ids=['start','api','ui','data','merge'];
+  const edges=[edge('start','api'),edge('start','ui'),edge('api','data'),edge('data','merge'),edge('ui','merge'),edge('start','merge')];
+  const positions=new Map([['start',{x:150,y:0}],['api',{x:0,y:172}],['ui',{x:300,y:172}],['data',{x:150,y:344}],['merge',{x:150,y:516}]]);
+  const initial=localChannels(edges,positions,266,124,null,258);
+  expect(initial.has('ui>merge')).toBe(true);
+  const classified=shortcutIds(ids,edges);
+  expect([...classified]).toEqual(['start>merge']);
+  positions.set('ui',{x:620,y:360}); // same rank as the final approach
+  positions.set('api',{x:-180,y:350}); // actual card movement changes corridors
+  const moved=localChannels(edges,positions,266,124,null,258);
+  expect(moved.has('ui>merge')).toBe(false);
+  expect([...shortcutIds(ids,edges)]).toEqual([...classified]);
+  expect(classified.has('ui>merge')).toBe(false);
+});

@@ -3,12 +3,13 @@ import { beginNote, bookmark, editDraft, finishNote, readBookmark, readComposer,
 import { shortcutModifier } from '../../lib/platform';
 import { Activity, ArrowDown, ArrowUp, ChevronDown, Clock3, MessageCircle, MessagesSquare, Radio, RefreshCw, WifiOff } from 'lucide-react';
 import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { getRunEventConnection, sendMeetingNote, watchRunEventConnection, type RunEventConnection } from '../../lib/api';
+import { askMeetingChair, getRunEventConnection, sendMeetingNote, watchRunEventConnection, type RunEventConnection } from '../../lib/api';
 import { formatClock } from '../../lib/format';
 import type { AgentInterval, MeetingView } from '../../types/operations';
 import { MeetingRoleMark, meetingRoleKind } from '../agents/MeetingRoleMark';
 import { ChatAvatar } from '../run/ChatTurn';
-import { modelLabel } from '../agents/AgentModelField';
+import { ModelMark, ModelDisplay } from '../agents/ModelIdentity';
+import { modelPresentation } from '../../lib/model-presentation';
 import { ReasoningBadge } from '../agents/ReasoningBadge';
 import { useMonitorClock } from '../monitor/MonitorTimeline';
 import { Badge } from '../ui/Badge';
@@ -104,17 +105,19 @@ export function MeetingMessage({ message, divider }: { message: Entry; divider: 
       <div className="meeting-message-content">
         <header className="meeting-message-meta">
           <strong>{message.author}</strong>
-          {message.phase && <Badge tone={message.tone ?? 'blue'}>{message.phase}</Badge>}
+          {message.phase && <Badge tone={message.tone ?? 'blue'}>{message.phase==='主持人答复'?'答复':message.phase}</Badge>}
           {message.stance && <Badge tone={message.stance === '支持' ? 'green' : message.stance === '有异议' ? 'amber' : 'neutral'}>{message.stance}</Badge>}
           <time dateTime={message.at} title={new Date(message.at).toLocaleString('zh-CN')}>{formatClock(message.at)}</time>
         </header>
         <div className="meeting-bubble">
+          {message.replyPreview && <small className="meeting-chair-reference" title={message.replyPreview}>回复：{message.replyPreview}</small>}
           {message.chairNote ? <ChairReceipt note={message.chairNote} text={message.text} /> : <ReadableReply text={message.text} previewAt={Infinity} />}
         </div>
+        {message.delivery && <small className="meeting-chair-delivery" aria-live="polite">{message.delivery}</small>}
         {(message.model || message.reasoning || receipt) && <details className="meeting-message-details">
           <summary>发言详情</summary>
           <div className="meeting-receipt">
-            {message.model && <span>模型：{modelLabel(message.model)}</span>}
+            {message.model && <span className="model-receipt-identity"><ModelMark raw={message.model} className="model-mark-small" /><ModelDisplay raw={message.model} />{modelPresentation(message.model).qualifier && <span> · {modelPresentation(message.model).qualifier}</span>}</span>}
             <ReasoningBadge value={message.reasoning} />
             {message.attempts != null && <span>本阶段调用 {message.attempts} 次</span>}
             {message.requestId && <span>请求 ID <code>{message.requestId}</code></span>}
@@ -187,11 +190,20 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
     seen.current = all.length;
   }, [all.length, inProgress, speaker, visible, readingHistory]);
 
-  async function speak(interrupt: boolean) {
+  const questionId=useRef<{room:string;text:string;id:string}|null>(null);
+  const canAsk=Boolean(room.chairChat?.available);
+  async function speak(interrupt: boolean, ask = !interrupt && canAsk) {
     if (stale || !beginNote(room.id, note)) return;
     try {
       // Filtering a speaker only changes what is displayed; it never opens a direct message.
-      await sendMeetingNote(room.id, note.trim(), interrupt);
+      if(ask){
+        const q=note.trim();
+        if(questionId.current?.room!==room.id || questionId.current?.text!==q)questionId.current={room:room.id,text:q,id:crypto.randomUUID()};
+        await askMeetingChair(room.id,q,questionId.current.id);
+        questionId.current=null;
+        if(speaker && speaker!=='host')onClearSpeaker();
+      }else{await sendMeetingNote(room.id, note.trim(), interrupt);}
+
       finishNote(room.id, note);
     } catch (failure) { finishNote(room.id, note, (failure as Error).message || '发送失败，请重试。'); }
     finally { reload(); }
@@ -263,22 +275,24 @@ export function MeetingChat({ room, intervals, inProgress, reload, visible, spea
       <label>
         <span className="sr-only">给主持人留言，群内可见</span>
         <textarea value={note} onChange={event => editDraft(room.id, event.target.value)} maxLength={4000}
-          rows={1} aria-describedby={help} placeholder="给主持人留言，补充想法或提问…"
+          rows={1} aria-describedby={help} placeholder={canAsk ? '给主持人提问，答复在群内可见…' : '给会议留言，补充想法或约束…'}
           onKeyDown={event => {
-            if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing || event.repeat) return;
+            if (canAsk && room.chairChat?.pending || event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing || event.repeat) return;
             event.preventDefault();
             void speak(false);
           }} />
       </label>
       {error && <Notice tone="error">{error}</Notice>}
       <div className="meeting-composer-actions">
-        <span id={help}>{stale ? '草稿保留，恢复后再发送' : speaker ? '仅筛选发言，留言仍对群聊可见' : shortcutModifier + ' + Enter 发送'}
+        <span id={help}>{stale ? '草稿保留，恢复后再发送' : speaker ? '仅筛选发言，留言仍对群聊可见' : canAsk ? inProgress ? '本轮结束后由原主持人会话答复' : '提问由原主持人会话答复' : room.chairChat ? '尚无可续用的主持人会话，仅保存留言' : shortcutModifier + ' + Enter 发送'}
           {note.length >= 3600 && <span className="tabular-nums"> · {note.length}/4000</span>}
         </span>
         {inProgress && <Button type="button" data-meeting-send="interrupt" size="sm" variant="secondary" disabled={disabled}
           onClick={() => void speak(true)}>打断并发送</Button>}
-        <Button type="submit" data-meeting-send="note" size="sm" disabled={disabled}>
-          <ArrowUp size={15} aria-hidden />{sending ? '正在发送…' : '发送'}
+        {canAsk && <Button type="button" size="sm" variant="secondary" data-meeting-send="note" disabled={disabled}
+          onClick={()=>void speak(false,false)}>仅留言</Button>}
+        <Button type="submit" data-meeting-send={canAsk ? 'chair' : 'note'} size="sm" disabled={disabled || (canAsk && room.chairChat?.pending)}>
+          <ArrowUp size={15} aria-hidden />{sending ? '正在发送…' : canAsk ? room.chairChat?.pending ? '等待主持人' : '问主持人' : '发送'}
         </Button>
       </div>
     </form>

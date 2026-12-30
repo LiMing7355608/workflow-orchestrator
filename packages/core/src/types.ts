@@ -93,7 +93,25 @@ export interface MeetingRole {
 }
 
 /** 一次编排的持久事实。 */
+export interface ExternalImplementation {
+  executor:string; bundleId:string; priorCommit:string; assignedModel?:string; evidenceSha256:string; paths:string[]; at:string;
+}
+export interface ExternalRework {
+ bundleId:string; reviewId:string; priorReceipt:string; previousHead:string; at:string;
+ targets:{id:string;priorCommit:string;paths:string[]}[];
+}
+export interface ExternalReviewSummary {
+  executor: string; assignedModel?: string; verdict: ReviewVerdict; reviewHead: string; receiptId: string; at: string; reportSha256: string;
+}
+export interface ExternalReviewBody {
+  format:'external-review-v1'; executor:string; reviewedAt:string; runId:string; nodeId:string; reviewHead:string;
+  verifiedInputs:PublishedInput[]; decision:ReviewVerdict;
+  report:{text:string;sha256:string}; evidence:{name:string;text:string;sha256:string}[];
+  checks:{index:number;status:'passed'|'failed'|'limited';observation:string;evidence:string[]}[];
+}
 export interface RunFacts {
+  externalRework?:ExternalRework;
+  monitorHiddenCallIds?: string[];
   controlVersion?: number;
   reworkBoundaries?:Array<{source:'approval'|'review'|'integration';id:string;at:string;nodeIds:string[]}>;
   controlReceipts?: import('./node-control.js').ControlReceipt[];
@@ -123,7 +141,10 @@ export interface RunFacts {
   sourceMeetingIds?: string[];
   /** SHA-256 of the original meeting-handoff.json, pinned in run.created, not a result attestation. */
   meetingHandoff?: { hash: string; mode: 'formal' | 'trial' | 'interview' | 'early' };
-  iteration?: { parentRunId: string; baseCommit: string; generation: number };
+  iteration?: { parentRunId: string; baseCommit: string; generation: number;
+    review?: { receiptId:string; receiptSha256:string; deliveryRevision:string; suggestionIds:string[];
+      planRevision?:number;planSha256?:string;planSourceSha256?:string;planSummary?:string;planFile?:'iteration-plan.md' };
+    creation?: {requestId:string;requestSha256:string;deliveryRevision?:string;reconfigured?:true} };
   /**
    * 这个运行允许同时跑几个节点。
    *
@@ -142,6 +163,7 @@ export interface RunFacts {
   /** DAG 冻结时刻。冻结后图结构不再变化 */
   frozenAt?: string;
   pausedAt?: string;
+  coldReviewPause?:ColdReviewPause;
   completedAt?: string;
   /** 节点顺序，保证渲染稳定 */
   nodeOrder: string[];
@@ -216,6 +238,23 @@ export interface NodeHandoff {
 
 export interface PublishedInput { nodeId: string; commit: string }
 
+/** Immutable public link between a reviewer call, selected PM admission and host decision.
+ * Requested model is not a claim that a provider self-reported it. A proposal is never a signature. */
+/** A single frozen review escalation, explicitly interrupted by the service restart.
+ * This is not a user pause, a human approval or an ordinary resume grant. */
+export interface ColdReviewPause {
+  pausedAt:string; approvalId:string; reviewNodeId:string; reviewCallId:string; graphVersion:number;
+}
+
+export interface ReviewDecisionReceipt {
+  coldPause?:ColdReviewPause;
+  requestId:string;reviewCallId:string;reviewNodeId:string;
+  phase:'requested'|'decided'|'unavailable';agentId?:string;model?:string;pmCallId?:string;
+  action?:'accept'|'rework'|'recheck'|'human';reason:string;quality?:string;cost?:string;targets:string[];
+  items?:{index:number;disposition:'fix'|'recheck'|'advisory'|'resolved'|'human';basis:string}[];
+  hostReason?:string;
+}
+
 export interface SavedTaskFiles {
   revision: string;
   /** Published identity, frozen with this result. Source version is optional, never guessed. */
@@ -231,6 +270,9 @@ export interface SavedTaskFiles {
   files: Array<{ path: string; bytes: number }>;
   fileCount: number;
   removed: string[];
+  /** Recovery-only: all declared file paths not saved were observed safely absent.
+   * Undefined on old or incomplete evidence; no automatic limit rescue may infer absence. */
+  recoveryMissing?: string[];
 }
 
 /** 单个节点的持久事实。 */
@@ -251,6 +293,10 @@ export interface ModelGrant { agentId: string; model: string; reasoning?: string
 export interface ModelGrants { implement: ModelGrant[]; review: ModelGrant[] }
 
 export interface NodeFacts {
+  /** A consent gate is not a model result. Also holds the formal graph for a conditional-only handoff. */
+  ownerReviewGate?:string;
+  externalImplementation?:ExternalImplementation;
+  externalReview?: ExternalReviewSummary;
   lastControl?: {actor:'user'|'pm';at:string;kind:import('./node-control.js').NodeControlCommand['kind'];reason:string;status?:string};
   completion?: import('./node-control.js').CompletionFact;
   controlEpoch?: number;
@@ -259,6 +305,8 @@ export interface NodeFacts {
   evidenceStale?: {nodeIds:string[];at:string;reason:string};
   /** A reset clears startedAt; supervised edits still cannot change past assignments. */
   everStarted?: true;
+  /** Sticky across reset/restart, cleared only when the user explicitly reassigns this lane. */
+  nativeDispatch?: {agentId:string; model?:string};
   /** First attempt in a new provider session after a supervised reassignment. */
   sessionStartAttempt?: number;
   /** Role-scoped key into the run's immutable model grant table. */
@@ -294,6 +342,7 @@ export interface NodeFacts {
    * 它依然没有 Agent、没有独占文件范围，仍然由编排器自己执行。
    */
   action?: 'merge' | 'checkpoint';
+  reviewRounds?: number;
   attempts: number;
   maxAttempts: number;
   startedAt?: string;
@@ -376,7 +425,19 @@ export interface DagAmendment {
 }
 
 /** 审批记录：不可变追加，每次请求与决策各一条。 */
+export interface OwnerTrialUpdate {
+ stage:'accepted'|'merged'; token:string; reviewId:string; approvalId:string; gateId:string; mergeId:string;
+ graphVersion:number; projection:string; package?:{digest:string;bytes:number;fileCount:number};
+}
+export interface OwnerReviewChoice {
+  kind:'rerun'|'waive'; token:string; requestId:string; reviewCallId:string; pmCallId?:string;
+  graphVersion:number; roots:string[]; reset:string[]; revalidate:string[]; fingerprint?:string;
+  scope:'formal-rerun'|'conditional-only';
+}
 export interface ApprovalRecord {
+  ownerReview?:{graphVersion:number;callId:string;verdict?:ReviewVerdict;receipt?:ReviewDecisionReceipt;issues:import('./node-control.js').ReviewIssue[]};
+  ownerChoice?:OwnerReviewChoice;
+  ownerTrial?:OwnerTrialUpdate;
   /** A failed real review needs a repair/review; a human signature cannot stand in for it. */
   reworkOnly?:true;
   supersededAt?:string;
@@ -437,6 +498,9 @@ export type OrchestratorEvent =
   | import('./node-control.js').NodeControlEvent
   | import('./supervision.js').SupervisorEvent
   | (BaseEvent & { type: 'run.created'; run: RunFacts })
+  | (BaseEvent & {type:'external.rework_opened';plan:ExternalRework})
+  | (BaseEvent & {type:'review.external';nodeId:string;controlEpoch:number;failedAt:string;binding:string;gate:string;summary:ExternalReviewSummary;verifiedInputs:PublishedInput[]; body?:ExternalReviewBody})
+  | (BaseEvent & {type:'monitor.calls_hidden';callIds:string[]})
   | (BaseEvent & { type: 'run.deleted' })
   | (BaseEvent & { type: 'spec.updated' })
   | (BaseEvent & { type: 'blackboard.updated' })
@@ -496,12 +560,12 @@ export type OrchestratorEvent =
     })
   | (BaseEvent & { type: 'plan.checking'; agentId: string; checkpointHash?: string })
   | (BaseEvent & { type: 'plan.drafted'; revision: string; contentHash?: string })
-  | (BaseEvent & { type: 'run.paused' })
-  | (BaseEvent & { type: 'run.resumed' })
+  | (BaseEvent & { type: 'run.paused'; coldReviewPause?:ColdReviewPause })
+  | (BaseEvent & { type: 'run.resumed'; externalOnly?:{nodeId:string;reviewHead:string;pausedAt:string} })
   | (BaseEvent & { type: 'run.completed' })
   | (BaseEvent & { type: 'node.publication.prepared'; nodeId: string; intent: PublicationIntent })
   | (BaseEvent & { type: 'node.published'; nodeId: string; commit: string; fingerprint: string })
-  | (BaseEvent & { type: 'node.started'; nodeId: string; restoring?: boolean; handoff?: NodeHandoff; dispatch?: NodeDispatch })
+  | (BaseEvent & { type: 'node.started'; nodeId: string; externalImplementation?:ExternalImplementation; restoring?: boolean; handoff?: NodeHandoff; dispatch?: NodeDispatch })
   | (BaseEvent & { type: 'node.completed'; nodeId: string; verification?: ArtifactVerification; delivery?: SavedTaskFiles; publishedCommit?: string; handoff?: NodeHandoff })
   | (BaseEvent & { type: 'node.recovery.saved'; nodeId: string; delivery: SavedTaskFiles })
   | (BaseEvent & { type: 'node.failed'; nodeId: string; beforeDispatch?: boolean; verification?: ArtifactVerification; reason: string })
@@ -525,7 +589,7 @@ export type OrchestratorEvent =
       /** 为什么被打断（例如「运行被用户停止」），仅用于界面与审计 */
       reason: string;
     })
-  | (BaseEvent & { type: 'node.reset'; nodeId: string; reason: string; scope?:'self'; retryDelivery?: boolean; integrationRecovery?: { gateId: string; fingerprint: string } })
+  | (BaseEvent & { type: 'node.reset'; nodeId: string; reason: string; scope?:'self'; retryDelivery?: boolean; integrationRecovery?: { gateId: string; fingerprint: string; sourceApprovalId?:string;reviewDecisionRequestId?:string;coldPause?:ColdReviewPause;decisionReceipt?:ReviewDecisionReceipt } })
   | (BaseEvent & {
       /**
        * 用户通过对话明确要求改图，改动已生效。
@@ -566,9 +630,16 @@ export type OrchestratorEvent =
        * 历史，不是状态。重放它与丢掉它得到的图完全一样。
        */
       type: 'orchestrator.message';
+      /** Typed host-only receipt for an isolated optional branch; ordinary chat text has no authority. */
+      ownerTrial?:OwnerTrialUpdate;
+      decisionReceipt?: ReviewDecisionReceipt;
+      /** Local operator requested PM assessment only; this is not an approval/decision/signature. */
+      reviewHandoff?:{approvalId:string;reviewCallId:string;reviewNodeId:string;graphVersion:number;kind:'request_pm_assessment';coldPause?:ColdReviewPause};
       /** User feedback stays on the PM channel. This is context, never an instruction for the worker. */
       feedbackNodeId?:string;
       visualChoice?: {commit:string;revision:string;path:string;blob:string;kind:'capture'|'concept'|'demo'|'asset';intent:'preference'|'revision-proposal'};
+      /** Host-linked append-only explanation. Never a replacement for the cited original event. */
+      receiptAnnotation?:{id:string;requestId:string;targetId:string;targetType:'node.failed'|'node.interrupted'|'review.verdict'|'supervisor.command';targetAt:string;nodeId?:string};
       /** Host-validated semantic PM action. Prose never carries authority. */
       supervisorAction?: SupervisorAction;
       role: 'user' | 'orchestrator';
@@ -626,6 +697,10 @@ export type OrchestratorEvent =
     })
   | (BaseEvent & {
       type: 'review.verdict';
+      ownerGate?:{id:string;graphVersion:number};
+      coldPause?:ColdReviewPause;
+      decisionReceipt?: ReviewDecisionReceipt;
+      recoveredApprovalId?: string;
       nodeId: string;
       /** 只用于回引本次审查的公开正文；旧记录缺省不影响裁决与验收。 */
       callId?: string;
@@ -640,6 +715,7 @@ export type OrchestratorEvent =
   | (BaseEvent & { type: 'approval.requested'; record: ApprovalRecord })
   | (BaseEvent & {
       type: 'approval.decided';
+      ownerChoice?:OwnerReviewChoice;
       approvalId: string;
       /** 旧事件没有此字段，继续按其后续的 node.* 事件重放。 */
       nodeId?: string;
@@ -680,6 +756,8 @@ export type OrchestratorEvent =
   | (BaseEvent & {
       /** 采集到 Agent 的原生会话 id。续跑要用，因此必须进事实而不是只走事件流。 */
       type: 'agent.session';
+      plannerLane?: 'generate' | 'amend' | 'check';
+      sessionModel?: string;
       nodeId?: string;
       agentId: string;
       sessionId: string;
@@ -744,6 +822,9 @@ export type EventType = OrchestratorEvent['type'];
  * ------------------------------------------------------------------ */
 
 export interface RunView {
+  /** Actual workflow version, independent of requirement/specification revisions. */
+  generation?: number;
+  parentRunId?: string;
   sourceMeetingId?: string;
   sourceMeetingIds?: string[];
   id: string;
@@ -790,6 +871,8 @@ export interface RunView {
 }
 
 export interface NodeView {
+  externalImplementation?:ExternalImplementation;
+  externalReview?: ExternalReviewSummary;
   canEditTask?:boolean;
   lastControl?:NodeFacts['lastControl'];
   integrationCommit?:string;
@@ -947,6 +1030,7 @@ export interface ConversationOutput {
 }
 
 export interface RunDetailView extends RunView {
+  monitorHiddenCallIds?:string[];
   graphVersion?:number;
   meetingTeam?: Omit<MeetingRole, 'prompt'>[];
   modelGrants?: ModelGrants;

@@ -1,0 +1,94 @@
+/* Family identity and execution state are separate: model tints distinguish
+   OpenCode-routed models, while status colour reflects real runtime receipts.
+   Only paint/row typography here; wheel seat geometry and ports are unchanged. */
+.monitor-agent-card[data-model-family] {--agent-family-bg:#f6f8fb;--agent-family-edge:#dce4ed;}
+.monitor-agent-card[data-model-family=gpt] {--agent-family-bg:#f1f4f8;--agent-family-edge:#dce2eb;}
+.monitor-agent-card[data-model-family=deepseek] {--agent-family-bg:#f1f2ff;--agent-family-edge:#d9dff7;}
+.monitor-agent-card[data-model-family=minimax] {--agent-family-bg:#fff4f6;--agent-family-edge:#f0d9e0;}
+.monitor-agent-card[data-model-family=muse] {--agent-family-bg:#eff7fc;--agent-family-edge:#d6e7f3;}
+.monitor-agent-card[data-model-family=claude] {--agent-family-bg:#fff5ef;--agent-family-edge:#efdccd;}
+.monitor-agent-card[data-model-family=gemini] {--agent-family-bg:#eff8fc;--agent-family-edge:#d8e8f0;}
+.monitor-agent-card[data-model-family=kimi] {--agent-family-bg:#eff5fd;--agent-family-edge:#d7e5f6;}
+.monitor-agent-card[data-model-family=qwen] {--agent-family-bg:#f6f1fd;--agent-family-edge:#e6dbf4;}
+.monitor-agent-card[data-model-family=glm] {--agent-family-bg:#eff8f5;--agent-family-edge:#d8eae2;}
+.monitor-agent-card[data-model-family=hy] {--agent-family-bg:#f4f7ee;--agent-family-edge:#dfe8d4;}
+
+/* Top identity band varies subtly by the actual model family; card body
+   stays light/neutral and focus edges retain the existing depth treatment. */
+.monitor-atlas .monitor-floating-fleet article.monitor-agent-card[data-model-family] .monitor-agent-top.agent-brand-surface {
+  background:var(--agent-family-bg)!important;
+  border-bottom:1px solid var(--agent-family-edge);
+  border-radius:9px 9px 0 0;
+}
+.monitor-atlas .monitor-floating-fleet article.monitor-agent-card[data-model-family] .monitor-agent-top.agent-brand-surface:hover {
+  background:color-mix(in srgb,var(--agent-family-bg) 80%,#fff)!important;
+}
+
+/* Real status, independent of the family accent. */
+.monitor-agent-card :is(.monitor-status,.monitor-agent-current) {
+  --agent-status-bg:#edf2f7;--agent-status-ink:#455a70;--agent-status-edge:#dce4ec;
+}
+.monitor-agent-card :is(.monitor-status,.monitor-agent-current)[data-state=running] {
+  --agent-status-bg:#e7f1fd;--agent-status-ink:#275c91;--agent-status-edge:#d3e3f6;
+}
+.monitor-agent-card :is(.monitor-status,.monitor-agent-current)[data-state=waiting] {
+  --agent-status-bg:#eaf5fb;--agent-status-ink:#365f7b;--agent-status-edge:#cde2ef;
+}
+.monitor-agent-card :is(.monitor-status,.monitor-agent-current)[data-wait-kind=dependency] {
+  --agent-status-bg:#fff4df;--agent-status-ink:#805519;--agent-status-edge:#efdfbf;
+}
+.monitor-agent-card :is(.monitor-status,.monitor-agent-current)[data-state=completed] {
+  --agent-status-bg:#e8f6ed;--agent-status-ink:#266447;--agent-status-edge:#d1e9da;
+}
+.monitor-agent-card :is(.monitor-status,.monitor-agent-current)[data-state=failed] {
+  --agent-status-bg:#fcecf0;--agent-status-ink:#92344a;--agent-status-edge:#f1d0d8;
+}
+.monitor-agent-card :is(.monitor-status,.monitor-agent-current)[data-state=interrupted] {
+  --agent-status-bg:#eef0f4;--agent-status-ink:#4e6074;--agent-status-edge:#dce2ea;
+}
+.monitor-atlas .monitor-floating-fleet .monitor-agent-card[data-model-family] .monitor-status {
+  background:var(--agent-status-bg);color:var(--agent-status-ink);border:1px solid var(--agent-status-edge);
+  border-radius:6px;padding:1px 4px;white-space:nowrap;font-weight:650;
+}
+/* One task-description line replaces the selected/recent/current tag. The
+   actual title is never omitted: long titles can wrap naturally on compact
+   widths. A differing task state is shown explicitly to avoid implying
+   that the inspected historical receipt is still being executed. */
+.monitor-atlas .monitor-floating-fleet .monitor-agent-card[data-model-family] .monitor-agent-current {
+  display:flex;align-items:baseline;gap:5px;min-width:0;
+  margin-top:2px;padding-block:3px;background:color-mix(in srgb,var(--agent-status-bg) 50%,#fff);
+  border-color:var(--agent-status-edge);
+}
+.monitor-atlas .monitor-floating-fleet .monitor-agent-card[data-model-family] .monitor-agent-current:hover {
+  background:var(--agent-status-bg);border-color:var(--agent-status-edge);
+}
+.monitor-atlas .monitor-floating-fleet .monitor-agent-card[data-model-family] .monitor-current-task-title {
+  flex:1;min-width:0;max-width:100%;white-space:normal;overflow:visible;overflow-wrap:anywhere;
+  font-weight:560;text-decoration:none;line-height:1.32;color:#263b51;
+}
+.monitor-agent-current .monitor-current-state-label {
+  flex:none;font:600 10px/1.35 system-ui,sans-serif;color:var(--agent-status-ink);white-space:nowrap;
+}
+@media (forced-colors:active) {
+  .monitor-atlas .monitor-floating-fleet article.monitor-agent-card[data-model-family] .monitor-agent-top.agent-brand-surface {
+    background:Canvas!important;border-color:CanvasText!important;
+  }
+  .monitor-atlas .monitor-floating-fleet .monitor-agent-card[data-model-family] :is(.monitor-status,.monitor-agent-current){
+    background:Canvas;color:CanvasText;border-color:CanvasText;
+  }
+  .monitor-agent-current .monitor-current-state-label{color:CanvasText;}
+}
+
+/* Only a dependency wait is inked into the card. The branch glyph and the
+   accessible name survive without adding a second copy of the status text. */
+.run-monitor.monitor-atlas .monitor-task-list[data-wheel-list] .monitor-task[data-wait-kind=dependency],
+.run-monitor.monitor-atlas .monitor-agent-card :is(.monitor-agent-current,.monitor-agent-job-row)[data-wait-kind=dependency] {
+  background:#fff8ec; border-color:#e7d9c0;
+}
+.run-monitor.monitor-atlas .monitor-agent-card[data-wait-kind=dependency] {background-color:#fffbf4;border-color:#e6d9c3;}
+.run-monitor.monitor-atlas .monitor-status[data-quiet-dependency=true] {
+  padding: .15rem; min-width: 0; gap: 0; border: 0; background: transparent; color: #81571f;
+}
+@media (forced-colors: active) {
+  .run-monitor.monitor-atlas .monitor-status[data-quiet-dependency=true] {color:CanvasText;}
+}

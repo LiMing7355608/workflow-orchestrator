@@ -1,0 +1,70 @@
+{
+  "runId": "run-my70krft-bf30d492",
+  "nodeId": "trial-contract",
+  "revision": "a8b3e73a-05c1-4e38-b4b6-49704f2e44da",
+  "sourcePublishedCommit": "f5ee13d309338641c6c8c031c5a5f1e1c17854a5",
+  "originalFileCount": 5,
+  "publicFileCount": 5,
+  "files": [
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-contract",
+      "revision": "a8b3e73a-05c1-4e38-b4b6-49704f2e44da",
+      "originalPath": "docs/trial/scope-and-decisions.md",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-contract/docs/trial/scope-and-decisions.md",
+      "sourceSha256": "696f5138210fe16d71a91b80bfe58b74eb94ea799fe9fceeead433cea61e45ba",
+      "originalBytes": 32286,
+      "sha256": "696f5138210fe16d71a91b80bfe58b74eb94ea799fe9fceeead433cea61e45ba",
+      "bytes": 32286,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-contract",
+      "revision": "a8b3e73a-05c1-4e38-b4b6-49704f2e44da",
+      "originalPath": "docs/trial/traceability.csv",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-contract/docs/trial/traceability.csv",
+      "sourceSha256": "12bd127f2ac468c9cdc5ffb0747a4d7cd0ca4b62f36320fd0975e0325747e7d6",
+      "originalBytes": 35640,
+      "sha256": "12bd127f2ac468c9cdc5ffb0747a4d7cd0ca4b62f36320fd0975e0325747e7d6",
+      "bytes": 35640,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-contract",
+      "revision": "a8b3e73a-05c1-4e38-b4b6-49704f2e44da",
+      "originalPath": "docs/trial/run-protocol.md",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-contract/docs/trial/run-protocol.md",
+      "sourceSha256": "cfb83b3283bfac3dbebba1a440a50163f4c8b588cfb41d32ba990f12d78aa216",
+      "originalBytes": 19429,
+      "sha256": "cfb83b3283bfac3dbebba1a440a50163f4c8b588cfb41d32ba990f12d78aa216",
+      "bytes": 19429,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-contract",
+      "revision": "a8b3e73a-05c1-4e38-b4b6-49704f2e44da",
+      "originalPath": "contracts/trial/openapi.yaml",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-contract/contracts/trial/openapi.yaml",
+      "sourceSha256": "4992dcff68ebe5d6a749ff64112e4135f08544dee91513404044f25b8d0a1172",
+      "originalBytes": 60783,
+      "sha256": "4992dcff68ebe5d6a749ff64112e4135f08544dee91513404044f25b8d0a1172",
+      "bytes": 60783,
+      "publicRedacted": false
+    },
+    {
+      "runId": "run-my70krft-bf30d492",
+      "nodeId": "trial-contract",
+      "revision": "a8b3e73a-05c1-4e38-b4b6-49704f2e44da",
+      "originalPath": "contracts/trial/metrics.yaml",
+      "path": "artifacts/run-my70krft-bf30d492/nodes/trial-contract/contracts/trial/metrics.yaml",
+      "sourceSha256": "ad1ecd3efd3d36db497a596a2d2541fe0152300c12303d637f52ee2817c1da73",
+      "originalBytes": 37287,
+      "sha256": "ad1ecd3efd3d36db497a596a2d2541fe0152300c12303d637f52ee2817c1da73",
+      "bytes": 37287,
+      "publicRedacted": false
+    }
+  ]
+}

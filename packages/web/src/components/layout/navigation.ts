@@ -29,6 +29,11 @@ export function routeSection(path: string) {
   return navigation.find(({ items }) => items.some(({ to }) => matchesNavigation(path, to)))?.label;
 }
 
+/** Meeting details used to have a second back button in the title row. */
+export function routeSectionParent(path: string) {
+  return /^\/meetings\/[^/]+\/?$/.test(path) ? '/meetings' : undefined;
+}
+
 export function routeLabel(path: string) {
   if (path === '/new') return '新建运行';
   if (/^\/runs\/[^/]+\/compare\/?$/.test(path)) return '运行对比';

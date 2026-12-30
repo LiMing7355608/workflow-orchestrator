@@ -376,3 +376,24 @@ pnpm install --frozen-lockfile
 规格访谈参考 [grill-me](https://github.com/mattpocock/skills/blob/main/skills/productivity/grill-me/SKILL.md) 和 [grilling](https://github.com/mattpocock/skills/blob/main/skills/productivity/grilling/SKILL.md)。会议的独立评审、分歧处理和证据组织分别参考 [Agora](https://github.com/xbiba/agora)、[Consensus](https://github.com/hherb/consensus)、[Critical Debater](https://github.com/xwxga/critical-debater)。画布和依赖规则参考 [dsh Visual Workflow](https://github.com/GZX2211/dsh-Visual-Workflow) 和 [Argo Workflows](https://argo-workflows.readthedocs.io/en/latest/enhanced-depends-logic/)。
 
 </details>
+
+
+## 克隆后查看 Smart Library OS 真实历史展示
+
+仓库内的 `demo-projects/smart-library-os` 是两次真实运行（V1、V2）和一场真实协作会议的**公开、脱敏、只读快照**。保持历史标识、模型、时序和实际交付来源；不是本机模拟完成的 Agent 调用、不会替换你的工作台记录，也不会连原来的 CLI 会话。V2 是有条件交付，正式未验项不改成通过。脱敏副本不是原始私有交付包的字节级复刻；详情和摘要见该项目清单。
+
+首次克隆，在仓库根目录执行：
+
+```powershell
+corepack enable
+pnpm install --frozen-lockfile
+pnpm showcase
+```
+
+如果电脑没有 Corepack，请先按项目要求安装 Node.js 20+ 和 pnpm 10。首次安装依赖可能需要访问包仓库；如果已有完整锁定缓存可改为 `pnpm install --offline --frozen-lockfile`。启动命令会打印临时本机地址 `http://127.0.0.1:<port>/showcase`，在浏览器打开即可；结束时按 Ctrl+C。
+
+Windows 也可双击 START-SHOWCASE.cmd，首次装锁定依赖后打开命令窗口打印的地址。
+
+在展示入口可进入两版原运行图、Agent 监控、公开会议与产物下载。源码和真实截图直接读取并核验仓库相对路径及 SHA-256。**实时预览须手动启动**，使用单独的临时目录和合成数据库，不启动或续跑历史 Agent。当前固定启动入口正式适配 Windows，需本地 Python 及两个展示源码包各自 `backend/requirements.txt` 中的锁定依赖。展示预览不自动联网安装 Python 依赖。Windows x64 可点击「一键打包」，使用 pnpm 安装的 Electron 与已安装 Python 锁定依赖离线生成应用到忽略提交的 demo-output/smart-library-os；校验通过后显示「运行桌面端」，点击打开实际程序。复制桌面版请保留整个程序目录。依赖未满足时会明确报错，源码、历史和截图仍可浏览。在其他系统也可浏览只读档案，但不承诺应用实时预览能启动。
+
+`pnpm showcase` 不会打开 RunStore、导入私有日志到本机运行、读取模型账户或调用 Agent。除用户点击固定展示版的启动/停止及本地独立打包/运行输出外，写操作全部拒绝，不改原有档案。若要运行自己的任务，请使用正常 `pnpm local`，并在独立目录创建运行。

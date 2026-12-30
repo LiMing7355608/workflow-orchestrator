@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { PlanSupportingRecords } from '../components/meetings/PlanSupportingRecords';
 import { PlanReader } from '../components/meetings/PlanReader';
+import { ProjectPlanEditions } from '../components/meetings/ProjectPlanEditions';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Notice, SearchControl } from '../components/ui/Workspace';
 import { fetchDeliveryIndex, fetchMeeting, fetchMeetings } from '../lib/api';
@@ -64,10 +65,13 @@ function MeetingDocument({id,fromReview}:{id:string;fromReview:boolean}){
   const original=publishedMeetingReport(room.report);
   const tasks=!room.reportStale && room.focused?.phase==='delivered' && (!brief || room.focused.number===brief.round)
     ? room.focused.plan?.tasks : undefined;
-  return <div className="docs-focused-report"><PlanReader text={brief?.markdown||original} original={original} tasks={tasks} filename="project-plan.md"
-    title={room.title} stale={room.reportStale} unresolved={room.reportOutcome==='unresolved'} description={description} backLink={{to:'/documents',label:'返回计划书列表'}}
-    runAction={action} readingKey={data?.hash&&!room.reportStale?JSON.stringify([room.id,room.revision,room.focused?.number,data.hash,reading?'reader':'spec']):undefined} customerView={visual&&brief?{visual,round:brief.round}:undefined} relatedLink={{to:link,label:fromReview?'返回复核与裁决':'返回会议协作',prominent:true}}
-    editionBar={<PlanSupportingRecords room={room}/>}/></div>;
+  return <ProjectPlanEditions meetingId={room.id} v1={{text:brief?.markdown||original,original,tasks,filename:'project-plan.md',
+    title:room.title,stale:room.reportStale,unresolved:room.reportOutcome==='unresolved',description,
+    backLink:{to:'/documents',label:'返回计划书列表'},runAction:action,
+    readingKey:data?.hash&&!room.reportStale?JSON.stringify([room.id,room.revision,room.focused?.number,data.hash,reading?'reader':'spec']):undefined,
+    customerView:visual&&brief?{visual,round:brief.round}:undefined,
+    relatedLink:{to:link,label:fromReview?'返回复核与裁决':'返回会议协作',prominent:true},
+    editionBar:<PlanSupportingRecords room={room}/>}}/>;
 }
 function Plans() {
   const {data,loading,reload}=useLiveSnapshot(()=>fetchMeetings(AbortSignal.timeout(8000)));

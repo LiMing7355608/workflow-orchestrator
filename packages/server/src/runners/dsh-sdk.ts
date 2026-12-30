@@ -834,6 +834,7 @@ export class DshSdkRunner implements AgentRunner {
 
     try {
       const resumed = await harness.resumeSession(wanted);
+      if (request.requireSameSession && resumed.id !== wanted) throw new Error('恢复的会话与指定会话不符。');
       this.log.debug('dsh 会话续跑成功', {
         runId: request.runId,
         nodeId: request.nodeId,
@@ -852,6 +853,7 @@ export class DshSdkRunner implements AgentRunner {
         });
         return undefined;
       }
+      if (request.requireSameSession) throw new Error('未能恢复原生会话，未另开会话或发送任务。');
       this.log.warn('dsh 会话续跑失败，退回新建会话（看板上的 node.resumed_session 因此与事实不符）', {
         runId: request.runId,
         nodeId: request.nodeId,

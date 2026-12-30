@@ -1,0 +1,19 @@
+{
+  "format": "conditional-final-pm-receipt-v1",
+  "requestSha256": "0a7b828f8bd3b504e29998b4dfc31a77d97c53c9b6ac29b3182b9498f99ea83e",
+  "status": "returned",
+  "callId": "4368875b-7de9-4e9f-ba01-0f5fff4ea9ce",
+  "answer": {
+    "disposition": "confirm_local_trial",
+    "packageSha256": "f1fbd296054f8579d2020d5be01886e915a99427d5e923c255793a8161c7a910",
+    "mergeSha256": "7bd539bf40b401c96e950d3b1ce84581034e53850fca4353d8dbb79949303ab6",
+    "summary": "依据同轮本机试用评估、人工批准和宿主合并回执，确认该快照仅限本机条件试用。第 4 次审查仍要求整改，正式验收尚未授予。",
+    "knownLimits": [
+      "默认筛选返回 422，且存在误报成功的问题。4 个控件缺少可访问名称，12 个 KPI 标题中有 6 个被截断。",
+      "全窗多维聚合与重绘耗时超过冻结的性能门槛。",
+      "Edge 范围已获授权，交付历史留痕仍有缺项，共享模块变更后仍需复验。",
+      "干净参考机、无预装运行时环境、对比度、正式性能、安全来源和回退验证仍未完成。当前范围不含生产使用。"
+    ]
+  },
+  "finishedAt": "2026-12-30T16:20:04.195Z"
+}

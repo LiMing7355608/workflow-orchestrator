@@ -17,14 +17,14 @@ export function TokenPageSummary({ page, filtered }: {
   return <p className="text-muted">显示 {page.start}–{page.end} / {page.matched} 次{filtered ? ' · 当前筛选' : ''}</p>;
 }
 
-export function TokenUsageDetails({ runId, usage, nodes, onNode, reload, loading }: {
-  runId?: string; usage?: TokenUsageView; nodes: WorkflowNode[]; onNode: (id: string) => void; reload?: () => void; loading?: boolean;
+export function TokenUsageDetails({ runId, usage, nodes, onNode, reload, loading, standalone = false }: {
+  runId?: string; usage?: TokenUsageView; nodes: WorkflowNode[]; onNode: (id: string) => void; reload?: () => void; loading?: boolean; standalone?: boolean;
 }) {
   const [agent, setAgent] = useState('');
   const [task, setTask] = useState('');
   const [status, setStatus] = useState('');
   const [cursors, setCursors] = useState<string[]>(['']);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(standalone);
   const [revision, setRevision] = useState(0);
   const [page, setPage] = useState<{key:string; result:TokenUsagePage|null}>();
   const [after] = cursors.slice(-1);
@@ -52,10 +52,7 @@ export function TokenUsageDetails({ runId, usage, nodes, onNode, reload, loading
     (!status || row.status===status))) ?? [];
   const change=(set:(s:string)=>void,value:string)=>{set(value);setCursors(['']);};
   const refresh=()=>{setCursors(['']);setRevision(n=>n+1);reload?.();};
-  return <details className="rounded-xl border border-line bg-surface p-3.5 text-xs" data-token-usage
-    onToggle={event=>setExpanded(event.currentTarget.open)}>
-    <summary className="cursor-pointer font-semibold text-ink">Token 用量明细</summary>
-    <div className="mt-3 space-y-2.5">
+  const ledger = <div className="space-y-2.5">
       {!view && <div className="flex flex-wrap items-center gap-2"><p role="status" className="text-muted">
         {runId ? activePage === null ? '暂无法读取用量记录。' : '正在读取用量记录…'
           : loading ? '正在读取用量记录…' : '暂无法读取用量记录。'}
@@ -129,6 +126,11 @@ export function TokenUsageDetails({ runId, usage, nodes, onNode, reload, loading
             onClick={()=>{if(activePage.next)setCursors(old=>[...old,activePage.next!]);}}>下一页</button>
         </div>}
       </>}
-    </div>
+  </div>;
+  if (standalone) return <section className="text-xs" data-token-usage>{ledger}</section>;
+  return <details className="rounded-xl border border-line bg-surface p-3.5 text-xs" data-token-usage
+    onToggle={event=>setExpanded(event.currentTarget.open)}>
+    <summary className="cursor-pointer font-semibold text-ink">Token 用量明细</summary>
+    {ledger}
   </details>;
 }
