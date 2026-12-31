@@ -51,6 +51,20 @@ const targetServer = join(resources, 'server');
 log('复制冻结的生产依赖…');
 copyTree(serverDist, join(targetServer, 'dist'));
 copyProduction(graph, targetServer);
+
+// Only ship the public files verified by the replay server, never local demo outputs.
+const { openPortableArchive } = await import(new URL('../../../packages/server/dist/portable-demo.js', import.meta.url));
+const archive = await openPortableArchive(join(repoRoot, 'demo-projects', 'smart-library-os'));
+const destination = join(targetServer, 'demo-projects', 'smart-library-os');
+mkdirSync(destination, { recursive: true });
+writeFileSync(join(destination, 'manifest.json'), readFileSync(join(archive.root, 'manifest.json')));
+for (const path of archive.files.keys()) {
+  const bytes = await archive.get(path);
+  const target = join(destination, path);
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, bytes);
+}
+log('智慧图书馆已核验并打包 ' + archive.files.size + ' 个文件');
 const stagedPkg = JSON.parse(readFileSync(join(repoRoot, 'packages/server/package.json'), 'utf8'));
 writeFileSync(
   join(targetServer, 'package.json'),

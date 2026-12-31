@@ -216,6 +216,74 @@ function verifyPreferenceCaller(event: Electron.IpcMainInvokeEvent) {
   if (!contents || contents !== event.sender || !frame || frame !== contents.mainFrame ||
       new URL(frame.url).origin !== rendererOrigin) throw new Error('Untrusted preference caller');
 }
+// The public archive has its own origin, no desktop bridge and no live run store.
+let archiveWindow: BrowserWindow | undefined;
+let archiveChild: ChildProcess | undefined;
+let openingArchive: Promise<void> | undefined;
+
+async function openArchive() {
+  if (archiveWindow && !archiveWindow.isDestroyed()) {
+    archiveWindow.show();
+    archiveWindow.focus();
+    return;
+  }
+  const entry = join(dirname(resolveServerEntry()), 'portable-demo.js');
+  const child = spawn(process.execPath, [entry], {
+    cwd: app.isPackaged ? dirname(dirname(entry)) : resolve(__dirname, '../../..'),
+    env: {
+      ...desktopEnvironment(), ELECTRON_RUN_AS_NODE: '1',
+      AGENT_DATA_DIR: resolveDataDir(),
+      ORCHESTRATOR_ARCHIVE_OUTPUT: app.isPackaged ? app.getPath('userData') : undefined,
+    },
+    stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+    windowsHide: true,
+  });
+  archiveChild = child;
+  let win: BrowserWindow | undefined;
+  child.once('exit', () => {
+    if (archiveChild === child) archiveChild = undefined;
+    if (win && !win.isDestroyed()) win.destroy();
+  });
+  try {
+    const port = await new Promise<number>((accept, reject) => {
+      const timer = setTimeout(() => reject(new Error('展示服务启动超时')), 20000);
+      child.once('error', err => { clearTimeout(timer); reject(err); });
+      child.once('exit', () => { clearTimeout(timer); reject(new Error('展示服务已退出')); });
+      child.once('message', (msg: { port?: number }) => {
+        clearTimeout(timer);
+        const value = msg?.port;
+        if (value && Number.isInteger(value) && value > 0 && value <= 65535) accept(value);
+        else reject(new Error('展示端口无效'));
+      });
+    });
+    if (quittingOnPurpose) throw new Error('正在退出');
+    const origin = 'http://127.0.0.1:' + port;
+    win = new BrowserWindow({
+      width: 1380, height: 880, title: '智慧图书馆 · 示例项目',
+      webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+    });
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    win.webContents.on('will-navigate', (event, url) => {
+      if (new URL(url).origin !== origin) event.preventDefault();
+    });
+    win.once('closed', () => {
+      if (archiveWindow === win) archiveWindow = undefined;
+      if (!quittingOnPurpose) void shutdown(child);
+    });
+    archiveWindow = win;
+    await win.loadURL(origin + '/showcase');
+  } catch (err) {
+    if (win && !win.isDestroyed()) win.destroy();
+    else await shutdown(child);
+    throw err;
+  }
+}
+
+ipcMain.handle('orchestrator:openLibraryExample', event => {
+  verifyPreferenceCaller(event);
+  return openingArchive ??= openArchive().finally(() => { openingArchive = undefined; });
+});
+
 ipcMain.handle('orchestrator:openLocalDelivery',async(event,runId:unknown,revision:unknown)=>{
   verifyPreferenceCaller(event);
   if(typeof runId!=='string'||!/^[-_a-zA-Z0-9]{1,128}$/.test(runId)||
@@ -587,12 +655,13 @@ app.on('window-all-closed', () => {
 app.on('before-quit', (event) => {
   quittingOnPurpose = true;
   if (startupWindow && !startupWindow.isDestroyed()) startupWindow.destroy();
-  if (!serverProcess) return;
+  if (!serverProcess && !archiveChild) return;
   event.preventDefault();
   // A second close request must not skip the first one's cleanup or run it twice.
   if (stopping) return;
   stopping = true;
-  void shutdown(serverProcess).then(() => {
+  void Promise.all([serverProcess, archiveChild].map(child => child && shutdown(child))).then(() => {
+    archiveChild = undefined;
     serverProcess = undefined;
     app.quit();
   });

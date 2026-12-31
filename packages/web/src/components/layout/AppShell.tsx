@@ -17,6 +17,7 @@ declare global {
   interface Window {
     orchestratorDesktop?: {
       openAppPreview?: (runId: string, sessionId: string) => Promise<boolean>;
+      openLibraryExample?: () => Promise<void>;
       openLocalDelivery?: (runId:string,revision:string)=>Promise<boolean>;
       isDesktop: true;
       getSidebarWidth?: () => Promise<number | null>;

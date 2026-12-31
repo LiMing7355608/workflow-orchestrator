@@ -1,3 +1,4 @@
+import { LibraryExample } from './LibraryExample';
 import { shortcutModifier } from '../../lib/platform';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { moveNavigationMarker } from './nav-motion';
@@ -154,6 +155,7 @@ export function Sidebar({ openShortcuts, openInbox, inboxCount, runs, companion,
           <span className="studio-nav-label">快速跳转</span>
           <kbd aria-hidden="true">{shortcutModifier} K</kbd>
         </button>
+        <LibraryExample sidebar />
         {openInbox && <button type="button" className="studio-quick-trigger" aria-haspopup="dialog"
           aria-label="全局待处理" aria-description={inboxCount === undefined ? '状态待确认' : inboxCount + ' 项待处理'} title={inboxCount === undefined ? '全局待处理 · 状态待确认' : '全局待处理 · ' + inboxCount + ' 项'}
           onClick={openInbox}>

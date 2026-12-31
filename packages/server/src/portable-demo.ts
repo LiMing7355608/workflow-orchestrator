@@ -107,13 +107,13 @@ export async function openPortableArchive(directory:string){
  return {root,m,files,get,responses,artifactPaths};
 }
 function portal(m:Manifest){
- const runMarkup=m.runs.map(r=>{const artifacts=m.artifacts.filter(a=>a.runId===r.id).map(a=>'<a class="file" href="/api/portable-demo/file?path='+encodeURIComponent(a.path)+'">'+esc(a.title)+'</a>').join('');
- return '<section><h2>Smart Library OS '+r.version+'</h2><p>原运行标识：<code>'+esc(r.id)+'</code></p><div class="links"><a href="/runs/'+r.id+'">运行记录 / Agent 监控</a><a href="/preview?runId='+r.id+'&amp;showcase=1">实时预览</a><a href="/preview?runId='+r.id+'&amp;showcase=1&amp;files=1">源码</a><a href="/preview?runId='+r.id+'&amp;showcase=1&amp;visual=1">实际视觉交付</a></div>'+artifacts+'</section>'}).join('');
- return '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Workflow Orchestrator · 展示档案</title><style>body{font-family:system-ui,sans-serif;background:#f2f6fb;color:#17283b;max-width:1000px;margin:auto;padding:38px 22px}h1{font-size:32px;margin:8px 0}section{background:white;border:1px solid #d6e1ee;border-radius:16px;margin:18px 0;padding:22px}a{color:#284c83}p{color:#53667c;overflow-wrap:anywhere}.links{display:flex;gap:18px;flex-wrap:wrap}.file{display:inline-block;margin:12px 15px 0 0}small{color:#59697c}</style><h1>Smart Library OS · 历史展示档案</h1><p>两轮真实运行和一场真实会议的脱敏快照。只读历史，非本机模型执行；V2 保留正式未验项。点击预览才启动独立、短期本机展示服务。</p>'+runMarkup+
+ const runMarkup=[...m.runs].sort((a,b)=>b.version.localeCompare(a.version)).map(r=>{const artifacts=m.artifacts.filter(a=>a.runId===r.id).map(a=>'<a class="file" href="/api/portable-demo/file?path='+encodeURIComponent(a.path)+'">'+esc(a.title)+'</a>').join('');
+ return '<section><h2>Smart Library OS '+r.version+'</h2><p>原运行标识：<code>'+esc(r.id)+'</code></p><div class="links"><a href="/runs/'+r.id+'">运行记录 / Agent 监控</a><a href="/preview?runId='+r.id+'&amp;showcase=1">实时预览</a><a href="/preview?runId='+r.id+'&amp;showcase=1&amp;files=1">源码</a><a href="/preview?runId='+r.id+'&amp;showcase=1&amp;visual=1">实际视觉交付</a></div><details><summary>查看计划与交付文件</summary>'+artifacts+'</details></section>'}).join('');
+ return '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Workflow Orchestrator · 展示档案</title><style>body{font-family:system-ui,sans-serif;background:#f2f6fb;color:#17283b;max-width:1000px;margin:auto;padding:38px 22px}h1{font-size:32px;margin:8px 0}section{background:white;border:1px solid #d6e1ee;border-radius:16px;margin:18px 0;padding:22px}a{color:#284c83}p{color:#53667c;overflow-wrap:anywhere}.links{display:flex;gap:18px;flex-wrap:wrap}.file{display:inline-block;margin:12px 15px 0 0}summary{cursor:pointer;margin-top:18px;color:#53667c}.links a{padding:8px 12px;background:#eaf2ff;border-radius:8px;text-decoration:none}.links a:hover{background:#dbeaff}small{color:#59697c}</style><h1>智慧图书馆 Smart Library OS · 历史展示档案</h1><p>两轮真实运行和一场真实会议的脱敏快照。只读历史，非本机模型执行；V2 保留正式未验项。点击「实时预览」，再选「运行展示版」启动本机模拟数据。</p>'+runMarkup+
  m.meetings.map(a=>'<section><h2>原始协作会议</h2><p><code>'+esc(a.id)+'</code></p><a href="/meetings/'+encodeURIComponent(a.id)+'">查看会议和公开回执</a>'+m.artifacts.filter(f=>f.meetingId===a.id).map(f=>'<a class="file" href="/api/portable-demo/file?path='+encodeURIComponent(f.path)+'">'+esc(f.title)+'</a>').join('')+'</section>').join('')+
  '<small>所有公开文件均核对相对路径和 SHA-256。预览需要本机 Python 3.11+ 及锁定依赖（支持 Windows 与 macOS 展示预览）。不会启动或恢复原 Agent 会话。</small></html>';
 }
-export async function portableApp(directory:string,webRoot:string){
+export async function portableApp(directory:string,webRoot:string,outputBase?:string){
  const archive=await openPortableArchive(directory),web=await actualDir(resolve(webRoot));
  const index=(await readFile(join(web,'index.html'),'utf8')).replace('</head>','<meta name="workflow-portable-showcase" content="readonly"></head>');
  const app=Fastify({logger:false,trustProxy:false,bodyLimit:64*1024});
@@ -155,7 +155,7 @@ export async function portableApp(directory:string,webRoot:string){
   }catch{return reply.code(409).send({message:'未取得完整、已核验的公开用量记录。'});}
  });
  const before=new Map(archive.m.runs.map(r=>[r.id,r]));
- registerShowcaseDelivery(app,undefined,{outputRoot:join(dirname(dirname(archive.root)),'demo-output','smart-library-os'),load:async(id)=>{
+ registerShowcaseDelivery(app,undefined,{outputRoot:join(outputBase ?? dirname(dirname(archive.root)),'demo-output','smart-library-os'),load:async(id)=>{
   const r=before.get(id as typeof runIds[number]);if(!r?.showcase)return;
   try{
    const prefix=r.showcase+'/';
@@ -182,8 +182,15 @@ export async function portableApp(directory:string,webRoot:string){
 }
 async function start(){
  const checkout=resolve(process.cwd()),directory=join(checkout,'demo-projects','smart-library-os');
- const {app}=await portableApp(directory,join(checkout,'packages','web','dist'));
+ const desktop = process.send && process.env.ORCHESTRATOR_ARCHIVE_OUTPUT;
+ const web = desktop ? join(checkout,'..','web') : join(checkout,'packages','web','dist');
+ const {app}=await portableApp(directory,web,desktop || undefined);
  const url=await app.listen({host:'127.0.0.1',port:0});console.log('只读展示入口：'+url+'/showcase（Ctrl+C 停止）');
  const stop=()=>{void app.close().then(()=>process.exit(0));};process.once('SIGINT',stop);process.once('SIGTERM',stop);
+ if(process.send){
+  process.once('disconnect',stop);
+  if(process.connected) process.send?.({port:Number(new URL(url).port)});
+  else stop();
+ }
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href)await start();

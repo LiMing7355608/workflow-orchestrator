@@ -1,3 +1,4 @@
+import { LibraryExample } from '../components/layout/LibraryExample';
 import { RoundedSelect } from '../components/ui/RoundedSelect';
 import { RecentInterviews } from '../components/run/RecentInterviews';
 import { Boxes, Clock, Plus, SearchX } from 'lucide-react';
@@ -224,6 +225,7 @@ export function RunRecordsPage() {
       <PageHeading title="运行记录"
         actions={<Link to="/new" className={buttonStyles({ className: 'rail:hidden' })}><Plus className="size-4" aria-hidden="true" />新建运行</Link>} />
 
+      <LibraryExample />
       <RunSourceNotice source={source} lastReadAt={lastReadAt} reload={reload} />
       {source === 'live' && indexError && <p role="status" className="mt-3 text-sm text-passive">暂时无法核对未载入的项目记录。</p>}
       {missing.length > 0 && (
