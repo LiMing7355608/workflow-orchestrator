@@ -121,8 +121,12 @@ it.each(['trial', 'formal'] as const)('keeps the %s plan and independent model g
     expect(spec).toContain(room.report.trim());
     expect(spec).toContain('前端开发'); // original owner in the confirmed planning document, not an execution role
     const changedRoles = settings.roles.map(role => ({ ...role, prompt: '会后变更，不应影响已创建的运行。' }));
-    const changed = await post(meetingUrl + '/settings', { ...settings, revision: room.revision, roles: changedRoles });
-    expect(changed.statusCode, changed.body).toBe(200);
+    // Completion is persisted before the background task releases its mutation guard.
+    // Retry only the transient busy response; a successful update is never repeated.
+    await vi.waitFor(async () => {
+      const changed = await post(meetingUrl + '/settings', { ...settings, revision: room.revision, roles: changedRoles });
+      expect(changed.statusCode, changed.body).toBe(200);
+    }, { timeout: 3000, interval: 25 });
     const instruction = '先验证离线录入。';
     const message = await post(runUrl + '/messages', { text: instruction });
     expect(message.statusCode, message.body).toBe(200);

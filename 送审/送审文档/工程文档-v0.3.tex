@@ -1,0 +1,464 @@
+\documentclass[UTF8,a4paper,zihao=-4,fontset=windows]{ctexart}
+\usepackage[margin=25mm,headheight=16pt,headsep=7mm,footskip=12mm]{geometry}
+\usepackage{graphicx,float,booktabs,longtable,array,caption,xcolor,hyperref,fancyhdr}
+\definecolor{ink}{HTML}{20334A}
+\definecolor{accent}{HTML}{254C71}
+\hypersetup{unicode=true,colorlinks=true,linkcolor=accent,urlcolor=accent,pdftitle={Workflow Orchestrator 多智能体软件工作流编排系统},pdfauthor={第二组}}
+\ctexset{section={format=\Large\bfseries\color{ink},beforeskip=14pt,afterskip=8pt},subsection={format=\large\bfseries\color{ink},beforeskip=10pt,afterskip=5pt}}
+\setlength{\parindent}{2em}
+\setlength{\parskip}{4pt}
+\setlength{\emergencystretch}{2em}
+\renewcommand{\arraystretch}{1.23}
+\captionsetup{font=small,labelfont=bf,labelsep=quad}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Workflow Orchestrator}
+\fancyhead[R]{\small 第二组 · 工程文档}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\begin{document}
+\begin{titlepage}
+\thispagestyle{empty}
+\vspace*{35mm}
+{\color{accent}\large 软件工程课程项目\par}
+\vspace{16mm}
+{\color{ink}\fontsize{32}{40}\selectfont\bfseries Workflow Orchestrator\par}
+\vspace{5mm}
+{\zihao{1}\bfseries 多智能体软件工作流编排系统\par}
+\vspace{10mm}
+{\noindent\color{accent}\rule{\linewidth}{1.2pt}\par}
+\vspace{8mm}
+{\zihao{3} 工程文档\par}
+\vfill
+{\large 第二组\par}
+{\large 版本 v0.3\par}
+{\large 2027年1月3日\par}
+\end{titlepage}
+\pagenumbering{Roman}
+\section*{摘要}
+
+本项目设计并实现了一套面向软件开发的多智能体工作流编排系统。系统围绕需求分析、任务规划、并行实施、过程监控、独立审查和人工审批构建完整工程流程，利用有向无环图（DAG）组织任务依赖，通过统一 Agent 执行接口实现模型与客户端的灵活配置，并结合 Git 工作区隔离、运行事件记录及版本化交付提高开发过程的可管理性。项目提供 Web 工作台、Electron 桌面入口、模拟演示和真实项目历史展示功能。本组以智慧图书馆为实际应用案例，完成两轮真实工作流实践，形成可运行的软件成果以及完整的开发过程档案。
+\par\noindent\textbf{关键词：}多智能体；工作流编排；有向无环图；软件工程；并行调度；持续集成
+\clearpage{\small\linespread{0.90}\selectfont\setlength{\parskip}{0pt}\tableofcontents}\clearpage\pagenumbering{arabic}
+\section{项目概述}
+\subsection{项目背景}
+随着代码生成模型和编程智能体的发展，软件开发逐渐从单次问答走向多轮任务协作。单个 Agent 能够完成局部代码编写，但一个完整的软件项目还包含需求分析、接口设计、前后端开发、集成、测试及交付。单靠连续对话组织这些工作，容易出现任务边界不清、上下文丢失、重复修改和验收标准不一致等问题。\par
+本组设计并实现了 Workflow Orchestrator（多智能体软件工作流编排系统）。系统以用户提出的项目需求为起点，将软件开发过程转化为可视化、可执行的任务图，结合多 Agent 并行开发、Git 工作区管理、独立审查和人工审批，形成从项目规划到软件交付的完整流程。\par
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.97\linewidth,height=0.52\textheight,keepaspectratio]{../../docs/engineering/assets/f1.png}
+\caption{需求规划、任务执行与软件交付流程}
+\end{figure}
+\subsection{建设目标}
+本项目的目标不是单纯提高代码生成速度，而是建立一套能够组织复杂软件开发任务的工程化平台。系统的主要建设目标如下：\par
+\begingroup\small
+\setlength{\tabcolsep}{4pt}
+\begin{longtable}{L{0.25\linewidth}L{0.69\linewidth}}
+\toprule
+\textbf{目标} & \textbf{工程实现} \\
+\midrule\endfirsthead
+\toprule
+\textbf{目标} & \textbf{工程实现} \\
+\midrule\endhead
+\bottomrule\endfoot
+需求结构化 & 通过需求访谈、多角色会议与项目规划形成明确的任务及验收条件 \\
+多智能体协作 & 将大任务分解为多个具有依赖关系的节点，为不同任务分配 Agent 与模型 \\
+并行开发 & 根据依赖关系、文件写入范围及并发配置调度任务 \\
+过程可观测 & 实时展示任务状态、Agent 活动、日志及模型使用统计 \\
+工程可追踪 & 关联需求、任务节点、文件修改、Git 提交及审查结果 \\
+成果可交付 & 通过审查与审批生成版本化交付物，并提供应用预览和复验入口 \\
+\end{longtable}
+\endgroup
+\subsection{应用范围与特色}
+系统采用本地优先的架构，支持 Web 工作台与桌面客户端，并通过统一的执行接口连接多种编程 Agent。用户可以将已有 Git 项目导入工作流，也可以从新需求开始组织开发。模拟演示模式适合教学与流程体验，真实模式用于实际项目实施，历史展示模式用于复核已经归档的开发过程。\par
+项目的特色在于将模型的生成能力与传统软件工程机制结合：任务图解决协作顺序问题，Git 解决代码版本和修改隔离问题，审查与审批解决成果质量和交付授权问题。由此，Agent 不再是孤立的对话工具，而成为可分工、可调度、可验证的软件开发执行单元。\par
+本组以智慧图书馆为实际案例，完成两轮真实工作流实践，形成任务图、模型分工、节点产物、版本记录及可运行应用，为系统功能提供直接的工程实例。\par
+\section{需求分析与功能设计}
+\subsection{用户角色}
+系统面向需要借助 AI 完成软件项目开发的个人开发者和项目团队。在工作流程中设置四类职责：项目负责人负责确定需求和组织规划；执行 Agent 根据分工实现功能；审查 Agent 对源码和验收证据进行检查；用户负责确认关键计划、处理争议及批准交付。不同职责可以使用不同的客户端、模型和配置。\par
+\subsection{功能需求}
+\begingroup\small
+\setlength{\tabcolsep}{4pt}
+\begin{longtable}{L{0.22\linewidth}L{0.29\linewidth}L{0.4\linewidth}}
+\toprule
+\textbf{编号} & \textbf{功能模块} & \textbf{主要功能} \\
+\midrule\endfirsthead
+\toprule
+\textbf{编号} & \textbf{功能模块} & \textbf{主要功能} \\
+\midrule\endhead
+\bottomrule\endfoot
+FR01 & 需求管理 & 直接录入规格，或通过需求访谈逐步形成项目目标、范围及验收条件 \\
+FR02 & 会议协作 & 组织多角色讨论，汇总意见、处理争议并形成项目方案 \\
+FR03 & 工作流规划 & 自动拆解任务，生成依赖关系、交付物和验收标准，支持人工编辑与确认 \\
+FR04 & Agent 管理 & 检测客户端、维护模型配置、分配实施与审查角色并展示可用状态 \\
+FR05 & 并行调度 & 按任务依赖、写入范围和并发限制选择可执行节点 \\
+FR06 & 运行监控 & 查看任务图、节点状态、Agent 日志、模型活动、使用量及运行事件 \\
+FR07 & 异常恢复 & 支持暂停、恢复、节点重试及受控修复，保留各次执行记录 \\
+FR08 & 审查与审批 & 检查当前版本的成果、处理返工意见并请求人工批准 \\
+FR09 & 成果管理 & 查看节点文件、版本差异、交付包和应用预览，组织下一轮开发 \\
+FR10 & 历史归档 & 查询历史会议、运行图、节点产物及交付证据 \\
+\end{longtable}
+\endgroup
+\subsection{非功能需求}
+\begingroup\small
+\setlength{\tabcolsep}{4pt}
+\begin{longtable}{L{0.25\linewidth}L{0.69\linewidth}}
+\toprule
+\textbf{需求} & \textbf{设计要求} \\
+\midrule\endfirsthead
+\toprule
+\textbf{需求} & \textbf{设计要求} \\
+\midrule\endhead
+\bottomrule\endfoot
+可维护性 & 模块化代码结构，核心调度、服务接口和用户界面分别维护 \\
+可靠性 & 执行事实持久化；异常后能够定位并恢复受影响的任务 \\
+安全性 & 模型授权、项目目录限制、路径校验、文件写入范围及审批门禁 \\
+可用性 & 以工作流图、任务详情和状态反馈降低复杂开发过程的操作成本 \\
+可移植性 & 提供跨平台 Web 入口、本地桌面壳及独立历史展示入口 \\
+可验证性 & 将交付物、测试结果、审查回执及 Git 版本关联到具体任务 \\
+\end{longtable}
+\endgroup
+\subsection{典型业务流程}
+\begin{enumerate}
+\item 项目负责人新建运行，录入项目需求，选择目标工程目录。
+\item 通过会议或访谈细化需求，确认参与角色、模型和验收标准。
+\item 规划 Agent 生成任务图，用户核对任务关系、工作范围及交付要求后确认计划。
+\item 调度模块将就绪任务分配给对应 Agent，监控其执行与产物发布。
+\item 审查 Agent 检查集成成果，对发现的问题提出整改任务或复验要求。
+\item 用户批准符合当前验收范围的成果，系统完成集成、归档并提供预览入口。
+\end{enumerate}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.97\linewidth,height=0.52\textheight,keepaspectratio]{../../docs/engineering/assets/shot-05.png}
+\caption{实际项目会议及需求讨论界面}
+\end{figure}
+系统还支持工作流模板、版本迭代和历史运行对比，使一套已经成熟的开发流程能够应用到新项目，并保留每次运行的独立记录。\par
+\section{总体架构与技术选型}
+\subsection{系统架构}
+Workflow Orchestrator 使用 TypeScript Monorepo 组织工程，采用前后端分离与核心逻辑模块化的设计。用户通过浏览器或 Electron 桌面窗口操作工作台，Fastify 服务管理运行、模型接入、文件以及应用预览；规划器和调度内核负责将项目需求转化为确定的执行规则。\par
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.97\linewidth,height=0.52\textheight,keepaspectratio]{../../docs/engineering/assets/f2.png}
+\caption{系统总体架构与进程关系}
+\end{figure}
+\begingroup\small
+\setlength{\tabcolsep}{4pt}
+\begin{longtable}{L{0.22\linewidth}L{0.29\linewidth}L{0.4\linewidth}}
+\toprule
+\textbf{模块} & \textbf{技术与目录} & \textbf{职责} \\
+\midrule\endfirsthead
+\toprule
+\textbf{模块} & \textbf{技术与目录} & \textbf{职责} \\
+\midrule\endhead
+\bottomrule\endfoot
+调度内核 & TypeScript，\texttt{packages/\allowbreak{}core} & 定义任务、事件、运行状态、调度规则与产物验收条件 \\
+规划器 & TypeScript、Zod，\texttt{packages/\allowbreak{}planner} & 生成、校验和修订任务图，将模型输出转换为结构化计划 \\
+服务端 & Node.js、Fastify，\texttt{packages/\allowbreak{}server} & 项目管理、Agent 执行、会话、Git 工作区、审批、预览和文件交付 \\
+前端 & React 18、Vite、React Flow、Zustand，\texttt{packages/\allowbreak{}web} & 工作流图、会议工作台、运行监控、模型配置及交付界面 \\
+桌面端 & Electron，\texttt{apps/\allowbreak{}desktop} & 启动本地服务，提供桌面窗口、资源加载和系统集成 \\
+工程管理 & pnpm Workspace、Git、Vitest、GitHub Actions & 依赖管理、版本控制、自动化测试和多平台持续集成 \\
+\end{longtable}
+\endgroup
+\subsection{Agent 与模型接入层}
+系统将 Agent 客户端、模型选择和任务职责分开管理。统一执行接口负责传递任务输入、工作目录、模型参数和运行事件，使上层规划与调度模块无需依赖某一种模型供应商。项目实现了多种 CLI、ACP、SDK 和 HTTP 模型接入，具体配置可在 Agent 工作台及网页 API 设置中管理。\par
+对于代码实现和文件操作，服务端根据配置调用支持相应工具的本地编程客户端，并控制工作区与权限。HTTP 模型接入主要用于文本生成与结构化协作，客户端和模型能力由各自接入配置管理。这种设计提升了模型可替换性，使不同来源的模型能够参与同一套工程流程。\par
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.97\linewidth,height=0.52\textheight,keepaspectratio]{../../docs/engineering/assets/shot-03.png}
+\caption{客户端探测、版本及连接状态}
+\end{figure}
+\subsection{状态与数据管理}
+系统以运行事件作为状态变化的记录基础。项目创建、计划确认、节点启动、Agent 输出、审查、审批以及文件发布均与对应运行绑定。服务端将记录写入本地日志和项目数据目录，调度核心根据已保存的事件推导当前节点状态，前端据此更新图形与详情。\par
+任务源码与交付物采用 Git 版本、节点产物目录及文件清单管理。运行记录和业务项目分别组织，便于开发者快速查找实际修改、保存历史成果，并对不同版本进行复核。完整工程源码及各模块实现见 \href{https://github.com/LiMing7355608/workflow-orchestrator/blob/docs/submission-readme-fix/README.md}{项目仓库}。\par
+\section{工作流建模与调度机制}
+\subsection{有向无环图建模}
+系统将每个开发计划表示为有向无环图（Directed Acyclic Graph，DAG），记为 G = (V, E)。其中 V 为任务节点集合，E 为依赖关系集合。若存在从节点 u 到节点 v 的有向边，表示 v 必须在 u 满足前置要求后才能执行。\par
+与固定顺序的脚本相比，DAG 能够同时表示顺序任务、并行分支和多分支汇合。例如，前后端可以在接口契约确认后独立开发，集成任务则必须等待两部分都完成。\par
+规划器定义四种主要节点类型：\par
+\begingroup\small
+\setlength{\tabcolsep}{4pt}
+\begin{longtable}{L{0.25\linewidth}L{0.69\linewidth}}
+\toprule
+\textbf{节点类型} & \textbf{功能} \\
+\midrule\endfirsthead
+\toprule
+\textbf{节点类型} & \textbf{功能} \\
+\midrule\endhead
+\bottomrule\endfoot
+Implement & 实现功能、编写代码、生成测试或其他项目产物 \\
+Review & 核对代码、接口、测试及交付材料，形成审查意见 \\
+Approval & 由用户决定是否接受当前计划或成果 \\
+Route & 组织流程衔接，包括满足条件后的集成与合并 \\
+\end{longtable}
+\endgroup
+每个节点包含唯一标识、任务说明、依赖关系、执行角色、写入范围、交付物以及验收条件。模型生成的计划需经过结构和语义校验，包括重复标识、缺失依赖、循环依赖、角色授权、文件冲突及交付链完整性等检查，再进入确认阶段。相关实现位于 \href{https://github.com/LiMing7355608/workflow-orchestrator/blob/docs/submission-readme-fix/packages/planner/src/schema.ts}{`schema.ts`} 与 \href{https://github.com/LiMing7355608/workflow-orchestrator/blob/docs/submission-readme-fix/packages/planner/src/validate.ts}{`validate.ts`}。\par
+\subsection{就绪任务选择与并行调度}
+调度器根据已记录的状态计算就绪节点，并在配置的并行度内选择能够兼容执行的任务。对于待执行节点，系统依次检查：\par
+\begin{enumerate}
+\item 所有前置依赖是否已经满足；
+\item 当前任务是否处于暂停、等待审批或其他受控状态；
+\item 任务声明的文件范围是否与正在运行的写入任务冲突；
+\item 当前并行容量与所需执行资源是否可用。
+\end{enumerate}
+满足条件的节点进入执行队列。如果两个节点存在文件写入冲突，即使它们在依赖图中互相独立，系统也会限制其同时写入项目。该方法在利用 Agent 并行能力的同时，降低因修改同一文件而产生冲突的风险。\par
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.97\linewidth,height=0.52\textheight,keepaspectratio]{../../docs/engineering/assets/f3.png}
+\caption{智慧图书馆 V1 核心任务的真实依赖子图}
+\end{figure}
+图中接口契约完成后，前端和后端具备并行条件；数据实验依赖后端完成；集成任务需等待前端及数据实验，随后进行视觉、性能和离线检查。这样的设计能够将原本线性的开发过程拆分成清晰的阶段及并行分支。\par
+调度的核心实现位于 \href{https://github.com/LiMing7355608/workflow-orchestrator/blob/docs/submission-readme-fix/packages/core/src/scheduler.ts}{`scheduler.ts`}、\href{https://github.com/LiMing7355608/workflow-orchestrator/blob/docs/submission-readme-fix/packages/core/src/write-scope.ts}{`write-scope.ts`} 和 \href{https://github.com/LiMing7355608/workflow-orchestrator/blob/docs/submission-readme-fix/packages/core/src/derive.ts}{`derive.ts`}。\par
+\subsection{任务状态与可视化}
+系统通过等待、就绪、执行、审查、审批、完成等状态描述任务进度。工作台同时提供依赖图和节点详情，用户可以查看某个任务为何尚未执行、当前 Agent 正在处理什么、产生了哪些文件，以及下一步需要什么条件。\par
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.97\linewidth,height=0.52\textheight,keepaspectratio]{../../docs/engineering/assets/shot-06.png}
+\caption{智慧图书馆 V1 任务图与节点进度}
+\end{figure}
+当节点执行异常时，调度器保留原运行记录。受影响的下游任务继续等待满足依赖，其他符合条件的独立任务仍可按规则推进。重试与返工通过新的执行记录完成，不需要将 DAG 改造成循环依赖。\par
+\section{核心工程实现}
+\subsection{Git 工作区管理与代码集成}
+多 Agent 同时操作一个工程时，直接共享工作目录容易造成覆盖和冲突。系统将任务的文件范围与 Git 工作区管理结合，为开发任务提供隔离的工作环境，在节点完成后记录代码变更及对应版本。授权范围之外的文件修改需要重新确认；集成阶段依据已发布的节点成果进行合并。\par
+该机制使每次任务执行具有可检查的输入与输出。即使一个 Agent 的实现需要整改，系统仍可保留其他节点已经形成的成果，并根据真实差异组织后续处理。\par
+\subsection{实时监控与模型管理}
+Agent 执行时会产生文本、状态、工具与使用量等运行信息。服务端通过统一事件转发机制进行记录，前端将信息组织为任务详情、成员监控和运行时间轴。用户可以在运行过程中查看任务进度，定位长时间等待的节点，并了解不同模型的活动情况。\par
+模型配置与角色授权贯穿整个工作流程。规划阶段可以为实施和审查分配独立模型席位；调度时根据节点角色使用相应配置，避免将所有工作固定到同一个模型。模型使用量统计按照客户端实际提供的数据展示，为后续资源分析提供依据。\par
+\subsection{暂停、恢复与受控返工}
+系统将任务运行状态、执行事件、会话及产物持续保存。当用户暂停任务或运行发生中断时，恢复机制根据已有记录重新确定执行位置。对于已经形成的完整规划、文件或提交，优先核对并复用有效成果；对于需要重新执行的任务，通过预览、授权和版本记录组织重试。\par
+审查提出整改后，系统可以围绕具体节点和相关文件进行修正，再对更新后的成果重新核验。这种方式使开发过程能够持续推进，同时避免简单地清空全部历史或重新生成整个项目。\par
+\subsection{审查、版本与交付门禁}
+编排器将实现任务与审查任务分离。审查以对应的代码版本、验收要求和交付物为依据，而不只是依据执行 Agent 的文字回复。用户能够查看审查意见、调整工作范围，并对具体的版本成果进行审批。\par
+\begingroup\small
+\setlength{\tabcolsep}{4pt}
+\begin{longtable}{L{0.25\linewidth}L{0.69\linewidth}}
+\toprule
+\textbf{阶段} & \textbf{工程机制} \\
+\midrule\endfirsthead
+\toprule
+\textbf{阶段} & \textbf{工程机制} \\
+\midrule\endhead
+\bottomrule\endfoot
+实施完成 & 发布节点产物，记录文件与 Git 版本 \\
+独立审查 & 核对源码、运行结果及对应验收条件 \\
+返工复查 & 更新受影响的任务与成果，再次提交复验 \\
+人工审批 & 确认当前候选版本的适用范围和交付决定 \\
+集成交付 & 关联已经审查、批准的版本，形成结果目录和交付包 \\
+\end{longtable}
+\endgroup
+系统还设置目录边界检查、授权控制、文件摘要校验及审批状态校验，使工程管理与安全控制融入实际运行流程，而不是依赖 Agent 自行约定。\par
+\subsection{成果预览与历史展示}
+成果预览模块能够从运行记录定位已集成项目，在支持的应用类型上提供启动脚本、Web 预览或应用打包入口。用户可查看历史交付文件、节点源码、运行截图及版本差异，并在完成一轮开发后选择后续优化方向，创建与原版本关联的新工作流。\par
+公开历史档案将会议、运行图与经过整理的产物集中保存，为课程演示提供独立于实时模型调用的浏览入口。这也使评审者能够直接检查实际开发过程，而无需重新消耗模型资源。\par
+\section{实际应用案例：智慧图书馆}
+\subsection{案例目标与成果}
+智慧图书馆（Smart Library OS）是本组使用 Workflow Orchestrator 实际开发和优化的案例项目。面向馆员的日常业务需求，系统提供书目管理、馆藏册件管理、读者管理、借还办理、库存查询及运营驾驶舱等功能。案例采用本地应用架构，以模拟业务数据验证业务流程及统计展示。\par
+\begin{itemize}
+\item \href{https://github.com/LiMing7355608/Smart-Library}{智慧图书馆独立源码仓库}：产品代码与 Git 历史。
+\item \href{https://github.com/LiMing7355608/workflow-orchestrator/blob/docs/submission-readme-fix/demo-projects/smart-library-os/README.md}{编排器案例档案}：完整的公开会议、运行记录、节点成果及应用展示材料。
+\end{itemize}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.97\linewidth,height=0.52\textheight,keepaspectratio]{../../demo-projects/smart-library-os/showcase/V2/screenshots/01-dashboard.png}
+\caption{智慧图书馆 V2 展示版本驾驶舱实机画面}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.97\linewidth,height=0.52\textheight,keepaspectratio]{../../demo-projects/smart-library-os/showcase/V2/screenshots/05-circulation.png}
+\caption{智慧图书馆 V2 展示版本借还工作台}
+\end{figure}
+\subsection{第一轮开发：V1 试运行原型}
+V1 根据真实项目会议生成包含 10 个节点的任务图，按照接口契约、前后端开发、数据实验、系统集成、视觉与离线验证、独立审查、人工批准及合并的顺序开展工作。该轮任务的并行上限设为 2，归档记录显示十个节点均完成，形成试运行原型及交付包。\par
+\begingroup\small
+\setlength{\tabcolsep}{4pt}
+\begin{longtable}{L{0.22\linewidth}L{0.29\linewidth}L{0.4\linewidth}}
+\toprule
+\textbf{节点} & \textbf{主要成果} & \textbf{依赖} \\
+\midrule\endfirsthead
+\toprule
+\textbf{节点} & \textbf{主要成果} & \textbf{依赖} \\
+\midrule\endhead
+\bottomrule\endfoot
+\texttt{trial-\allowbreak{}contract} & 接口草案、统计契约、需求追踪记录 & 项目规划 \\
+\texttt{trial-\allowbreak{}backend} & 册件级借还、管理接口、SQLite 数据逻辑 & 契约 \\
+\texttt{trial-\allowbreak{}frontend} & 馆员界面与驾驶舱 & 契约 \\
+\texttt{trial-\allowbreak{}data-\allowbreak{}experiments} & 固定种子数据及统计边界验证 & 后端 \\
+\texttt{trial-\allowbreak{}integrate} & 本地应用集成及真实接口核对 & 前端、数据实验 \\
+\texttt{trial-\allowbreak{}visual-\allowbreak{}performance} & 视觉、交互及性能证据 & 集成 \\
+\texttt{trial-\allowbreak{}offline} & Windows 离线启动与备份回退验证 & 集成 \\
+\texttt{trial-\allowbreak{}review} & 独立审查及证据复核 & 视觉、离线验证 \\
+\texttt{trial-\allowbreak{}approve} & 试运行成果人工批准 & 审查 \\
+\texttt{trial-\allowbreak{}merge} & 合并源码及试运行成果 & 批准 \\
+\end{longtable}
+\endgroup
+\href{https://github.com/LiMing7355608/workflow-orchestrator/blob/docs/submission-readme-fix/demo-projects/smart-library-os/runs/run-my70krft-bf30d492/plan.json}{查看 V1 原始规划} · \href{https://github.com/LiMing7355608/workflow-orchestrator/blob/docs/submission-readme-fix/demo-projects/smart-library-os/runs/run-my70krft-bf30d492/detail.json}{查看实际运行详情}\par
+\subsection{第二轮开发：V2 工作台升级}
+V2 以 V1 签收代码为基础，围绕馆员工作台体验、借还事务可靠性、统一统计查询、管理页面和离线部署制定 13 节点的优化计划。编排器将视觉方案确认、业务逻辑完善、数据核对和系统集成纳入同一流程，并设置独立审查与版本交付节点。\par
+\begingroup\small
+\setlength{\tabcolsep}{4pt}
+\begin{longtable}{L{0.25\linewidth}L{0.69\linewidth}}
+\toprule
+\textbf{优化方向} & \textbf{任务安排} \\
+\midrule\endfirsthead
+\toprule
+\textbf{优化方向} & \textbf{任务安排} \\
+\midrule\endhead
+\bottomrule\endfoot
+基线与视觉设计 & 绑定上一版交付、确认方案、制作驾驶舱及借还样稿 \\
+业务可靠性 & 完善借还事务和幂等请求处理 \\
+数据统计 & 统一数据查询、统计指标和逾期边界 \\
+管理页面 & 推广工作台交互至书目、册件、读者及库存页面 \\
+集成和交付 & 系统集成、离线候选包、独立审查与审批管理 \\
+\end{longtable}
+\endgroup
+V2 形成了本地试用候选包，并保留正式审查整改和后续条件交付的独立记录。课程展示采用本地试用与优化展示成果；干净机完整验收属于进一步发布验证范围。\par
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.97\linewidth,height=0.52\textheight,keepaspectratio]{../../docs/engineering/assets/f4.png}
+\caption{两轮真实工作流的版本关系及交付范围}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.97\linewidth,height=0.52\textheight,keepaspectratio]{../../docs/engineering/assets/shot-07.png}
+\caption{V2 运行图及条件交付状态}
+\end{figure}
+\href{https://github.com/LiMing7355608/workflow-orchestrator/blob/docs/submission-readme-fix/demo-projects/smart-library-os/runs/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/plan.json}{查看 V2 原始规划} · \href{https://github.com/LiMing7355608/workflow-orchestrator/blob/docs/submission-readme-fix/demo-projects/smart-library-os/runs/run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420/detail.json}{查看实际运行详情}\par
+\subsection{案例规模与过程证据}
+案例使用固定种子的模拟数据，包含约定的 10,000 条书目、50,000 个馆藏册件、20,000 条读者记录和 300,000 条借阅记录，用于展示管理页面、统计查询及数据处理场景。两个版本的公开记录分别保存了计划、节点状态、模型席位、交付文件、审查及批准信息，可以沿工作流追溯实际产物。\par
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.97\linewidth,height=0.52\textheight,keepaspectratio]{../../docs/engineering/assets/shot-04.png}
+\caption{项目公开制品及运行记录展示入口}
+\end{figure}
+按此方式，智慧图书馆不只是额外的应用演示，也是编排器完整软件工程流程的验证案例：从需求会议开始，经过任务图规划、多 Agent 实施、集成测试、审查以及版本化交付，最终获得可展示、可查阅的产品成果。\par
+\section{测试与质量保障}
+\subsection{测试体系}
+本项目采用分层测试方案，对业务规则、任务调度、服务接口、前端交互、跨包契约以及应用交付进行验证。单元测试用于检查各模块的独立逻辑；集成测试用于检查真实服务接口、任务状态与工作区协调；案例测试则检查从项目需求到交付成果的完整使用流程。\par
+\begingroup\small
+\setlength{\tabcolsep}{4pt}
+\begin{longtable}{L{0.25\linewidth}L{0.69\linewidth}}
+\toprule
+\textbf{测试层级} & \textbf{验证重点} \\
+\midrule\endfirsthead
+\toprule
+\textbf{测试层级} & \textbf{验证重点} \\
+\midrule\endhead
+\bottomrule\endfoot
+核心逻辑 & DAG 依赖、任务状态推导、并行选择、文件冲突、重试及审批规则 \\
+规划模块 & 结构化模型输出、任务图合法性、依赖关系及交付条件 \\
+服务端 & HTTP 接口、事件持久化、模型选择、工作区、运行控制及产物管理 \\
+Web 前端 & 运行状态展示、任务图交互、审批、模型配置及成果预览 \\
+跨模块 & 核心包、规划器、服务端与前端之间的接口契约 \\
+\end{longtable}
+\endgroup
+\subsection{自动化回归}
+项目使用 Vitest 编写测试，并通过 GitHub Actions 在 Windows 与 Ubuntu 上执行持续集成。流水线包含依赖安装、源码构建、桌面运行时依赖验证、TypeScript 类型检查和自动化测试。开发过程中的代码修改可以通过同一套标准化检查流程进行复验。\par
+2027 年 1 月 3 日，源码提交 \texttt{66ba438} 的持续集成在 Windows 与 Ubuntu 上均通过。两个平台的模块测试结果一致，单平台 2,289 项通过、18 项跳过、0 项失败；桌面运行时依赖验证中的 4 项独立测试也均通过。\par
+\begingroup\small
+\setlength{\tabcolsep}{4pt}
+\begin{longtable}{L{0.32\linewidth}L{0.2\linewidth}L{0.2\linewidth}L{0.17\linewidth}}
+\toprule
+\textbf{模块} & \textbf{用例总数} & \textbf{通过} & \textbf{跳过} \\
+\midrule\endfirsthead
+\toprule
+\textbf{模块} & \textbf{用例总数} & \textbf{通过} & \textbf{跳过} \\
+\midrule\endhead
+\bottomrule\endfoot
+内核 & 371 & 371 & 0 \\
+规划器 & 71 & 71 & 0 \\
+Web 前端 & 851 & 851 & 0 \\
+跨包 & 9 & 8 & 1 \\
+服务端 & 1,005 & 988 & 17 \\
+合计（单平台） & \textbf{2,307} & \textbf{2,289} & \textbf{18} \\
+\end{longtable}
+\endgroup
+\href{https://github.com/LiMing7355608/workflow-orchestrator/actions/runs/53337394187}{Windows 与 Ubuntu 完整持续集成记录}\par
+\subsection{代表性测试场景}
+\begingroup\small
+\setlength{\tabcolsep}{4pt}
+\begin{longtable}{L{0.22\linewidth}L{0.29\linewidth}L{0.4\linewidth}}
+\toprule
+\textbf{测试场景} & \textbf{预期行为} & \textbf{验证对象} \\
+\midrule\endfirsthead
+\toprule
+\textbf{测试场景} & \textbf{预期行为} & \textbf{验证对象} \\
+\midrule\endhead
+\bottomrule\endfoot
+非法任务依赖 & 拒绝包含循环关系、重复或不存在依赖的计划 & 规划器 \\
+并行范围冲突 & 对重叠写入范围进行限制 & 调度内核 \\
+计划修订 & 审批与当前草案版本保持一致 & 服务端 \\
+运行暂停与恢复 & 按已保存的运行记录判断恢复位置 & 运行控制 \\
+节点返工 & 记录新的尝试及相关产物，重新核对受影响的成果 & Agent 执行与审查 \\
+历史档案浏览 & 展示归档版本及对应文件，限制修改操作 & 历史服务 \\
+成果交付 & 核对审批、提交版本、文件清单及交付包 & 集成与交付 \\
+\end{longtable}
+\endgroup
+\subsection{实际案例验收}
+智慧图书馆两轮工作流除了源代码和应用界面，还保留了接口契约、数据实验、视觉截图、运行包及审查记录。这些材料构成独立的案例验收依据，可以与编排器自身的自动化回归相互补充。\par
+评审时可以根据实际运行编号逐项检查节点交付结果，并通过 \href{https://github.com/LiMing7355608/workflow-orchestrator/blob/docs/submission-readme-fix/demo-projects/smart-library-os/artifact-index.json}{案例产物索引} 定位相应文件。对于新平台、环境及版本的测试，以相应运行记录和实际验收结果为准。\par
+\section{部署与使用说明}
+\subsection{环境准备}
+\begingroup\small
+\setlength{\tabcolsep}{4pt}
+\begin{longtable}{L{0.25\linewidth}L{0.69\linewidth}}
+\toprule
+\textbf{软件} & \textbf{建议配置} \\
+\midrule\endfirsthead
+\toprule
+\textbf{软件} & \textbf{建议配置} \\
+\midrule\endhead
+\bottomrule\endfoot
+Git & 2.38 或更新版本 \\
+Node.js & 源码最低要求 20；推荐 Node.js 24，以兼容桌面工程依赖 \\
+pnpm & 10.15.0 \\
+Windows 全仓构建 & .NET Framework C\# 编译器（用于桌面辅助组件） \\
+Agent 客户端 & 真实开发时按所选模型与客户端安装；历史展示无需模型账号 \\
+\end{longtable}
+\endgroup
+在终端中执行以下命令：\par
+\begin{verbatim}
+git clone https://github.com/LiMing7355608/workflow-orchestrator.git
+cd workflow-orchestrator
+pnpm install --frozen-lockfile
+\end{verbatim}
+\subsection{选择启动方式}
+\begingroup\small
+\setlength{\tabcolsep}{4pt}
+\begin{longtable}{L{0.22\linewidth}L{0.29\linewidth}L{0.4\linewidth}}
+\toprule
+\textbf{模式} & \textbf{命令} & \textbf{适用场景} \\
+\midrule\endfirsthead
+\toprule
+\textbf{模式} & \textbf{命令} & \textbf{适用场景} \\
+\midrule\endhead
+\bottomrule\endfoot
+历史展示 & \texttt{pnpm showcase} & 课程答辩、查看智慧图书馆真实运行过程及归档成果 \\
+模拟演示 & \texttt{pnpm demo} & 体验需求、任务规划、调度和验收流程 \\
+真实运行 & \texttt{pnpm local} & 配置 Agent 客户端后，在目标工程目录中实际开发 \\
+开发模式 & \texttt{pnpm dev} & 修改和调试编排器前后端源码 \\
+\end{longtable}
+\endgroup
+历史展示模式会在终端输出访问地址；模拟或真实运行的 Web 工作台默认访问 \texttt{http:/\allowbreak{}/\allowbreak{}127.\allowbreak{}0.\allowbreak{}0.\allowbreak{}1:5173}。在运行期间保留启动终端，结束时按 \texttt{Ctrl+C} 停止服务。\par
+对于已安装的 Windows 桌面版本，打开完整的 \texttt{WorkflowOrchestrator-\allowbreak{}win32-\allowbreak{}x64} 目录，双击 \texttt{workflow-\allowbreak{}orchestrator.\allowbreak{}exe} 即可进入工作台，无需额外启动网页开发服务器。\par
+\subsection{基本操作步骤}
+\begin{enumerate}
+\item 打开工作台，在 Agent 管理中检查客户端及模型配置。
+\item 选择新建运行，填写需求与专用项目目录，设置参与角色和并行配置。
+\item 启动规划，核对任务依赖、文件范围和验收标准，确认任务图。
+\item 进入运行详情，查看各节点及 Agent 的执行过程；需要时进行暂停、恢复或审查。
+\item 在审批阶段核对当前成果，通过成果预览查看应用或查看节点交付文件。
+\item 完成审查与交付后，可从历史运行查询记录，也可基于当前版本发起下一轮优化。
+\end{enumerate}
+真实运行应使用专用项目目录，并配置相应客户端与模型授权。首次体验建议使用模拟演示或历史展示模式。\par
+\subsection{课程演示路径}
+为方便评审人员快速体验，本组推荐先打开历史展示模式，按照“原始会议 → V1 任务图 → 节点成果 → V2 任务图 → 产品实机界面”的顺序浏览智慧图书馆案例。该路径可以同时展示需求管理、多 Agent 分工、可视化调度、成果管理和软件版本迭代，完整呈现编排器的核心功能。\par
+相关材料：\par
+\begin{itemize}
+\item \href{https://github.com/LiMing7355608/workflow-orchestrator/blob/docs/submission-readme-fix/README.md}{项目主页及送审材料}
+\item \href{https://github.com/LiMing7355608/workflow-orchestrator/blob/docs/submission-readme-fix/docs/guide/setup.md}{安装、接入及启动指南}
+\item \href{https://github.com/LiMing7355608/workflow-orchestrator/blob/docs/submission-readme-fix/docs/guide/workflow.md}{工作流操作手册}
+\item \href{https://github.com/LiMing7355608/workflow-orchestrator/blob/docs/submission-readme-fix/docs/guide/runtime.md}{运行监控与恢复指南}
+\item \href{https://github.com/LiMing7355608/workflow-orchestrator/blob/docs/submission-readme-fix/docs/guide/delivery.md}{成果管理与交付指南}
+\item \href{https://github.com/LiMing7355608/Smart-Library}{智慧图书馆独立源码仓库}
+\end{itemize}
+\end{document}

@@ -14,7 +14,7 @@
 
 ## 第二组课程工程文档 v0.3
 
-[正文与附录索引](engineering/README.md) · [Word 修订版](engineering/final/工程文档-v0.3.docx) · [PDF 阅读版](engineering/final/工程文档-v0.3.pdf) · [待补材料](engineering/附录/附录-D-定稿与验收还缺哪些材料.md)
+[完整工程文档（Markdown）](engineering/工程文档-v0.3.md) · [章节索引](engineering/README.md) · [PDF 送审版](../送审/送审文档/工程文档-v0.3.pdf) · [LaTeX 源码](../送审/送审文档/工程文档-v0.3.tex)
 
 ## 工程文档归档
 
