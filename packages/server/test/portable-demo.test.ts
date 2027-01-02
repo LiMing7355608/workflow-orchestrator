@@ -1,12 +1,12 @@
 import {expect,it} from 'vitest';
 import {createHash} from 'node:crypto';
-import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,readFile,realpath,writeFile,rm} from 'node:fs/promises';
 import {join,dirname} from 'node:path';
 import {tmpdir} from 'node:os';
 import {portableApp,openPortableArchive} from '../src/portable-demo.js';
 const run1='run-my70krft-bf30d492',run2='run-iteration-c87d33a7-4cd2-46c0-912d-fa3bc930c420',meeting='meeting-11111111-1111-4111-8111-111111111111';
 it('portable path is opt-in, exact historical IDs, true downloadable bytes, query filtering; no historical mutations',async()=>{
- const temp=await mkdtemp(join(tmpdir(),'portable-clone-')),root=join(temp,'demo-projects','smart-library-os'),web=join(temp,'packages','web','dist');await mkdir(root,{recursive:true});await mkdir(join(web,'assets'),{recursive:true});
+ const temp=await realpath(await mkdtemp(join(tmpdir(),'portable-clone-'))),root=join(temp,'demo-projects','smart-library-os'),web=join(temp,'packages','web','dist');await mkdir(root,{recursive:true});await mkdir(join(web,'assets'),{recursive:true});
  const rows:any[]=[];const save=async(path:string,value:unknown)=>{const b=Buffer.isBuffer(value)?value:Buffer.from(JSON.stringify(value));await mkdir(dirname(join(root,path)),{recursive:true});await writeFile(join(root,path),b);rows.push({path,bytes:b.length,sha256:createHash('sha256').update(b).digest('hex')});};
  const a={id:run1,status:'completed'},b={id:run2,status:'completed',conditionalDelivery:{formalStatus:'not-accepted',status:'conditional-completed'}},m={id:meeting,status:'complete'};
  const responses:any={'/api/runs':'runs/index.json',['/api/runs/'+run1]:'runs/v1.json',['/api/runs/'+run2]:'runs/v2.json','/api/meetings':'meetings/index.json',['/api/meetings/'+meeting]:'meetings/history.json',['/api/runs/'+run1+'/token-usage']:'runs/'+run1+'/token-usage.json',['/api/runs/'+run2+'/nodes/review/file?revision=r1&path=readme.md']:'files/readme.md'};

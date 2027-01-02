@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readFile, link, symlink, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { readFile, link, symlink, mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { GitWorktreeWorkspace } from '../src/workspace.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +17,7 @@ afterEach(async () => {
 
 const git = (root: string, ...args: string[]) => execFileAsync('git', args, { cwd: root, windowsHide: true });
 async function repository(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'orchestrator-supervisor-git-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'orchestrator-supervisor-git-')));
   temporary.push(root);
   await git(root, 'init');
   return root;

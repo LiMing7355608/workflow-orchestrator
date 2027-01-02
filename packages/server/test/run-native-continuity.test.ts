@@ -48,6 +48,8 @@ it('POST /resume resumes an interrupted legacy plan through the real API, with o
  const workspace=join(root,'project');await mkdir(workspace);
  vi.stubEnv('AGENT_RUNNER','real');vi.stubEnv('AGENT_WORKSPACE','temp');vi.stubEnv('AGENT_WORKTREE_DIR',join(root,'trees'));
  vi.stubEnv('AGENT_ARTIFACT_DIR',join(root,'artifacts'));vi.stubEnv('AGENT_TARGET_DIR',workspace);
+ // Offline fixture: CI has no OpenCode installation; keep the explicit synthetic catalogue available.
+ vi.spyOn(probe,'probeCatalog').mockResolvedValue([pm]);
  const sends=vi.fn(async()=>{throw Error('fixture forbids model calls')});
  const {app,store}=await buildApp({logPath:join(root,'local','events.jsonl'),logger:false,catalog:[pm],runner:{run:sends}});
  try{await app.ready();const r={...run,createdAt:new Date().toISOString(),workspaceRoot:workspace,stage:'decompose',title:'sample',summary:'',specVersion:'v1',
