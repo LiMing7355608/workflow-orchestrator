@@ -14,7 +14,7 @@
 | --- | --- |
 | 预答辩 PPT | [产品汇报（PPTX）](%E9%80%81%E5%AE%A1/Workflow-Orchestrator-%E4%BC%81%E4%B8%9A%E7%BA%A7%E4%BA%A7%E5%93%81%E6%B1%87%E6%8A%A5.pptx) |
 | 实机演示 | [演示视频（MP4）](%E9%80%81%E5%AE%A1/Workflow-Orchestrator-%E5%AE%9E%E6%9C%BA%E6%BC%94%E7%A4%BA-%E7%A7%91%E6%8A%80%E5%AD%97%E5%B9%95%E7%89%88.mp4) |
-| 工程文档 v0.3 | [在线阅读](docs/engineering/README.md) · [PDF](docs/engineering/final/%E5%B7%A5%E7%A8%8B%E6%96%87%E6%A1%A3-v0.3.pdf) · [Word](docs/engineering/final/%E5%B7%A5%E7%A8%8B%E6%96%87%E6%A1%A3-v0.3.docx) |
+| 工程文档 v0.3 | [完整工程文档（Markdown）](docs/engineering/final/工程文档-v0.3.md) · [章节索引](docs/engineering/README.md) |
 | 案例与辅助材料 | [智慧图书馆真实执行档案](demo-projects/smart-library-os/README.md) · [工作流产物索引](demo-projects/smart-library-os/artifact-index.json) · [证据来源](demo-projects/smart-library-os/provenance.json) |
 
 ### 案例项目：智慧图书馆（Smart Library）
