@@ -12,9 +12,9 @@
 - [验收、成果审查与交付](guide/delivery.md)
 - [返回项目首页与手绘功能地图](../README.md#功能地图)
 
-## 第二组课程工程文档 v0.2
+## 第二组课程工程文档 v0.3
 
-[正文与附录索引](engineering/README.md) · [Word 修订版](engineering/final/第二组-工程文档-v0.2-Windows与macOS.docx) · [PDF 阅读版](engineering/final/第二组-工程文档-v0.2-Windows与macOS.pdf) · [待补材料](engineering/appendices/附录D-定稿前材料清单.md)
+[正文与附录索引](engineering/README.md) · [Word 修订版](engineering/final/工程文档-v0.3.docx) · [PDF 阅读版](engineering/final/工程文档-v0.3.pdf) · [待补材料](engineering/附录/附录-D-定稿与验收还缺哪些材料.md)
 
 ## 工程文档归档
 
