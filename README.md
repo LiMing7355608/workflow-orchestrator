@@ -4,7 +4,25 @@
 
 **在本机把一个需求拆成能并行开发、能逐项验收的任务。** 在 Workflow Orchestrator 里，你和不同角色先约定验收标准，再让编程 Agent 分头实现。点开任务卡，看它在等谁、改了哪些文件、验证的是哪一版。
 
-[快速开始](#快速开始) · [从会议到成品](#从会议到成品) · [功能地图](#功能地图) · [跟做巡点](#跟做巡点) · [运行与预览](#运行与预览) · [验收与交付](#验收审查与交付) · [接入模型](#接入模型) · [排查中断](#排查中断) · [开发与打包](#开发与打包) · [工程文档 v0.3](docs/engineering/README.md)
+[快速开始](#快速开始) · [从会议到成品](#从会议到成品) · [功能地图](#功能地图) · [跟做巡点](#跟做巡点) · [运行与预览](#运行与预览) · [验收与交付](#验收审查与交付) · [接入模型](#接入模型) · [排查中断](#排查中断) · [开发与打包](#开发与打包) · [工程文档 v0.3](docs/engineering/README.md) · [送审](#送审)
+
+## 送审
+
+第二组课程项目：Workflow Orchestrator 多 Agent 工作流编排系统。以下集中提供预答辩材料、工程文档与真实案例项目，便于审阅与复核。
+
+| 材料 | 阅读入口 |
+| --- | --- |
+| 预答辩 PPT | [产品汇报（PPTX）](%E9%80%81%E5%AE%A1/Workflow-Orchestrator-%E4%BC%81%E4%B8%9A%E7%BA%A7%E4%BA%A7%E5%93%81%E6%B1%87%E6%8A%A5.pptx) |
+| 实机演示 | [演示视频（MP4）](%E9%80%81%E5%AE%A1/Workflow-Orchestrator-%E5%AE%9E%E6%9C%BA%E6%BC%94%E7%A4%BA-%E7%A7%91%E6%8A%80%E5%AD%97%E5%B9%95%E7%89%88.mp4) |
+| 工程文档 v0.3 | [在线阅读](docs/engineering/README.md) · [PDF](docs/engineering/final/%E5%B7%A5%E7%A8%8B%E6%96%87%E6%A1%A3-v0.3.pdf) · [Word](docs/engineering/final/%E5%B7%A5%E7%A8%8B%E6%96%87%E6%A1%A3-v0.3.docx) |
+| 案例与辅助材料 | [智慧图书馆真实执行档案](demo-projects/smart-library-os/README.md) · [工作流产物索引](demo-projects/smart-library-os/artifact-index.json) · [证据来源](demo-projects/smart-library-os/provenance.json) |
+
+### 案例项目：智慧图书馆（Smart Library）
+
+智慧图书馆是编排器实际执行的案例项目，覆盖书目及册件管理、读者管理、借还流转和运营统计。编排器仓库保存了整理后的 V1/V2 工作流记录、节点产物、验收证据及实机截图；独立仓库提供案例项目源码及其自身的 Git 历史。两者分别用于复核编排过程和检查实际产品，不相互替代。
+
+- [独立项目仓库：Smart-Library](https://github.com/LiMing7355608/Smart-Library)
+- [本仓库真实案例档案](demo-projects/smart-library-os/README.md)
 
 ## 一张照片传了两次，交班时应该看到几份？
 
